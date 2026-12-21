@@ -49,7 +49,21 @@
 	"mobile_projects_service_card_mb": "{value} MB · {value2}%",
 	"mobile_projects_service_card_needs": "Needs {services}",
 	"mobile_projects_service_card_restart": "Restart",
-	"mobile_projects_service_card_restarts_suffix": " · {count} restarts",
+	"mobile_projects_service_card_restarts_suffix": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": " · {count} restart",
+				"countPlural=*": " · {count} restarts"
+			}
+		}
+	],
 	"mobile_projects_service_card_usage": "{mem} MB · {cpu}% CPU",
 	"mobile_projects_service_url_copied": "URL copied",
 	"mobile_projects_service_url_copy": "Copy URL",
@@ -65,7 +79,7 @@
 	"mobile_projects_worktrees_hide": "Hide worktrees",
 	"mobile_projects_worktrees_section_changes": "changes",
 	"mobile_projects_worktrees_section_create": "Create",
-	"mobile_projects_worktrees_section_empty_picks_name": "Empty picks a name for you.",
+	"mobile_projects_worktrees_section_empty_picks_name": "Leave empty and Atlas picks a name.",
 	"mobile_projects_worktrees_section_folder_missing": "folder missing",
 	"mobile_projects_worktrees_section_its_folder_deleted_branch": "Its folder is deleted. The branch stays, so you can bring it back. A worktree with unsaved work is kept.",
 	"mobile_projects_worktrees_section_main_checkout": "main checkout",

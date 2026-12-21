@@ -12,7 +12,7 @@
 	"mobile_crew_chat_action_submit": "Submit",
 	"mobile_crew_chat_attachments_image": "image",
 	"mobile_crew_chat_attachments_not_png_jpeg_webp": "{shown} is not a png, jpeg, webp or gif image",
-	"mobile_crew_chat_attachments_over_mib": "{shown} is over {value} MiB",
+	"mobile_crew_chat_attachments_over_mib": "{shown} is over {value} MB",
 	"mobile_crew_chat_attachments_task_takes_at_most": "A task takes at most {maxAttachments} images: {shown} was not added",
 	"mobile_crew_chat_choose_action_choose_option": "Choose an option",
 	"mobile_crew_chat_composer_attach": "Attach image",

@@ -281,7 +281,7 @@ void main() {
     await t.fling(find.byType(ListView).last, const Offset(0, 3000), 4000);
     await _settle(t, 400);
     expect(find.text('O sheet fica sob a nav. Corrige?'), findsOneWidget);
-    expect(find.text('Message from Main (parent)'), findsOneWidget);
+    expect(find.text('Message from Main (parent agent)'), findsOneWidget);
     expect(find.text('Use z-50 no sheet.'), findsOneWidget);
     expect(
       find.byType(UserBubble),

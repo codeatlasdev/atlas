@@ -39,7 +39,7 @@
 	"mobile_git_changes_screen_pushed": "Pushed {branch}",
 	"mobile_git_changes_screen_stage": "Stage",
 	"mobile_git_changes_screen_stage_all": "Stage all",
-	"mobile_git_changes_screen_stage_files_commit": "Stage files to commit",
+	"mobile_git_changes_screen_stage_files_commit": "Stage files",
 	"mobile_git_changes_screen_staged": "Staged",
 	"mobile_git_changes_screen_unstage": "Unstage",
 	"mobile_git_changes_screen_working_tree_clean": "The working tree is clean.",

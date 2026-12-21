@@ -4,12 +4,29 @@
 	"mobile_terminal_feed_full_screen_app_live": "App em tela cheia · visão ao vivo",
 	"mobile_terminal_feed_nothing_terminal_yet": "Nada neste terminal ainda",
 	"mobile_terminal_feed_output": "Saída",
-	"mobile_terminal_feed_show_more_lines": "Mostrar mais {value} linhas",
+	"mobile_terminal_feed_show_more_lines": [
+		{
+			"declarations": [
+				"input value",
+				"local valueExact = value",
+				"local valuePlural = value: plural"
+			],
+			"selectors": [
+				"valueExact",
+				"valuePlural"
+			],
+			"match": {
+				"valueExact=0, valuePlural=*": "Nenhuma linha a mais",
+				"valueExact=*, valuePlural=one": "Mostrar mais {value} linha",
+				"valueExact=*, valuePlural=*": "Mostrar mais {value} linhas"
+			}
+		}
+	],
 	"mobile_terminal_line_input_send_line": "Enviar linha",
 	"mobile_terminal_line_input_type_then_return": "Digite e pressione return",
 	"mobile_terminal_new_terminal_add_project_atlas_first": "Adicione um projeto no Atlas primeiro.",
 	"mobile_terminal_new_terminal_new_terminal": "Novo terminal em",
-	"mobile_terminal_screen_could_not_attach": "não foi possível conectar",
+	"mobile_terminal_screen_could_not_attach": "não foi possível anexar",
 	"mobile_terminal_screen_could_not_check": "Não foi possível confirmar que é você: {e}",
 	"mobile_terminal_screen_error": "erro",
 	"mobile_terminal_screen_may_not_type": "Este celular não pode digitar em terminais. Permita no seu computador (Dispositivos).",

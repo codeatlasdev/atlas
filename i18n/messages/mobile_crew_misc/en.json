@@ -51,7 +51,7 @@
 	"mobile_crew_misc_crew_text_yesterday": "Yesterday {hm}",
 	"mobile_crew_misc_crew_text_yesterday_2": "Yesterday, {date}",
 	"mobile_crew_misc_crew_text_yesterday_word": "yesterday",
-	"mobile_crew_misc_github_device_login_failed_start_login": "Failed to start login",
+	"mobile_crew_misc_github_device_login_failed_start_login": "Couldn't start the login",
 	"mobile_crew_misc_steps_almost_there": "Almost there",
 	"mobile_crew_misc_steps_building": "Building",
 	"mobile_crew_misc_steps_checking_git": "Checking git",

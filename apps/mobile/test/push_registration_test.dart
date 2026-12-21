@@ -210,7 +210,7 @@ void main() {
         },
       });
       expect(r, isA<PushFail>());
-      expect((r as PushFail).reason.toLowerCase(), contains('update atlas'));
+      expect((r as PushFail).reason.toLowerCase(), contains('update it'));
     });
 
     test('a host that refuses info carries its error', () async {

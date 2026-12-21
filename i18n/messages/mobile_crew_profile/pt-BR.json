@@ -7,7 +7,7 @@
 	"mobile_crew_profile_crewmate_profile_screen_could_not_delete_crewmate": "Não foi possível excluir o crewmate",
 	"mobile_crew_profile_crewmate_profile_screen_couldn_t_read_crewmate": "Não foi possível ler o crewmate",
 	"mobile_crew_profile_crewmate_profile_screen_crewmate_not_found": "Crewmate não encontrado",
-	"mobile_crew_profile_crewmate_profile_screen_github_sign_failed": "Falha no login do GitHub",
+	"mobile_crew_profile_crewmate_profile_screen_github_sign_failed": "Não foi possível entrar no GitHub",
 	"mobile_crew_profile_crewmate_profile_screen_how_works": "Como funciona",
 	"mobile_crew_profile_crewmate_profile_screen_may_have_been_removed": "Ele pode ter sido removido do crew server.",
 	"mobile_crew_profile_crewmate_profile_screen_remove_from_crew": "Remover do crew",
@@ -23,7 +23,7 @@
 	"mobile_crew_profile_profile_dialogs_remove": "Remover \"{what}\"?",
 	"mobile_crew_profile_profile_dialogs_remove_automation": "Remover a automação?",
 	"mobile_crew_profile_profile_dialogs_remove_routine": "Remover a rotina?",
-	"mobile_crew_profile_profile_dialogs_will_permanently_remove": "Isso remove o crewmate e o histórico dele de forma permanente. Não é possível desfazer.",
+	"mobile_crew_profile_profile_dialogs_will_permanently_remove": "Isso exclui o crewmate e o histórico dele de forma permanente. Não é possível desfazer.",
 	"mobile_crew_profile_profile_rows_crew_default": "Padrão do Crew",
 	"mobile_crew_profile_profile_rows_on": "Ativado",
 	"mobile_crew_profile_profile_rows_summarize_long_replies_cheap": "Resume respostas longas com um modelo barato."

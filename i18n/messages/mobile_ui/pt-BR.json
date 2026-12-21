@@ -4,7 +4,7 @@
 	"mobile_ui_computer_state_check_awake_atlas_installed": "Verifique se ele está ligado e ativo e se o Atlas está instalado nele.",
 	"mobile_ui_computer_state_computer": "seu computador",
 	"mobile_ui_computer_state_directly_when_possible_through": "Direto quando possível, ou por um relay criptografado.",
-	"mobile_ui_computer_state_reach": "chegar a ele",
+	"mobile_ui_computer_state_reach": "conectar a ele",
 	"mobile_ui_computer_state_reaching": "Conectando a {name}…",
 	"mobile_ui_floating_tab_bar_computers": "Computadores",
 	"mobile_ui_floating_tab_bar_inbox": "Caixa de entrada",

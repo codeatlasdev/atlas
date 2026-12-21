@@ -1,6 +1,6 @@
 {
 	"mobile_agents_chat_chat_app_bar_subagent": "{agent} · subagent",
-	"mobile_agents_chat_chat_composer_agent_asked_something_its": "The agent asked you something in its terminal",
+	"mobile_agents_chat_chat_composer_agent_asked_something_its": "The agent asked a question in its terminal",
 	"mobile_agents_chat_chat_composer_agent_cannot_take_message": "The agent cannot take a message now",
 	"mobile_agents_chat_chat_composer_answer_request_above_first": "Answer the request above first",
 	"mobile_agents_chat_chat_composer_commands": "Commands",

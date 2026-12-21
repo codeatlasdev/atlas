@@ -13,30 +13,58 @@
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{count} child",
-				"countPlural=*": "{count} children"
+				"countPlural=one": "{count} subagent",
+				"countPlural=*": "{count} subagents"
 			}
 		}
 	],
 	"mobile_agents_hub_agent_detail_current": "Current",
-	"mobile_agents_hub_agent_detail_lineage": "Lineage",
+	"mobile_agents_hub_agent_detail_lineage": "Hierarchy",
 	"mobile_agents_hub_agent_detail_message_main_about": "Message Main about {label}",
 	"mobile_agents_hub_agent_detail_open_conversation": "Open conversation",
 	"mobile_agents_hub_agent_detail_recent_activity": "Recent activity",
 	"mobile_agents_hub_agent_detail_report": "Report",
-	"mobile_agents_hub_agent_detail_req": "{requests} req",
+	"mobile_agents_hub_agent_detail_req": [
+		{
+			"declarations": [
+				"input requests",
+				"local requestsPlural = requests: plural"
+			],
+			"selectors": [
+				"requestsPlural"
+			],
+			"match": {
+				"requestsPlural=one": "{requests} request",
+				"requestsPlural=*": "{requests} requests"
+			}
+		}
+	],
 	"mobile_agents_hub_agent_detail_spawned_by": "spawned by",
 	"mobile_agents_hub_agent_detail_task": "Task",
-	"mobile_agents_hub_agent_detail_todos": "Todos",
+	"mobile_agents_hub_agent_detail_todos": "To-dos",
 	"mobile_agents_hub_agent_detail_todos_done": "{done}/{total} done",
-	"mobile_agents_hub_agent_detail_tok": "{value} tok",
-	"mobile_agents_hub_agent_detail_tools": "{toolCount} tools",
-	"mobile_agents_hub_context_bar_context": "context {value}/{value2}  {pct}%",
+	"mobile_agents_hub_agent_detail_tok": "{value} tokens",
+	"mobile_agents_hub_agent_detail_tools": [
+		{
+			"declarations": [
+				"input toolCount",
+				"local toolCountPlural = toolCount: plural"
+			],
+			"selectors": [
+				"toolCountPlural"
+			],
+			"match": {
+				"toolCountPlural=one": "{toolCount} tool",
+				"toolCountPlural=*": "{toolCount} tools"
+			}
+		}
+	],
+	"mobile_agents_hub_context_bar_context": "context {value}/{value2} ({pct}%)",
 	"mobile_agents_hub_hub_header_all": "All {length}",
-	"mobile_agents_hub_hub_header_by_parent": "By parent",
+	"mobile_agents_hub_hub_header_by_parent": "By parent agent",
 	"mobile_agents_hub_hub_header_done": "Done {value}",
 	"mobile_agents_hub_hub_header_failed": "Failed {value}",
-	"mobile_agents_hub_hub_header_flat": "Flat",
+	"mobile_agents_hub_hub_header_flat": "List",
 	"mobile_agents_hub_hub_header_running": "Running {value}",
-	"mobile_agents_hub_hub_header_running_parked": "{running} running · {parked} parked"
+	"mobile_agents_hub_hub_header_running_parked": "{running} running · {parked} waiting"
 }

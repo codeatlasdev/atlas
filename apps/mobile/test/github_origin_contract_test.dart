@@ -136,7 +136,7 @@ void main() {
   test('the new events read as sentences, not as raw keys', () {
     String d(List<String> e) =>
         describeTrigger(_l, GithubTrigger(repo: 'o/r', events: e));
-    expect(d(['mention']), 'When you are mentioned in o/r');
+    expect(d(['mention']), 'When you receive a mention in o/r');
     expect(d(['issue_assigned']), 'When an issue is assigned to you in o/r');
     expect(d(['pr_review_comment']), 'When a PR gets a review comment in o/r');
     expect(d(['ci_passed']), 'When CI passes in o/r');

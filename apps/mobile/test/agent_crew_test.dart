@@ -402,7 +402,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Usage'), findsOneWidget);
-      expect(find.text('Lineage'), findsOneWidget);
+      expect(find.text('Hierarchy'), findsOneWidget);
       expect(find.text('Report'), findsOneWidget);
       expect(find.text('Open conversation'), findsOneWidget);
       await _unmount(t);
@@ -418,8 +418,8 @@ void main() {
       await t.tap(find.byTooltip('Agent hub').first);
       await _settle(t, 600);
       expect(find.text('Agent hub'), findsOneWidget);
-      // Root and Scout run; Fixer failed and Deep is done: 2 running, 2 parked.
-      expect(find.text('2 running · 2 parked'), findsOneWidget);
+      // Root and Scout run; Fixer failed and Deep is done: 2 running, 2 waiting.
+      expect(find.text('2 running · 2 waiting'), findsOneWidget);
       expect(find.byKey(const ValueKey('hub-Scout')), findsOneWidget);
       expect(
         find.descendant(

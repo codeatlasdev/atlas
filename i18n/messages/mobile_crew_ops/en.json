@@ -8,7 +8,7 @@
 	"mobile_crew_ops_crewmate_usage_screen_tokens_input_output_its": "{name}: tokens (input + output) its engine reported.",
 	"mobile_crew_ops_crewmate_usage_screen_tokens_per_day_last": "Tokens per day, last 30 days",
 	"mobile_crew_ops_engine_signin_couldn_t_open_sign": "Couldn't open the sign-in: {why}",
-	"mobile_crew_ops_engine_signin_phone_may_not_start": "This phone may not start a sign-in. Allow it on the crew server (Devices).",
+	"mobile_crew_ops_engine_signin_phone_may_not_start": "This phone isn't allowed to start a sign-in. Allow it on the crew server (Devices).",
 	"mobile_crew_ops_engine_signin_terminal_title": "Sign in: {engine}",
 	"mobile_crew_ops_routines_section_add_routine": "Add routine",
 	"mobile_crew_ops_routines_section_cron": "Cron",

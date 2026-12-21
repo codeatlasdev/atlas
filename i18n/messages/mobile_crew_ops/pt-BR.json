@@ -3,7 +3,7 @@
 	"mobile_crew_ops_crewmate_usage_screen_couldn_t_read_usage": "Não foi possível ler o uso",
 	"mobile_crew_ops_crewmate_usage_screen_engine_limits": "Limites dos engines",
 	"mobile_crew_ops_crewmate_usage_screen_no_usage_recorded_yet": "Nenhum uso registrado ainda. Só engines que informam tokens aparecem aqui.",
-	"mobile_crew_ops_crewmate_usage_screen_reported_cost_30_days": "Custo informado, 30 dias: ${value}",
+	"mobile_crew_ops_crewmate_usage_screen_reported_cost_30_days": "Custo informado, 30 dias: US$ {value}",
 	"mobile_crew_ops_crewmate_usage_screen_today": "Hoje",
 	"mobile_crew_ops_crewmate_usage_screen_tokens_input_output_its": "{name}: tokens (entrada + saída) informados pelo engine.",
 	"mobile_crew_ops_crewmate_usage_screen_tokens_per_day_last": "Tokens por dia, últimos 30 dias",
@@ -17,7 +17,7 @@
 	"mobile_crew_ops_routines_section_new_routine": "Nova rotina",
 	"mobile_crew_ops_routines_section_not_running": "Não está rodando: {invalid}",
 	"mobile_crew_ops_routines_section_remove_routine": "Remover rotina",
-	"mobile_crew_ops_routines_section_routine_gives_prompt_run": "Uma rotina dá a {crewmateName} um prompt para rodar em um agendamento cron.",
+	"mobile_crew_ops_routines_section_routine_gives_prompt_run": "Uma rotina envia um prompt a {crewmateName} em um agendamento cron.",
 	"mobile_crew_ops_routines_section_routines": "Rotinas",
 	"mobile_crew_ops_routines_section_what_should_do": "O que deve fazer",
 	"mobile_crew_ops_routines_section_what_should_do_when": "O que ela deve fazer quando disparar?"

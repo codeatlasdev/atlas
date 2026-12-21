@@ -123,7 +123,7 @@ void main() {
         expect(gh.events, ['mention', unknown]);
         final text = describeTrigger(_l, gh, unknown: _neutral);
         expect(text, contains(_neutral));
-        expect(text, contains('you are mentioned'));
+        expect(text, contains('you receive a mention'));
         expect(gh.toJson()['events'], ['mention', unknown]);
       },
     );

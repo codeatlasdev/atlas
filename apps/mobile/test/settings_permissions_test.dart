@@ -69,7 +69,7 @@ void main() {
       final perms = await _pump(t, {_n: PermissionState.notAsked});
       expect(find.text('This phone'), findsOneWidget);
       expect(find.text('Notifications'), findsOneWidget);
-      expect(find.textContaining('Not asked yet'), findsOneWidget);
+      expect(find.textContaining('Permission not requested yet'), findsOneWidget);
       expect(perms.requested, isEmpty, reason: 'nothing at launch');
 
       await t.tap(find.text('Turn on'));
@@ -147,7 +147,7 @@ void main() {
     testWidgets('each state has its words and its action', (t) async {
       final perms = await _pump(t, {_c: PermissionState.notAsked});
       expect(find.text('Camera'), findsOneWidget);
-      expect(find.textContaining('Not asked yet'), findsOneWidget);
+      expect(find.textContaining('Permission not requested yet'), findsOneWidget);
       await t.tap(find.text('Allow'));
       await t.pumpAndSettle();
       expect(find.text('Allow the camera'), findsOneWidget);

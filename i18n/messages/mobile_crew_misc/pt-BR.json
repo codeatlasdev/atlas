@@ -60,7 +60,7 @@
 	"mobile_crew_misc_crew_text_yesterday": "Ontem {hm}",
 	"mobile_crew_misc_crew_text_yesterday_2": "Ontem, {date}",
 	"mobile_crew_misc_crew_text_yesterday_word": "ontem",
-	"mobile_crew_misc_github_device_login_failed_start_login": "Falha ao iniciar o login",
+	"mobile_crew_misc_github_device_login_failed_start_login": "Não foi possível iniciar o login",
 	"mobile_crew_misc_steps_almost_there": "Quase lá",
 	"mobile_crew_misc_steps_building": "Compilando",
 	"mobile_crew_misc_steps_checking_git": "Verificando o git",

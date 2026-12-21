@@ -48,7 +48,7 @@
 	"mobile_crew_settings_screen_couldn_t_check_engines": "Couldn't check the engines: {value}",
 	"mobile_crew_settings_screen_couldn_t_read_crew": "Couldn't read the crew settings",
 	"mobile_crew_settings_screen_couldn_t_save": "Couldn't save: {value}",
-	"mobile_crew_settings_screen_empty_uses_server_default": "Empty uses the server default",
+	"mobile_crew_settings_screen_empty_uses_server_default": "Leave empty to use the server default",
 	"mobile_crew_settings_screen_engine_sign": "Engine sign-in",
 	"mobile_crew_settings_screen_saved": "Saved",
 	"mobile_crew_settings_screen_short_replies": "Short replies",

@@ -52,11 +52,28 @@
 	"mobile_projects_service_card_mb": "{value} MB · {value2}%",
 	"mobile_projects_service_card_needs": "Precisa de {services}",
 	"mobile_projects_service_card_restart": "Reiniciar",
-	"mobile_projects_service_card_restarts_suffix": " · {count} reinícios",
+	"mobile_projects_service_card_restarts_suffix": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": " · sem reinícios",
+				"countExact=*, countPlural=one": " · {count} reinício",
+				"countExact=*, countPlural=*": " · {count} reinícios"
+			}
+		}
+	],
 	"mobile_projects_service_card_usage": "{mem} MB · {cpu}% de CPU",
 	"mobile_projects_service_url_copied": "URL copiada",
 	"mobile_projects_service_url_copy": "Copiar URL",
-	"mobile_projects_setup_row_setup": "Preparação",
+	"mobile_projects_setup_row_setup": "Setup",
 	"mobile_projects_stack_stop": "Parar",
 	"mobile_projects_stack_stopping": "Parando…",
 	"mobile_projects_top_bar_reconnecting": "Reconectando…",
@@ -68,7 +85,7 @@
 	"mobile_projects_worktrees_hide": "Ocultar worktrees",
 	"mobile_projects_worktrees_section_changes": "alterações",
 	"mobile_projects_worktrees_section_create": "Criar",
-	"mobile_projects_worktrees_section_empty_picks_name": "Vazio escolhe um nome para você.",
+	"mobile_projects_worktrees_section_empty_picks_name": "Em branco, o Atlas escolhe o nome.",
 	"mobile_projects_worktrees_section_folder_missing": "pasta ausente",
 	"mobile_projects_worktrees_section_its_folder_deleted_branch": "A pasta dela é excluída. A branch continua, então você pode trazê-la de volta. Uma worktree com trabalho não salvo é mantida.",
 	"mobile_projects_worktrees_section_main_checkout": "checkout principal",

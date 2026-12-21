@@ -4,7 +4,21 @@
 	"mobile_terminal_feed_full_screen_app_live": "Full-screen app · live view",
 	"mobile_terminal_feed_nothing_terminal_yet": "Nothing on this terminal yet",
 	"mobile_terminal_feed_output": "Output",
-	"mobile_terminal_feed_show_more_lines": "Show {value} more lines",
+	"mobile_terminal_feed_show_more_lines": [
+		{
+			"declarations": [
+				"input value",
+				"local valuePlural = value: plural"
+			],
+			"selectors": [
+				"valuePlural"
+			],
+			"match": {
+				"valuePlural=one": "Show {value} more line",
+				"valuePlural=*": "Show {value} more lines"
+			}
+		}
+	],
 	"mobile_terminal_line_input_send_line": "Send line",
 	"mobile_terminal_line_input_type_then_return": "Type, then return",
 	"mobile_terminal_new_terminal_add_project_atlas_first": "Add a project in Atlas first.",
@@ -12,7 +26,7 @@
 	"mobile_terminal_screen_could_not_attach": "could not attach",
 	"mobile_terminal_screen_could_not_check": "Could not check it is you: {e}",
 	"mobile_terminal_screen_error": "error",
-	"mobile_terminal_screen_may_not_type": "This phone may not type in terminals. Allow it on your computer (Devices).",
+	"mobile_terminal_screen_may_not_type": "This phone isn't allowed to type in terminals. Allow it on your computer (Devices).",
 	"mobile_terminal_screen_process_exited": "The process exited",
 	"mobile_terminal_screen_readable_view": "Readable view",
 	"mobile_terminal_screen_stop_typing": "Stop typing",

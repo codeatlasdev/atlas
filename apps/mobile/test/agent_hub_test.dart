@@ -104,16 +104,16 @@ List<String> _rowOrder(WidgetTester t) {
 
 void main() {
   group('hub roster', () {
-    testWidgets('header counts running and parked, with the totals', (t) async {
+    testWidgets('header counts running and waiting, with the totals', (t) async {
       await _hub(t);
       // Root + Scout run; Fixer failed, Deep done.
-      expect(find.text('2 running · 2 parked'), findsOneWidget);
+      expect(find.text('2 running · 2 waiting'), findsOneWidget);
       final totals = t.widget<Text>(find.byKey(const ValueKey('hub-totals')));
       // 0.04 + 0.04 ... summed over the four nodes; active 9s (Scout only).
       expect(totals.data, contains('9s active'));
-      expect(totals.data, contains('req'));
+      expect(totals.data, contains('request'));
       expect(totals.data, contains('tools'));
-      expect(totals.data, contains('tok'));
+      expect(totals.data, contains('token'));
       expect(totals.data, startsWith(r'$'));
     });
 
@@ -181,10 +181,10 @@ void main() {
           )
           .dx;
       final nested = left();
-      await t.tap(find.text('Flat'));
+      await t.tap(find.text('List'));
       await _settle(t);
       expect(left(), lessThan(nested));
-      await t.tap(find.text('By parent'));
+      await t.tap(find.text('By parent agent'));
       await _settle(t);
       expect(left(), nested);
     });
@@ -259,7 +259,7 @@ void main() {
 
   group('agent detail', () {
     testWidgets(
-      'shows Task, Current, Usage with the context bar, Lineage, Recent',
+      'shows Task, Current, Usage with the context bar, Hierarchy, Recent',
       (t) async {
         await _hub(t);
         await t.tap(find.byKey(const ValueKey('hub-Scout')));
@@ -275,14 +275,14 @@ void main() {
         );
         expect(usage.data, contains('9s active'));
         expect(usage.data, contains('2 req'));
-        expect(find.text('context 292K/1M  29%'), findsOneWidget);
+        expect(find.text('context 292K/1M (29%)'), findsOneWidget);
         final bar = t.widget<LinearProgressIndicator>(
           find.byKey(const ValueKey('context-bar')),
         );
         expect(bar.value, closeTo(.292, 1e-9));
-        expect(find.text('Lineage'), findsOneWidget);
+        expect(find.text('Hierarchy'), findsOneWidget);
         expect(find.text('spawned by'), findsOneWidget);
-        expect(find.text('1 child'), findsOneWidget);
+        expect(find.text('1 subagent'), findsOneWidget);
         expect(find.text('Recent activity'), findsOneWidget);
         // Newest first, one row per call with its outcome icon and tool name.
         final recent = find.byKey(const ValueKey('detail-recent'));
@@ -328,7 +328,7 @@ void main() {
       await _hub(t);
       await t.tap(find.byKey(const ValueKey('hub-Scout')));
       await _settle(t);
-      expect(find.text('1 child'), findsOneWidget);
+      expect(find.text('1 subagent'), findsOneWidget);
 
       await _tapInSheet(t, const ValueKey('lineage-child-Scout.Deep'));
       // Deep's detail now: its task, spawned by Scout.
@@ -341,12 +341,12 @@ void main() {
 
       await _tapInSheet(t, const ValueKey('lineage-parent'));
       expect(find.text('Map hostd'), findsWidgets, reason: 'back on Scout');
-      expect(find.text('1 child'), findsOneWidget);
+      expect(find.text('1 subagent'), findsOneWidget);
 
       // Scout's parent is the main agent, named `Main`.
       await _tapInSheet(t, const ValueKey('lineage-parent'));
-      expect(find.text('Todos'), findsOneWidget, reason: 'the root detail');
-      expect(find.text('2 children'), findsOneWidget);
+      expect(find.text('To-dos'), findsOneWidget, reason: 'the root detail');
+      expect(find.text('2 subagents'), findsOneWidget);
     });
 
     testWidgets('Open conversation focuses the agent and leaves the hub', (
@@ -402,10 +402,10 @@ void main() {
       await _settle(t);
       expect(find.text('Message'), findsOneWidget);
       expect(find.byKey(const ValueKey('detail-parent')), findsNothing);
-      expect(find.text('Todos'), findsOneWidget);
+      expect(find.text('To-dos'), findsOneWidget);
       expect(find.text('1/3 done · Write the hub'), findsOneWidget);
       expect(
-        find.text('2 children'),
+        find.text('2 subagents'),
         findsOneWidget,
         reason: 'Fixer and Scout',
       );
@@ -523,7 +523,7 @@ void main() {
         parentId: 'Scout',
       );
       expect(find.byType(UserBubble), findsNothing);
-      expect(find.text('Message from Main (parent)'), findsOneWidget);
+      expect(find.text('Message from Main (parent agent)'), findsOneWidget);
       expect(find.text('FYI: use the label'), findsOneWidget);
       // The parent is the focused agent's own parent, which may be a subagent.
       await t.tap(find.byType(IrcCard));
@@ -647,7 +647,7 @@ void main() {
         ),
         AgentNode(id: 'b', status: 'done', cost: .25, requests: 1, tokens: 500),
       ]);
-      expect(t.line(_l), r'$0.75 · 1m 1s active · 3 req · 3 tools · 2.0k tok');
+      expect(t.line(_l), r'$0.75 · 1m 1s active · 3 requests · 3 tools · 2.0k tokens');
     });
   });
 }

@@ -82,6 +82,6 @@
 	"mobile_agents_timeline_timeline_notices_advisor": "Advisor · {severity}",
 	"mobile_agents_timeline_timeline_notices_context_compacted": "context compacted",
 	"mobile_agents_timeline_timeline_notices_message_from": "Message from {sender}",
-	"mobile_agents_timeline_timeline_notices_message_from_parent": "Message from {sender} (parent)",
+	"mobile_agents_timeline_timeline_notices_message_from_parent": "Message from {sender} (parent agent)",
 	"mobile_agents_timeline_tool_cards_failed": "{errors} failed"
 }

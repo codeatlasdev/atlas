@@ -24,7 +24,7 @@
 	"mobile_crew_list_crew_deck_working": "{working} trabalhando",
 	"mobile_crew_list_crew_screen_about_crewmates": "Sobre os crewmates",
 	"mobile_crew_list_crew_screen_atlas_crew_runs_agents": "O Atlas Crew roda agentes o dia todo em um servidor Linux seu. Instale-o lá uma vez, pareie o servidor e recrute crewmates por aqui.",
-	"mobile_crew_list_crew_screen_can_t_reach": "Não foi possível alcançar {name}",
+	"mobile_crew_list_crew_screen_can_t_reach": "Não foi possível conectar a {name}",
 	"mobile_crew_list_crew_screen_captain_s_call": "Decisão do capitão",
 	"mobile_crew_list_crew_screen_couldn_t_list_computers": "Não foi possível listar seus computadores",
 	"mobile_crew_list_crew_screen_couldn_t_read_crew": "Não foi possível ler o crew",

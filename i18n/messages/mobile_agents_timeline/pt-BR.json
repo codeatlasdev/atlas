@@ -68,9 +68,9 @@
 				"countPlural"
 			],
 			"match": {
-				"countExact=0, countPlural=*": "Nenhum passo",
-				"countExact=*, countPlural=one": "{count} passo",
-				"countExact=*, countPlural=*": "{count} passos"
+				"countExact=0, countPlural=*": "Nenhuma etapa",
+				"countExact=*, countPlural=one": "{count} etapa",
+				"countExact=*, countPlural=*": "{count} etapas"
 			}
 		}
 	],
@@ -97,6 +97,6 @@
 	"mobile_agents_timeline_timeline_notices_advisor": "Consultor · {severity}",
 	"mobile_agents_timeline_timeline_notices_context_compacted": "contexto compactado",
 	"mobile_agents_timeline_timeline_notices_message_from": "Mensagem de {sender}",
-	"mobile_agents_timeline_timeline_notices_message_from_parent": "Mensagem de {sender} (origem)",
+	"mobile_agents_timeline_timeline_notices_message_from_parent": "Mensagem de {sender} (agente pai)",
 	"mobile_agents_timeline_tool_cards_failed": "{errors} com falha"
 }

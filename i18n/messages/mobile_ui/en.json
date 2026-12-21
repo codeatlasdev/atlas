@@ -4,7 +4,7 @@
 	"mobile_ui_computer_state_check_awake_atlas_installed": "Check that it is on and awake, and that Atlas is installed there.",
 	"mobile_ui_computer_state_computer": "your computer",
 	"mobile_ui_computer_state_directly_when_possible_through": "Directly when possible, through an encrypted relay otherwise.",
-	"mobile_ui_computer_state_reach": "reach it",
+	"mobile_ui_computer_state_reach": "connect to it",
 	"mobile_ui_computer_state_reaching": "Reaching {name}…",
 	"mobile_ui_floating_tab_bar_computers": "Computers",
 	"mobile_ui_floating_tab_bar_inbox": "Inbox",

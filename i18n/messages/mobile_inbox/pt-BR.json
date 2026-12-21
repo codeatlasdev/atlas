@@ -3,7 +3,7 @@
 	"mobile_inbox_activity_row_finished": "{name} terminou",
 	"mobile_inbox_activity_row_finished_2": "{agent} terminou · {name}",
 	"mobile_inbox_attention_cards_answer": "Responder",
-	"mobile_inbox_attention_cards_asked_something": "Perguntou algo",
+	"mobile_inbox_attention_cards_asked_something": "Fez uma pergunta",
 	"mobile_inbox_attention_cards_crew": "Crew · {name}",
 	"mobile_inbox_attention_cards_failed": "{name} falhou · {name2}",
 	"mobile_inbox_attention_cards_needs": "{agent} precisa de você · {name}",

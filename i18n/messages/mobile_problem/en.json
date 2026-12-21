@@ -15,7 +15,7 @@
 	"mobile_problem_phone_isn_t_allowed": "This phone isn't allowed to do that",
 	"mobile_problem_phone_needs_internet_same": "The phone needs internet or the same Wi-Fi; a VPN on either side can block it.",
 	"mobile_problem_refused_let_phone": "{where} refused to let this phone {doing}.",
-	"mobile_problem_request_didn_t_come": "The request to {doing} didn't come back in time.",
+	"mobile_problem_request_didn_t_come": "The request to {doing} got no answer in time.",
 	"mobile_problem_something_went_wrong": "Couldn't finish the request.",
 	"mobile_problem_step_check_awake": "Check that {where} is on and awake (not asleep with the lid closed).",
 	"mobile_problem_step_open_settings": "On {where}, open Atlas Desktop → Settings → Mobile.",

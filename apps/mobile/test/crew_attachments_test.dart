@@ -124,7 +124,7 @@ void main() {
       final over = Uint8List(maxImageBytes + 1)..setAll(0, _png);
       final r = addImages(_l, [], [_pick('over.png', over)]);
       expect(r.images, isEmpty);
-      expect(r.errors.single, contains('over 5 MiB'));
+      expect(r.errors.single, contains('over 5 MB'));
     });
 
     test('an empty file is refused', () {

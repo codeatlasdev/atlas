@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/host_refusal_text.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
 import 'atlas_theme.dart';
@@ -72,6 +74,18 @@ class Problem {
           l.mobile_problem_come_back_here_tap,
         ],
         details: raw,
+      );
+    }
+    // hostd's own refusal, by its code: said in words, with who can fix it (never its code or English text).
+    if (error is HostRefusal &&
+        (error.code != null || isPermissionRefusal(error))) {
+      return Problem(
+        icon: Icons.lock_outline_rounded,
+        title: isPermissionRefusal(error)
+            ? l.mobile_problem_phone_isn_t_allowed
+            : l.mobile_problem_couldn_t(doing),
+        message: hostRefusalText(l, error, where: where),
+        details: error.text,
       );
     }
     final lower = raw.toLowerCase();

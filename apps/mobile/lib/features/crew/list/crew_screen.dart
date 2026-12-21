@@ -12,7 +12,9 @@ import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/host_refusal_text.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -610,10 +612,13 @@ class _ComputerReaching extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: Space.sm),
-          Text(
-            context.l10n.mobile_ui_computer_state_reaching(device.name),
-            style: Theme.of(context).textTheme.bodyMedium!
-                .copyWith(color: c.muted),
+          // Wraps: at the largest text "Reaching <computer>…" is wider than the phone.
+          Expanded(
+            child: Text(
+              context.l10n.mobile_ui_computer_state_reaching(device.name),
+              style: Theme.of(context).textTheme.bodyMedium!
+                  .copyWith(color: c.muted),
+            ),
           ),
         ],
       ),
@@ -646,6 +651,11 @@ class _ComputerFailed extends ConsumerWidget {
         mismatch.title,
         mismatch.message,
         null,
+      ),
+      final HostRefusal refusal => (
+        context.l10n.mobile_crew_list_crew_screen_couldn_t_read_s(device.name),
+        hostRefusalText(context.l10n, refusal, where: device.name),
+        onRetry,
       ),
       _ => (
         context.l10n.mobile_crew_list_crew_screen_couldn_t_read_s(device.name),

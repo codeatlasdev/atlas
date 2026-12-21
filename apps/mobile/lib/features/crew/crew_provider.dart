@@ -15,7 +15,6 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
-import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_sync_provider.dart';
@@ -292,9 +291,10 @@ final crewDevicesProvider = FutureProvider.autoDispose<List<MacDevice>>((
 /// Riverpod retries a provider that threw (10 times, 0.2 s to 6.4 s) and reports it as loading meanwhile. A
 /// computer that is off or on another protocol is not a one-off: the connection already retries on its own
 /// backoff and `requireMux` waits for it, so a retry here only keeps the tab on a spinner for about 45 s
-/// before it says why (and a protocol mismatch would never be fixed by one). Say it at once.
+/// before it says why (and a protocol mismatch would never be fixed by one). Say it at once. So is a refusal
+/// ([HostRefusal]: the device lacks a scope, the role is too low): hostd would say the same ten times.
 Duration? noRetryWhenUnavailable(int count, Object error) =>
-    error is DeviceUnavailable
+    error is DeviceUnavailable || error is HostRefusal
     ? null
     : ProviderContainer.defaultRetry(count, error);
 
@@ -315,7 +315,7 @@ bool isUnknownCommand(String? error, String command) =>
 /// Loads crewmates from a device. `isCrewServer: false` when hostd answers [notCrewServerError] (a hostd
 /// without ATLAS_CREW_HOST=1) or does not know `crewmate_list` at all (an Atlas from before the crew). A
 /// computer that is not reachable yet, is offline, speaks another protocol, or
-/// refuses is an `AsyncError` ([DeviceUnavailable] or a [StateError] with the server's text), never an empty
+/// refuses is an `AsyncError` ([DeviceUnavailable] or a [HostRefusal] with the server's code and text), never an empty
 /// crew: a screen shows "Reaching…", "Can't reach" or the error, not "No crew yet".
 final crewProvider = AsyncNotifierProvider.autoDispose
     .family<CrewNotifier, CrewListResult, MacDevice>(
@@ -356,7 +356,7 @@ class CrewNotifier extends AsyncNotifier<CrewListResult> {
           paused: false,
         );
       }
-      throw StateError(error ?? phoneL10n().mobile_app_server_refused);
+      throw HostRefusal.fromReply(resp);
     }
     return parseCrewList(
       (resp['data'] as Map).cast<String, dynamic>(),
@@ -426,9 +426,7 @@ class CrewTasksNotifier extends AsyncNotifier<List<CrewmateTask>> {
         'id': crewmateId,
         'limit': 50,
       });
-      if (resp['ok'] != true) {
-        throw StateError(replyError(resp));
-      }
+      if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
       final data = (resp['data'] as Map).cast<String, dynamic>();
       return [
         for (final t in (data['tasks'] as List<dynamic>?) ?? const [])

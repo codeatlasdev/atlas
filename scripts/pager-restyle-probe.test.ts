@@ -5,6 +5,19 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { chromeArgs } from "./headless-chrome.ts";
+
+// Incident (2026-12-21): every gate run launched Chrome for Testing four times without these flags, and each launch put a
+// macOS keychain password dialog ("Chromium Safe Storage") on the person's screen; "Always Allow" did not stick because the
+// cache holds two Chromium revisions. A Chromium a script starts must never touch the login keychain, whatever it adds.
+test("a script's Chromium never reads the login keychain", () => {
+	const args = chromeArgs("/x/chrome", 9400, "/tmp/d", ["--window-size=1264,774", "about:blank"]);
+	expect(args).toContain("--use-mock-keychain");
+	expect(args).toContain("--password-store=basic");
+	expect(args[0]).toBe("/x/chrome");
+	expect(args).toContain("--user-data-dir=/tmp/d");
+	expect(args.at(-1)).toBe("about:blank");
+});
 
 const script = join(import.meta.dir, "pager-restyle-probe.ts");
 const cache = join(process.env.HOME ?? "", "Library/Caches/ms-playwright");

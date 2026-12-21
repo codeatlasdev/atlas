@@ -2286,7 +2286,7 @@ impl From<Failure> for String {
 /// | `device.forbidden` | `scope` (`read`, `act`, `approve`, `term_read`, `term_write`) | `forbidden: <scope>`: a paired device (a phone, or an Atlas Desktop paired over iroh) asked for something its scopes do not include |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
-/// | `crew.member.forbidden` | `role` (the caller's), `ability` (`see`, `task`, `answer`, `mode`, `rails`, `policy`, `budgets`, `secrets`, `bypass`, `settings`, `crew`, `members`, `computer`), `needs` (the least role that may) | `only the owner can <what>: your role on this crew is <role>` (or `to <what> you need the <needs> role: ...`): a member's device used a command above its role (`member_list.roles` is the table) |
+/// | `crew.member.forbidden` | `role` (the caller's), `ability` (`see`, `task`, `answer`, `mode`, `rails`, `policy`, `budgets`, `secrets`, `bypass`, `settings`, `crew`, `members`, `computer`), `needs` (the least role that may) | `only the owner can <what>: your role on this crew is <role>` (or `to <what> you need the <needs> role: ...`): a member's device used a command above its role (`member_list.roles` is the table); on a paired phone this is checked before the phone's own allow-list, so a member's phone is told its role even for a call no phone may make |
 /// | `crew.member.unknown` | `member` | the device belongs to a member this crew no longer has: assign it again |
 /// | `crew.member.not_found` | `id` | no member with this id |
 /// | `crew.member.owner_fixed` | `what` (`role`, `membership`) | a crew has one owner: their role cannot change and they cannot be removed |
@@ -2718,6 +2718,19 @@ mod tests {
             crate::crew::members::forbidden(
                 crate::crew::members::Role::Viewer,
                 crate::crew::members::Ability::Task,
+            ),
+            // What a member's phone hears for a policy, a secret or a member call (it used to be "not available on mobile").
+            crate::crew::members::forbidden(
+                crate::crew::members::Role::Operator,
+                crate::crew::members::Ability::Secrets,
+            ),
+            crate::crew::members::forbidden(
+                crate::crew::members::Role::Operator,
+                crate::crew::members::Ability::Policy,
+            ),
+            crate::crew::members::forbidden(
+                crate::crew::members::Role::Operator,
+                crate::crew::members::Ability::Members,
             ),
             crate::crew::members::unknown("m-1a2b3c4d"),
             crate::crew::members::not_found("m-1a2b3c4d"),

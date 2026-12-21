@@ -593,6 +593,33 @@
 		},
 		{
 			"args": {
+				"ability": "secrets",
+				"needs": "owner",
+				"role": "operator"
+			},
+			"code": "crew.member.forbidden",
+			"message": "only the owner can manage secrets: your role on this crew is operator"
+		},
+		{
+			"args": {
+				"ability": "policy",
+				"needs": "owner",
+				"role": "operator"
+			},
+			"code": "crew.member.forbidden",
+			"message": "only the owner can change the rules a crewmate works under: your role on this crew is operator"
+		},
+		{
+			"args": {
+				"ability": "members",
+				"needs": "owner",
+				"role": "operator"
+			},
+			"code": "crew.member.forbidden",
+			"message": "only the owner can manage members and their devices: your role on this crew is operator"
+		},
+		{
+			"args": {
 				"member": "m-1a2b3c4d"
 			},
 			"code": "crew.member.unknown",

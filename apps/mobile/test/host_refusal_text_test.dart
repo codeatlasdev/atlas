@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
+import 'package:atlas_mobile/features/crew/people/role_text.dart';
 
 import 'support/demo_harness.dart';
 
@@ -194,6 +195,73 @@ void main() {
       for (var i = 0; i < 20; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }
+    }
+
+    // A member's phone is refused policy, secret and member calls by its role on any device (#1395), where it used to hear
+    // "not available on mobile": the reply is the coded refusal, and the card names the role, what it lacks and who can grant it.
+    for (final (ability, en, pt) in [
+      (
+        'policy',
+        'Your role on this crew is operator. To change the rules a crewmate works under you need the owner role. '
+            'Ask the owner of the crew server.',
+        'Seu papel neste crew é operador. Para alterar as regras sob as quais um crewmate trabalha você precisa do papel dono. '
+            'Peça ao dono do crew server.',
+      ),
+      ('secrets', null, null),
+      ('members', null, null),
+    ]) {
+      testWidgets(
+        'an operator refused "$ability" is told the role, not "not available on mobile"',
+        (t) async {
+          await t.binding.setSurfaceSize(const Size(393, 10000));
+          addTearDown(() => t.binding.setSurfaceSize(null));
+          final reply = _wire('crew.member.forbidden', {
+            'role': 'operator',
+            'ability': ability,
+          });
+          for (final locale in [const Locale('en'), const Locale('pt', 'BR')]) {
+            await t.pumpWidget(
+              ProviderScope(
+                overrides: [
+                  macStorageProvider.overrideWithValue(DemoStorage([mac])),
+                  transportFactoryProvider.overrideWithValue(
+                    (d, _) async => _Refuses(reply),
+                  ),
+                ],
+                child: MaterialApp(
+                  key: ValueKey(locale),
+                  theme: atlasTheme(),
+                  locale: locale,
+                  localizationsDelegates: atlasLocalizationsDelegates,
+                  supportedLocales: AppLocalizations.supportedLocales,
+                  home: const CrewScreen(),
+                ),
+              ),
+            );
+            for (var i = 0; i < 20; i++) {
+              await t.pump(const Duration(milliseconds: 50));
+            }
+            final l = lookupAppLocalizations(locale);
+            final said = hostRefusalText(l, _refusal(reply), where: 'Mac');
+            expect(
+              find.text(said),
+              findsOneWidget,
+              reason: '$ability ${locale.languageCode}',
+            );
+            expect(said, contains(roleWord(l, 'operator')));
+            expect(said, contains(roleWord(l, 'owner')));
+            expect(said, contains(abilityPhrase(l, ability)!));
+            expect(said, isNot(contains('mobile')));
+            expect(said, isNot(contains('crew.member')));
+            if (en != null && pt != null && locale.languageCode == 'en') {
+              expect(said, en);
+            }
+            if (en != null && pt != null && locale.languageCode == 'pt') {
+              expect(said, pt);
+            }
+          }
+        },
+      );
     }
 
     for (final (name, locale, scale) in [

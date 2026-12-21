@@ -777,7 +777,7 @@ async fn start_path_telegram() {
         format!("Not queued: crewmate {archived} is archived")
     );
     assert!(
-        sent[1].starts_with("Task ") && sent[1].ends_with(" queued."),
+        sent[1].starts_with("Held has it. Task ") && sent[1].ends_with(" queued."),
         "{sent:?}"
     );
     assert!(tasks_of(&client, &archived).await.is_empty());

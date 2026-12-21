@@ -25,6 +25,7 @@ import 'package:atlas_mobile/core/ui/protocol_banner.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_groups.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/features/crew/first_mate_sheet.dart';
 import 'package:atlas_mobile/features/crew/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
 import 'package:atlas_mobile/features/crew/list/crew_deck.dart';
@@ -86,6 +87,11 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
         serverName: p.name,
         onSet: (v) => setCrewPaused(ref, p.device, v),
       ),
+    IconButton(
+      tooltip: context.l10n.mobile_crew_first_mate_new_task,
+      icon: const Icon(Icons.edit_square),
+      onPressed: () => showFirstMateSheet(context, p.device),
+    ),
     _CrewOpsMenu(device: p.device, serverName: p.name, showServer: showServer),
   ];
 

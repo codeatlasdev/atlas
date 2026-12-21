@@ -1656,6 +1656,8 @@ pub(crate) async fn answer(
         }
         // One crewmate's status, and the task an archived crewmate refuses with `crew.crewmate.archived`.
         cmd @ (HostCmd::CrewmatePause { .. }
+        | HostCmd::CrewmateSetFirstMate { .. }
+        | HostCmd::CrewSend { .. }
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
@@ -2155,6 +2157,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateVoicePut { .. }
         | HostCmd::CrewmateTranscribe { .. }
         | HostCmd::CrewmatePause { .. }
+        | HostCmd::CrewmateSetFirstMate { .. }
+        | HostCmd::CrewSend { .. }
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }

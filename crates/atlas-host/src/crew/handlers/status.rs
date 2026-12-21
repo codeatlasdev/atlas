@@ -58,6 +58,12 @@ pub(crate) fn change(hub: &Hub, id: &str, change: Change, origin: &str) -> Resul
     store
         .set_crewmate_status(id, to)
         .map_err(|e| format!("set_crewmate_status: {e}"))?;
+    // An archived crewmate is nobody's first mate any more; the bot says so on the next message that names no crewmate.
+    if to == Status::Archived
+        && let Ok(c) = store.load_crewmate(id)
+    {
+        store.clear_first_mate_of(id, Some(&c.name));
+    }
     if to != Status::Active {
         cancel_running(hub, id);
     } else if before != Status::Active {

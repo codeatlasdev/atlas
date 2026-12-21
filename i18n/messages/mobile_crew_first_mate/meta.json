@@ -1,0 +1,15 @@
+{
+	"mobile_crew_first_mate_ask": "Shown by the new task sheet when the server has several crewmates and none is the first mate; a button per crewmate follows",
+	"mobile_crew_first_mate_ask_archived": "Shown by the new task sheet when the first mate was archived; {name} is the archived first mate",
+	"mobile_crew_first_mate_badge": "Small badge next to the name of the crewmate that takes what names no crewmate",
+	"mobile_crew_first_mate_failed": "Shown by the new task sheet when the server refused the task; {reason} is the server's text",
+	"mobile_crew_first_mate_has_it": "What the new task sheet says after the task was queued; {name} is the crewmate that took it",
+	"mobile_crew_first_mate_hint": "Placeholder of the text box of the new task sheet",
+	"mobile_crew_first_mate_made": "What the new task sheet says after the crewmate was made the first mate; {name} is the crewmate",
+	"mobile_crew_first_mate_make": "Button offered by the new task sheet after the first pick; {name} is the crewmate",
+	"mobile_crew_first_mate_new_task": "Tooltip of the Crew tab's button, and title of the sheet, that send a task to whoever takes what names no crewmate",
+	"mobile_crew_first_mate_nobody": "Shown by the new task sheet when the crew server has no crewmate",
+	"mobile_crew_first_mate_send": "Button of the new task sheet",
+	"mobile_crew_first_mate_send_to": "Button under the question of the new task sheet; {name} is the crewmate",
+	"mobile_crew_first_mate_set_failed": "Shown by the new task sheet when the server refused to make a crewmate the first mate (a role that may not choose)"
+}

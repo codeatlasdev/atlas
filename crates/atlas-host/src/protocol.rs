@@ -114,6 +114,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crewmate_status");
         // Crew groups (#804): `group_*`, `crewmate_set_group`, the `group_changed` event, `group` on a listed crewmate.
         v.push("crew_groups");
+        // The first mate (#1259): `crewmate_set_first_mate`, `crew_send`, `first_mate: true` on a listed crewmate and the
+        // `crew.first_mate.*` codes.
+        v.push("first_mate");
         // `group_pause` and `group_resume`, and `status` on a listed group (#685).
         v.push("group_status");
         // Slots and memory caps per group and per crewmate (#807): `max_agents` and `agent_memory_max` on a group,
@@ -989,6 +992,36 @@ pub enum HostCmd {
         id: String,
         #[serde(default)]
         group: Option<String>,
+    },
+    /// Make `id` the first mate (cap `first_mate`, #1259): the crewmate that takes what names no crewmate (Telegram plain text
+    /// and photos, `crew_send`), one per crew group and one for the crewmates in no group. With `id` absent or `null` the
+    /// mark comes off `group` (absent: the crewmates in no group). Owner clients only. Replies `{first_mate, group}`; a
+    /// `crewmate_updated` push names the crewmate that lost the mark and the one that got it.
+    CrewmateSetFirstMate {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+    },
+    /// A task for whoever takes what names no crewmate (cap `first_mate`, #1259): the first mate of `group` (absent: of the
+    /// server, the crewmates in no group), or the only crewmate there is. Several crewmates and no first mate: refused with
+    /// `crew.first_mate.ask` and the `choices`, nothing queued. Replies `{task, crewmate: {id, name}, first_mate}`. The other
+    /// arguments are `crewmate_task`'s.
+    CrewSend {
+        prompt: String,
+        source: String,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        tz: Option<String>,
+        #[serde(default)]
+        attachments: Vec<crate::crew::attachments::Sent>,
+        #[serde(default)]
+        ui: bool,
+        #[serde(default)]
+        dictated: bool,
+        #[serde(default)]
+        command_id: Option<String>,
     },
     /// A new team in a group (cap `crew_org`, #698): `name` is 1 to 40 characters, unique in the group without regard to
     /// case; at most 20 teams per group. Replies with the team `{id, group, name, mission?, created_at, members, policy}`.
@@ -2168,6 +2201,8 @@ impl From<Failure> for String {
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
 /// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
+/// | `crew.first_mate.ask` | `choices` (`[{id, name}]`), `group`, `archived?` (the name of a first mate archived since the owner was told) | `crew_send` with no first mate set and more than one crewmate to choose from: name one, or make one the first mate; nothing was queued |
+/// | `crew.first_mate.nobody` | `group` | `crew_send` found no crewmate to take it |
 /// | `crew.memory.busy` | `id` | a task of the crewmate is running, so its memory is not moved now (`crewmate_memory_archive`) |
 /// | `crew.memory.small` | `id`, `target` (bytes) | the memory is within the target already: nothing to move |
 /// | `crew.github_app.exists` | none | an app is already set up |

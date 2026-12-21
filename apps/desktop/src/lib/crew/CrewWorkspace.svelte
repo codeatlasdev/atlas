@@ -37,6 +37,7 @@
 		Pencil,
 		Plug,
 		Plus,
+		SquarePen,
 		Settings,
 		Sparkles,
 		UserRound,
@@ -64,6 +65,12 @@
 		});
 	});
 
+	let newTaskOpen = $state(false);
+	// Loaded when first opened, and kept so closing animates.
+	let newTaskSeen = $state(false);
+	$effect(() => {
+		if (newTaskOpen) newTaskSeen = true;
+	});
 	let catalogOpen = $state(false);
 	let catalogDetail = $state<string | null>(null);
 	// Once opened it stays mounted, so closing animates; before that its code and messages are not loaded.
@@ -133,6 +140,14 @@
 				run: () => void recruit.start(),
 			},
 		];
+		// With nobody chosen the task goes to the first mate, and the dialog says so.
+		if (crew.activeCrewmates.length > 0)
+			cmds.push({
+				id: "new-task",
+				name: m.crew_first_mate_new_task_title(),
+				icon: SquarePen,
+				run: () => (newTaskOpen = true),
+			});
 		if (reachable)
 			cmds.push({
 				id: "new-group",
@@ -292,6 +307,12 @@
 		<Lazy
 			load={() => import("#lib/crew/onboarding/CrewOnboarding.svelte")}
 			props={{ ondone: () => (crewOnboarding.open = false) }}
+		/>
+	{/if}
+	{#if newTaskSeen}
+		<Lazy
+			load={() => import("#lib/crew/NewTaskDialog.svelte")}
+			props={{ open: newTaskOpen, onclose: () => (newTaskOpen = false) }}
 		/>
 	{/if}
 	<CrewPalette

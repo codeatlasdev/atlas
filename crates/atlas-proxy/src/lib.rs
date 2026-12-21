@@ -24,6 +24,7 @@ use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 
 mod access;
 mod facts;
@@ -94,9 +95,10 @@ pub struct Settings {
     /// Return once no live route has existed for this long (counted from the start, so the runner that launched
     /// the proxy has time to publish): a proxy nobody uses never lingers. `None`: serve until the process ends.
     pub idle: Option<std::time::Duration>,
-    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502, and
-    /// then, once its request is sent, for the service's answer to begin before it gets a 504 (#1284). The wait for
-    /// the answer is for its head only: a body that streams, a WebSocket or an event stream is never cut.
+    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502, and,
+    /// once the service has what the client sent, for its answer to begin before it gets a 504, both together at most
+    /// `hold` plus one connect (#1284). Only the answer's head is bounded: a body that streams, a WebSocket or an
+    /// event stream is never cut.
     pub hold: std::time::Duration,
     /// Starts `autostart: on_request` services (`atlas proxy` asks the run's control socket). `None`: such a request
     /// is answered like any service that is not running.
@@ -142,9 +144,9 @@ const CONNECT_FIRST: std::time::Duration = std::time::Duration::from_millis(250)
 /// How long each later connect waits, at most (and never past what is left of the hold). A service that has bound its
 /// port and does not listen yet (python's `http.server` looks the host name up in between, which took over 30 s on a
 /// CI runner) leaves the SYN unanswered on macOS, and a connect with no limit then waits for the OS's own give-up
-/// (~75 s), past the hold: that held a request for over 60 s (#1284). A cut connect is retried with a fresh SYN, which
-/// is answered the moment the service listens. Above the ~2 s a refusal takes on Windows, so that one is still seen as
-/// a refusal.
+/// (7.8 s measured on macOS 27, where `net.inet.tcp.keepinit` says 75 s), which can end past the hold (#1284). A cut
+/// connect is retried with a fresh SYN, which is answered the moment the service listens. Above the ~2 s a refusal
+/// takes on Windows, so that one is still seen as a refusal.
 const CONNECT_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
 /// Log lines a failure explains itself with.
 const LAST_LINES: usize = 20;
@@ -557,6 +559,7 @@ async fn forward(
     };
     let upgrade = is_upgrade(req.headers());
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
+    let arrived = Instant::now();
     let stream = match connect_held(route, ctx).await {
         Ok(s) => s,
         Err(e) => return unreachable(route, &e.to_string()),
@@ -611,23 +614,20 @@ async fn forward(
     );
     set(&mut parts.headers, HOPS, &(hops + 1).to_string());
 
-    // The service has `hold` to begin its answer, counted from the moment the whole request is sent (a slow upload
-    // is the client's time, not the service's). Only the head is bounded: what follows (a stream, an upgrade) is not.
-    let (sent, request_sent) = tokio::sync::oneshot::channel();
-    let body = SentSignal::new(body, sent);
-    let answer = sender.send_request(Request::from_parts(parts, body));
-    let waiting = async {
-        if request_sent.await.is_err() {
-            return std::future::pending().await;
-        }
-        tokio::time::sleep(ctx.hold).await;
-    };
+    // The service has `hold` to begin its answer once it has what the client sent, and no longer than `hold` plus one
+    // connect from the request's arrival, a start included. Time spent waiting for the client's upload is not counted.
+    // Only the head is bounded: what follows (a stream, an upgrade) is not.
+    let allowance = ctx
+        .hold
+        .min((ctx.hold + CONNECT_RETRY).saturating_sub(arrived.elapsed()));
+    let (turn, service_turn) = watch::channel(Some(tokio::time::Instant::now()));
+    let body = Watched { body, turn };
     let mut resp = tokio::select! {
-        r = answer => match r {
+        r = sender.send_request(Request::from_parts(parts, body)) => match r {
             Ok(r) => r,
             Err(e) => return unreachable(route, &e.to_string()),
         },
-        () = waiting => return no_answer(route, ctx.hold),
+        () = silent_for(service_turn, allowance) => return no_answer(route, allowance),
     };
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS
         && let Some(client_upgrade) = client_upgrade
@@ -766,14 +766,14 @@ fn unreachable(route: &Route, cause: &str) -> Response<Body> {
     )
 }
 
-/// The 504 for a service that took the request and sent no answer within `hold` (#1284): hung, or compiling for longer.
-fn no_answer(route: &Route, hold: std::time::Duration) -> Response<Body> {
+/// The 504 for a service that took the request and sent no answer within `waited` (#1284): hung, or busy for longer.
+fn no_answer(route: &Route, waited: std::time::Duration) -> Response<Body> {
     not_answering(
         route,
         StatusCode::GATEWAY_TIMEOUT,
         "gateway_timeout",
         format!(
-            "{} took the request on port {} and sent no answer within {hold:?}",
+            "{} took the request on port {} and sent no answer within {waited:.0?}",
             route.service, route.port
         ),
     )
@@ -801,61 +801,56 @@ fn not_answering(route: &Route, status: StatusCode, code: &str, message: String)
     )
 }
 
-/// A request body that tells, through `sent`, when its last frame has gone out (or at once when it has none).
-struct SentSignal<B> {
-    inner: B,
-    sent: Option<tokio::sync::oneshot::Sender<()>>,
+/// A request body that says whose turn it is: `None` while the proxy waits for the client to send more, else when the
+/// service was last handed something to take or to answer.
+struct Watched {
+    body: Incoming,
+    turn: watch::Sender<Option<tokio::time::Instant>>,
 }
 
-impl<B: hyper::body::Body> SentSignal<B> {
-    fn new(inner: B, sent: tokio::sync::oneshot::Sender<()>) -> Self {
-        let mut this = SentSignal {
-            inner,
-            sent: Some(sent),
-        };
-        this.signal_if_done();
-        this
-    }
-
-    fn signal_if_done(&mut self) {
-        if self.inner.is_end_stream()
-            && let Some(sent) = self.sent.take()
-        {
-            let _ = sent.send(());
-        }
-    }
-}
-
-impl<B: hyper::body::Body + Unpin> hyper::body::Body for SentSignal<B> {
-    type Data = B::Data;
-    type Error = B::Error;
+impl hyper::body::Body for Watched {
+    type Data = Bytes;
+    type Error = hyper::Error;
 
     fn poll_frame(
         mut self: Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
-        let polled = Pin::new(&mut self.inner).poll_frame(cx);
-        match &polled {
-            std::task::Poll::Ready(Some(Err(_))) => {}
-            std::task::Poll::Ready(None) => self.signal_ended(),
-            _ => self.signal_if_done(),
-        }
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, hyper::Error>>> {
+        let polled = Pin::new(&mut self.body).poll_frame(cx);
+        self.turn
+            .send_replace((!polled.is_pending()).then(tokio::time::Instant::now));
         polled
     }
 
     fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
+        self.body.is_end_stream()
     }
 
     fn size_hint(&self) -> hyper::body::SizeHint {
-        self.inner.size_hint()
+        self.body.size_hint()
     }
 }
 
-impl<B> SentSignal<B> {
-    fn signal_ended(&mut self) {
-        if let Some(sent) = self.sent.take() {
-            let _ = sent.send(());
+/// Returns once it has been the service's turn for `allowance`: it neither took more of the request nor answered.
+async fn silent_for(
+    mut turn: watch::Receiver<Option<tokio::time::Instant>>,
+    allowance: std::time::Duration,
+) {
+    loop {
+        let since = *turn.borrow_and_update();
+        let deadline = async {
+            match since {
+                Some(since) => tokio::time::sleep_until(since + allowance).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = deadline => return,
+            changed = turn.changed() => if changed.is_err() {
+                // The body is done with: from here on it is the service's turn.
+                let since = turn.borrow().unwrap_or_else(tokio::time::Instant::now);
+                return tokio::time::sleep_until(since + allowance).await;
+            }
         }
     }
 }

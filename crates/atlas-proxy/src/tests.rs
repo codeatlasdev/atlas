@@ -1660,3 +1660,53 @@ async fn a_run_that_never_answers_the_start_ask_cannot_hold_a_request_past_the_h
     );
     assert!(took < Duration::from_secs(3), "{took:?}");
 }
+
+// A service that stops reading the upload is as hung as one that never answers.
+#[tokio::test]
+async fn an_upstream_that_stops_reading_an_upload_gets_a_504() {
+    let port = scripted(|mut s| async move {
+        let _ = read_head(&mut s).await;
+        std::future::pending::<()>().await;
+    })
+    .await;
+    let p = holding(port, Duration::from_millis(500)).await;
+    let (mut read, mut write) = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap()
+        .into_split();
+    // Far more than the socket buffers on the way hold.
+    tokio::spawn(async move {
+        let _ = write
+            .write_all(b"POST /up HTTP/1.1\r\nHost: api.shop.localhost\r\nContent-Length: 67108864\r\n\r\n")
+            .await;
+        let _ = write.write_all(&vec![0u8; 64 << 20]).await;
+    });
+    let mut status = [0u8; 12];
+    tokio::time::timeout(Duration::from_secs(5), read.read_exact(&mut status))
+        .await
+        .expect("no answer within 5s")
+        .unwrap();
+    assert_eq!(&status, b"HTTP/1.1 504");
+}
+
+// The bound counts from the request's arrival: a slow start followed by silence is not two holds.
+#[tokio::test]
+async fn a_service_that_starts_late_and_never_answers_is_bounded_from_the_requests_arrival() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "starting", None);
+    let service = Reserved::new();
+    let port = service.port;
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(5500)).await;
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        let mut held = Vec::new();
+        loop {
+            held.push(l.accept().await.unwrap());
+        }
+    });
+    let p = proxy_into(root.path(), port, Duration::from_secs(6)).await;
+    let ((status, _, body), _) = answered_within(&p, Duration::from_millis(9900)).await;
+    assert_eq!(status, 504, "{body}");
+}

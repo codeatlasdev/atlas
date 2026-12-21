@@ -246,11 +246,13 @@ fn proxy_report(home: &Path, root: &Path, status: &Value, service_port: u16) -> 
     );
     if cfg!(target_os = "macos") && proxy_pid != 0 {
         let sampled = run_text("sample", &[&proxy_pid.to_string(), "1"]);
-        let lines: Vec<&str> = sampled.lines().collect();
-        section(
-            &format!("sample {proxy_pid} 1"),
-            lines[..lines.len().min(250)].join("\n"),
-        );
+        // Every thread, with Rust's long symbols cut.
+        let lines: Vec<String> = sampled
+            .lines()
+            .take(600)
+            .map(|l| l.chars().take(240).collect())
+            .collect();
+        section(&format!("sample {proxy_pid} 1"), lines.join("\n"));
     }
     out
 }

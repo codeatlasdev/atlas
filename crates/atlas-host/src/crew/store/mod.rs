@@ -352,7 +352,7 @@ impl UsageRecord {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AskOption {
     pub key: String,
     pub title: String,
@@ -360,14 +360,14 @@ pub struct AskOption {
     pub subtitle: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum AskAnswer {
     Key { value: String },
     Text { value: String },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AskRequest {
     pub id: String,
     pub question: String,
@@ -914,6 +914,24 @@ fn hide_resume_state(card: &mut serde_json::Value) {
 }
 
 impl Task {
+    /// Take what the hook routes record on the stored task while the runner holds its own copy: the `ui` mark (it only
+    /// ever turns on), the count of calls hostd refused a read-only task, the captures, the open question, a taint (it only ever turns on) and what the task waits on (the
+    /// routes that hold it write it, `crew::run::Held`; a task that has ended waits on nothing, a cancel ends it while its
+    /// prompt is still held). The runner's next title or step never takes them back.
+    pub(crate) fn adopt_hook_fields(&mut self, stored: &Task) {
+        self.ui |= stored.ui;
+        self.read_only_refused = self.read_only_refused.max(stored.read_only_refused);
+        self.attachments = stored.attachments.clone();
+        self.ask = stored.ask.clone();
+        if self.run.taint.is_none() {
+            self.run.taint = stored.run.taint.clone();
+        }
+        self.run.waiting_on = match self.state {
+            TaskState::Done | TaskState::Failed | TaskState::Cancelled => None,
+            _ => stored.run.waiting_on.clone(),
+        };
+    }
+
     /// The task as every client gets it (events, lists, `crew_sync`, the reply of `crewmate_task`): [`Task`]'s own
     /// serialization is `tasks.jsonl`'s line, which holds what only hostd may read ([`TaskAction::to_client`]).
     pub fn to_client(&self) -> serde_json::Value {
@@ -1542,26 +1560,43 @@ impl CrewStore {
                 if stored.state == TaskState::Cancelled && snapshot.state != TaskState::Cancelled {
                     return Ok(());
                 }
-                snapshot.ui |= stored.ui;
-                // The calls hostd refused a read-only task are counted on the stored task, while the runner holds its copy.
-                snapshot.read_only_refused =
-                    snapshot.read_only_refused.max(stored.read_only_refused);
-                snapshot.attachments = stored.attachments.clone();
-                snapshot.ask = stored.ask.clone();
-                // A taint only ever turns on, and a hook route sets it while the runner holds its own copy (`crew::capability`).
-                if snapshot.run.taint.is_none() {
-                    snapshot.run.taint = stored.run.taint.clone();
-                }
-                // What it waits on is recorded by the routes that hold it (`crew::run::Held`); a task that has
-                // ended waits on nothing (a cancel ends it while its prompt is still held).
-                snapshot.run.waiting_on = match snapshot.state {
-                    TaskState::Done | TaskState::Failed | TaskState::Cancelled => None,
-                    _ => stored.run.waiting_on.clone(),
-                };
+                snapshot.adopt_hook_fields(stored);
             }
             log.push_task(path, &snapshot, self.compact_min)
         })
         .expect("a log is created on write")
+    }
+
+    /// `task` (the runner's copy of a running task) with what the hook routes recorded on the stored one, when that
+    /// differs from the copy: what a push must carry so a client never reads the copy's gaps as changes (`waiting_on`
+    /// missing is `phase running`, `ask` missing is a question gone). `None` when the copy already says it all.
+    pub(crate) fn with_hook_fields(&self, crewmate_id: &str, task: &Task) -> Option<Task> {
+        self.with_log(crewmate_id, false, |_, log| {
+            let stored = log.get(&task.id)?;
+            // Compared first: nearly every push is of a copy that already says it all, and cloning a task with its steps
+            // for each of them is what this must not cost.
+            let ended = matches!(
+                task.state,
+                TaskState::Done | TaskState::Failed | TaskState::Cancelled
+            );
+            let same = (task.ui || !stored.ui)
+                && task.attachments == stored.attachments
+                && task.ask == stored.ask
+                && (task.run.taint.is_some() || stored.run.taint.is_none())
+                && task.run.waiting_on
+                    == if ended {
+                        None
+                    } else {
+                        stored.run.waiting_on.clone()
+                    };
+            if same {
+                return None;
+            }
+            let mut merged = task.clone();
+            merged.adopt_hook_fields(stored);
+            Some(merged)
+        })
+        .flatten()
     }
 
     /// Record one more step of a task that already has a record: a line of the step alone, not the

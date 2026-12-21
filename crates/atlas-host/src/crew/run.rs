@@ -20,10 +20,23 @@ impl<'a> Held<'a> {
     /// that waits for a task it delegated keeps saying so (`crew::delegation`): that wait is hostd's own record of a
     /// task that exists, not the agent process's, and the runner reads it when the turn ends.
     pub(crate) fn new(hub: &'a Hub, crewmate_id: &str, task_id: &str, wait: WaitingOn) -> Self {
+        Self::with(hub, crewmate_id, task_id, wait, |_| {})
+    }
+
+    /// [`new`](Self::new) that also changes the task in the same update (what the wait is about, such as the open
+    /// question): a client that sees the wait sees that too.
+    pub(crate) fn with(
+        hub: &'a Hub,
+        crewmate_id: &str,
+        task_id: &str,
+        wait: WaitingOn,
+        with: impl FnOnce(&mut super::store::Task),
+    ) -> Self {
         write(hub, crewmate_id, task_id, |t| {
             if !matches!(&t.run.waiting_on, Some(w) if w.kind == WaitKind::Child) {
                 t.run.waiting_on = Some(wait.clone());
             }
+            with(t);
         });
         Self {
             hub,

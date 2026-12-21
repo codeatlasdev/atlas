@@ -726,7 +726,7 @@ void main() {
       await openTab(t, pc);
       expect(find.text('Say hi to the user'), findsOneWidget);
       expect(find.byType(AgentLogo), findsWidgets);
-      expect(find.textContaining('done'), findsWidgets);
+      expect(find.textContaining('Done'), findsWidgets);
       expect(find.text('New agent'), findsOneWidget);
       await _unmount(t);
     });

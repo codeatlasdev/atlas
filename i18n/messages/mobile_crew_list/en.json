@@ -37,7 +37,7 @@
 	"mobile_crew_list_crew_screen_pair_crew_server": "Pair a crew server",
 	"mobile_crew_list_crew_screen_recruit_first_crewmate_name": "Recruit your first crewmate: a name, a role and the agent it runs.",
 	"mobile_crew_list_crew_screen_set_up_crew": "Set up your crew",
-	"mobile_crew_list_crewmate_row_waiting_approval": "waiting for your approval",
+	"mobile_crew_list_crewmate_row_working": "Working…",
 	"mobile_crew_list_needs_you_card_needs": "{name} needs you",
 	"mobile_crew_list_pause_card_couldn_t_pause": "Couldn't pause {server}: {error}",
 	"mobile_crew_list_pause_card_couldn_t_resume": "Couldn't resume {server}: {error}",

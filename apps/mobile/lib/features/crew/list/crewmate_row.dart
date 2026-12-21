@@ -42,9 +42,12 @@ class CrewmateRow extends StatelessWidget {
       DateTime.now(),
     );
     final (preview, previewColor) = switch (state) {
-      CrewState.working => ('working…', c.accent),
+      CrewState.working => (
+        context.l10n.mobile_crew_list_crewmate_row_working,
+        c.accent,
+      ),
       CrewState.needsYou when crewmate.pendingApproval != null => (
-        context.l10n.mobile_crew_list_crewmate_row_waiting_approval,
+        context.l10n.mobile_inbox_attention_cards_waiting_approval,
         c.warning,
       ),
       CrewState.needsYou => (context.l10n.mobile_crew_run_needs_you, c.warning),

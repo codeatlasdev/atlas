@@ -375,7 +375,7 @@ void main() {
         'tap': find.text('Tap to type'),
         'strip': find.descendant(
           of: terminal,
-          matching: find.text('needs you'),
+          matching: find.text('Needs you'),
         ),
       });
       await t.tap(find.byIcon(Icons.terminal));

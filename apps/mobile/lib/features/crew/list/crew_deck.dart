@@ -224,6 +224,7 @@ class StateDot extends StatelessWidget {
     final color = state.color(AtlasColors.of(context));
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         StatusDot(color: color, pulse: state.pulses, size: 6),
         Flexible(

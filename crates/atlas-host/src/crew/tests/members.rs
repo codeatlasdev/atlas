@@ -1296,3 +1296,76 @@ async fn a_removed_member_s_desktop_over_iroh_is_disconnected_within_two_seconds
     assert!(started.elapsed() < Duration::from_secs(2));
     assert!(live.client.call("crewmate_list", json!({})).await.is_err());
 }
+
+// A call a member's role refuses is refused by the role, naming it, on the member's paired phone too: the phone allow-list
+// (`not available on mobile`) comes after the role, so a teammate is told what they lack, not that a phone cannot do it. The
+// owner's phone keeps the phone wording, because for the owner the phone is the only reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_members_phone_is_refused_by_its_role_before_the_phone_allow_list() {
+    use crate::mobile::tests::{Phone, pair_start};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+
+    // (call, args, the ability of the role table that refuses it)
+    let calls = [
+        ("crew_policy_set", json!({"scope": "crew", "rules": []}), "policy"),
+        (
+            "crewmate_secret_set",
+            json!({"id": "x", "key": "K", "value": "v"}),
+            "secrets",
+        ),
+        ("member_set", json!({"id": "owner", "name": "Z"}), "members"),
+    ];
+    for role in ["operator", "viewer"] {
+        let info = pair_start(&client).await;
+        let mut phone = Phone::dial(&info).await;
+        phone
+            .call("pair", json!({"code": info["code"], "name": role}))
+            .await
+            .unwrap();
+        let devices = client.call("mobile_devices", json!({})).await.unwrap();
+        let node = devices["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == role)
+            .unwrap()["node_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let id = client
+            .call("member_add", json!({"name": role, "role": role}))
+            .await
+            .unwrap()["member"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        client
+            .call("member_assign", json!({"id": id, "node_id": node}))
+            .await
+            .unwrap();
+        for (cmd, args, ability) in &calls {
+            let r = phone.call(cmd, args.clone()).await.unwrap();
+            assert_eq!(r["ok"], false, "{role} {cmd}: {r}");
+            assert_eq!(r["code"], members::FORBIDDEN, "{role} {cmd}: {r}");
+            assert_eq!(r["args"]["role"], role, "{role} {cmd}: {r}");
+            assert_eq!(r["args"]["ability"], *ability, "{role} {cmd}: {r}");
+            assert_eq!(r["args"]["needs"], "owner", "{role} {cmd}: {r}");
+        }
+    }
+
+    // The owner's own phone: nothing in the role table refuses it, so the phone is the reason and the wording stays.
+    let info = pair_start(&client).await;
+    let mut owner_phone = Phone::dial(&info).await;
+    owner_phone
+        .call("pair", json!({"code": info["code"], "name": "owner phone"}))
+        .await
+        .unwrap();
+    for (cmd, args, _) in &calls {
+        let r = owner_phone.call(cmd, args.clone()).await.unwrap();
+        assert_eq!(r["error"], "not available on mobile", "{cmd}: {r}");
+        assert!(r.get("code").is_none_or(|c| c.is_null()), "{cmd}: {r}");
+    }
+    stop_daemon(client, &dir).await;
+}

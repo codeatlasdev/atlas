@@ -1309,7 +1309,11 @@ async fn a_members_phone_is_refused_by_its_role_before_the_phone_allow_list() {
 
     // (call, args, the ability of the role table that refuses it)
     let calls = [
-        ("crew_policy_set", json!({"scope": "crew", "rules": []}), "policy"),
+        (
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": []}),
+            "policy",
+        ),
         (
             "crewmate_secret_set",
             json!({"id": "x", "key": "K", "value": "v"}),

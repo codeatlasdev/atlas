@@ -25,6 +25,15 @@ if (a[0] === "api") {
   if (path.includes("/compare/main...")) out(String(w.behind));
   if (path.includes("/git/ref/heads/fix/click")) out(w.tip);
   if (path.includes("/actions/workflows/ci.yml/runs")) out(w.runs);
+  // Paginated endpoints: --paginate returns every page, without it only the first (so a missing flag loses checks).
+  const pages = (list) => out((a.includes("--paginate") ? list.flat() : list[0] ?? []).map((x) => JSON.stringify(x)).join("\\n"));
+  if (/\\/commits\\/[0-9a-f]+\\/check-runs/.test(path)) pages(w.checkPages);
+  if (/\\/commits\\/[0-9a-f]+\\/status/.test(path)) pages(w.statusPages);
+  if (/\\/actions\\/runs\\?head_sha=/.test(path)) pages(w.workflowRunPages);
+  if (/\\/rules\\/branches\\/main$/.test(path)) {
+    if (w.rulesFail) { console.error("Not Found (HTTP 404)"); process.exit(1); }
+    out(w.required.map((c) => JSON.stringify(c)).join("\\n"));
+  }
   if (path.endsWith("/jobs")) out(w.jobs.map((j) => JSON.stringify({ id: j.id, name: j.name, conclusion: j.conclusion })).join("\\n"));
   const m = path.match(/check-runs\\/(\\d+)\\/annotations/);
   if (m) out(w.jobs.find((j) => String(j.id) === m[1]).failures);
@@ -37,7 +46,8 @@ console.error("unexpected gh " + a.join(" ")); process.exit(1);
 `;
 
 type Job = { id: number; name: string; conclusion: string; failures: string[] };
-type World = { behind?: number; tip?: string; runs?: object[]; maintainer?: boolean; linked?: number[]; title?: string; jobs?: Job[] };
+type Check = { id: number; name: string; status: string; conclusion: string | null; suite: number; url: string };
+type World = { checkPages?: Check[][]; statusPages?: { context: string; state: string; url: string }[][]; workflowRunPages?: { id: number; path: string; suite: number }[][]; required?: string[]; rulesFail?: boolean; behind?: number; tip?: string; runs?: object[]; maintainer?: boolean; linked?: number[]; title?: string; jobs?: Job[] };
 
 function cli(w: World, args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "pr-merge-"));
@@ -57,7 +67,8 @@ function cli(w: World, args: string[]) {
   writeFileSync(join(dir, "gh.mjs"), FAKE_GH);
   writeFileSync(
     join(dir, "world.json"),
-    JSON.stringify({ pr: JSON.stringify(pr), behind: w.behind ?? 0, tip: w.tip ?? SHA, runs: JSON.stringify(runs), maintainer: w.maintainer !== false, jobs: w.jobs ?? [] }),
+    JSON.stringify({ pr: JSON.stringify(pr), behind: w.behind ?? 0, tip: w.tip ?? SHA, runs: JSON.stringify(runs), maintainer: w.maintainer !== false, jobs: w.jobs ?? [],
+      checkPages: w.checkPages ?? [[]], statusPages: w.statusPages ?? [[]], workflowRunPages: w.workflowRunPages ?? [[]], required: w.required ?? [], rulesFail: w.rulesFail === true }),
   );
   const gitconfig = join(dir, "gitconfig");
   writeFileSync(gitconfig, "[user]\n\tname = Matheus\n\temail = matheus@codeatlas.com.br\n");
@@ -137,6 +148,41 @@ test.each<[string, World, RegExp]>([
   expect(r.code).toBe(1);
   expect(r.out.reasons.join("\n")).toMatch(reason);
   expect(r.merged).toBeNull();
+});
+
+// Issue #1024: every check of the head. The fake serves two pages of check runs, a commit status and the ruleset's
+// required contexts; page 2 holds the check that matters, so a call without --paginate sees a green head.
+const suite = (path: string, id: number) => ({ id: 900 + id, path: `.github/workflows/${path}`, suite: id });
+const cr = (id: number, name: string, suiteId: number, status = "completed", conclusion: string | null = "success"): Check => ({ id, name, status, conclusion, suite: suiteId, url: `https://x/job/${id}` });
+const workflows = [[suite("ci.yml", 1)], [suite("pr.yml", 2), suite("crew-e2e.yml", 3)]];
+const green = [[cr(11, "CI", 1), cr(12, "Rust (Linux)", 1)], [cr(13, "Signed-off-by", 2), cr(14, "Conventional title", 2)]];
+const required = ["CI", "Signed-off-by", "Conventional title"];
+
+test("every check of the head is read, across pages, with commit statuses and the ruleset's required contexts", () => {
+  const r = cli({ checkPages: green, workflowRunPages: workflows, required }, ["--dry-run"]);
+  expect(r.err).toBe("");
+  expect(r.out.reasons).toEqual([]);
+  expect(r.code).toBe(0);
+});
+
+test.each<[string, World, RegExp]>([
+  ["a pending pr.yml check on page 2 (#1389)", { checkPages: [green[0], [cr(13, "Signed-off-by", 2, "in_progress", null), green[1][1]]] }, /check Signed-off-by \(pr\.yml\) is in_progress: wait for it to finish/],
+  ["a failed path-filtered workflow", { checkPages: [...green, [cr(21, "Scenarios A to H", 3, "completed", "failure")]] }, /check Scenarios A to H \(crew-e2e\.yml\) concluded failure: fix it and push \(`gh run view --log-failed 903`/],
+  ["a pending commit status", { statusPages: [[{ context: "ci/legacy", state: "pending", url: "https://x/s" }]] }, /check ci\/legacy is in_progress: wait/],
+  ["a failed commit status", { statusPages: [[], [{ context: "ci/legacy", state: "error", url: "https://x/s" }]] }, /check ci\/legacy concluded failure/],
+  ["a required check that has not run", { checkPages: [green[0], [green[1][1]]], required }, /required check Signed-off-by has not run on aaaaaaaa/],
+  ["a ruleset that cannot be read", { rulesFail: true }, /rules\/branches\/main .*failed: Not Found/],
+])("refuses and never calls gh pr merge: %s", (_n, w, reason) => {
+  const r = cli({ workflowRunPages: workflows, checkPages: green, required, ...w }, []);
+  expect(r.code).toBe(1);
+  expect(r.out.reasons.join("\n")).toMatch(reason);
+  expect(r.merged).toBeNull();
+});
+
+test("a check cancelled by a newer run of the same workflow that went green does not block", () => {
+  const w = { workflowRunPages: [[...workflows[0], ...workflows[1], { id: 77, path: ".github/workflows/pr.yml", suite: 5 }]], required };
+  const r = cli({ ...w, checkPages: [[...green[0], cr(10, "Signed-off-by", 5, "completed", "cancelled")], [cr(13, "Signed-off-by", 2), green[1][1]]] }, ["--dry-run"]);
+  expect(r.out.reasons).toEqual([]);
 });
 
 test("bad usage exits 2", () => {

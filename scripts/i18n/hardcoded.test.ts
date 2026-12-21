@@ -55,6 +55,7 @@ describe("Dart scanner (the phone app)", () => {
 		["the word of a ternary inside an interpolation", "Text('${n} ${n == 1 ? 'file' : 'files'}')", 2],
 		["a fallback word inside an interpolation", "X(label: '${m['error'] ?? 'unknown'}')", 1],
 		["a list of words", "final labels = ['Review', 'Answer']; const w = ['Open'];", 3],
+		["the operand of a comparison inside Text", "Text(s.state == 'signed_in' ? l.a : l.b)", 0],
 		["a text search argument is not read", "if (raw.contains('not allowed')) {}", 0],
 		["a SnackBar content", "SnackBar(content: Text('Details copied'))", 1],
 	])("flags %s", (_n, src, count) => {

@@ -558,7 +558,6 @@ class _EngineSignin extends ConsumerWidget {
         : OutlinedButton(
             key: Key('engine-signin-${s.engine}'),
             onPressed: () => openEngineSignin(context, ref, device, s.engine),
-            // i18n-ignore: protocol, path or URL text, not prose
             child: Text(
               s.state == 'signed_in'
                   ? context.l10n.mobile_crew_settings_screen_sign_again

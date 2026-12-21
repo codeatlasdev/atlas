@@ -133,6 +133,9 @@ function argumentLiterals(toks: Tok[], from: number): Tok[] {
 		} else if (k.t === "p" && (k.text === "," || k.text === ";") && skip === 0 && group === 0) {
 			break;
 		} else if (k.t === "str" && skip === 0) {
+			// The operand of a comparison (`s.state == 'signed_in' ? a : b`) is matched, not shown.
+			const op = (a?: Tok, b?: Tok) => a?.t === "p" && b?.t === "p" && ["=", "!"].includes(a.text) === (b.text === "=") && (a.text === "=" || a.text === "!") && b.text === "=";
+			if (op(toks[i - 2], toks[i - 1]) || op(toks[i + 1], toks[i + 2])) continue;
 			out.push(k);
 		}
 	}

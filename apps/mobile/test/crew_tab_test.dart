@@ -38,7 +38,7 @@ void main() {
     expect(find.text('Allow once'), findsOneWidget);
 
     // A working crewmate says so in its row, Telegram's "typing…" style.
-    expect(find.text('working…'), findsOneWidget);
+    expect(find.text('Working…'), findsOneWidget);
 
     // Captain's call comes before the logbook: Deny is above Reviewer's logbook card.
     final denyY = t.getTopLeft(find.text('Deny')).dy;

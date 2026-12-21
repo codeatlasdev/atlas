@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/task_images.dart';
@@ -63,6 +64,17 @@ class NeedsYouCard extends StatelessWidget {
         : context.l10n.mobile_crew_list_needs_you_card_needs(
             entry.crewmate.name,
           );
+    final name = Text(
+      entry.crewmate.name,
+      style: Theme.of(context).textTheme.bodyLarge!
+          .copyWith(fontWeight: FontWeight.w700, color: c.text),
+    );
+    final mode = pa == null
+        ? null
+        : ModeBadge(
+            mode: entry.crewmate.mode,
+            fixed: !entry.crewmate.approvalSupported,
+          );
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -77,7 +89,12 @@ class NeedsYouCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // At the largest text sizes the mode pill goes under the name: beside it the name was left a few
+              // letters wide and broke inside its word ("Nig" / "htly").
               Row(
+                crossAxisAlignment: isLargeText(context)
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
                 children: [
                   Crewmate(
                     seed: entry.crewmate.id,
@@ -86,19 +103,22 @@ class NeedsYouCard extends StatelessWidget {
                     size: 32,
                   ),
                   const SizedBox(width: Space.sm),
-                  Expanded(
-                    child: Text(
-                      entry.crewmate.name,
-                      style: Theme.of(context).textTheme.bodyLarge!
-                          .copyWith(fontWeight: FontWeight.w700, color: c.text),
-                    ),
-                  ),
-                  if (pa != null) ...[
-                    const SizedBox(width: Space.sm),
-                    ModeBadge(
-                      mode: entry.crewmate.mode,
-                      fixed: !entry.crewmate.approvalSupported,
-                    ),
+                  if (isLargeText(context))
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          name,
+                          if (pa != null) ...[
+                            const SizedBox(height: Space.xs),
+                            mode!,
+                          ],
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Expanded(child: name),
+                    if (pa != null) ...[const SizedBox(width: Space.sm), mode!],
                   ],
                 ],
               ),

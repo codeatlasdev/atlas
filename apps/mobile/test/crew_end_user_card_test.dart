@@ -21,6 +21,7 @@ import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
+import 'package:atlas_mobile/features/crew/run/attention_screen.dart';
 import 'package:atlas_mobile/features/crew/run/attention_text.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
@@ -105,6 +106,34 @@ void main() {
       await settle(t);
     },
   );
+
+  // At the largest text size the age used to take the whole row and the crewmate's name collapsed to nothing, so the row
+  // said whom it waits for but not on which crewmate.
+  testWidgets('a Needs you row keeps the crewmate\'s name at the largest text size', (
+    t,
+  ) async {
+    final e = parseAttention(_crew('crew_attention_end_user.json'))!.single;
+    await t.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    t.platformDispatcher.textScaleFactorTestValue = 3.0;
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    await t.pumpWidget(
+      demoWrap(
+        SingleChildScrollView(
+          child: AttentionTile(
+            item: (device: _mac, entry: e, readAt: DateTime.now()),
+            onTap: () {},
+          ),
+        ),
+        const [_mac],
+      ),
+    );
+    await settle(t);
+    expect(find.text(e.crewmateName), findsOneWidget);
+    // The name and the age share a line only when both fit it; the name is never cut to make room.
+    expect(t.getSize(find.text(e.crewmateName)).width, greaterThan(25));
+    expect(t.takeException(), isNull);
+  });
 
   test('Needs you says whom the card waits for instead of what to answer', () {
     final entries = parseAttention(_crew('crew_attention_end_user.json'))!;

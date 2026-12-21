@@ -270,6 +270,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MemberPrefsSet { .. }
         | C::MemberLeave {}
         | C::MemberDeviceRevoke { .. }
+        | C::CrewPresenceSet { .. }
+        | C::CrewPresence {}
         | C::InviteCreate { .. }
         | C::InviteList {}
         | C::InviteRenew { .. }

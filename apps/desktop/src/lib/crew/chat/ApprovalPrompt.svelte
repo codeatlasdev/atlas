@@ -20,6 +20,7 @@
 	} from "#lib/crew/permissionMode.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import { fmtTime, formatApprovalInput, inputOmitted, moreBelow } from "./taskView.ts";
+	import { answeredLine } from "./answeredBy.ts";
 	import { approvalHeadline } from "./approvalHeadline.ts";
 	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
@@ -137,10 +138,10 @@
 
 	const answeredText = $derived(
 		answered?.by
-			? (answered.allow ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({
-					name: answered.by,
-					time: fmtTime(answered.at),
-				})
+			? answeredLine(
+					{ allow: answered.allow, by: answered.by, device: answered.device },
+					fmtTime(answered.at),
+				)
 			: answered
 				? !answered.allow
 					? m.crew_permission_answered_denied({ time: fmtTime(answered.at) })

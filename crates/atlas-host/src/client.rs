@@ -155,6 +155,8 @@ const QUICK: &[&str] = &[
     "crew_pause",
     "crew_policy_get",
     "crew_policy_set",
+    "crew_presence",
+    "crew_presence_set",
     "crew_resources_get",
     "crew_resources_set",
     "crew_resume",

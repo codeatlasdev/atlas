@@ -618,6 +618,8 @@ async fn an_approval_reaches_everyone_who_can_answer_and_the_first_answer_wins()
     assert_eq!(done["decision"], "allow");
     assert_eq!(done["answered_by"]["member"], ana.as_str(), "{done}");
     assert_eq!(done["answered_by"]["name"], "Ana", "{done}");
+    // From where: the tap came from Ana's Telegram chat (#1316).
+    assert_eq!(done["answered_by"]["device"], "telegram", "{done}");
     assert!(
         done["answered_by"]["at"].as_u64().is_some_and(|at| at > 0),
         "{done}"

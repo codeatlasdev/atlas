@@ -4,6 +4,8 @@
 -->
 <script lang="ts">
 	import { Check, X } from "@lucide/svelte";
+	import { answeredLine } from "#lib/crew/chat/answeredBy.ts";
+	import type { Device } from "#lib/crew/chat/authors.ts";
 	import { fmtTime } from "#lib/crew/chat/taskView.ts";
 	import { toolName } from "#lib/crew/stepPhrase.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -14,6 +16,7 @@
 		source,
 		at,
 		by,
+		device,
 	}: {
 		tool: string;
 		/** `allow`, `deny` or `timeout`. */
@@ -24,17 +27,14 @@
 		at: number;
 		/** Who answered, when it was another person (`answered_by` of hostd's event): the line says so instead of "by you". */
 		by?: string;
+		/** From where they answered, when hostd says. */
+		device?: Device;
 	} = $props();
 
 	const what = $derived(tool ? toolName(tool) : m.crew_live_approval_a_call());
 	const allowed = $derived(decision === "allow");
 	const answeredBy = $derived(
-		by && source === "person"
-			? (allowed ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({
-					name: by,
-					time: fmtTime(at),
-				})
-			: "",
+		by && source === "person" ? answeredLine({ allow: allowed, by, device }, fmtTime(at)) : "",
 	);
 	const title = $derived(
 		decision === "timeout"

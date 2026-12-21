@@ -40,6 +40,10 @@
 	"cmd_crew_members_no_github": "no GitHub account",
 	"cmd_crew_members_nothing_to_set": "Nothing to change: give --name, --role, --github with --github-id, or --no-github.",
 	"cmd_crew_members_only_owner": "Only the owner is on this crew yet.",
+	"cmd_crew_members_presence_desktop": "computer",
+	"cmd_crew_members_presence_none": "Nobody has a chat open right now.",
+	"cmd_crew_members_presence_phone": "phone",
+	"cmd_crew_members_presence_typing": "typing",
 	"cmd_crew_members_removed": [
 		{
 			"declarations": [

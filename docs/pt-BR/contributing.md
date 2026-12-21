@@ -1,6 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
+source_sha: "be2245f35abaf6cd318e222156ae000e595a83d9"
 translation: machine
 ---
 

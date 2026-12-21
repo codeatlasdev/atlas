@@ -1,0 +1,19 @@
+{
+	"mobile_app_computer_refused": "the computer refused",
+	"mobile_app_connection_closed": "connection closed",
+	"mobile_app_crew_sent_no_records": "the crew server sent no records",
+	"mobile_app_dev_build_suffix": " · development build",
+	"mobile_app_did_not_answer": "Your computer did not answer in {seconds}s",
+	"mobile_app_invite_made_no_link": "the server made no link for this invite",
+	"mobile_app_list_and": "{head} and {last}",
+	"mobile_app_logs": "Logs",
+	"mobile_app_main_2": "Main",
+	"mobile_app_memory": "Memory",
+	"mobile_app_open_settings": "Open Settings",
+	"mobile_app_refresh": "Refresh",
+	"mobile_app_server_refused": "the server refused",
+	"mobile_app_settings": "Settings",
+	"mobile_app_terminal": "Terminal",
+	"mobile_app_unknown_reason": "unknown",
+	"mobile_app_usage": "Usage"
+}

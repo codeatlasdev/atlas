@@ -1,6 +1,8 @@
 /// The replies of the invite commands (`invite_create`, `invite_preview`, `invite_redeem`) and how a refusal reads.
 library;
 
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
+
 /// A crewmate on the join sheet: a face's worth of it.
 class InviteCrewmate {
   const InviteCrewmate({
@@ -171,11 +173,7 @@ class InviteRefusal implements Exception {
             : InviteProblem.githubUnreachable,
       _ => InviteProblem.other,
     };
-    return InviteRefusal(
-      problem,
-      r['error'] as String? ?? 'the server refused',
-      args: args,
-    );
+    return InviteRefusal(problem, replyError(r), args: args);
   }
 
   @override

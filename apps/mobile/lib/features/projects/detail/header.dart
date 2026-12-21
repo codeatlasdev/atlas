@@ -119,17 +119,19 @@ class _StateLine extends StatelessWidget {
     final failed = snap.services.where((s) => s.state == 'failed').length;
     final n = snap.services.length;
     final (label, color) = !snap.running
-        ? ('Stopped', c.muted)
+        ? (context.l10n.mobile_agents_tree_now_strip_stopped, c.muted)
         : failed > 0
-        ? ('$failed failed', c.error)
-        : ('Running', c.success);
+        ? (context.l10n.mobile_protocol_agent_tree_failed(failed), c.error)
+        : (context.l10n.mobile_crew_run_tool_running, c.success);
     final detail = !snap.running
         ? (n == 0
-              ? 'No services'
-              : '$n ${n == 1 ? 'service' : 'services'}, none running')
+              ? context.l10n.mobile_projects_header_no_services
+              : context.l10n.mobile_projects_header_services_none_running(n))
         : [
-            if (snap.uptimeS != null) 'up ${_dur(snap.uptimeS!)}',
-            if (snap.pid != null) 'pid ${snap.pid}',
+            if (snap.uptimeS != null)
+              context.l10n.mobile_projects_header_up(_dur(snap.uptimeS!)),
+            if (snap.pid != null)
+              context.l10n.mobile_projects_header_pid(snap.pid!),
           ].join(' · ');
     return Padding(
       padding: const EdgeInsets.all(Space.md),
@@ -182,7 +184,11 @@ class _StateLine extends StatelessWidget {
               FilledButton.icon(
                 onPressed: onUp,
                 icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                label: Text(onUp == null ? 'Starting…' : 'Start'),
+                label: Text(
+                  onUp == null
+                      ? context.l10n.mobile_agents_agent_launcher_starting
+                      : context.l10n.mobile_projects_header_start,
+                ),
               ),
             // Started from here or from the desktop, the stack can always be stopped from here
             // (each service also stops on its own, from its tile).

@@ -1,0 +1,20 @@
+{
+	"mobile_agents_timeline_chat_messages_thought": "Text in chat_messages",
+	"mobile_agents_timeline_recap_card_more": "Text in recap_card",
+	"mobile_agents_timeline_recap_card_recap": "Text in recap_card",
+	"mobile_agents_timeline_recap_commands": "Recap card: commands an agent ran; plural",
+	"mobile_agents_timeline_recap_files_changed": "Recap card: files an agent changed; plural",
+	"mobile_agents_timeline_recap_subagents_done": "Recap card: subagents that finished; plural",
+	"mobile_agents_timeline_steps": "Count of steps in a tool group; plural",
+	"mobile_agents_timeline_subagent_done": {
+		"description": "State word of a subagent row that finished",
+		"distinct": "a state word in a row, not the Done button"
+	},
+	"mobile_agents_timeline_subagent_running": "State word of a subagent row that is running",
+	"mobile_agents_timeline_subagents_count": "Title of the subagents card; plural",
+	"mobile_agents_timeline_timeline_notices_advisor": "Text in timeline_notices",
+	"mobile_agents_timeline_timeline_notices_context_compacted": "Text in timeline_notices",
+	"mobile_agents_timeline_timeline_notices_message_from": "Text returned or tabled in timeline_notices",
+	"mobile_agents_timeline_timeline_notices_message_from_parent": "Text returned or tabled in timeline_notices",
+	"mobile_agents_timeline_tool_cards_failed": "Text returned or tabled in tool_cards"
+}

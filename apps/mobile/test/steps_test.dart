@@ -3,6 +3,10 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/features/crew/steps.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:flutter/widgets.dart' show Locale;
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 // ── test step type ────────────────────────────────────────────────────────────
 
@@ -27,46 +31,50 @@ void main() {
     test('reading a file names the file, not its full path', () {
       expect(
         stepPhrase(
+          _l,
           'Read /var/lib/atlas-crew/.atlas/crew/x/work/src/routes/login.svelte',
         ),
         'Reading login.svelte',
       );
-      expect(stepPhrase('read src/app.ts'), 'Reading app.ts');
+      expect(stepPhrase(_l, 'read src/app.ts'), 'Reading app.ts');
     });
 
     test('edits and writes', () {
-      expect(stepPhrase('Edit src/lib/api.ts'), 'Editing api.ts');
-      expect(stepPhrase('write CHANGELOG.md'), 'Writing CHANGELOG.md');
+      expect(stepPhrase(_l, 'Edit src/lib/api.ts'), 'Editing api.ts');
+      expect(stepPhrase(_l, 'write CHANGELOG.md'), 'Writing CHANGELOG.md');
     });
 
     test('shell commands say what kind of command, by its program', () {
-      expect(stepPhrase('Bash git status'), 'Checking git');
-      expect(stepPhrase('bash bun test src/lib'), 'Running the tests');
-      expect(stepPhrase('bash cargo test -p atlas-host'), 'Running the tests');
-      expect(stepPhrase('bash npm install'), 'Installing dependencies');
-      expect(stepPhrase('bash gh pr create --fill'), 'Working on GitHub');
-      expect(stepPhrase('bash ls -la'), 'Running ls');
+      expect(stepPhrase(_l, 'Bash git status'), 'Checking git');
+      expect(stepPhrase(_l, 'bash bun test src/lib'), 'Running the tests');
+      expect(
+        stepPhrase(_l, 'bash cargo test -p atlas-host'),
+        'Running the tests',
+      );
+      expect(stepPhrase(_l, 'bash npm install'), 'Installing dependencies');
+      expect(stepPhrase(_l, 'bash gh pr create --fill'), 'Working on GitHub');
+      expect(stepPhrase(_l, 'bash ls -la'), 'Running ls');
     });
 
     test('searching', () {
-      expect(stepPhrase('Grep handleLogin'), 'Searching for "handleLogin"');
-      expect(stepPhrase('glob **/*.svelte'), 'Looking for files');
+      expect(stepPhrase(_l, 'Grep handleLogin'), 'Searching for "handleLogin"');
+      expect(stepPhrase(_l, 'glob **/*.svelte'), 'Looking for files');
     });
 
     test(
       'a tool it does not know still reads as a sentence, never a raw id',
       () {
         expect(
-          stepPhrase('mcp__linear__save_issue {"x":1}'),
+          stepPhrase(_l, 'mcp__linear__save_issue {"x":1}'),
           'Using save issue',
         );
-        expect(stepPhrase('todo'), 'Using todo');
+        expect(stepPhrase(_l, 'todo'), 'Using todo');
       },
     );
 
     test('nothing yet is the plain working line', () {
-      expect(stepPhrase(null), 'Working');
-      expect(stepPhrase(''), 'Working');
+      expect(stepPhrase(_l, null), 'Working');
+      expect(stepPhrase(_l, ''), 'Working');
     });
   });
 
@@ -76,27 +84,30 @@ void main() {
     int at(int s) => s * 1000;
 
     test('a fresh step shows what it did', () {
-      expect(workingLabel('Read src/app.ts', at(10), at(11)), 'Reading app.ts');
+      expect(
+        workingLabel(_l, 'Read src/app.ts', at(10), at(11)),
+        'Reading app.ts',
+      );
     });
 
     test('after a few quiet seconds it cycles idle words, changing every few seconds', () {
-      final a = workingLabel('Read src/app.ts', at(10), at(16));
-      final b = workingLabel('Read src/app.ts', at(10), at(20));
-      expect(idleWords, contains(a));
-      expect(idleWords, contains(b));
+      final a = workingLabel(_l, 'Read src/app.ts', at(10), at(16));
+      final b = workingLabel(_l, 'Read src/app.ts', at(10), at(20));
+      expect(idleWords(_l), contains(a));
+      expect(idleWords(_l), contains(b));
       expect(a, isNot(equals(b)));
     });
 
     test('with no step yet it starts cycling right away', () {
-      expect(idleWords, contains(workingLabel(null, null, at(1))));
+      expect(idleWords(_l), contains(workingLabel(_l, null, null, at(1))));
     });
 
     test(
       'the same moment always gives the same word (no flicker on re-render)',
       () {
         expect(
-          workingLabel(null, null, at(7)),
-          workingLabel(null, null, at(7)),
+          workingLabel(_l, null, null, at(7)),
+          workingLabel(_l, null, null, at(7)),
         );
       },
     );
@@ -186,6 +197,7 @@ void main() {
     () {
       expect(
         stepPhrase(
+          _l,
           'edit [apps/store/src/lib/analytics/footer-contact.test.ts#07A1]',
         ),
         'Editing footer-contact.test.ts',
@@ -193,6 +205,7 @@ void main() {
       // hostd keeps 80 characters of a step, which can cut the closing bracket.
       expect(
         stepPhrase(
+          _l,
           'edit [apps/store/src/lib/analytics/footer-contact.test.ts#07',
         ),
         'Editing footer-contact.test.ts',
@@ -203,11 +216,11 @@ void main() {
   // Seen live: the agent runs "cd apps/store && bun test" and the card said "Running cd".
   test('a leading cd into a folder does not hide the command it runs', () {
     expect(
-      stepPhrase('bash cd apps/store && bun test 2>&1 | tail'),
+      stepPhrase(_l, 'bash cd apps/store && bun test 2>&1 | tail'),
       'Running the tests',
     );
-    expect(stepPhrase('bash cd apps/store && git status'), 'Checking git');
-    expect(stepPhrase('bash cd /tmp; ls -la'), 'Running ls');
-    expect(stepPhrase('bash cd apps/store'), 'Running cd');
+    expect(stepPhrase(_l, 'bash cd apps/store && git status'), 'Checking git');
+    expect(stepPhrase(_l, 'bash cd /tmp; ls -la'), 'Running ls');
+    expect(stepPhrase(_l, 'bash cd apps/store'), 'Running cd');
   });
 }

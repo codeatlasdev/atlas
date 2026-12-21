@@ -9,6 +9,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
 
@@ -81,7 +82,9 @@ class _LauncherState extends ConsumerState<_Launcher> {
     if (pane == null) {
       setState(() {
         _busy = false;
-        _error = resp['error'] as String? ?? 'Could not launch the agent';
+        _error =
+            resp['error'] as String? ??
+            context.l10n.mobile_agents_agent_launcher_could_not_launch_agent;
       });
       return;
     }
@@ -114,7 +117,10 @@ class _LauncherState extends ConsumerState<_Launcher> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('New agent', style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                context.l10n.mobile_agents_agent_launcher_new_agent,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: Space.md),
               if (list == null && installed.isLoading)
                 const Padding(
@@ -129,7 +135,10 @@ class _LauncherState extends ConsumerState<_Launcher> {
                     children: [
                       Text(
                         errorText(
-                          installed.error ?? 'Could not read the agents',
+                          installed.error ??
+                              context
+                                  .l10n
+                                  .mobile_agents_agent_launcher_could_not_read_agents,
                         ),
                         style: TextStyle(color: c.error, height: 1.4),
                       ),
@@ -138,7 +147,7 @@ class _LauncherState extends ConsumerState<_Launcher> {
                         onPressed: () => ref.invalidate(
                           installedAgentsProvider(widget.device),
                         ),
-                        child: const Text('Try again'),
+                        child: Text(context.l10n.mobile_crew_run_retry),
                       ),
                     ],
                   ),
@@ -147,8 +156,9 @@ class _LauncherState extends ConsumerState<_Launcher> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: Space.lg),
                   child: Text(
-                    'No agent found on your computer. Install omp, Claude Code or '
-                    'Codex there first.',
+                    context
+                        .l10n
+                        .mobile_agents_agent_launcher_no_agent_found_computer,
                     style: TextStyle(color: c.muted, height: 1.4),
                   ),
                 )
@@ -173,7 +183,7 @@ class _LauncherState extends ConsumerState<_Launcher> {
                 if (worktrees != null && worktrees.length > 1) ...[
                   const SizedBox(height: Space.md),
                   Text(
-                    'Where',
+                    context.l10n.mobile_agents_agent_launcher_where,
                     style: Theme.of(context).textTheme.bodySmall!
                         .copyWith(color: c.muted),
                   ),
@@ -184,6 +194,7 @@ class _LauncherState extends ConsumerState<_Launcher> {
                     children: [
                       for (final w in worktrees)
                         ChoiceChip(
+                          // i18n-ignore: git branch name
                           label: Text(w.main ? 'main' : w.name),
                           selected: (_worktree ?? worktrees.first.id) == w.id,
                           onSelected: _busy
@@ -203,7 +214,9 @@ class _LauncherState extends ConsumerState<_Launcher> {
                   enabled: !_busy,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: InputDecoration(
-                    hintText: 'First prompt (optional)',
+                    hintText: context
+                        .l10n
+                        .mobile_agents_agent_launcher_first_prompt_optional,
                     filled: true,
                     fillColor: c.ground,
                     border: OutlineInputBorder(
@@ -233,7 +246,11 @@ class _LauncherState extends ConsumerState<_Launcher> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.rocket_launch_outlined, size: 18),
-                label: Text(_busy ? 'Starting…' : 'Start agent'),
+                label: Text(
+                  _busy
+                      ? context.l10n.mobile_agents_agent_launcher_starting
+                      : context.l10n.mobile_agents_agent_launcher_start_agent,
+                ),
               ),
             ],
           ),
@@ -303,7 +320,7 @@ class _AgentChoice extends StatelessWidget {
                       ),
                       if (!ok)
                         Text(
-                          'hooks off',
+                          context.l10n.mobile_agents_agent_launcher_hooks_off,
                           style: Theme.of(context).textTheme.labelSmall!
                               .copyWith(color: c.warning),
                         ),

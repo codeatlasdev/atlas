@@ -14,6 +14,10 @@ import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
 import 'package:atlas_mobile/features/crew/board.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:flutter/widgets.dart' show Locale;
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 const _neutral = 'Update Atlas to see this';
 
@@ -101,7 +105,10 @@ void main() {
         UnknownTrigger,
         GithubTrigger,
       ]);
-      expect(describeTrigger(triggers()[1].kind, unknown: _neutral), _neutral);
+      expect(
+        describeTrigger(_l, triggers()[1].kind, unknown: _neutral),
+        _neutral,
+      );
     });
 
     test('an unknown trigger inside an add_trigger card is unknown too', () {
@@ -114,9 +121,9 @@ void main() {
       () {
         final gh = triggers()[2].kind as GithubTrigger;
         expect(gh.events, ['mention', unknown]);
-        final text = describeTrigger(gh, unknown: _neutral);
+        final text = describeTrigger(_l, gh, unknown: _neutral);
         expect(text, contains(_neutral));
-        expect(text, contains('you are mentioned'));
+        expect(text, contains('you receive a mention'));
         expect(gh.toJson()['events'], ['mention', unknown]);
       },
     );

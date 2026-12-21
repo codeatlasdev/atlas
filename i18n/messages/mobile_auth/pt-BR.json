@@ -1,0 +1,7 @@
+{
+	"mobile_auth_device_auth_face_id_fingerprint_not": "Face ID e impressão digital não estão configurados neste celular. Use seu código de acesso ou configure um nas configurações.",
+	"mobile_auth_device_auth_lock_could_not_used": "Não foi possível usar o bloqueio ({value}).",
+	"mobile_auth_device_auth_phone_has_no_lock": "Este celular não tem bloqueio de tela. Defina um código de acesso nas configurações e tente novamente.",
+	"mobile_auth_device_auth_too_many_failed_attempts": "Muitas tentativas malsucedidas. Digite seu código de acesso e tente novamente.",
+	"mobile_auth_device_auth_too_many_failed_attempts_2": "Muitas tentativas malsucedidas. Tente novamente em instantes."
+}

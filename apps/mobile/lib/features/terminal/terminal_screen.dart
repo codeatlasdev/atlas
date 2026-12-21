@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/terminal/agent_strip.dart';
 import 'package:atlas_mobile/features/terminal/key_bar.dart';
 import 'package:atlas_mobile/features/terminal/line_input.dart';
@@ -141,7 +142,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     if (attempt != _attempt) return;
     if (resp['ok'] != true) {
       _terminal.write(
-        '\x1b[31m${resp['error'] ?? 'could not attach'}\x1b[0m\r\n',
+        '\x1b[31m${resp['error'] ?? context.l10n.mobile_terminal_screen_could_not_attach}\x1b[0m\r\n',
       );
     }
   }
@@ -201,7 +202,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       final ok = await confirmItsYou(
         context,
         ref,
-        'Type into this terminal on your Mac',
+        context.l10n.mobile_terminal_screen_type_into_terminal_mac,
       );
       if (ok && mounted) setState(() => _writeEnabled = true);
     } on DeviceAuthUnavailable catch (e) {
@@ -216,7 +217,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
         _toast(e.message);
       }
     } on Object catch (e) {
-      _toast('Could not check it is you: $e');
+      if (!mounted) return;
+      _toast(context.l10n.mobile_terminal_screen_could_not_check(e));
     }
   }
 
@@ -238,10 +240,12 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       'data': base64.encode(utf8.encode(data)),
     });
     if (resp['ok'] != true) {
-      final err = resp['error'] as String? ?? 'error';
+      if (!mounted) return;
+      final err =
+          resp['error'] as String? ?? context.l10n.mobile_terminal_screen_error;
       _toast(
         err.startsWith('forbidden')
-            ? 'This phone may not type in terminals. Allow it on your Mac (Devices).'
+            ? context.l10n.mobile_terminal_screen_may_not_type
             : err,
       );
     }
@@ -252,7 +256,9 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   String? _notice(AsyncValue<Multiplexer?> conn) {
     if (_status != null) return _status;
     // Reopening: the old (closed) link is still the notifier's value until the new one answers.
-    if (conn.isLoading) return 'Reconnecting…';
+    if (conn.isLoading) {
+      return context.l10n.mobile_projects_top_bar_reconnecting;
+    }
     return null;
   }
 
@@ -277,7 +283,9 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
         _attach();
       }
     });
-    final titleStr = _title.isNotEmpty ? _title : (widget.title ?? 'Terminal');
+    final titleStr = _title.isNotEmpty
+        ? _title
+        : (widget.title ?? context.l10n.mobile_app_terminal);
     final c = AtlasColors.of(context);
     return Scaffold(
       backgroundColor: atlasTerminalTheme.background,
@@ -293,7 +301,9 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                   ? Icons.view_agenda_outlined
                   : Icons.fit_screen_rounded,
             ),
-            tooltip: _view == _View.screen ? 'Readable view' : 'Whole screen',
+            tooltip: _view == _View.screen
+                ? context.l10n.mobile_terminal_screen_readable_view
+                : context.l10n.mobile_terminal_screen_whole_screen,
             onPressed: () => setState(
               () => _picked = _view == _View.screen ? _View.feed : _View.screen,
             ),
@@ -301,7 +311,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           if (_writeEnabled)
             IconButton(
               icon: Icon(Icons.lock_open_rounded, color: c.warning),
-              tooltip: 'Stop typing',
+              tooltip: context.l10n.mobile_terminal_screen_stop_typing,
               onPressed: _toggleWrite,
             ),
         ],
@@ -333,7 +343,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                 horizontal: Space.lg,
               ),
               child: Text(
-                'The process exited',
+                context.l10n.mobile_terminal_screen_process_exited,
                 style: TextStyle(color: c.muted),
               ),
             )
@@ -355,7 +365,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                   child: FilledButton.tonalIcon(
                     onPressed: _toggleWrite,
                     icon: const Icon(Icons.keyboard_rounded),
-                    label: const Text('Tap to type'),
+                    label: Text(context.l10n.mobile_terminal_screen_tap_type),
                   ),
                 ),
               ),

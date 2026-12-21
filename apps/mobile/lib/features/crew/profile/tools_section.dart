@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_capabilities.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
@@ -38,7 +39,7 @@ class ToolsSection extends ConsumerWidget {
       final mux = await requireMuxOf(ref, device);
       final resp = await mux.call('crewmate_capability_set', args);
       if (resp['ok'] != true) {
-        throw StateError(resp['error'] as String? ?? 'the server refused');
+        throw StateError(replyError(resp));
       }
     } on Object catch (e) {
       messenger.showSnackBar(

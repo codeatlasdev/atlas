@@ -32,10 +32,10 @@ class CrewDeck extends StatelessWidget {
         .where((e) => e.crewmate.state == 'needs_you')
         .length;
     final (label, color) = waiting > 0
-        ? ('$waiting ${waiting == 1 ? 'needs' : 'need'} you', c.warning)
+        ? (context.l10n.mobile_crew_list_crew_deck_need_you(waiting), c.warning)
         : working > 0
-        ? ('$working working', c.accent)
-        : ('All hands on deck', c.success);
+        ? (context.l10n.mobile_crew_list_crew_deck_working(working), c.accent)
+        : (context.l10n.mobile_crew_list_crew_deck_all_hands_deck, c.success);
     return Stack(
       children: [
         Column(
@@ -54,7 +54,9 @@ class CrewDeck extends StatelessWidget {
                   const SizedBox(width: Space.sm),
                   Expanded(
                     child: Text(
-                      '${entries.length} aboard',
+                      context.l10n.mobile_crew_list_crew_deck_aboard(
+                        entries.length,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -118,7 +120,7 @@ class DeckMate extends StatelessWidget {
     return Semantics(
       button: true,
       label:
-          '${crewmate.name}, ${state.word}${status == null ? '' : ', $status'}',
+          '${crewmate.name}, ${state.wordIn(context.l10n)}${status == null ? '' : ', $status'}',
       child: Opacity(
         opacity: crewmate.isArchived ? .55 : 1,
         child: GestureDetector(
@@ -165,7 +167,7 @@ class RecruitSlot extends StatelessWidget {
     final c = AtlasColors.of(context);
     return Semantics(
       button: true,
-      label: 'Recruit a crewmate',
+      label: context.l10n.mobile_crew_list_crew_deck_recruit_crewmate,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -189,7 +191,7 @@ class RecruitSlot extends StatelessWidget {
               ),
               const SizedBox(height: Space.lg),
               Text(
-                'Recruit',
+                context.l10n.mobile_crew_list_crew_deck_recruit,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: c.accent, fontWeight: FontWeight.w700),
@@ -215,7 +217,7 @@ class StateDot extends StatelessWidget {
         StatusDot(color: color, pulse: state.pulses, size: 6),
         Flexible(
           child: Text(
-            state.word,
+            state.wordIn(context.l10n),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.labelSmall!

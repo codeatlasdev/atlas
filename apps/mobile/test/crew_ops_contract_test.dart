@@ -10,6 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:flutter/widgets.dart' show Locale;
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
@@ -50,32 +54,38 @@ void main() {
       final by = {
         for (final e in parseAudit(_fixture('crewmate_audit.json'))) e.kind: e,
       };
-      expect(by['tool_call']!.summary, 'Bash: cargo test -p atlas-host');
-      expect(by['task_queued']!.summary, startsWith('Task queued (test): '));
-      expect(by['task_finished']!.summary, 'Task finished: done');
+      expect(by['tool_call']!.summaryIn(_l), 'Bash: cargo test -p atlas-host');
+      expect(
+        by['task_queued']!.summaryIn(_l),
+        startsWith('Task queued (test): '),
+      );
+      expect(by['task_finished']!.summaryIn(_l), 'Task finished: done');
       final modeChange = parseAudit(_fixture('crewmate_audit.json')).firstWhere(
         (e) => e.kind == 'config_changed' && e.raw['field'] == 'mode',
       );
-      expect(modeChange.summary, 'Changed mode: "bypass" → "ask"');
+      expect(modeChange.summaryIn(_l), 'Changed mode: "bypass" → "ask"');
       expect(
-        by['approval_mode_changed']!.summary,
+        by['approval_mode_changed']!.summaryIn(_l),
         'Mode changed from Bypass to Ask (answered by desktop)',
       );
-      expect(by['secret_set']!.summary, 'Set secret GITHUB_TOKEN');
+      expect(by['secret_set']!.summaryIn(_l), 'Set secret GITHUB_TOKEN');
       expect(
-        by['memory_changed']!.summary,
+        by['memory_changed']!.summaryIn(_l),
         'Memory is now 30 bytes (by the owner (desktop))',
       );
       expect(
-        by['profile_changed']!.summary,
+        by['profile_changed']!.summaryIn(_l),
         'Changed role (by the owner (desktop))',
       );
       final crew = {
         for (final e in parseAudit(_fixture('crew_audit.json'))) e.kind: e,
       };
-      expect(crew['paused']!.summary, 'Crew paused');
-      expect(crew['resumed']!.summary, 'Crew resumed');
-      expect(crew['crewmate_created']!.summary, 'Crewmate Fixture created');
+      expect(crew['paused']!.summaryIn(_l), 'Crew paused');
+      expect(crew['resumed']!.summaryIn(_l), 'Crew resumed');
+      expect(
+        crew['crewmate_created']!.summaryIn(_l),
+        'Crewmate Fixture created',
+      );
     });
 
     test('an ask a restart interrupted reads as asked again', () {
@@ -87,7 +97,10 @@ void main() {
         'tool_input': {'command': 'cargo test'},
         'reasked_after_restart': true,
       });
-      expect(e.summary, 'Asked again after a restart to run Bash: cargo test');
+      expect(
+        e.summaryIn(_l),
+        'Asked again after a restart to run Bash: cargo test',
+      );
     });
 
     test(
@@ -100,14 +113,14 @@ void main() {
           'tool_name': 'bash',
           'result_digest': '0123456789abcdef0123456789abcdef',
         });
-        expect(e.summary, 'Result of bash: sha256 0123456789ab…');
+        expect(e.summaryIn(_l), 'Result of bash: sha256 0123456789ab…');
         expect(e.group, AuditGroup.tools);
       },
     );
 
     test('who decided is a rule, a crewmate or a person on a device', () {
       String line(Map<String, dynamic> j) =>
-          AuditEntry.fromJson({'seq': 1, 'ts': 1, ...j}).summary;
+          AuditEntry.fromJson({'seq': 1, 'ts': 1, ...j}).summaryIn(_l);
       expect(
         line({
           'kind': 'approval_decision',
@@ -179,7 +192,7 @@ void main() {
         'tool_name': 'Bash',
         'by': 'phone:abcdef0123456789',
       });
-      expect(e.summary, 'Denied Bash (answered by phone abcdef01…)');
+      expect(e.summaryIn(_l), 'Denied Bash (answered by phone abcdef01…)');
       final timeout = AuditEntry.fromJson({
         'seq': 9,
         'ts': 1,
@@ -188,7 +201,7 @@ void main() {
         'tool_name': 'Bash',
         'by': 'none',
       });
-      expect(timeout.summary, 'Timed out Bash (nobody answered)');
+      expect(timeout.summaryIn(_l), 'Timed out Bash (nobody answered)');
     });
 
     test(
@@ -213,9 +226,9 @@ void main() {
       'an unknown kind from a newer server still lists, under its own name',
       () {
         final e = AuditEntry.fromJson({'seq': 1, 'ts': 2, 'kind': 'new_thing'});
-        expect(e.summary, 'new_thing');
-        expect(auditKindLabel('new_thing'), 'new_thing');
-        expect(auditKindLabel('tool_call'), 'Tool call');
+        expect(e.summaryIn(_l), 'new_thing');
+        expect(auditKindLabelIn(_l, 'new_thing'), 'new_thing');
+        expect(auditKindLabelIn(_l, 'tool_call'), 'Tool call');
       },
     );
 
@@ -230,8 +243,8 @@ void main() {
           'tool_name': 'Bash',
           'tool_input': {'command': long},
         });
-        expect(e.summary.length, lessThan(140));
-        expect(e.summary, endsWith('…'));
+        expect(e.summaryIn(_l).length, lessThan(140));
+        expect(e.summaryIn(_l), endsWith('…'));
         expect(e.copyText, contains(long));
       },
     );

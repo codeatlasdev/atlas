@@ -36,6 +36,7 @@ class BuiltinAgent {
 const builtinAgents = <BuiltinAgent>[
   BuiltinAgent(
     id: 'omp',
+    // i18n-ignore: product or engine name
     label: 'omp',
     bin: 'omp',
     setup: 'omp',
@@ -45,6 +46,7 @@ const builtinAgents = <BuiltinAgent>[
   ),
   BuiltinAgent(
     id: 'claude',
+    // i18n-ignore: product or engine name
     label: 'Claude Code',
     bin: 'claude',
     setup: 'claude-code',
@@ -54,6 +56,7 @@ const builtinAgents = <BuiltinAgent>[
   ),
   BuiltinAgent(
     id: 'codex',
+    // i18n-ignore: product or engine name
     label: 'Codex',
     bin: 'codex',
     setup: 'codex',
@@ -63,6 +66,7 @@ const builtinAgents = <BuiltinAgent>[
   ),
   BuiltinAgent(
     id: 'opencode',
+    // i18n-ignore: product or engine name
     label: 'OpenCode',
     bin: 'opencode',
     setup: 'opencode',

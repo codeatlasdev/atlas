@@ -1,0 +1,108 @@
+{
+	"mobile_crew_automations_automation_draft_after_another_crewmate": "Depois de outro crewmate",
+	"mobile_crew_automations_automation_draft_file": "Arquivo",
+	"mobile_crew_automations_automation_draft_interval": "Intervalo",
+	"mobile_crew_automations_automation_draft_schedule": "Agendamento",
+	"mobile_crew_automations_automation_draft_service": "Serviço",
+	"mobile_crew_automations_automation_editor_sheet_add_automation": "Adicionar automação",
+	"mobile_crew_automations_automation_editor_sheet_edit_automation": "Editar automação",
+	"mobile_crew_automations_automation_editor_sheet_new_automation": "Nova automação",
+	"mobile_crew_automations_automation_editor_sheet_prompt": "Prompt",
+	"mobile_crew_automations_automation_editor_sheet_trigger": "Gatilho",
+	"mobile_crew_automations_automation_editor_sheet_what_should_do_when": "O que {crewmateName} deve fazer quando isso disparar?",
+	"mobile_crew_automations_automations_at": "{dayLabel}, {timeLabel}{tzNote}",
+	"mobile_crew_automations_automations_ci_fails": "o CI falhar",
+	"mobile_crew_automations_automations_ci_fails_label": "CI com falha",
+	"mobile_crew_automations_automations_ci_passes": "o CI passar",
+	"mobile_crew_automations_automations_ci_passes_label": "CI passou",
+	"mobile_crew_automations_automations_commits_pushed_pr": "commits forem enviados a um PR",
+	"mobile_crew_automations_automations_custom": "Personalizado: {cron}",
+	"mobile_crew_automations_automations_deploy_finishes": "um deploy terminar",
+	"mobile_crew_automations_automations_every_h_m": "A cada {value} h {value2} min",
+	"mobile_crew_automations_automations_every_hours": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "A cada {count} horas",
+				"countExact=*, countPlural=one": "A cada {count} hora",
+				"countExact=*, countPlural=*": "A cada {count} horas"
+			}
+		}
+	],
+	"mobile_crew_automations_automations_every_minutes": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "A cada {count} minutos",
+				"countExact=*, countPlural=one": "A cada {count} minuto",
+				"countExact=*, countPlural=*": "A cada {count} minutos"
+			}
+		}
+	],
+	"mobile_crew_automations_automations_every_s": "A cada {everySecs} s",
+	"mobile_crew_automations_automations_issue_assigned": "uma issue for atribuída a você",
+	"mobile_crew_automations_automations_issue_opened": "uma issue for aberta",
+	"mobile_crew_automations_automations_list_or": "{head} ou {last}",
+	"mobile_crew_automations_automations_mentioned": "você receber uma menção",
+	"mobile_crew_automations_automations_pr_gets_review_comment": "um PR receber um comentário de revisão",
+	"mobile_crew_automations_automations_pr_opened": "um PR for aberto",
+	"mobile_crew_automations_automations_pr_opened_label": "PR aberto",
+	"mobile_crew_automations_automations_release_published": "uma release for publicada",
+	"mobile_crew_automations_automations_review_requested": "sua revisão for solicitada",
+	"mobile_crew_automations_automations_someone_comments_issue_pr": "alguém comentar em uma issue ou PR",
+	"mobile_crew_automations_automations_today_at": "hoje, {timeStr}",
+	"mobile_crew_automations_automations_tomorrow_at": "amanhã, {timeStr}",
+	"mobile_crew_automations_automations_weekday_at": "{weekday}, {time}",
+	"mobile_crew_automations_automations_weekends": "Fins de semana",
+	"mobile_crew_automations_automations_when": "Quando {list} em {repo}",
+	"mobile_crew_automations_automations_when_changes": "Quando {value} mudar",
+	"mobile_crew_automations_automations_when_fails": "Quando {crewmate} falhar",
+	"mobile_crew_automations_automations_when_finishes": "Quando {crewmate} terminar",
+	"mobile_crew_automations_automations_when_service_fails": "Quando {service} falhar",
+	"mobile_crew_automations_automations_when_service_recovers": "Quando {service} voltar ao normal",
+	"mobile_crew_automations_automations_workflow_finishes": "um workflow terminar",
+	"mobile_crew_automations_interval_fields_h": "{value} h",
+	"mobile_crew_automations_interval_fields_m": "{m} min",
+	"mobile_crew_automations_interval_fields_minutes": "minutos",
+	"mobile_crew_automations_schedule_fields_builder": "Simples",
+	"mobile_crew_automations_schedule_fields_cron_expression": "Expressão cron",
+	"mobile_crew_automations_schedule_fields_custom_cron": "Cron personalizado",
+	"mobile_crew_automations_schedule_fields_days": "Dias",
+	"mobile_crew_automations_schedule_fields_every_day": "Todos os dias",
+	"mobile_crew_automations_schedule_fields_time": "Hora",
+	"mobile_crew_automations_schedule_fields_weekdays": "Dias úteis",
+	"mobile_crew_automations_source_fields_crewmate_name": "Nome do crewmate",
+	"mobile_crew_automations_source_fields_events": "Eventos",
+	"mobile_crew_automations_source_fields_glob_optional": "Glob (opcional)",
+	"mobile_crew_automations_source_fields_issue_assigned": "Issue atribuída a você",
+	"mobile_crew_automations_source_fields_issue_opened": "Issue aberta",
+	"mobile_crew_automations_source_fields_mentioned": "Menção",
+	"mobile_crew_automations_source_fields_new_comment": "Novo comentário",
+	"mobile_crew_automations_source_fields_path": "Caminho",
+	"mobile_crew_automations_source_fields_pr_updated": "PR atualizado",
+	"mobile_crew_automations_source_fields_release_published": "Release publicada",
+	"mobile_crew_automations_source_fields_repository_owner_repo": "Repositório (dono/repo)",
+	"mobile_crew_automations_source_fields_review_comment_pr": "Comentário de revisão em um PR",
+	"mobile_crew_automations_source_fields_review_requested": "Revisão solicitada",
+	"mobile_crew_automations_source_fields_reviewer": "Revisor",
+	"mobile_crew_automations_source_fields_service_name": "Nome do serviço",
+	"mobile_crew_automations_source_fields_when_fails": "Quando falhar",
+	"mobile_crew_automations_source_fields_when_finishes": "Quando terminar",
+	"mobile_crew_automations_source_fields_when_recovers": "Quando voltar ao normal"
+}

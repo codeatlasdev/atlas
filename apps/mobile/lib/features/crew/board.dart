@@ -6,6 +6,7 @@ library;
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 // ── types ─────────────────────────────────────────────────────────────────────
 
@@ -65,16 +66,23 @@ class BoardCard extends BoardEntry {
   );
 }
 
-enum ColumnId { queued, working, needsYou, done }
+enum ColumnId {
+  queued,
+  working,
+  needsYou,
+  done;
+
+  String labelIn(AppLocalizations l) => switch (this) {
+    queued => l.mobile_crew_chat_task_queued,
+    working => l.mobile_crew_misc_steps_working_word,
+    needsYou => l.mobile_crew_run_needs_you,
+    done => l.mobile_crew_chat_steps_done,
+  };
+}
 
 class BoardColumn {
-  const BoardColumn({
-    required this.id,
-    required this.label,
-    required this.cards,
-  });
+  const BoardColumn({required this.id, required this.cards});
   final ColumnId id;
-  final String label;
   final List<BoardCard> cards;
 }
 
@@ -238,9 +246,9 @@ List<BoardColumn> boardColumns(
   done.sort((a, b) => _endTs(b.task).compareTo(_endTs(a.task)));
 
   return [
-    BoardColumn(id: ColumnId.queued, label: 'Queued', cards: queued),
-    BoardColumn(id: ColumnId.working, label: 'Working', cards: working),
-    BoardColumn(id: ColumnId.needsYou, label: 'Needs you', cards: needsYou),
-    BoardColumn(id: ColumnId.done, label: 'Done', cards: done),
+    BoardColumn(id: ColumnId.queued, cards: queued),
+    BoardColumn(id: ColumnId.working, cards: working),
+    BoardColumn(id: ColumnId.needsYou, cards: needsYou),
+    BoardColumn(id: ColumnId.done, cards: done),
   ];
 }

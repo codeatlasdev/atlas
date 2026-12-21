@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/git/sheets/sheet_frame.dart';
 
 /// Asks for a pull request title and description: pops `(title, body)`, trimmed.
@@ -25,14 +26,14 @@ class _PrSheetState extends State<PrSheet> {
 
   @override
   Widget build(BuildContext context) => SheetFrame(
-    title: 'Pull request from ${widget.branch}',
+    title: context.l10n.mobile_git_pr_sheet_pull_request_from(widget.branch),
     children: [
       TextField(
         key: const ValueKey('pr-title'),
         controller: _title,
         onChanged: (_) => setState(() {}),
-        decoration: const InputDecoration(
-          labelText: 'Title',
+        decoration: InputDecoration(
+          labelText: context.l10n.mobile_crew_filters_field_title,
           border: OutlineInputBorder(),
         ),
       ),
@@ -42,8 +43,8 @@ class _PrSheetState extends State<PrSheet> {
         controller: _body,
         minLines: 3,
         maxLines: 8,
-        decoration: const InputDecoration(
-          labelText: 'Description',
+        decoration: InputDecoration(
+          labelText: context.l10n.mobile_git_pr_sheet_description,
           border: OutlineInputBorder(),
         ),
       ),
@@ -56,7 +57,7 @@ class _PrSheetState extends State<PrSheet> {
                 _title.text.trim(),
                 _body.text.trim(),
               )),
-        child: const Text('Open pull request'),
+        child: Text(context.l10n.mobile_git_pr_sheet_open_pull_request),
       ),
     ],
   );

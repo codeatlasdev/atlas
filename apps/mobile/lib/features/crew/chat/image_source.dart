@@ -80,8 +80,12 @@ Future<PhotoSource?> askPhotoSource(
 
 /// Takes what a picker handed over into [images] (the caps and type checks of
 /// [addImages]). Returns the line to show for what was refused, null when all went in.
-String? takePicked(List<PendingImage> images, List<PickedImage> picked) {
-  final r = addImages(images, picked);
+String? takePicked(
+  AppLocalizations l,
+  List<PendingImage> images,
+  List<PickedImage> picked,
+) {
+  final r = addImages(l, images, picked);
   images
     ..clear()
     ..addAll(r.images);

@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Why a command cannot run: there is no live connection to [device].
 sealed class DeviceUnavailable implements Exception {
@@ -31,7 +32,8 @@ class DeviceOffline extends DeviceUnavailable {
   const DeviceOffline(super.device);
 
   @override
-  String get message => '${device.name} is offline';
+  String get message =>
+      phoneL10n().mobile_connection_require_mux_offline(device.name);
 }
 
 /// The computer answered, but its hostd and this app disagree on the protocol: it needs an update,

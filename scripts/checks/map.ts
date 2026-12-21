@@ -45,6 +45,7 @@ export const AREAS: Record<string, string[]> = {
 		"apps/desktop/**",
 		"site/{src,project.inlang}/**",
 		"site/paraglide.options.mjs",
+		"apps/mobile/lib/**", // the phone's hardcoded-text ratchet (scripts/i18n/hardcoded/dart.ts)
 		"docs/**",
 		"skills/**",
 		"README.md",

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// An inset group: a title above one rounded card of rows with hairlines between them.
 class ProfileGroup extends StatelessWidget {
@@ -184,7 +185,9 @@ class ShortRepliesRow extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Summarize long replies with a cheap model.',
+                context
+                    .l10n
+                    .mobile_crew_profile_profile_rows_summarize_long_replies_cheap,
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted),
               ),
@@ -193,10 +196,13 @@ class ShortRepliesRow extends StatelessWidget {
         ),
         const SizedBox(height: Space.sm),
         SegmentedChoice(
-          options: const [
-            ('crew', 'Crew default'),
-            ('on', 'On'),
-            ('off', 'Off'),
+          options: [
+            (
+              'crew',
+              context.l10n.mobile_crew_profile_profile_rows_crew_default,
+            ),
+            ('on', context.l10n.mobile_crew_profile_profile_rows_on),
+            ('off', context.l10n.mobile_crew_settings_agui_off),
           ],
           value: value == true
               ? 'on'

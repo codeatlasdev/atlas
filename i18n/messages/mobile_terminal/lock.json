@@ -1,0 +1,24 @@
+{
+  "pt-BR": {
+    "mobile_terminal_feed_block_copied": "910c6b1f2328",
+    "mobile_terminal_feed_copy_block": "a1634c03a69b",
+    "mobile_terminal_feed_full_screen_app_live": "97c7eb8d0491",
+    "mobile_terminal_feed_nothing_terminal_yet": "c9e4a4de36df",
+    "mobile_terminal_feed_output": "0cd3518a3335",
+    "mobile_terminal_feed_show_more_lines": "6bbe2bf75158",
+    "mobile_terminal_line_input_send_line": "6ab356c28861",
+    "mobile_terminal_line_input_type_then_return": "463f5612bbf1",
+    "mobile_terminal_new_terminal_add_project_atlas_first": "ee63573e5263",
+    "mobile_terminal_new_terminal_new_terminal": "3901e1160d7b",
+    "mobile_terminal_screen_could_not_attach": "5172c01cc97b",
+    "mobile_terminal_screen_could_not_check": "7fa92e4feacd",
+    "mobile_terminal_screen_error": "4d01709fcd59",
+    "mobile_terminal_screen_may_not_type": "5ce91e3f93a4",
+    "mobile_terminal_screen_process_exited": "a0375356fcac",
+    "mobile_terminal_screen_readable_view": "e229eab1a85d",
+    "mobile_terminal_screen_stop_typing": "d555f74a515b",
+    "mobile_terminal_screen_tap_type": "6d0dea7f91c9",
+    "mobile_terminal_screen_type_into_terminal_mac": "c40016a86c84",
+    "mobile_terminal_screen_whole_screen": "03b7afcaa189"
+  }
+}

@@ -129,6 +129,7 @@ class DictationException implements Exception {
 
   @override
   String toString() =>
+      // i18n-ignore: diagnostic text of an exception, never shown
       'DictationException(${code.name}${detail == null ? '' : ': $detail'})';
 }
 

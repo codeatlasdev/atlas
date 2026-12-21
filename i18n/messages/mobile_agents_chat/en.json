@@ -1,0 +1,22 @@
+{
+	"mobile_agents_chat_chat_app_bar_subagent": "{agent} · subagent",
+	"mobile_agents_chat_chat_composer_agent_asked_something_its": "The agent asked a question in its terminal",
+	"mobile_agents_chat_chat_composer_agent_cannot_take_message": "The agent cannot take a message now",
+	"mobile_agents_chat_chat_composer_answer_request_above_first": "Answer the request above first",
+	"mobile_agents_chat_chat_composer_commands": "Commands",
+	"mobile_agents_chat_chat_composer_message_main_about": "Message Main about {subLabel}",
+	"mobile_agents_chat_chat_composer_send_message": "Send message",
+	"mobile_agents_chat_chat_composer_steer": "Steer",
+	"mobile_agents_chat_chat_composer_steer_agent": "Steer the agent…",
+	"mobile_agents_chat_chat_composer_steer_main_about": "Steer Main about {subLabel}…",
+	"mobile_agents_chat_chat_composer_working_tap_stop_interrupt": "Working… tap stop to interrupt",
+	"mobile_agents_chat_command_sheet_compact_context": "Compact the context",
+	"mobile_agents_chat_command_sheet_export_session": "Export the session",
+	"mobile_agents_chat_command_sheet_set_goal_agent": "Set a goal for the agent",
+	"mobile_agents_chat_command_sheet_start_new_session": "Start a new session",
+	"mobile_agents_chat_open_agent_terminal_agent_has_no_open": "This agent has no open terminal",
+	"mobile_agents_chat_open_agent_terminal_could_not_list": "Could not list terminals",
+	"mobile_agents_chat_thread_list_nothing_here_yet": "Nothing here yet",
+	"mobile_agents_chat_thread_list_older_messages_not_shown": "older messages not shown",
+	"mobile_agents_chat_thread_list_what_agent_does_shows": "What this agent does shows up here."
+}

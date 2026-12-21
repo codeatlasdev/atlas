@@ -48,33 +48,36 @@ class _CrewRunStripState extends ConsumerState<CrewRunStrip> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          // Wraps: at a large text size the group and the chip do not share one line, the chip drops under it.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: Space.xs,
             children: [
               if (working.isNotEmpty)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    expanded: _open,
-                    label: l10n.mobile_crew_run_working_group,
-                    child: InkWell(
-                      onTap: () => setState(() => _open = !_open),
-                      child: ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: Space.xs,
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  color: c.accent,
-                                  shape: BoxShape.circle,
-                                ),
+                Semantics(
+                  button: true,
+                  expanded: _open,
+                  label: l10n.mobile_crew_run_working_group,
+                  child: InkWell(
+                    onTap: () => setState(() => _open = !_open),
+                    child: ExcludeSemantics(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: Space.xs),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: c.accent,
+                                shape: BoxShape.circle,
                               ),
-                              const SizedBox(width: Space.sm),
-                              Text(
+                            ),
+                            const SizedBox(width: Space.sm),
+                            Flexible(
+                              child: Text(
                                 l10n.mobile_crew_run_working_label(
                                   working.length,
                                 ),
@@ -83,32 +86,26 @@ class _CrewRunStripState extends ConsumerState<CrewRunStrip> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              Icon(
-                                _open
-                                    ? Icons.expand_less_rounded
-                                    : Icons.expand_more_rounded,
-                                size: 18,
-                                color: c.muted,
-                              ),
-                            ],
-                          ),
+                            ),
+                            Icon(
+                              _open
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 18,
+                              color: c.muted,
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                )
-              else
-                const Spacer(),
+                ),
               if (waiting > 0)
-                Flexible(
-                  child: Semantics(
-                    button: true,
-                    child: ActionChip(
-                      label: Text(
-                        l10n.mobile_crew_run_needs_you_count(waiting),
-                      ),
-                      onPressed: () => context.push('/crew/attention'),
-                    ),
+                Semantics(
+                  button: true,
+                  child: ActionChip(
+                    label: Text(l10n.mobile_crew_run_needs_you_count(waiting)),
+                    onPressed: () => context.push('/crew/attention'),
                   ),
                 ),
             ],
@@ -161,15 +158,19 @@ class _WorkingRow extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
               children: [
-                Text(
-                  entry.crewmate.name,
-                  style: t.bodyMedium!.copyWith(
-                    color: c.text,
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Text(
+                    entry.crewmate.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyMedium!.copyWith(
+                      color: c.text,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 const SizedBox(width: Space.sm),
-                Expanded(
+                Flexible(
                   child: Text(
                     activity,
                     maxLines: 1,

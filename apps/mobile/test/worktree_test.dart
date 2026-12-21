@@ -17,6 +17,10 @@ import 'package:atlas_mobile/features/projects/worktrees_section.dart';
 
 import 'support/demo_harness.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
+final _l = lookupAppLocalizations(const Locale('en'));
+
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fixtures/$name').readAsStringSync())
         as Map<String, dynamic>;
@@ -90,9 +94,9 @@ void main() {
     );
     final kept = WorktreeRemoval.fromJson({'kept': 'unpushed'});
     expect((kept.removed, kept.kept), (false, 'unpushed'));
-    expect(keptReason('dirty'), contains('uncommitted'));
-    expect(keptReason('secrets'), contains('.env'));
-    expect(keptReason('unpushed'), contains('pushed'));
+    expect(keptReason(_l, 'dirty'), contains('uncommitted'));
+    expect(keptReason(_l, 'secrets'), contains('.env'));
+    expect(keptReason(_l, 'unpushed'), contains('pushed'));
   });
 
   testWidgets(

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
+import 'package:atlas_mobile/features/crew/automations.dart';
 
 /// The schedule kind: weekdays and a time, or a raw cron expression. Edits go to [draft];
 /// [onChanged] rebuilds the sheet.
@@ -16,9 +18,12 @@ class ScheduleFields extends StatelessWidget {
   final AutomationDraft draft;
   final VoidCallback onChanged;
 
-  static const _presets = [
-    ('Every day', [0, 1, 2, 3, 4, 5, 6]),
-    ('Weekdays', [1, 2, 3, 4, 5]),
+  static List<(String, List<int>)> _presets(AppLocalizations l) => [
+    (
+      l.mobile_crew_automations_schedule_fields_every_day,
+      [0, 1, 2, 3, 4, 5, 6],
+    ),
+    (l.mobile_crew_automations_schedule_fields_weekdays, [1, 2, 3, 4, 5]),
   ];
 
   @override
@@ -28,7 +33,11 @@ class ScheduleFields extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const FieldLabel('Cron expression'),
+          FieldLabel(
+            context
+                .l10n
+                .mobile_crew_automations_schedule_fields_cron_expression,
+          ),
           const SizedBox(height: Space.sm),
           Row(
             children: [
@@ -45,7 +54,9 @@ class ScheduleFields extends StatelessWidget {
                   draft.useCustomCron = false;
                   onChanged();
                 },
-                child: const Text('Builder'),
+                child: Text(
+                  context.l10n.mobile_crew_automations_schedule_fields_builder,
+                ),
               ),
             ],
           ),
@@ -56,13 +67,13 @@ class ScheduleFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const FieldLabel('Days'),
+        FieldLabel(context.l10n.mobile_crew_automations_schedule_fields_days),
         const SizedBox(height: Space.sm),
         // Preset chips
         Wrap(
           spacing: 6,
           children: [
-            for (final (label, days) in _presets)
+            for (final (label, days) in _presets(context.l10n))
               FilterChip(
                 label: Text(
                   label,
@@ -87,7 +98,7 @@ class ScheduleFields extends StatelessWidget {
             for (int i = 0; i < 7; i++)
               FilterChip(
                 label: Text(
-                  ['Su', 'M', 'Tu', 'W', 'Th', 'F', 'Sa'][i],
+                  weekdayAbbreviation(context.l10n, i),
                   style: Theme.of(context).textTheme.labelSmall!
                       .copyWith(color: c.text),
                 ),
@@ -103,7 +114,7 @@ class ScheduleFields extends StatelessWidget {
           ],
         ),
         const SizedBox(height: Space.md),
-        const FieldLabel('Time'),
+        FieldLabel(context.l10n.mobile_crew_automations_schedule_fields_time),
         const SizedBox(height: Space.sm),
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -144,7 +155,11 @@ class ScheduleFields extends StatelessWidget {
                 draft.useCustomCron = true;
                 onChanged();
               },
-              child: const Text('Custom cron'),
+              child: Text(
+                context
+                    .l10n
+                    .mobile_crew_automations_schedule_fields_custom_cron,
+              ),
             ),
           ],
         ),

@@ -6,6 +6,7 @@ import 'package:atlas_mobile/core/push/push_registration.dart';
 import 'package:atlas_mobile/core/push/push_result.dart';
 import 'package:atlas_mobile/core/push/push_relay.dart';
 import 'package:atlas_mobile/core/push/push_service.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// How the app gets a relay grant; tests override it.
@@ -47,6 +48,8 @@ final pushRegistrationProvider = FutureProvider<String?>((ref) async {
       registered = true;
     }
   }
-  if (registered) return 'Notifications are on';
-  return why == null ? null : 'Notifications are off: $why';
+  if (registered) return phoneL10n().mobile_push_provider_notifications;
+  return why == null
+      ? null
+      : phoneL10n().mobile_push_provider_notifications_off(why);
 });

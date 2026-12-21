@@ -167,7 +167,9 @@ abstract final class TextSize {
 }
 
 /// Monospace for ports, commands, logs: the platform's (SF Mono on iOS).
+// i18n-ignore: font family name
 const monoFamily = 'Menlo';
+// i18n-ignore: font family name
 const monoFallback = ['SF Mono', 'RobotoMono', 'monospace'];
 
 /// Atlas is dark only, like the desktop app.

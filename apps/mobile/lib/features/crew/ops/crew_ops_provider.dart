@@ -20,6 +20,7 @@ import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart'
     show HostRefusal;
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// `cmd` on [device]'s connection; the `data` of the reply, or a [StateError] with the reason.
@@ -32,7 +33,7 @@ Future<Map<String, dynamic>> callCrew(
   final mux = await requireMux(ref, device);
   final resp = await mux.call(cmd, args);
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
 }
@@ -124,7 +125,7 @@ Future<void> saveCrewSettings(
   final mux = await requireMuxOf(ref, device);
   final resp = await mux.call('crew_settings_set', settings.toArgs());
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(crewSettingsProvider(device));
   // Bypass off moves crewmates out of it: their rows are read again.
@@ -173,7 +174,7 @@ Future<void> saveMemberPrefs(
     'follows': ?follows,
   });
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(memberPrefsProvider(device));
 }
@@ -205,7 +206,7 @@ Future<void> revokeAguiToken(WidgetRef ref, MacDevice device, String id) async {
   final mux = await requireMuxOf(ref, device);
   final resp = await mux.call('crew_agui_token_revoke', {'id': id});
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(aguiProvider(device));
 }
@@ -262,7 +263,7 @@ Future<EngineLogin> startEngineLogin(
     'crewmate': ?crewmate,
   });
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(engineStatusProvider(device));
   return EngineLogin.fromJson((resp['data'] as Map).cast<String, dynamic>());
@@ -282,7 +283,7 @@ Future<void> saveRoutines(
     'routines': [for (final r in routines) r.toJson()],
   });
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(crewProvider(device));
 }
@@ -448,7 +449,7 @@ Future<void> acceptAuditHistory(
       },
     });
     if (resp['ok'] != true) {
-      throw StateError(resp['error'] as String? ?? 'the server refused');
+      throw StateError(replyError(resp));
     }
   }
   // The whole list in one call: the person confirmed it once (see [acceptContradictions]).
@@ -456,7 +457,7 @@ Future<void> acceptAuditHistory(
     final mux = await requireMuxOf(ref, scope.device);
     final resp = await mux.call('crew_audit_accept', args);
     if (resp['ok'] != true) {
-      throw StateError(resp['error'] as String? ?? 'the server refused');
+      throw StateError(replyError(resp));
     }
     return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
   });

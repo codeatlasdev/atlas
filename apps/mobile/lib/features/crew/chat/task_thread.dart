@@ -34,10 +34,32 @@ import 'package:atlas_mobile/features/crew/chat/task_images.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/steps.dart';
 
-String _sourceLabel(String s) => switch (s) {
-  'routine' => 'routine',
-  'desktop' => 'desktop',
-  _ => 'mobile',
+/// The mark under a message that did not come from this phone: an icon, read aloud as where it came from.
+typedef SourceMark = ({IconData icon, String label});
+
+SourceMark? _markOf(
+  AppLocalizations l,
+  CrewmateTask task,
+  List<CrewmateEntry> crewmates,
+) {
+  final by = delegatedByText(l, task, crewmates);
+  if (by != null) return (icon: Icons.desktop_mac_rounded, label: by);
+  return task.source == 'mobile' ? null : _sourceMark(l, task.source);
+}
+
+SourceMark _sourceMark(AppLocalizations l, String s) => switch (s) {
+  'routine' => (
+    icon: Icons.schedule_rounded,
+    label: l.mobile_crew_chat_task_thread_source_routine,
+  ),
+  'desktop' => (
+    icon: Icons.desktop_mac_rounded,
+    label: l.mobile_crew_chat_task_thread_source_desktop,
+  ),
+  _ => (
+    icon: Icons.desktop_mac_rounded,
+    label: l.mobile_crew_chat_task_thread_source_other,
+  ),
 };
 
 class CrewmateTaskPair extends StatelessWidget {
@@ -265,11 +287,7 @@ class _UserBubble extends StatelessWidget {
                 ),
               _Bubble(
                 mine: true,
-                tag:
-                    delegatedByText(context.l10n, task, crewmates) ??
-                    (task.source == 'mobile'
-                        ? null
-                        : _sourceLabel(task.source)),
+                mark: _markOf(context.l10n, task, crewmates),
                 child: Text(
                   task.prompt,
                   style: Theme.of(context).textTheme.titleMedium!.copyWith(
@@ -545,11 +563,11 @@ class _CrewmateBubble extends StatelessWidget {
 /// A modern chat bubble: big radius everywhere, a smaller one on the corner that points
 /// to its sender, the time tucked under the text.
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.mine, required this.child, this.tag});
+  const _Bubble({required this.mine, required this.child, this.mark});
   final bool mine;
 
-  /// Where a message of yours came from when not this phone ("desktop", "routine").
-  final String? tag;
+  /// Where a message of yours came from when not this phone.
+  final SourceMark? mark;
   final Widget child;
 
   @override
@@ -564,7 +582,7 @@ class _Bubble extends StatelessWidget {
         color: mine ? c.accent : c.raised,
         borderRadius: BorderRadius.circular(24),
       ),
-      child: tag == null
+      child: mark == null
           ? child
           : Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -573,9 +591,8 @@ class _Bubble extends StatelessWidget {
                 child,
                 const SizedBox(height: Space.xs),
                 Icon(
-                  tag == 'routine'
-                      ? Icons.schedule_rounded
-                      : Icons.desktop_mac_rounded,
+                  mark!.icon,
+                  semanticLabel: mark!.label,
                   size: 12,
                   color: c.onAccent.withValues(alpha: .45),
                 ),

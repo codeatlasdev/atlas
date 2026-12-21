@@ -1,0 +1,48 @@
+{
+	"mobile_agents_tree_jobs_waiting": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Sem tarefas em segundo plano",
+				"countExact=*, countPlural=one": "Aguardando {count} tarefa em segundo plano",
+				"countExact=*, countPlural=*": "Aguardando {count} tarefas em segundo plano"
+			}
+		}
+	],
+	"mobile_agents_tree_now_strip_finished": "Concluído",
+	"mobile_agents_tree_now_strip_stopped": "Parado",
+	"mobile_agents_tree_now_strip_waiting_start": "Aguardando início",
+	"mobile_agents_tree_status_done": "concluído",
+	"mobile_agents_tree_status_failed": "com falha",
+	"mobile_agents_tree_status_idle": "ocioso",
+	"mobile_agents_tree_status_queued": "na fila",
+	"mobile_agents_tree_status_running": "em execução",
+	"mobile_agents_tree_status_stopped": "parado",
+	"mobile_agents_tree_thinking": "Pensando…",
+	"mobile_agents_tree_tools": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhuma ferramenta",
+				"countExact=*, countPlural=one": "{count} ferramenta",
+				"countExact=*, countPlural=*": "{count} ferramentas"
+			}
+		}
+	]
+}

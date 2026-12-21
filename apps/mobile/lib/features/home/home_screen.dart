@@ -11,6 +11,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/home/dashboard.dart';
 import 'package:atlas_mobile/features/home/splash.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
@@ -105,11 +106,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (device == null || _ready.contains(device.nodeId)) return null;
     final conn = ref.watch(connectionNotifierProvider(device));
     if (conn.value == null) {
-      return conn.isLoading ? (caption: 'Reaching ${device.name}…') : null;
+      return conn.isLoading
+          ? (
+              caption: context.l10n.mobile_ui_computer_state_reaching(
+                device.name,
+              ),
+            )
+          : null;
     }
     final first = ref.watch(projectListProvider(device));
     if (first.isLoading && !first.hasValue) {
-      return (caption: 'Loading projects…');
+      return (caption: context.l10n.mobile_home_screen_loading_projects);
     }
     return null;
   }
@@ -148,11 +155,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ? HomeSplash(key: const ValueKey('splash'), caption: _caption)
             : devices.hasError
             ? EmptyState(
-                title: 'Could not read paired computers',
+                title: context.l10n.mobile_home_screen_could_not_read_paired,
                 message: '${devices.error}',
                 action: OutlinedButton(
                   onPressed: () => ref.invalidate(pairedDevicesProvider),
-                  child: const Text('Try again'),
+                  child: Text(context.l10n.mobile_crew_run_retry),
                 ),
               )
             : target!.device == null

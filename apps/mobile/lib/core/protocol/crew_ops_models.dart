@@ -6,53 +6,60 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart' show Locale;
-
 import 'package:atlas_mobile/core/protocol/agent_registry.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
 // ─── audit ────────────────────────────────────────────────────────────────────
 
-final _english = lookupAppLocalizations(const Locale('en'));
-
 /// The desktop's filter groups of the audit kinds (`apps/desktop/src/lib/crew/settings/audit.ts`).
 enum AuditGroup {
-  tools('Tool calls'),
-  approvals('Approvals'),
-  tasks('Tasks'),
-  config('Settings');
+  tools,
+  approvals,
+  tasks,
+  config;
 
-  const AuditGroup(this.label);
-  final String label;
+  String labelIn(AppLocalizations l) => switch (this) {
+    tools => l.mobile_crew_run_tools_title,
+    approvals => l.mobile_crew_audit_crew_ops_models_approvals,
+    tasks => l.mobile_crew_audit_crew_ops_models_tasks,
+    config => l.mobile_app_settings,
+  };
 }
 
-/// Every kind hostd writes for a crewmate: its label and filter group.
-const _auditKinds = <String, (String, AuditGroup)>{
-  'tool_call': ('Tool call', AuditGroup.tools),
-  'tool_result': ('Tool result', AuditGroup.tools),
-  'approval_asked': ('Approval asked', AuditGroup.approvals),
-  'approval_decision': ('Approval decided', AuditGroup.approvals),
-  'approval_mode_changed': ('Mode changed', AuditGroup.approvals),
-  'task_queued': ('Task queued', AuditGroup.tasks),
-  'task_started': ('Task started', AuditGroup.tasks),
-  'task_finished': ('Task finished', AuditGroup.tasks),
-  'config_changed': ('Setting changed', AuditGroup.config),
-  'secret_set': ('Secret set', AuditGroup.config),
-  'memory_changed': ('Memory changed', AuditGroup.config),
-  'profile_changed': ('Profile changed', AuditGroup.config),
-  'engine_login_started': ('Sign-in started', AuditGroup.config),
+/// Every kind hostd writes for a crewmate and its filter group.
+const _auditGroups = <String, AuditGroup>{
+  'tool_call': AuditGroup.tools,
+  'tool_result': AuditGroup.tools,
+  'approval_asked': AuditGroup.approvals,
+  'approval_decision': AuditGroup.approvals,
+  'approval_mode_changed': AuditGroup.approvals,
+  'task_queued': AuditGroup.tasks,
+  'task_started': AuditGroup.tasks,
+  'task_finished': AuditGroup.tasks,
+  'config_changed': AuditGroup.config,
+  'secret_set': AuditGroup.config,
+  'memory_changed': AuditGroup.config,
+  'profile_changed': AuditGroup.config,
+  'engine_login_started': AuditGroup.config,
 };
 
-String auditKindLabel(String kind) => _auditKinds[kind]?.$1 ?? kind;
-
-/// [auditKindLabel] in the app's language for the kinds the permission modes added; the rest keep their English.
+/// The name of an audit kind in the app's language; a kind this app does not know shows as hostd wrote it.
 String auditKindLabelIn(AppLocalizations l, String kind) => switch (kind) {
-  'approval_mode_changed' => l.mobile_crew_audit_kind_mode_changed,
+  'tool_call' => l.mobile_crew_audit_crew_ops_models_tool_call,
   'tool_result' => l.mobile_crew_audit_kind_tool_result,
+  'approval_asked' => l.mobile_crew_audit_crew_ops_models_approval_asked,
+  'approval_decision' => l.mobile_crew_audit_crew_ops_models_approval_decided,
+  'approval_mode_changed' => l.mobile_crew_audit_kind_mode_changed,
+  'task_queued' => l.mobile_crew_audit_crew_ops_models_task_queued,
+  'task_started' => l.mobile_crew_audit_crew_ops_models_task_started,
+  'task_finished' => l.mobile_crew_audit_crew_ops_models_task_finished,
+  'config_changed' => l.mobile_crew_audit_crew_ops_models_setting_changed,
+  'secret_set' => l.mobile_crew_audit_crew_ops_models_secret_set,
   'memory_changed' => l.mobile_crew_audit_kind_memory_changed,
   'profile_changed' => l.mobile_crew_audit_kind_profile_changed,
-  _ => auditKindLabel(kind),
+  'engine_login_started' => l.mobile_crew_audit_crew_ops_models_sign_started,
+  _ => kind,
 };
 
 const _listMax = 120;
@@ -174,16 +181,22 @@ String _modeName(AppLocalizations l, Object? wire) {
 }
 
 /// Who asked for a sign-in, readable: `desktop`, `phone:<node>`, `telegram:<chat>`.
-String _requester(String? by) {
-  if (by == null || by.isEmpty) return 'by someone';
+String _requester(AppLocalizations l, String? by) {
+  if (by == null || by.isEmpty) {
+    return l.mobile_crew_audit_crew_ops_models_by_someone;
+  }
   if (by.startsWith('phone:')) {
     final node = by.substring(6);
-    return 'from phone ${node.length > 8 ? node.substring(0, 8) : node}…';
+    return l.mobile_crew_audit_crew_ops_models_from_phone(
+      node.length > 8 ? node.substring(0, 8) : node,
+    );
   }
   if (by.startsWith('telegram:')) {
-    return 'from Telegram chat ${by.substring(9)}';
+    return l.mobile_crew_audit_crew_ops_models_from_telegram_chat(
+      by.substring(9),
+    );
   }
-  return 'from $by';
+  return l.mobile_crew_audit_requester_from(by);
 }
 
 /// One line of the audit log: the common keys plus whatever the kind adds.
@@ -200,12 +213,9 @@ class AuditEntry {
   String get kind => raw['kind'] as String;
   String? get crewmateId => raw['crewmate_id'] as String?;
   String? get taskId => raw['task_id'] as String?;
-  AuditGroup? get group => _auditKinds[kind]?.$2;
+  AuditGroup? get group => _auditGroups[kind];
 
-  /// One line for the list (what the desktop shows), in English.
-  String get summary => summaryIn(_english);
-
-  /// [summary] in the app's language: the approval and mode lines are catalog messages, the rest are English.
+  /// One line for the list (what the desktop shows), in the app's language.
   String summaryIn(AppLocalizations l) {
     String s(String k) => raw[k] as String? ?? '';
     switch (kind) {
@@ -233,7 +243,11 @@ class AuditEntry {
         if (raw['reasked_after_restart'] == true) {
           return _clip(l.mobile_crew_audit_asked_again(name, input));
         }
-        return _clip('Asked to run $name${input.isEmpty ? '' : ': $input'}');
+        return _clip(
+          input.isEmpty
+              ? l.mobile_crew_audit_asked_to_run(name)
+              : l.mobile_crew_audit_asked_to_run_input(name, input),
+        );
       case 'approval_decision':
         // `source` says what decided; a person's answer (an older server's `by`) names the device.
         final tool =
@@ -271,18 +285,25 @@ class AuditEntry {
         );
       case 'task_queued':
         final src = raw['source'] as String? ?? '?';
-        return _clip('Task queued ($src): ${s('prompt')}');
+        return _clip(l.mobile_crew_audit_task_queued_line(src, s('prompt')));
       case 'task_started':
-        return _clip('Task started: ${s('prompt')}');
+        return _clip(l.mobile_crew_audit_task_started_line(s('prompt')));
       case 'task_finished':
         final err = raw['error'];
-        return 'Task finished: ${raw['state'] ?? '?'}${err != null ? ' ($err)' : ''}';
+        final state = '${raw['state'] ?? '?'}';
+        return err == null
+            ? l.mobile_crew_audit_task_finished_line(state)
+            : l.mobile_crew_audit_task_finished_error(state, '$err');
       case 'config_changed':
         return _clip(
-          'Changed ${raw['field'] ?? '?'}: ${jsonEncode(raw['from'])} → ${jsonEncode(raw['to'])}',
+          l.mobile_crew_audit_config_changed_line(
+            '${raw['field'] ?? '?'}',
+            jsonEncode(raw['from']),
+            jsonEncode(raw['to']),
+          ),
         );
       case 'secret_set':
-        return 'Set secret ${raw['name'] ?? '?'}';
+        return l.mobile_crew_audit_secret_set_line('${raw['name'] ?? '?'}');
       case 'memory_changed':
         return l.mobile_crew_audit_memory_changed(
           raw['bytes'] ?? 0,
@@ -296,15 +317,18 @@ class AuditEntry {
         );
       // The crew-wide log.
       case 'paused':
-        return 'Crew paused';
+        return l.mobile_crew_audit_crew_ops_models_crew_paused;
       case 'resumed':
-        return 'Crew resumed';
+        return l.mobile_crew_audit_crew_ops_models_crew_resumed;
       case 'crewmate_created':
-        return 'Crewmate ${raw['name'] ?? '?'} created';
+        return l.mobile_crew_audit_crewmate_created('${raw['name'] ?? '?'}');
       case 'crewmate_deleted':
-        return 'Crewmate ${raw['name'] ?? '?'} deleted';
+        return l.mobile_crew_audit_crewmate_deleted('${raw['name'] ?? '?'}');
       case 'engine_login_started':
-        return 'Sign-in of ${raw['engine'] ?? '?'} started (${_requester(raw['by'] as String?)})';
+        return l.mobile_crew_audit_engine_login_line(
+          '${raw['engine'] ?? '?'}',
+          _requester(l, raw['by'] as String?),
+        );
       default:
         return kind;
     }
@@ -551,9 +575,12 @@ class MemoryBudget {
     if (n >= gib) {
       final g = n / gib;
       return g == g.roundToDouble()
+          // i18n-ignore: a unit symbol, the same in every language
           ? '${g.round()} GiB'
+          // i18n-ignore: a unit symbol, the same in every language
           : '${g.toStringAsFixed(1)} GiB';
     }
+    // i18n-ignore: a unit symbol, the same in every language
     return '${(n / mib).round()} MiB';
   }
 }
@@ -656,11 +683,11 @@ class EngineStatus {
   bool get takesAccounts => accounts.isNotEmpty;
 
   /// What the row says under the name.
-  String get text => switch (state) {
-    'signed_in' => 'Signed in',
-    'needs_signin' => 'Needs sign-in',
-    'not_installed' => 'Not installed on this server',
-    _ => 'Could not check',
+  String textIn(AppLocalizations l) => switch (state) {
+    'signed_in' => l.mobile_crew_accounts_state_ready,
+    'needs_signin' => l.mobile_crew_accounts_state_needs_signin,
+    'not_installed' => l.mobile_crew_accounts_state_not_installed,
+    _ => l.mobile_crew_audit_crew_ops_models_could_not_check,
   };
 }
 

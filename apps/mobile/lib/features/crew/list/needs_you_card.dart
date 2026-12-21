@@ -60,7 +60,9 @@ class NeedsYouCard extends StatelessWidget {
     final l = context.l10n;
     final label = pa != null
         ? '${entry.crewmate.name}: ${pa.toolName == null ? l.mobile_crew_approval_wants_to_run_unknown : l.mobile_crew_approval_wants_to_run(pa.toolName!)}'
-        : '${entry.crewmate.name} needs you';
+        : context.l10n.mobile_crew_list_needs_you_card_needs(
+            entry.crewmate.name,
+          );
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -163,7 +165,9 @@ class NeedsYouCard extends StatelessWidget {
         : task.action.reasons;
     return [
       Text(
-        unproven ? 'Could not prove this UI work' : 'This work was refused',
+        unproven
+            ? context.l10n.mobile_crew_chat_action_prove_ui_title
+            : context.l10n.mobile_crew_chat_action_refused_title,
         style: Theme.of(context).textTheme.bodyMedium!
             .copyWith(fontWeight: FontWeight.w600, color: c.text),
       ),
@@ -188,12 +192,12 @@ class NeedsYouCard extends StatelessWidget {
       Row(
         children: [
           WarnPillButton(
-            label: 'Retry',
+            label: context.l10n.common_action_retry,
             onPressed: () => onAnswerTask('retry'),
           ),
           const SizedBox(width: Space.sm),
           OutlinePillButton(
-            label: 'Override',
+            label: context.l10n.mobile_crew_chat_action_override,
             onPressed: () => onAnswerTask('override'),
           ),
         ],

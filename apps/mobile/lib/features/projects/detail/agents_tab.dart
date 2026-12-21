@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/projects/detail/agent_line.dart';
 import 'package:atlas_mobile/features/projects/worktrees_section.dart';
@@ -44,7 +45,7 @@ class ProjectAgentsTab extends StatelessWidget {
           FilledButton.icon(
             onPressed: onNewAgent,
             icon: const Icon(Icons.add_rounded, size: 20),
-            label: const Text('New agent'),
+            label: Text(context.l10n.mobile_agents_agent_launcher_new_agent),
           ),
           if (onNewTerminal != null) ...[
             const SizedBox(height: Space.sm),
@@ -52,7 +53,7 @@ class ProjectAgentsTab extends StatelessWidget {
               key: const Key('new-terminal'),
               onPressed: onNewTerminal,
               icon: const Icon(Icons.terminal_rounded, size: 20),
-              label: const Text('New terminal'),
+              label: Text(context.l10n.mobile_home_dashboard_new_terminal),
             ),
           ],
           const SizedBox(height: Space.md),
@@ -60,7 +61,9 @@ class ProjectAgentsTab extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: Space.lg),
               child: Text(
-                'No agent running in this project.',
+                context
+                    .l10n
+                    .mobile_projects_agents_tab_no_agent_running_project,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.muted),
               ),

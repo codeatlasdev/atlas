@@ -1,0 +1,17 @@
+{
+	"mobile_agents_tree_jobs_waiting": "Title of the background jobs strip; plural",
+	"mobile_agents_tree_now_strip_finished": "Text returned or tabled in now_strip",
+	"mobile_agents_tree_now_strip_stopped": "Text returned or tabled in now_strip",
+	"mobile_agents_tree_now_strip_waiting_start": "Text returned or tabled in now_strip",
+	"mobile_agents_tree_status_done": {
+		"description": "Status word of a subagent that finished",
+		"distinct": "a state word under an agent's name, not the Done button"
+	},
+	"mobile_agents_tree_status_failed": "Status word of a subagent that failed",
+	"mobile_agents_tree_status_idle": "Status word of a subagent that is idle",
+	"mobile_agents_tree_status_queued": "Status word of a subagent that has not started",
+	"mobile_agents_tree_status_running": "Status word of a subagent that is running",
+	"mobile_agents_tree_status_stopped": "Status word of a subagent that was stopped",
+	"mobile_agents_tree_thinking": "Line of an agent that is thinking between tool calls",
+	"mobile_agents_tree_tools": "Count of tool calls in an agent's stats line; plural"
+}

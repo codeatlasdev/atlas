@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/timeline/copy_text.dart';
 
 /// "Scout finished · 41s": the subagent's result landed; tap opens its transcript.
@@ -99,7 +100,9 @@ class _CompactionDividerState extends State<CompactionDivider> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Space.sm),
                 child: Text(
-                  'context compacted',
+                  context
+                      .l10n
+                      .mobile_agents_timeline_timeline_notices_context_compacted,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.muted, fontStyle: FontStyle.italic),
                 ),
@@ -157,8 +160,14 @@ class IrcCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       fromParent
-                          ? 'Message from ${item.sender} (parent)'
-                          : 'Message from ${item.sender}',
+                          ? context.l10n
+                                .mobile_agents_timeline_timeline_notices_message_from_parent(
+                                  item.sender,
+                                )
+                          : context.l10n
+                                .mobile_agents_timeline_timeline_notices_message_from(
+                                  item.sender,
+                                ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall!
@@ -252,7 +261,9 @@ class AdvisorCard extends StatelessWidget {
               Icon(icon, size: 15, color: color),
               const SizedBox(width: Space.sm),
               Text(
-                'Advisor · ${item.severity}',
+                context.l10n.mobile_agents_timeline_timeline_notices_advisor(
+                  item.severity,
+                ),
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(fontWeight: FontWeight.w700, color: color),
               ),

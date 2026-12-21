@@ -1,0 +1,102 @@
+{
+	"mobile_crew_automations_automation_draft_after_another_crewmate": "After another crewmate",
+	"mobile_crew_automations_automation_draft_file": "File",
+	"mobile_crew_automations_automation_draft_interval": "Interval",
+	"mobile_crew_automations_automation_draft_schedule": "Schedule",
+	"mobile_crew_automations_automation_draft_service": "Service",
+	"mobile_crew_automations_automation_editor_sheet_add_automation": "Add automation",
+	"mobile_crew_automations_automation_editor_sheet_edit_automation": "Edit automation",
+	"mobile_crew_automations_automation_editor_sheet_new_automation": "New automation",
+	"mobile_crew_automations_automation_editor_sheet_prompt": "Prompt",
+	"mobile_crew_automations_automation_editor_sheet_trigger": "Trigger",
+	"mobile_crew_automations_automation_editor_sheet_what_should_do_when": "What should {crewmateName} do when this fires?",
+	"mobile_crew_automations_automations_at": "{dayLabel} at {timeLabel}{tzNote}",
+	"mobile_crew_automations_automations_ci_fails": "CI fails",
+	"mobile_crew_automations_automations_ci_fails_label": "CI fails",
+	"mobile_crew_automations_automations_ci_passes": "CI passes",
+	"mobile_crew_automations_automations_ci_passes_label": "CI passes",
+	"mobile_crew_automations_automations_commits_pushed_pr": "commits are pushed to a PR",
+	"mobile_crew_automations_automations_custom": "Custom: {cron}",
+	"mobile_crew_automations_automations_deploy_finishes": "a deploy finishes",
+	"mobile_crew_automations_automations_every_h_m": "Every {value}h {value2}m",
+	"mobile_crew_automations_automations_every_hours": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Every {count} hour",
+				"countPlural=*": "Every {count} hours"
+			}
+		}
+	],
+	"mobile_crew_automations_automations_every_minutes": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Every {count} minute",
+				"countPlural=*": "Every {count} minutes"
+			}
+		}
+	],
+	"mobile_crew_automations_automations_every_s": "Every {everySecs}s",
+	"mobile_crew_automations_automations_issue_assigned": "an issue is assigned to you",
+	"mobile_crew_automations_automations_issue_opened": "an issue is opened",
+	"mobile_crew_automations_automations_list_or": "{head} or {last}",
+	"mobile_crew_automations_automations_mentioned": "you receive a mention",
+	"mobile_crew_automations_automations_pr_gets_review_comment": "a PR gets a review comment",
+	"mobile_crew_automations_automations_pr_opened": "a PR is opened",
+	"mobile_crew_automations_automations_pr_opened_label": "PR opened",
+	"mobile_crew_automations_automations_release_published": "a release is published",
+	"mobile_crew_automations_automations_review_requested": "your review is requested",
+	"mobile_crew_automations_automations_someone_comments_issue_pr": "someone comments on an issue or PR",
+	"mobile_crew_automations_automations_today_at": "today at {timeStr}",
+	"mobile_crew_automations_automations_tomorrow_at": "tomorrow at {timeStr}",
+	"mobile_crew_automations_automations_weekday_at": "{weekday} {time}",
+	"mobile_crew_automations_automations_weekends": "Weekends",
+	"mobile_crew_automations_automations_when": "When {list} in {repo}",
+	"mobile_crew_automations_automations_when_changes": "When {value} changes",
+	"mobile_crew_automations_automations_when_fails": "When {crewmate} fails",
+	"mobile_crew_automations_automations_when_finishes": "When {crewmate} finishes",
+	"mobile_crew_automations_automations_when_service_fails": "When {service} fails",
+	"mobile_crew_automations_automations_when_service_recovers": "When {service} recovers",
+	"mobile_crew_automations_automations_workflow_finishes": "a workflow finishes",
+	"mobile_crew_automations_interval_fields_h": "{value}h",
+	"mobile_crew_automations_interval_fields_m": "{m}m",
+	"mobile_crew_automations_interval_fields_minutes": "minutes",
+	"mobile_crew_automations_schedule_fields_builder": "Simple",
+	"mobile_crew_automations_schedule_fields_cron_expression": "Cron expression",
+	"mobile_crew_automations_schedule_fields_custom_cron": "Custom cron",
+	"mobile_crew_automations_schedule_fields_days": "Days",
+	"mobile_crew_automations_schedule_fields_every_day": "Every day",
+	"mobile_crew_automations_schedule_fields_time": "Time",
+	"mobile_crew_automations_schedule_fields_weekdays": "Weekdays",
+	"mobile_crew_automations_source_fields_crewmate_name": "Crewmate name",
+	"mobile_crew_automations_source_fields_events": "Events",
+	"mobile_crew_automations_source_fields_glob_optional": "Glob (optional)",
+	"mobile_crew_automations_source_fields_issue_assigned": "Issue assigned to you",
+	"mobile_crew_automations_source_fields_issue_opened": "Issue opened",
+	"mobile_crew_automations_source_fields_mentioned": "Mention",
+	"mobile_crew_automations_source_fields_new_comment": "New comment",
+	"mobile_crew_automations_source_fields_path": "Path",
+	"mobile_crew_automations_source_fields_pr_updated": "PR updated",
+	"mobile_crew_automations_source_fields_release_published": "Release published",
+	"mobile_crew_automations_source_fields_repository_owner_repo": "Repository (owner/repo)",
+	"mobile_crew_automations_source_fields_review_comment_pr": "Review comment on a PR",
+	"mobile_crew_automations_source_fields_review_requested": "Review requested",
+	"mobile_crew_automations_source_fields_reviewer": "Reviewer",
+	"mobile_crew_automations_source_fields_service_name": "Service name",
+	"mobile_crew_automations_source_fields_when_fails": "When it fails",
+	"mobile_crew_automations_source_fields_when_finishes": "When it finishes",
+	"mobile_crew_automations_source_fields_when_recovers": "When it recovers"
+}

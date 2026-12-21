@@ -17,8 +17,11 @@ import 'package:atlas_mobile/features/crew/run/crew_text_provider.dart';
 
 /// `340 ms`, `1.3 s`, `2 min`: a call's duration.
 String toolDuration(int ms) {
+  // i18n-ignore: a unit symbol, the same in every language
   if (ms < 1000) return '$ms ms';
+  // i18n-ignore: a unit symbol, the same in every language
   if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)} s';
+  // i18n-ignore: a unit symbol, the same in every language
   return '${(ms / 60000).round()} min';
 }
 

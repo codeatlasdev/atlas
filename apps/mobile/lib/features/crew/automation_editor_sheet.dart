@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/interval_fields.dart';
@@ -103,20 +104,30 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      isNew ? 'New automation' : 'Edit automation',
+                      isNew
+                          ? context
+                                .l10n
+                                .mobile_crew_automations_automation_editor_sheet_new_automation
+                          : context
+                                .l10n
+                                .mobile_crew_automations_automation_editor_sheet_edit_automation,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+                    child: Text(context.l10n.common_action_cancel),
                   ),
                 ],
               ),
             ),
 
             // Kind picker
-            const FieldLabel('Trigger'),
+            FieldLabel(
+              context
+                  .l10n
+                  .mobile_crew_automations_automation_editor_sheet_trigger,
+            ),
             const SizedBox(height: Space.sm),
             Wrap(
               spacing: 6,
@@ -125,7 +136,7 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
                 for (final k in AutomationKind.values)
                   ChoiceChip(
                     label: Text(
-                      k.label,
+                      k.labelIn(context.l10n),
                       style: Theme.of(context).textTheme.bodySmall!
                           .copyWith(color: AtlasColors.of(context).text),
                     ),
@@ -185,15 +196,21 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
             ],
 
             // Prompt
-            const FieldLabel('Prompt'),
+            FieldLabel(
+              context
+                  .l10n
+                  .mobile_crew_automations_automation_editor_sheet_prompt,
+            ),
             const SizedBox(height: Space.sm),
             TextField(
               controller: _draft.prompt,
               minLines: 2,
               maxLines: 5,
               decoration: InputDecoration(
-                hintText:
-                    'What should ${widget.crewmateName} do when this fires?',
+                hintText: context.l10n
+                    .mobile_crew_automations_automation_editor_sheet_what_should_do_when(
+                      widget.crewmateName,
+                    ),
                 isDense: true,
               ),
               onChanged: (_) => _refresh(),
@@ -205,7 +222,13 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
               width: double.infinity,
               child: FilledButton(
                 onPressed: _draft.valid ? _save : null,
-                child: Text(isNew ? 'Add automation' : 'Save'),
+                child: Text(
+                  isNew
+                      ? context
+                            .l10n
+                            .mobile_crew_automations_automation_editor_sheet_add_automation
+                      : context.l10n.common_action_save,
+                ),
               ),
             ),
           ],

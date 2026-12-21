@@ -9,6 +9,8 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
 /// The people of [device]'s crew server, or null when its Atlas is from before People (no `crew_people` cap): the screen says so
@@ -63,7 +65,7 @@ Future<Map<String, dynamic>> _call(
   final mux = await requireMuxOf(ref, device);
   final resp = await mux.call(cmd, args);
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
 }
@@ -95,7 +97,7 @@ Future<String> renewInviteLink(
   final data = await _call(ref, device, 'invite_renew', {'id': id});
   final link = data['link'];
   if (link is! String || link.isEmpty) {
-    throw StateError('the server made no link for this invite');
+    throw StateError(phoneL10n().mobile_app_invite_made_no_link);
   }
   return link;
 }

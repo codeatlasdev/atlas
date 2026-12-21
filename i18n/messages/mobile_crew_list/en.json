@@ -1,0 +1,47 @@
+{
+	"mobile_crew_list_crew_deck_aboard": "{length} aboard",
+	"mobile_crew_list_crew_deck_all_hands_deck": "All hands on deck",
+	"mobile_crew_list_crew_deck_need_you": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} needs you",
+				"countPlural=*": "{count} need you"
+			}
+		}
+	],
+	"mobile_crew_list_crew_deck_recruit": "Recruit",
+	"mobile_crew_list_crew_deck_recruit_crewmate": "Recruit a crewmate",
+	"mobile_crew_list_crew_deck_working": "{working} working",
+	"mobile_crew_list_crew_screen_about_crewmates": "About crewmates",
+	"mobile_crew_list_crew_screen_atlas_crew_runs_agents": "Atlas Crew runs agents around the clock on a Linux server you own. Install it there once, pair the server, and recruit crewmates from here.",
+	"mobile_crew_list_crew_screen_can_t_reach": "Can't reach {name}",
+	"mobile_crew_list_crew_screen_captain_s_call": "Captain's call",
+	"mobile_crew_list_crew_screen_couldn_t_list_computers": "Couldn't list your computers",
+	"mobile_crew_list_crew_screen_couldn_t_read_crew": "Couldn't read the crew",
+	"mobile_crew_list_crew_screen_couldn_t_read_s": "Couldn't read {name}'s crew",
+	"mobile_crew_list_crew_screen_crew_audit": "Crew audit",
+	"mobile_crew_list_crew_screen_crew_empty": "Your crew is empty",
+	"mobile_crew_list_crew_screen_crew_options": "Crew options · {serverName}",
+	"mobile_crew_list_crew_screen_crew_options_2": "Crew options",
+	"mobile_crew_list_crew_screen_crew_settings": "Crew settings",
+	"mobile_crew_list_crew_screen_how_install_crew_server": "How to install a crew server",
+	"mobile_crew_list_crew_screen_logbook": "Logbook",
+	"mobile_crew_list_crew_screen_no_crewmates_group_yet": "No crewmates in this group yet",
+	"mobile_crew_list_crew_screen_pair_crew_server": "Pair a crew server",
+	"mobile_crew_list_crew_screen_recruit_first_crewmate_name": "Recruit your first crewmate: a name, a role and the agent it runs.",
+	"mobile_crew_list_crew_screen_set_up_crew": "Set up your crew",
+	"mobile_crew_list_crewmate_row_waiting_approval": "waiting for your approval",
+	"mobile_crew_list_needs_you_card_needs": "{name} needs you",
+	"mobile_crew_list_pause_card_couldn_t_pause": "Couldn't pause {server}: {error}",
+	"mobile_crew_list_pause_card_couldn_t_resume": "Couldn't resume {server}: {error}",
+	"mobile_crew_list_pause_card_nothing_runs_until_resume": "{serverName}: nothing runs until you resume.",
+	"mobile_crew_list_pause_card_nothing_runs_until_resume_2": "Nothing runs until you resume. Queued tasks wait.",
+	"mobile_crew_list_pause_card_pause_all": "Pause all"
+}

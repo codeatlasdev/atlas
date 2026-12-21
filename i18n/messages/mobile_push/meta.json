@@ -1,0 +1,20 @@
+{
+	"mobile_push_provider_notifications": "Text returned or tabled in push_provider",
+	"mobile_push_provider_notifications_off": "Text returned or tabled in push_provider",
+	"mobile_push_registration_computer_could_not_asked": "Text returned or tabled in push_registration",
+	"mobile_push_registration_computer_did_not_answer": "Text returned or tabled in push_registration",
+	"mobile_push_registration_computer_refused_info": "Why notifications cannot be set up: the computer refused the info request",
+	"mobile_push_registration_computer_refused_registration": "Why notifications cannot be set up: the computer refused the registration",
+	"mobile_push_registration_computer_too_old_send": "Text returned or tabled in push_registration",
+	"mobile_push_registration_registering_computer_failed": "Text returned or tabled in push_registration",
+	"mobile_push_relay_push_relay_answered_http": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_could_not": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_could_not_2": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_did_not": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_down_http": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_refused_phone": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_says_too": "Text returned or tabled in push_relay",
+	"mobile_push_relay_push_relay_sent_unexpected": "Text returned or tabled in push_relay",
+	"mobile_push_tap_agent_has_finished": "Text returned or tabled in push_tap",
+	"mobile_push_tap_not_reachable": "Said when a tapped notification's computers cannot be reached; names lists them; plural"
+}

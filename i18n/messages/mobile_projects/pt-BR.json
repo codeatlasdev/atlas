@@ -1,14 +1,100 @@
 {
+	"mobile_projects_action_tile_asks_before_running": "Pergunta antes de executar",
+	"mobile_projects_agents_tab_no_agent_running_project": "Nenhum agente rodando neste projeto.",
+	"mobile_projects_charts_max": "máx. {value} {unit}",
 	"mobile_projects_folders": "Outras pastas",
 	"mobile_projects_folders_hint": "Abertas no Atlas Desktop, mas não são projetos: sem atlas.yaml e sem repositório git.",
+	"mobile_projects_header_no_services": "Nenhum serviço",
+	"mobile_projects_header_pid": "pid {pid}",
+	"mobile_projects_header_services_none_running": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum serviço",
+				"countExact=*, countPlural=one": "{count} serviço, nenhum em execução",
+				"countExact=*, countPlural=*": "{count} serviços, nenhum em execução"
+			}
+		}
+	],
+	"mobile_projects_header_start": "Iniciar",
+	"mobile_projects_header_up": "ativo há {duration}",
+	"mobile_projects_logs_page_could_not_read_logs": "Não foi possível ler os logs",
+	"mobile_projects_logs_page_lines_show_up_here": "As linhas aparecem aqui conforme os serviços as escrevem.",
+	"mobile_projects_logs_page_live": "Ao vivo",
+	"mobile_projects_logs_page_logs": "Logs · {service}",
+	"mobile_projects_logs_page_no_log_lines_yet": "Nenhuma linha de log ainda",
+	"mobile_projects_logs_page_search_text_regex": "Pesquisar (texto ou /regex/)",
+	"mobile_projects_project_detail_screen_actions": "Ações",
+	"mobile_projects_project_detail_screen_agents": "Agentes {length}",
+	"mobile_projects_project_detail_screen_agents_empty": "Agentes",
+	"mobile_projects_project_detail_screen_asked_something": "{agent} perguntou algo",
+	"mobile_projects_project_detail_screen_blocked": "bloqueado",
+	"mobile_projects_project_detail_screen_collected_while_screen_open": "Coletado enquanto esta tela está aberta, a cada {inSeconds} s.",
+	"mobile_projects_project_detail_screen_could_not_load": "Não foi possível carregar {name}",
+	"mobile_projects_project_detail_screen_health_over_time": "Saúde ao longo do tempo",
+	"mobile_projects_project_detail_screen_metrics": "Métricas",
+	"mobile_projects_project_detail_screen_overview": "Visão geral",
+	"mobile_projects_project_detail_screen_run": "Executar",
+	"mobile_projects_project_detail_screen_services": "Serviços",
+	"mobile_projects_project_detail_screen_waiting_approval": "{agent} aguarda sua aprovação",
 	"mobile_projects_search_clear": "Limpar busca",
 	"mobile_projects_search_empty": "Nada corresponde a \"{query}\"",
 	"mobile_projects_search_hint": "Buscar projetos, branches e pastas",
+	"mobile_projects_service_card_localhost_copied": "localhost:{port} copiado",
+	"mobile_projects_service_card_mb": "{value} MB · {value2}%",
+	"mobile_projects_service_card_needs": "Precisa de {services}",
+	"mobile_projects_service_card_restart": "Reiniciar",
+	"mobile_projects_service_card_restarts_suffix": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": " · sem reinícios",
+				"countExact=*, countPlural=one": " · {count} reinício",
+				"countExact=*, countPlural=*": " · {count} reinícios"
+			}
+		}
+	],
+	"mobile_projects_service_card_usage": "{mem} MB · {cpu}% de CPU",
 	"mobile_projects_service_url_copied": "URL copiada",
 	"mobile_projects_service_url_copy": "Copiar URL",
+	"mobile_projects_setup_row_setup": "Setup",
 	"mobile_projects_stack_stop": "Parar",
 	"mobile_projects_stack_stopping": "Parando…",
+	"mobile_projects_top_bar_reconnecting": "Reconectando…",
+	"mobile_projects_worktree_cannot_removed_without_losing": "Não é possível removê-la sem perder trabalho.",
+	"mobile_projects_worktree_could_not_list_worktrees": "Não foi possível listar as worktrees",
+	"mobile_projects_worktree_has_commits_not_pushed": "Há commits que ainda não foram enviados a nenhum remoto.",
+	"mobile_projects_worktree_has_uncommitted_changes_commit": "Há alterações sem commit. Faça commit ou descarte-as no seu computador primeiro.",
+	"mobile_projects_worktree_holds_gitignored_env_files": "Contém arquivos .env ignorados pelo git que seriam excluídos com ela.",
 	"mobile_projects_worktrees_hide": "Ocultar worktrees",
+	"mobile_projects_worktrees_section_changes": "alterações",
+	"mobile_projects_worktrees_section_create": "Criar",
+	"mobile_projects_worktrees_section_empty_picks_name": "Em branco, o Atlas escolhe o nome.",
+	"mobile_projects_worktrees_section_folder_missing": "pasta ausente",
+	"mobile_projects_worktrees_section_its_folder_deleted_branch": "A pasta dela é excluída. A branch continua, então você pode trazê-la de volta. Uma worktree com trabalho não salvo é mantida.",
+	"mobile_projects_worktrees_section_main_checkout": "checkout principal",
+	"mobile_projects_worktrees_section_new_worktree": "Nova worktree",
+	"mobile_projects_worktrees_section_remove": "Remover {name}?",
+	"mobile_projects_worktrees_section_remove_2": "Remover {name}",
+	"mobile_projects_worktrees_section_setup_failed": "{name} criada, mas o comando de setup falhou:\n{output}",
+	"mobile_projects_worktrees_section_was_kept": "{name} foi mantida. {value}",
+	"mobile_projects_worktrees_section_worktrees": "Worktrees",
 	"mobile_projects_worktrees_show": [
 		{
 			"declarations": [

@@ -11,6 +11,7 @@ import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/pty_open.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
@@ -141,7 +142,11 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     });
     if (!mounted) return;
     setState(() => _busy.remove(tag));
-    if (resp['ok'] != true) _toast(resp['error'] as String? ?? 'Failed');
+    if (resp['ok'] != true) {
+      _toast(
+        resp['error'] as String? ?? context.l10n.mobile_crew_run_tool_failed,
+      );
+    }
     _refresh();
   }
 
@@ -155,11 +160,13 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.common_action_cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Run'),
+              child: Text(
+                context.l10n.mobile_projects_project_detail_screen_run,
+              ),
             ),
           ],
         ),
@@ -199,7 +206,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
       device: widget.device,
       paneKey: pane,
       initial: a,
-      title: agentTitle(a),
+      title: agentTitle(context.l10n, a),
     ),
   );
 
@@ -253,11 +260,14 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                   Expanded(
                     child: _error != null
                         ? EmptyState(
-                            title: 'Could not load ${widget.project.name}',
+                            title: context.l10n
+                                .mobile_projects_project_detail_screen_could_not_load(
+                                  widget.project.name,
+                                ),
                             message: _error!,
                             action: OutlinedButton(
                               onPressed: _refresh,
-                              child: const Text('Try again'),
+                              child: Text(context.l10n.mobile_crew_run_retry),
                             ),
                           )
                         : ProjectSkeleton(project: widget.project),
@@ -306,11 +316,20 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                           ProjectTabs(
                             index: _tab,
                             labels: [
-                              'Overview',
+                              context
+                                  .l10n
+                                  .mobile_projects_project_detail_screen_overview,
                               s.agents.isEmpty
-                                  ? 'Agents'
-                                  : 'Agents ${s.agents.length}',
-                              'Metrics',
+                                  ? context
+                                        .l10n
+                                        .mobile_projects_project_detail_screen_agents_empty
+                                  : context.l10n
+                                        .mobile_projects_project_detail_screen_agents(
+                                          s.agents.length,
+                                        ),
+                              context
+                                  .l10n
+                                  .mobile_projects_project_detail_screen_metrics,
                             ],
                             onChanged: (i) => setState(() => _tab = i),
                           ),
@@ -358,10 +377,20 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
         ProjectBanner(
           color: c.warning,
           icon: Icons.front_hand_rounded,
-          title: a.state == 'blocked'
-              ? '${a.agent} is waiting for your approval'
-              : '${a.agent} asked you something',
-          action: a.state == 'blocked' ? 'Review' : 'Answer',
+          title:
+              a.state ==
+                  context.l10n.mobile_projects_project_detail_screen_blocked
+              ? context.l10n
+                    .mobile_projects_project_detail_screen_waiting_approval(
+                      a.agent,
+                    )
+              : context.l10n
+                    .mobile_projects_project_detail_screen_asked_something(
+                      a.agent,
+                    ),
+          action: a.state == 'blocked'
+              ? context.l10n.mobile_inbox_attention_cards_review
+              : context.l10n.mobile_inbox_attention_cards_answer,
           onTap: () => _openAgent(pane, a),
         ),
       if (s.running)
@@ -369,8 +398,10 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
           ProjectBanner(
             color: c.error,
             icon: Icons.error_outline_rounded,
-            title: '${svc.name} stopped working',
-            action: 'Logs',
+            title: context.l10n.mobile_inbox_attention_cards_stopped_working(
+              svc.name,
+            ),
+            action: context.l10n.mobile_app_logs,
             onTap: () => _openLogs(service: svc.name),
           ),
     ];
@@ -393,7 +424,10 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       ChangesTile(device: widget.device, project: widget.project),
-      SectionHeader('Services', count: s.services.length),
+      SectionHeader(
+        context.l10n.mobile_projects_project_detail_screen_services,
+        count: s.services.length,
+      ),
       // Two per row; tap a tile for its details and controls.
       LayoutBuilder(
         builder: (context, box) => Wrap(
@@ -416,7 +450,10 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
         ),
       ),
       if (s.actions.isNotEmpty) ...[
-        SectionHeader('Actions', count: s.actions.length),
+        SectionHeader(
+          context.l10n.mobile_projects_project_detail_screen_actions,
+          count: s.actions.length,
+        ),
         for (final a in s.actions)
           ProjectActionTile(action: a, onRun: () => _runAction(a)),
       ],
@@ -427,11 +464,17 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       SectionHeader(
-        'Resources',
+        context.l10n.mobile_crew_settings_section_resources,
         trailing: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Memory')),
-            ButtonSegment(value: true, label: Text('CPU')),
+          segments: [
+            ButtonSegment(
+              value: false,
+              label: Text(context.l10n.mobile_app_memory),
+            ),
+            ButtonSegment(
+              value: true,
+              label: Text(context.l10n.mobile_crew_resources_cpu),
+            ),
           ],
           selected: {_cpuChart},
           showSelectedIcon: false,
@@ -444,12 +487,17 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
           unit: _cpuChart ? '%' : 'MB',
         ),
       ),
-      const SectionHeader('Health over time'),
+      SectionHeader(
+        context.l10n.mobile_projects_project_detail_screen_health_over_time,
+      ),
       AtlasCard(child: HealthTimeline(states: _history.states)),
       Padding(
         padding: const EdgeInsets.only(top: Space.xs, left: 2),
         child: Text(
-          'Collected while this screen is open, every ${_poll.inSeconds} s.',
+          context.l10n
+              .mobile_projects_project_detail_screen_collected_while_screen_open(
+                _poll.inSeconds,
+              ),
           style: Theme.of(context).textTheme.bodySmall!
               .copyWith(color: AtlasColors.of(context).muted),
         ),

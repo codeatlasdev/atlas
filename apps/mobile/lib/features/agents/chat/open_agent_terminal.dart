@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Opens the agent's own terminal: the live pty whose scope is [paneKey]. Says why in a
 /// snack bar when the computer is out of reach or the agent has no open terminal.
@@ -27,7 +28,9 @@ Future<void> openAgentTerminal(
   final resp = await mux.call('pty_list');
   if (!context.mounted) return;
   if (resp['ok'] != true) {
-    return say('${resp['error'] ?? 'Could not list terminals'}');
+    return say(
+      '${resp['error'] ?? context.l10n.mobile_agents_chat_open_agent_terminal_could_not_list}',
+    );
   }
   String? pty;
   for (final p in (resp['data']?['ptys'] as List?) ?? const []) {
@@ -37,7 +40,9 @@ Future<void> openAgentTerminal(
     }
   }
   if (pty == null) {
-    return say('This agent has no open terminal');
+    return say(
+      context.l10n.mobile_agents_chat_open_agent_terminal_agent_has_no_open,
+    );
   }
   context.push(
     '/terminal',

@@ -250,7 +250,7 @@ void main() {
       c.listen(pushRegistrationProvider, (_, _) {});
       c.read(fcmTokenProvider.notifier).state = 'fcm-1';
       await _settle();
-      expect(line(c)!.toLowerCase(), contains('update atlas'));
+      expect(line(c)!.toLowerCase(), contains('update it'));
     });
 
     // One working computer is enough for the phone to be notified; a failing one must not

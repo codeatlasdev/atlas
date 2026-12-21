@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// The row of keys a phone keyboard lacks: Esc, Tab, Ctrl (then A to Z) and the arrows.
 class KeyBar extends StatefulWidget {
@@ -48,8 +49,8 @@ class _KeyBarState extends State<KeyBar> {
     );
 
     final baseKeys = [
-      key('Esc', '\x1b'),
-      key('Tab', '\t'),
+      key(context.l10n.common_keys_escape, '\x1b'),
+      key(context.l10n.common_keys_tab, '\t'),
       // Ctrl toggle
       TextButton(
         style: TextButton.styleFrom(
@@ -65,7 +66,7 @@ class _KeyBarState extends State<KeyBar> {
         onPressed: widget.enabled
             ? () => setState(() => _ctrlActive = !_ctrlActive)
             : null,
-        child: const Text('Ctrl'),
+        child: Text(context.l10n.common_keys_ctrl),
       ),
       key('←', '\x1b[D'),
       key('↑', '\x1b[A'),

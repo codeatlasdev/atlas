@@ -1,0 +1,7 @@
+{
+	"mobile_auth_device_auth_face_id_fingerprint_not": "Text returned or tabled in device_auth",
+	"mobile_auth_device_auth_lock_could_not_used": "Text returned or tabled in device_auth",
+	"mobile_auth_device_auth_phone_has_no_lock": "Text returned or tabled in device_auth",
+	"mobile_auth_device_auth_too_many_failed_attempts": "Text returned or tabled in device_auth",
+	"mobile_auth_device_auth_too_many_failed_attempts_2": "Text returned or tabled in device_auth"
+}

@@ -1,0 +1,56 @@
+{
+	"mobile_home_cards_atlas_desktop_file_open": "Atlas Desktop: File → Open Folder\nor run `atlas .` in a project",
+	"mobile_home_cards_integration_off": "{label} integration is off",
+	"mobile_home_cards_its_agents_won_t": "Its agents won't show here. Accept Atlas's offer on your computer, or run `atlas setup {setup} --apply` there.",
+	"mobile_home_cards_no_projects_yet": "No projects yet",
+	"mobile_home_cards_open_folder_atlas_mac": "Open a folder in Atlas on your computer and it shows up here.",
+	"mobile_home_dashboard_agents_working": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} agent working",
+				"countPlural=*": "{count} agents working"
+			}
+		}
+	],
+	"mobile_home_dashboard_all_clear": "All clear",
+	"mobile_home_dashboard_couldn_t_read_projects": "Couldn't read the projects",
+	"mobile_home_dashboard_new_terminal": "New terminal",
+	"mobile_home_dashboard_projects": "Projects",
+	"mobile_home_dashboard_projects_shown": " · projects shown",
+	"mobile_home_header_connected": "Connected",
+	"mobile_home_header_connecting": "Connecting…",
+	"mobile_home_header_needs_update": "Needs an update",
+	"mobile_home_header_switch_computer": "Switch computer",
+	"mobile_home_header_unreachable": "Unreachable",
+	"mobile_home_onboarding_code_appears_two_minutes": "A code appears for two minutes.",
+	"mobile_home_onboarding_computer_must_stay_awake": "Your computer must stay awake to be reachable.",
+	"mobile_home_onboarding_computer_pocket": "Your computer, in your pocket",
+	"mobile_home_onboarding_keep_agents_moving": "Keep your agents moving",
+	"mobile_home_onboarding_no_account_straight_computer": "No account. Straight to your computer.",
+	"mobile_home_onboarding_open_atlas_desktop_mac": "Open Atlas Desktop on your computer",
+	"mobile_home_onboarding_open_my_computer": "Open my computer",
+	"mobile_home_onboarding_pair_computer": "Pair your computer",
+	"mobile_home_onboarding_phone_talks_computer_directly": "Your phone talks to your computer directly, end-to-end encrypted. When a network blocks that, an encrypted relay carries the traffic and cannot read it.",
+	"mobile_home_onboarding_privacy": "Privacy",
+	"mobile_home_onboarding_projects_services_agents": "Projects, services, agents and terminals from Atlas Desktop, live on your phone.",
+	"mobile_home_onboarding_scan_pairing_code": "Scan pairing code",
+	"mobile_home_onboarding_scan_phone": "Scan it with this phone",
+	"mobile_home_onboarding_see_what_each_agent": "See what each agent is doing, read the conversation, send the next prompt and answer permission requests from anywhere.",
+	"mobile_home_onboarding_settings_mobile_pair_phone": "Settings → Mobile → Pair a phone",
+	"mobile_home_onboarding_skip": "Skip",
+	"mobile_home_project_tile_down": "{failed} down",
+	"mobile_home_project_tile_needs": "needs you · {text}",
+	"mobile_home_project_tile_no_agent_here": "No agent here",
+	"mobile_home_project_tile_tap_open": "Tap to open",
+	"mobile_home_project_tile_up": "{up}/{length} up",
+	"mobile_home_project_tile_working": "working… {text}",
+	"mobile_home_screen_could_not_read_paired": "Could not read paired computers",
+	"mobile_home_screen_loading_projects": "Loading projects…"
+}

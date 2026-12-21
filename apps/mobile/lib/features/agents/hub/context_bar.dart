@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
 /// `292K/1M  29%`: how full the context window is.
@@ -23,7 +24,11 @@ class ContextBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'context ${windowText(tokens)}/${windowText(window)}  $pct%',
+          context.l10n.mobile_agents_hub_context_bar_context(
+            windowText(tokens),
+            windowText(window),
+            pct,
+          ),
           key: const ValueKey('context-label'),
           style: Theme.of(context).textTheme.bodySmall!
               .copyWith(color: c.muted),

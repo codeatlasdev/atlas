@@ -1,0 +1,34 @@
+{
+	"mobile_push_provider_notifications": "Notifications are on",
+	"mobile_push_provider_notifications_off": "Notifications are off: {why}",
+	"mobile_push_registration_computer_could_not_asked": "Couldn't ask the computer: {e}",
+	"mobile_push_registration_computer_did_not_answer": "The computer did not answer",
+	"mobile_push_registration_computer_refused_info": "The computer refused the info request: {reason}",
+	"mobile_push_registration_computer_refused_registration": "The computer refused the registration: {reason}",
+	"mobile_push_registration_computer_too_old_send": "The Atlas on this computer is too old to send notifications: update it",
+	"mobile_push_registration_registering_computer_failed": "Couldn't register with the computer: {e}",
+	"mobile_push_relay_push_relay_answered_http": "The push relay answered HTTP {status}",
+	"mobile_push_relay_push_relay_could_not": "The push relay could not be reached (check the connection)",
+	"mobile_push_relay_push_relay_could_not_2": "The push relay could not be reached ({e})",
+	"mobile_push_relay_push_relay_did_not": "The push relay did not answer in time",
+	"mobile_push_relay_push_relay_down_http": "The push relay is down (HTTP {status})",
+	"mobile_push_relay_push_relay_refused_phone": "The push relay refused this phone (HTTP {status})",
+	"mobile_push_relay_push_relay_says_too": "The push relay refused: too many requests (HTTP 429). Atlas retries on the next connection",
+	"mobile_push_relay_push_relay_sent_unexpected": "The push relay sent an unexpected answer (maybe an older version)",
+	"mobile_push_tap_agent_has_finished": "That agent has finished",
+	"mobile_push_tap_not_reachable": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{names} is not reachable",
+				"countPlural=*": "{names} are not reachable"
+			}
+		}
+	]
+}

@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/ask_request.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
@@ -53,7 +54,7 @@ class _TaskAskCardState extends ConsumerState<TaskAskCard> {
         }),
       );
       if (resp['ok'] != true) {
-        throw resp['error'] as String? ?? 'the server refused';
+        throw replyError(resp);
       }
       ref.invalidate(crewmateTasksProvider((widget.device, widget.crewmateId)));
     } on Object catch (e) {

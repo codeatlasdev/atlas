@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/git/sheets/sheet_frame.dart';
 
 /// Asks for a commit message (typed, or written by the AI): pops it, trimmed.
@@ -35,8 +36,7 @@ class _CommitSheetState extends State<CommitSheet> {
 
   @override
   Widget build(BuildContext context) => SheetFrame(
-    title:
-        'Commit ${widget.staged} staged file${widget.staged == 1 ? '' : 's'}',
+    title: context.l10n.mobile_git_sheets_commit_sheet_title(widget.staged),
     children: [
       TextField(
         key: const ValueKey('commit-message'),
@@ -44,8 +44,9 @@ class _CommitSheetState extends State<CommitSheet> {
         minLines: 3,
         maxLines: 8,
         onChanged: (_) => setState(() {}),
-        decoration: const InputDecoration(
-          hintText: 'Subject, blank line, then why',
+        decoration: InputDecoration(
+          hintText:
+              context.l10n.mobile_git_commit_sheet_subject_blank_line_then,
           border: OutlineInputBorder(),
         ),
       ),
@@ -66,14 +67,18 @@ class _CommitSheetState extends State<CommitSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.auto_awesome),
-            label: Text(_writing ? 'Writing…' : 'Write with AI'),
+            label: Text(
+              _writing
+                  ? context.l10n.mobile_git_commit_sheet_writing
+                  : context.l10n.mobile_git_commit_sheet_write_ai,
+            ),
           ),
           FilledButton(
             key: const ValueKey('commit-confirm'),
             onPressed: _text.text.trim().isEmpty
                 ? null
                 : () => Navigator.pop(context, _text.text.trim()),
-            child: const Text('Commit'),
+            child: Text(context.l10n.mobile_git_commit_sheet_commit),
           ),
         ],
       ),

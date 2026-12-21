@@ -1,0 +1,12 @@
+{
+	"mobile_ui_agent_logo_agent": "Text returned or tabled in agent_logo",
+	"mobile_ui_chat_reader_new_activity": "Text in chat_reader",
+	"mobile_ui_computer_state_check_awake_atlas_installed": "Text returned or tabled in computer_state",
+	"mobile_ui_computer_state_computer": "Text returned or tabled in computer_state",
+	"mobile_ui_computer_state_directly_when_possible_through": "Text returned or tabled in computer_state",
+	"mobile_ui_computer_state_reach": "Text returned or tabled in computer_state",
+	"mobile_ui_computer_state_reaching": "Title in computer_state",
+	"mobile_ui_floating_tab_bar_computers": "Text returned or tabled in floating_tab_bar",
+	"mobile_ui_floating_tab_bar_inbox": "Text returned or tabled in floating_tab_bar",
+	"mobile_ui_floating_tab_bar_waiting": "Text returned or tabled in floating_tab_bar"
+}

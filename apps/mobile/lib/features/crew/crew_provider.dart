@@ -12,8 +12,10 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_sync_provider.dart';
@@ -57,7 +59,7 @@ Future<void> setCrewPaused(WidgetRef ref, MacDevice device, bool paused) async {
   final mux = await requireMuxOf(ref, device);
   final resp = await mux.call(paused ? 'crew_pause' : 'crew_resume', {});
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(crewProvider(device));
 }
@@ -259,7 +261,7 @@ Future<void> answerWaitingAction(
     }),
   );
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
 }
 
@@ -300,6 +302,7 @@ Duration? noRetryWhenUnavailable(int count, Object error) =>
 /// crates/atlas-host, the `!hub.crew_host` branch; a crew server reached through a Mac relays it unchanged).
 /// The ONE error that means "this computer has no crew"; any other failure is a failure.
 const notCrewServerError =
+    // i18n-ignore: hostd's own English answer, matched as written
     'this computer is not a crew server (atlas crew install)';
 
 /// Whether [error] is a hostd too old to know [command] (serde's "unknown variant `command`": an Atlas from before
@@ -353,7 +356,7 @@ class CrewNotifier extends AsyncNotifier<CrewListResult> {
           paused: false,
         );
       }
-      throw StateError(error ?? 'the server refused');
+      throw StateError(error ?? phoneL10n().mobile_app_server_refused);
     }
     return parseCrewList(
       (resp['data'] as Map).cast<String, dynamic>(),
@@ -424,7 +427,7 @@ class CrewTasksNotifier extends AsyncNotifier<List<CrewmateTask>> {
         'limit': 50,
       });
       if (resp['ok'] != true) {
-        throw StateError(resp['error'] as String? ?? 'the server refused');
+        throw StateError(replyError(resp));
       }
       final data = (resp['data'] as Map).cast<String, dynamic>();
       return [

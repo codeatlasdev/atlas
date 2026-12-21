@@ -1,0 +1,19 @@
+{
+	"mobile_pairing_pair_screen_allow_camera": "Allow camera",
+	"mobile_pairing_pair_screen_allow_paste_link_printed": "Allow it, or paste the link printed under the QR code on your computer.",
+	"mobile_pairing_pair_screen_atlas_reads_qr_code": "Atlas reads the QR code on your computer to pair with it.",
+	"mobile_pairing_pair_screen_camera_scans_pairing_code": "The camera scans the pairing code",
+	"mobile_pairing_pair_screen_computer_atlas_desktop": "On your computer: Atlas Desktop → Settings → Mobile → Pair a phone",
+	"mobile_pairing_pair_screen_copy_atlas_mobile_pair": "Copy the atlas-mobile://pair link first.",
+	"mobile_pairing_pair_screen_copy_error": "Copy error",
+	"mobile_pairing_pair_screen_could_not_pair": "Could not pair",
+	"mobile_pairing_pair_screen_error_copied": "Error copied",
+	"mobile_pairing_pair_screen_if_chose_don_t": "If you chose Don't Allow for Local Network, pairing still works through the relay. To connect straight over Wi-Fi, allow it in Settings.",
+	"mobile_pairing_pair_screen_no_computer_at_hand": "No computer at hand? Explore a demo",
+	"mobile_pairing_pair_screen_pair_computer": "Pair a computer",
+	"mobile_pairing_pair_screen_paired": "Paired",
+	"mobile_pairing_pair_screen_paste_link": "Paste link",
+	"mobile_pairing_pair_screen_phone_can_now_reach": "This phone can now reach your computer from anywhere, while it is awake.",
+	"mobile_pairing_pair_screen_scan_again": "Scan again",
+	"mobile_pairing_pair_screen_unknown_error": "Unknown error"
+}

@@ -17,6 +17,8 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
     show ImagePickerPlatform;
 
 import 'package:atlas_mobile/core/protocol/image_rules.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 export 'package:atlas_mobile/core/protocol/image_rules.dart'
     show chunkBytes, maxAttachments, maxImageBytes, sniffImage;
@@ -52,26 +54,37 @@ class PendingImage {
 /// [picked] added to the [pending] images: the ones that pass, and a message for each that did not (not an
 /// image by its bytes, empty, over 5 MiB, or past the fourth). Order is kept; nothing is dropped silently.
 ({List<PendingImage> images, List<String> errors}) addImages(
+  AppLocalizations l,
   List<PendingImage> pending,
   List<PickedImage> picked,
 ) {
   final images = [...pending];
   final errors = <String>[];
   for (final p in picked) {
-    final shown = p.name.isEmpty ? 'image' : p.name;
+    final shown = p.name.isEmpty
+        ? l.mobile_crew_chat_attachments_image
+        : p.name;
     if (images.length >= maxAttachments) {
       errors.add(
-        'A task takes at most $maxAttachments images: $shown was not added',
+        l.mobile_crew_chat_attachments_task_takes_at_most(
+          maxAttachments,
+          shown,
+        ),
       );
       continue;
     }
     if (p.bytes.length > maxImageBytes) {
-      errors.add('$shown is over ${maxImageBytes ~/ (1024 * 1024)} MiB');
+      errors.add(
+        l.mobile_crew_chat_attachments_over_mib(
+          shown,
+          maxImageBytes ~/ (1024 * 1024),
+        ),
+      );
       continue;
     }
     final mime = sniffImage(p.bytes);
     if (mime == null) {
-      errors.add('$shown is not a png, jpeg, webp or gif image');
+      errors.add(l.mobile_crew_chat_attachments_not_png_jpeg_webp(shown));
       continue;
     }
     // A camera photo can come back without a usable name.
@@ -84,8 +97,7 @@ class PendingImage {
 }
 
 /// A failed reply as the error it is: the server's own words.
-StateError _refused(Map<String, dynamic> resp) =>
-    StateError(resp['error'] as String? ?? 'the server refused');
+StateError _refused(Map<String, dynamic> resp) => StateError(replyError(resp));
 
 /// The `attachments` of a `crewmate_task`. An image of at most 256 KiB goes inline; a bigger one is uploaded
 /// first, piece by piece in order, and named by the upload id [newId] gave it. Throws a [StateError] with the

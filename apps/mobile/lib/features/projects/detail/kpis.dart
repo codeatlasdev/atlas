@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 
 /// The project's numbers: running services, errors, restarts, memory and CPU. Laid out inside the header's
@@ -13,8 +14,11 @@ class ProjectKpis extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final mem = snap.memMb >= 1024
+        // i18n-ignore: a unit symbol, the same in every language
         ? '${(snap.memMb / 1024).toStringAsFixed(1)} GB'
-        : '${snap.memMb.round()} MB';
+        : context.l10n.mobile_crew_ops_crew_resources_screen_mb(
+            snap.memMb.round(),
+          );
     // A project you stopped is not an alarm: 0/6 is red only while it runs with services down, and memory and
     // CPU of nothing are a dash, not "0 MB".
     final down = snap.running && snap.upCount < snap.services.length;

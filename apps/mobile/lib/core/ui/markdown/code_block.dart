@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../atlas_theme.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 /// Fenced code: language label, copy button, horizontal scroll, soft tinting.
 class AtlasCodeBlock extends StatefulWidget {
   const AtlasCodeBlock({super.key, required this.code, this.language = ''});
@@ -56,6 +58,7 @@ class _AtlasCodeBlockState extends State<AtlasCodeBlock> {
               children: [
                 Expanded(
                   child: Text(
+                    // i18n-ignore: illustration or code highlighting, not app text
                     widget.language.isEmpty ? 'text' : widget.language,
                     style: Theme.of(context).textTheme.labelSmall!
                         .copyWith(color: c.muted, letterSpacing: .3),
@@ -63,7 +66,9 @@ class _AtlasCodeBlockState extends State<AtlasCodeBlock> {
                 ),
                 IconButton(
                   key: const ValueKey('atlas-md-copy'),
-                  tooltip: _copied ? 'Copied' : 'Copy',
+                  tooltip: _copied
+                      ? context.l10n.mobile_crew_invite_copied
+                      : context.l10n.common_action_copy,
                   iconSize: 16,
                   color: _copied ? c.success : c.muted,
                   onPressed: _copy,
@@ -130,8 +135,11 @@ const _keywords = {
   'true',
   'false',
   'null',
+  // i18n-ignore: illustration or code highlighting, not app text
   'None',
+  // i18n-ignore: illustration or code highlighting, not app text
   'True',
+  // i18n-ignore: illustration or code highlighting, not app text
   'False',
   'self',
   'this',
@@ -139,6 +147,7 @@ const _keywords = {
   'static',
   'void',
   'int',
+  // i18n-ignore: illustration or code highlighting, not app text
   'String',
   'bool',
   'type',

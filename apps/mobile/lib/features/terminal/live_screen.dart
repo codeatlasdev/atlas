@@ -17,6 +17,7 @@ class LiveScreen extends StatefulWidget {
   static final double _cellRatio = () {
     final p = TextPainter(
       text: const TextSpan(
+        // i18n-ignore: protocol, path or URL text, not prose
         text: 'MMMMMMMMMM',
         style: TextStyle(
           fontFamily: monoFamily,

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/hub/context_bar.dart';
 import 'package:atlas_mobile/features/agents/hub/hub_row.dart';
@@ -32,10 +33,10 @@ Future<void> showAgentDetail(
     builder: (ctx, t, _) {
       final node = t.node(id);
       if (node == null) {
-        return const SafeArea(
+        return SafeArea(
           child: Padding(
             padding: EdgeInsets.all(Space.xl),
-            child: Text('This agent is gone'),
+            child: Text(context.l10n.mobile_agents_hub_agent_detail_agent_gone),
           ),
         );
       }
@@ -129,12 +130,14 @@ class AgentDetail extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                n.isRoot ? 'Main' : n.id,
+                                n.isRoot
+                                    ? context.l10n.mobile_app_main_2
+                                    : n.id,
                                 style: theme.titleMedium,
                               ),
                               Text(
                                 [
-                                  nodeStatusLabel(n),
+                                  nodeStatusLabel(context.l10n, n),
                                   hubMeta(n, fallbackAgent),
                                 ].where((s) => s.isNotEmpty).join(' · '),
                                 style: Theme.of(context).textTheme.bodySmall!
@@ -147,7 +150,7 @@ class AgentDetail extends StatelessWidget {
                     ),
                     if (task.isNotEmpty)
                       section(
-                        'Task',
+                        context.l10n.mobile_agents_hub_agent_detail_task,
                         SelectableText(
                           n.isRoot ? task : (n.task ?? ''),
                           style: TextStyle(color: c.text, height: 1.4),
@@ -155,7 +158,7 @@ class AgentDetail extends StatelessWidget {
                       ),
                     if (n.running && (n.now ?? '').isNotEmpty)
                       section(
-                        'Current',
+                        context.l10n.mobile_agents_hub_agent_detail_current,
                         Row(
                           children: [
                             StatusDot(color: c.accent, pulse: true, size: 7),
@@ -170,7 +173,7 @@ class AgentDetail extends StatelessWidget {
                         ),
                       ),
                     section(
-                      'Usage',
+                      context.l10n.mobile_app_usage,
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -178,11 +181,25 @@ class AgentDetail extends StatelessWidget {
                             [
                                   costText(n.cost),
                                   if (n.activeMs > 0)
-                                    '${durationText(n.activeMs)} active',
-                                  if (n.requests > 0) '${n.requests} req',
-                                  if (n.toolCount > 0) '${n.toolCount} tools',
+                                    context.l10n
+                                        .mobile_agents_hub_agent_detail_active(
+                                          durationText(n.activeMs),
+                                        ),
+                                  if (n.requests > 0)
+                                    context.l10n
+                                        .mobile_agents_hub_agent_detail_req(
+                                          n.requests,
+                                        ),
+                                  if (n.toolCount > 0)
+                                    context.l10n
+                                        .mobile_agents_hub_agent_detail_tools(
+                                          n.toolCount,
+                                        ),
                                   if (n.tokens > 0)
-                                    '${tokensText(n.tokens)} tok',
+                                    context.l10n
+                                        .mobile_agents_hub_agent_detail_tok(
+                                          tokensText(n.tokens),
+                                        ),
                                 ]
                                 .where((s) => s.isNotEmpty)
                                 .join(' · ')
@@ -202,22 +219,29 @@ class AgentDetail extends StatelessWidget {
                     ),
                     if (parent != null || kids.isNotEmpty)
                       section(
-                        'Lineage',
+                        context.l10n.mobile_agents_hub_agent_detail_lineage,
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (parent != null)
                               _LineageLink(
                                 key: const ValueKey('lineage-parent'),
-                                prefix: 'spawned by',
-                                label: parent.isRoot ? 'Main' : parent.id,
+                                prefix: context
+                                    .l10n
+                                    .mobile_agents_hub_agent_detail_spawned_by,
+                                label: parent.isRoot
+                                    ? context.l10n.mobile_app_main_2
+                                    : parent.id,
                                 onTap: () => onJump(parent.id),
                               ),
                             if (kids.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Text(
-                                  '${kids.length} ${kids.length == 1 ? 'child' : 'children'}',
+                                  context.l10n
+                                      .mobile_agents_hub_agent_detail_children(
+                                        kids.length,
+                                      ),
                                   style: Theme.of(context).textTheme.bodySmall!
                                       .copyWith(color: c.muted),
                                 ),
@@ -234,16 +258,24 @@ class AgentDetail extends StatelessWidget {
                       ),
                     if (n.todos != null && n.todos!.total > 0)
                       section(
-                        'Todos',
+                        context.l10n.mobile_agents_hub_agent_detail_todos,
                         Text(
-                          '${n.todos!.done}/${n.todos!.total} done'
-                          '${n.todos!.current == null ? '' : ' · ${n.todos!.current!.content}'}',
+                          context.l10n
+                                  .mobile_agents_hub_agent_detail_todos_done(
+                                    n.todos!.done,
+                                    n.todos!.total,
+                                  ) +
+                              (n.todos!.current == null
+                                  ? ''
+                                  : ' · ${n.todos!.current!.content}'),
                           style: TextStyle(color: c.muted, height: 1.4),
                         ),
                       ),
                     if (n.recent.isNotEmpty)
                       section(
-                        'Recent activity',
+                        context
+                            .l10n
+                            .mobile_agents_hub_agent_detail_recent_activity,
                         Column(
                           key: const ValueKey('detail-recent'),
                           children: [
@@ -252,7 +284,10 @@ class AgentDetail extends StatelessWidget {
                         ),
                       ),
                     if ((n.report ?? '').isNotEmpty)
-                      section('Report', SelectableText(n.report!)),
+                      section(
+                        context.l10n.mobile_agents_hub_agent_detail_report,
+                        SelectableText(n.report!),
+                      ),
                     const SizedBox(height: Space.md),
                   ],
                 ),
@@ -281,7 +316,11 @@ class AgentDetail extends StatelessWidget {
                       FilledButton.tonal(
                         key: const ValueKey('detail-open'),
                         onPressed: () => onOpen(n.id),
-                        child: const Text('Open conversation'),
+                        child: Text(
+                          context
+                              .l10n
+                              .mobile_agents_hub_agent_detail_open_conversation,
+                        ),
                       ),
                       if (onMessage != null)
                         OutlinedButton(
@@ -289,8 +328,11 @@ class AgentDetail extends StatelessWidget {
                           onPressed: () => onMessage!(n),
                           child: Text(
                             n.isRoot
-                                ? 'Message'
-                                : 'Message Main about ${n.label}',
+                                ? context.l10n.mobile_crew_chat_composer_hint
+                                : context.l10n
+                                      .mobile_agents_hub_agent_detail_message_main_about(
+                                        n.label,
+                                      ),
                           ),
                         ),
                       if (parent != null)
@@ -299,8 +341,13 @@ class AgentDetail extends StatelessWidget {
                           onPressed: () => onOpen(parent.id),
                           child: Text(
                             parent.isRoot
-                                ? 'Back to Main'
-                                : 'Back to ${parent.label}',
+                                ? context
+                                      .l10n
+                                      .mobile_agents_hub_agent_detail_back_main
+                                : context.l10n
+                                      .mobile_agents_hub_agent_detail_back(
+                                        parent.label,
+                                      ),
                           ),
                         ),
                     ],

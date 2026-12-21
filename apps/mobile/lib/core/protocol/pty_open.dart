@@ -11,6 +11,8 @@ import 'package:go_router/go_router.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// The `pty_open` reply: the terminal to attach.
 class PtyOpened {
@@ -45,7 +47,7 @@ Future<PtyOpened> openTerminal(
     'crewmate': ?crewmate,
   });
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the computer refused');
+    throw StateError(replyError(resp, computer: true));
   }
   return PtyOpened.fromJson((resp['data'] as Map).cast<String, dynamic>());
 }
@@ -63,6 +65,7 @@ Future<void> openNewTerminal(
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final router = GoRouter.of(context);
+  final l = context.l10n;
   try {
     final opened = await openTerminal(
       ref,
@@ -76,7 +79,7 @@ Future<void> openNewTerminal(
       extra: {
         'device': device,
         'pty': opened.pty,
-        'title': title ?? 'Terminal',
+        'title': title ?? l.mobile_app_terminal,
       },
     );
   } catch (e) {
@@ -85,8 +88,8 @@ Future<void> openNewTerminal(
       SnackBar(
         content: Text(
           why.startsWith('forbidden')
-              ? 'This phone may not open terminals. Allow it on the computer (Paired phones).'
-              : "Couldn't open a terminal: $why",
+              ? l.mobile_protocol_pty_open_phone_may_not_open
+              : l.mobile_protocol_pty_open_couldn_t_open_terminal(why),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/inbox/activity_row.dart';
 import 'package:atlas_mobile/features/inbox/attention_cards.dart';
@@ -53,7 +54,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                   ? const AsyncLoading<void>()
                   : AsyncError<void>(knowledge.error!, StackTrace.empty),
               data: (_) => const SizedBox.shrink(),
-              errorTitle: "Couldn't read your inbox",
+              errorTitle: context.l10n.mobile_inbox_couldn_t_read_inbox,
               onRetry: () {
                 ref.invalidate(crewDevicesProvider);
                 for (final d
@@ -79,8 +80,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                 size: 56,
                 color: c.faint,
               ),
-              title: 'All clear',
-              message: 'What your crew and agents finish, and anything that needs you, shows up here.',
+              title: context.l10n.mobile_home_dashboard_all_clear,
+              message: context.l10n.mobile_inbox_what_crew_agents_finish,
             ),
           ),
         ),
@@ -94,12 +95,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             bottom: Space.xxl + kFloatingBarScrollPad,
           ),
           children: [
-            const TabTitle('Inbox'),
+            TabTitle(context.l10n.mobile_ui_floating_tab_bar_inbox),
             if (items.isNotEmpty) ...[
               // The section header brings its own space above; the title line already ends with one.
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: Space.lg),
-                child: SectionHeader('Needs you'),
+                child: SectionHeader(context.l10n.mobile_crew_run_needs_you),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Space.lg),
@@ -113,9 +114,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
               ),
             ],
             if (recent.isNotEmpty) ...[
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, 0),
-                child: SectionHeader('Recent'),
+                child: SectionHeader(context.l10n.mobile_inbox_recent),
               ),
               for (var i = 0; i < recent.length; i++)
                 ActivityRow(

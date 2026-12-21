@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/git/git_models.dart';
 
 class BranchBar extends StatelessWidget {
@@ -31,7 +32,7 @@ class BranchBar extends StatelessWidget {
         ] else ...[
           const SizedBox(width: Space.sm),
           Text(
-            'not pushed',
+            context.l10n.mobile_git_branch_bar_not_pushed,
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),

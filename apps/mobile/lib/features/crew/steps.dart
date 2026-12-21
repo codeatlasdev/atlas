@@ -5,6 +5,8 @@
 /// into short, readable phrases for the chat UI.
 library;
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 /// Last path segment; omp's hashline edits name the target "[path#TAG]",
@@ -22,35 +24,35 @@ String _base(String p) {
 }
 
 // Shell command → phrase table (first match wins).
-final _kShell = <(RegExp, String)>[
+final _kShell = <(RegExp, String Function(AppLocalizations))>[
   (
     RegExp(
       r'^(bun|npm|pnpm|yarn)\s+(run\s+)?test\b|^cargo\s+test\b|^pytest\b|^go\s+test\b|^flutter\s+test\b',
     ),
-    'Running the tests',
+    (l) => l.mobile_crew_misc_steps_running_tests,
   ),
   (
     RegExp(
       r'^(bun|npm|pnpm|yarn)\s+(install|add|i)\b|^cargo\s+(add|fetch)\b|^pip\s+install\b',
     ),
-    'Installing dependencies',
+    (l) => l.mobile_crew_misc_steps_installing_dependencies,
   ),
   (
     RegExp(
       r'^(cargo\s+(build|check)|bun\s+run\s+build|npm\s+run\s+build|tsc\b|svelte-check\b)',
     ),
-    'Building',
+    (l) => l.mobile_crew_misc_steps_building,
   ),
-  (RegExp(r'^gh\b'), 'Working on GitHub'),
-  (RegExp(r'^git\b'), 'Checking git'),
+  (RegExp(r'^gh\b'), (l) => l.mobile_crew_misc_steps_working_github),
+  (RegExp(r'^git\b'), (l) => l.mobile_crew_misc_steps_checking_git),
 ];
 
 // ── stepPhrase ────────────────────────────────────────────────────────────────
 
 /// Turns a raw step string (`"<tool> <first-arg>"`) into a short readable phrase.
-String stepPhrase(String? step) {
+String stepPhrase(AppLocalizations l, String? step) {
   final s = (step ?? '').trim();
-  if (s.isEmpty) return 'Working';
+  if (s.isEmpty) return l.mobile_crew_misc_steps_working_word;
 
   final space = s.indexOf(' ');
   final tool = (space < 0 ? s : s.substring(0, space)).toLowerCase();
@@ -58,45 +60,53 @@ String stepPhrase(String? step) {
 
   switch (tool) {
     case 'read':
-      return arg.isNotEmpty ? 'Reading ${_base(arg)}' : 'Reading';
+      return arg.isNotEmpty
+          ? l.mobile_crew_misc_steps_reading_file(_base(arg))
+          : l.mobile_crew_misc_steps_reading;
     case 'edit':
     case 'multiedit':
-      return arg.isNotEmpty ? 'Editing ${_base(arg)}' : 'Editing';
+      return arg.isNotEmpty
+          ? l.mobile_crew_misc_steps_editing_file(_base(arg))
+          : l.mobile_crew_misc_steps_editing;
     case 'write':
-      return arg.isNotEmpty ? 'Writing ${_base(arg)}' : 'Writing';
+      return arg.isNotEmpty
+          ? l.mobile_crew_misc_steps_writing_file(_base(arg))
+          : l.mobile_crew_misc_steps_writing;
     case 'grep':
-      return arg.isNotEmpty ? 'Searching for "$arg"' : 'Searching';
+      return arg.isNotEmpty
+          ? l.mobile_crew_misc_steps_searching_for(arg)
+          : l.mobile_crew_misc_steps_searching;
     case 'glob':
-      return 'Looking for files';
+      return l.mobile_crew_misc_steps_looking_files;
     case 'bash':
     case 'shell':
     case 'exec':
       // "cd apps/store && bun test": skip the folder change, use what follows.
       final cmd = arg.replaceFirst(RegExp(r'^cd\s+\S+\s*(&&|;)\s*'), '');
       for (final (re, phrase) in _kShell) {
-        if (re.hasMatch(cmd)) return phrase;
+        if (re.hasMatch(cmd)) return phrase(l);
       }
       final program = cmd.split(RegExp(r'\s+')).first;
       return program.isNotEmpty
-          ? 'Running ${_base(program)}'
-          : 'Running a command';
+          ? l.mobile_crew_misc_steps_running_program(_base(program))
+          : l.mobile_crew_misc_steps_running_command;
   }
 
   // Unknown tools (MCP and the like): last segment of the id, as words.
   final name = tool.split('__').last.replaceAll(RegExp(r'[_-]+'), ' ');
-  return 'Using $name';
+  return l.mobile_crew_misc_steps_using(name);
 }
 
 // ── workingLabel ──────────────────────────────────────────────────────────────
 
 /// Short verbs shown while the agent is between tool calls.
-const idleWords = [
-  'Thinking',
-  'Planning',
-  'Looking around',
-  'Working',
-  'Figuring it out',
-  'Almost there',
+List<String> idleWords(AppLocalizations l) => [
+  l.mobile_crew_misc_steps_thinking,
+  l.mobile_crew_misc_steps_planning,
+  l.mobile_crew_misc_steps_looking_around,
+  l.mobile_crew_misc_steps_working_word,
+  l.mobile_crew_misc_steps_figuring_out,
+  l.mobile_crew_misc_steps_almost_there,
 ];
 
 /// How long a real step stays on the working line before idle words take over.
@@ -107,14 +117,20 @@ const _kIdleWordMs = 2600;
 
 /// The working line: the latest step phrase while it is fresh, then idle words
 /// that cycle deterministically from the clock (no flicker on re-render).
-String workingLabel(String? step, int? stepAtMs, int nowMs) {
+String workingLabel(
+  AppLocalizations l,
+  String? step,
+  int? stepAtMs,
+  int nowMs,
+) {
   if (step != null &&
       step.isNotEmpty &&
       stepAtMs != null &&
       nowMs - stepAtMs < _kStepHoldMs) {
-    return stepPhrase(step);
+    return stepPhrase(l, step);
   }
-  return idleWords[(nowMs ~/ _kIdleWordMs) % idleWords.length];
+  final words = idleWords(l);
+  return words[(nowMs ~/ _kIdleWordMs) % words.length];
 }
 
 // ── stepGroups ────────────────────────────────────────────────────────────────

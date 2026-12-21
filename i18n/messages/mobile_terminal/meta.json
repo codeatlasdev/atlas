@@ -1,0 +1,22 @@
+{
+	"mobile_terminal_feed_block_copied": "Text in terminal_feed",
+	"mobile_terminal_feed_copy_block": "Tooltip in terminal_feed",
+	"mobile_terminal_feed_full_screen_app_live": "Text returned or tabled in terminal_feed",
+	"mobile_terminal_feed_nothing_terminal_yet": "Text in terminal_feed",
+	"mobile_terminal_feed_output": "Text returned or tabled in terminal_feed",
+	"mobile_terminal_feed_show_more_lines": "Text in terminal_feed",
+	"mobile_terminal_line_input_send_line": "Tooltip in line_input",
+	"mobile_terminal_line_input_type_then_return": "Hint of a field in line_input",
+	"mobile_terminal_new_terminal_add_project_atlas_first": "Text in new_terminal",
+	"mobile_terminal_new_terminal_new_terminal": "Text returned or tabled in new_terminal",
+	"mobile_terminal_screen_could_not_attach": "Written into the terminal when it cannot attach to the session",
+	"mobile_terminal_screen_could_not_check": "Text returned or tabled in terminal_screen",
+	"mobile_terminal_screen_error": "Shown when the computer refuses to type into the terminal without saying why",
+	"mobile_terminal_screen_may_not_type": "Shown when the computer refuses typing from this phone",
+	"mobile_terminal_screen_process_exited": "Text in terminal_screen",
+	"mobile_terminal_screen_readable_view": "Text returned or tabled in terminal_screen",
+	"mobile_terminal_screen_stop_typing": "Tooltip in terminal_screen",
+	"mobile_terminal_screen_tap_type": "Text in terminal_screen",
+	"mobile_terminal_screen_type_into_terminal_mac": "Text returned or tabled in terminal_screen",
+	"mobile_terminal_screen_whole_screen": "Text returned or tabled in terminal_screen"
+}

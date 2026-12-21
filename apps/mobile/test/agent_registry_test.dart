@@ -10,6 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/protocol/agent_registry.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:flutter/widgets.dart' show Locale;
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 List<Map<String, dynamic>> _file() => (jsonDecode(
   File('../../crates/atlas-core/data/agents.json').readAsStringSync(),
@@ -32,7 +36,7 @@ void main() {
   });
 
   test('OpenCode is a built-in on the phone too: labelled, has a mark, signs in, no commit messages', () {
-    expect(agentLabel('opencode'), 'OpenCode');
+    expect(agentLabel(_l, 'opencode'), 'OpenCode');
     expect(knownAgents, contains('opencode'));
     expect(engineLabels['opencode'], 'OpenCode');
     expect(builtinAgentOf('opencode')!.writesCommits, isFalse);
@@ -41,12 +45,12 @@ void main() {
   test('every agent of the registry has a label, a mark and a sign-in row; unknown ids fall back', () {
     for (final a in _file()) {
       final id = a['id'] as String;
-      expect(agentLabel(id), a['label']);
+      expect(agentLabel(_l, id), a['label']);
       expect(knownAgents, contains(id));
       expect(engineLabels[id], a['label']);
     }
-    expect(agentLabel('mystery'), 'mystery');
-    expect(agentLabel(''), 'Agent');
+    expect(agentLabel(_l, 'mystery'), 'mystery');
+    expect(agentLabel(_l, ''), 'Agent');
     expect(builtinAgentOf('mystery'), isNull);
     expect(knownAgents.contains('mystery'), isFalse);
   });

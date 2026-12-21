@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -170,7 +171,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         final mux = await requireMuxOf(ref, widget.device);
         final resp = await mux.call('crew_presence_set', args);
         if (resp['ok'] != true) {
-          throw StateError(resp['error'] as String? ?? 'the server refused');
+          throw StateError(replyError(resp));
         }
         return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
       },
@@ -301,7 +302,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         final refusal = HostRefusal.fromReply(resp);
         failure = refusal.code == crewmateArchived
             ? crewmateRefusalText(l, refusal)
-            : resp['error'] as String? ?? 'the server refused the task';
+            : resp['error'] as String? ??
+                  l.mobile_crew_chat_crewmate_chat_screen_server_refused_task;
       }
     } on StateError catch (e) {
       failure = e.message;
@@ -389,7 +391,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         'spoken_replies': true,
       });
       if (resp['ok'] != true) {
-        throw StateError(resp['error'] as String? ?? 'the server refused');
+        throw StateError(replyError(resp));
       }
       ref.invalidate(crewProvider(widget.device));
     } on Object catch (e) {
@@ -697,7 +699,9 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                 ? AsyncView<void>(
                     value: AsyncError<void>(tasksError, StackTrace.empty),
                     data: (_) => const SizedBox.shrink(),
-                    errorTitle: "Couldn't read the thread",
+                    errorTitle: context
+                        .l10n
+                        .mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread,
                     onRetry: () => ref.invalidate(
                       crewmateTasksProvider((widget.device, widget.crewmateId)),
                     ),
@@ -755,7 +759,13 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         key: key,
                         task: task,
                         enter: _arriving.contains(task.id),
-                        day: day ? crewDayLabel(task.ts, DateTime.now()) : null,
+                        day: day
+                            ? crewDayLabel(
+                                context.l10n,
+                                task.ts,
+                                DateTime.now(),
+                              )
+                            : null,
                         crewmateId: widget.crewmateId,
                         device: widget.device,
                         look: crewmate?.look,
@@ -797,7 +807,9 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                   ProtocolBanner(devices: [widget.device]),
                   OfflineStrip(
                     device: widget.device,
-                    suffix: ' · history shown',
+                    suffix: context
+                        .l10n
+                        .mobile_crew_chat_crewmate_chat_screen_history_shown,
                   ),
                 ],
               ),

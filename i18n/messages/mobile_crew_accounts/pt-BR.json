@@ -18,7 +18,7 @@
 	"mobile_crew_accounts_key_hint": "O servidor confere a chave com o provedor e a guarda. Ela nunca é mostrada de novo.",
 	"mobile_crew_accounts_key_long": "Isso é longo demais para ser uma chave de API.",
 	"mobile_crew_accounts_key_rejected": "O {engine} recusou essa chave (HTTP {status}). Confira e adicione a conta de novo.",
-	"mobile_crew_accounts_key_unreachable": "Não foi possível conferir a chave porque o provedor não respondeu. Tente de novo.",
+	"mobile_crew_accounts_key_unreachable": "Não foi possível conferir a chave porque o provedor não respondeu. Tente novamente.",
 	"mobile_crew_accounts_kind_api_key": "Chave de API",
 	"mobile_crew_accounts_kind_subscription": "Assinatura",
 	"mobile_crew_accounts_label": "Nome",

@@ -1,0 +1,70 @@
+{
+	"mobile_git_branch_bar_not_pushed": "not pushed",
+	"mobile_git_changes_screen_changes": "Changes",
+	"mobile_git_changes_screen_commit_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Commit {count} file",
+				"countPlural=*": "Commit {count} files"
+			}
+		}
+	],
+	"mobile_git_changes_screen_committed": "Committed {sha}",
+	"mobile_git_changes_screen_could_not_read_changes": "Could not read the changes",
+	"mobile_git_changes_screen_nothing_commit": "Nothing to commit",
+	"mobile_git_changes_screen_open_pull_request": "Open a pull request",
+	"mobile_git_changes_screen_push": "Push {branch}",
+	"mobile_git_changes_screen_push_commits": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Push {count} commit",
+				"countPlural=*": "Push {count} commits"
+			}
+		}
+	],
+	"mobile_git_changes_screen_pushed": "Pushed {branch}",
+	"mobile_git_changes_screen_stage": "Stage",
+	"mobile_git_changes_screen_stage_all": "Stage all",
+	"mobile_git_changes_screen_stage_files_commit": "Stage files",
+	"mobile_git_changes_screen_staged": "Staged",
+	"mobile_git_changes_screen_unstage": "Unstage",
+	"mobile_git_changes_screen_working_tree_clean": "The working tree is clean.",
+	"mobile_git_changes_tile_review_changes": "Review changes",
+	"mobile_git_commit_sheet_commit": "Commit",
+	"mobile_git_commit_sheet_subject_blank_line_then": "Subject, blank line, then why",
+	"mobile_git_commit_sheet_write_ai": "Write with AI",
+	"mobile_git_commit_sheet_writing": "Writing…",
+	"mobile_git_diff_panel_no_text_changes_show": "No text changes to show (binary or empty).",
+	"mobile_git_pr_sheet_description": "Description",
+	"mobile_git_pr_sheet_open_pull_request": "Open pull request",
+	"mobile_git_pr_sheet_pull_request_from": "Pull request from {branch}",
+	"mobile_git_sheets_commit_sheet_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Commit {count} staged file",
+				"countPlural=*": "Commit {count} staged files"
+			}
+		}
+	]
+}

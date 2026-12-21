@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// One checkout of a project from `worktree_list`: its main checkout or a linked worktree.
 class Worktree {
@@ -100,11 +101,11 @@ class WorktreeRemoval {
 }
 
 /// Why a worktree was kept, in words for the person holding the phone.
-String keptReason(String? why) => switch (why) {
-  'dirty' => 'It has uncommitted changes. Commit or discard them on your computer first.',
-  'secrets' => 'It holds gitignored .env files that would be deleted with it.',
-  'unpushed' => 'It has commits that are not pushed to any remote yet.',
-  _ => 'It cannot be removed without losing work.',
+String keptReason(AppLocalizations l, String? why) => switch (why) {
+  'dirty' => l.mobile_projects_worktree_has_uncommitted_changes_commit,
+  'secrets' => l.mobile_projects_worktree_holds_gitignored_env_files,
+  'unpushed' => l.mobile_projects_worktree_has_commits_not_pushed,
+  _ => l.mobile_projects_worktree_cannot_removed_without_losing,
 };
 
 /// The checkouts of project [projectId] on the connected computer.
@@ -116,7 +117,8 @@ final worktreesProvider = FutureProvider.autoDispose
       final mux = await requireMux(ref, key.device);
       final resp = await mux.call('worktree_list', {'project': key.projectId});
       if (resp['ok'] != true) {
-        throw resp['error'] as String? ?? 'Could not list worktrees';
+        throw resp['error'] as String? ??
+            phoneL10n().mobile_projects_worktree_could_not_list_worktrees;
       }
       return WorktreeList.fromJson(
         (resp['data'] as Map).cast<String, dynamic>(),

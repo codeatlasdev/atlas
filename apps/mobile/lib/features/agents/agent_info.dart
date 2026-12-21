@@ -1,20 +1,26 @@
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Agent states as the desktop labels them.
-String agentStateLabel(String state) => switch (state) {
-  'working' => 'working',
-  'blocked' => 'needs you',
-  'waiting' => 'asked you',
-  'done' => 'done',
-  _ => 'idle',
+String agentStateLabel(AppLocalizations l, String state) => switch (state) {
+  'working' => l.mobile_agents_agent_info_working,
+  'blocked' => l.mobile_agents_agent_info_needs_you,
+  'waiting' => l.mobile_agents_agent_info_asked,
+  'done' => l.mobile_agents_agent_info_done,
+  _ => l.mobile_agents_agent_info_idle,
 };
 
 bool needsYou(AgentStatus a) => a.state == 'blocked' || a.state == 'waiting';
 
 /// What to call an agent's session: its title, else the first prompt trimmed to a line,
 /// else the agent's name.
-String agentTitle(AgentStatus a, {String? historyTitle, String? firstPrompt}) {
+String agentTitle(
+  AppLocalizations l,
+  AgentStatus a, {
+  String? historyTitle,
+  String? firstPrompt,
+}) {
   String line(String? s) {
     final t = (s ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
     return t.length > 60 ? '${t.substring(0, 60).trimRight()}…' : t;
@@ -24,7 +30,7 @@ String agentTitle(AgentStatus a, {String? historyTitle, String? firstPrompt}) {
     final t = line(s);
     if (t.isNotEmpty) return t;
   }
-  return agentLabel(a.agent);
+  return agentLabel(l, a.agent);
 }
 
 /// `3s`, `4m`, `2h 5m`: how long something has been going.
@@ -71,16 +77,16 @@ String windowText(int n) {
 }
 
 /// `12s ago`, `4m ago`; empty when [atMs] is unknown or in the future.
-String agoText(int atMs, {int? nowMs}) {
+String agoText(AppLocalizations l, int atMs, {int? nowMs}) {
   if (atMs <= 0) return '';
   final s = (((nowMs ?? DateTime.now().millisecondsSinceEpoch) - atMs) / 1000)
       .floor();
   if (s < 0) return '';
-  if (s < 5) return 'just now';
-  if (s < 60) return '${s}s ago';
-  if (s < 3600) return '${s ~/ 60}m ago';
-  if (s < 86400) return '${s ~/ 3600}h ago';
-  return '${s ~/ 86400}d ago';
+  if (s < 5) return l.mobile_agents_agent_info_just_now;
+  if (s < 60) return l.mobile_agents_agent_info_s_ago(s);
+  if (s < 3600) return l.mobile_agents_agent_info_m_ago(s ~/ 60);
+  if (s < 86400) return l.mobile_agents_agent_info_h_ago(s ~/ 3600);
+  return l.mobile_agents_agent_info_d_ago(s ~/ 86400);
 }
 
 /// `HH:MM:SS` of an epoch-ms instant in local time; empty when unknown.

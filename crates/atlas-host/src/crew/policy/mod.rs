@@ -209,36 +209,50 @@ impl Hit {
     }
 
     /// After [`conditions::evaluate`] read the evidence of every conditional rule: an allow when none failed (the rule that
-    /// lifted the hold is the one the audit names), else the hold, whose reason now names each condition that did not hold.
+    /// lifted the hold is the one the audit names), else the hold: the rule's own reason is untouched, and each condition
+    /// that did not hold is in the evidence of [`Self::event`] with a `code` and `args` a client words in the user's language.
     pub(crate) fn settle(mut self) -> Self {
+        if self.failed_conditions().next().is_none() {
+            self.effect = Effect::Allow;
+        }
+        self
+    }
+
+    /// Every condition that did not hold, with the rule it belongs to.
+    fn failed_conditions(
+        &self,
+    ) -> impl Iterator<Item = (&str, &'static str, &conditions::Failure)> {
+        self.conditions.iter().flat_map(|l| {
+            l.evidence
+                .iter()
+                .flat_map(move |e| e.failed.iter().map(move |(c, f)| (l.rule.as_str(), *c, f)))
+        })
+    }
+
+    /// The reason in English for what reads text, not fields (the agent, a log): the rule's reason, then each condition that
+    /// did not hold. A card never shows this: it words the conditions from their codes.
+    pub(crate) fn reason_in_english(&self) -> String {
         let many = self.conditions.len() > 1;
         let failed: Vec<String> = self
-            .conditions
-            .iter()
-            .flat_map(|l| {
-                l.evidence.iter().flat_map(move |e| {
-                    e.failed.iter().map(move |(c, why)| {
-                        if many {
-                            format!("{c} of {} ({why})", l.rule)
-                        } else {
-                            format!("{c} ({why})")
-                        }
-                    })
-                })
+            .failed_conditions()
+            .map(|(rule, c, f)| {
+                if many {
+                    format!("{c} of {rule} ({})", f.why)
+                } else {
+                    format!("{c} ({})", f.why)
+                }
             })
             .collect();
         if failed.is_empty() {
-            self.effect = Effect::Allow;
-        } else {
-            let reason = self.reason.trim_end();
-            let stop = if reason.ends_with(['.', '!', '?']) {
-                ""
-            } else {
-                "."
-            };
-            self.reason = format!("{reason}{stop} Conditions not met: {}.", failed.join("; "));
+            return self.reason.clone();
         }
-        self
+        let reason = self.reason.trim_end();
+        let stop = if reason.ends_with(['.', '!', '?']) {
+            ""
+        } else {
+            "."
+        };
+        format!("{reason}{stop} Conditions not met: {}.", failed.join("; "))
     }
 
     pub(crate) fn unreadable(why: &[String]) -> Self {
@@ -294,7 +308,7 @@ impl Hit {
         };
         format!(
             "blocked by the server's policy (rule {name}): {}.{inherited} This is a rule, not a glitch: do not retry the same call; find another way or ask the user.",
-            self.reason.trim_end_matches('.')
+            self.reason_in_english().trim_end_matches('.')
         )
     }
 }

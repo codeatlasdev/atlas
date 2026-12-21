@@ -1,0 +1,24 @@
+{
+  "pt-BR": {
+    "crew_merge_hold_checks_not_green": "0359209d4751",
+    "crew_merge_hold_checks_pending": "066e30eab68e",
+    "crew_merge_hold_condition_failed": "a48efe2d2518",
+    "crew_merge_hold_label_missing": "aacb544b1ce3",
+    "crew_merge_hold_merge_admin": "89bfe57eb832",
+    "crew_merge_hold_merge_auto": "f0653b9521c3",
+    "crew_merge_hold_merge_graphql": "9a63dbef5c25",
+    "crew_merge_hold_merge_unreadable": "6d832fa1b706",
+    "crew_merge_hold_path_changed": "3fcc5223e7d6",
+    "crew_merge_hold_path_changed_more": "7ed3333586fb",
+    "crew_merge_hold_pr_head_moved": "807671cf7bea",
+    "crew_merge_hold_pr_no_head": "adb1be6c0411",
+    "crew_merge_hold_pr_not_open": "2bd24bef1b37",
+    "crew_merge_hold_pr_unreadable": "45ced17be39f",
+    "crew_merge_hold_review_by_author": "8811ecda101b",
+    "crew_merge_hold_review_missing": "c5144aa0c85b",
+    "crew_merge_hold_review_not_approved": "aec04261ea9d",
+    "crew_merge_hold_review_on_old_head": "06e3f9cd4d7a",
+    "crew_merge_hold_review_self": "a0904c69cd6e",
+    "crew_merge_hold_task_untrusted": "23e78c1eed4a"
+  }
+}

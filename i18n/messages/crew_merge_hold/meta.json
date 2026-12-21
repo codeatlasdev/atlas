@@ -1,0 +1,22 @@
+{
+	"crew_merge_hold_checks_not_green": "Approval card: the checks of the head commit failed; the failing value is the list of check names",
+	"crew_merge_hold_checks_pending": "Approval card: the checks of the head commit are not done",
+	"crew_merge_hold_condition_failed": "Approval card: one condition of the policy rule that did not hold; the condition is its name in the policy file, the detail is the reason in words",
+	"crew_merge_hold_label_missing": "Approval card: a required label is missing",
+	"crew_merge_hold_merge_admin": "Approval card: why a merge with --admin is held by conditions",
+	"crew_merge_hold_merge_auto": "Approval card: why a merge with --auto is held by conditions",
+	"crew_merge_hold_merge_graphql": "Approval card: why a GraphQL merge is held by conditions",
+	"crew_merge_hold_merge_unreadable": "Approval card: the call is not a merge hostd can read the pull request of; hostd is the product's daemon",
+	"crew_merge_hold_path_changed": "Approval card: the pull request changes a file the rule excludes",
+	"crew_merge_hold_path_changed_more": "Approval card: how many more changed files the rule excludes, after the first three named. i18n-allow pt-zero: the count is always 4 or more minus 3, so at least 1; never 0 (policy/conditions.rs path_changed_more)",
+	"crew_merge_hold_pr_head_moved": "Approval card: the commit the merge names is not the head of the pull request; both are short commit ids",
+	"crew_merge_hold_pr_no_head": "Approval card: GitHub's answer for the pull request is incomplete",
+	"crew_merge_hold_pr_not_open": "Approval card: the pull request is not open; the state is GitHub's word for it, in English",
+	"crew_merge_hold_pr_unreadable": "Approval card: reading the pull request failed; the reason is the error GitHub or hostd gave, in English",
+	"crew_merge_hold_review_by_author": "Approval card: the required review can never exist because the pull request is by the shared account",
+	"crew_merge_hold_review_missing": "Approval card: no review by the required crewmate was recorded",
+	"crew_merge_hold_review_not_approved": "Approval card: the latest review of the required crewmate asks for changes or was dismissed",
+	"crew_merge_hold_review_on_old_head": "Approval card: the approval is of an older commit; the head is a short commit id",
+	"crew_merge_hold_review_self": "Approval card: the merging crewmate is the required reviewer",
+	"crew_merge_hold_task_untrusted": "Approval card: why a merge held by conditions can never pass for this task"
+}

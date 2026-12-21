@@ -308,7 +308,8 @@ export interface PendingApproval {
 			rule: string;
 			required: Record<string, unknown>;
 			passed?: string[];
-			failed?: { condition: string; why: string }[];
+			/** `code` and `args` word it in the user's language; `why` is hostd's English sentence, for the audit. */
+			failed?: { condition: string; code?: string; args?: Record<string, unknown>; why: string }[];
 			pr?: string;
 			head?: string;
 		}[];

@@ -6,7 +6,40 @@
 	"mobile_crew_approval_card_title": "Waiting for your approval to run {tool}",
 	"mobile_crew_approval_comment_hint": "Why, or what to do instead",
 	"mobile_crew_approval_comment_label": "Comment for the agent (optional)",
+	"mobile_crew_approval_condition_checks_not_green": "These checks failed: {failing}.",
+	"mobile_crew_approval_condition_checks_pending": "The checks of the head commit have not all passed yet.",
 	"mobile_crew_approval_condition_failed": "Condition not met: {condition}. {detail}",
+	"mobile_crew_approval_condition_label_missing": "The pull request lacks the label {label}.",
+	"mobile_crew_approval_condition_merge_admin": "The merge uses --admin, which skips the rules these conditions rely on: a person decides.",
+	"mobile_crew_approval_condition_merge_auto": "The merge uses --auto, which merges later when nobody has read the evidence: a person decides.",
+	"mobile_crew_approval_condition_merge_graphql": "A GraphQL merge cannot be read: a person decides.",
+	"mobile_crew_approval_condition_merge_unreadable": "hostd cannot tell which pull request this merge is for: name one pull request by its number or URL.",
+	"mobile_crew_approval_condition_path_changed": "The pull request changes {path}, which this rule does not allow.",
+	"mobile_crew_approval_condition_path_changed_more": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "And {count} more changed file that this rule does not allow.",
+				"countPlural=*": "And {count} more changed files that this rule does not allow."
+			}
+		}
+	],
+	"mobile_crew_approval_condition_pr_head_moved": "The call merges {said}, but the head of the pull request is {head}.",
+	"mobile_crew_approval_condition_pr_no_head": "GitHub's answer for the pull request has no head commit or base branch.",
+	"mobile_crew_approval_condition_pr_not_open": "The pull request is not open (state: {state}).",
+	"mobile_crew_approval_condition_pr_unreadable": "GitHub did not answer for the pull request: {reason}",
+	"mobile_crew_approval_condition_review_by_author": "{crewmate} cannot approve: the pull request is by the account every crewmate writes as, and GitHub takes no approval from a pull request's author.",
+	"mobile_crew_approval_condition_review_missing": "hostd has not seen {crewmate} review this pull request.",
+	"mobile_crew_approval_condition_review_not_approved": "The latest review by {crewmate} does not approve the pull request.",
+	"mobile_crew_approval_condition_review_on_old_head": "{crewmate} approved an earlier commit than the head ({head}): the pull request changed after the review.",
+	"mobile_crew_approval_condition_review_self": "{crewmate} is the crewmate that is merging, so it cannot be its own reviewer.",
+	"mobile_crew_approval_condition_task_untrusted": "This task started from, or read, text that a stranger or an end user can write, so it never passes by conditions.",
 	"mobile_crew_approval_deny": "Deny",
 	"mobile_crew_approval_failed": "Couldn't send the answer: {reason}",
 	"mobile_crew_approval_held_by_rule": "Held by policy rule {rule}.",

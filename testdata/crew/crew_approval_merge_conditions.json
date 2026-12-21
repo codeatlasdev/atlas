@@ -11,10 +11,18 @@
       {
         "failed": [
           {
+            "args": {
+              "label": "risk:low"
+            },
+            "code": "label_missing",
             "condition": "labels",
             "why": "the pull request lacks the label risk:low"
           },
           {
+            "args": {
+              "path": "migrations/001.sql"
+            },
+            "code": "path_changed",
             "condition": "paths",
             "why": "the pull request changes migrations/001.sql"
           }
@@ -47,7 +55,7 @@
     ],
     "id": "merge-when-proven",
     "label": "Merge on evidence",
-    "reason": "merging is the owner's unless the pull request proves itself. Conditions not met: labels (the pull request lacks the label risk:low); paths (the pull request changes migrations/001.sql).",
+    "reason": "merging is the owner's unless the pull request proves itself",
     "scope": "crew"
   },
   "tool_input": {

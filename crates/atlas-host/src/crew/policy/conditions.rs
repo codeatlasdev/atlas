@@ -192,6 +192,35 @@ pub(crate) struct Lift {
     pub evidence: Option<Evidence>,
 }
 
+/// Why one condition did not hold. A client words it from `code` and `args` in the user's language (the catalogs of the
+/// desktop and the phone have one message per code); `why` is the English sentence for the audit and machine output, never
+/// translated.
+///
+/// Codes: `task_untrusted`, `merge_admin`, `merge_auto`, `merge_graphql`, `merge_unreadable`, `pr_unreadable {reason}`,
+/// `pr_no_head`, `pr_not_open {state}`, `pr_head_moved {said, head}`, `checks_not_green {failing}`, `checks_pending`,
+/// `review_self {crewmate}`, `review_missing {crewmate}`, `review_by_author {crewmate}`, `review_not_approved {crewmate}`,
+/// `review_on_old_head {crewmate, head}`, `label_missing {label}`, `path_changed {path}`, `path_changed_more {count}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Failure {
+    pub code: &'static str,
+    pub args: Value,
+    pub why: String,
+}
+
+fn failure(code: &'static str, args: Value, why: impl Into<String>) -> Failure {
+    Failure {
+        code,
+        args,
+        why: why.into(),
+    }
+}
+
+/// A read of GitHub that failed: every condition that needed it is held with the cause GitHub (or hostd) gave.
+fn unreadable(reason: String) -> Failure {
+    let why = reason.clone();
+    failure("pr_unreadable", json!({"reason": reason}), why)
+}
+
 /// What was found for one rule's conditions.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Evidence {
@@ -200,8 +229,8 @@ pub(crate) struct Evidence {
     /// The head commit the evidence is about.
     pub head: Option<String>,
     pub passed: Vec<&'static str>,
-    /// The conditions that did not hold: `(name, why)`.
-    pub failed: Vec<(&'static str, String)>,
+    /// The conditions that did not hold: `(name, why)`. A condition can fail for more than one reason (two labels missing).
+    pub failed: Vec<(&'static str, Failure)>,
 }
 
 impl Lift {
@@ -213,7 +242,7 @@ impl Lift {
         }
     }
 
-    /// `{rule, required, pr?, head?, passed?, failed?}`: the card's and the audit's view. Without `passed` and `failed` the
+    /// `{rule, required, pr?, head?, passed?, failed?: [{condition, code, args, why}]}`: the card's and the audit's view. Without `passed` and `failed` the
     /// pull request has not been read (a dry run, a call no one has made yet).
     pub(crate) fn value(&self) -> Value {
         let mut v = json!({"rule": self.rule, "required": self.conditions});
@@ -222,7 +251,7 @@ impl Lift {
             v["failed"] = json!(
                 e.failed
                     .iter()
-                    .map(|(c, why)| json!({"condition": c, "why": why}))
+                    .map(|(c, f)| json!({"condition": c, "code": f.code, "args": f.args, "why": f.why}))
                     .collect::<Vec<_>>()
             );
             if let Some(pr) = &e.pr {
@@ -268,6 +297,21 @@ pub(crate) fn url_target(url: &str) -> Option<(String, u64)> {
     Some((repo, n.parse().ok()?))
 }
 
+const ADMIN: &str = "--admin merges past the rules the conditions rely on: a person decides";
+const AUTO: &str = "--auto merges later, when nobody has read the evidence: a person decides";
+const GRAPHQL: &str = "a GraphQL merge cannot be read: a person decides";
+
+/// The failure of a merge hostd cannot read: the three that a person can fix by changing the command have a code of their own.
+fn merge_failure(why: String) -> Failure {
+    let code = match why.as_str() {
+        ADMIN => "merge_admin",
+        AUTO => "merge_auto",
+        GRAPHQL => "merge_graphql",
+        _ => "merge_unreadable",
+    };
+    failure(code, json!({}), why)
+}
+
 /// The pull request `cmd` (a merge, [`matching::pr_merge`]) names, or why it cannot be read.
 fn target(cmd: &Cmd, default_repo: Option<&str>) -> Result<Target, String> {
     let args: Vec<&str> = cmd.argv[1..].iter().map(String::as_str).collect();
@@ -292,14 +336,10 @@ fn pr_merge_target(args: &[&str], default_repo: Option<&str>) -> Result<Target, 
                 .ok_or_else(|| format!("{a} has no value"))
         };
         if a == "--admin" {
-            return Err(
-                "--admin merges past the rules the conditions rely on: a person decides".into(),
-            );
+            return Err(ADMIN.into());
         }
         if a == "--auto" {
-            return Err(
-                "--auto merges later, when nobody has read the evidence: a person decides".into(),
-            );
+            return Err(AUTO.into());
         }
         if let Some(long) = a.strip_prefix("--") {
             let (name, inline) = match long.split_once('=') {
@@ -361,7 +401,7 @@ fn pr_merge_target(args: &[&str], default_repo: Option<&str>) -> Result<Target, 
 fn api_target(args: &[&str]) -> Result<Target, String> {
     let api = GhApi::read(args);
     if api.graphql {
-        return Err("a GraphQL merge cannot be read: a person decides".into());
+        return Err(GRAPHQL.into());
     }
     if api.method.as_deref() != Some("PUT") {
         return Err("the merge call is not a PUT of pulls/<n>/merge".into());
@@ -380,16 +420,20 @@ fn api_target(args: &[&str]) -> Result<Target, String> {
 }
 
 /// What `call` merges: exactly one pull request, named in a way hostd can read.
-fn merge_of(call: &Call, default_repo: Option<&str>) -> Result<Target, String> {
+fn merge_of(call: &Call, default_repo: Option<&str>) -> Result<Target, Failure> {
     let reading = read_call(call);
     let mut merges = reading.cmds.iter().filter(|c| matching::pr_merge(c));
     let Some(merge) = merges.next() else {
-        return Err("this call is not a merge hostd can read the pull request of".into());
+        return Err(merge_failure(
+            "this call is not a merge hostd can read the pull request of".into(),
+        ));
     };
     if merges.next().is_some() {
-        return Err("this call merges more than one pull request".into());
+        return Err(merge_failure(
+            "this call merges more than one pull request".into(),
+        ));
     }
-    target(merge, default_repo)
+    target(merge, default_repo).map_err(merge_failure)
 }
 
 /// The globs of `paths.none_of`, as `match.paths` reads them.
@@ -513,7 +557,8 @@ fn approved_by(
     crewmate: &str,
     head: &str,
     author_is_crew: bool,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
+    let who = json!({"crewmate": crewmate});
     let mut mine: Vec<&Value> = reviews
         .iter()
         .filter(|r| {
@@ -530,22 +575,36 @@ fn approved_by(
     mine.sort_by_key(|r| r["id"].as_u64());
     let Some(last) = mine.last() else {
         return Err(if author_is_crew {
-            format!(
-                "hostd has not seen {crewmate} approve this pull request, and it cannot: the pull request is by the account every crewmate writes as, and GitHub takes no approval from a pull request's author"
+            failure(
+                "review_by_author",
+                who,
+                format!(
+                    "hostd has not seen {crewmate} approve this pull request, and it cannot: the pull request is by the account every crewmate writes as, and GitHub takes no approval from a pull request's author"
+                ),
             )
         } else {
-            format!("hostd has not seen {crewmate} review this pull request")
+            failure(
+                "review_missing",
+                who,
+                format!("hostd has not seen {crewmate} review this pull request"),
+            )
         });
     };
     if last["state"] != "APPROVED" {
-        return Err(format!(
-            "the latest review of {crewmate} does not approve it"
+        return Err(failure(
+            "review_not_approved",
+            who,
+            format!("the latest review of {crewmate} does not approve it"),
         ));
     }
     if last["commit_id"].as_str() != Some(head) {
-        return Err(format!(
-            "{crewmate} approved an earlier commit than the head ({}): the pull request changed after the review",
-            short(head)
+        return Err(failure(
+            "review_on_old_head",
+            json!({"crewmate": crewmate, "head": short(head)}),
+            format!(
+                "{crewmate} approved an earlier commit than the head ({}): the pull request changed after the review",
+                short(head)
+            ),
         ));
     }
     Ok(())
@@ -569,7 +628,11 @@ pub(crate) async fn evaluate(
     ledger: &Ledger,
 ) -> Hit {
     let target = if untrusted {
-        Err("this task started from, or read, text a stranger or an end user can write: it never passes by conditions".to_string())
+        Err(failure(
+            "task_untrusted",
+            json!({}),
+            "this task started from, or read, text a stranger or an end user can write: it never passes by conditions",
+        ))
     } else {
         merge_of(call, default_repo)
     };
@@ -607,11 +670,15 @@ async fn judge(
     let pr = match api.rest_get(&t.repo, &format!("pulls/{}", t.number)).await {
         Ok(pr) => pr,
         Err(e) => {
-            let why = format!("GitHub did not answer for the pull request: {e}");
+            let f = failure(
+                "pr_unreadable",
+                json!({"reason": e}),
+                format!("GitHub did not answer for the pull request: {e}"),
+            );
             ev.failed = conditions
                 .names()
                 .into_iter()
-                .map(|c| (c, why.clone()))
+                .map(|c| (c, f.clone()))
                 .collect();
             return ev;
         }
@@ -633,48 +700,64 @@ async fn judge(
     let state = r.pr["state"].as_str().unwrap_or_default().to_string();
     let base = r.pr["base"]["ref"].as_str().unwrap_or_default().to_string();
     let unusable = if head.is_empty() || base.is_empty() {
-        Some("GitHub's answer for the pull request has no head commit or base branch".to_string())
+        Some(failure(
+            "pr_no_head",
+            json!({}),
+            "GitHub's answer for the pull request has no head commit or base branch",
+        ))
     } else if state != "open" {
-        Some(format!("the pull request is {state}, not open"))
+        Some(failure(
+            "pr_not_open",
+            json!({"state": state}),
+            format!("the pull request is {state}, not open"),
+        ))
     } else {
         t.head.as_deref().filter(|said| *said != head).map(|said| {
-            format!(
-                "the call merges {} but the head of the pull request is {}",
-                short(said),
-                short(&head)
+            failure(
+                "pr_head_moved",
+                json!({"said": short(said), "head": short(&head)}),
+                format!(
+                    "the call merges {} but the head of the pull request is {}",
+                    short(said),
+                    short(&head)
+                ),
             )
         })
     };
-    if let Some(why) = unusable {
+    if let Some(f) = unusable {
         ev.failed = conditions
             .names()
             .into_iter()
-            .map(|c| (c, why.clone()))
+            .map(|c| (c, f.clone()))
             .collect();
         return ev;
     }
-    let mut done = |name: &'static str, result: Result<(), String>| match result {
+    let mut done = |name: &'static str, result: Result<(), Vec<Failure>>| match result {
         Ok(()) => ev.passed.push(name),
-        Err(why) => ev.failed.push((name, why)),
+        Err(fs) => ev.failed.extend(fs.into_iter().map(|f| (name, f))),
     };
     if conditions.checks.is_some() {
         let result = checks_green(api, t, &head, &base, cache).await;
-        done("checks", result);
+        done("checks", result.map_err(|f| vec![f]));
     }
     if let Some(review) = &conditions.review {
         let result = if review.by_crewmate == crewmate {
-            Err(format!(
-                "{crewmate} is the crewmate that is merging: it cannot be its own reviewer"
+            Err(failure(
+                "review_self",
+                json!({"crewmate": crewmate}),
+                format!(
+                    "{crewmate} is the crewmate that is merging: it cannot be its own reviewer"
+                ),
             ))
         } else {
             match api.login().await {
-                Err(e) => Err(format!(
+                Err(e) => Err(unreadable(format!(
                     "GitHub did not say which account hostd acts as: {e}"
-                )),
+                ))),
                 Ok(login) => {
                     let author_is_crew = author.eq_ignore_ascii_case(&login);
                     match r.reviews().await {
-                        Err(e) => Err(e),
+                        Err(e) => Err(unreadable(e)),
                         Ok(reviews) => {
                             ledger.settle(&t.repo, t.number, reviews, &login, reviewed::now_secs());
                             let mine = ledger.of_crewmate(&review.by_crewmate, &t.repo, t.number);
@@ -684,7 +767,7 @@ async fn judge(
                 }
             }
         };
-        done("review", result);
+        done("review", result.map_err(|f| vec![f]));
     }
     if let Some(labels) = &conditions.labels {
         let have: Vec<String> = r.pr["labels"]
@@ -705,16 +788,22 @@ async fn judge(
             if missing.is_empty() {
                 Ok(())
             } else {
-                Err(format!(
-                    "the pull request lacks the label {}",
-                    missing.join(", ")
-                ))
+                Err(missing
+                    .into_iter()
+                    .map(|l| {
+                        failure(
+                            "label_missing",
+                            json!({"label": l}),
+                            format!("the pull request lacks the label {l}"),
+                        )
+                    })
+                    .collect())
             },
         );
     }
     if let Some(paths) = &conditions.paths {
         let result = match (PathGlobs::new(&paths.none_of), r.files().await) {
-            (Err(e), _) | (_, Err(e)) => Err(e),
+            (Err(e), _) | (_, Err(e)) => Err(vec![unreadable(e)]),
             (Ok(globs), Ok(files)) => {
                 let hit: Vec<&str> = files
                     .iter()
@@ -724,16 +813,26 @@ async fn judge(
                 if hit.is_empty() {
                     Ok(())
                 } else {
-                    let shown: Vec<&str> = hit.iter().take(3).copied().collect();
-                    Err(format!(
-                        "the pull request changes {}{}",
-                        shown.join(", "),
-                        if hit.len() > shown.len() {
-                            format!(" and {} more", hit.len() - shown.len())
-                        } else {
-                            String::new()
-                        }
-                    ))
+                    let mut out: Vec<Failure> = hit
+                        .iter()
+                        .take(3)
+                        .map(|p| {
+                            failure(
+                                "path_changed",
+                                json!({"path": p}),
+                                format!("the pull request changes {p}"),
+                            )
+                        })
+                        .collect();
+                    if hit.len() > 3 {
+                        let more = hit.len() - 3;
+                        out.push(failure(
+                            "path_changed_more",
+                            json!({"count": more}),
+                            format!("the pull request changes {more} more files that match"),
+                        ));
+                    }
+                    Err(out)
                 }
             }
         };
@@ -748,18 +847,32 @@ async fn checks_green(
     head: &str,
     base: &str,
     cache: &mut RequiredCache,
-) -> Result<(), String> {
-    let runs = checks::check_runs(api, &t.repo, head).await?;
-    match checks::passed(api, &t.repo, base, head, &runs, cache).await? {
+) -> Result<(), Failure> {
+    let runs = checks::check_runs(api, &t.repo, head)
+        .await
+        .map_err(unreadable)?;
+    match checks::passed(api, &t.repo, base, head, &runs, cache)
+        .await
+        .map_err(unreadable)?
+    {
         Some(_) => Ok(()),
         None => {
             let failed = checks::failed(&runs);
-            Err(match failed.first() {
-                Some(run) => format!(
-                    "the check {} failed",
-                    run["name"].as_str().unwrap_or("of the head commit")
+            let names: Vec<&str> = failed
+                .iter()
+                .map(|run| run["name"].as_str().unwrap_or("of the head commit"))
+                .collect();
+            Err(match names.first() {
+                Some(first) => failure(
+                    "checks_not_green",
+                    json!({"failing": names}),
+                    format!("the check {first} failed"),
                 ),
-                None => "the checks of the head commit have not all passed yet".to_string(),
+                None => failure(
+                    "checks_pending",
+                    json!({}),
+                    "the checks of the head commit have not all passed yet",
+                ),
             })
         }
     }

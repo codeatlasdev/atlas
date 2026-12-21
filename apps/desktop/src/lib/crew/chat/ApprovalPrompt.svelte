@@ -22,6 +22,7 @@
 	import { fmtTime, formatApprovalInput, inputOmitted, moreBelow } from "./taskView.ts";
 	import { answeredLine } from "./answeredBy.ts";
 	import { approvalHeadline } from "./approvalHeadline.ts";
+	import { failedConditionLines } from "./mergeConditions.ts";
 	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { AnsweredApproval, ChatState } from "./chat.svelte.ts";
@@ -206,6 +207,9 @@
 			{#if pa.rule.reason}
 				<div class="approval-rail approval-rule-reason">{pa.rule.reason}</div>
 			{/if}
+			{#each failedConditionLines(pa.rule.conditions) as line}
+				<div class="approval-rail approval-condition">{line}</div>
+			{/each}
 		{/if}
 		{#if pa.reasked_after_restart}
 			<div class="approval-rail">{m.crew_permission_reasked()}</div>

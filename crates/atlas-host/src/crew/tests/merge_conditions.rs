@@ -207,7 +207,7 @@ async fn a_merge_runs_when_every_condition_holds_and_the_audit_says_which_passed
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that_names_it() {
-    let cases: [(&str, Spoil, &str); 6] = [
+    let cases: [(&str, Spoil, &str, &str, Value); 6] = [
         (
             "labels",
             Box::new(|api| {
@@ -218,6 +218,8 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
                 )
             }),
             "lacks the label risk:low",
+            "label_missing",
+            json!({"label": "risk:low"}),
         ),
         (
             "paths",
@@ -229,6 +231,8 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
                 )
             }),
             "migrations/001.sql",
+            "path_changed",
+            json!({"path": "migrations/001.sql"}),
         ),
         (
             "checks",
@@ -240,6 +244,8 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
                 )
             }),
             "the check gate failed",
+            "checks_not_green",
+            json!({"failing": ["gate"]}),
         ),
         (
             "review",
@@ -248,6 +254,8 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
                 api.stage(REVIEWS, json!([review(501, "APPROVED", OLD, "crew", "")]))
             }),
             "earlier commit",
+            "review_on_old_head",
+            json!({"crewmate": "REV", "head": "a1b2c3d"}),
         ),
         (
             "review",
@@ -259,6 +267,8 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
                 )
             }),
             "does not approve",
+            "review_not_approved",
+            json!({"crewmate": "REV"}),
         ),
         (
             "review",
@@ -272,20 +282,32 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
                 api.stage(REVIEWS, json!([]));
             }),
             "takes no approval from a pull request's author",
+            "review_by_author",
+            json!({"crewmate": "REV"}),
         ),
     ];
-    for (name, spoil, text) in cases {
-        let (rig, api, _fake, _lock) = setup().await;
+    for (name, spoil, text, code, args) in cases {
+        let (rig, api, fake, _lock) = setup().await;
+        // The policy file names the reviewer by id: the failure carries that id, which the case writes as REV.
+        let args: Value =
+            serde_json::from_str(&args.to_string().replace("REV", &fake.reviewer)).unwrap();
         spoil(&api);
         let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
         assert_eq!(ev["rule"]["id"], "merge-when-proven", "{name}: {ev}");
-        let reason = ev["rule"]["reason"].as_str().unwrap();
-        assert!(
-            reason.contains("Conditions not met") && reason.contains(name) && reason.contains(text),
-            "{name}: the card must say what failed: {reason}"
+        // The rule's reason is its own, never English text about the conditions: a card words them from the codes.
+        assert_eq!(
+            ev["rule"]["reason"], "merging is the owner's unless the pull request proves itself",
+            "{name}: {ev}"
         );
         let c = &ev["rule"]["conditions"][0];
         assert_eq!(c["failed"][0]["condition"], name, "{ev}");
+        assert_eq!(c["failed"][0]["code"], code, "{name}: {ev}");
+        assert_eq!(c["failed"][0]["args"], args, "{name}: {ev}");
+        // `why` stays English, for the audit and machine output.
+        assert!(
+            c["failed"][0]["why"].as_str().unwrap().contains(text),
+            "{name}: {ev}"
+        );
         // The other conditions were read and passed: only the false one is named.
         assert_eq!(c["failed"].as_array().unwrap().len(), 1, "{ev}");
         assert_eq!(c["passed"].as_array().unwrap().len(), 3, "{ev}");
@@ -301,6 +323,60 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn many_changed_paths_are_one_failure_each_up_to_three_and_a_count_of_the_rest() {
+    let (rig, api, _fake, _lock) = setup().await;
+    api.stage(
+        "pulls/7/files?per_page=100&page=1",
+        json!([{"filename": "migrations/1.sql"}, {"filename": "migrations/2.sql"},
+               {"filename": "migrations/3.sql"}, {"filename": "migrations/4.sql"},
+               {"filename": "migrations/5.sql"}]),
+    );
+    api.stage(
+        "pulls/7",
+        json!({"number": 7, "state": "open", "head": {"sha": HEAD}, "base": {"ref": "main"},
+               "user": {"login": "atlas-crew"}, "labels": [], "changed_files": 5}),
+    );
+    let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
+    let failed: Vec<(&str, &str, &Value)> = ev["rule"]["conditions"][0]["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["condition"].as_str().unwrap(),
+                f["code"].as_str().unwrap(),
+                &f["args"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            ("labels", "label_missing", &json!({"label": "risk:low"})),
+            (
+                "paths",
+                "path_changed",
+                &json!({"path": "migrations/1.sql"})
+            ),
+            (
+                "paths",
+                "path_changed",
+                &json!({"path": "migrations/2.sql"})
+            ),
+            (
+                "paths",
+                "path_changed",
+                &json!({"path": "migrations/3.sql"})
+            ),
+            ("paths", "path_changed_more", &json!({"count": 2})),
+        ],
+        "{ev}"
+    );
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_failed_read_of_github_holds_every_condition() {
     let (rig, api, _fake, _lock) = setup().await;
     api.stage_error("pulls/7", "GitHub answered 502: bad gateway");
@@ -308,10 +384,14 @@ async fn a_failed_read_of_github_holds_every_condition() {
     let c = &ev["rule"]["conditions"][0];
     assert_eq!(c["passed"], json!([]), "{ev}");
     assert_eq!(c["failed"].as_array().unwrap().len(), 4, "{ev}");
-    assert!(
-        ev["rule"]["reason"].as_str().unwrap().contains("502"),
-        "{ev}"
-    );
+    for f in c["failed"].as_array().unwrap() {
+        assert_eq!(f["code"], "pr_unreadable", "{ev}");
+        assert!(
+            f["args"]["reason"].as_str().unwrap().contains("502"),
+            "{ev}"
+        );
+        assert!(f["why"].as_str().unwrap().contains("502"), "{ev}");
+    }
     rig.answer(&ev, false, None, None).await;
     call.await.unwrap();
 
@@ -412,10 +492,17 @@ async fn the_evaluation_itself_refuses_an_untrusted_task_whatever_the_pull_reque
     let reads = api.reads().len();
     let no = conditions::evaluate(&api, conditional, &call, None, "pat", true, &ledger).await;
     assert_eq!(no.effect, crate::crew::policy::Effect::Hold);
+    let (condition, why) = &no.conditions[0].evidence.as_ref().unwrap().failed[0];
+    assert_eq!(*condition, "checks");
+    assert_eq!(why.code, "task_untrusted");
     assert!(
-        no.reason.contains("never passes by conditions"),
+        why.why.contains("never passes by conditions"),
         "{}",
-        no.reason
+        why.why
+    );
+    assert!(
+        no.reason_in_english()
+            .contains("never passes by conditions")
     );
     assert_eq!(api.reads().len(), reads);
 }
@@ -527,6 +614,8 @@ async fn a_strangers_approval_that_carries_the_crewmates_marker_is_not_the_crewm
     let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
     let c = &ev["rule"]["conditions"][0];
     assert_eq!(c["failed"][0]["condition"], "review", "{ev}");
+    assert_eq!(c["failed"][0]["code"], "review_missing", "{ev}");
+    assert_eq!(c["failed"][0]["args"], json!({"crewmate": eve}), "{ev}");
     assert!(
         c["failed"][0]["why"]
             .as_str()

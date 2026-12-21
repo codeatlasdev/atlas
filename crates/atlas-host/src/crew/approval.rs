@@ -722,7 +722,7 @@ async fn note_review(hub: &Hub, pane: &str, payload: &Value) {
 }
 
 /// A hold that conditions may lift (`policy::conditions`) read against the pull request its call merges: the allow when every
-/// condition holds, else the hold with the conditions that failed in its reason. Anything else is returned as it is. The
+/// condition holds, else the hold with the evidence of what failed. Anything else is returned as it is. The
 /// evidence is put in `evidence` for the audit.
 async fn read_conditions(
     hub: &Hub,
@@ -1794,7 +1794,7 @@ async fn decide_call(
                         (Some(h), _) => format!(
                             "this call needs the owner's answer (policy rule {}: {}) and nobody is connected to give it",
                             h.id,
-                            h.reason.trim_end_matches('.')
+                            h.reason_in_english().trim_end_matches('.')
                         ),
                         (None, Some(_)) => "this call needs the owner's answer (a protected path, or a task started from GitHub or a webhook) and nobody is connected to give it".into(),
                         (None, None) => "nobody can answer the approval request right now (no client is connected)".into(),

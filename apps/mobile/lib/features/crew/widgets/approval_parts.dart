@@ -368,6 +368,55 @@ String approvalExpiry(BuildContext context, int unixSeconds) {
   return '${ml.formatMediumDate(at)} ${ml.formatTimeOfDay(TimeOfDay.fromDateTime(at))}';
 }
 
+/// What did not hold, in the phone's language. A code this build does not know (a newer hostd) shows hostd's sentence.
+String conditionDetail(AppLocalizations l, FailedCondition f) {
+  final a = f.args;
+  String s(String k) => '${a[k] ?? ''}';
+  return switch (f.code) {
+    'task_untrusted' => l.mobile_crew_approval_condition_task_untrusted,
+    'merge_admin' => l.mobile_crew_approval_condition_merge_admin,
+    'merge_auto' => l.mobile_crew_approval_condition_merge_auto,
+    'merge_graphql' => l.mobile_crew_approval_condition_merge_graphql,
+    'merge_unreadable' => l.mobile_crew_approval_condition_merge_unreadable,
+    'pr_unreadable' => l.mobile_crew_approval_condition_pr_unreadable(
+      s('reason'),
+    ),
+    'pr_no_head' => l.mobile_crew_approval_condition_pr_no_head,
+    'pr_not_open' => l.mobile_crew_approval_condition_pr_not_open(s('state')),
+    'pr_head_moved' => l.mobile_crew_approval_condition_pr_head_moved(
+      s('said'),
+      s('head'),
+    ),
+    'checks_not_green' => l.mobile_crew_approval_condition_checks_not_green(
+      [for (final n in (a['failing'] as List? ?? const [])) '$n'].join(', '),
+    ),
+    'checks_pending' => l.mobile_crew_approval_condition_checks_pending,
+    'review_self' => l.mobile_crew_approval_condition_review_self(
+      s('crewmate'),
+    ),
+    'review_missing' => l.mobile_crew_approval_condition_review_missing(
+      s('crewmate'),
+    ),
+    'review_by_author' => l.mobile_crew_approval_condition_review_by_author(
+      s('crewmate'),
+    ),
+    'review_not_approved' =>
+      l.mobile_crew_approval_condition_review_not_approved(s('crewmate')),
+    'review_on_old_head' => l.mobile_crew_approval_condition_review_on_old_head(
+      s('crewmate'),
+      s('head'),
+    ),
+    'label_missing' => l.mobile_crew_approval_condition_label_missing(
+      s('label'),
+    ),
+    'path_changed' => l.mobile_crew_approval_condition_path_changed(s('path')),
+    'path_changed_more' => l.mobile_crew_approval_condition_path_changed_more(
+      (a['count'] as num?)?.toInt() ?? 0,
+    ),
+    _ => f.why,
+  };
+}
+
 /// What else the owner should know about a held call: the policy rule that held it, and that it is a call a restart
 /// interrupted, asked again. Nothing when it is neither.
 class ApprovalHeldNotes extends StatelessWidget {
@@ -382,7 +431,10 @@ class ApprovalHeldNotes extends StatelessWidget {
       if (approval.ruleId != null)
         l.mobile_crew_approval_held_by_rule(approval.ruleId!),
       for (final f in approval.failedConditions)
-        l.mobile_crew_approval_condition_failed(f.condition, f.why),
+        l.mobile_crew_approval_condition_failed(
+          f.condition,
+          conditionDetail(l, f),
+        ),
       if (approval.reaskedAfterRestart) l.mobile_crew_approval_reasked,
       if (approval.suspended)
         l.mobile_crew_approval_suspended(

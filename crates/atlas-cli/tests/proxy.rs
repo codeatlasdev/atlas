@@ -150,29 +150,109 @@ fn atlas_url_prints_the_url_and_its_exit_code_says_unknown_or_not_running() {
     assert_eq!(url(&["web", "--running"]).status.code(), Some(1));
 }
 
-/// GET `/` for `host` through the proxy on `port`: the whole response.
-fn get_via(port: u16, host: &str) -> String {
-    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-    s.set_read_timeout(Some(std::time::Duration::from_secs(60)))
+/// GET `/` for `host` through the proxy on `port`: the whole response, or what went wrong. The proxy answers within
+/// 2 x `HOLD` (30 s: the start, then the answer's head) whatever its service does, so the 100 s read timeout means the
+/// proxy itself is stuck (#1284).
+fn get_via(port: u16, host: &str) -> Result<String, String> {
+    let mut s =
+        TcpStream::connect((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("connect: {e}"))?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(100)))
         .unwrap();
     write!(
         s,
         "GET / HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"
     )
-    .unwrap();
-    // Read to the end the request asked for (`Connection: close`). A timeout says what had arrived by then (#1284): a
-    // whole response with no end means the proxy kept the connection open; nothing means no answer at all.
+    .map_err(|e| format!("write: {e}"))?;
+    // Read to the end the request asked for (`Connection: close`). A timeout says what had arrived by then: a whole
+    // response with no end means the proxy kept the connection open; nothing means no answer at all.
     let asked = std::time::Instant::now();
     let mut resp = Vec::new();
-    if let Err(e) = s.read_to_end(&mut resp) {
-        panic!(
+    s.read_to_end(&mut resp).map_err(|e| {
+        format!(
             "no end of the answer for {host} after {:?} ({e}); received {} bytes: {:?}",
             asked.elapsed(),
             resp.len(),
             String::from_utf8_lossy(&resp)
+        )
+    })?;
+    Ok(String::from_utf8_lossy(&resp).into_owned())
+}
+
+/// The end of `text`, at most `max` bytes, on a char boundary.
+fn tail(text: &str, max: usize) -> &str {
+    let mut from = text.len().saturating_sub(max);
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    &text[from..]
+}
+
+fn run_text(program: &str, args: &[&str]) -> String {
+    match Command::new(program).args(args).output() {
+        Ok(o) => format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ),
+        Err(e) => format!("{program}: {e}"),
+    }
+}
+
+/// Everything that tells a hung or failed request apart (#1284), read while the run, the proxy and the service still
+/// live: the proxy's status, its log and the service's, the sockets of both ports, the processes, and (macOS) a
+/// one-second sample of the proxy. Printed in the failure message, since CI keeps no files of a test.
+fn proxy_report(home: &Path, root: &Path, status: &Value, service_port: u16) -> String {
+    let mut out = String::new();
+    let mut section = |title: &str, body: String| {
+        out.push_str(&format!("\n===== {title} =====\n{}\n", body.trim_end()));
+    };
+    section("uptime", run_text("uptime", &[]));
+    section(
+        "atlas proxy status --json",
+        String::from_utf8_lossy(&atlas(home, &["proxy", "status", "--json"]).stdout).into_owned(),
+    );
+    let proxy_port = status["port"].as_u64().unwrap_or(0);
+    let proxy_pid = status["pid"].as_u64().unwrap_or(0);
+    for port in [proxy_port, u64::from(service_port)] {
+        section(
+            &format!("lsof -nP -iTCP:{port}"),
+            run_text("lsof", &["-nP", &format!("-iTCP:{port}")]),
         );
     }
-    String::from_utf8_lossy(&resp).into_owned()
+    section(
+        "ps (python, atlas)",
+        run_text("ps", &["-axo", "pid,ppid,stat,etime,command"])
+            .lines()
+            .filter(|l| l.contains("http.server") || l.contains("atlas"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    if let Ok(logs) = std::fs::read_dir(root.join(".logs")) {
+        let mut files: Vec<_> = logs.flatten().map(|e| e.path()).collect();
+        files.sort();
+        for f in files.into_iter().filter(|f| f.is_file()) {
+            let text = std::fs::read_to_string(&f).unwrap_or_default();
+            section(&f.display().to_string(), tail(&text, 6000).to_string());
+        }
+    }
+    let proxy_log = home.join(".atlas/proxy/proxy.log");
+    section(
+        &proxy_log.display().to_string(),
+        tail(
+            &std::fs::read_to_string(&proxy_log).unwrap_or_default(),
+            6000,
+        )
+        .to_string(),
+    );
+    if cfg!(target_os = "macos") && proxy_pid != 0 {
+        let sampled = run_text("sample", &[&proxy_pid.to_string(), "1"]);
+        let lines: Vec<&str> = sampled.lines().collect();
+        section(
+            &format!("sample {proxy_pid} 1"),
+            lines[..lines.len().min(250)].join("\n"),
+        );
+    }
+    out
 }
 
 fn api_state(root: &Path) -> Option<String> {
@@ -228,6 +308,12 @@ fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
         .unwrap()
         .to_string();
     let resp = proxy["port"].as_u64().map(|p| get_via(p as u16, &host));
+    // A request that was not answered with the page leaves a report, taken before everything is stopped.
+    let report = (!resp.as_ref().is_some_and(|r| {
+        r.as_ref()
+            .is_ok_and(|r| r.starts_with("HTTP/1.") && r.contains(" 200 ") && r.ends_with("woke"))
+    }))
+    .then(|| proxy_report(home.path(), &root, &proxy, port));
     stop_all();
     assert_eq!(before.as_deref(), Some("stopped"), "not started at boot");
     // The run published the stopped service's route, under the name `atlas url` gives (the only service with a port
@@ -246,12 +332,15 @@ fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
         .collect();
     assert_eq!(routed, [(host.as_str(), "api", true)], "{proxy}");
     assert_eq!(host, "wake.localhost");
-    let resp = resp.unwrap_or_else(|| panic!("no proxy: {proxy}"));
+    let report = report.unwrap_or_default();
+    let resp = resp
+        .unwrap_or_else(|| panic!("no proxy: {proxy}{report}"))
+        .unwrap_or_else(|e| panic!("{e}{report}"));
     assert!(
         resp.starts_with("HTTP/1.0 200") || resp.starts_with("HTTP/1.1 200"),
-        "{resp}"
+        "{resp}{report}"
     );
-    assert!(resp.ends_with("woke"), "{resp}");
+    assert!(resp.ends_with("woke"), "{resp}{report}");
     // The request is in the service's proxy log, read the way `atlas_logs service=proxy:api` reads it.
     let logged = atlas_tui::mcp::logs::tail(
         &root.join(".logs"),
@@ -294,7 +383,7 @@ fn an_alias_serves_a_hand_started_backend_by_name_until_it_is_removed() {
         format!("http://mailpit.localhost:{proxy_port}"),
         "{added}"
     );
-    let resp = get_via(proxy_port, "mailpit.localhost");
+    let resp = get_via(proxy_port, "mailpit.localhost").unwrap_or_else(|e| panic!("{e}"));
     let status = json_of(&atlas(home.path(), &["proxy", "status", "--json"]));
     let bad = atlas(home.path(), &["proxy", "alias", "Mail Pit", "1"]);
     let removed = atlas(home.path(), &["proxy", "alias", "mailpit", "--remove"]);

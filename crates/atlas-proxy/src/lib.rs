@@ -94,7 +94,9 @@ pub struct Settings {
     /// Return once no live route has existed for this long (counted from the start, so the runner that launched
     /// the proxy has time to publish): a proxy nobody uses never lingers. `None`: serve until the process ends.
     pub idle: Option<std::time::Duration>,
-    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502.
+    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502, and
+    /// then, once its request is sent, for the service's answer to begin before it gets a 504 (#1284). The wait for
+    /// the answer is for its head only: a body that streams, a WebSocket or an event stream is never cut.
     pub hold: std::time::Duration,
     /// Starts `autostart: on_request` services (`atlas proxy` asks the run's control socket). `None`: such a request
     /// is answered like any service that is not running.
@@ -135,10 +137,15 @@ pub const HOLD: std::time::Duration = std::time::Duration::from_secs(30);
 const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long the first connect to a service's loopback port waits. A listening port answers in microseconds, but on
 /// Windows a refused one takes ~2 s (the TCP stack retries the SYN on RST), and the proxy must know the port is down
-/// to ask the run to start the service (#1170). Only the first: a later attempt is not cut short, because a service
-/// that has bound its port and does not listen yet (python's `http.server` looks the host name up in between, which
-/// took over 30 s on a CI runner) leaves the SYN unanswered on macOS until it does, and the retried SYN then connects.
+/// to ask the run to start the service (#1170).
 const CONNECT_FIRST: std::time::Duration = std::time::Duration::from_millis(250);
+/// How long each later connect waits, at most (and never past what is left of the hold). A service that has bound its
+/// port and does not listen yet (python's `http.server` looks the host name up in between, which took over 30 s on a
+/// CI runner) leaves the SYN unanswered on macOS, and a connect with no limit then waits for the OS's own give-up
+/// (~75 s), past the hold: that held a request for over 60 s (#1284). A cut connect is retried with a fresh SYN, which
+/// is answered the moment the service listens. Above the ~2 s a refusal takes on Windows, so that one is still seen as
+/// a refusal.
+const CONNECT_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
 /// Log lines a failure explains itself with.
 const LAST_LINES: usize = 20;
 
@@ -217,7 +224,11 @@ struct Ctx {
 impl Ctx {
     /// Ask the run to start `route`'s service unless this proxy asked within the hold. `Ok(true)`: a start is under
     /// way (asked now or a moment ago), so the request waits for it like for a `starting` service.
-    async fn start_on_request(&self, route: &Route) -> Result<bool, String> {
+    async fn start_on_request(
+        &self,
+        route: &Route,
+        within: std::time::Duration,
+    ) -> Result<bool, String> {
         let Some(start) = &self.start else {
             return Ok(false);
         };
@@ -232,7 +243,16 @@ impl Ctx {
             }
             asked.insert(key.clone(), Instant::now());
         }
-        match start(key.0, key.1).await {
+        // The run answers on its own clock (35 s at most); a run that is stuck must not hold the request past `within`.
+        let asked = tokio::time::timeout(within, start(key.0, key.1))
+            .await
+            .unwrap_or_else(|_| {
+                Err(format!(
+                    "the run did not answer the ask to start {} within {within:?}",
+                    route.service
+                ))
+            });
+        match asked {
             Ok(()) => Ok(true),
             Err(e) => {
                 // A failed ask is not a start under way: the next request asks again.
@@ -591,9 +611,23 @@ async fn forward(
     );
     set(&mut parts.headers, HOPS, &(hops + 1).to_string());
 
-    let mut resp = match sender.send_request(Request::from_parts(parts, body)).await {
-        Ok(r) => r,
-        Err(e) => return unreachable(route, &e.to_string()),
+    // The service has `hold` to begin its answer, counted from the moment the whole request is sent (a slow upload
+    // is the client's time, not the service's). Only the head is bounded: what follows (a stream, an upgrade) is not.
+    let (sent, request_sent) = tokio::sync::oneshot::channel();
+    let body = SentSignal::new(body, sent);
+    let answer = sender.send_request(Request::from_parts(parts, body));
+    let waiting = async {
+        if request_sent.await.is_err() {
+            return std::future::pending().await;
+        }
+        tokio::time::sleep(ctx.hold).await;
+    };
+    let mut resp = tokio::select! {
+        r = answer => match r {
+            Ok(r) => r,
+            Err(e) => return unreachable(route, &e.to_string()),
+        },
+        () = waiting => return no_answer(route, ctx.hold),
     };
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS
         && let Some(client_upgrade) = client_upgrade
@@ -647,7 +681,7 @@ async fn connect_waiting(
 ) -> io::Result<TcpStream> {
     let started = Instant::now();
     let mut waking = false;
-    let mut limit = Some(CONNECT_FIRST);
+    let mut limit = CONNECT_FIRST;
     let (mut seen, mut changed) = (None, started);
     loop {
         match connect(route.port, limit).await {
@@ -661,7 +695,7 @@ async fn connect_waiting(
                 // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
                 if route.on_request && !waking && state.as_deref() == Some("stopped") {
                     waking = ctx
-                        .start_on_request(route)
+                        .start_on_request(route, ctx.hold.saturating_sub(started.elapsed()))
                         .await
                         .map_err(io::Error::other)?;
                 }
@@ -676,24 +710,25 @@ async fn connect_waiting(
                     return Err(e);
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                limit = None;
+                limit = CONNECT_RETRY.min(ctx.hold.saturating_sub(started.elapsed()));
             }
         }
     }
 }
 
 /// Connect to `127.0.0.1` and `::1` at once (a refusal on Windows is slow per address, so one after the other adds
-/// up), each for at most `limit` when there is one: the first to answer wins. A service that listens only on `::1`
+/// up), each for at most `limit`: the first to answer wins. A service that listens only on `::1`
 /// (a dev server bound to `localhost` on macOS) is reached too. Both failing is the IPv4 error.
-async fn connect(port: u16, limit: Option<std::time::Duration>) -> io::Result<TcpStream> {
+async fn connect(port: u16, limit: std::time::Duration) -> io::Result<TcpStream> {
     let one = |ip: IpAddr| async move {
-        let connect = TcpStream::connect((ip, port));
-        match limit {
-            Some(limit) => tokio::time::timeout(limit, connect)
-                .await
-                .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
-            None => connect.await,
-        }
+        tokio::time::timeout(limit, TcpStream::connect((ip, port)))
+            .await
+            .unwrap_or_else(|_| {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("the connection was not accepted within {limit:?}"),
+                ))
+            })
     };
     let (mut v4, mut v6) = (
         std::pin::pin!(one(Ipv4Addr::LOCALHOST.into())),
@@ -720,25 +755,109 @@ async fn connect(port: u16, limit: Option<std::time::Duration>) -> io::Result<Tc
 /// The 502 for a service that did not answer, with what the run knows: its state, last exit, last log lines and
 /// the step that fixes it.
 fn unreachable(route: &Route, cause: &str) -> Response<Body> {
+    not_answering(
+        route,
+        StatusCode::BAD_GATEWAY,
+        "bad_gateway",
+        format!(
+            "{} is not answering on port {}: {cause}",
+            route.service, route.port
+        ),
+    )
+}
+
+/// The 504 for a service that took the request and sent no answer within `hold` (#1284): hung, or compiling for longer.
+fn no_answer(route: &Route, hold: std::time::Duration) -> Response<Body> {
+    not_answering(
+        route,
+        StatusCode::GATEWAY_TIMEOUT,
+        "gateway_timeout",
+        format!(
+            "{} took the request on port {} and sent no answer within {hold:?}",
+            route.service, route.port
+        ),
+    )
+}
+
+fn not_answering(route: &Route, status: StatusCode, code: &str, message: String) -> Response<Body> {
     let (state, exit_code) = match facts::state(&route.root, &route.service) {
         Some((s, e)) => (Some(s), e),
         None => (None, None),
     };
     proxy_response(
-        StatusCode::BAD_GATEWAY,
+        status,
         "application/json",
         json_body(serde_json::json!({
-            "error": "bad_gateway",
+            "error": code,
             "host": route.hostname,
             "service": route.service,
             "port": route.port,
             "state": state,
             "exit_code": exit_code,
-            "message": format!("{} is not answering on port {}: {cause}", route.service, route.port),
+            "message": message,
             "last_lines": facts::last_lines(&route.root, &route.service, LAST_LINES),
             "next": facts::next_step(&route.service, state.as_deref()),
         })),
     )
+}
+
+/// A request body that tells, through `sent`, when its last frame has gone out (or at once when it has none).
+struct SentSignal<B> {
+    inner: B,
+    sent: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl<B: hyper::body::Body> SentSignal<B> {
+    fn new(inner: B, sent: tokio::sync::oneshot::Sender<()>) -> Self {
+        let mut this = SentSignal {
+            inner,
+            sent: Some(sent),
+        };
+        this.signal_if_done();
+        this
+    }
+
+    fn signal_if_done(&mut self) {
+        if self.inner.is_end_stream()
+            && let Some(sent) = self.sent.take()
+        {
+            let _ = sent.send(());
+        }
+    }
+}
+
+impl<B: hyper::body::Body + Unpin> hyper::body::Body for SentSignal<B> {
+    type Data = B::Data;
+    type Error = B::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        let polled = Pin::new(&mut self.inner).poll_frame(cx);
+        match &polled {
+            std::task::Poll::Ready(Some(Err(_))) => {}
+            std::task::Poll::Ready(None) => self.signal_ended(),
+            _ => self.signal_if_done(),
+        }
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
+impl<B> SentSignal<B> {
+    fn signal_ended(&mut self) {
+        if let Some(sent) = self.sent.take() {
+            let _ = sent.send(());
+        }
+    }
 }
 
 fn is_upgrade(h: &HeaderMap) -> bool {

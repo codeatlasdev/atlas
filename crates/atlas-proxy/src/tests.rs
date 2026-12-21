@@ -1412,3 +1412,251 @@ async fn the_error_page_escapes_what_the_client_sent_and_a_502_page_keeps_its_fa
         "{body}"
     );
 }
+
+// #1284: the proxy answers every request, whatever the upstream does. `hold` bounds the wait for a connect and the
+// wait for the answer's head; a stream, a websocket or a slow upload that is making progress is never cut.
+
+/// A backend whose connections are handled by `f` (each in its own task).
+async fn scripted<F, Fut>(f: F) -> u16
+where
+    F: Fn(TcpStream) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = l.accept().await.unwrap();
+            tokio::spawn(f(s));
+        }
+    });
+    port
+}
+
+/// A proxy for `api.shop.localhost` -> `port`, whose hold is `hold`.
+async fn holding(port: u16, hold: Duration) -> Proxy {
+    proxy_settings(
+        &[("api.shop.localhost", port, OWNER)],
+        Settings {
+            hold,
+            ..Settings::default()
+        },
+    )
+    .await
+}
+
+/// [`get`] that must be answered within `bound`; the answer and how long it took.
+async fn answered_within(p: &Proxy, bound: Duration) -> ((u16, String, String), Duration) {
+    let began = Instant::now();
+    let r = tokio::time::timeout(bound, get(p, "api.shop.localhost", "/", ""))
+        .await
+        .unwrap_or_else(|_| panic!("no answer within {bound:?}"));
+    (r, began.elapsed())
+}
+
+#[tokio::test]
+async fn an_upstream_that_accepts_and_never_answers_gets_a_504_naming_the_service_within_the_hold()
+{
+    let port = scripted(|mut s| async move {
+        let _ = read_head(&mut s).await;
+        std::future::pending::<()>().await;
+    })
+    .await;
+    let p = holding(port, Duration::from_millis(500)).await;
+    let ((status, head, body), took) = answered_within(&p, Duration::from_secs(4)).await;
+    assert_eq!(status, 504, "{head}\n{body}");
+    assert!(
+        head.to_ascii_lowercase().contains("x-atlas-proxy: 1"),
+        "{head}"
+    );
+    let v = json(&body);
+    assert_eq!(v["error"], "gateway_timeout");
+    assert_eq!(v["service"], "api");
+    let message = v["message"].as_str().unwrap();
+    assert!(
+        message.contains("api") && message.contains("no answer"),
+        "{message}"
+    );
+    assert!(took >= Duration::from_millis(500), "cut early: {took:?}");
+}
+
+/// A loopback port where a connect never completes, and what keeps it so. macOS drops the SYN of a socket that is
+/// bound and does not listen (what python's `http.server` is for as long as it looks its host name up); Linux drops
+/// the SYN once the accept queue of a listener is full.
+#[cfg(unix)]
+fn handshake_never_completes() -> (u16, Vec<Box<dyn std::any::Any>>) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let mut keep: Vec<Box<dyn std::any::Any>> = Vec::new();
+    if cfg!(target_os = "macos") {
+        keep.push(Box::new(socket));
+    } else {
+        keep.push(Box::new(socket.listen(0).unwrap()));
+        for _ in 0..64 {
+            match std::net::TcpStream::connect_timeout(
+                &(Ipv4Addr::LOCALHOST, port).into(),
+                Duration::from_millis(200),
+            ) {
+                Ok(s) => keep.push(Box::new(s)),
+                Err(_) => break,
+            }
+        }
+    }
+    let probe = std::net::TcpStream::connect_timeout(
+        &(Ipv4Addr::LOCALHOST, port).into(),
+        Duration::from_millis(300),
+    );
+    assert!(
+        probe
+            .as_ref()
+            .is_err_and(|e| e.kind() == io::ErrorKind::TimedOut),
+        "expected a connect that hangs, got {probe:?}"
+    );
+    (port, keep)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_upstream_that_never_completes_the_handshake_gets_an_answer_within_the_hold() {
+    let (port, _kept) = handshake_never_completes();
+    let p = holding(port, Duration::from_millis(500)).await;
+    let ((status, head, body), took) = answered_within(&p, Duration::from_secs(4)).await;
+    assert!(matches!(status, 502 | 504), "{status} {head}\n{body}");
+    let v = json(&body);
+    assert_eq!(v["service"], "api", "{body}");
+    assert!(
+        v["message"].as_str().unwrap().contains(&port.to_string()),
+        "{body}"
+    );
+    assert!(took < Duration::from_secs(3), "held {took:?}");
+}
+
+#[tokio::test]
+async fn a_slow_but_alive_upstream_is_answered_not_cut() {
+    let port = scripted(|mut s| async move {
+        let _ = read_head(&mut s).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow")
+            .await;
+    })
+    .await;
+    let p = holding(port, Duration::from_millis(1500)).await;
+    let ((status, _, body), took) = answered_within(&p, Duration::from_secs(5)).await;
+    assert_eq!((status, body.as_str()), (200, "slow"));
+    assert!(took >= Duration::from_millis(700), "{took:?}");
+}
+
+#[tokio::test]
+async fn a_websocket_open_for_longer_than_the_hold_is_not_cut() {
+    let port = backend("ws").await;
+    let p = holding(port, Duration::from_millis(300)).await;
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap();
+    s.write_all(b"GET /hmr HTTP/1.1\r\nHost: api.shop.localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+        .await
+        .unwrap();
+    let head = tokio::time::timeout(Duration::from_secs(5), read_head(&mut s))
+        .await
+        .unwrap();
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    s.write_all(b"late").await.unwrap();
+    let mut buf = [0u8; 4];
+    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&buf, b"late");
+}
+
+// Server-sent events: the head comes at once, the body goes on for longer than the hold.
+#[tokio::test]
+async fn a_response_body_that_streams_for_longer_than_the_hold_is_not_cut() {
+    let port = scripted(|mut s| async move {
+        let _ = read_head(&mut s).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\none\r\n")
+            .await;
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let _ = s.write_all(b"3\r\ntwo\r\n0\r\n\r\n").await;
+    })
+    .await;
+    let p = holding(port, Duration::from_millis(300)).await;
+    let ((status, _, body), took) = answered_within(&p, Duration::from_secs(5)).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("one") && body.contains("two"), "{body:?}");
+    assert!(took >= Duration::from_millis(900), "{took:?}");
+}
+
+// The clock for the answer starts once the request has been sent: a slow upload is not a hung upstream.
+#[tokio::test]
+async fn an_upload_slower_than_the_hold_is_answered_once_it_is_sent() {
+    let port = scripted(|mut s| async move {
+        let head = read_head(&mut s).await;
+        let len: usize = head
+            .lines()
+            .find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("content-length:")
+                    .map(|v| v.trim().parse().unwrap())
+            })
+            .unwrap();
+        let mut body = vec![0u8; len];
+        s.read_exact(&mut body).await.unwrap();
+        let out = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = s.write_all(out.as_bytes()).await;
+        let _ = s.write_all(&body).await;
+    })
+    .await;
+    let p = holding(port, Duration::from_millis(300)).await;
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap();
+    s.write_all(b"POST /up HTTP/1.1\r\nHost: api.shop.localhost\r\nContent-Length: 4\r\nConnection: close\r\n\r\nab")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    s.write_all(b"cd").await.unwrap();
+    let mut out = String::new();
+    tokio::time::timeout(Duration::from_secs(5), s.read_to_string(&mut out))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        out.starts_with("HTTP/1.1 200") && out.ends_with("abcd"),
+        "{out}"
+    );
+}
+
+// The ask to start a service is part of the hold: a run that takes the ask and never replies cannot hold a request.
+#[tokio::test]
+async fn a_run_that_never_answers_the_start_ask_cannot_hold_a_request_past_the_hold() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "stopped", None);
+    let service = Reserved::new();
+    let start: Starter = Arc::new(|_, _| Box::pin(std::future::pending()));
+    let p = proxy_with(
+        root.path(),
+        service.port,
+        Settings {
+            hold: Duration::from_millis(500),
+            start: Some(start),
+            ..Settings::default()
+        },
+        true,
+    )
+    .await;
+    let ((status, _, body), took) = answered_within(&p, Duration::from_secs(4)).await;
+    assert_eq!(status, 502, "{body}");
+    assert!(
+        json(&body)["message"].as_str().unwrap().contains("start"),
+        "{body}"
+    );
+    assert!(took < Duration::from_secs(3), "{took:?}");
+}

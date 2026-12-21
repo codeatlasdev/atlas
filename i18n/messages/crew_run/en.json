@@ -21,6 +21,7 @@
 	"crew_run_attention_card_connect_github": "Needs GitHub connected",
 	"crew_run_attention_card_delegation": "Another crewmate asks it to work",
 	"crew_run_attention_card_dropped": "Automatic starts were dropped",
+	"crew_run_attention_card_engine_limit": "Waiting for a plan to come back",
 	"crew_run_attention_card_input": "Needs an answer",
 	"crew_run_attention_card_prove_ui": "Could not prove its UI change",
 	"crew_run_attention_card_provide_secret": "Needs a secret",

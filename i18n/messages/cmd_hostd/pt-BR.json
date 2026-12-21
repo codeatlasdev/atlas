@@ -1,4 +1,11 @@
 {
+	"cmd_hostd_account_added": "Conta {engine} \"{label}\" adicionada.",
+	"cmd_hostd_account_exists": "A conta {engine} \"{label}\" já existe: remova com --remove e adicione de novo com a chave nova.",
+	"cmd_hostd_account_key_empty": "Nenhuma chave de API na entrada padrão: envie por pipe (a chave nunca é um argumento).",
+	"cmd_hostd_account_missing": "Não há conta {engine} chamada \"{label}\" neste servidor.",
+	"cmd_hostd_account_moved_step": "Passou de {from} para {to}",
+	"cmd_hostd_account_new_conversation": "Continuou em {account} numa conversa nova",
+	"cmd_hostd_account_removed": "Conta {engine} \"{label}\" desconectada e removida.",
 	"cmd_hostd_approval_expired": "Ninguém respondeu ao pedido de aprovação a tempo; a chamada não foi executada e a tarefa terminou.",
 	"cmd_hostd_approval_session_gone": "A sessão do agente desta tarefa não foi encontrada, então ela não pôde continuar depois da resposta do dono.",
 	"cmd_hostd_approval_unanswered": "{crewmate} aguardou aprovação para executar {tool}, mas ninguém respondeu. A chamada foi negada.",

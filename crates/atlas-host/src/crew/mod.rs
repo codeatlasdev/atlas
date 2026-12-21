@@ -57,6 +57,7 @@ pub(crate) mod digest;
 pub mod dry_run;
 pub(crate) mod egress;
 pub(crate) mod engine;
+pub(crate) mod engine_accounts;
 pub(crate) mod engine_login;
 pub mod eval;
 pub(crate) mod events;
@@ -255,6 +256,14 @@ pub(crate) async fn handle_coded(
                 origin,
             )
             .map_err(Into::into)
+        }
+        HostCmd::CrewEngineAccountAdd {
+            engine,
+            label,
+            api_key,
+        } => engine_accounts::add(hub, origin, &engine, &label, api_key).await,
+        HostCmd::CrewEngineAccountRemove { account } => {
+            engine_accounts::remove(hub, origin, &account).await
         }
         HostCmd::CrewmateSetFirstMate { id, group } => {
             handlers::first_mate::set(hub, id, group, origin)
@@ -727,7 +736,17 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             refresh,
             crewmate,
             engine,
-        } => engine_login::status(hub, refresh, crewmate.as_deref(), engine.as_deref()).await,
+            account,
+        } => {
+            engine_login::status(
+                hub,
+                refresh,
+                crewmate.as_deref(),
+                engine.as_deref(),
+                account.as_deref(),
+            )
+            .await
+        }
 
         HostCmd::CrewGithubStatus {} => github::status().await,
         HostCmd::CrewGithubLoginStart {} => github::login_start(hub).await,

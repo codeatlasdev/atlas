@@ -21,6 +21,7 @@ const STORED = [
 	"thinking",
 	"model_roles",
 	"compaction_threshold_tokens",
+	"accounts",
 ] as const;
 
 /**
@@ -30,7 +31,7 @@ const STORED = [
  */
 export function engineWith(
 	c: Pick<Crewmate, "agent" | "engine">,
-	patch: Partial<Pick<CrewmateEngine, "model" | "thinking">>,
+	patch: Partial<Pick<CrewmateEngine, "model" | "thinking" | "accounts">>,
 ): CrewmateEngine {
 	const merged: Record<string, unknown> = {};
 	for (const k of STORED) if (c.engine?.[k] !== undefined) merged[k] = c.engine[k];

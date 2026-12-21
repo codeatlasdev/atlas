@@ -10,6 +10,7 @@
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { DEFAULT_ACCOUNT, taskAccountName } from "#lib/crew/accounts/accounts.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import {
@@ -34,6 +35,11 @@
 	const engine = $derived(engineIdOf(crewmate));
 	const label = $derived(engineLabel(engine));
 	const server = $derived(crew.servers.find((s) => s.key === hostKey)?.name ?? "");
+	/** The engine account the task was on (#1266): the sign-in is that account's, and the card names it. `undefined` for the default sign-in. */
+	const account = $derived(
+		t.run?.account && t.run.account.id !== DEFAULT_ACCOUNT ? t.run.account.id : undefined,
+	);
+	const accountName = $derived(taskAccountName(t.run?.account));
 	/** What is wrong now: the task's own word, changed by what the engine says after an install. */
 	let moved = $state<EngineSetup | undefined>();
 	const kind = $derived(moved ?? engineSetupOf(t));
@@ -50,7 +56,7 @@
 		stop = undefined;
 		pty = undefined;
 		try {
-			const state = await engineState(hostKey, crewmate, engine);
+			const state = await engineState(hostKey, crewmate, engine, account);
 			if (state === "signed_in") phase = "ready";
 			else if (state === "needs_signin") {
 				moved = "needs_signin";
@@ -65,7 +71,7 @@
 	async function connect() {
 		phase = "opening";
 		try {
-			const id = await startLogin(hostKey, crewmate, engine);
+			const id = await startLogin(hostKey, crewmate, engine, account);
 			stop?.();
 			output = "";
 			typed = "";
@@ -112,7 +118,11 @@
 			</div>
 		{/if}
 	{:else}
-		<div class="bubble in ca-selectable">{m.crew_chat_engine_needs_signin({ engine: label, server })}</div>
+		<div class="bubble in ca-selectable">
+			{account && accountName
+				? m.crew_accounts_signin_for({ engine: label, name: accountName, server })
+				: m.crew_chat_engine_needs_signin({ engine: label, server })}
+		</div>
 		{#if phase === "ready"}
 			<div class="facts">{m.crew_chat_engine_connected({ engine: label })}</div>
 		{:else}

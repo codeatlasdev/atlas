@@ -1,4 +1,6 @@
 {
+	"crew_telegram_accounts_moved": "{name} moved from {from} to {to}: the plan of the first is at its limit. Work goes on.",
+	"crew_telegram_accounts_parked": "{name} is waiting: every {engine} account it may use is at its plan limit. It goes on by itself at {until}.",
 	"crew_telegram_already_answered": "Already answered by {name} · {time}",
 	"crew_telegram_answered_by": "Answered by {name} · {time}",
 	"crew_telegram_approval_allowed": "Allowed",

@@ -1,5 +1,12 @@
 {
   "pt-BR": {
+    "cmd_hostd_account_added": "2cce379e6eda",
+    "cmd_hostd_account_exists": "0191043bfb31",
+    "cmd_hostd_account_key_empty": "dc5b644bcf3b",
+    "cmd_hostd_account_missing": "433d579b1fc5",
+    "cmd_hostd_account_moved_step": "4f923379dfcb",
+    "cmd_hostd_account_new_conversation": "ccb287b7a4e2",
+    "cmd_hostd_account_removed": "a235a348544d",
     "cmd_hostd_approval_expired": "192e4666546c",
     "cmd_hostd_approval_session_gone": "2ae485dfbbf6",
     "cmd_hostd_approval_unanswered": "58ad35305d09",

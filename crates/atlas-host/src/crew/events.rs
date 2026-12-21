@@ -196,13 +196,19 @@ pub(crate) fn approval_unanswered(crewmate_id: &str, task_id: &str, tool: &str) 
 }
 
 /// `{"ev":"crew_engine_auth","engine":…,"state":"needs_signin","crewmate":…}`: an engine's sign-in is gone
-/// (`engine_login::note_task_failure`). `crewmate` names whose, on a server where crewmates run as their own users.
-pub(crate) fn engine_auth_needs_signin(engine: &str, crewmate: Option<&str>) -> String {
+/// (`engine_login::note_task_failure`). `crewmate` names whose, on a server where crewmates run as their own users;
+/// `account` which account of the engine (`default`, or an added account's id: `engine_accounts`).
+pub(crate) fn engine_auth_needs_signin(
+    engine: &str,
+    crewmate: Option<&str>,
+    account: &str,
+) -> String {
     json!({
         "ev": CrewEvent::CrewEngineAuth.name(),
         "engine": engine,
         "state": "needs_signin",
         "crewmate": crewmate,
+        "account": account,
     })
     .to_string()
 }
@@ -382,7 +388,7 @@ mod tests {
         use crate::mobile::push_scope;
         // Sample the real builder output for the two events that were broken (#674).
         let paused_line = super::crew_paused(true);
-        let auth_line = super::engine_auth_needs_signin("claude", None);
+        let auth_line = super::engine_auth_needs_signin("claude", None, "default");
         for line in [&paused_line, &auth_line] {
             let v: Value = serde_json::from_str(line).unwrap();
             let name = v["ev"].as_str().unwrap();

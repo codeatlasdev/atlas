@@ -211,6 +211,46 @@ pub fn login_script(agent: &str, id: &str) -> Option<String> {
     ))
 }
 
+/// What `atlas crew login --account` does to the engine account it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountOp {
+    /// Add the account when it is new, and sign it in (the engine's own login terminal).
+    Login,
+    /// Add an API key account; the key is read from stdin on the server, never an argument.
+    ApiKey,
+    /// Sign the account out and forget it.
+    Remove,
+}
+
+/// Shell that works on the engine account `label` of `agent` through the running hostd (`atlas hostd --crew-login --account`,
+/// the requests the phone sends): `op` says what. With `crewmate` it is that crewmate's own sign-in. The label is the
+/// person's text, so it is single-quoted; `None` for an unknown agent, an id that is not a crewmate's, or a label that is
+/// empty or holds a control character.
+pub fn account_script(
+    agent: &str,
+    crewmate: Option<&str>,
+    label: &str,
+    op: AccountOp,
+) -> Option<String> {
+    if let Some(id) = crewmate {
+        atlas_host::crew::spawn::validate::user_for(id)?;
+    }
+    let agent = atlas_core::agents::get(agent)?.id.as_str();
+    if label.trim().is_empty() || label.chars().any(char::is_control) {
+        return None;
+    }
+    let who = crewmate.map_or(String::new(), |id| format!(" --login-as {id}"));
+    let op = match op {
+        AccountOp::Login => "",
+        AccountOp::ApiKey => " --account-key-stdin",
+        AccountOp::Remove => " --account-remove",
+    };
+    Some(format!(
+        "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd --crew-login {agent}{who} --account {}{op} --dir \"/var/lib/$u/.atlas\"",
+        atlas_core::ssh::shq(label.trim())
+    ))
+}
+
 /// Shell that runs `atlas hostd --crew-secrets` as the crew user: the owner's list, revoke, restore and move of the
 /// secrets (`atlas crew secrets`). Every argument is a plain id or name the caller already checked.
 pub fn secrets_script(
@@ -511,6 +551,29 @@ mod tests {
         assert!(login_script("claude", &format!("{id}; id")).is_none());
         assert!(login_script("claude; id", id).is_none());
         assert!(login_script("sh", id).is_none());
+    }
+
+    // An account's label is a person's text that goes into a shell on the server: quoted whole, so a label with a quote or
+    // `$(...)` is data, and an empty one or a control character is refused before ssh runs anything.
+    #[test]
+    fn an_account_label_reaches_the_server_as_one_quoted_word() {
+        let sh = account_script("claude", None, "it's $(id) Work", AccountOp::Login).unwrap();
+        assert!(
+            sh.contains(r#"--account 'it'\''s $(id) Work' --dir"#),
+            "{sh}"
+        );
+        assert!(!sh.contains("--login-as"), "{sh}");
+        let sh = account_script("codex", None, "Key 1", AccountOp::ApiKey).unwrap();
+        assert!(
+            sh.contains("--account 'Key 1' --account-key-stdin --dir"),
+            "{sh}"
+        );
+        let sh = account_script("claude", None, "Old", AccountOp::Remove).unwrap();
+        assert!(sh.contains("--account-remove"), "{sh}");
+        assert!(account_script("claude", None, "  ", AccountOp::Login).is_none());
+        assert!(account_script("claude", None, "a\nb", AccountOp::Login).is_none());
+        assert!(account_script("sh", None, "x", AccountOp::Login).is_none());
+        assert!(account_script("claude", Some("x; id"), "x", AccountOp::Login).is_none());
     }
 
     // Crew review P0, PR #106 comment 6874910355: the unit only had NoNewPrivileges/ProtectSystem/PrivateTmp,

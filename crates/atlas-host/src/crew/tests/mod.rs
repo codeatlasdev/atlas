@@ -188,6 +188,8 @@ mod durable_approvals_gated;
 #[cfg(unix)]
 mod egress;
 #[cfg(unix)]
+mod engine_accounts;
+#[cfg(unix)]
 mod engine_gate;
 #[cfg(unix)]
 mod engine_gate_real;

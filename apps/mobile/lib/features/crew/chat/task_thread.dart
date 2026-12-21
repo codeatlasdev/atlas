@@ -416,7 +416,7 @@ class _CrewmateBubble extends StatelessWidget {
 
       case 'cancelled':
         content = Text(
-          task.errorCode == stoppedCode
+          task.errorCode == stoppedCode || task.errorCode == accountsAtLimitCode
               ? taskErrorText(context.l10n, task)!
               : context.l10n.mobile_crew_chat_task_cancelled,
           style: Theme.of(context).textTheme.bodyLarge!
@@ -464,6 +464,20 @@ class _CrewmateBubble extends StatelessWidget {
                       ),
               ),
             _CrewmateBubbleResult(task: task),
+            // On a server with several accounts for its engine, the one that carried the task.
+            if (task.ranOn != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.xs),
+                child: Text(
+                  context.l10n.mobile_crew_accounts_ran_on(
+                    task.ranOn!.isEmpty
+                        ? context.l10n.mobile_crew_accounts_default
+                        : task.ranOn!,
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: c.muted),
+                ),
+              ),
           ],
         );
 

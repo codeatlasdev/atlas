@@ -1,20 +1,43 @@
 {
   "engines": [
     {
+      "accounts": [
+        {
+          "default": true,
+          "id": "default",
+          "kind": "subscription",
+          "label": "",
+          "state": "signed_in"
+        }
+      ],
+      "accounts_supported": true,
       "engine": "claude",
       "state": "signed_in"
     },
     {
+      "accounts": [
+        {
+          "default": true,
+          "id": "default",
+          "kind": "subscription",
+          "label": "",
+          "state": "needs_signin"
+        }
+      ],
+      "accounts_supported": true,
       "engine": "codex",
       "state": "needs_signin"
     },
     {
+      "accounts_supported": false,
       "engine": "omp",
       "state": "not_installed"
     },
     {
+      "accounts_supported": false,
       "engine": "opencode",
       "state": "not_installed"
     }
-  ]
+  ],
+  "isolated": false
 }

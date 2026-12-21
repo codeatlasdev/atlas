@@ -1,0 +1,8 @@
+{
+	"hostd_account_key_empty": "Type the API key first.",
+	"hostd_account_key_long": "That is too long to be an API key.",
+	"hostd_account_key_rejected": "{engine} refused that key (HTTP {status}). Check it and add the account again.",
+	"hostd_account_key_unreachable": "The key could not be checked because the provider did not answer. Try again.",
+	"hostd_account_unsupported_engine": "{engine} takes one sign-in only, so it has no accounts to add.",
+	"hostd_account_unsupported_isolated_codex": "Codex subscription accounts cannot be kept where crewmates run as their own Linux user. Add an API key account instead."
+}

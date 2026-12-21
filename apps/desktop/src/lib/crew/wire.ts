@@ -29,6 +29,7 @@ const ACTION_KINDS = new Set([
 	"unattended_engine",
 	"dropped",
 	"budget",
+	"engine_limit",
 	"delegation",
 	"approval",
 ]);

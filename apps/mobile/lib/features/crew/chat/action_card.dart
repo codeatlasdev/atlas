@@ -21,6 +21,9 @@ import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
+import 'package:atlas_mobile/core/protocol/crew_ops_models.dart'
+    show engineLabels;
+import 'package:atlas_mobile/features/crew/accounts/account_text.dart';
 import 'package:atlas_mobile/features/crew/chat/action/engine_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/github_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/retry_action.dart';
@@ -367,6 +370,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       ),
       'unattended_engine' => _unattended(action, busy),
       'budget' => _budget(action, busy),
+      'engine_limit' => _engineLimit(action, busy),
       'delegation' => _delegation(action, busy),
       // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
       'dropped' => Column(
@@ -578,6 +582,58 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
             ),
             OutlinePillButton(
               label: l.mobile_crew_budget_stop,
+              onPressed: busy ? null : () => _submit('stop'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Every engine account the crewmate may use is at its plan limit (#1266): the task goes on by itself when the first is back
+  /// (said with the time), or the owner tries the accounts now or stops it.
+  Widget _engineLimit(TaskAction action, bool busy) {
+    final l = context.l10n;
+    final locale = Localizations.localeOf(context).toString();
+    final engine = engineLabels[action.engine] ?? action.engine ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ActionTitle(l.mobile_crew_accounts_card_title),
+        const SizedBox(height: Space.xs),
+        Text(
+          l.mobile_crew_accounts_card_detail(
+            engine,
+            accountTime(locale, action.limitUntil),
+          ),
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: AtlasColors.of(context).muted),
+        ),
+        for (final a in action.limitedAccounts)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(
+              l.mobile_crew_accounts_card_account_back(
+                accountLabelName(l, a.name),
+                accountTime(locale, a.until),
+              ),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: AtlasColors.of(context).muted),
+            ),
+          ),
+        const SizedBox(height: Space.md),
+        Wrap(
+          spacing: Space.sm,
+          runSpacing: Space.sm,
+          children: [
+            WarnPillButton(
+              key: const Key('accounts-retry'),
+              label: l.mobile_crew_accounts_card_retry,
+              onPressed: busy ? null : () => _submit('retry'),
+            ),
+            OutlinePillButton(
+              key: const Key('accounts-stop'),
+              label: l.mobile_crew_accounts_card_stop,
               onPressed: busy ? null : () => _submit('stop'),
             ),
           ],

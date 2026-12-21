@@ -125,6 +125,15 @@ pub(crate) enum Body {
     Ask { question: String },
     /// A crewmate used up a daily limit (`crew::budget`): the limit, with what was used and allowed in its unit.
     Budget { limit: String, used: f64, max: f64 },
+    /// A crewmate's engine account was at its plan limit (`crew::engine_accounts`): the task moved from `from` to `to`
+    /// (labels; empty for the default sign-in) or, with `to` empty, waits for the first account to return at `until`
+    /// (unix seconds).
+    Accounts {
+        engine: String,
+        from: String,
+        to: String,
+        until: u64,
+    },
     /// Nothing typed: the report's `title` is the text. What a digest carries (`Report::digest`).
     None,
 }
@@ -277,6 +286,28 @@ impl Report {
                 used: stop.used,
                 max: stop.max,
             },
+            addressed: None,
+        }
+    }
+
+    /// A crewmate moved to another engine account because one was at its plan limit, or waits because all are. Not a
+    /// decision, so quiet hours hold it; one piece of news per crewmate per day.
+    pub(crate) fn accounts(
+        crewmate_id: &str,
+        crewmate: &str,
+        task_id: &str,
+        body: Body,
+        day: &str,
+    ) -> Self {
+        Self {
+            category: Category::Budget,
+            task_id: task_id.to_string(),
+            crewmate_id: crewmate_id.to_string(),
+            crewmate: crewmate.to_string(),
+            title: String::new(),
+            decision_required: false,
+            key: format!("accounts:{crewmate_id}:{day}"),
+            body,
             addressed: None,
         }
     }

@@ -9,6 +9,7 @@
 	import { GitPullRequest } from "@lucide/svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
+	import { taskAccountName } from "#lib/crew/accounts/accounts.ts";
 	import { toolsUsed, prLink } from "#lib/crew/run/timeline.ts";
 	import WorkedFold from "#lib/crew/run/WorkedFold.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -36,6 +37,8 @@
 	const tools = $derived(toolsUsed(run?.rows ?? []));
 	const pr = $derived(prLink(t.result, t.review?.pr_url));
 	const done = $derived(finishedSteps(run, t.steps));
+	/** The engine account the task ran on, said only on a server with several for the engine (hostd leaves `run.account` out otherwise). */
+	const ranOn = $derived(taskAccountName(t.run?.account));
 	let root = $state<HTMLElement | undefined>();
 
 	/** The next message continues this task: the box names it, and hostd starts the new task from this one's work. What is typed stays. */
@@ -55,7 +58,8 @@
 	{:else if failed}
 		<div class="bubble in error ca-selectable">{failureSentence(t)}</div>
 		<div class="facts">
-			{done > 0 ? m.crew_live_failed_done_before({ count: done }) : m.crew_live_failed_none()}
+			{done > 0 ? m.crew_live_failed_done_before({ count: done }) : m.crew_live_failed_none()}{#if ranOn}
+				{" · "}{m.crew_accounts_task_ran_on({ name: ranOn })}{/if}
 		</div>
 	{/if}
 	{#if failed}<PartialReply taskId={t.id} {chat} />{/if}
@@ -96,6 +100,7 @@
 				</span>
 			{/if}
 			{#if usage?.model}<span class="model">{usage.model}</span>{/if}
+			{#if ranOn}<span>{m.crew_accounts_task_ran_on({ name: ranOn })}</span>{/if}
 		</div>
 		{#if pr}
 			<a class="pr" href={pr} target="_blank" rel="noreferrer noopener">

@@ -146,11 +146,25 @@ pub struct HostdArgs {
     pub audit_tool: bool,
     /// Sign this engine in as a crewmate, through the running hostd's helper (`atlas crew login --crewmate` runs this on
     /// a crew server over `ssh -t`): the same request the phone sends, the terminal carried to this one
-    #[arg(long, value_name = "ENGINE", hide = true, requires = "login_as", conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
+    #[arg(long, value_name = "ENGINE", hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
     pub crew_login: Option<String>,
     /// With `--crew-login`: the crewmate's id
     #[arg(long, value_name = "ID", hide = true, requires = "crew_login")]
     pub login_as: Option<String>,
+    /// With `--crew-login`: the label of the engine account to work on (added when new, then signed in)
+    #[arg(long, value_name = "LABEL", hide = true, requires = "crew_login")]
+    pub account: Option<String>,
+    /// With `--account`: add an API key account, the key read from stdin
+    #[arg(
+        long,
+        hide = true,
+        requires = "account",
+        conflicts_with = "account_remove"
+    )]
+    pub account_key_stdin: bool,
+    /// With `--account`: sign the account out and forget it
+    #[arg(long, hide = true, requires = "account")]
+    pub account_remove: bool,
     /// Run one of the crew's limit commands on the running daemon and print its reply as JSON (`atlas crew resources`
     /// runs this on a crew server); only the commands of [`CREW_CALLS`]
     #[arg(long, value_name = "CMD", hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
@@ -395,7 +409,22 @@ impl AtlasCommand for HostdArgs {
             return Ok(());
         }
         if let Some(engine) = &self.crew_login {
-            let code = super::hostd_login::run(&dir, engine, self.login_as.as_deref()).await?;
+            // Signing in as the crew user is the plain `ssh` login; here it is a crewmate's, or an account's.
+            if self.login_as.is_none() && self.account.is_none() {
+                // i18n-ignore: a hidden flag that `atlas crew login` fills, never typed by a person
+                return Err(anyhow!("--crew-login needs --login-as or --account"));
+            }
+            let account = self.account.as_deref().map(|label| {
+                if self.account_remove {
+                    super::hostd_login::Account::Remove(label)
+                } else if self.account_key_stdin {
+                    super::hostd_login::Account::ApiKey(label)
+                } else {
+                    super::hostd_login::Account::Login(label)
+                }
+            });
+            let code =
+                super::hostd_login::run(&dir, engine, self.login_as.as_deref(), account).await?;
             if code != 0 {
                 std::process::exit(code);
             }

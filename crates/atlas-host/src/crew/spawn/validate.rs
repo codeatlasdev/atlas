@@ -246,7 +246,7 @@ pub fn check_spawn(s: &SpawnReq) -> Result<(), Refused> {
 /// [`check_spawn`] with the crewmates' parent directory and the capture runtime's given.
 pub fn check_spawn_in(root: &str, capture: &str, s: &SpawnReq) -> Result<(), Refused> {
     let dir = dir_in(root, &s.user)?;
-    check_argv(&s.argv, capture)?;
+    check_argv(&s.argv, capture, &dir)?;
     check_runner_env(s, capture)?;
     check_cwd(&s.cwd, &dir)?;
     check_env(s)?;
@@ -487,9 +487,29 @@ fn check_runner_env(s: &SpawnReq, capture: &str) -> Result<(), Refused> {
     Ok(())
 }
 
-fn check_argv(argv: &[String], capture: &str) -> Result<(), Refused> {
+/// The one line hostd forgets an engine account with (`engine_accounts::remove`, #1266): `rm -rf -- <dir>/home/.atlas-accounts/<id>`,
+/// `id` one plain word. It runs as the crewmate, so it can delete nothing the crewmate could not delete itself; the shape is fixed
+/// all the same, so the helper never starts `rm` for any other purpose.
+fn is_account_forget(argv: &[String], dir: &str) -> bool {
+    let [rm, flags, dashes, path] = argv else {
+        return false;
+    };
+    let base = format!("{dir}/home/.atlas-accounts/");
+    rm == "rm"
+        && flags == "-rf"
+        && dashes == "--"
+        && path.strip_prefix(&base).is_some_and(|id| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn check_argv(argv: &[String], capture: &str, dir: &str) -> Result<(), Refused> {
     let bin = argv.first().ok_or(Refused::BadArg("empty"))?;
-    if !is_engine_binary(bin) && !is_capture_runner(argv, capture) && !is_gate_run(argv) {
+    if !is_engine_binary(bin)
+        && !is_capture_runner(argv, capture)
+        && !is_gate_run(argv)
+        && !is_account_forget(argv, dir)
+    {
         return Err(Refused::BadBinary(clip(bin)));
     }
     if argv.len() > MAX_ARGS {
@@ -515,6 +535,30 @@ pub fn task_of_cwd<'a>(dir: &str, cwd: &'a str) -> Option<&'a str> {
         (std::path::Component::Normal(t), std::path::Component::Normal(task)) if t == "tasks" => {
             let task = task.to_str()?;
             crate::crew::pane::is_plain_name(task).then_some(task)
+        }
+        _ => None,
+    }
+}
+
+/// The engine account (`engine_accounts`, #1266) a spawn of claude runs as: the id in its `CLAUDE_CONFIG_DIR` when that is
+/// exactly `<dir>/home/.atlas-accounts/<id>/claude`, where hostd keeps what the crewmate signed that account in with. Anything
+/// else (the default sign-in has no such variable; a request cannot name another path) is `None`, so what the helper copies
+/// into a task's engine home is only ever below the crewmate's own home.
+#[cfg(any(target_os = "linux", test))]
+pub fn claude_account<'a>(
+    dir: &str,
+    env: &'a std::collections::BTreeMap<String, String>,
+) -> Option<&'a str> {
+    let rest = Path::new(env.get("CLAUDE_CONFIG_DIR")?)
+        .strip_prefix(format!("{dir}/home/.atlas-accounts"))
+        .ok()?;
+    let mut parts = rest.components();
+    match (parts.next()?, parts.next()?, parts.next()) {
+        (std::path::Component::Normal(id), std::path::Component::Normal(folder), None)
+            if folder == "claude" =>
+        {
+            let id = id.to_str()?;
+            (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(id)
         }
         _ => None,
     }
@@ -595,6 +639,61 @@ mod tests {
     #[test]
     fn a_well_formed_spawn_is_accepted_and_shell_text_in_argv_is_just_data() {
         assert_eq!(check(&Request::Spawn(spawn()), 100), Ok(()));
+    }
+
+    // #1266: the one `rm` the helper starts is hostd forgetting an engine account's folder in the crewmate's own home.
+    #[test]
+    fn rm_is_started_only_to_forget_an_engine_account_folder_below_the_crewmates_home() {
+        let home = format!("{CM_ROOT}/3f2a9c1e5b7d/home/.atlas-accounts");
+        let rm = |argv: Vec<String>| {
+            let mut s = spawn();
+            s.cwd = format!("{CM_ROOT}/3f2a9c1e5b7d/home");
+            s.argv = argv;
+            check(&Request::Spawn(s), 100)
+        };
+        let ok = |p: &str| vec!["rm".into(), "-rf".into(), "--".into(), p.to_string()];
+        assert_eq!(rm(ok(&format!("{home}/acc-3f2a9c1e5b7d"))), Ok(()));
+        for bad in [
+            ok(&home),
+            ok(&format!("{home}/")),
+            ok(&format!("{home}/../.ssh")),
+            ok(&format!("{home}/..")),
+            ok(&format!("{home}/.")),
+            ok(&format!("{home}/acc-1\0")),
+            ok(&format!("{home}/acc-1/../../work")),
+            ok(&format!("{home}/a/b")),
+            ok(&format!("{home}/a b")),
+            ok(&format!(
+                "{CM_ROOT}/other0000000/home/.atlas-accounts/acc-1"
+            )),
+            ok(&format!("{CM_ROOT}/3f2a9c1e5b7d/work")),
+            ok("/"),
+            vec!["rm".into(), "-rf".into(), format!("{home}/acc-1")],
+            vec![
+                "rm".into(),
+                "-r".into(),
+                "--".into(),
+                format!("{home}/acc-1"),
+            ],
+            vec![
+                "rm".into(),
+                "-rf".into(),
+                "--".into(),
+                format!("{home}/acc-1"),
+                "/".into(),
+            ],
+            vec![
+                "/bin/rm".into(),
+                "-rf".into(),
+                "--".into(),
+                format!("{home}/acc-1"),
+            ],
+        ] {
+            assert!(
+                matches!(rm(bad.clone()), Err(Refused::BadBinary(_))),
+                "{bad:?} was accepted"
+            );
+        }
     }
 
     fn git(args: &[&str]) -> GitReq {

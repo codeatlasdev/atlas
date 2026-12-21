@@ -1021,6 +1021,16 @@ pub struct LoginArgs {
     /// own users each one has its own sign-in: this is the way to give it one
     #[arg(long, value_name = "ID")]
     pub crewmate: Option<String>,
+    /// Work on the engine account with this label (claude and codex take several): it is added when it is new, then signed
+    /// in. Each crewmate is given the accounts it may use in its settings
+    #[arg(long, value_name = "LABEL")]
+    pub account: Option<String>,
+    /// With --account: add an API key account instead; the key is read from standard input, never an argument
+    #[arg(long, requires = "account", conflicts_with = "remove")]
+    pub api_key_stdin: bool,
+    /// With --account: sign the account out and forget it
+    #[arg(long, requires = "account")]
+    pub remove: bool,
 }
 
 impl AtlasCommand for LoginArgs {
@@ -1037,6 +1047,9 @@ impl AtlasCommand for LoginArgs {
             )
         })?;
         let bin = def.bin.as_str();
+        if let Some(label) = &self.account {
+            return self.login_account(label);
+        }
         if let Some(id) = &self.crewmate {
             return self.login_as_crewmate(id);
         }
@@ -1081,6 +1094,49 @@ impl AtlasCommand for LoginArgs {
 }
 
 impl LoginArgs {
+    /// An engine account's sign-in, key or removal: ssh to the server as the person's admin user, where the crew user's hostd
+    /// is asked (`atlas hostd --crew-login --account`, the requests the phone sends). A key goes in over the ssh
+    /// connection's standard input and nowhere else.
+    fn login_account(&self, label: &str) -> Result<()> {
+        let op = if self.remove {
+            layout::AccountOp::Remove
+        } else if self.api_key_stdin {
+            layout::AccountOp::ApiKey
+        } else {
+            layout::AccountOp::Login
+        };
+        let script = layout::account_script(&self.agent, self.crewmate.as_deref(), label, op)
+            .with_context(|| t!("cmd_crew_bad_account", agent = self.agent.as_str()))?;
+        let ssh = atlas_core::ssh::SshTarget::new(self.ssh_target.clone(), Some(self.ssh.port));
+        // A key is piped: no terminal, and ssh reads it from this command's stdin. Everything else is a terminal.
+        let argv = if op == layout::AccountOp::ApiKey {
+            let mut a = vec!["ssh".to_string()];
+            a.extend(ssh.exec_argv(&script));
+            a
+        } else {
+            ssh.terminal_argv(&script)
+        };
+        println!(
+            "\x1b[36m▸\x1b[0m {}",
+            t!(
+                "cmd_crew_login_opening_account",
+                account = label,
+                command = format!(
+                    "ssh {} (atlas hostd --crew-login {})",
+                    self.ssh_target, self.agent
+                )
+            )
+        );
+        let status = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .status()
+            .with_context(|| t!("cmd_crew_ssh_launch_failed"))?;
+        if !status.success() {
+            std::process::exit(status.code().unwrap_or(1));
+        }
+        Ok(())
+    }
+
     /// The crewmate's own sign-in: ssh to the server as the person's admin user (the crew user is not in sudoers),
     /// where the crew user's hostd is asked for the engine's login terminal, the request the phone sends
     /// (`crew_engine_login`). The helper starts it as the crewmate under the confinement of its agents; this

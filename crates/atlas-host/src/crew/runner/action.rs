@@ -77,6 +77,7 @@ pub(crate) fn parse_atlas_action_for(
                 | TaskAction::Dropped { .. }
                 | TaskAction::UnattendedEngine { .. }
                 | TaskAction::Budget { .. }
+                | TaskAction::EngineLimit { .. }
                 | TaskAction::Delegation { .. }
         ) {
             return None;
@@ -335,6 +336,8 @@ pub(super) async fn resolve_action(
         TaskAction::UnattendedEngine { .. } => None,
         // Decided by `budget::admit` and `budget::before_turn`, which wait for it themselves.
         TaskAction::Budget { .. } => None,
+        // Decided by `accounts::select`, which waits for it itself.
+        TaskAction::EngineLimit { .. } => None,
         // Decided by `suspend`: the task is not waiting in a runner, its watcher settles it and queues the task again.
         TaskAction::Approval(_) => None,
         // The card of a delegation has no runner: the owner's answer queues or ends the task (`delegation::answer`).

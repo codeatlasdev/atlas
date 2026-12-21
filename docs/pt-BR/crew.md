@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "fb5aa1a1e0e62b1a3100afbf32392ecc2dabdadd"
+source_sha: "26c362bcd713da65c00cf847639521059ec85238"
 translation: machine
 ---
 
@@ -378,6 +378,24 @@ Um celular em rede móvel, o Telegram e uma resposta por voz tentam de novo. `cr
 
 O hostd guarda um recibo por crewmate em `receipts.jsonl` (arquivo próprio ao lado de `tasks.jsonl`, não um campo de `crewmate.json`): o id do comando, o nome do comando e o id do resultado (a tarefa, a pergunta ou o pedido). **Nunca o prompt, a resposta ou qualquer outro texto.** Recibos com mais de 7 dias são descartados e no máximo 2000 ficam. Um `agent_approve` de um prompt de terminal (não de um crewmate) não tem log de recibos e age como antes. O Atlas Desktop e o Atlas Mobile mandam um id novo por ação e o mantêm até a ação dar certo, então uma nova tentativa após uma resposta perdida o reutiliza; uma mensagem do Telegram vira uma tarefa com o id `telegram:<chat>:<mensagem>`, então uma atualização que o Telegram entrega de novo após um reinício é uma só tarefa. `info.caps` lista `command_ids`; um servidor mais antigo ignora o argumento.
 
+### Várias contas de engine por servidor
+
+Um crew server conecta cada engine uma vez, como o usuário do crew. Claude Code e Codex também aceitam **contas**: uma segunda assinatura, um plano de trabalho e um pessoal, ou uma chave de API ao lado de uma assinatura. O login que o usuário do crew já tinha é a conta `default`; um servidor que não adiciona nenhuma roda exatamente como antes.
+
+| Engine | Contas | Conta de assinatura | Conta com chave de API |
+|---|---|---|---|
+| Claude Code | sim | `CLAUDE_CONFIG_DIR` próprio, conectado com `claude auth login` | `ANTHROPIC_API_KEY` |
+| Codex | sim | `CODEX_HOME` próprio, conectado com `codex login --device-auth` (não onde os crewmates rodam como seu próprio usuário Linux, veja abaixo) | `CODEX_API_KEY` e `OPENAI_API_KEY` |
+| omp, OpenCode | não: aceitam chave de qualquer um de vários provedores, o que o próprio login deles já escolhe | | |
+
+- **Adicionar e desconectar.** Desktop (configurações do servidor → Agentes → *contas*), o celular e `atlas crew login <ssh-target> <agent> --account "Claude do trabalho"` (adiciona a conta quando o nome é novo e depois conecta; `--api-key-stdin` adiciona uma conta com chave de API lendo a chave da entrada padrão, `--remove` desconecta). Os comandos são `crew_engine_account_add {engine, label, api_key?}` e `crew_engine_account_remove {account}` (só o dono); `crew_engine_login` e `crew_engine_status` aceitam `account`. `crew_engine_status` lista `accounts` por engine: `{id, label, kind, default, state, reason?, hold?}`.
+- **A chave de API é conferida e depois guardada.** O hostd pede ao provedor a lista de modelos; uma chave que o provedor recusa (`crew.engine_account.key_refused`, com `reason` `rejected` e o status HTTP, ou `unreachable`) não adiciona nada. A chave fica em `<diretório do hostd>/engine-accounts/<id>/key` (modo 0600, a pasta 0700). Nenhum comando a devolve, e toda chave é um segredo do removedor da auditoria: nunca chega à auditoria, a um log nem ao texto de uma tarefa ([Modelo de segurança](#modelo-de-segurança)).
+- **Que conta roda uma tarefa.** Um crewmate lista as contas que pode usar em `engine.accounts` (`crewmate_update`, o perfil do crewmate): em ordem, a primeira conta conectada que não está no limite leva a tarefa. Sem lista, usa todas as contas do engine, a padrão primeiro. Dois crewmates em duas contas rodam ao mesmo tempo. Num servidor com mais de uma conta para o engine a tarefa nomeia a que a levou (`run.account`, abaixo). Um cliente que não conhece `accounts` e manda o engine sem ele mantém a lista; uma lista vazia a limpa.
+- **Troca de conta.** Quando um turno falha com o erro de limite de uso, de cobrança ou de login do engine, a conta fica retida até a renovação que o engine informou, ou por 30 minutos quando ele não informou (o cartão e `crew_engine_status` mostram a hora), e o crewmate passa para a próxima conta nas tarefas novas e no próximo turno de uma tarefa em andamento. Um turno que **não rodou nenhuma chamada de ferramenta** é tentado de novo na próxima conta na hora (um claude que espera o limite passar é interrompido); um que rodou alguma **nunca é repetido**: a tarefa termina como sempre e a próxima roda na próxima conta. A primeira conta volta quando a retenção acaba. A conversa de uma tarefa não acompanha para outra conta, então continua numa nova e o passo diz isso. Cada falha e troca é auditada (`engine_account_failed`, `engine_account_moved`) e dita nos passos da tarefa, e o dono recebe um aviso `budget` por crewmate por dia.
+- **Todas as contas no limite.** A tarefa não falha: fica num cartão `engine_limit` (`{engine, until, accounts: [{id, label, until, known}]}`) com a volta mais cedo, não ocupa vaga de agente e continua sozinha quando uma conta volta. O dono responde `retry` (tentar as contas agora) ou `stop`; cancelar a termina `cancelled`.
+- **Isolamento.** As credenciais ficam onde só o usuário do crew e o hostd leem. Um crewmate que roda como seu próprio usuário Linux ([Um usuário Linux por crewmate](#modelo-de-segurança)) nunca recebe essa pasta: uma conta de assinatura do Claude é conectada por crewmate, dentro da própria home (`<home>/.atlas-accounts/<id>/`), e uma chave de API vai para o ambiente dos turnos dos crewmates que receberam a conta, e só ali. Um crewmate nunca vê a conta de outro. **Contas de assinatura do Codex são recusadas ali** (`crew.engine_account.unsupported`): o login dele fica no `CODEX_HOME` que o hostd sela; adicione uma conta com chave de API ou use um servidor sem isolamento. Remover uma conta apaga a pasta dela e o que o hostd escreveu para ela na home de cada crewmate isolado (um login que você fez à mão nunca é tocado); a lista de cada crewmate a perde.
+- **Não coberto.** Crewmates que rodam o agente num terminal (sem engine headless), e omp e OpenCode.
+
 ### O que o registro de uma tarefa guarda
 
 Além do prompt, do estado e dos passos, uma tarefa leva um objeto `run` que diz de onde ela vem e pelo que espera. Ele não aparece no log nem em `crewmate_tasks` enquanto não tem nada a dizer (uma tarefa enviada por uma pessoa, em execução), então um log escrito antes dele existir é lido e regravado byte a byte. Clientes que não o conhecem o ignoram; ele não muda `state` (nenhum valor novo).
@@ -389,6 +407,7 @@ Além do prompt, do estado e dos passos, uma tarefa leva um objeto `run` que diz
 | `taint` | `{source, reason}`: definido quando a tarefa descende de um texto que estranhos podem escrever. `source` é `github` ou `webhook`, `reason` é `no_auto` (o gatilho não ativou `allow_auto`). Toda tarefa derivada de uma tarefa contaminada leva a mesma contaminação |
 | `waiting_on` | `{kind, ref}` enquanto a tarefa está bloqueada: `approval` com o id do pedido de uma chamada de ferramenta retida para uma pessoa (limpo pelo allow, pelo deny, pelo tempo esgotado, por um cancelamento ou pelo fim da tarefa), `input` com o id de uma pergunta `ask_user` (limpo por `crewmate_answer`). `budget` com o limite que a parou (limpo pela resposta do card, [Orçamentos](#orçamentos)). `child` com o id da tarefa para a qual esta delegou e que ela espera ([Delegação](#delegação)); limpo quando essa tarefa termina |
 | `budget` | `{tokens?, usd?, wall_minutes?}`: quanto a tarefa pode gastar. `wall_minutes` é o limite sob o qual ela roda ([Orçamentos](#orçamentos)); `tokens` e `usd` são a fatia de uma tarefa delegada ([Delegação](#delegação)); o hostd os confere antes de cada novo turno |
+| `account` | `{id, label}`: a conta de engine que leva a tarefa, só num servidor com várias contas para o engine ([Várias contas de engine por servidor](#várias-contas-de-engine-por-servidor)); `id` é `default` para o login que o usuário do crew tinha. `waiting_on` pode ser `account` (todas as contas no limite) |
 
 `run` é gravado com a tarefa, então sobrevive a um reinício; `waiting_on` não (o prompt ou a pergunta pertencia ao agente que se foi, veja [O que sobrevive a um reinício](#o-que-sobrevive-a-um-reinício)); a linhagem e a contaminação sobrevivem. Um hostd mais antigo (após `atlas crew update --rollback`) que compacte `tasks.jsonl` perde `run`: as tarefas ficam, o registro não.
 

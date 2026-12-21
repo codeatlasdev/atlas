@@ -55,6 +55,8 @@
 		"crew.audit.key_unavailable",
 		"crew.recruit.engine_failed",
 		"crew.recruit.unsupported_engine",
+		"crew.engine_account.key_refused",
+		"crew.engine_account.unsupported",
 		"crew.trigger.not_found",
 		"crew.trigger.disabled",
 		"crew.trigger.held",
@@ -338,6 +340,31 @@
 			},
 			"code": "crew.project.folder_outside",
 			"message": "/srv/demo-app is a folder outside the crewmate's own directory: a crewmate that runs as its own user can only work in a git project or in a folder inside its own directory; give it a git URL"
+		},
+		{
+			"args": {
+				"engine": "claude",
+				"reason": "rejected",
+				"status": 401
+			},
+			"code": "crew.engine_account.key_refused",
+			"message": "the provider refused the key (HTTP 401): check it and add it again"
+		},
+		{
+			"args": {
+				"engine": "omp",
+				"reason": "engine"
+			},
+			"code": "crew.engine_account.unsupported",
+			"message": "omp takes one sign-in only: it has no accounts to add"
+		},
+		{
+			"args": {
+				"engine": "codex",
+				"reason": "isolated_codex"
+			},
+			"code": "crew.engine_account.unsupported",
+			"message": "codex subscription accounts cannot be kept where crewmates run as their own Linux user: add an API key account"
 		},
 		{
 			"args": {},

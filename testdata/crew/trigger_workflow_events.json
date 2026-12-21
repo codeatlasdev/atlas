@@ -1,0 +1,102 @@
+{
+  "triggers": [
+    {
+      "enabled": true,
+      "id": "after-deploy",
+      "kind": {
+        "allow_auto": false,
+        "authors": [
+          "owner",
+          "member",
+          "collaborator"
+        ],
+        "events": [
+          "workflow_run"
+        ],
+        "filters": [
+          {
+            "field": "workflow",
+            "op": "is_one_of",
+            "value": [
+              "deploy.yml"
+            ]
+          },
+          {
+            "field": "head_branch",
+            "op": "is_one_of",
+            "value": [
+              "main"
+            ]
+          }
+        ],
+        "repo": "o/r",
+        "type": "github"
+      },
+      "prompt": "Check that the fix is live: {{event}}"
+    },
+    {
+      "enabled": true,
+      "id": "broken-deploy",
+      "kind": {
+        "allow_auto": true,
+        "authors": [
+          "owner",
+          "member"
+        ],
+        "events": [
+          "deployment_status",
+          "workflow_run",
+          "issue_opened"
+        ],
+        "filters": [
+          {
+            "field": "environment",
+            "op": "is_one_of",
+            "value": [
+              "production",
+              "staging"
+            ]
+          },
+          {
+            "field": "state",
+            "op": "none_of",
+            "value": [
+              "in_progress",
+              "queued"
+            ]
+          },
+          {
+            "field": "conclusion",
+            "op": "is_one_of",
+            "value": [
+              "failure",
+              "timed_out"
+            ]
+          }
+        ],
+        "repo": "o/r",
+        "type": "github"
+      },
+      "prompt": "Why did it fail? {{event}}"
+    },
+    {
+      "enabled": true,
+      "id": "plain",
+      "kind": {
+        "allow_auto": false,
+        "authors": [
+          "owner",
+          "member",
+          "collaborator"
+        ],
+        "events": [
+          "workflow_run",
+          "deployment_status"
+        ],
+        "repo": "o/r",
+        "type": "github"
+      },
+      "prompt": "Look at the run. {{event}}"
+    }
+  ]
+}

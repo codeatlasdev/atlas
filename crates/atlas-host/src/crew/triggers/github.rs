@@ -15,7 +15,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use super::github_events::{Cfg, MAX_CI_PRS, ci_open_prs, decide};
+use super::github_events::{
+    Cfg, Fired, MAX_CI_PRS, ci_open_prs, decide, deployed, deployment_claim_key, run_claim_key,
+    workflow_run,
+};
 use crate::crew::claims::Claims;
 use crate::crew::github::GithubApi;
 use crate::crew::store::{Crewmate, Trigger, TriggerKind};
@@ -104,6 +107,12 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
                 trigger.id
             );
         }
+        // A delivery of a workflow run or a deployment is not certain to come (an app made before `deployment_status`
+        // was asked for is not subscribed to it): those two events are read from the REST API anyway, and what the
+        // webhook already told is claimed.
+        if wants_runs(trigger) {
+            poll_runs_covered(hub, api, crewmate, trigger, &seen).await;
+        }
         return;
     }
     let resuming = hooked.exists();
@@ -152,6 +161,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         if wants_ci(&cfg) {
             poll_ci(hub, api, crewmate, trigger, &cfg, &seen, true).await;
         }
+        poll_runs(hub, api, crewmate, trigger, &cfg, &seen).await;
         return;
     }
 
@@ -227,6 +237,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
     if wants_ci(&cfg) {
         poll_ci(hub, api, crewmate, trigger, &cfg, &seen, false).await;
     }
+    poll_runs(hub, api, crewmate, trigger, &cfg, &seen).await;
     // Back to normal polling once the whole feed was dealt with.
     if resuming && !undecided {
         let _ = std::fs::remove_file(&hooked);
@@ -301,11 +312,27 @@ async fn poll_ci(
             }),
         );
     }
-    for f in round.fired {
+    fire_claimed(hub, crewmate, trigger, seen, round.fired, baseline);
+}
+
+/// Start the task of each of `fired`, claiming its key in the seen file first (the gate does: a key claimed already
+/// starts nothing), or only claim it with `baseline`: what had happened before the trigger was watching is history. A
+/// seen file that cannot be written stops the round and rests the trigger.
+fn fire_claimed(
+    hub: &Arc<Hub>,
+    crewmate: &Crewmate,
+    trigger: &Trigger,
+    seen: &Claims,
+    fired: Vec<Fired>,
+    baseline: bool,
+) {
+    let TriggerKind::Github { repo, .. } = &trigger.kind else {
+        return;
+    };
+    for f in fired {
         let Some(claim_key) = f.claim.as_deref() else {
             continue;
         };
-        // A baseline claims what has ended already and fires nothing; otherwise the gate claims the key.
         let recorded = if baseline {
             seen.claim(claim_key).map(|_| ()).map_err(|e| e.to_string())
         } else {
@@ -331,6 +358,157 @@ async fn poll_ci(
             return;
         }
     }
+}
+
+fn wants_runs(trigger: &Trigger) -> bool {
+    matches!(&trigger.kind, TriggerKind::Github { events, .. }
+        if events.iter().any(|e| e == "workflow_run" || e == "deployment_status"))
+}
+
+/// The newest completed runs one poll looks at, and the newest deployments: GitHub's events feed lists neither, so the
+/// REST API is asked, a bounded number per round.
+const MAX_RUNS: usize = 30;
+const MAX_DEPLOYMENTS: usize = 10;
+
+/// The marker a trigger's seen file holds once the runs and deployments that existed when it started wanting them were
+/// claimed as history.
+const RUNS_BASELINE: &str = "baseline:runs";
+
+/// [`poll_runs`] for a trigger the webhook covers: the cfg is built here, since the main path has not.
+async fn poll_runs_covered(
+    hub: &Arc<Hub>,
+    api: &dyn GithubApi,
+    crewmate: &Crewmate,
+    trigger: &Trigger,
+    seen: &Claims,
+) {
+    let own_login = match api.login().await {
+        Ok(l) => l,
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("triggers/github: cannot tell the crew's own GitHub login: {e}");
+            return;
+        }
+    };
+    if let Some((_, cfg)) = Cfg::for_trigger(crewmate, trigger, own_login, &hub.crew.store) {
+        poll_runs(hub, api, crewmate, trigger, &cfg, seen).await;
+    }
+}
+
+/// The poll's `workflow_run` and `deployment_status`: the repository's newest completed runs and deployments, each decided
+/// by the function a delivery goes through, each claimed in the seen file before it fires (once per run id, once per
+/// deployment and state), so a webhook and the poll make one task between them. The first round of a trigger that wants
+/// them only claims what exists: a deploy that finished last week is history. A run or deployment whose lookups fail is
+/// left for the next poll.
+async fn poll_runs(
+    hub: &Arc<Hub>,
+    api: &dyn GithubApi,
+    crewmate: &Crewmate,
+    trigger: &Trigger,
+    cfg: &Cfg,
+    seen: &Claims,
+) {
+    let TriggerKind::Github { repo, .. } = &trigger.kind else {
+        return;
+    };
+    let wants = |name: &str| cfg.events.iter().any(|e| e == name);
+    if !(wants("workflow_run") || wants("deployment_status")) {
+        return;
+    }
+    let baseline = match seen.claim(RUNS_BASELINE) {
+        Ok(first) => first,
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!(
+                "triggers/github: {repo}: cannot baseline the runs of trigger {}: {e}; not polled for {} min",
+                trigger.id,
+                BACKOFF.as_secs() / 60
+            );
+            hold(format!("{}:{}", crewmate.id, trigger.id));
+            return;
+        }
+    };
+    let claimed = seen.keys();
+    let mut out = Vec::new();
+    if wants("workflow_run") {
+        match api
+            .rest_get(
+                repo,
+                &format!("actions/runs?status=completed&per_page={MAX_RUNS}"),
+            )
+            .await
+        {
+            // Newest first in the list; the tasks start oldest first, as things happened.
+            Ok(list) => {
+                for run in list["workflow_runs"].as_array().into_iter().flatten().rev() {
+                    let Some(id) = run["id"].as_u64() else {
+                        continue;
+                    };
+                    if claimed.contains(&run_claim_key(repo, id)) {
+                        continue;
+                    }
+                    match workflow_run(api, repo, run, cfg).await {
+                        Ok(f) => out.extend(f),
+                        Err(e) => {
+                            // i18n-ignore: log
+                            eprintln!(
+                                "triggers/github: {repo}: workflow run {id}: {e}; will retry"
+                            );
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("triggers/github: {repo}: workflow runs: {e}");
+            }
+        }
+    }
+    if wants("deployment_status") {
+        match api
+            .rest_get(repo, &format!("deployments?per_page={MAX_DEPLOYMENTS}"))
+            .await
+        {
+            Ok(list) => {
+                for d in list.as_array().into_iter().flatten().rev() {
+                    let Some(id) = d["id"].as_u64() else {
+                        continue;
+                    };
+                    let status = match api
+                        .rest_get(repo, &format!("deployments/{id}/statuses?per_page=1"))
+                        .await
+                    {
+                        Ok(s) => s[0].clone(),
+                        Err(e) => {
+                            // i18n-ignore: log
+                            eprintln!(
+                                "triggers/github: {repo}: statuses of deployment {id}: {e}; will retry"
+                            );
+                            continue;
+                        }
+                    };
+                    let Some(state) = status["state"].as_str() else {
+                        continue;
+                    };
+                    if claimed.contains(&deployment_claim_key(repo, id, state)) {
+                        continue;
+                    }
+                    match deployed(api, repo, d, &status, cfg).await {
+                        Ok(f) => out.extend(f),
+                        Err(e) => {
+                            // i18n-ignore: log
+                            eprintln!("triggers/github: {repo}: deployment {id}: {e}; will retry");
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("triggers/github: {repo}: deployments: {e}");
+            }
+        }
+    }
+    fire_claimed(hub, crewmate, trigger, seen, out, baseline);
 }
 
 /// `trigger_notice {trigger_id, code, ..}`: something about how this automation can work that the owner should be able

@@ -413,3 +413,99 @@ ATLAS_ACTION: {"kind":"add_trigger","trigger":{"type":"schedule","cron":"0 9 * *
         other => panic!("unexpected action: {other:?}"),
     }
 }
+
+// ── the two events of #1326 on the wire ──────────────────────────────────────
+// A deploy or workflow automation as a person builds it in either editor. The reply of `crewmate_list` is the fixture
+// both editors' tests read (`testdata/crew/trigger_workflow_events.json`): the editors must show, edit and hand back
+// exactly this, including the fields they have no control for (`authors`, `allow_auto`).
+// Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host workflow_and_deploy_automations_round_trip
+#[tokio::test(flavor = "multi_thread")]
+async fn workflow_and_deploy_automations_round_trip_through_crewmate_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("h")).await;
+    let id = create_crewmate(&client, "Deploys").await;
+
+    let sent = json!([
+        {"id": "after-deploy", "enabled": true, "prompt": "Check that the fix is live: {{event}}",
+         "kind": {"type": "github", "repo": "o/r", "events": ["workflow_run"],
+                  "filters": [
+                      {"field": "workflow", "op": "is_one_of", "value": ["deploy.yml"]},
+                      {"field": "head_branch", "op": "is_one_of", "value": ["main"]}]}},
+        {"id": "broken-deploy", "enabled": true, "prompt": "Why did it fail? {{event}}",
+         "kind": {"type": "github", "repo": "o/r", "events": ["deployment_status", "workflow_run", "issue_opened"],
+                  "authors": ["owner", "member"], "allow_auto": true,
+                  "filters": [
+                      {"field": "environment", "op": "is_one_of", "value": ["production", "staging"]},
+                      {"field": "state", "op": "none_of", "value": ["in_progress", "queued"]},
+                      {"field": "conclusion", "op": "is_one_of", "value": ["failure", "timed_out"]}]}},
+        {"id": "plain", "enabled": true, "prompt": "Look at the run. {{event}}",
+         "kind": {"type": "github", "repo": "o/r", "events": ["workflow_run", "deployment_status"]}},
+    ]);
+    client
+        .call("crewmate_triggers_set", json!({"id": id, "triggers": sent}))
+        .await
+        .unwrap();
+
+    let crewmate = wait_crewmate_triggers(&client, &id, atlas_core::scaling::HANG).await;
+    let mut triggers = crewmate["triggers"].clone();
+    for t in triggers.as_array_mut().unwrap() {
+        let t = t.as_object_mut().unwrap();
+        t.remove("last_fired");
+        t.remove("next_fire");
+    }
+    let by = |id: &str| {
+        triggers
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        by("after-deploy")["kind"]["filters"][0]["field"],
+        "workflow"
+    );
+    assert!(
+        by("plain")["kind"].get("filters").is_none(),
+        "no rule typed, none stored: the default (success only) is hostd's"
+    );
+    assert_eq!(by("broken-deploy")["kind"]["allow_auto"], true);
+
+    super::contract::check(
+        "trigger_workflow_events.json",
+        &json!({ "triggers": triggers }),
+    );
+
+    // What an editor does for an edit it has nothing to say about: the list goes back whole and stays as it was.
+    client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": triggers}),
+        )
+        .await
+        .unwrap();
+    let again = wait_crewmate_triggers(&client, &id, atlas_core::scaling::HANG).await;
+    for (a, b) in again["triggers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(triggers.as_array().unwrap())
+    {
+        assert_eq!(a["kind"], b["kind"], "{}", b["id"]);
+    }
+
+    // A rule on a field nobody has is refused, with the fix in the words.
+    let err = client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [{"id": "bad", "enabled": true, "prompt": "p",
+                "kind": {"type": "github", "repo": "o/r", "events": ["workflow_run"],
+                         "filters": [{"field": "workflow", "op": "contains", "value": ["x"]}]}}]}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("workflow"), "{err}");
+
+    client.call("shutdown", json!({})).await.ok();
+}

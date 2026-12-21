@@ -1,0 +1,43 @@
+{
+  "action": "completed",
+  "workflow_run": {
+    "id": 30433642,
+    "name": "Deploy",
+    "node_id": "MDEyOldvcmtmbG93IFJ1bjI2OTI4OTMxMQ==",
+    "head_branch": "main",
+    "head_sha": "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+    "path": ".github/workflows/deploy.yml",
+    "display_title": "Fix the label overlap on the second page",
+    "run_number": 562,
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "workflow_id": 159038,
+    "check_suite_id": 42,
+    "url": "https://api.github.com/repos/o/r/actions/runs/30433642",
+    "html_url": "https://github.com/o/r/actions/runs/30433642",
+    "pull_requests": [],
+    "created_at": "2026-12-20T14:00:12Z",
+    "updated_at": "2026-12-20T14:04:51Z",
+    "actor": {"login": "dev", "id": 5001, "type": "User"},
+    "run_attempt": 1,
+    "run_started_at": "2026-12-20T14:00:12Z",
+    "triggering_actor": {"login": "dev", "id": 5001, "type": "User"},
+    "head_commit": {
+      "id": "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+      "message": "Fix the label overlap on the second page (#42)",
+      "author": {"name": "Dev", "email": "dev@example.com"}
+    },
+    "repository": {"id": 1296269, "full_name": "o/r", "private": true},
+    "head_repository": {"id": 1296269, "full_name": "o/r", "private": true}
+  },
+  "workflow": {
+    "id": 159038,
+    "name": "Deploy",
+    "path": ".github/workflows/deploy.yml",
+    "state": "active"
+  },
+  "repository": {"id": 1296269, "name": "r", "full_name": "o/r", "private": true},
+  "sender": {"login": "dev", "id": 5001, "type": "User"},
+  "installation": {"id": 99}
+}

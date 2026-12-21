@@ -375,6 +375,14 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				time: dateTime(at * 1000, { hour: "2-digit", minute: "2-digit" }),
 			});
 		}
+		case "crew.card.end_user_only": {
+			const name = s("name");
+			if (name === undefined) return undefined;
+			const via = s("via");
+			return m.hostd_wire_card_end_user_only({
+				who: via === undefined ? name : m.crew_chat_people_author_via({ name, via }),
+			});
+		}
 		case "device.forbidden": {
 			// A device paired over iroh asked for what its scopes do not include: the sentence names what is missing.
 			const scope = s("scope");

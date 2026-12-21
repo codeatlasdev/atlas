@@ -66,6 +66,7 @@
 		"crew.member.not_found",
 		"crew.member.owner_fixed",
 		"crew.card.answered",
+		"crew.card.end_user_only",
 		"crew.invite.invalid",
 		"crew.invite.expired",
 		"crew.invite.used",
@@ -647,6 +648,14 @@
 			},
 			"code": "crew.card.answered",
 			"message": "already answered by Ana"
+		},
+		{
+			"args": {
+				"name": "Eduardo",
+				"via": "Koatla"
+			},
+			"code": "crew.card.end_user_only",
+			"message": "this card is a question to Eduardo: only they can answer it"
 		},
 		{
 			"args": {

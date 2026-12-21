@@ -88,8 +88,22 @@ String answeredClock(int unixSeconds) {
   return '${two(t.hour)}:${two(t.minute)}';
 }
 
-/// The words for a failure of `crewmate_action_answer`: who was first when somebody was, else the server's own text.
+/// "This card is a question to Eduardo (via Koatla): only they can answer it" for `crew.card.end_user_only`, else `null`.
+String? _endUserOnly(AppLocalizations l, HostRefusal error) {
+  if (error.code != cardEndUserOnly) return null;
+  final name = error.args['name'];
+  if (name is! String) return null;
+  final via = error.args['via'];
+  return l.mobile_crew_people_end_user_only(
+    via is String ? l.mobile_crew_people_author_via(name, via) : name,
+  );
+}
+
+/// The words for a failure of `crewmate_action_answer`: who was first when somebody was, that it is an end user's to answer when
+/// it is, else the server's own text.
 String cardFailureText(AppLocalizations l, Object error) {
-  if (error is HostRefusal) return _answeredBy(l, error) ?? errorText(error);
+  if (error is HostRefusal) {
+    return _answeredBy(l, error) ?? _endUserOnly(l, error) ?? errorText(error);
+  }
   return errorText(error);
 }

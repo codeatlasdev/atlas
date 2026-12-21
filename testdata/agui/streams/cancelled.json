@@ -32,6 +32,16 @@
     "type": "TOOL_CALL_RESULT"
   },
   {
+    "activityType": "dev.atlas.task",
+    "content": {
+      "by": "team",
+      "state": "cancelled"
+    },
+    "messageId": "task-t1",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
     "outcome": {
       "type": "cancelled"
     },

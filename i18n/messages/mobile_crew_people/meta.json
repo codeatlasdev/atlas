@@ -16,6 +16,7 @@
 	"mobile_crew_people_device_revoked": "Toast after a device was revoked",
 	"mobile_crew_people_device_seen": "Status of a device that is not connected now; time is relative",
 	"mobile_crew_people_empty_hint": "Hint of the Invite someone row when the owner is the only person on the server",
+	"mobile_crew_people_end_user_only": "Shown for the coded failure crew.card.end_user_only: a member tried to answer a card that waits for an end user of an app. {who} is how the app names the person with the app, like \"Eduardo (via Koatla)\".",
 	"mobile_crew_people_error_title": "Title of the error state when member_list fails",
 	"mobile_crew_people_filter_everyone": "Option of the Needs you list: what is for every member of the crew",
 	"mobile_crew_people_filter_label": "Accessible name of the Mine / Everyone switch on the Needs you screen",
@@ -78,5 +79,6 @@
 	"mobile_crew_people_typing_two": "Two members are typing in this crewmate's chat",
 	"mobile_crew_people_unsupported_hint": "Hint of the empty state when the server is too old for People",
 	"mobile_crew_people_unsupported_title": "Title of the empty state when the server is too old for People",
+	"mobile_crew_people_waiting_for": "A card (a choice or a typed answer) that waits for an end user of an app, shown read-only to the crew's members: {who} is how the app names the person with the app, like \"Eduardo (via Koatla)\"",
 	"mobile_crew_people_you": "Badge on your own entry; also 'invited by You'"
 }

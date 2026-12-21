@@ -29,8 +29,11 @@ export type AuditKind =
 
 /** Who or what decided or changed something (`crates/atlas-host/src/crew/actor.rs`). */
 export interface AuditActor {
-	kind: "person" | "policy" | "system" | "timeout" | "agent" | (string & {});
+	kind: "person" | "policy" | "system" | "timeout" | "agent" | "end_user" | (string & {});
 	id: string;
+	/** For an end user: how the app names them, and the app (the token's name). */
+	name?: string;
+	via?: string;
 	/** For a person: the channel they used (`desktop`, `phone:<node>`, `telegram:<chat>`). */
 	device?: string;
 }

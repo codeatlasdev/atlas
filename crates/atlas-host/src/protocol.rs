@@ -2370,6 +2370,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::NOT_FOUND,
     crate::crew::members::OWNER_FIXED,
     crate::crew::routing::ANSWERED,
+    crate::crew::routing::END_USER_ONLY,
     crate::crew::members::invites::INVALID,
     crate::crew::members::invites::EXPIRED,
     crate::crew::members::invites::USED,
@@ -2745,6 +2746,12 @@ mod tests {
                 via: None,
             }
             .coded(),
+            crate::crew::routing::end_user_only(&crate::crew::author::Author {
+                kind: crate::crew::author::AuthorKind::EndUser,
+                id: "koatla:u-42".into(),
+                name: "Eduardo".into(),
+                via: Some("Koatla".into()),
+            }),
             crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
             crate::crew::members::invites::invalid(),
             crate::crew::members::invites::ended_coded(

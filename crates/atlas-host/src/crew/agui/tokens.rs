@@ -254,6 +254,20 @@ impl Tokens {
         Ok(t)
     }
 
+    /// Whether the token was revoked (an expired one is not).
+    pub(crate) fn is_revoked(&self, id: &str) -> bool {
+        self.list.lock().iter().any(|t| t.id == id && t.revoked)
+    }
+
+    /// How many tokens for end users are revoked or expired.
+    pub(crate) fn dead_end_user_tokens(&self, now: u64) -> usize {
+        self.list
+            .lock()
+            .iter()
+            .filter(|t| t.end_users && (t.revoked || t.expires_at.is_some_and(|e| e <= now)))
+            .count()
+    }
+
     /// Whether the token still opens anything: an open stream asks between events.
     pub(crate) fn live(&self, id: &str, now: u64) -> bool {
         self.list
@@ -316,6 +330,41 @@ mod tests {
                 0o600
             );
         }
+    }
+
+    // The tokens whose end users can no longer answer: a revoked one and one that expired, and no other.
+    #[test]
+    fn a_revoked_or_expired_end_user_token_is_dead_and_nothing_else_is() {
+        let (_d, t) = store();
+        let make = |name: &str, end_users: bool, expires: Option<u64>| {
+            t.create(
+                name,
+                vec![Scope::Act],
+                vec!["*".into()],
+                Grant {
+                    end_users,
+                    ..Grant::default()
+                },
+                expires,
+                0,
+            )
+            .unwrap()
+            .0
+        };
+        let live = make("live", true, Some(500));
+        let revoked = make("revoked", true, None);
+        let lapsing = make("lapsing", true, Some(50));
+        let _app = make("not for end users", false, Some(50));
+        assert_eq!(t.dead_end_user_tokens(10), 0);
+        t.revoke(&revoked.id).unwrap();
+        assert_eq!(t.dead_end_user_tokens(10), 1);
+        assert_eq!(t.dead_end_user_tokens(60), 2, "{lapsing:?} expired at 50");
+        assert!(t.is_revoked(&revoked.id));
+        assert!(
+            !t.is_revoked(&lapsing.id),
+            "an expired token is not a revoked one"
+        );
+        assert!(t.live(&live.id, 60));
     }
 
     #[test]

@@ -2038,7 +2038,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             &transcript,
             lang.as_deref(),
             &hub.origin_of(conn_id),
-        ),
+        )
+        .map_err(String::from),
         HostCmd::CrewmateActionAnswerVoice {
             id,
             task,
@@ -2055,6 +2056,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 &transcript,
                 &hub.origin_of(conn_id),
             )
+            .map_err(String::from)
         }
         HostCmd::AgentStatusAll {} => Ok(json!({
             "panes": hub.agents.all(),

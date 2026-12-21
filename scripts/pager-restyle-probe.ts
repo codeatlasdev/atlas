@@ -16,6 +16,7 @@ import { spawn } from "bun";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chromeArgs } from "./headless-chrome.ts";
 // The app's own Svelte (the repo root has no svelte): resolved from apps/desktop, so the probe compiles the component
 // with the exact compiler the app ships.
 const svelte = (sub: string) => Bun.resolveSync(`svelte/${sub}`, join(import.meta.dir, "../apps/desktop"));
@@ -109,19 +110,10 @@ ${CONTENT_CSS}${css}</style><body><div class="pager" id="pager"></div></body>`;
 
 	const dir = mkdtempSync(join(tmpdir(), "pager-probe-"));
 	const port = 9400 + Math.floor(Math.random() * 400);
-	const proc = spawn(
-		[
-			chrome,
-			`--remote-debugging-port=${port}`,
-			"--headless=new",
-			"--no-first-run",
-			"--disable-gpu",
-			`--user-data-dir=${dir}`,
-			"--window-size=1264,774",
-			"about:blank",
-		],
-		{ stdout: "ignore", stderr: "ignore" },
-	);
+	const proc = spawn(chromeArgs(chrome, port, dir, ["--disable-gpu", "--window-size=1264,774", "about:blank"]), {
+		stdout: "ignore",
+		stderr: "ignore",
+	});
 	try {
 		let ws: string | undefined;
 		for (let i = 0; i < 100 && !ws; i++) {

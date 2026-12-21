@@ -129,6 +129,11 @@ impl Projector {
         }
     }
 
+    /// The thread this run belongs to, when it is not the crewmate's (an end user's own: #1317).
+    pub(crate) fn thread(&mut self, thread_id: String) {
+        self.thread_id = thread_id;
+    }
+
     fn start(&mut self, src: &dyn Source) -> Event {
         self.runs += 1;
         self.open = true;

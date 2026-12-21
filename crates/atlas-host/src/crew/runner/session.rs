@@ -31,7 +31,7 @@ pub(crate) enum Scope {
 
 /// How `task` starts its conversation: `None` for a new one. An automation that names a mode decides for its tasks; one that
 /// names none follows the crewmate. A task whose engine keeps no conversation to resume always starts fresh, and so does a
-/// `per_subject` task that has no subject.
+/// `per_subject` task that has no subject. A task of an app's end user (#1317) is always `per_subject`.
 pub(crate) fn scope(crewmate: &Crewmate, task: &Task) -> Option<Scope> {
     if !crewmate
         .engine
@@ -39,6 +39,15 @@ pub(crate) fn scope(crewmate: &Crewmate, task: &Task) -> Option<Scope> {
         .is_some_and(|e| engine::continues(&e.kind))
     {
         return None;
+    }
+    // An app's end user always carries their own conversation on, whatever the crewmate does for its own tasks: one thread for
+    // each token, end user and crewmate (`agui::end_user`), and no other person's words in it.
+    if task
+        .author
+        .as_ref()
+        .is_some_and(|a| a.kind == crate::crew::author::AuthorKind::EndUser)
+    {
+        return task.subject().map(Scope::Subject);
     }
     let own = task
         .trigger_id

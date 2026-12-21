@@ -434,6 +434,30 @@ async fn a_task_that_a_strangers_text_started_never_passes_by_conditions_and_ask
         rig.answer(&ev, false, None, None).await;
         assert_eq!(call.await.unwrap()["behavior"], "deny", "{task}");
     }
+    // What an app's end user's request makes (`agui::serve`, #1317): a stranger's (`no_auto`, taint) and read-only, so the
+    // merge is refused at once, before any rule or condition is read: no card, no allow, GitHub not asked.
+    let mut v = serde_json::to_value(crate::crew::store::Task::new("test", "do it")).unwrap();
+    v["id"] = json!("t-end-user");
+    for (k, val) in [
+        ("no_auto", json!(true)),
+        ("read_only", json!(true)),
+        (
+            "run",
+            json!({"taint": {"source": "end_user", "reason": "no_auto"}}),
+        ),
+        (
+            "author",
+            json!({"kind": "end_user", "id": "koatla:u-42", "name": "Eduardo", "via": "Koatla"}),
+        ),
+        ("subject", json!("agui:t1:koatla:u-42")),
+    ] {
+        v[k] = val;
+    }
+    crate::crew::store::CrewStore::new(&rig.dir)
+        .append_task(&rig.id, &serde_json::from_value(v).unwrap())
+        .unwrap();
+    let said = rig.decided("t-end-user", "Bash", bash(MERGE)).await;
+    assert_eq!(said["behavior"], "deny", "{said}");
     assert!(
         api.reads().is_empty(),
         "nothing was read for them: {:?}",

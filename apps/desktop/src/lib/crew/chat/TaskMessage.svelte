@@ -65,6 +65,8 @@
 	/** The people of the server: a chat with more than one of them names who wrote each message (#1316). */
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const shared = $derived(isShared(people));
+	/** A person outside the crew is always named, on a server with one person too: the owner must know who is asking (#1317). */
+	const byEndUser = $derived(t.author?.kind === "end_user");
 	/** Delegation (#694): who handed this task over, and what it waits for when it delegated with `wait`. */
 	const lookup = $derived(
 		lookupOf(crew.boardEntries, crew.servers.find((s) => s.key === hostKey)?.crewmates ?? []),
@@ -264,7 +266,7 @@
 		</div>
 	{/if}
 	<div class="msg-out" in:msgOut>
-		{#if shared && t.author}<AuthorLine author={t.author} {people} asked />{/if}
+		{#if (shared || byEndUser) && t.author}<AuthorLine author={t.author} {people} asked />{/if}
 		<div class="bubble out ca-selectable">
 			<Foldable
 				open={chat.expandedResults.has(expandKey.prompt(t.id))}
@@ -325,7 +327,7 @@
 			</div>
 		{/if}
 		<div class="msg-out" in:msgOut>
-			{#if shared && t.answer_by}
+			{#if (shared || t.answer_by?.kind === "end_user") && t.answer_by}
 				<AuthorLine author={answererAsAuthor(t.answer_by)} {people} device={t.answer_by.device} />
 			{/if}
 			<div class="bubble out ca-selectable">{card.pick}</div>

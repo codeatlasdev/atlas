@@ -17,6 +17,11 @@ export interface AguiToken {
 	/** Crewmate ids, or `["*"]`. */
 	crewmates: string[];
 	trusted: boolean;
+	/** The token is an app's: every request names the person it is for (#1317). */
+	endUsers: boolean;
+	/** One end user's open streams and run starts an hour, inside the token's (only on an end-users token). */
+	endUserStreams?: number;
+	endUserRuns?: number;
 	createdAt: number;
 	expiresAt?: number;
 	lastUsed?: number;
@@ -68,6 +73,9 @@ export function parseToken(v: unknown): AguiToken {
 			? o.crewmates.filter((c): c is string => typeof c === "string")
 			: [],
 		trusted: o.trusted === true,
+		endUsers: o.end_users === true,
+		endUserStreams: num(o.end_user_streams),
+		endUserRuns: num(o.end_user_runs),
 		createdAt: num(o.created_at) ?? 0,
 		expiresAt: num(o.expires_at),
 		lastUsed: num(o.last_used),
@@ -126,9 +134,23 @@ export async function setListener(
 /** Mint a token; the reply's `secret` is the only time it is ever seen. */
 export async function createToken(
 	hostKey: string,
-	args: { name: string; scopes: AguiScope[]; crewmates: string[]; trusted: boolean },
+	args: {
+		name: string;
+		scopes: AguiScope[];
+		crewmates: string[];
+		trusted: boolean;
+		/** An app's token (#1317): its requests are made for end users. */
+		endUsers?: boolean;
+	},
 ): Promise<{ token: AguiToken; secret: string }> {
-	const r = obj(await hostCall("crew_agui_token_create", { host: hostKey, ...args }));
+	const { endUsers, ...rest } = args;
+	const r = obj(
+		await hostCall("crew_agui_token_create", {
+			host: hostKey,
+			...rest,
+			...(endUsers ? { end_users: true } : {}),
+		}),
+	);
 	return { token: parseToken(r.token), secret: str(r.secret) ?? "" };
 }
 

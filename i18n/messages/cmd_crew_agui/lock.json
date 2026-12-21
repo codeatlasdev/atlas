@@ -1,0 +1,16 @@
+{
+  "pt-BR": {
+    "cmd_crew_agui_bad_reply": "909149147c98",
+    "cmd_crew_agui_created": "202a1b200666",
+    "cmd_crew_agui_end_users": "1488d64c6b63",
+    "cmd_crew_agui_failed": "6bb0d7ef1361",
+    "cmd_crew_agui_listening": "814fdec613c3",
+    "cmd_crew_agui_no_tokens": "a3ab698f056c",
+    "cmd_crew_agui_not_found": "f4426603464e",
+    "cmd_crew_agui_off": "cb113921ef84",
+    "cmd_crew_agui_revoked": "37c7a03b6f43",
+    "cmd_crew_agui_scope_act": "2b449ab44da0",
+    "cmd_crew_agui_scope_read": "6aceba5776e3",
+    "cmd_crew_agui_trusted": "2baf1155f83f"
+  }
+}

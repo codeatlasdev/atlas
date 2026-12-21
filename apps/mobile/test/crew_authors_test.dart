@@ -347,9 +347,37 @@ void main() {
         expect(find.text('You'), findsOneWidget);
         expect(find.textContaining('Asked by Vi'), findsOneWidget);
         expect(find.text('Asked by Eduardo (via Koatla)'), findsOneWidget);
+        // The face is the person's own initial, not a letter of "(via Koatla)".
+        expect(find.text('E'), findsOneWidget);
+        expect(find.text('EV'), findsNothing);
         // The chat of one person, and a task no author is on, read as they did.
         expect(find.text('alone'), findsOneWidget);
         expect(find.textContaining('Asked by'), findsNWidgets(2));
+      },
+    );
+
+    testWidgets(
+      'a person outside the crew is named on a server with one person too',
+      (t) async {
+        final solo = CrewPeople(
+          me: 'owner',
+          members: _people.members.take(1).toList(),
+          former: const [],
+          roles: const [],
+        );
+        await t.pumpWidget(
+          goldenFrame(
+            pair(
+              CrewmateTask.fromJson({
+                ..._json('crewmate_task_end_user.json'),
+                'state': 'queued',
+              }),
+              people: solo,
+            ),
+          ),
+        );
+        await t.pump();
+        expect(find.text('Asked by Eduardo (via Koatla)'), findsOneWidget);
       },
     );
 

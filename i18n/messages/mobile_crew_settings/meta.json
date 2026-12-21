@@ -5,6 +5,7 @@
 	"mobile_crew_settings_agui_agent_ok": "Remote AG-UI agent row: host and that its last run went well",
 	"mobile_crew_settings_agui_agent_unset": "Remote AG-UI agent row when it has no address",
 	"mobile_crew_settings_agui_detail": "Description of the AG-UI endpoint card on the phone",
+	"mobile_crew_settings_agui_end_users": "Line of a token in the AG-UI list on the phone: it is an app's token for people outside the crew, with each person's limits",
 	"mobile_crew_settings_agui_listening": "Status of the AG-UI endpoint when it runs; addr is host:port",
 	"mobile_crew_settings_agui_never_used": "Shown for an AG-UI token no client has used",
 	"mobile_crew_settings_agui_no_tokens": "Empty state of the AG-UI token list on the phone",

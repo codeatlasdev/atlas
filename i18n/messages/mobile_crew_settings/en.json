@@ -5,6 +5,7 @@
 	"mobile_crew_settings_agui_agent_ok": "{host} · last run ok",
 	"mobile_crew_settings_agui_agent_unset": "No address yet. Set it on the computer.",
 	"mobile_crew_settings_agui_detail": "Clients that watch or drive crewmate runs over AG-UI connect here with a token. You turn the endpoint on and mint tokens on the computer.",
+	"mobile_crew_settings_agui_end_users": "End users · {streams} streams, {runs} runs an hour each",
 	"mobile_crew_settings_agui_listening": "Listening on {addr}",
 	"mobile_crew_settings_agui_never_used": "Never used",
 	"mobile_crew_settings_agui_no_tokens": "No tokens.",

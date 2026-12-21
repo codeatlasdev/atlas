@@ -62,9 +62,16 @@ describe("what the crew server says about AG-UI", () => {
 		const e = parseEndpoint(endpointFixture);
 		expect(e.listener.running).toBe(true);
 		expect(e.listener.bind).toBe("127.0.0.1");
-		expect(e.tokens).toHaveLength(1);
-		expect(e.tokens[0]).toMatchObject({ name: "dash", scopes: ["act"], trusted: true, revoked: false });
+		expect(e.tokens).toHaveLength(2);
+		expect(e.tokens[0]).toMatchObject({
+			name: "dash",
+			scopes: ["act"],
+			trusted: true,
+			endUsers: false,
+			revoked: false,
+		});
 		expect(e.tokens[0].prefix.startsWith("atlas_agui_")).toBe(true);
+		expect(e.tokens[1]).toMatchObject({ name: "Koatla", endUsers: true, endUserStreams: 2, endUserRuns: 10 });
 		const g = parseEngine(engineFixture);
 		expect(g.configured).toBe(true);
 		expect(g.host).toBe("127.0.0.1");

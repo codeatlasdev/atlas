@@ -30,18 +30,29 @@ void main() {
 
     test('a running endpoint has its address and its live tokens', () {
       expect(e.addr, '127.0.0.1:4780');
-      expect(e.tokens, hasLength(1));
-      expect(e.tokens.single.name, 'dash');
-      expect(e.tokens.single.prefix, startsWith('atlas_agui_'));
-      expect(e.tokens.single.canAct, isTrue);
-      expect(e.tokens.single.trusted, isTrue);
-      expect(e.tokens.single.lastUsed, isNull);
+      expect(e.tokens, hasLength(2));
+      final t = e.tokens.first;
+      expect(t.name, 'dash');
+      expect(t.prefix, startsWith('atlas_agui_'));
+      expect(t.canAct, isTrue);
+      expect(t.trusted, isTrue);
+      expect(t.lastUsed, isNull);
+      expect(t.forEndUsers, isFalse);
+    });
+
+    test('an app\'s token for end users says each person\'s limits', () {
+      final t = e.tokens.last;
+      expect(t.name, 'Koatla');
+      expect(t.forEndUsers, isTrue);
+      expect((t.endUserStreams, t.endUserRuns), (2, 10));
     });
 
     test('an endpoint that is off has no address, and revoked tokens are not listed', () {
       final j = _fixture('crew_agui_get.json');
       (j['listener'] as Map)['running'] = false;
-      (j['tokens'] as List).first['revoked'] = true;
+      for (final t in j['tokens'] as List) {
+        t['revoked'] = true;
+      }
       final off = AguiEndpoint.fromJson(j);
       expect(off.addr, isNull);
       expect(off.tokens, isEmpty);
@@ -99,8 +110,17 @@ void main() {
       ]);
       expect(find.text('Listening on 127.0.0.1:4780'), findsOneWidget);
       expect(find.byKey(const Key('agui-token-token-fixture')), findsOneWidget);
-      expect(find.textContaining('Watch and drive'), findsOneWidget);
-      expect(find.text('Revoke'), findsOneWidget);
+      expect(find.textContaining('Watch and drive'), findsNWidgets(2));
+      expect(find.text('Revoke'), findsNWidgets(2));
+      // The app's token for end users says what each person may do.
+      expect(
+        find.text('End users · 2 streams, 10 runs an hour each'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('agui-end-users-token-fixture-end-users')),
+        findsOneWidget,
+      );
 
       await pump(t, const AguiCard(device: mac), [
         aguiProvider(mac).overrideWith((_) async => null),
@@ -108,6 +128,40 @@ void main() {
       expect(find.byKey(const Key('agui-card')), findsNothing);
     },
   );
+
+  // At the largest text the button would leave a token's name a few letters of width ("dashbo|ard"): it goes under the text.
+  for (final scale in [1.0, 2.0, 3.1]) {
+    testWidgets('a token row keeps its name whole at text scale $scale', (
+      t,
+    ) async {
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(t.platformDispatcher.clearAllTestValues);
+      await pump(t, const AguiCard(device: mac), [
+        aguiProvider(mac).overrideWith(
+          (_) async => AguiEndpoint.fromJson(_fixture('crew_agui_get.json')),
+        ),
+      ]);
+      final name = find.descendant(
+        of: find.byKey(const Key('agui-token-token-fixture-end-users')),
+        matching: find.text('Koatla'),
+      );
+      final box = t.getSize(name);
+      final line = (TextPainter(
+        text: TextSpan(
+          text: 'Koatla',
+          style: Theme.of(t.element(name)).textTheme.bodyLarge,
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.linear(scale),
+      )..layout()).size;
+      expect(
+        box.height,
+        lessThanOrEqualTo(line.height + 1),
+        reason: 'the name is on one line, not broken letter by letter',
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('revoking asks first, and Cancel revokes nothing', (t) async {
     await pump(t, const AguiCard(device: mac), [

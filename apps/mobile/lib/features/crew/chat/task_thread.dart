@@ -8,6 +8,7 @@ import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_author.dart';
 import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -271,11 +272,17 @@ class _UserBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (people != null && people!.shared && task.author != null)
+              // A person outside the crew is named on a one-person server too: the owner must know who is asking (#1317).
+              if (task.author != null &&
+                  ((people?.shared ?? false) ||
+                      task.author!.kind == AuthorKind.endUser))
                 AuthorLine(
                   text: askedLine(context.l10n, task.author!, people),
+                  // The person's own name: "(via Koatla)" is not a word of it.
                   initials: initialsOf(
-                    authorNamed(context.l10n, task.author!, people),
+                    task.author!.kind == AuthorKind.endUser
+                        ? task.author!.name
+                        : authorNamed(context.l10n, task.author!, people),
                   ),
                 ),
               _Bubble(

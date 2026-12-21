@@ -1,0 +1,14 @@
+{
+	"cmd_crew_agui_bad_reply": "Error of atlas crew agui: the reply was not JSON",
+	"cmd_crew_agui_created": "Line of atlas crew agui create, before the secret",
+	"cmd_crew_agui_end_users": "Flag of an AG-UI token in atlas crew agui: an app's token for people outside the crew, with each person's limits",
+	"cmd_crew_agui_failed": "Error of atlas crew agui when the command fails on the server",
+	"cmd_crew_agui_listening": "Line of atlas crew agui: where the AG-UI endpoint listens",
+	"cmd_crew_agui_no_tokens": "Line of atlas crew agui: no AG-UI tokens",
+	"cmd_crew_agui_not_found": "Error of atlas crew agui revoke: unknown token id",
+	"cmd_crew_agui_off": "Line of atlas crew agui: the AG-UI endpoint is off",
+	"cmd_crew_agui_revoked": "Line of atlas crew agui revoke",
+	"cmd_crew_agui_scope_act": "Scope of an AG-UI token in atlas crew agui",
+	"cmd_crew_agui_scope_read": "Scope of an AG-UI token in atlas crew agui",
+	"cmd_crew_agui_trusted": "Flag of an AG-UI token in atlas crew agui: its runs count as the owner's own automation"
+}

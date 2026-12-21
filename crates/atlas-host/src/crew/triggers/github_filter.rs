@@ -12,6 +12,12 @@
 //! | `draft`       | `is` (`true` / `false`)  | a PR's `draft`                              |
 //! | `head_branch` | `starts_with`, `is_one_of`| a PR's head branch                         |
 //! | `base_branch` | `is_one_of`, `starts_with`| the branch a PR merges into                |
+//! | `workflow`    | `is_one_of`, `none_of`   | a `workflow_run`'s name or workflow file    |
+//! | `conclusion`  | `is_one_of`, `none_of`   | a `workflow_run`'s conclusion               |
+//! | `environment` | `is_one_of`, `none_of`   | a `deployment_status`'s environment         |
+//! | `state`       | `is_one_of`, `none_of`   | a `deployment_status`'s state               |
+//!
+//! `head_branch` is also a run's branch and a deployment's ref.
 //!
 //! A rule about something the event's subject does not have (a branch of an issue, `draft` of an issue, the title of a
 //! check that belongs to no PR) is not applied: `head_branch` narrows the pull request events of an automation that
@@ -29,6 +35,10 @@ const FIELDS: &[(&str, &[&str])] = &[
     ("draft", &["is"]),
     ("head_branch", &["starts_with", "is_one_of"]),
     ("base_branch", &["is_one_of", "starts_with"]),
+    ("workflow", &["is_one_of", "none_of"]),
+    ("conclusion", &["is_one_of", "none_of"]),
+    ("environment", &["is_one_of", "none_of"]),
+    ("state", &["is_one_of", "none_of"]),
 ];
 
 const MAX_RULES: usize = 20;
@@ -89,6 +99,11 @@ pub(crate) struct Subject {
     draft: Option<bool>,
     head: Option<String>,
     base: Option<String>,
+    /// A workflow run's display name and file name: a rule on `workflow` passes when either matches.
+    workflows: Vec<String>,
+    conclusion: Option<String>,
+    environment: Option<String>,
+    state: Option<String>,
 }
 
 impl Subject {
@@ -109,6 +124,35 @@ impl Subject {
             draft: obj["draft"].as_bool(),
             head: name(&obj["head"]["ref"]),
             base: name(&obj["base"]["ref"]),
+            ..Self::default()
+        }
+    }
+
+    /// A completed workflow run: its names, conclusion and branch.
+    pub(crate) fn workflow_run(
+        workflows: Vec<String>,
+        conclusion: &str,
+        branch: Option<&str>,
+    ) -> Self {
+        Self {
+            workflows,
+            conclusion: Some(conclusion.to_string()),
+            head: branch.map(String::from),
+            ..Self::default()
+        }
+    }
+
+    /// A deployment status: environment, state and the ref that was deployed.
+    pub(crate) fn deployment(
+        environment: Option<&str>,
+        state: &str,
+        git_ref: Option<&str>,
+    ) -> Self {
+        Self {
+            environment: environment.map(String::from),
+            state: Some(state.to_string()),
+            head: git_ref.map(String::from),
+            ..Self::default()
         }
     }
 
@@ -143,6 +187,28 @@ fn rule(f: &GithubFilter, s: &Subject) -> bool {
         "title" => s.title.as_deref().is_none_or(|t| text(op, t, vals, true)),
         "head_branch" => s.head.as_deref().is_none_or(|b| text(op, b, vals, false)),
         "base_branch" => s.base.as_deref().is_none_or(|b| text(op, b, vals, false)),
+        "workflow" => {
+            s.workflows.is_empty() || {
+                let hit = s
+                    .workflows
+                    .iter()
+                    .any(|w| vals.iter().any(|v| v.eq_ignore_ascii_case(w)));
+                match op {
+                    "is_one_of" => hit,
+                    "none_of" => !hit,
+                    _ => false,
+                }
+            }
+        }
+        "conclusion" => s
+            .conclusion
+            .as_deref()
+            .is_none_or(|c| text(op, c, vals, true)),
+        "environment" => s
+            .environment
+            .as_deref()
+            .is_none_or(|e| text(op, e, vals, true)),
+        "state" => s.state.as_deref().is_none_or(|e| text(op, e, vals, true)),
         "draft" => {
             op == "is"
                 && s.draft

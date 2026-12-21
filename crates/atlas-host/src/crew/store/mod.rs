@@ -1062,6 +1062,13 @@ pub struct CrewSettings {
     /// `<url>/github/webhook`. Unset: GitHub events come from the poll alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_url: Option<String>,
+    /// The first mate of each scope (#1259, [`first_mate`]): scope → crewmate id; `""` is the crewmates in no group, any
+    /// other scope is a group id.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub first_mates: std::collections::BTreeMap<String, String>,
+    /// scope → the name of a first mate archived since the owner was last told ([`first_mate`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub first_mate_archived: std::collections::BTreeMap<String, String>,
 }
 
 /// The path of the verified GitHub webhook on the hook server, under the operator's public URL.
@@ -1149,6 +1156,8 @@ impl Default for CrewSettings {
             allow_full_bypass: true,
             voice: Default::default(),
             public_url: None,
+            first_mates: Default::default(),
+            first_mate_archived: Default::default(),
         }
     }
 }
@@ -1953,6 +1962,7 @@ impl CrewStore {
 pub mod archive;
 #[cfg(test)]
 mod archive_tests;
+pub mod first_mate;
 pub mod group_config;
 #[cfg(test)]
 mod group_tests;

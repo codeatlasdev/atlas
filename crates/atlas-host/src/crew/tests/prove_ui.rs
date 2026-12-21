@@ -1025,7 +1025,7 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
     assert_eq!(
         texts
             .iter()
-            .filter(|t| t.starts_with("Task ") && t.ends_with("queued (read-only)."))
+            .filter(|t| t.starts_with("Eyes has it. Task ") && t.ends_with("queued (read-only)."))
             .count(),
         3,
         "each queued one says it is read-only: {texts:?}"

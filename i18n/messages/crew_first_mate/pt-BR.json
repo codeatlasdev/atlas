@@ -1,0 +1,10 @@
+{
+	"crew_first_mate_new_task_choose": "Escolha um crewmate",
+	"crew_first_mate_new_task_placeholder": "O que ele deve fazer?",
+	"crew_first_mate_new_task_prompt": "Prompt da tarefa",
+	"crew_first_mate_new_task_send": "Enviar tarefa",
+	"crew_first_mate_new_task_sent": "{name} cuida disso.",
+	"crew_first_mate_new_task_title": "Nova tarefa",
+	"crew_first_mate_new_task_to": "Para",
+	"crew_first_mate_option_first": "{name} (imediato)"
+}

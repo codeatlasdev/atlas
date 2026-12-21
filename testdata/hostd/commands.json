@@ -449,6 +449,20 @@
         "name"
       ]
     },
+    "crew_send": {
+      "optional": [
+        "attachments",
+        "command_id",
+        "dictated",
+        "group",
+        "tz",
+        "ui"
+      ],
+      "required": [
+        "prompt",
+        "source"
+      ]
+    },
     "crew_servers": {
       "optional": [],
       "required": []
@@ -777,6 +791,13 @@
         "id",
         "mode"
       ]
+    },
+    "crewmate_set_first_mate": {
+      "optional": [
+        "group",
+        "id"
+      ],
+      "required": []
     },
     "crewmate_set_group": {
       "optional": [

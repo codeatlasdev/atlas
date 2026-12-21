@@ -1,0 +1,14 @@
+{
+  "pt-BR": {
+    "cmd_crew_first_mate_ambiguous": "85b11c8deb59",
+    "cmd_crew_first_mate_bad_reply": "909149147c98",
+    "cmd_crew_first_mate_cleared": "19d8328ae49b",
+    "cmd_crew_first_mate_failed": "729306264cb4",
+    "cmd_crew_first_mate_line": "a3d20540969a",
+    "cmd_crew_first_mate_made": "c7e203b09a6d",
+    "cmd_crew_first_mate_nobody": "38d40ee2d7b9",
+    "cmd_crew_first_mate_not_found": "0c47b611212c",
+    "cmd_crew_first_mate_scope_group": "163064a9cc05",
+    "cmd_crew_first_mate_scope_server": "870f11d5b84c"
+  }
+}

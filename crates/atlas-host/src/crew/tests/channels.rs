@@ -25,14 +25,16 @@ use crate::server::Hub;
 
 /// 2026-03-02T12:00:00Z.
 const NOON: u64 = 1_772_452_800;
-const OWNER_CHAT: i64 = 1;
+pub(super) const OWNER_CHAT: i64 = 1;
+/// What the fake Bot API serves as a photo.
+pub(super) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01";
 
 /// One call the fake Bot API got: the method, its JSON body and the id of the message it made (a send).
 #[derive(Clone, Debug)]
-struct Call {
-    method: String,
-    body: Value,
-    message_id: i64,
+pub(super) struct Call {
+    pub(super) method: String,
+    pub(super) body: Value,
+    pub(super) message_id: i64,
 }
 
 type Calls = Arc<Mutex<Vec<Call>>>;
@@ -95,6 +97,16 @@ async fn fake_bot() -> (String, Calls) {
                     .split('?')
                     .next()
                     .unwrap_or("");
+                // Telegram's file endpoint: what `getFile` named, one tiny png.
+                if path.contains("/file/bot") {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        PNG.len()
+                    );
+                    let _ = s.write_all(head.as_bytes()).await;
+                    let _ = s.write_all(PNG).await;
+                    return;
+                }
                 if method == "getUpdates" {
                     tokio::time::sleep(std::time::Duration::from_secs(30)).await;
                     let none = br#"{"ok":true,"result":[]}"#;
@@ -113,7 +125,12 @@ async fn fake_bot() -> (String, Calls) {
                     body: serde_json::from_slice(&body).unwrap_or(Value::Null),
                     message_id,
                 });
-                let reply = json!({"ok": true, "result": {"message_id": message_id}}).to_string();
+                let reply = if method == "getFile" {
+                    json!({"ok": true, "result": {"file_path": "photos/p.png", "file_size": PNG.len()}})
+                } else {
+                    json!({"ok": true, "result": {"message_id": message_id}})
+                }
+                .to_string();
                 let _ = s
                     .write_all(
                         format!(
@@ -129,21 +146,21 @@ async fn fake_bot() -> (String, Calls) {
     (base, calls)
 }
 
-struct Rig {
-    _bin: tokio::sync::MutexGuard<'static, ()>,
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
-    client: HostClient,
-    hub: Arc<Hub>,
-    calls: Calls,
+pub(super) struct Rig {
+    pub(super) _bin: tokio::sync::MutexGuard<'static, ()>,
+    pub(super) _tmp: tempfile::TempDir,
+    pub(super) dir: PathBuf,
+    pub(super) client: HostClient,
+    pub(super) hub: Arc<Hub>,
+    pub(super) calls: Calls,
     /// The crewmate (Pat) every test works with.
-    id: String,
-    clock: Arc<AtomicU64>,
+    pub(super) id: String,
+    pub(super) clock: Arc<AtomicU64>,
 }
 
 impl Rig {
     /// A hostd with Telegram (the owner's chat is [`OWNER_CHAT`]) and one crewmate, in `ask` mode, whose fake `claude` runs `script`.
-    async fn new(script: String) -> Self {
+    pub(super) async fn new(script: String) -> Self {
         let bin = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("hostd");
@@ -192,19 +209,19 @@ impl Rig {
         }
     }
 
-    fn set_clock(&self, unix_s: u64) {
+    pub(super) fn set_clock(&self, unix_s: u64) {
         self.clock.store(unix_s, Ordering::SeqCst);
     }
 
     /// A member with a paired phone `node` and a Telegram chat `chat` linked with the code the owner asked for.
-    async fn person(&self, name: &str, role: &str, node: &str, chat: i64) -> String {
+    pub(super) async fn person(&self, name: &str, role: &str, node: &str, chat: i64) -> String {
         let id = member(&self.client, &self.hub, name, role, None, node).await;
         self.link(&id, chat).await;
         id
     }
 
     /// The owner asks for a code for `member`, and `chat` sends it to the bot.
-    async fn link(&self, member: &str, chat: i64) {
+    pub(super) async fn link(&self, member: &str, chat: i64) {
         let code = self
             .client
             .call("crew_telegram_link", json!({"member": member}))
@@ -219,17 +236,41 @@ impl Rig {
         );
     }
 
-    async fn say(&self, chat: i64, text: &str) {
+    pub(super) async fn say(&self, chat: i64, text: &str) {
+        self.say_as(chat, 1, text).await;
+    }
+
+    /// `say` as Telegram message `message_id` (a repeat of one id is one task: the id is the command id).
+    pub(super) async fn say_as(&self, chat: i64, message_id: i64, text: &str) {
         self.hub
             .crew
             .telegram
             .handle_update(
-                &json!({"message": {"message_id": 1, "chat": {"id": chat}, "text": text}}),
+                &json!({"message": {"message_id": message_id, "chat": {"id": chat}, "text": text}}),
             )
             .await;
     }
 
-    async fn tap(&self, chat: i64, message_id: i64, data: &str) {
+    /// A photo (every size of it, as Telegram sends them) with an optional caption.
+    pub(super) async fn photo(&self, chat: i64, message_id: i64, caption: Option<&str>) {
+        let mut msg = json!({
+            "message_id": message_id, "chat": {"id": chat},
+            "photo": [
+                {"file_id": "small", "width": 90, "height": 90},
+                {"file_id": "large", "width": 1280, "height": 960},
+            ],
+        });
+        if let Some(c) = caption {
+            msg["caption"] = json!(c);
+        }
+        self.hub
+            .crew
+            .telegram
+            .handle_update(&json!({ "message": msg }))
+            .await;
+    }
+
+    pub(super) async fn tap(&self, chat: i64, message_id: i64, data: &str) {
         self.hub
             .crew
             .telegram
@@ -239,7 +280,7 @@ impl Rig {
     }
 
     /// The messages sent to `chat`, in order, but the confirmation of a link.
-    fn sent_to(&self, chat: i64) -> Vec<Call> {
+    pub(super) fn sent_to(&self, chat: i64) -> Vec<Call> {
         self.calls
             .lock()
             .iter()
@@ -255,7 +296,7 @@ impl Rig {
     }
 
     /// The text of every edit of message `message_id` of `chat`.
-    fn edits_of(&self, chat: i64, message_id: i64) -> Vec<String> {
+    pub(super) fn edits_of(&self, chat: i64, message_id: i64) -> Vec<String> {
         self.calls
             .lock()
             .iter()
@@ -269,7 +310,7 @@ impl Rig {
     }
 
     /// Wait for a message to `chat` with `needle` in it: the message.
-    async fn told(&self, chat: i64, needle: &str) -> Call {
+    pub(super) async fn told(&self, chat: i64, needle: &str) -> Call {
         let calls = self.calls.clone();
         wait_for(
             &format!("a message to chat {chat} with {needle:?}"),
@@ -289,7 +330,7 @@ impl Rig {
     }
 
     /// Wait for an edit of `message_id` of `chat` that contains `needle`: its text.
-    async fn edited(&self, chat: i64, message_id: i64, needle: &str) -> String {
+    pub(super) async fn edited(&self, chat: i64, message_id: i64, needle: &str) -> String {
         let calls = self.calls.clone();
         wait_for(
             &format!("an edit of {chat}/{message_id} with {needle:?}"),
@@ -311,7 +352,7 @@ impl Rig {
     }
 
     /// A task of the crewmate made by whoever sits at connection `conn` (a member's phone), or the owner's when `None`.
-    async fn task(&self, conn: Option<u64>, prompt: &str) -> String {
+    pub(super) async fn task(&self, conn: Option<u64>, prompt: &str) -> String {
         let args = json!({"id": self.id, "prompt": prompt, "source": "test"});
         match conn {
             Some(conn) => run(&self.hub, conn, "crewmate_task", args).await.unwrap()["task"]["id"]
@@ -325,7 +366,7 @@ impl Rig {
         }
     }
 
-    async fn done(&self, task: &str) {
+    pub(super) async fn done(&self, task: &str) {
         wait_task_state(
             &self.client,
             &self.id,
@@ -337,7 +378,7 @@ impl Rig {
     }
 
     /// A task of the crewmate that Ana (`creator`) made, in the log, so a call held for it is hers to answer first.
-    fn made_by(&self, task_id: &str, creator: &str) {
+    pub(super) fn made_by(&self, task_id: &str, creator: &str) {
         let mut t = Task::new("test", "do it");
         t.id = task_id.into();
         t.creator = Some(Actor {
@@ -349,7 +390,10 @@ impl Rig {
     }
 
     /// A call of `task` that waits for a person; its request id and hash, and the agent's eventual answer.
-    async fn held(&self, task: &str) -> (String, String, tokio::task::JoinHandle<Value>) {
+    pub(super) async fn held(
+        &self,
+        task: &str,
+    ) -> (String, String, tokio::task::JoinHandle<Value>) {
         let (dir, id) = (self.dir.clone(), self.id.clone());
         let pane = format!("crew:{id}:{task}");
         let args = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
@@ -376,7 +420,7 @@ impl Rig {
     }
 
     /// `kind` lines of the crewmate's audit, oldest first.
-    async fn audit(&self, kind: &str) -> Vec<Value> {
+    pub(super) async fn audit(&self, kind: &str) -> Vec<Value> {
         let mut v = self
             .client
             .call(
@@ -392,7 +436,7 @@ impl Rig {
         v
     }
 
-    async fn policy(&self, notify: Value) {
+    pub(super) async fn policy(&self, notify: Value) {
         self.client
             .call(
                 "crew_policy_set",

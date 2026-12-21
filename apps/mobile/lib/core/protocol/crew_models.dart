@@ -10,6 +10,22 @@ import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Pending approval on a crewmate (from crewmate_list pending_approval field).
+/// One condition of a policy rule that did not hold (`agent_approval.rule.conditions[].failed[]`).
+class FailedCondition {
+  const FailedCondition({
+    required this.condition,
+    required this.code,
+    required this.args,
+    required this.why,
+  });
+  final String condition;
+
+  /// A stable id of why (`label_missing`, `review_on_old_head`...); null from a hostd that predates codes.
+  final String? code;
+  final Map<String, dynamic> args;
+  final String why;
+}
+
 class CrewmatePendingApproval {
   final String req;
   final String? toolName;
@@ -31,6 +47,10 @@ class CrewmatePendingApproval {
 
   /// The policy rule that held the call, and whether it is a call a restart interrupted, asked again.
   final String? ruleId;
+
+  /// The conditions of that rule (a merge that waits on evidence) that did not hold: the card words each from its `code`
+  /// and `args` in the phone's language; `why` is hostd's English sentence, for the audit, never shown.
+  final List<FailedCondition> failedConditions;
   final bool reaskedAfterRestart;
 
   /// The run ended at this call and nothing runs while it waits: the task continues when it is answered. `expiresAt` is
@@ -47,6 +67,7 @@ class CrewmatePendingApproval {
     this.rail,
     this.actionHash,
     this.ruleId,
+    this.failedConditions = const [],
     this.reaskedAfterRestart = false,
     this.suspended = false,
     this.expiresAt,
@@ -68,6 +89,16 @@ class CrewmatePendingApproval {
         rail: ApprovalRail.tryParse(j['rail']),
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,
+        failedConditions: [
+          for (final c in ((j['rule'] as Map?)?['conditions'] as List? ?? []))
+            for (final f in ((c as Map?)?['failed'] as List? ?? []))
+              FailedCondition(
+                condition: (f as Map)['condition'] as String? ?? '',
+                code: f['code'] as String?,
+                args: ((f['args'] as Map?) ?? const {}).cast<String, dynamic>(),
+                why: f['why'] as String? ?? '',
+              ),
+        ],
         reaskedAfterRestart: j['reasked_after_restart'] == true,
         suspended: j['suspended'] == true,
         expiresAt: (j['expires_at'] as num?)?.toInt(),

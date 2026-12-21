@@ -221,6 +221,7 @@ fn refuse(id: &'static str, label: &str, reason: String) -> Hit {
         reason,
         effect: Effect::Deny,
         scope: "capability",
+        conditions: vec![],
     }
 }
 
@@ -333,6 +334,7 @@ fn external(
         ),
         effect: Effect::Hold,
         scope: "capability",
+        conditions: vec![],
     })
 }
 

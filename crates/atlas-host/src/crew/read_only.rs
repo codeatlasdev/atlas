@@ -68,6 +68,7 @@ impl Refusal {
             ),
             effect: Effect::Deny,
             scope: SCOPE,
+            conditions: vec![],
         }
     }
 }

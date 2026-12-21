@@ -249,6 +249,11 @@ fn rules(
             );
             let rule: Rule =
                 serde_json::from_value(entry).map_err(|e| format!("{list} rule {id:?}: {e}"))?;
+            if !rule.conditions.is_empty() {
+                return Err(format!(
+                    "{list} rule {id:?}: conditions are the owner's (a repository's rules only restrict, a pull request could loosen its own)"
+                ));
+            }
             rules.push(rule);
         }
     }

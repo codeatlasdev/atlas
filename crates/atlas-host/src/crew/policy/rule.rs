@@ -60,6 +60,11 @@
 //!   built-in list says (`journal::classify`), never lower it. A file with a `class` is unreadable to a hostd older
 //!   than this field, like any new key (it fails closed).
 //!
+//! * `conditions`: on a `hold` that matches `builtin: ["pr_merge"]`, evidence that turns the hold into an allow for one
+//!   call: `checks`, `review`, `labels`, `paths` (see [`super::conditions`]). hostd reads the pull request when the call is
+//!   made; any condition false, or any read failing, holds the call and the card names the condition. A file with
+//!   `conditions` is unreadable to a hostd older than this field, like any new key (it fails closed).
+//!
 //! The wire name of the field `matcher` is `match`. Any key not listed here makes the file invalid.
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -228,6 +233,13 @@ pub(crate) struct Rule {
     /// What the tool-call journal makes of a call this rule matches (see the module docs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<crate::crew::journal::Class>,
+    /// Evidence that turns this `hold` into an allow for one call (`crew::policy::conditions`). The rule must match
+    /// `builtin: ["pr_merge"]`; the owner's files only (a repository's rules cannot carry it).
+    #[serde(
+        default,
+        skip_serializing_if = "super::conditions::Conditions::is_empty"
+    )]
+    pub conditions: super::conditions::Conditions,
 }
 
 /// A policy file: `{version, rules, egress?, capture_sandbox?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?, delegation?}`.
@@ -465,6 +477,9 @@ impl Rule {
                 ));
             }
         }
+        self.conditions
+            .check(self)
+            .map_err(|e| format!("conditions: {e}"))?;
         // Compiling is what proves a glob is one.
         super::matching::Compiled::new(self).map(|_| ())
     }

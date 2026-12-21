@@ -75,7 +75,36 @@ impl Rig {
         tool: &str,
         input: Value,
     ) -> tokio::task::JoinHandle<Value> {
-        let (dir, id, pane) = (self.dir.clone(), self.id.clone(), self.pane(task));
+        self.approve_as(&self.id, task, tool, input)
+    }
+
+    /// Another crewmate of the same hostd (same engine and mode as the first), as its id.
+    pub(super) async fn another_crewmate(&self, name: &str, agent: &str, mode: &str) -> String {
+        let v = self
+            .client
+            .call(
+                "crewmate_create",
+                json!({"name": name, "role": "r", "agent": agent, "mode": mode,
+                       "engine": {"kind": agent}, "workdir": self.work}),
+            )
+            .await
+            .unwrap();
+        v["id"].as_str().unwrap().to_string()
+    }
+
+    /// [`Self::approve`] for the call of crewmate `id`.
+    pub(super) fn approve_as(
+        &self,
+        id: &str,
+        task: &str,
+        tool: &str,
+        input: Value,
+    ) -> tokio::task::JoinHandle<Value> {
+        let (dir, id, pane) = (
+            self.dir.clone(),
+            id.to_string(),
+            format!("crew:{id}:{task}"),
+        );
         let args = json!({"tool_name": tool, "tool_input": input});
         tokio::spawn(async move {
             let r = crate::crew::mcp::call_for_test(&dir, &id, &pane, "approve", args)

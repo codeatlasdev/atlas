@@ -1,0 +1,36 @@
+{
+	"crew_merge_hold_checks_not_green": "These checks failed: {failing}.",
+	"crew_merge_hold_checks_pending": "The checks of the head commit have not all passed yet.",
+	"crew_merge_hold_condition_failed": "Condition not met: {condition}. {detail}",
+	"crew_merge_hold_label_missing": "The pull request lacks the label {label}.",
+	"crew_merge_hold_merge_admin": "The merge uses --admin, which skips the rules these conditions rely on: a person decides.",
+	"crew_merge_hold_merge_auto": "The merge uses --auto, which merges later when nobody has read the evidence: a person decides.",
+	"crew_merge_hold_merge_graphql": "A GraphQL merge cannot be read: a person decides.",
+	"crew_merge_hold_merge_unreadable": "hostd cannot tell which pull request this merge is for: name one pull request by its number or URL.",
+	"crew_merge_hold_path_changed": "The pull request changes {path}, which this rule does not allow.",
+	"crew_merge_hold_path_changed_more": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "And {count} more changed file that this rule does not allow.",
+				"countPlural=*": "And {count} more changed files that this rule does not allow."
+			}
+		}
+	],
+	"crew_merge_hold_pr_head_moved": "The call merges {said}, but the head of the pull request is {head}.",
+	"crew_merge_hold_pr_no_head": "GitHub's answer for the pull request has no head commit or base branch.",
+	"crew_merge_hold_pr_not_open": "The pull request is not open (state: {state}).",
+	"crew_merge_hold_pr_unreadable": "GitHub did not answer for the pull request: {reason}",
+	"crew_merge_hold_review_by_author": "{crewmate} cannot approve: the pull request is by the account every crewmate writes as, and GitHub takes no approval from a pull request's author.",
+	"crew_merge_hold_review_missing": "hostd has not seen {crewmate} review this pull request.",
+	"crew_merge_hold_review_not_approved": "The latest review by {crewmate} does not approve the pull request.",
+	"crew_merge_hold_review_on_old_head": "{crewmate} approved an earlier commit than the head ({head}): the pull request changed after the review.",
+	"crew_merge_hold_review_self": "{crewmate} is the crewmate that is merging, so it cannot be its own reviewer.",
+	"crew_merge_hold_task_untrusted": "This task started from, or read, text that a stranger or an end user can write, so it never passes by conditions."
+}

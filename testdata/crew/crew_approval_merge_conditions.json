@@ -1,0 +1,65 @@
+{
+  "action_hash": "5d1e9a0c7b3f4826a9d0e1c2b3a49587",
+  "agent": "claude",
+  "created_at": 1700000010,
+  "ev": "agent_approval",
+  "expires_at": 1700259210,
+  "pane_key": "crew:crewmate-working:task-merge-1",
+  "req": "c0ffee000002",
+  "rule": {
+    "conditions": [
+      {
+        "failed": [
+          {
+            "args": {
+              "label": "risk:low"
+            },
+            "code": "label_missing",
+            "condition": "labels",
+            "why": "the pull request lacks the label risk:low"
+          },
+          {
+            "args": {
+              "path": "migrations/001.sql"
+            },
+            "code": "path_changed",
+            "condition": "paths",
+            "why": "the pull request changes migrations/001.sql"
+          }
+        ],
+        "head": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "passed": [
+          "checks",
+          "review"
+        ],
+        "pr": "acme/app#7",
+        "required": {
+          "checks": "required_green",
+          "labels": {
+            "all_of": [
+              "risk:low"
+            ]
+          },
+          "paths": {
+            "none_of": [
+              "migrations/**",
+              "**/auth/**"
+            ]
+          },
+          "review": {
+            "by_crewmate": "rev1"
+          }
+        },
+        "rule": "merge-when-proven"
+      }
+    ],
+    "id": "merge-when-proven",
+    "label": "Merge on evidence",
+    "reason": "merging is the owner's unless the pull request proves itself",
+    "scope": "crew"
+  },
+  "tool_input": {
+    "command": "gh pr merge 7 --repo acme/app --squash"
+  },
+  "tool_name": "Bash"
+}

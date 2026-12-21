@@ -368,7 +368,7 @@ class CrewmateTask {
   final CrewAnswerer? answerBy;
 
   /// The end user of an app a `choose` or `input` card is a question to (#1394): only they answer it; the card is read-only here.
-  final CrewAuthor? waitingFor;
+  final CrewAuthor? forEndUser;
 
   const CrewmateTask({
     required this.id,
@@ -408,7 +408,7 @@ class CrewmateTask {
     this.review,
     this.author,
     this.answerBy,
-    this.waitingFor,
+    this.forEndUser,
   });
 
   /// The states this build knows; any other is one a newer crew server added ("Update Atlas to see this").
@@ -497,7 +497,7 @@ class CrewmateTask {
         : TaskReview.fromJson((j['review'] as Map).cast<String, dynamic>()),
     author: CrewAuthor.tryParse(j['author']),
     answerBy: CrewAnswerer.tryParse(j['answer_by']),
-    waitingFor: CrewAuthor.tryParse(j['waiting_for']),
+    forEndUser: CrewAuthor.tryParse(j['for_end_user']),
   );
 }
 

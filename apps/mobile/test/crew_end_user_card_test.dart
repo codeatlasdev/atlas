@@ -64,7 +64,7 @@ void main() {
       final task = CrewmateTask.fromJson(
         (_crew('crewmate_task_end_user_card.json') as Map).cast(),
       );
-      expect(task.waitingFor?.name, 'Eduardo');
+      expect(task.forEndUser?.name, 'Eduardo');
       final computer = _Recording();
       await t.binding.setSurfaceSize(const Size(393, 852));
       await t.pumpWidget(
@@ -106,7 +106,7 @@ void main() {
   test('Needs you says whom the card waits for instead of what to answer', () {
     final entries = parseAttention(_crew('crew_attention_end_user.json'))!;
     final e = entries.single;
-    expect(e.waitingFor?.name, 'Eduardo');
+    expect(e.forEndUser?.name, 'Eduardo');
     expect(answerMeaning(en, e), 'Waiting for Eduardo (via Koatla)');
     expect(answerMeaning(pt, e), 'Aguardando Eduardo (via Koatla)');
   });

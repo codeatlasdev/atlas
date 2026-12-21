@@ -37,9 +37,9 @@ String attentionTitle(AppLocalizations l, AttentionEntry e) => switch (e.kind) {
 String? answerMeaning(AppLocalizations l, AttentionEntry e) {
   final a = e.answer;
   // A question to an end user of an app: the team reads whom it waits for, there is nothing for them to answer (#1394).
-  if (e.waitingFor != null) {
+  if (e.forEndUser != null) {
     return l.mobile_crew_people_waiting_for(
-      authorName(l, e.waitingFor!, null),
+      authorName(l, e.forEndUser!, null),
     );
   }
   if (a.via == 'agent_approve') return l.mobile_crew_run_answer_allow_deny;

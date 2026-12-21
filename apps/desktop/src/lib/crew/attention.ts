@@ -39,7 +39,7 @@ export interface AttentionEntry {
 	forMember?: string;
 	askedBy?: Author;
 	/** The end user of an app a `choose` or `input` card is a question to (#1394): only they answer it, members read it. */
-	waitingFor?: Author;
+	forEndUser?: Author;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -65,7 +65,7 @@ export function parseAttention(reply: unknown): AttentionEntry[] | null {
 			answer: ((e.answer as AttentionAnswer | undefined) ?? { via: "" }) as AttentionAnswer,
 			...(typeof e.for === "string" ? { forMember: e.for } : {}),
 			...(parseAuthor(e.asked_by) ? { askedBy: parseAuthor(e.asked_by)! } : {}),
-			...(parseAuthor(e.waiting_for) ? { waitingFor: parseAuthor(e.waiting_for)! } : {}),
+			...(parseAuthor(e.for_end_user) ? { forEndUser: parseAuthor(e.for_end_user)! } : {}),
 		};
 	});
 }

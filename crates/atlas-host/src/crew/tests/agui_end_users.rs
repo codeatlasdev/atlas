@@ -585,7 +585,7 @@ async fn a_card_an_end_user_answers_is_theirs_in_the_audit_in_telegram_and_credi
 // #1394: a `choose` or `input` card of an end user's task is a question TO that end user. A member answering it would put words in
 // their mouth, so only the end user who started the task answers: members read it ("Waiting for Eduardo (via Koatla)", in Needs
 // you, on the task and in Telegram, with no buttons) and a member's answer is refused with `crew.card.end_user_only`. The task
-// and the attention entry carry `waiting_for` (the end user), the fixtures the desktop and the phone draw from.
+// and the attention entry carry `for_end_user` (the end user), the fixtures the desktop and the phone draw from.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_member_answers() {
     use super::members::{code, connection_of, run};
@@ -601,9 +601,9 @@ async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_memb
     // The card says whom it waits for: on the task and in Needs you.
     let who = json!({"kind": "end_user", "id": EDUARDO.0, "name": "Eduardo", "via": "Koatla"});
     let waiting = rig.task(&task).to_client();
-    assert_eq!(waiting["waiting_for"], who, "{waiting}");
+    assert_eq!(waiting["for_end_user"], who, "{waiting}");
     let attention = rig.client.call("crew_attention", json!({})).await.unwrap();
-    assert_eq!(attention["entries"][0]["waiting_for"], who, "{attention}");
+    assert_eq!(attention["entries"][0]["for_end_user"], who, "{attention}");
     let pin = |v: &Value| -> Value {
         serde_json::from_str(
             &v.to_string()
@@ -613,7 +613,7 @@ async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_memb
         .unwrap()
     };
     let mut fixture_task = json!({"id": "t1", "state": waiting["state"]});
-    for k in ["prompt", "action", "author", "waiting_for"] {
+    for k in ["prompt", "action", "author", "for_end_user"] {
         fixture_task[k] = waiting[k].clone();
     }
     super::contract::check("crewmate_task_end_user_card.json", &fixture_task);

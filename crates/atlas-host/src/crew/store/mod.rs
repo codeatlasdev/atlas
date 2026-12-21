@@ -957,9 +957,9 @@ impl Task {
         if matches!(self.action, Some(TaskAction::Approval(_))) {
             hide_resume_state(&mut v["action"]);
         }
-        // Whom the card waits for, so a client draws it read-only (computed, never stored: it is gone with the card).
+        // The end user the card is a question to, so a client draws it read-only (computed, never stored: it is gone with the card).
         if let Some(who) = self.end_user_card() {
-            v["waiting_for"] = serde_json::to_value(who).unwrap_or_default();
+            v["for_end_user"] = serde_json::to_value(who).unwrap_or_default();
         }
         v
     }

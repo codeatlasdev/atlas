@@ -228,12 +228,12 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
 
     final busy = _submitting;
     // A question to an end user of an app is read-only here (#1394).
-    final waiting = widget.task.waitingFor;
+    final forEndUser = widget.task.forEndUser;
     final Widget? endUser =
-        waiting != null && (action.kind == 'choose' || action.kind == 'input')
+        forEndUser != null && (action.kind == 'choose' || action.kind == 'input')
         ? EndUserAction(
             action: action,
-            who: authorName(context.l10n, waiting, null),
+            who: authorName(context.l10n, forEndUser, null),
             busy: busy,
             onCancel: _cancel,
           )

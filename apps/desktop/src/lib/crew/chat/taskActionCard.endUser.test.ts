@@ -47,7 +47,7 @@ const settle = async () => {
 	}
 };
 
-function setup(waitingFor) {
+function setup(forEndUser) {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
@@ -61,7 +61,7 @@ function setup(waitingFor) {
 				hostKey: "",
 				attachments: [],
 				chat: new ChatState(),
-				waitingFor,
+				forEndUser,
 			},
 		}),
 	);
@@ -72,12 +72,12 @@ function setup(waitingFor) {
 describe("a card that waits for an end user", () => {
 	test("hostd marks the task with whom it waits for, and it is the author", () => {
 		expect(task.action.kind).toBe("choose");
-		expect(task.waiting_for).toEqual(task.author);
-		expect(task.waiting_for.kind).toBe("end_user");
+		expect(task.for_end_user).toEqual(task.author);
+		expect(task.for_end_user.kind).toBe("end_user");
 	});
 
 	test("the team reads the question, the options and whom it waits for, and has nothing to pick", async () => {
-		const target = setup(task.waiting_for);
+		const target = setup(task.for_end_user);
 		await settle();
 		expect(target.textContent).toContain(task.action.question);
 		for (const o of task.action.options) expect(target.textContent).toContain(o);
@@ -90,7 +90,7 @@ describe("a card that waits for an end user", () => {
 	});
 
 	test("ending the task is a cancel, never an answer", async () => {
-		const target = setup(task.waiting_for);
+		const target = setup(task.for_end_user);
 		await settle();
 		target.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		await settle();

@@ -139,14 +139,14 @@ describe("a card that waits for an end user", () => {
 	test("hostd's entry names the end user and gives the team nothing to answer with", () => {
 		const [e] = listed;
 		expect(e.actionKind).toBe("choose");
-		expect(e.waitingFor).toMatchObject({ kind: "end_user", name: "Eduardo", via: "Koatla" });
+		expect(e.forEndUser).toMatchObject({ kind: "end_user", name: "Eduardo", via: "Koatla" });
 		expect(inPlaceValues(e)).toEqual([]);
 		expect(needsReview(e)).toBe(false);
 	});
 
 	test("the same card without the end user is Review, as a choice always was", () => {
-		const { waitingFor, ...plain } = listed[0];
-		expect(waitingFor).toBeDefined();
+		const { forEndUser, ...plain } = listed[0];
+		expect(forEndUser).toBeDefined();
 		expect(needsReview(plain)).toBe(true);
 	});
 });

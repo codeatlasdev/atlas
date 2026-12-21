@@ -22,7 +22,7 @@ export const taskPane = (crewmateId: string, taskId: string) => `crew:${crewmate
 export function inPlaceValues(entry: AttentionEntry): string[] {
 	if (entry.kind === "failed") return ["dismiss"];
 	// A question to an end user: it is theirs to answer, not this list's.
-	if (entry.waitingFor) return [];
+	if (entry.forEndUser) return [];
 	const { via, values = [] } = entry.answer;
 	if (via === "agent_approve") return values.filter((v) => v === "allow" || v === "deny");
 	if (via === "crewmate_action_answer") {
@@ -33,7 +33,7 @@ export function inPlaceValues(entry: AttentionEntry): string[] {
 
 /** Whether `entry` has an answer the list cannot give: its row says "Review" and opens the chat. */
 export function needsReview(entry: AttentionEntry): boolean {
-	if (entry.kind === "failed" || entry.waitingFor) return false;
+	if (entry.kind === "failed" || entry.forEndUser) return false;
 	const values = entry.answer.values ?? [];
 	return (
 		entry.answer.via !== "agent_approve" &&

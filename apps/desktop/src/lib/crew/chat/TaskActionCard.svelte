@@ -34,10 +34,10 @@
 		hostKey: string;
 		chat: ChatState;
 		/** The end user this card is a question to (#1394): the card is read-only for the team, only they answer it. */
-		waitingFor?: Author;
+		forEndUser?: Author;
 	}
 
-	let { action, taskId, crewmateId, crewmateName, hostKey, attachments = [], chat, waitingFor }: Props = $props();
+	let { action, taskId, crewmateId, crewmateName, hostKey, attachments = [], chat, forEndUser }: Props = $props();
 
 	/** What the card is about: the agent's own captures (a user's image is under their prompt, not here). */
 	const agentImages = $derived(attachments.filter((a) => a.source === "agent"));
@@ -80,7 +80,7 @@
 </script>
 
 <div class="action-card" role="alert">
-	{#if waitingFor && (action.kind === "choose" || action.kind === "input")}
+	{#if forEndUser && (action.kind === "choose" || action.kind === "input")}
 		<!-- A question to an end user of an app (#1394): the team reads it and whom it waits for, and can end the task. -->
 		<div class="action-title">{action.kind === "choose" ? action.question : action.label}</div>
 		{#if action.kind === "input" && action.reason}
@@ -93,7 +93,7 @@
 			</ul>
 		{/if}
 		<div class="action-reason" role="status">
-			{m.crew_chat_people_waiting_for({ who: authorName(waitingFor) })}
+			{m.crew_chat_people_waiting_for({ who: authorName(forEndUser) })}
 		</div>
 		<div class="action-btns">
 			<Button variant="ghost" size="sm" disabled={submitting} onclick={cancel}>

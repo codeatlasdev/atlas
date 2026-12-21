@@ -104,6 +104,8 @@ const _githubEventPhrase = <String, String>{
   'issue_assigned': 'an issue is assigned to you',
   'pr_review_comment': 'a PR gets a review comment',
   'issue_comment': 'someone comments on an issue or PR',
+  'workflow_run': 'a workflow finishes',
+  'deployment_status': 'a deploy finishes',
 };
 
 /// Produce a human-readable one-liner for a [TriggerKind].

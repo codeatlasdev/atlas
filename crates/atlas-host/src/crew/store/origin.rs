@@ -28,6 +28,11 @@ pub enum GithubOriginKind {
     /// A new comment, with no mention, on an issue or PR a task of this crewmate worked on (or one the automation's
     /// filters let through); `comment_id` is the comment, `branch` and `base` the PR's own when it is one.
     IssueComment,
+    /// A workflow run of the repository completed (`workflow_run`). No issue or PR to answer on: the run, its commit and the
+    /// PRs it holds are in the prompt, and the task works on the project's own branch.
+    WorkflowRun,
+    /// A deployment got a new status (`deployment_status`); same fields as `WorkflowRun`.
+    DeploymentStatus,
 }
 
 /// The issue, PR or comment a task answers. Serialized on the task as `origin`.

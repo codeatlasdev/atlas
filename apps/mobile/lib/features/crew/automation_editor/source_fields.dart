@@ -22,7 +22,17 @@ const _githubEventOptions = [
   ('issue_assigned', 'Issue assigned to you'),
   ('pr_review_comment', 'Review comment on a PR'),
   ('issue_comment', 'New comment'),
+  ('workflow_run', 'Workflow finished'),
+  ('deployment_status', 'Deploy finished'),
 ];
+
+/// The words of the two events of #1326, from the catalog (the older ones above are English only).
+String _eventLabel(AppLocalizations l, String key, String english) =>
+    switch (key) {
+      'workflow_run' => l.mobile_crew_filters_event_workflow_run,
+      'deployment_status' => l.mobile_crew_filters_event_deployment_status,
+      _ => english,
+    };
 
 class GithubFields extends StatelessWidget {
   const GithubFields({super.key, required this.draft, required this.onChanged});
@@ -56,7 +66,7 @@ class GithubFields extends StatelessWidget {
             for (final (key, label) in _githubEventOptions)
               FilterChip(
                 label: Text(
-                  label,
+                  _eventLabel(context.l10n, key, label),
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.text),
                 ),
@@ -76,6 +86,24 @@ class GithubFields extends StatelessWidget {
           const SizedBox(height: Space.sm),
           Text(
             context.l10n.mobile_crew_filters_ci_poll_hint,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
+        ],
+        if (draft.githubEvents.contains('workflow_run')) ...[
+          const SizedBox(height: Space.sm),
+          Text(
+            '${context.l10n.mobile_crew_filters_workflow_hint} '
+            '${draft.hasRule('conclusion') ? context.l10n.mobile_crew_filters_workflow_replaced : context.l10n.mobile_crew_filters_workflow_default}',
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
+        ],
+        if (draft.githubEvents.contains('deployment_status')) ...[
+          const SizedBox(height: Space.sm),
+          Text(
+            '${context.l10n.mobile_crew_filters_deployment_hint} '
+            '${draft.hasRule('state') ? context.l10n.mobile_crew_filters_deployment_replaced : context.l10n.mobile_crew_filters_deployment_default}',
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),
@@ -111,6 +139,7 @@ class GithubFields extends StatelessWidget {
           _RuleRow(
             key: ObjectKey(rule),
             rule: rule,
+            fields: draft.ruleFieldsFor(rule.field),
             onChanged: onChanged,
             onRemove: () {
               draft.githubRules.remove(rule);
@@ -124,7 +153,7 @@ class GithubFields extends StatelessWidget {
             icon: const Icon(Icons.add, size: 18),
             label: Text(context.l10n.mobile_crew_filters_add),
             onPressed: () {
-              draft.githubRules.add(GithubRuleDraft());
+              draft.githubRules.add(draft.newRule());
               onChanged();
             },
           ),
@@ -145,11 +174,15 @@ class _RuleRow extends StatelessWidget {
   const _RuleRow({
     super.key,
     required this.rule,
+    required this.fields,
     required this.onChanged,
     required this.onRemove,
   });
 
   final GithubRuleDraft rule;
+
+  /// The fields the rule can be changed to (those of the events that are picked, and its own).
+  final List<String> fields;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
 
@@ -164,13 +197,9 @@ class _RuleRow extends StatelessWidget {
         runSpacing: Space.sm,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          DropdownButton<String>(
+          _RuleDropdown(
             value: rule.field,
-            isDense: true,
-            items: [
-              for (final f in githubRuleFields.keys)
-                DropdownMenuItem(value: f, child: Text(_fieldLabel(l, f))),
-            ],
+            items: {for (final f in fields) f: _fieldLabel(l, f)},
             onChanged: (v) {
               if (v == null) return;
               rule.field = v;
@@ -179,13 +208,9 @@ class _RuleRow extends StatelessWidget {
               onChanged();
             },
           ),
-          DropdownButton<String>(
+          _RuleDropdown(
             value: ops.contains(rule.op) ? rule.op : ops.first,
-            isDense: true,
-            items: [
-              for (final o in ops)
-                DropdownMenuItem(value: o, child: Text(_opLabel(l, o))),
-            ],
+            items: {for (final o in ops) o: _opLabel(l, o)},
             onChanged: (v) {
               if (v == null) return;
               rule.op = v;
@@ -197,7 +222,7 @@ class _RuleRow extends StatelessWidget {
             child: TextField(
               controller: rule.value,
               decoration: InputDecoration(
-                hintText: l.mobile_crew_filters_value_hint,
+                hintText: _valueHint(l, rule.field),
                 isDense: true,
               ),
               onChanged: (_) => onChanged(),
@@ -214,6 +239,42 @@ class _RuleRow extends StatelessWidget {
   }
 }
 
+/// A rule's field or operator picker. With large text the widest label is wider than the sheet, so the picker
+/// then takes the sheet's width and shortens a label that still does not fit, instead of overflowing.
+class _RuleDropdown extends StatelessWidget {
+  const _RuleDropdown({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final String value;
+  final Map<String, String> items;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3;
+    final menu = DropdownButton<String>(
+      value: value,
+      isDense: true,
+      isExpanded: large,
+      items: [
+        for (final e in items.entries)
+          DropdownMenuItem(
+            value: e.key,
+            child: Text(e.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: onChanged,
+    );
+    if (!large) return menu;
+    return LayoutBuilder(
+      builder: (context, c) => SizedBox(width: c.maxWidth, child: menu),
+    );
+  }
+}
+
 String _fieldLabel(AppLocalizations l, String field) => switch (field) {
   'labels' => l.mobile_crew_filters_field_labels,
   'author' => l.mobile_crew_filters_field_author,
@@ -221,7 +282,19 @@ String _fieldLabel(AppLocalizations l, String field) => switch (field) {
   'draft' => l.mobile_crew_filters_field_draft,
   'head_branch' => l.mobile_crew_filters_field_head_branch,
   'base_branch' => l.mobile_crew_filters_field_base_branch,
+  'workflow' => l.mobile_crew_filters_field_workflow,
+  'conclusion' => l.mobile_crew_filters_field_conclusion,
+  'environment' => l.mobile_crew_filters_field_environment,
+  'state' => l.mobile_crew_filters_field_state,
   _ => field,
+};
+
+String _valueHint(AppLocalizations l, String field) => switch (field) {
+  'workflow' => l.mobile_crew_filters_placeholder_workflow,
+  'conclusion' => l.mobile_crew_filters_placeholder_conclusion,
+  'environment' => l.mobile_crew_filters_placeholder_environment,
+  'state' => l.mobile_crew_filters_placeholder_state,
+  _ => l.mobile_crew_filters_value_hint,
 };
 
 String _opLabel(AppLocalizations l, String op) => switch (op) {

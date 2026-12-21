@@ -230,7 +230,7 @@ enum CrewState {
     };
   }
 
-  /// How the state reads in a label, lowercase ("on deck" is idle).
+  /// How the state reads as a label of its own, in sentence case ("On deck" is idle).
   String wordIn(AppLocalizations l) => switch (this) {
     CrewState.working => l.mobile_agents_agent_info_working,
     CrewState.needsYou => l.mobile_crew_run_needs_you,

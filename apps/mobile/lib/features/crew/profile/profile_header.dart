@@ -29,8 +29,7 @@ class ProfileHeader extends StatelessWidget {
     final c = AtlasColors.of(context);
     final tag = crewRoleTag(crewmate.role);
     final color = state.color(c);
-    final stateWord = state.wordIn(context.l10n);
-    final word = stateWord[0].toUpperCase() + stateWord.substring(1);
+    final word = state.wordIn(context.l10n);
     return Column(
       children: [
         Crewmate(

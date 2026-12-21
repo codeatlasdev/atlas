@@ -23,7 +23,7 @@
 	"mobile_crew_list_crew_screen_pair_crew_server": "Text in crew_screen",
 	"mobile_crew_list_crew_screen_recruit_first_crewmate_name": "Message in crew_screen",
 	"mobile_crew_list_crew_screen_set_up_crew": "Title in crew_screen",
-	"mobile_crew_list_crewmate_row_waiting_approval": "Under a crewmate's name: it waits for the person to approve something",
+	"mobile_crew_list_crewmate_row_working": "A working crewmate's line in the Crew tab list, like a chat's typing indicator",
 	"mobile_crew_list_needs_you_card_needs": "Text returned or tabled in needs_you_card",
 	"mobile_crew_list_pause_card_couldn_t_pause": "Toast when pausing a crew server failed",
 	"mobile_crew_list_pause_card_couldn_t_resume": "Toast when resuming a crew server failed",

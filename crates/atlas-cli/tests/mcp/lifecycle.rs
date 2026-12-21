@@ -68,15 +68,21 @@ impl Stack {
         std::fs::write(self.p.root().join("atlas.yaml"), yaml).unwrap();
     }
 
-    /// Live processes of service `name` of this project.
+    /// Live processes of service `name` of this project: the pids the runner recorded in
+    /// `.logs/.pids` that are alive and run this service's command. Never a process-table scan,
+    /// which also sees a shell caught between fork and exec, or any other process that merely
+    /// mentions the token.
     fn pids(&self, name: &str) -> Vec<i64> {
-        let out = Command::new("pgrep")
-            .args(["-f", &format!("{}-{name}", self.token)])
-            .output()
-            .expect("pgrep");
-        String::from_utf8_lossy(&out.stdout)
+        let mark = format!("{}-{name}", self.token);
+        std::fs::read_to_string(self.p.logs().join(".pids"))
+            .unwrap_or_default()
             .lines()
-            .filter_map(|l| l.trim().parse().ok())
+            .filter_map(|l| l.trim().parse::<u32>().ok())
+            .filter(|&p| {
+                atlas_core::sys::pid_alive(p)
+                    && atlas_core::sys::command_line(p).is_some_and(|c| c.contains(&mark))
+            })
+            .map(i64::from)
             .collect()
     }
 
@@ -187,6 +193,29 @@ fn atlas_up_starts_the_stack_once_and_the_developer_attaches_to_that_runner() {
         assert_eq!(l["client"], "lifecycle-test/1.0", "{l}");
         assert_eq!(l["result"], "allowed", "{l}");
     }
+}
+
+/// A process that is not the service but carries its token in its command line (a forked shell
+/// caught between fork and exec, a `grep`, an editor) is not one of the service's processes:
+/// `Stack::pids` answers from the pids atlas recorded for the run.
+#[test]
+fn a_foreign_process_with_the_service_token_is_not_a_service_process() {
+    let s = Stack::new("");
+    let mut c = s.client();
+    let (err, text) = c.call("atlas_up", json!({"wait_ready": true}));
+    assert!(!err, "{text}");
+    let before = s.pids("api");
+    assert_eq!(before.len(), 1, "{before:?}");
+
+    let mut decoy = Command::new("sh")
+        .args(["-c", "sleep 30; :", &format!("{}-api", s.token)])
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let seen = s.pids("api");
+    let _ = decoy.kill();
+    let _ = decoy.wait();
+    assert_eq!(seen, before, "the decoy is not atlas's api process");
 }
 
 /// `agents: { up: deny }` (or `control: deny`) refuses atlas_up with the documented error and

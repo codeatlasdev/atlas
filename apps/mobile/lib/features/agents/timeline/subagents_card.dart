@@ -128,7 +128,9 @@ class _SubagentRow extends StatelessWidget {
                       const SizedBox(width: Space.sm),
                       Text(
                         running
-                            ? context.l10n.mobile_agents_timeline_subagent_running
+                            ? context
+                                  .l10n
+                                  .mobile_agents_timeline_subagent_running
                             : context.l10n.mobile_agents_timeline_subagent_done,
                         style: Theme.of(context).textTheme.bodySmall!.copyWith(
                           fontWeight: FontWeight.w600,

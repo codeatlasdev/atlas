@@ -51,6 +51,11 @@ describe("Dart scanner (the phone app)", () => {
 		["a ternary branch", "Text(busy ? 'Starting…' : 'Start agent')", 2],
 		["a literal returned as prose", "String day() { return 'Today, $date'; }", 1],
 		["a switch arm", "final w = switch (k) { A => 'on deck', _ => 'needs you' };", 2],
+		["a single lowercase word as the result of a switch arm", "final w = switch (k) { A => 'working', _ => 'idle' };", 2],
+		["a single lowercase word as an arrow result", "String label(k) => 'idle';", 1],
+		["a single lowercase word in a string map that is read as a lookup", "String f(k) => {'a': 'working', 'b': 'idle'}[k];", 2],
+		["a single lowercase word in a Map<String, String>", "const Map<String, String> names = {'a': 'working', 'b': 'idle'};", 2],
+		["a single lowercase word in a typed map literal", "final n = <String, String>{'a': 'idle'};", 1],
 		["a text nested in a const widget", "const Row(children: [Text('Allow')])", 1],
 		["the word of a ternary inside an interpolation", "Text('${n} ${n == 1 ? 'file' : 'files'}')", 2],
 		["a fallback word inside an interpolation", "X(label: '${m['error'] ?? 'unknown'}')", 1],
@@ -75,6 +80,9 @@ describe("Dart scanner (the phone app)", () => {
 		["the line after an i18n-ignore comment", "// i18n-ignore: a font name\nX(label: 'Menlo');", 0],
 		["a unit suffix that is returned", "String a() { return '${n}s'; }", 0],
 		["a map key inside an interpolation", "Text('${m['error']}')", 0],
+		["a single word in a JSON body handed to a call", "mux.call('crew_send', {'source': 'mobile', 'kind': 'review'});", 0],
+		["a single word in a toJson map", "Map<String, dynamic> toJson() => {'type': 'schedule'};", 0],
+		["the pattern of a switch arm", "final n = switch (k) { 'add' => 1, 'sub' => 2, _ => 0 };", 0],
 		["a nested call that holds no literal", "Text(fmt(x))", 0],
 	])("does not flag %s", (_n, src, count) => {
 		expect(scanDartSource(src)).toHaveLength(count);

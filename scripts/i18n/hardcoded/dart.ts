@@ -149,6 +149,45 @@ const DEV_CALLS = new Set(["ValueKey", "Key", "GlobalKey", "contains", "startsWi
  * (`$n tools`). An identifier, a path, a unit suffix (`${n}s`) or a protocol token (`per_subject`, `owner/repo`) is not prose. */
 const PROSE = /^\s*\p{Lu}\p{Ll}|\p{L}+ \p{L}{2}|\u0000 [·\p{L}]|\p{L}{2,} \u0000/u;
 
+/** A single lowercase word (`'working'`): prose only where the code makes it the value a person reads. */
+const WORD = /^\p{Ll}+$/u;
+
+/** Does the single word at token `i` sit where its value is shown: the result of a switch arm or an arrow (`A => 'idle'`), or
+ * the value of a string map that is read as a lookup (`{'a': 'idle'}[k]`, `Map<String, String> x = {..}`, `<String, String>{..}`)?
+ * A JSON body (`{'source': 'mobile'}` handed to a call) is neither: the protocol words stay unflagged. */
+function singleWordIsShown(toks: Tok[], i: number): boolean {
+	const prev = toks[i - 1];
+	if (prev?.text === ">" && toks[i - 2]?.text === "=") return true;
+	if (prev?.text !== ":" || toks[i - 2]?.t !== "str" || !["{", ","].includes(toks[i - 3]?.text ?? "")) return false;
+	let depth = 0;
+	let open = -1;
+	for (let j = i - 1; j >= 0; j--) {
+		const k = toks[j];
+		if (k.t !== "p") continue;
+		if (CLOSE.includes(k.text)) depth++;
+		else if (OPEN.includes(k.text)) {
+			if (depth === 0) {
+				open = k.text === "{" ? j : -1;
+				break;
+			}
+			depth--;
+		}
+	}
+	if (open < 0) return false;
+	let close = open + 1;
+	for (depth = 1; close < toks.length && depth > 0; close++) {
+		if (toks[close].t !== "p") continue;
+		if (OPEN.includes(toks[close].text)) depth++;
+		else if (CLOSE.includes(toks[close].text)) depth--;
+	}
+	if (toks[close]?.text === "[") return true;
+	// `Map<K, String> name = {` / `const <K, String>{`: the map's value type is String.
+	let b = open - 1;
+	if (toks[b]?.text === "const") b--;
+	if (toks[b]?.text === "=") b -= 2;
+	return toks[b]?.text === ">" && toks[b - 1]?.text === "String" && toks[b - 2]?.text === ",";
+}
+
 /** The `(` that opens the call whose argument list holds token `i`, and the name before it. */
 function enclosingCall(toks: Tok[], i: number): string | undefined {
 	let depth = 0;
@@ -195,7 +234,7 @@ function collect(source: string, lines: string[], toks: Tok[], loose: boolean, o
 		}
 		// Any other literal that reads as prose (`return 'Today, $date'`, a switch arm, a const table), unless a developer
 		// or a machine reads it: a directive, a map key or index, a comparison, an error or log call.
-		if (k.t === "str" && (loose ? /\p{L}{2}/u.test(k.text) : PROSE.test(k.text))) {
+		if (k.t === "str" && (loose ? /\p{L}{2}/u.test(k.text) : PROSE.test(k.text) || (WORD.test(k.text) && singleWordIsShown(toks, i)))) {
 			const prev = toks[i - 1];
 			const next = toks[i + 1];
 			if (prev?.t === "id" && ["import", "export", "part", "library", "case"].includes(prev.text)) continue;

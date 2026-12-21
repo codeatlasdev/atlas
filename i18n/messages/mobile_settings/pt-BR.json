@@ -30,7 +30,7 @@
 	"mobile_settings_screen_pairing_fails_vpn": "O pareamento falha em uma VPN",
 	"mobile_settings_screen_phone": "Este celular",
 	"mobile_settings_screen_phone_stops_connecting_pair": "Este celular deixa de se conectar a ele. Pareie novamente com um novo código para desfazer. Para cortar um celular de vez, use Revogar no Atlas Desktop → Configurações → Mobile.",
-	"mobile_settings_screen_phone_talks_each_computer": "Este celular fala direto com cada computador, com criptografia entre os dois.",
+	"mobile_settings_screen_phone_talks_each_computer": "Este celular fala direto com cada computador, com criptografia ponta a ponta.",
 	"mobile_settings_screen_privacy_policy": "Política de privacidade",
 	"mobile_settings_screen_set_up_atlas_crew": "Configurar o Atlas Crew",
 	"mobile_settings_screen_source_code": "Código-fonte",

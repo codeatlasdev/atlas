@@ -52,6 +52,21 @@ class InviteLink {
         t.contains('invite=');
   }
 
+  static final _inText = RegExp(
+    r'(?:atlas://crew/join|https?://\S*?/join#)\S*',
+    caseSensitive: false,
+  );
+
+  /// The invite link inside [text] (the whole message it was shared in, as copied from a chat), or null. What ends a
+  /// sentence after it is not part of it.
+  static String? find(String text) {
+    for (final m in _inText.allMatches(text)) {
+      final link = m.group(0)!.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
+      if (looksLike(link)) return link;
+    }
+    return null;
+  }
+
   /// Throws a [FormatException] saying what is missing.
   static InviteLink parse(String text) {
     final t = text.trim();

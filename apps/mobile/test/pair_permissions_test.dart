@@ -111,6 +111,12 @@ Future<_Rig> _pump(
         ),
       ),
       GoRoute(path: '/pair', builder: (_, _) => const PairScreen()),
+      // The join sheet, as far as this screen is concerned: which link it was handed.
+      GoRoute(
+        path: '/join',
+        builder: (_, state) =>
+            Text('join sheet: ${state.uri.queryParameters['link']}'),
+      ),
     ],
   );
   await t.pumpWidget(
@@ -270,6 +276,29 @@ void main() {
         expect(rig.storage.saved.map((d) => d.nodeId), ['n1']);
       },
     );
+
+    // An invite is what a person receives (a message, the owner's screen): pasting it must open the join sheet, not
+    // say "copy the pairing link".
+    _test('Paste link with an invite link opens the join sheet', (t) async {
+      const invite =
+          'atlas://crew/join?node=n1&invite=ABCDEFGHJKMNPQRS&name=Box';
+      final rig = await _pump(
+        t,
+        FakePermissions(
+          states: {AtlasPermission.camera: PermissionState.blocked},
+        ),
+        clipboard:
+            'Ana invites you to Box on Atlas.\n\nJoin: $invite\n\nInstall: https://atlas.codeatlas.com.br/download/',
+      );
+      await t.tap(find.widgetWithText(OutlinedButton, 'Paste link'));
+      await _settle(t);
+      expect(find.text('join sheet: $invite'), findsOneWidget);
+      expect(
+        rig.dials,
+        0,
+        reason: 'the join sheet asks, the pairing screen does not dial',
+      );
+    });
 
     _test('restricted by a device policy: no Open Settings, still Paste link', (
       t,

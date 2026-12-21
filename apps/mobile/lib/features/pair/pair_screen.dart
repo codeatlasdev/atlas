@@ -168,6 +168,15 @@ class _PairScreenState extends ConsumerState<PairScreen> {
   Future<void> _paste() async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
     if (!mounted || _scanned) return;
+    // An invite, alone or inside the message it came in, joins; a pairing link pairs.
+    final invite = text == null ? null : InviteLink.find(text);
+    if (invite != null) {
+      setState(() => _scanned = true);
+      context.go(
+        Uri(path: '/join', queryParameters: {'link': invite}).toString(),
+      );
+      return;
+    }
     if (text == null || !text.startsWith('atlas-mobile://pair')) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

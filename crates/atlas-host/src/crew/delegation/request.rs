@@ -20,6 +20,8 @@ pub(super) struct Request {
     pub context: Option<String>,
     pub paths: Vec<String>,
     pub wait: bool,
+    /// The task may only look (`Task::read_only`). A read-only parent's child is read-only whatever this says.
+    pub read_only: bool,
     pub budget: Cap,
 }
 
@@ -32,7 +34,7 @@ pub(super) struct Cap {
 }
 
 impl Request {
-    /// Read `args` (`{to, objective, context?, paths?, wait?, budget?}`): the first thing wrong is the error the agent
+    /// Read `args` (`{to, objective, context?, paths?, wait?, read_only?, budget?}`): the first thing wrong is the error the agent
     /// reads.
     pub(super) fn parse(args: &Value) -> Result<Self, String> {
         let text = |key: &str, max: usize, required: bool| -> Result<Option<String>, String> {
@@ -82,12 +84,18 @@ impl Request {
             Value::Bool(b) => *b,
             _ => return Err("delegate: wait must be true or false".into()),
         };
+        let read_only = match &args["read_only"] {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            _ => return Err("delegate: read_only must be true or false".into()),
+        };
         Ok(Self {
             to,
             objective,
             context,
             paths,
             wait,
+            read_only,
             budget: Cap::parse(&args["budget"])?,
         })
     }

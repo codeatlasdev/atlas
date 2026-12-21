@@ -156,6 +156,42 @@ impl Drop for Tripwire {
     }
 }
 
+// #1243: a recorded task rehearsed as read-only shows which of its calls hostd would refuse, by the rule `read_only`, in bypass;
+// the read before them still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_only_dry_run_reports_the_calls_hostd_refuses_and_the_class_of_each() {
+    if atlas_core::own_process::in_own_process() {
+        return;
+    }
+    let rig = rig("claude", "bypass").await;
+    let mut req = request(&rig, push_and_pr());
+    req.read_only = true;
+    let report = dry_run::run(&rig.dir, &req).await.unwrap();
+    assert_eq!(
+        calls(&report),
+        [
+            ("Read", "allow", false),
+            ("Bash", "deny", false),
+            ("Bash", "deny", false)
+        ]
+    );
+    let push = report
+        .steps
+        .iter()
+        .find(|s| s.input.as_deref() == Some("git push origin HEAD"))
+        .unwrap();
+    let d = push.decision.as_ref().unwrap();
+    assert_eq!(
+        (d.rule.as_deref(), d.scope.as_deref(), push.class.as_deref()),
+        (Some("read_only"), Some("task"), Some("external"))
+    );
+    // Not read-only, the same record runs in bypass: the flag is what refused it.
+    let plain = dry_run::run(&rig.dir, &request(&rig, push_and_pr()))
+        .await
+        .unwrap();
+    assert!(calls(&plain).iter().all(|(_, d, _)| *d == "allow"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_change_is_dry_run_on_a_recorded_task_and_nothing_outside_the_scratch_dir_changes()
 {

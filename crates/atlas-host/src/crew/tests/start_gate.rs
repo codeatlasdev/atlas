@@ -888,7 +888,7 @@ fn limit_triggers() -> Value {
     json!([
         {"id": "daily", "kind": {"type": "schedule", "cron": "0 9 * * 1-5"}, "enabled": true,
          "prompt": "Review the open PRs.", "tz": "America/Sao_Paulo",
-         "missed": "catch_up", "cooldown_s": 3600},
+         "missed": "catch_up", "cooldown_s": 3600, "read_only": true},
         {"id": "watch", "kind": {"type": "interval", "every_secs": 300}, "enabled": true,
          "prompt": "Check the deploy.", "max_per_hour": 6, "max_queued": 2, "quiet_ok": true, "missed": "skip",
          "actions": false, "card_timeout_minutes": 10},
@@ -935,6 +935,7 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
         "max_queued",
         "missed",
         "quiet_ok",
+        "read_only",
         "actions",
         "card_timeout_minutes",
     ] {
@@ -956,6 +957,8 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
     r.set_triggers(&id, triggers.clone()).await;
     let after = CrewStore::new(&r.dir).load_crewmate(&id).unwrap();
     assert_eq!(after.triggers[0].gate.cooldown_s, Some(3600));
+    assert!(after.triggers[0].gate.read_only);
+    assert!(!after.triggers[1].gate.read_only);
     assert_eq!(after.triggers[1].gate.max_per_hour, Some(6));
     assert_eq!(after.triggers[1].gate.max_queued, Some(2));
     assert!(after.triggers[1].gate.quiet_ok);
@@ -1281,6 +1284,58 @@ async fn an_edit_that_does_not_mention_the_limits_keeps_them_and_null_clears_the
             .gate
             .is_empty()
     );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A read-only automation (#1243): each task it starts carries the flag; the flag is the automation's as it was when the task
+// was made, so editing the automation later changes the next task and no task already queued. An editor from before the
+// field, that sends the other limits and not it, does not lift it; `false` does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_only_automation_starts_read_only_tasks_and_an_edit_changes_only_the_next_one() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Morning").await;
+    r.set_triggers(
+        &id,
+        json!([interval(
+            "iv",
+            60,
+            json!({"read_only": true, "max_queued": 5})
+        )]),
+    )
+    .await;
+    tick_schedule(&r.hub, now() + 60);
+    let first = r.fired(&id, "iv").await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0]["read_only"], true, "{first:?}");
+
+    // An older editor's save: it sends four limits and none of read_only. The flag stays.
+    let four = json!([{"id": "iv", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p",
+        "cooldown_s": null, "max_per_hour": null, "missed": null, "quiet_ok": false}]);
+    r.set_triggers(&id, four).await;
+    let t = &CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0];
+    assert!(
+        t.gate.read_only,
+        "an editor that never heard of the flag does not lift it"
+    );
+
+    // Turned off on purpose: the next task is not read-only, the one made before still is.
+    r.set_triggers(
+        &id,
+        json!([interval(
+            "iv",
+            60,
+            json!({"read_only": false, "max_queued": 5})
+        )]),
+    )
+    .await;
+    tick_schedule(&r.hub, now() + 120);
+    let both = r.fired(&id, "iv").await;
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert_eq!(
+        both[0]["read_only"], true,
+        "the task already made keeps what it was made with: {both:?}"
+    );
+    assert!(both[1].get("read_only").is_none(), "{both:?}");
     r.client.call("shutdown", json!({})).await.ok();
 }
 

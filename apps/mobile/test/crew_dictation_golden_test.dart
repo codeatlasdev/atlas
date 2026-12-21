@@ -48,7 +48,7 @@ Widget _frame(
             online: true,
             queued: 0,
             voice: true,
-            onSend: (_, _) async => true,
+            onSend: (_, _, _) async => true,
           ),
         ),
       ),

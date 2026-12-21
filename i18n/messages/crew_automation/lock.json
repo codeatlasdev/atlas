@@ -137,6 +137,8 @@
     "crew_automation_limits_queued_hint": "7328e644ead4",
     "crew_automation_limits_quiet": "318d9715f1f6",
     "crew_automation_limits_quiet_hint": "ef05ec1f52ee",
+    "crew_automation_limits_read_only": "404a1d3dea90",
+    "crew_automation_limits_read_only_hint": "e3633afe7601",
     "crew_automation_limits_title": "de426ff2905e",
     "crew_automation_problem_assignee": "18cec2807d89",
     "crew_automation_problem_crewmate": "efce674956e1",

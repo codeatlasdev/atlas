@@ -61,6 +61,7 @@
 			}
 		}
 	],
+	"crew_chat_composer_read_only_usage": "Add a message after /readonly, for example: /readonly which of my PRs are stuck",
 	"crew_chat_composer_remove_image": "Remove {name}",
 	"crew_chat_composer_send": "Send",
 	"crew_chat_composer_stop_following_up": "Stop following up",
@@ -83,6 +84,24 @@
 	"crew_chat_phase_stalled": "No answer from {engine} for {minutes} min",
 	"crew_chat_phase_starting": "Starting {engine}",
 	"crew_chat_phase_usage_limit": "{engine}'s plan limit is used up, it resets at {time}",
+	"crew_chat_read_only_label": "Read-only",
+	"crew_chat_read_only_refused": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "This run was read-only and hostd refused it {count} call. If the job needs it, run it again with changes allowed.",
+				"countPlural=*": "This run was read-only and hostd refused it {count} calls. If the job needs them, run it again with changes allowed."
+			}
+		}
+	],
+	"crew_chat_read_only_run_again": "Run again with changes allowed",
+	"crew_chat_read_only_tip": "Read-only: hostd refuses every call that changes a file, runs a program that is not a plain read or reaches outside the work tree, in every permission mode.",
 	"crew_chat_setup_conversation_thinking": "Thinking",
 	"crew_chat_task_action_card_approval_body": "Nothing is running. The task continues when you answer, and ends if nobody does by {time}.",
 	"crew_chat_task_action_card_approval_title": "Waiting for your approval to run {tool}",

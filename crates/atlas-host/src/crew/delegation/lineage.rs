@@ -223,6 +223,8 @@ pub(crate) fn standing(
             worst = t.origin();
         }
         eff.run.depth = eff.run.depth.max(t.run.depth);
+        // A read-only task beside it binds what it delegates too: claiming another task's pane does not lift the flag.
+        eff.read_only |= t.read_only;
         if eff.run.taint.is_none() {
             eff.run.taint = t.taint();
         }

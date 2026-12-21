@@ -108,6 +108,9 @@ pub struct Request {
     pub origin: Option<String>,
     #[serde(default)]
     pub prompt: Option<String>,
+    /// For the one task: it is read-only (`Task::read_only`), and the report says which calls hostd refused.
+    #[serde(default)]
+    pub read_only: bool,
     /// Keep the scratch directories for inspection.
     #[serde(default)]
     pub keep: bool,
@@ -621,6 +624,7 @@ fn start_one(hub: &Arc<Hub>, req: &Request) -> Result<(String, Task), Coded> {
         req.prompt.clone().unwrap_or_else(|| "(dry run)".into()),
     );
     task.ts = crate::crew::now_s();
+    task.read_only = req.read_only;
     match req.origin.as_deref().unwrap_or("owner") {
         "owner" => {}
         "automatic" => task.started_by = Some(Origin::Automatic),

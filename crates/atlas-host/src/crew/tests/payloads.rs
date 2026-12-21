@@ -280,6 +280,41 @@ fn crewmate_task_prove_ui_fixtures_are_real_payloads() {
     super::contract::check("crewmate_task_prove_ui.json", &live);
 }
 
+// #1243: a read-only task that ended after hostd refused it two calls: the fields both apps read to show the chip and the "Run
+// again with changes allowed" card, from the real serializers. An older client ignores both fields and shows the task.
+// Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_read_only_fixture_is_a_real_payload
+#[test]
+fn crewmate_task_read_only_fixture_is_a_real_payload() {
+    let mut task = Task::new("desktop", "which of my PRs are stuck");
+    task.id = "task-ro-1".to_string();
+    task.ts = 1700000000;
+    task.read_only = true;
+    task.read_only_refused = 2;
+    task.state = TaskState::Done;
+    task.result =
+        Some("Two PRs are stuck: #12 waits for review, #15 has a red check. I could not comment on them.".to_string());
+    let plain = {
+        let mut t = Task::new("desktop", "look again");
+        t.id = "task-plain-1".to_string();
+        t.ts = 1700000100;
+        t
+    };
+
+    let live = json!({
+        "task": task,
+        "event": serde_json::from_str::<Value>(&events::task("crewmate-working", Some(&task))).unwrap(),
+        "plain": plain,
+    });
+    // The keys the clients read; a task that is not read-only carries neither.
+    assert_eq!(live["task"]["read_only"], true);
+    assert_eq!(live["task"]["read_only_refused"], 2);
+    assert_eq!(live["event"]["task"]["read_only"], true);
+    assert!(live["plain"].get("read_only").is_none());
+    assert!(live["plain"].get("read_only_refused").is_none());
+
+    super::contract::check("crewmate_task_read_only.json", &live);
+}
+
 // The words hostd sends that a client keeps a message for: every `TaskState` and what a queued task waits for. The
 // desktop's tests read this file instead of the Rust source, so a new variant without a message fails there.
 #[test]

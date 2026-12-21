@@ -822,95 +822,114 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: DecoratedBox(
-              // The thread fades out under the composer instead of being cut.
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [c.ground.withValues(alpha: 0), c.ground],
-                  stops: const [0, .45],
+            // Opaque from the first row down: a message scrolled under the working row or the read-only switch would
+            // print its words between theirs. Only the strip above fades, so the thread ends softly instead of cut.
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  top: -Space.lg,
+                  left: 0,
+                  right: 0,
+                  height: Space.lg,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [c.ground.withValues(alpha: 0), c.ground],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(top: Space.lg),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_reader.hasNew)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Space.sm),
-                        child: NewActivityButton(onPressed: _reader.jumpToEnd),
-                      ),
-                    // ── global approval banner (if not matched to a task) ──────────
-                    if (pa != null && approvalTaskId == null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: Space.md,
+                ColoredBox(
+                  color: c.ground,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_reader.hasNew)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: Space.sm),
+                          child: NewActivityButton(
+                            onPressed: _reader.jumpToEnd,
+                          ),
                         ),
-                        child: CrewmateApprovalBubble(
-                          look: crewmate?.look,
-                          approval: pa,
-                          crewmateName: crewmateName,
-                          onAnswer: (d) => _approve(pa, d),
-                          loadInput: (pane, req) =>
-                              loadApprovalInput(ref, widget.device, pane, req),
-                          voiceAnswer: voiceOn
-                              ? (words, lang) => _byVoice(pa, words, lang)
-                              : null,
-                        ),
-                      ),
-
-                    if (people?.shared ?? false)
-                      PresenceRow(
-                        others: othersOf(_here, people!.me),
-                        people: people,
-                      ),
-                    AnimatedSwitcher(
-                      duration: Motion.normal,
-                      transitionBuilder: (child, a) => SizeTransition(
-                        sizeFactor: a,
-                        alignment: Alignment.bottomCenter,
-                        child: FadeTransition(opacity: a, child: child),
-                      ),
-                      child: crewmate != null && running != null
-                          ? CrewmateWorkingRow(
-                              key: const ValueKey('typing'),
-                              crewmate: crewmate,
-                              since: running.startedAt,
-                            )
-                          : const SizedBox(
-                              key: ValueKey('idle'),
-                              width: double.infinity,
+                      // ── global approval banner (if not matched to a task) ──────────
+                      if (pa != null && approvalTaskId == null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.md,
+                          ),
+                          child: CrewmateApprovalBubble(
+                            look: crewmate?.look,
+                            approval: pa,
+                            crewmateName: crewmateName,
+                            onAnswer: (d) => _approve(pa, d),
+                            loadInput: (pane, req) => loadApprovalInput(
+                              ref,
+                              widget.device,
+                              pane,
+                              req,
                             ),
-                    ),
+                            voiceAnswer: voiceOn
+                                ? (words, lang) => _byVoice(pa, words, lang)
+                                : null,
+                          ),
+                        ),
 
-                    // Not the red dot of a live microphone: a speaker, while a reply is being read.
-                    SpeakingIndicator(speech: speech),
-
-                    // ── composer ──────────────────────────────────────────────────
-                    MeasuredHeight(
-                      onHeight: (h) => setState(() => _composerHeight = h),
-                      child: ChatComposer(
-                        controller: _msg,
-                        sending: _sending,
-                        online: online,
-                        queued: queued,
-                        voice: voiceOn,
-                        enabled: !(crewmate?.isArchived ?? false),
-                        hint: switch (crewmate?.status) {
-                          'archived' =>
-                            context.l10n.mobile_crew_status_composer_archived,
-                          'paused' =>
-                            context.l10n.mobile_crew_status_composer_paused,
-                          _ => null,
-                        },
-                        onSend: _send,
+                      if (people?.shared ?? false)
+                        PresenceRow(
+                          others: othersOf(_here, people!.me),
+                          people: people,
+                        ),
+                      AnimatedSwitcher(
+                        duration: Motion.normal,
+                        transitionBuilder: (child, a) => SizeTransition(
+                          sizeFactor: a,
+                          alignment: Alignment.bottomCenter,
+                          child: FadeTransition(opacity: a, child: child),
+                        ),
+                        child: crewmate != null && running != null
+                            ? CrewmateWorkingRow(
+                                key: const ValueKey('typing'),
+                                crewmate: crewmate,
+                                since: running.startedAt,
+                              )
+                            : const SizedBox(
+                                key: ValueKey('idle'),
+                                width: double.infinity,
+                              ),
                       ),
-                    ),
-                  ],
+
+                      // Not the red dot of a live microphone: a speaker, while a reply is being read.
+                      SpeakingIndicator(speech: speech),
+
+                      // ── composer ──────────────────────────────────────────────────
+                      MeasuredHeight(
+                        onHeight: (h) => setState(() => _composerHeight = h),
+                        child: ChatComposer(
+                          controller: _msg,
+                          sending: _sending,
+                          online: online,
+                          queued: queued,
+                          voice: voiceOn,
+                          enabled: !(crewmate?.isArchived ?? false),
+                          hint: switch (crewmate?.status) {
+                            'archived' =>
+                              context.l10n.mobile_crew_status_composer_archived,
+                            'paused' =>
+                              context.l10n.mobile_crew_status_composer_paused,
+                            _ => null,
+                          },
+                          onSend: _send,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],

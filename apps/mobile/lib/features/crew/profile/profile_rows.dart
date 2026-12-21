@@ -222,8 +222,10 @@ class ShortRepliesRow extends StatelessWidget {
   }
 }
 
-/// A pill-shaped choice: the selected option sits on a sliding rounded thumb. Labels never
-/// wrap (Material's SegmentedButton broke "Crew default" in two next to its checkmark).
+/// A pill-shaped choice: the selected option sits on a sliding rounded thumb. Labels never wrap or get cut: when they do
+/// not all fit side by side at the reader's text size (the largest Dynamic Type, a long translation, a narrow phone) the
+/// options stack, one full-width row each, and a label may wrap in its row (Material's SegmentedButton broke "Crew default"
+/// in two next to its checkmark and cut "Padrão" to "Pad…").
 /// The pill is drawn 40 dp high; each option is hit over the 48 dp around it.
 class SegmentedChoice extends StatelessWidget {
   const SegmentedChoice({
@@ -236,20 +238,105 @@ class SegmentedChoice extends StatelessWidget {
   final String value;
   final void Function(String)? onChanged;
 
+  static const _pad = 3.0;
+  static const _inset = 12.0;
+
+  /// Whether every label fits one line in its segment of a pill [width] wide, at the text scale and style it is drawn in.
+  bool _fits(BuildContext context, TextStyle style, double width) {
+    final segment = (width - 2 * _pad) / options.length - 2 * _inset;
+    final scaler = MediaQuery.textScalerOf(context);
+    for (final (_, label) in options) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: label,
+          // The selected option is the widest: measure every label in its bold.
+          style: style.copyWith(fontWeight: FontWeight.w600),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final w = painter.width;
+      painter.dispose();
+      if (w > segment) return false;
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
+    final style = Theme.of(context).textTheme.bodyMedium!;
     final index = options
         .indexWhere((o) => o.$1 == value)
         .clamp(0, options.length - 1);
+    TextStyle labelStyle(bool selected) => style.copyWith(
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      color: selected ? c.text : c.muted,
+    );
+    Widget tap(String v, Widget child) => Semantics(
+      button: true,
+      selected: v == value,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged == null || v == value
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                onChanged!(v);
+              },
+        child: child,
+      ),
+    );
     return Opacity(
       opacity: onChanged == null ? .5 : 1,
-      child: SizedBox(
-        height: 48,
-        child: LayoutBuilder(
-          builder: (_, box) {
-            final w = (box.maxWidth - 6) / options.length;
-            return Stack(
+      child: LayoutBuilder(
+        builder: (_, box) {
+          if (!_fits(context, style, box.maxWidth)) {
+            // Stacked: the selected row carries the thumb.
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.ground,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(_pad),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (v, label) in options)
+                      tap(
+                        v,
+                        AnimatedContainer(
+                          duration: Motion.normal,
+                          curve: Curves.easeOutCubic,
+                          constraints: const BoxConstraints(minHeight: 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: _inset,
+                            vertical: Space.sm,
+                          ),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: v == value ? c.overlay : null,
+                            borderRadius: BorderRadius.circular(17),
+                          ),
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: labelStyle(v == value),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          }
+          final w = (box.maxWidth - 2 * _pad) / options.length;
+          return SizedBox(
+            height: 48,
+            child: Stack(
               children: [
                 // The pill and its thumb: what the eye sees.
                 Positioned.fill(
@@ -265,7 +352,7 @@ class SegmentedChoice extends StatelessWidget {
                 AnimatedPositioned(
                   duration: Motion.normal,
                   curve: Curves.easeOutCubic,
-                  left: 3 + w * index,
+                  left: _pad + w * index,
                   width: w,
                   top: 7,
                   bottom: 7,
@@ -277,37 +364,21 @@ class SegmentedChoice extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: _pad),
                   child: Row(
                     children: [
                       for (final (v, label) in options)
                         Expanded(
-                          child: Semantics(
-                            button: true,
-                            selected: v == value,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: onChanged == null || v == value
-                                  ? null
-                                  : () {
-                                      HapticFeedback.selectionClick();
-                                      onChanged!(v);
-                                    },
-                              child: Center(
-                                child: AnimatedDefaultTextStyle(
-                                  duration: Motion.fast,
-                                  style: Theme.of(context).textTheme.bodyMedium!
-                                      .copyWith(
-                                        fontWeight: v == value
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: v == value ? c.text : c.muted,
-                                      ),
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                          child: tap(
+                            v,
+                            Center(
+                              child: AnimatedDefaultTextStyle(
+                                duration: Motion.fast,
+                                style: labelStyle(v == value),
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ),
@@ -317,9 +388,9 @@ class SegmentedChoice extends StatelessWidget {
                   ),
                 ),
               ],
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }

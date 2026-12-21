@@ -550,7 +550,9 @@ void main() {
         await _settleShort(t);
 
         expect(_anyEmpty, findsNothing);
-        expect(find.text('forbidden'), findsOneWidget);
+        // hostd's "forbidden" is said as what it means, never shown as the word (#1391).
+        expect(find.textContaining('did not allow this phone'), findsOneWidget);
+        expect(find.text('forbidden'), findsNothing);
         expect(find.text('queue is full'), findsOneWidget);
         expect(find.textContaining('Mac'), findsWidgets);
         expect(find.textContaining('Studio'), findsWidgets);
@@ -596,7 +598,9 @@ void main() {
       await _settleShort(t);
 
       expect(find.text('Reviewer'), findsWidgets);
-      expect(find.text('forbidden'), findsOneWidget);
+      // hostd's "forbidden" is said as what it means, never shown as the word (#1391).
+      expect(find.textContaining('did not allow this phone'), findsOneWidget);
+      expect(find.text('forbidden'), findsNothing);
       expect(find.textContaining('Studio'), findsWidgets);
       expect(_anyEmpty, findsNothing);
       await t.pumpWidget(const SizedBox());
@@ -639,7 +643,9 @@ void main() {
         await _settleShort(t);
 
         expect(_anyEmpty, findsNothing);
-        expect(find.text('forbidden'), findsOneWidget);
+        // hostd's "forbidden" is said as what it means, never shown as the word (#1391).
+        expect(find.textContaining('did not allow this phone'), findsOneWidget);
+        expect(find.text('forbidden'), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         await t.pumpWidget(const SizedBox());
         await a.close();

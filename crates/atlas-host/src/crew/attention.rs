@@ -18,6 +18,8 @@
 //!   for a free answer. A failed task is answered by sending the crewmate another task (`via: crewmate_task`): it is
 //!   listed until the crewmate has a newer task or the owner dismisses it (`crew_attention_dismiss`), for seven days
 //!   at most.
+//! * `for_end_user` (a `card` of kind `choose` or `input`, #1394): the end user of an app (`{kind: "end_user", id, name, via}`) the
+//!   question is to. Only they answer it: a client shows the entry read-only, whoever it is `for`.
 //! * `since` and `age_s` (unix seconds, and seconds so far by hostd's own clock): a held call has waited since it was
 //!   held, a failure since it ended, anything else since hostd first listed it (a restart starts that count again).
 //!   The list is oldest first.
@@ -296,6 +298,13 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 let mut body = base(kind, c, &t.id);
                 body.insert("action_kind".into(), json!(action_kind));
                 body.insert("answer".into(), answer);
+                // A question to an end user: members read it, they do not answer it (#1394).
+                if let Some(who) = t.end_user_card() {
+                    body.insert(
+                        "for_end_user".into(),
+                        serde_json::to_value(who).unwrap_or_default(),
+                    );
+                }
                 items.push(Item {
                     id: format!("card:{}", t.id),
                     began_ms: None,

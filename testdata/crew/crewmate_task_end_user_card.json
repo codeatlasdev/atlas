@@ -1,0 +1,25 @@
+{
+  "action": {
+    "kind": "choose",
+    "options": [
+      "A",
+      "B"
+    ],
+    "question": "Which?"
+  },
+  "author": {
+    "id": "koatla:u-42",
+    "kind": "end_user",
+    "name": "Eduardo",
+    "via": "Koatla"
+  },
+  "for_end_user": {
+    "id": "koatla:u-42",
+    "kind": "end_user",
+    "name": "Eduardo",
+    "via": "Koatla"
+  },
+  "id": "t1",
+  "prompt": "PARKME please",
+  "state": "waiting_action"
+}

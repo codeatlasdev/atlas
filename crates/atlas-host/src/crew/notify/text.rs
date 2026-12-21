@@ -285,6 +285,51 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
     })
 }
 
+/// "Eduardo (via Koatla)": a person outside the crew with the app they came through.
+pub(crate) fn end_user_who(lang: &'static str, name: &str, via: Option<&str>) -> String {
+    match via {
+        Some(via) => t_in!(lang, "crew_telegram_end_user_who", name = name, via = via),
+        None => name.to_string(),
+    }
+}
+
+/// The message of a `choose` or `input` card that waits for the end user `who` (#1394): the crew's members read it and cannot
+/// answer it, so it never says "Answer in the Atlas app". `None` for any other card.
+pub(super) fn waiting_for_end_user(
+    lang: &'static str,
+    r: &Report,
+    who: &crate::crew::author::Author,
+) -> Option<String> {
+    let Body::Card(action) = &r.body else {
+        return None;
+    };
+    let name = r.crewmate.as_str();
+    let who = end_user_who(lang, &who.name, who.via.as_deref());
+    Some(cut(match action {
+        TaskAction::Choose { question, options } => t_in!(
+            lang,
+            "crew_telegram_parked_choose_end_user",
+            who = who.as_str(),
+            name = name,
+            question = question.as_str(),
+            options = options
+                .iter()
+                .map(|o| format!("- {o}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        TaskAction::Input { label, reason, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_input_end_user",
+            who = who.as_str(),
+            name = name,
+            label = label.as_str(),
+            reason = reason.as_str()
+        ),
+        _ => return None,
+    }))
+}
+
 /// One message for `o.count` reports of one key: "Ana: failed 10 times in the last minute" for a burst of failures
 /// (and of finished tasks), the latest report with how many more it stands for for any other, and for reports that
 /// quiet hours held.

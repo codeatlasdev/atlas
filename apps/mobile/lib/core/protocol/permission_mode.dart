@@ -129,6 +129,9 @@ const approvalStale = 'crew.approval.stale';
 /// Another person answered this approval or card first (args `{member, name, at}`; `at` is unix seconds).
 const cardAnswered = 'crew.card.answered';
 
+/// A member answered a card that is a question to an end user of an app (args `{name, via}`): only that person answers it.
+const cardEndUserOnly = 'crew.card.end_user_only';
+
 /// An Allow of a call whose input the event left out, without the digest of the input the app showed.
 const approvalInputUnseen = 'crew.approval.input_unseen';
 

@@ -4,10 +4,11 @@
 //! every request; hostd gives that person a thread, limits and cards of their own, inside the token's. The id is the one the
 //! app uses for them, so it is only ever read together with the token: two apps may both have a `u-42`.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::tokens::Token;
 use crate::crew::author::{Author, AuthorKind};
+use crate::server::Hub;
 
 /// The longest id and name accepted: an id is whatever key the app has for a person, a name is what a team reads.
 const MAX_ID: usize = 128;
@@ -92,6 +93,73 @@ impl EndUser {
             .as_ref()
             .is_some_and(|a| a.kind == AuthorKind::EndUser && a.id == self.id)
     }
+}
+
+/// Close the cards that wait for an end user nobody can answer any more (#1394): the question is theirs alone, so a task whose
+/// token is revoked or expired, or whose endpoint is off, would park for good. Each is cancelled with the reason and the
+/// audit says why (`agui_end_user_card_closed`).
+pub(crate) fn close_stranded(hub: &Hub) {
+    let now = crate::crew::now_s();
+    let agui = &hub.crew.agui;
+    let off = !agui.config().enabled;
+    for c in hub.crew.store.list_crewmates() {
+        for t in hub.crew.store.read_tasks(&c.id, 200) {
+            let Some(token) = t.source.strip_prefix("agui:") else {
+                continue;
+            };
+            if t.end_user_card().is_none() {
+                continue;
+            }
+            let reason = if agui.tokens.live(token, now) {
+                if !off {
+                    continue;
+                }
+                "endpoint_off"
+            } else if agui.tokens.is_revoked(token) {
+                "token_revoked"
+            } else {
+                "token_expired"
+            };
+            let why = match reason {
+                "endpoint_off" => "the AG-UI endpoint was turned off: nothing can answer this card",
+                "token_revoked" => "the app's token was revoked: nothing can answer this card",
+                _ => "the app's token expired: nothing can answer this card",
+            };
+            hub.crew.audit.record(
+                Some(&c.id),
+                "agui_end_user_card_closed",
+                json!({"task_id": t.id, "token_id": token, "reason": reason,
+                       "end_user": t.author.as_ref().map(|a| json!({"id": a.id, "name": a.name}))}),
+            );
+            if let Err(e) =
+                crate::crew::runner::cancel_with(hub, &hub.crew.store, &c.id, &t.id, Some(why))
+            {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: agui: cannot close the card of task {} of {}: {e}",
+                    t.id, c.id
+                );
+            }
+        }
+    }
+}
+
+/// [`close_stranded`] when something changed since the last look: a token that died, the endpoint turned off. hostd's tick calls
+/// it (a token expires with no request to say so, and a restart brings back what an earlier hostd left parked).
+pub(crate) fn sweep_stranded(hub: &Hub) {
+    let agui = &hub.crew.agui;
+    let seen = (
+        agui.tokens.dead_end_user_tokens(crate::crew::now_s()),
+        !agui.config().enabled,
+    );
+    {
+        let mut last = agui.stranded_seen.lock();
+        if *last == Some(seen) {
+            return;
+        }
+        *last = Some(seen);
+    }
+    close_stranded(hub);
 }
 
 #[cfg(test)]

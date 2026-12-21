@@ -38,6 +38,44 @@ use atlas_core::progress::Coded;
 /// `crew.card.answered`: somebody answered first. `args: {member, name, at}`.
 pub const ANSWERED: &str = "crew.card.answered";
 
+/// `crew.card.end_user_only`: the card is a question to an end user of an app, and only they answer it. `args: {name, via}`.
+pub const END_USER_ONLY: &str = "crew.card.end_user_only";
+
+/// The refusal of a member's answer to a card that waits for an end user (#1394).
+pub(crate) fn end_user_only(who: &Author) -> Coded {
+    Coded::new(
+        END_USER_ONLY,
+        json!({"name": who.name, "via": who.via}),
+        format!(
+            "this card is a question to {}: only they can answer it",
+            who.name
+        ),
+    )
+}
+
+/// Refuse an answer to the card of `task_id` that did not come from the end user it waits for (`by` is the end user who
+/// answered through their app's token, else nobody): a member, the owner included, would put words in their mouth.
+pub(crate) fn check_end_user_only(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    by: Option<&Answered>,
+) -> Result<(), crate::protocol::Failure> {
+    if by.is_some_and(Answered::is_end_user) {
+        return Ok(());
+    }
+    match hub
+        .crew
+        .store
+        .task(crewmate_id, task_id)
+        .as_ref()
+        .and_then(|t| t.end_user_card())
+    {
+        Some(who) => Err(end_user_only(who).into()),
+        None => Ok(()),
+    }
+}
+
 /// How long an offer is followed before it is forgotten (seconds): a wait never outlasts a card's own timeout by this much.
 const OFFER_KEPT_S: u64 = 6 * 3600;
 /// How many answers [`card_answered`] remembers.
@@ -59,6 +97,11 @@ pub struct Answered {
 }
 
 impl Answered {
+    /// Whether an end user of an app answered (#1317): somebody with no seat and no GitHub identity.
+    pub(crate) fn is_end_user(&self) -> bool {
+        self.kind == AuthorKind::EndUser
+    }
+
     /// The refusal of a second answer: `crew.card.answered`.
     pub(crate) fn coded(&self) -> Coded {
         Coded::new(
@@ -418,13 +461,15 @@ pub(crate) fn answerer(hub: &Hub, origin: &str, at: u64) -> Answered {
     }
 }
 
-/// `subject` (a request, a task, an ask) was answered by the person behind `origin`: every chat that was shown it, but the
-/// one that answered, is edited to say who did.
-pub(crate) fn settled(hub: &Hub, subject: &str, origin: &str) {
+/// `subject` (a request, a task, an ask) was answered by the person behind `origin`, or by `by` when that person is not a member
+/// (an end user of an app, #1317): every chat that was shown it, but the one that answered, is edited to say who did.
+pub(crate) fn settled(hub: &Hub, subject: &str, origin: &str, by: Option<&Answered>) {
     if !hub.crew.members.active() {
         return;
     }
-    let a = answerer(hub, origin, super::notify::now());
+    let a = by
+        .cloned()
+        .unwrap_or_else(|| answerer(hub, origin, super::notify::now()));
     let offer = {
         let mut ring = hub.crew.routing.answered.lock();
         if ring.len() >= ANSWERED_KEPT {

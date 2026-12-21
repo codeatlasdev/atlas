@@ -366,6 +366,7 @@ class AttentionEntry {
     this.errorCode,
     this.forMember,
     this.askedBy,
+    this.forEndUser,
   });
 
   final String id;
@@ -392,6 +393,9 @@ class AttentionEntry {
   final String? forMember;
   final CrewAuthor? askedBy;
 
+  /// The end user of an app a `choose` or `input` card is a question to (#1394): only they answer it, members read it.
+  final CrewAuthor? forEndUser;
+
   factory AttentionEntry.fromJson(Map<String, dynamic> j) => AttentionEntry(
     id: j['id'] as String? ?? '',
     kind: AttentionKind.values.firstWhere(
@@ -409,6 +413,7 @@ class AttentionEntry {
     answer: AttentionAnswer.fromJson(j['answer']),
     forMember: j['for'] as String?,
     askedBy: CrewAuthor.tryParse(j['asked_by']),
+    forEndUser: CrewAuthor.tryParse(j['for_end_user']),
   );
 
   /// How long it has waited at [now], counting from [readAt], when the list was read.

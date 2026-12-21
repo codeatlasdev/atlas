@@ -221,6 +221,7 @@ pub(crate) fn set(
         "agui_listener_set",
         json!({"enabled": c.enabled, "bind": c.bind, "port": c.port, "allow_remote": c.allow_remote, "device": origin}),
     );
+    crate::crew::agui::end_user::close_stranded(hub);
     Ok(get(hub))
 }
 
@@ -274,6 +275,8 @@ pub(crate) fn token_revoke(hub: &Hub, id: &str, origin: &str) -> Result<Value, S
             "agui_token_revoked",
             json!({"token_id": id, "device": origin}),
         );
+        // What waits for an end user of this app can no longer be answered by anyone.
+        crate::crew::agui::end_user::close_stranded(hub);
     }
     Ok(json!({"revoked": revoked}))
 }

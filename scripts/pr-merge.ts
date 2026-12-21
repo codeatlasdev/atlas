@@ -1,7 +1,8 @@
 // bun run pr:merge <pr> [--subject <s>] [--dry-run] [--json]
 // The one way a maintainer (or an agent a maintainer runs) squash-merges a pull request. It refuses unless the
 // branch is not behind its base, the PR head is the tip of its branch, the CI run of that exact head concluded
-// success, and the title is conventional; the squash body is written from the PR's `closingIssuesReferences`
+// success, every other check run and commit status of that head is done and green (a required check that never
+// ran is a refusal; issue #1024), and the title is conventional; the squash body is written from the PR's `closingIssuesReferences`
 // (never typed) plus the maintainer's Signed-off-by. Merging uses the ruleset bypass, so only an active member of
 // `atlas-maintainers` gets that far; everyone else gets the decision and no merge.
 //
@@ -10,7 +11,7 @@
 // CONTRIBUTING.md "Pull request flow and who merges". `GH` replaces the gh binary (tests; see gh.ts).
 import { ghCommand, ghOut, run } from "./gh";
 import { fetchJobs, infraOnly } from "./ci-lost-runner";
-import { type Facts, decide, runFor } from "./pr-merge-decide";
+import { type Check, type Facts, decide, runFor } from "./pr-merge-decide";
 
 const gh = ghCommand();
 
@@ -26,6 +27,56 @@ type PrView = {
   headRepositoryOwner: { login: string } | null;
   closingIssuesReferences: { number: number; repository: { name: string; owner: { login: string } } }[];
 };
+
+/** The JSON lines `gh api --paginate --jq '<expr yielding one object per item>'` printed, one per line. */
+async function lines<T>(path: string, expr: string): Promise<T[]> {
+  const out = await ghOut("api", path, "--paginate", "--jq", expr);
+  return out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+
+const STATUS: Record<string, Pick<Check, "status" | "conclusion">> = {
+  success: { status: "completed", conclusion: "success" },
+  pending: { status: "in_progress", conclusion: null },
+  failure: { status: "completed", conclusion: "failure" },
+  error: { status: "completed", conclusion: "failure" },
+};
+
+/** Every check run (with the workflow file that made it) and commit status of exactly this sha. */
+async function checksOf(repo: string, sha: string): Promise<Check[]> {
+  const [runs, workflows, statuses] = await Promise.all([
+    // filter=all: the default keeps only the latest run per name, which would hide a cancelled run from checkReasons' rule.
+    lines<{ id: number; name: string; status: string; conclusion: string | null; suite: number; url: string }>(
+      `repos/${repo}/commits/${sha}/check-runs?filter=all&per_page=100`,
+      ".check_runs[] | {id, name, status, conclusion, suite: .check_suite.id, url: .html_url}",
+    ),
+    lines<{ id: number; path: string; suite: number }>(
+      `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`,
+      ".workflow_runs[] | {id, path, suite: .check_suite_id}",
+    ),
+    lines<{ context: string; state: string; url: string }>(
+      `repos/${repo}/commits/${sha}/status?per_page=100`,
+      ".statuses[] | {context, state, url: .target_url}",
+    ),
+  ]);
+  const bySuite = new Map(workflows.map((w) => [w.suite, w]));
+  const checks: Check[] = runs.map((r) => {
+    const w = bySuite.get(r.suite);
+    return { id: r.id, name: r.name, workflow: w?.path.split("/").pop(), runId: w?.id, status: r.status, conclusion: r.conclusion, url: r.url };
+  });
+  for (const s of statuses) {
+    checks.push({ name: s.context, ...(STATUS[s.state] ?? { status: "completed", conclusion: s.state }), url: s.url ?? "" });
+  }
+  return checks;
+}
+
+/** The contexts the base branch's ruleset requires (a failed read throws: no list, no merge). */
+async function requiredOf(repo: string, base: string): Promise<string[]> {
+  const contexts = await lines<string>(
+    `repos/${repo}/rules/branches/${base}`,
+    '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context | tojson',
+  );
+  return [...new Set(contexts)];
+}
 
 async function facts(n: number, subject: string | undefined): Promise<Facts> {
   const repo = await ghOut("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner");
@@ -43,7 +94,7 @@ async function facts(n: number, subject: string | undefined): Promise<Facts> {
   const login = await ghOut("api", "user", "--jq", ".login");
   const sha = pr.headRefOid;
 
-  const [behindBy, tip, runs, team, name, email] = await Promise.all([
+  const [behindBy, tip, runs, checks, required, team, name, email] = await Promise.all([
     ghOut("api", `repos/${repo}/compare/${pr.baseRefName}...${sha}`, "--jq", ".behind_by").then(Number),
     run([...gh, "api", `repos/${headRepo}/git/ref/heads/${pr.headRefName}`, "--jq", ".object.sha"]).then((r) => {
       if (r.code === 0) return r.out;
@@ -56,6 +107,8 @@ async function facts(n: number, subject: string | undefined): Promise<Facts> {
       "--jq",
       "[.workflow_runs[] | {id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, createdAt: .created_at, url: .html_url}]",
     ).then((s) => JSON.parse(s)),
+    checksOf(repo, sha),
+    requiredOf(repo, pr.baseRefName),
     // Not a member answers 404; any failure counts as "not a maintainer" (fail closed).
     run([...gh, "api", `orgs/${owner}/teams/atlas-maintainers/memberships/${login}`, "--jq", ".state"]),
     run(["git", "config", "--get", "user.name"]).then((r) => r.out),
@@ -80,6 +133,8 @@ async function facts(n: number, subject: string | undefined): Promise<Facts> {
     behindBy,
     branchTip: tip,
     runs,
+    checks,
+    required,
     linked: pr.closingIssuesReferences.map((i) => `${i.repository.owner.login}/${i.repository.name}#${i.number}`),
     signoff: name || email ? { name, email } : null,
     login,

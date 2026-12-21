@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { shArgv } from "./sh";
-import { type Facts, conventional, decide, placeholder } from "./pr-merge-decide";
+import { type Check, type Facts, conventional, decide, placeholder } from "./pr-merge-decide";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,12 +19,17 @@ const good: Facts = {
   behindBy: 0,
   branchTip: SHA,
   runs: [{ headSha: SHA, status: "completed", conclusion: "success", createdAt: "2026-11-16T10:00:00Z", url: "https://x/1" }],
+  checks: [],
+  required: [],
   linked: ["codeatlasdev/atlas#501", "codeatlasdev/atlas#504"],
   signoff: { name: "Matheus", email: "matheus@codeatlas.com.br" },
   login: "mvilacad",
   maintainer: true,
 };
 const run = (o: Partial<Facts["runs"][number]>) => ({ ...good.runs[0], ...o });
+const check = (o: Partial<Check>): Check => ({
+  id: 100, name: "Signed-off-by", workflow: "pr.yml", runId: 7, status: "completed", conclusion: "success", url: "https://x/job/100", ...o,
+});
 
 describe("decide: refusals, one reason each, every one names its fix", () => {
   const cases: [string, Partial<Facts>, RegExp][] = [
@@ -68,6 +73,66 @@ describe("decide: CI is the run of this exact head", () => {
   });
   test("runs of other commits are ignored even when newer", () => {
     expect(decide({ ...good, runs: [run({}), run({ headSha: OLD, conclusion: "failure", createdAt: "2027-01-01T00:00:00Z" })] }).decision).toBe("merge");
+  });
+});
+
+// Issue #1024: every check of the exact head counts, not only ci.yml. `mergeable` is deliberately not read: a
+// CONFLICTING pull request is always behind its base, which `behindBy` already refuses with `git merge origin/<base>`.
+describe("decide: every check of the head, not only ci.yml (#1024)", () => {
+  const refused: [string, Partial<Facts>, RegExp][] = [
+    // #1389 was merged while its `Pull request` run (Conventional title, Signed-off-by) was still running.
+    ["a pending pr.yml check", { checks: [check({ status: "in_progress", conclusion: null })] }, /Signed-off-by \(pr\.yml\) is in_progress: wait for it to finish, then rerun .*https:\/\/x\/job\/100/],
+    ["a queued check", { checks: [check({ status: "queued", conclusion: null })] }, /is queued: wait/],
+    ["a failed path-filtered workflow", { checks: [check({ name: "Scenarios A to H", workflow: "crew-e2e.yml", conclusion: "failure" })] }, /Scenarios A to H \(crew-e2e\.yml\) concluded failure: fix it and push \(`gh run view --log-failed 7`; https:\/\/x\/job\/100\)/],
+    ["a timed out check", { checks: [check({ conclusion: "timed_out" })] }, /concluded timed_out/],
+    ["a check that needs approval", { checks: [check({ conclusion: "action_required" })] }, /concluded action_required.*approve/],
+    ["a cancelled check nothing replaced", { checks: [check({ conclusion: "cancelled" })] }, /was cancelled and nothing replaced it: `gh run rerun 7 --failed`, then rerun this/],
+    ["a cancelled check whose rerun is still running", { checks: [check({ id: 100, conclusion: "cancelled" }), check({ id: 101, status: "in_progress", conclusion: null })] }, /is in_progress/],
+    ["a green run superseded by a newer red one", { checks: [check({ id: 100 }), check({ id: 101, conclusion: "failure" })] }, /concluded failure/],
+    ["a failing commit status", { checks: [check({ name: "ci/legacy", workflow: undefined, runId: undefined, conclusion: "failure" })] }, /ci\/legacy concluded failure: fix it and push \(https:\/\/x\/job\/100\)/],
+    ["a required check that never ran", { required: ["Signed-off-by"], checks: [] }, /required check Signed-off-by has not run on aaaaaaaa: wait for it to start, then rerun/],
+    ["a required check that ran only on another workflow's name", { required: ["Conventional title"], checks: [check()] }, /Conventional title has not run on aaaaaaaa/],
+  ];
+  test.each(refused)("refuses: %s", (_name, patch, reason) => {
+    const d = decide({ ...good, ...patch });
+    expect(d.decision).toBe("refuse");
+    expect(d.reasons).toHaveLength(1);
+    expect(d.reasons[0]).toMatch(reason);
+  });
+
+  test.each<[string, Partial<Facts>]>([
+    ["all green", { required: ["Signed-off-by", "Conventional title"], checks: [check(), check({ id: 101, name: "Conventional title" }), check({ id: 102, name: "Scenarios A to H", workflow: "crew-e2e.yml" })] }],
+    // pr.yml has cancel-in-progress: a title edit cancels the running check and starts a new one with the same name.
+    ["cancelled by a newer run that went green", { checks: [check({ id: 100, runId: 7, conclusion: "cancelled" }), check({ id: 101, runId: 8 })] }],
+    ["failed once, the rerun went green", { checks: [check({ id: 100, conclusion: "failure" }), check({ id: 101 })] }],
+    ["skipped", { checks: [check({ conclusion: "skipped" })] }],
+    ["neutral", { checks: [check({ conclusion: "neutral" })] }],
+    ["a required check that was skipped (it ran)", { required: ["Signed-off-by"], checks: [check({ conclusion: "skipped" })] }],
+    ["a required check reported as a commit status", { required: ["ci/legacy"], checks: [check({ name: "ci/legacy", workflow: undefined, runId: undefined })] }],
+  ])("merges: %s", (_name, patch) => {
+    expect(decide({ ...good, ...patch }).decision).toBe("merge");
+  });
+
+  test("the same job name in two workflows is two checks", () => {
+    const d = decide({ ...good, checks: [check({ id: 100, name: "Plan", workflow: "ci2.yml", conclusion: "cancelled" }), check({ id: 101, name: "Plan", workflow: "other.yml" })] });
+    expect(d.reasons).toHaveLength(1);
+    expect(d.reasons[0]).toMatch(/Plan \(ci2\.yml\) was cancelled/);
+  });
+
+  test("a ci.yml job is judged by the ci.yml run (infra reruns, #520), once, not again as a check", () => {
+    const d = decide({
+      ...good,
+      runs: [run({ id: 99, attempt: 1, infra: ["lost"], conclusion: "failure" })],
+      checks: [check({ name: "Rust (Windows, full workspace)", workflow: "ci.yml", conclusion: "failure" }), check({ id: 101, name: "CI", workflow: "ci.yml", conclusion: "failure" })],
+      required: ["CI"],
+    });
+    expect(d.reasons).toHaveLength(1);
+    expect(d.reasons[0]).toMatch(/only by infrastructure/);
+  });
+
+  test("every red check is listed", () => {
+    const d = decide({ ...good, checks: [check({ conclusion: "failure" }), check({ id: 101, name: "Conventional title", status: "queued", conclusion: null })] });
+    expect(d.reasons).toHaveLength(2);
   });
 });
 

@@ -13,13 +13,13 @@
     "name": "Eduardo",
     "via": "Koatla"
   },
-  "id": "t1",
-  "prompt": "PARKME please",
-  "state": "waiting_action",
-  "waiting_for": {
+  "for_end_user": {
     "id": "koatla:u-42",
     "kind": "end_user",
     "name": "Eduardo",
     "via": "Koatla"
-  }
+  },
+  "id": "t1",
+  "prompt": "PARKME please",
+  "state": "waiting_action"
 }

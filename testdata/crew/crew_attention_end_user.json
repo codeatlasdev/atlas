@@ -19,16 +19,16 @@
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Dash",
       "for": "owner",
-      "id": "card:t1",
-      "kind": "card",
-      "since": 1772452800,
-      "task_id": "t1",
-      "waiting_for": {
+      "for_end_user": {
         "id": "koatla:u-42",
         "kind": "end_user",
         "name": "Eduardo",
         "via": "Koatla"
-      }
+      },
+      "id": "card:t1",
+      "kind": "card",
+      "since": 1772452800,
+      "task_id": "t1"
     }
   ]
 }

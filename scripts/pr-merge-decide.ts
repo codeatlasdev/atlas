@@ -15,6 +15,20 @@ export type Run = {
   infra?: Infra[] | null;
 };
 
+/** One check of the head: a check run (with the workflow file that made it) or a commit status. */
+export type Check = {
+  /** The check run id; a later run of the same check has a higher one. A commit status has none. */
+  id?: number;
+  name: string;
+  /** The workflow file (`pr.yml`) of a GitHub Actions check run. */
+  workflow?: string;
+  /** The workflow run that made it, for the rerun command. */
+  runId?: number;
+  status: string; // queued | in_progress | completed (a commit status: pending is in_progress)
+  conclusion: string | null;
+  url: string;
+};
+
 export type Facts = {
   repo: string; // owner/repo
   number: number;
@@ -27,6 +41,8 @@ export type Facts = {
   behindBy: number; // commits of the base the head does not have
   branchTip: string | null; // the tip of the head branch on its repository right now (null: no such branch)
   runs: Run[]; // ci.yml runs found for this head sha
+  checks: Check[]; // every check run and commit status of this head sha, superseded ones included
+  required: string[]; // the contexts the base branch's ruleset requires
   linked: string[]; // closingIssuesReferences as owner/repo#N
   signoff: Signoff | null; // git config user.name / user.email
   login: string; // gh api user
@@ -52,6 +68,53 @@ export const placeholder = (s: Signoff): boolean =>
 export function runFor(runs: Run[], sha: string): Run | null {
   const mine = runs.filter((r) => r.headSha === sha).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return mine[0] ?? null;
+}
+
+const PASSING = new Set(["success", "skipped", "neutral"]);
+
+/**
+ * One reason per check of the head that is not done or not green. Only the newest run of a check counts (same
+ * workflow file and name): pr.yml cancels its running check when the title is edited, and a failed job that was
+ * rerun is judged by the rerun. A required context that no check reported is a refusal too: "no run" is not "green".
+ * ci.yml's jobs are judged by the ci.yml run itself (infrastructure reruns, issue #520), so they are not listed twice.
+ *
+ * `mergeable` is deliberately not read (issue #1024): a CONFLICTING pull request is always behind its base, and
+ * `decide()` refuses `behindBy > 0` with `git merge origin/<base>`.
+ */
+export function checkReasons(checks: Check[], required: string[], short: string): string[] {
+  const newest = new Map<string, Check>();
+  for (const c of checks) {
+    const key = `${c.workflow ?? ""}\0${c.name}`;
+    const seen = newest.get(key);
+    if (!seen || (c.id ?? 0) > (seen.id ?? 0)) newest.set(key, c);
+  }
+  const reasons: string[] = [];
+  for (const c of newest.values()) {
+    if (c.workflow === "ci.yml") continue;
+    const label = c.workflow ? `${c.name} (${c.workflow})` : c.name;
+    if (c.status !== "completed") {
+      reasons.push(`check ${label} is ${c.status}: wait for it to finish, then rerun (${c.url})`);
+    } else if (PASSING.has(c.conclusion ?? "")) {
+      continue;
+    } else if (c.conclusion === "cancelled") {
+      const rerun = c.runId === undefined ? "rerun it" : `\`gh run rerun ${c.runId} --failed\``;
+      reasons.push(`check ${label} was cancelled and nothing replaced it: ${rerun}, then rerun this (${c.url})`);
+    } else if (c.conclusion === "action_required") {
+      reasons.push(`check ${label} concluded action_required: a maintainer approves the run, then rerun this (${c.url})`);
+    } else {
+      const logs = c.runId === undefined ? "" : `\`gh run view --log-failed ${c.runId}\`; `;
+      reasons.push(`check ${label} concluded ${c.conclusion}: fix it and push (${logs}${c.url})`);
+    }
+  }
+  const reported = new Set(checks.map((c) => c.name));
+  for (const name of required) {
+    if (!reported.has(name)) {
+      reasons.push(
+        `required check ${name} has not run on ${short}: wait for it to start, then rerun; if nothing starts, push a commit so the workflow triggers again`,
+      );
+    }
+  }
+  return reasons;
 }
 
 export function decide(f: Facts): Decision {
@@ -97,6 +160,8 @@ export function decide(f: Facts): Decision {
       reasons.push(`CI for head ${short} concluded ${run.conclusion}: fix it and push (\`gh run view --log-failed ${run.url}\`)`);
     }
   }
+
+  reasons.push(...checkReasons(f.checks, f.required, short));
 
   if (!conventional(f.title)) {
     reasons.push(

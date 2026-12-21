@@ -149,9 +149,9 @@ Future<void> _settle(WidgetTester t) async {
 
 void main() {
   const size = Size(393, 852); // iPhone 14 logical pixels
-  // The profile grew by the Containers row: these two tests need the Automations section built, so they get more height (the
+  // The profile grew by the Containers row, and the Short replies choice stacks in the test font (#1391): these two tests need the Automations section built, so they get more height (the
   // goldens keep the iPhone size they were made at).
-  const tall = Size(393, 920);
+  const tall = Size(393, 1100);
 
   testWidgets('profile with 2 automations lists both', (t) async {
     await t.binding.setSurfaceSize(tall);

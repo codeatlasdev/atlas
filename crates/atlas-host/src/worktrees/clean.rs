@@ -344,7 +344,8 @@ mod tests {
         }
         args.extend(["-b", name, &wt_s]);
         r.git(&args);
-        wt.canonicalize().unwrap()
+        // The path git prints: macOS temp dirs are symlinks; on Windows `canonicalize` is a `\\?\` path git never prints.
+        if cfg!(windows) { wt } else { wt.canonicalize().unwrap() }
     }
 
     // Both creators (hostd and the desktop) add through `add`: each way a branch can come is locked from the start.

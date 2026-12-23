@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "b6bc3a9757bf2685dfe71fe971a9ac860046cb8e"
+source_sha: "29f4354977fe98f824694cf31255eda7c8f14d20"
 translation: machine
 ---
 
@@ -1291,7 +1291,7 @@ Uma tarefa concluída cuja revisão cita um pull request aparece em **Precisa de
 - O clique leva o commit head que você viu. O hostd lê o pull request de novo e não faz merge de um head que mudou ("Mudou desde que você olhou, revise de novo"). Um bloqueado não impede os outros, exceto o empilhado sobre ele.
 - O merge passa pelo [GitHub App](#github-app) do servidor, com o método que o repositório permite (squash, depois merge commit, depois rebase) ou pela merge queue dele. Um repositório sem instalação aparece com um link para o merge no GitHub.
 - Cada merge é uma linha `pr_merged` (ou `pr_queued`) da auditoria: quem, o pull request, o método, o commit head e a tarefa.
-- O hostd consulta o GitHub a cada dois minutos, depois de uma entrega `pull_request`, `check_run` ou `pull_request_review`, e quando a lista é lida e tem mais de um minuto.
+- O hostd consulta o GitHub a cada dois minutos, depois de uma entrega `pull_request`, `check_run` ou `pull_request_review`, e quando um cliente lê a lista e as últimas respostas têm mais de um minuto.
 
 **Vigiar este PR** (a chave na revisão de uma tarefa concluída, no desktop e no celular, ou pedindo ao crewmate, que propõe num card) faz um check que falha ou um comentário de revisão naquele pull request iniciar uma tarefa do crewmate, na branch do pull request e na conversa sobre ele. O crewmate envia o que é claramente certo, explica num comentário e pergunta a você o que for ambíguo. É uma automação do GitHub só daquele pull request, listada como **Vigiando o PR #N**, com `max_per_hour: 6` e `max_queued: 2`, os autores padrão e sem bypass. Um check que já tinha falhado quando você ligou conta. Ela é removida quando o pull request é mesclado ou fechado (`pr_watch_ended {pr, reason}` na auditoria).
 

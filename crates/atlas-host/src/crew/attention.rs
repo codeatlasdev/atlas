@@ -134,7 +134,7 @@ impl Attention {
             held_calls(&c, &pending, &mut items);
             tasks_of(hub, &c, now / 1000, &mut items);
         }
-        for (id, ts, body) in hub.crew.merge_ready.entries(hub) {
+        for (id, ts, body) in hub.crew.merge_ready.entries() {
             items.push(Item {
                 id,
                 began_ms: Some(ts * 1000),
@@ -369,5 +369,6 @@ fn failed(c: &Crewmate, t: &Task, ended: u64) -> Item {
 
 /// `CrewAttention`.
 pub(crate) fn read(hub: &Hub) -> Value {
+    hub.crew.merge_ready.kick_if_stale(hub);
     json!({ "entries": hub.crew.attention.list(hub) })
 }

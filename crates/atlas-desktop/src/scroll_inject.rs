@@ -1,6 +1,6 @@
 //! `term_scroll_inject`: the input side of `scripts/scroll-bench.ts`. Builds real scroll `NSEvent`s (phases,
 //! momentum, precise or line deltas) and hands each to the app the way AppKit would: first the window's scroll
-//! monitor, then, when nothing took it, the webview's `scrollWheel:`. Never OS input, never the user's app: agent
+//! monitor (swipes, then the terminal under the pointer), then, when nothing took it, the webview's `scrollWheel:`. Never OS input, never the user's app: agent
 //! instances only.
 
 use crate::term::probe::Samples;
@@ -174,8 +174,7 @@ mod mac {
                 return;
             };
             injected.lock().push(t0.elapsed().as_secs_f64() * 1000.0);
-            let sample = crate::swipe_mac::sample_of(&ev, (e.x, e.y));
-            if !crate::swipe_mac::on_sample(&app, &sample) {
+            if !crate::swipe_mac::dispatch(&app, &ev, (e.x, e.y)) {
                 let view = pw.inner().cast::<AnyObject>();
                 // SAFETY: `inner()` is the live WKWebView*; `scrollWheel:` takes the event, on the main thread.
                 unsafe {

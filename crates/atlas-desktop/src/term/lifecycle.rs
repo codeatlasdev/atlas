@@ -207,6 +207,8 @@ pub async fn term_open(
                 focused: false,
                 bell_until: None,
                 scroll_frac: 0.0,
+                fast_until: None,
+                refresh: super::render_loop::FRAME_INTERVAL,
                 scale,
                 rebuild_failures: 0,
                 preedit: String::new(),
@@ -217,6 +219,7 @@ pub async fn term_open(
             view: std::sync::atomic::AtomicUsize::new(0),
             writer: writer_tx,
             wheel: Mutex::default(),
+            ended: Default::default(),
             last_wheel: Mutex::new(None),
         }
     });
@@ -303,6 +306,7 @@ fn spawn_render(
             let (resize_app, font_app, first_app, rebuild_app) =
                 (a.clone(), a.clone(), a.clone(), a);
             let acquire_app = a_for_acquire;
+            let (scrolled_app, scrolled_tab) = (first_app.clone(), tab.clone());
             let (font_tab, incident_tab, rebuild_tab, acquire_tab) =
                 (tab.clone(), tab.clone(), tab.clone(), tab);
             let (first_sh, rebuild_sh, acquire_sh) = (sh.clone(), sh.clone(), sh.clone());
@@ -319,6 +323,12 @@ fn spawn_render(
                     }),
                     on_font: Box::new(move |spec, res| {
                         emit_font_event(&font_app, &font_tab, spec, res)
+                    }),
+                    on_scrolled: Box::new(move |back| {
+                        let _ = scrolled_app.emit(
+                            "term://scrolled",
+                            json!({"tab": scrolled_tab, "back": back}),
+                        );
                     }),
                     on_first_frame: Box::new(move || {
                         let view = first_sh.view();
@@ -587,6 +597,7 @@ pub(super) fn spawn_reader(
         // the write half here, which hostd reads as a hang-up.
         let mut raw = raw;
         let mut buf = vec![0u8; 64 * 1024];
+        sh.ended.store(false, std::sync::atomic::Ordering::Relaxed);
         loop {
             let read = raw.reader.read(&mut buf);
             let n = match sh.vt.sync_deadline() {
@@ -604,6 +615,7 @@ pub(super) fn spawn_reader(
             sh.vt.feed(&buf[..n]);
             sh.redraw();
         }
+        sh.ended.store(true, std::sync::atomic::Ordering::Relaxed);
     })
 }
 

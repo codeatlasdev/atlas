@@ -17,8 +17,8 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventPhase, NSHapticFeedbackManager, NSHapticFeedbackPattern,
-    NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer, NSWindow,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventPhase, NSHapticFeedbackManager,
+    NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer, NSWindow,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -241,7 +241,7 @@ fn point_in_main(app: &AppHandle, ev: &NSEvent, mtm: MainThreadMarker) -> Option
 /// The one place an `NSEvent` becomes a [`Sample`]. `scrollingDeltaX` is already direction-corrected by AppKit
 /// (natural scrolling: fingers left = negative), which is what the engine's convention is. The replay cannot
 /// cover this function (it starts from samples); everything after it is the same code in both paths.
-pub(crate) fn sample_of(ev: &NSEvent, p: (f64, f64)) -> Sample {
+fn sample_of(ev: &NSEvent, p: (f64, f64)) -> Sample {
     Sample {
         // `NSEvent.timestamp` is the event's own hardware time (s since boot): jitter-free pacing.
         t: ev.timestamp() * 1000.0,
@@ -289,7 +289,55 @@ fn on_event(app: &AppHandle, ev: &NSEvent) -> bool {
     let Some(p) = point_in_main(app, ev, mtm) else {
         return false;
     };
-    on_sample(app, &sample_of(ev, p))
+    dispatch(app, ev, p)
+}
+
+/// One scroll event of the main window at content point `p`: the swipe engine first, then the terminal under the
+/// pointer. `true`: taken, the page must not see it. `scroll_inject` goes through here too.
+pub(crate) fn dispatch(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
+    on_sample(app, &sample_of(ev, p)) || scroll_terminal(app, ev, p)
+}
+
+/// A vertical scroll over a terminal goes to it straight from AppKit (`term::native_scroll`), not through WebKit.
+fn scroll_terminal(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
+    let dy = ev.scrollingDeltaY();
+    let phase = ev.phase();
+    let ends = phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled);
+    // A lift or the end of the momentum carries no delta and still has to let the offset snap.
+    if dy == 0.0 && !ends && !ev.momentumPhase().contains(NSEventPhase::Ended) {
+        return false;
+    }
+    let Some(win) = app.get_window("main").and_then(|w| w.ns_window().ok()) else {
+        return false;
+    };
+    // SAFETY: Tauri's live main NSWindow, on the main thread.
+    let Some(content) = unsafe { &*(win as *const NSWindow) }.contentView() else {
+        return false;
+    };
+    let Some((tab, at)) = crate::natives::terminal_at(&content, p.0, p.1) else {
+        return false;
+    };
+    // SAFETY: Tauri's live main NSWindow, on the main thread.
+    let fps = unsafe { &*(win as *const NSWindow) }
+        .screen()
+        .map_or(60, |s| s.maximumFramesPerSecond())
+        .clamp(60, 240);
+
+    let mods = ev.modifierFlags();
+    crate::term::native_scroll(
+        &tab,
+        &crate::term::NativeScroll {
+            dy,
+            precise: ev.hasPreciseScrollingDeltas(),
+            touching: phase
+                .intersects(NSEventPhase::Began | NSEventPhase::Changed | NSEventPhase::Stationary),
+            at,
+            shift: mods.contains(NSEventModifierFlags::Shift),
+            alt: mods.contains(NSEventModifierFlags::Option),
+            ctrl: mods.contains(NSEventModifierFlags::Control),
+            refresh: std::time::Duration::from_secs_f64(1.0 / fps as f64),
+        },
+    )
 }
 
 /// Remember a decision for the replay report.

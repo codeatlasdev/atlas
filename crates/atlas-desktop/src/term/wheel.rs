@@ -87,14 +87,70 @@ impl Shared {
 /// scroll of the scrollback, or both nothing and a smaller offset.
 #[tauri::command]
 pub fn term_wheel(tab: String, e: WheelArgs) -> Result<(), String> {
-    let sh = with_term(&tab)?;
+    apply(with_term(&tab)?, &e, false);
+    Ok(())
+}
+
+/// One wheel event, from the page or from AppKit. `touching`: fingers still on the trackpad, so nothing snaps yet.
+fn apply(sh: Arc<Shared>, e: &WheelArgs, touching: bool) {
     let stamp = Instant::now();
     sh.last_wheel.lock().replace(stamp);
     super::probe::wheel();
-    if sh.wheel_event(&e) {
+    sh.state.lock().fast_until = Some(stamp + SETTLE);
+    if sh.wheel_event(e) && !touching {
         schedule_settle(sh, stamp);
     }
-    Ok(())
+}
+
+/// One scroll event as AppKit delivers it, over the terminal view of `tab`.
+#[cfg(target_os = "macos")]
+pub struct NativeScroll {
+    /// `scrollingDeltaY`: points (precise) or lines.
+    pub dy: f64,
+    pub precise: bool,
+    /// Fingers on the trackpad (the gesture phase began or changed): no snap until they lift.
+    pub touching: bool,
+    /// The pointer from the view's top left corner, points.
+    pub at: (f64, f64),
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+    /// The refresh interval of the window's display.
+    pub refresh: std::time::Duration,
+}
+
+/// Scroll the terminal of `tab` with a native event: no trip through WebKit and IPC, every event with its own delta.
+/// `false`: no such terminal (the event stays the page's).
+#[cfg(target_os = "macos")]
+pub fn native_scroll(tab: &str, s: &NativeScroll) -> bool {
+    let Ok(sh) = with_term(tab) else {
+        return false;
+    };
+    let (cell, scale, cols, rows) = {
+        let mut st = sh.state.lock();
+        st.refresh = s.refresh;
+        let (cols, rows) = sh.vt.size();
+        (st.cell, st.scale, cols, rows)
+    };
+    let (cell_w, cell_h) = (f64::from(cell[0]).max(1.0), f64::from(cell[1]).max(1.0));
+    let d = atlas_term::wheel::mac_delta(s.dy, s.precise);
+    let index =
+        |at: f64, cell: f64, n: u16| ((at * scale / cell).max(0.0) as u16).min(n.saturating_sub(1));
+    apply(
+        sh.clone(),
+        &WheelArgs {
+            rows: if d.precise { d.px / cell_h } else { d.px },
+            precise: d.precise,
+            col: index(s.at.0, cell_w, cols),
+            row: index(s.at.1, cell_h, rows),
+            shift: s.shift,
+            alt: s.alt,
+            ctrl: s.ctrl,
+            readonly: sh.ended.load(std::sync::atomic::Ordering::Relaxed),
+        },
+        s.touching,
+    );
+    true
 }
 
 /// After `SETTLE` of silence, snap. Every event re-arms by replacing the stamp: only the task whose stamp is

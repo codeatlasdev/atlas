@@ -119,6 +119,23 @@ fn frame_in_window(view: &NSView, content: &NSView) -> Option<Rect> {
     Some(Rect::new(f.origin.x, y, f.size.width, f.size.height))
 }
 
+/// The terminal view under the window point `(x, y)` (top-left origin) that no page overlay covers: its tab, and the
+/// point from its own top left corner.
+pub(super) fn terminal_at(content: &NSView, x: f64, y: f64) -> Option<(String, (f64, f64))> {
+    with_registry(|r| {
+        if r.overlays().iter().any(|o| o.contains(x, y)) {
+            return None;
+        }
+        r.of_kind("terminal").find_map(|(tab, v)| {
+            // SAFETY: registered views are live until `unregister`, which precedes their destruction.
+            let view = unsafe { &*(v.ptr as *const NSView) };
+            let f = frame_in_window(view, content)?;
+            f.contains(x, y)
+                .then(|| (tab.to_string(), (x - f.x, y - f.y)))
+        })
+    })
+}
+
 /// One local monitor of the main window: the router's decision, carried out.
 ///
 /// A native view owns the event: the matching responder method of that view gets it (a press also makes it first

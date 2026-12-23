@@ -1394,6 +1394,11 @@ async fn the_webhook_and_the_poll_start_one_task_per_run_id_between_them() {
     )
     .await;
     stage_pr_of_the_deployed_commit(&rig.api);
+    // No run yet: the baseline is recorded by a read that answers, not by one that fails.
+    rig.api.stage(
+        "actions/runs?status=completed&per_page=30",
+        json!({"workflow_runs": []}),
+    );
     let seen = rig.dir.join("crew").join(&id).join("gh0_seen.jsonl");
     until("the baseline", async || {
         std::fs::read_to_string(&seen)

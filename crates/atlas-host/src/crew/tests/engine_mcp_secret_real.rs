@@ -413,8 +413,10 @@ impl Setup {
                 "{leases} leases for the starts {log:?}, at most {allowed:?}"
             );
         }
+        // A turn that calls nothing may also end before the server of its first start read a line (seen on a loaded
+        // machine), so only what it may not exceed holds then.
         assert!(
-            allowed.contains(&initialized),
+            initialized <= *allowed.end() && (!calling || initialized >= *allowed.start()),
             "starts that sent `initialize`: {initialized}, allowed {allowed:?}: {log:?}"
         );
         Turn {

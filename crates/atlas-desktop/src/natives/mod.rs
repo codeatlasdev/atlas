@@ -63,14 +63,15 @@ pub fn register(_kind: &str, _tab: &str, _view: usize, _interactive: bool) {}
 #[cfg(target_os = "linux")]
 pub fn unregister(_kind: &str, _tab: &str) {}
 
-/// The terminal view under a window point of the main window's content view, unless the page paints over it there.
+/// The terminal that takes a scroll event at a point of the main window's content view (`router::scroll_owner`).
 #[cfg(target_os = "macos")]
 pub fn terminal_at(
     content: &objc2_app_kit::NSView,
-    x: f64,
-    y: f64,
+    point: (f64, f64),
+    dy: f64,
+    ends: bool,
 ) -> Option<(String, (f64, f64))> {
-    mac::terminal_at(content, x, y)
+    mac::terminal_at(content, point, dy, ends)
 }
 
 /// Put a native view that just joined the window directly below the page. Main thread.

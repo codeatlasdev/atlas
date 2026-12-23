@@ -1296,3 +1296,27 @@ fn an_empty_preedit_or_a_cursor_out_of_view_draws_nothing() {
             .any(|g| g.ch == 'n' && g.fg == [235, 235, 235, 255])
     );
 }
+
+/// The first line of the viewport, scrolled back or not.
+fn top_line(vt: &Vt) -> String {
+    let mut f = Frame::default();
+    vt.snapshot(&pal(), &mut f);
+    let mut cells: Vec<_> = f.glyphs.iter().filter(|g| g.row == 0).collect();
+    cells.sort_by_key(|g| g.col);
+    cells.iter().map(|g| g.ch).collect()
+}
+
+// A pane resize (a split, the find bar, the window) while reading the history must not move the reader.
+#[test]
+fn a_resize_keeps_the_lines_being_read_in_view() {
+    let vt = Vt::new(40, 10, |_| {});
+    for i in 0..200 {
+        vt.feed(format!("line{i:03}\r\n").as_bytes());
+    }
+    vt.scroll(50);
+    let top = top_line(&vt);
+    for (cols, rows) in [(40, 6), (40, 14), (20, 14), (60, 10)] {
+        vt.resize(cols, rows);
+        assert_eq!(top_line(&vt), top, "after {cols}x{rows}");
+    }
+}

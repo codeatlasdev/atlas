@@ -220,6 +220,7 @@ pub async fn term_open(
             writer: writer_tx,
             wheel: Mutex::default(),
             ended: Default::default(),
+            selecting: Default::default(),
             last_wheel: Mutex::new(None),
         }
     });
@@ -324,10 +325,10 @@ fn spawn_render(
                     on_font: Box::new(move |spec, res| {
                         emit_font_event(&font_app, &font_tab, spec, res)
                     }),
-                    on_scrolled: Box::new(move |back| {
+                    on_scrolled: Box::new(move |offset, max| {
                         let _ = scrolled_app.emit(
                             "term://scrolled",
-                            json!({"tab": scrolled_tab, "back": back}),
+                            json!({"tab": scrolled_tab, "offset": offset, "max": max}),
                         );
                     }),
                     on_first_frame: Box::new(move || {

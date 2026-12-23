@@ -1,7 +1,7 @@
 ---
 title: "Terminal GPU"
 source: terminal.md
-source_sha: "5e01cbb470d70a36dfe177f68fee931ede2f43af"
+source_sha: "d06aeb59316414b26eab87a91ae72339a34adffa"
 translation: machine
 ---
 
@@ -143,7 +143,7 @@ No macOS, a rolagem sobre um terminal vai direto do AppKit para ele (`swipe_mac.
 
 `bun scripts/scroll-bench.ts` (macOS, instância de agente) injeta sequências reais de `NSEvent` (trackpad com fases e inércia, roda lenta e rápida) sobre 100 mil linhas de histórico, saída contínua, um programa com relatórios de mouse e a tela alternativa, e registra o que foi exibido. Ele sai com 1 acima do orçamento de `scripts/scroll-bench-judge.ts` (por atualização `T`: latência p95 ≤ 2T + 8 ms, intervalo entre quadros p95 ≤ 1,35T, ≤ 5% de quadros perdidos).
 
-A barra de rolagem mostra a posição quando você está no histórico, mas não pode ser arrastada, e relatórios de roda horizontal não são enviados aos programas.
+Enquanto você está no histórico, uma faixa sobre a barra de rolagem aceita arraste, cliques e, com o foco do teclado, ↑ ↓ PageUp PageDown Home End, e é anunciada como barra de rolagem. Rolar com o botão pressionado numa seleção a estende, e compor com um método de entrada volta ao cursor. Relatórios de roda horizontal não são enviados aos programas (um deslize horizontal sobre um terminal troca de espaço).
 
 ## Identidade do terminal
 

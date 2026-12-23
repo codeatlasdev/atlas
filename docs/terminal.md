@@ -141,7 +141,7 @@ On macOS a scroll over a terminal goes to it straight from AppKit (`swipe_mac.rs
 
 `bun scripts/scroll-bench.ts` (macOS, agent instance) injects real `NSEvent` sequences (trackpad with phases and momentum, slow and fast wheel) over 100k lines of scrollback, continuous output, a mouse-reporting program and the alternate screen, and records what was presented. It exits 1 over the budget in `scripts/scroll-bench-judge.ts` (per refresh `T`: latency p95 ≤ 2T + 8 ms, frame interval p95 ≤ 1.35T, ≤ 5% dropped frames).
 
-The scrollbar shows the position while you are up in the history but cannot be dragged, and horizontal wheel reports are not sent to programs.
+While you are up in the history a strip over the scrollbar takes drags, clicks and, with keyboard focus, ↑ ↓ PageUp PageDown Home End, and is announced as a scrollbar. Scrolling with the button down on a selection extends it, and composing with an input method goes back to the cursor. Horizontal wheel reports are not sent to programs (a horizontal swipe over a terminal pages the spaces).
 
 ## Terminal identity
 

@@ -79,6 +79,8 @@ pub(super) struct Shared {
     pub(super) last_wheel: Mutex<Option<Instant>>,
     /// The output stream is over (the program exited, or its host is gone): the wheel is the terminal's.
     pub(super) ended: std::sync::atomic::AtomicBool,
+    /// The button is down on a selection (`term_select_start` until `term_select_end`): a scroll extends it.
+    pub(super) selecting: std::sync::atomic::AtomicBool,
 }
 
 /// hostd drops a request line over 1 MiB; base64 grows a chunk by 4/3.
@@ -115,6 +117,18 @@ impl Shared {
     pub(super) fn update(&self, f: impl FnOnce(&mut State)) {
         f(&mut self.state.lock());
         self.wake.notify_one();
+    }
+
+    /// The input method's preedit. Composing is typing: the view goes to the cursor it is drawn at.
+    pub(super) fn set_preedit(&self, text: String) {
+        if !text.is_empty() {
+            self.wheel_reset();
+            self.vt.scroll_to_bottom();
+        }
+        self.update(|s| {
+            s.preedit = text;
+            s.dirty = true;
+        });
     }
 
     /// Queue bytes for the pty.
@@ -251,6 +265,7 @@ impl Shared {
             wheel: Mutex::default(),
             last_wheel: Mutex::new(None),
             ended: Default::default(),
+            selecting: Default::default(),
         }
     }
 }

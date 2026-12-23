@@ -87,6 +87,7 @@
   "cmd_desktop_not_installer": "{path} não é um instalador do Atlas (esperado um arquivo -setup.exe)",
   "cmd_desktop_not_your_dir": "{path} não é uma pasta sua, então o Atlas não encerra o que ela indica.",
   "cmd_desktop_pkg_missing_binary": "O pacote foi instalado, mas /usr/bin/atlas-desktop não existe. Rode `atlas desktop --appimage` para instalar o AppImage em vez do pacote.",
+  "cmd_desktop_quit_timeout": "A instância de agente {name} não encerrou em {secs} s e continua em execução. {error}",
   "cmd_desktop_rect_format": "Informe quatro números: x,y,largura,altura (por exemplo, 0,0,400,300)",
   "cmd_desktop_restored": "{path} restaurado de uma atualização interrompida",
   "cmd_desktop_run_failed": "Não foi possível executar {command}",

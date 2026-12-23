@@ -8,6 +8,7 @@
 	import Terminal from "#lib/components/Terminal.svelte";
 	import { gpu } from "#lib/stores/gpu.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { restartTab } from "#lib/stores/agentRestart.ts";
 	import { useNativeTerminal } from "#lib/components/terminal/openFailure.ts";
 	import { openPreview } from "#lib/stores/browser.svelte.ts";
 	import PaneNotice from "./PaneNotice.svelte";
@@ -39,7 +40,7 @@
 	};
 
 	async function restart() {
-		const error = await agents.restart(t.id);
+		const error = await restartTab(t.id);
 		if (error) toast.error(m.workbench_agent_restart_not_moved({ error }));
 	}
 </script>

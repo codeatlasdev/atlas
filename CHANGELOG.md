@@ -9,6 +9,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 ### Added
 
 - **Desktop: the editor, Source control and settings screens say what they mean.** A clean tree reads **No changes** and **Push** waits until git has answered; a conflicted file's mark and long paths cut at the start draw cleanly; the Panel's **Run now** stays on screen in a narrow window and its empty title is no longer half English in pt-BR; number fields in Settings end where the other controls do. <!-- areas: desktop -->
+- **`atlas desktop --agent --restart --name <n>`** quits the app of an agent instance the way a user does and starts it again with the same home, hostd and environment (debug builds, for agents working on Atlas). <!-- areas: cli, desktop -->
 - **Desktop: the Agents screen lists every open agent.** Its header counted idle ones while the screen said there was no activity; a Dashboard card shows where the agent works on a line of its own. <!-- areas: desktop -->
 - In a narrow Atlas Desktop window the project header no longer draws over itself: the branch, the back and forward arrows and "Save as atlas.yaml" (still in the project menu) give way. <!-- areas: desktop -->
 - **`atlas update` leaves no stale agent integration behind.** Skills and the omp rule Atlas shipped earlier and no longer ships are removed (one you edited is kept and reported; `atlas skills status`, `atlas setup` and `atlas doctor` list them), OpenCode is refreshed with the other agents, an omp session moves to the new `atlas mcp` on its next call (Claude Code and Codex results ask for `/mcp reconnect atlas`), and `atlas setup` takes `--dry-run` and `--json`. <!-- areas: cli, mcp -->
@@ -74,7 +75,15 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- **Atlas no longer holds `index.lock` against your own git.** The status it polls rewrote the repository's index on the side, so a `git add` or commit at the same moment could fail. <!-- areas: desktop, runtime -->
+- Desktop on Linux: Settings > Workspaces no longer breaks with a linked worktree, and its Scan button is off when there is nothing to scan. <!-- areas: desktop, linux -->
+- **Atlas Crew: the UI gate no longer misses a page that jumps in WebKit.** The layout shift caused by the last image to load was read before the browser had noted it, so now and then a page that jumps passed the `cls` check. The gate now waits for the next two frames before it reads. <!-- areas: crew -->
 - **Desktop: an agent that moved to another worktree stays there after Restart.** omp went back to the folder the session started in while the tab said otherwise; the Panel of a linked worktree also showed the main checkout's path and services. <!-- areas: desktop -->
+- **Desktop: Restart continues where the agent went by itself.** After `/move`, Restart could drag the session back to the folder of the tab; only a tab you took along with **Move tab there** takes its session with it. <!-- areas: desktop -->
+- **Desktop: Restart on a Codex tab you moved no longer asks which folder to use** (it defaulted to the old one). <!-- areas: desktop -->
+- **Desktop: opening Atlas again keeps an omp agent's finished mark.** The terminal title turned it into an idle one. <!-- areas: desktop -->
+- **Desktop: a terminal no longer flashes grey when you come back to it** after it rang the bell while hidden. <!-- areas: desktop -->
+- **Desktop: a resumed Codex tab no longer stays marked as working** after it finished loading. <!-- areas: desktop -->
 - A Desktop build run from a checkout refuses to start on your own `~/.atlas` unless it is told to (`bun run desktop:dev` does); agents use `bun run desktop:agent`. <!-- areas: contributors -->
 - **Desktop: closing tabs after a split no longer crashes the workbench.** On macOS, **Close all** could replace the panes with an error screen. The command list also no longer creates an empty pane for a worktree you have not opened yet, which raised an unexpected error. <!-- areas: desktop -->
 - **Desktop: page names in Settings and in a crew server's settings follow the language.** After a change of language they stayed in the previous one until Atlas was reopened. <!-- areas: desktop, crew -->

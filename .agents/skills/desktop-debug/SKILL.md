@@ -21,6 +21,7 @@ bun run desktop:agent                    # builds the debug app (macOS: `bun run
 export ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock     # every `atlas desktop debug …` below talks to THIS instance
 bun run desktop:agent -- --name pdf --scratch   # own name; --scratch seeds HOME with his desktop settings (never projects/tokens)
 bun run desktop:agent -- --stop --name a1       # stop one; --stop alone stops every agent instance
+bun run desktop:agent -- --restart --name a1    # quit its app as the user would and open it again (same HOME, hostd, env)
 atlas desktop --agent --gc                      # delete WebKit stores left by instances that no longer exist
 ```
 

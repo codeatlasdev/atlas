@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "ce2805ee075b1e8c1a466e0fa163532b6d78b9ec"
+source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
 translation: machine
 ---
 
@@ -438,9 +438,10 @@ No Linux, uma distro que tem um pacote de versão (Arch, Debian, Ubuntu, Fedora,
 ```text
 atlas desktop --agent [--name NAME] [--scratch]   # inicia uma instância isolada, imprime o ATLAS_DEBUG_SOCK dela
 atlas desktop --agent --stop [--name NAME]        # para uma instância, ou todas
+atlas desktop --agent --restart --name NAME       # encerra o app dela e o inicia de novo
 ```
 
-Só em builds de debug (dentro do repositório atlas ou a partir de `target/debug/atlas`). A instância tem `HOME`, diretório do hostd e socket de debug próprios em `/tmp/atlas-agent-<name>/`, sem ícone no Dock nem na bandeja, nunca toma o foco e vive em um display virtual privado, então nunca aparece no seu desktop. `--scratch` povoa o `HOME` dela só com as suas configurações de `~/.atlas/desktop`. `bun run desktop:agent` o encapsula e gera o bundle quando ele não existe. Detalhes: [App Desktop](desktop.md#instâncias-de-agente-bun-run-desktopagent), seção sobre instâncias de agente.
+Só em builds de debug (dentro do repositório atlas ou a partir de `target/debug/atlas`). A instância tem `HOME`, diretório do hostd e socket de debug próprios em `/tmp/atlas-agent-<name>/`, sem ícone no Dock nem na bandeja, nunca toma o foco e vive em um display virtual privado, então nunca aparece no seu desktop. `--restart` encerra o app como o Sair do usuário e o inicia de novo com o mesmo `HOME`, hostd e ambiente, então os terminais continuam rodando e a nova execução restaura o workspace; imprime a mesma linha de pronto. Use-o em vez de encerrar à mão, o que deixa o diretório da instância para ser recolhido. `--scratch` povoa o `HOME` dela só com as suas configurações de `~/.atlas/desktop`. `bun run desktop:agent` o encapsula e gera o bundle quando ele não existe. Detalhes: [App Desktop](desktop.md#instâncias-de-agente-bun-run-desktopagent), seção sobre instâncias de agente.
 
 ### `atlas desktop debug`
 

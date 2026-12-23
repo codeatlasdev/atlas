@@ -555,9 +555,33 @@ const DETECTOR_FIXTURES: [(&str, &str); 7] = [
     ("focus-after-tap", "focus-after-tap"),
 ];
 
-/// How long the server holds a `.svg` back: the image that arrives after the page laid out (the
-/// classic layout-shift cause) in `cls.*.html`.
-const SLOW_IMAGE: Duration = Duration::from_millis(300);
+/// The page loads that have shown a frame. The server holds a `.svg` back until its own load is in here: the image that
+/// arrives after the page was painted is the classic layout-shift cause (`cls.*.html`), and a fixed delay lost to a
+/// browser that needed longer than that for its first frame.
+#[derive(Default)]
+struct Painted {
+    loads: std::sync::Mutex<std::collections::HashSet<String>>,
+    changed: std::sync::Condvar,
+}
+
+impl Painted {
+    fn mark(&self, load: &str) {
+        self.loads.lock().unwrap().insert(load.to_string());
+        self.changed.notify_all();
+    }
+
+    fn wait(&self, load: &str) {
+        let loads = self.loads.lock().unwrap();
+        drop(
+            self.changed
+                .wait_timeout_while(loads, atlas_core::scaling::HANG, |l| !l.contains(load))
+                .unwrap(),
+        );
+    }
+}
+
+/// Added to every page served: two frames in, the first one is on screen.
+const TELL_PAINTED: &str = "<script>requestAnimationFrame(()=>requestAnimationFrame(()=>fetch(\"/painted?LOAD\")))</script>";
 
 /// Serve `FIXTURES` on a free port: `GET /<file>` is `<FIXTURES>/<file>` (a real navigation, so
 /// the layout-shift observer registered before it sees the load). `.svg` files are slow.
@@ -565,37 +589,47 @@ fn serve_fixtures() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        for s in listener.incoming().flatten() {
+        let painted = std::sync::Arc::new(Painted::default());
+        for (n, s) in listener.incoming().flatten().enumerate() {
+            let painted = painted.clone();
             // One thread per connection: a held-back image must not hold the page back too.
-            std::thread::spawn(move || serve_one(s));
+            std::thread::spawn(move || serve_one(s, &n.to_string(), &painted));
         }
     });
     port
 }
 
-fn serve_one(mut s: std::net::TcpStream) {
+/// Answer one request. `load` names the page load a page served here starts; its image and its "painted" carry it back.
+fn serve_one(mut s: std::net::TcpStream, load: &str, painted: &Painted) {
     use std::io::{Read, Write};
     let mut buf = [0u8; 2048];
     let n = s.read(&mut buf).unwrap_or(0);
     let req = String::from_utf8_lossy(&buf[..n]);
-    let name = req
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
+    let target = req.split_whitespace().nth(1).unwrap_or("/");
+    let (name, of_load) = target
         .trim_start_matches('/')
-        .to_string();
+        .split_once('?')
+        .unwrap_or((target.trim_start_matches('/'), ""));
+    if name == "painted" {
+        painted.mark(of_load);
+        let _ = write!(s, "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        return;
+    }
     // Fixtures are flat files: nothing with a path in it is served.
     let body = if name.contains('/') || name.contains("..") {
         None
     } else {
-        std::fs::read_to_string(Path::new(FIXTURES).join(&name)).ok()
+        std::fs::read_to_string(Path::new(FIXTURES).join(name)).ok()
     };
     let _ = match body {
         Some(b) => {
             let svg = name.ends_with(".svg");
-            if svg {
-                std::thread::sleep(SLOW_IMAGE);
-            }
+            let b = if svg {
+                painted.wait(of_load);
+                b
+            } else {
+                b.replace(".svg\"", &format!(".svg?{load}\"")) + &TELL_PAINTED.replace("LOAD", load)
+            };
             write!(
                 s,
                 "HTTP/1.1 200 OK\r\nContent-Type: {}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
@@ -623,6 +657,61 @@ pub(crate) fn real_runner(tmp: &Path, who: &str) -> Result<PathBuf, String> {
     )
     .map_err(|e| format!("{who}: {e}"))?;
     Ok(dir)
+}
+
+/// WebKit has no `layout-shift` entries: the observer notes a shift in the frame after it. Read right after `load`, the
+/// shift that the last image caused was missing in about one load in four, and a page that jumps passed: hence twenty.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shift_that_ends_the_load_is_read_in_webkit() {
+    const T: &str = "a_shift_that_ends_the_load_is_read_in_webkit";
+    const READ: &str = r#"
+        import { webkit } from "playwright";
+        import { detect, observeShifts } from "./detectors.mjs";
+        const browser = await webkit.launch();
+        let jumped = 0;
+        for (let i = 0; i < 20; i++) {
+            const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+            await page.addInitScript(observeShifts);
+            await page.goto(process.env.PAGE, { waitUntil: "load" });
+            if ((await detect(page, { only: ["cls"] })).length) jumped++;
+            await page.close();
+        }
+        console.log(jumped);
+        await browser.close();
+    "#;
+    let _g = TEST_LOCK.lock().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = match real_runner(tmp.path(), T) {
+        Ok(d) => capture_dir(&d),
+        Err(why) => return skip(T, why),
+    };
+    if !has_pinned(&dir, "webkit") {
+        return skip(T, format!("no webkit: {}", install_hint()));
+    }
+    std::fs::write(dir.join("read.mjs"), READ).unwrap();
+    let port = serve_fixtures();
+    for (file, jumps) in [("cls.fail.html", "20"), ("cls.fixed.html", "0")] {
+        let out = tokio::process::Command::new("node")
+            .arg("read.mjs")
+            .current_dir(&dir)
+            .env("PLAYWRIGHT_BROWSERS_PATH", dir.join("browsers"))
+            .env("PAGE", format!("http://127.0.0.1:{port}/{file}"))
+            .kill_on_drop(true)
+            .output()
+            .await
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{file}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            said.trim(),
+            jumps,
+            "{file}: loads out of 20 with a shift found"
+        );
+    }
 }
 
 /// Capture `file` with the detectors in `engines` at `width` and return each engine's findings.

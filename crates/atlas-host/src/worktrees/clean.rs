@@ -58,10 +58,18 @@ pub async fn keep_reason(
     if pushed.is_some_and(|t| t.len() != 40 || !t.bytes().all(|b| b.is_ascii_hexdigit())) {
         return Err("the PR head is not a commit sha".into());
     }
-    if !ok(run, &["status", "--porcelain", "--untracked-files=all"])
-        .await?
-        .trim()
-        .is_empty()
+    if !ok(
+        run,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+        ],
+    )
+    .await?
+    .trim()
+    .is_empty()
     {
         return Ok(Some("dirty"));
     }

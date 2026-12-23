@@ -31,6 +31,17 @@ export function matches(p: Row, w: Wt | undefined, filter: string, showArchived:
 	return !q || [p.name, p.branch ?? "", w?.name ?? "", p.root].some((x) => x.toLowerCase().includes(q));
 }
 
+/** The parent folder's name, for a project another one shares its name with; else null. */
+export function twinHint(p: Row, projects: Row[]): string | null {
+	if (!projects.some((o) => o.id !== p.id && !o.parent && o.name === p.name)) return null;
+	return p.root.split(/[\\/]/).at(-2) || null;
+}
+
+/** A branch that only repeats the row's name (`user/fix-login` on `fix-login`) says nothing. */
+export function branchHint(branch: string | null | undefined, label: string): string | null {
+	return branch && branch !== label && !branch.endsWith(`/${label}`) ? branch : null;
+}
+
 /** A project nobody touched for this long moves to the "Not used lately" group. */
 export const UNUSED_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 

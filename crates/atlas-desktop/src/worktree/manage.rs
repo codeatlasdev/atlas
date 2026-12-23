@@ -1,6 +1,7 @@
 //! Managing existing worktrees: remove (with the archive hook), the base-ref list,
 //! importing worktrees made outside Atlas, and the cleanup-list stats.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -203,6 +204,32 @@ pub async fn git_refs(hub: State<'_, Arc<HostHub>>, id: String) -> Result<Vec<St
         .collect())
 }
 
+/// The linked worktrees of a `git worktree list --porcelain` answer that are checkouts, as `(folder, branch)`. A
+/// checkout has `.git` (asked through `exists`); a listed folder that is gone does not. No `atlas.yaml` is asked for.
+async fn checkouts<F: Future<Output = bool>>(
+    porcelain: &str,
+    exists: impl Fn(String) -> F,
+) -> Vec<(String, Option<String>)> {
+    let mut found = Vec::new();
+    // The first block is the main checkout itself.
+    for block in porcelain.split("\n\n").skip(1) {
+        let mut path = None;
+        let mut branch = None;
+        for l in block.lines() {
+            if let Some(p) = l.strip_prefix("worktree ") {
+                path = Some(p.to_string());
+            } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
+                branch = Some(b.to_string());
+            }
+        }
+        let Some(path) = path else { continue };
+        if exists(format!("{path}/.git")).await {
+            found.push((path, branch));
+        }
+    }
+    found
+}
+
 /// Register worktrees of `repo_id` created outside Atlas (`git worktree add`).
 #[tauri::command]
 pub async fn worktrees_import(
@@ -231,26 +258,18 @@ pub async fn worktrees_import(
     }
     // Probe the disk (async) first; the registry is touched once, under its lock, so offsets and dedup see the
     // entries other commands added meanwhile.
-    let mut found: Vec<(String, String, Option<String>)> = Vec::new();
-    // The first block is the main checkout itself.
-    for block in out.split("\n\n").skip(1) {
-        let mut path = None;
-        let mut branch = None;
-        for l in block.lines() {
-            if let Some(p) = l.strip_prefix("worktree ") {
-                path = Some(PathBuf::from(p));
-            } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
-                branch = Some(b.to_string());
-            }
-        }
-        let Some(p) = path else { continue };
-        let p_s = p.to_string_lossy().into_owned();
-        let id = registry::id_for_host(repo.host.as_deref(), &p);
-        // A checkout has `.git`; a listed folder that is gone (prunable) does not.
-        if hub.exists(repo.host(), &format!("{p_s}/.git")).await {
-            found.push((id, p_s, branch));
-        }
-    }
+    let host = repo.host().to_string();
+    let found: Vec<_> = checkouts(&out, |dot_git| {
+        let (hub, host) = (hub.inner().clone(), host.clone());
+        async move { hub.exists(&host, &dot_git).await }
+    })
+    .await
+    .into_iter()
+    .map(|(root, branch)| {
+        let id = registry::id_for_host(repo.host.as_deref(), Path::new(&root));
+        (id, root, branch)
+    })
+    .collect();
     let added = registry::edit(|entries| {
         let mut added = 0;
         for (id, root, branch) in found {
@@ -333,4 +352,56 @@ pub async fn worktree_stats(hub: State<'_, Arc<HostHub>>, id: String) -> Result<
     Ok(
         json!({"kb": kb, "dirty": dirty, "ahead": ahead, "behind": behind, "base": base, "last_commit": last}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checkouts;
+
+    /// An agent's `git worktree add` in a repository with no `atlas.yaml` shows up all the same.
+    #[tokio::test]
+    async fn an_imported_worktree_needs_no_atlas_yaml() {
+        let t = tempfile::tempdir().unwrap();
+        let main = t.path().join("repo");
+        let wt = t.path().join("wt");
+        std::fs::create_dir_all(&main).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&main)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-qm", "one", "--allow-empty"]);
+        git(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "agent",
+            &wt.to_string_lossy(),
+        ]);
+        let found = checkouts(&git(&["worktree", "list", "--porcelain"]), |p| async move {
+            std::path::Path::new(&p).exists()
+        })
+        .await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.as_deref(), Some("agent"));
+    }
 }

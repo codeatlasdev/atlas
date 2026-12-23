@@ -3,7 +3,17 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import prViewOpen from "#lib/__fixtures__/gh/pr-view-open.json";
 import { m } from "#lib/i18n/m.ts";
-import { childrenOf, matches, prChip, stepLabel, strongest, placeOf, UNUSED_AFTER_MS } from "./model.ts";
+import {
+	childrenOf,
+	matches,
+	prChip,
+	stepLabel,
+	strongest,
+	placeOf,
+	UNUSED_AFTER_MS,
+	branchHint,
+	twinHint,
+} from "./model.ts";
 
 const p = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
@@ -77,4 +87,20 @@ test("a project is gone, unused or live", () => {
 	expect(placeOf({ ...p, pinned: true }, 0, now)).toBe("live");
 	expect(placeOf({ ...p, running: true }, 0, now)).toBe("live");
 	expect(placeOf({ ...p, missing: "root", pinned: true }, now, now)).toBe("gone");
+});
+
+test("only projects that share a name say which folder they are in", () => {
+	const a = p("a", { name: "shop", root: "/w/client/shop" });
+	const b = p("b", { name: "shop", root: "C:\\code\\fork\\shop" });
+	const c = p("c", { name: "billing", root: "/w/billing" });
+	const wt = p("wt", { name: "billing", root: "/t/billing", parent: "c" });
+	expect(twinHint(a, [a, b, c, wt])).toBe("client");
+	expect(twinHint(b, [a, b, c, wt])).toBe("fork");
+	expect(twinHint(c, [a, b, c, wt])).toBeNull();
+});
+
+test("a branch that repeats the worktree's name is left out", () => {
+	expect(branchHint("main", "main")).toBeNull();
+	expect(branchHint("ana/fix-login", "fix-login")).toBeNull();
+	expect(branchHint("release", "fix-login")).toBe("release");
 });

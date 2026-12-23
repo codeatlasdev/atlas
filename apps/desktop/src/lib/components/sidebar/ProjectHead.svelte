@@ -13,6 +13,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import RowMenu from "./RowMenu.svelte";
 	import { sidebar } from "./state.svelte.ts";
+	import { twinHint } from "./model.ts";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -20,6 +21,7 @@
 		$props();
 
 	const live = $derived(store.live[r.id]);
+	const twin = $derived(twinHint(r, store.projects));
 	const kids = $derived(sidebar.kids(r.id));
 	const solo = $derived(kids.length === 0);
 	const w = $derived(ws.worktree(r.id));
@@ -80,7 +82,9 @@
 			title={r.running ? m.sidebar_project_head_running() : m.sidebar_project_head_stopped()}
 		></i>
 	</span>
-	<span class="pname">{r.name}</span>
+	<span class="pname">
+		{r.name}{#if twin}<small class="twin">{twin}</small>{/if}
+	</span>
 	{#if r.missing}<span class="gone">
 			{r.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
 		</span>{/if}
@@ -198,6 +202,12 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.twin {
+		margin-left: 6px;
+		font-size: 10.5px;
+		font-weight: 400;
+		color: var(--ca-text-secondary);
 	}
 	.meta {
 		display: inline-flex;

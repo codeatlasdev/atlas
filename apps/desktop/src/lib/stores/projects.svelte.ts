@@ -130,6 +130,8 @@ const ALERT_EVERY_MS = 60_000;
 /** Window focus re-checks projects on disk at most this often. */
 const FOCUS_EVERY_MS = 5_000;
 const MAX_EVENTS = 200;
+/** How long the first list waits for the registry to catch up with git (an SSH host may be slow). */
+const FIRST_TIDY_MS = 1_500;
 let seq = 0;
 
 function emptyLive(): Live {
@@ -275,11 +277,14 @@ class Store {
 			this.loaded = true;
 			if (!this.selected && this.sorted.length) this.selected = this.sorted[0].id;
 		};
+		// The first list is already the true one: hundreds of gone rows that empty themselves a moment later help nobody.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([this.tidy(), new Promise((r) => (timer = setTimeout(r, FIRST_TIDY_MS)))]);
+		clearTimeout(timer);
 		await this.refresh(listed);
 		// A failed list was already toasted; the UI still leaves its loading state.
 		if (!this.loaded) listed();
 		await listeners;
-		void this.tidy();
 	}
 
 	/** Drop every listener so a re-mount (HMR) starts clean. */

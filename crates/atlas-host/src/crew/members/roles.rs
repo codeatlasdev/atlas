@@ -422,6 +422,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::FsUnwatch { .. }
         | C::AtlasUpdate {}
         | C::Upgrade { .. }
+        | C::UpgradeAnnounce { .. }
         | C::Shutdown {}
         | C::LspOpen { .. }
         | C::LspChange { .. }

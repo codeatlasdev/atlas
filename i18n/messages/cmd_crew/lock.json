@@ -137,6 +137,7 @@
     "cmd_crew_unit_write_failed": "5d7983958110",
     "cmd_crew_unknown_agent": "5d44afdaa362",
     "cmd_crew_unsupported_host": "3bb63733b314",
+    "cmd_crew_update_announced": "e1694f01e2ba",
     "cmd_crew_update_done": "04454bf90a7d",
     "cmd_crew_update_down": "5093a6e25d34",
     "cmd_crew_update_failed": "c50e5313c10f",

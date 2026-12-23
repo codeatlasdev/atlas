@@ -181,6 +181,7 @@
 	"crew_telegram_send_to": "Enviar para {name}",
 	"crew_telegram_stopped_at": "Parou em: {step}",
 	"crew_telegram_stopped_at_item": "Parou em: {step} ({item} de {of})",
+	"crew_telegram_server_updating": "Atualizando {server}. Volta em instantes.",
 	"crew_telegram_task_done": "{name}: tarefa concluída\n\n{result}",
 	"crew_telegram_task_done_read_only": "{name}: concluída (somente leitura)\n\n{result}",
 	"crew_telegram_task_error": "Erro: {error}",

@@ -828,7 +828,14 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         if host == LOCAL && ev["ev"] == "pty_exit" {
             hub.drop_pty(app, ev["pty"].as_str().unwrap_or_default());
         }
-        forward(app, &ev);
+        // Crew pushes name no server, and "it is being updated" means nothing without one.
+        if ev["ev"] == "hostd_upgrading" {
+            let mut named = Value::clone(&ev);
+            named["host"] = json!(host);
+            forward(app, &named);
+        } else {
+            forward(app, &ev);
+        }
     }
     hub.set(host, None).await;
 }

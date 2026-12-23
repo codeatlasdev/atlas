@@ -28,6 +28,7 @@
 	import { roomPresence } from "#lib/crew/chat/presence.svelte.ts";
 	import { loadSharedPeople, sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
+	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	const chat = new ChatState();
@@ -41,6 +42,8 @@
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 	const hostOnline = $derived(crew.selected ? crew.serverOk(crew.selected.hostKey) : true);
 	const serverName = $derived(crew.selected?.hostName ?? "");
+	/** A server being updated still takes a message: it is held and goes when the server is back. */
+	const takesMessages = $derived(hostOnline || !!updatingServer(hostKey));
 	/** Why tasks cannot be sent here: this computer's device on the server lacks the permission (`null`: it may try). */
 	const cannotAct = $derived(crew.scopeReason(hostKey, "act"));
 	const status = $derived(crewmate ? crew.statusOf(hostKey, crewmate) : "active");
@@ -53,7 +56,7 @@
 	const placeholder = $derived.by(() => {
 		if (!crewmate) return "";
 		if (status === "archived") return m.crew_status_archived_placeholder({ name: crewmate.name });
-		if (!hostOnline)
+		if (!takesMessages)
 			return serverName
 				? m.crew_chat_header_server_offline({ server: serverName })
 				: m.crew_chat_header_server_offline_unnamed();
@@ -248,7 +251,7 @@
 						<Composer
 							bind:value={chat.prompt}
 							{placeholder}
-							disabled={status === "archived" || !hostOnline || cannotAct !== null}
+							disabled={status === "archived" || !takesMessages || cannotAct !== null}
 							label={m.crew_workspace_crewmate_view_task_prompt_label()}
 							hook="task"
 							working={crewmate.state === "working" || crewmate.state === "needs_you"}

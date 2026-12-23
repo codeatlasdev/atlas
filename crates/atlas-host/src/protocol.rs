@@ -517,6 +517,14 @@ pub enum HostCmd {
         /// installed `~/.atlas/bin/atlas`).
         exe: String,
     },
+    /// The daemon is about to be restarted on another version (`atlas crew update`): tell the connected clients, so they
+    /// say "Updating" instead of "Can't reach" (`crate::upgrade::announce`).
+    UpgradeAnnounce {
+        #[serde(default)]
+        to: Option<String>,
+        #[serde(default)]
+        by: Option<String>,
+    },
     Shutdown {},
     /// Open (or re-open after a reconnect) a document for language-server features.
     LspOpen {

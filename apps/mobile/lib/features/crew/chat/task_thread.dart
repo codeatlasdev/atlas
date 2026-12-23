@@ -3,6 +3,9 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:atlas_mobile/features/crew/crew_updating.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
@@ -391,12 +394,18 @@ class _CrewmateBubble extends StatelessWidget {
     Widget content;
     switch (task.state) {
       case 'queued':
-        content = Text(
-          task.preparing != null
-              ? context.l10n.mobile_crew_chat_task_downloading(task.preparing!)
-              : '${task.queuedLabel(context.l10n)}…',
-          style: Theme.of(context).textTheme.bodyLarge!
-              .copyWith(color: c.muted),
+        content = Consumer(
+          builder: (context, ref, _) => Text(
+            ref.watch(crewUpdatingProvider(device))
+                ? context.l10n.mobile_crew_status_waits_update(device.name)
+                : task.preparing != null
+                ? context.l10n.mobile_crew_chat_task_downloading(
+                    task.preparing!,
+                  )
+                : '${task.queuedLabel(context.l10n)}…',
+            style: Theme.of(context).textTheme.bodyLarge!
+                .copyWith(color: c.muted),
+          ),
         );
 
       case 'running':

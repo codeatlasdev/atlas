@@ -272,6 +272,7 @@
 	"cmd_crew_unit_write_failed": "não foi possível gravar {unit}: {why}",
 	"cmd_crew_unknown_agent": "Agente \"{agent}\" desconhecido. Compatíveis: {supported}",
 	"cmd_crew_unsupported_host": "O atlas crew precisa de um host Linux x86_64 ou aarch64 com systemd e sudo (recebido: {uname})",
+	"cmd_crew_update_announced": "Os clientes conectados mostram \"Atualizando {server}\" até ele voltar.",
 	"cmd_crew_update_done": "O atlas em {host} foi atualizado; o binário anterior foi mantido (`atlas crew update {target} --rollback`).",
 	"cmd_crew_update_down": "O hostd está parado em {target}: a atualização falhou e o rollback também não o trouxe de volta. Veja os logs: `atlas crew logs {target}`",
 	"cmd_crew_update_failed": "Não foi possível atualizar {target}: {reason}",

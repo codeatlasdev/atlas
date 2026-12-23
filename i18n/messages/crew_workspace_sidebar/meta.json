@@ -15,6 +15,7 @@
 	"crew_workspace_sidebar_footer_server_connecting": "Status next to a crew server in the footer menu while it connects",
 	"crew_workspace_sidebar_footer_server_online": "Status next to a crew server in the footer menu when it answers",
 	"crew_workspace_sidebar_footer_server_unreachable": "Status next to a crew server in the footer menu when it did not answer",
+	"crew_workspace_sidebar_footer_server_updating": "Shown while a crew server is being updated",
 	"crew_workspace_sidebar_footer_servers": "Section title in the footer menu that lists every crew server",
 	"crew_workspace_sidebar_footer_servers_count": "Text of the footer pill when several crew servers are configured.",
 	"crew_workspace_sidebar_footer_whats_new": "Item of the Crew footer menu that opens the What's new sheet scoped to the Crew; also the title of that sheet",
@@ -28,5 +29,7 @@
 	"crew_workspace_sidebar_invite_sub": "Second line of the sidebar row that invites recruiting a second crewmate when the crew is only the first mate: what a crewmate can do",
 	"crew_workspace_sidebar_new_group": "Menu and palette item that creates a crew group",
 	"crew_workspace_sidebar_new_group_ellipsis": "Footer menu item that asks for a group name (and the server when there are several).",
-	"crew_workspace_sidebar_retrying_in": "Sidebar line under Can't reach: seconds until the crew server is read again by itself"
+	"crew_workspace_sidebar_retrying_in": "Sidebar line under Can't reach: seconds until the crew server is read again by itself",
+	"crew_workspace_sidebar_updating": "Shown while a crew server is being updated",
+	"crew_workspace_sidebar_updating_back": "Shown while a crew server is being updated"
 }

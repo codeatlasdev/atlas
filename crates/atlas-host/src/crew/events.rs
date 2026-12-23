@@ -48,6 +48,8 @@ pub(crate) enum CrewEvent {
     MemberJoined,
     /// Who has a crewmate's chat open or is typing in it changed (`crew::presence`).
     CrewPresence,
+    /// hostd is about to restart on another version (`crate::upgrade::announce`).
+    HostdUpgrading,
 }
 
 impl CrewEvent {
@@ -69,6 +71,7 @@ impl CrewEvent {
             Self::KnowledgeChanged => "knowledge_changed",
             Self::MemberJoined => "member_joined",
             Self::CrewPresence => "crew_presence",
+            Self::HostdUpgrading => "hostd_upgrading",
         }
     }
 
@@ -90,6 +93,7 @@ impl CrewEvent {
             "knowledge_changed" => Self::KnowledgeChanged,
             "member_joined" => Self::MemberJoined,
             "crew_presence" => Self::CrewPresence,
+            "hostd_upgrading" => Self::HostdUpgrading,
             _ => return None,
         })
     }
@@ -131,6 +135,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::MemberJoined => Some(Scope::Act),
         // Who is looking at which crewmate and who is typing: names and a flag, nothing of a task. A viewer's phone sees it.
         CrewEvent::CrewPresence => Some(Scope::Read),
+        // Two versions and a name: every phone says "Updating" instead of losing the server without a word.
+        CrewEvent::HostdUpgrading => Some(Scope::Read),
     }
 }
 
@@ -241,7 +247,8 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::CrewPlanUsage
         | CrewEvent::KnowledgeChanged
         | CrewEvent::MemberJoined
-        | CrewEvent::CrewPresence => None,
+        | CrewEvent::CrewPresence
+        | CrewEvent::HostdUpgrading => None,
     }
 }
 

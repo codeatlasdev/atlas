@@ -58,7 +58,9 @@
 	);
 	/** Kinds the row says in words; working and needs you are the face and the dot. */
 	const tagged = $derived(
-		["paused", "archived", "failed", "stale", "offline", "queued", "unknown"].includes(presence.kind),
+		["paused", "archived", "failed", "stale", "offline", "updating", "queued", "unknown"].includes(
+			presence.kind,
+		),
 	);
 
 	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */

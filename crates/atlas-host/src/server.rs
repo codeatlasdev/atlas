@@ -91,6 +91,8 @@ pub(crate) struct Hub {
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
     #[cfg_attr(windows, allow(dead_code))]
     pub(crate) upgraded: tokio::sync::Mutex<bool>,
+    /// The upgrade clients were told about (`crate::upgrade::announce`).
+    pub(crate) upgrading: crate::upgrade::Announced,
     /// The locked pid file; its fd travels to the successor on upgrade. Held for the lock
     /// alone on Windows.
     #[cfg_attr(windows, allow(dead_code))]
@@ -157,6 +159,7 @@ impl Hub {
             spawning: parking_lot::RwLock::new(()),
             handed_off: Arc::new(Notify::new()),
             upgraded: tokio::sync::Mutex::new(false),
+            upgrading: Default::default(),
             lock,
             lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
             subscribers: Mutex::new(HashMap::new()),
@@ -234,6 +237,9 @@ impl Hub {
         let unsealed = self.crew.unsealed.lock().clone();
         if !unsealed.is_empty() {
             info["engine_unsealed"] = json!(unsealed);
+        }
+        if let Some(upgrading) = crate::upgrade::announced(self) {
+            info["upgrading"] = upgrading;
         }
         // What the last update check found; absent until one is on record (`atlas_update_check` makes one).
         if let Some(update) = crate::update::cached(&self.registry) {
@@ -885,6 +891,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         spawning: parking_lot::RwLock::new(()),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
+        upgrading: Default::default(),
         lock,
         lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
         subscribers: Mutex::new(HashMap::new()),
@@ -2070,6 +2077,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         })),
         HostCmd::AgentIntegrations {} => Ok(crate::agents::integrations::all().await),
         HostCmd::Upgrade { exe } => crate::upgrade::run(hub, &exe).await,
+        HostCmd::UpgradeAnnounce { to, by } => {
+            crate::upgrade::announce(hub, to.as_deref(), by.as_deref());
+            Ok(json!({}))
+        }
         HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))

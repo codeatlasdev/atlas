@@ -136,6 +136,7 @@
 	"cmd_crew_unit_write_failed": "Last line of a failed `atlas crew install` when writing the systemd unit failed for any other reason. {unit} is the unit file name, {why} the server's own last message (English, shown as is).",
 	"cmd_crew_unknown_agent": "Cause line of `atlas crew login` for an agent id that does not exist. {supported} is a comma-separated list of ids.",
 	"cmd_crew_unsupported_host": "Error of `atlas crew install` and `update` when `uname -sm` of the server is not a supported Linux. {uname} is the server's own output.",
+	"cmd_crew_update_announced": "atlas crew update: what people see while the server restarts",
 	"cmd_crew_update_done": "Success line of `atlas crew update`. {host} is the host name, {target} the SSH target.",
 	"cmd_crew_update_down": "Error of `atlas crew update` when hostd is down after the rollback too.",
 	"cmd_crew_update_failed": "Error of `atlas crew update` when the swap script fails. {reason} is the server's own message.",

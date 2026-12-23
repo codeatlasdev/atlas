@@ -475,7 +475,7 @@ async fn refresh(hub: &Hub, all: &[Target], due: Vec<&Target>, gap: u64) {
         asked
             .iter()
             .map(|t| {
-                Box::pin(ask(hub, &t.key)) as std::pin::Pin<Box<dyn Future<Output = _> + Send + '_>>
+                Box::pin(ask(hub, &t.key)) as std::pin::Pin<Box<dyn Future<Output = Reading> + Send + '_>>
             })
             .collect(),
     )

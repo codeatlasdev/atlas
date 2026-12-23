@@ -1185,6 +1185,7 @@ fn default_mode() -> Mode {
 impl Default for CrewSettings {
     fn default() -> Self {
         Self {
+            plan_hold_pct: None,
             short_replies: true,
             short_replies_model: None,
             paused: false,

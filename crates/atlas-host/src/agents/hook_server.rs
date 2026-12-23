@@ -368,6 +368,7 @@ impl Guard {
     /// The pools hostd runs with, trusting whom the hostd in `dir` trusted before.
     fn production(dir: &Path) -> Arc<Self> {
         let file = dir.join(TRUST_FILE);
+        // tree-access: hostd's own file in the hostd directory, which no crewmate can write.
         let trust = std::fs::read(&file)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());

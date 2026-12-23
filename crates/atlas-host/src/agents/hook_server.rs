@@ -2602,6 +2602,106 @@ mod tests {
         assert!(trusted(&later, 8));
     }
 
+    // #1205 with real users: two other uids each hold all they may of the webhook's budget and the trusted one is still
+    // read, while a third is refused. Run as root in a Linux container or on the CI job for root tests.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs root and Linux: the floods come from other uids"]
+    async fn two_other_uids_holding_webhook_bodies_do_not_refuse_the_trusted_one() {
+        use std::os::unix::process::CommandExt;
+        const MIB: usize = 1 << 20;
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
+        let (l, addr) = listening().await;
+        // No body is cut for being slow: the held ones stay held however loaded the machine is.
+        let wait = Duration::from_secs(600);
+        let g = Guard::sized(Sizes {
+            wait,
+            body_grace: wait,
+            ..Sizes::default()
+        });
+        g.accepted_delivery(Some(0));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let serving = g.clone();
+        tokio::spawn(async move {
+            loop {
+                let (s, peer) = l.accept().await.unwrap();
+                let (g, tx) = (serving.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let local = s.local_addr().unwrap();
+                    let uid = peer_uid(peer, local);
+                    let Some(slot) = g.enter(local.ip(), uid) else {
+                        return;
+                    };
+                    let (r, _w) = s.into_split();
+                    let mut r = BufReader::new(r);
+                    // The holders announce 2 MiB and stop a byte short; the others send their whole MiB.
+                    let whole = matches!(uid, Some(0 | 4003));
+                    let len = if whole { MIB } else { 2 * MIB };
+                    let got = slot.body(&mut r, len, Body::Webhook).await;
+                    if whole {
+                        tx.send((uid, got.map(|b| b.map(|b| b.len())))).ok();
+                    }
+                });
+            }
+        });
+        let flood = |uid: u32| {
+            std::process::Command::new("bash")
+                .args([
+                    "-c",
+                    &format!(
+                        "for i in 1 2 3 4; do exec {{fd}}<>/dev/tcp/127.0.0.1/{}; head -c 2097151 /dev/zero >&$fd; done; sleep 120",
+                        addr.port()
+                    ),
+                ])
+                .uid(uid)
+                .spawn()
+                .unwrap()
+        };
+        let mut holders = [flood(4001), flood(4002)];
+        let shared = || {
+            g.addrs.lock()[&addr.ip()]
+                .shared
+                .webhook_bytes
+                .available_permits()
+        };
+        let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+        while g.addrs.lock().is_empty() || shared() != 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the shared half never filled"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // Another uid is refused: the shared half is full.
+        let mut third = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &format!(
+                    "exec {{fd}}<>/dev/tcp/127.0.0.1/{}; head -c {MIB} /dev/zero >&$fd; sleep 120",
+                    addr.port()
+                ),
+            ])
+            .uid(4003)
+            .spawn()
+            .unwrap();
+        let (uid, got) = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((uid, got.unwrap()), (Some(4003), None));
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        c.write_all(&vec![7u8; MIB]).await.unwrap();
+        let (uid, got) = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        for child in holders.iter_mut().chain([&mut third]) {
+            child.kill().ok();
+            child.wait().ok();
+        }
+        assert_eq!((uid, got.unwrap()), (Some(0), Some(MIB)));
+    }
+
     // M3: connections that announce large bodies and send none take permits, not memory, and past the pool's allowance are
     // answered 503; an ordinary call is still served.
     #[tokio::test(flavor = "multi_thread")]

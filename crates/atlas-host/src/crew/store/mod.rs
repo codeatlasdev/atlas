@@ -818,6 +818,10 @@ pub struct Task {
     /// from anything the task says, and never lowered afterwards. An older client that does not know the field shows the task.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
+    /// The command id of the Telegram message that made this task, written with it: a message read again after a hostd
+    /// stopped before its receipt was recorded (`crew::store::receipts`) finds the task here. Never sent to a client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_id: Option<String>,
     /// How many calls hostd refused this read-only task (`crew::read_only`): a finished task with some shows the owner the
     /// "Run again with changes allowed" card. Counted by hostd, never set by a client.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -976,6 +980,9 @@ impl Task {
         if matches!(self.action, Some(TaskAction::Approval(_))) {
             hide_resume_state(&mut v["action"]);
         }
+        if let Some(o) = v.as_object_mut() {
+            o.remove("command_id");
+        }
         // The end user the card is a question to, so a client draws it read-only (computed, never stored: it is gone with the card).
         if let Some(who) = self.end_user_card() {
             v["for_end_user"] = serde_json::to_value(who).unwrap_or_default();
@@ -1049,6 +1056,7 @@ impl Task {
             acknowledged: false,
             no_auto: false,
             read_only: false,
+            command_id: None,
             read_only_refused: 0,
             started_by: None,
             origin: None,

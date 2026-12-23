@@ -311,3 +311,183 @@ async fn an_announced_update_sends_the_owner_one_telegram_line() {
     assert!(sent[0].starts_with("Updating "), "{sent:?}");
     client.call("shutdown", json!({})).await.ok();
 }
+
+/// The task prompts stored for crewmate `id`.
+fn prompts(dir: &std::path::Path, id: &str) -> Vec<String> {
+    let log =
+        std::fs::read_to_string(dir.join(format!("crew/{id}/tasks.jsonl"))).unwrap_or_default();
+    let mut tasks = std::collections::BTreeMap::new();
+    for t in log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        if let (Some(id), Some(p)) = (t["id"].as_str(), t["prompt"].as_str()) {
+            tasks.insert(id.to_string(), p.to_string());
+        }
+    }
+    let mut all: Vec<String> = tasks.into_values().collect();
+    all.sort();
+    all
+}
+
+fn said(update: i64, text: &str) -> Value {
+    json!({"update_id": update, "message": {"message_id": update, "chat": {"id": 42}, "text": text}})
+}
+
+// #1245: a handover between saving a message's task and recording the message as done: the successor reads the message
+// again and finds the task, not a second one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handover_between_the_task_and_its_receipt_makes_one_task() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let (base, _, _) = fake_telegram(json!([]), Vec::new(), 0).await;
+    let old = daemon_with_telegram(&dir, &base).await;
+    let id = create_crewmate(&old, "Eyes").await;
+    let hub = hub_of(&dir).await;
+    let store_hub = std::sync::Arc::downgrade(&hub);
+    crate::crew::store::receipts::TEST_BEFORE_RECEIPT
+        .lock()
+        .push((
+            dir.clone(),
+            std::sync::Arc::new(move || {
+                if let Some(hub) = store_hub.upgrade() {
+                    hub.crew.store.freeze();
+                }
+            }),
+        ));
+    hub.crew
+        .telegram
+        .handle_update(&said(1, "fix the header"))
+        .await;
+    assert!(!dir.join(format!("crew/{id}/receipts.jsonl")).exists());
+    crate::crew::store::receipts::TEST_BEFORE_RECEIPT
+        .lock()
+        .retain(|(d, _)| *d != dir);
+    old.call("shutdown", json!({})).await.ok();
+    drop(hub);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let new = daemon_with_telegram(&dir, &base).await;
+    let hub = hub_of(&dir).await;
+    hub.crew
+        .telegram
+        .handle_update(&said(1, "fix the header"))
+        .await;
+    assert_eq!(prompts(&dir, &id), ["fix the header"]);
+    new.call("shutdown", json!({})).await.ok();
+}
+
+/// A Bot API that keeps every update until a `getUpdates` offset confirms it, and serves only `serving`'s token (a
+/// stopped hostd's poll gets nothing and confirms nothing).
+#[derive(Default)]
+struct Queue {
+    serving: String,
+    updates: Vec<Value>,
+    confirmed: i64,
+}
+
+async fn queue_telegram() -> (String, std::sync::Arc<parking_lot::Mutex<Queue>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let api = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", api.local_addr().unwrap());
+    let queue = std::sync::Arc::new(parking_lot::Mutex::new(Queue::default()));
+    let q = queue.clone();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = api.accept().await {
+            let q = q.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split(' ').nth(1).unwrap_or("").to_string();
+                let result = if path.contains("/getUpdates") {
+                    let offset: i64 = path
+                        .split("offset=")
+                        .nth(1)
+                        .and_then(|s| s.split('&').next())
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    let pending = {
+                        let mut q = q.lock();
+                        if path.starts_with(&format!("/bot{}/", q.serving)) {
+                            q.confirmed = q.confirmed.max(offset);
+                            let from = q.confirmed;
+                            q.updates
+                                .iter()
+                                .filter(|u| u["update_id"].as_i64() >= Some(from))
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        } else {
+                            Vec::new()
+                        }
+                    };
+                    if pending.is_empty() {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                    json!(pending)
+                } else {
+                    json!({})
+                };
+                let body = json!({"ok": true, "result": result}).to_string();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(format!("{head}{body}").as_bytes()).await;
+            });
+        }
+    });
+    (base, queue)
+}
+
+/// A hostd in `dir` whose bot token is `token`, the one the fake now serves.
+async fn polling(
+    dir: &std::path::Path,
+    base: &str,
+    queue: &parking_lot::Mutex<Queue>,
+    token: &str,
+) -> crate::HostClient {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join("telegram.json"),
+        json!({"token": token, "chats": [42]}).to_string(),
+    )
+    .unwrap();
+    queue.lock().serving = token.to_string();
+    crate::crew::telegram::speak_in(dir, "en");
+    crate::crew::telegram::talk_to(dir, base);
+    daemon(dir).await
+}
+
+// #1245: `atlas crew update` restarts the service. A message sent while no hostd runs is read once by the new one, and
+// one the old hostd handled but never confirmed does not run twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_the_server_restarts_is_read_once_by_the_new_hostd() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let (base, queue) = queue_telegram().await;
+    let old = polling(&dir, &base, &queue, "1:old").await;
+    let id = create_crewmate(&old, "Eyes").await;
+    queue.lock().updates.push(said(1, "before"));
+    wait_for("the first task", || {
+        (prompts(&dir, &id).len() == 1).then_some(())
+    })
+    .await;
+    queue.lock().serving.clear();
+    old.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    {
+        let mut q = queue.lock();
+        q.updates.push(said(2, "during"));
+        // The confirmation of the first one never arrived.
+        q.confirmed = 0;
+    }
+
+    let new = polling(&dir, &base, &queue, "1:new").await;
+    wait_for("both confirmed", || {
+        (queue.lock().confirmed == 3).then_some(())
+    })
+    .await;
+    assert_eq!(prompts(&dir, &id), ["before", "during"]);
+    new.call("shutdown", json!({})).await.ok();
+}

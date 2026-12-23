@@ -457,6 +457,8 @@ jobs:
         run: |
           set -o pipefail
           sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked crew::spawn -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/root-tests.log"
+          # The webhook budget with connections of real users other than root (#1205).
+          sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked agents::hook_server -- --ignored --nocapture 2>&1 | tee -a "$RUNNER_TEMP/root-tests.log"
 
       # A kernel half that a runner cannot show (the io cap, on a runner whose disk does not count direct I/O) passes with an
       # explanation in its output; this puts that explanation in the pull request's checks, where a pass would hide it.

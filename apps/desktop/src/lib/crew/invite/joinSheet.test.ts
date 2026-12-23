@@ -66,7 +66,8 @@ test("a link opens the sheet on what the server says, with the name the owner kn
 	s.show(LINK);
 	expect(s.open && s.step).toBe("loading");
 	await until(() => s.step === "ready");
-	expect(calls[0]).toEqual({ cmd: "crew_invite_preview", args: { input: LINK, node: null } });
+	// Not `calls[0]`: a store another file of this worker left running may call the shell first (`system_info`).
+	expect(calls.find((c) => c.cmd === "crew_invite_preview")?.args).toEqual({ input: LINK, node: null });
 	expect(s.preview.role).toBe("operator");
 	expect(s.name).toBe("Luan");
 	expect(s.canJoin).toBe(true);
@@ -100,7 +101,10 @@ test("a typed code is previewed with the server id that goes with it", async () 
 	const s = new JoinSheet();
 	s.show("abcd-efgh-jkmn-pqrs", undefined, ` ${NODE} `);
 	await until(() => s.step === "ready");
-	expect(calls[0].args).toEqual({ input: "abcd-efgh-jkmn-pqrs", node: NODE });
+	expect(calls.find((c) => c.cmd === "crew_invite_preview")?.args).toEqual({
+		input: "abcd-efgh-jkmn-pqrs",
+		node: NODE,
+	});
 });
 
 test.each([

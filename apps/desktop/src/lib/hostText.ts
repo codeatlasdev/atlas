@@ -61,18 +61,6 @@ export async function hostRejection(e: unknown): Promise<unknown> {
 }
 
 /**
- * A failure as machine output (the control socket behind `atlas wt rm --json`): never the app's language. A coded
- * failure leads with its stable code and carries hostd's English; anything else is its own text.
- */
-export function machineText(e: unknown): string {
-	if (e instanceof Error && e.name === "HostError") {
-		const { code, english } = e as HostError;
-		return english ? `${code}: ${english}` : code;
-	}
-	return messageOf(e);
-}
-
-/**
  * The codes that say the terminal host itself is unusable: the connection to the local host is gone (the one with
  * Restart), or a loaded host refused this client (`busy`, `too_many_clients`: the regex never matched these two).
  */

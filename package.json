@@ -10,6 +10,7 @@
     "pr:merge": "bun scripts/pr-merge.ts",
     "land": "bun scripts/land.ts",
     "batch": "bun scripts/batch.ts",
+    "ci:fails": "bun scripts/ci-fails.ts",
     "lint:workflows": "bun scripts/sh.ts scripts/lint-workflows.sh",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
     "dup": "bunx jscpd@5.4.3",

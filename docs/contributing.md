@@ -93,6 +93,7 @@ Every command is a root `package.json` script, so `bun run <name>` from the repo
 | `bun run setup` | the one preflight: rustup, bun, frontend deps, `cargo-tauri`, `cargo-deny`, `cargo-nextest`, `actionlint`, `zizmor` (idempotent; same as `scripts/setup.sh`) |
 | `bun run check` | **the gate**, above |
 | `bun run batch <branch…> [--dry-run] [--json]` | the integrator's merge of topic branches into one branch, see [Batch flow](#batch-flow) |
+| `bun run ci:fails [<run id>\|--branch <b>\|--pr <n>] [--json]` | what is red in the newest CI run of a ref (default: the current branch): failing tests, compile errors, panics and the bundle budget once each, what is still pending, and the commands that rerun just those tests. Exit 1 on a failure, 2 when a run or log could not be read |
 | `bun run sweep` | free `target/build` (intermediate artifacts; the next build recreates them), see [Build performance](build-perf.md) |
 | `bun run fmt` | `cargo fmt` and prettier for the desktop frontend |
 | `bun run dup` | jscpd duplication over Rust, TypeScript, Svelte, Astro and Dart (the phone app's `lib/`, generated bindings left out); keep it at or below 1.5% (config: `.jscpd.json`; the jscpd version is pinned in the `dup` script, because a new release counts differently: 5.4.4 put an unchanged `main` at 1.54%) |

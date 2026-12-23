@@ -102,8 +102,21 @@ export type Report = {
 	runs: Run[];
 	idle: Idle | null;
 	budget?: typeof BUDGET;
+	/** The first launch of a fresh HOME when it was over budget and measured again (`runs[0]` is the second one). */
+	coldFirstAttempt?: Run;
 	[k: string]: unknown;
 };
+
+/**
+ * The cold start: a first launch over budget (a shared runner that stalls once) is launched once more, and that second one
+ * is judged. `launchCold` must use a fresh HOME per attempt. A launch with no `app_ready` at all is not retried (#591).
+ */
+export async function coldStart<L extends { run: Pick<Run, "readyMs">; stop(): Promise<unknown> }>(launchCold: (attempt: number) => Promise<L>, budgetMs: number): Promise<{ l: L; first?: L["run"] }> {
+	const l = await launchCold(0);
+	if (l.run.readyMs === null || l.run.readyMs <= budgetMs) return { l };
+	await l.stop();
+	return { l: await launchCold(1), first: l.run };
+}
 
 /** Linear-interpolated percentile of an unsorted list. */
 export function pct(xs: number[], p: number): number {
@@ -590,6 +603,7 @@ async function inner() {
 	const one = async (kind: Run["kind"], i: number) => {
 		const tag = `${process.pid}-${i}`;
 		const trace = join(tmp, `trace-${i}.txt`);
+		rmSync(trace, { force: true });
 		const l = await launch({ bin, envs, kind, trace, tag, readyTimeoutS: readyS, evidenceDir: join(dirname(resolve(out)), "evidence", `run-${i + 1}`) });
 		if (l.run.readyMs !== null) await Bun.sleep(holdS * 1000); // the hostd spawn and the login-shell probes finish after app_ready
 		l.run.marks = existsSync(trace) ? parseTrace(readFileSync(trace, "utf8")) : l.run.marks;
@@ -597,8 +611,23 @@ async function inner() {
 		l.run.loginShells = existsSync(log) ? countProbes(readFileSync(log, "utf8")) : {};
 		return l;
 	};
+	let coldFirstAttempt: Run | undefined;
+	const cold = async () => {
+		const r = await coldStart((attempt) => {
+			if (attempt > 0) {
+				// A fresh install again: its own HOME (and hostd), never the one the first attempt wrote.
+				const home = mkdtempSync(join(tmp, "home-")); // removed with `tmp` at the end
+				seedProbeRc(home);
+				Object.assign(process.env, { HOME: home, ATLAS_HOSTD_DIR: join(home, ".atlas") });
+				console.error("cold start over budget: measuring it once more on a fresh HOME");
+			}
+			return one("cold", 0);
+		}, BUDGET.coldReadyMs);
+		coldFirstAttempt = r.first as Run | undefined;
+		return r.l;
+	};
 	for (let i = 0; i < runs; i++) {
-		const l = await one(i === 0 ? "cold" : "warm", i);
+		const l = i === 0 ? await cold() : await one("warm", i);
 		results.push(l.run);
 		console.error(`run ${i + 1}/${runs} ${l.run.kind}: app_ready ${l.run.readyMs ?? "NEVER"} ms, shown by ${l.run.shownBy}, window ${l.run.spawnToWindowMs} ms, login shells ${JSON.stringify(l.run.loginShells)}`);
 		if (l.run.readyMs === null) failed = true;
@@ -629,6 +658,7 @@ async function inner() {
 		build: process.env.ATLAS_BENCH_BUILD ?? "debug, bundled frontend (cargo build --features tauri/custom-protocol)",
 		machine: mach,
 		runs: results,
+		coldFirstAttempt,
 		summary: summarize({ runs: results, idle }),
 		idle,
 		budget: BUDGET,
@@ -647,6 +677,7 @@ async function inner() {
 export function render(r: Report): string {
 	const s = summarize(r);
 	const l: string[] = [`cold: app_ready ${s.coldReadyMs} ms`];
+	if (r.coldFirstAttempt) l.push(`cold, first attempt: app_ready ${r.coldFirstAttempt.readyMs} ms (over budget, measured again)`);
 	if (s.warmReady) l.push(`warm (${r.runs.filter((x) => x.kind === "warm").length}): app_ready p50 ${s.warmReady.p50} p95 ${s.warmReady.p95} ms; window p50 ${s.warmWindow?.p50 ?? "n/a"} ms; web process p50 ${s.warmWebProcess?.p50 ?? "n/a"} ms`);
 	if (r.idle) {
 		l.push(`idle after ${r.idle.settleS} s: PSS ${r.idle.pssMb} MB, RSS ${r.idle.rssMb} MB; largest ${r.idle.dominant.role} ${r.idle.dominant.pssMb} MB (${Math.round(r.idle.dominant.share * 100)}%)`);

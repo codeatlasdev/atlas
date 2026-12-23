@@ -5,10 +5,24 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUDGET, collectEvidence, countProbes, evidenceLine, explainMissingReady, garbledLines, judge, parseTrace, pct, roleOf, settleWindow, summarize, type Idle, type Report, type Run } from "./linux-startup-bench.ts";
+import { BUDGET, coldStart, collectEvidence, countProbes, evidenceLine, explainMissingReady, garbledLines, judge, parseTrace, pct, roleOf, settleWindow, summarize, type Idle, type Report, type Run } from "./linux-startup-bench.ts";
 
 const root = join(import.meta.dir, "..");
 const script = join(import.meta.dir, "linux-startup-bench.ts");
+
+// Incident (#1423, run 50657205589): one first launch of 6685 ms on a shared runner failed the whole job.
+describe("a cold start over budget is measured once more", () => {
+	/** `coldStart` over fake launches whose `app_ready` is the given values, one per attempt. */
+	const measure = async (...ready: (number | null)[]) => {
+		const stopped: number[] = [];
+		const r = await coldStart(async (attempt) => ({ run: { readyMs: ready[attempt]! }, stop: async () => void stopped.push(attempt) }), 5000);
+		return { ready: r.l.run.readyMs, first: r.first?.readyMs, stopped };
+	};
+	test("inside the budget: one launch", async () => expect(await measure(1800)).toEqual({ ready: 1800, first: undefined, stopped: [] }));
+	test("over budget: the second launch counts, the first one is stopped and kept", async () => expect(await measure(6685, 1900)).toEqual({ ready: 1900, first: 6685, stopped: [0] }));
+	test("over budget twice: the second one is judged, with no third launch", async () => expect(await measure(6685, 7000)).toEqual({ ready: 7000, first: 6685, stopped: [0] }));
+	test("app_ready never arriving is not retried (#591 keeps the evidence of it)", async () => expect(await measure(null)).toEqual({ ready: null, first: undefined, stopped: [] }));
+});
 const dir = mkdtempSync(join(tmpdir(), "startup-bench-"));
 
 const run = (o: Partial<Run> = {}): Run => ({

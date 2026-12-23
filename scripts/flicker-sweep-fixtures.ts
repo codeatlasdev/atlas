@@ -2,7 +2,7 @@
 // a quiet database, a web and api, a service that crash-loops, a one-shot migration, an action) in git repos under /tmp,
 // plus two small neighbours so there are spaces to switch between, and an uncommitted change so Changes has a diff.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ import { join } from "node:path";
 export const ATLAS = join(import.meta.dir, "../target/debug", process.platform === "win32" ? "atlas.exe" : "atlas");
 
 // macOS keeps /private/tmp (the agent instance's own sockets live there); Linux and Windows have no such directory (#260).
-const BASE = join(process.platform === "darwin" ? "/private/tmp" : tmpdir(), "flicker-sweep-fixtures");
+const TMP = process.platform === "darwin" ? "/private/tmp" : tmpdir();
 
 const git = (cwd: string, ...a: string[]) =>
 	execFileSync("git", ["-c", "user.name=Sweep", "-c", "user.email=sweep@atlas.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, stdio: "ignore" });
@@ -43,8 +43,9 @@ export interface Fixtures {
 }
 
 export function fixtures(): Fixtures {
-	rmSync(BASE, { recursive: true, force: true });
-	const main = join(BASE, "sweep-shop");
+	// A directory of this run's own: two runs (two worktrees) must never delete or stop each other's stacks (#1421).
+	const base = mkdtempSync(join(TMP, "flicker-sweep-fixtures-"));
+	const main = join(base, "sweep-shop");
 	seed(
 		main,
 		`name: sweep-shop
@@ -66,7 +67,7 @@ actions:
 	writeFileSync(join(main, "src/cart.ts"), `${"// line\n".repeat(60)}export const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0) + 1;\n`);
 	writeFileSync(join(main, "src/checkout.ts"), "export const ship = (n: number) => n * 3;\nexport const tax = (n: number) => n * 0.2;\n");
 	const others = ["sweep-docs", "sweep-api"].map((n, i) => {
-		const d = join(BASE, n);
+		const d = join(base, n);
 		seed(d, `name: ${n}\nservices:\n${ticker("app", 24200 + i)}`, { "README.md": `# ${n}\n` });
 		return d;
 	});
@@ -79,7 +80,7 @@ actions:
 		// the product's own `atlas down` (it reads the runner's pid from the project's .logs) before the directory goes.
 		cleanup() {
 			for (const root of roots) spawnSync(ATLAS, ["down", "--dir", root], { stdio: "ignore", timeout: 30_000 });
-			rmSync(BASE, { recursive: true, force: true });
+			rmSync(base, { recursive: true, force: true });
 		},
 	};
 }

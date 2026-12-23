@@ -84,6 +84,15 @@ describe("judgeGate", () => {
 		for (const n of names) expect(SCENARIOS as readonly string[]).toContain(n);
 		expect(names.at(-1)).toBe("crew-unfocused");
 	});
+	test("an invalid first attempt is ignored when the second one measured the state", () => {
+		const invalid = { ...win("workspace", 3000), live: { name: "passes", before: 7, after: 0, ok: false, why: "did not happen" } };
+		expect(judgeGate([invalid, ...all(30)])).toEqual([]);
+	});
+	test("a state that never happened in any attempt fails as invalid, not as over budget", () => {
+		const invalid = { ...win("workspace", 3000), live: { name: "passes", before: 7, after: 0, ok: false, why: "did not happen" } };
+		const rest = all(30).filter((w) => !w.label.endsWith("/workspace"));
+		expect(judgeGate([...rest, invalid, invalid])).toEqual(["invalid run, not a regression: ci/workspace: did not happen"]);
+	});
 	test("every gated state inside its budget passes", () => {
 		expect(judgeGate(all(30))).toEqual([]); // 1 % of a core
 	});

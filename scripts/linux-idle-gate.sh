@@ -11,7 +11,8 @@
 #   --seconds S    length of each CPU window (default 30)
 #   ATLAS_BIN      the atlas CLI the app and the bench use (default target/debug/atlas)
 #
-# Exit codes: 0 every gated scenario is inside its budget; 1 over budget or a scenario did not run; 2 usage error or a
+# A scenario the bench calls invalid is measured once more (both windows stay in report.jsonl).
+# Exit codes: 0 every gated scenario is inside its budget; 1 over budget, invalid twice or a scenario did not run; 2 usage error or a
 # missing tool; 3 the private display or the app could not start. Needs: sway, dbus-run-session, bun, python3.
 # `wtype` (when present) gives the instance's seat a keyboard so the window has focus, as a user's does; `foot` is the second
 # window the unfocused states need (CI installs both).
@@ -90,12 +91,19 @@ fi
 
 # The bench and wtype run without the instance's ATLAS_HOSTD_DIR: the bench finds the instance's processes by it, and must not count itself.
 rc=0
+measure() { # scenario settle
+  env -u ATLAS_HOSTD_DIR bun "$root/scripts/linux-idle-bench.ts" --sock "$sock" --atlas "$atlas" --label ci --max-load 0 --scenario "$1" --settle "$2" --seconds "$seconds" --out "$out/report.jsonl" \
+    | bun -e 'const r = JSON.parse(await Bun.stdin.text()); console.log(`${r.label}: ${r.totalCpuPct}% of a core over ${r.seconds.toFixed(0)} s ${JSON.stringify(r.cpuPct)}, PSS ${r.pssMb} MB`)'
+}
 for s in $(bun "$root/scripts/linux-idle-bench.ts" --gate-scenarios); do
   # a blurred window rests only after clock.svelte.ts's blurGraceMs (60 s): the unfocused states settle past it
   case "$s" in *unfocused*) settle=70 ;; *) settle=10 ;; esac
-  env -u ATLAS_HOSTD_DIR bun "$root/scripts/linux-idle-bench.ts" --sock "$sock" --atlas "$atlas" --label ci --max-load 0 --scenario "$s" --settle "$settle" --seconds "$seconds" --out "$out/report.jsonl" \
-    | bun -e 'const r = JSON.parse(await Bun.stdin.text()); console.log(`${r.label}: ${r.totalCpuPct}% of a core over ${r.seconds.toFixed(0)} s ${JSON.stringify(r.cpuPct)}, PSS ${r.pssMb} MB`)' \
-    || { echo "FAIL: scenario $s did not run"; rc=1; }
+  retry_invalid measure "$s" "$settle"
+  case $? in
+    0) ;;
+    4) echo "FAIL: scenario $s: INVALID twice (the state did not happen), not a regression"; rc=1 ;;
+    *) echo "FAIL: scenario $s did not run"; rc=1 ;;
+  esac
 done
 bun "$root/scripts/linux-idle-bench.ts" --judge "$out/report.jsonl" --gate || rc=1
 exit $rc

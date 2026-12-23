@@ -30,7 +30,7 @@ const jobNames = Object.keys(jobs).filter((j) => !INFRA.has(j));
 const pkg = JSON.parse(read("package.json"));
 
 /** Whitespace-collapsed command text with the differences between a dev machine and a runner removed. */
-const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replaceAll("bun scripts/sh.ts ", "").trim();
+const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+( \S*SHARDS\S*)?/, "").replaceAll(" --no-fail-fast", "").replaceAll("bun scripts/sh.ts ", "").trim();
 
 /** Every command line a job runs, composite actions included, plus the actions it uses. */
 function jobLines(name: string): string[] {

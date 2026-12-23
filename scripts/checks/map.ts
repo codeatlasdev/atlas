@@ -141,7 +141,8 @@ export interface Check {
 	ciRun?: string;
 	why?: string;
 	/** Builds or runs a big suite: on a dev machine the runner queues it behind the machine-wide heavy queue
-	 * (`atlas run --heavy`), so checks of several worktrees or agents never pile into one machine at once. */
+	 * (`atlas run --heavy`), so checks of several worktrees or agents never pile into one machine at once. Heavy checks
+	 * run one after another in map order; the others run one after another beside them. */
 	heavy?: boolean;
 }
 
@@ -158,11 +159,11 @@ export const CHECKS: Check[] = [
 	{
 		id: "nextest",
 		area: "rust",
-		cmd: "cargo nextest run {cargo} --locked",
+		cmd: "cargo nextest run {cargo} --locked --no-fail-fast",
 		ci: ["rust-macos", "rust-linux", "rust-windows"],
 		heavy: true,
 	},
-	{ id: "doctests", area: "rust", cmd: "cargo test {cargo-lib} --locked --doc", ci: ["rust-macos", "rust-linux", "rust-windows"], heavy: true },
+	{ id: "doctests", area: "rust", cmd: "cargo test {cargo-lib} --locked --doc --no-fail-fast", ci: ["rust-macos", "rust-linux", "rust-windows"], heavy: true },
 	{
 		id: "deny",
 		area: "rust",
@@ -234,7 +235,8 @@ export const CHECKS: Check[] = [
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
 	{ id: "scripts", area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
 	{ id: "dup", area: "dup", cmd: "bun run dup", ci: ["duplication"] },
-	{ id: "site-check", area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check" },
+	// Heavy so it shares site-build's lane: both install into site/.
+	{ id: "site-check", area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check", heavy: true },
 	{ id: "site-build", area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },
 	{
 		id: "installer",

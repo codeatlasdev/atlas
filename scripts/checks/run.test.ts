@@ -3,11 +3,12 @@
 // Incident: `cargo test -p <bin-only crate> --doc` fails with "no library targets found", and the planner emitted it for
 // every change confined to atlas-desktop or atlas-cli.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { plan } from "./plan.ts";
-import { argvOf, workspaceMeta } from "./run.ts";
+import { CHECKS } from "./map.ts";
+import { type Planned, plan } from "./plan.ts";
+import { argvOf, run, workspaceMeta } from "./run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "checks-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -88,5 +89,99 @@ describe("a heavy check waits its turn in the machine-wide heavy queue", () => {
 		expect(argvOf(nextest, "/bin/bash", { CI: "true" }, "/a")[0]).toBe("/a");
 		expect(argvOf(nextest, "/bin/bash", {}, null)).toEqual(plain);
 		expect(argvOf(nextest, "/bin/bash", { ATLAS_HEAVY_JOB: "1" }, "/a")).toEqual(plain);
+	});
+});
+
+// Incident (2026-12-21): four full gates in a row were thrown away at their first flaky test, and a gate ran its 15
+// checks one after another for 42 minutes. The commands here are real shell commands in a real throwaway git repo.
+describe("the gate runs every check, at once where it can, and resumes on the same tree", () => {
+	/** A git repo with one commit, plus a directory outside it where the checks record that they ran. */
+	const repo = () => {
+		const root = mkdtempSync(join(dir, "gate-"));
+		const cwd = join(root, "repo");
+		const out = join(root, "out");
+		mkdirSync(cwd);
+		mkdirSync(out);
+		writeFileSync(join(cwd, "tracked.txt"), "one\n");
+		for (const a of [["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x", "--no-gpg-sign"]]) {
+			expect(Bun.spawnSync(["git", ...a], { cwd }).exitCode).toBe(0);
+		}
+		/** A check that records one line per run and then does `then`. */
+		const check = (id: string, then = "true", heavy = false): Planned => ({ id, area: "scripts", cmd: `echo . >> "${out}/${id}"; ${then}`, why: [], ...(heavy ? { heavy } : {}) });
+		const runs = (id: string) => (existsSync(join(out, id)) ? readFileSync(join(out, id), "utf8").trim().split("\n").length : 0);
+		// ATLAS_HEAVY_JOB: already inside a heavy job, so a test's heavy check does not wait in the machine's queue.
+		const gate = (cmds: Planned[], o: { fresh?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: { ...process.env, ATLAS_HEAVY_JOB: "1" }, ...o });
+		return { cwd, out, check, runs, gate };
+	};
+
+	test("a failing check stops no other, in either lane, and the report names each failure and how to rerun only it", async () => {
+		const r = repo();
+		const report = await r.gate([r.check("light-bad", "exit 1"), r.check("heavy-bad", "exit 3", true), r.check("light-ok"), r.check("heavy-ok", "true", true)]);
+		expect(["light-bad", "heavy-bad", "light-ok", "heavy-ok"].map(r.runs)).toEqual([1, 1, 1, 1]);
+		expect(report.code).toBe(1);
+		expect(report.results.filter((x) => x.status === "failed").map((x) => [x.id, x.exit, x.rerun])).toEqual([
+			["light-bad", 1, "bun run check --only light-bad"],
+			["heavy-bad", 3, "bun run check --only heavy-bad"],
+		]);
+	});
+
+	test("light checks run while a heavy one does", async () => {
+		const r = repo();
+		// The heavy check, first in the plan, only passes once the light one has run.
+		const wait = `for i in $(seq 100); do [ -f "${r.out}/light" ] && exit 0; sleep 0.1; done; exit 1`;
+		const report = await r.gate([r.check("heavy", wait, true), r.check("light")]);
+		expect(report.code).toBe(0);
+	}, 30_000);
+
+	test("a rerun repeats only what did not pass on this tree; a change to the tree or --fresh repeats everything", async () => {
+		const r = repo();
+		const cmds = [r.check("good"), r.check("bad", "exit 1")];
+		await r.gate(cmds);
+		const second = await r.gate(cmds);
+		expect([r.runs("good"), r.runs("bad")]).toEqual([1, 2]);
+		expect(second.results.map((x) => x.status)).toEqual(["resumed", "failed"]);
+
+		writeFileSync(join(r.cwd, "untracked.txt"), "new\n");
+		await r.gate(cmds);
+		expect(r.runs("good")).toBe(2);
+
+		await r.gate(cmds, { fresh: true });
+		expect(r.runs("good")).toBe(3);
+
+		// Another command under the same id is another check.
+		await r.gate([{ ...cmds[0]!, cmd: `${cmds[0]!.cmd}; true` }]);
+		expect(r.runs("good")).toBe(4);
+	});
+
+	test("a check during which the tree changed is not recorded as passed", async () => {
+		const r = repo();
+		const cmds = [r.check("writes", "date +%s%N >> tracked.txt")];
+		await r.gate(cmds);
+		await r.gate(cmds);
+		expect(r.runs("writes")).toBe(2);
+	});
+
+	test("--only runs exactly the named checks, again even if they passed; an unknown name is an error", async () => {
+		const r = repo();
+		const cmds = [r.check("a"), r.check("b")];
+		await r.gate(cmds);
+		await r.gate(cmds, { only: ["b"] });
+		expect([r.runs("a"), r.runs("b")]).toEqual([1, 2]);
+		await expect(r.gate(cmds, { only: ["nope"] })).rejects.toThrow("nope");
+	});
+
+	test("no check was dropped: the full gate is these 15, and the runner runs each of them", async () => {
+		const all = ["fmt", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "site-check", "site-build"];
+		expect(CHECKS.filter((k) => k.cmd).map((k) => k.id)).toEqual(all);
+		const r = repo();
+		const planned = plan(undefined).commands;
+		await r.gate(planned.map((c) => ({ ...r.check(c.id), heavy: c.heavy })));
+		expect(all.map(r.runs)).toEqual(all.map(() => 1));
+	});
+
+	test("one flaky test does not end the Rust suite: the gate's cargo test commands keep going", () => {
+		const cmds = Object.fromEntries(plan(undefined).commands.map((c) => [c.id, c.cmd]));
+		expect(cmds.nextest).toContain("--no-fail-fast");
+		expect(cmds.doctests).toContain("--no-fail-fast");
 	});
 });

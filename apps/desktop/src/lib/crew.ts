@@ -183,6 +183,8 @@ export interface Trigger {
 				filters?: GithubFilter[];
 				/** For `issue_comment`: days after a task ended that a comment on its issue or PR still starts one (server default 7). */
 				follow_days?: number;
+				/** A watch of this one pull request: removed by the server when it is merged or closed. */
+				pr?: number;
 		  }
 		| { type: "file"; path: string; glob?: string }
 		| { type: "crewmate"; from_crewmate: string; on: "done" | "failed" }

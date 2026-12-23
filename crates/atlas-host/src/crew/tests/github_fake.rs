@@ -142,7 +142,13 @@ impl GithubApi for FakeGithub {
             .unwrap_or_else(|| Err(format!("no installation covers {repo}")));
         Box::pin(async move { v })
     }
-    fn app_write(&self, _repo: &str, method: &'static str, path: &str, body: Value) -> Call<'_, Value> {
+    fn app_write(
+        &self,
+        _repo: &str,
+        method: &'static str,
+        path: &str,
+        body: Value,
+    ) -> Call<'_, Value> {
         self.app_writes
             .lock()
             .push((method.to_string(), path.to_string(), body));

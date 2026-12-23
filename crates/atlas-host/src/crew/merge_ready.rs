@@ -9,8 +9,8 @@
 //! The same round ends the watches (`Trigger` of kind `github` with `pr`) of the pull requests that were merged or closed.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -20,7 +20,7 @@ use super::actor::Actor;
 use super::events;
 use super::github::GithubApi;
 use super::github::checks::{self, RequiredCache};
-use super::store::{Crewmate, Status, SessionMode, TaskState, Trigger, TriggerKind};
+use super::store::{Crewmate, SessionMode, Status, TaskState, Trigger, TriggerKind};
 use crate::protocol::PrAt;
 use crate::server::Hub;
 
@@ -374,7 +374,8 @@ impl MergeReady {
 
     /// Run a round in the background, unless one is running.
     pub(crate) fn kick(&self, hub: &Hub) {
-        let (Some(hub), Ok(rt)) = (hub.crew.hub_arc(), tokio::runtime::Handle::try_current()) else {
+        let (Some(hub), Ok(rt)) = (hub.crew.hub_arc(), tokio::runtime::Handle::try_current())
+        else {
             return;
         };
         if self.refreshing.swap(true, Ordering::SeqCst) {
@@ -383,7 +384,10 @@ impl MergeReady {
         let hub = hub.clone();
         rt.spawn(async move {
             refresh(&hub).await;
-            hub.crew.merge_ready.refreshing.store(false, Ordering::SeqCst);
+            hub.crew
+                .merge_ready
+                .refreshing
+                .store(false, Ordering::SeqCst);
         });
     }
 }
@@ -497,7 +501,10 @@ async fn merge_one(
     let repo = c.repo.as_str();
     if let Some(base) = retarget {
         let path = format!("repos/{repo}/pulls/{}", c.number);
-        return match api.app_write(repo, "PATCH", &path, json!({"base": base})).await {
+        return match api
+            .app_write(repo, "PATCH", &path, json!({"base": base}))
+            .await
+        {
             // GitHub works out whether it merges there before it can be merged: the owner presses again.
             Ok(_) => blocked(url, "retargeted", base),
             Err(e) => blocked(url, "refused", e),
@@ -629,7 +636,10 @@ pub(crate) fn adopt_subject(hub: &Hub, crewmate_id: &str, repo: &str, number: u6
             Ok(())
         }) {
             // i18n-ignore: log
-            eprintln!("atlas crew: crewmate {crewmate_id}: cannot keep the subject of task {}: {e}", t.id);
+            eprintln!(
+                "atlas crew: crewmate {crewmate_id}: cannot keep the subject of task {}: {e}",
+                t.id
+            );
         }
     }
 }
@@ -662,7 +672,10 @@ async fn end_watches(hub: &Arc<Hub>, api: &dyn GithubApi) {
             fresh.triggers.retain(|x| x.id != t.id);
             if let Err(e) = store.save_crewmate(&fresh) {
                 // i18n-ignore: log
-                eprintln!("atlas crew: crewmate {}: cannot end the watch of {repo}#{n}: {e}", c.id);
+                eprintln!(
+                    "atlas crew: crewmate {}: cannot end the watch of {repo}#{n}: {e}",
+                    c.id
+                );
                 continue;
             }
             hub.crew.audit.record(

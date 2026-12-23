@@ -5,6 +5,7 @@
 	"hostd_member_ability_computer": "usar terminais, arquivos e atualizações do servidor",
 	"hostd_member_ability_crew": "gerenciar crewmates, grupos e automações",
 	"hostd_member_ability_members": "gerenciar membros e seus dispositivos",
+	"hostd_member_ability_merge": "fazer merge de pull requests",
 	"hostd_member_ability_mode": "alternar um crewmate entre Ask e Edits",
 	"hostd_member_ability_policy": "alterar as regras sob as quais um crewmate trabalha",
 	"hostd_member_ability_rails": "responder quando uma proteção trava um crewmate",

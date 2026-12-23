@@ -61,6 +61,8 @@
 	}
 
 	let { task: t, crewmate, hostKey, chat, groupStart, now, triggerIcon: TrigIcon }: Props = $props();
+	/** Whether the server can watch a pull request (`crew_prs`). */
+	const prsCap = $derived(crew.servers.find((s) => s.key === hostKey)?.prsCap === true);
 
 	/** The people of the server: a chat with more than one of them names who wrote each message (#1316). */
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
@@ -435,7 +437,7 @@
 						align="start"
 					/>
 				{/if}
-				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
+				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} watcher={prsCap ? crewmate : undefined} />{/if}
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
 				{#if t.read_only && t.read_only_refused}<ReadOnlyRefused task={t} {chat} />{/if}
 			</div>

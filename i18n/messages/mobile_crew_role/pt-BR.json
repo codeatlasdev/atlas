@@ -5,6 +5,7 @@
 	"mobile_crew_role_ability_computer": "usar terminais, arquivos e atualizações do servidor",
 	"mobile_crew_role_ability_crew": "gerenciar crewmates, grupos e automações",
 	"mobile_crew_role_ability_members": "gerenciar membros e seus dispositivos",
+	"mobile_crew_role_ability_merge": "fazer merge de pull requests",
 	"mobile_crew_role_ability_mode": "alternar um crewmate entre Ask e Edits",
 	"mobile_crew_role_ability_policy": "alterar as regras sob as quais um crewmate trabalha",
 	"mobile_crew_role_ability_rails": "responder quando uma proteção trava um crewmate",

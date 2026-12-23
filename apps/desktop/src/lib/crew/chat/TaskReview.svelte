@@ -7,6 +7,8 @@
 	import { GitBranch, GitPullRequest, ShieldAlert } from "@lucide/svelte";
 	import type { TaskReview } from "#lib/crew.ts";
 	import { gateVerdict, hiddenFiles, lines } from "./taskReview.ts";
+	import WatchPr from "#lib/crew/prs/WatchPr.svelte";
+	import type { Crewmate } from "#lib/crew.ts";
 	import CaptureGallery from "./CaptureGallery.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -16,9 +18,11 @@
 		taskId: string;
 		crewmateId: string;
 		hostKey: string;
+		/** The crewmate, for the Watch switch of a finished task's pull request (on a server that has it). */
+		watcher?: Crewmate;
 	}
 
-	let { review, taskId, crewmateId, hostKey }: Props = $props();
+	let { review, taskId, crewmateId, hostKey, watcher }: Props = $props();
 
 	const verdict = $derived(review.gate ? gateVerdict(review.gate) : null);
 	const profileText = $derived(
@@ -76,6 +80,9 @@
 			</li>
 		{/if}
 	</ul>
+	{#if watcher && review.pr_url}
+		<WatchPr url={review.pr_url} crewmate={watcher} {hostKey} />
+	{/if}
 	{#if review.files_total > 0}
 		<details>
 			<summary>

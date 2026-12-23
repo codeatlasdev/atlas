@@ -258,7 +258,6 @@ mod limits;
 mod locate;
 #[cfg(unix)]
 mod members;
-mod prs;
 #[cfg(unix)]
 mod memory_archive;
 #[cfg(unix)]
@@ -295,6 +294,8 @@ mod profiles;
 mod projects;
 #[cfg(unix)]
 mod prove_ui;
+#[cfg(unix)]
+mod prs;
 #[cfg(unix)]
 mod push;
 #[cfg(unix)]

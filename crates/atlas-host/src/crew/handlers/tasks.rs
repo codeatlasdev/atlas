@@ -680,10 +680,9 @@ fn answer_action_card(
                     repo, pr: Some(n), ..
                 } = trigger_kind
                 {
-                    let watch: Trigger = serde_json::from_value(
-                        crate::crew::merge_ready::watch_trigger(repo, *n),
-                    )
-                    .map_err(|e| e.to_string())?;
+                    let watch: Trigger =
+                        serde_json::from_value(crate::crew::merge_ready::watch_trigger(repo, *n))
+                            .map_err(|e| e.to_string())?;
                     new_trigger.gate = watch.gate;
                     new_trigger.session = crate::crew::merge_ready::session_for(&fresh);
                     crate::crew::merge_ready::adopt_subject(hub, id, repo, *n);

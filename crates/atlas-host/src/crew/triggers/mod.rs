@@ -99,7 +99,10 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                     .iter()
                     .all(|e| e == "ci_failed" || e == "pr_review_comment")
             {
-                return Err("watching a pull request takes the events ci_failed and pr_review_comment only".into());
+                return Err(
+                    "watching a pull request takes the events ci_failed and pr_review_comment only"
+                        .into(),
+                );
             }
             const VALID: &[&str] = &[
                 "pr_opened",

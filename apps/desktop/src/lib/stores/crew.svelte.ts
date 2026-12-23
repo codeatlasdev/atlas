@@ -141,6 +141,8 @@ export interface ServerEntry {
 	runCap?: boolean;
 	/** The server lists `crew_capabilities` (the registry of MCP servers and grants, #704); read with `statusCap`. */
 	capabilitiesCap?: boolean;
+	/** The server lists `crew_prs` (ready pull requests and watches, #1236, #1247); read with `statusCap`. */
+	prsCap?: boolean;
 	/** The server lists `crew_stream` (the reply as it is written, #709); read with `statusCap`. */
 	streamCap?: boolean;
 	/** The server lists `crew_sync` (a cursor over what changed, #709); read with `statusCap`. */
@@ -1578,6 +1580,7 @@ class CrewStore {
 		let sessionCap: boolean;
 		let sessionSubjectCap: boolean;
 		let firstMateCap: boolean;
+		let prsCap: boolean;
 		let version: string | undefined;
 		try {
 			const info = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
@@ -1596,6 +1599,7 @@ class CrewStore {
 			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
 			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
 			firstMateCap = Array.isArray(caps) && caps.includes("first_mate");
+			prsCap = Array.isArray(caps) && caps.includes("crew_prs");
 		} catch {
 			return;
 		}
@@ -1616,6 +1620,7 @@ class CrewStore {
 			sessionCap,
 			sessionSubjectCap,
 			firstMateCap,
+			prsCap,
 			version,
 		};
 		if (runCap) void this.loadAttention(key);

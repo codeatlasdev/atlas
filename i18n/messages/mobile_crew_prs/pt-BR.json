@@ -1,0 +1,40 @@
+{
+	"mobile_crew_prs_blocked_behind": "Desatualizado em relação a {detail}",
+	"mobile_crew_prs_blocked_checks_failed": "Checks falharam: {detail}",
+	"mobile_crew_prs_blocked_checks_pending": "Checks ainda rodando",
+	"mobile_crew_prs_blocked_closed": "Já teve merge ou foi fechado",
+	"mobile_crew_prs_blocked_computing": "O GitHub ainda está verificando, tente de novo",
+	"mobile_crew_prs_blocked_conflicts": "Conflito com {detail}",
+	"mobile_crew_prs_blocked_draft": "Ainda é um rascunho",
+	"mobile_crew_prs_blocked_gate_failed": "O gate falhou",
+	"mobile_crew_prs_blocked_moved": "Mudou desde que você olhou, revise de novo",
+	"mobile_crew_prs_blocked_other": "O GitHub recusou: {detail}",
+	"mobile_crew_prs_blocked_retargeted": "Agora aponta para {detail}, toque de novo",
+	"mobile_crew_prs_blocked_review_required": "Falta a revisão obrigatória",
+	"mobile_crew_prs_blocked_stacked": "Faça o merge de {detail} primeiro",
+	"mobile_crew_prs_blocked_unreachable": "Não foi possível consultar o GitHub",
+	"mobile_crew_prs_enqueued": "Na fila de merge",
+	"mobile_crew_prs_merge": "Fazer merge",
+	"mobile_crew_prs_merge_all": "Fazer merge de todos",
+	"mobile_crew_prs_merged": "Merge feito",
+	"mobile_crew_prs_merging": "Fazendo merge",
+	"mobile_crew_prs_on_github": "Fazer merge no GitHub",
+	"mobile_crew_prs_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} pull request pronto",
+				"countPlural=*": "{count} pull requests prontos"
+			}
+		}
+	],
+	"mobile_crew_prs_watch": "Vigiar este PR",
+	"mobile_crew_prs_watch_off": "Sem vigiar",
+	"mobile_crew_prs_watch_on": "Vigiando: checks que falham e comentários de revisão acordam {name} até o merge"
+}

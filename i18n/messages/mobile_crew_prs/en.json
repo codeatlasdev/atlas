@@ -1,0 +1,40 @@
+{
+	"mobile_crew_prs_blocked_behind": "Out of date with {detail}",
+	"mobile_crew_prs_blocked_checks_failed": "Checks failed: {detail}",
+	"mobile_crew_prs_blocked_checks_pending": "Checks still running",
+	"mobile_crew_prs_blocked_closed": "Already merged or closed",
+	"mobile_crew_prs_blocked_computing": "GitHub is still checking it, try again",
+	"mobile_crew_prs_blocked_conflicts": "Conflicts with {detail}",
+	"mobile_crew_prs_blocked_draft": "Still a draft",
+	"mobile_crew_prs_blocked_gate_failed": "The gate failed",
+	"mobile_crew_prs_blocked_moved": "Changed since you looked, review again",
+	"mobile_crew_prs_blocked_other": "GitHub refused: {detail}",
+	"mobile_crew_prs_blocked_retargeted": "Now points at {detail}, press again",
+	"mobile_crew_prs_blocked_review_required": "Required review missing",
+	"mobile_crew_prs_blocked_stacked": "Merge {detail} first",
+	"mobile_crew_prs_blocked_unreachable": "Could not ask GitHub",
+	"mobile_crew_prs_enqueued": "In the merge queue",
+	"mobile_crew_prs_merge": "Merge",
+	"mobile_crew_prs_merge_all": "Merge all",
+	"mobile_crew_prs_merged": "Merged",
+	"mobile_crew_prs_merging": "Merging",
+	"mobile_crew_prs_on_github": "Merge on GitHub",
+	"mobile_crew_prs_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} pull request ready",
+				"countPlural=*": "{count} pull requests ready"
+			}
+		}
+	],
+	"mobile_crew_prs_watch": "Watch this PR",
+	"mobile_crew_prs_watch_off": "Not watching",
+	"mobile_crew_prs_watch_on": "Watching: failed checks and review comments wake {name} until it merges"
+}

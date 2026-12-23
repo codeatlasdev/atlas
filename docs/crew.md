@@ -1292,6 +1292,26 @@ The gate then does not start `issue_opened` or `pr_opened` of that crewmate for 
 - An event is recorded in the seen file before its task is made. If that file cannot be written, nothing fires and the automation is not polled again for 15 minutes, so an unwritable disk never repeats a task every 2 minutes.
 - A paused crew ([Pause and resume](#pause-and-resume)) does not poll GitHub at all.
 
+### Ready pull requests, and watching one
+
+A finished task whose review names a pull request shows in **Needs you** when the pull request can be merged: open, not a draft, no conflicts, every check green (and the required ones present), and the profile's gate passed or not named. There is one entry per repository (`merge_ready`), with **Merge** on each pull request and **Merge all**.
+
+- **Only the owner merges, by pressing.** Nothing merges on a timer or from a crewmate's call: `default.pr-merge` still holds or denies `gh pr merge` for crewmates, and a member who is not the owner is refused by role.
+- The press carries the head commit you were shown. hostd reads the pull request again, and a head that moved is not merged ("Changed since you looked, review again"). One that is blocked does not stop the others, except the one stacked on it.
+- Merging goes through the server's [GitHub App](#github-app), with the method the repository allows (squash, then merge commit, then rebase) or its merge queue. A repository no installation covers is listed with a link to merge on GitHub.
+- Each merge is one `pr_merged` (or `pr_queued`) line of the audit: who, the pull request, the method, the head commit and the task.
+- hostd asks GitHub every two minutes, after a `pull_request`, `check_run` or `pull_request_review` delivery, and when the list is read and is more than a minute old.
+
+**Watch this PR** (the switch on a finished task's review, on the desktop and the phone, or by asking the crewmate, who proposes it on a card) has a failed check or a review comment on that one pull request start a task of the crewmate, on the pull request's branch and in the conversation about it. The crewmate pushes what is clearly right and explains it in a comment, and asks you about what is ambiguous. It is a GitHub automation of that pull request alone, listed as **Watching PR #N**, with `max_per_hour: 6` and `max_queued: 2`, the default authors and no bypass. A check that had already failed when you turned it on counts. It is removed when the pull request is merged or closed (`pr_watch_ended {pr, reason}` in the audit).
+
+```sh
+atlas crew prs <ssh-target> ready --json
+atlas crew prs <ssh-target> merge https://github.com/owner/repo/pull/7 --dry-run
+atlas crew prs <ssh-target> watch <crewmate-id> https://github.com/owner/repo/pull/7   # --off stops
+```
+
+The repository's own merge command (for example `bun run pr:merge`) is not run by Atlas. A crewmate's MCP tools get none of this.
+
 ## Telegram
 
 One Telegram bot per crew server. On a server with no [member](#members-and-roles) every linked chat is the owner's and sees all of its crewmates; once members exist, each chat belongs to one person ([Channels per person](#channels-per-person)).
@@ -2361,6 +2381,9 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crew_value` | `{since, until?, scope?, id?, lookup?}` | the value report of a window; see [Digests and the value report](#digests-and-the-value-report). Cap `crew_value`, Mobile scope `read` |
 | `crew_digest_get`, `crew_digest_set`, `crew_digest_list` | `{}`, `{digests?, lookup?}`, `{limit?, before?}` | the digest configuration, the same after a change (owner only, not from a phone), the digests that were made. Cap `crew_value`, Mobile scope `read` for `get` and `list` |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, oldest first; see [Run events and what needs you](#run-events-and-what-needs-you). Cap `crew_run_events`, Mobile scope `read` |
+| `crew_prs_ready` | `{}` | `{prs:[{url, repo, number, title, head, base, gate, checks?, ready, blocker?, can_merge, …}]}`; see [Ready pull requests, and watching one](#ready-pull-requests-and-watching-one). Cap `crew_prs`, Mobile scope `read` |
+| `crew_prs_merge` | `{prs:[{url, head}], dry_run?}` | `{results:[{url, outcome, code?, detail?, head?, method?}], dry_run}`. Owner only. Cap `crew_prs`, Mobile scope `approve` |
+| `crewmate_pr_watch` | `{crewmate, repo, number, enabled}` | `{watching}`; coded `crew.pr_watch.no_github`. Cap `crew_prs`, Mobile scope `act` |
 | `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`, `capability_server_delete` | see [Capabilities](#capabilities) | cap `crew_capabilities`; coded `crew.capability.*`; push `capability_changed` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: the `crew_run` events after `seq`, at most 500. Cap `crew_run_events`, Mobile scope `read` |
 | `crew_text_since` | `{id, task, message?, offset?}` | `{messages: [{message_id, start, text, ended, truncated}], settled, more}`: what hostd holds of a running task's reply from a message and the characters of it the client has, at most 64 KiB; see [The reply as it is written, and catching up](#the-reply-as-it-is-written-and-catching-up). Cap `crew_stream`, Mobile scope `read` |

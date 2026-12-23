@@ -1,0 +1,28 @@
+{
+  "pt-BR": {
+    "mobile_crew_prs_blocked_behind": "68dd8646869c",
+    "mobile_crew_prs_blocked_checks_failed": "ac3b2023dd9d",
+    "mobile_crew_prs_blocked_checks_pending": "b7e93917c0c4",
+    "mobile_crew_prs_blocked_closed": "0fb93244c160",
+    "mobile_crew_prs_blocked_computing": "eac52b0c6c75",
+    "mobile_crew_prs_blocked_conflicts": "4e9b9394cbcc",
+    "mobile_crew_prs_blocked_draft": "469b09dfea97",
+    "mobile_crew_prs_blocked_gate_failed": "1a502d887933",
+    "mobile_crew_prs_blocked_moved": "b6d18a98f151",
+    "mobile_crew_prs_blocked_other": "de146d501698",
+    "mobile_crew_prs_blocked_retargeted": "7c557a302747",
+    "mobile_crew_prs_blocked_review_required": "65669c7ed03e",
+    "mobile_crew_prs_blocked_stacked": "d44a82651774",
+    "mobile_crew_prs_blocked_unreachable": "50cd32162168",
+    "mobile_crew_prs_enqueued": "59b27410ce31",
+    "mobile_crew_prs_merge": "98e1f248dc31",
+    "mobile_crew_prs_merge_all": "7f78ca0400ea",
+    "mobile_crew_prs_merged": "63f7ea9a67b1",
+    "mobile_crew_prs_merging": "0070bab3b7f6",
+    "mobile_crew_prs_on_github": "780e3190992c",
+    "mobile_crew_prs_title": "cc0ee6537d5c",
+    "mobile_crew_prs_watch": "fdcc54425586",
+    "mobile_crew_prs_watch_off": "02e4528b40ef",
+    "mobile_crew_prs_watch_on": "9b1f80966756"
+  }
+}

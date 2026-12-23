@@ -299,6 +299,12 @@ struct Batch {
     /// `(id, parent before, offset before)`.
     moved: Vec<(String, Option<String>, u16)>,
     added: Vec<String>,
+    /// `(id, branch)` a promoted main checkout had.
+    #[serde(default)]
+    branches: Vec<(String, String)>,
+    /// The ids in the order they were in.
+    #[serde(default)]
+    order: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -458,11 +464,27 @@ fn reconcile(
             atlas_core::paths::canonical(Path::new(main_path))
                 .map_or_else(|_| main_path.clone(), |p| p.to_string_lossy().into_owned())
         };
-        let target = entries
+        // The root may already be registered, even filed as a child (older versions did): it is
+        // promoted where it is, never added twice.
+        let main_id = id_for_host(e.host.as_deref(), Path::new(&main_root));
+        let there = entries
             .iter()
             .enumerate()
-            .find(|(t, x)| x.host == e.host && keys[*t] == *main && x.parent.is_none())
-            .map(|(_, x)| x.id.clone())
+            .filter(|(t, x)| {
+                x.host == e.host && (keys[*t] == *main || (x.id == main_id && x.parent.is_none()))
+            })
+            .min_by_key(|(_, x)| x.parent.is_some());
+        let there = match there {
+            Some((t, x)) if x.parent.is_some() => {
+                if skip(&x.id) {
+                    continue;
+                }
+                moves.push((t, None));
+                Some(x.id.clone())
+            }
+            there => there.map(|(_, x)| x.id.clone()),
+        };
+        let target = there
             .or_else(|| {
                 added
                     .iter()
@@ -470,7 +492,7 @@ fn reconcile(
                     .map(|x| x.id.clone())
             })
             .unwrap_or_else(|| {
-                let id = id_for_host(e.host.as_deref(), Path::new(&main_root));
+                let id = main_id;
                 added.push(Entry {
                     id: id.clone(),
                     root: main_root.clone(),
@@ -527,6 +549,8 @@ fn reconcile(
         removed: Vec::new(),
         moved: Vec::new(),
         added: added.iter().map(|e| e.id.clone()).collect(),
+        branches: Vec::new(),
+        order: entries.iter().map(|e| e.id.clone()).collect(),
     };
     report.added = added.iter().map(|e| item(e, None)).collect();
     for (i, e) in entries.iter().enumerate() {
@@ -562,6 +586,12 @@ fn reconcile(
             }
             Some(_) => offset,
         };
+        // A main checkout has no branch of its own.
+        if target.is_none()
+            && let Some(branch) = entries[i].branch.take()
+        {
+            batch.branches.push((entries[i].id.clone(), branch));
+        }
         entries[i].parent = target.clone();
         entries[i].port_offset = port_offset;
         batch.moved.push((entries[i].id.clone(), before, offset));
@@ -588,6 +618,18 @@ pub fn undo(registry: &Path, batch: Option<u64>) -> Result<Report, String> {
             ..Report::default()
         };
         let have: HashSet<String> = entries.iter().map(|e| e.id.clone()).collect();
+        let moved: HashSet<String> = b.moved.iter().map(|m| m.0.clone()).collect();
+        let order: HashMap<&str, usize> = b
+            .order
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        for (id, branch) in b.branches {
+            if let Some(e) = entries.iter_mut().find(|e| e.id == id) {
+                e.branch = Some(branch);
+            }
+        }
         for (id, parent, offset) in b.moved {
             if let Some(e) = entries.iter_mut().find(|e| e.id == id) {
                 e.parent = parent;
@@ -603,9 +645,11 @@ pub fn undo(registry: &Path, batch: Option<u64>) -> Result<Report, String> {
             // A worktree created since may have taken its ports.
             if let Some(p) = &e.parent
                 && e.port_offset != 0
-                && entries
-                    .iter()
-                    .any(|x| x.parent.as_ref() == Some(p) && x.port_offset == e.port_offset)
+                && entries.iter().any(|x| {
+                    !order.contains_key(x.id.as_str())
+                        && x.parent.as_ref() == Some(p)
+                        && x.port_offset == e.port_offset
+                })
             {
                 e.port_offset = free_offset(entries, p);
             }
@@ -614,13 +658,15 @@ pub fn undo(registry: &Path, batch: Option<u64>) -> Result<Report, String> {
             entries.push(e);
         }
         for id in b.added {
-            if entries.iter().any(|e| e.parent.as_ref() == Some(&id)) {
+            // Older journals list a root they had also moved: it was there before.
+            if moved.contains(&id) || entries.iter().any(|e| e.parent.as_ref() == Some(&id)) {
                 continue;
             }
             if let Some(i) = entries.iter().position(|e| e.id == id) {
                 report.added.push(item(&entries.remove(i), None));
             }
         }
+        entries.sort_by_key(|e| order.get(e.id.as_str()).copied().unwrap_or(usize::MAX));
         write_journal(registry, &journal)?;
         Ok(report)
     })

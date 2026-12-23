@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::crew::engine::codes;
-use crate::crew::store::{Task, TaskAction};
+use crate::crew::store::{Task, TaskAction, TaskState};
 use crate::server::Hub;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -82,13 +82,15 @@ fn cause(hub: &Hub, task: &Task, wall_minutes: Option<u32>) -> Ended {
         Some(c) if c == crate::crew::delegation::CODE_REFUSED => {
             return Ended::new(Cause::ApprovalDenied, None);
         }
-        Some(crate::crew::runner::CODE_EXPIRED) => {
-            let tool = match &task.action {
-                Some(TaskAction::Approval(c)) => Some(c.tool.clone()),
-                _ => None,
-            };
-            return Ended::new(Cause::ApprovalExpired, tool);
-        }
+        _ => {}
+    }
+    // A held call whose card nobody answered. Any other card that expired says so in its own error.
+    if let Some(TaskAction::Approval(c)) = &task.action
+        && task.state == TaskState::Failed
+    {
+        return Ended::new(Cause::ApprovalExpired, Some(c.tool.clone()));
+    }
+    match code {
         Some(c @ (codes::USAGE_LIMIT | codes::RATE_LIMITED | codes::BILLING)) => {
             return Ended::new(Cause::EngineLimit, Some(c.to_string()));
         }

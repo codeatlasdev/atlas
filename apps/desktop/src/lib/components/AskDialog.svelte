@@ -27,6 +27,7 @@
 	title={req?.title}
 	description={req?.description}
 	size="sm"
+	class="ask-dialog"
 >
 	{#if req?.input !== undefined}
 		<form
@@ -46,3 +47,10 @@
 		</Button>
 	{/snippet}
 </Dialog>
+
+<style>
+	/* A question with several facts has one per line. */
+	:global(.ask-dialog .ca-dialog__description) {
+		white-space: pre-line;
+	}
+</style>

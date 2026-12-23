@@ -229,8 +229,11 @@ pub async fn reattach_all() {
     for (tab, pty, sh) in terms {
         match atlas_host::client::attach_raw(&atlas_host::paths::base(), &pty, true).await {
             Ok(raw) => {
-                sh.vt.reset();
-                sh.redraw();
+                // A host that says how long the replay is gets the screen swapped once it is all there (`Replay`).
+                if raw.info["replay"].is_null() {
+                    sh.vt.reset();
+                    sh.redraw();
+                }
                 let reader = lifecycle::spawn_reader(sh, raw);
                 match TERMS.lock().get_mut(&tab) {
                     Some(t) => std::mem::replace(&mut t.reader, reader).abort(),

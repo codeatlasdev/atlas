@@ -222,6 +222,12 @@ export class ChatState {
 		}
 	}
 
+	/** A view shows this chat again: it opens at its end, and what finished while nobody looked is not read aloud. */
+	reopen(): void {
+		this.watchKey = "";
+		this.pinToEnd();
+	}
+
 	// ─── composer ──────────────────────────────────────────────────────────
 
 	/** The messages of the open crewmate that are not a task yet, oldest first. */

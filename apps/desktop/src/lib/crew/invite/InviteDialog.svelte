@@ -4,6 +4,7 @@
   dialog only (hostd keeps a hash), so closing it forgets the link; the list of pending invites renews one on demand.
 -->
 <script lang="ts">
+	import { discardGuard } from "#lib/discardGuard.ts";
 	import {
 		Alert,
 		Button,
@@ -47,6 +48,11 @@
 		(c) => onCreated?.(c),
 	);
 
+	const dismiss = discardGuard(
+		() => form.phase !== "done" && !!form.name.trim(),
+		(v) => (open = v),
+	);
+
 	// A closed dialog forgets everything, the link included; an open one reads what the roles allow.
 	$effect(() => {
 		if (open) void form.loadRoles();
@@ -62,7 +68,7 @@
 </script>
 
 <Dialog
-	bind:open
+	bind:open={() => open, dismiss.set}
 	title={m.crew_invite_title()}
 	description={form.phase === "done"
 		? m.crew_invite_done_description({ server: entry?.name ?? "" })

@@ -12,7 +12,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use atlas_term::{FontResolution, FontSpec, Frame, Renderer};
+use atlas_term::{Drawn, FontResolution, FontSpec, Frame, Renderer};
 
 use super::blink::Blink;
 use super::release::Release;
@@ -49,8 +49,7 @@ pub(super) trait Present {
     fn cell_px(&self) -> [f32; 2];
     fn stats(&self) -> atlas_term::Stats;
     fn reset_stats(&mut self);
-    /// `Ok(true)`: a frame was presented. `Ok(false)`: the surface had no texture.
-    fn render(&mut self, f: &Frame) -> Result<bool, String>;
+    fn render(&mut self, f: &Frame) -> Result<Drawn, String>;
 }
 
 impl Present for Renderer {
@@ -78,7 +77,7 @@ impl Present for Renderer {
     fn reset_stats(&mut self) {
         Renderer::reset_stats(self)
     }
-    fn render(&mut self, f: &Frame) -> Result<bool, String> {
+    fn render(&mut self, f: &Frame) -> Result<Drawn, String> {
         Renderer::render(self, f)
     }
 }
@@ -362,6 +361,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 Some(grid)
             }
         };
+        // The page sends the size with every placement: only another one clears the drawable.
+        let resized = size.is_some_and(|s| s != cur.pixel_size());
         let fitted = match (font_change, size) {
             (Some(grid), size) => Some(size.map_or(grid, |(w, h)| cur.resize(w, h))),
             (None, Some((w, h))) => Some(cur.resize(w, h)),
@@ -381,7 +382,6 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
             r = Some(cur);
             continue;
         }
-        stale = false;
         frame.selection_color = SELECTION;
         frame.search_color = SEARCH;
         frame.search_current_color = SEARCH_CURRENT;
@@ -394,7 +394,14 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         };
         frame.over = u32::from(frac != 0.0);
         frame.scroll_frac = frac;
-        sh.vt.snapshot(&pal, &mut frame);
+        // Half a synchronized update is on the grid: the layer keeps the last frame, the update's end asks again. A
+        // resize or a new surface has nothing to keep and draws what there is.
+        if !sh.vt.snapshot(&pal, &mut frame) && !resized && why.is_none() && !acquired {
+            dog.held(Instant::now());
+            r = Some(cur);
+            continue;
+        }
+        stale = false;
         if !preedit.is_empty() {
             frame.overlay_preedit(&preedit);
         }
@@ -412,7 +419,7 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
             frame.clear = tint(frame.clear);
         }
         match cur.render(&frame) {
-            Ok(true) => {
+            Ok(Drawn::Presented) => {
                 dog.presented(Instant::now());
                 super::probe::frame(
                     f64::from(frame.total_lines.saturating_sub(frame.rows))
@@ -440,7 +447,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 }
             }
             // No texture to draw into: still owed, the watchdog draws again without new bytes.
-            Ok(false) => {}
+            Ok(Drawn::NoTexture) => {}
+            Ok(Drawn::Occluded) => dog.held(Instant::now()),
             // i18n-ignore: log
             Err(e) => eprintln!("atlas-term render: {e}"),
         }
@@ -554,7 +562,7 @@ mod tests {
             Default::default()
         }
         fn reset_stats(&mut self) {}
-        fn render(&mut self, f: &Frame) -> Result<bool, String> {
+        fn render(&mut self, f: &Frame) -> Result<Drawn, String> {
             self.log.renders.fetch_add(1, Ordering::SeqCst);
             self.log.smooth.lock().push((f.over, f.scroll_frac));
             self.log
@@ -565,14 +573,14 @@ mod tests {
             match *self.mode.lock() {
                 Mode::Draw => {
                     self.log.presented.fetch_add(1, Ordering::SeqCst);
-                    Ok(true)
+                    Ok(Drawn::Presented)
                 }
-                Mode::NoTexture => Ok(false),
+                Mode::NoTexture => Ok(Drawn::NoTexture),
                 Mode::Hang => {
                     while !self.log.release.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    Ok(false)
+                    Ok(Drawn::NoTexture)
                 }
             }
         }
@@ -937,19 +945,50 @@ mod tests {
             r.sh.redraw();
             r.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
         }
-        let n = on_system_event(SystemEvent::Wake, &[a.sh.clone(), b.sh.clone()]);
+        let n = on_system_event(SystemEvent::Wake, &[a.sh.clone(), b.sh.clone()], None);
         assert_eq!(n, 2);
         for r in [&a, &b] {
             r.until("rebuilt", |l| !l.rebuilds.lock().is_empty());
             assert_eq!(r.log.rebuilds.lock()[0], Why::Wake);
         }
-        on_system_event(SystemEvent::ScreensChanged, std::slice::from_ref(&a.sh));
+        // A new scale (the rig's terminals are at 2x) needs a new surface.
+        on_system_event(
+            SystemEvent::ScreensChanged,
+            std::slice::from_ref(&a.sh),
+            Some(1.0),
+        );
         a.until("rebuilt for the screen change", |l| {
             l.rebuilds.lock().len() == 2
         });
         assert_eq!(a.log.rebuilds.lock()[1], Why::Screens);
         a.stop();
         b.stop();
+    }
+
+    // The page sends the size with every placement. A repeated one must not draw the half of a synchronized update
+    // that a prompt mark put on the grid.
+    #[test]
+    fn half_a_synchronized_update_is_not_drawn_when_the_page_repeats_the_size() {
+        let rig = Rig::start(Mode::Draw);
+        rig.show();
+        rig.sh.vt.feed(b"old");
+        rig.sh.redraw();
+        rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
+        rig.sh
+            .vt
+            .feed(b"\x1b[?2026h\x1b[2J\x1b[H\x1b]133;A\x07half");
+        // Twice: once the second is taken, whatever the first one drew has been drawn.
+        for n in 1..=2 {
+            rig.sh.update(|s| s.size = Some((160, 64)));
+            rig.until("size taken", |l| l.resizes.lock().len() >= n);
+        }
+        assert!(!rig.log.seen.lock().iter().any(|s| s.contains("half")));
+        rig.sh.vt.feed(b" and whole\x1b[?2026l");
+        rig.sh.redraw();
+        rig.until("the whole update", |l| {
+            l.seen.lock().iter().any(|s| s.contains("half and whole"))
+        });
+        rig.stop();
     }
 
     // Smooth scrolling: while a sub-row offset is on screen the frame carries the overscan rows and the offset;

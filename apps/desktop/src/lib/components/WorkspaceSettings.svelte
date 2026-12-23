@@ -18,6 +18,8 @@
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import TextInput from "#lib/settings/TextInput.svelte";
 	import WorktreePreview from "#lib/settings/WorktreePreview.svelte";
+	import DeleteDialog from "./sidebar/DeleteDialog.svelte";
+	import { sidebar } from "./sidebar/state.svelte.ts";
 	import HygieneGroup from "./settings/HygieneGroup.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -68,11 +70,8 @@
 		}
 	}
 
-	async function deleteSelected() {
-		const ids = Object.keys(picked).filter((k) => picked[k]);
-		picked = {};
-		for (const id of ids) await worktrees.remove(id, true);
-	}
+	/** Ticked and still there: a deleted one keeps no tick. */
+	let ticked = $derived(linked.filter((p) => picked[p.id]).map((p) => p.id));
 
 	const size = (kb: number | null) =>
 		kb === null
@@ -230,8 +229,8 @@
 		<Button
 			size="sm"
 			variant="destructive"
-			disabled={!Object.values(picked).some(Boolean)}
-			onclick={deleteSelected}
+			disabled={!ticked.length}
+			onclick={() => sidebar.askDelete(ticked)}
 		>
 			{m.settings_general_workspace_delete_selected()}
 		</Button>
@@ -264,6 +263,8 @@
 </Group>
 
 <HygieneGroup />
+
+<DeleteDialog />
 
 <style>
 	.wt {

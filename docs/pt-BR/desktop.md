@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "a4cf67ff3ad6b607c7a5598a893f5cbd4f36963e"
+source_sha: "28ac3a43d5b8ad1650abeab23527878de7bc2e14"
 translation: machine
 ---
 
@@ -397,7 +397,7 @@ Pressionar uma tecla de captura com o overlay aberto o fecha (a mesma tecla) ou 
 
 **Enviar ao agente** anexa o arquivo ao campo de mensagem do dock (`dock.rs`: `attach` o põe na fila, `dock://attach` avisa a página, `dock_take_attachments` esvazia a fila, então uma captura enviada enquanto a página do dock não estava ouvindo não se perde; um dock oculto é mostrado). O campo mostra um chip com ✕ e acrescenta o caminho absoluto depois do texto (`@/path` é como o omp e o Claude Code leem uma imagem).
 
-**Gravação** ([`shots/record.rs`](../../crates/atlas-desktop/src/shots/record.rs), `record_mac.rs`): ScreenCaptureKit com o filtro da tela excluindo as janelas do próprio Atlas, HEVC num mp4, 30 fps, a escala de pixels da tela e o ponteiro quando "Destacar o cursor e os cliques" está ligado. O ScreenCaptureKit não sabe pausar, então uma gravação é uma lista de **segmentos**: pausar encerra um, retomar começa o seguinte, parar os junta sem recodificar (AVFoundation) e o relógio conta só o tempo gravado (o limite é 10 minutos dele). O HUD (`shots-hud`) mostra 3-2-1, o cronômetro, Pausar, Parar, Cancelar; Esc descarta, Enter para, P pausa. Um GIF é feito a partir do mp4 com um quadro a cada 1/fps, reduzido por box, uma paleta para o clipe inteiro (exata quando ele tem até 255 cores), quadros diferenciais com um índice transparente de "sem mudança" (`shots/gif.rs`).
+**Gravação** ([`shots/record.rs`](../../crates/atlas-desktop/src/shots/record.rs), `record_mac.rs`): ScreenCaptureKit com o filtro da tela excluindo as janelas do próprio Atlas, HEVC num mp4, 30 fps, a escala de pixels da tela e o ponteiro quando "Destacar o cursor e os cliques" está ligado. O ScreenCaptureKit não sabe pausar, então uma gravação é uma lista de **segmentos**: pausar encerra um, retomar começa o seguinte, parar os junta sem recodificar (AVFoundation) e o relógio conta só o tempo gravado (o limite é 10 minutos dele). O HUD (`shots-hud`) mostra 3-2-1, o cronômetro, Pausar, Parar, Cancelar; Esc cancela a contagem e, depois dela, para e vai para o passo de corte, Enter para, P pausa. Um GIF é feito a partir do mp4 com um quadro a cada 1/fps, reduzido por box, uma paleta para o clipe inteiro (exata quando ele tem até 255 cores), quadros diferenciais com um índice transparente de "sem mudança" (`shots/gif.rs`).
 
 **Anotar** (`shots-editor`, `shots/editor.rs`): seta, retângulo, texto, destaque, desfoque/pixelização, recorte; **Copiar**, **Salvar uma cópia**, **Salvar e copiar**. A edição é gravada ao lado do original como `… (edited).png` (editar uma edição sobrescreve a edição) e listada no histórico; o PNG da página é validado (base64, assinatura PNG, tamanho) antes de chegar ao disco ou à área de transferência, e só arquivos do histórico podem ser abertos ou excluídos pelo card, porque a página é uma webview e os argumentos dela não são confiáveis.
 

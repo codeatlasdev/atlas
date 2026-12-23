@@ -26,6 +26,10 @@
   "sidebar_command_remove_project": "Remover projeto do Atlas…",
   "sidebar_delete_dialog_body": "Remove o checkout e seus terminais. Branches sem merge são mantidas, a menos que você use Forçar.",
   "sidebar_delete_dialog_force": "Forçar (descartar alterações, excluir branch sem merge)",
+  "sidebar_delete_dialog_left_out": "Worktrees com trabalho que seria perdido ficam, a menos que você force.",
+  "sidebar_delete_dialog_locked": "bloqueada por {owner}, fica",
+  "sidebar_delete_dialog_locked_someone": "bloqueada por outra pessoa, fica",
+  "sidebar_delete_dialog_secrets": "arquivos .env que o Git ignora",
   "sidebar_delete_dialog_title": [
     {
       "declarations": [
@@ -41,6 +45,8 @@
       }
     }
   ],
+  "sidebar_delete_dialog_unknown": "não foi possível verificar",
+  "sidebar_delete_dialog_unpushed": "commits sem push",
   "sidebar_discover_dialog_add_root": "Adicionar pasta para procurar…",
   "sidebar_discover_dialog_add_selected": [
     {
@@ -403,6 +409,7 @@
     }
   ],
   "sidebar_unreadable": "Sem leitura",
+  "sidebar_worktree_row_deleting": "Excluindo…",
   "sidebar_worktree_row_main": "principal",
   "sidebar_worktree_row_ports": "Os serviços dela usam portas deslocadas em {offset}",
   "sidebar_worktree_row_pr": "PR #{number}",

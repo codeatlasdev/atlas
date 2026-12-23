@@ -48,10 +48,10 @@
 		const id = g?.activeTab;
 		if (id && !seen[id]) seen[id] = true;
 	});
-	// The native swipe zone of this group says which neighbours exist (`can` reads `order` and `activeTab` inside
-	// closures, which the `use:swipe` argument does not track): tell the engine again whenever they change.
+	// The native swipe zone of this group says which neighbours exist, i.e. where the active tab is in `order` (`can`
+	// reads them inside closures, which the `use:swipe` argument does not track): tell the engine again when it moves.
 	$effect(() => {
-		void [g?.order.length, g?.activeTab];
+		void [g?.order.length, g?.order.indexOf(g.activeTab ?? "")];
 		pushZones();
 	});
 	// A space that became current fills in its other tabs one per timer tick: they are hidden, so

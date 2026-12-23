@@ -35,6 +35,7 @@ mod ctl;
 mod debug;
 #[cfg(debug_assertions)]
 mod debug_req;
+mod dev_home;
 mod diag;
 #[cfg(target_os = "macos")]
 mod display_mac;
@@ -654,6 +655,16 @@ fn main() {
             reason = "the ssh askpass helper: no window, no display, nothing to destroy"
         )]
         std::process::exit(code);
+    }
+    // Before the logs, the window, the tray, the control socket and the registry: none of them may touch a HOME this
+    // build was not given.
+    if let Some(why) = dev_home::refusal() {
+        eprintln!("{why}");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "refused before anything started: nothing to destroy"
+        )]
+        std::process::exit(3);
     }
     #[cfg(windows)]
     wait_for_predecessor();

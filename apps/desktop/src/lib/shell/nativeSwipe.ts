@@ -16,7 +16,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { CommitMsg, FrameMsg } from "#lib/shell/pager.ts";
 import { inParkedLayer } from "#lib/shell/parkedLayer.ts";
 import { edgesOf, probeOf } from "#lib/shell/scrollable.ts";
-import { availability, availabilityKey, trailing } from "#lib/shell/trailing.ts";
+import { availabilityKey, trailing } from "#lib/shell/trailing.ts";
 import { nativeRect } from "#lib/zoom.ts";
 
 export type SwipeZone = "space" | "tab" | "history";
@@ -40,8 +40,6 @@ export interface NativeSwipe {
 interface Entry {
 	el: HTMLElement;
 	spec: NativeSwipe;
-	/** `availability` at the last push: an unchanged one needs no new push. */
-	avail: string;
 }
 
 let native = false;
@@ -205,15 +203,26 @@ const schedulePush = trailing(() => {
 
 /** Availability of every entry at the last push: a request that changes nothing the engine is told is dropped. */
 let toldKey = "";
+let checking = false;
 
 /**
  * Ask for a push. `geometry` = the layout may have moved (resize, a pane opened): always push, measuring rects.
  * Otherwise (a selection, a re-render) only when some entry's availability changed, which costs no layout read.
+ *
+ * That check runs after the caller's effect flush, never inside it: a zone's `can` reads its own component's state.
+ * Read mid-flush, a tab group about to be removed reads through a split that is already gone ("Close all" crashed the
+ * workbench), and the calling effect would also depend on every other zone's state. So callers name what their own
+ * zones depend on.
  */
 export function pushZones(geometry = false) {
 	if (!native) return;
-	if (!geometry && availabilityKey(entries) === toldKey) return;
-	schedulePush();
+	if (geometry) return schedulePush();
+	if (checking) return;
+	checking = true;
+	queueMicrotask(() => {
+		checking = false;
+		if (native && availabilityKey(entries) !== toldKey) schedulePush();
+	});
 }
 
 /**
@@ -260,7 +269,7 @@ export function registerZone(
 	spec: NativeSwipe,
 ): { update(s: NativeSwipe): void; destroy(): void } {
 	const onResize = () => pushZones(true);
-	const entry: Entry = { el, spec, avail: availability(spec) };
+	const entry: Entry = { el, spec };
 	entries.add(entry);
 	const ro = new ResizeObserver(() => pushZones(true));
 	ro.observe(el);
@@ -270,9 +279,6 @@ export function registerZone(
 		update(s) {
 			entry.spec = s;
 			// A re-render hands over a new options object each time: only a change in what the engine is told counts.
-			const now = availability(s);
-			if (now === entry.avail) return;
-			entry.avail = now;
 			pushZones();
 		},
 		destroy() {

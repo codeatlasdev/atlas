@@ -7,7 +7,7 @@ import { editors, saveEditor } from "#lib/symbols.ts";
 /** Registry key of the focused pane's editor, if its active tab is one. */
 function activeEditorKey() {
 	const w = ws.selected;
-	const t = w && ws.tab(ws.focusedGroup(w.id).activeTab);
+	const t = w && ws.focusedTab(w.id);
 	if (t?.kind === "config") return `config:${ws.worktree(t.worktreeId)?.repoId}`;
 	return t?.kind === "editor" && t.path ? `${t.worktreeId}:${t.path}` : undefined;
 }

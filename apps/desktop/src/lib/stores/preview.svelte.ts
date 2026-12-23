@@ -52,7 +52,7 @@ export async function previewHtml(worktreeId: string, relPath: string) {
 			ws.activate(existing.id);
 			return;
 		}
-		const from = ws.focusedGroup(worktreeId);
+		const from = ws.openGroup(worktreeId);
 		const target = ws.sideGroup(worktreeId);
 		ws.openTab(
 			worktreeId,

@@ -438,6 +438,20 @@ mod tests {
         (status, body)
     }
 
+    /// Wait until nothing listens on `port`. The flow drops its listener before it reports, but a freed port is back in
+    /// the pool: another test (or this very connect, to itself) may hold it for a moment. A listener left open would
+    /// never refuse.
+    async fn closed(port: u16) {
+        let give_up = tokio::time::Instant::now() + atlas_core::scaling::HANG;
+        while TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            assert!(
+                tokio::time::Instant::now() < give_up,
+                "the listener on {port} was left open"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     fn unesc(s: &str) -> String {
         s.replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -530,10 +544,7 @@ mod tests {
                 code: "abc123".into()
             }
         );
-        assert!(
-            TcpStream::connect(("127.0.0.1", port)).await.is_err(),
-            "a closed listener refuses connections"
-        );
+        closed(port).await;
     }
 
     #[tokio::test]
@@ -617,7 +628,7 @@ mod tests {
             .unwrap();
         let port = s.port();
         assert_eq!(s.done.await.unwrap(), Outcome::TimedOut);
-        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+        closed(port).await;
     }
 
     #[tokio::test]

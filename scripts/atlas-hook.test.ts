@@ -295,23 +295,23 @@ if (!realHasSession) console.warn("atlas-hook.test.ts: skipping the real guard t
 
 describe("the real guard modules", () => {
 	test.skipIf(!realHasSession)("block a forced worktree removal and an rm -rf of a checkout from outside any repo", async () => {
-		const real = join(tmp, "work", "real");
+		// The guard lets an agent do anything in a temp dir, where the other fixtures live: this one sits under the checkout's
+		// gitignored `target/`. Forward slashes: the guard reads a shell command, where a backslash is an escape.
+		mkdirSync(join(ROOT, "target"), { recursive: true });
+		const work = mkdtempSync(join(ROOT, "target", "atlas-hook-real-")).replaceAll("\\", "/");
+		const real = `${work}/real`;
 		makeRepo(real, {});
 		cpSync(realModules, join(real, "scripts/lib/agent-guard"), { recursive: true });
 		writeFileSync(join(real, ".omp/extensions/agent-guard.ts"), "export default function () {}\n");
 		sh(real, "git", "config", "core.hooksPath", "scripts/git-hooks");
-		const wt = join(tmp, "work", "real-wt-x");
+		const wt = `${work}/real-wt-x`;
 		sh(real, "git", "worktree", "add", "-q", "--lock", "--reason", "owner=session:other work", "-b", "x", wt);
-		// The guard lets an agent do anything in the temp dir, where this fixture lives: move its idea of the temp dir away.
-		const temp = process.env.TMPDIR;
-		process.env.TMPDIR = join(tmp, "scratch");
 		try {
 			const rm = await toolCall(bash(`git -C ${real} worktree remove --force ${wt}`), ctxAt(outside, "mine"));
 			expect(rm).toMatchObject({ block: true });
 			expect(await toolCall(bash(`rm -rf ${wt}`), ctxAt(outside, "mine"))).toMatchObject({ block: true });
 		} finally {
-			if (temp === undefined) delete process.env.TMPDIR;
-			else process.env.TMPDIR = temp;
+			rmSync(work, { recursive: true, force: true });
 		}
 	});
 });

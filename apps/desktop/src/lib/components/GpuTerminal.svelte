@@ -26,6 +26,7 @@
 	} from "#lib/termKeys.ts";
 	import { IS_MAC } from "#lib/keys.ts";
 	import { watchSlot } from "#lib/native/slot.ts";
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
 	import { shellQuote } from "./terminal/geometry.ts";
 	import { NativeView, listenFontFallback, termPrefs } from "./terminal/nativeView.ts";
 	import { Pointer } from "./terminal/pointer.ts";
@@ -388,7 +389,7 @@
 		<div class="fill" data-native-fill style:background={slotBg}></div>
 		{#if scroll.offset > 0}
 			<TermScrollbar {tab} offset={scroll.offset} max={scroll.max} />
-			<div class="bottom">
+			<div class="bottom" use:keepClearOfCorner={visible}>
 				<Button
 					variant="glass"
 					size="sm"

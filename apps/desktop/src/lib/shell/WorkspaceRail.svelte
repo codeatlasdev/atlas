@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { SHOW_DELAY_MS, HIDE_DELAY_MS } from "./workspaceRail.ts";
@@ -24,6 +25,8 @@
 
 	const shortcut = $derived(shortcutFor("atlas::ToggleCrewWorkspace") ?? kbd("cmd-shift-b"));
 	const needsYouCount = $derived(crew.needsYouCount);
+	/** A hidden sidebar owns the left edge (its peek): two panels there made the peek and then the whole window move. */
+	const armed = $derived(docks.sidebar || ws.appMode !== "ide");
 
 	// "Push everything aside" without reflowing: animating a width relays out the sidebar, the page and every
 	// terminal on each frame, which stuttered. The siblings slide by `translate` on the compositor instead.
@@ -66,6 +69,7 @@
 	});
 
 	function onHotZoneEnter() {
+		if (!armed) return;
 		clearTimeout(hideTimer);
 		showTimer = setTimeout(() => {
 			visible = true;
@@ -109,7 +113,7 @@
 <!-- Hot-zone: thin fixed strip at left edge, only active when rail is hidden -->
 <div
 	class="hot-zone"
-	class:inactive={visible}
+	class:inactive={visible || !armed}
 	aria-hidden="true"
 	onmouseenter={onHotZoneEnter}
 	onmouseleave={onRailLeave}

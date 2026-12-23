@@ -132,6 +132,7 @@ test("the right dock peek re-pushes too", async () => {
 	const panel = await app("right");
 	const before = pushes.length;
 	await hover(1199);
+	await run(200); // the right edge dwells longer (peek.ts)
 	expect(panel.dataset.state).toBe("open");
 	await run(200);
 	expect(pushes.length).toBeGreaterThan(before);

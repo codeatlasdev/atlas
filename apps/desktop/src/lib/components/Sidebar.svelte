@@ -5,7 +5,6 @@
 	import { Bot, ChevronRight, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
-	import IdentityDialog from "#lib/components/IdentityDialog.svelte";
 	import SearchField from "#lib/components/SearchField.svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { named, register, shortcutFor } from "#lib/keymap.svelte.ts";
@@ -13,14 +12,13 @@
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
+	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
-	import DeleteDialog from "./sidebar/DeleteDialog.svelte";
-	import LazyOpen from "./LazyOpen.svelte";
-	import { discovery } from "#lib/stores/discovery.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import WorktreeRow from "./sidebar/WorktreeRow.svelte";
@@ -225,6 +223,13 @@
 		<button class="item fixed" class:active={ws.view === "dashboard"} onclick={() => (ws.view = "dashboard")}>
 			<LayoutDashboard size={13} /><span class="name">{m.shell_commands_dashboard()}</span>
 		</button>
+		<!-- Hidden, the sidebar owns the left edge and the rail's hot zone is off (WorkspaceRail): its way to the crew is here. -->
+		{#if !docks.sidebar}
+			<button class="item fixed" onclick={() => (ws.appMode = "crew")}>
+				<CrewFlag size={14} /><span class="name">{m.shell_chrome_workspace_rail_atlas_crew_workspace()}</span>
+				{#if crew.needsYouCount}<span class="count">{crew.needsYouCount}</span>{/if}
+			</button>
+		{/if}
 		<LooseFiles />
 		{#if activeRepo}
 			<ProjectHead r={activeRepo} active {onAgent} />
@@ -310,10 +315,6 @@
 		</div>
 	{/each}
 {/snippet}
-
-<DeleteDialog />
-<IdentityDialog />
-<LazyOpen when={discovery.open} load={() => import("./sidebar/DiscoverDialog.svelte")} />
 
 <style>
 	.sidebar {

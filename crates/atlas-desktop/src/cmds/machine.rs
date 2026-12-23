@@ -612,20 +612,20 @@ mod tests {
 
     #[test]
     fn the_gate_view_names_what_holds_a_job_back() {
-        // Defaults on 12 cores: load < 9, plus the 4 cores of the one job that runs, at least 20 percent free.
+        // Defaults on 12 cores: load < 9, plus the 6 cores (12 over 2 slots) of the one job that runs, at least 20 percent free.
         let ok = aggregate(inputs());
         assert_eq!(
             (ok.gates.max_load, ok.gates.min_mem_pct, ok.gates.holding),
-            (Some(13.0), Some(20), None)
+            (Some(15.0), Some(20), None)
         );
 
         let mut busy = inputs();
-        busy.load = Some((13.5, 13.5, 13.5));
+        busy.load = Some((15.5, 15.5, 15.5));
         assert_eq!(aggregate(busy).gates.holding, Some("load"));
 
         // Memory is reported before load: it freezes a machine, a busy CPU only slows it.
         let mut both = inputs();
-        both.load = Some((13.5, 13.5, 13.5));
+        both.load = Some((15.5, 15.5, 15.5));
         both.mem_available_pct = Some(10);
         assert_eq!(aggregate(both).gates.holding, Some("memory"));
 

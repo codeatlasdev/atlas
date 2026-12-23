@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use atlas_i18n::t;
-use atlas_skills::embedded;
+use atlas_skills::{embedded, retired, retired::Leftover};
 
 /// What a plan item will do (or did) to its target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub enum Action {
     /// A prerequisite is missing (e.g. `omp` not on PATH); the item is reported but neither
     /// changes anything nor blocks the rest of the plan.
     Skipped,
+    /// Something Atlas no longer ships that the user edited or wrote: reported, never deleted.
+    Kept,
 }
 
 impl Action {
@@ -32,13 +34,14 @@ impl Action {
             Action::Remove => t!("cmd_setup_action_remove"),
             Action::Absent => t!("cmd_setup_action_absent"),
             Action::Skipped => t!("cmd_setup_action_skipped"),
+            Action::Kept => t!("cmd_setup_action_kept"),
         }
     }
 
     fn color(self) -> &'static str {
         match self {
             Action::Create => "\x1b[32m",
-            Action::Update => "\x1b[33m",
+            Action::Update | Action::Kept => "\x1b[33m",
             Action::UpToDate | Action::Absent | Action::Skipped => "\x1b[2m",
             Action::Conflict => "\x1b[31m",
             Action::Remove => "\x1b[35m",
@@ -59,6 +62,8 @@ pub enum Op {
     None,
     /// Atomically write `content` to the item's path.
     WriteFile(String),
+    /// Delete a retired skill or file, after `retired` verified every file is Atlas's.
+    RemoveLeftover(Leftover),
     /// Delete the item's path, then remove parent directories that became empty,
     /// walking up but never removing `boundary` itself (`None` = leave parents alone).
     RemoveFile { boundary: Option<PathBuf> },
@@ -70,6 +75,22 @@ pub enum Op {
     RemoveDir,
     /// Run an external program (inherits stdio); a non-zero exit fails the apply.
     Exec { program: String, args: Vec<String> },
+}
+
+impl Op {
+    /// The stable name of the operation in `--json` output.
+    fn name(&self) -> &'static str {
+        match self {
+            Op::None => "none",
+            Op::WriteFile(_) => "write_file",
+            Op::RemoveLeftover(_) => "remove_leftover",
+            Op::RemoveFile { .. } => "remove_file",
+            Op::InstallSkills => "install_skills",
+            Op::UninstallSkills => "uninstall_skills",
+            Op::RemoveDir => "remove_dir",
+            Op::Exec { .. } => "exec",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +116,37 @@ impl Plan {
 
     pub fn has_changes(&self) -> bool {
         self.items.iter().any(|i| i.action.is_change())
+    }
+
+    pub fn has_kept(&self) -> bool {
+        self.items.iter().any(|i| i.action == Action::Kept)
+    }
+
+    /// `--json`: what a run would do to each artifact. Never translated.
+    pub fn to_json(&self) -> serde_json::Value {
+        let items: Vec<_> = self
+            .items
+            .iter()
+            .map(|i| {
+                let action = match i.action {
+                    Action::Create => "create",
+                    Action::Update => "update",
+                    Action::UpToDate => "up_to_date",
+                    Action::Conflict => "conflict",
+                    Action::Remove => "remove",
+                    Action::Absent => "absent",
+                    Action::Skipped => "skipped",
+                    Action::Kept => "kept",
+                };
+                serde_json::json!({ "action": action, "op": i.op.name(), "path": i.path })
+            })
+            .collect();
+        serde_json::json!({
+            "changes": self.has_changes(),
+            "conflict": self.has_conflict(),
+            "kept": self.has_kept(),
+            "items": items,
+        })
     }
 
     /// Render the plan. `applied` switches tenses (`would create` → `created`).
@@ -160,6 +212,7 @@ pub fn apply(plan: &Plan, skills: &SkillsTarget) -> Result<()> {
                     path = item.path.display().to_string()
                 )
             })?,
+            Op::RemoveLeftover(leftover) => retired::remove(leftover)?,
             Op::RemoveFile { boundary } => {
                 std::fs::remove_file(&item.path).with_context(|| {
                     t!(

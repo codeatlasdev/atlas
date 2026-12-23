@@ -22,6 +22,7 @@ mod agents;
 mod lifecycle;
 mod not_running;
 mod protocol;
+mod replaced;
 mod running;
 mod socket;
 

@@ -52,12 +52,12 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lists files a
 
 ## Prerequisites
 
-- The right branch, working tree clean, in sync with its `origin` branch (the script checks; `--dry-run` relaxes the clean/sync checks and a missing `CHANGELOG.md` section becomes a warning).
+- The right branch, working tree clean, in sync with its `origin` branch (the script checks; `--dry-run` relaxes the clean/sync checks and missing release notes become a warning).
 - `gh` logged in with write access to `codeatlasdev/atlas` (`gh auth login`): it reads the CI result, dispatches and watches the Release run. The publish itself uses the workflow's own `GITHUB_TOKEN`, so no token is stored anywhere.
 - `bun`, `cargo` and `git`. Nothing is built on your machine.
 - A **green `CI` run on `HEAD`**: push the branch (or merge the pull request) and let CI finish first. `--skip-checks` skips this requirement.
 - **A full run, not a skipped one.** On a push, CI skips what the change does not touch: a docs-only `HEAD` (the release-notes commit) reports success with every job skipped, and a run on `main` is cancelled when the next push arrives, so the code merged just before may never have had a full run on `main`. Before releasing, run `gh workflow run CI --ref main` (a dispatch has no base, so every job runs on every OS) and read every job. On 2026-11-15 this found three bugs that per-PR runs had missed (#375).
-- Write the `## [X.Y.Z[-pre.N]]` section of `CHANGELOG.md` **before** you run the command: the release notes come from it. Every Added or Changed Crew line of it has a `Try:` line under it or `<!-- internal -->` (*What's new in the Crew* is built from them; `bun scripts/crew-news.ts check <version>` names the lines that do not, and the preflight and the release workflow's gate run it).
+- **Release notes** are the notes in `changes/` (one file per change, `bun run change:new`): the release joins them into the `## [X.Y.Z[-pre.N]]` section of `CHANGELOG.md` and deletes them. For an introduction or highlights, write that section by hand first; the entries are added under its headings. A version with neither is refused. Every Added or Changed Crew headline has a `Try:` line or `<!-- internal -->` (*What's new in the Crew* is built from them; `bun scripts/crew-news.ts check <version>` names the ones that do not, and the preflight and the release workflow's gate run it). `bun scripts/changes.ts preview` shows the notes waiting.
 
 ## What `bun run release` does
 
@@ -69,10 +69,10 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lists files a
    - `stable`: on `release/X.Y`, needs a beta or `rc` tag of that base, the soak below, and no existing stable tag.
    - `patch`: only on `release/X.Y`, `X.Y.(Z+1)`, and only after `X.Y.0` is out. On `main` it fails and explains the hotfix flow. `minor` and `major` no longer exist: use `alpha` / `beta`.
    - Explicit versions: same branch rules as their channel; counters glued to the label (`alpha10`), unknown labels, leading zeros and build metadata are rejected.
-3. **Preflight.** Tree clean; the branch equals its `origin` branch (for a first beta, `main` equals `origin/main`); the tag exists neither locally nor on `origin`; `CHANGELOG.md` has a `## [<version>]` section; for `stable`, the **promotion guard** below.
+3. **Preflight.** Tree clean; the branch equals its `origin` branch (for a first beta, `main` equals `origin/main`); the tag exists neither locally nor on `origin`; `CHANGELOG.md` has a `## [<version>]` section or `changes/` has notes; for `stable`, the **promotion guard** below.
 4. **CI green on HEAD** (`scripts/ci-passed.sh`, skip with `--skip-checks`). It waits for the `CI` run of `HEAD` and refuses to go on unless it passed; the release does not re-run the gate locally.
 5. **Branch.** A first beta runs `git switch -c release/X.Y`.
-6. **Bump.** Every `crates/*/Cargo.toml` (including `atlas-desktop`; `tauri.conf.json` has no version of its own and reads it from the crate) gets the same version; `cargo update --workspace --offline` refreshes `Cargo.lock`.
+6. **Bump.** Every `crates/*/Cargo.toml` (including `atlas-desktop`; `tauri.conf.json` has no version of its own and reads it from the crate) gets the same version; `cargo update --workspace --offline` refreshes `Cargo.lock`. The notes of `changes/` are joined into the version's section of `CHANGELOG.md` and deleted, in the same commit.
 7. **Commit, tag, push.** Commit `chore(release): vX.Y.Z[-pre.N]`, annotated tag, then `git push --atomic origin <main|release/X.Y> <tag>`: the branch and the tag land together or not at all.
 8. **Push the tag; GitHub runs `release.yml`** (gate → macOS, Linux and Windows builds, Arch package → Linux verification in containers → publish). The script watches the run (`gh run watch`), then deploys the site (kept; it never fails the release).
 9. **Sign and publish** (`scripts/release-sign.sh <tag>`, the same for every channel, a stable promotion included). `release.yml` leaves the release a **draft**, so nothing is public yet. The script downloads `SHA256SUMS`, prints it, signs it with your offline key, checks the signature against the keys in the repository, uploads `SHA256SUMS.sig` and only then publishes the draft ([Release signing](#release-signing)). With a key configured an unsigned release is never published and the site is not deployed. Then it deploys the site.

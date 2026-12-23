@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "58479136aa906f3bcd7f9d7b802027781be8a7ec"
+source_sha: "32f62dbc32589c13be3abe51035e9069b5084e6f"
 translation: machine
 ---
 
@@ -54,12 +54,12 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lista os arqu
 
 ## Pré-requisitos
 
-- A branch certa, árvore de trabalho limpa, em sincronia com a branch de `origin` (o script verifica; o `--dry-run` relaxa as verificações de limpeza e sincronia, e a falta da seção no `CHANGELOG.md` vira um aviso).
+- A branch certa, árvore de trabalho limpa, em sincronia com a branch de `origin` (o script verifica; o `--dry-run` relaxa as verificações de limpeza e sincronia, e a falta das notas da versão vira um aviso).
 - `gh` autenticado com acesso de escrita a `codeatlasdev/atlas` (`gh auth login`): ele lê o resultado do CI, dispara e acompanha a execução do Release. A publicação em si usa o `GITHUB_TOKEN` do próprio workflow, então nenhum token é salvo em lugar nenhum.
 - `bun`, `cargo` e `git`. Nada é compilado na sua máquina.
 - Uma **execução verde do `CI` em `HEAD`**: envie a branch (ou faça merge do pull request) e deixe o CI terminar antes. O `--skip-checks` dispensa essa exigência.
 - **Uma execução completa, não uma pulada.** Em um push, o CI pula o que a mudança não toca: um `HEAD` só de docs (o commit das notas da versão) informa sucesso com todos os jobs pulados, e uma execução em `main` é cancelada quando chega o próximo push, então o código que entrou logo antes pode nunca ter tido uma execução completa na `main`. Antes de publicar, rode `gh workflow run CI --ref main` (um dispatch não tem base, então todo job roda em todo sistema operacional) e leia cada job. Em 2026-11-15 isso encontrou três bugs que as execuções por PR tinham deixado passar (#375).
-- Escreva a seção `## [X.Y.Z[-pre.N]]` do `CHANGELOG.md` **antes** de rodar o comando: as notas da versão saem dela. Toda linha de Crew em Added ou Changed dela tem uma linha `Try:` embaixo ou `<!-- internal -->` (as *Novidades do Crew* são montadas a partir delas; `bun scripts/crew-news.ts check <versão>` diz quais faltam, e o preflight e o portão do workflow de release o rodam).
+- **As notas da versão** são as notas em `changes/` (um arquivo por mudança, `bun run change:new`): a release as junta na seção `## [X.Y.Z[-pre.N]]` do `CHANGELOG.md` e apaga os arquivos. Para uma introdução ou destaques, escreva essa seção à mão antes; as entradas entram sob os títulos dela. Uma versão sem nenhuma das duas é recusada. Todo título do Crew em Added ou Changed tem uma linha `Try:` ou `<!-- internal -->` (as *Novidades do Crew* são montadas a partir deles; `bun scripts/crew-news.ts check <versão>` diz quais faltam, e o preflight e o portão do workflow de release o rodam). `bun scripts/changes.ts preview` mostra as notas à espera.
 
 ## O que o `bun run release` faz
 
@@ -71,10 +71,10 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lista os arqu
    - `stable`: em `release/X.Y`; exige uma tag beta ou `rc` dessa base, o soak abaixo e nenhuma tag stable existente.
    - `patch`: só em `release/X.Y`, `X.Y.(Z+1)`, e só depois que `X.Y.0` saiu. Na `main` ele falha e explica o fluxo de hotfix. `minor` e `major` não existem mais: use `alpha` / `beta`.
    - Versões explícitas: as mesmas regras de branch do seu canal; contadores colados ao rótulo (`alpha10`), rótulos desconhecidos, zeros à esquerda e metadados de build são rejeitados.
-3. **Pré-verificação.** Árvore limpa; a branch igual à sua branch de `origin` (na primeira beta, `main` igual a `origin/main`); a tag não existe nem localmente nem em `origin`; o `CHANGELOG.md` tem uma seção `## [<version>]`; para `stable`, a **guarda de promoção** abaixo.
+3. **Pré-verificação.** Árvore limpa; a branch igual à sua branch de `origin` (na primeira beta, `main` igual a `origin/main`); a tag não existe nem localmente nem em `origin`; o `CHANGELOG.md` tem uma seção `## [<version>]` ou `changes/` tem notas; para `stable`, a **guarda de promoção** abaixo.
 4. **CI verde em HEAD** (`scripts/ci-passed.sh`, dispensado com `--skip-checks`). Ele espera a execução do `CI` de `HEAD` e se recusa a continuar se ela não passou; a versão não roda o gate de novo localmente.
 5. **Branch.** A primeira beta roda `git switch -c release/X.Y`.
-6. **Aumento de versão.** Todo `crates/*/Cargo.toml` (inclusive o `atlas-desktop`; o `tauri.conf.json` não tem versão própria e lê a do crate) recebe a mesma versão; `cargo update --workspace --offline` atualiza o `Cargo.lock`.
+6. **Aumento de versão.** Todo `crates/*/Cargo.toml` (inclusive o `atlas-desktop`; o `tauri.conf.json` não tem versão própria e lê a do crate) recebe a mesma versão; `cargo update --workspace --offline` atualiza o `Cargo.lock`. As notas de `changes/` são juntadas na seção da versão no `CHANGELOG.md` e apagadas, no mesmo commit.
 7. **Commit, tag, push.** Commit `chore(release): vX.Y.Z[-pre.N]`, tag anotada e depois `git push --atomic origin <main|release/X.Y> <tag>`: a branch e a tag chegam juntas ou não chegam.
 8. **Push da tag; o GitHub roda o `release.yml`** (gate → builds para macOS, Linux e Windows, pacote Arch → verificação do Linux em containers → publicação). O script acompanha a execução (`gh run watch`) e depois faz o deploy do site (mantido; ele nunca faz a versão falhar).
 9. **Assinar e publicar** (`scripts/release-sign.sh <tag>`, o mesmo para todo canal, inclusive uma promoção para stable). O `release.yml` deixa a versão como **rascunho**, então nada é público ainda. O script baixa o `SHA256SUMS`, imprime o arquivo, assina com a sua chave offline, confere a assinatura contra as chaves do repositório, envia o `SHA256SUMS.sig` e só então publica o rascunho ([Assinatura de versões](#assinatura-de-versões)). Com uma chave configurada, uma versão sem assinatura nunca é publicada e o site não recebe deploy. Depois ele faz o deploy do site.

@@ -1,0 +1,5 @@
+---
+section: Fixed
+areas: crew, desktop, mobile
+---
+**Crew team screens read plainly and hold their layout.** Kit strings (optional, required, Try again…) follow the app language; the join sheet says one thing per ended invite and names an owner with no name as "the owner of <server>"; the role's "cannot" list is plain words on Desktop and phone; hints in the invite dialog, join sheet and Add server are the kit's secondary colour instead of an undefined one (so are the borders, accents and focus rings that named colours the kit does not have); an offline server's reason has no terminal colour codes or `ssh:` routing key; a settings search hit on a card that loads (digest, organization memory) flashes the row that stays; after you answer a call yourself the thread no longer also says it is waiting for your OK; Pause all in the footer menu acts only on servers you may pause, and says so when there are none; the Needs-you count on the Crew tile is a corner badge the kit's audit reads as one, and the profile's Reach card words an empty phone or automation list as a state.

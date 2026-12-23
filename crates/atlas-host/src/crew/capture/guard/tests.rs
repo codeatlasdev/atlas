@@ -579,7 +579,9 @@ async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
     let client_port = client.local_addr().unwrap().port();
     let proxy_port = Arc::new(std::sync::atomic::AtomicU16::new(0));
     let (pp, listeners) = (proxy_port.clone(), tcp(&[("127.0.0.1", origin_port, ME)]));
+    let ports = free_ports(8);
     let g = Guard::bind(
+        ports.iter().copied(),
         ME,
         Arc::new(move || {
             let row = owner.map(|uid| established(client_port, pp.load(Ordering::SeqCst), uid));
@@ -592,8 +594,8 @@ async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
     .await
     .unwrap();
     assert!(
-        GUARD_PORTS.contains(&g.port),
-        "{} is not one of the ports every chain lets through",
+        ports.contains(&g.port),
+        "{} is not one of the ports it was given",
         g.port
     );
     proxy_port.store(g.port, Ordering::SeqCst);
@@ -772,20 +774,24 @@ async fn the_proxy_refuses_ssh_and_a_denied_host_when_the_crewmates_rules_say_so
 
 // ── the ports are held by hostd (F2) ─────────────────────────────────────────────────────────────────────────────
 
+/// `n` ports of the loopback that were free a moment ago, all different. Never the range hostd uses (`GUARD_PORTS`): a
+/// capture of another worktree's tests, or a hostd of this machine, may hold any of it (#1420).
+fn free_ports(n: usize) -> Vec<u16> {
+    // Held together until all are taken, so no port is named twice.
+    let held: Vec<_> = (0..n)
+        .map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+        .collect();
+    held.iter()
+        .map(|l| l.local_addr().unwrap().port())
+        .collect()
+}
+
 /// A pool of `n` ports that are free and that it holds. A port found free by binding and letting go can be taken by a test
 /// running beside this one before the pool binds it (a pool then leases only the others): picked again until the pool holds
 /// every one.
-fn pool_of_free_ports(n: usize) -> (Arc<PortPool>, Vec<u16>) {
+pub(crate) fn pool_of_free_ports(n: usize) -> (Arc<PortPool>, Vec<u16>) {
     for _ in 0..20 {
-        let free: Vec<u16> = (0..n)
-            .map(|_| {
-                std::net::TcpListener::bind("127.0.0.1:0")
-                    .unwrap()
-                    .local_addr()
-                    .unwrap()
-                    .port()
-            })
-            .collect();
+        let free = free_ports(n);
         let pool = PortPool::bind(free.clone(), Arc::new(NoHolders), None);
         if pool.slots.lock().iter().all(|s| s.listener.is_some()) {
             return (pool, free);

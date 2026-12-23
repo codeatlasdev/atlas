@@ -944,7 +944,17 @@ impl Guard {
                 ))
             }
             // No pool (a developer's machine, a test): the first free port of the range, held only while this lives.
-            None => Self::bind(reach.uid, Arc::new(proc_tables), rules, names, true).await,
+            None => {
+                Self::bind(
+                    GUARD_PORTS,
+                    reach.uid,
+                    Arc::new(proc_tables),
+                    rules,
+                    names,
+                    true,
+                )
+                .await
+            }
         }
     }
 
@@ -999,8 +1009,10 @@ impl Guard {
         ))
     }
 
-    /// [`Guard::start`] for the runner that runs as the crewmate, on a port of `GUARD_PORTS` nothing holds.
+    /// [`Guard::start`] for the runner that runs as the crewmate, on a port of `ports` ([`GUARD_PORTS`]; a test brings
+    /// its own, another process of this machine may hold those) nothing holds.
     async fn bind(
+        ports: impl IntoIterator<Item = u16>,
         uid: u32,
         tables: Tables,
         rules: Rules,
@@ -1008,7 +1020,7 @@ impl Guard {
         own_connections_only: bool,
     ) -> std::io::Result<Self> {
         let mut listener = None;
-        for port in GUARD_PORTS {
+        for port in ports {
             match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
                 Ok(l) => {
                     listener = Some(l);

@@ -190,7 +190,17 @@ pub(super) async fn wait_for_outcome(
                     session.kill().await;
                     return (Err(why), steps);
                 }
+                #[cfg(test)]
+                if let Some(look) = super::testing::TEST_BEFORE_EXIT_CHECK.get() {
+                    look(&|| session.exited().is_some());
+                }
                 if let Some(code) = session.exited() {
+                    // The hook that reports the end is answered only after its event is sent: an agent that has exited
+                    // since the look at the channel above may have its `done` queued there, which is read before the
+                    // exit is the verdict.
+                    if !agent_rx.is_empty() {
+                        continue;
+                    }
                     // Said in words: an OOM kill is a bare "exit 137" otherwise, and the owner
                     // needs to know which setting to raise (#296).
                     let s = session.clone();

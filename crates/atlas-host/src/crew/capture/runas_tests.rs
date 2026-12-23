@@ -20,6 +20,9 @@ fn world(script: &str) -> (Rig, Reach) {
     std::fs::create_dir_all(r.capture_dir()).unwrap();
     std::fs::write(r.capture_dir().join("runner.mjs"), "// the runner\n").unwrap();
     r.capture_node(&fake_node(script));
+    // As a server with isolation: hostd holds the proxy's ports and leases them. The test's own: any of `GUARD_PORTS` may
+    // be held by another worktree's captures (#1420).
+    super::guard::TEST_POOL.set(Some(super::guard::tests::pool_of_free_ports(8).0));
     let uid = atlas_core::sys::euid();
     let reach = Reach {
         uid,
@@ -88,6 +91,9 @@ async fn the_runner_runs_through_the_helper_as_the_crewmate_and_what_it_wrote_is
     let _lock = TEST_LOCK.lock().await;
     *TEST_RUNNER.lock() = None;
     let (r, reach) = world(WRITES_A_PAGE);
+    // As a server with isolation: hostd holds the proxy's ports and leases one. The test's own, not `GUARD_PORTS`.
+    let (pool, ports) = super::guard::tests::pool_of_free_ports(2);
+    super::guard::TEST_POOL.set(Some(pool));
     let tmp = tempfile::tempdir().unwrap();
     let (out, port) = (tmp.path().join("out"), 5173);
     std::fs::create_dir_all(&out).unwrap();
@@ -116,7 +122,7 @@ async fn the_runner_runs_through_the_helper_as_the_crewmate_and_what_it_wrote_is
     );
     let proxy = told["proxy"].as_str().unwrap();
     let port_of_proxy: u16 = proxy.rsplit(':').next().unwrap().parse().unwrap();
-    assert!(layout::GUARD_PORTS.contains(&port_of_proxy), "{proxy}");
+    assert!(ports.contains(&port_of_proxy), "{proxy}");
     assert_eq!(
         (told["sandbox"].clone(), told["firewalled"].clone()),
         (json!(true), json!(true))

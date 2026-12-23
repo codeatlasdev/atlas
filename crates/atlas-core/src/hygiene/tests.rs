@@ -626,24 +626,27 @@ fn a_reused_pid_is_never_signalled() {
 // Regression: the lock budget was 200 tries of a 10 ms sleep, so a writer that waited ~2 s behind
 // others failed with "hygiene registry is locked" and its root was never recorded (an orphan it
 // would have reaped). Windows CI hit it with 8 concurrent writers (sleep is ~15.6 ms there and every
-// save fsyncs). A writer held up longer than that old budget must still get its turn.
+// save fsyncs). A writer held up longer than that old budget must still get its turn. The clock is
+// the test's own: a real holder released after 3 s can be late by the machine's load (#829).
 #[test]
 fn a_writer_waits_out_a_lock_held_longer_than_two_seconds() {
-    let (d, reg) = registry();
-    reg.add_root(root("first", Owner::current(), 1, 1)).unwrap();
-    let lock = std::fs::OpenOptions::new()
-        .write(true)
-        .open(d.path().join("hygiene/registry.lock"))
-        .unwrap();
-    assert!(crate::sys::try_lock(&lock).unwrap());
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(3000));
-        drop(lock);
-    });
-    reg.add_root(root("second", Owner::current(), 2, 1))
-        .expect("a 3 s wait is inside the budget");
-    release.join().unwrap();
-    assert_eq!(reg.roots().len(), 2);
+    let (_d, reg) = registry();
+    let clock = std::cell::Cell::new(Duration::ZERO);
+    let tick = || clock.set(clock.get() + Duration::from_millis(10));
+    let freed_after = |held: Duration| Ok(clock.get() >= held);
+    wait_for_lock(
+        reg.lock_wait,
+        || freed_after(Duration::from_secs(3)),
+        || clock.get(),
+        tick,
+    )
+    .expect("a 3 s wait is inside the budget");
+
+    clock.set(Duration::ZERO);
+    let never = wait_for_lock(reg.lock_wait, || Ok(false), || clock.get(), tick)
+        .expect_err("a lock that is never freed ends the wait");
+    assert_eq!(never.kind(), std::io::ErrorKind::TimedOut);
+    assert!(clock.get() >= reg.lock_wait, "gave up at {:?}", clock.get());
 }
 
 // A writer that cannot get the lock inside its budget fails with TimedOut and writes nothing.

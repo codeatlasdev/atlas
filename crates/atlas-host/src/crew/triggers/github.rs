@@ -512,14 +512,7 @@ async fn poll_runs(
                 // A status that could not be read may be history: the whole baseline is asked again.
                 if baseline
                     && !unread
-                    && !record_history(
-                        crewmate,
-                        trigger,
-                        repo,
-                        seen,
-                        history,
-                        DEPLOYMENTS_BASELINE,
-                    )
+                    && !record_history(crewmate, trigger, repo, seen, history, DEPLOYMENTS_BASELINE)
                 {
                     return;
                 }
@@ -544,11 +537,7 @@ fn record_history(
     history: Vec<String>,
     marker: &str,
 ) -> bool {
-    let keys: Vec<&str> = history
-        .iter()
-        .map(String::as_str)
-        .chain([marker])
-        .collect();
+    let keys: Vec<&str> = history.iter().map(String::as_str).chain([marker]).collect();
     let Err(e) = seen.take_all(&keys) else {
         return true;
     };

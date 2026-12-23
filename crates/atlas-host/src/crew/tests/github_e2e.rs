@@ -1602,9 +1602,19 @@ async fn a_first_read_that_fails_leaves_the_old_deploys_history() {
     fail(RUNS);
     fail(STATUSES);
     let (client, dir, id) = polling_hostd(&tmp, &api).await;
-    watch_repo(&client, &dir, &api, &id, json!({"events": ["workflow_run"]})).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["workflow_run"]}),
+    )
+    .await;
     more_polls_of(&api, RUNS, 2).await;
-    assert!(!seen_of(&dir, &id).await.contains(RUNS_READ), "nothing was read yet");
+    assert!(
+        !seen_of(&dir, &id).await.contains(RUNS_READ),
+        "nothing was read yet"
+    );
     heal(RUNS);
     baselined(&dir, &id, RUNS_READ).await;
     assert!(seen_of(&dir, &id).await.contains("workflow_run:o/r:100"));

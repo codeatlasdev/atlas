@@ -343,7 +343,9 @@ fn serves_with_stalled_dns(dir: &Path, args: &[&str], port: u16, within: Duratio
     let deadline = Instant::now() + within;
     let mut up = false;
     while Instant::now() < deadline {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        // Bounded: a port that is bound and not listening yet drops the SYN, and macOS then waits up to 75 s.
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
             up = true;
             break;
         }

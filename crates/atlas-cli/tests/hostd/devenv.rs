@@ -39,9 +39,11 @@ fn repo(root: &Path, name: &str, ports: [u16; 3], profile: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join(".atlas")).unwrap();
     let service = |n: &str, port: u16| {
         format!(
-            "  {n}:\n    command: python3 -m http.server --bind 127.0.0.1 ${{self.port}}\n    port: {port}\n"
+            "  {n}:\n    command: python3 web.py ${{self.port}}\n    port: {port}\n"
         )
     };
+    // Not `python3 -m http.server`: its name lookup takes 35 s on the macOS CI runners.
+    std::fs::write(dir.join("web.py"), include_str!("../common/web.py")).unwrap();
     std::fs::write(
         dir.join("atlas.yaml"),
         format!(

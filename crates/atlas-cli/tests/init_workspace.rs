@@ -1,7 +1,7 @@
 //! `atlas init` on a JavaScript workspace, end to end (#879): the real binary detects one service per package, wires
 //! the peer its `.env.example` names, and the file it writes runs: `atlas dev --ci` reaches every service healthy.
-//! npm workspaces with `python3 -m http.server $PORT` as each package's `dev`, because every CI runner has them (bun is
-//! not installed where the Rust tests run).
+//! npm workspaces with a python web server (`common::WEB_SERVER`) as each package's `dev`, because every CI runner has
+//! python (bun is not installed where the Rust tests run).
 
 #![cfg(unix)]
 
@@ -9,6 +9,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
+
+mod common;
 
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
@@ -33,7 +35,8 @@ fn write(root: &Path, file: &str, text: &str) {
 fn init_on_a_workspace_writes_one_service_per_package_that_atlas_dev_runs_healthy() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("demo");
-    let serve = r#"{ "name": "@demo/NAME", "scripts": { "dev": "python3 -m http.server $PORT --bind 127.0.0.1" } }"#;
+    let serve = r#"{ "name": "@demo/NAME", "scripts": { "dev": "python3 ../../web.py $PORT" } }"#;
+    write(&root, "web.py", common::WEB_SERVER);
     write(
         &root,
         "package.json",

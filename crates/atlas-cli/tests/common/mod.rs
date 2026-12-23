@@ -15,19 +15,7 @@ use std::time::{Duration, Instant};
 /// fixture stayed `starting`, the proxy answered an on-request start with a 502, #1284). Binding
 /// through `TCPServer.server_bind` skips the lookup. Guarded by
 /// `fixture_web_server_does_not_resolve_names` (tests/mcp).
-pub const WEB_SERVER: &str = "\
-import http.server, socketserver, sys
-
-class Server(http.server.ThreadingHTTPServer):
-    server_bind = socketserver.TCPServer.server_bind
-
-http.server.test(
-    HandlerClass=http.server.SimpleHTTPRequestHandler,
-    ServerClass=Server,
-    port=int(sys.argv[1]),
-    bind='127.0.0.1',
-)
-";
+pub const WEB_SERVER: &str = include_str!("web.py");
 
 pub fn python_available() -> bool {
     Command::new("python3")

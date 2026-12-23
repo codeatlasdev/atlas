@@ -59,6 +59,8 @@
 	"cmd_link_setup_failed": "`scripts/setup.sh` failed. Fix the errors above, then run `atlas link --desktop` again.",
 	"cmd_link_symlink_failed": "Couldn't create the link at {path}",
 	"cmd_link_symlink_windows": "{reason} (Windows needs Developer Mode on to create symlinks)",
+	"cmd_link_tidy_dry": "Nothing written. Run again with --apply.",
+	"cmd_link_tidy_summary": "{removed} gone, {moved} moved, {kept} kept",
 	"cmd_link_title": "atlas link: dev mode",
 	"cmd_link_unlinked_app": "Unlinked and restored {path}",
 	"cmd_link_unlinked_binary": "Unlinked and restored the release binary at {path}",

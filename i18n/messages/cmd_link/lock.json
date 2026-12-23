@@ -47,6 +47,8 @@
     "cmd_link_setup_failed": "38edda8815a6",
     "cmd_link_symlink_failed": "7dd2959c8d52",
     "cmd_link_symlink_windows": "900f87ccc78b",
+    "cmd_link_tidy_dry": "a6a880d142a7",
+    "cmd_link_tidy_summary": "a01313318234",
     "cmd_link_title": "f886c37a97a1",
     "cmd_link_unlinked_app": "277f4ed2d93c",
     "cmd_link_unlinked_binary": "1f392427e8df",

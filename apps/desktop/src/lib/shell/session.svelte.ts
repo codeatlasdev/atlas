@@ -160,12 +160,7 @@ function syncEffects() {
 		for (const p of store.projects)
 			if (!p.parent && !imported[p.id]) {
 				imported[p.id] = true;
-				api.worktreesImport(p.id).then(
-					(n) => {
-						if (n) void store.refresh();
-					},
-					() => {},
-				);
+				void worktrees.importNow(p.id);
 			}
 	});
 

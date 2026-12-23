@@ -31,6 +31,22 @@ export function matches(p: Row, w: Wt | undefined, filter: string, showArchived:
 	return !q || [p.name, p.branch ?? "", w?.name ?? "", p.root].some((x) => x.toLowerCase().includes(q));
 }
 
+/** A project nobody touched for this long moves to the "Not used lately" group. */
+export const UNUSED_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Where a project sits: `gone` (its folder is not there), `unused` (not pinned, not running, not shown and
+ * untouched for two weeks) or `live`. `lastActive` is the latest of the project and its worktrees.
+ */
+export function placeOf(
+	p: { pinned: boolean; running: boolean; missing: unknown },
+	lastActive: number,
+	now: number,
+): "live" | "unused" | "gone" {
+	if (p.missing) return "gone";
+	return !p.pinned && !p.running && now - lastActive > UNUSED_AFTER_MS ? "unused" : "live";
+}
+
 const GLYPH_ORDER: AgentState[] = ["blocked", "waiting", "working", "done", "idle"];
 
 /** Strongest agent state among a set of states, or null when there are none. */

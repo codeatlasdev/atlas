@@ -59,6 +59,8 @@
 	"cmd_link_setup_failed": "O `scripts/setup.sh` falhou. Corrija os erros acima e rode `atlas link --desktop` de novo.",
 	"cmd_link_symlink_failed": "Não foi possível criar o link em {path}",
 	"cmd_link_symlink_windows": "{reason} (o Windows precisa do Modo de Desenvolvedor ativado para criar links simbólicos)",
+	"cmd_link_tidy_dry": "Nada foi gravado. Rode de novo com --apply.",
+	"cmd_link_tidy_summary": "{removed} sumidas, {moved} movidas, {kept} mantidas",
 	"cmd_link_title": "atlas link: modo de desenvolvimento",
 	"cmd_link_unlinked_app": "Link removido e {path} restaurado",
 	"cmd_link_unlinked_binary": "Link removido e binário de release restaurado em {path}",

@@ -34,6 +34,22 @@ export interface DiscoverDone {
 	cancelled: boolean;
 }
 
+export interface TidyItem {
+	id: string;
+	root: string;
+	branch?: string;
+	parent?: string;
+	why?: "volume" | "denied" | "repository" | "locked" | "project" | "worktrees";
+}
+
+export interface TidyReport {
+	removed: TidyItem[];
+	moved: TidyItem[];
+	added: TidyItem[];
+	kept: TidyItem[];
+	batch?: number;
+}
+
 export interface ProjectView {
 	id: string;
 	root: string;
@@ -54,7 +70,7 @@ export interface ProjectView {
 	/** User-chosen icon and color; null = automatic. */
 	identity: Identity | null;
 	/** The checkout's folder is gone from this machine (null = present, or an SSH project). */
-	missing: "root" | null;
+	missing: "root" | "unreadable" | null;
 	/**
 	 * `file`: an atlas.yaml is on disk. `detected`: Atlas detected the stack in memory (offer "Save as atlas.yaml").
 	 * `none`: a plain folder, which has no config to talk about.
@@ -231,7 +247,10 @@ export const api = {
 	discover: (args: DiscoverArgs = {}) => invoke<DiscoverDone>("projects_discover", { args }),
 	discoverCancel: () => invoke<void>("projects_discover_cancel"),
 	relink: (id: string, root: string) => invoke<ProjectView>("projects_relink", { id, root }),
-	removeMissing: () => invoke<number>("projects_remove_missing"),
+	/** Keep the list true to git and the disk; `apply: false` only says what would change. */
+	tidy: (args: { apply: boolean; auto?: boolean; projects?: boolean }) =>
+		invoke<TidyReport>("projects_tidy", args),
+	tidyUndo: (batch?: number) => invoke<TidyReport>("projects_tidy_undo", { batch }),
 	findMoved: (id: string) => invoke<Found | null>("projects_find_moved", { id }),
 	/** "Use as project": a plain folder gets the full project UI from now on (nothing is written to the folder). */
 	promote: (id: string) => invoke<void>("project_promote", { id }),

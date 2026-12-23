@@ -81,7 +81,9 @@
 		></i>
 	</span>
 	<span class="pname">{r.name}</span>
-	{#if r.missing}<span class="gone">{m.sidebar_not_found()}</span>{/if}
+	{#if r.missing}<span class="gone">
+			{r.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
+		</span>{/if}
 	{#if r.host}<span class="chip">{r.host.replace(/^ssh:/, "")}</span>{/if}
 	{#if r.pinned}<Pin size={10} class="pin" />{/if}
 	<span class="meta">
@@ -156,8 +158,8 @@
 		padding: 0 5px;
 		border-radius: 4px;
 		white-space: nowrap;
-		color: var(--ca-semantic-warning);
-		background: color-mix(in oklab, var(--dot-warn) 14%, transparent);
+		color: var(--ca-text-secondary);
+		background: color-mix(in oklab, var(--ca-text-primary) 8%, transparent);
 	}
 	.twist {
 		display: inline-grid;

@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "@codeatlasdev/ui";
 import { api, errText, type ProjectView, type WorktreeProgress } from "#lib/api.ts";
+import { stash, unstash } from "#lib/stores/goneStash.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { readyLine } from "#lib/worktreeTiming.ts";
@@ -39,6 +40,7 @@ class Worktrees {
 	sync(projects: ProjectView[]) {
 		const ids = new Set(projects.map((p) => p.id));
 		for (const p of projects) {
+			if (ws.doc.gone[p.id]) unstash(ws.doc, p.id);
 			const prev = ws.worktree(p.id);
 			ws.upsertWorktree({
 				id: p.id,
@@ -62,7 +64,16 @@ class Worktrees {
 			// "Use as project" (or a folder gaining a `.git`) turns a plain folder into a project: it gets its Panel now.
 			if (prev?.plain && p.kind !== "folder" && ws.doc.layouts[p.id]) ws.ensurePanel(p.id);
 		}
-		for (const w of [...ws.doc.worktrees]) if (!ids.has(w.id)) ws.removeWorktree(w.id);
+		for (const w of [...ws.doc.worktrees]) if (!ids.has(w.id)) {
+			stash(ws.doc, w.id);
+			ws.removeWorktree(w.id);
+		}
+	}
+
+	/** Register `repoId`'s worktrees made outside Atlas (`git worktree add`, an agent mid-session). */
+	async importNow(repoId: string): Promise<void> {
+		// A project git cannot list (a plain folder, an offline host) has nothing to import.
+		if (await api.worktreesImport(repoId).catch(() => 0)) await store.refresh();
 	}
 
 	/** Create and select a worktree; resolves with its id once git is done. */
@@ -165,3 +176,4 @@ class Worktrees {
 }
 
 export const worktrees = new Worktrees();
+store.importWorktrees = (id) => worktrees.importNow(id);

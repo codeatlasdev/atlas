@@ -76,7 +76,9 @@
 				{prChip(w.linkedPr, v?.state)}
 			</span>
 		{/if}
-		{#if p.missing}<span class="chip warn">{m.sidebar_not_found()}</span>{/if}
+		{#if p.missing}<span class="chip"
+			>{p.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}</span
+		>{/if}
 		{#if shifted}<span class="chip">+{p.port_offset}</span>{/if}
 		{#if p.parent && p.pinned}<Pin size={11} class="pin" />{/if}
 		<span class="meta">
@@ -107,10 +109,6 @@
 	.item.missing .name,
 	.item.missing .glyph {
 		opacity: 0.5;
-	}
-	.chip.warn {
-		color: var(--ca-semantic-warning);
-		background: color-mix(in oklab, var(--dot-warn) 14%, transparent);
 	}
 	.item.multi {
 		box-shadow: inset 0 0 0 1px var(--ca-brand-main);

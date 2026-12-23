@@ -173,7 +173,10 @@ class Workspace {
 		this.doc.selected = id;
 		this.doc.recentWorktrees = [id, ...this.doc.recentWorktrees.filter((x) => x !== id)].slice(0, 20);
 		const w = this.worktree(id);
-		if (w && document.hasFocus()) w.unread = false;
+		if (w) {
+			w.lastActivityAt = Date.now();
+			if (document.hasFocus()) w.unread = false;
+		}
 		this.ensureLayout(id);
 		this.ensurePanel(id);
 	}

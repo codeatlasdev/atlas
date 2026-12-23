@@ -8,7 +8,6 @@
 		LayoutDashboard,
 		PanelLeftClose,
 		RefreshCw,
-		TriangleAlert,
 	} from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -36,7 +35,7 @@
 	import { dropAction } from "#lib/openPath.ts";
 	import { openPath } from "#lib/ctl.ts";
 	import { host } from "#lib/host.ts";
-	import { errText } from "#lib/api.ts";
+	import { errText, type ProjectView } from "#lib/api.ts";
 	import {
 		addFolder,
 		addProject,
@@ -45,7 +44,7 @@
 		removeProject,
 		showDiscover,
 	} from "./sidebar/projects.ts";
-	import { stepLabel } from "./sidebar/model.ts";
+	import { placeOf, stepLabel } from "./sidebar/model.ts";
 	import { sidebar } from "./sidebar/state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -54,8 +53,21 @@
 	let repos = $derived(store.sorted.filter((p) => !p.parent));
 	let activeRepo = $derived(repos.find((r) => r.id === shell.activeId) ?? null);
 	let filtering = $derived(!!sidebar.filter.trim());
-	let others = $derived(
-		repos.filter((r) => r.id !== shell.activeId && (!filtering || sidebar.repoMatches(r))),
+	const lastActive = (r: ProjectView) =>
+		Math.max(0, ...[r, ...sidebar.kids(r.id)].map((p) => ws.worktree(p.id)?.lastActivityAt ?? Date.now()));
+	let rest = $derived(
+		repos
+			.filter((r) => r.id !== shell.activeId && (!filtering || sidebar.repoMatches(r)))
+			.map((r) => ({ r, place: placeOf(r, lastActive(r), Date.now()) })),
+	);
+	let others = $derived(rest.filter((x) => x.place === "live").map((x) => x.r));
+	let unused = $derived(rest.filter((x) => x.place === "unused").map((x) => x.r));
+	/** Projects and worktrees whose folder is not there; the open project stays where it is. */
+	let gone = $derived(
+		store.sorted.filter(
+			(p) =>
+				p.missing && p.id !== shell.activeId && sidebar.matches(p, ws.worktree(p.id)),
+		),
 	);
 	let activeKids = $derived(activeRepo ? sidebar.visibleKids(activeRepo.id) : []);
 	/** "Other projects" is collapsed by default; a filter opens it so matches are never hidden. */
@@ -211,14 +223,6 @@
 			{/snippet}
 		</Tip>
 	</div>
-	{#if store.missing.length}
-		<div class="missing-bar" role="status">
-			<TriangleAlert size={13} />
-			<span>{m.sidebar_missing_count({ count: store.missing.length })}</span>
-			<button onclick={refresh}>{m.sidebar_refresh()}</button>
-			<button onclick={removeAllMissing}>{m.sidebar_remove_all()}</button>
-		</div>
-	{/if}
 	<nav class="list">
 		<button class="item fixed" class:active={ws.view === "agents"} onclick={() => (ws.view = "agents")}>
 			<Bot size={13} /><span class="name">{m.shell_commands_agents()}</span>
@@ -242,12 +246,26 @@
 				<span class="count">{others.length}</span>
 			</button>
 			{#if listOpen}
-				{#each others as r (r.id)}
-					<ProjectHead {r} active={false} {onAgent} />
-					{#if sidebar.openRepos[r.id] || filtering}
-						{#each sidebar.visibleKids(r.id) as p (p.id)}<WorktreeRow {p} {onAgent} />{/each}
-					{/if}
-					{@render creating(r.id)}
+				{#each others as r (r.id)}{@render project(r)}{/each}
+			{/if}
+		{/if}
+		{#if unused.length}
+			{@render group("unused", m.sidebar_group_unused(), unused.length)}
+			{#if sidebar.openGroups.unused || filtering}
+				{#each unused as r (r.id)}{@render project(r)}{/each}
+			{/if}
+		{/if}
+		{#if gone.length}
+			{@render group("gone", m.sidebar_not_found(), gone.length)}
+			{#if sidebar.openGroups.gone || filtering}
+				<p class="hint">{m.sidebar_group_gone_note()}</p>
+				<button class="clear" onclick={removeAllMissing}>{m.sidebar_group_gone_action()}</button>
+				{#each gone as p (p.id)}
+					{#if p.parent}<WorktreeRow {p} {onAgent} />{:else}<ProjectHead
+							r={p}
+							active={false}
+							{onAgent}
+						/>{/if}
 				{/each}
 			{/if}
 		{/if}
@@ -272,6 +290,23 @@
 	{/if}
 	<SidebarFooter onDiscover={showDiscover} />
 </aside>
+
+{#snippet project(r: ProjectView)}
+	<ProjectHead {r} active={false} {onAgent} />
+	{#if sidebar.openRepos[r.id] || filtering}
+		{#each sidebar.visibleKids(r.id) as p (p.id)}<WorktreeRow {p} {onAgent} />{/each}
+	{/if}
+	{@render creating(r.id)}
+{/snippet}
+
+{#snippet group(key: "unused" | "gone", label: string, count: number)}
+	{@const open = sidebar.openGroups[key] || filtering}
+	<button class="section" aria-expanded={open} onclick={() => (sidebar.openGroups[key] = !open)}>
+		<ChevronRight size={11} class="chev {open ? 'open' : ''}" />
+		<span>{label}</span>
+		<span class="count">{count}</span>
+	</button>
+{/snippet}
 
 {#snippet creating(repoId: string)}
 	{#each Object.values(worktrees.creations).filter((c) => c.repoId === repoId) as c (c.id)}
@@ -326,34 +361,6 @@
 	.drag :global(.hide-btn:focus-visible),
 	.drag :global(.refresh-btn:focus-visible) {
 		opacity: 1;
-	}
-	.missing-bar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 8px;
-		margin: 0 8px 4px;
-		padding: 5px 8px;
-		border-radius: 8px;
-		font-size: 11.5px;
-		color: var(--ca-semantic-warning);
-		background: color-mix(in oklab, var(--dot-warn) 12%, transparent);
-	}
-	/* The count keeps its line; a longer language moves the two buttons below it instead of breaking their words. */
-	.missing-bar span {
-		flex: 1 1 auto;
-	}
-	.missing-bar button {
-		border: 0;
-		padding: 0;
-		background: none;
-		font: inherit;
-		white-space: nowrap;
-		color: var(--ca-text-secondary);
-	}
-	.missing-bar button:hover {
-		color: var(--ca-text-primary);
-		text-decoration: underline;
 	}
 	.filter {
 		display: flex;
@@ -427,6 +434,20 @@
 	}
 	.section :global(.chev.open) {
 		transform: rotate(90deg);
+	}
+	.clear {
+		align-self: flex-start;
+		margin: 0 8px 4px;
+		border: 0;
+		padding: 0;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.clear:hover {
+		color: var(--ca-text-primary);
+		text-decoration: underline;
 	}
 	.archived {
 		padding: 6px 18px;

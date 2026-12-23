@@ -3,7 +3,9 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import prViewOpen from "#lib/__fixtures__/gh/pr-view-open.json";
 import { m } from "#lib/i18n/m.ts";
-import { childrenOf, matches, prChip, stepLabel, strongest } from "./model.ts";
+import { childrenOf, matches, prChip, stepLabel, strongest, placeOf,
+ UNUSED_AFTER_MS,
+} from "./model.ts";
 
 const p = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
@@ -67,4 +69,14 @@ test("the chip words the pull request state gh reports, and shows an unknown one
 	expect(prChip(7, "CLOSED")).toBe("PR #7 · closed");
 	expect(prChip(7, "QUEUED")).toBe("PR #7 · queued");
 	expect(prChip(7, undefined)).toBe("PR #7");
+});
+
+test("a project is gone, unused or live", () => {
+	const p = { pinned: false, running: false, missing: null };
+	const now = 10 * UNUSED_AFTER_MS;
+	expect(placeOf(p, now - UNUSED_AFTER_MS, now)).toBe("live");
+	expect(placeOf(p, now - UNUSED_AFTER_MS - 1, now)).toBe("unused");
+	expect(placeOf({ ...p, pinned: true }, 0, now)).toBe("live");
+	expect(placeOf({ ...p, running: true }, 0, now)).toBe("live");
+	expect(placeOf({ ...p, missing: "root", pinned: true }, now, now)).toBe("gone");
 });

@@ -92,6 +92,21 @@ export interface FeedEntry {
 	text?: string;
 }
 
+/** A removed worktree's workspace state, see `goneStash.ts`. */
+export interface GoneWorktree {
+	at: number;
+	worktree: Worktree;
+	tabs: Tab[];
+	groups: TabGroup[];
+	layouts?: Layout;
+	focusedGroup?: string;
+	bottomGroup?: string;
+	recentTabs?: string[];
+	closed?: ClosedTab[];
+	diffComments?: DiffComment[];
+	urlHistory?: string[];
+}
+
 export interface Doc {
 	version: 1;
 	worktrees: Worktree[];
@@ -109,6 +124,8 @@ export interface Doc {
 	bottomGroup: Record<string, string>;
 	/** Per worktree: recently closed tabs, newest last (⌘⇧T). */
 	closed: Record<string, ClosedTab[]>;
+	/** Worktrees that left the registry, kept for Undo. */
+	gone: Record<string, GoneWorktree>;
 }
 
 export function emptyDoc(): Doc {
@@ -127,6 +144,7 @@ export function emptyDoc(): Doc {
 		urlHistory: {},
 		bottomGroup: {},
 		closed: {},
+		gone: {},
 	};
 }
 
@@ -145,6 +163,7 @@ const RECORDS_OF = {
 	diffComments: "list",
 	urlHistory: "list",
 	closed: "list",
+	gone: "object",
 } as const;
 
 /**

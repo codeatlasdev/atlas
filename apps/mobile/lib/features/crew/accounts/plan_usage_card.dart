@@ -13,9 +13,6 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
-/// The share of a window the meter turns to a warning at; hostd's one report uses the same.
-const _high = 90;
-
 String planWindowName(AppLocalizations l, PlanWindow w) {
   final name = switch (w.name) {
     '5h' => l.mobile_crew_accounts_plan_window_5h,
@@ -99,7 +96,7 @@ class PlanUsageCard extends ConsumerWidget {
                       child: LinearProgressIndicator(
                         value: (w.usedPct / 100).clamp(0, 1),
                         minHeight: 6,
-                        color: w.usedPct >= _high ? c.warning : c.accent,
+                        color: w.usedPct >= planHighPct ? c.warning : c.accent,
                         backgroundColor: c.borderSubtle,
                         semanticsLabel: planWindowName(l, w),
                       ),
@@ -114,9 +111,12 @@ class PlanUsageCard extends ConsumerWidget {
                   ],
                   if (r.state == 'stale' && r.readAt != null)
                     Text(
-                      l.mobile_crew_accounts_plan_stale(
-                        _when(locale, r.readAt!),
-                      ),
+                      [
+                        l.mobile_crew_accounts_plan_stale(
+                          _when(locale, r.readAt!),
+                        ),
+                        ?planReasonText(l, r.reason),
+                      ].join('. '),
                       style: muted,
                     ),
                 ],

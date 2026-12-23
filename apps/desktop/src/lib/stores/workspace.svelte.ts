@@ -164,6 +164,7 @@ class Workspace {
 		delete this.doc.recentTabs[id];
 		delete this.doc.closed[id];
 		delete this.doc.diffComments[id];
+		delete this.doc.commitDrafts[id];
 		this.doc.worktrees = this.doc.worktrees.filter((w) => w.id !== id);
 		this.doc.recentWorktrees = this.doc.recentWorktrees.filter((x) => x !== id);
 		if (this.doc.selected === id) this.doc.selected = this.doc.worktrees[0]?.id ?? null;

@@ -5,6 +5,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { activity } from "#lib/panel/activity.svelte.ts";
 import { metrics } from "#lib/panel/metrics.svelte.ts";
 import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
@@ -132,6 +133,7 @@ function carryOut(a: TrayAction) {
 			store.selected = a.id;
 			ws.select(a.id);
 			store.focusedService = a.service;
+			activity.seek = { project: a.id, service: a.service };
 			ws.reveal(a.id, (t) => t.kind === "logs", { kind: "logs", label: "Logs" });
 			break;
 		}

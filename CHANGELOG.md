@@ -77,6 +77,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- Desktop: nothing you typed is lost and nothing shown disappears on an error. The commit message, a PR comment and the New pull request form survive switching tabs and a failed send; a failed refresh keeps the changes, PR, diff, ports, sessions and audit entries already on screen and says why; slow git, PR and branch actions show progress and cannot run twice; "Logs" on a service card filters the open Logs tab; narrow splits stack the PR columns and hide the diff file tree <!-- areas: desktop -->
 - **Desktop: the left panel says where you are and lets you leave.** Files, Search and Changes are tabs at its top, so a search opened by accident is one click away from the files. Escape in the search goes back to what was there before. The spinner of a running search no longer fills the panel, and the result count stays while the next search runs. <!-- areas: desktop, editor -->
 - **Desktop: no screen without a visible way back.** A zoomed pane, the centered layout, a hidden sidebar and the Crew workspace each show a button that undoes them. The file tree keeps its open folders when you look at another panel, and a folder that cannot be read says why, with Retry. <!-- areas: desktop, crew -->
 - Desktop: the update channel can be picked at once in Settings > General; only what each channel offers waits for the network. <!-- areas: desktop -->

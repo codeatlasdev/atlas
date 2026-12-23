@@ -49,6 +49,14 @@ const STATUS_ARGS = [
 let held;
 /** While set, the host has not answered: `git_status` rejects as hostd's deadline does. */
 let silent;
+/** While set, `git_status` rejects with it (an index git cannot read, a lock). */
+let broken;
+/** While set, a `git commit` does not finish. */
+let heldCommit;
+let commits = 0;
+/** The provider of AI commit messages, and the page's `commit-msg://` listener. */
+let provider = "none";
+let commitListener;
 /** The page's `host://silent` listeners: the test plays the shell. */
 let silentListeners = [];
 function status() {
@@ -74,17 +82,24 @@ tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
 		switch (cmd) {
 			case "git_run":
+				if (args.args[0] === "commit") {
+					commits++;
+					if (heldCommit) await heldCommit;
+				}
 				return git(args.args, args.stdin ?? undefined);
 			case "git_status":
 				if (held) await held;
 				if (silent) throw "hostd did not answer `exec` within 10s";
+				if (broken) throw broken;
 				return status();
 			case "host_silent":
 				return silent ? ["local"] : [];
 			case "gh_identity":
 				return gh;
 			case "commit_msg_provider":
-				return { state: "none" };
+				return { state: provider };
+			case "commit_msg_generate":
+				return "r1";
 			default:
 				return null;
 		}
@@ -93,6 +108,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name, handler) => {
 		if (name === "host://silent") silentListeners.push(handler);
+		if (name.startsWith("commit-msg://")) commitListener = handler;
 		return () => {};
 	},
 }));
@@ -127,6 +143,8 @@ await (
 const { toast } = await import("@codeatlasdev/ui");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { gitStatus } = await import("#lib/stores/gitStatus.ts");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
+const { emptyDoc } = await import("#lib/stores/workspaceTypes.ts");
 const { default: SourceControl } = await import("./SourceControl.svelte");
 
 // The identity form's "all repositories" choice writes `git config --global`: it must land in the isolated
@@ -153,6 +171,9 @@ beforeEach(() => {
 	toasts = [];
 	writeFileSync(globalConfig, "[user]\n\tuseConfigOnly = true\n");
 	gh = null;
+	provider = "none";
+	commits = 0;
+	ws.doc = emptyDoc();
 	repo = join(root, `repo${n++}`);
 	Bun.spawnSync(["git", "init", "-q", "-b", "main", repo], { env: env() });
 	writeFileSync(join(repo, "f.txt"), "hello\n");
@@ -536,4 +557,97 @@ test("a host that does not answer is said where the branch goes, until it answer
 	} finally {
 		silent = false;
 	}
+});
+
+const box = () => document.body.querySelector("textarea");
+/** Another left-panel tab destroys the panel; coming back mounts a new one. */
+async function switchTabAndBack() {
+	done?.();
+	done = undefined;
+	document.body.innerHTML = "";
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(SourceControl, { target, props: { worktreeId: "wt" } }));
+	done = () => (unmount(app), gitStatus.refresh("wt"));
+	await until(() => box(), "the panel again");
+}
+const identity = () => {
+	git(["config", "user.name", "Ada"]);
+	git(["config", "user.email", "ada@example.com"]);
+};
+
+test("the typed commit message survives another tab and a restart, and goes once the commit succeeds", async () => {
+	identity();
+	await readyToCommit("half a sentence");
+	await switchTabAndBack();
+	expect(box().value).toBe("half a sentence");
+	// A restart: the workspace file is all that is left.
+	ws.doc = JSON.parse(JSON.stringify(ws.doc));
+	await switchTabAndBack();
+	expect(box().value).toBe("half a sentence");
+	await until(() => button("Commit"), "the status");
+	click(button("Commit"));
+	await until(() => git(["rev-parse", "--verify", "HEAD"]).code === 0 && box().value === "", "the commit");
+	await switchTabAndBack();
+	expect(box().value).toBe("");
+});
+
+test("a message the AI finishes while the panel is away is in the box on return", async () => {
+	provider = "ready";
+	await open();
+	await until(() => button("Generate"), "the button");
+	click(button("Generate"));
+	await until(() => commitListener, "the stream");
+	done();
+	done = undefined;
+	document.body.innerHTML = "";
+	commitListener({ payload: { kind: "done", request: "r1", message: "feat: written while away" } });
+	await switchTabAndBack();
+	expect(box().value).toBe("feat: written while away");
+});
+
+test("a failed status refresh keeps the change list and says why; a repository that is gone says so", async () => {
+	await open();
+	broken = "git status: fatal: unable to read index";
+	try {
+		await gitStatus.refresh("wt");
+		await until(() => text().includes("unable to read index"), "the error");
+		expect(text()).toContain("f.txt");
+		expect(document.body.querySelector(".branch").textContent).toBe("main");
+		expect(button("Stage all").disabled).toBe(false);
+	} finally {
+		broken = undefined;
+	}
+	await gitStatus.refresh("wt");
+	await until(() => !text().includes("unable to read index"), "the error to clear");
+	rmSync(join(repo, ".git"), { recursive: true, force: true });
+	await gitStatus.refresh("wt");
+	await until(() => text().includes("This folder is not a git repository"), "the not-a-repository state");
+});
+
+test("Cmd+Enter twice commits once, and nothing else runs git meanwhile, also after another tab", async () => {
+	identity();
+	await readyToCommit();
+	const held = Promise.withResolvers();
+	heldCommit = held.promise;
+	try {
+		const enter = () =>
+			box().dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", metaKey: true, ctrlKey: true, bubbles: true }),
+			);
+		enter();
+		enter();
+		await until(() => commits > 0, "the commit to start");
+		await switchTabAndBack();
+		await until(() => button("Commit"), "the status");
+		expect(button("Commit").disabled).toBe(true);
+		expect(document.body.querySelector('button[title="Unstage"]').disabled).toBe(true);
+		enter();
+		await tick();
+		expect(commits).toBe(1);
+	} finally {
+		heldCommit = undefined;
+		held.resolve();
+	}
+	await until(() => box().value === "" && !document.body.querySelector('button[title="Unstage"]'), "the end");
 });

@@ -673,7 +673,8 @@ fn finish_dry_run(agent: Agent, plan: &Plan, uninstall: bool) {
 /// set up; never touches foreign entries.
 fn refresh_agent(agent: Agent, env: &Env, project_root: Option<&Path>) -> Result<()> {
     let mut scopes = vec![(Scope::User, None)];
-    if let Some(root) = project_root {
+    // OpenCode plugins are global: it has no project scope.
+    if let Some(root) = project_root.filter(|_| agent != Agent::OpenCode) {
         scopes.push((Scope::Project, Some(root)));
     }
     for (scope, root) in scopes {

@@ -6,8 +6,10 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 const asked = [];
+const bound = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
+		if (cmd === "agent_bind") bound.push(args);
 		if (cmd !== "agent_command") return null;
 		asked.push(args);
 		const tail = args.resume ? ["--resume", args.resume] : [];
@@ -26,7 +28,7 @@ afterAll(() => {
 	delete agents.status.r1;
 });
 beforeEach(() => {
-	asked.length = restarted.length = 0;
+	asked.length = bound.length = restarted.length = 0;
 	delete agents.status.r1;
 	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/w", name: "w", isMain: true }];
 });
@@ -83,4 +85,11 @@ test("a plain terminal restarts as it was", async () => {
 	await agents.restart("r1");
 	expect(asked).toEqual([]);
 	expect(restarted).toEqual(["r1"]);
+});
+
+// Codex's hooks carry no pane key: they are matched by folder, which changes when the tab followed the agent.
+test("the restarted agent is bound to the folder it starts in", async () => {
+	tabWith("codex", { cwd: "/w-moved" });
+	await agents.restart("r1");
+	expect(bound).toEqual([{ pane: "r1", agent: "codex", cwd: "/w-moved" }]);
 });

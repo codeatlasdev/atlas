@@ -247,6 +247,8 @@ class Agents {
 				});
 				t.argv = t.chat ? [...cmd.argv, "--mode", "rpc-ui"] : cmd.argv;
 				t.env = cmd.env;
+				const cwd = t.cwd ?? ws.worktree(t.worktreeId)?.path;
+				if (cwd) void invoke("agent_bind", { pane: tabId, agent: t.agent, cwd }).catch(() => {});
 			} catch (e) {
 				return void toast.error(errText(e));
 			}

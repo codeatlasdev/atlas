@@ -198,6 +198,9 @@ class Agents {
 		this.status[pane] = st;
 		if (st.work_dir !== dir) this.discover(pane);
 		const tab = ws.tab(pane);
+		// Only a session with a conversation in it can be resumed.
+		const session = st.agent === "omp" ? st.session_file : st.session_id;
+		if (tab && session && (st.prompt || st.last_message)) tab.session = session;
 		const worktreeId = tab?.worktreeId ?? st.worktree_id;
 		if (!worktreeId || prev === st.state) return;
 		ws.pushFeed({
@@ -224,6 +227,30 @@ class Agents {
 		].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+	}
+
+	/**
+	 * Start an ended (or running) tab again. An agent tab continues its session: replaying the launch argv would open an
+	 * empty one and send the first prompt again (#1439).
+	 */
+	async restart(tabId: string) {
+		const t = ws.tab(tabId);
+		if (t?.agent && !t.watch && !ws.hostDown) {
+			try {
+				const cmd = await invoke<{ argv: string[]; env: Record<string, string> }>("agent_command", {
+					agent: t.agent,
+					tabId,
+					worktreeId: t.worktreeId,
+					prompt: null,
+					resume: t.session ?? null,
+				});
+				t.argv = t.chat ? [...cmd.argv, "--mode", "rpc-ui"] : cmd.argv;
+				t.env = cmd.env;
+			} catch (e) {
+				return void toast.error(errText(e));
+			}
+		}
+		await ws.restart(tabId);
 	}
 
 	/** Re-read the agent list (after custom agents change in Settings). */

@@ -157,8 +157,6 @@
 								</div>
 							</Card>
 						</button>
-					{:else}
-						<div class="col-empty">{m.common_state_empty()}</div>
 					{/each}
 				</section>
 			{/each}
@@ -250,14 +248,6 @@
 		font: inherit;
 		font-size: 11px;
 		color: inherit;
-	}
-	.col-empty {
-		padding: 14px 0;
-		text-align: center;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
-		border: 0.5px dashed var(--ca-outline-subtle);
-		border-radius: 10px;
 	}
 	.where {
 		white-space: nowrap;

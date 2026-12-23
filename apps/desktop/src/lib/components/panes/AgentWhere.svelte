@@ -35,7 +35,8 @@
 		{#if place.moved}
 			<span class="dim note">{m.workbench_agent_where_moved({ name: name(from) })}</span>
 			<Button size="sm" variant="ghost" onclick={() => ws.moveTabToWorktree(tab.id, w.id)}>
-				<ArrowRight size={12} />{m.workbench_agent_where_follow()}
+				{#snippet leading()}<ArrowRight size={12} />{/snippet}
+				{m.workbench_agent_where_follow()}
 			</Button>
 		{/if}
 	{:else}

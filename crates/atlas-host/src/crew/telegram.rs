@@ -179,6 +179,7 @@ pub(crate) struct To<'a> {
 }
 
 impl<'a> To<'a> {
+    #[cfg(test)]
     pub(crate) fn chats(chats: &'a [i64]) -> Self {
         Self {
             chats,

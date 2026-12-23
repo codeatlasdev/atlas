@@ -5,13 +5,17 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import PlanWindows from "./PlanWindows.svelte";
 	import { plans } from "./plan.svelte.ts";
 	import { loadPlan, planAccount } from "./plan.ts";
 
-	let { hostKeys, onopen }: { hostKeys: string[]; onopen: (hostKey: string) => void } = $props();
-
-	const keys = $derived(hostKeys.join("\n"));
+	const keys = $derived(
+		crew.servers
+			.filter((h) => h.key !== "" && crew.connOf(h) === "ok")
+			.map((h) => h.key)
+			.join("\n"),
+	);
 	$effect(() => {
 		void crew.planRevision;
 		const list = keys === "" ? [] : keys.split("\n");
@@ -20,7 +24,7 @@
 	});
 
 	const shown = $derived(
-		hostKeys.flatMap((hostKey) =>
+		(keys === "" ? [] : keys.split("\n")).flatMap((hostKey) =>
 			(plans.by[hostKey] ?? []).filter((r) => r.windows.length > 0).map((reading) => ({ hostKey, reading })),
 		),
 	);
@@ -29,7 +33,7 @@
 {#if shown.length > 0}
 	<div class="plans">
 		{#each shown as { hostKey, reading } (`${hostKey}/${reading.engine}/${reading.account}/${reading.crewmate ?? ""}`)}
-			<button type="button" class="plan" onclick={() => onopen(hostKey)}>
+			<button type="button" class="plan" onclick={() => crewNav.openSettings({ hostKey })}>
 				<span class="who">{planAccount(reading)}</span>
 				<PlanWindows {reading} compact />
 			</button>

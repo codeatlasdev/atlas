@@ -610,6 +610,12 @@ jobs:
         shell: bash
         run: bash scripts/py.sh -c "import yaml" 2>/dev/null || bash scripts/py.sh -m pip install --quiet pyyaml
 
+      # scripts/format-pushed.test.ts judges files with the desktop's own prettier and its Svelte plugin.
+      - name: Install the desktop dependencies
+        timeout-minutes: 3
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
+
       - name: bun run release:test
         run: bun run release:test
 

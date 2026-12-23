@@ -54,12 +54,27 @@ async fn rig(public_url: Option<&str>, repos: &[&str], extra: Value) -> (Rig, St
     rig_polling(public_url, repos, extra, None).await
 }
 
+/// [`rig`] whose hook server never cuts a slow body.
+async fn rig_patient(public_url: Option<&str>, repos: &[&str]) -> (Rig, String) {
+    rig_with(public_url, repos, json!({}), None, true).await
+}
+
 /// [`rig`] with the poll running every `poll` (set before hostd starts: its loop reads it once per round).
 async fn rig_polling(
     public_url: Option<&str>,
     repos: &[&str],
     extra: Value,
     poll: Option<Duration>,
+) -> (Rig, String) {
+    rig_with(public_url, repos, extra, poll, false).await
+}
+
+async fn rig_with(
+    public_url: Option<&str>,
+    repos: &[&str],
+    extra: Value,
+    poll: Option<Duration>,
+    patient: bool,
 ) -> (Rig, String) {
     let bin = lock_agent_bin().await;
     *TEST_GITHUB_POLL.lock() = poll;
@@ -81,6 +96,11 @@ async fn rig_polling(
         "claude",
         &Hooks::new().done("ok").script(),
     ));
+    if patient {
+        crate::agents::hook_server::TEST_PATIENT
+            .lock()
+            .insert(dir.clone());
+    }
     let client = daemon(&dir).await;
     let id = create_crewmate(&client, "Nami").await;
     if let Some(u) = public_url {
@@ -1489,16 +1509,17 @@ async fn post_as(rig: &Rig, uid: u32, delivery: &str, signed: bool) -> u16 {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_users_holding_all_they_may_do_not_refuse_the_front_ends_delivery() {
     const FRONT: u32 = 4000;
-    let (rig, _) = rig(Some(URL), &["acme/web"], json!({})).await;
+    let (rig, _) = rig_patient(Some(URL), &["acme/web"]).await;
     assert_eq!(post_as(&rig, FRONT, "front-1", true).await, 202);
     assert_eq!(post_as(&rig, 4003, "front-1", true).await, 200, "replay");
     let trust = std::fs::read_to_string(rig.dir.join("webhook-trust.json")).unwrap();
     assert!(trust.contains("\"uid\":4000"), "{trust}");
 
-    // Each of two users sends nearly 2 MiB on six connections and stops.
+    // Each of two users sends nearly 2 MiB on four connections and stops: exactly the 8 MiB it may hold, so none is
+    // refused and the shared half is full whatever order the server reads them in.
     let mut held = Vec::new();
     for uid in [4001, 4002] {
-        for _ in 0..6 {
+        for _ in 0..4 {
             let mut s = connect_as(uid, rig.port).await;
             let head = "POST /github/webhook HTTP/1.1\r\nContent-Length: 2097152\r\n\r\n";
             s.write_all(head.as_bytes()).await.unwrap();

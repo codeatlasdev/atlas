@@ -147,7 +147,8 @@ describe("a server that is being updated", () => {
 		const key = "ssh:atlas-crew@box";
 		crew.servers = [{ key, name: "box", ok: false, conn: "unreachable", crewmates: [mate], paused: false }];
 		crew.selected = { hostKey: key, crewmateId: "c1", hostName: "box" };
-		crew.tasks = [];
+		// A crewmate with history: a new one shows the first tasks instead of the box.
+		crew.tasks = [{ ...liveAsking, state: "done", ask: undefined, result: "ok" }];
 		const target = document.createElement("div");
 		document.body.append(target);
 		const app = flushSync(() => mount(CrewmateView, { target }));

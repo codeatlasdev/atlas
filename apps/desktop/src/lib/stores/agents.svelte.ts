@@ -203,9 +203,10 @@ class Agents {
 		if (tab && session && (st.prompt || st.last_message)) tab.session = session;
 		const worktreeId = tab?.worktreeId ?? st.worktree_id;
 		if (!worktreeId || prev === st.state) return;
+		// The history says where the work was done; unread and notifications stay with the tab that is opened to see it.
 		ws.pushFeed({
 			ts: Date.now(),
-			worktreeId,
+			worktreeId: (tab && this.place(tab).worktreeId) || worktreeId,
 			tabId: pane,
 			agent: st.agent,
 			state: st.state,

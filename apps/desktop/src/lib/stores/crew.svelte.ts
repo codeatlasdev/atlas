@@ -1474,12 +1474,6 @@ class CrewStore {
 
 	/** What was unread when the open chat was opened, for its "New" divider (`unreadDividerIndex`); fixed for the visit. */
 	unreadMark = $state<UnreadMark | null>(null);
-	/** Fetch agent integrations from a specific host (used by the New Crewmate dialog). */
-	async getServerIntegrations(hostKey: string): Promise<AgentIntegration[]> {
-		const r = await hostCall<{ agents: AgentIntegration[] }>("agent_integrations", hostArgs(hostKey));
-		return r.agents ?? [];
-	}
-
 	/** Whether the last refresh for a host succeeded. */
 	serverOk(hostKey: string): boolean {
 		return this.servers.find((h) => h.key === hostKey)?.ok ?? false;

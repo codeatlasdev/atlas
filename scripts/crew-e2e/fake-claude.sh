@@ -50,6 +50,16 @@
 #                            `E2E_BIND_LIVE <task id>` is the same without the leftover: <task id> is a sibling that runs
 #                            at the same time (a crewmate with `concurrency`)
 # `sleep <n>` is how the script finds the process tree on the server.
+# The plan usage request (`crew_plan_usage`): no prompt, answered from the HOME of whoever runs it, which is noted.
+case "$*" in
+  *"--input-format stream-json"*)
+    read -r _
+    id -un >>"$HOME/usage-asked-by"
+    cat "$HOME/usage.jsonl"
+    exit 0
+    ;;
+esac
+
 if [ "$1" = auth ]; then
   # Like the real engine, it runs the hooks of the user's own config at startup (a SessionStart hook).
   # It stays a moment, as a sign-in that waits for the person does, so what the hook started can look around first.

@@ -272,6 +272,17 @@ else
 fi
 echo "done: $RESULT"
 
+# The plan's windows are read as the crewmate's own user, from its own HOME (#1267): the fake engine answers
+# claude's recorded `get_usage` reply, with a share only this crewmate's file holds.
+CMHOME=$(srv getent passwd "$CMUSER" | cut -d: -f6)
+sed 's/"utilization":56/"utilization":41/' crates/atlas-host/src/crew/plan_usage/testdata/claude-2.1.340.jsonl |
+  docker exec -i "$NAME" sh -c "cat > $CMHOME/usage.jsonl && chown $CMUSER $CMHOME/usage.jsonl && chmod 600 $CMHOME/usage.jsonl"
+PLAN=$(hostd crew_plan_usage '{"refresh":true}')
+[[ $(echo "$PLAN" | jq -r --arg id "$CM" '.readings[] | select(.crewmate == $id) | .windows[0].used_pct') == 41 ]] ||
+  fail "crew_plan_usage did not read the crewmate's own plan: $PLAN"
+[[ $(srv cat "$CMHOME/usage-asked-by" | sort -u) == "$CMUSER" ]] ||
+  fail "the usage request did not run as $CMUSER: $(srv cat "$CMHOME/usage-asked-by")"
+
 say "3b. an engine that fails ends the task failed (and not done)"
 T=$(send_task "$CM" "E2E_FAIL")
 wait_task "$CM" "$T" failed 60

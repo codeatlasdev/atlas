@@ -39,6 +39,7 @@
 	"settings_agents_crew_adding": "Label of the add button of the crew server form while the server is being added.",
 	"settings_agents_crew_agent_signed_in": "Chip of Settings > Atlas Crew showing an agent (engine) the crew server can use. {label} is the engine name. The agent is signed in.",
 	"settings_agents_crew_agent_signed_out": "Chip of Settings > Atlas Crew showing an agent (engine) the crew server can use. {label} is the engine name. The agent is not signed in yet.",
+	"settings_agents_crew_agent_unchecked": "Engine row in a crew server's settings when its sign-in check did not answer",
 	"settings_agents_crew_agents": "Label of the row of Settings > Atlas Crew that lists the agents (engines) installed on one crew server.",
 	"settings_agents_crew_description": "Description under the title of Settings > Atlas Crew. The command in backticks is literal.",
 	"settings_agents_crew_display_name": "Accessible name of the display name field of the add crew server form.",

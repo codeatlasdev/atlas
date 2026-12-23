@@ -370,7 +370,7 @@ Before you open it: make the change with its tests and doc updates, run `bun run
 
 ### Batch flow
 
-A topic branch can run CI without the macOS job, whose runners are scarce: `gh workflow run CI --ref <branch> -f macos=false`. The run is named `[macOS left out]`, produces `CI (macOS left out)` instead of the required `CI` check, and `pr:merge` and the release gate ignore it.
+A topic branch can run CI without the macOS job, whose runners are scarce: `gh workflow run CI --ref <branch> -f macos=false`. The run is named `[macOS left out]`, produces `CI (macOS left out)` instead of the required `CI` check, and `pr:merge` and the release gate ignore it. Runner capacity is shared by all runs (about three at once already queue jobs), so dispatch once per finished head, and let the batch go before a topic branch.
 
 The default for agent work that spans several branches: one pull request and one full gate. A branch has to be up to date to merge, so ten pull requests cost ten CI rounds in series.
 

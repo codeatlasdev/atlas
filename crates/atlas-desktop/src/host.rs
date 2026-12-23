@@ -830,9 +830,12 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         }
         // Crew pushes name no server, and "it is being updated" means nothing without one.
         if ev["ev"] == "hostd_upgrading" {
-            ev["host"] = json!(host);
+            let mut named = Value::clone(&ev);
+            named["host"] = json!(host);
+            forward(app, &named);
+        } else {
+            forward(app, &ev);
         }
-        forward(app, &ev);
     }
     hub.set(host, None).await;
 }

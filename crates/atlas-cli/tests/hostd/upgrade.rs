@@ -81,8 +81,8 @@ async fn a_connected_client_is_told_before_the_hostd_is_upgraded() {
     let told = tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let e = events.recv().await.expect("the connection ended untold");
-            if e.0["ev"] == "hostd_upgrading" {
-                break e.0;
+            if e["ev"] == "hostd_upgrading" {
+                break e;
             }
         }
     })

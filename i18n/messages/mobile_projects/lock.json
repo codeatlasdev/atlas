@@ -49,6 +49,8 @@
     "mobile_projects_worktree_has_commits_not_pushed": "4844ff3bc4b0",
     "mobile_projects_worktree_has_uncommitted_changes_commit": "7278e2f0f737",
     "mobile_projects_worktree_holds_gitignored_env_files": "c4d76e635462",
+    "mobile_projects_worktree_locked": "299d90b68ed9",
+    "mobile_projects_worktree_locked_by": "8be64cf72f37",
     "mobile_projects_worktrees_hide": "40f5b6569588",
     "mobile_projects_worktrees_section_changes": "1914b3c81072",
     "mobile_projects_worktrees_section_create": "88f0bf04a31e",

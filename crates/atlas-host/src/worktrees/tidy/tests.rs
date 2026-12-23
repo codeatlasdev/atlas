@@ -41,18 +41,18 @@ fn entry(id: &str, root: &Path, parent: Option<&str>, offset: u16) -> Entry {
     }
 }
 
-struct Box_ {
+struct Sandbox {
     _tmp: tempfile::TempDir,
     dir: PathBuf,
     registry: PathBuf,
 }
 
-impl Box_ {
+impl Sandbox {
     fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let dir = atlas_core::paths::canonical(tmp.path()).unwrap();
         let registry = dir.join("desktop/projects.json");
-        Box_ {
+        Sandbox {
             _tmp: tmp,
             dir,
             registry,
@@ -110,7 +110,7 @@ fn ids(rows: &[Item]) -> Vec<&str> {
 /// The registry of the incident (#1437), sanitised: 488 entries, 474 of them linked worktrees, 454 of
 /// those gone, 3 gone projects, and 453 worktrees hanging under a subfolder project whose repository
 /// root is not registered.
-fn incident(b: &Box_) -> Vec<Entry> {
+fn incident(b: &Sandbox) -> Vec<Entry> {
     let a = b.repo("repo-a");
     let other = b.repo("repo-b");
     let mut all = vec![
@@ -155,7 +155,7 @@ fn incident(b: &Box_) -> Vec<Entry> {
 
 #[test]
 fn the_incident_registry_reconciles_to_its_live_entries() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     let before = incident(&b);
     assert_eq!(before.len(), 488);
     let dry = b.tidy(Options::default());
@@ -185,7 +185,7 @@ fn the_incident_registry_reconciles_to_its_live_entries() {
 
 #[test]
 fn undo_restores_entries_parents_and_offsets_and_stays_undone_on_the_next_automatic_run() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     let before = incident(&b);
     b.tidy(apply());
     let back = undo(&b.registry, None).unwrap();
@@ -210,7 +210,7 @@ fn undo_restores_entries_parents_and_offsets_and_stays_undone_on_the_next_automa
 
 #[test]
 fn a_locked_worktree_and_one_git_still_lists_stay() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     let repo = b.repo("r");
     let locked = b.worktree(&repo, "locked");
     git(&repo, &["worktree", "lock", &locked.to_string_lossy()]);
@@ -226,7 +226,7 @@ fn a_locked_worktree_and_one_git_still_lists_stay() {
 
 #[test]
 fn an_unmounted_volume_keeps_its_worktrees_even_when_git_calls_them_prunable() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     let repo = b.repo("r");
     let volumes = b.dir.join("Volumes");
     let wt = volumes.join("disk/wt");
@@ -249,7 +249,7 @@ fn an_unmounted_volume_keeps_its_worktrees_even_when_git_calls_them_prunable() {
 
 #[test]
 fn an_offline_host_keeps_its_worktrees_and_a_reachable_one_proves_them() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     let mut r = entry("r", Path::new("/srv/r"), None, 0);
     let mut wt = entry("wt", Path::new("/srv/wt"), Some("r"), 100);
     r.host = Some("ssh:box".into());
@@ -266,7 +266,7 @@ fn an_offline_host_keeps_its_worktrees_and_a_reachable_one_proves_them() {
 /// could not read as gone.
 #[test]
 fn remove_all_never_takes_a_live_worktree_and_keeps_the_parent_it_hangs_from() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     let repo = b.repo("r");
     let live = b.worktree(&repo, "live");
     let gone = b.dir.join("trees/gone");
@@ -305,7 +305,7 @@ fn remove_all_never_takes_a_live_worktree_and_keeps_the_parent_it_hangs_from() {
 #[test]
 fn a_folder_that_cannot_be_read_is_not_gone() {
     use std::os::unix::fs::PermissionsExt as _;
-    let b = Box_::new();
+    let b = Sandbox::new();
     let closed = b.dir.join("closed");
     std::fs::create_dir_all(closed.join("p")).unwrap();
     std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -321,7 +321,7 @@ fn a_folder_that_cannot_be_read_is_not_gone() {
 
 #[test]
 fn edits_made_while_reconciling_survive() {
-    let b = Box_::new();
+    let b = Sandbox::new();
     incident(&b);
     let lists = gather_local(&b.load());
     std::thread::scope(|s| {

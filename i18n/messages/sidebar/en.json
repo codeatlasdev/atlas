@@ -19,6 +19,8 @@
     }
   ],
   "sidebar_added_nothing": "Added: nothing to run was detected yet",
+  "sidebar_cleanup_locked": "Auto clean up kept {name}: its worktree is locked.",
+  "sidebar_cleanup_locked_owner": "Auto clean up kept {name}: {owner} has it locked.",
   "sidebar_clear_filter": "Clear filter",
   "sidebar_command_remove_missing": "Remove missing projects",
   "sidebar_command_remove_project": "Remove project from Atlas…",

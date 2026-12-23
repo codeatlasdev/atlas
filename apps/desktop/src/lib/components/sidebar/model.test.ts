@@ -3,9 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import prViewOpen from "#lib/__fixtures__/gh/pr-view-open.json";
 import { m } from "#lib/i18n/m.ts";
-import { childrenOf, matches, prChip, stepLabel, strongest, placeOf,
- UNUSED_AFTER_MS,
-} from "./model.ts";
+import { childrenOf, matches, prChip, stepLabel, strongest, placeOf, UNUSED_AFTER_MS } from "./model.ts";
 
 const p = (id: string, over: Record<string, unknown> = {}) => ({
 	id,

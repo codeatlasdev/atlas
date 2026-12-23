@@ -108,6 +108,15 @@ String keptReason(AppLocalizations l, String? why) => switch (why) {
   _ => l.mobile_projects_worktree_cannot_removed_without_losing,
 };
 
+/// A worktree refusal hostd coded, in the phone's language; null for any other reply (its own words are shown).
+String? worktreeRefusal(AppLocalizations l, Map<String, dynamic> resp) {
+  if (resp['code'] != 'worktree.locked') return null;
+  final owner = (resp['args'] as Map?)?['owner'] as String?;
+  return owner == null
+      ? l.mobile_projects_worktree_locked
+      : l.mobile_projects_worktree_locked_by(owner);
+}
+
 /// The checkouts of project [projectId] on the connected computer.
 final worktreesProvider = FutureProvider.autoDispose
     .family<WorktreeList, ({MacDevice device, String projectId})>((

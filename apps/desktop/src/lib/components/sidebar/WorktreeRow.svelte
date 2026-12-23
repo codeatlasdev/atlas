@@ -76,9 +76,9 @@
 				{prChip(w.linkedPr, v?.state)}
 			</span>
 		{/if}
-		{#if p.missing}<span class="chip"
-			>{p.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}</span
-		>{/if}
+		{#if p.missing}<span class="chip">
+				{p.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
+			</span>{/if}
 		{#if shifted}<span class="chip">+{p.port_offset}</span>{/if}
 		{#if p.parent && p.pinned}<Pin size={11} class="pin" />{/if}
 		<span class="meta">

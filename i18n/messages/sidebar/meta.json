@@ -1,6 +1,8 @@
 {
   "sidebar_added_detected": "Toast after adding a folder that has no atlas.yaml: what Atlas detected and how many services it will run. {stack} is the stack named in words (\"Node project\"), {count} the number of services.",
   "sidebar_added_nothing": "Toast after adding a folder that has no atlas.yaml when Atlas recognised no stack in it.",
+  "sidebar_cleanup_locked": "Toast: automatic clean up skipped a locked worktree",
+  "sidebar_cleanup_locked_owner": "Toast: automatic clean up skipped a worktree somebody else locked",
   "sidebar_clear_filter": "Accessible name of the button that clears the worktree filter field of the left sidebar. Also in the Find projects dialog.",
   "sidebar_command_remove_missing": "Command palette entry that removes every project whose folder is gone. Only listed while some project is missing.",
   "sidebar_command_remove_project": "Command palette entry that removes the active project from Atlas. It opens a confirmation, hence the ellipsis.",

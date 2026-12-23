@@ -2,13 +2,7 @@
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
 	import { Checkbox, IconButton, Kbd, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import {
-		Bot,
-		ChevronRight,
-		LayoutDashboard,
-		PanelLeftClose,
-		RefreshCw,
-	} from "@lucide/svelte";
+	import { Bot, ChevronRight, LayoutDashboard, PanelLeftClose, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import IdentityDialog from "#lib/components/IdentityDialog.svelte";
@@ -64,10 +58,7 @@
 	let unused = $derived(rest.filter((x) => x.place === "unused").map((x) => x.r));
 	/** Projects and worktrees whose folder is not there; the open project stays where it is. */
 	let gone = $derived(
-		store.sorted.filter(
-			(p) =>
-				p.missing && p.id !== shell.activeId && sidebar.matches(p, ws.worktree(p.id)),
-		),
+		store.sorted.filter((p) => p.missing && p.id !== shell.activeId && sidebar.matches(p, ws.worktree(p.id))),
 	);
 	let activeKids = $derived(activeRepo ? sidebar.visibleKids(activeRepo.id) : []);
 	/** "Other projects" is collapsed by default; a filter opens it so matches are never hidden. */

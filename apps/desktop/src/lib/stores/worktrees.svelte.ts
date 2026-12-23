@@ -64,10 +64,11 @@ class Worktrees {
 			// "Use as project" (or a folder gaining a `.git`) turns a plain folder into a project: it gets its Panel now.
 			if (prev?.plain && p.kind !== "folder" && ws.doc.layouts[p.id]) ws.ensurePanel(p.id);
 		}
-		for (const w of [...ws.doc.worktrees]) if (!ids.has(w.id)) {
-			stash(ws.doc, w.id);
-			ws.removeWorktree(w.id);
-		}
+		for (const w of [...ws.doc.worktrees])
+			if (!ids.has(w.id)) {
+				stash(ws.doc, w.id);
+				ws.removeWorktree(w.id);
+			}
 	}
 
 	/** Register `repoId`'s worktrees made outside Atlas (`git worktree add`, an agent mid-session). */

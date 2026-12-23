@@ -19,6 +19,8 @@
     }
   ],
   "sidebar_added_nothing": "Adicionado, mas o Atlas ainda não detectou nada para executar",
+  "sidebar_cleanup_locked": "A limpeza automática manteve {name}: a worktree está travada.",
+  "sidebar_cleanup_locked_owner": "A limpeza automática manteve {name}: {owner} está com ela travada.",
   "sidebar_clear_filter": "Limpar filtro",
   "sidebar_command_remove_missing": "Remover projetos ausentes",
   "sidebar_command_remove_project": "Remover projeto do Atlas…",

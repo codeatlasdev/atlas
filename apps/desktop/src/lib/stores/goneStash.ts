@@ -21,10 +21,14 @@ const PER_WORKTREE = [
 export function stash(doc: Doc, id: string, now = Date.now()) {
 	const worktree = doc.worktrees.find((w) => w.id === id);
 	const tabs = doc.tabs.filter((t) => t.worktreeId === id);
-	const worth =
-		tabs.length || doc.closed[id]?.length || doc.diffComments[id]?.length || worktree?.comment;
+	const worth = tabs.length || doc.closed[id]?.length || doc.diffComments[id]?.length || worktree?.comment;
 	if (!worktree || !worth) return;
-	const kept: GoneWorktree = { at: now, worktree, tabs, groups: doc.groups.filter((g) => g.worktreeId === id) };
+	const kept: GoneWorktree = {
+		at: now,
+		worktree,
+		tabs,
+		groups: doc.groups.filter((g) => g.worktreeId === id),
+	};
 	for (const key of PER_WORKTREE) if (doc[key][id] !== undefined) kept[key] = doc[key][id] as never;
 	doc.gone[id] = JSON.parse(JSON.stringify(kept)) as GoneWorktree;
 	const ids = Object.keys(doc.gone);

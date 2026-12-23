@@ -396,6 +396,18 @@
       ],
       "required": []
     },
+    "crew_prs_merge": {
+      "optional": [
+        "dry_run"
+      ],
+      "required": [
+        "prs"
+      ]
+    },
+    "crew_prs_ready": {
+      "optional": [],
+      "required": []
+    },
     "crew_recruit_turn": {
       "optional": [
         "draft"
@@ -757,6 +769,15 @@
       "optional": [],
       "required": [
         "id"
+      ]
+    },
+    "crewmate_pr_watch": {
+      "optional": [],
+      "required": [
+        "crewmate",
+        "enabled",
+        "number",
+        "repo"
       ]
     },
     "crewmate_recording_set": {

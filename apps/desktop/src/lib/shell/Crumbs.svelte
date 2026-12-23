@@ -87,7 +87,7 @@
 		{/if}
 	{/if}
 	{#if tab}
-		<ChevronRight size={11} class="sep" />
+		<ChevronRight size={11} class="sep tab-sep" />
 		<span class="seg last" aria-current="page"><span class="label">{tabName}</span></span>
 	{/if}
 </nav>
@@ -177,6 +177,18 @@
 	.seg.last {
 		color: var(--ca-text-primary);
 		font-weight: 600;
+	}
+	/* A narrow header (a 900 px window) drops the tab, which the tab strip already names, and keeps project and
+	   worktree whole: three crumbs cut to "s…", "che…", "π…" said nothing. */
+	@container title-row (max-width: 760px) {
+		.crumbs :global(.tab-sep),
+		.seg.last {
+			display: none;
+		}
+		.seg.space,
+		.seg.wt {
+			flex-shrink: 0;
+		}
 	}
 	.space {
 		font-weight: 650;

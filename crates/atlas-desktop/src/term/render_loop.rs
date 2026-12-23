@@ -974,7 +974,9 @@ mod tests {
         rig.sh.vt.feed(b"old");
         rig.sh.redraw();
         rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
-        rig.sh.vt.feed(b"\x1b[?2026h\x1b[2J\x1b[H\x1b]133;A\x07half");
+        rig.sh
+            .vt
+            .feed(b"\x1b[?2026h\x1b[2J\x1b[H\x1b]133;A\x07half");
         // Twice: once the second is taken, whatever the first one drew has been drawn.
         for n in 1..=2 {
             rig.sh.update(|s| s.size = Some((160, 64)));

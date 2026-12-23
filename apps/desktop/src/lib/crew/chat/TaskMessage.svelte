@@ -437,7 +437,13 @@
 						align="start"
 					/>
 				{/if}
-				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} watcher={prsCap ? crewmate : undefined} />{/if}
+				{#if review}<TaskReview
+						{review}
+						taskId={t.id}
+						crewmateId={crewmate.id}
+						{hostKey}
+						watcher={prsCap ? crewmate : undefined}
+					/>{/if}
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
 				{#if t.read_only && t.read_only_refused}<ReadOnlyRefused task={t} {chat} />{/if}
 			</div>

@@ -34,6 +34,7 @@ fn cfg(event: &str, authors: Vec<String>) -> Cfg {
         filters: Vec::new(),
         own_login: "nami-bot".into(),
         followed: Default::default(),
+        pr: None,
     }
 }
 

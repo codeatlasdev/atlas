@@ -1,6 +1,8 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseAttention } from "#lib/crew/attention.ts";
-import fixture from "../../../../../../testdata/crew/crew_attention_merge_ready.json";
 import { mergeable, mergeInOrder, parsePrs, watchOf, type MergeState } from "./prs.ts";
 
 const raw = (n: number, extra: object = {}) => ({
@@ -28,7 +30,13 @@ test("merge all presses each in order with the head shown, and one refusal does 
 		(url, s) => (seen[url.slice(-1)] ??= []).push(s),
 		async (_cmd, args) => {
 			sent.push(args.prs);
-			return { results: [(args.prs as { head: string }[])[0]!.head === "h3" ? { outcome: "blocked", code: "moved" } : { outcome: "merged" }] };
+			return {
+				results: [
+					(args.prs as { head: string }[])[0]!.head === "h3"
+						? { outcome: "blocked", code: "moved" }
+						: { outcome: "merged" },
+				],
+			};
 		},
 	);
 	expect(merged).toBe(2);
@@ -38,13 +46,19 @@ test("merge all presses each in order with the head shown, and one refusal does 
 });
 
 test("a watch is found by repository and number, not by number alone", () => {
-	const triggers = [{ kind: { type: "github", repo: "O/R", pr: 7 } }, { kind: { type: "github", repo: "o/other", pr: 8 } }];
+	const triggers = [
+		{ kind: { type: "github", repo: "O/R", pr: 7 } },
+		{ kind: { type: "github", repo: "o/other", pr: 8 } },
+	];
 	expect(watchOf(triggers, "o/r", 7)).toBe(triggers[0]!);
 	expect(watchOf(triggers, "o/r", 8)).toBeUndefined();
 });
 
 // hostd's own serialization (`crew::tests::prs`, testdata/crew).
 test("the merge_ready entry hostd sends reads as its pull requests, the failing one blocked", () => {
+	const fixture = JSON.parse(
+		readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/crew_attention_merge_ready.json"), "utf8"),
+	);
 	const entry = parseAttention(fixture)![0]!;
 	expect(entry.kind).toBe("merge_ready");
 	expect(entry.ready).toBe(2);

@@ -92,7 +92,8 @@ export function watchOf(
 	number: number,
 ) {
 	return triggers?.find(
-		(t) => t.kind.type === "github" && t.kind.pr === number && t.kind.repo?.toLowerCase() === repo.toLowerCase(),
+		(t) =>
+			t.kind.type === "github" && t.kind.pr === number && t.kind.repo?.toLowerCase() === repo.toLowerCase(),
 	);
 }
 

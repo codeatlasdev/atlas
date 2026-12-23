@@ -7,7 +7,8 @@ import { parseAuthor, type Author } from "#lib/crew/chat/authors.ts";
 import { parsePrs, type ReadyPr } from "#lib/crew/prs/prs.ts";
 
 /** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`. */
-export type AttentionKind = "approval" | "question" | "card" | "budget" | "failed" | "merge_ready" | "unknown";
+export type AttentionKind =
+	"approval" | "question" | "card" | "budget" | "failed" | "merge_ready" | "unknown";
 
 const KINDS = ["approval", "question", "card", "budget", "failed", "merge_ready"];
 
@@ -70,7 +71,9 @@ export function parseAttention(reply: unknown): AttentionEntry[] | null {
 			...(typeof e.for === "string" ? { forMember: e.for } : {}),
 			...(parseAuthor(e.asked_by) ? { askedBy: parseAuthor(e.asked_by)! } : {}),
 			...(parseAuthor(e.for_end_user) ? { forEndUser: parseAuthor(e.for_end_user)! } : {}),
-			...(kind === "merge_ready" ? { prs: parsePrs(e.prs), ready: typeof e.ready === "number" ? e.ready : 0 } : {}),
+			...(kind === "merge_ready"
+				? { prs: parsePrs(e.prs), ready: typeof e.ready === "number" ? e.ready : 0 }
+				: {}),
 		};
 	});
 }

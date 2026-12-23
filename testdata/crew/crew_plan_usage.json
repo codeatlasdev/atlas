@@ -1,0 +1,29 @@
+{
+  "hold_pct": null,
+  "readings": [
+    {
+      "account": "acc-000000000000",
+      "crewmates": [
+        "cm-ana"
+      ],
+      "engine": "claude",
+      "label": "Work Claude",
+      "read_at": 1797990000,
+      "state": "ok",
+      "windows": [
+        {
+          "name": "5h",
+          "resets_at": 1797997200,
+          "used_pct": 56,
+          "window_mins": 300
+        },
+        {
+          "name": "week",
+          "resets_at": 1797997200,
+          "used_pct": 85,
+          "window_mins": 10080
+        }
+      ]
+    }
+  ]
+}

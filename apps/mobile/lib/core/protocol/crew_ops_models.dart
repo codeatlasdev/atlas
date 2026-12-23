@@ -712,6 +712,79 @@ List<EngineStatus> parseEngineStatus(Map<String, dynamic> data) {
   return [for (final k in keyed) k.$3];
 }
 
+/// One window of a plan, as the engine said it (`crew_plan_usage`, #1267).
+class PlanWindow {
+  const PlanWindow({
+    required this.name,
+    required this.usedPct,
+    this.resetsAt,
+    this.provider,
+  });
+
+  /// `5h`, `week`, `month` or `<hours>h`.
+  final String name;
+  final int usedPct;
+
+  /// Unix seconds; null when the engine does not say.
+  final int? resetsAt;
+  final String? provider;
+}
+
+/// The plan reading of one engine account. Without [windows] there is no number to show, and [reason] says why.
+class PlanReading {
+  const PlanReading({
+    required this.engine,
+    required this.account,
+    required this.label,
+    required this.state,
+    required this.windows,
+    this.reason,
+    this.readAt,
+  });
+
+  final String engine;
+  final String account;
+  final String label;
+
+  /// `ok`, `stale` or `not_available`.
+  final String state;
+  final List<PlanWindow> windows;
+  final String? reason;
+  final int? readAt;
+
+  factory PlanReading.fromJson(Map<String, dynamic> j) {
+    final state = j['state'] as String? ?? 'not_available';
+    return PlanReading(
+      engine: j['engine'].toString(),
+      account: j['account'].toString(),
+      label: j['label'] as String? ?? '',
+      // A state this app does not know shows no number.
+      state: state,
+      reason: j['reason'] as String?,
+      readAt: (j['read_at'] as num?)?.toInt(),
+      windows: [
+        if (state == 'ok' || state == 'stale')
+          for (final w in (j['windows'] as List? ?? const []))
+            if (w is Map && w['name'] is String && w['used_pct'] is num)
+              PlanWindow(
+                name: w['name'] as String,
+                usedPct: (w['used_pct'] as num).toInt(),
+                resetsAt: (w['resets_at'] as num?)?.toInt(),
+                provider: w['provider'] as String?,
+              ),
+      ],
+    );
+  }
+
+  String get engineName => engineLabels[engine] ?? engine;
+}
+
+/// The `readings` of a `crew_plan_usage` reply (or push).
+List<PlanReading> parsePlanUsage(Map<String, dynamic> data) => [
+  for (final r in (data['readings'] as List? ?? const []))
+    if (r is Map) PlanReading.fromJson(r.cast<String, dynamic>()),
+];
+
 /// The `crew_engine_login` reply: the terminal to open.
 class EngineLogin {
   const EngineLogin({required this.engine, required this.pty});

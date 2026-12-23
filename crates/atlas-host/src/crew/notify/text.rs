@@ -92,6 +92,13 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
             name = name,
             question = question.as_str()
         ),
+        Body::Plan {
+            engine,
+            account,
+            window,
+            used_pct,
+            resets_at,
+        } => plan(lang, engine, account, window, *used_pct, *resets_at),
         Body::Card(action) => parked(lang, r, action)?,
         Body::Need(n) => need(lang, name, n),
         Body::Budget { limit, used, max } => budget(lang, name, limit, *used, *max),
@@ -233,6 +240,45 @@ fn accounts(
             from = who(from),
             to = who(to)
         )
+    }
+}
+
+/// "claude · Work is at 92% of its weekly window".
+fn plan(
+    lang: &'static str,
+    engine: &str,
+    account: &str,
+    window: &str,
+    used_pct: u32,
+    resets_at: Option<u64>,
+) -> String {
+    let who = if account.is_empty() {
+        engine.to_string()
+    } else {
+        format!("{engine} · {account}")
+    };
+    let window = match window {
+        "5h" => t_in!(lang, "crew_telegram_plan_window_5h"),
+        "week" => t_in!(lang, "crew_telegram_plan_window_week"),
+        "month" => t_in!(lang, "crew_telegram_plan_window_month"),
+        other => other.to_string(),
+    };
+    let text = t_in!(
+        lang,
+        "crew_telegram_plan",
+        account = who,
+        pct = u64::from(used_pct),
+        window = window
+    );
+    match resets_at.and_then(|at| jiff::Timestamp::from_second(at as i64).ok()) {
+        Some(at) => {
+            let when = at.strftime("%d/%m %H:%M UTC").to_string();
+            format!(
+                "{text} {}",
+                t_in!(lang, "crew_telegram_plan_resets", when = when)
+            )
+        }
+        None => text,
     }
 }
 

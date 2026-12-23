@@ -454,6 +454,7 @@ dependencies = [
  "dirs",
  "flate2",
  "hex",
+ "jiff 1.1.1",
  "libc",
  "qrcode",
  "self-replace",

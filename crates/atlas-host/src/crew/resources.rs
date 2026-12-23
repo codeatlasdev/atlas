@@ -265,14 +265,21 @@ pub(crate) fn my_limits(
         .and_then(|t| hub.crew.store.task(crewmate_id, t))
         .ok_or("my_limits: only a crewmate's task can call it (no task pane)")?;
     let wall = task.run.budget.as_ref().and_then(|b| b.wall_minutes);
-    Ok(limits_for_agent(hub, crewmate_id, &task.id, wall))
+    let mut limits = limits_for_agent(hub, crewmate_id, &task.id, wall);
+    // The plan the task spends (`crew::plan_usage`), as last read: asking starts no engine.
+    if let Ok(c) = hub.crew.store.load_crewmate(crewmate_id)
+        && let Some(plan) = crate::crew::plan_usage::of_crewmate(hub, &c)
+    {
+        limits["plan"] = plan;
+    }
+    Ok(limits)
 }
 
 /// The MCP tool schema of [`my_limits`].
 pub(crate) fn tool_schemas() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "name": "my_limits",
-        "description": "What this task may use: `wall_minutes_per_task` and `remaining_s` (the time left before it is stopped), `heavy_hold_minutes` (0 is no limit: how long one build or test run through `atlas run --heavy` may hold the machine's shared queue before it is stopped) and, when set, `cpu_max_pct` (percent of one core) and `io_read_bps_max` / `io_write_bps_max` (bytes per second). Plan long builds against them: a job that passes its limit is stopped, not paused.",
+        "description": "What this task may use: `wall_minutes_per_task` and `remaining_s` (the time left before it is stopped), `heavy_hold_minutes` (0 is no limit: how long one build or test run through `atlas run --heavy` may hold the machine's shared queue before it is stopped) and, when set, `cpu_max_pct` (percent of one core) and `io_read_bps_max` / `io_write_bps_max` (bytes per second). Plan long builds against them: a job that passes its limit is stopped, not paused. `plan`, when the server has read it, is how much of the engine plan's 5-hour and weekly windows is used and when each starts over.",
         "inputSchema": { "type": "object", "properties": {} }
     })]
 }

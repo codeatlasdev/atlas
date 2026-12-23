@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "1af9c98f24f2d00ca211b0d68998e73b51a5fe3b"
+source_sha: "70a7f6aff9f6d02dfb01d4708381dcd3ee3c57fa"
 translation: machine
 ---
 
@@ -391,10 +391,27 @@ Um crew server conecta cada engine uma vez, como o usuário do crew. Claude Code
 - **Adicionar e desconectar.** Desktop (configurações do servidor → Agentes → *contas*), o celular e `atlas crew login <ssh-target> <agent> --account "Claude do trabalho"` (adiciona a conta quando o nome é novo e depois conecta; `--api-key-stdin` adiciona uma conta com chave de API lendo a chave da entrada padrão, `--remove` desconecta). Os comandos são `crew_engine_account_add {engine, label, api_key?}` e `crew_engine_account_remove {account}` (só o dono); `crew_engine_login` e `crew_engine_status` aceitam `account`. `crew_engine_status` lista `accounts` por engine: `{id, label, kind, default, state, reason?, hold?}`.
 - **A chave de API é conferida e depois guardada.** O hostd pede ao provedor a lista de modelos; uma chave que o provedor recusa (`crew.engine_account.key_refused`, com `reason` `rejected` e o status HTTP, ou `unreachable`) não adiciona nada. A chave fica em `<diretório do hostd>/engine-accounts/<id>/key` (modo 0600, a pasta 0700). Nenhum comando a devolve, e toda chave é um segredo do removedor da auditoria: nunca chega à auditoria, a um log nem ao texto de uma tarefa ([Modelo de segurança](#modelo-de-segurança)).
 - **Que conta roda uma tarefa.** Um crewmate lista as contas que pode usar em `engine.accounts` (`crewmate_update`, o perfil do crewmate): em ordem, a primeira conta conectada que não está no limite leva a tarefa. Sem lista, usa todas as contas do engine, a padrão primeiro. Dois crewmates em duas contas rodam ao mesmo tempo. Num servidor com mais de uma conta para o engine a tarefa nomeia a que a levou (`run.account`, abaixo). Um cliente que não conhece `accounts` e manda o engine sem ele mantém a lista; uma lista vazia a limpa.
-- **Troca de conta.** Quando um turno falha com o erro de limite de uso, de cobrança ou de login do engine, a conta fica retida até a renovação que o engine informou, ou por 30 minutos quando ele não informou (o cartão e `crew_engine_status` mostram a hora), e o crewmate passa para a próxima conta nas tarefas novas e no próximo turno de uma tarefa em andamento. Um turno que **não rodou nenhuma chamada de ferramenta** é tentado de novo na próxima conta na hora (um claude que espera o limite passar é interrompido); um que rodou alguma **nunca é repetido**: a tarefa termina como sempre e a próxima roda na próxima conta. A primeira conta volta quando a retenção acaba. A conversa de uma tarefa não acompanha para outra conta, então continua numa nova e o passo diz isso. Cada falha e troca é auditada (`engine_account_failed`, `engine_account_moved`) e dita nos passos da tarefa, e o dono recebe um aviso `budget` por crewmate por dia.
+- **Troca de conta.** Quando um turno falha com o erro de limite de uso, de cobrança ou de login do engine, a conta fica retida até a renovação que o engine informou (no erro ou na [leitura do plano](#uso-do-plano)), ou por 30 minutos quando ele não informa (o cartão e `crew_engine_status` mostram a hora), e o crewmate passa para a próxima conta nas tarefas novas e no próximo turno de uma tarefa em andamento. Um turno que **não rodou nenhuma chamada de ferramenta** é tentado de novo na próxima conta na hora (um claude que espera o limite passar é interrompido); um que rodou alguma **nunca é repetido**: a tarefa termina como sempre e a próxima roda na próxima conta. A primeira conta volta quando a retenção acaba. A conversa de uma tarefa não acompanha para outra conta, então continua numa nova e o passo diz isso. Cada falha e troca é auditada (`engine_account_failed`, `engine_account_moved`) e dita nos passos da tarefa, e o dono recebe um aviso `budget` por crewmate por dia.
 - **Todas as contas no limite.** A tarefa não falha: fica num cartão `engine_limit` (`{engine, until, accounts: [{id, label, until, known}]}`) com a volta mais cedo, não ocupa vaga de agente e continua sozinha quando uma conta volta. O dono responde `retry` (tentar as contas agora) ou `stop`; cancelar a termina `cancelled`.
 - **Isolamento.** As credenciais ficam onde só o usuário do crew e o hostd leem. Um crewmate que roda como seu próprio usuário Linux ([Um usuário Linux por crewmate](#modelo-de-segurança)) nunca recebe essa pasta: uma conta de assinatura do Claude é conectada por crewmate, dentro da própria home (`<home>/.atlas-accounts/<id>/`), e uma chave de API vai para o ambiente dos turnos dos crewmates que receberam a conta, e só ali. Um crewmate nunca vê a conta de outro. **Contas de assinatura do Codex são recusadas ali** (`crew.engine_account.unsupported`): o login dele fica no `CODEX_HOME` que o hostd sela; adicione uma conta com chave de API ou use um servidor sem isolamento. Remover uma conta apaga a pasta dela e o que o hostd escreveu para ela na home de cada crewmate isolado (um login que você fez à mão nunca é tocado); a lista de cada crewmate a perde.
 - **Não coberto.** Crewmates que rodam o agente num terminal (sem engine headless), e omp e OpenCode.
+
+### Uso do plano
+
+O servidor mostra quanto do plano de cada conta de engine já foi usado: a janela de 5 horas e a semanal, com a hora em que cada uma zera. O hostd pergunta à própria engine, nunca com um turno de modelo, e mostra só o que ela respondeu.
+
+| Engine | O que o hostd lê | Confirmado em |
+| --- | --- | --- |
+| Claude Code | o pedido de controle `get_usage` do `claude -p --input-format stream-json` (o que a tela `/usage` lê) | 2.1.340 |
+| Codex | `account/rateLimits/read` do `codex app-server` | 0.179.0 |
+| omp | `omp usage --json`, por provedor em que está logado | 19.8.10 |
+| OpenCode | nada: não há janela de plano para ler, então diz **indisponível** | 2.0.16 |
+
+- **Quando.** A cada 5 minutos enquanto um crewmate da conta trabalha, depois de um erro de limite de uso, e quando um cliente pede (**Ler agora**). Nunca mais de uma vez por minuto por conta.
+- **Sem número.** Conta com chave de API, conta sem login, engine não instalada ou sem fonte, e resposta que o hostd não entende dizem **indisponível** com o motivo; o hostd registra o porquê no log. Uma engine que não responde deixa a última leitura, marcada como **antiga** com a idade.
+- **Onde.** No rodapé da Crew e nas configurações da Crew no Desktop, nas configurações da Crew no celular, em `atlas crew status <ssh-target>` (`plan_usage` no `--json`), no comando `crew_plan_usage {refresh?}` e na chave `plan` do `my_limits` do agente. O push `crew_plan_usage` leva as mesmas linhas quando uma janela muda 3 pontos ou mais. Todo membro do servidor pode ler.
+- **Aviso.** Em 90% de uma janela, o crewmate que roda na conta ganha um ponto na barra lateral, e o dono é avisado uma vez por conta por janela.
+- **Segurar automações.** Desligado por padrão. Ligado (nas configurações da Crew no Desktop, ou `crew_settings_set {plan_hold_pct}`; `0` desliga, só o dono), um agendamento, um intervalo ou um evento do GitHub não começa enquanto todas as contas que o crewmate pode usar estiverem acima dessa parte (`trigger_skipped {reason: "plan"}`). Tarefas enviadas por uma pessoa sempre rodam.
 
 ### O que o registro de uma tarefa guarda
 

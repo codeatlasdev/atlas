@@ -24,6 +24,7 @@
   },
   "public_url": null,
   "refusal_limit": 3,
+  "plan_hold_pct": null,
   "short_replies": true,
   "short_replies_model": null,
   "summarizer": {}

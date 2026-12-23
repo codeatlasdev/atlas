@@ -8,6 +8,7 @@
 	import { errText } from "#lib/api.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import AccountsCard from "#lib/crew/accounts/AccountsCard.svelte";
+	import PlanUsageGroup from "#lib/crew/plan/PlanUsageGroup.svelte";
 	import ProviderCard from "#lib/crew/settings/ProviderCard.svelte";
 	import {
 		loadCrewSettings,

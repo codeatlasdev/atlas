@@ -361,6 +361,12 @@
       "optional": [],
       "required": []
     },
+    "crew_plan_usage": {
+      "optional": [
+        "refresh"
+      ],
+      "required": []
+    },
     "crew_policy_get": {
       "optional": [
         "id",
@@ -499,6 +505,7 @@
         "default_approval",
         "heavy_memory_max",
         "max_agents",
+        "plan_hold_pct",
         "public_url",
         "refusal_limit",
         "short_replies",

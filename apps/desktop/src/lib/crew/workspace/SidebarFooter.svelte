@@ -88,6 +88,7 @@
 
 <!-- Footer: the crew server pill -->
 <div class="dm-footer">
+	<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
 	<div class="footer-pill-wrap">
 		{#if remoteServers.length === 0}
 			<button

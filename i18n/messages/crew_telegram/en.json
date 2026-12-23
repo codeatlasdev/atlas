@@ -150,6 +150,11 @@
 	"crew_telegram_photo_fetch_failed": "Not queued: the photo could not be fetched ({reason})",
 	"crew_telegram_pick_gone": "That message is not waiting any more. Send it again.",
 	"crew_telegram_picked": "Sent to {name}.",
+	"crew_telegram_plan": "{account} is at {pct}% of its {window} window.",
+	"crew_telegram_plan_resets": "It resets {when}.",
+	"crew_telegram_plan_window_5h": "5-hour",
+	"crew_telegram_plan_window_month": "30-day",
+	"crew_telegram_plan_window_week": "weekly",
 	"crew_telegram_prompt_too_long": "The prompt is over {max} characters.",
 	"crew_telegram_read_only_refused": [
 		{

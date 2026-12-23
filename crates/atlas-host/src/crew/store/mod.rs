@@ -1121,6 +1121,9 @@ pub struct CrewSettings {
     /// `<url>/github/webhook`. Unset: GitHub events come from the poll alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_url: Option<String>,
+    /// The share of a plan window above which automations do not start (`plan_usage`); `None`: they always do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_hold_pct: Option<u8>,
     /// The first mate of each scope (#1259, [`first_mate`]): scope → crewmate id; `""` is the crewmates in no group, any
     /// other scope is a group id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1204,6 +1207,7 @@ fn default_mode() -> Mode {
 impl Default for CrewSettings {
     fn default() -> Self {
         Self {
+            plan_hold_pct: None,
             short_replies: true,
             short_replies_model: None,
             paused: false,

@@ -31,6 +31,8 @@
 	"crew_news_read_only_runs_enforced_by_hostd_try": "In a crewmate's chat press the Read-only chip under the message box and ask it to push a branch: it reads, says what it would have changed, and the card offers Run again with changes allowed.",
 	"crew_news_see_whether_a_result_reached_you_why_a_scheduled_title": "See whether a result reached you, why a scheduled run failed, and what a refused tool needs",
 	"crew_news_see_whether_a_result_reached_you_why_a_scheduled_try": "Block the Telegram bot, run a task, and read the line under its result in the Crew chat.",
+	"crew_news_see_how_much_of_each_engine_plan_is_used_title": "See how much of each engine plan is used",
+	"crew_news_see_how_much_of_each_engine_plan_is_used_try": "Open the settings of a crew server, choose Agents and read Plan usage.",
 	"crew_news_several_claude_and_codex_accounts_on_one_crew_title": "Several Claude and Codex accounts on one crew server, chosen per crewmate, with failover",
 	"crew_news_several_claude_and_codex_accounts_on_one_crew_try": "Open the settings of a crew server, choose Agents and models, and press Add account under Claude Code.",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_title": "The crew footer menu works with several servers",

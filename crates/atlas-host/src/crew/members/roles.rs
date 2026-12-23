@@ -222,6 +222,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewAguiGet {}
         | C::CrewPolicyGet { .. }
         | C::CrewEngineStatus { .. }
+        | C::CrewPlanUsage { .. }
         // A phone's own push registration is how it hears about what it may see.
         | C::PushRegister { .. }
         | C::PushUnregister { .. }

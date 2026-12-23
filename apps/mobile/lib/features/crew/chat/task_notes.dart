@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/route_page.dart';
+import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -83,10 +85,24 @@ class TaskNotes extends ConsumerWidget {
                     needText(l, n, crewmateName),
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
+                  // The phone has the crewmate's tools and secrets; a sign-in and a policy rule are the desktop's.
+                  if (n.kind != 'grant' && n.kind != 'secret')
+                    Text(l.mobile_crew_run_fix_on_desktop, style: small),
                   const SizedBox(height: Space.sm),
                   Wrap(
                     spacing: Space.sm,
                     children: [
+                      if (n.kind == 'grant' || n.kind == 'secret')
+                        TextButton(
+                          onPressed: () => pushScreen<void>(
+                            context,
+                            CrewmateProfileScreen(
+                              device: device,
+                              crewmateId: crewmateId,
+                            ),
+                          ),
+                          child: Text(l.mobile_crew_run_need_open),
+                        ),
                       TextButton(
                         onPressed: () =>
                             _call(context, ref, 'crew_task_unblock'),
@@ -111,6 +127,13 @@ class TaskNotes extends ConsumerWidget {
             padding: const EdgeInsets.only(top: Space.xs),
             child: Text(cause, style: small),
           ),
+        // The phone edits no budget and no policy rule.
+        if (const {
+          'wall_time',
+          'budget',
+          'policy_refused',
+        }.contains(ended?.cause))
+          Text(l.mobile_crew_run_fix_on_desktop, style: small),
         if (ended != null && step != null)
           Text(
             ended.item != null && ended.of != null

@@ -59,6 +59,7 @@
 	"crew_live_need_secret": "{name} precisa de um segredo para {what} para usar {tool}.",
 	"crew_live_need_sign_in": "{name} precisa de login em {what} para usar {tool}.",
 	"crew_live_need_skip": "Seguir sem isso",
+	"crew_live_quiet_nobody_told": "Execução silenciosa: ninguém é avisado",
 	"crew_live_read_files": [
 		{
 			"declarations": [

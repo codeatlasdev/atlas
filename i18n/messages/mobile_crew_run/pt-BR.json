@@ -54,6 +54,7 @@
 	"mobile_crew_run_ended_server_restart": "O servidor reiniciou vezes demais.",
 	"mobile_crew_run_ended_wall_time": "Atingiu o limite de tempo.",
 	"mobile_crew_run_ended_wall_time_minutes": "Atingiu o limite de {minutes} minutos.",
+	"mobile_crew_run_fix_on_desktop": "Altere isso no computador.",
 	"mobile_crew_run_loading": "Lendo o que precisa de você…",
 	"mobile_crew_run_need_grant": "{name} precisa de permissão para {what} para usar {tool}.",
 	"mobile_crew_run_need_open": "Abrir ajustes",

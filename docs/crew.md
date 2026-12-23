@@ -1530,7 +1530,7 @@ A failed or paused task carries `ended_because {class, detail?, rule?, stopped_a
 
 ### A tool refused again and again
 
-When one task is refused the same way `refusal_limit` times (`crew_settings_set`, default 3, `0` turns it off), by one policy rule or by an external MCP server that says it is not signed in, has no grant or lacks a secret, the agent is told to stop, the task lists it in `needs` and the owner is told once. A server that keeps refusing is not called again. `crew_task_unblock {id, task}` says it is fixed and starts the count over; with `skip: true` the task goes on without it. Nothing is granted by either.
+When one task is refused the same way `refusal_limit` times (`crew_settings_set`, default 3, `0` turns it off), by one policy rule, by the grants (a tool nobody granted), by hostd refusing a secret, or by an external MCP server that answers with the OAuth code `invalid_token` or `insufficient_scope` (RFC 6750), the agent is told to stop, the task lists it in `needs` and the owner is told once. A server that keeps refusing is not called again. An external error without one of those codes says nothing hostd can act on and is not counted. `crew_task_unblock {id, task}` says it is fixed and starts the count over; with `skip: true` the task goes on without it. Nothing is granted by either. From a terminal: `atlas crew task unblock <ssh-target> <crewmate> <task> [--skip] [--json]` and `atlas crew task notify <ssh-target> <crewmate> <task> [--json]`. Both are the owner's: a crewmate's own connection is refused, so an agent cannot clear its own count.
 
 ## Digests and the value report
 

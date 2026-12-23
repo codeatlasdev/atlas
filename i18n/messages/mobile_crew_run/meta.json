@@ -54,6 +54,7 @@
 	"mobile_crew_run_ended_server_restart": "Why a crew task did not finish",
 	"mobile_crew_run_ended_wall_time": "Why a crew task did not finish",
 	"mobile_crew_run_ended_wall_time_minutes": "Why a crew task did not finish",
+	"mobile_crew_run_fix_on_desktop": "Line on the phone where the setting a crew task needs can only be changed in Atlas Desktop",
 	"mobile_crew_run_loading": "Loading state of the attention list.",
 	"mobile_crew_run_need_grant": "Card of a crew task whose tool keeps being refused: what would unblock it",
 	"mobile_crew_run_need_open": "Button on the card of a refused tool: opens the setting that unblocks it",

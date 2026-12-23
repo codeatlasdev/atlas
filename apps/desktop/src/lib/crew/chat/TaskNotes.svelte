@@ -69,6 +69,9 @@
 		{/if}
 	</div>
 {/if}
+{#if t.outcome === "quiet" && !delivered}
+	<div class="delivered" data-task-quiet>{m.crew_live_quiet_nobody_told()}</div>
+{/if}
 {#if delivered}
 	<div class="delivered" data-task-delivery>
 		<span>{delivered}</span>

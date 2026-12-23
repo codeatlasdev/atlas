@@ -54,6 +54,7 @@
 	"mobile_crew_run_ended_server_restart": "The server restarted too many times.",
 	"mobile_crew_run_ended_wall_time": "It hit the time limit.",
 	"mobile_crew_run_ended_wall_time_minutes": "It hit the {minutes} minute limit.",
+	"mobile_crew_run_fix_on_desktop": "Change this on the desktop.",
 	"mobile_crew_run_loading": "Reading what needs you…",
 	"mobile_crew_run_need_grant": "{name} needs a grant for {what} to use {tool}.",
 	"mobile_crew_run_need_open": "Open settings",

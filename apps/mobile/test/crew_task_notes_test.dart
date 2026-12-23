@@ -55,6 +55,8 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The phone edits no budget: it says where to.
+    expect(find.text('Change this on the desktop.'), findsOneWidget);
     await t.tap(find.text('Send again'));
     expect(calls, ['crewmate_notify_again {"id":"c1","task":"task-ended-1"}']);
   });
@@ -69,9 +71,31 @@ void main() {
       ),
       findsOneWidget,
     );
+    // A sign-in to an external server is the desktop's; the phone offers no button that leads nowhere.
+    expect(find.text('Change this on the desktop.'), findsOneWidget);
+    expect(find.text('Open settings'), findsNothing);
     await t.tap(find.text('Go on without it'));
     expect(calls, [
       'crew_task_unblock {"id":"c1","task":"task-needs-1","skip":true}',
     ]);
   });
+
+  testWidgets(
+    'a grant or a secret opens the crewmate, where the phone has both',
+    (t) async {
+      for (final kind in ['grant', 'secret']) {
+        final task = CrewmateTask.fromJson({
+          'id': 't',
+          'ts': 0,
+          'state': 'running',
+          'needs': [
+            {'kind': kind, 'what': 'linear', 'tool': 'x', 'times': 3, 'at': 0},
+          ],
+        });
+        await t.pumpWidget(app(task));
+        expect(find.text('Open settings'), findsOneWidget, reason: kind);
+        expect(find.text('Change this on the desktop.'), findsNothing);
+      }
+    },
+  );
 }

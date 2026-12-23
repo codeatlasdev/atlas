@@ -45,6 +45,7 @@
 	"crew_live_need_secret": "Card of a crew task whose tool keeps being refused: what would unblock it",
 	"crew_live_need_sign_in": "Card of a crew task whose tool keeps being refused: what would unblock it",
 	"crew_live_need_skip": "Button on the card of a refused tool",
+	"crew_live_quiet_nobody_told": "Line under a crew task of an automation that ended with nothing to report",
 	"crew_live_read_files": "One row for consecutive reads of a task. i18n-allow pt-zero: only shown for two or more.",
 	"crew_live_searches": "One row for consecutive searches of a task. i18n-allow pt-zero: only shown for two or more.",
 	"crew_live_stopped_at": "Where in its plan a crew task stopped",

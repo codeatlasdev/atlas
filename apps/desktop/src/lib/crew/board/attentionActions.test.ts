@@ -150,3 +150,31 @@ describe("a card that waits for an end user", () => {
 		expect(needsReview(plain)).toBe(true);
 	});
 });
+
+// A tool that keeps being refused (#1233), on the entry a real hostd listed: retry and skip are answered from the list.
+describe("a tool that keeps being refused", () => {
+	const listed = (file: string) =>
+		parseAttention(
+			JSON.parse(readFileSync(join(import.meta.dir, "../../../../../../testdata/crew", file), "utf8")),
+		);
+
+	test("hostd's entry says what it needs and takes retry or skip", async () => {
+		const [e] = listed("crew_attention_needs.json");
+		expect(e.kind).toBe("needs");
+		expect(e.need).toMatchObject({ kind: "rule", what: "no-push" });
+		expect(inPlaceValues(e)).toEqual(["retry", "skip"]);
+		expect(needsReview(e)).toBe(false);
+		for (const value of ["retry", "skip"]) {
+			const { calls, run } = recorder();
+			await answerEntry("", e, value, run);
+			expect(calls).toEqual([
+				{ cmd: "crew_task_unblock", args: { id: "crewmate-1", task: "t-refused", skip: value === "skip" } },
+			]);
+		}
+	});
+
+	test("a card nobody could be told about carries why", () => {
+		const [e] = listed("crew_attention_unreached.json");
+		expect(e.unreached).toMatchObject([{ channel: "telegram", state: "failed", reason: "blocked" }]);
+	});
+});

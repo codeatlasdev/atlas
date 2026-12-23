@@ -131,7 +131,7 @@ impl Attention {
             if hub.crew.store.crewmate_status(&c.id) == Status::Archived {
                 continue;
             }
-            held_calls(&c, &pending, &mut items);
+            held_calls(hub, &c, &pending, &mut items);
             tasks_of(hub, &c, now / 1000, &mut items);
         }
         // On a server with members each entry says who asked for the work and whose it is to answer (#1316).
@@ -239,7 +239,7 @@ fn whose(hub: &Hub, item: &mut Item) {
 }
 
 /// The calls held for a person that belong to `c`.
-fn held_calls(c: &Crewmate, pending: &[Value], items: &mut Vec<Item>) {
+fn held_calls(hub: &Hub, c: &Crewmate, pending: &[Value], items: &mut Vec<Item>) {
     for ev in pending {
         let Some(pane_key) = ev["pane_key"].as_str() else {
             continue;
@@ -251,6 +251,9 @@ fn held_calls(c: &Crewmate, pending: &[Value], items: &mut Vec<Item>) {
             continue;
         };
         let mut body = base("approval", c, task);
+        if let Some(t) = hub.crew.store.task(&c.id, task) {
+            unreached(&t, &mut body);
+        }
         body.insert("tool".into(), ev["tool_name"].clone());
         body.insert(
             "answer".into(),
@@ -298,15 +301,7 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 let mut body = base(kind, c, &t.id);
                 body.insert("action_kind".into(), json!(action_kind));
                 body.insert("answer".into(), answer);
-                // A decision whose message did not arrive: whoever is looking now should know the phone was not reached.
-                let lost: Vec<_> = t
-                    .deliveries
-                    .iter()
-                    .filter(|d| d.state == crate::crew::delivery::DeliveryState::Failed)
-                    .collect();
-                if !lost.is_empty() {
-                    body.insert("unreached".into(), json!(lost));
-                }
+                unreached(t, &mut body);
                 // A question to an end user: members read it, they do not answer it (#1394).
                 if let Some(who) = t.end_user_card() {
                     body.insert(
@@ -356,6 +351,7 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 rest["input"] = json!("text");
             }
             let mut body = base("question", c, &t.id);
+            unreached(t, &mut body);
             body.insert("answer".into(), answer_via("crewmate_answer", rest));
             items.push(Item {
                 id: format!("question:{}", ask.id),
@@ -363,6 +359,18 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 body,
             });
         }
+    }
+}
+
+/// A decision whose message did not arrive: whoever is looking now should know the person was not reached.
+fn unreached(t: &Task, body: &mut Map<String, Value>) {
+    let lost: Vec<_> = t
+        .deliveries
+        .iter()
+        .filter(|d| d.state == crate::crew::delivery::DeliveryState::Failed)
+        .collect();
+    if !lost.is_empty() {
+        body.insert("unreached".into(), json!(lost));
     }
 }
 

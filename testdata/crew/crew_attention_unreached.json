@@ -1,0 +1,31 @@
+{
+  "entries": [
+    {
+      "action_kind": "choose",
+      "age_s": 0,
+      "answer": {
+        "values": [
+          "a",
+          "b"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-1",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-1",
+      "unreached": [
+        {
+          "at": 1700000000,
+          "channel": "telegram",
+          "reason": "blocked",
+          "state": "failed",
+          "status": 403,
+          "who": "owner"
+        }
+      ]
+    }
+  ]
+}

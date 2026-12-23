@@ -509,7 +509,7 @@
 		</div>
 	{/if}
 
-	{#if t.needs || t.ended_because || t.deliveries}
+	{#if t.needs || t.ended_because || t.deliveries || t.outcome === "quiet"}
 		<div class="msg-in">
 			<div class="msg-in-body">
 				<TaskNotes task={t} {crewmate} {hostKey} />

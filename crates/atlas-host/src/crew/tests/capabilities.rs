@@ -26,7 +26,7 @@ fn server(name: &str, tools: Value, trusted: bool) -> Value {
            "command": "/usr/bin/python3", "args": ["srv.py"], "tools": tools, "trusted_output": trusted})
 }
 
-async fn add_server(rig: &Rig, name: &str, tools: Value, trusted: bool) {
+pub(super) async fn add_server(rig: &Rig, name: &str, tools: Value, trusted: bool) {
     rig.client
         .call(
             "capability_server_set",
@@ -36,7 +36,7 @@ async fn add_server(rig: &Rig, name: &str, tools: Value, trusted: bool) {
         .unwrap();
 }
 
-async fn grant(rig: &Rig, entries: Value) -> anyhow::Result<Value> {
+pub(super) async fn grant(rig: &Rig, entries: Value) -> anyhow::Result<Value> {
     rig.client
         .call(
             "crewmate_capability_set",
@@ -45,7 +45,7 @@ async fn grant(rig: &Rig, entries: Value) -> anyhow::Result<Value> {
         .await
 }
 
-fn allow(id: &str, server: &str) -> Value {
+pub(super) fn allow(id: &str, server: &str) -> Value {
     json!({"id": id, "effect": "allow", "server": server})
 }
 

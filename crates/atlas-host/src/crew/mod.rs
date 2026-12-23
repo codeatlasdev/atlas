@@ -204,6 +204,19 @@ pub(crate) async fn handle_coded(
             handlers::agui::set(hub, enabled, bind, port, cors_origins, allow_remote, origin)
                 .map_err(Into::into)
         }
+        // A crewmate's own connection never clears the count of what it was refused, nor writes to the owner again.
+        HostCmd::CrewTaskUnblock { id, task, skip } => {
+            approval::owner_only(origin, "answer what a task needs")?;
+            refusals::unblock(hub, &id, &task, skip)
+                .map(|()| serde_json::json!({}))
+                .map_err(Into::into)
+        }
+        HostCmd::CrewmateNotifyAgain { id, task } => {
+            approval::owner_only(origin, "send a task's message again")?;
+            notify::again(hub, &id, &task)
+                .map(|()| serde_json::json!({}))
+                .map_err(Into::into)
+        }
         HostCmd::CrewAguiTokenCreate {
             name,
             scopes,
@@ -720,12 +733,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             command_id,
         } => t::cancel(hub, id, task, command_id.as_deref()),
         HostCmd::CrewAttentionDismiss { id, task } => t::attention_dismiss(hub, &id, &task),
-        HostCmd::CrewTaskUnblock { id, task, skip } => {
-            refusals::unblock(hub, &id, &task, skip).map(|()| serde_json::json!({}))
-        }
-        HostCmd::CrewmateNotifyAgain { id, task } => {
-            notify::again(hub, &id, &task).map(|()| serde_json::json!({}))
-        }
         HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,

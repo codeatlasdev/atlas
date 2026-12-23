@@ -4,6 +4,7 @@
  */
 import type { AttentionEntry } from "#lib/crew/attention.ts";
 import { authorNamed } from "#lib/crew/chat/authors.ts";
+import { needText } from "#lib/crew/chat/taskNotes.ts";
 import { displayName, type People } from "#lib/crew/people/people.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -19,7 +20,7 @@ export function attentionTitle(e: AttentionEntry): string {
 		case "budget":
 			return m.crew_run_attention_budget();
 		case "needs":
-			return m.crew_run_attention_needs();
+			return e.need ? needText(e.need, e.crewmateName) : m.crew_run_attention_needs();
 		case "card":
 			switch (e.actionKind) {
 				case "connect_github":

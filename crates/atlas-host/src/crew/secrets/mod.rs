@@ -28,6 +28,7 @@ use super::pane;
 use super::policy::Effect;
 use super::store::TaskState;
 use super::store::secrets::{Delivery, Lookup};
+use crate::crew::refusals::NeedKind;
 use crate::server::Hub;
 use atlas_core::progress::Coded;
 
@@ -368,9 +369,23 @@ pub(crate) async fn issue(
             return Err(e);
         }
     };
-    let result = issue_for(hub, crewmate_id, pane_key, &task, name, via).await;
-    if let Err(e) = &result {
+    let mut result = issue_for(hub, crewmate_id, pane_key, &task, name, via).await;
+    if let Err(e) = &mut result {
         deny_line(hub, crewmate_id, Some(&task), name, e);
+        // What the owner can change: a value to give, a revoke to lift, a rule. A pause or a fault is not one.
+        if matches!(e.code, UNKNOWN | REVOKED | DENIED | PRINT_NOT_ALLOWED)
+            && let Some(stop) = crate::crew::refusals::note(
+                hub,
+                crewmate_id,
+                &task,
+                NeedKind::Secret,
+                name,
+                None,
+                TOOL,
+            )
+        {
+            e.message = format!("{} {stop}", e.message);
+        }
     }
     result
 }

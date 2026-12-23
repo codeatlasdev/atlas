@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "bbf03045a3ef62762881bdf23a6ecdfe105abb70"
+source_sha: "fb890110ddafff723a87c5ad3a0da6a8b8d3752a"
 translation: machine
 ---
 
@@ -1520,7 +1520,7 @@ Uma tarefa que falhou ou foi pausada tem `ended_because {class, detail?, rule?, 
 
 ### Uma ferramenta recusada várias vezes
 
-Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política ou por um servidor MCP externo que diz não estar logado, não ter permissão ou faltar um segredo, o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada.
+Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política, pelas permissões (uma ferramenta que ninguém liberou), pelo hostd recusando um segredo ou por um servidor MCP externo que responde com o código OAuth `invalid_token` ou `insufficient_scope` (RFC 6750), o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. Um erro externo sem um desses códigos não diz nada que o hostd possa usar e não é contado. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada. Pelo terminal: `atlas crew task unblock <destino-ssh> <crewmate> <tarefa> [--skip] [--json]` e `atlas crew task notify <destino-ssh> <crewmate> <tarefa> [--json]`. Os dois são do dono: a conexão do próprio crewmate é recusada, então um agente não zera a própria contagem.
 
 ## Resumos e o relatório de valor
 

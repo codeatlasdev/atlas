@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "age_s": 0,
+      "answer": {
+        "values": [
+          "retry",
+          "skip"
+        ],
+        "via": "crew_task_unblock"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "needs:t-refused:no-push",
+      "kind": "needs",
+      "need": {
+        "at": 1700000000,
+        "kind": "rule",
+        "label": "no-push",
+        "times": 3,
+        "tool": "Bash",
+        "what": "no-push"
+      },
+      "since": 1700000000,
+      "task_id": "t-refused"
+    }
+  ]
+}

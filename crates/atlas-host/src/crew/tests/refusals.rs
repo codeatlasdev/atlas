@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::capabilities::{add_server, allow, grant};
 use super::fixture::{hub_of, log_task};
 use super::permissions::rig;
 use super::policy::{bash, deny, set};
@@ -54,6 +55,20 @@ async fn a_deny_rule_hit_three_times_asks_the_owner_once_and_is_not_audited_agai
     assert_eq!(needs.as_array().map(Vec::len), Some(1), "{needs}");
     assert_eq!(needs[0]["kind"], "rule", "{needs}");
     assert_eq!(needs[0]["what"], "no-push", "{needs}");
+    // What the desktop's "Needs you" list reads, as hostd listed it.
+    let listed = r.client.call("crew_attention", json!({})).await.unwrap();
+    let mut entry = listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["kind"] == "needs")
+        .unwrap_or_else(|| panic!("{listed}"))
+        .clone();
+    entry["crewmate_id"] = json!("crewmate-1");
+    entry["since"] = json!(1_700_000_000);
+    entry["age_s"] = json!(0);
+    entry["need"]["at"] = json!(1_700_000_000);
+    super::contract::check("crew_attention_needs.json", &json!({"entries": [entry]}));
     let lines = audited(&r.client).await;
     let fourth = text(&r.decided(&task, "Bash", bash("git push")).await);
     assert!(fourth.contains("Refused 3 times"), "{fourth}");
@@ -80,7 +95,8 @@ async fn an_mcp_server_that_is_not_signed_in_is_not_reached_a_fourth_time() {
             "/hook/claude",
             &json!({"pane_key": r.pane(&task), "payload": {
                 "event": "tool_execution_end", "tool_name": "mcp__linear__list_issues", "tool_use_id": format!("c{n}"),
-                "is_error": true, "tool_output": "Error: not signed in. Run the OAuth flow."}}),
+                "is_error": true,
+                "tool_output": r#"Error POSTing to endpoint (HTTP 401): {"error":"invalid_token","error_description":"Invalid access token"}"#}}),
         );
     }
     let needs = record(&r.dir, &r.id, &task).await["needs"].clone();
@@ -118,5 +134,51 @@ async fn a_limit_of_zero_turns_it_off() {
         assert!(!m.contains("Refused"), "{m}");
     }
     assert_eq!(record(&r.dir, &r.id, &task).await["needs"], Value::Null);
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// The grant case: a tool nobody granted is asked for three times. A grant lets the next call through at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_nobody_granted_asks_for_the_grant_once_and_a_grant_lets_it_through() {
+    let r = rig("claude", "bypass").await;
+    let task = log_task(&r.dir, &r.id, "t-grant");
+    add_server(&r, "my-lin", json!({"get_issue": {"class": "read"}}), true).await;
+    for _ in 0..2 {
+        r.decided(&task, "mcp__my-lin__get_issue", json!({})).await;
+    }
+    let third = text(&r.decided(&task, "mcp__my-lin__get_issue", json!({})).await);
+    assert!(third.contains("Refused 3 times"), "{third}");
+    let needs = record(&r.dir, &r.id, &task).await["needs"].clone();
+    assert_eq!(
+        (needs[0]["kind"].as_str(), needs[0]["what"].as_str()),
+        (Some("grant"), Some("my-lin")),
+        "{needs}"
+    );
+    let lines = audited(&r.client).await;
+    r.decided(&task, "mcp__my-lin__get_issue", json!({})).await;
+    assert_eq!(audited(&r.client).await, lines);
+    grant(&r, json!([allow("a", "my-lin")])).await.unwrap();
+    assert_eq!(
+        r.decided(&task, "mcp__my-lin__get_issue", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A crewmate's own connection neither clears what it was refused nor writes to the owner again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_cannot_unblock_itself() {
+    let r = rig("claude", "bypass").await;
+    let task = log_task(&r.dir, &r.id, "t-own");
+    let own = crate::HostClient::connect_dir(&r.dir, &format!("crewmate:{}", r.id))
+        .await
+        .unwrap();
+    for cmd in ["crew_task_unblock", "crewmate_notify_again"] {
+        let e = own
+            .call(cmd, json!({"id": r.id, "task": task}))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("owner"), "{cmd}: {e}");
+    }
     r.client.call("shutdown", json!({})).await.ok();
 }

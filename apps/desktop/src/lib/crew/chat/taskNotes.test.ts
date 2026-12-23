@@ -62,6 +62,11 @@ describe("what hostd knows about a task", () => {
 		]);
 	});
 
+	test("a quiet run says that nobody is told", () => {
+		const t = show({ id: "t", state: "done", outcome: "quiet" });
+		expect(t.textContent.trim()).toBe("Quiet run: nobody is told");
+	});
+
 	test("a task with none of it draws nothing", () => {
 		const t = show({ id: "t", state: "done" });
 		expect(t.textContent.trim()).toBe("");

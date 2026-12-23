@@ -1596,15 +1596,11 @@ async fn decide_call(
             .record(Some(&crewmate_id), "approval_decision", Value::Object(f));
     };
 
-    // A server that keeps saying it is not signed in (or has no grant, or lacks a secret) is not asked again: the agent
-    // is told to stop, without another card or audit line (`crew::refusals`).
+    // A server that keeps refusing this task (not signed in, no grant of its own) is not asked again: the agent is told
+    // to stop, without another card or audit line (`crew::refusals`).
     if let Some(server) = super::refusals::server_of(&tool) {
         let limit = hub.crew.store.load_crew_settings().refusal_limit;
-        use super::refusals::NeedKind;
-        let stop = [NeedKind::SignIn, NeedKind::Grant, NeedKind::Secret]
-            .into_iter()
-            .find_map(|k| hub.crew.refusals.blocked(&task_id, k, server, limit));
-        if let Some(stop) = stop {
+        if let Some(stop) = hub.crew.refusals.server_blocked(&task_id, server, limit) {
             return finish(hub, agent, pane, Reply::deny(stop));
         }
     }

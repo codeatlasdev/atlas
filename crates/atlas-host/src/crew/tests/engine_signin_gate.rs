@@ -103,7 +103,10 @@ async fn a_task_on_an_engine_that_is_not_signed_in_ends_at_once_and_never_starts
     let t2 = send(&client, &id).await;
     let running = wait_task_state(&client, &id, &t2, "running", HANG).await;
     assert_eq!(running["error_code"], Value::Null, "{running}");
-    assert!(started.exists(), "the signed-in engine did start");
+    super::attachments::wait_for("the signed-in engine to start", || {
+        started.exists().then_some(())
+    })
+    .await;
     client
         .call("crewmate_cancel", json!({"id": id, "task": t2}))
         .await

@@ -105,7 +105,7 @@ async function facts(n: number, subject: string | undefined): Promise<Facts> {
       "api",
       `repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=30`,
       "--jq",
-      "[.workflow_runs[] | {id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, createdAt: .created_at, url: .html_url}]",
+      "[.workflow_runs[] | {id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, createdAt: .created_at, url: .html_url, title: .display_title}]",
     ).then((s) => JSON.parse(s)),
     checksOf(repo, sha),
     requiredOf(repo, pr.baseRefName),

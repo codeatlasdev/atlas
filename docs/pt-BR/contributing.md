@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "5e3366fe9ec73aa9183bc576dd6c635f381caf76"
+source_sha: "5a072fbf94db0d3560f22d0b9a47616bfcc6bdbd"
 translation: machine
 ---
 
@@ -371,6 +371,8 @@ O fluxo é definido uma única vez, no [CONTRIBUTING.md](https://github.com/code
 Antes de abrir: faça a alteração com os testes e as atualizações de documentação dela, rode `bun run check` e preencha o template, vinculando a issue que ele fecha. Pull requests pequenos e focados são revisados mais rápido que os grandes.
 
 ### Fluxo em lote
+
+Um branch de trabalho pode rodar o CI sem o job de macOS, cujos runners são escassos: `gh workflow run CI --ref <branch> -f macos=false`. A execução se chama `[macOS left out]`, produz `CI (macOS left out)` em vez do check obrigatório `CI`, e o `pr:merge` e o gate de release a ignoram.
 
 O padrão para trabalho de agentes espalhado em vários branches: um pull request e um gate completo. Um branch precisa estar atualizado para entrar, então dez pull requests custam dez rodadas de CI em série.
 

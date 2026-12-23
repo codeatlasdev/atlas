@@ -13,7 +13,12 @@ export type Run = {
   id?: number;
   attempt?: number;
   infra?: Infra[] | null;
+  /** The run's title (`run-name` of ci.yml). */
+  title?: string;
 };
+
+/** In the title of a ci.yml run that was dispatched without the macOS jobs: it tests a topic branch, it gates nothing. */
+export const MACOS_LEFT_OUT = "[macOS left out]";
 
 /** One check of the head: a check run (with the workflow file that made it) or a commit status. */
 export type Check = {
@@ -64,9 +69,10 @@ const PLACEHOLDER_NAME = /^(your[ _-]?name|first[ _-]?user|test[ _-]?user|exampl
 export const placeholder = (s: Signoff): boolean =>
   PLACEHOLDER_EMAIL.test(s.email.toLowerCase()) || PLACEHOLDER_NAME.test(s.name.toLowerCase());
 
-/** The newest ci.yml run of exactly this commit. A run of another sha, or the status rollup, says nothing about it. */
+/** The newest full ci.yml run of exactly this commit. A run of another sha, one that left macOS out, or the status
+ * rollup, says nothing about it. */
 export function runFor(runs: Run[], sha: string): Run | null {
-  const mine = runs.filter((r) => r.headSha === sha).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const mine = runs.filter((r) => r.headSha === sha && !r.title?.includes(MACOS_LEFT_OUT)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return mine[0] ?? null;
 }
 
@@ -139,7 +145,9 @@ export function decide(f: Facts): Decision {
   }
 
   const run = runFor(f.runs, f.headSha);
-  if (!run) {
+  if (!run && f.runs.some((r) => r.headSha === f.headSha)) {
+    reasons.push(`every CI run of head ${short} left macOS out: \`gh workflow run CI --ref ${f.headBranch}\`, wait for it, then rerun`);
+  } else if (!run) {
     reasons.push(
       `no CI run for head ${short} (a run of an older commit does not count): push it, or \`gh workflow run CI --ref ${f.headBranch}\`, then rerun`,
     );

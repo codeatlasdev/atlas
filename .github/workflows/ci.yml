@@ -8,6 +8,14 @@ on:
   push:
     branches: [main, "release/**"]
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Run the macOS jobs. Turn off for a topic branch; such a run can never gate a merge or a release."
+        type: boolean
+        default: true
+
+# scripts/pr-merge-decide.ts and scripts/ci-passed.sh ignore a run with this marker. Empty: GitHub's own title.
+run-name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && format('CI [macOS left out] {0}', github.ref_name) || '' }}
 
 permissions:
   contents: read
@@ -78,16 +86,11 @@ jobs:
         run: echo "tested=$(scripts/ci-tested.sh "$REPO" "$SHA")" | tee -a "$GITHUB_OUTPUT"
 
   rust-macos:
-    name: Rust (macOS ${{ matrix.shard }}/2)
+    name: Rust (macOS)
     needs: plan
-    if: ${{ needs.plan.outputs.rust == 'true' }}
-    # Two shards (nextest hash partitions): the one-job gate was CI's critical path (macOS 22-24 min, Linux 17-21).
-    # Not three: GitHub's free plan runs 5 macOS jobs at once. On a tree already tested in its pull request only the
-    # first shard runs, to keep the cache warm.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.tested == 'true' && '[1]' || '[1, 2]') }}
+    # One job, not shards: macOS runners are the scarce thing (both shards of a split once waited 20 min for one and were
+    # cancelled). Almost all of it is macOS-only work: clippy, the test build and the tests.
+    if: ${{ needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
     runs-on: macos-latest
     timeout-minutes: 60
     # hostd's git test runs a real git under a pt_BR.UTF-8 parent: the runner must have the locale, or that
@@ -104,17 +107,14 @@ jobs:
       - uses: ./.github/actions/rust-gate
         with:
           tests: ${{ needs.plan.outputs.tested != 'true' }}
-          shard: ${{ matrix.shard }}
-          shards: "2"
 
   # The whole workspace, Atlas Desktop included (Linux build: WebKitGTK, xterm.js terminals).
   rust-linux:
     name: Rust (Linux ${{ matrix.shard }}/2)
     needs: plan
     if: ${{ needs.plan.outputs.rust == 'true' }}
-    # Two shards (nextest hash partitions): the one-job gate was CI's critical path (macOS 22-24 min, Linux 17-21).
-    # Not three: GitHub's free plan runs 5 macOS jobs at once. On a tree already tested in its pull request only the
-    # first shard runs, to keep the cache warm.
+    # Two shards (nextest hash partitions): the one-job gate took 17-21 min. On a tree already tested in its pull
+    # request only the first shard runs, to keep the cache warm.
     strategy:
       fail-fast: false
       matrix:
@@ -802,13 +802,17 @@ jobs:
   # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
   # plus this explicit check is what keeps a broken run from going green.
   ci:
-    name: CI
+    name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
     needs: [plan, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Say that macOS was left out
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos }}
+        run: echo '::warning title=macOS left out::This run did not test macOS. It cannot gate a merge or a release.' | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Every job passed
         env:
           NEEDS: ${{ toJson(needs) }}

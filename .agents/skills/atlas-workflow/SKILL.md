@@ -30,6 +30,8 @@ More than one agent or issue at once: one pull request and one full gate, not on
 
 ## The gate
 
+A topic branch checks itself on CI without taking a macOS runner: `gh workflow run CI --ref <branch> -f macos=false`. Such a run never counts for a merge or a release.
+
 1. `bun run check` on its own; read the exit code (`> /tmp/check.log 2>&1; echo rc=$?`). Never chain `git push` or a release after it with `;`.
    Every check runs, also after one failed; the summary names each failure with `bun run check --only <id>`. A plain rerun runs everything. While fixing, `--resume` skips what passed on the same tree in the last 24 h (never the checks that read the network); the final gate of a batch never uses `--resume`.
 2. Formatting failures: `bun run fmt`, never hand-format.

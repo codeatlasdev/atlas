@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MACOS_LEFT_OUT } from "../pr-merge-decide.ts";
 import { AREAS, CHECKS, CI_RUNS_ALL, EMBEDS, IGNORE, OVERLAY } from "./map.ts";
 
 const root = join(import.meta.dir, "..", "..");
@@ -71,7 +72,7 @@ describe("ci.yml and the map list the same jobs", () => {
 // The Rust gate is split over matrix shards: a shard left out of the matrix, or a partition count that disagrees with
 // it, would silently run only part of the suite.
 describe("the sharded Rust gate runs the whole suite", () => {
-	for (const j of ["rust-macos", "rust-linux"]) {
+	for (const j of ["rust-linux"]) {
 		test(`${j}: the matrix has every shard of the count the gate is told`, () => {
 			const job = jobs[j] as Job & { strategy: { matrix: { shard: string } } };
 			const count = Number(job.steps!.find((s) => s.uses === "./.github/actions/rust-gate")!.with!.shards);
@@ -86,6 +87,26 @@ describe("the sharded Rust gate runs the whole suite", () => {
 		expect(step("Test").run).toContain('--partition "hash:$SHARD/$SHARDS"');
 		expect(step("Clippy").if).toContain("inputs.shard == '1'");
 		expect(step("Doctests").if).toContain("inputs.shard == inputs.shards");
+	});
+});
+
+// A dispatch may leave macOS out for a topic branch. Such a run must say so in its name, never produce the required
+// `CI` check, and be recognisable to pr:merge and ci-passed.sh.
+describe("a run that leaves macOS out cannot pass for a full one", () => {
+	const off = "github.event_name == 'workflow_dispatch' && !inputs.macos";
+	const raw = yaml<{ "run-name": string; on: { workflow_dispatch: { inputs: { macos: { default: boolean } } } } }>(".github/workflows/ci.yml");
+
+	test("macOS runs unless a dispatch turns it off, and only the macOS job reads that", () => {
+		expect(raw.on.workflow_dispatch.inputs.macos.default).toBe(true);
+		expect(jobs["rust-macos"]!.if).toContain("(github.event_name != 'workflow_dispatch' || inputs.macos)");
+		for (const j of jobNames.filter((x) => x !== "rust-macos")) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
+	});
+
+	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.sh read", () => {
+		expect(raw["run-name"]).toContain(off);
+		expect(raw["run-name"]).toContain(MACOS_LEFT_OUT);
+		expect((jobs.ci as Job & { name: string }).name).toBe(`\${{ ${off} && 'CI (macOS left out)' || 'CI' }}`);
+		expect(read("scripts/ci-passed.sh")).toContain(MACOS_LEFT_OUT);
 	});
 });
 

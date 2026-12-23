@@ -20,12 +20,16 @@ use crate::host::HostHub;
 pub const PASTE_SETTLE: Duration = Duration::from_millis(150);
 
 /// The two writes of one send: the bracketed paste (ESC removed from the text, it would end the paste early and
-/// let the rest run as keystrokes), then the Enter.
+/// let the rest run as keystrokes), then the Enter. No text, no paste: an empty one means "paste the clipboard" to
+/// Claude Code.
 pub fn paste_frames(text: &str) -> (Vec<u8>, &'static [u8]) {
-    let mut paste = Vec::with_capacity(text.len() + 12);
-    paste.extend_from_slice(b"\x1b[200~");
-    paste.extend(text.bytes().filter(|b| *b != 0x1b));
-    paste.extend_from_slice(b"\x1b[201~");
+    let mut paste = Vec::new();
+    if text.bytes().any(|b| b != 0x1b) {
+        paste.reserve(text.len() + 12);
+        paste.extend_from_slice(b"\x1b[200~");
+        paste.extend(text.bytes().filter(|b| *b != 0x1b));
+        paste.extend_from_slice(b"\x1b[201~");
+    }
     (paste, b"\r")
 }
 
@@ -58,8 +62,10 @@ pub async fn send_text(app: &AppHandle, pty: &str, text: &str) -> Result<(), Str
     let lock = app.state::<Sends>().lock_of(pty);
     let _turn = lock.lock().await;
     let (paste, enter) = paste_frames(text);
-    write(&hub, pty, &paste).await?;
-    tokio::time::sleep(PASTE_SETTLE).await;
+    if !paste.is_empty() {
+        write(&hub, pty, &paste).await?;
+        tokio::time::sleep(PASTE_SETTLE).await;
+    }
     write(&hub, pty, enter).await
 }
 
@@ -72,6 +78,15 @@ pub async fn agent_send(app: AppHandle, pty: String, text: String) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #1439 walk: `atlas term send <pty> '' --enter` sent an empty paste before the Enter. Claude Code takes an empty
+    // paste for "Paste" and attached the image on the user's clipboard to the message.
+    #[test]
+    fn enter_alone_sends_no_paste() {
+        for text in ["", "\x1b"] {
+            assert_eq!(paste_frames(text), (Vec::new(), &b"\r"[..]), "{text:?}");
+        }
+    }
 
     /// Golden test: the exact bytes `agents.svelte.ts` used to write (`\x1b[200~…\x1b[201~`, then `\r`), so moving the
     /// framing into Rust changed nothing the agents see.

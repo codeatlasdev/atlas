@@ -34,4 +34,5 @@ command -v bun >/dev/null || { echo "✗ bun is needed to write the translations
 bun ../../scripts/i18n/generate.ts --surface mobile
 flutter pub get
 flutter analyze --fatal-infos
-flutter test
+# Inside the heavy queue, only as many test processes as the share it gave this job.
+flutter test ${ATLAS_HEAVY_WORKERS:+-j "$ATLAS_HEAVY_WORKERS"}

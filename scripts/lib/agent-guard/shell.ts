@@ -1,6 +1,6 @@
 // A small shell reader, enough for the guard: it splits a command line into simple commands (on `;`, `&&`, `||`, `|`, `&`,
 // newlines and parentheses), removes quoting, collects the files a command redirects into, and reads inside `$(…)` and
-// backticks. It is not a shell: variables and globs are left as written, which the callers treat as "cannot tell".
+// backticks. It is not a shell: variables, substitutions and globs are left as written, which the callers treat as "cannot tell".
 
 export interface Segment {
 	/** The command and its arguments, quotes removed. */
@@ -18,7 +18,7 @@ type Redirect = "write" | "skip" | "heredoc" | "herestring" | "dupfd";
 const MAX_DEPTH = 4;
 
 /** Index of the `)` closing the `(` before `from`, honoring quotes; `src.length` when unclosed. */
-function closeParen(src: string, from: number): number {
+export function closeParen(src: string, from: number): number {
 	let depth = 1;
 	for (let i = from; i < src.length; i++) {
 		const c = src[i];
@@ -67,8 +67,10 @@ export function parseShell(src: string, depth = 0): Segment[] {
 		writes = [];
 		stdin = undefined;
 	};
+	// The word keeps the substitution's text, so a target built from it is seen as unresolved, not as what is left of it.
 	const nested = (inner: string) => {
 		out.push(...parseShell(inner, depth + 1));
+		cur += `$(${inner})`;
 		has = true;
 	};
 

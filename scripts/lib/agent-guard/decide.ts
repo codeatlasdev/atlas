@@ -4,12 +4,14 @@
 // not yours. A maintainer lifts one rule for a whole session with `ATLAS_MAINTAINER_OK=<action>` in the environment the
 // session was launched with; commands cannot set it. A session that runs in no checkout ("outside mode") is decided by
 // the rules about checkouts only.
-import { basename, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { type Ctx, OVERRIDE_ENV } from "./context";
 import { checkoutOfGitDirectory, deleteVerdict, foreignCheckout } from "./checkouts";
+import { astEditWrites, lspWrites } from "./payload";
 import { type InlineHooks, inlineVerdict, type Lang } from "./inline";
 import { inside } from "./paths";
 import { parseShell, type Segment } from "./shell";
+import { expand, LOOP, refersToLoop, type State, underTemp, unresolved, unresolvedVerdict } from "./unresolved";
 import { ALLOW, deny, type Verdict } from "./verdict";
 import { worktreeVerdict } from "./worktree";
 
@@ -19,7 +21,9 @@ export type { Verdict } from "./verdict";
 export type Call =
 	| { kind: "write"; paths: string[]; cwd?: string }
 	| { kind: "bash"; command: string; cwd?: string }
-	| { kind: "eval"; language: "py" | "js"; code: string; cwd?: string };
+	| { kind: "eval"; language: "py" | "js"; code: string; cwd?: string }
+	/** A tool call that changes files the guard cannot tell from its input. */
+	| { kind: "unreadable"; tool: string; cwd?: string };
 
 const MERGE_REFUSED = "refused: agents never merge a pull request (no `gh pr merge`, no `bun run pr:merge`, no API merge, no auto-merge). Leave it open and tell the maintainer it is ready; a maintainer merges it. `bun run pr:merge <N> --dry-run` is fine: it only prints what it would do.";
 
@@ -58,12 +62,6 @@ function writeVerdict(ctx: Ctx, raw: string, base: string): Verdict | undefined 
 const WRAPPERS: Record<string, true> = { env: true, command: true, exec: true, nohup: true, time: true, builtin: true, sudo: true, doas: true, caffeinate: true };
 /** Words that open a command inside a compound statement: `for x in a; do git push; done`. */
 const KEYWORDS: Record<string, true> = { do: true, then: true, else: true, elif: true, if: true, while: true, until: true, "!": true, "{": true };
-
-interface State {
-	cwd: string;
-	/** Variables set by `export` and bare assignments so far (only `GIT_DIR` and `GIT_WORK_TREE` matter). */
-	env: Record<string, string>;
-}
 
 /** The command proper, without env assignments, `sudo`, `nice`, `timeout`, `atlas run --heavy --`… in front of it. */
 function unwrap(words: string[]): { words: string[]; env: Record<string, string> } {
@@ -155,6 +153,27 @@ function pushVerdict(ctx: Ctx, args: string[], dir: string): Verdict | undefined
 	return undefined;
 }
 
+/** Does `git <sub> <rest>` throw away work: uncommitted changes or untracked files. */
+function discards(sub: string, rest: string[]): boolean {
+	const has = (long: RegExp, short?: string) => rest.some((a) => long.test(a) || (short !== undefined && /^-[a-zA-Z]+$/.test(a) && a.includes(short)));
+	switch (sub) {
+		case "reset":
+			return has(/^--(?:hard|merge|keep)$/);
+		case "clean":
+			return has(/^--force$/, "f") && !has(/^--dry-run$/, "n");
+		case "checkout":
+			return has(/^(?:--force|--|\.)$/, "f");
+		case "switch":
+			return has(/^--(?:force|discard-changes)$/, "f");
+		case "restore":
+			return !has(/^--staged$/, "S") || has(/^--worktree$/, "W");
+		case "rm":
+			return !has(/^--(?:cached|dry-run)$/, "n");
+		default:
+			return false;
+	}
+}
+
 /** `git <sub>` changes the files of the checkout containing `dir`: refuse it when that is not yours. */
 function mutationVerdict(ctx: Ctx, sub: string, dir: string): Verdict | undefined {
 	if (ctx.tree()) {
@@ -169,23 +188,35 @@ function mutationVerdict(ctx: Ctx, sub: string, dir: string): Verdict | undefine
 
 function gitVerdict(ctx: Ctx, args: string[], state: State, env: Record<string, string>): Verdict | undefined {
 	let dir = state.cwd;
+	// Set while the checkout the command acts on cannot be told.
+	let lost = state.lost;
+	const chooses = (v: string | undefined) => {
+		if (v === undefined) return;
+		if (/[$`]/.test(v)) lost = v;
+		else if (isAbsolute(v) || v.startsWith("~")) lost = undefined;
+	};
+	chooses(env.GIT_DIR);
+	chooses(env.GIT_WORK_TREE);
 	const known = (v: string | undefined) => (v !== undefined && !/[$`]/.test(v) ? ctx.physical(v, dir) : undefined); // a variable cannot be read
 	let workTree = known(env.GIT_WORK_TREE);
 	let gitDir = known(env.GIT_DIR);
 	let i = 0;
 	for (; i < args.length; i++) {
 		const a = args[i];
-		if (a === "-C") dir = ctx.physical(args[++i] ?? ".", dir);
-		else if (a === "-c") {
+		const [flag, joined] = /^--(?:work-tree|git-dir)=/.test(a) ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
+		if (flag === "-C" || flag === "--work-tree" || flag === "--git-dir") {
+			const value = joined ?? args[++i] ?? ".";
+			chooses(value);
+			const to = ctx.physical(value, dir);
+			if (flag === "-C") dir = to;
+			else if (flag === "--work-tree") workTree = to;
+			else gitDir = to;
+		} else if (a === "-c") {
 			if (/^core\.hookspath=/i.test(args[++i] ?? "")) {
 				const v = deny(ctx, "push", "refused: git -c core.hooksPath=… switches off the repo's git hooks (the pre-push guard); remove it.");
 				if (v) return v;
 			}
-		} else if (a === "--work-tree") workTree = ctx.physical(args[++i] ?? ".", dir);
-		else if (a.startsWith("--work-tree=")) workTree = ctx.physical(a.slice("--work-tree=".length), dir);
-		else if (a === "--git-dir") gitDir = ctx.physical(args[++i] ?? ".", dir);
-		else if (a.startsWith("--git-dir=")) gitDir = ctx.physical(a.slice("--git-dir=".length), dir);
-		else if (["--namespace", "--super-prefix", "--exec-path"].includes(a)) i++;
+		} else if (["--namespace", "--super-prefix", "--exec-path"].includes(a)) i++;
 		else if (!a.startsWith("-")) break;
 	}
 	// The checkout a command acts on: `--work-tree` wins, then the checkout that owns `--git-dir`. With only a git dir, git
@@ -199,6 +230,10 @@ function gitVerdict(ctx: Ctx, args: string[], state: State, env: Record<string, 
 	touched.add(dir);
 	const sub = args[i];
 	const rest = args.slice(i + 1);
+	if (lost !== undefined && sub !== undefined && discards(sub, rest)) {
+		const v = unresolvedVerdict(ctx, `git ${sub}`, lost);
+		if (v) return v;
+	}
 	if (sub !== undefined && Object.hasOwn(MUTATES_TREE, sub) && !(sub === "stash" && ["list", "show"].includes(rest[0]))) {
 		for (const d of touched) {
 			const v = mutationVerdict(ctx, sub, d);
@@ -298,6 +333,10 @@ function rsyncVerdict(ctx: Ctx, args: string[], state: State): Verdict | undefin
 	const local = (p: string) => !/^(?:rsync:\/\/|[^/\\]{2,}:)/.test(p); // `host:path` is remote, `C:\x` is not
 	const dest = paths[paths.length - 1];
 	if (local(dest)) {
+		if (del && !dry && unresolved(state, dest) && !underTemp(ctx, dest)) {
+			const lost = unresolvedVerdict(ctx, "rsync --delete", dest);
+			if (lost) return lost;
+		}
 		const v = writeVerdict(ctx, dest, state.cwd) ?? (del && !dry ? deleteVerdict(ctx, dest, state.cwd, "rsync --delete into") : undefined);
 		if (v) return v;
 	}
@@ -369,10 +408,10 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 	for (let k = 0; k < segments.length; k++) {
 		const seg = segments[k];
 		for (const target of seg.writes) {
-			const v = writeVerdict(ctx, target, state.cwd);
+			const v = writeVerdict(ctx, expand(ctx, state, target), state.cwd);
 			if (v) return v;
 		}
-		const u = unwrap(seg.words);
+		const u = unwrap(seg.words.map((w) => expand(ctx, state, w)));
 		if (!u.words.length) {
 			Object.assign(state.env, u.env); // a bare `GIT_DIR=x` lasts for the rest of the script
 			continue;
@@ -388,20 +427,24 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 		// `bun run pr:merge` runs `gh pr merge` in a subprocess the command text never shows; only its --dry-run is harmless.
 		if (/^(bun|bunx|npm|npx|pnpm|yarn|node|tsx)$/.test(cmd) && /(^|\s)pr:merge(\s|$)|pr-merge\.ts/.test(args.join(" ")) && !args.includes("--dry-run")) {
 			v = deny(ctx, "merge", MERGE_REFUSED);
-		} else if (program === "shell") v = walk(ctx, parseShell(input as string), { cwd: state.cwd, env: { ...env } });
+		} else if (program === "shell") v = walk(ctx, parseShell(input as string), { ...state, env: { ...env } });
 		else if (program) v = inlineVerdict(input as string, program, inlineHooks(ctx, state));
 		else if (cmd === "cd" || cmd === "pushd") v = cdVerdict(ctx, args, state);
-		else if (cmd === "export") {
+		else if (cmd === "export" || cmd === "local" || cmd === "readonly" || cmd === "declare") {
 			for (const a of args) {
 				const set = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(a);
 				if (set) state.env[set[1]] = set[2];
 			}
-		} else if (cmd === "git") v = gitVerdict(ctx, args, state, env);
+		} else if (cmd === "for") state.env[args[0] ?? ""] = LOOP;
+		else if (cmd === "read") {
+			for (const a of args) if (/^[A-Za-z_]\w*$/.test(a)) state.env[a] = LOOP;
+		} else if (cmd === "lsp" || cmd === "ast_edit") v = toolVerdict(ctx, cmd, args, seg.stdin, state);
+		else if (cmd === "git") v = gitVerdict(ctx, args, state, env);
 		else if (cmd === "gh") v = ghVerdict(ctx, args);
 		else if (SHELLS.has(cmd)) {
 			const c = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
-			if (c >= 0 && args[c + 1] !== undefined) v = walk(ctx, parseShell(args[c + 1]), { cwd: state.cwd, env: { ...env } });
-		} else if (cmd === "eval") v = walk(ctx, parseShell(args.join(" ")), { cwd: state.cwd, env: { ...env } });
+			if (c >= 0 && args[c + 1] !== undefined) v = walk(ctx, parseShell(args[c + 1]), { ...state, env: { ...env } });
+		} else if (cmd === "eval") v = walk(ctx, parseShell(args.join(" ")), { ...state, env: { ...env } });
 		else if (cmd === "dd") {
 			for (const a of args) if (a.startsWith("of=") && (v = writeVerdict(ctx, a.slice(3), state.cwd))) break;
 		} else if (cmd === "find") v = findVerdict(ctx, args, state);
@@ -419,7 +462,8 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 			if (code) v = inlineVerdict(code.code, code.lang, inlineHooks(ctx, state));
 		} else if (Object.hasOwn(WRITERS, cmd) || Object.hasOwn(DELETERS, lc)) {
 			const paths = writerPaths(cmd, args);
-			if (Object.hasOwn(WRITERS, cmd)) v = firstVerdict(paths, (p) => writeVerdict(ctx, p, state.cwd));
+			v = bulkVerdict(ctx, lc, args, paths, state);
+			if (!v && Object.hasOwn(WRITERS, cmd)) v = firstVerdict(paths, (p) => writeVerdict(ctx, p, state.cwd));
 			if (!v && Object.hasOwn(DELETERS, lc)) {
 				const gone = lc === "mv" || lc === "move-item" ? paths.slice(0, -1).concat(args.includes("-t") ? paths.slice(-1) : []) : paths;
 				v = firstVerdict(gone, (p) => deleteVerdict(ctx, p, state.cwd, `${cmd}`));
@@ -428,6 +472,58 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 		if (v) return v;
 	}
 	return undefined;
+}
+
+/** Removers that take whole trees (lower case, PowerShell's aliases included). */
+const REMOVERS: Record<string, true> = Object.fromEntries(["rm", "trash", "trash-put", "shred", "remove-item", "ri", "del", "erase", "rd"].map((c) => [c, true as const]));
+
+/** A recursive, glob or loop delete whose target cannot be told: it may be a checkout that is not yours. */
+function bulkVerdict(ctx: Ctx, cmd: string, args: string[], paths: string[], state: State): Verdict | undefined {
+	if (!Object.hasOwn(REMOVERS, cmd)) return undefined;
+	const recursive = args.some((a) => (cmd === "rm" ? /^-[a-zA-Z]*[rR]|^--recursive$/ : /^(?:-r\w*|\/s)$/i).test(a));
+	const lost = paths.find((p) => unresolved(state, p) && !underTemp(ctx, p) && (recursive || /[*?[]/.test(p) || refersToLoop(state, p)));
+	return lost === undefined ? undefined : unresolvedVerdict(ctx, `${cmd}${recursive ? " -r" : ""}`, state.lost !== undefined && !/[$`]/.test(lost) ? state.lost : lost);
+}
+
+/** The arguments of omp's `lsp` and `ast_edit` run as commands, or `undefined` when they cannot all be read. */
+function toolInput(args: string[], stdin: string | undefined): Record<string, unknown> | undefined {
+	const input: Record<string, unknown> = {};
+	const paths: string[] = [];
+	const merge = (json: string | undefined): boolean => {
+		try {
+			Object.assign(input, JSON.parse(json ?? ""));
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	for (let i = 0; i < args.length; i++) {
+		const [flag, joined] = /^--[\w-]+=/.test(args[i]) ? [args[i].slice(0, args[i].indexOf("=")), args[i].slice(args[i].indexOf("=") + 1)] : [args[i], undefined];
+		if (flag === "-j" || flag === "--json") {
+			const v = joined ?? args[++i];
+			if (!merge(v === "-" ? stdin : v)) return undefined;
+		} else if (flag === "-" || flag.startsWith("@")) {
+			if (!merge(flag === "-" ? stdin : undefined)) return undefined;
+		} else if (flag === "--paths") {
+			if (joined !== undefined) paths.push(joined);
+			else while (args[i + 1] !== undefined && !/^(?:-|@)/.test(args[i + 1])) paths.push(args[++i]);
+			if (args[i + 1]?.startsWith("@")) return undefined;
+		} else if (flag === "--apply" || flag === "--no-apply") input.apply = flag === "--apply" && joined !== "false";
+		else if (flag.startsWith("--")) input[flag.slice(2).replaceAll("-", "_")] = joined ?? args[++i];
+		else if (!flag.startsWith("-")) input.action ??= flag;
+	}
+	if (paths.length) input.paths = paths;
+	return input;
+}
+
+/** `lsp` and `ast_edit` inside `bash` are decided like the tools: what they would change is written. */
+function toolVerdict(ctx: Ctx, tool: "lsp" | "ast_edit", args: string[], stdin: string | undefined, state: State): Verdict | undefined {
+	if (args.includes("--help") || args.includes("-h")) return undefined;
+	const input = toolInput(args, stdin);
+	const paths = input && (tool === "lsp" ? lspWrites(input) : astEditWrites(input));
+	const lost = paths ? paths.find((p) => unresolved(state, p)) : args.join(" ");
+	if (lost !== undefined) return unresolvedVerdict(ctx, tool, lost);
+	return firstVerdict(paths as string[], (p) => writeVerdict(ctx, p, state.cwd));
 }
 
 /** The files `sed -i` / `perl -i` edit: the positional arguments after the script. */
@@ -464,7 +560,8 @@ function findVerdict(ctx: Ctx, args: string[], state: State): Verdict | undefine
 			i = end < 0 ? args.length : end;
 		}
 	}
-	const gone = (what: string) => firstVerdict(roots, (r) => deleteVerdict(ctx, r, state.cwd, what));
+	const lost = roots.find((r) => unresolved(state, r) && !underTemp(ctx, r));
+	const gone = (what: string) => (lost === undefined ? firstVerdict(roots, (r) => deleteVerdict(ctx, r, state.cwd, what)) : unresolvedVerdict(ctx, what.replace(/ under$/, ""), state.lost ?? lost));
 	if (del) {
 		const v = gone("find -delete under");
 		if (v) return v;
@@ -500,21 +597,40 @@ function xargsVerdict(ctx: Ctx, tool: string, args: string[], before: Segment | 
 	}
 	const words = unwrap(cmdWords).words;
 	if (!words.length) return undefined;
-	const v = walk(ctx, [{ words: cmdWords, writes: [] }], { cwd: state.cwd, env: { ...state.env } });
+	const v = walk(ctx, [{ words: cmdWords, writes: [] }], { ...state, env: { ...state.env } });
 	if (v) return v;
 	const c = cmdName(words[0]).toLowerCase();
 	if (!Object.hasOwn(DELETERS, c) && !PERMISSION.has(c)) return undefined;
-	const named = [...words.slice(1), ...items, ...(before?.words.slice(1) ?? [])].filter((w) => !w.startsWith("-") && w !== "{}" && /[/~]/.test(w));
-	return firstVerdict(named, (p) => deleteVerdict(ctx, p, state.cwd, `${tool} ${c}`));
+	const plain = (list: string[]) => list.filter((w) => !w.startsWith("-") && w !== "{}");
+	const fixed = plain(words.slice(1));
+	// Where the items come from: `:::`, or a pipe from `echo`, `printf` or `find`, whose arguments name them.
+	const [first, ...fed] = before?.piped ? unwrap(before.words).words : [];
+	const from = cmdName(first);
+	let source = items;
+	if (from === "echo" || from === "printf") source = plain(fed);
+	else if (from === "find") {
+		const end = fed.findIndex((a) => /^(?:-|\(|!)/.test(a));
+		source = (end < 0 ? fed : fed.slice(0, end)).concat(end === 0 ? ["."] : []);
+	}
+	if (Object.hasOwn(REMOVERS, c) || c === "rmdir" || c === "unlink") {
+		// `-I{} rm -rf /tmp/x/{}`: the items land under a fixed temp dir.
+		const contained = fixed.length > 0 && fixed.every((p) => p.includes("{}") && underTemp(ctx, p.replace("{}", "$item")));
+		const unknown = source.length === 0 && !contained ? "items read from stdin" : source.find((p) => unresolved(state, p) && !underTemp(ctx, p));
+		if (unknown !== undefined) {
+			const lost = unresolvedVerdict(ctx, `${tool} ${c}`, unknown);
+			if (lost) return lost;
+		}
+	}
+	return firstVerdict([...fixed.filter((p) => !p.includes("{}")), ...source], (p) => deleteVerdict(ctx, p, state.cwd, `${tool} ${c}`));
 }
 
 function inlineHooks(ctx: Ctx, state: State): InlineHooks {
 	return {
 		shell: (text) => {
 			const guarded = parseShell(text).some((s) => GUARDED.has(cmdName(unwrap(s.words).words[0]).toLowerCase()));
-			return guarded ? walk(ctx, parseShell(text), { cwd: state.cwd, env: { ...state.env } }) : undefined;
+			return guarded ? walk(ctx, parseShell(text), { ...state, env: { ...state.env } }) : undefined;
 		},
-		words: (w) => (GUARDED.has(cmdName(unwrap(w).words[0]).toLowerCase()) ? walk(ctx, [{ words: w, writes: [] }], { cwd: state.cwd, env: { ...state.env } }) : undefined),
+		words: (w) => (GUARDED.has(cmdName(unwrap(w).words[0]).toLowerCase()) ? walk(ctx, [{ words: w, writes: [] }], { ...state, env: { ...state.env } }) : undefined),
 		write: (p) => writeVerdict(ctx, p, state.cwd),
 		del: (p) => writeVerdict(ctx, p, state.cwd) ?? deleteVerdict(ctx, p, state.cwd, "code that removes or moves"),
 	};
@@ -523,12 +639,16 @@ function inlineHooks(ctx: Ctx, state: State): InlineHooks {
 /** Programs `walk` has rules for: a string literal that starts with one is decided as a command. */
 const GUARDED = new Set([
 	"git", "gh", "bun", "bunx", "npm", "npx", "pnpm", "yarn", "node", "tsx", "bash", "sh", "zsh", "dash", "eval", "cd", "pushd", "dd", "find",
-	"xargs", "parallel", "chmod", "chown", "chgrp", "sed", "perl", "python", "python3", "ruby", "deno", "rsync", ...Object.keys(WRITERS), ...Object.keys(DELETERS),
+	"xargs", "parallel", "lsp", "ast_edit", "chmod", "chown", "chgrp", "sed", "perl", "python", "python3", "ruby", "deno", "rsync", ...Object.keys(WRITERS), ...Object.keys(DELETERS),
 ]);
 
 function cdVerdict(ctx: Ctx, args: string[], state: State): Verdict | undefined {
-	const target = args.find((a) => !a.startsWith("-")) ?? ctx.home;
-	if (target === "-" || /[$`]/.test(target)) return undefined;
+	const target = args.find((a) => a === "-" || !a.startsWith("-")) ?? ctx.home;
+	if (target === "-" || /[$`]/.test(target)) {
+		state.lost = target;
+		return undefined;
+	}
+	if (isAbsolute(target) || target.startsWith("~")) state.lost = undefined;
 	const abs = ctx.physical(target, state.cwd);
 	state.cwd = abs;
 	const t = ctx.tree();
@@ -548,6 +668,10 @@ export function decide(call: Call, ctx: Ctx): Verdict {
 			if (v) return v;
 		}
 		return ALLOW;
+	}
+	if (call.kind === "unreadable") {
+		const msg = `refused: the guard cannot read which files this \`${call.tool}\` call changes, so it may be another checkout. Name every file in the form the tool documents (\`@@:open <path>\` at column zero for each file, or \`[path#TAG]\`), or pass \`path\`; for a new or whole file use \`write\`.`;
+		return deny(ctx, "write", msg) ?? ALLOW;
 	}
 	if ((call.kind === "bash" ? call.command : call.code).includes(OVERRIDE_ENV)) {
 		return { allow: false, action: "self-override", message: `refused: the ${call.kind === "bash" ? "command" : "code"} mentions ${OVERRIDE_ENV}. Only a maintainer sets it, in the environment the session was launched with. Remove it; if you need that action, ask the maintainer to run it or to relaunch the session with the override.` };

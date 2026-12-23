@@ -54,6 +54,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const why = s("why");
 			return why ? m.hostd_wire_unreachable_why({ why }) : m.hostd_wire_unreachable();
 		}
+		case "hostd.unanswered":
+			return m.errors_host_unanswered();
 		case "hostd.upgrade_failed": {
 			const error = s("error");
 			return error === undefined ? undefined : m.hostd_wire_upgrade_failed({ error });

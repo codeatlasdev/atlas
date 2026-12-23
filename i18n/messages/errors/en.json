@@ -27,6 +27,7 @@
 	"errors_headline_rejection_hint": "Something Atlas started on its own did not complete. Atlas is still running. Copy the details or report it if it keeps happening.",
 	"errors_headline_rejection_title": "A background task failed",
 	"errors_headline_restart_host_title": "Couldn't restart the terminal host",
+	"errors_host_unanswered": "The terminal host did not answer in time. Try again, or restart the terminal host.",
 	"errors_panel_ai_note": "Each one copies a complete prompt (error, environment, what the app did, stack) and opens an agent with it when a workspace is open. Nothing leaves your machine until you send it.",
 	"errors_panel_already_reported": "Already reported as #{number}: {title}",
 	"errors_panel_ask_ai": "Ask AI",

@@ -27,6 +27,7 @@
 	"errors_headline_rejection_hint": "Algo que o Atlas iniciou por conta própria não terminou. O Atlas continua rodando. Copie os detalhes ou reporte o problema se continuar acontecendo.",
 	"errors_headline_rejection_title": "Uma tarefa em segundo plano falhou",
 	"errors_headline_restart_host_title": "Não foi possível reiniciar o host de terminais",
+	"errors_host_unanswered": "O host de terminais não respondeu a tempo. Tente novamente ou reinicie o host de terminais.",
 	"errors_panel_ai_note": "Cada opção copia um prompt completo (erro, ambiente, o que o app fez, stack) e abre um agente com ele quando há um workspace aberto. Nada sai da sua máquina até você enviar.",
 	"errors_panel_already_reported": "Já reportado como #{number}: {title}",
 	"errors_panel_ask_ai": "Perguntar à IA",

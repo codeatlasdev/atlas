@@ -466,3 +466,20 @@ describe("fullShotSize", () => {
 		expect(() => fullShotSize(".missing", { w: 1, h: 1 })).toThrow(/no element matches \.missing/);
 	});
 });
+
+// #1446: on a locked Mac the page runs no frames, and a frozen screenshot read as a menu that did not open.
+describe("runsFrames", () => {
+	const withFrames = async (raf: typeof requestAnimationFrame) => {
+		const real = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = raf;
+		try {
+			return await agent.runsFrames(20);
+		} finally {
+			globalThis.requestAnimationFrame = real;
+		}
+	};
+	test("is false when no frame ever comes and true when one does", async () => {
+		expect(await withFrames(() => 0)).toBe(false);
+		expect(await withFrames((f) => (queueMicrotask(() => f(0)), 1))).toBe(true);
+	});
+});

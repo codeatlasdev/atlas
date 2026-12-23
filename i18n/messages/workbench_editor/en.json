@@ -108,7 +108,7 @@
 	"workbench_editor_select_encoding": "Select encoding",
 	"workbench_editor_select_eol": "Select end of line sequence",
 	"workbench_editor_select_indentation": "Select indentation",
-	"workbench_editor_select_language": "Select language mode ({id})",
+	"workbench_editor_select_language": "Language mode ({id})",
 	"workbench_editor_selected_chars": [
 		{
 			"declarations": [

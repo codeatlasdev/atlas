@@ -35,6 +35,7 @@
 	"git_commit_group_conflicts": "Conflitos",
 	"git_commit_group_staged": "Em stage",
 	"git_commit_group_untracked": "Não rastreados",
+	"git_commit_host_silent": "O host de terminais não está respondendo",
 	"git_commit_message_placeholder": "Mensagem de commit ({key} para fazer commit)",
 	"git_commit_notice_all": "Nada estava em stage: todas as alterações foram usadas",
 	"git_commit_notice_all_with": "Nada estava em stage: todas as alterações foram usadas. {omitted}",

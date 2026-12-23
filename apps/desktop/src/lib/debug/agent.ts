@@ -369,3 +369,17 @@ export function perfReport(gaps: number[], longTasks: { start: number; ms: numbe
 		long_tasks: longTasks,
 	};
 }
+
+/**
+ * Whether the page draws at all: a hidden window or a locked Mac runs no animation frame, and what fades in stays at
+ * opacity 0 in a screenshot. A timer answers when no frame does.
+ */
+export function runsFrames(ms = 500): Promise<boolean> {
+	return new Promise((resolve) => {
+		const t = setTimeout(() => resolve(false), ms);
+		requestAnimationFrame(() => {
+			clearTimeout(t);
+			resolve(true);
+		});
+	});
+}

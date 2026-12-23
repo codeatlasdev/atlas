@@ -95,6 +95,20 @@ test("the recruit panel gets its seed; choosing another crewmate or another view
 	expect(shown(target)).not.toContain("profile");
 });
 
+// The profile selects the crewmate it shows (its tasks and memory are read for the selection): "Profile" or
+// "Customize look" on one that was not selected closed the panel it had just opened.
+test("a profile stays when the crewmate it shows becomes the selected one", async () => {
+	const target = await render();
+	crewNav.openProfile("", "b", "look");
+	await settle();
+	await crew.select("", "b");
+	await settle();
+	expect(shown(target)).toEqual(["profile"]);
+	await crew.select("", "a");
+	await settle();
+	expect(shown(target)).toEqual(["chat"]);
+});
+
 // SN22: the first-run check ran when the workspace was created, before the servers had answered: the crew was always
 // empty then, so a person who never saw the tour (or replayed it and quit) got it over a crew that was about to load.
 test("the first-run tour waits for the first read: not over a crew still loading, not over one that is unreachable", async () => {

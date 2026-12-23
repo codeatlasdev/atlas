@@ -21,6 +21,7 @@
 		"description": "Group header in the Source Control file list: files git does not track yet.",
 		"distinct": "a group header of many files (plural); the other is one file's status"
 	},
+	"git_commit_host_silent": "Source control, where the branch name goes, while the terminal host does not answer",
 	"git_commit_message_placeholder": "Placeholder of the commit message box. {key} is the commit shortcut.",
 	"git_commit_notice_all": "Line under the commit box when the AI commit message was written from all changes because nothing was staged.",
 	"git_commit_notice_all_with": "Same line plus what was not sent in full. {omitted} is a list of the parts above.",

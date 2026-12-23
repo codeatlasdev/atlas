@@ -55,6 +55,8 @@
 	let st = $state<GitStatus | null>(null);
 	/** The folder is not a git repository: nothing to stage or commit, only `git init` (#505). */
 	let notRepo = $state(false);
+	/** The worktree's terminal host is not answering: said where the branch goes. */
+	let silent = $state.raw<() => string>();
 	let message = $state("");
 	let busy = $state<string | null>(null);
 	let failure = $state<string | null>(null);
@@ -137,21 +139,37 @@
 	onMount(() => {
 		void commitMessages.loadProvider();
 		const detach = commitMessages.attach(worktreeId, (text) => (message = text));
+		const hostKey = ws.worktree(worktreeId)?.hostId ?? "local";
+		// On demand: only a host that does not answer needs more than the listener.
+		const silentHosts = import("#lib/stores/hostSilent.ts");
+		let gone = false;
+		let unwatch: (() => void) | undefined;
+		void silentHosts.then(({ watchHostSilent }) => {
+			if (gone) return;
+			unwatch = watchHostSilent(hostKey, (now) => {
+				if (silent && !now) void refresh();
+				silent = now;
+			});
+		});
 		// Fed on mount and on every fs event inside this worktree, debounced and shared with the Explorer (#307).
 		const off = gitStatus.watch(worktreeId, ws.worktree(worktreeId)?.path ?? "", {
 			status: (s) => {
 				st = s;
 				notRepo = false;
 			},
-			error: (e) => {
+			error: async (e) => {
 				st = null;
 				notRepo = classifyGitError(errText(e)).kind === "not-repo";
-				if (!notRepo) gitToast(errText(e));
+				// A silent host is said in the header: git's error would only be its deadline.
+				const { isHostSilent } = await silentHosts;
+				if (!notRepo && !(await isHostSilent(hostKey))) gitToast(errText(e));
 			},
 		});
 		return () => {
+			gone = true;
 			detach();
 			off();
+			unwatch?.();
 		};
 	});
 
@@ -295,7 +313,11 @@
 		<NotRepoState {worktreeId} />
 	{:else}
 		<div class="head">
-			<span class="branch mono">{st?.branch ?? "…"}</span>
+			{#if silent}
+				<span class="dim" role="status">{silent()}</span>
+			{:else}
+				<span class="branch mono">{st?.branch ?? "…"}</span>
+			{/if}
 			{#if st?.base && st.base !== "HEAD"}<span class="dim">→ {st.base}</span>{/if}
 			{#if st?.vs_base}<span class="dim">↑{st.vs_base.ahead} ↓{st.vs_base.behind}</span>{/if}
 			<DropdownMenu align="end">

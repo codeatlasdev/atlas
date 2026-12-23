@@ -1,6 +1,7 @@
 {
 	"codes": [
 		"hostd.unreachable",
+		"hostd.unanswered",
 		"hostd.upgrade_failed",
 		"hostd.remote_unreachable",
 		"hostd.remote_connecting",
@@ -8,93 +9,29 @@
 		"hostd.events_dropped",
 		"hostd.older"
 	],
-	"status": [
-		{
-			"status": "outdated",
-			"version": "0.6.2",
-			"proto": 1,
-			"caps": [],
-			"appVersion": "9.9.9",
-			"skew": "needsRestart",
-			"ptys": [],
-			"reason": "Terminal host 0.6.2 is older than Atlas 9.9.9; language features, fast terminal rendering, and agent status are off until it restarts.",
-			"reasonCode": "hostd.older",
-			"reasonArgs": {
-				"version": "0.6.2",
-				"app_version": "9.9.9",
-				"missing": ["lsp", "pty_attach_raw", "agents"]
-			},
-			"deferred": false,
-			"idleArmed": false,
-			"missing": ["pty_attach_raw", "lsp", "agents"]
-		},
-		{
-			"status": "current",
-			"version": "1.0.0",
-			"proto": 2,
-			"caps": ["pty_attach_raw", "upgrade", "lsp", "agents"],
-			"appVersion": "9.9.9",
-			"skew": "needsRestart",
-			"ptys": [],
-			"reason": "Terminal host 1.0.0 is older than Atlas 9.9.9.",
-			"reasonCode": "hostd.older",
-			"reasonArgs": {
-				"version": "1.0.0",
-				"app_version": "9.9.9",
-				"missing": []
-			},
-			"deferred": false,
-			"idleArmed": false,
-			"missing": []
-		},
-		{
-			"status": "current",
-			"version": "9.9.9",
-			"proto": 2,
-			"caps": ["pty_attach_raw", "upgrade", "lsp", "agents"],
-			"appVersion": "9.9.9",
-			"skew": "none",
-			"ptys": [],
-			"reason": "",
-			"reasonCode": "",
-			"reasonArgs": {},
-			"deferred": false,
-			"idleArmed": false,
-			"missing": []
-		}
-	],
-	"toasts": [
-		{
-			"kind": "success",
-			"text": "Terminal host updated",
-			"code": "hostd.upgraded",
-			"args": {}
-		},
-		{
-			"kind": "warning",
-			"text": "Terminal events were dropped under load. Terminals were resynced.",
-			"code": "hostd.events_dropped",
-			"args": {}
-		}
-	],
 	"errors": [
 		{
-			"code": "hostd.unreachable",
 			"args": {},
+			"code": "hostd.unreachable",
 			"message": "Terminal host not reachable. Terminals cannot start or reconnect until it is back. Use Restart terminal host, or Report if it keeps happening."
 		},
 		{
-			"code": "hostd.unreachable",
 			"args": {
 				"why": "socket in use"
 			},
+			"code": "hostd.unreachable",
 			"message": "Terminal host not reachable. Terminals cannot start or reconnect until it is back. Use Restart terminal host, or Report if it keeps happening. (socket in use)"
 		},
 		{
-			"code": "hostd.upgrade_failed",
+			"args": {},
+			"code": "hostd.unanswered",
+			"message": "The terminal host did not answer in time. Try again, or restart the terminal host."
+		},
+		{
 			"args": {
 				"error": "takeover failed; the old host keeps running: the new hostd did not connect in time"
 			},
+			"code": "hostd.upgrade_failed",
 			"message": "Terminal host upgrade failed (takeover failed; the old host keeps running: the new hostd did not connect in time). Terminals keep running on the old host."
 		},
 		{
@@ -103,27 +40,114 @@
 	],
 	"rejections": [
 		{
-			"code": "hostd.unreachable",
 			"args": {
 				"why": "socket in use"
 			},
+			"code": "hostd.unreachable",
 			"message": "Terminal host not reachable. Terminals cannot start or reconnect until it is back. Use Restart terminal host, or Report if it keeps happening. (socket in use)"
 		},
 		{
-			"code": "hostd.remote_unreachable",
 			"args": {
 				"host": "box",
 				"why": "connection refused"
 			},
+			"code": "hostd.remote_unreachable",
 			"message": "box is not reachable: connection refused"
 		},
 		{
-			"code": "hostd.remote_connecting",
 			"args": {
 				"host": "other"
 			},
+			"code": "hostd.remote_connecting",
 			"message": "other is still connecting; try again in a few seconds"
 		},
 		"no such file"
+	],
+	"status": [
+		{
+			"appVersion": "9.9.9",
+			"caps": [],
+			"deferred": false,
+			"idleArmed": false,
+			"missing": [
+				"pty_attach_raw",
+				"lsp",
+				"agents"
+			],
+			"proto": 1,
+			"ptys": [],
+			"reason": "Terminal host 0.6.2 is older than Atlas 9.9.9; language features, fast terminal rendering, and agent status are off until it restarts.",
+			"reasonArgs": {
+				"app_version": "9.9.9",
+				"missing": [
+					"lsp",
+					"pty_attach_raw",
+					"agents"
+				],
+				"version": "0.6.2"
+			},
+			"reasonCode": "hostd.older",
+			"skew": "needsRestart",
+			"status": "outdated",
+			"version": "0.6.2"
+		},
+		{
+			"appVersion": "9.9.9",
+			"caps": [
+				"pty_attach_raw",
+				"upgrade",
+				"lsp",
+				"agents"
+			],
+			"deferred": false,
+			"idleArmed": false,
+			"missing": [],
+			"proto": 2,
+			"ptys": [],
+			"reason": "Terminal host 1.0.0 is older than Atlas 9.9.9.",
+			"reasonArgs": {
+				"app_version": "9.9.9",
+				"missing": [],
+				"version": "1.0.0"
+			},
+			"reasonCode": "hostd.older",
+			"skew": "needsRestart",
+			"status": "current",
+			"version": "1.0.0"
+		},
+		{
+			"appVersion": "9.9.9",
+			"caps": [
+				"pty_attach_raw",
+				"upgrade",
+				"lsp",
+				"agents"
+			],
+			"deferred": false,
+			"idleArmed": false,
+			"missing": [],
+			"proto": 2,
+			"ptys": [],
+			"reason": "",
+			"reasonArgs": {},
+			"reasonCode": "",
+			"skew": "none",
+			"status": "current",
+			"version": "9.9.9"
+		}
+	],
+	"toasts": [
+		{
+			"args": {},
+			"code": "hostd.upgraded",
+			"kind": "success",
+			"text": "Terminal host updated"
+		},
+		{
+			"args": {},
+			"code": "hostd.events_dropped",
+			"kind": "warning",
+			"text": "Terminal events were dropped under load. Terminals were resynced."
+		}
 	]
 }

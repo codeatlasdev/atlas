@@ -170,7 +170,7 @@ export function statusItems(i: StatusInput): StatusItem[] {
 		id: "language",
 		text: i.language.label,
 		title: m.workbench_editor_select_language({ id: i.language.id }),
-		kind: "action",
+		kind: "info",
 	});
 	if (i.lspChip)
 		items.push({ id: "lsp", text: i.lspChip, title: m.workbench_editor_language_server(), kind: "action" });

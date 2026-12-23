@@ -111,3 +111,21 @@ test("every rendered cell carries its rank so the narrow rules can reach it", ()
 	expect(ranks["TypeScript"]).toBe("1");
 	done();
 });
+
+// The sweep found "Select language mode" doing nothing: there is no language picker, so it must not look like a button.
+test("the language of the file is shown, not offered as an action", () => {
+	const { statusItems } = require("./statusbar.ts");
+	const items = statusItems({
+		line: 1,
+		col: 1,
+		selections: { count: 1, chars: 0, lines: 0 },
+		indent: { style: "space", size: 2, detected: false },
+		encoding: "utf-8",
+		eol: "lf",
+		language: { id: "typescript", label: "TypeScript" },
+		problems: { errors: 0, warnings: 0 },
+		wrap: false,
+		tier: "normal",
+	});
+	expect(items.find((i) => i.id === "language")?.kind).toBe("info");
+});

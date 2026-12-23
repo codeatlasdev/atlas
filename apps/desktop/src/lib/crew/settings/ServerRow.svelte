@@ -111,10 +111,15 @@
 							? m.settings_agents_crew_status_online()
 							: m.settings_agents_crew_status_offline()}
 				</span>
-				<span class="chip" data-state={ver}>
-					{#if ver === "current"}<Check size={11} />{:else if ver !== "behind"}<CircleAlert size={11} />{/if}
-					{chip}
-				</span>
+				<!-- Nothing to say about a version nobody can read while the server is being updated. -->
+				{#if !updating}
+					<span class="chip" data-state={ver}>
+						{#if ver === "current"}<Check size={11} />{:else if ver !== "behind"}<CircleAlert
+								size={11}
+							/>{/if}
+						{chip}
+					</span>
+				{/if}
 			</dd>
 		</dl>
 		{#if u.running || (ver === "behind" && appVersion) || u.previous || (online && !u.admin)}

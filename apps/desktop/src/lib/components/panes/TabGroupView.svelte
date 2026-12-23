@@ -226,7 +226,7 @@
 							{#if t.agent}
 								<Lazy load={() => import("./AgentWhere.svelte")} props={{ tab: t }}>
 									<!-- The line's height, so the terminal under it is not resized when it arrives. -->
-									{#snippet pending()}<div class="where-pending"></div>{/snippet}
+									{#snippet pending()}<div style="height: 24px; flex: none"></div>{/snippet}
 								</Lazy>
 							{/if}
 							{#if t.chat && t.pty && !t.rawView && !ws.ended(t)}
@@ -409,10 +409,6 @@
 		visibility: hidden;
 		pointer-events: none;
 		contain: strict;
-	}
-	.where-pending {
-		height: 24px;
-		flex-shrink: 0;
 	}
 	.drop {
 		position: absolute;

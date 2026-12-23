@@ -191,6 +191,7 @@
 			<button
 				class="following-x"
 				aria-label={m.crew_chat_composer_stop_following_up()}
+				title={m.crew_chat_composer_stop_following_up()}
 				onclick={() => onunfollow?.()}
 			>
 				<X size={12} />

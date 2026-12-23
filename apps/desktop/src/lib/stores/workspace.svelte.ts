@@ -45,6 +45,11 @@ class Workspace {
 	loaded = $state(false);
 	/** Live pty ids reported by hostd (session restore). */
 	ptys = $state<Record<string, PtySummary>>({});
+	/**
+	 * The host has listed its terminals since the app started or last reconnected to it. While false, a pty missing
+	 * from `ptys` is unknown, not gone: "gone" offers a Restart, which kills the pty it replaces.
+	 */
+	ptysKnown = $state(false);
 	/** Live titles per pty. */
 	titles = $state<Record<string, string>>({});
 	exited = $state<Record<string, number | null>>({});
@@ -124,6 +129,7 @@ class Workspace {
 				this.titles[p.pty] = tabTitle(p.title);
 				if (p.exited) this.exited[p.pty] = p.exited.code;
 			}
+			this.ptysKnown = true;
 			this.hostError = null;
 			this.hostDown = false;
 			errors.hostReachable();
@@ -136,10 +142,10 @@ class Workspace {
 		}
 	}
 
-	/** Tab whose pty is gone from hostd, or cold (restored after a hostd restart). */
+	/** Tab whose pty is gone from hostd, or cold (restored after a hostd restart). Null while unknown (`ptysKnown`). */
 	ended(t: Tab): "gone" | "exited" | null {
 		if (!t.pty) return null;
-		if (!this.ptys[t.pty]) return "gone";
+		if (!this.ptys[t.pty]) return this.ptysKnown ? "gone" : null;
 		if (t.pty in this.exited) return "exited";
 		return null;
 	}
@@ -164,6 +170,7 @@ class Workspace {
 		delete this.doc.recentTabs[id];
 		delete this.doc.closed[id];
 		delete this.doc.diffComments[id];
+		delete this.doc.commitDrafts[id];
 		this.doc.worktrees = this.doc.worktrees.filter((w) => w.id !== id);
 		this.doc.recentWorktrees = this.doc.recentWorktrees.filter((x) => x !== id);
 		if (this.doc.selected === id) this.doc.selected = this.doc.worktrees[0]?.id ?? null;

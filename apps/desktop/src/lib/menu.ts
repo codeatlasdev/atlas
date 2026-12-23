@@ -56,6 +56,9 @@ export const MENU_COMMANDS = [
 	"atlas::RestartService",
 	"zed::OpenSettings",
 	"atlas::Help",
+	"atlas::TakeTour",
+	"atlas::ShowChecklist",
+	"atlas::CheckForUpdates",
 ] as const;
 
 /**
@@ -91,40 +94,33 @@ export function accelerator(stroke: string, mac = IS_MAC): string | null {
 }
 
 /**
- * Commands whose key the terminal takes while it has focus (Ghostty's conventions): ⌘K clears the
- * screen, ⇧⌘D splits down and ⌘= ⌘- ⌘0 change the terminal's font size there; elsewhere they stay
- * Jump, Changes and the layout zoom (the menu items, ⇧⌘P and the Go menu still reach all of them).
+ * Keys the terminal takes while it has focus (Ghostty's conventions): ⌘K clears the screen, ⇧⌘D splits down and
+ * ⌘= ⌘- ⌘0 change the terminal's font size there; elsewhere they stay Jump, Diff and the layout zoom.
  */
-const TERMINAL_KEYS: Record<string, string> = {
-	"atlas::Jump": macAccelerator("cmd-k"),
-	"git::Diff": macAccelerator("shift-cmd-d"),
-	"shell::ZoomIn": macAccelerator("cmd-="),
-	"shell::ZoomOut": macAccelerator("cmd--"),
-	"shell::ZoomReset": macAccelerator("cmd-0"),
-};
+const TERMINAL_KEYS = ["cmd-k", "shift-cmd-d", "cmd-=", "cmd--", "cmd-0"];
 
 /**
  * `{ commandId: accelerator|null }` for every menu command, from the effective keymap (Edit keys
- * are fixed). With `terminalFocused`, a key in `TERMINAL_KEYS` is released to the page.
+ * are fixed). A key the focus takes (the terminal's with `terminalFocused`, and `surface`: a browser tab's) is left
+ * to the page, and the item shows the command's next key, if it has one.
  */
 export function menuAccelerators(
 	effective: Map<string, string>,
 	terminalFocused = false,
 	mac = IS_MAC,
+	surface: readonly string[] = [],
 ): Record<string, string | null> {
-	const out: Record<string, string | null> = {
+	const taken = new Set([...(terminalFocused ? TERMINAL_KEYS : []), ...surface]);
+	return {
 		...Object.fromEntries(
 			MENU_COMMANDS.map((id) => [
 				id,
 				bindingsOf(id, effective)
+					.filter((k) => !taken.has(k))
 					.map((k) => accelerator(k, mac))
 					.find(Boolean) ?? null,
 			]),
 		),
 		...(mac ? EDIT_ACCELERATORS : Object.fromEntries(Object.keys(EDIT_ACCELERATORS).map((id) => [id, null]))),
 	};
-	if (terminalFocused) {
-		for (const [id, key] of Object.entries(TERMINAL_KEYS)) if (out[id] === key) out[id] = null;
-	}
-	return out;
 }

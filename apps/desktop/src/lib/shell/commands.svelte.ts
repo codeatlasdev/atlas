@@ -7,7 +7,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { IS_MAC } from "#lib/keys.ts";
-import { named, type Command } from "#lib/keymap.svelte.ts";
+import { named, setSurfaceKeys, type Command } from "#lib/keymap.svelte.ts";
+import { browserKey } from "#lib/stores/browser.svelte.ts";
 import { focusSearch } from "#lib/search/search.svelte.ts";
 import { closeActive } from "#lib/shell/closeTab.ts";
 import { activeEditor, saveActive } from "#lib/shell/editors.ts";
@@ -43,6 +44,8 @@ import { saveAllEditors } from "#lib/symbols.ts";
 import { m } from "#lib/i18n/m.ts";
 
 const hasWt = () => !!ws.selected;
+
+setSurfaceKeys(browserKey);
 
 /** F11: the window's own full screen (the page has no title bar on Windows, so this is the only way in or out). */
 async function toggleFullscreen() {
@@ -285,7 +288,7 @@ function tabCommands(): Command[] {
 		},
 		{
 			id: "git::Diff",
-			label: () => m.shell_commands_changes(),
+			label: () => m.shell_commands_open_diff(),
 			run: () => openDiff(ws.selected!.id),
 			when: hasWt,
 		},

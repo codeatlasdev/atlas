@@ -27,6 +27,26 @@ class BrowserPrefs {
 
 export const browserPrefs = new BrowserPrefs();
 
+/** The keys a focused browser tab takes from the app's commands, as every browser has them. */
+export const BROWSER_STROKES = ["cmd-l", "cmd-r"] as const;
+
+/** The open browser tabs, so a key can reach the focused one (registered by BrowserTab.svelte). */
+export const browserPanes = new Map<string, { focusAddress: () => void; reload: () => void }>();
+
+/** The action of `stroke` in the focused tab when that is a browser. */
+export function browserKey(stroke: string): (() => void) | undefined {
+	if (stroke !== "cmd-l" && stroke !== "cmd-r") return;
+	const w = ws.appMode === "ide" && ws.view === "worktree" ? ws.selected : undefined;
+	const tab = w && ws.focusedTab(w.id);
+	// Claimed by the tab's kind, not by the pane: the menu asks before the component has mounted.
+	if (tab?.kind !== "browser") return;
+	return () => {
+		const pane = browserPanes.get(tab.id);
+		if (stroke === "cmd-l") pane?.focusAddress();
+		else pane?.reload();
+	};
+}
+
 /** Open a URL for a worktree (service, port, link): embedded tab or system browser. */
 export async function openPreview(worktreeId: string, url: string, external = false) {
 	if (external || browserPrefs.openIn === "system" || !/^https?:/i.test(url)) {

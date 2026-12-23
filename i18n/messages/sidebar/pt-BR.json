@@ -203,6 +203,7 @@
   "sidebar_project_head_running": "Em execução",
   "sidebar_project_head_show_worktrees": "Mostrar worktrees de {name}",
   "sidebar_project_head_stopped": "Parado",
+  "sidebar_project_head_worktree_hint": "Uma worktree é uma segunda cópia dos arquivos do projeto, em uma branch própria.",
   "sidebar_project_head_worktrees": [
     {
       "declarations": [
@@ -315,12 +316,13 @@
   "sidebar_right_no_earlier_here": "Nenhuma sessão anterior aqui ainda.",
   "sidebar_right_no_earlier_worktree": "Nenhuma sessão anterior nesta worktree ainda.",
   "sidebar_right_no_match": "Nenhuma sessão corresponde a \"{query}\".",
-  "sidebar_right_no_ports_body": "Um servidor de desenvolvimento ou um serviço iniciado nesta worktree aparece aqui com a porta e um botão para abri-lo. Rode um deles em um terminal (por exemplo, bun run dev) ou inicie um serviço pelo painel do projeto.",
+  "sidebar_right_no_ports_body": "Um servidor de desenvolvimento ou um serviço iniciado nesta worktree aparece aqui com a porta e um botão para abri-lo. Rode um deles em um terminal (por exemplo, bun run dev) ou inicie um serviço pelo Painel do projeto.",
   "sidebar_right_no_ports_title": "Nenhuma porta escutando",
   "sidebar_right_open_external": "Abrir no navegador do sistema",
   "sidebar_right_open_port_external": "Abrir :{port} no navegador do sistema",
   "sidebar_right_pin": "Fixar barra lateral direita",
   "sidebar_right_ports": "Portas",
+  "sidebar_right_ports_failed": "Não foi possível ler as portas: {error}",
   "sidebar_right_resume": "Retomar",
   "sidebar_right_resume_in_native_chat": "Retomar no chat nativo",
   "sidebar_right_running_here": "Em execução aqui",
@@ -328,6 +330,7 @@
   "sidebar_right_scope_project": "Projeto",
   "sidebar_right_scope_workspace": "Worktree",
   "sidebar_right_search_sessions": "Pesquisar sessões",
+  "sidebar_right_sessions_failed": "Não foi possível ler as sessões: {error}",
   "sidebar_right_show_sessions_of": "Mostrar sessões de",
   "sidebar_right_state_done": "Concluído",
   "sidebar_row_menu_archive": "Arquivar",

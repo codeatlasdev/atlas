@@ -26,7 +26,9 @@
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import InboxBell from "#lib/shell/InboxBell.svelte";
+	import LayoutChip from "#lib/shell/LayoutChip.svelte";
 	import RightToggle from "#lib/shell/RightToggle.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
@@ -52,13 +54,13 @@
 	const DOCKS = [
 		{
 			side: "left",
-			label: () => m.shell_project_header_toggle_left_dock(),
+			label: () => m.shell_commands_toggle_left_dock(),
 			command: "workspace::ToggleLeftDock",
 			icon: PanelLeft,
 		},
 		{
 			side: "bottom",
-			label: () => m.shell_project_header_toggle_bottom_dock(),
+			label: () => m.shell_commands_toggle_bottom_dock(),
 			command: "workspace::ToggleBottomDock",
 			icon: PanelBottom,
 		},
@@ -96,6 +98,7 @@
 </script>
 
 <header data-tauri-drag-region class:inset={!docks.sidebar}>
+	<ShowSidebar />
 	<Crumbs />
 	{#if folder}
 		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}>
@@ -137,25 +140,31 @@
 			onClear={() => (agents.inbox = [])}
 			onSettings={() => updates.show("notifications")}
 		/>
-		<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
-			{#each DOCKS as d (d.side)}
-				<Tip label={d.label()} command={d.command}>
-					{#snippet child(props)}
-						<button
-							{...props}
-							class="dock-btn"
-							class:on={docks[d.side]}
-							aria-label={d.label()}
-							aria-pressed={docks[d.side]}
-							onclick={() => toggleDock(d.side)}
-						>
-							<d.icon size={15} />
-						</button>
-					{/snippet}
-				</Tip>
-			{/each}
-			<RightToggle />
-		</div>
+		{#if docks.zoomed}
+			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
+			<LayoutChip />
+		{:else}
+			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
+				{#each DOCKS as d (d.side)}
+					<Tip label={d.label()} command={d.command} hint={m.shell_project_header_dock_hint()}>
+						{#snippet child(props)}
+							<button
+								{...props}
+								class="dock-btn"
+								class:on={docks[d.side]}
+								aria-label={d.label()}
+								aria-pressed={docks[d.side]}
+								onclick={() => toggleDock(d.side)}
+							>
+								<d.icon size={15} />
+							</button>
+						{/snippet}
+					</Tip>
+				{/each}
+				<LayoutChip />
+				<RightToggle />
+			</div>
+		{/if}
 		{#if !folder}
 			<div class="ops" role="group" aria-label={m.shell_project_header_activity_and_actions()}>
 				<PanelOps project={p} />
@@ -210,6 +219,7 @@
 			<div class="split" class:has-menu={p.profiles.length > 0}>
 				<Button
 					size="sm"
+					title={m.shell_project_header_stack_hint()}
 					disabled={busy || !!p.error}
 					onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id))}
 				>

@@ -3,7 +3,7 @@
 	import { onMount, tick } from "svelte";
 	import { primaryKey } from "#lib/keys.ts";
 	import { listen } from "@tauri-apps/api/event";
-	import { Skeleton, toast } from "@codeatlasdev/ui";
+	import { Button, Skeleton, toast } from "@codeatlasdev/ui";
 	import PointerMenu from "#lib/components/PointerMenu.svelte";
 	import { fromMenu } from "#lib/components/rowEvent.ts";
 	import { ChevronRight, ChevronDown, Ellipsis, FilePlus, FolderPlus, LocateFixed } from "@lucide/svelte";
@@ -33,6 +33,7 @@
 		type TreeRow,
 	} from "#lib/stores/tree.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { fileTree } from "#lib/stores/fileTree.svelte.ts";
 
 	let { worktreeId }: { worktreeId: string } = $props();
 
@@ -41,8 +42,9 @@
 	let project = $derived(store.projects.find((p) => p.id === repoId) ?? null);
 	/** File open in the focused pane, highlighted in the tree. */
 	let activePath = $derived(ws.focusedTab(worktreeId)?.path);
-	let children = $state<Record<string, FsEntry[]>>({});
-	let expanded = $state<Record<string, boolean>>({ "": true });
+	let tree = $derived(fileTree(worktreeId, root));
+	let children = $derived(tree.children);
+	let expanded = $derived(tree.expanded);
 	let status = $state<Record<string, string>>({});
 	let watchIds: Record<string, string> = {};
 	/** The watch failure is the same for every folder (inotify limit): one toast per root, not one per folder. */
@@ -54,13 +56,14 @@
 		const r = await loadFolder(() => host.fsList(rel ? `${root}/${rel}` : root), {
 			// One shared toast for the outage (not one per folder), and the folder is retried on reconnect.
 			onHost: (m) => errors.captureHost(m),
-			onOther: (m) => toast.error(m),
+			onOther: (m) => (rel || children[""] ? toast.error(m) : (tree.error = m)),
 		});
 		if (!r.ok) {
 			if (r.retry) pending.add(rel);
 			return;
 		}
 		pending.delete(rel);
+		if (!rel) tree.error = "";
 		children[rel] = r.entries;
 		if (!watchIds[rel]) {
 			watchIds[rel] = uid();
@@ -73,7 +76,8 @@
 	}
 
 	onMount(() => {
-		void load("");
+		// The tree of the last visit is on screen meanwhile.
+		for (const rel of foldersToReload(expanded)) void load(rel);
 		// The same debounced, single-flight status Source Control reads (#307); a failure leaves the last one.
 		const stopStatus = gitStatus.watch(worktreeId, root, {
 			status: (s) => (status = statusMap(s.entries)),
@@ -102,7 +106,8 @@
 
 	function toggle(rel: string) {
 		expanded[rel] = !expanded[rel];
-		if (expanded[rel] && !children[rel]) void load(rel);
+		// Not watched in this visit: what is known shows at once and is read again.
+		if (expanded[rel] && !watchIds[rel]) void load(rel);
 	}
 
 	/** Row being edited in place: a new file inside `dir`, or a rename of `rel`. */
@@ -493,7 +498,12 @@
 		role="tree"
 		tabindex="-1"
 	>
-		{#if !children[""]}
+		{#if !children[""] && tree.error}
+			<div class="none" role="alert">
+				<p>{tree.error}</p>
+				<Button size="sm" variant="glass" onclick={() => load("")}>{m.common_action_retry()}</Button>
+			</div>
+		{:else if !children[""]}
 			<div class="skel" aria-busy="true">
 				{#each [70, 55, 80, 45, 65] as w, i (i)}<Skeleton variant="rounded" height={14} width="{w}%" />{/each}
 			</div>

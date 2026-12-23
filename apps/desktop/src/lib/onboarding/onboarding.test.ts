@@ -17,10 +17,10 @@ import { buildSheet } from "./shortcuts.ts";
 
 describe("tour sequencing", () => {
 	test("steps with a missing anchor are skipped, order kept", () => {
-		const present = new Set(["sidebar", "palette", "panel-kpis"]);
+		const present = new Set(["sidebar", "palette", "new-tab"]);
 		expect(visibleSteps(TOUR_STEPS, (a) => present.has(a)).map((s) => s.anchor)).toEqual([
 			"sidebar",
-			"panel-kpis",
+			"new-tab",
 			"palette",
 		]);
 		expect(visibleSteps(TOUR_STEPS, () => false)).toEqual([]);
@@ -35,10 +35,10 @@ describe("tour sequencing", () => {
 
 	test("reanchor keeps the current step when the list shrinks around it", () => {
 		const before = TOUR_STEPS.slice(0, 4);
-		const after = before.filter((s) => s.id !== "spaces");
-		expect(reanchor(after, "breadcrumb", 2)).toBe(1);
+		const after = before.filter((s) => s.id !== "left");
+		expect(reanchor(after, "new-tab", 2)).toBe(1);
 		// current step vanished: clamp to the closest valid index
-		expect(reanchor(after, "spaces", 9)).toBe(after.length - 1);
+		expect(reanchor(after, "left", 9)).toBe(after.length - 1);
 		expect(reanchor([], undefined, 0)).toBe(0);
 	});
 
@@ -156,7 +156,7 @@ describe("shortcut sheet", () => {
 
 	test("groups bound commands in a fixed order and drops unbound ones", () => {
 		const g = buildSheet(cmds, keysOf);
-		expect(g.map((x) => x.title)).toEqual(["Go anywhere", "Panels", "Tabs and panes", "Project", "More"]);
+		expect(g.map((x) => x.title)).toEqual(["Go anywhere", "Layout", "Tabs and panes", "Project", "More"]);
 		expect(g.flatMap((x) => x.rows.map((r) => r.id))).not.toContain("atlas::Unbound");
 	});
 

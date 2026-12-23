@@ -83,7 +83,8 @@ export function transitionsOf(root: Element, prop: string): string[] {
 		.filter(([, text]) =>
 			text.split(/,(?![^(]*\))/).some((t) => {
 				const [name, dur] = t.trim().split(/\s+/);
-				return (name === prop || name === "all") && parseFloat(dur) > 0;
+				// A token (`var(--dur-slow)`) is a real duration that happy-dom leaves unresolved.
+				return (name === prop || name === "all") && (dur?.startsWith("var(") || parseFloat(dur) > 0);
 			}),
 		)
 		.map(([label, text]) => `${label} {transition: ${text}}`);
@@ -207,4 +208,12 @@ export function loops(root: Element): Loop[] {
 		}
 	}
 	return out;
+}
+
+/** The delay of `prop` in the winning `transition` of `el` itself; undefined when it changes at once. */
+export function delayOf(el: Element, prop: string): string | undefined {
+	const label = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`;
+	const text = winners(el, ["transition"]).find(([l]) => l === label)?.[1] ?? "";
+	const parts = text.split(/,(?![^(]*\))/).map((t) => t.trim().split(/\s+(?![^(]*\))/));
+	return parts.find(([name]) => name === prop)?.[3];
 }

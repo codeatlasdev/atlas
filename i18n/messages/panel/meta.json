@@ -74,8 +74,6 @@
 	"panel_summary_starting": "Health summary of a project. {count} services are starting.",
 	"panel_summary_stopped": "Health summary of a project whose stack is stopped. i18n-distinct: a capitalized health summary, not a state word.",
 	"panel_summary_up_of": "Health summary of a project when some services are not up.",
-	"panel_tab_config": "Label of the Config tab the panel opens.",
-	"panel_tab_logs": "Label of the Logs tab the panel and the Activity drawer open, and of the logs button of a service card.",
 	"panel_the_atlas_yaml_in_this": "description prop (help line) of a <EmptyState> component, in Panel (apps/desktop/src/lib/panel/Panel.svelte). Extracted by i18n:extract: refine this description on review.",
 	"panel_uptime_starting": "Uptime fact of the panel header until the first service is up. i18n-distinct: a header fact with an ellipsis, not a state word.",
 	"panel_uptime_up": "Uptime fact of the panel header. {time} is a compact duration (\"3m 04s\")."

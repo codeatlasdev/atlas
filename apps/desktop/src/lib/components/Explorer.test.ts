@@ -124,3 +124,43 @@ test("an expanded folder's children follow it, indented, and fold away again", a
 	for (let i = 0; i < 4; i++) await tick();
 	expect(names(t)).toEqual(["src", "z.md"]);
 });
+
+// Found in the audit of 2026-12-23: a look at Search or Changes and back folded the whole tree and drew a skeleton.
+test("the open folders and their files are there at once when the panel comes back", async () => {
+	const t = await open({ "": [dir("src"), file("a.ts")], src: [file("in.ts")] });
+	rows(t)[0].click();
+	for (let i = 0; i < 6; i++) await tick();
+	expect(names(t)).toEqual(["src", "src/in.ts", "a.ts"]);
+	done();
+	const back = document.createElement("div");
+	document.body.append(back);
+	const app = flushSync(() => mount(Explorer, { target: back, props: { worktreeId: "w" } }));
+	done = () => (unmount(app), back.remove());
+	flushSync();
+	expect(back.querySelector(".skel")).toBeNull();
+	expect(names(back)).toEqual(["src", "src/in.ts", "a.ts"]);
+});
+
+test("a root that cannot be listed says why and can be tried again", async () => {
+	const list = host.fsList;
+	host.fsList = async () => {
+		throw new Error("Permission denied (os error 13)");
+	};
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(Explorer, { target, props: { worktreeId: "denied" } }));
+	done = () => (unmount(app), target.remove());
+	try {
+		for (let i = 0; i < 8; i++) await tick();
+		flushSync();
+		expect(target.querySelector(".skel")).toBeNull();
+		expect(target.querySelector("[role=alert]").textContent).toContain("Permission denied");
+	} finally {
+		host.fsList = list;
+	}
+	folders = { "": [file("ok.ts")] };
+	target.querySelector("[role=alert] button").click();
+	for (let i = 0; i < 8; i++) await tick();
+	await new Promise((r) => setTimeout(r, 20));
+	expect(names(target)).toEqual(["ok.ts"]);
+});

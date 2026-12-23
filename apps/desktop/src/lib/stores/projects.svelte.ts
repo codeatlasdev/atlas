@@ -130,8 +130,9 @@ const ALERT_EVERY_MS = 60_000;
 /** Window focus re-checks projects on disk at most this often. */
 const FOCUS_EVERY_MS = 5_000;
 const MAX_EVENTS = 200;
-/** How long the first list waits for the registry to catch up with git (an SSH host may be slow). */
-const FIRST_TIDY_MS = 1_500;
+/** How long the first list waits for the registry to catch up with git (an SSH host may be slow). Well under the 1 s
+ * after which Rust shows the window anyway (`boot.rs` SHOW_DEADLINE), page load included. */
+const FIRST_TIDY_MS = 300;
 let seq = 0;
 
 function emptyLive(): Live {

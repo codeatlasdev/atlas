@@ -75,7 +75,7 @@ Modelled on Ghostty's macOS defaults (`ghostty +list-keybinds --default`) and th
 | ⌘G / ⌘⇧G | next / previous match of the open find bar (opens it when closed) | `navigate_search` |
 | ⌘⇧Y | select (and copy) the last command's output, again = the one before | none (Atlas) |
 
-⌘K and ⌘⇧D follow Ghostty only while a terminal has the keyboard focus: ⌘K is the Jump palette everywhere else (also reachable from ⌘⇧P and the Go menu) and ⌘⇧D is Changes. Both the native menu and the window's key handler (`terminalKeeps`) hand the key to the terminal while one is focused; before 1.5.0 the key handler still sent ⌘K to the Jump palette.
+⌘K and ⌘⇧D follow Ghostty only while a terminal has the keyboard focus: ⌘K is the Jump palette everywhere else and ⌘⇧D opens the Diff tab. In a terminal, ⇧⌘K jumps. Both the native menu and the window's key handler (`terminalKeeps`) hand the key to the terminal while one is focused; before 1.5.0 the key handler still sent ⌘K to the Jump palette.
 
 **Settings** (`settings.json`, Settings → Terminal): `terminal.copy_on_select` (default true, Ghostty `copy-on-select`), `terminal.click_to_move` (true, `cursor-click-to-move`), `terminal.option_as_alt` (`both` | `left` | `right` | `none`, default `both`, `macos-option-as-alt`). With ⌥ as Alt, ⌥B sends `ESC b`; with `none` it types the macOS character (∫). ⌥ with arrows, ⌫ and Delete is always Alt: those keys have no macOS character.
 

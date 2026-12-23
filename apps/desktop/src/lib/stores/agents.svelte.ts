@@ -323,8 +323,9 @@ class Agents {
 	 */
 	async send(tabId: string, text: string) {
 		const t = ws.tab(tabId);
-		if (!t?.pty) return;
+		if (!t?.pty) return false;
 		await invoke("agent_send", { pty: t.pty, text });
+		return true;
 	}
 
 	/** Agent tabs of a worktree, most recently active first. */

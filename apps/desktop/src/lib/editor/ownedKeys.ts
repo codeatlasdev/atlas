@@ -16,6 +16,7 @@ export const EDITOR_OWNED: Readonly<Record<string, string>> = {
 	"cmd-/": "Toggle line comment (shell: Help)",
 	"cmd-l": "Select line (shell: Logs)",
 	"shift-cmd-\\": "Jump to matching bracket (shell: Split down)",
+	"shift-cmd-k": "Delete line (shell: Jump)",
 };
 
 /** Is `e` a chord the focused editor owns? `target` is where the key goes (the focused element). */

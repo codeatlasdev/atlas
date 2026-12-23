@@ -14,5 +14,6 @@
 	"workbench_browser_open_in_system_browser": "Abrir no navegador do sistema",
 	"workbench_browser_pick_hint": "Clique em um elemento da página. {key} cancela.",
 	"workbench_browser_reload": "Recarregar",
+	"workbench_browser_sent_to_agent": "Enviado ao agente",
 	"workbench_browser_with_screenshot": "+ captura de tela"
 }

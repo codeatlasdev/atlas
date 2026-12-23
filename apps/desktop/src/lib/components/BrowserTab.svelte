@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { kbd, primaryKey } from "#lib/keys.ts";
+	import { kbd } from "#lib/keys.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
 	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick, WifiOff } from "@lucide/svelte";
 	import { api, errText } from "#lib/api.ts";
-	import { toUrl, rememberUrl } from "#lib/stores/browser.svelte.ts";
+	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
 	import { browserSurface } from "#lib/browserSync.ts";
 	import { failureHint, idle, step, type LoadEvent } from "#lib/browserLoad.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
@@ -89,7 +89,9 @@
 				}
 			},
 		);
+		browserPanes.set(tab.id, { focusAddress, reload: () => void nav("reload") });
 		return () => {
+			browserPanes.delete(tab.id);
 			unwatch();
 			void off.then((u) => u());
 			// Parked, not closed: the tab may only be re-parented (split/move). closeTab closes it.
@@ -105,6 +107,12 @@
 		if (pane.isOpen())
 			await invoke("browser_navigate", { tab: tab.id, url }).catch((e) => toast.error(errText(e)));
 		else sync();
+	}
+
+	/** ⌘L: the page is a native view that holds the keyboard, so the app takes it back before it focuses the field. */
+	function focusAddress() {
+		void invoke("browser_blur").catch(() => {});
+		document.getElementById(`addr-${tab.id}`)?.focus();
 	}
 
 	const nav = (action: "back" | "forward" | "reload") => {
@@ -144,19 +152,17 @@
 	async function send(tabId: string | null) {
 		if (!grabbed) return;
 		const text = grabPrompt(grabbed.grab, grabbed.shot);
-		if (tabId) await agents.send(tabId, text);
-		else await agents.launch(tab.worktreeId, agents.defaultAgent, { prompt: text });
+		// The pick is dropped only once an agent has it: a failed send or launch leaves it here to try again.
+		if (tabId) {
+			const sent = await agents.send(tabId, text).catch((e) => void toast.error(errText(e)));
+			if (!sent) return;
+		} else if (!(await agents.launch(tab.worktreeId, agents.defaultAgent, { prompt: text }))) return;
 		grabbed = null;
-		toast.success(m.capture_quick_page_send_to_agent());
+		toast.success(m.workbench_browser_sent_to_agent());
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (!visible) return;
-		if (primaryKey(e) && e.key === "l") {
-			e.preventDefault();
-			document.getElementById(`addr-${tab.id}`)?.focus();
-		}
-		if (e.key === "Escape" && picking) void pick();
+		if (visible && e.key === "Escape" && picking) void pick();
 	}
 </script>
 

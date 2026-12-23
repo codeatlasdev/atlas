@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prefsMock } from "../../../test/prefsMock.ts";
+import { stubLayout } from "../../../test/viewport.ts";
 
 // Incident (space switch froze the page): a space switch changes `focused`, and TabGroupView feeds DiffView through
 // `<Lazy props={{ worktreeId, focused }}>`, an object literal rebuilt on every change. The view reloaded each time with
@@ -29,6 +30,9 @@ let logCalls: string[];
 let runCalls: string[][];
 /** When set, `git_diff` rejects with it: hostd's `git <args>: <stderr>`. */
 let diffError: string | null;
+let diffFiles: unknown[] = [];
+/** While set, `git apply` does not finish. */
+let heldApply: Promise<void> | null = null;
 // A complete stand-in instead of the real module: workspace.test.ts replaces `#lib/api.ts` with `{ errText }` for the whole
 // process, so whether `import("#lib/api.ts")` yields the real one depends on file order. These are the three names the
 // view and the stores it pulls in import; `api` is only called from `init()`s this test never runs.
@@ -39,11 +43,12 @@ await mockModule("#lib/api.ts", () => ({
 		diff: async (id: string, mode: string, base?: string) => {
 			diffCalls.push([id, mode, base ?? ""]);
 			if (diffError) throw diffError;
-			return { base: "main", files: [] };
+			return { base: "main", files: diffFiles };
 		},
 		run: async (id: string, args: string[]) => {
 			runCalls.push(args);
 			if (args[0] === "log") logCalls.push(id);
+			if (args[0] === "apply") await heldApply;
 			return { code: 0, stdout: "", stderr: "" };
 		},
 	},
@@ -66,7 +71,16 @@ const { default: Harness } = await import("../../../test/DiffViewHarness.svelte"
 await import("#lib/components/DiffView.svelte");
 
 let done: (() => void) | undefined;
-beforeEach(() => ((diffCalls = []), (logCalls = []), (runCalls = []), (diffError = null)));
+beforeEach(
+	() => (
+		(diffCalls = []),
+		(logCalls = []),
+		(runCalls = []),
+		(diffError = null),
+		(diffFiles = []),
+		(heldApply = null)
+	),
+);
 afterEach(() => {
 	done?.();
 	done = undefined;
@@ -154,4 +168,69 @@ test("outside a git repository the view says so, offers Initialize repository an
 	expect(runCalls.filter((a) => a[0] === "init")).toEqual([["init"]]);
 	expect(diffCalls).toHaveLength(2); // reloaded: the folder is a repository now
 	expect(body()).not.toContain("not a git repository");
+});
+
+const oneFile = () => [
+	{
+		path: "a.ts",
+		status: "modified",
+		staged: false,
+		binary: false,
+		hunks: [
+			{
+				header: "@@ -1 +1 @@",
+				old_start: 1,
+				old_lines: 1,
+				new_start: 1,
+				new_lines: 1,
+				lines: [
+					{ kind: "del", text: "one", old_line: 1 },
+					{ kind: "add", text: "two", new_line: 1 },
+				],
+			},
+		],
+	},
+];
+const page = () => document.body.textContent!.replace(/\s+/g, " ");
+
+test("a diff that cannot be loaded says why, not 'No changes'", async () => {
+	diffError = "git diff: fatal: unable to read index";
+	await setup("w1");
+	expect(page()).toContain("unable to read index");
+	expect(page()).not.toContain("No changes");
+});
+
+test("a failed refresh keeps the diff; a failed switch of Compare does not show the old one under the new mode", async () => {
+	diffFiles = oneFile();
+	const set = await setup("w1");
+	diffError = "git diff: fatal: unable to read index";
+	(document.querySelector('button[title="Refresh"]') as HTMLButtonElement).click();
+	await settle();
+	expect(page()).toContain("unable to read index");
+	expect(page()).toContain("a.ts");
+	set.mode("working");
+	await settle();
+	expect(page()).toContain("unable to read index");
+	expect(page()).not.toContain("a.ts");
+});
+
+test("two clicks on a hunk's + apply the patch once", async () => {
+	const restore = stubLayout(600, 22);
+	try {
+		diffFiles = oneFile();
+		await setup("w1");
+		const held = Promise.withResolvers<void>();
+		heldApply = held.promise;
+		const plus = () => document.querySelector('button[title="Stage hunk"]') as HTMLButtonElement;
+		plus().click();
+		flushSync();
+		expect(plus().disabled).toBe(true);
+		plus().click();
+		held.resolve();
+		await settle();
+		expect(runCalls.filter((a) => a[0] === "apply")).toHaveLength(1);
+		expect(plus().disabled).toBe(false);
+	} finally {
+		restore();
+	}
 });

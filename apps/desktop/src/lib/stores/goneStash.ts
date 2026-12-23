@@ -14,6 +14,7 @@ const PER_WORKTREE = [
 	"recentTabs",
 	"closed",
 	"diffComments",
+	"commitDrafts",
 	"urlHistory",
 ] as const;
 
@@ -21,7 +22,12 @@ const PER_WORKTREE = [
 export function stash(doc: Doc, id: string, now = Date.now()) {
 	const worktree = doc.worktrees.find((w) => w.id === id);
 	const tabs = doc.tabs.filter((t) => t.worktreeId === id);
-	const worth = tabs.length || doc.closed[id]?.length || doc.diffComments[id]?.length || worktree?.comment;
+	const worth =
+		tabs.length ||
+		doc.closed[id]?.length ||
+		doc.diffComments[id]?.length ||
+		doc.commitDrafts[id] ||
+		worktree?.comment;
 	if (!worktree || !worth) return;
 	const kept: GoneWorktree = {
 		at: now,

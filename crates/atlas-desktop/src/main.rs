@@ -333,6 +333,7 @@ macro_rules! handlers {
             browser::browser_eval,
             browser::browser_pick,
             browser::browser_focus,
+            browser::browser_blur,
             natives::natives_hit,
             natives::natives_ground,
             browser::browser_pick_cancel,

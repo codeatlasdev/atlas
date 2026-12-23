@@ -129,7 +129,12 @@
 			aria-label={m.capture_hud_page_recording_starts_in_digit({ digit: v.digit })}
 		>
 			<span class="digit" aria-hidden="true">{v.digit}</span>
-			<button class="x" aria-label={m.capture_hud_page_cancel_recording()} onclick={() => act("cancel")}>
+			<button
+				class="x"
+				aria-label={m.capture_hud_page_cancel_recording()}
+				title={m.capture_hud_page_cancel_recording()}
+				onclick={() => act("cancel")}
+			>
 				<X size={14} aria-hidden="true" />
 			</button>
 		</div>
@@ -244,6 +249,7 @@
 					<button
 						class="b stop"
 						aria-label={m.capture_hud_page_stop_recording()}
+						title={m.capture_hud_page_stop_recording()}
 						disabled={v.disabled}
 						onclick={() => act("stop")}
 					>
@@ -254,6 +260,7 @@
 					<button
 						class="b"
 						aria-label={m.capture_hud_page_cancel_recording()}
+						title={m.capture_hud_page_cancel_recording()}
 						disabled={v.disabled}
 						onclick={() => act("cancel")}
 					>

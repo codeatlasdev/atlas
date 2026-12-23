@@ -1,6 +1,6 @@
 {
 	"workbench_editor_breadcrumbs": "Breadcrumbs",
-	"workbench_editor_changes_vs_head": "Changes vs HEAD",
+	"workbench_editor_changes_vs_head": "Diff against HEAD",
 	"workbench_editor_cm_close": "close",
 	"workbench_editor_cm_completions": "Completions",
 	"workbench_editor_cm_control_character": "Control character",

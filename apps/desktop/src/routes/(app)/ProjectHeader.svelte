@@ -54,13 +54,13 @@
 	const DOCKS = [
 		{
 			side: "left",
-			label: () => m.shell_project_header_toggle_left_dock(),
+			label: () => m.shell_commands_toggle_left_dock(),
 			command: "workspace::ToggleLeftDock",
 			icon: PanelLeft,
 		},
 		{
 			side: "bottom",
-			label: () => m.shell_project_header_toggle_bottom_dock(),
+			label: () => m.shell_commands_toggle_bottom_dock(),
 			command: "workspace::ToggleBottomDock",
 			icon: PanelBottom,
 		},
@@ -146,7 +146,7 @@
 		{:else}
 			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
 				{#each DOCKS as d (d.side)}
-					<Tip label={d.label()} command={d.command}>
+					<Tip label={d.label()} command={d.command} hint={m.shell_project_header_dock_hint()}>
 						{#snippet child(props)}
 							<button
 								{...props}
@@ -219,6 +219,7 @@
 			<div class="split" class:has-menu={p.profiles.length > 0}>
 				<Button
 					size="sm"
+					title={m.shell_project_header_stack_hint()}
 					disabled={busy || !!p.error}
 					onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id))}
 				>

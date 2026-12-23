@@ -9,7 +9,7 @@
 	import { Button, SegmentedControl, Select, TextArea, TextField, toast } from "@codeatlasdev/ui";
 	import { Trash2, Plus } from "@lucide/svelte";
 	import { onMount } from "svelte";
-	import { kbd } from "#lib/keys.ts";
+	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { quick } from "#lib/stores/quick.svelte.ts";
@@ -164,7 +164,9 @@
 
 <Group
 	title={m.settings_agents_agent_custom_agents()}
-	description={m.settings_agents_agent_custom_description({ key: kbd("cmd-shift-a") })}
+	description={m.settings_agents_agent_custom_description({
+		key: shortcutFor("atlas::NewAgentSession") ?? m.shell_commands_new_agent_session(),
+	})}
 >
 	{#each custom as c (c.id)}
 		<Row label={c.label} description={[c.command, ...c.args].join(" ")}>

@@ -72,7 +72,8 @@
 	#atlas-corner {
 		position: fixed;
 		right: calc(var(--corner-margin) - var(--corner-bleed));
-		bottom: calc(var(--corner-margin) - var(--corner-bleed));
+		/* `--corner-lift`: a control under the column (`cornerClear.ts`) it has to stay above. */
+		bottom: calc(max(var(--corner-margin), var(--corner-lift, 0px)) - var(--corner-bleed));
 		z-index: 1500;
 		box-sizing: border-box;
 		display: flex;
@@ -84,7 +85,10 @@
 			calc(var(--corner-width) + 2 * var(--corner-bleed)),
 			calc(100vw - 2 * (var(--corner-margin) - var(--corner-bleed)))
 		);
-		max-height: calc(100vh - 2 * (var(--corner-margin) - var(--corner-bleed)));
+		max-height: calc(
+			100vh - 2 * (var(--corner-margin) - var(--corner-bleed)) -
+				max(0px, var(--corner-lift, 0px) - var(--corner-margin))
+		);
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		scrollbar-width: none;
@@ -107,7 +111,10 @@
 		#atlas-corner {
 			left: calc(var(--corner-margin-narrow) - var(--corner-bleed));
 			right: calc(var(--corner-margin-narrow) - var(--corner-bleed));
-			bottom: calc(max(var(--corner-margin-narrow), env(safe-area-inset-bottom)) - var(--corner-bleed));
+			bottom: calc(
+				max(var(--corner-margin-narrow), var(--corner-lift, 0px), env(safe-area-inset-bottom)) -
+					var(--corner-bleed)
+			);
 			width: auto;
 			max-height: calc(100vh - 2 * (var(--corner-margin-narrow) - var(--corner-bleed)));
 		}

@@ -6,7 +6,18 @@
  */
 import { api } from "#lib/api.ts";
 import { modalOpen } from "#lib/modalOpen.ts";
-import { IS_MAC, bindingsOf, defaultKeymap, label, merge, rebind, strokesOf, unbind } from "#lib/keys.ts";
+import {
+	IS_MAC,
+	bindingsOf,
+	defaultKeymap,
+	label,
+	merge,
+	normalize,
+	rebind,
+	strokesOf,
+	unbind,
+} from "#lib/keys.ts";
+import { termTakesKey } from "#lib/stores/termFocus.svelte.ts";
 
 export interface Command {
 	id: string;
@@ -113,6 +124,29 @@ export function shortcutFor(id: string, mac = IS_MAC): string | undefined {
 	for (const [k, v] of merge(defaultKeymap(mac), keymap.user)) if (v === id) return label(k, mac);
 }
 
+/** A stroke the focused surface takes ahead of the app's command for it (⌘L and ⌘R in a browser tab). */
+type SurfaceKeys = (stroke: string) => (() => void) | undefined;
+let surfaceKeys: SurfaceKeys = () => undefined;
+export const setSurfaceKeys = (keys: SurfaceKeys) => void (surfaceKeys = keys);
+
+/** The surface's action for `stroke`, unless the user bound a command of their own to it. */
+function surfaceAction(stroke: string) {
+	if (Object.entries(keymap.user).some(([k, v]) => v && normalize(k) === stroke)) return undefined;
+	return surfaceKeys(stroke);
+}
+
+/** Does the focused surface take `stroke` now? */
+export const surfaceClaims = (stroke: string) => !!surfaceAction(stroke);
+
+/**
+ * The key that runs `id` from where the focus is now, or nothing when none does: a binding the focused terminal or
+ * browser tab keeps is skipped (⌘K clears a terminal, so Jump shows ⇧⌘K there). Settings lists every binding instead.
+ */
+export function liveShortcut(id: string, mac = IS_MAC): string | undefined {
+	for (const k of bindingsOf(id, merge(defaultKeymap(mac), keymap.user)))
+		if (!surfaceAction(k) && !termTakesKey(k, mac)) return label(k, mac);
+}
+
 /**
  * Run the command bound to `stroke` (canonical spelling); several strokes are tried in order, the first command
  * that runs wins (off macOS a Ctrl chord can mean a ⌘ binding or a ⌃ one, see keys.ts `strokesOf`). `true` =
@@ -125,6 +159,11 @@ export function dispatchStroke(strokes: string | null | readonly string[]): bool
 	if (!strokes || modalOpen()) return false;
 	const effective = merge(defaultKeymap(), keymap.user);
 	for (const s of typeof strokes === "string" ? [strokes] : strokes) {
+		const own = surfaceAction(s);
+		if (own) {
+			own();
+			return true;
+		}
 		const id = effective.get(s);
 		const c = id ? commands.get(id) : undefined;
 		if (!c || !(c.when?.() ?? true)) continue;

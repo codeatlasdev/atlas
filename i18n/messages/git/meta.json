@@ -105,7 +105,6 @@
 	"git_source_control_force_push_with_lease": "Text in the <DropdownMenuItem> component, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_git_puts_a_name_and": "Text in a <span> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_instruction_for_the_commit_message": "Accessible name (aria-label, read by screen readers) of a <input> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
-	"git_source_control_open_changes": "Text in the <DropdownMenuItem> component, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_operation_in_progress": "Text in a <b> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). {operation} is st.operation. Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_pr": "Button label in the <Button> component, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_pull_rebase": "Text in the <DropdownMenuItem> component, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",

@@ -14,5 +14,8 @@
 	"workbench_browser_open_in_system_browser": "Tooltip of the browser tab button that opens the page in the system browser",
 	"workbench_browser_pick_hint": "Banner while picking an element; key is Esc",
 	"workbench_browser_reload": "Tooltip of the browser tab reload button",
+	"workbench_browser_sent_to_agent": {
+		"description": "Toast after the picked page element reached an agent."
+	},
 	"workbench_browser_with_screenshot": "Browser tab: the picked element goes to the agent together with a screenshot"
 }

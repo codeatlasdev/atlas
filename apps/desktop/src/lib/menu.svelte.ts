@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { EDIT_COMMANDS, runEdit, targetOf, type EditEnv } from "#lib/edit.ts";
-import { allCommands, dispatchStroke, keymap, runCommand } from "#lib/keymap.svelte.ts";
+import { allCommands, dispatchStroke, keymap, runCommand, surfaceClaims } from "#lib/keymap.svelte.ts";
+import { BROWSER_STROKES } from "#lib/stores/browser.svelte.ts";
 import { ops } from "#lib/symbols.ts";
 import { defaultKeymap, merge } from "#lib/keys.ts";
 import { forwardedStrokes, strokesOfBrowserKey, type BrowserKey } from "#lib/browserKeys.ts";
@@ -40,7 +41,13 @@ export async function startMenu(): Promise<() => void> {
 	const stop = $effect.root(() => {
 		$effect(() => {
 			const enabled = new Set(allCommands().map((c) => c.id));
-			const accels = menuAccelerators(merge(defaultKeymap(), keymap.user), termFocus.on);
+			const effective = merge(defaultKeymap(), keymap.user);
+			const accels = menuAccelerators(
+				effective,
+				termFocus.on,
+				undefined,
+				BROWSER_STROKES.filter(surfaceClaims),
+			);
 			const items = [...MENU_COMMANDS, ...Object.keys(EDIT_ACCELERATORS)].map((id) => ({
 				id,
 				accelerator: accels[id],
@@ -49,7 +56,8 @@ export async function startMenu(): Promise<() => void> {
 			}));
 			void invoke("menu_sync", { list: items }).catch(() => {});
 			void invoke("browser_set_keys", {
-				strokes: forwardedStrokes(merge(defaultKeymap(), keymap.user)),
+				// A browser tab's own keys are taken from its page even when no command is bound to them.
+				strokes: forwardedStrokes(new Map([...effective, ...BROWSER_STROKES.map((s) => [s, ""] as const)])),
 			}).catch(() => {});
 		});
 	});

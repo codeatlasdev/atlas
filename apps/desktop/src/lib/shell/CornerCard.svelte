@@ -39,6 +39,13 @@
 		else onresume?.();
 	}
 
+	// A card folded away under the pointer gets no `mouseleave`: its time must not stay held.
+	$effect(() => {
+		if (slot >= 0 || !(hovered || focused)) return;
+		hovered = focused = false;
+		untrack(() => onresume?.());
+	});
+
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== "Escape" || !ondismiss) return;
 		e.stopPropagation();

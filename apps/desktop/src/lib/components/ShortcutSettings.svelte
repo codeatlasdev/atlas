@@ -15,6 +15,7 @@
 		saveKeymap,
 	} from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { surfaceSheet, surfaceUse } from "#lib/onboarding/surfaceKeys.ts";
 
 	let query = $state("");
 	/** Command id waiting for its new keystroke. */
@@ -52,6 +53,8 @@
 			return;
 		}
 		recording = null;
+		const taken = surfaceUse(stroke);
+		if (taken) toast.info(m.settings_general_shortcut_also_used({ key: label(stroke), ...taken }));
 		bindKey(id, stroke)
 			.then((r) => {
 				if (r?.displaced) {
@@ -123,6 +126,7 @@
 							<button
 								class="x"
 								aria-label={m.settings_general_shortcut_remove_this_shortcut()}
+								title={m.settings_general_shortcut_remove_this_shortcut()}
 								onclick={() => undoable(() => unbindKey(c.id))}
 							>
 								<X size={12} />
@@ -135,6 +139,20 @@
 			<p class="empty">{m.settings_general_shortcut_no_match({ query: query.trim() })}</p>
 		{/each}
 	</div>
+	<!-- Keys of the focused terminal, editor and browser tab: listed, not remappable. -->
+	{#each surfaceSheet(query) as g (g.title)}
+		<h4>{g.title}</h4>
+		<div class="list" data-testid="surface-keys">
+			{#each g.rows as r (r.id)}
+				<div class="row">
+					<div class="what"><span class="name">{r.label}</span></div>
+					<div class="keys">
+						{#each r.keys as k (k)}<Kbd>{k}</Kbd>{/each}
+					</div>
+				</div>
+			{/each}
+		</div>
+	{/each}
 	<p class="hint">{m.settings_general_shortcut_if_you_pick_a_shortcut()}</p>
 </div>
 
@@ -182,6 +200,14 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	h4 {
+		margin: 6px 0 0;
+		font-size: 11px;
+		font-weight: 650;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--ca-text-secondary);
 	}
 	mark {
 		background: none;

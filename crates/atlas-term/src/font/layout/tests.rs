@@ -492,3 +492,26 @@ fn reported_line_renders_four_color_glyphs() {
     // The heart overflows to ~2 cells (blank column after it).
     assert!(t.color[2].size[0] > cw, "{:?}", t.color[2]);
 }
+
+// #1439 walk: Claude Code's prompt read "fi rst" and "fi les". The default list is "SF Mono, Menlo, …", and Menlo
+// joins "fi" into a glyph one cell wide, which left the second cell blank.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_ligature_narrower_than_its_letters_is_not_drawn() {
+    let spec = crate::font::FontSpec {
+        families: vec!["Menlo".into()],
+        thicken: false,
+    };
+    let (font, res) = Font::with_spec(13.0, 2.0, &spec);
+    assert_eq!(res.family, "Menlo");
+    let mut t = TextLayout::new(font);
+    for s in ["files.", "first,", "(flow)"] {
+        t.set_ligatures(true);
+        t.layout(&frame(text(s)));
+        assert_eq!(t.mono.len(), s.len(), "{s}: one glyph per cell");
+        let on = t.mono.clone();
+        t.set_ligatures(false);
+        t.layout(&frame(text(s)));
+        assert_eq!(on, t.mono, "{s}");
+    }
+}

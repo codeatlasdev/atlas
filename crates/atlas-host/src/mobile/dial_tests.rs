@@ -67,6 +67,34 @@ fn what_is_not_a_pairing_link_says_so_and_a_code_needs_six_digits() {
     }
 }
 
+// Regression: #1452. A port mapper on the router gave a loopback-only gateway a public address, which then
+// replaced the loopback ones in the link: a dial from the same machine got no answer.
+#[tokio::test]
+async fn a_loopback_gateway_publishes_only_loopback_whatever_else_the_endpoint_learns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let owner = daemon(tmp.path()).await;
+    pair_start(&owner).await;
+    let hub = crate::crew::tests::fixture::hub_of(tmp.path()).await;
+    let ep = hub.mobile.endpoint().unwrap();
+    let outside: std::net::SocketAddr = "203.0.113.7:4433".parse().unwrap();
+    ep.add_external_addr(outside).await;
+    tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while !ep.addr().ip_addrs().any(|a| *a == outside) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the endpoint takes the address");
+
+    let addrs: Vec<std::net::SocketAddr> =
+        serde_json::from_value(hub.mobile.reach()["addrs"].clone()).unwrap();
+    assert!(
+        !addrs.is_empty() && addrs.iter().all(|a| a.ip().is_loopback()),
+        "published {addrs:?}"
+    );
+    owner.call("shutdown", json!({})).await.ok();
+}
+
 fn link_of(start: &Value) -> PairLink {
     PairLink::parse(&super::pair_url(start).unwrap()).unwrap()
 }

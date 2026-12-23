@@ -33,6 +33,7 @@
 	"crew_run_attention_empty_hint": "Held calls, questions, cards and failures from every crewmate show up here.",
 	"crew_run_attention_error": "Could not read what needs you.",
 	"crew_run_attention_failed": "Its task failed",
+	"crew_run_attention_needs": "A tool keeps being refused",
 	"crew_run_attention_open": "Open {name}'s task",
 	"crew_run_attention_question": "Asked you a question",
 	"crew_run_attention_read_first": "Read the call in the chat before allowing it.",

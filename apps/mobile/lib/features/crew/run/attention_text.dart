@@ -12,6 +12,7 @@ String attentionTitle(AppLocalizations l, AttentionEntry e) => switch (e.kind) {
   AttentionKind.question => l.mobile_crew_run_attention_question,
   AttentionKind.failed => l.mobile_crew_run_attention_failed,
   AttentionKind.budget => l.mobile_crew_run_attention_budget,
+  AttentionKind.needs => l.mobile_crew_run_attention_needs,
   AttentionKind.card => switch (e.actionKind) {
     'connect_github' => l.mobile_crew_run_attention_card_connect_github,
     'provide_secret' => l.mobile_crew_run_attention_card_provide_secret,

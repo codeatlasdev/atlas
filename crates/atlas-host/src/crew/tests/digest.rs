@@ -124,6 +124,7 @@ impl Rig {
                 body: Body::Outcome {
                     result: None,
                     error: Some(marker.clone()),
+                    ended: None,
                     read_only: None,
                 },
             },

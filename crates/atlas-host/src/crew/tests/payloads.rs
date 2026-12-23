@@ -431,3 +431,56 @@ fn suspended_approval_fixtures_are_real_payloads() {
     }
     super::contract::check("crew_approval_suspended_codex.json", &live);
 }
+
+// #1221 #1229 #1233: a failed automation run with its cause and position, what happened to the messages about it, and a
+// running task that needs a sign-in. Both apps read these fields; an older client ignores them.
+// Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_delivery_fixture_is_a_real_payload
+#[test]
+fn crewmate_task_delivery_fixture_is_a_real_payload() {
+    use crate::crew::delivery::{Delivery, DeliveryState};
+    use crate::crew::ended::{Cause, Ended};
+    use crate::crew::refusals::{Need, NeedKind};
+
+    let line = |channel: &str, state, reason: Option<&str>| {
+        let mut d = Delivery::new("owner", channel, state, reason);
+        d.at = 1700000500;
+        d
+    };
+    let mut failed = Task::new("trigger", "nightly changelog");
+    failed.id = "task-ended-1".to_string();
+    failed.ts = 1700000000;
+    failed.state = TaskState::Failed;
+    failed.trigger_id = Some("iv".into());
+    failed.finished_at = Some(1700000400);
+    failed.error =
+        Some("Stopped: the task ran for its limit of 30 minutes (wall_minutes_per_task).".into());
+    failed.error_code = Some("crew.budget.wall_time".into());
+    let mut ended = Ended::new(Cause::WallTime, Some("30".into()));
+    ended.stopped_at = Some("Update the changelog".into());
+    (ended.item, ended.of) = (Some(3), Some(5));
+    failed.ended_because = Some(ended);
+    let mut lost = line("telegram", DeliveryState::Failed, Some("blocked"));
+    lost.status = Some(403);
+    failed.deliveries = vec![lost, line("push", DeliveryState::Skipped, Some("no_phone"))];
+
+    let mut waiting = Task::new("desktop", "open the issues");
+    waiting.id = "task-needs-1".to_string();
+    waiting.ts = 1700000100;
+    waiting.state = TaskState::Running;
+    waiting.needs = vec![Need {
+        kind: NeedKind::SignIn,
+        what: "linear".into(),
+        tool: "mcp__linear__list_issues".into(),
+        label: None,
+        times: 3,
+        at: 1700000200,
+    }];
+    let mut held = line("telegram", DeliveryState::Held, Some("quiet_hours"));
+    held.until = Some(1700003600);
+    waiting.deliveries = vec![held, line("push", DeliveryState::Sent, None)];
+
+    let live = json!({ "failed": failed.to_client(), "needs": waiting.to_client() });
+    assert_eq!(live["failed"]["ended_because"]["class"], "wall_time");
+    assert_eq!(live["needs"]["needs"][0]["kind"], "sign_in");
+    super::contract::check("crewmate_task_delivery.json", &live);
+}

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
+import 'package:atlas_mobile/features/crew/chat/task_notes.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_author.dart';
@@ -191,6 +192,12 @@ class CrewmateTaskPair extends StatelessWidget {
             refused: task.readOnlyRefused,
             onRunAgain: () => onRunAgain!(task),
           ),
+        TaskNotes(
+          task: task,
+          device: device,
+          crewmateId: crewmateId,
+          crewmateName: crewmateName,
+        ),
         // What the finished task changed and proved: branch, pull request, gate, files.
         if (task.review != null &&
             const {'done', 'failed', 'cancelled'}.contains(task.state))

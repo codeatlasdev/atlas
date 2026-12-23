@@ -188,6 +188,8 @@ const QUICK: &[&str] = &[
     "crewmate_attachment_put",
     "crewmate_audit",
     "crew_attention_dismiss",
+    "crew_task_unblock",
+    "crewmate_notify_again",
     "crewmate_cancel",
     "crewmate_capability_set",
     "crewmate_create",

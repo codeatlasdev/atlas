@@ -241,6 +241,8 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateCancel { .. }
         | C::CrewAttentionDismiss { .. }
+        | C::CrewTaskUnblock { .. }
+        | C::CrewmateNotifyAgain { .. }
         | C::CrewmateTriggerRun { .. } => Ability::Task,
 
         // Answers. What a particular card or call needs on top is decided where it is known (`card_ability`, `check_approve`).

@@ -76,6 +76,8 @@ pub(crate) struct CrewHub {
     pub(crate) journal: super::journal::Journal,
     /// The typed events of every task's run: their numbers, their files, the push (`run_events`).
     pub(crate) runs: super::run_events::RunLog,
+    /// The repeated refusals of running tasks (`crew::refusals`).
+    pub(crate) refusals: super::refusals::Refusals,
     /// The cursor over what clients are told, and the numbers of it (`sync`).
     pub(crate) sync: super::sync::SyncLog,
     /// The reply of each running task as it is written (`stream`).
@@ -188,6 +190,7 @@ impl CrewHub {
             tape: runner::Tape::default(),
             journal: Default::default(),
             runs: Default::default(),
+            refusals: Default::default(),
             streams: Default::default(),
             sync: Default::default(),
             attention: Default::default(),

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "79862892301e02b6a9e103f8e6bc13223809acb3"
+source_sha: "1af9c98f24f2d00ca211b0d68998e73b51a5fe3b"
 translation: machine
 ---
 
@@ -1509,6 +1509,18 @@ Num servidor com [membros](#membros-e-papéis) o chat de um crewmate é uma conv
 | `crew_presence {}` | `{rooms: [{crewmate_id, people}]}`: todo chat que alguém tem aberto |
 
 O hostd envia `{"ev": "crew_presence", "crewmate_id", "people": [...]}` a toda conexão quando as pessoas de um chat mudam (e uma lista vazia quando a última sai), no tempo de receber a mensagem, então o rosto do outro membro está no cabeçalho bem dentro de dois segundos. Uma pessoa é uma entrada em quantos dispositivos estiver (`typing` se algum estiver, `device` o que falou por último). O estado pertence à conexão: acaba quando a conexão fecha, e um cliente que continua conectado mas para de se repetir é descartado após 25 segundos (um cliente repete `crew_presence_set` a cada `heartbeat_s`, 8 segundos). `typing` dura 5 segundos depois da mensagem que o disse; o cliente o envia enquanto alguém digita, no máximo uma vez por segundo. Um servidor sem membros não guarda nem envia nada. Qualquer papel usa os dois (um viewer também olha o crew); escopo Mobile `read`. Capacidade `crew_presence`.
+
+### Se chegou até você
+
+Cada tarefa guarda uma linha por pessoa e canal em `deliveries`: `{who, channel: "telegram"|"push", state, at, reason?, status?, until?, count?}`. `state` é `sent`, `failed`, `held` (horário de silêncio, com `until`, ou uma janela de rajada que vai contá-la) ou `skipped` (sem destino). `reason` é um código: `blocked`, `rate_limited`, `rejected`, `server`, `network`, `no_chat`, `no_phone`, `connected`, `recent`, `off`, `expired`, `quiet_hours`, `folded`. A linha não tem o texto da mensagem. Um `429` do Telegram é reenviado depois do `retry_after` que ele informa (até duas vezes); nada mais é reenviado sozinho. `crewmate_notify_again {id, task}` envia a mensagem de novo, na hora.
+
+### Por que uma tarefa não terminou
+
+Uma tarefa que falhou ou foi pausada tem `ended_because {class, detail?, rule?, stopped_at?, item?, of?}`. `class` é `engine_limit`, `budget`, `wall_time`, `approval_expired`, `approval_denied`, `policy_refused`, `oom_or_cgroup`, `engine_error`, `paused`, `server_restart` ou `unknown`; `stopped_at` é o item do plano que estava ativo (`item` de `of`), senão a última chamada de ferramenta. O aviso de uma tarefa que ninguém digitou (uma automação, um encadeamento, um evento do GitHub) diz os dois depois do erro, e uma rajada de falhas nomeia a causa mais comum.
+
+### Uma ferramenta recusada várias vezes
+
+Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política ou por um servidor MCP externo que diz não estar logado, não ter permissão ou faltar um segredo, o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada.
 
 ## Resumos e o relatório de valor
 

@@ -500,6 +500,7 @@
         "heavy_memory_max",
         "max_agents",
         "public_url",
+        "refusal_limit",
         "short_replies",
         "short_replies_model"
       ],
@@ -512,6 +513,15 @@
         "watch"
       ],
       "required": []
+    },
+    "crew_task_unblock": {
+      "optional": [
+        "skip"
+      ],
+      "required": [
+        "id",
+        "task"
+      ]
     },
     "crew_telegram_link": {
       "optional": [
@@ -734,6 +744,13 @@
       "required": [
         "id",
         "text"
+      ]
+    },
+    "crewmate_notify_again": {
+      "optional": [],
+      "required": [
+        "id",
+        "task"
       ]
     },
     "crewmate_org_allow_delegation": {

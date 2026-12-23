@@ -323,7 +323,7 @@ class RunState {
 
 /// What kind of thing waits for a person: `approval` (a held call), `question` (`ask_user`), `card` (a parked task),
 /// `budget` (a budget stop), `failed`; `unknown` for a kind a newer crew server has.
-enum AttentionKind { approval, question, card, budget, failed, unknown }
+enum AttentionKind { approval, question, card, budget, failed, needs, unknown }
 
 /// What answering takes: the command (`via`) and the values it accepts, or a free `input` (`text`, `secret`).
 class AttentionAnswer {

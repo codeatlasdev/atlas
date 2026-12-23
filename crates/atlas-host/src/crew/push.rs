@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 
 use serde_json::json;
 
+use crate::crew::delivery::reason;
 use crate::crew::now_s;
 use crate::paths::Loaded;
 
@@ -50,13 +51,24 @@ fn relay_base() -> Option<String> {
     }
 }
 
-/// Notify every token of `kind`. Returns the tokens the relay will never accept again (caller
-/// drops them): `410 Gone` (FCM: unregistered) and `403 Forbidden` (the relay rejects the grant).
-pub async fn notify(tokens: &[PushToken], kind: &str) -> Vec<String> {
+/// What one notify did.
+#[derive(Default)]
+pub struct Pushed {
+    /// The tokens the relay will never accept again (the caller drops them): `410 Gone` (FCM: unregistered) and
+    /// `403 Forbidden` (the relay rejects the grant).
+    pub expired: Vec<String>,
+    /// How many tokens the relay took.
+    pub sent: u32,
+    /// The first failure: a `crew::delivery::reason` and the relay's status, if it answered.
+    pub failed: Option<(&'static str, Option<u16>)>,
+}
+
+/// Notify every token of `kind`. `None`: push is turned off on this server.
+pub async fn notify(tokens: &[PushToken], kind: &str) -> Option<Pushed> {
     let (Some(client), Some(base)) = (HTTP.as_ref(), relay_base()) else {
-        return vec![];
+        return None;
     };
-    notify_via(client, &base, tokens, kind).await
+    Some(notify_via(client, &base, tokens, kind).await)
 }
 
 /// [`notify`] for a plain agent pane: the same relay call, carrying the pane key and a short title
@@ -65,7 +77,9 @@ pub async fn notify_agent(tokens: &[PushToken], msg: &crate::agents::push::PushM
     let (Some(client), Some(base)) = (HTTP.as_ref(), relay_base()) else {
         return vec![];
     };
-    send_all(client, &base, tokens, agent_body(msg)).await
+    send_all(client, &base, tokens, agent_body(msg))
+        .await
+        .expired
 }
 
 /// The relay's notify body for `msg`, before each token's own `token` and `grant` join it.
@@ -79,7 +93,7 @@ pub(crate) async fn notify_via(
     base: &str,
     tokens: &[PushToken],
     kind: &str,
-) -> Vec<String> {
+) -> Pushed {
     send_all(client, base, tokens, json!({"kind": kind})).await
 }
 
@@ -89,9 +103,9 @@ pub(crate) async fn send_all(
     base: &str,
     tokens: &[PushToken],
     body: serde_json::Value,
-) -> Vec<String> {
+) -> Pushed {
     let url = format!("{base}/v1/notify");
-    let mut expired = vec![];
+    let mut out = Pushed::default();
     for t in tokens {
         if t.grant.is_empty() {
             continue; // registered before relay auth: the relay would refuse it; wait for the phone
@@ -101,16 +115,28 @@ pub(crate) async fn send_all(
         body["grant"] = json!(t.grant);
         match client.post(&url).json(&body).send().await {
             Ok(r) if matches!(r.status().as_u16(), 403 | 410) => {
-                expired.push(t.token.clone());
+                out.expired.push(t.token.clone());
+                out.failed
+                    .get_or_insert((reason::EXPIRED, Some(r.status().as_u16())));
             }
-            Ok(_) => {}
+            Ok(r) if r.status().is_success() => out.sent += 1,
+            Ok(r) => {
+                let status = r.status().as_u16();
+                let why = match status {
+                    429 => reason::RATE_LIMITED,
+                    500.. => reason::SERVER,
+                    _ => reason::REJECTED,
+                };
+                out.failed.get_or_insert((why, Some(status)));
+            }
             Err(e) => {
+                out.failed.get_or_insert((reason::NETWORK, None));
                 // i18n-ignore: log
                 eprintln!("atlas crew: push notify error: {e}");
             }
         }
     }
-    expired
+    out
 }
 
 fn tokens_path(dir: &Path) -> std::path::PathBuf {
@@ -243,7 +269,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn notify_posts_token_kind_and_grant_to_v1_notify() {
         let (base, mut rx) = fake_relay(204).await;
-        let expired = notify_via(&client(), &base, &[tok("fcm-1", "grant-1")], "task_done").await;
+        let expired = notify_via(&client(), &base, &[tok("fcm-1", "grant-1")], "task_done")
+            .await
+            .expired;
         assert!(expired.is_empty());
         let (line, body) = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
             .await
@@ -262,14 +290,18 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_403_from_the_relay_drops_the_token() {
         let (base, _rx) = fake_relay(403).await;
-        let expired = notify_via(&client(), &base, &[tok("fcm-1", "bad")], "needs_you").await;
+        let expired = notify_via(&client(), &base, &[tok("fcm-1", "bad")], "needs_you")
+            .await
+            .expired;
         assert_eq!(expired, vec!["fcm-1".to_string()]);
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_410_from_the_relay_still_drops_the_token() {
         let (base, _rx) = fake_relay(410).await;
-        let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_done").await;
+        let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_done")
+            .await
+            .expired;
         assert_eq!(expired, vec!["fcm-1".to_string()]);
     }
 
@@ -279,7 +311,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_400_from_an_old_relay_keeps_the_token() {
         let (base, _rx) = fake_relay(400).await;
-        let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_failed").await;
+        let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_failed")
+            .await
+            .expired;
         assert!(expired.is_empty(), "a 400 must not drop the token");
     }
 
@@ -288,7 +322,9 @@ mod tests {
     async fn a_502_or_429_keeps_the_token() {
         for status in [502, 429, 500] {
             let (base, _rx) = fake_relay(status).await;
-            let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_done").await;
+            let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_done")
+                .await
+                .expired;
             assert!(
                 expired.is_empty(),
                 "status {status} must not drop the token"
@@ -301,7 +337,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_token_without_a_grant_is_kept_and_not_sent() {
         let (base, mut rx) = fake_relay(403).await;
-        let expired = notify_via(&client(), &base, &[tok("old", "")], "task_done").await;
+        let expired = notify_via(&client(), &base, &[tok("old", "")], "task_done")
+            .await
+            .expired;
         assert!(expired.is_empty(), "a pre-grant token must not be dropped");
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(

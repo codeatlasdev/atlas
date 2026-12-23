@@ -1,4 +1,7 @@
 {
+  "ended_because": {
+    "class": "unknown"
+  },
   "error": "agent exited (code 1)",
   "finished_at": 1700000200,
   "id": "task-review-1",

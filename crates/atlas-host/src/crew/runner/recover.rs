@@ -65,6 +65,10 @@ fn interrupted(mut t: Task) -> Task {
         t.action = None;
         t.ask = None;
         t.error = Some(cap_error(t.restarts));
+        t.ended_because = Some(crate::crew::ended::Ended::new(
+            crate::crew::ended::Cause::ServerRestart,
+            None,
+        ));
         t.finished_at = Some(now_s());
         return t;
     }

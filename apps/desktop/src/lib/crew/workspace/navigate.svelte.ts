@@ -3,12 +3,13 @@
  * entry point (sidebar row, first-mate hero, palette, board, Needs you, menus, notifications) goes through these, so
  * "click a crewmate" always shows that crewmate's chat whatever view was on screen.
  */
+import type { SectionId } from "#lib/crew/settings/dialogSections.ts";
 import { crewView } from "#lib/crew/crewView.svelte.ts";
 import { serverSection, type ServerSection } from "#lib/crew/settings/serverPage/sections.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
 /** What a profile opens on: a field that gets the cursor, the look editor, or the project card. */
-export type ProfileFocus = "name" | "role" | "look" | "project";
+export type ProfileFocus = "name" | "role" | "look" | "project" | SectionId;
 
 /**
  * The main panel of the crew workspace besides the view switcher: a crewmate's profile, the recruit flow, or one crew

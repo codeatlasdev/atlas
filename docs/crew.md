@@ -1520,6 +1520,18 @@ On a server with [members](#members-and-roles) a crewmate's chat is a conversati
 
 hostd pushes `{"ev": "crew_presence", "crewmate_id", "people": [...]}` to every connection when the people of a chat change (and an empty list when the last one leaves), within the time it takes to receive the message, so another member's face is in the header well inside two seconds. A person is one entry however many devices they are on (`typing` if any is, `device` the one that spoke last). The state belongs to the connection: it ends when the connection closes, and a client that stays connected but stops repeating itself is dropped after 25 seconds (a client repeats `crew_presence_set` every `heartbeat_s`, 8 seconds). `typing` lasts 5 seconds after the message that said it; a client sends it as someone types, at most once a second. A server with no member keeps and pushes nothing. Any role may use both (a viewer looks at the crew too); mobile scope `read`. Capability `crew_presence`.
 
+### Whether it reached you
+
+Each task keeps one line per person and channel in `deliveries`: `{who, channel: "telegram"|"push", state, at, reason?, status?, until?, count?}`. `state` is `sent`, `failed`, `held` (quiet hours, with `until`, or a burst window that will count it in) or `skipped` (nowhere to send it). `reason` is a code: `blocked`, `rate_limited`, `rejected`, `server`, `network`, `no_chat`, `no_phone`, `connected`, `recent`, `off`, `expired`, `quiet_hours`, `folded`. A line holds no message text. A `429` from Telegram is sent again after the `retry_after` it names (up to twice); nothing else is retried. `crewmate_notify_again {id, task}` sends the message again, now.
+
+### Why a task did not finish
+
+A failed or paused task carries `ended_because {class, detail?, rule?, stopped_at?, item?, of?}`. `class` is `engine_limit`, `budget`, `wall_time`, `approval_expired`, `approval_denied`, `policy_refused`, `oom_or_cgroup`, `engine_error`, `paused`, `server_restart` or `unknown`; `stopped_at` is the plan item that was active (`item` of `of`), else the last tool call. The notice of a task nobody typed (an automation, a chain, a GitHub event) says both after the error, and a burst of failures names the most common cause.
+
+### A tool refused again and again
+
+When one task is refused the same way `refusal_limit` times (`crew_settings_set`, default 3, `0` turns it off), by one policy rule or by an external MCP server that says it is not signed in, has no grant or lacks a secret, the agent is told to stop, the task lists it in `needs` and the owner is told once. A server that keeps refusing is not called again. `crew_task_unblock {id, task}` says it is fixed and starts the count over; with `skip: true` the task goes on without it. Nothing is granted by either.
+
 ## Digests and the value report
 
 A **value report** says what the crew did in a window, from what hostd recorded and nothing else. A **digest** is that report, sent on a schedule through the [notification policy](#notification-policy) (category `digest`). Neither takes an agent turn: hostd reads its own files.

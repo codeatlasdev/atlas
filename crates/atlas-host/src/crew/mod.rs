@@ -52,10 +52,12 @@ pub(crate) mod claims;
 pub(crate) mod containers;
 pub(crate) mod created;
 pub(crate) mod delegation;
+pub mod delivery;
 pub(crate) mod devenv;
 pub(crate) mod digest;
 pub mod dry_run;
 pub(crate) mod egress;
+pub mod ended;
 pub(crate) mod engine;
 pub(crate) mod engine_accounts;
 pub(crate) mod engine_login;
@@ -75,6 +77,7 @@ pub(crate) mod leftovers;
 pub(crate) mod members;
 pub(crate) mod rails;
 pub(crate) mod read_only;
+pub mod refusals;
 pub use audit::tool as audit_tool;
 pub(crate) use handlers::audit_chain;
 pub(crate) use handlers::groups;
@@ -536,6 +539,7 @@ pub(crate) async fn handle_coded(
             allow_bypass,
             allow_full_bypass,
             public_url,
+            refusal_limit,
         } => {
             // The crew's mode default, `allow_bypass` and slot caps bound every crewmate: not an agent's to move.
             approval::owner_only(origin, "change the crew's settings")?;
@@ -558,6 +562,7 @@ pub(crate) async fn handle_coded(
                     allow_bypass,
                     allow_full_bypass,
                     public_url,
+                    refusal_limit,
                 },
                 origin,
             )
@@ -715,6 +720,12 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             command_id,
         } => t::cancel(hub, id, task, command_id.as_deref()),
         HostCmd::CrewAttentionDismiss { id, task } => t::attention_dismiss(hub, &id, &task),
+        HostCmd::CrewTaskUnblock { id, task, skip } => {
+            refusals::unblock(hub, &id, &task, skip).map(|()| serde_json::json!({}))
+        }
+        HostCmd::CrewmateNotifyAgain { id, task } => {
+            notify::again(hub, &id, &task).map(|()| serde_json::json!({}))
+        }
         HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,

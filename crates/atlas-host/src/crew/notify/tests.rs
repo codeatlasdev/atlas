@@ -26,6 +26,7 @@ fn report(category: Category, crewmate: &str, key: &str) -> Report {
         body: Body::Outcome {
             result: Some("ok".into()),
             error: Some("boom".into()),
+            ended: None,
             read_only: None,
         },
         addressed: None,
@@ -427,6 +428,7 @@ fn outcome(category: Category, result: &str, error: Option<&str>) -> Report {
     r.body = Body::Outcome {
         result: Some(result.into()),
         error: error.map(String::from),
+        ended: None,
         read_only: None,
     };
     r
@@ -482,10 +484,13 @@ fn an_unanswered_call_is_told_in_the_server_language() {
 // "failed 10 times in the last minute", in each language, with the window's length in the plural it needs.
 #[test]
 fn a_burst_message_says_the_count_and_the_window_in_the_server_language() {
-    let failed = |count| Out {
-        report: outcome(Category::Failed, "", Some("boom")),
-        count,
-        span: Span::Window,
+    let failed = |count| {
+        Out::of(
+            outcome(Category::Failed, "", Some("boom")),
+            count,
+            Span::Window,
+            vec![],
+        )
     };
     assert_eq!(
         text::counted("en", &failed(10), 1),
@@ -503,21 +508,18 @@ fn a_burst_message_says_the_count_and_the_window_in_the_server_language() {
         text::counted("pt-BR", &failed(10), 5),
         "Ana: falhou 10 vezes nos últimos 5 minutos"
     );
-    let done = Out {
-        report: outcome(Category::Done, "ok", None),
-        count: 4,
-        span: Span::Window,
-    };
+    let done = Out::of(outcome(Category::Done, "ok", None), 4, Span::Window, vec![]);
     assert_eq!(
         text::counted("en", &done, 1),
         "Ana: 4 tasks done in the last minute"
     );
     // Anything else says what the latest report said, and how many more it stands for.
-    let ask = Out {
-        report: Report::unanswered("c1", "Ana", "t1", "Bash"),
-        count: 3,
-        span: Span::Held,
-    };
+    let ask = Out::of(
+        Report::unanswered("c1", "Ana", "t1", "Bash"),
+        3,
+        Span::Held,
+        vec![],
+    );
     let held = text::counted("en", &ask, 1);
     assert!(
         held.starts_with("Ana waited for approval to run Bash"),
@@ -615,4 +617,107 @@ fn a_card_key_names_the_task_and_what_it_asks() {
         },
     );
     assert_ne!(on_other.key, card("A?"), "a task of its own");
+}
+
+// Each cause of a failed automation run is one sentence after the error, in each language, then where it stopped (#1229).
+#[test]
+fn a_failed_automation_run_says_why_and_where_in_the_server_language() {
+    use crate::crew::ended::{Cause, Ended};
+    let cases: [(Cause, Option<&str>, &str, &str); 11] = [
+        (
+            Cause::EngineLimit,
+            None,
+            "The engine reached a usage limit.",
+            "O engine atingiu um limite de uso.",
+        ),
+        (
+            Cause::Budget,
+            None,
+            "The budget stopped it.",
+            "O orçamento interrompeu a tarefa.",
+        ),
+        (
+            Cause::WallTime,
+            Some("30"),
+            "It hit the 30 minute limit.",
+            "Atingiu o limite de 30 minutos.",
+        ),
+        (
+            Cause::ApprovalExpired,
+            Some("Bash"),
+            "An approval for Bash expired.",
+            "Uma aprovação para Bash expirou.",
+        ),
+        (
+            Cause::ApprovalDenied,
+            None,
+            "A request was denied.",
+            "Um pedido foi negado.",
+        ),
+        (
+            Cause::PolicyRefused,
+            Some("No pushes"),
+            "The policy rule \"No pushes\" refused a call.",
+            "A regra de política \"No pushes\" recusou uma chamada.",
+        ),
+        (
+            Cause::OomOrCgroup,
+            None,
+            "It ran out of memory.",
+            "Faltou memória.",
+        ),
+        (
+            Cause::EngineError,
+            None,
+            "The engine reported an error.",
+            "O engine informou um erro.",
+        ),
+        (Cause::Paused, None, "It was paused.", "Foi pausada."),
+        (
+            Cause::ServerRestart,
+            None,
+            "The server restarted too many times.",
+            "O servidor reiniciou vezes demais.",
+        ),
+        (Cause::Unknown, None, "", ""),
+    ];
+    for (class, detail, en, pt) in cases {
+        let mut task = crate::crew::store::Task::new("test", "go");
+        task.state = crate::crew::store::TaskState::Failed;
+        task.error = Some("boom".into());
+        task.trigger_id = Some("iv".into());
+        let mut ended = Ended::new(class, detail.map(str::to_string));
+        ended.stopped_at = Some("Update the changelog".into());
+        (ended.item, ended.of) = (Some(3), Some(5));
+        task.ended_because = Some(ended);
+        let r = Report::outcome("c1", "Ana", &task).unwrap();
+        for (lang, head, cause, at) in [
+            (
+                "en",
+                "Ana: failed: boom",
+                en,
+                "Stopped at: Update the changelog (3 of 5)",
+            ),
+            (
+                "pt-BR",
+                "Ana: tarefa com falha: boom",
+                pt,
+                "Parou em: Update the changelog (3 de 5)",
+            ),
+        ] {
+            let want: Vec<&str> = [head, cause, at]
+                .into_iter()
+                .filter(|l| !l.is_empty())
+                .collect();
+            assert_eq!(
+                text::single(lang, &r).unwrap(),
+                want.join("\n"),
+                "{class:?} {lang}"
+            );
+        }
+        // A task somebody typed keeps today's message: they are looking at the card.
+        task.trigger_id = None;
+        let r = Report::outcome("c1", "Ana", &task).unwrap();
+        assert_eq!(text::single("en", &r).unwrap(), "Ana: failed: boom");
+    }
 }

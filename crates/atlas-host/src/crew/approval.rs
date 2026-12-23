@@ -1558,6 +1558,15 @@ async fn decide_call(
         if let Some(d) = device {
             f.insert("device".into(), json!(d));
         }
+        // A held call a person denied, or nobody answered: why a task that then fails stopped (`crew::ended`).
+        if !allow && req.is_some() {
+            let class = if source == "timeout" {
+                super::ended::Cause::ApprovalExpired
+            } else {
+                super::ended::Cause::ApprovalDenied
+            };
+            hub.crew.refusals.answered_no(&task_id, class, &tool);
+        }
         f.insert(
             "wait_ms".into(),
             json!(started.elapsed().as_millis() as u64),
@@ -1586,6 +1595,19 @@ async fn decide_call(
             .audit
             .record(Some(&crewmate_id), "approval_decision", Value::Object(f));
     };
+
+    // A server that keeps saying it is not signed in (or has no grant, or lacks a secret) is not asked again: the agent
+    // is told to stop, without another card or audit line (`crew::refusals`).
+    if let Some(server) = super::refusals::server_of(&tool) {
+        let limit = hub.crew.store.load_crew_settings().refusal_limit;
+        use super::refusals::NeedKind;
+        let stop = [NeedKind::SignIn, NeedKind::Grant, NeedKind::Secret]
+            .into_iter()
+            .find_map(|k| hub.crew.refusals.blocked(&task_id, k, server, limit));
+        if let Some(stop) = stop {
+            return finish(hub, agent, pane, Reply::deny(stop));
+        }
+    }
 
     let auto = classify_gated(hub, agent, pane, payload);
     // A hold that evidence may lift reads the pull request the call merges; the audit says what it found.
@@ -1703,6 +1725,31 @@ async fn decide_call(
             reply = Reply::deny(super::full_bypass::ASK_ANSWER.to_string());
         }
         Auto::Rule(hit) if hit.effect == Effect::Deny => {
+            use super::refusals::NeedKind;
+            let read_only =
+                hit.id == super::read_only::RULE && hit.scope == super::read_only::SCOPE;
+            // What is counted: a server nobody granted, else the rule. A read-only task has a card of its own.
+            let counted = match super::refusals::server_of(&tool) {
+                Some(server) if hit.id == "capability.not-granted" => {
+                    Some((NeedKind::Grant, server, None))
+                }
+                _ => (!read_only).then_some((
+                    NeedKind::Rule,
+                    hit.id.as_str(),
+                    Some(hit.label.as_str()).filter(|l| !l.is_empty()),
+                )),
+            };
+            let limit = hub.crew.store.load_crew_settings().refusal_limit;
+            if let Some((kind, what, _)) = counted
+                && let Some(stop) = hub.crew.refusals.blocked(&task_id, kind, what, limit)
+            {
+                return finish(
+                    hub,
+                    agent,
+                    pane,
+                    Reply::deny(format!("{} {stop}", hit.feedback())),
+                );
+            }
             record(
                 false,
                 "policy",
@@ -1714,10 +1761,16 @@ async fn decide_call(
                 Some(&hit.id),
                 None,
             );
-            if hit.id == super::read_only::RULE && hit.scope == super::read_only::SCOPE {
+            if read_only {
                 super::read_only::refused(hub, &crewmate_id, &task_id, &tool, payload);
             }
-            reply = Reply::deny(hit.feedback());
+            let stop = counted.and_then(|(kind, what, label)| {
+                super::refusals::note(hub, &crewmate_id, &task_id, kind, what, label, &tool)
+            });
+            reply = Reply::deny(match stop {
+                Some(stop) => format!("{} {stop}", hit.feedback()),
+                None => hit.feedback(),
+            });
         }
         held => {
             // Held for a person: by a rail, or by a policy rule (an `allow` was answered above).

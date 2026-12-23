@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "605f1d835ae2fe5d8b5ad6d18e0788d7081af3bb"
+source_sha: "74784e299409e6f474b9100e20e9912e99339105"
 translation: machine
 ---
 
@@ -84,7 +84,8 @@ Um worktree novo compila do zero. Antes, clone o `target/` de uma árvore já co
 ```bash
 warm=../atlas-wt-other   # qualquer worktree com um build terminado
 new=../atlas-wt-new
-[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target"
+rmdir "$new/target" 2>/dev/null   # um vazio, deixado por uma ferramenta, pularia o clone
+[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target" || echo "não semeado: o primeiro build é do zero"
 ```
 
 Sem uma árvore compilada, a linha não faz nada e o primeiro build é do zero. Não clone uma árvore que está compilando agora. Medido em 2026-12-23, `cargo nextest run -p atlas-host --no-run`, uma execução de cada em uma máquina ocupada (load 15-47, então leia a contagem de crates antes dos segundos): do zero, 481 s e 345 crates compilados; semeado em outro caminho, 75 s e 5 (os do próprio workspace); a segunda execução na árvore semeada, 1 s e 0. O clone de um `target/` de 8,4 GB levou 3 s.

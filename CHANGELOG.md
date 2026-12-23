@@ -76,7 +76,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 ### Fixed
 
 - **Atlas no longer holds `index.lock` against your own git.** The status it polls rewrote the repository's index on the side, so a `git add` or commit at the same moment could fail. <!-- areas: desktop, runtime -->
-- Desktop on Linux: Settings > Workspaces no longer breaks with a linked worktree, and its Scan button is off when there is nothing to scan. <!-- areas: desktop, linux -->
+- Desktop: Settings > Workspaces no longer breaks with a linked worktree, and its Scan button is off when there is nothing to scan. <!-- areas: desktop -->
 - **Atlas Crew: the UI gate no longer misses a page that jumps in WebKit.** The layout shift caused by the last image to load was read before the browser had noted it, so now and then a page that jumps passed the `cls` check. The gate now waits for the next two frames before it reads. <!-- areas: crew -->
 - **Desktop: an agent that moved to another worktree stays there after Restart.** omp went back to the folder the session started in while the tab said otherwise; the Panel of a linked worktree also showed the main checkout's path and services. <!-- areas: desktop -->
 - **Desktop: Restart continues where the agent went by itself.** After `/move`, Restart could drag the session back to the folder of the tab; only a tab you took along with **Move tab there** takes its session with it. <!-- areas: desktop -->

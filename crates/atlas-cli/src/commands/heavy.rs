@@ -222,7 +222,17 @@ pub(super) async fn run_job(
                 )
             );
         }
-        if !wait_for_gates(&heavy::Gates::from_env(), &label, &mut interrupt).await {
+        let others = || {
+            let running = |j: &&heavy::Job| j.state == heavy::State::Running;
+            dir.jobs_live()
+                .iter()
+                .filter(running)
+                .count()
+                .saturating_sub(1)
+        };
+        let gates = heavy::Gates::from_env();
+        let hold = || gates.hold_now(others(), slots);
+        if !wait_for_gates(&gates, hold, &label, &mut interrupt).await {
             return Ok(EXIT_INTERRUPTED);
         }
         ticket = Some(t);
@@ -253,13 +263,18 @@ pub(super) async fn run_job(
     Ok(code)
 }
 
-/// Hold the job while memory is short or the 5-minute load is high ([`heavy::Gates`]). The load gate gives up after
+/// Hold the job while memory is short or the load is high ([`heavy::Gates`], read by `hold`). The load gate gives up after
 /// `wait_s` seconds and runs it anyway, warned; the memory gate waits for as long as it takes ([`heavy::Gates::gives_up`]).
 /// False when Ctrl-C ended the wait.
-async fn wait_for_gates(gates: &heavy::Gates, label: &str, interrupt: &mut Interrupt) -> bool {
+async fn wait_for_gates(
+    gates: &heavy::Gates,
+    hold: impl Fn() -> Option<heavy::Hold>,
+    label: &str,
+    interrupt: &mut Interrupt,
+) -> bool {
     let start = Instant::now();
     let mut said: Option<String> = None;
-    while let Some(hold) = gates.hold_now() {
+    while let Some(hold) = hold() {
         let why = describe_hold(atlas_i18n::lang(), &hold);
         if gates.gives_up(&hold, start.elapsed().as_secs()) {
             eprintln!(

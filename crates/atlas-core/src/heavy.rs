@@ -29,11 +29,12 @@ use crate::sys;
 pub const ENV_SLOTS: &str = "ATLAS_HEAVY_SLOTS";
 /// Queue directory override (tests, sandboxes).
 pub const ENV_DIR: &str = "ATLAS_HEAVY_DIR";
-/// Load gate override: a job starts only while the 5-minute load is below this. `0` turns the gate off.
-/// Default `0.75 * cores`: a machine at its core count is already saturated, and the load average
-/// lags, so waiting for headroom is what keeps a build from freezing it.
+/// Load gate override: a job starts only while the load ([`gate_load`]) is below this, plus the share of each heavy job
+/// already running ([`Gates::beside`]). `0` turns the gate off. Default `0.75 * cores`: a machine at its core count is
+/// already saturated by something the queue does not run.
 pub const ENV_MAXLOAD: &str = "ATLAS_HEAVY_MAXLOAD";
-/// Seconds a job waits for the load gate before it runs anyway (default 600). The memory gate never gives up: a job
+/// Seconds a job waits for the load gate before it runs anyway (default 120: it holds a slot nobody else can use
+/// meanwhile, and a busy CPU only slows it). The memory gate never gives up: a job
 /// started while memory is short is what froze a 24 GB laptop (two desktop test suites at 14 GB each).
 pub const ENV_LOAD_WAIT: &str = "ATLAS_HEAVY_WAIT";
 /// Set in a heavy job's environment: a heavy job started inside one (a script that queues itself, run by a gate that
@@ -56,6 +57,8 @@ pub const EXIT_LIMIT: i32 = 124;
 
 /// Default of the load gate, as a fraction of the cores.
 const LOAD_PER_CORE: f64 = 0.75;
+/// Default of [`ENV_LOAD_WAIT`].
+const LOAD_WAIT_S: u64 = 120;
 /// Default of the memory gate: percent of memory that must be free.
 const DEFAULT_MIN_MEM_PCT: u8 = 20;
 /// Memory one default slot is allowed to claim: a cold build of this workspace peaks around it.
@@ -264,7 +267,7 @@ fn config_min_mem(path: &Path) -> Option<u8> {
 /// What holds a job back before it starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hold {
-    /// The 5-minute load is at or above the threshold.
+    /// The load is at or above the threshold.
     Load { load: f64, max: f64 },
     /// Less memory is free than the threshold asks for.
     Memory { free_pct: u8, min_pct: u8 },
@@ -273,7 +276,7 @@ pub enum Hold {
 /// The load and memory gates every job passes before it starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gates {
-    /// Start only while the 5-minute load is below this; `None`: gate off.
+    /// Start only while the load is below this; `None`: gate off.
     pub max_load: Option<f64>,
     /// Start only while at least this percent of memory is free; `None`: gate off.
     pub min_mem_pct: Option<u8>,
@@ -315,7 +318,9 @@ impl Gates {
         Self {
             max_load,
             min_mem_pct: (min_mem > 0).then_some(min_mem),
-            wait_s: wait.and_then(|v| v.trim().parse().ok()).unwrap_or(600),
+            wait_s: wait
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(LOAD_WAIT_S),
         }
     }
 
@@ -326,7 +331,17 @@ impl Gates {
         matches!(hold, Hold::Load { .. }) && waited_s >= self.wait_s
     }
 
-    /// The gate holding a job back now, `None` when it may start. `load` is the 5-minute load and
+    /// These gates for a job that starts beside `running` others: each may use its share of the cores, load this queue
+    /// has already accounted for. Counted against the threshold it held the last slot for as long as the others ran.
+    pub fn beside(self, running: usize, slots: usize, cores: usize) -> Self {
+        let theirs = (running * share(slots, cores)) as f64;
+        Self {
+            max_load: self.max_load.map(|m| m + theirs),
+            ..self
+        }
+    }
+
+    /// The gate holding a job back now, `None` when it may start. `load` is what [`gate_load`] reads and
     /// `free_pct` the free memory, each `None` when the OS cannot tell (that gate then stays open:
     /// never block on a reading that does not exist). Memory is reported first: it freezes a
     /// machine, a busy CPU only slows it.
@@ -344,10 +359,22 @@ impl Gates {
         None
     }
 
-    /// [`Gates::hold`] with the live readings.
-    pub fn hold_now(&self) -> Option<Hold> {
-        self.hold(sys::load_avg().map(|l| l.1), sys::mem_available_pct())
+    /// [`Gates::hold`] with the live readings, for a job that starts beside `running` others.
+    pub fn hold_now(&self, running: usize, slots: usize) -> Option<Hold> {
+        self.beside(running, slots, cores())
+            .hold(sys::load_avg().map(gate_load), sys::mem_available_pct())
     }
+}
+
+/// The load the gate judges: the 1-minute average, or the 5-minute one while that is lower. A build that ended minutes
+/// ago is not a reason to wait, and neither is a spike of a few seconds.
+pub fn gate_load((one, five, _): (f64, f64, f64)) -> f64 {
+    one.min(five)
+}
+
+/// How many workers one of `slots` heavy jobs may run on `cores` cores.
+fn share(slots: usize, cores: usize) -> usize {
+    (cores / slots.max(1)).max(2)
 }
 
 /// Variables that cap how much a heavy job parallelises, so `slots` jobs together stay within the
@@ -360,7 +387,7 @@ pub fn job_env(
     cores: usize,
     set: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, String)> {
-    let n = (cores / slots.max(1)).max(2).to_string();
+    let n = share(slots, cores).to_string();
     let mut env: Vec<(&'static str, String)> = ["CARGO_BUILD_JOBS", "UV_THREADPOOL_SIZE"]
         .into_iter()
         .filter(|k| !set(k))
@@ -912,11 +939,11 @@ mod tests {
     }
 
     #[test]
-    fn the_wait_is_600_seconds_unless_set() {
+    fn the_wait_is_2_minutes_unless_set() {
         let w = |v: Option<&str>| Gates::from_inputs(None, None, None, v, 8).wait_s;
         assert_eq!(
             (w(None), w(Some("30")), w(Some("0")), w(Some("x"))),
-            (600, 30, 0, 600)
+            (120, 30, 0, 120)
         );
     }
 
@@ -1010,6 +1037,26 @@ mod tests {
             job_env(3, 12, |_| true),
             [(ENV_WORKERS, "4".to_string()), (ENV_JOB, "1".to_string())]
         );
+    }
+
+    // On 2026-12-23 three slot holders sat idle (1-minute load 7.8, 5-minute 14.3) and every job lost its full wait.
+    #[test]
+    fn a_job_is_not_held_by_a_past_build_or_by_the_heavy_jobs_beside_it() {
+        let gates = Gates::from_inputs(None, None, None, None, 12); // load < 9.0
+        let free = Some(60);
+        let held = |running, load| {
+            let g = gates.beside(running, 3, 12);
+            g.hold(Some(gate_load(load)), free).is_some()
+        };
+        assert!(!held(0, (7.8, 14.3, 24.9)), "the build before it is over");
+        assert!(!held(0, (14.0, 5.0, 4.0)), "a spike of seconds");
+        // Two jobs of 4 workers each beside it: their load is not a reason to leave the third slot idle.
+        assert!(!held(2, (12.0, 13.0, 13.0)));
+        assert!(held(0, (12.0, 13.0, 13.0)), "with nothing of ours running");
+        assert!(held(2, (30.0, 28.0, 20.0)), "more than the queue explains");
+        let off = Gates::from_inputs(Some("0"), None, None, None, 12);
+        assert_eq!(off.beside(2, 3, 12).max_load, None, "off stays off");
+        assert_eq!(gates.beside(2, 3, 12).min_mem_pct, gates.min_mem_pct);
     }
 
     // Two desktop suites at 14 GB each froze a 24 GB laptop: a job held for memory must never start on its own,

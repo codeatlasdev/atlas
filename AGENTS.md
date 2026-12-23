@@ -23,6 +23,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 - **Commits** need a DCO sign-off (`git commit -s`) and a cryptographic signature (`commit.gpgsign=true`; the ruleset requires signed commits, CONTRIBUTING.md "Signed commits"); `git config user.email` must be the maintainer's real identity, never changed with `git config --global`. The AI policy is in `CONTRIBUTING.md`. Stage explicit paths.
 - Guards are enforced, not advisory: `.claude/settings.json`, `.codex/hooks.json`, `.omp/extensions/agent-guard.ts` and the `pre-push` hook (`scripts/setup.sh` installs it) refuse writes outside your worktree, pushes to `main`/`release/*`, force-push, merges (incl. `bun run pr:merge`), `git stash`
   and branch/tag deletes; a refusal names the fix, only a maintainer lifts it (`ATLAS_MAINTAINER_OK`, docs/contributing.md "Agent guards"). Use absolute paths under your worktree.
+  Create your worktree locked: `git worktree add --lock --reason "owner=session:<your session id> <short>" -b <type/short> <dir> origin/main`; never remove, move or unlock a worktree you did not create, nor `rm` one.
 - Merging is `bun run pr:merge <pr>` only (maintainer-run; use `--dry-run --json` first); never type `gh pr merge`, `--admin` or a `Closes #N` yourself. See CONTRIBUTING.md#pull-request-flow-and-who-merges.
 
 ## Which command checks what

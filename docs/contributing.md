@@ -80,6 +80,8 @@ Steps 5, 6, 9 and 10 run through `bun scripts/sh.ts`, so they use Git Bash on Wi
 
 **The diff base.** `check:changed` and the CI plan job share one resolver, `scripts/lib/base.ts`: `--base <ref>` (or `ATLAS_BASE`) if given, else in CI the pull request's merge-ref first parent (the main tip GitHub merged with, not the base sha the event recorded) or the commit a push replaced, else locally the merge base with `origin/main` (then `main`). Committed, staged, unstaged and untracked changes all count. No usable base (`workflow_dispatch`, a new branch, shallow history) runs everything: "no base" never means "nothing changed". `git fetch origin main` first when checking locally; a stale `origin/main` makes main's newer files look like yours. Other tools that judge a change against a base (the i18n ratchets) import `resolveBase` from there.
 
+**How it runs.** Every check runs, also after one failed, and nextest and doctests run with `--no-fail-fast`. The heavy checks (builds, big suites) run one after another behind the machine-wide heavy queue; the light ones run beside them, each printed whole when it ends. The summary lists every failure with the command that reruns only it (`bun run check --only <id>`; `check:changed` takes the same flags). A plain run always runs everything. While fixing a failure, `--resume` skips the checks that passed in the last 24 h with the same tree (untracked files included), command, merge base and toolchain; checks that read the network (`volatile` in `map.ts`: cargo-deny, the site build) always run, and the report names what was resumed. The final gate of a batch never uses `--resume`. The record is `atlas-checks.json` in the worktree's git directory, and `--json` returns the last report as `last` and the heavy queue as `queue`; each result says how long it waited for the queue (`waited`). Checks that write generated files into the source tree start after the light ones that scan it.
+
 Run it on its own and read the exit code before you push. A pull request should pass it.
 
 ### Commands
@@ -90,6 +92,7 @@ Every command is a root `package.json` script, so `bun run <name>` from the repo
 |---|---|
 | `bun run setup` | the one preflight: rustup, bun, frontend deps, `cargo-tauri`, `cargo-deny`, `cargo-nextest`, `actionlint`, `zizmor` (idempotent; same as `scripts/setup.sh`) |
 | `bun run check` | **the gate**, above |
+| `bun run batch <branch…> [--dry-run] [--json]` | the integrator's merge of topic branches into one branch, see [Batch flow](#batch-flow) |
 | `bun run sweep` | free `target/build` (intermediate artifacts; the next build recreates them), see [Build performance](build-perf.md) |
 | `bun run fmt` | `cargo fmt` and prettier for the desktop frontend |
 | `bun run dup` | jscpd duplication over Rust, TypeScript, Svelte, Astro and Dart (the phone app's `lib/`, generated bindings left out); keep it at or below 1.5% (config: `.jscpd.json`; the jscpd version is pinned in the `dup` script, because a new release counts differently: 5.4.4 put an unchanged `main` at 1.54%) |
@@ -364,6 +367,16 @@ What is never translated: `--json` and other machine output, MCP, skills, logs, 
 The flow is defined once, in [CONTRIBUTING.md](https://github.com/codeatlasdev/atlas/blob/main/CONTRIBUTING.md#pull-request-flow-and-who-merges): branch `type/short-desc` from `main`, a draft pull request, green CI, and two approvals from people other than the author for external contributors (maintainers, the `atlas-maintainers` team, may merge their own pull requests without approvals). A maintainer merges (squash) external pull requests, and only maintainers cut releases. Governance and the reason for the rule are in [GOVERNANCE.md](https://github.com/codeatlasdev/atlas/blob/main/GOVERNANCE.md).
 
 Before you open it: make the change with its tests and doc updates, run `bun run check`, and fill in the template, linking the issue it closes. Small, focused pull requests get reviewed faster than large ones.
+
+### Batch flow
+
+A topic branch can run CI without the macOS job, whose runners are scarce: `gh workflow run CI --ref <branch> -f macos=false`. The run is named `[macOS left out]`, produces `CI (macOS left out)` instead of the required `CI` check, and `pr:merge` and the release gate ignore it.
+
+The default for agent work that spans several branches: one pull request and one full gate. A branch has to be up to date to merge, so ten pull requests cost ten CI rounds in series.
+
+1. Each agent works on a topic branch with no pull request, pushes after every working step, and hands over after `bun run check:changed`.
+2. One integrator, on the batch branch, runs `bun run batch <branch…>` (`--dry-run` first). It merges each branch with a signed-off merge commit, resolves a pt-BR `source_sha:` conflict, regenerates the generated files, and lists the branches it left out with their conflicted files. It never pushes. Exit 1 means a branch is out or a regeneration failed.
+3. The integrator runs `bun run check`, opens the one pull request and lands it.
 
 ## Agent guards
 

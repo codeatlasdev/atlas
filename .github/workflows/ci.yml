@@ -8,6 +8,14 @@ on:
   push:
     branches: [main, "release/**"]
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Run the macOS jobs. Turn off for a topic branch; such a run can never gate a merge or a release."
+        type: boolean
+        default: true
+
+# scripts/pr-merge-decide.ts and scripts/ci-passed.sh ignore a run with this marker. Empty: GitHub's own title.
+run-name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && format('CI [macOS left out] {0}', github.ref_name) || '' }}
 
 permissions:
   contents: read
@@ -80,7 +88,9 @@ jobs:
   rust-macos:
     name: Rust (macOS)
     needs: plan
-    if: ${{ needs.plan.outputs.rust == 'true' }}
+    # One job, not shards: macOS runners are the scarce thing (both shards of a split once waited 20 min for one and were
+    # cancelled). Almost all of it is macOS-only work: clippy, the test build and the tests.
+    if: ${{ needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
     runs-on: macos-latest
     timeout-minutes: 60
     # hostd's git test runs a real git under a pt_BR.UTF-8 parent: the runner must have the locale, or that
@@ -100,9 +110,15 @@ jobs:
 
   # The whole workspace, Atlas Desktop included (Linux build: WebKitGTK, xterm.js terminals).
   rust-linux:
-    name: Rust (Linux)
+    name: Rust (Linux ${{ matrix.shard }}/2)
     needs: plan
     if: ${{ needs.plan.outputs.rust == 'true' }}
+    # Two shards (nextest hash partitions): the one-job gate took 17-21 min. On a tree already tested in its pull
+    # request only the first shard runs, to keep the cache warm.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.tested == 'true' && '[1]' || '[1, 2]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -134,6 +150,8 @@ jobs:
       - uses: ./.github/actions/rust-gate
         with:
           tests: ${{ needs.plan.outputs.tested != 'true' }}
+          shard: ${{ matrix.shard }}
+          shards: "2"
 
       # CPU-only parser throughput of `Vt::feed` per corpus against the committed baseline (docs/perf/terminal-linux.md):
       # a ratio to a calibration workload timed in the same process, so a faster or slower runner does not matter, a slower
@@ -146,13 +164,13 @@ jobs:
           no-cache: true
 
       - name: Terminal parser throughput gate
-        if: ${{ needs.plan.outputs.tested != 'true' }}
+        if: ${{ needs.plan.outputs.tested != 'true' && matrix.shard == 1 }}
         run: bun scripts/term-parser-gate.ts
 
       # The official AG-UI client (scripts/agui, pinned) against hostd's own endpoint: the run, its interrupt, the answer, a
       # watch and a reconnect, end to end (#707). The Rust gate above ran every other test of the crate.
       - name: Official AG-UI client against hostd
-        if: ${{ needs.plan.outputs.tested != 'true' }}
+        if: ${{ needs.plan.outputs.tested != 'true' && matrix.shard == 2 }}
         run: bun run agui:test
 
   # The Linux app, opened: the debug build with the frontend bundled runs on a private headless sway (Mesa
@@ -784,13 +802,17 @@ jobs:
   # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
   # plus this explicit check is what keeps a broken run from going green.
   ci:
-    name: CI
+    name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
     needs: [plan, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Say that macOS was left out
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos }}
+        run: echo '::warning title=macOS left out::This run did not test macOS. It cannot gate a merge or a release.' | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Every job passed
         env:
           NEEDS: ${{ toJson(needs) }}

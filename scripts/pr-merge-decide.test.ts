@@ -71,6 +71,15 @@ describe("decide: CI is the run of this exact head", () => {
     const newerFailed = run({ conclusion: "failure", createdAt: "2026-11-16T11:00:00Z" });
     expect(decide({ ...good, runs: [run({}), newerFailed] }).decision).toBe("refuse");
   });
+  test("a run that left macOS out never counts, however new or green", () => {
+    const partial = run({ title: "CI [macOS left out] fix/x", createdAt: "2027-01-01T00:00:00Z" });
+    const only = decide({ ...good, runs: [partial] });
+    expect(only.decision).toBe("refuse");
+    expect(only.reasons).toEqual([expect.stringMatching(/left macOS out.*gh workflow run CI --ref fix\/modal-click/)]);
+    const red = run({ conclusion: "failure" });
+    expect(decide({ ...good, runs: [red, partial] }).decision).toBe("refuse");
+    expect(decide({ ...good, runs: [run({}), partial] }).decision).toBe("merge");
+  });
   test("runs of other commits are ignored even when newer", () => {
     expect(decide({ ...good, runs: [run({}), run({ headSha: OLD, conclusion: "failure", createdAt: "2027-01-01T00:00:00Z" })] }).decision).toBe("merge");
   });

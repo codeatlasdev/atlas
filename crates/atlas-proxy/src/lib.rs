@@ -511,6 +511,7 @@ async fn answer(
     if from_lan {
         set(req.headers_mut(), "host", &route.hostname);
     }
+    let in_use = access::InUse::new(route.root.clone(), route.service.clone());
     let resp = forward(req, peer, &host_header, &route, hops, ctx, secure).await;
     access::record(
         &route.root,
@@ -520,7 +521,13 @@ async fn answer(
         resp.status().as_u16(),
         began.elapsed(),
     );
-    resp
+    resp.map(|body| {
+        Streaming {
+            body,
+            _in_use: in_use,
+        }
+        .boxed()
+    })
 }
 
 /// A browser's page load over http (`Upgrade-Insecure-Requests: 1` on a GET) goes to https once the CA is trusted.
@@ -637,20 +644,13 @@ async fn forward(
         && let Some(client_upgrade) = client_upgrade
     {
         let backend_upgrade = hyper::upgrade::on(&mut resp);
-        let (root, service) = (route.root.clone(), route.service.clone());
+        // An open socket (HMR) is a page in use for as long as it lives.
+        let in_use = access::InUse::new(route.root.clone(), route.service.clone());
         tokio::spawn(async move {
+            let _in_use = in_use;
             if let (Ok(client), Ok(backend)) = tokio::join!(client_upgrade, backend_upgrade) {
                 let (mut client, mut backend) = (TokioIo::new(client), TokioIo::new(backend));
-                let copy = tokio::io::copy_bidirectional(&mut client, &mut backend);
-                tokio::pin!(copy);
-                // An open socket (HMR) is a page in use: keep the request log's time fresh for `idle_stop`.
-                let mut alive = tokio::time::interval(access::KEEPALIVE);
-                loop {
-                    tokio::select! {
-                        _ = &mut copy => break,
-                        _ = alive.tick() => access::touch(&root, &service),
-                    }
-                }
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut backend).await;
             }
         });
         let (parts, _) = resp.into_parts();
@@ -824,6 +824,32 @@ impl hyper::body::Body for Watched {
         self.turn
             .send_replace((!polled.is_pending()).then(tokio::time::Instant::now));
         polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
+    }
+}
+
+/// A response body that keeps its service in use until the last byte is sent or the client leaves.
+struct Streaming {
+    body: Body,
+    _in_use: access::InUse,
+}
+
+impl hyper::body::Body for Streaming {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, hyper::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
     }
 
     fn is_end_stream(&self) -> bool {

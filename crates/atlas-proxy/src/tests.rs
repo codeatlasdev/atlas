@@ -1021,6 +1021,59 @@ async fn an_open_websocket_keeps_the_proxy_log_fresh_without_new_lines() {
     drop(s);
 }
 
+/// Wait until the proxy marks the service as used again: the log's time, set far back here, is recent.
+async fn marked_in_use(root: &std::path::Path, while_: &str) {
+    let log = root.join(".logs/proxy-api.log");
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    if let Ok(f) = std::fs::OpenOptions::new().append(true).open(&log) {
+        f.set_modified(long_ago).unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let at = std::fs::metadata(&log).and_then(|m| m.modified()).ok();
+        if at.is_some_and(|t| t > long_ago + Duration::from_secs(1800)) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "nothing marked the service as in use while {while_}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+// A request is written to the log when it is answered, so a long one (a model call, an export, a chat stream) looked
+// like silence and `idle_stop` could stop the service under it. It counts as use from the request to the last byte.
+#[tokio::test]
+async fn a_request_in_flight_keeps_the_service_in_use_until_its_last_byte() {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (step, mut steps) = tokio::sync::mpsc::channel::<&'static str>(1);
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        read_head(&mut s).await;
+        while let Some(bytes) = steps.recv().await {
+            s.write_all(bytes.as_bytes()).await.unwrap();
+        }
+    });
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "running", None);
+    let p = proxy_into(root.path(), port, Duration::from_secs(5)).await;
+    let answer = tokio::spawn(async move { get(&p, "api.shop.localhost", "/slow", "").await });
+
+    marked_in_use(root.path(), "the service had not answered yet").await;
+    step.send("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab")
+        .await
+        .unwrap();
+    while access_lines(root.path()).is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    marked_in_use(root.path(), "the response was still streaming").await;
+    step.send("cd").await.unwrap();
+    assert_eq!(answer.await.unwrap().2, "abcd");
+    assert_eq!(access_lines(root.path()).len(), 1, "one line per request");
+}
+
 // ── HTTPS (#875) ─────────────────────────────────────────────────────────────
 
 /// A backend that answers with the scheme and host the proxy forwarded: `proto=<x-forwarded-proto> host=<Host>`.

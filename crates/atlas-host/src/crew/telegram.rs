@@ -541,13 +541,17 @@ impl TelegramBridge {
             .collect()
     }
 
+    /// Whether a bot is set: without one there is no Telegram channel to report on.
+    pub(crate) fn configured(&self) -> bool {
+        !self.config.lock().token.is_empty()
+    }
+
     /// Nothing to send to: said on the task rather than nowhere.
     fn not_linked(&self, track: Option<&Track>) {
         let (Some(t), Some(hub)) = (track, self.hub()) else {
             return;
         };
-        // A server with no bot has no Telegram channel to report on.
-        if self.config.lock().token.is_empty() {
+        if !self.configured() {
             return;
         }
         let d = Delivery::new(

@@ -5,8 +5,8 @@
  */
 import type { CrewmateTask, TaskDelivery, TaskEnded, TaskNeed } from "#lib/crew.ts";
 import type { SectionId } from "#lib/crew/settings/dialogSections.ts";
-import { fmtTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
+import { fmtTime } from "./taskView.ts";
 
 const WHY: Record<string, () => string> = {
 	blocked: m.crew_live_why_blocked,

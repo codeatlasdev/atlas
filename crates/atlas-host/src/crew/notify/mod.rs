@@ -504,7 +504,8 @@ pub(crate) fn tell(hub: &Hub, server: &policy::Settings, who: &str, report: Repo
         .notifier
         .with(who, |st| st.admit(&mine, report, now));
     // Not in what goes out now: quiet hours hold it, or its window will count it in.
-    if !urgent && !task.is_empty() && !out.iter().any(|o| o.report.task_id == task) {
+    let reachable = hub.crew.telegram.configured() || !hub.crew.push_tokens.lock().is_empty();
+    if reachable && !urgent && !task.is_empty() && !out.iter().any(|o| o.report.task_id == task) {
         let held = mine.holds(category, now);
         for channel in mine.channels(category) {
             let why = if held {
@@ -718,6 +719,10 @@ fn push(hub: &Hub, who: &str, o: &Out, now: u64) {
     let Some(kind) = r.category.push_kind() else {
         return;
     };
+    // A server nobody set up to notify (no bot, no phone) has nothing to say on every task.
+    if !hub.crew.telegram.configured() && hub.crew.push_tokens.lock().is_empty() {
+        return;
+    }
     let track = track(who, o);
     let said = |hub: &Hub, state, why: Option<&str>, status| {
         let mut d = Delivery::new(&track.who, "push", state, why);

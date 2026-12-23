@@ -28,7 +28,7 @@ async fn audited(client: &crate::HostClient) -> usize {
         )
         .await
         .unwrap();
-    page["events"].as_array().unwrap().len()
+    page["entries"].as_array().unwrap().len()
 }
 
 #[tokio::test(flavor = "multi_thread")]

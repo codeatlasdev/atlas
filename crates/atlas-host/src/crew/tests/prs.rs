@@ -314,7 +314,7 @@ async fn a_report_and_a_push_ask_github_nothing_and_a_client_reading_the_list_as
     client
         .call(
             "crew_value",
-            json!({"since": 0, "until": u32::MAX, "lookup": false}),
+            json!({"since": crate::crew::now_s() - 3600, "until": crate::crew::now_s(), "lookup": false}),
         )
         .await
         .unwrap();

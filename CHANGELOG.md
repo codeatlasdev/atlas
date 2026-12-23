@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- **Desktop: less in the way.** An agent with its integration off says its location is unknown and offers **Enable**; the corner shows one card at a time; a narrow window keeps project and worktree whole in the breadcrumbs. <!-- areas: desktop -->
 - **Desktop: Restart on an ended agent tab continues its session.** It used to start an empty one and send the first prompt again. <!-- areas: desktop -->
 - **Desktop: an agent's tab says which project, worktree and branch it works in, and follows it.** When an agent goes to another worktree (or creates one), the line above its terminal says so, the sidebar counts it there, the new worktree appears in the sidebar and **Move tab there** takes the tab along. <!-- areas: desktop -->
 - The local gate runs every check (also after a failure), runs light ones beside heavy ones and can resume a failed run (`--resume`); CI splits the Rust gate in two shards; `bun run batch` merges topic branches into one. <!-- areas: contributors -->

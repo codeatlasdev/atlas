@@ -46,10 +46,6 @@ function knownAction(a: TaskAction): TaskAction {
 			return { ...a, options: dedupeBy(a.options) };
 		case "refused":
 			return { ...a, reasons: dedupeBy(a.reasons) };
-		case "engine_limit":
-			return { ...a, accounts: dedupeBy(a.accounts, (x) => x.id) };
-		case "uncertain_call":
-			return { ...a, calls: dedupeBy(a.calls, (c) => c.call_id) };
 		default:
 			return a;
 	}

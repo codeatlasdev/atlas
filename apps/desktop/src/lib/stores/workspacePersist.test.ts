@@ -40,6 +40,7 @@ const target = () => ({
 	titles: {},
 	exited: {},
 	hostError: null,
+	ptysKnown: false,
 	syncPtys: async () => {},
 });
 const KEPT = "/home/u/.atlas/desktop/workspace.json.corrupt-1763500000000";

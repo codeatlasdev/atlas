@@ -51,15 +51,20 @@ describe("the sidebar no longer lets the native material through", () => {
 describe("the native window appearance follows the RESOLVED theme, not the preference", () => {
 	// Incident: `mode: system` (the default) pinned the window to `null` = "follow macOS", so the material could render
 	// light under Atlas Dark (or dark under Atlas Light) whenever the two disagreed, e.g. a theme pinned per mode.
-	test("a resolved dark theme pins dark, a light one pins light, whatever the preference", () => {
-		for (const pref of ["system", "dark", "light"]) {
-			expect(nativeAppearance(pref, "dark")).toBe("dark");
-			expect(nativeAppearance(pref, "light")).toBe("light");
-		}
-	});
-	test("before a theme resolves, the preference decides (system = follow macOS)", () => {
-		expect(nativeAppearance("system", undefined)).toBeNull();
+	test("a mode fixed to dark or light pins the resolved theme's appearance", () => {
+		expect(nativeAppearance("dark", "dark")).toBe("dark");
+		expect(nativeAppearance("light", "light")).toBe("light");
+		// The theme that is painted wins, whatever the preference says.
+		expect(nativeAppearance("dark", "light")).toBe("light");
+		expect(nativeAppearance("light", "dark")).toBe("dark");
 		expect(nativeAppearance("dark", undefined)).toBe("dark");
 		expect(nativeAppearance("light", undefined)).toBe("light");
+	});
+	// UX audit row 2: a pinned appearance is what `prefers-color-scheme` reads (tao sets it app-wide), so "system" resolved
+	// through its own pin and never followed macOS again. There the theme follows macOS, so the two cannot disagree.
+	test("system mode never pins: the page has to read macOS's own appearance", () => {
+		expect(nativeAppearance("system", "dark")).toBeNull();
+		expect(nativeAppearance("system", "light")).toBeNull();
+		expect(nativeAppearance("system", undefined)).toBeNull();
 	});
 });

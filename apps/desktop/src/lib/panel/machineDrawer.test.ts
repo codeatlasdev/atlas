@@ -26,6 +26,8 @@ let done;
 afterAll(() => {
 	done?.();
 	machine.open = false;
+	machine.report = null;
+	machine.hygiene = null;
 	document.body.innerHTML = "";
 });
 

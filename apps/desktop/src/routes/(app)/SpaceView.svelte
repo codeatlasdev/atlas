@@ -84,8 +84,11 @@
 		title={m.shell_space_view_title()}
 		hint={m.shell_space_view_hint()}
 		recover={space.worktree && {
-			label: m.errors_panel_reset_layout(),
-			run: () => ws.resetLayout(space.worktree!.id),
+			layout: true,
+			run: async () => {
+				const { resetLayout } = await import("#lib/stores/workspaceRepair.ts");
+				resetLayout(ws.doc, space.worktree!.id);
+			},
 		}}
 	>
 		<Workbench />

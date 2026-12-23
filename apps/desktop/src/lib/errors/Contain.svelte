@@ -17,7 +17,7 @@
 		kind,
 		file,
 		title,
-		hint = variant === "fullscreen" ? undefined : m.shell_contain_default_hint(),
+		hint,
 		close,
 		closeLabel,
 		recover,
@@ -36,7 +36,7 @@
 		close?: () => void;
 		closeLabel?: string;
 		/** A way out that does not read the same data again. */
-		recover?: { label: string; run: () => void };
+		recover?: { label?: string; layout?: boolean; run: () => void | Promise<void> };
 		/** What is being shown: a change drops the card and renders again. */
 		identity?: string | boolean;
 		/** `bar`: one line, for a header. `overlay`: a floating card, for a dialog with no spot of its own. */
@@ -80,15 +80,12 @@
 	/** The recovery, and then another render: what it changed may be all the view needed. */
 	function wayOut() {
 		// A missing label is the card's own: "Close tab", or "Reload window" with nothing else to offer.
-		const out: { label?: string; run: () => void } =
+		const out: NonNullable<typeof recover> =
 			recover ?? (close ? { label: closeLabel, run: close } : { run: () => location.reload() });
 		return {
-			label: out.label,
+			...out,
 			isClose: out.run === close,
-			run: () => {
-				out.run();
-				retry();
-			},
+			run: () => void Promise.resolve(out.run()).then(retry),
 		};
 	}
 </script>
@@ -114,7 +111,7 @@
 					report: enriched?.message === base.message ? enriched : base,
 					variant,
 					title,
-					hint,
+					hint: hint ?? (variant === "fullscreen" ? undefined : m.shell_contain_default_hint()),
 					retry,
 					close: out?.isClose ? undefined : close,
 					closeLabel,

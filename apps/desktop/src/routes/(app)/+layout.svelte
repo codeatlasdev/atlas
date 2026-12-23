@@ -9,17 +9,15 @@
 	import AskDialog from "#lib/components/AskDialog.svelte";
 	import { joinGate } from "#lib/crew/invite/joinGate.svelte.ts";
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
-	import Contain from "#lib/errors/Contain.svelte";
 	import ErrorToasts from "#lib/errors/ErrorToasts.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import DevLine from "#lib/components/DevLine.svelte";
 	import Palette from "#lib/components/Palette.svelte";
 	import LspPicker from "#lib/lsp/LspPicker.svelte";
-	import Sidebar from "#lib/components/Sidebar.svelte";
 	import UpdatedCard from "#lib/components/UpdatedCard.svelte";
 	import GhosttyOffer from "#lib/settings/theme/GhosttyOffer.svelte";
 	import Onboarding from "#lib/onboarding/Onboarding.svelte";
-	import EdgePeek from "#lib/shell/EdgePeek.svelte";
+	import LeftDock from "#lib/shell/LeftDock.svelte";
 	import TabSwitcher from "#lib/shell/TabSwitcher.svelte";
 	import WindowControls from "#lib/shell/WindowControls.svelte";
 	import {
@@ -39,7 +37,6 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { cancelSwitcher } from "#lib/shell/switcher.svelte.ts";
 	import { onKeydown, onKeydownCapture, onKeyup } from "#lib/shell/windowKeys.ts";
-	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { hostPrompt } from "#lib/stores/hostStatus.svelte.ts";
 	import { pr } from "#lib/stores/pr.svelte.ts";
@@ -96,24 +93,6 @@
 	onblur={cancelSwitcher}
 />
 
-{#snippet sidebar()}
-	<Contain
-		where="Sidebar"
-		titlebar
-		title={m.shell_layout_sidebar_title()}
-		hint={m.shell_layout_sidebar_hint()}
-	>
-		<Sidebar
-			onJump={() => (palettes.jump = true)}
-			onAgent={(id) => {
-				store.selected = id;
-				ws.select(id);
-				void agents.launch(id);
-			}}
-		/>
-	</Contain>
-{/snippet}
-
 <!--
 	Nothing here sets `--space-accent` or `--space-tint` on `.app`. A custom property inherits, so writing it on the root
 	restyled every node of the chrome on each selection (~2 ms of the main thread, #452). The leaves that read the
@@ -131,12 +110,7 @@
 		</Lazy>
 	{:else}
 		<div class="window-ground" aria-hidden="true"></div>
-		<div class="sidebar-slot" class:hidden={!docks.sidebar} inert={!docks.sidebar}>
-			<div class="sidebar-panel">{@render sidebar()}</div>
-		</div>
-		<EdgePeek edge="left" size={260} label={m.shell_layout_sidebar_label()} active={!docks.sidebar} {accent}>
-			{@render sidebar()}
-		</EdgePeek>
+		<LeftDock {accent} />
 		<main class="content" class:full={!docks.sidebar} use:swipe={historySwipe()}>
 			<div class="space-wash" aria-hidden="true" style:--space-tint={tint}></div>
 			<div class="space-edge" aria-hidden="true"></div>

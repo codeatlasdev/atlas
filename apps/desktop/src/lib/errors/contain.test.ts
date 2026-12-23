@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // The sidebar card of 2026-12-23: only `https://svelte.dev/e/each_key_duplicate`, under the traffic lights, a Retry that
@@ -27,9 +27,14 @@ beforeEach(() => {
 	invoked.length = 0;
 	errors.crashing.probe = true;
 });
+afterAll(() => {
+	errors.toasts = [];
+	errors.current = null;
+});
 afterEach(() => {
 	console.error = quiet;
 	done?.();
+	done = undefined;
 	delete errors.crashing.probe;
 	document.body.innerHTML = "";
 });

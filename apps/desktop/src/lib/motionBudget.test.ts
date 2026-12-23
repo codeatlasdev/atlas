@@ -43,12 +43,8 @@ test("the status dot, the install bar and the state timeline do not transition b
 	for (const [f, css] of files)
 		if (covered.includes(f))
 			for (const m of css.matchAll(/transition\s*:([^;]+);/g))
-				if (
-					/\b(box-shadow|width|height|padding)\b/.test(m[1]) &&
-					!/sidebar-slot/.test(css.slice(m.index - 120, m.index))
-				)
+				if (/\b(box-shadow|width|height|padding)\b/.test(m[1]))
 					bad.push(`${f}: transition:${m[1].trim().replace(/\s+/g, " ")}`);
-	// `.sidebar-slot` slides the pinned sidebar's column and is the one deliberate width transition (content glides with it).
 	expect(bad).toEqual([]);
 });
 

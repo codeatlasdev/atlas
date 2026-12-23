@@ -60,7 +60,7 @@
 		close?: () => void;
 		closeLabel?: string;
 		/** Offered first: the way out after Retry led to the same error. */
-		recover?: { label?: string; isClose?: boolean; run: () => void };
+		recover?: { label?: string; layout?: boolean; isClose?: boolean; run: () => void };
 	} = $props();
 
 	// The dialog is opened from a "Details" button: the technical part is what was asked for.
@@ -170,7 +170,12 @@
 		closeLabel ?? (full ? m.errors_panel_reload_window() : m.errors_panel_close_tab()),
 	);
 	const recoverText = $derived(
-		recover?.label ?? (recover?.isClose ? closeText : m.errors_panel_reload_window()),
+		recover?.label ??
+			(recover?.layout
+				? m.errors_panel_reset_layout()
+				: recover?.isClose
+					? closeText
+					: m.errors_panel_reload_window()),
 	);
 </script>
 

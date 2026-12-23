@@ -34,6 +34,7 @@ interface Target {
 	loaded: boolean;
 	ptyEvent(e: { ev: string; pty?: string; title?: string; code?: number | null }): void;
 	hostError: string | null;
+	ptysKnown: boolean;
 	syncPtys(): Promise<void>;
 }
 
@@ -73,6 +74,7 @@ export class WorkspacePersist {
 			track(
 				listen("host://reconnected", () => {
 					reconnects++;
+					ws.ptysKnown = false;
 					ws.hostError = null;
 					errors.hostReachable();
 					void ws.syncPtys();

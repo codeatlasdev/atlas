@@ -4,7 +4,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Checklist from "./Checklist.svelte";
-	import Shortcuts from "./Shortcuts.svelte";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import { onboarding } from "./state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -57,4 +57,4 @@
 {#if onboarding.firstRun}<Lazy load={() => import("./FirstRun.svelte")} props={{}} />{/if}
 {#if onboarding.tourOpen}<Lazy load={() => import("./Tour.svelte")} props={{}} />{/if}
 <Checklist />
-<Shortcuts />
+<LazyOpen when={onboarding.helpOpen} load={() => import("./Shortcuts.svelte")} />

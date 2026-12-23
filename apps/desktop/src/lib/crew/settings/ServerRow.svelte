@@ -14,6 +14,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
+	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { hostKey, name, update: given }: { hostKey: string; name: string; update?: ServerUpdate } = $props();
@@ -24,6 +25,7 @@
 	const u = given ?? new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
 
 	const online = $derived(crew.serverOk(hostKey));
+	const updating = $derived(updatingServer(hostKey));
 	const ver = $derived(versionState(u.version, appVersion));
 	let open = $state(false);
 	let rollbackMode = $state(false);
@@ -71,15 +73,17 @@
 					: m.crew_access_state_unknown(),
 	);
 	const why = $derived(
-		!online
-			? m.crew_access_update_offline()
-			: !u.admin
-				? m.crew_access_update_no_admin()
-				: ver === "ahead"
-					? m.crew_access_state_ahead_hint()
-					: ver === "unknown" && u.version === null && u.versionError
-						? m.crew_access_state_unknown_hint()
-						: undefined,
+		updating
+			? m.crew_workspace_sidebar_updating({ server: updating })
+			: !online
+				? m.crew_access_update_offline()
+				: !u.admin
+					? m.crew_access_update_no_admin()
+					: ver === "ahead"
+						? m.crew_access_state_ahead_hint()
+						: ver === "unknown" && u.version === null && u.versionError
+							? m.crew_access_state_unknown_hint()
+							: undefined,
 	);
 	const target = $derived(u.admin?.target ?? "");
 	const done = $derived(["updated", "rolledBack", "down", "failed"].includes(u.phase));
@@ -101,7 +105,11 @@
 			<dt>{m.crew_access_label_status()}</dt>
 			<dd class="status">
 				<span class="online" class:on={online}>
-					{online ? m.settings_agents_crew_status_online() : m.settings_agents_crew_status_offline()}
+					{updating
+						? m.crew_workspace_sidebar_footer_server_updating()
+						: online
+							? m.settings_agents_crew_status_online()
+							: m.settings_agents_crew_status_offline()}
 				</span>
 				<span class="chip" data-state={ver}>
 					{#if ver === "current"}<Check size={11} />{:else if ver !== "behind"}<CircleAlert size={11} />{/if}

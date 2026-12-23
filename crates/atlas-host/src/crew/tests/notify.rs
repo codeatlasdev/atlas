@@ -780,7 +780,7 @@ async fn a_plan_window_past_ninety_percent_is_told_once_also_after_a_restart() {
     let usage = include_str!("../plan_usage/testdata/claude-2.1.340.jsonl")
         .replace("\"utilization\":85", "\"utilization\":92");
     std::fs::write(r.flag.with_file_name("usage"), usage).unwrap();
-    let _path = crate::crew::engine_login::TestPath::set(r.flag.parent().unwrap().to_path_buf());
+    let _path = crate::crew::engine_login::TestPath::set(r.flag.with_file_name("bin"));
     let plan_clock = Arc::new(AtomicU64::new(crate::crew::now_s()));
     crate::crew::budget::TEST_CLOCK.set(Some(plan_clock.clone()));
     r.client

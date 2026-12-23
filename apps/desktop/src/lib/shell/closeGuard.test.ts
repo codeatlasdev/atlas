@@ -52,6 +52,11 @@ const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { loose } = await import("#lib/stores/loose.svelte.ts");
 const { closeActive, closeAll } = await import("./closeTab.ts");
 const { default: PaneTreeHarness } = await import("../../../test/PaneTreeHarness.svelte");
+const { startQuitGuard } = await import("#lib/editor/quitGuard.svelte.ts");
+// An earlier file in the process may have started it on its own mocks: start it again on these.
+startQuitGuard()();
+const stopQuitGuard = startQuitGuard();
+afterAll(stopQuitGuard);
 
 /** What this file changes in the workspace goes back for the next file in the process. */
 const savedDoc = { ...ws.doc };

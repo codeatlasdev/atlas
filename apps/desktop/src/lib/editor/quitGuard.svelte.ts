@@ -17,13 +17,24 @@ async function onQuit(reason: "quit" | "relaunch") {
 	await invoke(reason === "relaunch" ? "relaunch" : "app_quit", { answered: true });
 }
 
-void listen<"quit" | "relaunch">("app://quit-requested", (e) => void onQuit(e.payload))?.catch(() => {});
+let stop: (() => void) | undefined;
 
-$effect.root(() => {
-	let last = false;
-	$effect(() => {
-		let unsaved = false;
-		for (const d of docs.values()) unsaved = d.dirty || unsaved;
-		if (unsaved !== last) void tell((last = unsaved));
+/** Listen for held quits and tell the shell what is unsaved. Idempotent; the result undoes it. */
+export function startQuitGuard(): () => void {
+	if (stop) return stop;
+	const off = listen<"quit" | "relaunch">("app://quit-requested", (e) => void onQuit(e.payload));
+	off?.catch(() => {});
+	const end = $effect.root(() => {
+		let last = false;
+		$effect(() => {
+			let unsaved = false;
+			for (const d of docs.values()) unsaved = d.dirty || unsaved;
+			if (unsaved !== last) void tell((last = unsaved));
+		});
 	});
-});
+	return (stop = () => {
+		stop = undefined;
+		end();
+		void off?.then((u) => u());
+	});
+}

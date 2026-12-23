@@ -5,7 +5,7 @@
  */
 import { docs } from "#lib/editor/docs.svelte.ts";
 import type { EditorSession } from "#lib/editor/EditorSession.svelte.ts";
-import "#lib/editor/quitGuard.svelte.ts";
+import { startQuitGuard } from "#lib/editor/quitGuard.svelte.ts";
 import { loose } from "#lib/stores/loose.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -54,6 +54,8 @@ async function forget(key: string, s: EditorSession) {
 	if (docs.get(key) === s) docs.delete(key);
 	await s.dispose();
 }
+
+startQuitGuard();
 
 $effect.root(() => {
 	$effect(() => {

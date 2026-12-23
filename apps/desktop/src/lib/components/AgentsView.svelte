@@ -267,7 +267,8 @@
 	.where {
 		white-space: nowrap;
 	}
-	.place {
+	/* Both classes: `.dim` below clips to one line, and a card's location must wrap. */
+	.dim.place {
 		margin-top: 2px;
 		white-space: normal;
 		overflow-wrap: anywhere;

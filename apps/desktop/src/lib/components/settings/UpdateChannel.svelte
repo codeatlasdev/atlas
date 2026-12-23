@@ -113,9 +113,14 @@
 	{/if}
 
 	{#if cards.length === 0}
-		<div class="skeleton" aria-busy="true" aria-label={m.settings_updates_channel_loading_aria()}>
-			<Skeleton variant="rounded" height={32} />
-			<Skeleton variant="rounded" height={44} />
+		<!-- The shape of what loads (and the same wrapping): two short bars grew by 150 px and pushed the page under a click. -->
+		<div class="body" aria-busy="true" aria-label={m.settings_updates_channel_loading_aria()}>
+			<div class="pick wait">
+				<Skeleton variant="rounded" height={32} />
+				<Skeleton variant="rounded" height={55} />
+				<Skeleton variant="rounded" height={35} />
+			</div>
+			<div class="art"><Skeleton variant="rounded" height={83} /></div>
 		</div>
 	{:else}
 		<div class="body">
@@ -358,9 +363,7 @@
 		flex-wrap: wrap;
 		gap: 8px;
 	}
-	.skeleton {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
+	.pick.wait {
+		align-items: stretch;
 	}
 </style>

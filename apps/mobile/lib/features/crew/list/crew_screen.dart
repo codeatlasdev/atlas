@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/links.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
@@ -552,6 +553,13 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
               entry: entries[i],
               showServer: showServer,
               last: i == entries.length - 1,
+              planPct: entries[i].online
+                  ? planHigh(
+                      ref.watch(planUsageProvider(entries[i].device)).value ??
+                          const [],
+                      entries[i].crewmate.id,
+                    )
+                  : null,
               onTap: () => _openCrewmate(context, entries[i]),
             ),
           ),

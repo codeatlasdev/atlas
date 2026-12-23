@@ -240,7 +240,16 @@ final planUsageProvider = FutureProvider.autoDispose
       ref.listen(devicePushEventsProvider(device), (_, ev) {
         if (ev.value?['ev'] == 'crew_plan_usage') ref.invalidateSelf();
       });
-      return parsePlanUsage(await callCrew(ref, device, 'crew_plan_usage', {}));
+      try {
+        return parsePlanUsage(
+          await callCrew(ref, device, 'crew_plan_usage', {}),
+        );
+      } on StateError {
+        // A server older than the command, or one that refuses it: nothing to show.
+        return const [];
+      } on DeviceUnavailable {
+        return const [];
+      }
     });
 
 /// [engineStatusProvider] for one crewmate: where each crewmate runs as its own Linux user, an engine account is signed in per

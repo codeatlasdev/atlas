@@ -59,6 +59,7 @@ class _FormState extends ConsumerState<_Form> {
   late bool _short = widget.initial.shortReplies;
   late PermissionMode _defaultMode = widget.initial.defaultMode;
   late bool _allowBypass = widget.initial.allowBypass;
+  late int _planHold = widget.initial.planHoldPct ?? 0;
   late final _model = TextEditingController(
     text: widget.initial.shortRepliesModel ?? '',
   );
@@ -85,6 +86,8 @@ class _FormState extends ConsumerState<_Form> {
           shortRepliesModel: _model.text.trim(),
           defaultMode: _defaultMode,
           allowBypass: _allowBypass,
+          planHoldPct: _planHold == 0 ? null : _planHold,
+          knowsPlanHold: widget.initial.knowsPlanHold,
         ),
       );
       if (mounted) {
@@ -244,6 +247,46 @@ class _FormState extends ConsumerState<_Form> {
         _EngineSignin(device: widget.device),
         EngineAccountsCards(device: widget.device),
         PlanUsageCard(device: widget.device),
+        if (widget.initial.knowsPlanHold)
+          AtlasCard(
+            key: const Key('crew-plan-hold'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l.mobile_crew_accounts_plan_hold,
+                  style: Theme.of(context).textTheme.bodyMedium!
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: Space.xs),
+                Text(
+                  l.mobile_crew_accounts_plan_hold_hint,
+                  style: Theme.of(context).textTheme.bodyMedium!
+                      .copyWith(color: c.muted, height: 1.4),
+                ),
+                const SizedBox(height: Space.sm),
+                SegmentedChoice(
+                  options: [
+                    ('0', l.mobile_crew_accounts_plan_hold_off),
+                    for (final p in {
+                      70,
+                      80,
+                      90,
+                      if (_planHold > 0) _planHold,
+                    }.toList()..sort())
+                      ('$p', l.mobile_crew_accounts_plan_hold_at(p)),
+                  ],
+                  value: '$_planHold',
+                  onChanged: off
+                      ? null
+                      : (v) {
+                          setState(() => _planHold = int.parse(v));
+                          _save();
+                        },
+                ),
+              ],
+            ),
+          ),
         AtlasCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

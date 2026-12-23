@@ -412,8 +412,8 @@ The server shows how much of each engine account's plan is used: the 5-hour wind
 - **When.** Every 5 minutes while a crewmate on the account works, after a usage-limit error, and when a client asks (**Read now**). Never more than once a minute per account.
 - **No number.** An API key account, a signed-out account, an engine that is not installed or has no source, and an answer hostd cannot read all say **not available** with the reason; hostd logs why. An engine that does not answer leaves the last reading, marked **stale** with its age.
 - **Where.** The crew footer and Crew settings on Desktop, Crew settings on the phone, `atlas crew status <ssh-target>` (`plan_usage` in `--json`), the command `crew_plan_usage {refresh?}` and the `plan` key of the agent's `my_limits`. The `crew_plan_usage` push carries the same rows when a window moves by 3 points or more. Every member of the server may read it.
-- **Warning.** At 90% of a window the crewmate that runs on the account gets a dot in the sidebar, and the owner is told once per account per window.
-- **Hold automations.** Off by default. With it set (Desktop's Crew settings, or `crew_settings_set {plan_hold_pct}`; `0` turns it off, owner only), a schedule, an interval or a GitHub event does not start while every account the crewmate may use is above that share (`trigger_skipped {reason: "plan"}`). Tasks a person sends always run.
+- **Warning.** At 90% of a window the crewmate that runs on the account gets a dot in the Desktop sidebar and the phone's list, and the owner is told once per account per window.
+- **Hold automations.** Off by default. With it set (Crew settings on Desktop or the phone, or `crew_settings_set {plan_hold_pct}`; `0` turns it off, owner only), a schedule, an interval or a GitHub event does not start while every account the crewmate may use is above that share (`trigger_skipped {reason: "plan"}`). Tasks a person sends always run.
 
 ### What a task record holds
 

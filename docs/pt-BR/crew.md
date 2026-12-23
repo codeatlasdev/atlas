@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "fdd130bb8d38e378aec9dd21b8b924f90cfe3b98"
+source_sha: "fede617ce810134e8532d2cc8ccd03fc924f934a"
 translation: machine
 ---
 
@@ -412,8 +412,8 @@ O servidor mostra quanto do plano de cada conta de engine já foi usado: a janel
 - **Quando.** A cada 5 minutos enquanto um crewmate da conta trabalha, depois de um erro de limite de uso, e quando um cliente pede (**Ler agora**). Nunca mais de uma vez por minuto por conta.
 - **Sem número.** Conta com chave de API, conta sem login, engine não instalada ou sem fonte, e resposta que o hostd não entende dizem **indisponível** com o motivo; o hostd registra o porquê no log. Uma engine que não responde deixa a última leitura, marcada como **antiga** com a idade.
 - **Onde.** No rodapé da Crew e nas configurações da Crew no Desktop, nas configurações da Crew no celular, em `atlas crew status <ssh-target>` (`plan_usage` no `--json`), no comando `crew_plan_usage {refresh?}` e na chave `plan` do `my_limits` do agente. O push `crew_plan_usage` leva as mesmas linhas quando uma janela muda 3 pontos ou mais. Todo membro do servidor pode ler.
-- **Aviso.** Em 90% de uma janela, o crewmate que roda na conta ganha um ponto na barra lateral, e o dono é avisado uma vez por conta por janela.
-- **Segurar automações.** Desligado por padrão. Ligado (nas configurações da Crew no Desktop, ou `crew_settings_set {plan_hold_pct}`; `0` desliga, só o dono), um agendamento, um intervalo ou um evento do GitHub não começa enquanto todas as contas que o crewmate pode usar estiverem acima dessa parte (`trigger_skipped {reason: "plan"}`). Tarefas enviadas por uma pessoa sempre rodam.
+- **Aviso.** Em 90% de uma janela, o crewmate que roda na conta ganha um ponto na barra lateral do Desktop e na lista do celular, e o dono é avisado uma vez por conta por janela.
+- **Segurar automações.** Desligado por padrão. Ligado (nas configurações da Crew no Desktop ou no celular, ou `crew_settings_set {plan_hold_pct}`; `0` desliga, só o dono), um agendamento, um intervalo ou um evento do GitHub não começa enquanto todas as contas que o crewmate pode usar estiverem acima dessa parte (`trigger_skipped {reason: "plan"}`). Tarefas enviadas por uma pessoa sempre rodam.
 
 ### O que o registro de uma tarefa guarda
 

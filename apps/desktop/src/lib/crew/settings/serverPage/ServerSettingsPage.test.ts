@@ -428,3 +428,11 @@ test("a joined server whose device may act can pause", async () => {
 	const button = t.querySelector('[data-setting="crew-paused"] button');
 	expect(button.disabled).toBe(false);
 });
+
+// #1267: the group was written, imported and never drawn: the page is where it has to be.
+test("Agents and models has the server's plan usage and the hold rule", async () => {
+	const t = await render({ section: "agents" });
+	await settle();
+	expect(t.querySelector('[data-setting="crew-plan-hold"]')).not.toBeNull();
+	expect(calls.some((c) => c.cmd === "crew_plan_usage" && c.host === A)).toBe(true);
+});

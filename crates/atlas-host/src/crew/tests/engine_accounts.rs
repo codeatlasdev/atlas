@@ -964,6 +964,17 @@ async fn a_limit_hold_ends_at_the_reset_the_engine_reports() {
         .clone();
     assert_eq!(held["hold"]["until"], resets, "{held}");
     assert_eq!(held["hold"]["known"], true, "{held}");
+
+    // Past the 30 minutes a hold of unknown end lasts, the account is still held: the next task stays on the second.
+    r.set(&format!("limit-{first}"), false);
+    r.clock.fetch_add(
+        crate::crew::engine_accounts::DEFAULT_HOLD + 60,
+        Ordering::SeqCst,
+    );
+    assert_eq!(r.run(&id).await["result"], format!("served-by:{second}"));
+    // At the reset the engine reported, the first is back.
+    r.clock.store(resets + 1, Ordering::SeqCst);
+    assert_eq!(r.run(&id).await["result"], format!("served-by:{first}"));
     r.stop().await;
 }
 
@@ -1036,5 +1047,21 @@ async fn the_timer_reads_an_account_while_its_crewmate_works() {
     crate::crew::plan_usage::tick(&r.hub).await;
     assert_eq!(asked(), 2);
     r.hub.crew.runners.test_set_running(&id, "t", false);
+    r.stop().await;
+}
+
+// #1267: the agent's `my_limits` says how much of the plan it runs on is used, as last read.
+#[tokio::test(flavor = "multi_thread")]
+async fn my_limits_tells_the_agent_how_much_of_its_plan_is_used() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Ana", None).await;
+    std::fs::write(r.file("usage-default"), usage(56, 85, budget::now() + 7200)).unwrap();
+    let task = r.run(&id).await;
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    let pane = format!("crew:{id}:{}", task["id"].as_str().unwrap());
+    let (status, body) =
+        super::prove_ui::post_hook(&r.dir, &id, "my_limits", json!({"pane_key": pane})).await;
+    assert!(status.contains("200"), "{status} {body}");
+    assert_eq!(body["plan"]["windows"][1]["used_pct"], 85, "{body}");
     r.stop().await;
 }

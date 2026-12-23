@@ -26,7 +26,7 @@
 	"crew_accounts_plan_hint": "What each engine says of its plan. Reading it runs no model.",
 	"crew_accounts_plan_hold": "Hold automations",
 	"crew_accounts_plan_hold_at": "Above {pct}%",
-	"crew_accounts_plan_hold_hint": "Schedules and GitHub events do not start while a plan window is above this. Tasks you send always run.",
+	"crew_accounts_plan_hold_hint": "A schedule or a GitHub event is skipped only when every account the crewmate may use is above this. Tasks you send always run.",
 	"crew_accounts_plan_hold_off": "Off",
 	"crew_accounts_plan_loading": "Reading…",
 	"crew_accounts_plan_meter": "{account}, {window}: {pct}% used",

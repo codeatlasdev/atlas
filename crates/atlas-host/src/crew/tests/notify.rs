@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{
-    Hooks, create_crewmate, fake_agent, hub_of, lock_agent_bin, log_task, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, fake_agent, hub_of, lock_agent_bin, log_task, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use super::prove_ui::post_hook;
 use crate::HostClient;
@@ -86,6 +86,8 @@ struct Rig {
     dir: PathBuf,
     client: HostClient,
     hub: Arc<Hub>,
+    /// The fake Bot API, for a hostd started again on the same state.
+    api: String,
     /// Every Telegram message text, in the order the fake Bot API got them.
     sent: Arc<Mutex<Vec<String>>>,
     /// The body of every push the relay got.
@@ -128,6 +130,7 @@ impl Rig {
             dir,
             client,
             hub,
+            api,
             sent,
             pushes,
             clock,
@@ -761,4 +764,49 @@ async fn someone_joining_with_an_invite_tells_the_owner_by_the_policy() {
     }
     let _ = r.settled().await;
     assert_eq!(r.pushes.lock().len(), 1, "{:?}", r.pushes.lock());
+}
+
+// #1267: an account past 90% of a plan window is told once per account and window: not again at the next read, and not
+// again after a restart, when the notifier remembers nothing and only what hostd wrote down does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_window_past_ninety_percent_is_told_once_also_after_a_restart() {
+    let mut r = Rig::new(|flag| {
+        format!(
+            "if [ \"$1 $2 $3\" = \"-p --input-format stream-json\" ]; then read -r line; cat \"{}\"; exit 0; fi",
+            flag.with_file_name("usage").display()
+        )
+    })
+    .await;
+    let usage = include_str!("../plan_usage/testdata/claude-2.1.340.jsonl")
+        .replace("\"utilization\":85", "\"utilization\":92");
+    std::fs::write(r.flag.with_file_name("usage"), usage).unwrap();
+    let _path = crate::crew::engine_login::TestPath::set(r.flag.with_file_name("bin"));
+    let plan_clock = Arc::new(AtomicU64::new(crate::crew::now_s()));
+    crate::crew::budget::TEST_CLOCK.set(Some(plan_clock.clone()));
+    r.client
+        .call(
+            "crewmate_create",
+            json!({"name": "Ana", "role": "r", "agent": "claude", "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap();
+    let told = |m: &[String]| m.iter().filter(|m| m.contains("92%")).count();
+
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    r.telegram_has("92%").await;
+    plan_clock.fetch_add(61, Ordering::SeqCst);
+    r.client
+        .call("crew_plan_usage", json!({"refresh": true}))
+        .await
+        .unwrap();
+    assert_eq!(told(&r.settled().await), 1);
+
+    stop_daemon(&r.client, &r.dir).await;
+    r.client = daemon_with_telegram(&r.dir, &r.api).await;
+    r.hub = hub_of(&r.dir).await;
+    plan_clock.fetch_add(61, Ordering::SeqCst);
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    let after = r.settled().await;
+    assert_eq!(told(&after), 1, "{after:?}");
+    crate::crew::budget::TEST_CLOCK.set(None);
 }

@@ -26,7 +26,7 @@
 	"crew_accounts_plan_hint": "O que cada engine diz do plano. Ler não roda nenhum modelo.",
 	"crew_accounts_plan_hold": "Segurar automações",
 	"crew_accounts_plan_hold_at": "Acima de {pct}%",
-	"crew_accounts_plan_hold_hint": "Agendamentos e eventos do GitHub não começam enquanto uma janela do plano está acima disso. Tarefas que você envia sempre rodam.",
+	"crew_accounts_plan_hold_hint": "Um agendamento ou evento do GitHub é pulado só quando todas as contas que o crewmate pode usar estão acima disso. Tarefas que você envia sempre rodam.",
 	"crew_accounts_plan_hold_off": "Desligado",
 	"crew_accounts_plan_loading": "Lendo…",
 	"crew_accounts_plan_meter": "{account}, {window}: {pct}% usado",

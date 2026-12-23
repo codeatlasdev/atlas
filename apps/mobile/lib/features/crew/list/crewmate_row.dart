@@ -22,6 +22,7 @@ class CrewmateRow extends StatelessWidget {
     required this.showServer,
     required this.onTap,
     this.last = false,
+    this.planPct,
   });
 
   final CrewEntry entry;
@@ -30,6 +31,9 @@ class CrewmateRow extends StatelessWidget {
 
   /// The last row draws no divider under it.
   final bool last;
+
+  /// Set when the plan this crewmate runs on is at 90% or more (`planHigh`): a warning dot.
+  final int? planPct;
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +99,21 @@ class CrewmateRow extends StatelessWidget {
                     ),
                     if (crewmate.firstMate) const FirstMateBadge(),
                     if (crewmate.overBudget) const OverBudgetBadge(),
+                    if (planPct != null)
+                      Semantics(
+                        label: context.l10n.mobile_crew_accounts_plan_high(
+                          planPct!,
+                        ),
+                        child: Container(
+                          key: Key('plan-dot-${crewmate.id}'),
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: c.warning,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
                     if (crewmate.statusLabel(context.l10n) != null)
                       CrewmateStatusBadge(crewmate: crewmate),
                   ],

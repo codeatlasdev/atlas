@@ -68,3 +68,11 @@ test("the merge_ready entry hostd sends reads as its pull requests, the failing 
 	expect(mergeable(entry.prs!).map((p) => p.head)).toEqual(["a1", "c1"]);
 	expect(entry.prs![1]!.blocker).toEqual({ code: "checks_failed", detail: "test" });
 });
+
+test("the watch hostd writes is found on its own pull request only", () => {
+	const { triggers } = JSON.parse(
+		readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/crew_pr_watch.json"), "utf8"),
+	);
+	expect(watchOf(triggers, "o/r", 7)?.id).toBe("watch-1");
+	expect(watchOf(triggers, "o/r", 8)).toBeUndefined();
+});

@@ -98,4 +98,16 @@ void main() {
       }
     },
   );
+
+  testWidgets('a quiet run says that nobody is told', (t) async {
+    final task = CrewmateTask.fromJson({
+      'id': 't',
+      'ts': 0,
+      'state': 'done',
+      'outcome': 'quiet',
+    });
+    await t.pumpWidget(app(task));
+    expect(find.text('Quiet run: nobody is told'), findsOneWidget);
+  });
+
 }

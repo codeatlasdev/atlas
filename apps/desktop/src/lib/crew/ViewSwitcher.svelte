@@ -15,7 +15,7 @@
 
 	let { compact = false, onpick }: { compact?: boolean; onpick?: (v: CrewView) => void } = $props();
 
-	const waiting = $derived(crew.attentionEntries.length);
+	const waiting = $derived(crew.attentionEntries.filter((x) => x.entry.ready !== 0).length);
 	const views = $derived<Array<{ id: CrewView; label: string; Icon: typeof MessageSquare }>>([
 		{ id: "chat", label: m.crew_workspace_view_bar_chat(), Icon: MessageSquare },
 		{ id: "board", label: m.crew_workspace_view_bar_board(), Icon: Columns3 },

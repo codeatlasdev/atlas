@@ -145,6 +145,11 @@ class TaskNotes extends ConsumerWidget {
                 : l.mobile_crew_run_stopped_at(step),
             style: small.copyWith(fontStyle: FontStyle.italic),
           ),
+        if (task.outcome == 'quiet' && lines.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(l.mobile_crew_run_quiet_nobody_told, style: small),
+          ),
         if (lines.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: Space.xs),

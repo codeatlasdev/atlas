@@ -1,4 +1,4 @@
-//! A tool refused again and again (#1233). hostd counts, per task, the same refusal (a policy rule against a tool, or an
+//! A tool refused again and again (#1233). hostd counts, per task, the same refusal (a policy rule against one tool, or an
 //! external server that says it is not signed in, has no grant or lacks a secret). At the limit
 //! (`CrewSettings::refusal_limit`, 3; 0 turns it off) the refusal tells the agent to stop, the task gets one line in
 //! `needs` and the owner is told once. Nothing is granted here: the line only says which existing setting unblocks it.
@@ -43,12 +43,19 @@ pub struct Need {
 
 #[derive(Default)]
 struct OfTask {
-    counts: HashMap<(NeedKind, String), u32>,
+    /// By [`counted`]: a rule's refusals of each tool apart.
+    counts: HashMap<(NeedKind, String, String), u32>,
     /// The external servers that refused this task themselves, and how: hostd stops calling them at the limit. A
     /// capability hostd denies is not here: a grant lets the next call through with nothing else to do.
     servers: HashMap<String, NeedKind>,
     /// The last refusal, for the cause of a task that then fails (`crew::ended`).
     last: Option<Ended>,
+}
+
+/// What one count is of. Two tools a rule refuses are two counts; an external server is one, whatever tool was asked.
+fn counted(kind: NeedKind, what: &str, tool: &str) -> (NeedKind, String, String) {
+    let tool = if kind == NeedKind::Rule { tool } else { "" };
+    (kind, what.to_string(), tool.to_string())
 }
 
 #[derive(Default)]
@@ -65,12 +72,13 @@ impl Refusals {
             Some(Ended::new(class, Some(tool.to_string())));
     }
 
-    /// What to tell the agent when the refusal `(kind, what)` of `task` is past the limit.
+    /// What to tell the agent when the refusal `(kind, what)` of `tool` in `task` is past the limit.
     pub(crate) fn blocked(
         &self,
         task: &str,
         kind: NeedKind,
         what: &str,
+        tool: &str,
         limit: u32,
     ) -> Option<String> {
         let n = *self
@@ -78,14 +86,14 @@ impl Refusals {
             .lock()
             .get(task)?
             .counts
-            .get(&(kind, what.to_string()))?;
+            .get(&counted(kind, what, tool))?;
         (limit > 0 && n >= limit).then(|| stop(n, kind, what))
     }
 
     /// What to tell the agent instead of calling `server` again, once it refused the task as often as the limit.
     pub(crate) fn server_blocked(&self, task: &str, server: &str, limit: u32) -> Option<String> {
         let kind = *self.0.lock().get(task)?.servers.get(server)?;
-        self.blocked(task, kind, server, limit)
+        self.blocked(task, kind, server, "", limit)
     }
 
     /// The task ended.
@@ -128,7 +136,7 @@ pub(crate) fn note(
             ended.rule = Some(what.to_string());
             of.last = Some(ended);
         }
-        let n = of.counts.entry((kind, what.to_string())).or_insert(0);
+        let n = of.counts.entry(counted(kind, what, tool)).or_insert(0);
         *n += 1;
         *n
     };

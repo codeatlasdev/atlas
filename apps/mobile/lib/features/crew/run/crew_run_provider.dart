@@ -183,6 +183,17 @@ Future<({String outcome, String code, String detail})> mergePr(
   }
 }
 
+/// Have the server ask GitHub about every candidate again (`crew_prs_ready`); the server's words when it refuses.
+Future<String?> askPrsAgain(WidgetRef ref, MacDevice device) async {
+  try {
+    final mux = await requireMuxOf(ref, device);
+    final resp = await mux.call('crew_prs_ready', {});
+    return resp['ok'] == true ? null : '${resp['error']}';
+  } catch (e) {
+    return '$e';
+  }
+}
+
 /// Put the entry away: each of its tasks is acknowledged (`crew_attention_dismiss`); the server's words when it refuses.
 Future<String?> dismissPrs(
   WidgetRef ref,

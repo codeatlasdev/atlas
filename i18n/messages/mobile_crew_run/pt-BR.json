@@ -65,6 +65,7 @@
 	"mobile_crew_run_need_skip": "Seguir sem isso",
 	"mobile_crew_run_needs_you": "Precisa de você",
 	"mobile_crew_run_needs_you_count": "Precisa de você · {count}",
+	"mobile_crew_run_quiet_nobody_told": "Execução silenciosa: ninguém é avisado",
 	"mobile_crew_run_retry": "Tentar novamente",
 	"mobile_crew_run_stopped_at": "Parou em: {step}",
 	"mobile_crew_run_stopped_at_item": "Parou em: {step} ({item} de {of})",

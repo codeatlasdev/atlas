@@ -574,6 +574,8 @@ async fn an_unanswered_approval_ends_the_task_with_a_named_error() {
     )
     .await;
     assert_eq!(t["error_code"], "crew.approval.expired", "{t}");
+    assert_eq!(t["ended_because"]["class"], "approval_expired", "{t}");
+    assert_eq!(t["ended_because"]["detail"], "Bash", "{t}");
     let d = rig.audit("approval_decision").await;
     assert!(
         d.iter()

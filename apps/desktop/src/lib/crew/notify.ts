@@ -1,3 +1,5 @@
+import type { TaskEnded } from "#lib/crew.ts";
+import { causeText, stoppedText } from "#lib/crew/chat/taskNotes.ts";
 import type { SoundPref } from "#lib/crew/sound.ts";
 import { m } from "#lib/i18n/m.ts";
 import { plainText } from "#lib/plainText.ts";
@@ -12,7 +14,7 @@ export interface CrewNotice {
 /** What a finished task tells the owner as a system notification: nothing for a task that is still going, or that ended quiet. */
 export function taskNotification(
 	crewmateName: string | undefined,
-	task: { state: string; result?: string; error?: string; outcome?: string },
+	task: { state: string; result?: string; error?: string; outcome?: string; ended_because?: TaskEnded },
 ): CrewNotice | null {
 	if (task.state !== "done" && task.state !== "failed") return null;
 	// A quiet run (#690) had nothing to report: nobody is notified.
@@ -23,9 +25,12 @@ export function taskNotification(
 		const body = (plainText(task.result ?? "") || m.crew_nav_notify_body_done()).slice(0, 120);
 		return { title: m.crew_nav_notify_task_done({ name }), body, kind: "done" };
 	}
+	// Why and where it stopped first (#1229), then the error text, which may hold what neither says.
+	const ended = task.ended_because;
+	const said = [ended && causeText(ended), ended && stoppedText(ended), task.error].filter(Boolean);
 	return {
 		title: m.crew_nav_notify_task_failed({ name }),
-		body: task.error ?? m.crew_nav_notify_body_failed(),
+		body: said.join("\n") || m.crew_nav_notify_body_failed(),
 		kind: "failed",
 	};
 }

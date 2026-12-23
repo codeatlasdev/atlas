@@ -258,6 +258,19 @@ describe("the working strip", () => {
 		chip.click();
 		expect(crewView.value).toBe("attention");
 	});
+
+	// #1236: pull requests that are all blocked stay listed, with nothing to press.
+	test("a repository with only blocked pull requests is not counted as waiting", async () => {
+		await crew.loadAttention();
+		crew.attention[""].entries.push({
+			id: "merge_ready:o/r",
+			kind: "merge_ready",
+			crewmateId: "crewmate-1",
+			ready: 0,
+			since: 1,
+		});
+		expect(show(WorkingStrip).querySelector("button.needs").textContent).toContain("Needs you · 2");
+	});
 });
 
 function rowsOfState(lines) {

@@ -15,7 +15,7 @@
 	let open = $state(false);
 	const working = $derived(crew.working);
 	/** What the Needs you view lists and the board's column holds: one list, one count. */
-	const waiting = $derived(crew.attentionEntries.length);
+	const waiting = $derived(crew.attentionEntries.filter((x) => x.entry.ready !== 0).length);
 
 	function openCrewmate(hostKey: string, id: string) {
 		void crewNav.openChat(hostKey, id);

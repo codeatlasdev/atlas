@@ -102,16 +102,14 @@ fn cause(hub: &Hub, task: &Task, wall_minutes: Option<u32>) -> Ended {
     if crate::crew::spawn::cgroup::is_oom(error) {
         return Ended::new(Cause::OomOrCgroup, None);
     }
-    // What hostd refused this task, when nothing about the engine explains the end better.
-    if let Some(refused) = hub.crew.refusals.last(&task.id) {
-        return refused;
+    // The most recent cause wins: an engine error is how the run just ended, later than any call refused during it.
+    if let Some(c) = code.filter(|c| c.starts_with("crew.engine.")) {
+        return Ended::new(Cause::EngineError, Some(c.to_string()));
     }
-    match code {
-        Some(c) if c.starts_with("crew.engine.") => {
-            Ended::new(Cause::EngineError, Some(c.to_string()))
-        }
-        _ => Ended::new(Cause::Unknown, None),
-    }
+    hub.crew
+        .refusals
+        .last(&task.id)
+        .unwrap_or_else(|| Ended::new(Cause::Unknown, None))
 }
 
 /// The active item of the last plan of the task, else its last finished tool call.

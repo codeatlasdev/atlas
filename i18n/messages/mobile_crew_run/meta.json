@@ -65,6 +65,7 @@
 	"mobile_crew_run_need_skip": "Button on the card of a refused tool",
 	"mobile_crew_run_needs_you": "Title of the screen that lists what needs the owner across every crewmate, and of its entry in the crew tab.",
 	"mobile_crew_run_needs_you_count": "Chip of the working strip that opens the attention list; {count} is how many entries it has.",
+	"mobile_crew_run_quiet_nobody_told": "Under a task on the phone that ended with nothing to report: no notification went out",
 	"mobile_crew_run_retry": "Button of the attention list's error state: reads the list again.",
 	"mobile_crew_run_stopped_at": "Where in its plan a crew task stopped",
 	"mobile_crew_run_stopped_at_item": "Where in its plan a crew task stopped",

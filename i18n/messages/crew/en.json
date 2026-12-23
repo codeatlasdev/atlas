@@ -133,14 +133,17 @@
 		{
 			"declarations": [
 				"input count",
+				"local countExact = count",
 				"local countPlural = count: plural"
 			],
 			"selectors": [
+				"countExact",
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{count} pull request ready",
-				"countPlural=*": "{count} pull requests ready"
+				"countExact=0, countPlural=*": "Pull requests blocked",
+				"countExact=*, countPlural=one": "{count} pull request ready",
+				"countExact=*, countPlural=*": "{count} pull requests ready"
 			}
 		}
 	],

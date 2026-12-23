@@ -40,7 +40,9 @@ class _CrewRunStripState extends ConsumerState<CrewRunStrip> {
         if (e.crewmate.state == 'working' && e.crewmate.runningTask != null) e,
     ];
     final waiting = ref.watch(
-      crewAttentionAllProvider.select((a) => a.items.length),
+      crewAttentionAllProvider.select(
+        (a) => a.items.where((i) => i.entry.asks).length,
+      ),
     );
     if (working.isEmpty && waiting == 0) return const SizedBox.shrink();
     return Padding(

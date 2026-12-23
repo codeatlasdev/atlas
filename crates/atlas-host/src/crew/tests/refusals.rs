@@ -219,6 +219,10 @@ async fn the_real_omp_hands_hostd_the_refusal_of_an_external_server_and_stops_af
     // server a few seconds into the turn, so the first call comes after that.
     let mut calls = vec![json!({"name": "mcp__my_lin_list_issues", "input": {}}); 8];
     calls[0]["after_ms"] = json!(10_000);
+    // hostd reads the result of a call on the engine's output and the next call on the hook, so under load the fourth
+    // could overtake the third's refusal. What is held to is that nothing reaches the server once the third is counted.
+    let counted = tmp.path().join("counted");
+    calls[3]["after_file"] = json!(counted);
     let api = FakeApi::start(tmp.path(), &json!(calls));
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -263,6 +267,14 @@ async fn the_real_omp_hands_hostd_the_refusal_of_an_external_server_and_stops_af
                 (id, tool, input),
                 (output, failed),
             );
+            if hub
+                .crew
+                .refusals
+                .server_blocked("t-real", "my-lin", 3)
+                .is_some()
+            {
+                std::fs::write(&counted, "").unwrap();
+            }
         }
     };
     let engine = EngineConfig {

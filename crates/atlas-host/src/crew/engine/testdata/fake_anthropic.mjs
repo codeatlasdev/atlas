@@ -1,5 +1,5 @@
 // Stands in for api.anthropic.com in a real-claude test (`ANTHROPIC_BASE_URL`, with a dummy `ANTHROPIC_API_KEY`), so
-// the real `claude` binary runs without any sign-in. argv[2] is a JSON list of `{name, input, after_ms?}`: the tool calls the
+// the real `claude` binary runs without any sign-in. argv[2] is a JSON list of `{name, input, after_ms?, after_file?}`: the tool calls the
 // "model" makes, one per request, in order; after the last one it answers with text and the turn ends. claude, not
 // this file, decides what happens to each call (runs it, asks the permission-prompt tool, denies it). It prints its
 // port on the first line of stdout. argv[3], when given, is a file that gets one JSON line for each request of the agent: the
@@ -55,6 +55,8 @@ http
       if (call && again) await new Promise((r) => setTimeout(r, retry));
       // A call that says when: `after_ms` makes the "model" take that long to ask for it.
       if (call?.after_ms) await new Promise((r) => setTimeout(r, call.after_ms));
+      // `after_file` makes it wait for the test to write that file (30 s at most: the test then says what is missing).
+      for (let i = 0; call?.after_file && !fs.existsSync(call.after_file) && i < 600; i++) await new Promise((r) => setTimeout(r, 50));
       res.writeHead(200, { "content-type": "text/event-stream" });
       sse(res, "message_start", {
         message: { id: "msg_fake", type: "message", role: "assistant", model: j.model || "fake", content: [], stop_reason: null, usage: used ? { input_tokens: used.input, output_tokens: 1, cache_read_input_tokens: used.cache_read, cache_creation_input_tokens: used.cache_write } : { input_tokens: 1, output_tokens: 1 } },

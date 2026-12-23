@@ -3,6 +3,9 @@
 //! (`CrewSettings::refusal_limit`, 3; 0 turns it off) the refusal tells the agent to stop, the task gets one line in
 //! `needs` and the owner is told once. Nothing is granted here: the line only says which existing setting unblocks it.
 //!
+//! What an external server answers is read from the engine's output, a channel apart from the one that asks for the next
+//! call: a call already on its way when the last refusal is counted still reaches the server, the ones after it do not.
+//!
 //! The counts live in memory and end with the task; `Task::needs` is what persists.
 
 use std::collections::HashMap;

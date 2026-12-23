@@ -26,6 +26,20 @@ pub struct Delta {
     pub precise: bool,
 }
 
+/// The delta of a macOS scroll event, as Ghostty reads it: `dy` is `scrollingDeltaY` (positive = up), in points for a
+/// trackpad (doubled: its pixels on a 2x display) and in lines for a wheel, where a slow notch reports ±0.1 and
+/// counts as a whole one.
+pub fn mac_delta(dy: f64, precise: bool) -> Delta {
+    let px = if precise {
+        dy * 2.0
+    } else if dy == 0.0 {
+        0.0
+    } else {
+        dy.signum() * dy.abs().max(1.0)
+    };
+    Delta { px, precise }
+}
+
 /// The sub-row remainder between events.
 #[derive(Default, Debug)]
 pub struct Accum {
@@ -211,6 +225,21 @@ mod tests {
             px: n,
             precise: false,
         }
+    }
+
+    // Incident (1.5.0-alpha.31): one notch of a slow wheel moved a fraction of a row, so it took dozens to scroll.
+    #[test]
+    fn a_slow_wheel_notch_is_three_rows_and_a_trackpad_point_is_two_pixels() {
+        let mut a = Accum::default();
+        assert_eq!(a.take(mac_delta(0.1, false), H), 3);
+        assert_eq!(a.take(mac_delta(-0.1, false), H), -3);
+        assert_eq!(
+            a.take(mac_delta(4.0, false), H),
+            12,
+            "a fast spin keeps its ramp"
+        );
+        assert_eq!(a.take(mac_delta(0.0, false), H), 0);
+        assert_eq!(mac_delta(5.0, true), pixels(10.0));
     }
 
     // Incident: the trackpad's many small deltas were rounded one by one (never scrolled, or over-scrolled).

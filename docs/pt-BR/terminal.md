@@ -1,7 +1,7 @@
 ---
 title: "Terminal GPU"
 source: terminal.md
-source_sha: "509107bd7229d4e75f6b0c8159556bc426db8271"
+source_sha: "5e01cbb470d70a36dfe177f68fee931ede2f43af"
 translation: machine
 ---
 
@@ -136,6 +136,14 @@ Um terminal não carrega um bitmap, então, para uma imagem, o programa lê a á
 ## Scrollback
 
 Limitado em linhas e em bytes, por terminal. `terminal.max_scroll_history_lines` (padrão 10 000, 0 a 100.000) é o limite de linhas; `terminal.scrollback_bytes` (padrão 64 MiB, restrito ao intervalo de 1 MiB a 1 GiB, as Configurações mostram MB; o `scrollback-limit` do Ghostty tem padrão de 50 MB) é o limite de memória, contado em bytes de células (`Vt::history_bytes`). Uma linha custa `columns` células, então vale o mais restrito dos dois e um terminal muito largo mantém menos linhas que a configuração de linhas (`vt/history.rs::history_lines`). Os dois valem ao vivo: baixar um libera as linhas excedentes de imediato, e um redimensionamento recalcula o limite para a nova largura. `0` bytes nunca desativa o histórico (é restrito a 1 MiB); para isso, defina o limite de linhas como 0. ED3, RIS e um limite menor devolvem as linhas liberadas (teste `scrollback_memory`, um alocador contador).
+
+## Roda e trackpad
+
+No macOS, a rolagem sobre um terminal vai direto do AppKit para ele (`swipe_mac.rs::scroll_terminal` → `term::native_scroll`), sem passar pelo WebKit e por uma chamada IPC: nenhum evento é fundido no caminho, a fase do gesto é conhecida e a roda é distinguida do trackpad. Um menu ou diálogo sobre o terminal continua com a própria rolagem, e um deslize horizontal continua sendo do paginador. A matemática fica em `atlas_term::wheel`, como no Ghostty: o trackpad segue os dedos em pixels, com um deslocamento menor que uma linha (ajustado à linha 110 ms depois do último evento, nunca com os dedos parados sobre o trackpad), um clique da roda são três linhas por mais lento que seja, e a tela alternativa ou os relatórios de mouse recebem linhas inteiras. Enquanto você rola, os quadros acompanham a taxa de atualização da tela em vez de 60 Hz. Linux e Windows usam os eventos de roda da página.
+
+`bun scripts/scroll-bench.ts` (macOS, instância de agente) injeta sequências reais de `NSEvent` (trackpad com fases e inércia, roda lenta e rápida) sobre 100 mil linhas de histórico, saída contínua, um programa com relatórios de mouse e a tela alternativa, e registra o que foi exibido. Ele sai com 1 acima do orçamento de `scripts/scroll-bench-judge.ts` (por atualização `T`: latência p95 ≤ 2T + 8 ms, intervalo entre quadros p95 ≤ 1,35T, ≤ 5% de quadros perdidos).
+
+A barra de rolagem mostra a posição quando você está no histórico, mas não pode ser arrastada, e relatórios de roda horizontal não são enviados aos programas.
 
 ## Identidade do terminal
 

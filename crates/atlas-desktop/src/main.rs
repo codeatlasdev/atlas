@@ -67,6 +67,7 @@ mod pty_feed;
 mod pty_stream;
 mod registry;
 mod remote;
+mod scroll_inject;
 mod shell_env;
 #[cfg(any(windows, test))]
 mod snap_hit;
@@ -356,6 +357,7 @@ macro_rules! handlers {
             term::term_paste_primary,
             term::term_text,
             term::term_wheel,
+            scroll_inject::term_scroll_inject,
             term::term_copy,
             term::term_select_start,
             term::term_select_update,

@@ -94,6 +94,15 @@ impl Registry {
         true
     }
 
+    /// Every view of `kind`, with its tab id.
+    #[cfg(target_os = "macos")]
+    pub fn of_kind<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = (&'a str, View)> {
+        self.views
+            .iter()
+            .filter(move |((k, _), _)| k == kind)
+            .map(|((_, tab), v)| (tab.as_str(), *v))
+    }
+
     pub fn overlays(&self) -> &[Rect] {
         &self.overlays
     }

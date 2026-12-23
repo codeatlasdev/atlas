@@ -6,7 +6,8 @@
 	import { onMount } from "svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
-	import { toast } from "@codeatlasdev/ui";
+	import { Button, toast } from "@codeatlasdev/ui";
+	import { ArrowDown } from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
 	import { errText, api } from "#lib/api.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -64,6 +65,8 @@
 	let query = $state("");
 	let useRegex = $state(false);
 	let matchCase = $state(false);
+	/** The viewport is up in the scrollback: offer the way back down. */
+	let scrolledBack = $state(false);
 	/** The pointer is over a live link (⌘ held): the slot shows the pointer hand. */
 	let overLink = $state(false);
 
@@ -297,6 +300,9 @@
 		const focus = listen<string>("term://focus", (e) => {
 			if (e.payload === tab) input?.focus();
 		});
+		const scrolled = listen<{ tab: string; back: boolean }>("term://scrolled", (e) => {
+			if (e.payload.tab === tab) scrolledBack = e.payload.back;
+		});
 		// OSC 7: Restart reopens in the shell's current directory.
 		// OSC 52 with `terminal.osc52: "ask"`: the program wants to set the clipboard.
 		const osc52 = listen<{ tab: string; text: string }>("term://osc52", async (e) => {
@@ -334,6 +340,7 @@
 		return () => {
 			void focus.then((f) => f());
 			void cwd.then((f) => f());
+			void scrolled.then((f) => f());
 			void osc52.then((f) => f());
 			unwatch();
 			window.removeEventListener("atlas:rail-slide", onRail);
@@ -374,6 +381,23 @@
 	>
 		<!-- The slot's own colour (padding around the native view); the core carves the view's hole out of it. -->
 		<div class="fill" data-native-fill style:background={slotBg}></div>
+		{#if scrolledBack}
+			<div class="bottom">
+				<Button
+					variant="glass"
+					size="sm"
+					onmousedown={(e: MouseEvent) => {
+						// The slot's handler would start a selection under the button, and take the keyboard.
+						e.preventDefault();
+						e.stopPropagation();
+					}}
+					onclick={() => runTermAction({ kind: "scroll", to: "bottom" })}
+				>
+					<ArrowDown size={14} />
+					{m.workbench_term_jump_bottom()}
+				</Button>
+			</div>
+		{/if}
 		<textarea
 			bind:this={input}
 			class="sink"
@@ -417,6 +441,11 @@
 		min-height: 0;
 	}
 	/* Ghostty: the hand only over a link while ⌘ is held (`Pointer` decides, per cell). */
+	.bottom {
+		position: absolute;
+		right: 16px;
+		bottom: 12px;
+	}
 	.fill {
 		position: absolute;
 		inset: 0;

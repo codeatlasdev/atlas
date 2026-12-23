@@ -276,6 +276,12 @@ fn jumps_between_prompts_in_scrollback() {
     assert!(!vt.jump_to_prompt(true));
     assert!(vt.jump_to_prompt(false));
     assert_eq!(vt.scrollbar().0, 5);
+    // ⌘↓ past the newest prompt goes back to the live bottom instead of doing nothing.
+    vt.scroll(-3);
+    assert_eq!(vt.scrollbar().0, 2);
+    assert!(vt.jump_to_prompt(false));
+    assert_eq!(vt.scrollbar().0, 0);
+    assert!(!vt.jump_to_prompt(false));
 }
 
 #[test]

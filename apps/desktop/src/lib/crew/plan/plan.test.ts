@@ -80,7 +80,7 @@ describe("plan usage", () => {
 			read_at: Math.floor(Date.now() / 1000) - 2400,
 		};
 		const el = await show(old);
-		expect(el.textContent).toContain("40 minutes ago");
+		expect(el.textContent).toContain("40 min ago");
 		expect(el.textContent).toContain("The engine did not answer");
 	});
 

@@ -1611,6 +1611,13 @@
         "exe"
       ]
     },
+    "upgrade_announce": {
+      "optional": [
+        "by",
+        "to"
+      ],
+      "required": []
+    },
     "worktree_create": {
       "optional": [
         "base",

@@ -407,7 +407,8 @@ impl Guard {
         }
         *trust = Some(new);
         if let Some(file) = &self.trust_file
-            && let Err(e) = paths::write_private(file, &serde_json::json!(new).to_string())
+            && let Err(e) =
+                paths::write_private(file, &serde_json::json!(new).to_string().as_bytes())
         {
             // The reserve works until this hostd ends; the next one earns it again.
             // i18n-ignore: hostd log line
@@ -447,7 +448,10 @@ impl Guard {
             return None;
         }
         // The pools are locked until the slot is in: a pool that is let go meanwhile would take its slot with it.
-        pool.enter().map(|slot| Slot { trusted, ..slot })
+        pool.enter().map(|mut slot| {
+            slot.trusted = trusted;
+            slot
+        })
     }
 
     /// Connections held now, in every pool.

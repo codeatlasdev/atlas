@@ -325,10 +325,16 @@ fn a_complete_host_passes_the_preflight_and_reports_its_uname() {
 fn a_script_with_a_sudo_password_authenticates_every_sudo_it_runs() {
     let sim = Sim::new();
     sim.write("sudo-password", b"hunter2\n");
-    let script = binary::with_sudo_password("sudo mkdir -p /tmp/a && sudo true && sudo true");
+    // Inside the simulated host: the fake sudo runs the command for real, and a fixed /tmp path belongs to anybody.
+    let dir = sim.path("made");
+    let script = binary::with_sudo_password(&format!(
+        "sudo mkdir -p {} && sudo true && sudo true",
+        dir.display()
+    ));
     let r = sim.run(&script, b"hunter2\n");
     assert_eq!(r.code, Some(0), "{}\n{}", r.stdout, r.stderr);
     assert_eq!(sim.read("log/sudo").lines().count(), 3);
+    assert!(dir.is_dir(), "the command after sudo ran");
     // The password is on stdin only: the script text carries none.
     assert!(!script.contains("hunter2"));
 }

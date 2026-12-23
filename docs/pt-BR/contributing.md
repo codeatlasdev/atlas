@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "6693467a31c67230d3ad4a53f138d11198b950c2"
+source_sha: "9abb94041bd3de6fcc19960810dfd01fbc65948e"
 translation: machine
 ---
 
@@ -391,6 +391,8 @@ Agentes de IA trabalham neste repositório, então as regras sobre onde eles esc
 | Codex | `.codex/hooks.json`: `PreToolUse` em `Bash\|apply_patch` (os hooks precisam ser revisados uma vez em `/hooks`; a camada `.codex/` do projeto precisa ser confiável) | igual, saída 2 |
 | omp | `.omp/extensions/agent-guard.ts` (carregado a partir do cwd da sessão) chama a mesma função no próprio processo; a sessão é a sessão raiz da cadeia de `task` (`rootSession`, a partir de `ctx.sessionManager`); ferramentas decididas: `bash`, `write`, `edit`, `ast_edit`, `notebook`, `eval`, `debug` (launch) e `github` (`pr_push`) | `tool_call` retorna `{ block: true, reason }` |
 | qualquer ferramenta, uma pessoa também | `scripts/git-hooks/pre-push` por `git config core.hooksPath scripts/git-hooks` (o `scripts/setup.sh` define isso, de forma idempotente, e nunca substitui um caminho de hooks que você escolheu) | o git aborta o push |
+
+O mesmo hook depois confere a formatação (prettier, rustfmt) dos arquivos que o push envia, como estão no commit, e recusa o push com o comando que os corrige: uma rodada de CI perdida por formatação custa meia hora, isto alguns segundos. À mão: `bunx prettier --write <arquivos>` em `apps/desktop`, `cargo fmt --all`.
 
 O que é recusado (cada mensagem nomeia a correção):
 

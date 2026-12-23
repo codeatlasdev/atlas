@@ -390,6 +390,8 @@ AI agents work in this repo, so the rules about where they write and what they m
 | omp | `.omp/extensions/agent-guard.ts` (loaded from the session's cwd) calls the same function in-process; the session is the root session of the `task` chain (`rootSession`, from `ctx.sessionManager`); decided tools: `bash`, `write`, `edit`, `ast_edit`, `notebook`, `eval`, `debug` (launch) and `github` (`pr_push`) | `tool_call` returns `{ block: true, reason }` |
 | any tool, a human too | `scripts/git-hooks/pre-push` through `git config core.hooksPath scripts/git-hooks` (`scripts/setup.sh` sets it, idempotently, and never replaces a hooks path you chose) | git aborts the push |
 
+The same hook then checks the formatting (prettier, rustfmt) of the files the push sends, as committed, and refuses the push with the command that fixes them: a CI round lost to formatting costs half an hour, this a few seconds. By hand: `bunx prettier --write <files>` in `apps/desktop`, `cargo fmt --all`.
+
 What is refused (each message names the fix):
 
 - **Writes outside your worktree.** A file tool or a shell redirect (`>`, `>>`, `tee`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `dd of=`, `cd <main checkout>`, `git -C <main> commit`…) whose target really lands (symlinks and `..` resolved) outside the git worktree of the session's cwd. Temp dirs and the agents' own state (`~/.claude`, `~/.codex`, `~/.omp`, `~/.atlas`, `~/.agents`) are allowed; the main checkout, other agents' worktrees and git's own data (`.git/`) are not. A session that starts in the **primary checkout** is free to write there unless a maintainer opted in once with `git config atlas.agentWrites deny` (then the primary checkout is closed to agents, and `git worktree add` is the way out).

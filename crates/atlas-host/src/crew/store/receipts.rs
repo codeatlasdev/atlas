@@ -60,6 +60,14 @@ fn check_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+type TestHook = (std::path::PathBuf, std::sync::Arc<dyn Fn() + Send + Sync>);
+
+/// What happens between a command acting and its receipt being recorded, by hostd directory (a test's handover there).
+#[cfg(test)]
+pub(crate) static TEST_BEFORE_RECEIPT: parking_lot::Mutex<Vec<TestHook>> =
+    parking_lot::Mutex::new(Vec::new());
+
 impl CrewStore {
     /// Run `act` once per `command_id` of crewmate `crewmate_id`. `act` returns what the command answers and the
     /// id of its result (what a repeat gets back as [`Done::Repeat`]). Without a `command_id` it just acts.
@@ -86,6 +94,17 @@ impl CrewStore {
             return Ok(Done::Repeat(r.result.clone()));
         }
         let (value, result) = act()?;
+        #[cfg(test)]
+        {
+            let hook = TEST_BEFORE_RECEIPT
+                .lock()
+                .iter()
+                .find(|(d, _)| path.starts_with(d))
+                .map(|(_, f)| f.clone());
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         // A hostd that handed over writes nothing (`CrewStore::freeze`): a receipt for a write it dropped would make the
         // successor take the command as done.
         if self.is_frozen() {

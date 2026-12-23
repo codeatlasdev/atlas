@@ -219,6 +219,13 @@ export const CHECKS: Check[] = [
 		why: "runs the official @ag-ui/client (pinned in scripts/agui) against a real hostd endpoint: the run, its interrupt, the answer, a watch and a reconnect; needs bun, run bun run agui:test",
 	},
 	{
+		id: "root-tests-hooks",
+		area: "rust",
+		ci: ["rust-linux-root"],
+		ciRun: 'sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked agents::hook_server -- --ignored',
+		why: "needs root on Linux: connections of other users against the hook server (docs/contributing.md, Tests that need root)",
+	},
+	{
 		id: "root-tests",
 		area: "rust",
 		ci: ["rust-linux-root"],

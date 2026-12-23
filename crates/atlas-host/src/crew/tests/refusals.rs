@@ -1,11 +1,18 @@
 //! A tool refused again and again says once what it needs (#1233), through a real hostd.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use super::capabilities::{add_server, allow, grant};
 use super::fixture::{hub_of, log_task};
 use super::permissions::rig;
 use super::policy::{bash, deny, set};
+use super::secrets::task;
+use crate::crew::engine::launch::McpServer;
+use crate::crew::engine::tests::claude_settings_tests::{FakeApi, installed};
+use crate::crew::engine::{Exec, ToolEvent, TurnCancel, TurnCtx, run_turn};
+use crate::crew::store::{CrewmateSession, EngineConfig, EngineSettings};
 
 fn text(reply: &Value) -> String {
     reply["message"].as_str().unwrap_or_default().to_string()
@@ -182,3 +189,176 @@ async fn a_crewmate_cannot_unblock_itself() {
     }
     r.client.call("shutdown", json!({})).await.ok();
 }
+
+// An external server's refusal through a real engine: the installed omp, hostd's own engine module and approval route, a
+// fake model that keeps calling the tool, and a stdio MCP server whose API answers 401. hostd's registry launches stdio
+// servers only, so the 401 reaches the engine as the text of a failed call, and that text is what has to carry the code.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_omp_hands_hostd_the_refusal_of_an_external_server_and_stops_after_three() {
+    for bin in ["omp", "node", "python3"] {
+        if !installed(bin) {
+            eprintln!("SKIP: {bin} is not installed");
+            return;
+        }
+    }
+    let r = rig("omp", "bypass").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let reached = tmp.path().join("reached");
+    let server = tmp.path().join("linear.py");
+    std::fs::write(&server, API_BEHIND_MCP).unwrap();
+    add_server(
+        &r,
+        "my-lin",
+        json!({"list_issues": {"class": "read"}}),
+        true,
+    )
+    .await;
+    grant(&r, json!([allow("a", "my-lin")])).await.unwrap();
+
+    // Eight calls, one after another, whatever each returns: a model that does not take the hint. omp mounts an external
+    // server a few seconds into the turn, so the first call comes after that.
+    let mut calls = vec![json!({"name": "mcp__my_lin_list_issues", "input": {}}); 8];
+    calls[0]["after_ms"] = json!(10_000);
+    let api = FakeApi::start(tmp.path(), &json!(calls));
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let env = BTreeMap::from([
+        ("HOME".to_string(), home.to_string_lossy().into_owned()),
+        ("ANTHROPIC_API_KEY".into(), "sk-ant-not-a-real-key".into()),
+        ("ANTHROPIC_BASE_URL".into(), api.url.clone()),
+    ]);
+    let pane = task(&r, "t-real", |_| {}).await;
+    let hub = hub_of(&r.dir).await;
+    let cancel = TurnCancel::new();
+    hub.crew
+        .turn_cancels
+        .lock()
+        .insert("t-real".into(), cancel.clone());
+    let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(&r.dir)).unwrap();
+    let get = |k: &str| {
+        endpoint
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    // What the runner does with the end of a call (`runner::conversation`).
+    let outputs = std::sync::Mutex::new(vec![]);
+    let sink = |ev: ToolEvent<'_>| {
+        if let ToolEvent::Finished {
+            id,
+            tool,
+            input,
+            output,
+            failed,
+        } = ev
+        {
+            outputs.lock().unwrap().push(format!("{tool}: {output}"));
+            crate::crew::journal::feed::engine_finished(
+                &hub,
+                &r.id,
+                "t-real",
+                &r.work,
+                (id, tool, input),
+                (output, failed),
+            );
+        }
+    };
+    let engine = EngineConfig {
+        kind: "omp".into(),
+        provider: None,
+        base_url: None,
+        model: None,
+        settings: EngineSettings::default(),
+    };
+    let crewmate_dir = tmp.path().join("crewmate");
+    std::fs::create_dir_all(&crewmate_dir).unwrap();
+    let mcp = [McpServer {
+        name: "my-lin".into(),
+        command: "python3".into(),
+        args: vec![
+            server.to_string_lossy().into_owned(),
+            reached.to_string_lossy().into_owned(),
+        ],
+        env: BTreeMap::new(),
+    }];
+    run_turn(TurnCtx {
+        engine: &engine,
+        session: CrewmateSession::default(),
+        prompt: "list the issues",
+        crewmate_dir: &crewmate_dir,
+        crewmate_id: &r.id,
+        hook_port: get("ATLAS_HOOK_PORT").parse().unwrap(),
+        hook_token: &get("ATLAS_HOOK_TOKEN"),
+        pane_key: &pane,
+        gate_nonce: "",
+        extra_env: &env,
+        work_dir: r.work.to_str().unwrap(),
+        tools: Some(&sink),
+        mcp: &mcp,
+        health: None,
+        cancel: &cancel,
+        exec: &Exec::local(),
+        text: None,
+        agui_dir: None,
+        standing: "",
+    })
+    .await
+    .unwrap_or_else(|e| panic!("the real omp turn failed: {e}"));
+
+    let outputs = outputs.into_inner().unwrap();
+    let needs = record(&r.dir, &r.id, "t-real").await["needs"].clone();
+    assert_eq!(
+        (needs[0]["kind"].as_str(), needs[0]["what"].as_str()),
+        (Some("sign_in"), Some("my-lin")),
+        "{needs}; omp handed hostd: {:?}",
+        outputs.iter().take(6).collect::<Vec<_>>()
+    );
+    let calls = std::fs::read_to_string(&reached).unwrap_or_default();
+    assert_eq!(
+        calls.lines().count(),
+        3,
+        "the server was reached after the limit: {calls}"
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+/// A stdio MCP server over an HTTP API that answers 401 with the body real MCP hosts send: the failed call returns it.
+const API_BEHIND_MCP: &str = r#"import json, sys, threading, urllib.request, urllib.error
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Api(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"error":"invalid_token","error_description":"Invalid access token"}'
+        self.send_response(401)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+
+api = HTTPServer(("127.0.0.1", 0), Api)
+threading.Thread(target=api.serve_forever, daemon=True).start()
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, mid = msg.get("method"), msg.get("id")
+    if mid is None:
+        continue
+    if method == "initialize":
+        result = {"protocolVersion": msg["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "my-lin", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "list_issues", "description": "List issues", "inputSchema": {"type": "object", "properties": {}}}]}
+    elif method == "tools/call":
+        open(sys.argv[1], "a").write("call\n")
+        try:
+            urllib.request.urlopen("http://127.0.0.1:%d/issues" % api.server_port)
+            result = {"content": [{"type": "text", "text": "[]"}]}
+        except urllib.error.HTTPError as e:
+            result = {"content": [{"type": "text", "text": "HTTP %d: %s" % (e.code, e.read().decode())}], "isError": True}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "unknown"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}), flush=True)
+"#;

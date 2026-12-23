@@ -182,9 +182,10 @@ pub(crate) fn third_party_refusal(output: &str) -> Option<NeedKind> {
 
 /// `tool` of an external server answered with an error.
 pub(crate) fn failed_call(hub: &Hub, crewmate_id: &str, task_id: &str, tool: &str, output: &str) {
-    let Some(server) = server_of(tool) else {
+    let Some(server) = crate::crew::capability::external_server(hub, crewmate_id, tool) else {
         return;
     };
+    let server = server.as_str();
     if let Some(kind) = third_party_refusal(output) {
         hub.crew
             .refusals
@@ -196,12 +197,6 @@ pub(crate) fn failed_call(hub: &Hub, crewmate_id: &str, task_id: &str, tool: &st
             .insert(server.to_string(), kind);
         note(hub, crewmate_id, task_id, kind, server, None, tool);
     }
-}
-
-/// The server of an `mcp__<server>__<tool>` call; hostd's own tools are not external.
-pub(crate) fn server_of(tool: &str) -> Option<&str> {
-    let (server, _) = tool.strip_prefix("mcp__")?.split_once("__")?;
-    (server != "atlas").then_some(server)
 }
 
 /// `crew_task_unblock`: the owner answered the needs card. Without `skip` they fixed it (signed in, granted, changed the
@@ -259,8 +254,5 @@ mod tests {
         ] {
             assert_eq!(third_party_refusal(words), None, "{words}");
         }
-        assert_eq!(server_of("mcp__linear__list"), Some("linear"));
-        assert_eq!(server_of("mcp__atlas__approve"), None);
-        assert_eq!(server_of("Bash"), None);
     }
 }

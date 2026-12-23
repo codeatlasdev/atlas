@@ -1816,6 +1816,17 @@ impl TelegramBridge {
         }
         // The same Telegram message twice (the poll's offset is lost on a restart, so an update can come again)
         // is one task: its id is the command id (`crew::store::receipts`).
+        // Saved by a hostd that stopped before it recorded the receipt: the task itself says which message made it.
+        if let Some(id) = &marks.command_id
+            && hub
+                .crew
+                .store
+                .read_tasks(&crewmate.id, 50)
+                .iter()
+                .any(|t| t.command_id.as_ref() == Some(id))
+        {
+            return false;
+        }
         let made = hub.crew.store.once(
             &crewmate.id,
             marks.command_id.as_deref(),
@@ -1827,6 +1838,7 @@ impl TelegramBridge {
                 task.ui = marks.ui;
                 task.dictated = marks.dictated;
                 task.read_only = marks.read_only;
+                task.command_id.clone_from(&marks.command_id);
                 // On a server with members the task names the person behind this chat.
                 crate::crew::members::made(&hub, &mut task, &crewmate.id, &origin);
                 crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)

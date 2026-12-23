@@ -28,6 +28,13 @@
 			}
 		}
 	],
+	"crew_budget_rule_elsewhere": "Essa regra não está num arquivo que este app escreve: ela vem com o Atlas, ou da política de um projeto ou do .atlas/crew.yaml do repositório. Mude lá.",
+	"crew_budget_rule_label": "Regra",
+	"crew_budget_rule_of_crew": "Uma regra deste servidor: vale para todos os crewmates.",
+	"crew_budget_rule_of_crewmate": "Uma regra só deste crewmate.",
+	"crew_budget_rule_of_team": "Uma regra da equipe: vale para todos nela.",
+	"crew_budget_rule_remove": "Remover regra",
+	"crew_budget_rule_title": "Regra {rule}",
 	"crew_budget_task_stopped": "Interrompida no cartão de orçamento.",
 	"crew_budget_task_wall_time": [
 		{
@@ -45,5 +52,9 @@
 		}
 	],
 	"crew_budget_usd_engines": "Limites em dólar contam o custo que estes engines informam: {engines}. Os outros engines e os agentes de terminal não registram custo, então um limite em dólar nunca os interrompe.",
-	"crew_budget_usd_not_reported": "Este crewmate não registra custo, então o limite em dólar nunca o interrompe."
+	"crew_budget_usd_not_reported": "Este crewmate não registra custo, então o limite em dólar nunca o interrompe.",
+	"crew_budget_wall_change": "Mudar limite",
+	"crew_budget_wall_every_crewmate": "Isso também muda o limite de todos os crewmates.",
+	"crew_budget_wall_label": "Minutos por tarefa",
+	"crew_budget_wall_whole_team": "Isso também muda o limite da equipe inteira."
 }

@@ -617,7 +617,14 @@ async fn the_real_omp_runs_a_resumed_session_at_the_level_set_for_the_crewmate()
         )
     };
 
-    let high = omp(|e| e.settings.thinking = Some("high".into()));
+    // Named: omp's default changes with its version, and not every model takes `off` (19.8.11 runs opus-5-6 at `low`, #1443).
+    let at = |level: &str| {
+        omp(|e| {
+            e.model = Some("anthropic/claude-opus-5-5".into());
+            e.settings.thinking = Some(level.into());
+        })
+    };
+    let high = at("high");
     let first = turn(
         &rig,
         tmp.path(),
@@ -635,7 +642,7 @@ async fn the_real_omp_runs_a_resumed_session_at_the_level_set_for_the_crewmate()
     assert_eq!(asked(0), (json!("high"), json!("summarized")));
 
     // Resumed, now set to off: no reasoning is asked for, and the engine says it ran at off.
-    let off = omp(|e| e.settings.thinking = Some("off".into()));
+    let off = at("off");
     let second = turn(&rig, tmp.path(), &off, first.session, &env, &notes)
         .await
         .unwrap_or_else(|e| panic!("the resumed real omp turn failed: {e}"));

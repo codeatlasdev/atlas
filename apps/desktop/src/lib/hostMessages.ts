@@ -421,14 +421,17 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 export class HostError extends Error {
 	readonly code: string;
 	readonly args: Record<string, unknown>;
-	/** The English of the wire, for machine output (`atlas wt rm --json`): `message` is in the app's language. */
-	readonly english: string;
+	/**
+	 * The failure as machine output (the control socket behind `atlas wt rm --json`): the stable code and hostd's
+	 * English, never the app's language, which is what `message` is in.
+	 */
+	readonly machine: string;
 	constructor(w: Wire) {
 		super((w.code && render(w.code, w.args)) || w.message || "");
 		this.name = "HostError";
 		this.code = w.code ?? "";
 		this.args = w.args ?? {};
-		this.english = w.message ?? "";
+		this.machine = w.message ? `${this.code}: ${w.message}` : this.code;
 	}
 }
 

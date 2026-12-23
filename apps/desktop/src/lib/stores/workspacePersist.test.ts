@@ -156,22 +156,20 @@ test("docShapeError names the first thing that is wrong and accepts what the app
 
 // The sentence of a coded `host://error` is written from the messages that load on demand: the event waits for them.
 const closed = { code: "hostd.closed", message: "The terminal host closed the connection" };
-const settle = () => new Promise((r) => setTimeout(r, 20));
+// The listener's own promise, not a guessed delay: on a loaded machine the messages take longer than any sleep.
+const emit = (event: string, payload: unknown) => listeners[event]({ payload });
 
 test("a coded host error is shown in the app's language, not as the English of the wire", async () => {
 	const ws = await boot(load(emptyDoc()));
-	await inLocale("pt-BR", async () => {
-		listeners["host://error"]({ payload: closed });
-		await settle();
-	});
+	await inLocale("pt-BR", () => emit("host://error", closed));
 	expect(ws.hostError).toBeTruthy();
 	expect(ws.hostError).not.toBe(closed.message);
 });
 
 test("a reconnect that lands while an error waits for its messages is not undone by the error", async () => {
 	const ws = await boot(load(emptyDoc()));
-	listeners["host://error"]({ payload: closed });
-	listeners["host://reconnected"]({ payload: { host: "local" } });
-	await settle();
+	const error = emit("host://error", closed);
+	emit("host://reconnected", { host: "local" });
+	await error;
 	expect(ws.hostError).toBeNull();
 });

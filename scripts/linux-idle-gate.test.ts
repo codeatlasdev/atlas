@@ -24,6 +24,20 @@ function guard(w: string, env: Record<string, string>) {
 	return { code: r.exitCode, err: r.stderr.toString() };
 }
 
+// Incident (#1423, run 50735316364): the bench said NOT A VALID RUN and the gate failed the whole 15 min job on it.
+describe.skipIf(process.platform === "win32")("an invalid scenario is measured once more", () => {
+	/** `retry_invalid` over a fake bench that exits with the given codes, one per call. */
+	const run = (...codes: number[]) => {
+		const script = `. ${lib}; codes=(${codes.join(" ")}); n=0; bench() { echo "attempt $n"; local c=\${codes[$n]}; n=$((n+1)); return $c; }; retry_invalid bench`;
+		const r = Bun.spawnSync(["bash", "-c", script], { stdout: "pipe", stderr: "pipe" });
+		return { code: r.exitCode, attempts: r.stdout.toString().trim().split("\n").length };
+	};
+	test("a valid first run is not repeated", () => expect(run(0)).toEqual({ code: 0, attempts: 1 }));
+	test("an invalid run, then a valid one, passes", () => expect(run(4, 0)).toEqual({ code: 0, attempts: 2 }));
+	test("two invalid runs end as invalid (4), with no third try", () => expect(run(4, 4)).toEqual({ code: 4, attempts: 2 }));
+	test("a failure that is not 'invalid' is not repeated", () => expect(run(1)).toEqual({ code: 1, attempts: 1 }));
+});
+
 // Linux only: bash, unix sockets and /proc (the Windows job runs the repo scripts too).
 describe.skipIf(process.platform !== "linux")("the gate sends input only to its own private display", () => {
 	test("its own runtime dir, Wayland socket and sway socket pass", async () => {

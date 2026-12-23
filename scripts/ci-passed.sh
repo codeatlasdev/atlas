@@ -12,9 +12,11 @@ gh="${GH:-gh}"
 secs="${CI_PASSED_POLL_SECS:-30}"; max="${CI_PASSED_MAX_POLLS:-240}"
 
 for ((i = 1; i <= max; i++)); do
-  if out="$("$gh" api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=1" \
-    --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion) \(.html_url)"')"; then
-    read -r status conclusion url <<<"$out"
+  if out="$("$gh" api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=30" \
+    --jq '.workflow_runs[] | "\(.status) \(.conclusion) \(.html_url) \(.display_title)"')"; then
+    # A run dispatched without macOS (ci.yml `run-name`) tested a topic branch, not this commit for a release.
+    out="$(grep -vF '[macOS left out]' <<<"$out" | head -n 1)"
+    read -r status conclusion url _ <<<"$out"
     if [[ ${status:-} == completed ]]; then
       if [[ $conclusion == success ]]; then echo "CI passed for $sha"; exit 0; fi
       echo "::error::CI $conclusion for $sha: $url" >&2

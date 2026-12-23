@@ -4,7 +4,7 @@ import { longestLine, planOpen, planSave, toViewText } from "./session.ts";
 import { largeNotice } from "./largeFile.ts";
 import { m } from "#lib/i18n/m.ts";
 import { DEFAULT_PREFS } from "#lib/prefs.ts";
-import { growth, linearBound } from "../../../test/scaling.ts";
+import { expectLinear } from "../../../test/scaling.ts";
 
 const prefs = { ...DEFAULT_PREFS.editor };
 const plan = (raw: string, over: Partial<Parameters<typeof planOpen>[0]> = {}) =>
@@ -65,7 +65,7 @@ test("an untouched file saves back to exactly what was on disk (no phantom dirty
 });
 
 // A minified one-liner (5 MB in the incident): opening it is huge-tier, skips indent sniffing, and costs time linear in its
-// size, not quadratic (CPU time at 8x the size over the cost at 1x, test/scaling.ts: ~8 vs ~64, whatever the machine or its
+// size, not quadratic (thread CPU time at 8x the size over the cost at 1x, test/scaling.ts: ~8 vs ~64, whatever the machine or its
 // load; it was `< 500 ms` on 5 MB, which failed under load with nothing regressed). The threshold pref is lowered so the
 // small sizes take the same huge-tier path as 5 MB, and a quadratic regression is red in seconds instead of hanging.
 test("a minified one-liner is huge, skips indent sniffing, and opens in linear time", () => {
@@ -78,7 +78,7 @@ test("a minified one-liner is huge, skips indent sniffing, and opens in linear t
 		expect(p.large.disable.lsp).toBe(true);
 		return () => plan(raw, small);
 	};
-	expect(growth(open, 16_384)).toBeLessThan(linearBound());
+	expectLinear(open, 16_384);
 });
 
 test("the large threshold preference moves the tier boundary", () => {

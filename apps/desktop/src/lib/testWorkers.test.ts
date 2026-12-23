@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import { preflightProblem, queueWith, workers, WORKER_MB } from "../../scripts/testWorkers.ts";
+import { preflightProblem, queueWith, smallRun, workers, WORKER_MB } from "../../scripts/testWorkers.ts";
 
 const GB = 1024;
 
@@ -63,4 +63,19 @@ test("a checkout without its generated icons fails at once with the command to r
 	expect(p.stderr.toString()).toContain("bun run --cwd apps/desktop icons");
 	expect(existsSync(marker)).toBe(false);
 	expect(preflightProblem(() => true)).toBeNull();
+});
+
+// Seen in 1.5.0-alpha.32: `bun run test <5 files>`, seconds of tests, waited minutes for a heavy slot. Measured: up to
+// 10 named files peak under 1 GB with 2 workers, so they do not queue. Anything that can grow into the suite still does.
+test("only a run of a few named test files is small enough to skip the heavy queue", () => {
+	const files = (n) => Array.from({ length: n }, (_, i) => `src/lib/a${i}.test.ts`);
+	const isFile = (p) => p.endsWith(".ts");
+	expect(smallRun(files(1), isFile)).toBe(true);
+	expect(smallRun(files(10), isFile)).toBe(true);
+	expect(smallRun(files(11), isFile)).toBe(false);
+	expect(smallRun([], isFile)).toBe(false);
+	// A directory or a name filter matches any number of files; so may a flag's value.
+	expect(smallRun(["src/lib"], () => false)).toBe(false);
+	expect(smallRun(["crew"], () => false)).toBe(false);
+	expect(smallRun([...files(1), "--rerun-each=50"], isFile)).toBe(false);
 });

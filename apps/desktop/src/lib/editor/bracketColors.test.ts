@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
 import { BRACKET_CLASSES, scanBrackets } from "./bracketColors.ts";
-import { growth, linearBound } from "../../../test/scaling.ts";
+import { expectLinear } from "../../../test/scaling.ts";
 
 test("depth increases on openers and returns on closers", () => {
 	const r = scanBrackets("({[]})", 0, [], 0, 100);
@@ -53,5 +53,5 @@ test("a viewport scan costs linear time in its lines", () => {
 	expect(scanBrackets("foo(bar[1], {a: (2)});\n".repeat(10_000), 0, [], 0, Infinity).brackets).toHaveLength(
 		80_000,
 	);
-	expect(growth(open, 500)).toBeLessThan(linearBound());
+	expectLinear(open, 500);
 });

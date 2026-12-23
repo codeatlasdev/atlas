@@ -89,7 +89,7 @@ describe("ci-passed.sh", () => {
 		const dir = mkdtempSync(join(tmpdir(), "ci-passed-"));
 		const gh = join(dir, "gh");
 		const cases = answers
-			.map((a, i) => `  ${i}) ${a === null ? "exit 1" : `printf '%s\\n' ${JSON.stringify(a)}`} ;;`)
+			.map((a, i) => `  ${i}) ${a === null ? "exit 1" : `printf '%b\\n' ${JSON.stringify(a)}`} ;;`)
 			.join("\n");
 		writeFileSync(
 			gh,
@@ -119,6 +119,12 @@ describe("ci-passed.sh", () => {
 
 	test("no run yet, then running, then green: waits and passes", () => {
 		expect(passed(["", `in_progress null ${URL}`, `completed success ${URL}`]).code).toBe(0);
+	});
+
+	test("a green run that left macOS out is not a pass: the release waits for a full one", () => {
+		const partial = `completed success ${URL} CI [macOS left out] main`;
+		expect(passed([partial], "2").code).toBe(1);
+		expect(passed([`${partial}\ncompleted success ${URL} CI`]).code).toBe(0);
 	});
 
 	test("never a run: fails once the poll budget is spent", () => {

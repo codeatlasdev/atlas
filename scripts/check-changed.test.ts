@@ -65,7 +65,7 @@ describe("--json --stdin (the atlas_affected plugin)", () => {
 		expect(j.crates).toContain("atlas-cli");
 		expect(j.builds).toEqual(j.crates);
 		expect(j.workspace).toBe(false);
-		expect(j.tests).toContain(`cargo nextest run ${j.crates.map((c: string) => `-p ${c}`).join(" ")} --locked`);
+		expect(j.tests).toContain(`cargo nextest run ${j.crates.map((c: string) => `-p ${c}`).join(" ")} --locked --no-fail-fast`);
 	}, COLD_CARGO_MS);
 });
 

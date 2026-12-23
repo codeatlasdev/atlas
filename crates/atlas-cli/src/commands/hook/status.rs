@@ -48,7 +48,8 @@ pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
     if let Some(v) = s("cwd") {
         p["cwd"] = v.into();
     }
-    if event == Event::PreToolUse
+    // Both: `PreToolUse` only reaches Atlas for `Bash` (its matcher), so edits are heard when they are done.
+    if matches!(event, Event::PreToolUse | Event::PostToolUse)
         && let Some((path, shell)) =
             atlas_host::agents::place::target(s("tool_name")?, input.get("tool_input")?, s("cwd"))
     {
@@ -191,6 +192,11 @@ mod tests {
         assert_eq!(
             status_payload(Event::PreToolUse, &sh).unwrap()["shell_path"],
             "/w/shop-fix"
+        );
+        // Claude's and Codex's `PreToolUse` hook is registered for `Bash` only: an edit is heard after it ran.
+        assert_eq!(
+            status_payload(Event::PostToolUse, &edit).unwrap()["work_path"],
+            "/w/shop-fix/a.rs"
         );
         // A call that names no file still reports the session's folder.
         let read =

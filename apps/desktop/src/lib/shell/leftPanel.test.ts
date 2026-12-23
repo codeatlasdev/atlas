@@ -102,7 +102,7 @@ test("zoomed and centered panes say so and are undone one at a time", async () =
 	expect(el.textContent).toContain("Restore panes");
 	press();
 	expect(docks).toMatchObject({ zoomed: false, centered: true });
-	expect(el.textContent).toContain("Leave centered layout");
+	expect(el.querySelector("button").getAttribute("aria-label")).toBe("Leave centered layout");
 	press();
 	expect(docks.centered).toBe(false);
 	expect(el.querySelector("button")).toBeNull();

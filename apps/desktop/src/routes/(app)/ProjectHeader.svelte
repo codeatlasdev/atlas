@@ -140,26 +140,31 @@
 			onClear={() => (agents.inbox = [])}
 			onSettings={() => updates.show("notifications")}
 		/>
-		<LayoutChip />
-		<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
-			{#each DOCKS as d (d.side)}
-				<Tip label={d.label()} command={d.command}>
-					{#snippet child(props)}
-						<button
-							{...props}
-							class="dock-btn"
-							class:on={docks[d.side] && !docks.zoomed}
-							aria-label={d.label()}
-							aria-pressed={docks[d.side] && !docks.zoomed}
-							onclick={() => toggleDock(d.side)}
-						>
-							<d.icon size={15} />
-						</button>
-					{/snippet}
-				</Tip>
-			{/each}
-			<RightToggle />
-		</div>
+		{#if docks.zoomed}
+			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
+			<LayoutChip />
+		{:else}
+			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
+				{#each DOCKS as d (d.side)}
+					<Tip label={d.label()} command={d.command}>
+						{#snippet child(props)}
+							<button
+								{...props}
+								class="dock-btn"
+								class:on={docks[d.side]}
+								aria-label={d.label()}
+								aria-pressed={docks[d.side]}
+								onclick={() => toggleDock(d.side)}
+							>
+								<d.icon size={15} />
+							</button>
+						{/snippet}
+					</Tip>
+				{/each}
+				<LayoutChip />
+				<RightToggle />
+			</div>
+		{/if}
 		{#if !folder}
 			<div class="ops" role="group" aria-label={m.shell_project_header_activity_and_actions()}>
 				<PanelOps project={p} />

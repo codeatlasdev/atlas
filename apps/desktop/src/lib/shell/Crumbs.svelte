@@ -178,9 +178,9 @@
 		color: var(--ca-text-primary);
 		font-weight: 600;
 	}
-	/* A narrow header (a 900 px window) drops the tab and the branch, which the tab strip and the panel already name,
+	/* A narrow header (a window under about 1170 px) drops the tab and the branch, which the tab strip and the panel already name,
 	   and the back/forward arrows (their shortcuts stay), so the project and the worktree keep their names. */
-	@container title-row (max-width: 760px) {
+	@container title-row (max-width: 900px) {
 		.nav,
 		.crumbs :global(.tab-sep),
 		.seg.branch,

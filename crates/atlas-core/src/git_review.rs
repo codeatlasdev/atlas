@@ -259,6 +259,19 @@ pub fn merge_by_path(files: Vec<FileDiff>) -> Vec<FileDiff> {
     out
 }
 
+/// A diff against a commit shows an unmerged file as a plain change, conflict markers and all, with hunks to stage.
+/// `unmerged` is the output of `git ls-files -u -z` (`<mode> <sha> <stage>\t<path>`): those files are `conflict`.
+pub fn mark_conflicts(files: &mut [FileDiff], unmerged: &str) {
+    for path in unmerged
+        .split('\0')
+        .filter_map(|e| Some(e.split_once('\t')?.1))
+    {
+        for f in files.iter_mut().filter(|f| f.path == path) {
+            f.status = "conflict";
+        }
+    }
+}
+
 /// Entries of `git status --porcelain=v2 -z --branch [--ignored]`: (branch, upstream, ab, entries).
 /// Ignored paths (`! path`, a collapsed directory keeps its trailing `/`) are `{x:"!", y:"!"}`.
 pub fn parse_status(out: &str) -> (Option<String>, Option<String>, Option<String>, Vec<Value>) {
@@ -1336,6 +1349,15 @@ mod commit_msg_tests {
         let mut files = merge_by_path(parse(&git(d.path(), &REVIEW_DIFF), false));
         // git lists a conflicted file ahead of the others: the order is its own.
         files.sort_by(|a, b| a.path.cmp(&b.path));
+        // Against a commit git says nothing about the conflict: the index does.
+        let mut base = parse(
+            &git(d.path(), &[&REVIEW_DIFF[..], &["HEAD"]].concat()),
+            false,
+        );
+        mark_conflicts(&mut base, &git(d.path(), &["ls-files", "-u", "-z"]));
+        let status = |p: &str| base.iter().find(|f| f.path == p).map(|f| f.status);
+        assert_eq!(status("f.txt"), Some("conflict"));
+        assert_eq!(status("a.txt"), Some("modified"));
         let got: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.status)).collect();
         assert_eq!(
             got,

@@ -42,6 +42,8 @@
 	let live = $derived(store.live[p.id]);
 	let busy = $derived(!!store.busy[`stack:${p.id}`]);
 	let cfg = $derived(store.configs[p.id]);
+	/** The config is read and names no service: there is nothing to start. */
+	let empty = $derived(cfg?.services.length === 0);
 	let health = $derived(
 		summarize(
 			(p.running && live?.services.length ? live.services : (cfg?.services ?? [])).map((s) =>
@@ -219,8 +221,8 @@
 			<div class="split" class:has-menu={p.profiles.length > 0}>
 				<Button
 					size="sm"
-					title={m.shell_project_header_stack_hint()}
-					disabled={busy || !!p.error}
+					title={empty ? m.panel_no_services_yet() : m.shell_project_header_stack_hint()}
+					disabled={busy || !!p.error || empty}
 					onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id))}
 				>
 					{#snippet leading()}{#if busy}<Spinner size={13} />{:else}<Play
@@ -292,9 +294,9 @@
 	.config-hint {
 		display: contents;
 	}
-	/* The actions never shrink, so a narrow header (a 900 px window) keeps the location and leaves saving the detected
-	   config to the project menu. */
-	@container title-row (max-width: 760px) {
+	/* The actions never shrink, so the hints about the config go first: at a 1200 px window they took all the room and
+	   the location was 0 px wide. The project menu still saves the detected config. */
+	@container title-row (max-width: 1080px) {
 		.config-hint {
 			display: none;
 		}

@@ -11,7 +11,8 @@ use crate::host::HostHub;
 use crate::worktree::git;
 
 use atlas_core::git_review::{
-    FileDiff, Hunk, Line, REVIEW_DIFF, UNTRACKED_MAX, base_for, merge_by_path, parse, status_json,
+    FileDiff, Hunk, Line, REVIEW_DIFF, UNTRACKED_MAX, base_for, mark_conflicts, merge_by_path,
+    parse, status_json,
 };
 
 /// Untracked files read at once. Each read is a hostd round trip (a network one for an SSH checkout), so reading
@@ -149,6 +150,10 @@ pub async fn git_diff(
             files = parse(
                 &git(&hub, &dir, &[&args[..], &[mb.as_str()]].concat()).await?,
                 false,
+            );
+            mark_conflicts(
+                &mut files,
+                &git(&hub, &dir, &["ls-files", "-u", "-z"]).await?,
             );
             base_used = Some(b);
         }

@@ -15,9 +15,10 @@
 	let text = $derived(String(value));
 </script>
 
-<label>
+<!-- The unit sits inside the box: beside it, a field with a unit ended short of the edge every other control ends on. -->
+<label style:--unit="{unit?.length ?? 0}ch">
 	<FieldInput
-		class="num"
+		class={unit ? "num unit" : "num"}
 		inputmode="decimal"
 		aria-label={label}
 		value={text}
@@ -31,10 +32,17 @@
 
 <style>
 	label {
-		display: inline-flex;
+		display: inline-grid;
 		align-items: center;
-		gap: 6px;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
+	}
+	label > :global(*) {
+		grid-area: 1 / 1;
+	}
+	span {
+		justify-self: end;
+		margin-right: 8px;
+		pointer-events: none;
 	}
 </style>

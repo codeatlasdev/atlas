@@ -84,12 +84,7 @@ export function namesLabel(names: string[]): string {
  * What the panel shows. `services` and `loading`/`broken` never produce the "nothing to run" copy: the grid shows the
  * services, a config that is still loading says nothing, and a broken atlas.yaml is the banner's to explain.
  */
-export type PanelEmpty =
-	| { kind: "services" | "loading" | "broken" | "nothing" | "empty-file" }
-	| { kind: "detected"; detected: string };
-
-/** `Rust project (Cargo.toml, axum)` → `Rust project`: the manifest detail is for the Config tab, not a headline. */
-export const stackKind = (detected: string) => detected.replace(/ \(.*\)$/, "");
+export type PanelEmpty = { kind: "services" | "loading" | "broken" | "nothing" | "empty-file" | "detected" };
 
 export function emptyPanel(
 	project: Pick<ProjectView, "config_source" | "error">,
@@ -101,5 +96,5 @@ export function emptyPanel(
 	if (!cfg) return failed ? { kind: "nothing" } : { kind: "loading" };
 	if (cfg.services.length) return { kind: "services" };
 	if (project.config_source === "file") return { kind: "empty-file" };
-	return cfg.detected ? { kind: "detected", detected: cfg.detected } : { kind: "nothing" };
+	return { kind: cfg.detected ? "detected" : "nothing" };
 }

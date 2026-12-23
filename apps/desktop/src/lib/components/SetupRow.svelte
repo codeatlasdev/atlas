@@ -109,8 +109,9 @@
 					</button>
 				{/snippet}
 			</Tooltip>
-			<span class="sep">·</span>
 			<span class="state">
+				<!-- The dot travels with the state: left behind when the row wraps, it dangled after the info button. -->
+				<span class="sep">·</span>
 				{#if running}{m.onboarding_setup_row_running()}{:else if failed}{m.onboarding_setup_row_failed({
 						when: ago(st?.finished_at ?? st?.started_at ?? 0),
 					})}{:else if st}{m.onboarding_setup_row_ran_ok({
@@ -176,10 +177,12 @@
 		background: color-mix(in oklab, var(--ca-semantic-error) 7%, var(--ca-surface-raised));
 		padding-bottom: 8px;
 	}
+	/* Wraps: in a narrow Panel the command shrank to nothing and "Run now" left the strip. */
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: 2px 8px;
 		min-height: 34px;
 		min-width: 0;
 		font-size: 12px;
@@ -226,7 +229,7 @@
 	}
 	.sep {
 		color: var(--ca-text-disabled);
-		flex: none;
+		margin-right: 4px;
 	}
 	.state {
 		color: var(--ca-text-secondary);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PathText from "#lib/components/PathText.svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import type { LspDoc } from "#lib/lsp/client.svelte.ts";
 	import { runAction } from "#lib/lsp/run.ts";
@@ -26,8 +27,8 @@
 		<ul class="ptys" aria-label={m.workbench_host_prompt_running_terminals()}>
 			{#each ui.ptys.slice(0, 6) as p}
 				<li>
-					<span class="t">{p.title || m.crew_chat_header_terminal()}</span><span class="cwd mono" dir="rtl">
-						<bdi dir="ltr">{p.cwd}</bdi>
+					<span class="t">{p.title || m.crew_chat_header_terminal()}</span><span class="cwd mono">
+						<PathText path={p.cwd} />
 					</span>
 				</li>
 			{/each}
@@ -99,9 +100,7 @@
 		white-space: nowrap;
 	}
 	.cwd {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		min-width: 0;
 		color: var(--ca-text-secondary);
 	}
 	.more {

@@ -272,6 +272,10 @@
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}
+	.board,
+	.feed {
+		font-variant-numeric: tabular-nums;
+	}
 	.board {
 		flex: 1;
 		display: grid;

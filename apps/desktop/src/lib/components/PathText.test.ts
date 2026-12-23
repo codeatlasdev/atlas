@@ -2,10 +2,10 @@
 import "../../../test/setup.ts";
 import { expect, test } from "bun:test";
 
-// Incident #29: the Source control row for `.logs/` read `/logs.`. A path is clipped at its START (so the file name
-// stays visible) with `direction: rtl` on the clipping box; in an RTL paragraph the Unicode bidi algorithm moves the
-// weak/neutral punctuation at the string's edges (leading `.`, trailing `/`) to the other side. The text itself
-// must therefore sit in an LTR isolate inside the RTL box: the DOM order of the characters is what the user reads.
+// A path is clipped at its START (the file name stays visible) with `direction: rtl` on the clipping box. Two things
+// broke on screen: in a bare RTL paragraph the bidi algorithm moves edge punctuation (`.logs/` read `/logs.`,
+// incident #29), and with the text in a child isolate WebKit drew the ellipsis over the path or left a hole after it.
+// The text is therefore the box's own text, and the box embeds it left-to-right with generated characters.
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: PathText } = await import("./PathText.svelte");
 
@@ -28,20 +28,18 @@ const PATHS = [
 	"docs/שלום.md",
 ];
 
-test.each(PATHS)("%p is shown verbatim inside an LTR isolate, so punctuation cannot be reordered", (p) => {
+test.each(PATHS)("%p is the box's own text, embedded left to right", (p) => {
 	const { target, done } = render(p);
-	const text = target.querySelector("bdi");
-	expect(text).not.toBeNull();
-	expect(text.textContent).toBe(p);
-	expect(text.getAttribute("dir")).toBe("ltr");
-	expect(target.textContent).toBe(p);
+	const box = target.querySelector(".path");
+	expect(box.getAttribute("dir")).toBe("rtl");
+	// What is copied is the path and nothing else; no child element for WebKit to truncate around.
+	expect(box.textContent).toBe(p);
+	expect(box.children).toHaveLength(0);
 	done();
 });
 
-test("the clipping box keeps start-side ellipsis (rtl) while only the inner text is forced LTR", () => {
-	const { target, done } = render("a/b/c.ts");
-	const box = target.querySelector(".path");
-	expect(box.getAttribute("dir")).toBe("rtl");
-	expect(box.querySelector("bdi").getAttribute("dir")).toBe("ltr");
-	done();
+test("the embedding characters come from the stylesheet", async () => {
+	const css = await Bun.file(new URL("./PathText.svelte", import.meta.url)).text();
+	expect(css).toContain('content: "\\202A"');
+	expect(css).toContain('content: "\\202C"');
 });

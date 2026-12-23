@@ -4,10 +4,11 @@
  * FAILS on what a user would call broken (#1438): a control that does nothing, a layer that is not painted, that is off
  * screen or away from what opened it, that Escape does not close, or an error in the page. happy-dom sees none of this.
  *
- *   ATLAS_DEBUG_SOCK=<agent instance> bun scripts/desktop-menu-sweep.ts [--out DIR] [--only REGEX]
+ *   ATLAS_DEBUG_SOCK=<agent instance> bun scripts/desktop-menu-sweep.ts [--out DIR] [--only REGEX] [--shard I/N]
  *   ATLAS_BIN=target/debug/atlas bun scripts/desktop-menu-sweep.ts --start      # its own agent instance (CI, Linux)
  *
- * It only ever talks to an agent instance. `report.md` in --out has one row per control.
+ * It only ever talks to an agent instance. `report.md` in --out has one row per control. `--shard 1/3`, `2/3` and `3/3`
+ * sweep disjoint thirds of the controls, so three runs, each with its own instance, can go side by side.
  */
 import { $ } from "bun";
 import {
@@ -28,6 +29,7 @@ const arg = (name: string) => {
 };
 const out = arg("--out") ?? "menu-sweep-out";
 const only = new RegExp(arg("--only") ?? ".");
+const [shard, shards] = (arg("--shard") ?? "1/1").split("/").map(Number);
 const atlas =
 	process.env.ATLAS_BIN ??
 	join(import.meta.dir, "..", "target", "debug", "atlas");
@@ -61,6 +63,18 @@ const call = <T>(fn: string, ...args: unknown[]) =>
 
 /** Time for the app to react to an input before it is judged. */
 const SETTLE_MS = 250;
+
+/** How long a control or a menu row may take to show up on a screen that was just put up. */
+const APPEAR_MS = 10_000;
+/** Waits for the page to have it: a screen, a menu row or an installed agent arrives after what asked for it. */
+async function appears(fn: "has" | "hasItem", arg: unknown) {
+	const deadline = Date.now() + APPEAR_MS;
+	while (!(await call<boolean>(fn, arg))) {
+		if (Date.now() > deadline) return false;
+		await Bun.sleep(SETTLE_MS);
+	}
+	return true;
+}
 
 /** Does it, waits, and says what happened. */
 async function doing(fn: "act" | "item", ...args: unknown[]): Promise<Effect> {
@@ -125,6 +139,12 @@ let focused = null;
 let changes = 0;
 // A switch or checkbox changes a property, which no MutationObserver sees.
 document.addEventListener("change", () => changes++, true);
+// A preview button's whole effect is a sound: a source that starts to play counts.
+for (const type of [window.AudioBufferSourceNode, window.OscillatorNode, window.HTMLMediaElement]) {
+	const name = type === window.HTMLMediaElement ? "play" : "start";
+	const real = type?.prototype[name];
+	if (real) type.prototype[name] = function (...args) { changes++; return real.apply(this, args); };
+}
 const watch = () => {
 	observer.disconnect();
 	changes = 0;
@@ -169,9 +189,14 @@ const act = (c, how) => {
 	} else el.click();
 	return { at };
 };
-const item = (text) => {
+const row = (text) => {
 	const layer = layers().find((el) => !before.has(el)) ?? layers().at(-1);
-	const el = [...(layer?.querySelectorAll("[role^=menuitem], [role=option]") ?? [])].find((e) => label(e) === text);
+	return [...(layer?.querySelectorAll("[role^=menuitem], [role=option]") ?? [])].find((e) => label(e) === text);
+};
+const has = (c) => !!find(c);
+const hasItem = (text) => !!row(text);
+const item = (text) => {
+	const el = row(text);
 	if (!el) return { missing: true };
 	watch();
 	el.click();
@@ -197,7 +222,7 @@ const stamp = async (x, y, colour) => {
 	]);
 };
 const unstamp = () => mark.remove();
-window.__sweep = { list, act, item, effect, escape, gone, hide, stamp, unstamp };
+window.__sweep = { list, has, hasItem, act, item, effect, escape, gone, hide, stamp, unstamp };
 return true;
 `;
 
@@ -254,11 +279,23 @@ function pixels(path: string) {
 }
 
 const shots = mkdtempSync(join(tmpdir(), "atlas-sweep-"));
-async function shot(rect: number[], file: string) {
-	// Linux shots are the compositor's last frame: what just changed needs one to be drawn.
-	await Bun.sleep(SETTLE_MS);
-	await $`${atlas} desktop debug shot ${file} --rect ${rect.map(Math.round).join(",")}`.quiet();
-	return pixels(file);
+/** A frame under load can be a second late; one that never comes is a page that stopped painting. */
+const FRAME_DEADLINE_MS = 10_000;
+/**
+ * The first capture of `rect` that shows the marker stamped at its corner. A Linux shot is the compositor's last
+ * frame, which may still be the one before the change: the marker is put up after it, so a frame with it has it.
+ */
+async function shot(
+	rect: number[],
+	file: string,
+	stamped: (px: Uint8Array) => boolean,
+) {
+	const deadline = Date.now() + FRAME_DEADLINE_MS;
+	for (;;) {
+		await $`${atlas} desktop debug shot ${file} --rect ${rect.map(Math.round).join(",")}`.quiet();
+		const px = pixels(file);
+		if (stamped(px) || Date.now() > deadline) return px;
+	}
 }
 /** Share of the sampled bytes that differ between two shots of the same rect. */
 function differs(a: Uint8Array, b: Uint8Array) {
@@ -349,23 +386,127 @@ const SCREENS: [string, string, number?][] = [
 	]),
 ];
 
+function report() {
+	writeFileSync(
+		join(out, "report.md"),
+		`| screen | control | expected | got |\n|---|---|---|---|\n${rows.map((r) => `| ${r.screen} | ${r.control.replaceAll("|", "\\|")} | ${r.expected} | ${r.ok ? "" : "**"}${r.got.replaceAll("|", "\\|")}${r.ok ? "" : "**"} |`).join("\n")}\n`,
+	);
+}
+
+const unanswered = (error: unknown) => String(error).includes("did not answer");
+/** The control in hand, for the report of a page that stops answering. */
+let current = "start";
+
+/** What `ps` says of the app and everything under it, with the CPU each one used over the last two seconds. */
+async function processes(app: number) {
+	const read = async () => {
+		const all = (await $`ps -eo pid,ppid,pcpu,stat,wchan,time,rss,args`.text())
+			.split("\n")
+			.map((line) => ({ line, f: line.trim().split(/\s+/) }));
+		const ids = new Set([app]);
+		// Parents come before their children often enough, not always: go round until nothing is added.
+		for (let size = 0; size !== ids.size;) {
+			size = ids.size;
+			for (const { f } of all) if (ids.has(Number(f[1]))) ids.add(Number(f[0]));
+		}
+		return all.filter((p) => ids.has(Number(p.f[0])));
+	};
+	const first = await read();
+	await Bun.sleep(2000);
+	const then = await read();
+	const stacks: string[] = [];
+	for (const { f } of then) {
+		const pid = f[0];
+		if (!/atlas-desktop|WebKit/.test(f.slice(7).join(" "))) continue;
+		const gdb = Bun.which("gdb")
+			? await $`timeout 60 gdb -batch -p ${pid} -ex ${"thread apply all bt 16"}`
+					.quiet()
+					.nothrow()
+			: undefined;
+		const kernel = await $`cat /proc/${pid}/stack`.quiet().nothrow();
+		stacks.push(
+			`## stack of ${pid}`,
+			gdb
+				? gdb.stdout.toString() + gdb.stderr.toString()
+				: "no native stack: gdb is not installed here",
+			`/proc/${pid}/stack: ${kernel.exitCode ? kernel.stderr.toString().trim() : kernel.stdout.toString()}`,
+		);
+	}
+	return [
+		"## processes (pid ppid cpu% state wchan time rss args), then again 2 s later",
+		...first.map((p) => p.line),
+		"--",
+		...then.map((p) => p.line),
+		...stacks,
+	];
+}
+
+/**
+ * A page that stops answering is a finding with no second try: write down what a person needs to find the cause
+ * (`stall.txt` and `stall.png` in --out), fail that control and end the sweep.
+ */
+async function stalled(): Promise<never> {
+	const info = await $`${atlas} desktop debug info`.quiet().nothrow();
+	const logs = await $`${atlas} desktop debug logs`.quiet().nothrow();
+	const shot = await $`${atlas} desktop debug shot ${join(out, "stall.png")}`
+		.quiet()
+		.nothrow();
+	const app = info.exitCode ? 0 : JSON.parse(info.stdout.toString()).pid;
+	const text = [
+		`the page did not answer at: ${current}`,
+		`## app\n${info.stdout}${info.stderr}`,
+		`## shot\n${shot.exitCode ? shot.stderr : "stall.png"}`,
+		`## last console lines\n${logs.stdout.toString().trim().split("\n").slice(-40).join("\n")}${logs.stderr}`,
+		...(app ? await processes(app) : []),
+	].join("\n");
+	writeFileSync(join(out, "stall.txt"), text);
+	console.log(text);
+	rows.push({
+		screen: "-",
+		control: current,
+		expected: "the page answers",
+		got: "no answer: see stall.txt",
+		ok: false,
+	});
+	report();
+	process.exit(1);
+}
+
 /** A fresh page with the sweep's side installed. The app restores its screen from disk, so this is cheap. */
 async function fresh() {
-	await page(`setTimeout(() => location.reload(), 0); return true`);
+	// The mark tells the old page from the new one, also when a control had already reloaded it by itself.
+	await page(
+		`window.__stale = true; setTimeout(() => location.reload(), 0); return true`,
+	);
 	for (let i = 0; ; i++) {
 		await Bun.sleep(SETTLE_MS);
 		const ready = await page<boolean>(
-			`return !window.__sweep && !!window.__atlas?.shell?.spaces?.length`,
-		).catch(() => false);
+			`return !window.__stale && !!window.__atlas?.shell?.spaces?.length`,
+		).catch((e) => (unanswered(e) ? stalled() : false));
 		if (ready) break;
 		if (i > 80) throw new Error("the page did not come back from a reload");
 	}
 	await page(PAGE);
 }
 
+/** What the app remembers on its own, as the sweep began: settings.json and the webview's storage. */
+let saved = { settings: "{}", storage: "[]" };
+const RESTORE = () => `const i = window.__TAURI_INTERNALS__.invoke;
+	const patch = ${saved.settings};
+	for (const key of Object.keys(await i("settings_get"))) if (!(key in patch)) patch[key] = null;
+	await i("settings_patch", { patch });
+	localStorage.clear();
+	for (const [key, value] of ${saved.storage}) localStorage.setItem(key, value);
+	return true`;
+
 /** Puts a screen up on a clean page, so one control's dialog, menu or edit never reaches the next. */
 async function open(setup: string) {
-	// Clean state, so a failing row reproduces alone with --only: the files, the tabs and their terminals.
+	// Clean state, so a failing row reproduces alone with --only: the stacks, the files, the tabs and their terminals,
+	// and what the app remembers (a switch flipped, a checklist step done or folded by the control before this one).
+	// A stack left running by "Start stack" renames that row to "Stop stack" for the controls after it.
+	await page(`const i = window.__TAURI_INTERNALS__.invoke;
+		for (const p of await i("projects_list")) if (${JSON.stringify([basename(project), basename(other)])}.some((n) => p.root.endsWith(n))) await i("stack_stop", { id: p.id });
+		return true`);
 	for (const root of [project, other])
 		await $`git -C ${root} reset -q --hard && git -C ${root} clean -qfdx`;
 	writeFileSync(join(project, "src", "a.ts"), "export const a = 2;\n");
@@ -374,12 +515,15 @@ async function open(setup: string) {
 		await new Promise((r) => setTimeout(r, 0));
 		for (const { id } of [...a.ws.doc.tabs]) a.ws.closeTab(id, true, true);
 		Object.assign(a.ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
+		// The app saves this a moment after the change: a reload before that would bring the old tabs back.
+		await window.__TAURI_INTERNALS__.invoke("workspace_save", { doc: JSON.parse(JSON.stringify(a.ws.doc)) });
 		return true`).catch(() => false);
 	await Bun.sleep(SETTLE_MS);
 	// A language picked by the control before this one would rename every control.
 	await page(
 		`return await window.__TAURI_INTERNALS__.invoke("locale_set", { tag: "en" })`,
 	);
+	await page(RESTORE());
 	await fresh();
 	await page(`${setup} return true`);
 	await Bun.sleep(SETTLE_MS);
@@ -456,8 +600,12 @@ async function inspect(e: Effect, evidence: string): Promise<string[]> {
 			green: boolean,
 		) => {
 			await call("stamp", inner[0], inner[1], colour);
-			const px = await shot(inner, join(shots, `${name}.png`));
-			if (px[1] > 180 !== green || px[0] > 180 === green)
+			// The stamped colour itself: a page that only happens to be greenish at that corner is not a new frame.
+			const want = green ? [0, 255, 0] : [255, 0, 255];
+			const stamped = (px: Uint8Array) =>
+				want.every((v, i) => Math.abs(px[i] - v) < 16);
+			const px = await shot(inner, join(shots, `${name}.png`), stamped);
+			if (!stamped(px))
 				problems.push(
 					`the ${name} capture is an old frame (marker ${px.slice(0, 3)})`,
 				);
@@ -486,6 +634,13 @@ async function inspect(e: Effect, evidence: string): Promise<string[]> {
 }
 
 await fresh();
+// The explorer once, so what the app records by itself (the checklist's first steps) is in the snapshot.
+await page(`${SCREENS[0][1]} return true`);
+await Bun.sleep(SETTLE_MS);
+saved = await page(
+	`return { settings: JSON.stringify(await window.__TAURI_INTERNALS__.invoke("settings_get")),
+		storage: JSON.stringify(Object.entries(localStorage)) }`,
+);
 const done = new Set<string>();
 for (const [screen, setup, width] of SCREENS) {
 	await $`${atlas} desktop debug resize ${width ?? 1280} 800`.quiet().nothrow();
@@ -502,6 +657,10 @@ for (const [screen, setup, width] of SCREENS) {
 		)
 			continue;
 		done.add(key);
+		// By name, not by position: every control lands in exactly one shard, whatever order a run lists them in. The
+		// sweep's projects have a random suffix in each run, which must not move them.
+		const stable = key.replace(/(atlas-sweep-(project|other))-\w+/g, "$1");
+		if (Number(Bun.hash(stable) % BigInt(shards)) !== shard - 1) continue;
 		const ways: ("click" | "context" | "keyboard")[] =
 			c.kind !== "context"
 				? ["click"]
@@ -509,12 +668,17 @@ for (const [screen, setup, width] of SCREENS) {
 					? ["context", "keyboard"]
 					: ["context"];
 		// A control that wedges the page is a finding, not the end of the sweep.
+		current = `${screen} · ${title}`;
 		try {
 			for (const how of ways) {
 				await open(setup);
-				const e = await doing("act", c, how);
-				if (e.missing) continue;
 				const control = how === "keyboard" ? `${title} (Shift+F10)` : title;
+				await appears("has", c);
+				const e = await doing("act", c, how);
+				if (e.missing) {
+					await row(screen, control, "is there", ["gone on reopen"]);
+					continue;
+				}
 				if (c.kind === "button") {
 					await row(
 						screen,
@@ -542,13 +706,10 @@ for (const [screen, setup, width] of SCREENS) {
 					if (width || done.has(id)) continue;
 					done.add(id);
 					await open(setup);
+					await appears("has", c);
 					await doing("act", c, how);
-					let r = await doing("item", text);
-					if (r.missing) {
-						// Some rows arrive after the menu opens (installed agents).
-						await Bun.sleep(1000);
-						r = await doing("item", text);
-					}
+					await appears("hasItem", text);
+					const r = await doing("item", text);
 					await row(
 						screen,
 						id,
@@ -562,6 +723,7 @@ for (const [screen, setup, width] of SCREENS) {
 				}
 			}
 		} catch (error) {
+			if (unanswered(error)) await stalled();
 			await row(screen, title, "answers", [
 				String(error).split("\n")[0].slice(0, 200),
 			]);
@@ -569,10 +731,7 @@ for (const [screen, setup, width] of SCREENS) {
 	}
 }
 
-writeFileSync(
-	join(out, "report.md"),
-	`| screen | control | expected | got |\n|---|---|---|---|\n${rows.map((r) => `| ${r.screen} | ${r.control.replaceAll("|", "\\|")} | ${r.expected} | ${r.ok ? "" : "**"}${r.got.replaceAll("|", "\\|")}${r.ok ? "" : "**"} |`).join("\n")}\n`,
-);
+report();
 // An instance the caller keeps must not be left with a project whose folder is gone.
 await page(`const i = window.__TAURI_INTERNALS__.invoke;
 	for (const p of await i("projects_list")) if (${JSON.stringify([basename(project), basename(other)])}.some((n) => p.root.endsWith(n))) await i("projects_remove", { id: p.id });

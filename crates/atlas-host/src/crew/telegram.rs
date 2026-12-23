@@ -179,7 +179,7 @@ pub(crate) struct To<'a> {
 }
 
 impl<'a> To<'a> {
-    #[cfg(test)]
+    /// A message about no task: nothing records its delivery.
     pub(crate) fn chats(chats: &'a [i64]) -> Self {
         Self {
             chats,

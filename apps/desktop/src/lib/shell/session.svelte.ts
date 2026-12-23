@@ -29,6 +29,7 @@ import { startMenu } from "#lib/menu.svelte.ts";
 import { startModalWatch } from "#lib/modalOpen.ts";
 import { metrics } from "#lib/panel/metrics.svelte.ts";
 import { offerGhostty, startThemeCommands } from "#lib/shell/themeCommands.svelte.ts";
+import { followSelection } from "#lib/shell/selection.ts";
 import { shell } from "#lib/shell/shell.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
@@ -171,14 +172,9 @@ function syncEffects() {
 
 	// Selection follows the sidebar; a fresh worktree opens its default tab.
 	$effect(() => {
-		const id = store.selected;
-		const ready = ws.loaded && store.loaded && store.projects.length;
-		untrack(() => {
-			if (!ready || !id || !ws.worktree(id)) return;
-			if (ws.doc.selected !== id) ws.select(id);
-			ws.ensureLayout(id);
-			ws.ensurePanel(id);
-		});
+		// What a new selection depends on; `followSelection` reads the rest untracked.
+		void [store.selected, ws.loaded, store.loaded, store.projects.length];
+		untrack(followSelection);
 	});
 
 	// Remember (worktree, tab) visits for ⌘[ / ⌘].

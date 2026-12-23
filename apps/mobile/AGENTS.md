@@ -19,3 +19,5 @@ The app tracks the newest **stable** Flutter and Dart, and the newest dependenci
 ## Gate
 
 `bun run mobile:check` (also inside `bun run check`): native fmt/clippy, bindings in sync with `native/src/api.rs` (`flutter_rust_bridge_codegen generate`), `flutter analyze --fatal-infos`, `flutter test`. Contract fixtures are produced by Rust tests (`UPDATE_FIXTURES=1 cargo test -p atlas-host …`); never hand-edit them. The crew ones live in `testdata/crew/`, shared with the desktop's tests (read from `../../testdata/crew`, `flutter test` runs in this package root); `test/fixtures/` keeps the ones only the phone reads.
+
+While you edit, run only the test files you touched, through the machine-wide queue: `atlas run --heavy -- flutter test --no-pub -j 2 test/<file>_test.dart`. A bare `flutter test` starts a process per spare core outside the queue, and every other job then waits for the load to drop.

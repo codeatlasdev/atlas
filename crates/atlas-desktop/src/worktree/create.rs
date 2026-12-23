@@ -9,8 +9,10 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, State};
 
 use super::exec::{default_base, exec, exec_on, git, git_on, ref_exists};
+use crate::git_branch::hostd_runner;
 use crate::host::HostHub;
 use crate::registry::{self, Entry};
+use atlas_host::worktrees::clean;
 use atlas_host::worktrees::naming::{free_offset, random_sea_name, slug};
 
 fn setting(key: &str) -> Option<String> {
@@ -87,7 +89,7 @@ pub fn worktree_create(
 /// Shared by the UI command and the control socket (`atlas wt create`).
 pub(super) async fn create(
     app: &AppHandle,
-    hub: &HostHub,
+    hub: &Arc<HostHub>,
     args: CreateArgs,
     progress: &(dyn Fn(&str, &str) + Send + Sync),
 ) -> Result<Value, String> {
@@ -187,31 +189,26 @@ pub(super) async fn create(
 
     progress("add", &format!("git worktree add {dir_s}"));
     let remote = format!("origin/{branch}");
-    if ref_exists(hub, &root, &format!("refs/heads/{branch}")).await {
-        git(hub, &root, &["worktree", "add", &dir_s, &branch]).await?;
+    let from = if ref_exists(hub, &root, &format!("refs/heads/{branch}")).await {
+        clean::AddFrom::Branch
     } else if ref_exists(hub, &root, &format!("refs/remotes/{remote}")).await {
-        git(
-            hub,
-            &root,
-            &["worktree", "add", "--track", "-b", &branch, &dir_s, &remote],
-        )
-        .await?;
+        clean::AddFrom::Remote(&remote)
     } else {
-        git(
-            hub,
-            &root,
-            &[
-                "worktree",
-                "add",
-                "--no-track",
-                "-b",
-                &branch,
-                &dir_s,
-                &base,
-            ],
-        )
-        .await?;
-    }
+        clean::AddFrom::Base(&base)
+    };
+    // Locked at birth by Atlas (`owner=app:atlas`): a `git worktree remove --force` of anybody else is refused.
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    clean::add(
+        &hostd_runner(hub.clone(), root.clone()),
+        &atlas_core::worktree_lock::reason_for_app(&name),
+        &dir_s,
+        &branch,
+        from,
+    )
+    .await?;
     let _ = git_on(
         hub,
         &host,

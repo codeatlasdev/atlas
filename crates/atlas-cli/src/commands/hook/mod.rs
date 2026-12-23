@@ -8,7 +8,11 @@
 //! 1. `session-start`: inside an Atlas project (an `atlas.yaml` in the session's cwd or
 //!    a parent) inject `atlas dev --status` as context, and tell the agent never to run
 //!    `atlas dev` itself.
-//! 2. `pre-tool-use`: deny `Bash` commands that would start the interactive `atlas dev` TUI.
+//! 2. `pre-tool-use`: deny `Bash` commands that would start the interactive `atlas dev` TUI, and, for a
+//!    session no repository hook covers (started in `/tmp`), ask the agent guard of the guarded repos the command
+//!    touches (a repo's `scripts/agent-guard.ts`): `atlas hook` is the user-level hook, so it is the one place such
+//!    a session can be stopped from removing or deleting another checkout. Only for a command that can change
+//!    something, and only from a repo whose local git config trusts it.
 //!
 //! Wire formats (both verified against the primary docs and identical for these events):
 //! * Claude Code: SessionStart `hookSpecificOutput.additionalContext`
@@ -19,9 +23,13 @@
 //!   <https://developers.openai.com/codex/hooks#pretooluse>).
 //!
 //! * `guard`  — session context and the `atlas dev` denial rules
+//! * `outside` — the repos' agent guards for a session outside them
+//! * `changes` — whether a command can change something at all
 //! * `status` — event reporting to Atlas Desktop
 
+mod changes;
 mod guard;
+mod outside;
 mod status;
 
 use std::io::Read;
@@ -178,11 +186,32 @@ pub fn respond(harness: Harness, event: Event, stdin: &str) -> Option<String> {
         .or_else(|| std::env::current_dir().ok())?;
     let body = match event {
         Event::SessionStart => session_context(&cwd)?,
-        Event::PreToolUse => pre_tool_use_denial(&input, &cwd)?,
+        Event::PreToolUse => match pre_tool_use_denial(&input, &cwd) {
+            Some(reason) => reason,
+            None => {
+                let v = outside::decide(harness, stdin, &input, &cwd, &outside::notices_dir());
+                return pre_tool_use_reply(harness, v);
+            }
+        },
         // Status-only events: no opinion for the harness.
         _ => return None,
     };
     Some(wire(harness, event, &body))
+}
+
+/// The reply of the guards outside a repo: a refusal, and/or `systemMessage` (both harnesses show it to the user) for a
+/// guard that was skipped.
+fn pre_tool_use_reply(harness: Harness, v: outside::Verdict) -> Option<String> {
+    let mut out = match &v.refusal {
+        Some(reason) => {
+            serde_json::from_str::<Value>(&wire(harness, Event::PreToolUse, reason)).ok()?
+        }
+        None => json!({}),
+    };
+    if let Some(notice) = &v.notice {
+        out["systemMessage"] = json!(notice);
+    }
+    (v.refusal.is_some() || v.notice.is_some()).then(|| out.to_string())
 }
 
 /// Harness-specific JSON for a context message (session-start) or a denial (pre-tool-use).

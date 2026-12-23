@@ -2,6 +2,7 @@
 //! `atlas hostd` (Atlas Mobile creates and removes worktrees with the desktop closed). Two
 //! processes edit it, so every edit holds a file lock on top of the in-process one.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -135,10 +136,70 @@ pub fn load() -> Result<Vec<Entry>, String> {
 
 pub fn load_at(p: &Path) -> Result<Vec<Entry>, String> {
     match std::fs::read_to_string(p) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display())),
+        Ok(text) => parse(p, &text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("{}: {e}", p.display())),
     }
+}
+
+/// A registry written with repeats is healed as it is read.
+fn parse(p: &Path, text: &str) -> Result<Vec<Entry>, String> {
+    let mut entries = serde_json::from_str(text).map_err(|e| format!("{}: {e}", p.display()))?;
+    dedupe(&mut entries);
+    Ok(entries)
+}
+
+/// The registry's invariant: never two entries with one id, or with one root on one host. The richer
+/// one stays where the first was, takes the other's pin and settings, and the other's worktrees.
+fn dedupe(entries: &mut Vec<Entry>) {
+    let root = |e: &Entry| (e.host.clone(), e.root.trim_end_matches('/').to_string());
+    let rich = |e: &Entry| {
+        (
+            e.identity.is_some(),
+            e.pinned,
+            e.project,
+            e.parent.is_some(),
+            e.branch.is_some(),
+        )
+    };
+    let (mut ids, mut roots) = (HashMap::new(), HashMap::new());
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
+    for e in entries.drain(..) {
+        let key = root(&e);
+        let Some(&at) = ids.get(&e.id).or_else(|| roots.get(&key)) else {
+            ids.insert(e.id.clone(), out.len());
+            roots.insert(key, out.len());
+            out.push(e);
+            continue;
+        };
+        let first = out[at].clone();
+        let (mut keep, other) = if rich(&e) > rich(&first) {
+            (e, first)
+        } else {
+            (first, e)
+        };
+        keep.pinned |= other.pinned;
+        keep.project |= other.project;
+        keep.identity = keep.identity.or(other.identity);
+        // A repeated main checkout (no parent on either side of the pair) has no branch or ports of
+        // its own.
+        if keep.parent.is_none() || other.parent.is_none() {
+            (keep.parent, keep.branch, keep.port_offset) = (None, None, 0);
+        }
+        if other.id != keep.id {
+            renamed.insert(other.id, keep.id.clone());
+        }
+        ids.insert(keep.id.clone(), at);
+        roots.insert(root(&keep), at);
+        out[at] = keep;
+    }
+    for e in &mut out {
+        if let Some(to) = e.parent.as_ref().and_then(|p| renamed.get(p)) {
+            e.parent = Some(to.clone()).filter(|p| *p != e.id);
+        }
+    }
+    *entries = out;
 }
 
 /// One registry edit at a time: load, `f`, save, under one lock. Two edits in flight (the deck adding folders while
@@ -192,11 +253,22 @@ pub fn edit_at<T>(
 ) -> Result<T, String> {
     let _guard = EDIT_LOCK.lock();
     let _file = lock_file(p)?;
-    let mut entries = load_at(p)?;
-    let before = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
+    // Compared with what the file holds before healing, so a healed registry is written back.
+    let before = match std::fs::read_to_string(p) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+    };
+    let mut entries: Vec<Entry> = match &before {
+        Some(text) => serde_json::from_str(text).map_err(|e| format!("{}: {e}", p.display()))?,
+        None => Vec::new(),
+    };
+    let unhealed = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
+    dedupe(&mut entries);
     let out = f(&mut entries)?;
+    dedupe(&mut entries);
     let text = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
-    if text == before && p.exists() {
+    if text == unhealed && before.is_some() {
         return Ok(out);
     }
     write_atomic(p, &text)?;
@@ -324,6 +396,7 @@ mod tests {
     fn plain(id: &str) -> Entry {
         Entry {
             id: id.into(),
+            root: format!("/r/{id}"),
             ..entry(None)
         }
     }

@@ -165,6 +165,16 @@ function timeline(ev: RunnerEvent): TimelineEvent | null {
 	return null;
 }
 
+/** The sidebar keys its rows by id, and one repeated id takes the whole list down: the first wins. */
+function oneRowPerId(list: ProjectView[]): ProjectView[] {
+	const seen = new Set<string>();
+	return list.filter((p) => {
+		if (!seen.has(p.id)) return !!seen.add(p.id);
+		console.warn(`[atlas] the project list repeats ${p.id} (${p.root}); showing it once`);
+		return false;
+	});
+}
+
 class Store {
 	projects = $state<ProjectView[]>([]);
 	live = $state<Record<string, Live>>({});
@@ -303,7 +313,7 @@ class Store {
 	/** `onListed` runs as soon as the project list is in, before the runners are attached. */
 	async refresh(onListed?: () => void) {
 		try {
-			this.projects = await api.list();
+			this.projects = oneRowPerId(await api.list());
 			this.listError = null;
 			onListed?.();
 		} catch (e) {

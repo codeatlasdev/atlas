@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
-use super::fixture::{create_crewmate, daemon};
+use super::fixture::{create_crewmate, daemon, hub_of};
 
 // Incident: the Telegram bridge worked but nothing could set it up (no client ever called
 // `crew_telegram_set`), and the docs described a settings screen that did not exist. The desktop

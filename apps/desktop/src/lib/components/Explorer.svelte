@@ -33,6 +33,7 @@
 		type TreeRow,
 	} from "#lib/stores/tree.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { docs } from "#lib/editor/docs.svelte.ts";
 	import { fileTree } from "#lib/stores/fileTree.svelte.ts";
 
 	let { worktreeId }: { worktreeId: string } = $props();
@@ -150,10 +151,30 @@
 			openFile(worktreeId, rel);
 		} else if (name !== e.rel.split("/").pop()) {
 			const dir = parentOf(e.rel);
-			await host.fsRename(`${root}/${e.rel}`, `${root}/${join(dir, name)}`).catch(hostErrorToast);
+			await renameOpen(e.rel, join(dir, name));
 			await load(dir);
 		}
 		focusRow(e.mode === "rename" ? join(parentOf(e.rel), name) : join(e.rel, name));
+	}
+
+	/** Rename on disk, and the open tabs of the file (or of everything under the folder) follow it. */
+	async function renameOpen(from: string, to: string) {
+		const moved = ws
+			.tabsOf(worktreeId)
+			.filter((t) => t.kind === "editor" && (t.path === from || t.path?.startsWith(`${from}/`)));
+		// What was typed goes to the old name first; a pending autosave must not write it back afterwards.
+		await Promise.all(moved.map((t) => docs.get(t.id)?.flush()));
+		try {
+			await host.fsRename(`${root}/${from}`, `${root}/${to}`);
+		} catch (e) {
+			return hostErrorToast(e);
+		}
+		for (const t of moved) {
+			const path = to + t.path!.slice(from.length);
+			docs.get(t.id)?.retarget?.(`${root}/${path}`, path);
+			if (t.label === t.path!.split("/").pop()) t.label = path.split("/").pop()!;
+			t.path = path;
+		}
 	}
 
 	function onEditKey(ev: KeyboardEvent) {

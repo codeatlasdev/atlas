@@ -17,7 +17,14 @@ test("every menu command has a key in the defaults and a user remap follows", ()
 	expect(acc["pane::CloseActiveItem"]).toBe("Cmd+W");
 	// ⇧Esc stays with the webview; New Browser Tab and Close All Tabs have no default key (Close All is menu-only).
 	const unbound = MENU_COMMANDS.filter((id) => !acc[id]);
-	expect(unbound).toEqual(["atlas::NewBrowserTab", "pane::CloseAllItems", "workspace::ToggleZoom"]);
+	expect(unbound).toEqual([
+		"atlas::NewBrowserTab",
+		"pane::CloseAllItems",
+		"workspace::ToggleZoom",
+		"atlas::TakeTour",
+		"atlas::ShowChecklist",
+		"atlas::CheckForUpdates",
+	]);
 	const remapped = menuAccelerators(
 		merge(DEFAULT_KEYMAP, { "cmd-w": null, "cmd-shift-w": "pane::CloseActiveItem" }),
 	);
@@ -52,12 +59,12 @@ test("a focused terminal takes ⌘K (clear) and ⇧⌘D (split down); the menu k
 	expect(menuAccelerators(keys)["atlas::Jump"]).toBe("Cmd+K");
 	expect(menuAccelerators(keys)["git::Diff"]).toBe("Shift+Cmd+D");
 	const inTerminal = menuAccelerators(keys, true);
-	expect(inTerminal["atlas::Jump"]).toBeNull();
+	expect(inTerminal["atlas::Jump"]).toBe("Shift+Cmd+K");
 	expect(inTerminal["git::Diff"]).toBeNull();
 	// Everything else is untouched, and a remapped Jump key is not stolen.
 	expect(inTerminal["pane::CloseActiveItem"]).toBe("Cmd+W");
 	const remapped = menuAccelerators(
-		merge(DEFAULT_KEYMAP, { "cmd-k": null, "cmd-shift-j": "atlas::Jump" }),
+		merge(DEFAULT_KEYMAP, { "cmd-k": null, "cmd-shift-k": null, "cmd-shift-j": "atlas::Jump" }),
 		true,
 	);
 	expect(remapped["atlas::Jump"]).toBe("Shift+Cmd+J");

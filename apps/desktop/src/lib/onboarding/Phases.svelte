@@ -5,7 +5,7 @@
 	 */
 	import { Button, Checkbox, Kbd, Spinner } from "@codeatlasdev/ui";
 	import { ArrowRight, Check, FolderPlus, Sparkles, Wand2 } from "@lucide/svelte";
-	import { kbd } from "#lib/keys.ts";
+	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { tilde } from "#lib/format.ts";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { discovery } from "#lib/stores/discovery.svelte.ts";
@@ -176,7 +176,7 @@
 	{@const jump = aroundSlot((key) => m.onboarding_phases_jump_anywhere({ key }))}
 	<p class="lead">
 		{m.onboarding_phases_services_running({ count: w.started.total })}
-		{jump[0]}<Kbd>{kbd("cmd-k")}</Kbd>{jump[1]}
+		{#if shortcutFor("atlas::Jump")}{jump[0]}<Kbd>{shortcutFor("atlas::Jump")}</Kbd>{jump[1]}{/if}
 	</p>
 	<div class="actions">
 		<Button size="lg" data-testid={ACTIONS.finish} onclick={onfinish}>

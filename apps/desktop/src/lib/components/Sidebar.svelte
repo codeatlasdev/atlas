@@ -1,13 +1,13 @@
 <script lang="ts">
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
 	import { Checkbox, IconButton, Kbd, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
-	import { kbd, primaryKey } from "#lib/keys.ts";
+	import { primaryKey } from "#lib/keys.ts";
 	import { Bot, ChevronRight, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import SearchField from "#lib/components/SearchField.svelte";
 	import Tip from "#lib/components/Tip.svelte";
-	import { named, register, shortcutFor } from "#lib/keymap.svelte.ts";
+	import { liveShortcut, named, register } from "#lib/keymap.svelte.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
@@ -167,6 +167,7 @@
 				<IconButton
 					{...props}
 					class="hide-btn"
+					data-tour="sidebar-toggle"
 					variant="ghost"
 					size="sm"
 					aria-label={hideLabel}
@@ -210,7 +211,7 @@
 					aria-label={m.shell_commands_jump()}
 					onclick={() => onJump?.()}
 				>
-					<Kbd>{shortcutFor("atlas::Jump") ?? kbd("cmd-k")}</Kbd>
+					{#if liveShortcut("atlas::Jump")}<Kbd>{liveShortcut("atlas::Jump")}</Kbd>{/if}
 				</button>
 			{/snippet}
 		</Tip>

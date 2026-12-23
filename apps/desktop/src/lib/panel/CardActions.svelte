@@ -70,7 +70,7 @@
 		return [
 			...life,
 			{
-				label: m.panel_tab_logs(),
+				label: m.shell_commands_logs(),
 				tip: m.panel_card_actions_logs_tip({ key: m.common_keys_enter() }),
 				icon: ScrollText,
 				size: 13,

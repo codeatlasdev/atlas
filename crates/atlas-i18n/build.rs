@@ -34,7 +34,12 @@ fn main() {
         };
         let value: serde_json::Value =
             serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", area_file.display()));
-        if value["surface"] == "rust" {
+        let surface = &value["surface"];
+        if surface == "rust"
+            || surface
+                .as_array()
+                .is_some_and(|list| list.iter().any(|s| s == "rust"))
+        {
             areas.push(name);
         }
     }

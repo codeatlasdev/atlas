@@ -52,6 +52,9 @@
   "sidebar_project_head_running": "Tooltip of the status dot of a project whose stack is running.",
   "sidebar_project_head_show_worktrees": "Accessible name of the arrow that expands the worktrees of a project row. {name} is the project name.",
   "sidebar_project_head_stopped": "Tooltip of the status dot of a project whose stack is stopped.",
+  "sidebar_project_head_worktree_hint": {
+    "description": "Tooltip of the sidebar's new worktree button: explains the word worktree."
+  },
   "sidebar_project_head_worktrees": "Count on a collapsed project row of the checkouts it has, main one included. {count} is the number; never below 2 there.",
   "sidebar_projects_add_title": "Title of the native folder picker of Add project, and the confirm button when the picked folder is inside another project.",
   "sidebar_projects_all_found": "Toast after Refresh projects when no project is missing and none came back.",

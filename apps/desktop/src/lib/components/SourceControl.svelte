@@ -357,7 +357,7 @@
 					{m.git_source_control_force_push_with_lease()}
 				</DropdownMenuItem>
 				<DropdownMenuItem onclick={() => openDiff(worktreeId)}>
-					{m.git_source_control_open_changes()}
+					{m.shell_commands_open_diff()}
 				</DropdownMenuItem>
 			</DropdownMenu>
 		</div>

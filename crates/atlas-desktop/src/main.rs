@@ -318,6 +318,7 @@ macro_rules! handlers {
             menu::menu_dump,
             zoom::zoom_set,
             lifecycle::app_quit,
+            lifecycle::app_unsaved,
             live_server::live_open,
             live_server::live_touch,
             live_server::live_stop,
@@ -332,6 +333,7 @@ macro_rules! handlers {
             browser::browser_eval,
             browser::browser_pick,
             browser::browser_focus,
+            browser::browser_blur,
             natives::natives_hit,
             natives::natives_ground,
             browser::browser_pick_cancel,
@@ -824,6 +826,8 @@ fn main() {
         })
         .on_page_load(|wv, p| {
             if wv.label() == "main" {
+                // A page loading anew holds no edits.
+                lifecycle::app_unsaved(false);
                 boot::mark(&format!("page:{:?}", p.event()));
             }
         })
@@ -840,6 +844,8 @@ fn main() {
                     let _ = win.hide();
                     #[cfg(windows)]
                     webview_win::sync(win.app_handle());
+                } else if lifecycle::held_for_unsaved(win.app_handle(), "quit") {
+                    api.prevent_close();
                 }
             }
             // Dictation gives the microphone back the moment the window is no longer the one in front.

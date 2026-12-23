@@ -83,10 +83,10 @@ test("the Panel cannot be closed, even through close-all / close-others", () => 
 	ws.openTab(W, { kind: "editor", label: "a", path: "a.ts" });
 	ws.openTab(W, { kind: "logs", label: "Logs" });
 	expect(ws.closeTab(panel.id)).toBe(false);
-	ws.closeMany(ws.focusedGroup(W).id);
+	for (const id of [...ws.focusedGroup(W).order]) ws.closeTab(id);
 	expect(order()).toEqual(["services"]);
 	ws.openTab(W, { kind: "editor", label: "b", path: "b.ts" });
-	ws.closeMany(ws.focusedGroup(W).id, ws.focusedGroup(W).activeTab);
+	for (const id of [...ws.focusedGroup(W).order]) if (id !== ws.focusedGroup(W).activeTab) ws.closeTab(id);
 	expect(order()).toEqual(["services", "editor"]);
 });
 

@@ -2,11 +2,11 @@
 	import { Button, Kbd } from "@codeatlasdev/ui";
 	import { onMount, tick } from "svelte";
 	import { crumbs } from "#lib/errors/breadcrumbs.ts";
-	import { kbd } from "#lib/keys.ts";
-	import { shortcutFor } from "#lib/keymap.svelte.ts";
+	import { bindingLabels, liveShortcut } from "#lib/keymap.svelte.ts";
 	import { onboarding } from "./state.svelte.ts";
 	import {
 		TOUR_STEPS,
+		terminalJump,
 		nextIndex,
 		placeCard,
 		prevIndex,
@@ -29,6 +29,8 @@
 	let cardH = $state(150);
 
 	let step = $derived(steps[index]);
+	let key = $derived(step?.command ? liveShortcut(step.command) : undefined);
+	let terminal = $derived(step?.id === "palette" ? terminalJump(bindingLabels("atlas::Jump")) : undefined);
 	let pos = $derived(box && step ? placeCard(box, { w: CARD_W, h: cardH }, view, step.side) : null);
 
 	const anchor = (name: string) => document.querySelector<HTMLElement>(`[data-tour="${name}"]`);
@@ -163,11 +165,10 @@
 			</div>
 			<h3>{step.title}</h3>
 			<p>{step.body}</p>
-			{#if step.id === "palette"}
-				{@const hint = aroundSlot((key) => m.onboarding_tour_press_palette({ key }))}
-				<p class="hint">
-					{hint[0]}<Kbd>{shortcutFor("atlas::Jump") ?? kbd("cmd-k")}</Kbd>{hint[1]}
-				</p>
+			{#if terminal}<p>{m.onboarding_tour_terminal_jump(terminal)}</p>{/if}
+			{#if key}
+				{@const hint = aroundSlot((k) => m.onboarding_tour_press_palette({ key: k }))}
+				<p class="hint">{hint[0]}<Kbd>{key}</Kbd>{hint[1]}</p>
 			{/if}
 			<div class="foot">
 				<div class="dots" aria-hidden="true">

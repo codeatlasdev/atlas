@@ -14,6 +14,9 @@
 //! * [`tray_menu`]: which items the tray menu has. Linux delivers no tray click events (only the
 //!   menu works: tray-icon docs, "Platform-specific"), so the menu is the entire tray UI there.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::Emitter;
+
 /// What a close request on the main window does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Close {
@@ -51,9 +54,30 @@ pub fn exit(code: Option<i32>, tray_reachable: bool) -> Exit {
 }
 
 /// The one way the user quits Atlas: the tray's Quit item and Ctrl+Q (Windows/Linux, `shell::Quit`) both end here.
-/// An explicit code, so [`exit`] never blocks it. Stacks keep running in their runners; there is no confirm.
+/// An explicit code, so [`exit`] never blocks it. Stacks keep running in their runners. The one question is about
+/// editor buffers that are not on disk: while the page says there are some, it asks and then quits itself.
 pub fn quit(app: &tauri::AppHandle) {
-    crate::app_exit::exit(app, 0);
+    if !held_for_unsaved(app, "quit") {
+        crate::app_exit::exit(app, 0);
+    }
+}
+
+/// The page holds edits that are not on disk (`app_unsaved`). Cleared when the page loads anew.
+static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn app_unsaved(unsaved: bool) {
+    UNSAVED.store(unsaved, Ordering::Relaxed);
+}
+
+/// Hand a quit (`"quit"`) or a restart into an update (`"relaunch"`) to the page when it has something to ask about.
+pub fn held_for_unsaved(app: &tauri::AppHandle, then: &str) -> bool {
+    let held = UNSAVED.load(Ordering::Relaxed);
+    if held {
+        crate::show_main(app);
+        let _ = app.emit("app://quit-requested", then);
+    }
+    held
 }
 
 #[tauri::command]

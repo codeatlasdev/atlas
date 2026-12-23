@@ -122,8 +122,6 @@
 	"panel_summary_starting": "{count} iniciando",
 	"panel_summary_stopped": "Parado",
 	"panel_summary_up_of": "{up} de {total} ativos",
-	"panel_tab_config": "Config",
-	"panel_tab_logs": "Logs",
 	"panel_the_atlas_yaml_in_this": "O atlas.yaml desta pasta não declara nenhum serviço ativo. Adicione um e o Atlas o inicia, monitora e mostra em gráficos.",
 	"panel_uptime_starting": "Iniciando…",
 	"panel_uptime_up": "Ativo há {time}"

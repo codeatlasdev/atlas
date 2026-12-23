@@ -93,12 +93,12 @@
 		store.focusedService = name;
 		activity.seek = { project: project.id, service: name };
 		const w = space.worktree;
-		if (w) ws.reveal(w.id, (t) => t.kind === "logs", { kind: "logs", label: m.panel_tab_logs() });
+		if (w) ws.reveal(w.id, (t) => t.kind === "logs", { kind: "logs", label: m.shell_commands_logs() });
 	}
 
 	function openConfig() {
 		const w = space.worktree;
-		if (w) ws.reveal(w.id, (t) => t.kind === "config", { kind: "config", label: m.panel_tab_config() });
+		if (w) ws.reveal(w.id, (t) => t.kind === "config", { kind: "config", label: m.shell_commands_config() });
 	}
 
 	// Live rows (a running stack) keep the grid even before the config has loaded.

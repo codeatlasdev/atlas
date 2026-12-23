@@ -158,7 +158,6 @@
 	"git_source_control_force_push_with_lease": "Force push com lease",
 	"git_source_control_git_puts_a_name_and": "O Git coloca um nome e um e-mail em cada commit. O Atlas salva os dois e faz o commit.",
 	"git_source_control_instruction_for_the_commit_message": "Instrução para a mensagem de commit",
-	"git_source_control_open_changes": "Abrir alterações",
 	"git_source_control_operation_in_progress": "{operation} em andamento",
 	"git_source_control_pr": "PR",
 	"git_source_control_pull_rebase": "Fazer pull (rebase)",

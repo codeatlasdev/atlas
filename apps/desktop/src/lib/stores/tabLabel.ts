@@ -12,9 +12,9 @@ const BUILT_IN: Record<string, () => string> = {
 	Terminal: () => m.crew_chat_header_terminal(),
 	Setup: () => m.workbench_tab_setup(),
 	Panel: () => m.workbench_tab_panel(),
-	Logs: () => m.panel_tab_logs(),
-	Config: () => m.panel_tab_config(),
-	Changes: () => m.workbench_tab_changes(),
+	Logs: () => m.shell_commands_logs(),
+	Config: () => m.shell_commands_config(),
+	Changes: () => m.workbench_tab_diff(),
 	"Pull request": () => m.workbench_tab_pull_request(),
 };
 

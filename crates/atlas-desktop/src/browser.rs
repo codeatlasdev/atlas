@@ -410,7 +410,20 @@ pub fn browser_nav(app: AppHandle, tab: String, action: String) -> Result<(), St
 /// focus to its trigger). Makes the WKWebView the window's first responder.
 #[tauri::command]
 pub fn browser_focus(app: AppHandle, tab: String) -> Result<(), String> {
-    let v = webview(&app, &tab)?;
+    first_responder(&webview(&app, &tab)?)
+}
+
+/// Give the app's own webview the keyboard back from a page (⌘L focuses the address field).
+#[tauri::command]
+pub fn browser_blur(app: AppHandle) -> Result<(), String> {
+    let main = app
+        .get_webview("main")
+        .ok_or_else(|| "no main webview".to_owned())?;
+    first_responder(&main)
+}
+
+/// Make `v` the first responder of its window.
+fn first_responder(v: &tauri::Webview) -> Result<(), String> {
     // Only the first responder inside our own window: never activates the app or raises the window (an agent
     // instance must not take the user's focus; `.set_focus()` is reserved for the user's show path).
     #[cfg(target_os = "macos")]

@@ -5,7 +5,7 @@
 	import { m } from "#lib/i18n/m.ts";
 </script>
 
-<div class="tabs">
+<div class="tabs" data-tour="left-tabs">
 	<SegmentedControl
 		size="sm"
 		fullWidth

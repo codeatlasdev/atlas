@@ -3,8 +3,8 @@
 	import { named, register } from "#lib/keymap.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import Checklist from "./Checklist.svelte";
-	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import Contain from "#lib/errors/Contain.svelte";
+	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { onboarding } from "./state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -15,17 +15,17 @@
 			named([
 				{
 					id: "atlas::Help",
-					label: () => m.onboarding_commands_help(),
+					label: () => m.shell_commands_help(),
 					run: () => (onboarding.helpOpen = true),
 				},
 				{
 					id: "atlas::TakeTour",
-					label: () => m.onboarding_welcome_take_the_tour(),
+					label: () => m.shell_commands_take_the_tour(),
 					run: () => onboarding.startTour(),
 				},
 				{
 					id: "atlas::ShowChecklist",
-					label: () => m.onboarding_commands_show_checklist(),
+					label: () => m.shell_commands_show_checklist(),
 					run: () => void onboarding.showChecklist(),
 				},
 			]),
@@ -45,16 +45,25 @@
 		onboarding.helpOpen = !onboarding.helpOpen;
 	}
 
-	// The tour spotlights the worktree view; leave agents/dashboard first.
+	// The tour spotlights the worktree view: leave agents and dashboard, and show what its steps point at (a hidden
+	// sidebar, a closed left side or a zoomed pane would drop those steps).
 	$effect(() => {
-		if (onboarding.tourOpen && ws.view !== "worktree") ws.view = "worktree";
+		if (!onboarding.tourOpen) return;
+		ws.view = "worktree";
+		docks.sidebar = true;
+		docks.left = true;
+		docks.zoomed = false;
 	});
 </script>
 
 <svelte:window {onkeydown} />
 
-<!-- The deck and the tour run once in a person's life: their code and their copy load when they are first shown. -->
-{#if onboarding.firstRun}<Lazy load={() => import("./FirstRun.svelte")} props={{}} />{/if}
-{#if onboarding.tourOpen}<Lazy load={() => import("./Tour.svelte")} props={{}} />{/if}
-<Checklist />
-<LazyOpen when={onboarding.helpOpen} load={() => import("./Shortcuts.svelte")} />
+<Contain where="Onboarding" variant="overlay" identity={onboarding.helpOpen}>
+	<!-- The deck and the tour run once in a person's life: their code and their copy load when they are first shown. -->
+	{#if onboarding.firstRun}<Lazy load={() => import("./FirstRun.svelte")} props={{}} />{/if}
+	{#if onboarding.tourOpen}<Lazy load={() => import("./Tour.svelte")} props={{}} />{/if}
+	{#if onboarding.loaded && !onboarding.state.checklist.dismissed}
+		<Lazy load={() => import("./Checklist.svelte")} props={{}} />
+	{/if}
+	{#if onboarding.helpOpen}<Lazy load={() => import("./Shortcuts.svelte")} props={{}} />{/if}
+</Contain>

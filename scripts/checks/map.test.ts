@@ -110,6 +110,44 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 	});
 });
 
+// Superseded topic heads piled up and held runners. The two expressions use only operators JavaScript shares with
+// GitHub's, so they are evaluated here for real events.
+describe("a newer run cancels the one it supersedes, and only that one", () => {
+	const { concurrency } = yaml<{ concurrency: { group: string; "cancel-in-progress": string } }>(".github/workflows/ci.yml");
+	type Event = { event_name: string; ref: string; number?: number; macos?: boolean };
+	const evaluate = (text: string, e: Event) =>
+		text.replace(/\$\{\{(.*?)\}\}/g, (_m, expr: string) =>
+			String(
+				new Function("github", "inputs", "startsWith", `return (${expr});`)(
+					{ workflow: "CI", event_name: e.event_name, ref: e.ref, event: { pull_request: { number: e.number } } },
+					{ macos: e.macos ?? null },
+					(a: string, b: string) => a.startsWith(b),
+				),
+			),
+		);
+	const group = (e: Event) => evaluate(concurrency.group, e);
+	const cancels = (e: Event) => evaluate(concurrency["cancel-in-progress"], e) === "true";
+	const dispatch = (ref: string, macos = true): Event => ({ event_name: "workflow_dispatch", ref, macos });
+
+	test("a dispatch on a topic branch replaces the older one of the same kind", () => {
+		const e = dispatch("refs/heads/perf/x", false);
+		expect(cancels(e)).toBe(true);
+		expect(group(e)).toBe(group({ ...e }));
+	});
+
+	test("a full run and one without macOS never cancel each other", () => {
+		expect(group(dispatch("refs/heads/perf/x", true))).not.toBe(group(dispatch("refs/heads/perf/x", false)));
+	});
+
+	test("main and release branches are never cancelled; pull requests still are", () => {
+		for (const ref of ["refs/heads/main", "refs/heads/release/1.5"]) {
+			expect(cancels(dispatch(ref))).toBe(false);
+			expect(cancels({ event_name: "push", ref })).toBe(false);
+		}
+		expect(cancels({ event_name: "pull_request", ref: "refs/pull/7/merge", number: 7 })).toBe(true);
+	});
+});
+
 describe("areas and the plan job", () => {
 	const used = (job: string) => [...new Set([...String(jobs[job]!.if ?? "").matchAll(/needs\.plan\.outputs\.(\w+)/g)].map((m) => m[1]!))].filter((a) => a !== "tested").sort();
 

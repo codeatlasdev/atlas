@@ -24,13 +24,14 @@ main ── alpha ── alpha ──────────────▶  ev
 
 More than one agent or issue at once: one pull request and one full gate, not one per change (`main` must be up to date to merge, so N pull requests cost N CI rounds in series).
 
+0. New worktree on macOS: before the first build, `[ -d <warm>/target ] && [ ! -e <new>/target ] && cp -Rcp <warm>/target <new>/target` (`<warm>`: a worktree whose build finished). Without one, the build is just cold (docs/build-perf.md).
 1. Each agent owns a topic branch `type/short-desc` and its files. No pull request, no merge, no merging `main` just to be up to date. Commit and push after every working step; run its own tests while editing and `bun run check:changed` before handing over the branch and head sha.
 2. One integrator owns the batch branch and runs `bun run batch <branch…> --dry-run`, then without `--dry-run`: it merges the topic branches, resolves the pt-BR `source_sha:` conflict, regenerates the generated files, and lists each branch it left out with the conflicted files. It resolves those by hand.
 3. The integrator alone runs the full `bun run check` on the batch head, opens the one pull request and gets CI green.
 
 ## The gate
 
-A topic branch checks itself on CI without taking a macOS runner: `gh workflow run CI --ref <branch> -f macos=false`. Such a run never counts for a merge or a release.
+A topic branch checks itself on CI without taking a macOS runner: `gh workflow run CI --ref <branch> -f macos=false`. Such a run never counts for a merge or a release. CI capacity is shared (about three runs at once queue Linux and Windows jobs too): dispatch once per finished head, never per push, and the batch goes before a topic branch.
 
 1. `bun run check` on its own; read the exit code (`> /tmp/check.log 2>&1; echo rc=$?`). Never chain `git push` or a release after it with `;`.
    Every check runs, also after one failed; the summary names each failure with `bun run check --only <id>`. A plain rerun runs everything. While fixing, `--resume` skips what passed on the same tree in the last 24 h (never the checks that read the network); the final gate of a batch never uses `--resume`.

@@ -31,7 +31,7 @@ function fixture() {
 	const wt = join(root, "wt");
 	git(root, "init", "-q", "--bare", "-b", "main", origin);
 	git(root, "clone", "-q", origin, wt);
-	for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["commit.gpgsign", "false"]]) git(wt, "config", k!, v!);
+	for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) git(wt, "config", k!, v!);
 	const page = (sha: string) => `---\nsource_sha: "${sha}"\n---\nolá\n`;
 	put(wt, "docs/x.md", "one\n\n\n\nfive\n");
 	put(wt, "docs/pt-BR/x.md", page("0000"));

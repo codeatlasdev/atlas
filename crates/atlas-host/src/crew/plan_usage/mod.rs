@@ -31,6 +31,7 @@ use super::store::Crewmate;
 use crate::server::Hub;
 
 /// How often a running crew's accounts are read.
+#[cfg(any(unix, not(test)))]
 const EVERY: u64 = 5 * 60;
 /// An account is never asked more often than this.
 const MIN_GAP: u64 = 60;
@@ -575,6 +576,8 @@ pub(crate) async fn after_limit(hub: &Hub, c: &Crewmate, account: &str) {
     }
 }
 
+// Its test is Unix-only, and a test build starts no timer.
+#[cfg(any(unix, not(test)))]
 /// Read the accounts of the crewmates that work now, each at most every [`EVERY`].
 pub(crate) async fn tick(hub: &Hub) {
     let all = targets(hub);

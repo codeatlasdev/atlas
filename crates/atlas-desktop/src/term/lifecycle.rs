@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use atlas_term::colors::{Palette, Rgb as TermRgb, parse_hex};
-use atlas_term::{Renderer, Stats, Vt, VtEvent};
+use atlas_term::{Renderer, Replay, Stats, Vt, VtEvent};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
@@ -654,6 +654,7 @@ pub(super) fn spawn_reader(
         // the write half here, which hostd reads as a hang-up.
         let mut raw = raw;
         let mut buf = vec![0u8; 64 * 1024];
+        let mut replay = Replay::new(raw.info["replay"].as_u64().map(|n| n as usize));
         sh.ended.store(false, std::sync::atomic::Ordering::Relaxed);
         loop {
             let read = raw.reader.read(&mut buf);
@@ -669,8 +670,9 @@ pub(super) fn spawn_reader(
                 None => read.await,
             };
             let Ok(n @ 1..) = n else { break };
-            sh.vt.feed(&buf[..n]);
-            sh.redraw();
+            if replay.feed(&sh.vt, &buf[..n]) {
+                sh.redraw();
+            }
         }
         sh.ended.store(true, std::sync::atomic::Ordering::Relaxed);
     })

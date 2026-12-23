@@ -406,6 +406,20 @@ fn a_torn_update_that_never_ends_is_drawn_once_flushed() {
     assert_eq!(drawn(&f), "prompt");
 }
 
+// Incident (the terminal blinking empty): after hostd restarted or was upgraded, a reattach reset the screen and then
+// replayed the history into it, so the pane went empty and scrolled it all past again.
+#[test]
+fn a_replay_replaces_the_screen_only_once_it_is_whole() {
+    let vt = Vt::new(20, 4, |_| {});
+    vt.feed(b"old screen");
+    let history = b"new screen";
+    let mut replay = Replay::new(Some(history.len()));
+    assert!(!replay.feed(&vt, &history[..4]));
+    assert_eq!(vt.text(), "old screen");
+    assert!(replay.feed(&vt, b"screen, then live"));
+    assert_eq!(vt.text(), "new screen, then liv\ne");
+}
+
 // Ghostty `stream_terminal.zig`: a resize always ends the hold (the half frame was laid out for the old grid).
 #[test]
 fn a_resize_ends_a_pending_synchronized_update() {

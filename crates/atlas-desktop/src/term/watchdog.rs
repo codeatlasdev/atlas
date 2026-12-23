@@ -78,9 +78,9 @@ impl Watchdog {
         self.last_redraw = None;
     }
 
-    /// The window is occluded: the frame stays owed and is tried again, but its age says nothing about the surface,
-    /// so it never counts towards a rebuild.
-    pub(super) fn occluded(&mut self, now: Instant) {
+    /// The frame is held back (the window is occluded, or the program is in the middle of an update): it stays owed
+    /// and is tried again, but its age says nothing about the surface, so it never counts towards a rebuild.
+    pub(super) fn held(&mut self, now: Instant) {
         if let Some(since) = self.owed_since.as_mut() {
             *since = now;
         }
@@ -246,7 +246,7 @@ mod tests {
                 Action::Redraw => redraws += 1,
                 Action::None => {}
             }
-            w.occluded(now);
+            w.held(now);
         }
         assert_eq!(redraws, 100, "still drawn as soon as the window is back");
     }

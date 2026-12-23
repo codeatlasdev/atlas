@@ -240,8 +240,11 @@ impl Placement {
 
     /// The frame `drawn` returned has been applied to the view.
     pub(super) fn landed(&mut self) {
-        self.landed = true;
-        self.waiters.clear();
+        // Not when it was parked and shown again meanwhile: that show waits for its own frame.
+        if self.drawn {
+            self.landed = true;
+            self.waiters.clear();
+        }
     }
 
     /// The first frame is on the layer. Returns the frame to apply now (`None`: still parked).

@@ -361,6 +361,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 Some(grid)
             }
         };
+        // The page sends the size with every placement: only another one clears the drawable.
+        let resized = size.is_some_and(|s| s != cur.pixel_size());
         let fitted = match (font_change, size) {
             (Some(grid), size) => Some(size.map_or(grid, |(w, h)| cur.resize(w, h))),
             (None, Some((w, h))) => Some(cur.resize(w, h)),
@@ -394,7 +396,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         frame.scroll_frac = frac;
         // Half a synchronized update is on the grid: the layer keeps the last frame, the update's end asks again. A
         // resize or a new surface has nothing to keep and draws what there is.
-        if !sh.vt.snapshot(&pal, &mut frame) && size.is_none() && why.is_none() && !acquired {
+        if !sh.vt.snapshot(&pal, &mut frame) && !resized && why.is_none() && !acquired {
+            dog.held(Instant::now());
             r = Some(cur);
             continue;
         }
@@ -445,7 +448,7 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
             }
             // No texture to draw into: still owed, the watchdog draws again without new bytes.
             Ok(Drawn::NoTexture) => {}
-            Ok(Drawn::Occluded) => dog.occluded(Instant::now()),
+            Ok(Drawn::Occluded) => dog.held(Instant::now()),
             // i18n-ignore: log
             Err(e) => eprintln!("atlas-term render: {e}"),
         }
@@ -960,6 +963,30 @@ mod tests {
         assert_eq!(a.log.rebuilds.lock()[1], Why::Screens);
         a.stop();
         b.stop();
+    }
+
+    // The page sends the size with every placement. A repeated one must not draw the half of a synchronized update
+    // that a prompt mark put on the grid.
+    #[test]
+    fn half_a_synchronized_update_is_not_drawn_when_the_page_repeats_the_size() {
+        let rig = Rig::start(Mode::Draw);
+        rig.show();
+        rig.sh.vt.feed(b"old");
+        rig.sh.redraw();
+        rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
+        rig.sh.vt.feed(b"\x1b[?2026h\x1b[2J\x1b[H\x1b]133;A\x07half");
+        // Twice: once the second is taken, whatever the first one drew has been drawn.
+        for n in 1..=2 {
+            rig.sh.update(|s| s.size = Some((160, 64)));
+            rig.until("size taken", |l| l.resizes.lock().len() >= n);
+        }
+        assert!(!rig.log.seen.lock().iter().any(|s| s.contains("half")));
+        rig.sh.vt.feed(b" and whole\x1b[?2026l");
+        rig.sh.redraw();
+        rig.until("the whole update", |l| {
+            l.seen.lock().iter().any(|s| s.contains("half and whole"))
+        });
+        rig.stop();
     }
 
     // Smooth scrolling: while a sub-row offset is on screen the frame carries the overscan rows and the offset;

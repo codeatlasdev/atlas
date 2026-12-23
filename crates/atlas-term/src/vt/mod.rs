@@ -62,6 +62,43 @@ pub struct WheelState {
     pub alt_scroll: bool,
 }
 
+/// The start of an attached stream: `len` bytes of history (hostd's `replay`), then live output. The history is
+/// collected and applied at once, so the screen there was stays up until the new one is whole (fed as it arrived,
+/// the terminal went empty and scrolled its history past again).
+pub struct Replay {
+    left: usize,
+    held: Vec<u8>,
+}
+
+impl Replay {
+    /// `len`: `None` when the host does not say (then everything is live output).
+    pub fn new(len: Option<usize>) -> Self {
+        Self {
+            left: len.unwrap_or(0),
+            held: Vec::new(),
+        }
+    }
+
+    /// Bytes of the stream, in order. `true`: the screen changed.
+    pub fn feed(&mut self, vt: &Vt, bytes: &[u8]) -> bool {
+        if self.left == 0 {
+            vt.feed(bytes);
+            return true;
+        }
+        let n = self.left.min(bytes.len());
+        self.held.extend_from_slice(&bytes[..n]);
+        self.left -= n;
+        if self.left > 0 {
+            return false;
+        }
+        vt.replay(&std::mem::take(&mut self.held));
+        if n < bytes.len() {
+            vt.feed(&bytes[n..]);
+        }
+        true
+    }
+}
+
 /// What the terminal asks of its host.
 pub enum VtEvent {
     /// Reply bytes for the pty (DA, DSR, OSC color queries…).
@@ -152,6 +189,8 @@ pub struct Vt {
     on_event: OnEvent,
     win: SizeCell,
     pal: PalCell,
+    /// The screen is being rebuilt from a replay: not to be drawn until it is whole.
+    replaying: AtomicBool,
 }
 
 /// Default scrollback line cap.
@@ -221,6 +260,7 @@ impl Vt {
             on_event,
             win,
             pal,
+            replaying: AtomicBool::new(false),
         }
     }
 
@@ -384,6 +424,15 @@ impl Vt {
         Self::reclaim(&mut t);
         *p = Processor::new();
         *self.shell.lock() = Shell::default();
+    }
+
+    /// Rebuild from a reattached pty's history: the reset and the whole of it, with no frame drawn in between.
+    fn replay(&self, history: &[u8]) {
+        self.replaying.store(true, Ordering::Release);
+        self.reset();
+        self.feed(history);
+        self.flush_sync();
+        self.replaying.store(false, Ordering::Release);
     }
 
     /// User settings: scrollback lines and the cursor used until the app sets one

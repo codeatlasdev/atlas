@@ -193,9 +193,10 @@
 	.dm-footer {
 		flex: none;
 		display: flex;
-		flex-direction: row;
-		align-items: center;
-		gap: 8px;
+		flex-direction: column;
+		align-items: stretch;
+		justify-content: center;
+		gap: 4px;
 		padding: 8px var(--side-gutter);
 		min-height: 48px;
 		border-top: 1px solid var(--ca-border, rgba(255, 255, 255, 0.06));

@@ -83,6 +83,8 @@
 
 <AccountsCard {hostKey} />
 
+<PlanUsageGroup {hostKey} />
+
 <Group title={m.crew_settings_behaviour_card_short_replies()}>
 	<Row
 		id="short-replies"

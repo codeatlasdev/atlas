@@ -822,7 +822,20 @@ async fn an_upgrade_under_a_running_task_raises_no_failure_notice() {
         )
     })
     .await;
-    let id = create_crewmate(&rig.client, "Worker").await;
+    // A headless engine: its turn is what an upgrade ends and resumes (a terminal agent moves with its pty,
+    // `crew_upgrade.rs`).
+    let id = rig
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Worker", "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let mut before = rig.client.events();
     let task = rig.task(&id).await;
     wait_for("the turn to run", || rig.flag.exists().then_some(())).await;

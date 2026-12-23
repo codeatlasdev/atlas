@@ -85,6 +85,7 @@
   "sidebar_right_open_port_external": "Accessible name of the button that opens a port in the system browser. {port} is the port number.",
   "sidebar_right_pin": "Tooltip and accessible name of the button that pins the right sidebar as a dock while it only peeks from the edge.",
   "sidebar_right_ports": "Name of the Ports tab of the right sidebar: ports the worktree's processes listen on.",
+  "sidebar_right_ports_failed": "Right sidebar, Ports tab, when listing listening ports failed. {error} is the message of the system",
   "sidebar_right_resume": "Button on an expanded agent session that resumes it in a terminal.",
   "sidebar_right_resume_in_native_chat": "Button on an expanded omp session that resumes it in the app's native chat instead of a terminal.",
   "sidebar_right_running_here": "Heading of the list of agents running now in this worktree, in the right sidebar.",
@@ -95,6 +96,7 @@
   "sidebar_right_scope_project": "Option of the session scope selector: sessions of every worktree of the project.",
   "sidebar_right_scope_workspace": "Option of the session scope selector: only sessions of the current worktree. Called workspace in English; in Portuguese it says worktree because that is what it filters on.",
   "sidebar_right_search_sessions": "Placeholder and accessible name of the session search field of the Agents tab.",
+  "sidebar_right_sessions_failed": "Right sidebar, Agents tab, when listing past sessions failed. {error} is the message of the system",
   "sidebar_right_show_sessions_of": "Accessible name of the scope selector of the Agents tab; its options (workspace, project, all) complete the phrase.",
   "sidebar_right_state_done": {
     "description": "State word of an agent that finished its work, next to its name in the Running here list of the right sidebar and in the dock reply bar. A state, not a button.",

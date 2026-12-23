@@ -16,6 +16,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { commitMessages } from "#lib/stores/commitMessage.svelte.ts";
+	import { pending } from "#lib/stores/pending.svelte.ts";
 	import { providerHint } from "#lib/commitMessage.ts";
 	import { openFile, openDiff } from "#lib/stores/files.svelte.ts";
 	import {
@@ -34,7 +35,6 @@
 	import { gitStatus } from "#lib/stores/gitStatus.ts";
 	import { classifyGitError } from "#lib/gitErrors.ts";
 	import { commitErrorText, commitNotice } from "#lib/commitMessage.ts";
-	import { gitToast } from "#lib/gitToast.ts";
 	import PathText from "./PathText.svelte";
 	import NotRepoState from "./NotRepoState.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -57,8 +57,13 @@
 	let notRepo = $state(false);
 	/** The worktree's terminal host is not answering: said where the branch goes. */
 	let silent = $state.raw<() => string>();
-	let message = $state("");
-	let busy = $state<string | null>(null);
+	/** Why the last status refresh failed; the list below it is the one from before. */
+	let statusError = $state<string | null>(null);
+	let message = $derived(commitMessages.draft(worktreeId).message);
+	let instruction = $derived(commitMessages.draft(worktreeId).instruction);
+	/** The git action running in this worktree, from this panel, an earlier one or the diff view. */
+	let gitKey = $derived(`git:${worktreeId}`);
+	let busy = $derived(pending.label(gitKey));
 	let failure = $state<string | null>(null);
 	/** The action `failure` belongs to: a commit's error is about that message and that staged set, nothing else's. */
 	let failureOf = $state<string | null>(null);
@@ -71,7 +76,6 @@
 		saving: boolean;
 		error: string;
 	} | null>(null);
-	let instruction = $state("");
 	let showInstruction = $state(false);
 	let gen = $derived(commitMessages.run(worktreeId));
 	let hint = $derived(providerHint(commitMessages.provider));
@@ -138,7 +142,6 @@
 
 	onMount(() => {
 		void commitMessages.loadProvider();
-		const detach = commitMessages.attach(worktreeId, (text) => (message = text));
 		const hostKey = ws.worktree(worktreeId)?.hostId ?? "local";
 		// On demand: only a host that does not answer needs more than the listener.
 		const silentHosts = import("#lib/stores/hostSilent.ts");
@@ -156,18 +159,19 @@
 			status: (s) => {
 				st = s;
 				notRepo = false;
+				statusError = null;
 			},
 			error: async (e) => {
-				st = null;
-				notRepo = classifyGitError(errText(e)).kind === "not-repo";
+				const problem = classifyGitError(errText(e));
+				notRepo = problem.kind === "not-repo";
+				if (notRepo) return void (st = null);
 				// A silent host is said in the header: git's error would only be its deadline.
 				const { isHostSilent } = await silentHosts;
-				if (!notRepo && !(await isHostSilent(hostKey))) gitToast(errText(e));
+				if (!(await isHostSilent(hostKey))) statusError = problem.message;
 			},
 		});
 		return () => {
 			gone = true;
-			detach();
 			off();
 			unwatch?.();
 		};
@@ -175,8 +179,8 @@
 
 	const gitHere = (args: string[]) => git.run(worktreeId, args);
 
-	async function run(label: string, args: string[], stdin?: string): Promise<boolean> {
-		busy = label;
+	/** Only under the lock of `gitKey`. */
+	async function exec(label: string, args: string[], stdin?: string): Promise<boolean> {
 		failure = null;
 		failureOf = null;
 		try {
@@ -187,11 +191,16 @@
 				return false;
 			}
 			return true;
+		} catch (e) {
+			failure = errText(e);
+			failureOf = label;
+			return false;
 		} finally {
-			busy = null;
 			await refresh();
 		}
 	}
+
+	const run = (label: string, args: string[]) => pending.run(gitKey, label, () => exec(label, args));
 
 	// A commit error describes one message and one staged set. Once either changes (an edit, a commit or an unstage
 	// from the terminal or an agent) it is history, and leaving it next to a different state reads as a live failure.
@@ -221,17 +230,24 @@
 
 	async function commit(amend = false) {
 		if (!message.trim() && !amend) return toast.error(m.git_commit_write_message());
-		// Ask before git does: its answer is a wall of text with a shell recipe in it.
-		if (await identityMissing(gitHere)) return askWho(amend);
-		const args = ["commit", "-F", "-", ...(amend ? ["--amend"] : [])];
-		if (await run("commit", args, message)) {
-			message = "";
-			toast.success(amend ? m.git_commit_amended() : m.git_commit_committed());
-		} else if (failure && isIdentityError(failure)) {
-			failure = null;
-			failureOf = null;
-			await askWho(amend);
-		}
+		const id = worktreeId;
+		const next = await pending.run(gitKey, "commit", async () => {
+			// Ask before git does: its answer is a wall of text with a shell recipe in it.
+			if (await identityMissing(gitHere)) return "who";
+			const sent = message;
+			const args = ["commit", "-F", "-", ...(amend ? ["--amend"] : [])];
+			if (await exec("commit", args, sent)) {
+				// Words typed while git was at work are the next message, not this one.
+				if (commitMessages.draft(id).message === sent)
+					commitMessages.write(id, { message: "", instruction: "" });
+				toast.success(amend ? m.git_commit_amended() : m.git_commit_committed());
+			} else if (failure && isIdentityError(failure)) {
+				failure = null;
+				failureOf = null;
+				return "who";
+			}
+		});
+		if (next === "who") await askWho(amend);
 	}
 
 	/** Open the identity form with what git and `gh` already know. */
@@ -313,26 +329,24 @@
 		<NotRepoState {worktreeId} />
 	{:else}
 		<div class="head">
-			{#if silent}
-				<span class="dim" role="status">{silent()}</span>
-			{:else}
-				<span class="branch mono">{st?.branch ?? "…"}</span>
-			{/if}
+			{#if st || !silent}<span class="branch mono">{st?.branch ?? "…"}</span>{/if}
+			{#if silent}<span class="dim" role="status">{silent()}</span>{/if}
 			{#if st?.base && st.base !== "HEAD"}<span class="dim">→ {st.base}</span>{/if}
 			{#if st?.vs_base}<span class="dim">↑{st.vs_base.ahead} ↓{st.vs_base.behind}</span>{/if}
 			<DropdownMenu align="end">
 				{#snippet trigger()}<span class="more"><Ellipsis size={13} /></span>{/snippet}
-				<DropdownMenuItem onclick={() => commit(true)}>
+				<DropdownMenuItem disabled={!!busy} onclick={() => commit(true)}>
 					{m.git_source_control_amend_last_commit()}
 				</DropdownMenuItem>
-				<DropdownMenuItem onclick={() => run("pull", ["pull", "--rebase"])}>
+				<DropdownMenuItem disabled={!!busy} onclick={() => run("pull", ["pull", "--rebase"])}>
 					{m.git_source_control_pull_rebase()}
 				</DropdownMenuItem>
-				<DropdownMenuItem onclick={() => run("push", ["push"])}>
+				<DropdownMenuItem disabled={!!busy} onclick={() => run("push", ["push"])}>
 					{m.git_source_control_push()}
 				</DropdownMenuItem>
 				<DropdownMenuItem
 					variant="destructive"
+					disabled={!!busy}
 					onclick={async () =>
 						(await confirmDialog(m.git_commit_force_push_title(), {
 							description: m.git_commit_force_push_body(),
@@ -347,6 +361,10 @@
 				</DropdownMenuItem>
 			</DropdownMenu>
 		</div>
+
+		{#if statusError && !silent}
+			<p class="err status" role="alert">{statusError}</p>
+		{/if}
 
 		{#if st?.operation}
 			<div class="conflict">
@@ -363,7 +381,12 @@
 					>
 						{m.git_source_control_resolve_with_ai()}
 					</Button>
-					<Button size="sm" variant="ghost" onclick={() => run("abort", [st!.operation!, "--abort"])}>
+					<Button
+						size="sm"
+						variant="ghost"
+						disabled={!!busy}
+						onclick={() => run("abort", [st!.operation!, "--abort"])}
+					>
 						{m.git_source_control_abort()}
 					</Button>
 				</div>
@@ -372,7 +395,7 @@
 
 		<div class="msg" role="presentation" onkeydown={(e) => e.key === "Enter" && primaryKey(e) && commit()}>
 			<TextArea
-				bind:value={message}
+				bind:value={() => message, (v) => commitMessages.write(worktreeId, { message: v })}
 				placeholder={m.git_commit_message_placeholder({ key: kbd("cmd-enter") })}
 				rows={3}
 			/>
@@ -386,12 +409,12 @@
 				<span class="dim">{commitNotice(gen)}</span>
 			{/if}
 			{#if hint.show}
-				{#if showInstruction}
+				{#if showInstruction || instruction}
 					<input
 						class="instr"
 						aria-label={m.git_source_control_instruction_for_the_commit_message()}
 						placeholder={m.git_source_control_e_g_mention_issue_72()}
-						bind:value={instruction}
+						bind:value={() => instruction, (v) => commitMessages.write(worktreeId, { instruction: v })}
 						onkeydown={(e) =>
 							e.key === "Enter" && (e.preventDefault(), commitMessages.generate(worktreeId, instruction))}
 					/>
@@ -517,6 +540,7 @@
 						{#if r.group === "staged"}
 							<button
 								title={m.git_source_control_unstage_all()}
+								disabled={!!busy}
 								onclick={() => unstage(r.list.map((e) => e.path))}
 							>
 								<Minus size={12} />
@@ -524,6 +548,7 @@
 						{:else if r.group !== "conflicts"}
 							<button
 								title={m.git_source_control_stage_all()}
+								disabled={!!busy}
 								onclick={() => stage(r.list.map((e) => e.path))}
 							>
 								<Plus size={12} />
@@ -553,6 +578,7 @@
 						{#if r.group === "staged"}
 							<button
 								title={m.git_source_control_unstage()}
+								disabled={!!busy}
 								onclick={(ev) => (ev.stopPropagation(), unstage([e.path]))}
 							>
 								<Minus size={12} />
@@ -560,12 +586,14 @@
 						{:else if r.group !== "conflicts"}
 							<button
 								title={m.git_source_control_discard()}
+								disabled={!!busy}
 								onclick={(ev) => (ev.stopPropagation(), discard(e))}
 							>
 								<Undo2 size={12} />
 							</button>
 							<button
 								title={m.git_source_control_stage()}
+								disabled={!!busy}
 								onclick={(ev) => (ev.stopPropagation(), stage([e.path]))}
 							>
 								<Plus size={12} />
@@ -696,6 +724,14 @@
 	}
 	.entry:hover button {
 		opacity: 1;
+	}
+	.entry:hover button:disabled,
+	.group button:disabled {
+		opacity: 0.4;
+	}
+	.status {
+		margin: 0;
+		padding: 0 10px 8px;
 	}
 	.mono {
 		font-family: var(--mono);

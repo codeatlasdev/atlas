@@ -16,6 +16,7 @@
 	import StateTimeline from "./StateTimeline.svelte";
 	import { hex } from "./color.ts";
 	import { metrics } from "./metrics.svelte.ts";
+	import { activity } from "./activity.svelte.ts";
 	import { provideLiveRev } from "./liveRev.svelte.ts";
 	import { windowFocus } from "#lib/stores/windowFocus.svelte.ts";
 	import { emptyPanel, lastLines, serviceRows } from "./overview.ts";
@@ -90,6 +91,7 @@
 
 	function showLogs(name: string) {
 		store.focusedService = name;
+		activity.seek = { project: project.id, service: name };
 		const w = space.worktree;
 		if (w) ws.reveal(w.id, (t) => t.kind === "logs", { kind: "logs", label: m.panel_tab_logs() });
 	}

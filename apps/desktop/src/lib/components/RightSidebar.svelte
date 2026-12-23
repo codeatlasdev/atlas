@@ -2,7 +2,7 @@
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { invoke } from "@tauri-apps/api/core";
-	import { EmptyState, Select, Skeleton, toast } from "@codeatlasdev/ui";
+	import { EmptyState, Select, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import {
 		Play,
 		Copy,
@@ -54,8 +54,12 @@
 	let query = $state("");
 	let sessions = $state<Session[]>([]);
 	let open = $state<string | null>(null);
-	let ports = $state<Port[]>([]);
+	/** Null until the ports of this worktree have been read once. */
+	let ports = $state<Port[] | null>(null);
 	let loading = $state(false);
+	let portsBusy = $state(false);
+	let sessionsError = $state("");
+	let portsError = $state("");
 
 	const space = useSpace();
 	let w = $derived(space.worktree);
@@ -66,21 +70,39 @@
 		return store.projects.filter((p) => p.id === w.repoId || p.parent === w.repoId).map((p) => p.root);
 	}
 
+	// Whose lists are on screen: a reload of the same one keeps it, another worktree or scope starts empty.
+	let sessionsOf = "";
+	let portsOf = "";
+	let askedSessions = 0;
+
 	async function loadSessions() {
+		const mine = ++askedSessions;
+		const roots = cwds();
+		const of = JSON.stringify([scope, roots]);
+		if (of !== sessionsOf) {
+			sessionsOf = of;
+			sessions = [];
+			sessionsError = "";
+		}
 		loading = true;
 		try {
-			sessions = await invoke<Session[]>("agent_sessions", { cwds: cwds(), query: query || null });
+			const found = await invoke<Session[]>("agent_sessions", { cwds: roots, query: query || null });
+			if (mine !== askedSessions) return;
+			sessions = found;
+			sessionsError = "";
+		} catch (e) {
+			if (mine === askedSessions) sessionsError = errText(e);
 		} finally {
-			loading = false;
+			if (mine === askedSessions) loading = false;
 		}
 	}
 
-	async function loadPorts() {
-		if (!w) return;
-		if (w.hostId) {
+	async function readPorts(at: NonNullable<typeof w>): Promise<Port[]> {
+		if (at.hostId) {
 			// SSH host: every listening TCP port there (process names when visible).
-			const r = await host.exec(w.path, ["sh", "-c", "ss -Hltnp 2>/dev/null"]).catch(() => null);
-			ports = (r?.stdout ?? "")
+			const r = await host.exec(at.path, ["sh", "-c", "ss -Hltnp 2>/dev/null"]);
+			if (r.code !== 0) throw r.stderr.trim() || `ss: exit ${r.code}`;
+			return r.stdout
 				.split("\n")
 				.map((l) => {
 					const port = Number(l.split(/\s+/)[3]?.split(":").pop());
@@ -89,18 +111,39 @@
 				})
 				.filter((p, i, a) => p.port > 0 && a.findIndex((x) => x.port === p.port) === i)
 				.sort((a, b) => a.port - b.port);
-			return;
 		}
 		// Refresh the terminal list first: a terminal opened since the last sync is not in `ws.ptys` yet.
 		await ws.syncPtys();
 		const pids = Object.values(ws.ptys)
-			.filter((p) => p.scope.worktree_id === w.id && p.pid)
+			.filter((p) => p.scope.worktree_id === at.id && p.pid)
 			.map((p) => p.pid!);
-		ports = pids.length ? await invoke<Port[]>("listening_ports", { pids }) : [];
+		return pids.length ? await invoke<Port[]>("listening_ports", { pids }) : [];
+	}
+
+	async function loadPorts() {
+		const at = w;
+		if (!at) return;
+		if (at.id !== portsOf) {
+			portsOf = at.id;
+			ports = null;
+			portsError = "";
+		}
+		portsBusy = true;
+		try {
+			const found = await readPorts(at);
+			if (at.id !== portsOf) return;
+			ports = found;
+			portsError = "";
+		} catch (e) {
+			if (at.id === portsOf) portsError = errText(e);
+		} finally {
+			portsBusy = false;
+		}
 	}
 
 	/** On screen: pinned as a dock, or peeking from the edge. A hidden panel reads nothing until it is shown. */
 	let shown = $derived(docks.right || peek.right);
+	let reading = $derived(tab === "agents" ? loading : portsBusy);
 
 	$effect(() => {
 		void [scope, w?.id, tab];
@@ -137,7 +180,7 @@
 
 	let live = $derived(w ? liveAgents(ws.doc.tabs, agents.status, w.id) : []);
 	let rows = $derived(
-		w ? portRows(ports, store.configs[w.id]?.services ?? [], store.live[w.id]?.services ?? []) : [],
+		w ? portRows(ports ?? [], store.configs[w.id]?.services ?? [], store.live[w.id]?.services ?? []) : [],
 	);
 	let dockLabel = $derived(docks.right ? m.shell_chrome_right_toggle_hide() : m.sidebar_right_pin());
 </script>
@@ -149,9 +192,10 @@
 		<button
 			class="icon"
 			aria-label={m.sidebar_refresh()}
+			disabled={reading}
 			onclick={() => (tab === "agents" ? loadSessions() : loadPorts())}
 		>
-			<RefreshCw size={12} />
+			{#if reading}<Spinner size={12} />{:else}<RefreshCw size={12} />{/if}
 		</button>
 		<Tip label={dockLabel} command="workspace::ToggleRightDock">
 			{#snippet child(props)}
@@ -184,6 +228,9 @@
 			/>
 		</div>
 		<div class="list">
+			{#if sessionsError}
+				<p class="failed" role="alert">{m.sidebar_right_sessions_failed({ error: sessionsError })}</p>
+			{/if}
 			{#if live.length}
 				<h3 class="head">{m.sidebar_right_running_here()}</h3>
 				{#each live as a (a.tabId)}
@@ -241,6 +288,8 @@
 					<div class="skel" aria-busy="true">
 						{#each [0, 1, 2, 3] as i (i)}<Skeleton variant="rounded" height={26} />{/each}
 					</div>
+				{:else if sessionsError}
+					<!-- said above the list -->
 				{:else if query}
 					<p class="empty">{m.sidebar_right_no_match({ query })}</p>
 				{:else if live.length}
@@ -269,6 +318,9 @@
 		</div>
 	{:else}
 		<div class="list">
+			{#if portsError}
+				<p class="failed" role="alert">{m.sidebar_right_ports_failed({ error: portsError })}</p>
+			{/if}
 			{#each rows as r (r.port)}
 				<div class="port" data-port={r.port}>
 					<button class="row" onclick={() => openAt(r.port)}>
@@ -286,11 +338,17 @@
 					</button>
 				</div>
 			{:else}
-				<EmptyState
-					icon={Globe}
-					title={m.sidebar_right_no_ports_title()}
-					description={m.sidebar_right_no_ports_body()}
-				/>
+				{#if ports}
+					<EmptyState
+						icon={Globe}
+						title={m.sidebar_right_no_ports_title()}
+						description={m.sidebar_right_no_ports_body()}
+					/>
+				{:else if !portsError}
+					<div class="skel" aria-busy="true">
+						{#each [0, 1, 2] as i (i)}<Skeleton variant="rounded" height={26} />{/each}
+					</div>
+				{/if}
 			{/each}
 		</div>
 	{/if}
@@ -317,6 +375,13 @@
 	   padding, so a tiling WM keeps its 8px (#739). */
 	:global(html.custom-chrome) .tabs {
 		padding-right: max(8px, var(--caption-controls));
+	}
+	.failed {
+		margin: 0;
+		padding: 4px 10px;
+		font-size: 12px;
+		color: var(--ca-semantic-error);
+		overflow-wrap: anywhere;
 	}
 	.skel {
 		display: flex;

@@ -56,7 +56,7 @@
 		{#if stopped}<span class="stopped">{stopped}</span>{/if}
 		{#if ended.class === "wall_time" || ended.class === "budget"}
 			<Button size="sm" variant="ghost" onclick={() => crewNav.openProfile(hostKey, crewmate.id, "usage")}>
-				{m.crew_live_ended_raise()}
+				{m.crew_live_ended_see_limit()}
 			</Button>
 		{:else if ended.class === "policy_refused"}
 			<Button

@@ -61,6 +61,8 @@ export function answerMeaning(e: AttentionEntry): string | undefined {
 	const { via, values = [], input } = e.answer;
 	const has = (v: string) => values.includes(v);
 	if (via === "agent_approve") return m.crew_run_answer_allow_deny();
+	// The buttons of a refused tool say it in full.
+	if (via === "crew_task_unblock") return undefined;
 	if (via === "crewmate_task") return m.crew_run_answer_new_task();
 	if (via === "crew_github_connect_resume") return m.crew_run_answer_connect();
 	if (input === "secret") return m.crew_run_answer_secret();

@@ -35,8 +35,11 @@ pub const STATUS_ARGS: [&str; 7] = [
 // driver (difftastic and friends) prints no `diff --git` header, so an untracked file's content would be filed under
 // the previous file's section and a `.env` would slip past the secret filter.
 
-/// Args of the diff behind the Changes view (add `--cached`, or a base, after them).
-pub const REVIEW_DIFF: [&str; 7] = [
+/// Args of the diff behind the Changes view (add `--cached`, or a base, after them). A diff of the working tree
+/// rewrites the index on the side too, and `--no-optional-locks` does not stop it: `diff.autoRefreshIndex` does.
+pub const REVIEW_DIFF: [&str; 9] = [
+    "-c",
+    "diff.autoRefreshIndex=false",
     "diff",
     "--no-color",
     "-U3",
@@ -58,7 +61,9 @@ pub const STAGED_CHANGES: [&str; 7] = [
 ];
 
 /// Args of the "nothing is staged" fallback: tracked changes (new files come through [`new_file_args`]).
-pub const ALL_CHANGES: [&str; 7] = [
+pub const ALL_CHANGES: [&str; 9] = [
+    "-c",
+    "diff.autoRefreshIndex=false",
     "diff",
     "HEAD",
     "--no-color",
@@ -1172,7 +1177,7 @@ mod commit_msg_tests {
     // The status poll held `.git/index.lock` while it refreshed the index, so a `git add` of the user's at the same
     // moment failed with "Unable to create index.lock" (found by the Linux menu sweep, #1438).
     #[test]
-    fn the_status_poll_never_writes_the_index() {
+    fn the_status_and_diff_reads_never_write_the_index() {
         let (d, _) = staged(&[("a.txt", b"a\n")]);
         git(d.path(), &["commit", "-qm", "a"]);
         // Same content, new timestamp: a status allowed to refresh the index rewrites it to remember that.
@@ -1184,8 +1189,12 @@ mod commit_msg_tests {
             .unwrap();
         let index = d.path().join(".git/index");
         let before = std::fs::read(&index).unwrap();
-        git(d.path(), &STATUS_ARGS);
-        assert_eq!(std::fs::read(&index).unwrap(), before);
+        for read in [&STATUS_ARGS[..], &REVIEW_DIFF, &ALL_CHANGES] {
+            let out = git(d.path(), read);
+            assert_eq!(std::fs::read(&index).unwrap(), before, "{read:?}");
+            // A file that only has a new timestamp is not a change.
+            assert!(!out.contains("diff --git"), "{read:?}: {out}");
+        }
     }
 
     /// A real repo with one commit and these staged changes, and the real `git diff --cached` of them.

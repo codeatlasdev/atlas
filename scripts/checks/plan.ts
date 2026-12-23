@@ -96,6 +96,8 @@ export interface Planned {
 	why: string[];
 	/** Queued behind the machine-wide heavy queue on a dev machine (see `Check.heavy`). */
 	heavy?: boolean;
+	volatile?: boolean;
+	tree?: boolean;
 }
 
 export interface Plan extends Classified {
@@ -156,7 +158,7 @@ export function plan(files: string[] | undefined, graph: Graph = {}, opts: Opts 
 			if (hit.length === 0) continue;
 			why = [`${k.only.join(" | ")} ← ${hit[0]}${hit.length > 1 ? ` (+${hit.length - 1} more)` : ""}`];
 		}
-		commands.push({ id: k.id, area: k.area, cmd: k.cmd.replaceAll("{cargo-lib}", cargoLib).replaceAll("{cargo}", cargo), why, ...(k.heavy ? { heavy: true } : {}) });
+		commands.push({ id: k.id, area: k.area, cmd: k.cmd.replaceAll("{cargo-lib}", cargoLib).replaceAll("{cargo}", cargo), why, ...(k.heavy ? { heavy: true } : {}), ...(k.volatile ? { volatile: true } : {}), ...(k.tree ? { tree: true } : {}) });
 		// Own target dir: a Windows build would otherwise evict the host's from the shared cache.
 		if (k.id === "nextest" && opts.windows) {
 			commands.push({

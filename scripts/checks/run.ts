@@ -1,8 +1,9 @@
 // Runs every command of a plan, also after one failed: the heavy checks one after another (behind the machine-wide
 // queue), the light ones one after another beside them, then a summary of each failure with the command that reruns only
-// it. A check that passed on this tree, with the same command and toolchain, is not repeated. Also: the crate graph of the workspace (cargo metadata), which only a Rust-scoped plan needs.
+// it. With --resume, a check that passed on this tree in the last 24 h, with the same command and toolchain, is not
+// repeated (never a volatile one). Also: the crate graph of the workspace (cargo metadata), which only a Rust-scoped plan needs.
 import { $ } from "bun";
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bash } from "../sh.ts";
 import type { Graph, Planned } from "./plan.ts";
@@ -47,12 +48,16 @@ export interface Result {
 	status: "passed" | "failed" | "resumed";
 	exit: number;
 	seconds: number;
+	/** Seconds of those spent waiting for the heavy queue. */
+	waited: number;
 	/** The command that runs only this check again. */
 	rerun: string;
 }
 
 export interface Report {
 	gate: string;
+	/** Run with --resume: some results may be from an earlier run (`status: "resumed"`). */
+	resume: boolean;
 	/** 0, or the exit code of the first failed check in plan order. */
 	code: number;
 	seconds: number;
@@ -67,6 +72,8 @@ interface State {
 	last?: Report;
 }
 
+/** A pass older than this is stale whatever the tree says (the clock, a cache, a binary the checks use). */
+const TTL_MS = 24 * 3600_000;
 /** Passes remembered per worktree: a few dozen trees' worth. */
 const KEEP = 500;
 
@@ -123,8 +130,8 @@ export interface Opts {
 	/** How to call this gate again (`bun run check`), for the rerun commands. */
 	gate: string;
 	dry?: boolean;
-	/** Repeat checks that already passed on this tree. */
-	fresh?: boolean;
+	/** Skip checks that passed on this tree in the last 24 h (never a volatile one). Off: everything runs. */
+	resume?: boolean;
 	/** Run just these check ids (always again). */
 	only?: string[];
 	env?: Record<string, string | undefined>;
@@ -142,7 +149,7 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	const sh = bash();
 	const argv = (c: Planned) => argvOf(c, sh, env, atlas);
 	const queued = (c: Planned) => (argv(c)[0] === atlas ? " (heavy queue)" : "");
-	const report: Report = { gate, code: 0, seconds: 0, tree: null, results: [] };
+	const report: Report = { gate, resume: opts.resume === true, code: 0, seconds: 0, tree: null, results: [] };
 	if (opts.dry) {
 		for (const c of selected) console.log(`▶ ${c.id}: ${c.cmd}${queued(c)}`);
 		return report;
@@ -160,15 +167,19 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	const one = async (c: Planned, capture: boolean) => {
 		const rerun = `${gate} --only ${c.id}`;
 		const key = tree === null ? null : keyOf(c);
-		if (key && !opts.fresh && !only && state.passed[key]) {
-			console.log(`↷ ${c.id}: passed on this tree at ${state.passed[key]} (--fresh runs it again)`);
-			results.set(c.id, { id: c.id, cmd: c.cmd, status: "resumed", exit: 0, seconds: 0, rerun });
+		const passedAt = key ? state.passed[key] : undefined;
+		if (opts.resume && !only && !c.volatile && passedAt && Date.now() - Date.parse(passedAt) < TTL_MS) {
+			console.log(`↷ ${c.id}: resumed, passed on this tree at ${passedAt}`);
+			results.set(c.id, { id: c.id, cmd: c.cmd, status: "resumed", exit: 0, seconds: 0, waited: 0, rerun });
 			return;
 		}
 		console.log(`▶ ${c.id}: ${c.cmd}${queued(c)}`);
 		const t = Date.now();
 		// The light lane runs beside the heavy one: its output is held and printed whole.
-		const p = Bun.spawn(argv(c), { cwd, env, stdin: capture ? "ignore" : "inherit", stdout: capture ? "pipe" : "inherit", stderr: capture ? "pipe" : "inherit" });
+		// A queued command leaves a mark when its turn comes, so the report says how long it waited.
+		const mark = argv(c)[0] === atlas && path ? `${path}.${c.id}.${process.pid}` : null;
+		const marked = mark ? { ...c, cmd: `: > '${mark}'; ${c.cmd}` } : c;
+		const p = Bun.spawn(argv(marked), { cwd, env, stdin: capture ? "ignore" : "inherit", stdout: capture ? "pipe" : "inherit", stderr: capture ? "pipe" : "inherit" });
 		let out = "";
 		if (capture) {
 			const read = async (stream: ReadableStream<Uint8Array>) => {
@@ -179,19 +190,40 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 		}
 		const exit = await p.exited;
 		const seconds = Math.round((Date.now() - t) / 1000);
+		let waited = 0;
+		if (mark && existsSync(mark)) {
+			waited = Math.max(0, Math.round((statSync(mark).mtimeMs - t) / 1000));
+			rmSync(mark);
+		}
 		if (out) process.stdout.write(`── ${c.id} ──\n${out.endsWith("\n") ? out : `${out}\n`}`);
-		console.log(exit === 0 ? `✓ ${c.id} (${seconds}s)` : `✗ ${c.id} failed (exit ${exit}) after ${seconds}s; the other checks go on`);
-		results.set(c.id, { id: c.id, cmd: c.cmd, status: exit === 0 ? "passed" : "failed", exit, seconds, rerun });
+		const took = waited ? `${seconds}s, ${waited}s of it waiting for the heavy queue` : `${seconds}s`;
+		console.log(exit === 0 ? `✓ ${c.id} (${took})` : `✗ ${c.id} failed (exit ${exit}) after ${took}; the other checks go on`);
+		results.set(c.id, { id: c.id, cmd: c.cmd, status: exit === 0 ? "passed" : "failed", exit, seconds, waited, rerun });
 		// Recorded at once, so a killed gate resumes; only when the tree is still the one the check saw.
 		if (exit === 0 && key && path && treeOf(cwd) === tree) {
 			state.passed[key] = new Date().toISOString();
 			writeState(path, state);
 		}
 	};
-	const lane = async (checks: Planned[], capture: boolean) => {
-		for (const c of checks) await one(c, capture);
-	};
-	await Promise.all([lane(selected.filter((c) => c.heavy), false), lane(selected.filter((c) => !c.heavy), true)]);
+	// The light scanners of the source tree go first, and a heavy check that writes into it waits for them.
+	const light = selected.filter((c) => !c.heavy).sort((a, b) => Number(!!b.tree) - Number(!!a.tree));
+	let scans = light.filter((c) => c.tree).length;
+	const scanned = Promise.withResolvers<void>();
+	if (scans === 0) scanned.resolve();
+	await Promise.all([
+		(async () => {
+			for (const c of light) {
+				await one(c, true);
+				if (c.tree && --scans === 0) scanned.resolve();
+			}
+		})(),
+		(async () => {
+			for (const c of selected.filter((x) => x.heavy)) {
+				if (c.tree) await scanned.promise;
+				await one(c, false);
+			}
+		})(),
+	]);
 
 	report.results = selected.map((c) => results.get(c.id)!);
 	report.seconds = Math.round((Date.now() - started) / 1000);
@@ -205,7 +237,7 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	return report;
 }
 
-function summary({ results, seconds }: Report) {
+function summary({ results, seconds, gate, resume }: Report) {
 	if (results.length === 0) return;
 	const ids = (status: Result["status"]) => results.filter((r) => r.status === status).map((r) => r.id);
 	const failed = results.filter((r) => r.status === "failed");
@@ -214,8 +246,17 @@ function summary({ results, seconds }: Report) {
 		console.log(`✗ ${failed.length} of ${results.length} check(s) failed in ${seconds}s:`);
 		for (const r of failed) console.log(`  ${r.id} (exit ${r.exit}, ${r.seconds}s): rerun only it: ${r.rerun}`);
 		if (ids("passed").length) console.log(`  passed: ${ids("passed").join(", ")}`);
+		console.log(`  after fixing, ${gate} runs everything again; ${gate} --resume repeats only what did not pass on the same tree`);
 	}
-	if (ids("resumed").length) console.log(`  not repeated, passed earlier on this tree (--fresh reruns): ${ids("resumed").join(", ")}`);
+	if (resume && ids("resumed").length) console.log(`  RESUMED, not run now (passed earlier on this tree): ${ids("resumed").join(", ")}`);
+}
+
+/** `atlas heavy status --json`: what a heavy check would wait for. Null without atlas. */
+export function heavyQueue(): unknown {
+	const atlas = Bun.which("atlas");
+	if (!atlas) return null;
+	const r = Bun.spawnSync([atlas, "heavy", "status", "--json"], { stdout: "pipe", stderr: "pipe" });
+	return r.exitCode === 0 ? JSON.parse(r.stdout.toString()) : null;
 }
 
 /** The values of every `--only a,b` / `--only a` in `args`; undefined when there is none. */

@@ -1,11 +1,11 @@
-// bun run check:changed [--base <ref>] [--only <id,…>] [--fresh] [--dry-run] [--json] [--stdin] [--no-windows]
+// bun run check:changed [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json] [--stdin] [--no-windows]
 // The edit-loop gate: runs only the checks the changed files can affect, from the same map as `bun run check` and CI
 // (scripts/checks/map.ts). It is not the gate: `bun run check` is.
 // Changed = committed since the merge base (scripts/lib/base.ts: --base, default origin/main), plus staged, unstaged and
 // untracked. No usable base, or a path no area claims, means everything runs (the reason is printed).
 //
-//   Every planned check runs, also after one failed, and a check that passed on this tree is not repeated
-//   (scripts/checks/run.ts; --fresh repeats it, --only runs the named ones).
+//   Every planned check runs, also after one failed, with --resume skipping what passed on this tree
+//   (scripts/checks/run.ts; --only runs the named ones).
 //
 //   --dry-run   print the commands and why each runs; run nothing
 //   --json      print the plan as JSON (what would run and why); run nothing. Also the `affected:` plugin of atlas.yaml
@@ -14,7 +14,7 @@
 import { dirname } from "node:path";
 import { type DiffBase, resolveBase } from "./lib/base.ts";
 import { ciOnly, classify, plan } from "./checks/plan.ts";
-import { onlyOf, readState, run, workspaceMeta } from "./checks/run.ts";
+import { heavyQueue, onlyOf, readState, run, workspaceMeta } from "./checks/run.ts";
 
 const root = dirname(import.meta.dir);
 const args = process.argv.slice(2);
@@ -56,6 +56,8 @@ if (flag("--json")) {
 				commands: p.commands,
 				ciOnly: ciOnly(p),
 				last: readState(root).last ?? null,
+				// Who holds and who waits in the heavy queue now (null without atlas).
+				queue: heavyQueue(),
 				// The atlas_affected contract.
 				tasks: [],
 				tests: p.commands.map((x) => x.cmd),
@@ -82,6 +84,6 @@ if (p.commands.length === 0) {
 }
 for (const x of p.commands) if (dry) console.log(`  ${x.id}: ${x.why.join("; ")}`);
 const baseArg = args.includes("--base") ? ` --base ${args[args.indexOf("--base") + 1]}` : "";
-const { code } = await run(p.commands, { cwd: root, gate: `bun run check:changed${baseArg}`, dry, fresh: flag("--fresh"), only: onlyOf(args) });
+const { code } = await run(p.commands, { cwd: root, gate: `bun run check:changed${baseArg}`, dry, resume: flag("--resume"), only: onlyOf(args) });
 if (code === 0 && !dry) console.log("✓ changed checks passed (bun run check is still the gate before a push)");
 process.exit(code);

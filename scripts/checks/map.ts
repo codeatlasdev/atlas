@@ -144,6 +144,11 @@ export interface Check {
 	 * (`atlas run --heavy`), so checks of several worktrees or agents never pile into one machine at once. Heavy checks
 	 * run one after another in map order; the others run one after another beside them. */
 	heavy?: boolean;
+	/** Its result can change with the tree unchanged (it reads the network): `--resume` never skips it. */
+	volatile?: boolean;
+	/** Writes generated files into the source tree (heavy) or scans it (light): the runner starts a heavy one only after
+	 * the light scanners are done, so a scan never reads a half-written file. */
+	tree?: boolean;
 }
 
 /** Every check, in the order `check` runs them. */
@@ -165,7 +170,7 @@ export const CHECKS: Check[] = [
 	},
 	{ id: "doctests", area: "rust", cmd: "cargo test {cargo-lib} --locked --doc --no-fail-fast", ci: ["rust-macos", "rust-linux", "rust-windows"], heavy: true },
 	{
-		id: "deny",
+		id: "deny", volatile: true,
 		area: "rust",
 		cmd: "cargo deny check",
 		only: ["**/Cargo.toml", "Cargo.lock", "deny.toml"],
@@ -222,7 +227,7 @@ export const CHECKS: Check[] = [
 	},
 	{ id: "skills", area: "skills", cmd: "bun scripts/sh.ts scripts/check-skills.sh", ci: ["frontend"], ciRun: "scripts/check-skills.sh" },
 	{ id: "workflows", area: "workflows", cmd: "bun scripts/sh.ts scripts/lint-workflows.sh", ci: ["workflows"], ciRun: "scripts/lint-workflows.sh" },
-	{ id: "desktop", area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
+	{ id: "desktop", tree: true, area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
 	{
 		id: "desktop-one-process",
 		area: "desktop",
@@ -230,14 +235,14 @@ export const CHECKS: Check[] = [
 		ciRun: "bun run test:one-process-job",
 		why: "the three one-process modes of the desktop suite run as matrix jobs in CI; a dev machine runs them inside desktop:check (bun run test)",
 	},
-	{ id: "i18n", area: "i18n", cmd: "bun run i18n:check", ci: ["i18n"] },
-	{ id: "mobile", area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
+	{ id: "i18n", tree: true, area: "i18n", cmd: "bun run i18n:check", ci: ["i18n"] },
+	{ id: "mobile", tree: true, area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
-	{ id: "scripts", area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
-	{ id: "dup", area: "dup", cmd: "bun run dup", ci: ["duplication"] },
+	{ id: "scripts", tree: true, area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
+	{ id: "dup", tree: true, area: "dup", cmd: "bun run dup", ci: ["duplication"] },
 	// Heavy so it shares site-build's lane: both install into site/.
-	{ id: "site-check", area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check", heavy: true },
-	{ id: "site-build", area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },
+	{ id: "site-check", tree: true, area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check", heavy: true },
+	{ id: "site-build", volatile: true, tree: true, area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },
 	{
 		id: "installer",
 		area: "installer",

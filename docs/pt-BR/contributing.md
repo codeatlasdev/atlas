@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "567cbea366708250ccf9b22faa8c0b7198950acb"
+source_sha: "5e3366fe9ec73aa9183bc576dd6c635f381caf76"
 translation: machine
 ---
 
@@ -82,7 +82,7 @@ Os passos 5, 6, 9 e 10 rodam por `bun scripts/sh.ts`, então usam o Git Bash no 
 
 **A base do diff.** O `check:changed` e o job plan do CI compartilham um único resolvedor, `scripts/lib/base.ts`: `--base <ref>` (ou `ATLAS_BASE`) se informado; senão, no CI, o primeiro pai do merge-ref do pull request (a ponta do main com a qual o GitHub fez o merge, não o sha da base que o evento registrou) ou o commit que um push substituiu; senão, localmente, o merge base com `origin/main` (depois `main`). Alterações commitadas, em stage, fora do stage e não rastreadas contam todas. Sem base utilizável (`workflow_dispatch`, uma branch nova, histórico raso), roda tudo: "sem base" nunca significa "nada mudou". Rode `git fetch origin main` antes de verificar localmente; um `origin/main` desatualizado faz os arquivos mais novos do main parecerem seus. Outras ferramentas que julgam uma alteração contra uma base (os ratchets de i18n) importam o `resolveBase` dali.
 
-**Como ele roda.** Toda verificação roda, mesmo depois que outra falha, e o nextest e os doctests rodam com `--no-fail-fast`. As verificações pesadas (builds, suítes grandes) rodam uma depois da outra atrás da fila pesada da máquina; as leves rodam ao lado delas, cada uma impressa inteira quando termina. O resumo lista cada falha com o comando que roda de novo só ela (`bun run check --only <id>`; o `check:changed` aceita as mesmas opções). Uma verificação que passou não é repetida enquanto a árvore (arquivos não rastreados inclusive), o comando dela, o merge base e a toolchain forem os mesmos; `--fresh` repete tudo. O registro é o `atlas-checks.json` no diretório git do worktree, e o `--json` devolve o último relatório em `last`.
+**Como ele roda.** Toda verificação roda, mesmo depois que outra falha, e o nextest e os doctests rodam com `--no-fail-fast`. As verificações pesadas (builds, suítes grandes) rodam uma depois da outra atrás da fila pesada da máquina; as leves rodam ao lado delas, cada uma impressa inteira quando termina. O resumo lista cada falha com o comando que roda de novo só ela (`bun run check --only <id>`; o `check:changed` aceita as mesmas opções). Uma execução simples sempre roda tudo. Enquanto corrige uma falha, o `--resume` pula as verificações que passaram nas últimas 24 h com a mesma árvore (arquivos não rastreados inclusive), comando, merge base e toolchain; as que leem a rede (`volatile` no `map.ts`: cargo-deny, o build do site) sempre rodam, e o relatório diz o que foi retomado. O gate final de um lote nunca usa `--resume`. O registro é o `atlas-checks.json` no diretório git do worktree, e o `--json` devolve o último relatório em `last` e a fila pesada em `queue`; cada resultado diz quanto tempo esperou pela fila (`waited`). As verificações que escrevem arquivos gerados na árvore de fontes começam depois das leves que a varrem.
 
 Rode o gate sozinho e leia o código de saída antes do push. Um pull request deve passar nele.
 

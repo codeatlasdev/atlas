@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS } from "./map.ts";
 import { type Planned, plan } from "./plan.ts";
-import { argvOf, run, workspaceMeta } from "./run.ts";
+import { argvOf, readState, run, workspaceMeta } from "./run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "checks-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -110,7 +110,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		const check = (id: string, then = "true", heavy = false): Planned => ({ id, area: "scripts", cmd: `echo . >> "${out}/${id}"; ${then}`, why: [], ...(heavy ? { heavy } : {}) });
 		const runs = (id: string) => (existsSync(join(out, id)) ? readFileSync(join(out, id), "utf8").trim().split("\n").length : 0);
 		// ATLAS_HEAVY_JOB: already inside a heavy job, so a test's heavy check does not wait in the machine's queue.
-		const gate = (cmds: Planned[], o: { fresh?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: { ...process.env, ATLAS_HEAVY_JOB: "1" }, ...o });
+		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: { ...process.env, ATLAS_HEAVY_JOB: "1" }, ...o });
 		return { cwd, out, check, runs, gate };
 	};
 
@@ -133,31 +133,63 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		expect(report.code).toBe(0);
 	}, 30_000);
 
-	test("a rerun repeats only what did not pass on this tree; a change to the tree or --fresh repeats everything", async () => {
+	test("a plain rerun runs everything; --resume repeats only what did not pass on this tree, and the report says so", async () => {
 		const r = repo();
 		const cmds = [r.check("good"), r.check("bad", "exit 1")];
 		await r.gate(cmds);
-		const second = await r.gate(cmds);
-		expect([r.runs("good"), r.runs("bad")]).toEqual([1, 2]);
-		expect(second.results.map((x) => x.status)).toEqual(["resumed", "failed"]);
+		const plain = await r.gate(cmds);
+		expect([r.runs("good"), r.runs("bad")]).toEqual([2, 2]);
+		expect(plain.resume).toBe(false);
+
+		const resumed = await r.gate(cmds, { resume: true });
+		expect([r.runs("good"), r.runs("bad")]).toEqual([2, 3]);
+		expect(resumed.resume).toBe(true);
+		expect(resumed.results.map((x) => x.status)).toEqual(["resumed", "failed"]);
 
 		writeFileSync(join(r.cwd, "untracked.txt"), "new\n");
-		await r.gate(cmds);
-		expect(r.runs("good")).toBe(2);
-
-		await r.gate(cmds, { fresh: true });
+		await r.gate(cmds, { resume: true });
 		expect(r.runs("good")).toBe(3);
 
 		// Another command under the same id is another check.
-		await r.gate([{ ...cmds[0]!, cmd: `${cmds[0]!.cmd}; true` }]);
+		await r.gate([{ ...cmds[0]!, cmd: `${cmds[0]!.cmd}; true` }], { resume: true });
 		expect(r.runs("good")).toBe(4);
 	});
+
+	test("a check that reads the network or the clock is never resumed, and any pass expires after 24 h", async () => {
+		const r = repo();
+		const cmds = [r.check("stable"), { ...r.check("advisories"), volatile: true }];
+		await r.gate(cmds);
+		await r.gate(cmds, { resume: true });
+		expect([r.runs("stable"), r.runs("advisories")]).toEqual([1, 2]);
+
+		// Age the recorded passes by 25 h.
+		const file = join(r.cwd, ".git", "atlas-checks.json");
+		const state = readState(r.cwd);
+		for (const k of Object.keys(state.passed)) state.passed[k] = new Date(Date.now() - 25 * 3600_000).toISOString();
+		writeFileSync(file, JSON.stringify(state));
+		await r.gate(cmds, { resume: true });
+		expect(r.runs("stable")).toBe(2);
+	});
+
+	test("the volatile checks of the map are the ones that read the network", () => {
+		expect(plan(undefined).commands.filter((c) => c.volatile).map((c) => c.id)).toEqual(["deny", "site-build"]);
+	});
+
+	test("a heavy check that writes into the source tree starts only after the light scanners of it are done", async () => {
+		const r = repo();
+		const scan = { ...r.check("scan", `sleep 0.5; touch "${r.out}/scanned"`), tree: true };
+		const write = { ...r.check("write", `[ -f "${r.out}/scanned" ]`, true), tree: true };
+		// Neither order in the plan lets them overlap.
+		const report = await r.gate([write, r.check("other"), scan]);
+		expect(report.code).toBe(0);
+		expect(plan(undefined).commands.filter((c) => c.tree).map((c) => c.id)).toEqual(["desktop", "i18n", "mobile", "scripts", "dup", "site-check", "site-build"]);
+	}, 30_000);
 
 	test("a check during which the tree changed is not recorded as passed", async () => {
 		const r = repo();
 		const cmds = [r.check("writes", "date +%s%N >> tracked.txt")];
 		await r.gate(cmds);
-		await r.gate(cmds);
+		await r.gate(cmds, { resume: true });
 		expect(r.runs("writes")).toBe(2);
 	});
 

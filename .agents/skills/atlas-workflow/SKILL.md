@@ -31,7 +31,7 @@ More than one agent or issue at once: one pull request and one full gate, not on
 ## The gate
 
 1. `bun run check` on its own; read the exit code (`> /tmp/check.log 2>&1; echo rc=$?`). Never chain `git push` or a release after it with `;`.
-   Every check runs, also after one failed; the summary names each failure with `bun run check --only <id>`. Fix, then run `bun run check` again: what already passed on the same tree is not repeated (`--fresh` repeats it).
+   Every check runs, also after one failed; the summary names each failure with `bun run check --only <id>`. A plain rerun runs everything. While fixing, `--resume` skips what passed on the same tree in the last 24 h (never the checks that read the network); the final gate of a batch never uses `--resume`.
 2. Formatting failures: `bun run fmt`, never hand-format.
 3. CI runs on PRs and on pushes to `main` and `release/**`. After a push, wait until the run is `completed` and read its `conclusion`. `gh run watch --exit-status` returns 1 on GitHub API 502s while the run is still in progress, so its exit code alone means nothing:
    ```bash

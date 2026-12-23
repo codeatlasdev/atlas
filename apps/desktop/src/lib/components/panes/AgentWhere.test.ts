@@ -21,7 +21,7 @@ const wt = (id, name, branch, isMain = false) => ({
 	branch,
 	isMain,
 });
-const saved = [ws.doc.worktrees, ws.doc.tabs, store.projects];
+const saved = [ws.doc.worktrees, ws.doc.tabs, store.projects, store.selected, ws.moveTabToWorktree];
 ws.doc.worktrees = [wt("shop", "shop", "main", true), wt("fix", "shop-fix", "fix/login")];
 store.projects = [{ id: "shop", name: "shop" }];
 const tab = { id: "t1", worktreeId: "shop", agent: "omp" };
@@ -31,7 +31,7 @@ const app = flushSync(() => mount(AgentWhere, { target, props: { tab } }));
 afterAll(() => {
 	unmount(app);
 	target.remove();
-	[ws.doc.worktrees, ws.doc.tabs, store.projects] = saved;
+	[ws.doc.worktrees, ws.doc.tabs, store.projects, store.selected, ws.moveTabToWorktree] = saved;
 	delete agents.status.t1;
 });
 
@@ -60,4 +60,15 @@ test("a branch switch where it works shows without the sidebar catching up", () 
 test("a checkout Atlas does not list is named by its folder", () => {
 	at("/code/elsewhere", "x");
 	expect(text()).toBe("Working outside the sidebar, in /code/elsewhere");
+});
+
+// The sidebar highlights `store.selected`: moving only the workspace left `main` lit under another worktree's tab.
+test("following the agent moves the tab and the sidebar selection with it", () => {
+	const moved = [];
+	ws.moveTabToWorktree = (...a) => void moved.push(a);
+	store.selected = "shop";
+	at("/code/fix", "fix/login");
+	target.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	expect(moved).toEqual([["t1", "fix"]]);
+	expect(store.selected).toBe("fix");
 });

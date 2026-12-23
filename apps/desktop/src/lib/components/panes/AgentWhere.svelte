@@ -20,6 +20,12 @@
 	const branch = $derived(agents.status[tab.id]?.work_branch || w?.branch);
 	const name = (x: { isMain: boolean; name: string } | undefined) =>
 		!x ? "" : x.isMain ? m.workbench_agent_where_main() : x.name;
+
+	function follow(worktreeId: string) {
+		// The sidebar's highlight is its own selection.
+		store.selected = worktreeId;
+		ws.moveTabToWorktree(tab.id, worktreeId);
+	}
 </script>
 
 <div class="where" class:moved={place.moved} role="note" aria-label={m.workbench_agent_where_label()}>
@@ -34,7 +40,7 @@
 		</span>
 		{#if place.moved}
 			<span class="dim note">{m.workbench_agent_where_moved({ name: name(from) })}</span>
-			<Button size="sm" variant="ghost" onclick={() => ws.moveTabToWorktree(tab.id, w.id)}>
+			<Button size="sm" variant="ghost" onclick={() => follow(w.id)}>
 				{#snippet leading()}<ArrowRight size={12} />{/snippet}
 				{m.workbench_agent_where_follow()}
 			</Button>

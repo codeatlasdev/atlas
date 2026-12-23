@@ -190,11 +190,16 @@ jobs:
   # is uploaded so a failure shows what the page looked like. When `atlas desktop --agent` works on Linux, the
   # script's log steps can read `atlas desktop debug logs` instead.
   desktop-linux:
-    name: Desktop opens (Linux)
+    name: Desktop opens (Linux, ${{ matrix.part }})
     needs: plan
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Two halves side by side, each with its own build: one after the other they were the longest job of the run.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [launch, menus]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,6 +238,7 @@ jobs:
       # WebKitGTK's own sandbox (bubblewrap) needs unprivileged user namespaces, which the runner's AppArmor policy
       # denies; without this the web process aborts at start. Everything else is what a user gets.
       - name: Open it
+        if: ${{ matrix.part == 'launch' }}
         run: |
           scripts/linux-launch-check.sh --out launch-check-out \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
@@ -241,6 +247,7 @@ jobs:
       # What the app costs before the user does anything (#284): start to app_ready (1 cold, 4 warm), memory per process
       # at idle, idle CPU. Fails over the budget in scripts/linux-startup-bench.ts, which is set from docs/perf/linux-startup.json.
       - name: Startup and idle baseline
+        if: ${{ matrix.part == 'launch' }}
         run: |
           bun scripts/linux-startup-bench.ts --out startup-bench-out/report.json \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
@@ -251,6 +258,7 @@ jobs:
       # terminal, a streaming chat, a terminal flood, a resting crew window; wtype and foot give the instance's seat a keyboard and
       # a second window. Fails over budget, or when a gated state could not be measured or did not happen.
       - name: Idle CPU gate
+        if: ${{ matrix.part == 'launch' }}
         env:
           ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
         run: |
@@ -258,7 +266,7 @@ jobs:
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 target/debug/atlas-desktop
 
       - name: Idle gate report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'launch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-linux-idle-gate
@@ -269,13 +277,14 @@ jobs:
       # Every menu, select, popover and button, used: opens, is painted where its control is, closes, raises no error.
       # A real webview is the only thing that sees paint and layout (#1438).
       - name: Menus and buttons work
+        if: ${{ matrix.part == 'menus' }}
         env:
           ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
         run: bun scripts/desktop-menu-sweep.ts --start --out menu-sweep-out
 
       - name: Menu sweep report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'menus' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-linux-menu-sweep
@@ -284,7 +293,7 @@ jobs:
           retention-days: 7
 
       - name: Screenshot and logs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'launch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-linux-launch-check
@@ -295,7 +304,7 @@ jobs:
       # Also carries evidence/run-N/ of a start that never sent app_ready (#591): app.log, stderr.log, trace, window.png, process
       # states and a verdict; the bench prints a one-line `evidence:` summary in the log above.
       - name: Startup report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'launch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-linux-startup-bench

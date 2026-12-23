@@ -420,8 +420,7 @@ async fn proxy_into(root: &std::path::Path, port: u16, hold: Duration) -> Proxy 
             idle: None,
             hold,
             start: None,
-            tls: None,
-            lan: false,
+            ..Settings::default()
         },
         false,
     )
@@ -661,6 +660,7 @@ async fn a_service_that_turns_running_after_a_failed_connect_is_retried_not_refu
         routes: Routes::at(dir.path().to_path_buf(), alive),
         port: 0,
         hold: Duration::from_secs(20),
+        response: RESPONSE,
         start: None,
         asked: Mutex::default(),
         tls: None,
@@ -770,8 +770,7 @@ async fn requests_to_a_stopped_on_request_service_start_it_once_and_all_get_its_
             idle: None,
             hold: Duration::from_secs(20),
             start: Some(start),
-            tls: None,
-            lan: false,
+            ..Settings::default()
         },
         true,
     )
@@ -812,8 +811,7 @@ async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
                 idle: None,
                 hold: Duration::from_secs(20),
                 start: Some(start),
-                tls: None,
-                lan: false,
+                ..Settings::default()
             },
             on_request,
         )
@@ -849,8 +847,7 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
             idle: None,
             hold: Duration::from_secs(20),
             start: Some(start),
-            tls: None,
-            lan: false,
+            ..Settings::default()
         },
         true,
     )
@@ -895,8 +892,7 @@ async fn a_stopped_on_request_service_is_asked_to_start_within_half_a_second() {
             idle: None,
             hold: Duration::from_secs(20),
             start: Some(start),
-            tls: None,
-            lan: false,
+            ..Settings::default()
         },
         true,
     )
@@ -1413,8 +1409,8 @@ async fn the_error_page_escapes_what_the_client_sent_and_a_502_page_keeps_its_fa
     );
 }
 
-// #1284: the proxy answers every request, whatever the upstream does. `hold` bounds the wait for a connect and the
-// wait for the answer's head; a stream, a websocket or a slow upload that is making progress is never cut.
+// #1284: the proxy answers every request, whatever the upstream does. `hold` bounds getting connected, `response` the
+// wait for the answer's head; a slow but alive service, a stream, a websocket or a slow upload is never cut.
 
 /// A backend whose connections are handled by `f` (each in its own task).
 async fn scripted<F, Fut>(f: F) -> u16
@@ -1433,12 +1429,13 @@ where
     port
 }
 
-/// A proxy for `api.shop.localhost` -> `port`, whose hold is `hold`.
-async fn holding(port: u16, hold: Duration) -> Proxy {
+/// A proxy for `api.shop.localhost` -> `port` with these limits.
+async fn limited(port: u16, hold: Duration, response: Duration) -> Proxy {
     proxy_settings(
         &[("api.shop.localhost", port, OWNER)],
         Settings {
             hold,
+            response,
             ..Settings::default()
         },
     )
@@ -1455,14 +1452,14 @@ async fn answered_within(p: &Proxy, bound: Duration) -> ((u16, String, String), 
 }
 
 #[tokio::test]
-async fn an_upstream_that_accepts_and_never_answers_gets_a_504_naming_the_service_within_the_hold()
-{
+async fn an_upstream_that_accepts_and_never_answers_gets_a_504_naming_the_service_at_the_response_limit()
+ {
     let port = scripted(|mut s| async move {
         let _ = read_head(&mut s).await;
         std::future::pending::<()>().await;
     })
     .await;
-    let p = holding(port, Duration::from_millis(500)).await;
+    let p = limited(port, Duration::from_millis(300), Duration::from_secs(1)).await;
     let ((status, head, body), took) = answered_within(&p, Duration::from_secs(4)).await;
     assert_eq!(status, 504, "{head}\n{body}");
     assert!(
@@ -1477,7 +1474,7 @@ async fn an_upstream_that_accepts_and_never_answers_gets_a_504_naming_the_servic
         message.contains("api") && message.contains("no answer"),
         "{message}"
     );
-    assert!(took >= Duration::from_millis(500), "cut early: {took:?}");
+    assert!(took >= Duration::from_secs(1), "cut early: {took:?}");
 }
 
 /// A loopback port where a connect never completes, and what keeps it so. macOS drops the SYN of a socket that is
@@ -1520,7 +1517,7 @@ fn handshake_never_completes() -> (u16, Vec<Box<dyn std::any::Any>>) {
 #[tokio::test]
 async fn an_upstream_that_never_completes_the_handshake_gets_an_answer_within_the_hold() {
     let (port, _kept) = handshake_never_completes();
-    let p = holding(port, Duration::from_millis(500)).await;
+    let p = limited(port, Duration::from_millis(500), Duration::from_secs(60)).await;
     let ((status, head, body), took) = answered_within(&p, Duration::from_secs(4)).await;
     assert!(matches!(status, 502 | 504), "{status} {head}\n{body}");
     let v = json(&body);
@@ -1533,25 +1530,66 @@ async fn an_upstream_that_never_completes_the_handshake_gets_an_answer_within_th
 }
 
 #[tokio::test]
-async fn a_slow_but_alive_upstream_is_answered_not_cut() {
+async fn an_answer_that_begins_after_the_hold_is_over_passes_through() {
     let port = scripted(|mut s| async move {
         let _ = read_head(&mut s).await;
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
         let _ = s
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow")
             .await;
     })
     .await;
-    let p = holding(port, Duration::from_millis(1500)).await;
+    let p = limited(port, Duration::from_millis(300), Duration::from_secs(10)).await;
     let ((status, _, body), took) = answered_within(&p, Duration::from_secs(5)).await;
     assert_eq!((status, body.as_str()), (200, "slow"));
-    assert!(took >= Duration::from_millis(700), "{took:?}");
+    assert!(took >= Duration::from_millis(1500), "{took:?}");
+}
+
+#[tokio::test]
+async fn a_client_that_goes_away_frees_the_service_at_once() {
+    let (seen, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let port = scripted(move |mut s| {
+        let seen = seen.clone();
+        async move {
+            let _ = read_head(&mut s).await;
+            let _ = seen.send("asked");
+            let _ = s.read(&mut [0u8; 1]).await;
+            let _ = seen.send("closed");
+        }
+    })
+    .await;
+    let p = limited(port, Duration::from_millis(300), RESPONSE).await;
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap();
+    client
+        .write_all(b"GET / HTTP/1.1\r\nHost: api.shop.localhost\r\n\r\n")
+        .await
+        .unwrap();
+    for expected in ["asked", "closed"] {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await;
+        assert_eq!(event, Ok(Some(expected)));
+        if expected == "asked" {
+            client.shutdown().await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_service_that_closes_without_answering_is_a_502_at_once() {
+    let port = scripted(|mut s| async move {
+        let _ = read_head(&mut s).await;
+    })
+    .await;
+    let p = limited(port, Duration::from_millis(300), RESPONSE).await;
+    let ((status, _, body), _) = answered_within(&p, Duration::from_secs(5)).await;
+    assert_eq!(status, 502, "{body}");
 }
 
 #[tokio::test]
 async fn a_websocket_open_for_longer_than_the_hold_is_not_cut() {
     let port = backend("ws").await;
-    let p = holding(port, Duration::from_millis(300)).await;
+    let p = limited(port, Duration::from_millis(300), Duration::from_millis(300)).await;
     let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
         .await
         .unwrap();
@@ -1584,7 +1622,7 @@ async fn a_response_body_that_streams_for_longer_than_the_hold_is_not_cut() {
         let _ = s.write_all(b"3\r\ntwo\r\n0\r\n\r\n").await;
     })
     .await;
-    let p = holding(port, Duration::from_millis(300)).await;
+    let p = limited(port, Duration::from_millis(300), Duration::from_millis(300)).await;
     let ((status, _, body), took) = answered_within(&p, Duration::from_secs(5)).await;
     assert_eq!(status, 200);
     assert!(body.contains("one") && body.contains("two"), "{body:?}");
@@ -1614,7 +1652,7 @@ async fn an_upload_slower_than_the_hold_is_answered_once_it_is_sent() {
         let _ = s.write_all(&body).await;
     })
     .await;
-    let p = holding(port, Duration::from_millis(300)).await;
+    let p = limited(port, Duration::from_millis(300), Duration::from_millis(300)).await;
     let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
         .await
         .unwrap();
@@ -1669,7 +1707,7 @@ async fn an_upstream_that_stops_reading_an_upload_gets_a_504() {
         std::future::pending::<()>().await;
     })
     .await;
-    let p = holding(port, Duration::from_millis(500)).await;
+    let p = limited(port, Duration::from_millis(300), Duration::from_millis(500)).await;
     let (mut read, mut write) = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
         .await
         .unwrap()
@@ -1687,26 +1725,4 @@ async fn an_upstream_that_stops_reading_an_upload_gets_a_504() {
         .expect("no answer within 5s")
         .unwrap();
     assert_eq!(&status, b"HTTP/1.1 504");
-}
-
-// The bound counts from the request's arrival: a slow start followed by silence is not two holds.
-#[tokio::test]
-async fn a_service_that_starts_late_and_never_answers_is_bounded_from_the_requests_arrival() {
-    let root = tempfile::tempdir().unwrap();
-    write_state(root.path(), "starting", None);
-    let service = Reserved::new();
-    let port = service.port;
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(5500)).await;
-        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-            .await
-            .unwrap();
-        let mut held = Vec::new();
-        loop {
-            held.push(l.accept().await.unwrap());
-        }
-    });
-    let p = proxy_into(root.path(), port, Duration::from_secs(6)).await;
-    let ((status, _, body), _) = answered_within(&p, Duration::from_millis(9900)).await;
-    assert_eq!(status, 504, "{body}");
 }

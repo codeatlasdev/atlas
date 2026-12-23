@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "557d66a8c15e2454da044f02ab63b76a7af37159"
+source_sha: "a59ed4c9d67c53014e567c7092449caaa41c5617"
 translation: machine
 ---
 
@@ -287,7 +287,7 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 - `status` lista todo nome que ele serve (`--json`: `routes: [{hostname, url, service, root, port, on_request}]`, `on_request` para um serviço que a primeira requisição inicia); `http://atlas.localhost` mostra a mesma lista no navegador (`Accept: application/json` recebe JSON).
 - Toda resposta que o próprio proxy escreve é JSON com `x-atlas-proxy: 1`, um `error` estável (`not_found`, `bad_gateway`, `gateway_timeout`, `loop_detected`, `misdirected_request`, `ambiguous_name`), o host e o próximo passo, então um agente distingue "o proxy não alcançou a api" de uma resposta da própria api. Um carregamento de página do navegador (`text/html` no `Accept`) recebe o mesmo JSON como uma página legível, com os nomes servidos como links num `404`; programas continuam recebendo o JSON. Upgrades de WebSocket (HMR) passam.
 - `proxy: false` no `atlas.yaml`, ou `ATLAS_PROXY=0` em uma execução, mantém o projeto nas portas puras.
-- Toda requisição é respondida, faça o serviço o que fizer: um serviço que recebe a requisição e não manda resposta em 30 s (travado, ou ocupado por mais que isso) recebe um `504 gateway_timeout` com os mesmos fatos do `502`, e uma requisição espera no máximo 33 s por um serviço ao todo, contando a inicialização (o tempo do seu próprio upload não conta). Só o começo da resposta é cronometrado: uma resposta em stream, server-sent events e WebSockets continuam abertos.
+- Toda requisição é respondida, faça o serviço o que fizer. Conectar leva no máximo 30 s, contando a inicialização. Um serviço que recebeu a requisição tem então 10 minutos para começar a resposta, tempo suficiente para uma compilação do zero, um breakpoint no depurador ou uma exportação demorada, antes de a requisição receber um `504 gateway_timeout` com os mesmos fatos do `502` (o tempo do seu próprio upload não conta). Só o começo da resposta é cronometrado: uma resposta em stream, server-sent events e WebSockets continuam abertos.
 - O proxy usa o que a execução sabe. Uma requisição feita enquanto o serviço está `starting` (um restart, um hot reload) espera por ele, até 30 s, em vez de falhar, então uma página recarregada no meio de um restart simplesmente carrega. Quando um serviço não responde, o `502` traz o `state`, o `exit_code`, as últimas 20 linhas do log (`last_lines`) e o passo que resolve (`next`: ler os logs e reiniciar um serviço que caiu, iniciar um parado, esperar um que está iniciando).
 - Um serviço com [`autostart: on_request`](configuration.md#services) é iniciado pela primeira requisição ao nome dele: o proxy pede à execução uma vez (um start é um restart, então as outras requisições do carregamento da página esperam pelo mesmo start) e a requisição recebe a resposta quando o serviço escuta. Só um serviço que a execução não iniciou (`stopped`) é iniciado assim; um que alguém parou (`disabled`) ou que caiu (`failed`) responde o `502` acima. Quando não dá para pedir à execução, o `502` diz o porquê na hora.
 - Toda requisição que ele encaminha vira uma linha em `.logs/proxy-<service>.log` da checkout (`HH:MM:SS [proxy] GET /orders 500 12ms`; o caminho sem a query string, que costuma levar um token; uma geração anterior depois de 2 MB). Leia com `atlas_logs service=proxy:<service>`, ou junto com a saída do serviço.

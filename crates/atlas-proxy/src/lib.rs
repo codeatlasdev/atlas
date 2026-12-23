@@ -95,11 +95,13 @@ pub struct Settings {
     /// Return once no live route has existed for this long (counted from the start, so the runner that launched
     /// the proxy has time to publish): a proxy nobody uses never lingers. `None`: serve until the process ends.
     pub idle: Option<std::time::Duration>,
-    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502, and,
-    /// once the service has what the client sent, for its answer to begin before it gets a 504, both together at most
-    /// `hold` plus one connect (#1284). Only the answer's head is bounded: a body that streams, a WebSocket or an
-    /// event stream is never cut.
+    /// How long a request waits to be connected to a service that is `starting` (a restart, a hot reload) before it
+    /// gets a 502. It bounds the ask to start one and every connect.
     pub hold: std::time::Duration,
+    /// How long a connected service may take to begin its answer before the request gets a 504, counted while it is
+    /// the service's turn, not while the client uploads. Only the answer's head is bounded: a body that streams, a
+    /// WebSocket or an event stream is never cut.
+    pub response: std::time::Duration,
     /// Starts `autostart: on_request` services (`atlas proxy` asks the run's control socket). `None`: such a request
     /// is answered like any service that is not running.
     pub start: Option<Starter>,
@@ -126,6 +128,7 @@ impl Default for Settings {
         Settings {
             idle: None,
             hold: HOLD,
+            response: RESPONSE,
             start: None,
             tls: None,
             lan: false,
@@ -135,6 +138,9 @@ impl Default for Settings {
 
 /// How long a request waits for a starting service by default.
 pub const HOLD: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a service may take to begin its answer by default. Minutes, not seconds: a cold compile, a debugger
+/// breakpoint, a long model call or a big export are alive and take that long.
+pub const RESPONSE: std::time::Duration = std::time::Duration::from_secs(600);
 /// How long a request retries a service in any other state: a restart passes through `stopped` for an instant.
 const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long the first connect to a service's loopback port waits. A listening port answers in microseconds, but on
@@ -168,6 +174,7 @@ pub async fn serve(
         routes,
         port,
         hold: settings.hold,
+        response: settings.response,
         start: settings.start,
         asked: Mutex::new(HashMap::new()),
         tls: settings.tls,
@@ -215,6 +222,7 @@ struct Ctx {
     routes: Routes,
     port: u16,
     hold: std::time::Duration,
+    response: std::time::Duration,
     start: Option<Starter>,
     /// When each on-request service was last asked to start. A start is a restart for the run, so the requests of
     /// one page load must ask once, not once each; the others wait for the same start.
@@ -559,7 +567,6 @@ async fn forward(
     };
     let upgrade = is_upgrade(req.headers());
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
-    let arrived = Instant::now();
     let stream = match connect_held(route, ctx).await {
         Ok(s) => s,
         Err(e) => return unreachable(route, &e.to_string()),
@@ -614,12 +621,9 @@ async fn forward(
     );
     set(&mut parts.headers, HOPS, &(hops + 1).to_string());
 
-    // The service has `hold` to begin its answer once it has what the client sent, and no longer than `hold` plus one
-    // connect from the request's arrival, a start included. Time spent waiting for the client's upload is not counted.
-    // Only the head is bounded: what follows (a stream, an upgrade) is not.
-    let allowance = ctx
-        .hold
-        .min((ctx.hold + CONNECT_RETRY).saturating_sub(arrived.elapsed()));
+    // Connected, the service has `response` to begin its answer each time it is its turn: a slow but alive one (a cold
+    // compile, a breakpoint) is not cut at the hold. A client that goes away drops this future and a service that
+    // closes fails `send_request`, so neither waits for it. What follows the head (a stream, an upgrade) is unbounded.
     let (turn, service_turn) = watch::channel(Some(tokio::time::Instant::now()));
     let body = Watched { body, turn };
     let mut resp = tokio::select! {
@@ -627,7 +631,7 @@ async fn forward(
             Ok(r) => r,
             Err(e) => return unreachable(route, &e.to_string()),
         },
-        () = silent_for(service_turn, allowance) => return no_answer(route, allowance),
+        () = silent_for(service_turn, ctx.response) => return no_answer(route, ctx.response),
     };
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS
         && let Some(client_upgrade) = client_upgrade
@@ -766,7 +770,7 @@ fn unreachable(route: &Route, cause: &str) -> Response<Body> {
     )
 }
 
-/// The 504 for a service that took the request and sent no answer within `waited` (#1284): hung, or busy for longer.
+/// The 504 for a service that took the request and sent no answer within `waited` (#1284).
 fn no_answer(route: &Route, waited: std::time::Duration) -> Response<Body> {
     not_answering(
         route,

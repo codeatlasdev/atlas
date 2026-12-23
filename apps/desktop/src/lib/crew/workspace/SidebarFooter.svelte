@@ -84,7 +84,7 @@
 				? m.crew_workspace_sidebar_footer_server_updating()
 				: c === "unreachable"
 					? m.crew_workspace_sidebar_footer_server_unreachable()
-				: m.crew_workspace_sidebar_footer_server_connecting();
+					: m.crew_workspace_sidebar_footer_server_connecting();
 	};
 </script>
 

@@ -130,7 +130,7 @@ async function main() {
 		/** The terminal's rect on the window, CSS px (its cell area), and the window's CSS size. */
 		const rectOf = (tab: string) =>
 			evalJs<TermRect>(
-				`const el = document.querySelector('textarea[data-term-tab=${JSON.stringify(tab).slice(1, -1)}]').parentElement; const r = el.getBoundingClientRect();
+				`const el = document.querySelector('textarea[data-term-tab="${tab}"]').parentElement; const r = el.getBoundingClientRect();
 				const s = (await window.__TAURI_INTERNALS__.invoke("term_stats"))[${JSON.stringify(tab)}];
 				return { x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, cols: s.cols, rows: s.rows, cellH: s.cell_h }`,
 		);

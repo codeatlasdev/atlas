@@ -2,6 +2,7 @@
 //! inline images, the active search and the URL hover.
 
 use std::collections::VecDeque;
+use std::time::Instant;
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -49,6 +50,9 @@ pub(super) struct Shell {
     pub(super) cell: [f32; 2],
     pub(super) alt: bool,
     pub(super) search: Option<Search>,
+    /// A synchronized update (mode 2026) was applied to the grid in part, because a mark or an image needed its
+    /// position: the grid is half a frame and is not drawn (`Vt::snapshot`) until the update ends or this instant.
+    pub(super) torn: Option<Instant>,
     /// Compiled pattern of `search` (a different key restarts the search).
     pub(super) search_key: Option<String>,
     /// URL under the pointer while ⌘ is held (drawn underlined).
@@ -73,6 +77,7 @@ impl Default for Shell {
             cell: [8.0, 16.0],
             alt: false,
             search: None,
+            torn: None,
             search_key: None,
             hover: None,
             out_walk: None,

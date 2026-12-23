@@ -185,7 +185,8 @@ impl Vt {
         }
     }
 
-    /// Scroll so the previous (`up`) / next prompt is the top line. `false` = none.
+    /// Scroll so the previous (`up`) / next prompt is the top line; past the newest one, down goes to the live
+    /// bottom. `false` = nothing moved.
     /// Marks follow the scrollback until it is full (10k lines); then they drift.
     pub fn jump_to_prompt(&self, up: bool) -> bool {
         let mut t = self.term.lock();
@@ -198,7 +199,11 @@ impl Vt {
             sh.marks.iter().map(|m| m.line).find(|&l| l > top)
         };
         let Some(line) = target else {
-            return false;
+            let back = !up && t.grid().display_offset() > 0;
+            if back {
+                t.scroll_display(Scroll::Bottom);
+            }
+            return back;
         };
         let offset = (hist - line).clamp(0, hist);
         let delta = offset - t.grid().display_offset() as i64;

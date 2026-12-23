@@ -133,3 +133,17 @@ test("the pointer anchor and the menu live outside whatever contains the list", 
 	expect(document.querySelector(".ca-dropdown__point, [role=menu]"), "left behind after unmount").toBeNull();
 	pane.remove();
 });
+
+// The kit's CSS anchoring flips a menu up, never sideways: at the right edge (a file panel docked right) a menu opening
+// to the right of the point runs out of the window.
+test("opens to the left of a point in the right half of the window", async () => {
+	const { api, done } = await setup([{ label: "Open", run() {} }]);
+	await api.openAt(window.innerWidth - 40, 80);
+	await tick();
+	expect(menu().dataset.align).toBe("end");
+	await api.openAt(40, 80);
+	await tick();
+	await frame();
+	expect(menu().dataset.align).toBe("start");
+	done();
+});

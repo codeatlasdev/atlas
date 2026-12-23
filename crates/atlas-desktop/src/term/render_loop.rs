@@ -10,7 +10,7 @@
 //! drawn again, and after ~2 s the surface is rebuilt by `rebuild`.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use atlas_term::{FontResolution, FontSpec, Frame, Renderer};
 
@@ -24,10 +24,12 @@ use super::watchdog::{Action, Watchdog, Why};
 /// follows is the latest state (Ghostty draws on the display link, not per read).
 pub(super) const FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(16_667);
 
+/// While scrolling the interval is the display's own (`State::refresh`).
+///
 /// When the next frame may be drawn after the last one at `last`: `None` = now (an idle terminal draws at once, so
 /// typing never waits a refresh); otherwise one refresh interval after the last frame.
-pub(super) fn pace_until(last: Instant, now: Instant) -> Option<Instant> {
-    let ready = last + FRAME_INTERVAL;
+pub(super) fn pace_until(last: Instant, now: Instant, interval: Duration) -> Option<Instant> {
+    let ready = last + interval;
     (now < ready).then_some(ready)
 }
 
@@ -95,6 +97,8 @@ pub(super) struct Hooks<R> {
     pub(super) on_font: FontHook,
     /// A frame is on the layer: the native view may be shown (see `Placement`).
     pub(super) on_first_frame: Box<dyn FnMut() + Send>,
+    /// The presented viewport left the live bottom (`true`) or came back to it: the page offers to jump down.
+    pub(super) on_scrolled: Box<dyn FnMut(bool) + Send>,
     /// Build a replacement surface and renderer at `(physical w, h)` (a new native view, so it
     /// runs on the main thread) and retire the old one, which it drops before releasing the old
     /// view (a surface must be gone before its view). `Err` gives the old renderer back (boxed):
@@ -130,6 +134,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
     let mut stall_logged = false;
     // Output arrived while the view was parked: draw once when it is shown again.
     let mut stale = false;
+    // Whether the last presented frame was scrolled back into history.
+    let mut back = false;
     // When this terminal last started a draw: the next one waits for a refresh interval after it.
     let mut last_draw: Option<Instant> = None;
     loop {
@@ -198,7 +204,13 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                     && s.font_pt.is_none()
                     && s.font_new.is_none()
                 {
-                    let ready = pace_until(t, Instant::now()).unwrap_or_else(Instant::now);
+                    let now = Instant::now();
+                    let interval = if s.fast_until.is_some_and(|u| now < u) {
+                        s.refresh
+                    } else {
+                        FRAME_INTERVAL
+                    };
+                    let ready = pace_until(t, now, interval).unwrap_or(now);
                     while Instant::now() < ready
                         && !s.closed
                         && s.rebuild.is_none()
@@ -399,6 +411,15 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         match cur.render(&frame) {
             Ok(true) => {
                 dog.presented(Instant::now());
+                super::probe::frame(
+                    f64::from(frame.total_lines.saturating_sub(frame.rows))
+                        - f64::from(frame.display_offset)
+                        - f64::from(frame.scroll_frac),
+                );
+                if back != (frame.display_offset > 0) {
+                    back = !back;
+                    (hooks.on_scrolled)(back);
+                }
                 if stall_logged {
                     (hooks.incident)("terminal-recovered", "frames are being presented again");
                     stall_logged = false;
@@ -428,7 +449,6 @@ mod tests {
     use atlas_core::scaling::HANG;
     use parking_lot::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::time::Duration;
 
     /// What the fake renderer does on each `render`.
     #[derive(Clone, Copy)]
@@ -454,6 +474,8 @@ mod tests {
         /// The characters of the glyphs of each frame handed to the renderer (preedit included).
         drawn: Mutex<Vec<String>>,
         release: AtomicBool,
+        /// What `on_scrolled` was told.
+        scrolled: Mutex<Vec<bool>>,
         /// While set, `rebuild` cannot make a new surface and gives the old renderer back.
         rebuild_fails: AtomicBool,
         /// Renderers alive now (a `Fake` counts itself in `new` and out in `drop`): what a release gives back.
@@ -557,7 +579,8 @@ mod tests {
                 spec: FontSpec::default(),
                 generation: 0,
             };
-            let (l1, l2, l3, l4, m2, s2) = (
+            let (l1, l2, l3, l4, l6, m2, s2) = (
+                log.clone(),
                 log.clone(),
                 log.clone(),
                 log.clone(),
@@ -569,6 +592,7 @@ mod tests {
             let hooks = Hooks {
                 on_resize: Box::new(|_, _| {}),
                 on_font: Box::new(|_, _| {}),
+                on_scrolled: Box::new(move |back| l6.scrolled.lock().push(back)),
                 on_first_frame: Box::new(move || {
                     l1.first_frames.fetch_add(1, Ordering::SeqCst);
                 }),
@@ -936,6 +960,27 @@ mod tests {
     // Incident (agent TUI flicker): every pty read woke the render thread and drew, so a redraw an agent wrote in
     // many small chunks showed each intermediate state. Ghostty draws at most once per display refresh and always
     // the latest state (`renderer/Thread.zig`: output only marks the screen dirty).
+    // The jump-to-bottom button: the page is told once when a presented frame leaves the live bottom, once when it
+    // is back, and nothing for the frames in between.
+    #[test]
+    fn the_page_is_told_when_the_view_leaves_the_bottom_and_when_it_returns() {
+        let rig = Rig::start(Mode::Draw);
+        rig.show();
+        for i in 0..30 {
+            rig.sh.vt.feed(format!("line {i}\r\n").as_bytes());
+        }
+        for delta in [0, 3, 2, -5] {
+            let n = rig.log.presented.load(Ordering::SeqCst);
+            rig.sh.vt.scroll(delta);
+            rig.sh.redraw();
+            rig.until("the frame of this scroll", |l| {
+                l.presented.load(Ordering::SeqCst) > n
+            });
+        }
+        assert_eq!(*rig.log.scrolled.lock(), [true, false]);
+        rig.stop();
+    }
+
     #[test]
     fn a_burst_of_output_is_one_frame_per_refresh_not_one_per_read() {
         let rig = Rig::start(Mode::Draw);
@@ -972,10 +1017,19 @@ mod tests {
     #[test]
     fn output_after_idle_is_drawn_without_waiting_for_a_refresh() {
         let last = Instant::now();
-        assert_eq!(pace_until(last, last + FRAME_INTERVAL * 3), None);
-        assert_eq!(pace_until(last, last + FRAME_INTERVAL), None);
+        assert_eq!(
+            pace_until(last, last + FRAME_INTERVAL * 3, FRAME_INTERVAL),
+            None
+        );
+        assert_eq!(
+            pace_until(last, last + FRAME_INTERVAL, FRAME_INTERVAL),
+            None
+        );
         let soon = last + FRAME_INTERVAL / 4;
-        assert_eq!(pace_until(last, soon), Some(last + FRAME_INTERVAL));
+        assert_eq!(
+            pace_until(last, soon, FRAME_INTERVAL),
+            Some(last + FRAME_INTERVAL)
+        );
     }
 
     // IME on Linux: the page forwards the input method's preedit (`term_preedit`); it is drawn at the cursor on the next

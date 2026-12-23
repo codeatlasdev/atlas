@@ -184,6 +184,13 @@ export const CHECKS: Check[] = [
 		why: "opens the Linux build on a headless sway (WebKitGTK, Mesa llvmpipe); run scripts/linux-launch-check.sh on a Linux machine with sway",
 	},
 	{
+		id: "desktop-menu-sweep",
+		area: "rust",
+		ci: ["desktop-linux"],
+		ciRun: "scripts/desktop-menu-sweep.ts",
+		why: "uses every menu and button of the built app in a real webview; needs a debug bundle: run `bun scripts/desktop-menu-sweep.ts --start` after building one",
+	},
+	{
 		id: "desktop-startup-baseline",
 		area: "rust",
 		ci: ["desktop-linux"],

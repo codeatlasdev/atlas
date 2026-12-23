@@ -16,6 +16,7 @@
 		Pin,
 		PinOff,
 		Play,
+		Save,
 		Square,
 		Trash2,
 	} from "@lucide/svelte";
@@ -106,17 +107,19 @@
 		</span>
 	{/if}
 	{#if !folder && p.config_source === "detected"}
-		<span class="detected" title={m.shell_project_header_no_atlas_yaml_in_this()}>
-			{m.shell_project_header_auto_detected()}
+		<span class="config-hint">
+			<span class="detected" title={m.shell_project_header_no_atlas_yaml_in_this()}>
+				{m.shell_project_header_auto_detected()}
+			</span>
+			<Button
+				variant="ghost"
+				size="sm"
+				disabled={!!store.busy[`save:${p.id}`]}
+				onclick={() => saveConfig(p.id)}
+			>
+				{m.shell_project_header_save_as_atlas_yaml()}
+			</Button>
 		</span>
-		<Button
-			variant="ghost"
-			size="sm"
-			disabled={!!store.busy[`save:${p.id}`]}
-			onclick={() => saveConfig(p.id)}
-		>
-			{m.shell_project_header_save_as_atlas_yaml()}
-		</Button>
 	{/if}
 	<div class="grow" data-tauri-drag-region></div>
 	<div class="actions">
@@ -168,6 +171,13 @@
 				<Code size={14} />
 				{m.shell_project_header_open_in_external_editor()}
 			</DropdownMenuItem>
+			<!-- The header drops its own button when it is narrow. -->
+			{#if !folder && p.config_source === "detected"}
+				<DropdownMenuItem onclick={() => saveConfig(p.id)}>
+					<Save size={14} />
+					{m.shell_project_header_save_as_atlas_yaml()}
+				</DropdownMenuItem>
+			{/if}
 			<DropdownMenuItem onclick={() => store.run("pin", () => api.pin(p.id, !p.pinned))}>
 				{#if p.pinned}<PinOff size={14} /> {m.shell_project_header_unpin()}{:else}<Pin size={14} />
 					{m.shell_project_header_pin_to_top()}{/if}
@@ -265,6 +275,19 @@
 	header > :global(.crumbs) {
 		flex: 0 1 auto;
 		min-width: 0;
+		/* Never drawn over what follows it, however little room is left. */
+		overflow: clip;
+		overflow-clip-margin: 3px;
+	}
+	.config-hint {
+		display: contents;
+	}
+	/* The actions never shrink, so a narrow header (a 900 px window) keeps the location and leaves saving the detected
+	   config to the project menu. */
+	@container title-row (max-width: 760px) {
+		.config-hint {
+			display: none;
+		}
 	}
 	.pill {
 		display: inline-flex;

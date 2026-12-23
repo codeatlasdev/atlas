@@ -87,8 +87,8 @@ pub fn worktree_create(
 }
 
 /// Shared by the UI command and the control socket (`atlas wt create`).
-pub(super) async fn create(
-    app: &AppHandle,
+pub(super) async fn create<R: tauri::Runtime>(
+    app: &AppHandle<R>,
     hub: &Arc<HostHub>,
     args: CreateArgs,
     progress: &(dyn Fn(&str, &str) + Send + Sync),

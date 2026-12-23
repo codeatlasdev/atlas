@@ -1598,9 +1598,9 @@ async fn decide_call(
 
     // A server that keeps refusing this task (not signed in, no grant of its own) is not asked again: the agent is told
     // to stop, without another card or audit line (`crew::refusals`).
-    if let Some(server) = super::refusals::server_of(&tool) {
+    if let Some(server) = super::capability::external_server(hub, &crewmate_id, &tool) {
         let limit = hub.crew.store.load_crew_settings().refusal_limit;
-        if let Some(stop) = hub.crew.refusals.server_blocked(&task_id, server, limit) {
+        if let Some(stop) = hub.crew.refusals.server_blocked(&task_id, &server, limit) {
             return finish(hub, agent, pane, Reply::deny(stop));
         }
     }
@@ -1725,7 +1725,8 @@ async fn decide_call(
             let read_only =
                 hit.id == super::read_only::RULE && hit.scope == super::read_only::SCOPE;
             // What is counted: a server nobody granted, else the rule. A read-only task has a card of its own.
-            let counted = match super::refusals::server_of(&tool) {
+            let external = super::capability::external_server(hub, &crewmate_id, &tool);
+            let counted = match external.as_deref() {
                 Some(server) if hit.id == "capability.not-granted" => {
                     Some((NeedKind::Grant, server, None))
                 }

@@ -24,7 +24,7 @@
 	"crew_live_ended_open_rule": "Button on a crew task refused by a policy rule",
 	"crew_live_ended_paused": "Why a crew task did not finish",
 	"crew_live_ended_policy_refused": "Why a crew task did not finish",
-	"crew_live_ended_see_limit": "Button on a crew task stopped by a limit: shows the limit it hit",
+	"crew_live_ended_raise": "Button on a crew task stopped by a limit: opens the limit to raise it",
 	"crew_live_ended_server_restart": "Why a crew task did not finish",
 	"crew_live_ended_wall_time": "Why a crew task did not finish",
 	"crew_live_ended_wall_time_minutes": "Why a crew task did not finish",

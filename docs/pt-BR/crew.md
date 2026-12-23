@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "a3bb3286b0d6cf2b2c30bf5651ac89282856feb8"
+source_sha: "d130aa9249ec79bee53c92f56a8da6801c95f34b"
 translation: machine
 ---
 
@@ -1559,7 +1559,7 @@ Uma tarefa que falhou ou foi pausada tem `ended_because {class, detail?, rule?, 
 
 ### Uma ferramenta recusada várias vezes
 
-Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política, pelas permissões (uma ferramenta que ninguém liberou), pelo hostd recusando um segredo ou por um servidor MCP externo que responde com o código OAuth `invalid_token` ou `insufficient_scope` (RFC 6750), o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. Um erro externo sem um desses códigos não diz nada que o hostd possa usar e não é contado. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada. Pelo terminal: `atlas crew task unblock <destino-ssh> <crewmate> <tarefa> [--skip] [--json]` e `atlas crew task notify <destino-ssh> <crewmate> <tarefa> [--json]`. Os dois são do dono: a conexão do próprio crewmate é recusada, então um agente não zera a própria contagem.
+Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política, pelas permissões (uma ferramenta que ninguém liberou), pelo hostd recusando um segredo ou por um servidor MCP externo que responde com o código OAuth `invalid_token` ou `insufficient_scope` (RFC 6750), o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. Um erro externo sem um desses códigos não diz nada que o hostd possa usar e não é contado. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada. No Desktop, **Abrir ajustes** no card leva aonde se resolve: a própria regra, no caso de uma regra de política (as do crew, da equipe e do crewmate podem ser mudadas ou removidas ali), os Segredos do crewmate para um login ou um segredo, as Ferramentas para uma permissão. Uma tarefa que falhou pelo limite de tempo tem **Aumentar o limite**: o limite por tarefa em Uso, no crewmate, é editado ali mesmo (só o dono), e avisa quando a mudança vale também para a equipe ou para todos os crewmates. Pelo terminal: `atlas crew task unblock <destino-ssh> <crewmate> <tarefa> [--skip] [--json]` e `atlas crew task notify <destino-ssh> <crewmate> <tarefa> [--json]`. Os dois são do dono: a conexão do próprio crewmate é recusada, então um agente não zera a própria contagem.
 
 ## Resumos e o relatório de valor
 

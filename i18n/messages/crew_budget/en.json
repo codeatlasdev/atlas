@@ -28,6 +28,13 @@
 			}
 		}
 	],
+	"crew_budget_rule_elsewhere": "This rule is not in a file this app writes: it ships with Atlas, or comes from a project's policy or the repository's .atlas/crew.yaml. Change it there.",
+	"crew_budget_rule_label": "Rule",
+	"crew_budget_rule_of_crew": "A rule of this server: it binds every crewmate.",
+	"crew_budget_rule_of_crewmate": "A rule of this crewmate only.",
+	"crew_budget_rule_of_team": "A rule of the team: it binds everyone in it.",
+	"crew_budget_rule_remove": "Remove rule",
+	"crew_budget_rule_title": "Rule {rule}",
 	"crew_budget_task_stopped": "Stopped from its budget card.",
 	"crew_budget_task_wall_time": [
 		{
@@ -45,5 +52,9 @@
 		}
 	],
 	"crew_budget_usd_engines": "Dollar limits count the cost these engines report: {engines}. Other engines and terminal agents record no cost, so a dollar limit never stops them.",
-	"crew_budget_usd_not_reported": "This crewmate records no cost, so its dollar limit never stops it."
+	"crew_budget_usd_not_reported": "This crewmate records no cost, so its dollar limit never stops it.",
+	"crew_budget_wall_change": "Change limit",
+	"crew_budget_wall_every_crewmate": "This also changes the limit for every crewmate.",
+	"crew_budget_wall_label": "Minutes per task",
+	"crew_budget_wall_whole_team": "This also changes the limit for the whole team."
 }

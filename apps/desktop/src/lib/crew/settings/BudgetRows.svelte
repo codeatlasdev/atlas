@@ -6,6 +6,7 @@
 	import { amount, raiseForToday, usdEnginesText } from "#lib/crew/budget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import WallLimit from "./WallLimit.svelte";
 
 	let { crewmate }: { crewmate: Crewmate } = $props();
 
@@ -57,7 +58,11 @@
 					</span>
 				{/if}
 				{#if b.limits.wall_minutes_per_task != null}
-					<span class="row-hint">{m.crew_budget_row_wall({ minutes: b.limits.wall_minutes_per_task })}</span>
+					<WallLimit
+						hostKey={crew.selected?.hostKey ?? ""}
+						crewmateId={crewmate.id}
+						minutes={b.limits.wall_minutes_per_task}
+					/>
 				{/if}
 				{#if b.limits.usd_per_day != null}
 					<span class="row-hint">{usdEnginesText()}</span>

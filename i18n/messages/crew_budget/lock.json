@@ -15,9 +15,20 @@
     "crew_budget_row_tokens": "9ae628c6d9d7",
     "crew_budget_row_usd": "a7f39cb6c7d6",
     "crew_budget_row_wall": "e02d2c0fdf8f",
+    "crew_budget_rule_elsewhere": "1d3aee95b5a8",
+    "crew_budget_rule_label": "37b145ea2f8c",
+    "crew_budget_rule_of_crew": "3320d9561600",
+    "crew_budget_rule_of_crewmate": "ef610ab6fe59",
+    "crew_budget_rule_of_team": "493770016c40",
+    "crew_budget_rule_remove": "7558e5052972",
+    "crew_budget_rule_title": "a7693a6e4001",
     "crew_budget_task_stopped": "c631a0e6b541",
     "crew_budget_task_wall_time": "a42f6f5fc3df",
     "crew_budget_usd_engines": "c0915e672898",
-    "crew_budget_usd_not_reported": "6271fb98dad7"
+    "crew_budget_usd_not_reported": "6271fb98dad7",
+    "crew_budget_wall_change": "e362d8b48f7f",
+    "crew_budget_wall_every_crewmate": "29f0ecfbdd57",
+    "crew_budget_wall_label": "488940a59bdc",
+    "crew_budget_wall_whole_team": "f8566c33be22"
   }
 }

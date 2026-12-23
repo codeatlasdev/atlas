@@ -6,7 +6,6 @@ import { openFile, openDiff } from "#lib/stores/files.svelte.ts";
 import { openPreview, toUrl } from "#lib/stores/browser.svelte.ts";
 import { nativeRect } from "#lib/zoom.ts";
 import { errText } from "#lib/api.ts";
-import { machineText } from "#lib/hostText.ts";
 import { realEnv } from "#lib/capture/env.ts";
 import { runScript } from "#lib/capture/runner.ts";
 import { parseScript } from "#lib/capture/script.ts";
@@ -476,7 +475,11 @@ export async function startCtl() {
 			const value = await h(args ?? {});
 			await invoke("ctl_reply", { id, ok: true, value: value ?? null });
 		} catch (err) {
-			await invoke("ctl_reply", { id, ok: false, value: machineText(err) });
+			await invoke("ctl_reply", {
+				id,
+				ok: false,
+				value: err instanceof Error && "machine" in err ? err.machine : errText(err),
+			});
 		}
 	});
 	return () => {

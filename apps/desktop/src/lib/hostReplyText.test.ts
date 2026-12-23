@@ -8,7 +8,6 @@ import {
 	isHostFailure,
 	isProgramMissing,
 	loadHostMessages,
-	machineText,
 } from "#lib/hostText.ts";
 import { ghAuth } from "#lib/repoState.ts";
 import { HostError, render } from "#lib/hostMessages.ts";
@@ -241,7 +240,6 @@ describe("a worktree somebody else holds (worktree.locked)", () => {
 		const err = await ptError(agent);
 		expect(err).toBeInstanceOf(HostError);
 		expect(err.message).toContain("Nada foi removido");
-		expect(machineText(err)).toBe(`worktree.locked: ${agent.message}`);
-		expect(machineText("plain failure")).toBe("plain failure");
+		expect(err.machine).toBe(`worktree.locked: ${agent.message}`);
 	});
 });

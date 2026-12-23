@@ -394,14 +394,16 @@ impl AgentHub {
         // The filesystem is read before the lock: which checkout this event speaks of.
         let cwd = p["cwd"].as_str().filter(|s| !s.is_empty());
         let here = cwd.and_then(|c| place::checkout(Path::new(c)));
-        let touched = match (p["work_path"].as_str(), p["shell_path"].as_str()) {
-            (Some(path), _) => Some((PathBuf::from(path), false)),
-            (None, Some(path)) => Some((PathBuf::from(path), true)),
-            _ => p["tool_name"]
-                .as_str()
-                .and_then(|t| place::target(t, &p["tool_input"], cwd)),
-        }
-        .and_then(|(path, shell)| Some((place::checkout(&path)?, shell)));
+        // Without the session's folder no path of the event is opened: that is how a crewmate's arrives (`scrub`).
+        let touched = cwd
+            .and_then(
+                |cwd| match (p["work_path"].as_str(), p["shell_path"].as_str()) {
+                    (Some(path), _) => Some((PathBuf::from(path), false)),
+                    (None, Some(path)) => Some((PathBuf::from(path), true)),
+                    _ => place::target(p["tool_name"].as_str()?, &p["tool_input"], Some(cwd)),
+                },
+            )
+            .and_then(|(path, shell)| Some((place::checkout(&path)?, shell)));
         let mut panes = self.panes.lock();
         let known = panes.contains_key(&pane);
         let st = panes.entry(pane.clone()).or_insert_with(|| AgentStatus {

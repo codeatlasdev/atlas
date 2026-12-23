@@ -108,34 +108,42 @@ pub fn checkout(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|dir| {
             let git = dir.join(".git");
+            // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)
             git.is_dir() || std::fs::read_to_string(git).is_ok_and(|s| !s.contains("/modules/"))
         })
         .filter(|dir| home.as_deref() != Some(*dir))
         .map(Path::to_path_buf)
 }
 
+/// The git directory of the checkout at `root`: its `.git`, or for a linked worktree the one that file names.
+fn git_dir(root: &Path) -> Option<PathBuf> {
+    let git = root.join(".git");
+    // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)
+    if git.is_dir() {
+        return Some(git);
+    }
+    // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)
+    let link = std::fs::read_to_string(git).ok()?;
+    Some(root.join(link.trim().strip_prefix("gitdir:")?.trim()))
+}
+
 /// The git directory a checkout shares with the other worktrees of its repository.
 fn common_dir(root: &Path) -> Option<PathBuf> {
-    let git = root.join(".git");
-    if git.is_dir() {
-        return git.canonicalize().ok();
-    }
-    let link = std::fs::read_to_string(git).ok()?;
-    let dir = root.join(link.trim().strip_prefix("gitdir:")?.trim());
-    // `<common>/worktrees/<name>`
-    dir.parent()?.parent()?.canonicalize().ok()
+    let dir = git_dir(root)?;
+    let common: &Path = if dir == root.join(".git") {
+        &dir
+    } else {
+        // `<common>/worktrees/<name>`
+        dir.parent()?.parent()?
+    };
+    // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)
+    common.canonicalize().ok()
 }
 
 /// The branch checked out at `root`, read from its `HEAD`; none while detached or outside a repository.
 pub fn branch(root: &Path) -> Option<String> {
-    let git = root.join(".git");
-    let dir = if git.is_dir() {
-        git
-    } else {
-        let link = std::fs::read_to_string(git).ok()?;
-        root.join(link.trim().strip_prefix("gitdir:")?.trim())
-    };
-    let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
+    // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)
+    let head = std::fs::read_to_string(git_dir(root)?.join("HEAD")).ok()?;
     head.trim()
         .strip_prefix("ref: refs/heads/")
         .map(str::to_string)

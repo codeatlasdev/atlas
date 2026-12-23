@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "ad5577dc29216159203efead2964b795a5b816af"
+source_sha: "e0998cd2a1a5d3cbb6a6d7f49ccd666ef10a4984"
 translation: machine
 ---
 
@@ -95,6 +95,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run setup` | a verificação prévia única: rustup, bun, dependências do frontend, `cargo-tauri`, `cargo-deny`, `cargo-nextest`, `actionlint`, `zizmor` (idempotente; igual ao `scripts/setup.sh`) |
 | `bun run check` | **o gate**, acima |
 | `bun run batch <branch…> [--dry-run] [--json]` | o merge que o integrador faz dos branches de trabalho em um só, veja [Fluxo em lote](#fluxo-em-lote) |
+| `bun run ci:fails [<run id>\|--branch <b>\|--pr <n>] [--json]` | o que está vermelho na execução de CI mais nova de uma ref (padrão: o branch atual): testes que falharam, erros de compilação, panics e o orçamento do bundle, uma vez cada, o que ainda está pendente e os comandos que rodam de novo só esses testes. Saída 1 com falha, 2 quando não deu para ler a execução ou um log |
 | `bun run sweep` | libera `target/build` (artefatos intermediários; o próximo build os recria), veja [Desempenho de build](build-perf.md) |
 | `bun run fmt` | `cargo fmt` e prettier para o frontend do desktop |
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`; a versão do jscpd é fixada no script `dup`, porque uma versão nova conta de outro jeito: a 5.4.4 deixou um `main` sem mudança em 1,54%) |

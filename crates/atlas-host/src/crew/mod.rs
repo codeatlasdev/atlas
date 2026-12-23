@@ -89,6 +89,7 @@ pub mod mcp_exec;
 pub mod mcp_gate;
 pub(crate) mod memory;
 pub(crate) mod memory_cap;
+pub(crate) mod merge_ready;
 pub(crate) mod mirror;
 pub(crate) mod notify;
 pub(crate) mod pane;
@@ -193,6 +194,27 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewPrsReady {} => match hub.crew.hub_arc() {
+            Some(h) => Ok(merge_ready::ready(&h).await),
+            None => Err("the server is stopping".into()),
+        },
+        HostCmd::CrewPrsMerge { prs, dry_run } => {
+            approval::owner_only(origin, "merge a pull request")?;
+            let by = actor::Actor::of(hub, origin);
+            match hub.crew.hub_arc() {
+                Some(h) => Ok(merge_ready::merge(&h, &prs, dry_run, &by).await),
+                None => Err("the server is stopping".into()),
+            }
+        }
+        HostCmd::CrewmatePrWatch {
+            crewmate,
+            repo,
+            number,
+            enabled,
+        } => {
+            approval::owner_only(origin, "change a crewmate's triggers")?;
+            merge_ready::watch(hub, &crewmate, &repo, number, enabled).await
+        }
         HostCmd::CrewTelegramLink { member } => s::telegram_link(hub, member),
         HostCmd::CrewAguiSet {
             enabled,

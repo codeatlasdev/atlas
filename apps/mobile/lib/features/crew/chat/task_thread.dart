@@ -28,6 +28,7 @@ import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 import 'package:atlas_mobile/features/crew/widgets/read_only_chip.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
 import 'package:atlas_mobile/features/crew/chat/review_card.dart';
+import 'package:atlas_mobile/features/crew/chat/watch_pr_row.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
 import 'package:atlas_mobile/features/crew/chat/tool_rows.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
@@ -202,6 +203,15 @@ class CrewmateTaskPair extends StatelessWidget {
         if (task.review != null &&
             const {'done', 'failed', 'cancelled'}.contains(task.state))
           TaskReviewCard(review: task.review!),
+        if (task.review?.prUrl != null && task.state == 'done')
+          for (final b in crewmates.where((b) => b.id == crewmateId))
+            WatchPrRow(
+              url: task.review!.prUrl!,
+              device: device,
+              crewmateId: crewmateId,
+              crewmateName: b.name,
+              triggers: b.triggers,
+            ),
 
         // ── approval bubble (inline with task) ─────────────────────────
         if (pendingApproval != null) ...[

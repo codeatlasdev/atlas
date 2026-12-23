@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "70a7f6aff9f6d02dfb01d4708381dcd3ee3c57fa"
+source_sha: "bc909550ff0ad928f529f59b3d5a0dad5666288d"
 translation: machine
 ---
 
@@ -1300,6 +1300,26 @@ O portão então não inicia `issue_opened` nem `pr_opened` desse crewmate para 
 - Um evento é gravado no arquivo seen antes de a tarefa ser criada. Se esse arquivo não pode ser gravado, nada dispara e a automação não é consultada de novo por 15 minutos, então um disco sem permissão de escrita nunca repete uma tarefa a cada 2 minutos.
 - Um crew pausado ([Pausar e retomar](#pausar-e-retomar)) não consulta o GitHub.
 
+### Pull requests prontos e vigiar um deles
+
+Uma tarefa concluída cuja revisão cita um pull request aparece em **Precisa de você** quando dá para fazer o merge: aberto, sem ser rascunho, sem conflitos, todos os checks verdes (com os obrigatórios presentes) e o gate do perfil aprovado ou não definido. Há uma entrada por repositório (`merge_ready`), com **Fazer merge** em cada pull request e **Fazer merge de todos**.
+
+- **Só o dono faz o merge, clicando.** Nada faz merge por tempo nem por chamada de um crewmate: `default.pr-merge` continua segurando ou negando `gh pr merge` para crewmates, e um membro que não é o dono é recusado pelo papel.
+- O clique leva o commit head que você viu. O hostd lê o pull request de novo e não faz merge de um head que mudou ("Mudou desde que você olhou, revise de novo"). Um bloqueado não impede os outros, exceto o empilhado sobre ele.
+- O merge passa pelo [GitHub App](#github-app) do servidor, com o método que o repositório permite (squash, depois merge commit, depois rebase) ou pela merge queue dele. Um repositório sem instalação aparece com um link para o merge no GitHub.
+- Cada merge é uma linha `pr_merged` (ou `pr_queued`) da auditoria: quem, o pull request, o método, o commit head e a tarefa.
+- O hostd consulta o GitHub a cada dois minutos, depois de uma entrega `pull_request`, `check_run` ou `pull_request_review`, e quando a lista é lida e tem mais de um minuto.
+
+**Vigiar este PR** (a chave na revisão de uma tarefa concluída, no desktop e no celular, ou pedindo ao crewmate, que propõe num card) faz um check que falha ou um comentário de revisão naquele pull request iniciar uma tarefa do crewmate, na branch do pull request e na conversa sobre ele. O crewmate envia o que é claramente certo, explica num comentário e pergunta a você o que for ambíguo. É uma automação do GitHub só daquele pull request, listada como **Vigiando o PR #N**, com `max_per_hour: 6` e `max_queued: 2`, os autores padrão e sem bypass. Um check que já tinha falhado quando você ligou conta. Ela é removida quando o pull request é mesclado ou fechado (`pr_watch_ended {pr, reason}` na auditoria).
+
+```sh
+atlas crew prs <alvo-ssh> ready --json
+atlas crew prs <alvo-ssh> merge https://github.com/owner/repo/pull/7 --dry-run
+atlas crew prs <alvo-ssh> watch <id-do-crewmate> https://github.com/owner/repo/pull/7   # --off para
+```
+
+O comando de merge do próprio repositório (por exemplo `bun run pr:merge`) não é executado pelo Atlas. As ferramentas MCP de um crewmate não recebem nada disso.
+
 ## Telegram
 
 Um bot do Telegram por crew server. Num servidor sem [membros](#membros-e-papéis) todo chat vinculado é do dono e vê todos os crewmates dele; quando existem membros, cada chat pertence a uma pessoa ([Canais por pessoa](#canais-por-pessoa)).
@@ -2379,6 +2399,9 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crew_value` | `{since, until?, scope?, id?, lookup?}` | o relatório de valor de uma janela; veja [Resumos e o relatório de valor](#resumos-e-o-relatório-de-valor). Cap `crew_value`, escopo Mobile `read` |
 | `crew_digest_get`, `crew_digest_set`, `crew_digest_list` | `{}`, `{digests?, lookup?}`, `{limit?, before?}` | a configuração dos resumos, a mesma depois de uma mudança (só do dono, nunca de um celular), os resumos feitos. Cap `crew_value`, escopo Mobile `read` para `get` e `list` |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, da mais antiga para a mais nova; veja [Eventos da execução e o que precisa de você](#eventos-da-execução-e-o-que-precisa-de-você). Cap `crew_run_events`, escopo Mobile `read` |
+| `crew_prs_ready` | `{}` | `{prs:[{url, repo, number, title, head, base, gate, checks?, ready, blocker?, can_merge, …}]}`; veja [Pull requests prontos e vigiar um deles](#pull-requests-prontos-e-vigiar-um-deles). Cap `crew_prs`, escopo Mobile `read` |
+| `crew_prs_merge` | `{prs:[{url, head}], dry_run?}` | `{results:[{url, outcome, code?, detail?, head?, method?}], dry_run}`. Só do dono. Cap `crew_prs`, escopo Mobile `approve` |
+| `crewmate_pr_watch` | `{crewmate, repo, number, enabled}` | `{watching}`; código `crew.pr_watch.no_github`. Cap `crew_prs`, escopo Mobile `act` |
 | `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`, `capability_server_delete` | veja [Capacidades](#capacidades) | cap `crew_capabilities`; com código `crew.capability.*`; push `capability_changed` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: os eventos `crew_run` depois de `seq`, no máximo 500. Cap `crew_run_events`, escopo Mobile `read` |
 | `crew_text_since` | `{id, task, message?, offset?}` | `{messages: [{message_id, start, text, ended, truncated}], settled, more}`: o que o hostd guarda da resposta de uma tarefa em andamento a partir de uma mensagem e dos caracteres dela que o cliente tem, no máximo 64 KiB; veja [A resposta enquanto é escrita, e como se atualizar](#a-resposta-enquanto-é-escrita-e-como-se-atualizar). Cap `crew_stream`, escopo `read` no celular |

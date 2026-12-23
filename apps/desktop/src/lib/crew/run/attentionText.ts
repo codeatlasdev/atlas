@@ -20,6 +20,8 @@ export function attentionTitle(e: AttentionEntry): string {
 			return m.crew_run_attention_budget();
 		case "needs":
 			return m.crew_run_attention_needs();
+		case "merge_ready":
+			return m.crew_prs_title({ count: e.ready ?? 0 });
 		case "card":
 			switch (e.actionKind) {
 				case "connect_github":

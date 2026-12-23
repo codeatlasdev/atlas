@@ -39,6 +39,17 @@ pub(crate) trait GithubApi: Send + Sync {
     fn app_get(&self, _repo: &str, _path: &str) -> Call<'_, Value> {
         Box::pin(async { Err("no GitHub App installation covers this repository".to_string()) })
     }
+    /// A write through the GitHub App's installation token and nothing else (a merge, #1236): `method` on the REST `path`
+    /// (`repos/<repo>/...`) or `graphql`. Never the `gh` login: the default says there is no app.
+    fn app_write(
+        &self,
+        _repo: &str,
+        _method: &'static str,
+        _path: &str,
+        _body: Value,
+    ) -> Call<'_, Value> {
+        Box::pin(async { Err("no GitHub App installation covers this repository".to_string()) })
+    }
     /// The output of `gh run view <run> --log-failed`, whole (the caller caps it).
     fn failed_log(&self, repo: &str, run_id: u64) -> Call<'_, String>;
     /// The open PR whose head is `branch`, if any (`gh pr list --head`).

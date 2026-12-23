@@ -205,6 +205,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_dry_run");
         // `crew_value`, `crew_digest_get`, `crew_digest_set`, `crew_digest_list` (#701): digests and value reports.
         v.push("crew_value");
+        // `crew_prs_ready`, `crew_prs_merge`, `crewmate_pr_watch` and the `merge_ready` attention entry (#1236, #1247).
+        v.push("crew_prs");
         // Organization memory (#699): `knowledge_*` commands, the `knowledge_changed` push, `knowledge_injected`,
         // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
         // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
@@ -320,6 +322,13 @@ fn default_lines() -> u32 {
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub struct SecretText(pub String);
+
+/// A pull request and the head commit whoever merges it was shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrAt {
+    pub url: String,
+    pub head: String,
+}
 
 impl std::fmt::Debug for SecretText {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1656,6 +1665,32 @@ pub enum HostCmd {
     /// answer was given, and a `crew_attention {count}` push says when the list changed.
     #[serde(rename = "crew_attention")]
     CrewAttention {},
+    /// The open pull requests of the crew's finished tasks, read from GitHub now (cap `crew_prs`, #1236): `{prs: [{url,
+    /// repo, number, title, head, base, crewmate_id, crewmate_name, task_id, gate, checks?, ready, blocker?, can_merge}]}`,
+    /// oldest first, a stacked one after its base. `blocker` is `{code, detail}`; `can_merge` is false where no GitHub App
+    /// installation covers the repository. Phone scope `read`.
+    #[serde(rename = "crew_prs_ready")]
+    CrewPrsReady {},
+    /// The owner's press (cap `crew_prs`, #1236): merge (or enqueue) each pull request at the head commit the owner was
+    /// shown, in the order given: `{results: [{url, outcome: merged|queued|would_merge|blocked, code?, detail?, head?,
+    /// method?}], dry_run}`. A head that moved is not merged; one that is blocked does not stop the next. `dry_run` reads
+    /// everything and writes nothing. Owner only, never a `crewmate:<id>` connection. Phone scope `approve`.
+    #[serde(rename = "crew_prs_merge")]
+    CrewPrsMerge {
+        prs: Vec<PrAt>,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Watch one pull request, or stop (cap `crew_prs`, #1247): a failed check or a review comment on it starts a task of
+    /// `crewmate`, until it is merged or closed. The watch is a GitHub automation of that pull request alone. Replies
+    /// `{watching}`.
+    #[serde(rename = "crewmate_pr_watch")]
+    CrewmatePrWatch {
+        crewmate: String,
+        repo: String,
+        number: u64,
+        enabled: bool,
+    },
     /// What a crewmate may use (cap `crew_capabilities`, #704): `{builtin, servers, grants, errors, effective?}`.
     /// `builtin` is every tool of hostd's own MCP server, `servers` the registered external servers' definitions (never a
     /// secret: a definition holds none), `grants` every grants file by scope, `errors` the files that cannot be used, and,

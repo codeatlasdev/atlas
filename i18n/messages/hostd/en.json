@@ -5,6 +5,7 @@
 	"hostd_member_ability_computer": "use the server's terminals, files and updates",
 	"hostd_member_ability_crew": "manage crewmates, groups and automations",
 	"hostd_member_ability_members": "manage members and their devices",
+	"hostd_member_ability_merge": "merge pull requests",
 	"hostd_member_ability_mode": "switch a crewmate between Ask and Edits",
 	"hostd_member_ability_policy": "change the rules a crewmate works under",
 	"hostd_member_ability_rails": "answer when a guard stops a crewmate",

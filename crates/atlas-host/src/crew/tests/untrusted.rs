@@ -67,6 +67,7 @@ fn cfg_of(t: &Trigger) -> Cfg {
         filters: Vec::new(),
         own_login: "bot".into(),
         followed: Default::default(),
+        pr: None,
     }
 }
 

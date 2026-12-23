@@ -5,6 +5,7 @@
 	"hostd_member_ability_computer": "What the `computer` ability lets a role do, worded to fit after \"To\" in the sentence of crew.member.forbidden.",
 	"hostd_member_ability_crew": "What the `crew` ability lets a role do, worded to fit after \"To\" in the sentence of crew.member.forbidden.",
 	"hostd_member_ability_members": "What the `members` ability lets a role do, worded to fit after \"To\" in the sentence of crew.member.forbidden.",
+	"hostd_member_ability_merge": "What a role can do",
 	"hostd_member_ability_mode": "What the `mode` ability lets a role do, worded to fit after \"To\" in the sentence of crew.member.forbidden.",
 	"hostd_member_ability_policy": "What the `policy` ability lets a role do, worded to fit after \"To\" in the sentence of crew.member.forbidden.",
 	"hostd_member_ability_rails": "What the `rails` ability lets a role do, worded to fit after \"To\" in the sentence of crew.member.forbidden.",

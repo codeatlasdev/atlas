@@ -14,6 +14,7 @@
 		needsReview,
 		valueLabel,
 	} from "#lib/crew/board/attentionActions.ts";
+	import MergeReady from "#lib/crew/prs/MergeReady.svelte";
 	import { authorName } from "#lib/crew/chat/authors.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -51,7 +52,9 @@
 	}
 </script>
 
-{#if entry.forEndUser}
+{#if entry.kind === "merge_ready"}
+	<MergeReady {hostKey} {entry} />
+{:else if entry.forEndUser}
 	<!-- A question to an end user of an app: the team reads whom it waits for and cannot answer it (#1394). -->
 	<div class="waiting" role="status">
 		{m.crew_chat_people_waiting_for({ who: authorName(entry.forEndUser) })}

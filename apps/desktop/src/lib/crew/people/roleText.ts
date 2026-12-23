@@ -47,6 +47,8 @@ export function memberAbility(ability: string | undefined): string | undefined {
 			return m.hostd_member_ability_crew();
 		case "members":
 			return m.hostd_member_ability_members();
+		case "merge":
+			return m.hostd_member_ability_merge();
 		case "computer":
 			return m.hostd_member_ability_computer();
 		default:
@@ -73,7 +75,10 @@ const GROUPS: { abilities: readonly string[]; say: () => string }[] = [
 	{ abilities: ["task", "answer", "mode"], say: () => m.hostd_member_group_work() },
 	{ abilities: ["rails", "policy", "bypass"], say: () => m.hostd_member_group_guards() },
 	{ abilities: ["secrets", "budgets"], say: () => m.hostd_member_group_money() },
-	{ abilities: ["settings", "crew", "members", "computer"], say: () => m.hostd_member_group_server() },
+	{
+		abilities: ["settings", "crew", "members", "merge", "computer"],
+		say: () => m.hostd_member_group_server(),
+	},
 ];
 
 /** What `role` cannot do, to follow "cannot": groups where it lacks the whole group, else the single abilities. Empty for the owner. */

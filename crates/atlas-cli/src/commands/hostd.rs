@@ -20,7 +20,7 @@ use super::hostd_reconcile::{
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
 /// (`atlas crew first-mate`), and the plan windows `atlas crew status` prints.
-pub const CREW_CALLS: [&str; 23] = [
+pub const CREW_CALLS: [&str; 26] = [
     "crew_plan_usage",
     "crew_agui_get",
     "crew_agui_token_create",
@@ -40,6 +40,9 @@ pub const CREW_CALLS: [&str; 23] = [
     "member_assign",
     "crew_telegram_link",
     "crew_presence",
+    "crew_prs_ready",
+    "crew_prs_merge",
+    "crewmate_pr_watch",
     "invite_create",
     "invite_list",
     "invite_revoke",

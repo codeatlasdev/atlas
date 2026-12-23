@@ -90,6 +90,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
     if held(&key) {
         return;
     }
+    if crate::crew::merge_ready::end_watch(hub, api, crewmate, trigger).await {
+        return;
+    }
     let dir = hub.crew.store.crewmate_dir(&crewmate.id);
     let seen = Claims::of_trigger(&hub.crew.store, &crewmate.id, &trigger.id);
     // Marks a trigger whose repo the webhook covers: the poll is off for it, and when it comes back it must not
@@ -112,6 +115,14 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         // webhook already told is claimed.
         if wants_runs(trigger) {
             poll_runs_covered(hub, api, crewmate, trigger, &seen).await;
+        }
+        // A watch turned on after its pull request's checks failed: no delivery will say so again.
+        if let Ok(login) = api.login().await
+            && let Some((_, cfg)) = Cfg::for_trigger(crewmate, trigger, login, &hub.crew.store)
+            && cfg.pr.is_some()
+            && wants_ci(&cfg)
+        {
+            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, false).await;
         }
         return;
     }
@@ -158,8 +169,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         }
         // What is already green or red is history too: claimed now, so only the commits whose checks end from here on
         // fire.
+        // A watch is the exception: it was turned on to have the failure that is there fixed.
         if wants_ci(&cfg) {
-            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, true).await;
+            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, cfg.pr.is_none()).await;
         }
         poll_runs(hub, api, crewmate, trigger, &cfg, &seen).await;
         return;

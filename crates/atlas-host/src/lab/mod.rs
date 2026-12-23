@@ -142,6 +142,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewCall { .. } => Route::Local,
         C::CrewmateList {}
         | C::CrewAttention {}
+        | C::CrewPrsReady {}
         | C::CrewRunSince { .. }
         | C::CrewTextSince { .. }
         | C::CrewSync { .. }
@@ -199,6 +200,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
         | C::CrewmateTriggerRun { .. }
+        | C::CrewPrsMerge { .. }
+        | C::CrewmatePrWatch { .. }
         | C::CrewmateSecretSet { .. }
         | C::CrewmateSecrets { .. }
         | C::CrewSecretRevoke { .. }

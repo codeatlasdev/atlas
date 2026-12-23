@@ -13,6 +13,7 @@ String attentionTitle(AppLocalizations l, AttentionEntry e) => switch (e.kind) {
   AttentionKind.failed => l.mobile_crew_run_attention_failed,
   AttentionKind.budget => l.mobile_crew_run_attention_budget,
   AttentionKind.needs => l.mobile_crew_run_attention_needs,
+  AttentionKind.mergeReady => l.mobile_crew_prs_title(e.ready),
   AttentionKind.card => switch (e.actionKind) {
     'connect_github' => l.mobile_crew_run_attention_card_connect_github,
     'provide_secret' => l.mobile_crew_run_attention_card_provide_secret,
@@ -65,6 +66,25 @@ String? answerMeaning(AppLocalizations l, AttentionEntry e) {
   if (a.input == 'text') return l.mobile_crew_run_answer_text;
   return null;
 }
+
+/// Why a pull request was not merged, from hostd's code.
+String prBlockedText(AppLocalizations l, String code, String detail) =>
+    switch (code) {
+      'moved' => l.mobile_crew_prs_blocked_moved,
+      'checks_failed' => l.mobile_crew_prs_blocked_checks_failed(detail),
+      'checks_pending' => l.mobile_crew_prs_blocked_checks_pending,
+      'conflicts' => l.mobile_crew_prs_blocked_conflicts(detail),
+      'review_required' => l.mobile_crew_prs_blocked_review_required,
+      'draft' => l.mobile_crew_prs_blocked_draft,
+      'gate_failed' => l.mobile_crew_prs_blocked_gate_failed,
+      'behind' => l.mobile_crew_prs_blocked_behind(detail),
+      'computing' => l.mobile_crew_prs_blocked_computing,
+      'stacked' => l.mobile_crew_prs_blocked_stacked(detail),
+      'retargeted' => l.mobile_crew_prs_blocked_retargeted(detail),
+      'unreachable' => l.mobile_crew_prs_blocked_unreachable,
+      'closed' => l.mobile_crew_prs_blocked_closed,
+      _ => l.mobile_crew_prs_blocked_other(detail.isEmpty ? code : detail),
+    };
 
 /// How long an entry has waited: `42s`, `5m`, `2h 10m`.
 String attentionAge(Duration d) {

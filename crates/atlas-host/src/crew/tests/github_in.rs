@@ -21,6 +21,7 @@ fn cfg(events: &[&str]) -> Cfg {
         filters: Vec::new(),
         own_login: "nami-bot".into(),
         followed: Default::default(),
+        pr: None,
     }
 }
 

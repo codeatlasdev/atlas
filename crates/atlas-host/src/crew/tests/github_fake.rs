@@ -43,6 +43,8 @@ pub(crate) struct FakeGithub {
     pub app: Mutex<HashMap<String, Result<Value, String>>>,
     /// Every `<repo>/<path>` `app_get` was asked for, in order.
     pub app_reads: Mutex<Vec<String>>,
+    /// Every `app_write`: method, path and body.
+    pub app_writes: Mutex<Vec<(String, String, Value)>>,
     next_comment: Mutex<u64>,
 }
 
@@ -139,6 +141,18 @@ impl GithubApi for FakeGithub {
             .cloned()
             .unwrap_or_else(|| Err(format!("no installation covers {repo}")));
         Box::pin(async move { v })
+    }
+    fn app_write(
+        &self,
+        _repo: &str,
+        method: &'static str,
+        path: &str,
+        body: Value,
+    ) -> Call<'_, Value> {
+        self.app_writes
+            .lock()
+            .push((method.to_string(), path.to_string(), body));
+        Box::pin(async { Ok(serde_json::json!({"merged": true})) })
     }
     fn failed_log(&self, _repo: &str, run_id: u64) -> Call<'_, String> {
         let v = self

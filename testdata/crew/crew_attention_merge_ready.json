@@ -1,0 +1,74 @@
+{
+  "entries": [
+    {
+      "age_s": 60,
+      "answer": {
+        "via": "crew_prs_merge"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Nami",
+      "id": "merge_ready:o/r",
+      "kind": "merge_ready",
+      "prs": [
+        {
+          "base": "main",
+          "can_merge": true,
+          "checks": {
+            "ran": 1,
+            "skipped": 0
+          },
+          "crewmate_id": "crewmate-1",
+          "crewmate_name": "Nami",
+          "gate": "none",
+          "head": "a1",
+          "number": 1,
+          "ready": true,
+          "repo": "o/r",
+          "task_id": "t1",
+          "title": "Change 1",
+          "url": "https://github.com/o/r/pull/1"
+        },
+        {
+          "base": "main",
+          "blocker": {
+            "code": "checks_failed",
+            "detail": "test"
+          },
+          "can_merge": true,
+          "crewmate_id": "crewmate-1",
+          "crewmate_name": "Nami",
+          "gate": "none",
+          "head": "b1",
+          "number": 2,
+          "ready": false,
+          "repo": "o/r",
+          "task_id": "t2",
+          "title": "Change 2",
+          "url": "https://github.com/o/r/pull/2"
+        },
+        {
+          "base": "main",
+          "can_merge": true,
+          "checks": {
+            "ran": 1,
+            "skipped": 0
+          },
+          "crewmate_id": "crewmate-1",
+          "crewmate_name": "Nami",
+          "gate": "none",
+          "head": "c1",
+          "number": 3,
+          "ready": true,
+          "repo": "o/r",
+          "task_id": "t3",
+          "title": "Change 3",
+          "url": "https://github.com/o/r/pull/3"
+        }
+      ],
+      "ready": 2,
+      "repo": "o/r",
+      "since": 1772452800,
+      "task_id": "t1"
+    }
+  ]
+}

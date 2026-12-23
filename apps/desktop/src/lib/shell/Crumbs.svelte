@@ -178,15 +178,16 @@
 		color: var(--ca-text-primary);
 		font-weight: 600;
 	}
-	/* A narrow header (a 900 px window) drops the tab, which the tab strip already names, and keeps project and
-	   worktree whole: three crumbs cut to "s…", "che…", "π…" said nothing. */
+	/* A narrow header (a 900 px window) drops the tab and the branch, which the tab strip and the panel already name,
+	   and the back/forward arrows (their shortcuts stay), so the project and the worktree keep their names. */
 	@container title-row (max-width: 760px) {
+		.nav,
 		.crumbs :global(.tab-sep),
+		.seg.branch,
 		.seg.last {
 			display: none;
 		}
-		.seg.space,
-		.seg.wt {
+		.seg.space {
 			flex-shrink: 0;
 		}
 	}

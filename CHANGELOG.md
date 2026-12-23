@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- In a narrow Atlas Desktop window the project header no longer draws over itself: the branch, the back and forward arrows and "Save as atlas.yaml" (still in the project menu) give way. <!-- areas: desktop -->
 - **`atlas update` leaves no stale agent integration behind.** Skills and the omp rule Atlas shipped earlier and no longer ships are removed (one you edited is kept and reported; `atlas skills status`, `atlas setup` and `atlas doctor` list them), OpenCode is refreshed with the other agents, an omp session moves to the new `atlas mcp` on its next call (Claude Code and Codex results ask for `/mcp reconnect atlas`), and `atlas setup` takes `--dry-run` and `--json`. <!-- areas: cli, mcp -->
 - **Desktop: reopening Atlas comes back to the worktree you had open.** It opened the first project instead, and with any other one saved the first screen could fail with an unexpected error and show the same project twice. <!-- areas: desktop -->
 - **Desktop: less in the way.** An agent with its integration off says its location is unknown and offers **Enable**; the corner shows one card at a time; a narrow window keeps project and worktree whole in the breadcrumbs. <!-- areas: desktop -->

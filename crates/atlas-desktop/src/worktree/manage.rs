@@ -80,7 +80,7 @@ pub async fn worktree_auto_remove(
 /// Remove worktree `id`. Atlas's own lock (`owner=app:atlas`) is released for the removal; a worktree locked by anybody
 /// else is refused with the coded failure `worktree.locked` (naming the holder and the reason) before its stack stops or
 /// its archive hook runs, `force` or not. A worktree made before Atlas locked its trees has no lock: removed as always.
-async fn remove(
+pub(super) async fn remove(
     hub: &Arc<HostHub>,
     id: &str,
     force: bool,

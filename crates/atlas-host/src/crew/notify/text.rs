@@ -171,7 +171,10 @@ fn plan(
     match resets_at.and_then(|at| jiff::Timestamp::from_second(at as i64).ok()) {
         Some(at) => {
             let when = at.strftime("%d/%m %H:%M UTC").to_string();
-            format!("{text} {}", t_in!(lang, "crew_telegram_plan_resets", when = when))
+            format!(
+                "{text} {}",
+                t_in!(lang, "crew_telegram_plan_resets", when = when)
+            )
         }
         None => text,
     }

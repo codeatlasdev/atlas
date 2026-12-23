@@ -197,7 +197,9 @@ impl Plans {
             .cloned()
             .unwrap_or_default();
         let outdated = now > e.read_at + STALE_AFTER
-            || e.windows.iter().any(|w| w.resets_at.is_some_and(|r| r <= now));
+            || e.windows
+                .iter()
+                .any(|w| w.resets_at.is_some_and(|r| r <= now));
         let state = if e.windows.is_empty() {
             "not_available"
         } else if e.reason.is_some() || outdated {
@@ -325,7 +327,10 @@ fn targets(hub: &Hub) -> Vec<Target> {
     }
     // An account no crewmate uses yet is shown too, where one sign-in serves the server.
     if hub.crew.store.isolation().is_none() {
-        for e in engine_login::ENGINES.iter().filter(|e| e.accounts.is_some()) {
+        for e in engine_login::ENGINES
+            .iter()
+            .filter(|e| e.accounts.is_some())
+        {
             for a in hub.crew.engine_accounts.list(e.id) {
                 all.entry(Key {
                     engine: e.id.to_string(),
@@ -361,7 +366,10 @@ async fn ask(hub: &Hub, key: &Key) -> Reading {
         return fail(Reason::NoPlan, "an API key has no plan window".into());
     }
     let Some((args, input)) = read::request(e.id) else {
-        return fail(Reason::Unsupported, format!("{} has no readable source", e.id));
+        return fail(
+            Reason::Unsupported,
+            format!("{} has no readable source", e.id),
+        );
     };
     let out = tokio::time::timeout(ANSWER, run(hub, e, key, account.as_ref(), args, &input)).await;
     match out {
@@ -466,7 +474,9 @@ async fn refresh(hub: &Hub, all: &[Target], due: Vec<&Target>, gap: u64) {
     let readings = engine_login::join_all(
         asked
             .iter()
-            .map(|t| Box::pin(ask(hub, &t.key)) as std::pin::Pin<Box<dyn Future<Output = _> + Send + '_>>)
+            .map(|t| {
+                Box::pin(ask(hub, &t.key)) as std::pin::Pin<Box<dyn Future<Output = _> + Send + '_>>
+            })
             .collect(),
     )
     .await;
@@ -610,5 +620,7 @@ pub(crate) fn holds_automations(hub: &Hub, c: &Crewmate, now: u64) -> bool {
 pub(crate) fn of_crewmate(hub: &Hub, c: &Crewmate) -> Option<Value> {
     let all = targets(hub);
     let t = all.iter().find(|t| t.crewmates.contains(&c.id))?;
-    view(hub, std::slice::from_ref(t)).pop()
+    view(hub, std::slice::from_ref(t))
+        .pop()
+        .filter(|row| row["state"] != "not_available")
 }

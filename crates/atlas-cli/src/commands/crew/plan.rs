@@ -88,8 +88,18 @@ mod tests {
             {"engine":"opencode","label":"","state":"not_available","reason":"unsupported","windows":[]}]}"#;
         let got = lines(&readings(reply).unwrap(), 1000 + 40 * 60);
         assert_eq!(got.len(), 2);
-        assert!(got[0].starts_with("claude · Work: ") && got[0].contains("85%") && got[0].contains("40"), "{}", got[0]);
-        assert!(got[1].contains("opencode") && !got[1].contains('%'), "{}", got[1]);
+        assert!(
+            got[0].starts_with("claude · Work: ")
+                && got[0].contains("85%")
+                && got[0].contains("40"),
+            "{}",
+            got[0]
+        );
+        assert!(
+            got[1].contains("opencode") && !got[1].contains('%'),
+            "{}",
+            got[1]
+        );
         assert!(readings("error: unknown command").is_none());
     }
 }

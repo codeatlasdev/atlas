@@ -56,7 +56,10 @@ fn an_engine_without_a_number_says_why() {
     assert_eq!(why("opencode", ""), Reason::Unsupported);
     assert_eq!(why("claude", ""), Reason::Failed);
     assert_eq!(
-        why("claude", &CLAUDE.replace("\"utilization\":56", "\"utilization\":\"half\"")),
+        why(
+            "claude",
+            &CLAUDE.replace("\"utilization\":56", "\"utilization\":\"half\"")
+        ),
         Reason::Unreadable
     );
     assert_eq!(
@@ -88,7 +91,10 @@ fn a_reading_ages_into_stale_and_a_failed_read_keeps_it() {
     plans.record(&key(), now, parse("claude", CLAUDE));
     assert_eq!(row(&plans, now)["state"], "ok");
     let old = row(&plans, now + STALE_AFTER + 1);
-    assert_eq!((old["state"].as_str(), old["read_at"].as_u64()), (Some("stale"), Some(now)));
+    assert_eq!(
+        (old["state"].as_str(), old["read_at"].as_u64()),
+        (Some("stale"), Some(now))
+    );
 
     // The engine does not answer: the last good value stands, stale, with the reason.
     plans.record(&key(), now + 60, parse("claude", ""));
@@ -110,7 +116,12 @@ fn a_reading_ages_into_stale_and_a_failed_read_keeps_it() {
 fn a_change_is_pushed_when_it_moves_a_few_percent() {
     let dir = tempfile::tempdir().unwrap();
     let plans = Plans::new(dir.path());
-    let at = |pct: u32| parse("claude", &CLAUDE.replace("\"utilization\":56", &format!("\"utilization\":{pct}")));
+    let at = |pct: u32| {
+        parse(
+            "claude",
+            &CLAUDE.replace("\"utilization\":56", &format!("\"utilization\":{pct}")),
+        )
+    };
     assert!(plans.record(&key(), 100, at(56)));
     assert!(!plans.record(&key(), 160, at(57)));
     assert!(!plans.record(&key(), 220, at(58)));
@@ -126,17 +137,27 @@ fn what_was_read_survives_a_restart_and_a_key_is_read_once_a_minute() {
     assert!(!plans.claim(&key(), 1_059, 60));
     assert!(plans.claim(&key(), 1_060, 60));
     plans.record(&key(), 1_060, parse("claude", CLAUDE));
-    assert_eq!(row(&Plans::new(dir.path()), 1_061)["windows"][0]["used_pct"], 56);
+    assert_eq!(
+        row(&Plans::new(dir.path()), 1_061)["windows"][0]["used_pct"],
+        56
+    );
 }
 
 #[test]
 fn a_report_of_ninety_percent_is_made_once_per_window() {
     let dir = tempfile::tempdir().unwrap();
     let plans = Plans::new(dir.path());
-    let high = parse("claude", &CLAUDE.replace("\"utilization\":85", "\"utilization\":92")).unwrap();
+    let high = parse(
+        "claude",
+        &CLAUDE.replace("\"utilization\":85", "\"utilization\":92"),
+    )
+    .unwrap();
     let now = 1_797_990_000;
     let first = plans.crossed(&key(), &high, now);
-    assert_eq!(first.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["week"]);
+    assert_eq!(
+        first.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
+        ["week"]
+    );
     assert!(plans.crossed(&key(), &high, now + 300).is_empty());
     // The next window (a later reset) is news again.
     let mut next = high.clone();

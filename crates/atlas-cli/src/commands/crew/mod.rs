@@ -727,9 +727,12 @@ impl AtlasCommand for StatusArgs {
         let unsealed = helpers::unsealed(hostd_json.as_ref());
         // How much of each engine plan is used; `None` from a server whose hostd does not say (older, or not running).
         let plans = plan::readings(
-            &r.exec(&resources::script("crew_plan_usage", &serde_json::json!({})))
-                .await?
-                .stdout,
+            &r.exec(&resources::script(
+                "crew_plan_usage",
+                &serde_json::json!({}),
+            ))
+            .await?
+            .stdout,
         );
 
         if self.json {

@@ -211,6 +211,8 @@ class CrewStore {
 	settledBy = $state<Record<string, AnsweredApproval>>({});
 	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
 	knowledgeRevision = $state(0);
+	/** Bumped when a server says a plan window moved (#1267): the meters read again. */
+	planRevision = $state(0);
 	/** All configured crew server entries (local always at index 0). */
 	/** Bumped by the `capability_changed` push: a screen that shows the registry reads it again when this moves. */
 	capabilitiesRev = $state(0);
@@ -1772,6 +1774,10 @@ class CrewStore {
 		if (payload.ev === "knowledge_changed") {
 			// A record was added, decided or retracted (an agent, this client or another): the open card reads again.
 			this.knowledgeRevision++;
+			return;
+		}
+		if (payload.ev === "crew_plan_usage") {
+			this.planRevision++;
 			return;
 		}
 		if (payload.ev === "group_changed") {

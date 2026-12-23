@@ -279,7 +279,7 @@ pub(crate) fn my_limits(
 pub(crate) fn tool_schemas() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "name": "my_limits",
-        "description": "What this task may use: `wall_minutes_per_task` and `remaining_s` (the time left before it is stopped), `heavy_hold_minutes` (0 is no limit: how long one build or test run through `atlas run --heavy` may hold the machine's shared queue before it is stopped) and, when set, `cpu_max_pct` (percent of one core) and `io_read_bps_max` / `io_write_bps_max` (bytes per second). Plan long builds against them: a job that passes its limit is stopped, not paused.",
+        "description": "What this task may use: `wall_minutes_per_task` and `remaining_s` (the time left before it is stopped), `heavy_hold_minutes` (0 is no limit: how long one build or test run through `atlas run --heavy` may hold the machine's shared queue before it is stopped) and, when set, `cpu_max_pct` (percent of one core) and `io_read_bps_max` / `io_write_bps_max` (bytes per second). Plan long builds against them: a job that passes its limit is stopped, not paused. `plan`, when the server has read it, is how much of the engine plan's 5-hour and weekly windows is used and when each starts over.",
         "inputSchema": { "type": "object", "properties": {} }
     })]
 }

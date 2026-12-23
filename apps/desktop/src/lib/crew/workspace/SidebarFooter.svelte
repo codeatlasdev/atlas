@@ -29,6 +29,7 @@
 	import { readRole } from "#lib/crew/people/people.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -88,6 +89,12 @@
 
 <!-- Footer: the crew server pill -->
 <div class="dm-footer">
+	{#if answering !== ""}
+		<Lazy
+			load={() => import("#lib/crew/plan/FooterPlan.svelte")}
+			props={{ hostKeys: answering.split("\n"), onopen: onsettings }}
+		/>
+	{/if}
 	<div class="footer-pill-wrap">
 		{#if remoteServers.length === 0}
 			<button

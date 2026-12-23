@@ -1324,6 +1324,12 @@ async fn a_members_phone_is_refused_by_its_role_before_the_phone_allow_list() {
             "secrets",
         ),
         ("member_set", json!({"id": "owner", "name": "Z"}), "members"),
+        // How much of the plan automations leave is the owner's; reading the plan is anyone's (#1267).
+        (
+            "crew_settings_set",
+            json!({"plan_hold_pct": 80}),
+            "settings",
+        ),
     ];
     for role in ["operator", "viewer"] {
         let info = pair_start(&client).await;
@@ -1361,6 +1367,8 @@ async fn a_members_phone_is_refused_by_its_role_before_the_phone_allow_list() {
             assert_eq!(r["args"]["ability"], *ability, "{role} {cmd}: {r}");
             assert_eq!(r["args"]["needs"], "owner", "{role} {cmd}: {r}");
         }
+        let r = phone.call("crew_plan_usage", json!({})).await.unwrap();
+        assert_eq!(r["ok"], true, "{role}: {r}");
     }
 
     // The owner's own phone: nothing in the role table refuses it, so the phone is the reason and the wording stays.

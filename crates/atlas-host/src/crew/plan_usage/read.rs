@@ -228,10 +228,9 @@ fn codex(out: &str) -> Reading {
         if w.is_null() {
             continue;
         }
-        let (Some(used), Some(mins)) = (
-            w["usedPercent"].as_f64(),
-            w["windowDurationMins"].as_u64(),
-        ) else {
+        let (Some(used), Some(mins)) =
+            (w["usedPercent"].as_f64(), w["windowDurationMins"].as_u64())
+        else {
             return Err(miss(
                 Reason::Unreadable,
                 format!("codex: {field} has no usedPercent or windowDurationMins"),
@@ -257,7 +256,12 @@ fn omp(out: &str) -> Reading {
         .into_iter()
         .next()
         .and_then(Result::ok)
-        .ok_or_else(|| miss(Reason::Unreadable, "omp usage printed JSON that does not parse"))?;
+        .ok_or_else(|| {
+            miss(
+                Reason::Unreadable,
+                "omp usage printed JSON that does not parse",
+            )
+        })?;
     let Some(reports) = v["reports"].as_array() else {
         return Err(miss(Reason::Unreadable, "omp usage: no `reports`"));
     };

@@ -6,7 +6,7 @@
 	import { bootMark } from "#lib/boot.ts";
 	import { ChevronLeft, ChevronRight } from "@lucide/svelte";
 	import { onMount, type Snippet } from "svelte";
-	import AskDialog from "#lib/components/AskDialog.svelte";
+	import { ask } from "#lib/stores/ask.svelte.ts";
 	import { joinGate } from "#lib/crew/invite/joinGate.svelte.ts";
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
 	import ErrorToasts from "#lib/errors/ErrorToasts.svelte";
@@ -15,7 +15,7 @@
 	import Palette from "#lib/components/Palette.svelte";
 	import LspPicker from "#lib/lsp/LspPicker.svelte";
 	import UpdatedCard from "#lib/components/UpdatedCard.svelte";
-	import GhosttyOffer from "#lib/settings/theme/GhosttyOffer.svelte";
+	import { ghosttyOffer } from "#lib/shell/themeCommands.svelte.ts";
 	import Onboarding from "#lib/onboarding/Onboarding.svelte";
 	import LeftDock from "#lib/shell/LeftDock.svelte";
 	import TabSwitcher from "#lib/shell/TabSwitcher.svelte";
@@ -150,10 +150,13 @@
 <LazyOpen when={updates.whatsNewOpen} load={() => import("#lib/components/WhatsNew.svelte")} />
 <LazyOpen when={hostPrompt.open} load={() => import("#lib/components/HostPrompt.svelte")} />
 <UpdatedCard />
-<GhosttyOffer />
+{#if ghosttyOffer.shown}<Lazy
+		load={() => import("#lib/settings/theme/GhosttyOffer.svelte")}
+		props={{}}
+	/>{/if}
 <DevLine />
 {#if ws.appMode !== "crew"}<Onboarding />{/if}
-<AskDialog />
+<LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
 <TabSwitcher />
 <CornerStack />

@@ -94,15 +94,17 @@ test("Esc on the open card folds it; the choice is remembered", async () => {
 	expect(localStorage.getItem("atlas.checklistOpen")).toBe("0");
 });
 
-test("a suggestion sits above the checklist and does not fold it", async () => {
+// Two cards at once covered a quarter of the window (#1439).
+test("a suggestion asks alone, and the checklist comes back as it was once it is answered", async () => {
+	const shown = () =>
+		[...document.querySelectorAll("#atlas-corner [data-corner-card]")].map((c) => c.dataset.cornerCard);
 	await settle();
 	h.suggestion(true);
 	await settle();
-	const cards = [...document.querySelectorAll("#atlas-corner [data-corner-card]")];
-	const bottomUp = cards
-		.sort((a, b) => Number(a.style.order) - Number(b.style.order))
-		.map((c) => c.dataset.cornerCard);
-	expect(bottomUp).toEqual(["checklist", "tip"]);
+	expect(shown()).toEqual(["tip"]);
+	h.suggestion(false);
+	await settle();
+	expect(shown()).toEqual(["checklist"]);
 	expect(items()).toHaveLength(6);
 });
 

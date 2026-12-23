@@ -157,5 +157,8 @@
 	"hostd_wire_voice_forbidden": "Só você pode mudar as configurações de voz, pelo Atlas Desktop.",
 	"hostd_wire_voice_not_installed": "Nenhum engine de voz está instalado neste crew server. Rode atlas crew voice install.",
 	"hostd_wire_voice_off": "A voz está desligada neste crew. Ligue nas configurações do crew.",
-	"hostd_wire_voice_too_long": "O ditado é limitado a {max_seconds} segundos."
+	"hostd_wire_voice_too_long": "O ditado é limitado a {max_seconds} segundos.",
+	"hostd_wire_worktree_locked": "{path} está bloqueado ({reason}). Nada foi removido. Se o bloqueio estiver velho, solte você mesmo e tente de novo.",
+	"hostd_wire_worktree_locked_bare": "{path} está bloqueado. Nada foi removido. Se o bloqueio estiver velho, solte você mesmo e tente de novo.",
+	"hostd_wire_worktree_locked_owner": "{path} está em uso por {owner} ({reason}). Nada foi removido. Peça a quem o mantém que solte o bloqueio e tente de novo."
 }

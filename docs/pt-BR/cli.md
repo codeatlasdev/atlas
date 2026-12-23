@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "a092bbc23b8ad28245c69d84c4322b64a315b457"
+source_sha: "6b5d96058e512ab9c7ca5ce114f9778c2d88fbf3"
 translation: machine
 ---
 
@@ -464,6 +464,8 @@ atlas wt current [PATH]
 ```
 
 Precisa do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
+
+**Bloqueios.** O Atlas cria suas worktrees bloqueadas (`git worktree lock --reason "owner=app:atlas <nome>"`), então um `git worktree remove --force` feito por qualquer outra pessoa, inclusive um agente, é recusado pelo git. O `rm`, o Excluir do desktop, a limpeza automática e a exclusão pelo celular soltam o bloqueio do próprio Atlas sozinhos. Uma worktree bloqueada por outra pessoa (uma sessão de agente: `owner=session:<id>`, ou um bloqueio manual) nunca é removida, com ou sem `--force`: o `rm` falha com `worktree.locked: <caminho> ...` e a limpeza automática do desktop a pula (`kept: locked`, com o motivo). Quem mantém o bloqueio o solta com `git worktree unlock`. Worktrees criadas antes de o Atlas bloquear as suas não têm bloqueio e continuam funcionando; nada é migrado. As árvores de tarefa do Crew no clone de um crewmate são do hostd e não são bloqueadas.
 
 ## `atlas term`
 

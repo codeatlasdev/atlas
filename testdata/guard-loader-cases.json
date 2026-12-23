@@ -1,0 +1,257 @@
+{
+  "about": "Cases of the user-level guard loaders (setup/atlas_hook.ts and hook/outside.rs), read by both test suites. {x} is a repo carrying a guard stub that writes a marker when it runs: trusted (local core.hooksPath=scripts/git-hooks), opted (local atlas.agentGuard=true), untrusted (neither), global (the key only in the global config), included (the key only in an included file), elsehooks (core.hooksPath with another value). The stub refuses `rm -rf` and `worktree remove --force`. ran: the repo's code executed; warned: the loader said it skipped the repo.",
+  "cases": [
+    {
+      "name": "reading a file of a downloaded repo",
+      "command": "cat {untrusted}/README.md",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "a delete inside a downloaded repo runs none of its code",
+      "command": "rm -rf {untrusted}/x",
+      "ran": false,
+      "refused": false,
+      "warned": true
+    },
+    {
+      "name": "the same delete in a trusted repo is decided",
+      "command": "rm -rf {trusted}/x",
+      "ran": true,
+      "refused": true,
+      "warned": false
+    },
+    {
+      "name": "atlas.agentGuard=true trusts a repo",
+      "command": "rm -rf {opted}/x",
+      "ran": true,
+      "refused": true,
+      "warned": false
+    },
+    {
+      "name": "a hooksPath from the global config does not trust",
+      "command": "rm -rf {global}/x",
+      "ran": false,
+      "refused": false,
+      "warned": true
+    },
+    {
+      "name": "a hooksPath from an included file does not trust",
+      "command": "rm -rf {included}/x",
+      "ran": false,
+      "refused": false,
+      "warned": true
+    },
+    {
+      "name": "another hooksPath value does not trust",
+      "command": "rm -rf {elsehooks}/x",
+      "ran": false,
+      "refused": false,
+      "warned": true
+    },
+    {
+      "name": "cat in a trusted repo",
+      "command": "cat {trusted}/f.txt",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "grep for a delete word",
+      "command": "grep -r 'rm -rf' {trusted}",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "ls with a quiet redirect",
+      "command": "ls -la {trusted} 2>/dev/null",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "a command that is only quoted",
+      "command": "echo 'rm -rf {trusted}'",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git log",
+      "command": "git -C {trusted} log --oneline 2>&1 | head -5",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git status",
+      "command": "git -C {trusted} status",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git worktree list",
+      "command": "git -C {trusted} worktree list",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git stash list",
+      "command": "git -C {trusted} stash list",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git branch listing",
+      "command": "git -C {trusted} branch -a",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "reading git config",
+      "command": "git -C {trusted} config --get core.hooksPath",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "find without an action",
+      "command": "find {trusted} -name '*.txt'",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "sed that only prints",
+      "command": "sed -n 1p {trusted}/f.txt",
+      "ran": false,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "forced worktree removal",
+      "command": "git -C {trusted} worktree remove --force {trusted}-wt",
+      "ran": true,
+      "refused": true,
+      "warned": false
+    },
+    {
+      "name": "git push",
+      "command": "git -C {trusted} push origin main",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git stash",
+      "command": "git -C {trusted} stash",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git branch delete",
+      "command": "git -C {trusted} branch -D feature",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git tag delete",
+      "command": "git -C {trusted} tag -d v1",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "git reset",
+      "command": "git -C {trusted} reset --hard",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "GIT_DIR form",
+      "command": "GIT_DIR={trusted}/.git GIT_WORK_TREE={trusted} git checkout .",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "writing git config",
+      "command": "git -C {trusted} config core.hooksPath /dev/null",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "find -delete",
+      "command": "find {trusted} -name '*.log' -delete",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "find -exec rm",
+      "command": "find {trusted} -name '*.log' -exec rm {} +",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "xargs rm",
+      "command": "ls {trusted} | xargs rm",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "inside bash -c",
+      "command": "bash -c 'rm -rf {trusted}/x'",
+      "ran": true,
+      "refused": true,
+      "warned": false
+    },
+    {
+      "name": "behind wrappers and an assignment",
+      "command": "sudo env A=1 timeout 5 rm -rf {trusted}/x",
+      "ran": true,
+      "refused": true,
+      "warned": false
+    },
+    {
+      "name": "inline python",
+      "command": "python3 -c \"import shutil; shutil.rmtree('{trusted}')\"",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "sed in place",
+      "command": "sed -i s/a/b/ {trusted}/f.txt",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "a redirect into the repo",
+      "command": "echo x > {trusted}/f.txt",
+      "ran": true,
+      "refused": false,
+      "warned": false
+    },
+    {
+      "name": "inside a command substitution",
+      "command": "echo \"$(rm -rf {trusted}/x)\"",
+      "ran": true,
+      "refused": true,
+      "warned": false
+    }
+  ]
+}

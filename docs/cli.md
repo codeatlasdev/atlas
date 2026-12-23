@@ -463,6 +463,8 @@ atlas wt current [PATH]
 
 Needs Atlas Desktop running (control socket `~/.atlas/desktop.sock`). `create` waits until the worktree exists and returns its terminals (`pty` ids). `rm` keeps an unmerged branch unless `--force`.
 
+**Locks.** Atlas creates its worktrees locked (`git worktree lock --reason "owner=app:atlas <name>"`), so a `git worktree remove --force` run by anybody else, an agent included, is refused by git. `rm`, the desktop's Delete and auto clean-up and the phone's delete release Atlas's own lock themselves. A worktree locked by anyone else (an agent session: `owner=session:<id>`, or a person's lock) is never removed, `--force` or not: `rm` fails with `worktree.locked: <path> is held by <owner> (<reason>) ...` and the desktop's auto clean-up skips it (`kept: locked` with the reason). Whoever holds the lock releases it with `git worktree unlock`. Worktrees made before Atlas locked its trees have no lock and keep working; nothing is migrated. Crew task trees in a crewmate's own clone belong to hostd and are not locked.
+
 ## `atlas term`
 
 ```text

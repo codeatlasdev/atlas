@@ -144,5 +144,8 @@
 	"hostd_wire_voice_forbidden": "Error (code crew.voice.forbidden): something other than the owner tried to change the crew's voice settings.",
 	"hostd_wire_voice_not_installed": "Error (code crew.voice.not_installed): no speech engine is configured or installed on the crew server. The command is literal. i18n-allow dnt:engine, dnt:crew server",
 	"hostd_wire_voice_off": "Error (code crew.voice.off): a dictation was refused because the crew-wide voice switch is off.",
-	"hostd_wire_voice_too_long": "Error (code crew.voice.too_long): the recording is over the cap. {max_seconds} is the cap in seconds."
+	"hostd_wire_voice_too_long": "Error (code crew.voice.too_long): the recording is over the cap. {max_seconds} is the cap in seconds.",
+	"hostd_wire_worktree_locked": "Shown for the coded failure worktree.locked of worktree_remove when the lock names no known holder (a person's lock). {path} the worktree's folder, {reason} the lock's own text.",
+	"hostd_wire_worktree_locked_bare": "Shown for the coded failure worktree.locked of worktree_remove when the lock has no reason at all. {path} the worktree's folder.",
+	"hostd_wire_worktree_locked_owner": "Shown for the coded failure worktree.locked of worktree_remove when an agent session holds the lock. {path} the worktree's folder, {owner} the holder as session:<id>, {reason} the lock's own text."
 }

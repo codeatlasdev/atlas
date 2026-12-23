@@ -159,7 +159,7 @@ async fn row(e: &Entry, main: bool) -> Value {
         if let Ok(b) = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).await {
             branch = Some(b.trim().to_string()).filter(|b| !b.is_empty());
         }
-        dirty = git(dir, &["status", "--porcelain"])
+        dirty = git(dir, &["--no-optional-locks", "status", "--porcelain"])
             .await
             .is_ok_and(|s| !s.trim().is_empty());
     }

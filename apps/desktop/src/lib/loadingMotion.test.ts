@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { loadKitStyles, loadStyles, loops } from "../../test/motion.ts";
 import { realKitComponent } from "../../test/uiKit.ts";
 
@@ -14,7 +14,13 @@ const { flushSync, mount, unmount } = await import("svelte");
 
 const src = (p: string) => new URL(p, import.meta.url).pathname;
 let done: (() => void)[] = [];
-afterEach(() => (done.forEach((f) => f()), (done = [])));
+// app.html marks Linux on <html>; the cap on the kit's own loops is for that engine only.
+beforeEach(() => document.documentElement.classList.add("linux"));
+afterEach(() => {
+	done.forEach((f) => f());
+	done = [];
+	document.documentElement.classList.remove("linux");
+});
 
 async function render(component, props, { kit = [], css = [] }: { kit?: string[]; css?: string[] } = {}) {
 	done.push(await loadKitStyles(kit));
@@ -95,4 +101,18 @@ test("the browser tab's load bar sweeps for a few seconds, then rests", async ()
 	const l = loops(bar);
 	expect(l.length).toBeGreaterThan(0);
 	expect(l.every(movesThenRests), JSON.stringify(l)).toBe(true);
+});
+
+// UX audit row 10: the WebKitGTK cap applied on macOS too, where after ~8 s a long search or clone looked hung.
+test("off Linux the spinner and the skeleton keep moving for as long as they are shown", async () => {
+	document.documentElement.classList.remove("linux");
+	const Spinner = await realKitComponent("Spinner");
+	const Skeleton = await realKitComponent("Skeleton");
+	for (const l of [
+		loops(await render(Spinner, { size: 24 }, { kit: ["Spinner"] })),
+		loops(await render(Skeleton, { variant: "rounded", height: 14 }, { kit: ["Skeleton"] })),
+	]) {
+		expect(l.length).toBeGreaterThan(0);
+		expect(l[0].count).toBe(Infinity);
+	}
 });

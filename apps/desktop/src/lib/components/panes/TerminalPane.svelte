@@ -78,7 +78,8 @@
 		{/if}
 	</PaneNotice>
 {/if}
-{#if ended !== "gone"}
+<!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
+{#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}
 	{#key pty}
 		{#if useNativeTerminal(gpu, !!ws.worktree(t.worktreeId)?.hostId || (!!t.watch && t.watch.host !== "local"))}
 			<GpuTerminal

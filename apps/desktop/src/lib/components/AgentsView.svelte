@@ -40,6 +40,14 @@
 		),
 	);
 	let running = $derived(panes.filter((p) => p.st?.state === "working"));
+	/** Every open agent the filters keep, listed above the history: an idle one is still there to go back to. */
+	let open = $derived(
+		panes.filter(
+			(p) =>
+				(repo === "all" || p.w?.repoId === repo) &&
+				(stateFilter === "all" || (p.st?.state ?? "idle") === stateFilter),
+		),
+	);
 	const repos = $derived(store.projects.filter((p) => !p.parent));
 
 	/** Show an agent's tab; once it is closed, the worktree the entry is about still opens. */
@@ -151,8 +159,10 @@
 								<div class="row">
 									<AgentGlyph state={p.st?.state ?? "idle"} /><AgentLogo agent={p.tab.agent} size={12} /><b>
 										{p.tab.agent}
-									</b><span class="dim">{where(p.at, p.st?.work_branch, p.unknown)}</span>
+									</b>
 								</div>
+								<!-- Its own line: beside the name it was cut to "shop / …", which says nothing about where. -->
+								<div class="dim place">{where(p.at, p.st?.work_branch, p.unknown)}</div>
 								{#if p.st?.prompt}<p class="prompt">{p.st.prompt}</p>{/if}
 								{#if p.st?.last_message}<p class="msg">{p.st.last_message}</p>{/if}
 								<div class="dim">
@@ -165,7 +175,7 @@
 			{/each}
 		</div>
 	{/if}
-{:else if !running.length && !feed.length}
+{:else if !open.length && !feed.length}
 	{@render none(
 		repo !== "all" || stateFilter !== "all"
 			? m.workbench_agents_feed_no_match()
@@ -174,9 +184,11 @@
 	)}
 {:else}
 	<div class="feed">
-		{#each running as p (p.tab.id)}
+		{#each open as p (p.tab.id)}
 			<button class="line pinned" onclick={() => focus(p.tab.id)}>
-				<AgentGlyph state="working" /><AgentLogo agent={p.tab.agent} size={12} /><b>{p.tab.agent}</b><span>
+				<AgentGlyph state={p.st?.state ?? "idle"} /><AgentLogo agent={p.tab.agent} size={12} /><b>
+					{p.tab.agent}
+				</b><span>
 					{where(p.at, p.st?.work_branch, p.unknown)}
 				</span>
 				<span class="dim">{p.st?.prompt ?? ""}</span>
@@ -254,6 +266,11 @@
 	}
 	.where {
 		white-space: nowrap;
+	}
+	.place {
+		margin-top: 2px;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.board {
 		flex: 1;

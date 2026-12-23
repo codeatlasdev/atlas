@@ -44,3 +44,17 @@ test("clicking the activity of a closed tab opens the worktree it happened in", 
 	expect(selected).toEqual(["w"]);
 	expect(ws.view).toBe("worktree");
 });
+
+// The header counted "1 total" above "No agent activity yet": only working agents were listed.
+test("every open agent is listed, whatever its state, and opens from there", () => {
+	ws.doc.tabs = [{ id: "idle1", worktreeId: "w", kind: "terminal", agent: "omp", pty: "p" }];
+	ws.doc.feed = [];
+	const host = document.createElement("div");
+	document.body.append(host);
+	const view = flushSync(() => mount(AgentsView, { target: host, props: { mode: "agents" } }));
+	expect([...host.querySelectorAll("button.line")].map((b) => b.querySelector("b").textContent)).toEqual([
+		"omp",
+	]);
+	unmount(view);
+	host.remove();
+});

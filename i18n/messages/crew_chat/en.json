@@ -210,5 +210,6 @@
 	"crew_chat_terminal_on_server": "on {server}",
 	"crew_chat_thread_jump_to_present": "Jump to present",
 	"crew_chat_thread_new": "NEW",
-	"crew_chat_thread_task_history": "Task history"
+	"crew_chat_thread_task_history": "Task history",
+	"crew_chat_waits_for_update": "Waits for {server} to finish updating"
 }

@@ -158,6 +158,7 @@
 	"crew_telegram_role_refused": "Your role on this crew ({role}) cannot do this. Ask the owner.",
 	"crew_telegram_role_viewer": "viewer",
 	"crew_telegram_send_to": "Send to {name}",
+	"crew_telegram_server_updating": "Updating {server}. It will be back in a moment.",
 	"crew_telegram_task_done": "{name}: done\n\n{result}",
 	"crew_telegram_task_done_read_only": "{name}: done (read-only)\n\n{result}",
 	"crew_telegram_task_error": "Error: {error}",

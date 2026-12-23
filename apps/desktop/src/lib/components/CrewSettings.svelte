@@ -32,8 +32,10 @@
 		const state =
 			c === "ok"
 				? m.settings_agents_crew_status_online()
-				: c === "unreachable"
-					? m.crew_workspace_sidebar_footer_server_unreachable()
+				: c === "updating"
+					? m.crew_workspace_sidebar_footer_server_updating()
+					: c === "unreachable"
+						? m.crew_workspace_sidebar_footer_server_unreachable()
 					: m.crew_workspace_sidebar_footer_server_connecting();
 		return h.paused ? `${state} · ${m.crew_workspace_sidebar_footer_paused()}` : state;
 	};

@@ -212,14 +212,40 @@ const MAX_SMALL_BYTES_OWNER: usize = 32 * 1024 * 1024;
 /// local user holds of it never refuses a hook call (and what hook calls hold never refuses a GitHub delivery, which GitHub
 /// does not send again). It is charged, whatever the size, for the bytes that have arrived, never for the length a sender
 /// announces: announcing costs nothing, holding it costs the upload, and a body that does not arrive at [`BODY_MIN_RATE`] is cut
-/// (see [`Slot::body`]). 32 MiB for the address and 16 MiB for any one owner of the connections: no single local user can take
-/// more than half of it (two that cooperate can still fill it, and a sender through a front end that streams its body holds the
-/// front end's share for as long as its bandwidth lasts, at 256 KiB/s or more for each connection: a front end that buffers
-/// request bodies is recommended). Every real delivery comes from one uid, the operator's front end; a reserve for it is a
-/// proposal of its own. 16 MiB is 8 of the 2 MiB a delivery may be ([`GITHUB_MAX_BODY`]); GitHub sends a few at a time. Where the
-/// owner is not known (not Linux, no `tcp_diag`) every connection is one owner's, and the whole of what it may hold is 16 MiB.
-const MAX_WEBHOOK_BYTES: usize = 32 * 1024 * 1024;
-const MAX_WEBHOOK_BYTES_OWNER: usize = 16 * 1024 * 1024;
+/// (see [`Slot::body`]). 32 MiB for the address in two halves: a **reserve** only the trusted uid draws on (see [`Trust`]) and a
+/// **shared** half for every connection, of which one uid may hold 8 MiB. So local users that cooperate can fill the shared half
+/// and no more: the trusted front end still has 16 MiB (8 of the 2 MiB a delivery may be, [`GITHUB_MAX_BODY`]). Where the owner
+/// is not known on a system that can tell (Linux without `tcp_diag`), those connections share one 8 MiB; where the system never
+/// tells, every connection is that one and may hold the whole shared half.
+const MAX_WEBHOOK_BYTES: usize = 16 * 1024 * 1024;
+const MAX_WEBHOOK_BYTES_OWNER: usize = 8 * 1024 * 1024;
+const MAX_WEBHOOK_BYTES_RESERVE: usize = 16 * 1024 * 1024;
+/// How long the trusted uid stays trusted after the last delivery it brought.
+const TRUST_SECS: u64 = 24 * 60 * 60;
+/// Where [`Trust`] is kept, in the hostd directory: it survives a restart and a live upgrade.
+const TRUST_FILE: &str = "webhook-trust.json";
+
+/// The uid the webhook reserve is kept for: the owner of the last connection whose delivery was **accepted** (`202`: signed with
+/// the webhook's secret and seen for the first time, so neither a forged nor a replayed one earns it). Sticky: another uid takes
+/// over only after this one has delivered nothing for [`TRUST_SECS`].
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Trust {
+    uid: u32,
+    unix_secs: u64,
+}
+
+impl Trust {
+    fn fresh(&self) -> bool {
+        unix_now().saturating_sub(self.unix_secs) < TRUST_SECS
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// The slowest a body may arrive: it is read until `BODY_GRACE + bytes so far / BODY_MIN_RATE` after it was started, a sender
 /// that has sent nothing is cut after the grace, one that sends faster than the rate is never cut by it (only by the pool's
 /// `READ_WAIT` for the whole body), and one that sends a burst and stops is cut when the burst's credit has run out. A 2 MiB
@@ -247,6 +273,7 @@ struct Sizes {
     small_addr: usize,
     webhook_owner: usize,
     webhook_addr: usize,
+    webhook_reserve: usize,
     body_grace: std::time::Duration,
     body_rate: usize,
 }
@@ -264,6 +291,7 @@ impl Default for Sizes {
             small_addr: MAX_SMALL_BYTES,
             webhook_owner: MAX_WEBHOOK_BYTES_OWNER,
             webhook_addr: MAX_WEBHOOK_BYTES,
+            webhook_reserve: MAX_WEBHOOK_BYTES_RESERVE,
             body_grace: BODY_GRACE,
             body_rate: BODY_MIN_RATE,
         }
@@ -276,6 +304,9 @@ impl Default for Sizes {
 /// pool a call of another is read in: it competes with itself, and with the others only for what is left of the address's total.
 struct Guard {
     sizes: Sizes,
+    trust: parking_lot::Mutex<Option<Trust>>,
+    /// `None`: trust is kept in memory only (tests).
+    trust_file: Option<std::path::PathBuf>,
     addrs: parking_lot::Mutex<std::collections::HashMap<std::net::IpAddr, Addr>>,
 }
 
@@ -293,6 +324,7 @@ impl Addr {
                 hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_addr)),
                 small_bytes: Arc::new(tokio::sync::Semaphore::new(s.small_addr)),
                 webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_addr)),
+                webhook_reserve: Arc::new(tokio::sync::Semaphore::new(s.webhook_reserve)),
             }),
             pools: std::collections::HashMap::new(),
         }
@@ -306,6 +338,7 @@ struct Shared {
     hook_bytes: Arc<tokio::sync::Semaphore>,
     small_bytes: Arc<tokio::sync::Semaphore>,
     webhook_bytes: Arc<tokio::sync::Semaphore>,
+    webhook_reserve: Arc<tokio::sync::Semaphore>,
 }
 
 /// Owners an address may have pools for before the pools that are empty are let go (one per user that is sending; a pool
@@ -332,16 +365,53 @@ impl Guard {
         })
     }
 
-    /// The pools hostd runs with.
-    fn production() -> Arc<Self> {
-        Self::sized(Sizes::default())
+    /// The pools hostd runs with, trusting whom the hostd in `dir` trusted before.
+    fn production(dir: &Path) -> Arc<Self> {
+        let file = dir.join(TRUST_FILE);
+        let trust = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        Arc::new(Self {
+            sizes: Sizes::default(),
+            trust: parking_lot::Mutex::new(trust),
+            trust_file: Some(file),
+            addrs: parking_lot::Mutex::new(std::collections::HashMap::new()),
+        })
     }
 
+    #[cfg(test)]
     fn sized(sizes: Sizes) -> Arc<Self> {
         Arc::new(Self {
             sizes,
+            trust: parking_lot::Mutex::new(None),
+            trust_file: None,
             addrs: parking_lot::Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    /// A delivery from `owner` was accepted: see [`Trust`]. An unknown owner is never trusted.
+    fn accepted_delivery(&self, owner: Option<u32>) {
+        let Some(uid) = owner else { return };
+        let mut trust = self.trust.lock();
+        if trust.is_some_and(|t| t.uid != uid && t.fresh()) {
+            return;
+        }
+        let new = Trust {
+            uid,
+            unix_secs: unix_now(),
+        };
+        // Written when it changes, or once a minute: deliveries come in bursts.
+        let write = trust.is_none_or(|t| t.uid != uid || new.unix_secs >= t.unix_secs + 60);
+        if !write {
+            return;
+        }
+        *trust = Some(new);
+        if let Some(file) = &self.trust_file
+            && let Err(e) = paths::write_private(file, &serde_json::json!(new).to_string())
+        {
+            // The reserve works until this hostd ends; the next one earns it again.
+            eprintln!("hook server: cannot keep the webhook trust: {e}");
+        }
     }
 
     /// A place for a connection that came in on `local`, opened by `owner` (`None`: not known, as for every connection on a
@@ -349,6 +419,10 @@ impl Guard {
     /// young to be displaced.
     fn enter(&self, local: std::net::IpAddr, owner: Option<u32>) -> Option<Slot> {
         let s = &self.sizes;
+        let trusted = self
+            .trust
+            .lock()
+            .is_some_and(|t| owner == Some(t.uid) && t.fresh());
         let mut addrs = self.addrs.lock();
         let addr = addrs.entry(local).or_insert_with(|| Addr::new(s));
         if addr.pools.len() >= PRUNE_OWNERS {
@@ -357,7 +431,7 @@ impl Guard {
         let pool = addr
             .pools
             .entry(owner)
-            .or_insert_with(|| Reading::new(s, addr.shared.clone()))
+            .or_insert_with(|| Reading::new(s, owner, addr.shared.clone()))
             .clone();
         // The address is full: the owner with the most connections gives up its oldest (this one, when it is the one), so a
         // flood of one user is what is displaced and a newcomer of another is admitted.
@@ -372,7 +446,7 @@ impl Guard {
             return None;
         }
         // The pools are locked until the slot is in: a pool that is let go meanwhile would take its slot with it.
-        pool.enter()
+        pool.enter().map(|slot| Slot { trusted, ..slot })
     }
 
     /// Connections held now, in every pool.
@@ -416,7 +490,13 @@ enum Body {
 }
 
 impl Reading {
-    fn new(s: &Sizes, shared: Arc<Shared>) -> Arc<Self> {
+    fn new(s: &Sizes, owner: Option<u32>, shared: Arc<Shared>) -> Arc<Self> {
+        // Where the system never says who connected, one pool is everybody's: a cap on it protects nobody.
+        let webhook = if owner.is_none() && !cfg!(target_os = "linux") {
+            s.webhook_addr
+        } else {
+            s.webhook_owner
+        };
         Arc::new(Self {
             cap: s.cap.max(1),
             wait: s.wait,
@@ -425,7 +505,7 @@ impl Reading {
             shared,
             hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_owner)),
             small_bytes: Arc::new(tokio::sync::Semaphore::new(s.small_owner)),
-            webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_owner)),
+            webhook_bytes: Arc::new(tokio::sync::Semaphore::new(webhook)),
             body_grace: s.body_grace,
             body_rate: s.body_rate.max(1),
             slots: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
@@ -483,6 +563,7 @@ impl Reading {
             pool: self,
             id,
             displaced,
+            trusted: false,
         })
     }
 }
@@ -491,6 +572,8 @@ struct Slot {
     pool: Arc<Reading>,
     id: u64,
     displaced: Arc<tokio::sync::Notify>,
+    /// The connection is the trusted uid's: it may draw on the webhook reserve.
+    trusted: bool,
 }
 
 impl Slot {
@@ -574,7 +657,19 @@ impl Slot {
                     Body::Hook => Some((Some(&self.pool.small_bytes), &shared.small_bytes)),
                     Body::Webhook => Some((Some(&self.pool.webhook_bytes), &shared.webhook_bytes)),
                 };
-                if let Some((owner, addr)) = budgets {
+                // The trusted uid takes from its reserve first, then from the shared half like anybody.
+                let reserved = (self.trusted && matches!(kind, Body::Webhook))
+                    .then(|| {
+                        shared
+                            .webhook_reserve
+                            .clone()
+                            .try_acquire_many_owned(n)
+                            .ok()
+                    })
+                    .flatten();
+                if let Some(permit) = reserved {
+                    charged.push(permit);
+                } else if let Some((owner, addr)) = budgets {
                     let a = owner.map(|o| o.clone().try_acquire_many_owned(n));
                     let b = addr.clone().try_acquire_many_owned(n);
                     let (Ok(b), true) = (b, a.as_ref().is_none_or(Result::is_ok)) else {
@@ -604,11 +699,21 @@ impl Drop for Slot {
     }
 }
 
+#[cfg(test)]
+pub(crate) static TEST_PEER_UIDS: std::sync::LazyLock<
+    parking_lot::Mutex<std::collections::HashMap<u16, u32>>,
+> = std::sync::LazyLock::new(Default::default);
+
 /// The uid of the process that opened a connection on loopback, as the kernel says: `NETLINK_SOCK_DIAG` for the connection's
 /// own 4-tuple, in hostd's own network namespace (the client's end is a socket of this namespace, whoever made it), so what it
 /// costs does not depend on how many sockets exist. `None` where the kernel cannot say (not Linux, no `tcp_diag`) or the
 /// connection is gone already: its pool is then the one of the connections of unknown owner.
 fn peer_uid(peer: std::net::SocketAddr, local: std::net::SocketAddr) -> Option<u32> {
+    // A test cannot open a connection as another user: it says which port is whose.
+    #[cfg(test)]
+    if let Some(uid) = TEST_PEER_UIDS.lock().get(&peer.port()) {
+        return Some(*uid);
+    }
     let (std::net::SocketAddr::V4(client), std::net::SocketAddr::V4(server)) = (peer, local) else {
         return None;
     };
@@ -673,7 +778,7 @@ pub(crate) async fn start(
     hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;
     let (agents, token2, crew_hub2) = (hub.clone(), token.clone(), crew_hub.clone());
-    let reading = Guard::production();
+    let reading = Guard::production(dir);
     let handle: Accept = Arc::new(move |stream| {
         let Ok(peer) = stream.peer_addr() else {
             return;
@@ -796,6 +901,9 @@ async fn serve(
         )
         .await?;
         drop(slot);
+        if status.starts_with("202") {
+            reading.accepted_delivery(owner);
+        }
         return respond(&mut w, status, &body).await;
     }
     let caller = caller_of(&tok, token, crew_hub.as_ref());
@@ -2393,7 +2501,7 @@ mod tests {
         const MIB: usize = 1 << 20;
         assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
         let (l, addr) = listening().await;
-        let g = Guard::production();
+        let g = Guard::sized(Sizes::default());
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(async move {
             loop {
@@ -2443,6 +2551,29 @@ mod tests {
             Some(MIB),
             "a delivery was refused while another uid held the webhook's budget"
         );
+    }
+
+    // #1205: who is trusted survives the hostd (restart, live upgrade), is not taken over while its owner keeps delivering,
+    // and is after a day without one. An owner nobody can name is never trusted.
+    #[test]
+    fn the_webhook_trust_is_sticky_kept_on_disk_and_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let lo = std::net::IpAddr::from([127, 0, 0, 1]);
+        let trusted = |g: &Arc<Guard>, uid| g.enter(lo, Some(uid)).unwrap().trusted;
+        let g = Guard::production(dir.path());
+        g.accepted_delivery(None);
+        assert!(!trusted(&g, 7) && !g.enter(lo, None).unwrap().trusted);
+        g.accepted_delivery(Some(7));
+        g.accepted_delivery(Some(8));
+        assert!(trusted(&g, 7) && !trusted(&g, 8), "a second uid took over");
+        let restarted = Guard::production(dir.path());
+        assert!(trusted(&restarted, 7) && !trusted(&restarted, 8));
+        let old = serde_json::json!({"uid": 7, "unix_secs": unix_now() - TRUST_SECS - 1});
+        std::fs::write(dir.path().join(TRUST_FILE), old.to_string()).unwrap();
+        let later = Guard::production(dir.path());
+        assert!(!trusted(&later, 7), "trust did not expire");
+        later.accepted_delivery(Some(8));
+        assert!(trusted(&later, 8));
     }
 
     // M3: connections that announce large bodies and send none take permits, not memory, and past the pool's allowance are
@@ -2782,7 +2913,7 @@ mod tests {
     // the hook calls' 64 MiB, not all of it.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_production_pools_give_one_owner_half_of_the_hook_budget() {
-        let g = Guard::production();
+        let g = Guard::sized(Sizes::default());
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut held = Vec::new();
         for _ in 0..32 {

@@ -1444,3 +1444,71 @@ async fn the_webhook_and_the_poll_start_one_task_per_run_id_between_them() {
     settle().await;
     assert_eq!(rig.tasks(&id).await.len(), 2, "run 30433642 was told twice");
 }
+
+/// A connection from a port this test says belongs to `uid` (the hook server asks the kernel; a test cannot be another user).
+async fn connect_as(uid: u32, port: u16) -> tokio::net::TcpStream {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    crate::agents::hook_server::TEST_PEER_UIDS
+        .lock()
+        .insert(socket.local_addr().unwrap().port(), uid);
+    socket
+        .connect(([127, 0, 0, 1], port).into())
+        .await
+        .unwrap()
+}
+
+/// The status of a delivery sent by `uid`: signed when `signed`.
+async fn post_as(rig: &Rig, uid: u32, delivery: &str, signed: bool) -> u16 {
+    let body = serde_json::to_vec(&payload("issue_comment")).unwrap();
+    let signature = if signed {
+        format!("X-Hub-Signature-256: {}\r\n", sign(WEBHOOK_SECRET, &body))
+    } else {
+        String::new()
+    };
+    let head = format!(
+        "POST /github/webhook HTTP/1.1\r\nX-GitHub-Event: issue_comment\r\nX-GitHub-Delivery: {delivery}\r\n\
+         {signature}Content-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let mut s = connect_as(uid, rig.port).await;
+    s.write_all(head.as_bytes()).await.unwrap();
+    let _ = s.write_all(&body).await;
+    let mut resp = String::new();
+    let _ = s.read_to_string(&mut resp).await;
+    resp.split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or_else(|| panic!("no status in {resp:?}"))
+}
+
+// #1205: two local users that cooperate cannot refuse the front end's delivery (GitHub does not send it again). The reserve
+// is earned by an accepted delivery: a replay of it from another user earns nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_users_holding_all_they_may_do_not_refuse_the_front_ends_delivery() {
+    const FRONT: u32 = 4000;
+    let (rig, _) = rig(Some(URL), &["acme/web"], json!({})).await;
+    assert_eq!(post_as(&rig, FRONT, "front-1", true).await, 202);
+    assert_eq!(post_as(&rig, 4003, "front-1", true).await, 200, "replay");
+    let trust = std::fs::read_to_string(rig.dir.join("webhook-trust.json")).unwrap();
+    assert!(trust.contains("\"uid\":4000"), "{trust}");
+
+    // Each of two users sends nearly 2 MiB on six connections and stops.
+    let mut held = Vec::new();
+    for uid in [4001, 4002] {
+        for _ in 0..6 {
+            let mut s = connect_as(uid, rig.port).await;
+            let head = "POST /github/webhook HTTP/1.1\r\nContent-Length: 2097152\r\n\r\n";
+            s.write_all(head.as_bytes()).await.unwrap();
+            let _ = s.write_all(&vec![b'x'; 2097151]).await;
+            held.push(s);
+        }
+    }
+    // The shared half is full: a user nobody trusts is refused.
+    until("the shared budget to fill", async || {
+        (post_as(&rig, 4003, "probe", false).await == 503).then_some(())
+    })
+    .await;
+    assert_eq!(post_as(&rig, FRONT, "front-2", true).await, 202);
+    drop(held);
+}

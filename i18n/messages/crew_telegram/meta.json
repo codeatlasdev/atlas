@@ -88,6 +88,7 @@
 	"crew_telegram_role_refused": "Telegram reply when a member's chat taps or sends something their role does not allow; {role} is viewer or operator",
 	"crew_telegram_role_viewer": "The word for the viewer role inside crew_telegram_member_joined, lower case.",
 	"crew_telegram_send_to": "Button under the question that asks which crewmate takes a message; {name} is the crewmate.",
+	"crew_telegram_server_updating": "Shown while a crew server is being updated",
 	"crew_telegram_task_done": "Telegram message to the crew owner when a crewmate's task ends well: the crewmate's name, then what the engine answered ({result}, the engine's own text, never translated).",
 	"crew_telegram_task_done_read_only": "Telegram message when a read-only task finished; {name} is the crewmate, {result} what its agent wrote, untranslated.",
 	"crew_telegram_task_error": "Telegram reply when hostd could not save the task; {error} is the technical cause, untranslated.",

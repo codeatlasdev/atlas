@@ -187,7 +187,11 @@ export interface ServerEntry {
 	retrying?: boolean;
 }
 
-export type ServerConn = "loading" | "connecting" | "ok" | "unreachable";
+/** `updating`: hostd said it is about to be updated (`hostd_upgrading`, `info.upgrading`) and the window is not over. */
+export type ServerConn = "loading" | "connecting" | "updating" | "ok" | "unreachable";
+
+/** How often a server that is being updated is read, to leave "Updating" as soon as it is back. */
+const UPDATE_POLL_MS = 2000;
 
 /** How long the streamed text of a settled task waits for the task itself before it is let go (the task is read a round trip after the event). */
 const TEXT_GRACE_MS = 10_000;
@@ -345,6 +349,7 @@ class CrewStore {
 	cancelRetries() {
 		this.refreshTimers.forEach((t) => clearTimeout(t));
 		this.refreshTimers.clear();
+		for (const key of this.#updates.keys()) this.#endUpdate(key);
 		for (const [key, seq] of this.#readSeq) this.#readSeq.set(key, seq + 1);
 	}
 
@@ -656,6 +661,8 @@ class CrewStore {
 	): Promise<CrewmateTask | undefined> {
 		if (!to) return;
 		const { hostKey, crewmateId } = to;
+		// Held here while its server is being updated: the daemon going down takes nothing new.
+		await this.whenUpdated(hostKey);
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		const route = { ...hostArgs(hostKey), id: crewmateId };
 		const attachments = await toSent(
@@ -1522,20 +1529,31 @@ class CrewStore {
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
-			this.#failures.set(key, attempt + 1);
-			const delay = retryDelayMs(attempt);
+			const updating = this.#updates.has(key);
+			// An announced restart is not a failure to back off from.
+			this.#failures.set(key, updating ? 0 : attempt + 1);
+			const delay = updating ? UPDATE_POLL_MS : retryDelayMs(attempt);
 			this.servers[idx] = {
 				...this.servers[idx],
 				// Read off the error, not `instanceof HostError`: importing `#lib/hostMessages.ts` here would put every
 				// hostd message into the startup bundle (they load lazily, `hostMessagesLoad`).
-				conn:
-					(e as { code?: unknown } | null)?.code === "hostd.remote_connecting" ? "connecting" : "unreachable",
+				conn: updating
+					? "updating"
+					: (e as { code?: unknown } | null)?.code === "hostd.remote_connecting"
+						? "connecting"
+						: "unreachable",
 				retryAt: Date.now() + delay,
 			};
 			this.scheduleRefresh(key, delay);
 			return;
 		}
-		if (this.#readSeq.get(key) !== seq) return;
+		// The daemon that announced still answers while it goes down: it is over when `info` no longer says it.
+		if (this.#updates.has(key)) {
+			const info = await hostCall<{ upgrading?: unknown }>("info", hostArgs(key)).catch(() => undefined);
+			if (this.#readSeq.get(key) !== seq) return;
+			if (!info || info.upgrading) this.scheduleRefresh(key, UPDATE_POLL_MS);
+			else this.#endUpdate(key);
+		}
 		this.#failures.delete(key);
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
@@ -1549,7 +1567,7 @@ class CrewStore {
 			crewmates,
 			paused,
 			ok: true,
-			conn: "ok",
+			conn: this.#updates.has(key) ? "updating" : "ok",
 			error: undefined,
 			retryAt: undefined,
 		};
@@ -1557,6 +1575,38 @@ class CrewStore {
 		if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);
 		void this.loadGroups(key);
 		if (this.servers[idx].auditChainCap) void this.checkAuditChain(key);
+	}
+
+	/** The servers that announced an update: the end of their window, and who waits for them to be back. */
+	#updates = new Map<string, { timer: TimerHandle; waiting: (() => void)[] }>();
+
+	/** `key` said it is being updated and has `waitS` seconds left to come back before it is out of reach. */
+	#markUpdating(key: string, waitS: number): void {
+		if (!key || !(waitS > 0) || this.#updates.has(key) || !this.servers.some((h) => h.key === key)) return;
+		const timer = setTimeout(() => {
+			this.#endUpdate(key);
+			// It did not come back: what every other server that does not answer says.
+			if (this.servers.find((h) => h.key === key)?.ok === false)
+				this.#patchServer(key, { conn: "unreachable" });
+			void this.refreshHost(key);
+		}, waitS * 1000);
+		this.#updates.set(key, { timer, waiting: [] });
+		this.#patchServer(key, { conn: "updating" });
+		this.scheduleRefresh(key, UPDATE_POLL_MS);
+	}
+
+	#endUpdate(key: string): void {
+		const u = this.#updates.get(key);
+		if (!u) return;
+		clearTimeout(u.timer);
+		this.#updates.delete(key);
+		for (const go of u.waiting) go();
+	}
+
+	/** Resolves when `key` is not being updated: back, or past its window (then what is sent to it fails as usual). */
+	whenUpdated(key: string): Promise<void> {
+		const u = this.#updates.get(key);
+		return u ? new Promise((go) => u.waiting.push(go)) : Promise.resolve();
 	}
 
 	/** The newest read of each server (`refreshHost`), and how many failed in a row, for the retry delay. */
@@ -1580,8 +1630,10 @@ class CrewStore {
 		let firstMateCap: boolean;
 		let version: string | undefined;
 		try {
-			const info = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			const info = await hostCall<{ caps?: unknown; upgrading?: { wait_s?: number } }>("info", hostArgs(key));
 			const { caps } = info;
+			// Opened in the middle of an update: the push went by before this desktop connected.
+			this.#markUpdating(key, info.upgrading?.wait_s ?? 0);
 			version = serverVersionOf(info) ?? undefined;
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
@@ -1708,7 +1760,13 @@ class CrewStore {
 		decision?: string;
 		answered_by?: unknown;
 		people?: unknown;
+		host?: string;
+		wait_s?: number;
 	}) {
+		if (payload.ev === "hostd_upgrading") {
+			this.#markUpdating(payload.host ?? "", payload.wait_s ?? 0);
+			return;
+		}
 		// A call another person answered first: its card stays, resolved, with their name (`answered_by`, #1315).
 		// The reading of it loads with the thread, not at startup.
 		if (payload.ev === "agent_approval_done" && payload.answered_by) {

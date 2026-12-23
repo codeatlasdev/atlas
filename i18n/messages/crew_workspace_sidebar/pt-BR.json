@@ -15,6 +15,7 @@
 	"crew_workspace_sidebar_footer_server_connecting": "Conectando…",
 	"crew_workspace_sidebar_footer_server_online": "Online",
 	"crew_workspace_sidebar_footer_server_unreachable": "Sem conexão",
+	"crew_workspace_sidebar_footer_server_updating": "Atualizando",
 	"crew_workspace_sidebar_footer_servers": "Crew servers",
 	"crew_workspace_sidebar_footer_servers_count": "{count} crew servers",
 	"crew_workspace_sidebar_footer_whats_new": "Novidades do Crew",
@@ -28,5 +29,7 @@
 	"crew_workspace_sidebar_invite_sub": "Revisa PRs, conserta o CI, trabalha enquanto você está fora",
 	"crew_workspace_sidebar_new_group": "Novo grupo",
 	"crew_workspace_sidebar_new_group_ellipsis": "Novo grupo…",
-	"crew_workspace_sidebar_retrying_in": "Nova tentativa em {seconds}s"
+	"crew_workspace_sidebar_retrying_in": "Nova tentativa em {seconds}s",
+	"crew_workspace_sidebar_updating": "Atualizando {server}",
+	"crew_workspace_sidebar_updating_back": "Volta em instantes."
 }

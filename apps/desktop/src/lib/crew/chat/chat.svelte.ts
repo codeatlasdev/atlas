@@ -121,7 +121,7 @@ export class ChatState {
 	private outgoing = $state<(PendingSend & { key: string })[]>([]);
 	private outbox = new Map<string, Outbox>();
 	/** Sends go to hostd one after the other, in the order they were typed. */
-	private line: Promise<void> = Promise.resolve();
+	private lines = new Map<string, Promise<void>>();
 
 	// approvals answered in this view (req id -> answer); reset when the selected crewmate changes
 	answeredReqs = $state<Record<string, AnsweredApproval>>({});
@@ -382,8 +382,10 @@ export class ChatState {
 	}
 
 	private deliver(id: string): Promise<void> {
-		const run = this.line.then(() => this.post(id));
-		this.line = run;
+		// One line per server: a message held for one that is being updated holds up no other.
+		const key = this.outbox.get(id)?.to.hostKey ?? "";
+		const run = (this.lines.get(key) ?? Promise.resolve()).then(() => this.post(id));
+		this.lines.set(key, run);
 		return run;
 	}
 

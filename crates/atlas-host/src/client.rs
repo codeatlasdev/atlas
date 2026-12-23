@@ -353,6 +353,7 @@ const LONG: &[&str] = &[
     "worktree_create",
     "worktree_remove",
     "upgrade",
+    "upgrade_announce",
     // Run `atlas update --check` (up to 45 s on a slow network); `atlas_update` checks first, then starts it.
     "atlas_update_check",
     "atlas_update",

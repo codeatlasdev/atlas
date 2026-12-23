@@ -8,7 +8,8 @@
 	 */
 	import { untrack } from "svelte";
 	import { Terminal, TriangleAlert, X } from "@lucide/svelte";
-	import { ContextMenu } from "@codeatlasdev/ui";
+	import { ContextMenu, Spinner } from "@codeatlasdev/ui";
+	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import type { Crewmate, CrewmateStatus } from "#lib/crew.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import ModeBadge from "./ModeBadge.svelte";
@@ -66,6 +67,7 @@
 	}: Props = $props();
 
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
+	const updating = $derived(updatingServer(hostKey));
 	/** Who else has this chat open (#1316): only on a server with several people. */
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const here = $derived(isShared(people) ? (roomPresence.rooms[crewmate.id] ?? []) : []);
@@ -165,7 +167,12 @@
 	</div>
 </ContextMenu>
 
-{#if !hostOnline}
+{#if updating}
+	<div class="offline-banner updating" role="status">
+		<Spinner size="sm" />
+		{m.crew_workspace_sidebar_updating({ server: updating })}
+	</div>
+{:else if !hostOnline}
 	<div class="offline-banner" role="alert">
 		<TriangleAlert size={14} aria-hidden="true" />
 		{serverName
@@ -279,6 +286,10 @@
 	.head-btn.danger:hover:not(:disabled) {
 		color: var(--ca-semantic-error);
 		border-color: color-mix(in oklab, var(--ca-semantic-error) 40%, transparent);
+	}
+	.offline-banner.updating {
+		color: var(--ca-text-secondary);
+		background: var(--ca-surface-raised, transparent);
 	}
 	.offline-banner {
 		flex: none;

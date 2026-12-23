@@ -48,6 +48,7 @@ import 'package:atlas_mobile/features/crew/chat/task_thread.dart';
 import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_updating.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
@@ -277,6 +278,10 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     setState(() => _sending = true);
     String? failure;
     try {
+      // Held while the server is being updated: the daemon going down takes nothing new.
+      await ref
+          .read(crewUpdatingProvider(widget.device).notifier)
+          .whenBack();
       final mux = await requireMuxOf(ref, widget.device);
       final attachments = await toSent(
         images,
@@ -805,12 +810,27 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
               child: Column(
                 children: [
                   ProtocolBanner(devices: [widget.device]),
-                  OfflineStrip(
-                    device: widget.device,
-                    suffix: context
-                        .l10n
-                        .mobile_crew_chat_crewmate_chat_screen_history_shown,
-                  ),
+                  if (ref.watch(crewUpdatingProvider(widget.device)))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Space.lg,
+                        vertical: Space.sm,
+                      ),
+                      child: Text(
+                        context.l10n.mobile_crew_status_updating(
+                          widget.device.name,
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall!
+                            .copyWith(color: c.muted),
+                      ),
+                    )
+                  else
+                    OfflineStrip(
+                      device: widget.device,
+                      suffix: context
+                          .l10n
+                          .mobile_crew_chat_crewmate_chat_screen_history_shown,
+                    ),
                 ],
               ),
             ),

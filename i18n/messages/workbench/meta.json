@@ -8,6 +8,7 @@
 	"workbench_agent_where_unlisted": "Agent location line: the agent works in a git checkout that Atlas does not list; {folder} is its path",
 	"workbench_agent_where_unsure": "Agents list and Dashboard: the agent reports nothing, so the place shown is only where its tab was opened",
 	"workbench_ask_confirm": "Fallback label of a dialog's confirm button when the caller did not name its action",
+	"workbench_ask_discard_title": "Title of the question asked before closing a dialog that would lose typed input.",
 	"workbench_dock_resize_bottom": "Accessible name of the bottom dock's resize handle",
 	"workbench_dock_resize_side": "Accessible name of a side dock's resize handle",
 	"workbench_explorer_delete_folder": "Description of the confirmation to delete a folder",

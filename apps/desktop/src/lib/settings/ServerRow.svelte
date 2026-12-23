@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Spinner, StatusChip, Switch } from "@codeatlasdev/ui";
+	import { Button, Spinner, StatusChip, Switch, toast } from "@codeatlasdev/ui";
 	import { Copy } from "@lucide/svelte";
 	import type { LspLanguagePref } from "#lib/prefs.ts";
 	import type { CatalogEntry, ServerStatus } from "#lib/lsp/types.ts";
@@ -15,6 +15,7 @@
 		type ServerView,
 	} from "./languages.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { prefs } from "#lib/stores/prefs.svelte.ts";
 
 	let {
 		entry,
@@ -43,6 +44,25 @@
 		oncopy: (text: string) => void;
 		onsave: (next: Record<string, LspLanguagePref>) => void;
 	} = $props();
+
+	function resetCustom(language: string, name: string) {
+		const previous = lsp[language];
+		onsave(
+			patchLanguage(lsp, language, {
+				command: undefined,
+				args: undefined,
+				initialization_options: undefined,
+				settings: undefined,
+			}),
+		);
+		toast.info(m.settings_editor_custom_was_reset({ name }), {
+			action: {
+				label: m.common_action_undo(),
+				// The map as it is now: what changed for other languages since stays.
+				onClick: () => previous && onsave(patchLanguage(prefs.value.lsp, language, previous)),
+			},
+		});
+	}
 
 	let view = $derived(serverView(entry, servers));
 	let badge = $derived(sourceBadge(entry, servers));
@@ -174,15 +194,7 @@
 						label={entry.languageLabels[i] ?? language}
 						pref={lsp[language]}
 						onsave={(patch) => onsave(patchLanguage(lsp, language, patch))}
-						onreset={() =>
-							onsave(
-								patchLanguage(lsp, language, {
-									command: undefined,
-									args: undefined,
-									initialization_options: undefined,
-									settings: undefined,
-								}),
-							)}
+						onreset={() => resetCustom(language, entry.languageLabels[i] ?? language)}
 					/>
 				</div>
 			{/each}

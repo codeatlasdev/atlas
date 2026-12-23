@@ -99,7 +99,6 @@
 
 	/** A folder without atlas.yaml is added as is: its stack is detected, nothing is written. */
 	async function addCandidate(f: Found) {
-		await discovery.close();
 		await addPaths([f.path]);
 	}
 

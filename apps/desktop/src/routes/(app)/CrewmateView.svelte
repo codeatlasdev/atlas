@@ -1,3 +1,10 @@
+<script module lang="ts">
+	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
+
+	/** One for the app's life: the drafts and unsent messages outlive the view (Board, a profile, settings and back). */
+	let kept: ChatState | undefined;
+</script>
+
 <script lang="ts">
 	/**
 	 * CrewmateView: the chat with the selected crewmate. Header, then either the setup conversation (a new
@@ -23,7 +30,6 @@
 	import ReadOnlyToggle from "#lib/crew/chat/ReadOnlyToggle.svelte";
 	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
 	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
-	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
 	import { isShared } from "#lib/crew/chat/authors.ts";
 	import { roomPresence } from "#lib/crew/chat/presence.svelte.ts";
 	import { loadSharedPeople, sharedPeople } from "#lib/crew/people/people.svelte.ts";
@@ -31,7 +37,8 @@
 	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	const chat = new ChatState();
+	const chat = kept ?? (kept = new ChatState());
+	chat.reopen();
 
 	let now = $state(Date.now());
 	/** Actual hostname of the local hostd, fetched on first selection of a local crewmate. */

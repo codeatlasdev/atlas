@@ -267,6 +267,7 @@ macro_rules! handlers {
             worktree::git_refs,
             worktree::worktrees_import,
             worktree::worktree_stats,
+            worktree::worktree_risk,
             git::git_diff,
             git::git_status,
             git::git_run,

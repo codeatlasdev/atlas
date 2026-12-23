@@ -12,6 +12,7 @@
 		registeredCommands,
 		resetKeymap,
 		unbindKey,
+		saveKeymap,
 	} from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -61,8 +62,17 @@
 			.catch((err) => toast.error(errText(err)));
 	}
 
-	function clear(id: string) {
-		unbindKey(id).catch((err) => toast.error(errText(err)));
+	/** A change that drops shortcuts happens at once, with an Undo that puts them all back. */
+	function undoable(change: () => Promise<unknown>) {
+		const before = { ...keymap.user };
+		const fail = (err: unknown) => toast.error(errText(err));
+		change().then(
+			() =>
+				toast.info(m.settings_general_shortcut_changed(), {
+					action: { label: m.common_action_undo(), onClick: () => void saveKeymap(before).catch(fail) },
+				}),
+			fail,
+		);
 	}
 </script>
 
@@ -75,7 +85,7 @@
 			aria-label={m.settings_general_shortcut_search_commands()}
 			bind:value={query}
 		/>
-		<Button variant="ghost" size="sm" disabled={!customized} onclick={() => resetKeymap()}>
+		<Button variant="ghost" size="sm" disabled={!customized} onclick={() => undoable(resetKeymap)}>
 			{#snippet leading()}<Undo2 size={13} />{/snippet}
 			{m.settings_general_shortcut_reset_all_to_defaults()}
 		</Button>
@@ -113,7 +123,7 @@
 							<button
 								class="x"
 								aria-label={m.settings_general_shortcut_remove_this_shortcut()}
-								onclick={() => clear(c.id)}
+								onclick={() => undoable(() => unbindKey(c.id))}
 							>
 								<X size={12} />
 							</button>

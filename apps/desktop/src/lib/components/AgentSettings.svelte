@@ -1,3 +1,10 @@
+<script module lang="ts">
+	import type { CustomAgentEntry } from "#lib/settings/customAgents.ts";
+
+	/** Shared by every mount: an Undo pressed after Settings was closed and reopened writes over the same list. */
+	let custom = $state<CustomAgentEntry[]>([]);
+</script>
+
 <script lang="ts">
 	import { Button, SegmentedControl, Select, TextArea, TextField, toast } from "@codeatlasdev/ui";
 	import { Trash2, Plus } from "@lucide/svelte";
@@ -12,12 +19,11 @@
 	import DockSettings from "./settings/DockSettings.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import TextInput from "#lib/settings/TextInput.svelte";
-	import { customAgentEntry, type CustomAgentEntry } from "#lib/settings/customAgents.ts";
+	import { customAgentEntry } from "#lib/settings/customAgents.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let permissions = $state("manual");
 	let args = $state<Record<string, string>>({});
-	let custom = $state<CustomAgentEntry[]>([]);
 	const empty = { name: "", command: "", args: "", resume: "", env: "" };
 	let form = $state({ ...empty });
 	let formError = $state("");
@@ -28,6 +34,28 @@
 			.settingsPatch({ customAgents: next.length ? next : null })
 			.catch((e) => toast.error(errText(e)));
 		await agents.refresh();
+	}
+
+	function removed(name: string, undo: () => void) {
+		toast.info(m.settings_agents_agent_removed({ name }), {
+			action: { label: m.common_action_undo(), onClick: undo },
+		});
+	}
+
+	function removeCustom(c: CustomAgentEntry) {
+		const at = custom.indexOf(c);
+		void saveCustom(custom.filter((x) => x !== c));
+		removed(c.label, () => void saveCustom(custom.toSpliced(at, 0, c)));
+	}
+
+	function removeQuick(id: string) {
+		const at = quick.list.findIndex((x) => x.id === id);
+		const [q] = quick.list.splice(at, 1);
+		void saveQuick();
+		removed(q.label, () => {
+			quick.list.splice(at, 0, q);
+			void saveQuick();
+		});
 	}
 
 	async function addCustom() {
@@ -143,7 +171,7 @@
 			<button
 				class="rm"
 				aria-label={m.settings_agents_agent_remove_label({ label: c.label })}
-				onclick={() => saveCustom(custom.filter((x) => x !== c))}
+				onclick={() => removeCustom(c)}
 			>
 				<Trash2 size={14} />
 			</button>
@@ -183,52 +211,51 @@
 	title={m.settings_agents_agent_quick_commands()}
 	description={m.settings_agents_agent_quick_description()}
 >
-	{#each quick.list as q (q.id)}
-		<div class="quick" data-setting={q === quick.list[0] ? "quick" : undefined}>
-			<TextField label={m.settings_agents_agent_quick_name()} bind:value={q.label} onchange={saveQuick} />
-			<TextField
-				label={q.kind === "prompt"
-					? m.settings_agents_agent_quick_prompt()
-					: m.settings_agents_agent_quick_command()}
-				bind:value={q.command}
-				onchange={saveQuick}
-			/>
-			<Select
-				label={m.settings_agents_agent_quick_kind()}
-				value={q.kind}
-				options={[
-					{ value: "terminal", label: m.settings_agents_agent_quick_kind_terminal() },
-					{ value: "prompt", label: m.capture_quick_page_send_to_agent() },
-				]}
-				onchange={(v) => {
-					q.kind = v as typeof q.kind;
-					saveQuick();
-				}}
-			/>
-			<Select
-				label={m.settings_agents_agent_quick_scope()}
-				value={q.scope}
-				options={[
-					{ value: "global", label: m.settings_agents_agent_quick_scope_all() },
-					...store.projects.filter((p) => !p.parent).map((p) => ({ value: p.id, label: p.name })),
-				]}
-				onchange={(v) => {
-					q.scope = v;
-					saveQuick();
-				}}
-			/>
-			<button
-				class="rm"
-				aria-label={m.settings_agents_agent_quick_remove()}
-				onclick={() => {
-					quick.list = quick.list.filter((x) => x.id !== q.id);
-					saveQuick();
-				}}
-			>
-				<Trash2 size={14} />
-			</button>
-		</div>
-	{/each}
+	<div class="quick-list">
+		{#each quick.list as q (q.id)}
+			<div class="quick" data-setting={q === quick.list[0] ? "quick" : undefined}>
+				<TextField label={m.settings_agents_agent_quick_name()} bind:value={q.label} onchange={saveQuick} />
+				<TextField
+					label={q.kind === "prompt"
+						? m.settings_agents_agent_quick_prompt()
+						: m.settings_agents_agent_quick_command()}
+					bind:value={q.command}
+					onchange={saveQuick}
+				/>
+				<Select
+					label={m.settings_agents_agent_quick_kind()}
+					value={q.kind}
+					options={[
+						{ value: "terminal", label: m.settings_agents_agent_quick_kind_terminal() },
+						{ value: "prompt", label: m.capture_quick_page_send_to_agent() },
+					]}
+					onchange={(v) => {
+						q.kind = v as typeof q.kind;
+						saveQuick();
+					}}
+				/>
+				<Select
+					label={m.settings_agents_agent_quick_scope()}
+					value={q.scope}
+					options={[
+						{ value: "global", label: m.settings_agents_agent_quick_scope_all() },
+						...store.projects.filter((p) => !p.parent).map((p) => ({ value: p.id, label: p.name })),
+					]}
+					onchange={(v) => {
+						q.scope = v;
+						saveQuick();
+					}}
+				/>
+				<button
+					class="rm"
+					aria-label={m.settings_agents_agent_quick_remove()}
+					onclick={() => removeQuick(q.id)}
+				>
+					<Trash2 size={14} />
+				</button>
+			</div>
+		{/each}
+	</div>
 	<Row
 		id={quick.list.length ? undefined : "quick"}
 		label={m.settings_agents_agent_quick_add_label()}
@@ -252,12 +279,25 @@
 	.select {
 		width: 180px;
 	}
+	.quick-list {
+		container-type: inline-size;
+	}
 	.quick {
 		display: grid;
 		grid-template-columns: 1fr 2fr 1.2fr 1.2fr 28px;
 		gap: 8px;
 		align-items: end;
 		padding: 12px 14px;
+	}
+	/* Five columns crush each other in a narrow window: two by two, the button after them. */
+	@container (max-width: 640px) {
+		.quick {
+			grid-template-columns: 1fr 1fr;
+		}
+		.quick .rm {
+			justify-self: end;
+			grid-column: 2;
+		}
 	}
 	.rm {
 		border: 0;

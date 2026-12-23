@@ -26,6 +26,10 @@
   "sidebar_command_remove_project": "Remove project from Atlas…",
   "sidebar_delete_dialog_body": "Removes the checkout and its terminals. Unmerged branches are kept unless forced.",
   "sidebar_delete_dialog_force": "Force (discard changes, delete unmerged branch)",
+  "sidebar_delete_dialog_left_out": "Worktrees with work that would be lost stay unless you force them.",
+  "sidebar_delete_dialog_locked": "locked by {owner}, stays",
+  "sidebar_delete_dialog_locked_someone": "locked by someone else, stays",
+  "sidebar_delete_dialog_secrets": ".env files Git ignores",
   "sidebar_delete_dialog_title": [
     {
       "declarations": [
@@ -41,6 +45,8 @@
       }
     }
   ],
+  "sidebar_delete_dialog_unknown": "could not be checked",
+  "sidebar_delete_dialog_unpushed": "unpushed commits",
   "sidebar_discover_dialog_add_root": "Add folder to scan…",
   "sidebar_discover_dialog_add_selected": [
     {
@@ -393,6 +399,7 @@
     }
   ],
   "sidebar_unreadable": "Can't read",
+  "sidebar_worktree_row_deleting": "Deleting…",
   "sidebar_worktree_row_main": "main",
   "sidebar_worktree_row_ports": "Its services use ports shifted by {offset}",
   "sidebar_worktree_row_pr": "PR #{number}",

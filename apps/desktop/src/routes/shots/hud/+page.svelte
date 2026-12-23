@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Recording HUD (label `shots-hud`; a 120x120 pill, widened for the trim step). Rust excludes this window from
-	// the capture, so it may stay visible while recording. Keys: Esc = discard (countdown/recording/paused),
-	// Enter = stop, P = pause/resume; in the trim step Enter saves (Esc does nothing: Discard is a button); after the
+	// the capture, so it may stay visible while recording. Keys: Esc = cancel the countdown, or stop into the
+	// trim step (recording/paused), Enter = stop, P = pause/resume; in the trim step Enter saves (Esc does nothing: Discard is a button); after the
 	// end Esc closes and Enter opens the file. Saving ignores every key except Esc while a GIF is being encoded.
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";

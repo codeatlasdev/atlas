@@ -8,6 +8,7 @@
 	"workbench_agent_where_unlisted": "Working outside the sidebar, in {folder}",
 	"workbench_agent_where_unsure": "{place} (location unknown)",
 	"workbench_ask_confirm": "OK",
+	"workbench_ask_discard_title": "Discard changes?",
 	"workbench_dock_resize_bottom": "Resize bottom dock",
 	"workbench_dock_resize_side": "Resize side dock",
 	"workbench_explorer_delete_folder": "Deletes the folder and everything in it.",

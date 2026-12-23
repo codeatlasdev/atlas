@@ -1,20 +1,21 @@
-<script lang="ts">
-	/** Confirmation for deleting one or several worktrees (driven by `sidebar.deleteIds`). */
-	import { Button, Checkbox, Dialog } from "@codeatlasdev/ui";
-	import { sidebar } from "./state.svelte.ts";
-	import { m } from "#lib/i18n/m.ts";
+<script lang="ts" module>
+	/** Mounted by the sidebar and by Settings > Workspaces (Crew mode has no sidebar): only the first shows it. */
+	let hosts = $state<symbol[]>([]);
 </script>
 
-<Dialog
-	open={sidebar.deleteIds.length > 0}
-	onOpenChange={(o) => !o && (sidebar.deleteIds = [])}
-	title={m.sidebar_delete_dialog_title({ count: sidebar.deleteIds.length })}
-	description={m.sidebar_delete_dialog_body()}
-	size="sm"
->
-	<Checkbox bind:checked={sidebar.deleteForce} label={m.sidebar_delete_dialog_force()} />
-	{#snippet actions()}
-		<Button variant="ghost" onclick={() => (sidebar.deleteIds = [])}>{m.common_action_cancel()}</Button>
-		<Button variant="destructive" onclick={() => sidebar.confirmDelete()}>{m.common_action_delete()}</Button>
-	{/snippet}
-</Dialog>
+<script lang="ts">
+	/** Confirmation for deleting worktrees (driven by `sidebar.deleteIds`); the body loads when first asked. */
+	import { onMount } from "svelte";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import { sidebar } from "./state.svelte.ts";
+
+	const me = Symbol();
+	onMount(() => {
+		hosts.push(me);
+		return () => void hosts.splice(hosts.indexOf(me), 1);
+	});
+</script>
+
+{#if hosts[0] === me}
+	<LazyOpen when={sidebar.deleteIds.length > 0} load={() => import("./DeleteDialogBody.svelte")} />
+{/if}

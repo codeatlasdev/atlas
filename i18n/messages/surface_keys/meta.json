@@ -1,0 +1,173 @@
+{
+  "surface_keys_address": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Focus the address field"
+  },
+  "surface_keys_all_occurrences": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Select all occurrences"
+  },
+  "surface_keys_blank_line": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Insert blank line"
+  },
+  "surface_keys_block_comment": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Comment or uncomment block"
+  },
+  "surface_keys_bracket": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Jump to matching bracket"
+  },
+  "surface_keys_clear": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Clear screen and scrollback"
+  },
+  "surface_keys_comment": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Comment or uncomment line"
+  },
+  "surface_keys_copy_down": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Copy line down"
+  },
+  "surface_keys_copy_up": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Copy line up"
+  },
+  "surface_keys_cursor_above": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Add cursor above"
+  },
+  "surface_keys_cursor_below": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Add cursor below"
+  },
+  "surface_keys_delete_line": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Delete line"
+  },
+  "surface_keys_delete_to_start": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Delete to start of line"
+  },
+  "surface_keys_expand": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Expand selection"
+  },
+  "surface_keys_find": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Find"
+  },
+  "surface_keys_find_next": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Find next"
+  },
+  "surface_keys_find_previous": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Find previous"
+  },
+  "surface_keys_fold": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Fold block"
+  },
+  "surface_keys_font_down": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Smaller text"
+  },
+  "surface_keys_font_reset": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Default text size"
+  },
+  "surface_keys_font_up": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Larger text"
+  },
+  "surface_keys_go_to_line": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Go to line"
+  },
+  "surface_keys_group_browser": {
+    "description": "Title of the list of keys that work in a browser tab."
+  },
+  "surface_keys_group_editor": {
+    "description": "Title of the list of keys that work in a file editor."
+  },
+  "surface_keys_group_terminal": {
+    "description": "Title of the list of keys that work in a focused terminal."
+  },
+  "surface_keys_in_selection": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Search in selection"
+  },
+  "surface_keys_indent": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Indent"
+  },
+  "surface_keys_join": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Join lines"
+  },
+  "surface_keys_line_above": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Insert line above"
+  },
+  "surface_keys_line_below": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Insert line below"
+  },
+  "surface_keys_line_end": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): End of line"
+  },
+  "surface_keys_line_start": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Start of line"
+  },
+  "surface_keys_match_case": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Match case in search"
+  },
+  "surface_keys_move_down": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Move line down"
+  },
+  "surface_keys_move_up": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Move line up"
+  },
+  "surface_keys_next_occurrence": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Select next occurrence"
+  },
+  "surface_keys_outdent": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Outdent"
+  },
+  "surface_keys_page_down": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Page down"
+  },
+  "surface_keys_page_up": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Page up"
+  },
+  "surface_keys_paste": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Paste"
+  },
+  "surface_keys_prompt_next": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Next prompt"
+  },
+  "surface_keys_prompt_previous": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Previous prompt"
+  },
+  "surface_keys_regexp": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Regular expression in search"
+  },
+  "surface_keys_reindent": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Reindent selection"
+  },
+  "surface_keys_reload": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Reload the page"
+  },
+  "surface_keys_replace": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Replace"
+  },
+  "surface_keys_scroll_bottom": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Scroll to bottom"
+  },
+  "surface_keys_scroll_top": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Scroll to top"
+  },
+  "surface_keys_select_all": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Select all"
+  },
+  "surface_keys_select_line": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Select line"
+  },
+  "surface_keys_select_output": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Select last output"
+  },
+  "surface_keys_shrink": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Shrink selection"
+  },
+  "surface_keys_split_down": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Split down"
+  },
+  "surface_keys_split_right": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Split right"
+  },
+  "surface_keys_transpose": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Swap characters"
+  },
+  "surface_keys_unfold": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Unfold block"
+  },
+  "surface_keys_whole_word": {
+    "description": "Row of the read-only key list (shortcut sheet and Settings): Whole word in search"
+  }
+}

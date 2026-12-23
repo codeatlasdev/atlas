@@ -6,8 +6,19 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Area, type Entry, type MetaEntry, PLATFORMS } from "./model.ts";
 import { type MsgValue, MessageError, inlineRefs } from "./resolve.ts";
-import { type ParaglideValue, paraglideProblem, paraglideShape, paraglideTexts } from "./shape.ts";
-import { type Ctx, type Finding, LOCALES_FILE, MESSAGES_DIR, SURFACES_FILE } from "./types.ts";
+import {
+	type ParaglideValue,
+	paraglideProblem,
+	paraglideShape,
+	paraglideTexts,
+} from "./shape.ts";
+import {
+	type Ctx,
+	type Finding,
+	LOCALES_FILE,
+	MESSAGES_DIR,
+	SURFACES_FILE,
+} from "./types.ts";
 import { canonicalJson, cmp, detectIndent, readText } from "./util.ts";
 
 export const KEY_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
@@ -55,13 +66,26 @@ export interface Source {
 	problems: Finding[];
 }
 
-const problem = (rule: string, file: string, message: string, key?: string, line?: number): Finding => ({ rule, severity: "error", file, line, key, message });
+const problem = (
+	rule: string,
+	file: string,
+	message: string,
+	key?: string,
+	line?: number,
+): Finding => ({ rule, severity: "error", file, line, key, message });
 
 const OUTPUTS = ["paraglide", "arb", "rust"] as const;
 
 /** surfaces.json (budget and the output of each surface) plus the area.json of every area folder: who consumes what. */
-export function loadSurfacesConfig(root: string): { config: SurfacesConfig; problems: Finding[] } {
-	const config: SurfacesConfig = { budget: { keys: 150, bytes: 24576 }, surfaces: {}, generatedAreas: {} };
+export function loadSurfacesConfig(root: string): {
+	config: SurfacesConfig;
+	problems: Finding[];
+} {
+	const config: SurfacesConfig = {
+		budget: { keys: 150, bytes: 24576 },
+		surfaces: {},
+		generatedAreas: {},
+	};
 	const problems: Finding[] = [];
 	const path = join(root, SURFACES_FILE);
 	if (!existsSync(path)) return { config, problems };
@@ -69,24 +93,56 @@ export function loadSurfacesConfig(root: string): { config: SurfacesConfig; prob
 	try {
 		j = JSON.parse(readText(path));
 	} catch (e) {
-		return { config, problems: [problem("config", SURFACES_FILE, `invalid JSON: ${(e as Error).message}`)] };
+		return {
+			config,
+			problems: [
+				problem(
+					"config",
+					SURFACES_FILE,
+					`invalid JSON: ${(e as Error).message}`,
+				),
+			],
+		};
 	}
 	const bad = (m: string) => problems.push(problem("config", SURFACES_FILE, m));
-	if (typeof j !== "object" || j === null || !("surfaces" in j) || typeof j.surfaces !== "object" || j.surfaces === null) {
-		bad('expected { "budget": {...}, "surfaces": { "<name>": { "paraglide" | "arb" | "rust": "<dir>" } } }');
+	if (
+		typeof j !== "object" ||
+		j === null ||
+		!("surfaces" in j) ||
+		typeof j.surfaces !== "object" ||
+		j.surfaces === null
+	) {
+		bad(
+			'expected { "budget": {...}, "surfaces": { "<name>": { "paraglide" | "arb" | "rust": "<dir>" } } }',
+		);
 		return { config, problems };
 	}
 	if ("budget" in j && typeof j.budget === "object" && j.budget !== null) {
-		const b: Record<string, unknown> = Object.fromEntries(Object.entries(j.budget));
-		if (typeof b.keys === "number" && typeof b.bytes === "number") config.budget = { keys: b.keys, bytes: b.bytes };
+		const b: Record<string, unknown> = Object.fromEntries(
+			Object.entries(j.budget),
+		);
+		if (typeof b.keys === "number" && typeof b.bytes === "number")
+			config.budget = { keys: b.keys, bytes: b.bytes };
 		else bad("budget needs numbers `keys` and `bytes`");
 	}
-	if ("generatedAreas" in j) bad(`"generatedAreas" moved into the area.json of each generated area ({ "surface": "...", "generated": "<command>" }): run bun run i18n:migrate-registry`);
+	if ("generatedAreas" in j)
+		bad(
+			`"generatedAreas" moved into the area.json of each generated area ({ "surface": "...", "generated": "<command>" }): run bun run i18n:migrate-registry`,
+		);
 	for (const [name, def] of Object.entries(j.surfaces)) {
-		const d: Record<string, unknown> = typeof def === "object" && def !== null ? Object.fromEntries(Object.entries(def)) : {};
-		if ("areas" in d) bad(`surface "${name}" lists areas: the area names moved into i18n/messages/<area>/area.json ({ "surface": "${name}" }); run bun run i18n:migrate-registry`);
+		const d: Record<string, unknown> =
+			typeof def === "object" && def !== null
+				? Object.fromEntries(Object.entries(def))
+				: {};
+		if ("areas" in d)
+			bad(
+				`surface "${name}" lists areas: the area names moved into i18n/messages/<area>/area.json ({ "surface": "${name}" }); run bun run i18n:migrate-registry`,
+			);
 		const outputs = OUTPUTS.filter((k) => typeof d[k] === "string");
-		if (outputs.length !== 1) bad(`surface "${name}" needs exactly one of paraglide, arb, rust (a directory)`);
+		if (outputs.length !== 1)
+			bad(
+				`surface "${name}" needs exactly one of paraglide, arb, rust (a directory)`,
+			);
 		const surface: SurfaceDef = { areas: [] };
 		for (const k of OUTPUTS) if (typeof d[k] === "string") surface[k] = d[k];
 		config.surfaces[name] = surface;
@@ -102,35 +158,91 @@ function loadAreaFiles(root: string, config: SurfacesConfig): Finding[] {
 	const dir = join(root, MESSAGES_DIR);
 	if (!existsSync(dir)) return out;
 	const names = Object.keys(config.surfaces).sort(cmp).join("|");
-	const fixHint = (area: string) => `write ${MESSAGES_DIR}/${area}/${AREA_FILE} as { "surface": "<${names}>" } (bun run i18n:add --new-area --surface <s> creates it)`;
-	for (const area of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
+	const fixHint = (area: string) =>
+		`write ${MESSAGES_DIR}/${area}/${AREA_FILE} as { "surface": "<${names}>" } (bun run i18n:add --new-area --surface <s> creates it)`;
+	for (const area of readdirSync(dir, { withFileTypes: true })
+		.filter((e) => e.isDirectory())
+		.map((e) => e.name)
+		.sort()) {
 		const file = `${MESSAGES_DIR}/${area}/${AREA_FILE}`;
 		const path = join(root, file);
 		if (!existsSync(path)) {
-			if (!isCommon(area)) out.push(problem("area-surface", `${MESSAGES_DIR}/${area}`, `area "${area}" declares no surface, so nothing consumes it: ${fixHint(area)}`));
+			if (!isCommon(area))
+				out.push(
+					problem(
+						"area-surface",
+						`${MESSAGES_DIR}/${area}`,
+						`area "${area}" declares no surface, so nothing consumes it: ${fixHint(area)}`,
+					),
+				);
 			continue;
 		}
 		let j: unknown;
 		try {
 			j = JSON.parse(readText(path));
 		} catch (e) {
-			out.push(problem("area-surface", file, `invalid JSON: ${(e as Error).message}`));
+			out.push(
+				problem("area-surface", file, `invalid JSON: ${(e as Error).message}`),
+			);
 			continue;
 		}
-		const o: Record<string, unknown> = typeof j === "object" && j !== null && !Array.isArray(j) ? Object.fromEntries(Object.entries(j)) : {};
-		const unknown = Object.keys(o).filter((k) => k !== "surface" && k !== "generated");
-		if (unknown.length) out.push(problem("area-surface", file, `unknown field(s): ${unknown.join(", ")}; an area.json holds "surface" and, for a generated area, "generated"`));
+		const o: Record<string, unknown> =
+			typeof j === "object" && j !== null && !Array.isArray(j)
+				? Object.fromEntries(Object.entries(j))
+				: {};
+		const unknown = Object.keys(o).filter(
+			(k) => k !== "surface" && k !== "generated",
+		);
+		if (unknown.length)
+			out.push(
+				problem(
+					"area-surface",
+					file,
+					`unknown field(s): ${unknown.join(", ")}; an area.json holds "surface" and, for a generated area, "generated"`,
+				),
+			);
 		if (isCommon(area)) {
-			out.push(problem("area-surface", file, `"${area}" is consumed by every surface already; delete this file`));
+			out.push(
+				problem(
+					"area-surface",
+					file,
+					`"${area}" is consumed by every surface already; delete this file`,
+				),
+			);
 			continue;
 		}
-		const surface = o.surface;
-		if (typeof surface !== "string") out.push(problem("area-surface", file, `area "${area}" needs a string "surface": ${fixHint(area)}`));
-		else if (!config.surfaces[surface]) out.push(problem("area-surface", file, `area "${area}" names surface "${surface}", which i18n/surfaces.json does not define (${names}): ${fixHint(area)}`));
-		else config.surfaces[surface].areas.push(area);
+		// One name, or a list for messages two surfaces show (the desktop's command names are also the native menu's).
+		const surfaces = [o.surface].flat();
+		if (!surfaces.length || !surfaces.every((s) => typeof s === "string"))
+			out.push(
+				problem(
+					"area-surface",
+					file,
+					`area "${area}" needs a string "surface" (or a list of them): ${fixHint(area)}`,
+				),
+			);
+		else
+			for (const surface of surfaces as string[])
+				if (!config.surfaces[surface])
+					out.push(
+						problem(
+							"area-surface",
+							file,
+							`area "${area}" names surface "${surface}", which i18n/surfaces.json does not define (${names}): ${fixHint(area)}`,
+						),
+					);
+				else config.surfaces[surface].areas.push(area);
 		if (o.generated !== undefined) {
-			if (typeof o.generated === "string" && o.generated.trim()) config.generatedAreas[area] = o.generated;
-			else out.push(problem("area-surface", file, '"generated" is the command that regenerates the English of this area'));
+			if (typeof o.generated === "string" && o.generated.trim())
+				config.generatedAreas[area] = o.generated;
+			else
+				out.push(
+					problem(
+						"area-surface",
+						file,
+						'"generated" is the command that regenerates the English of this area',
+					),
+				);
 		}
 	}
 	return out;
@@ -138,32 +250,52 @@ function loadAreaFiles(root: string, config: SurfacesConfig): Finding[] {
 
 /** Create (or rewrite) the area.json of an area folder. */
 export function writeAreaFile(root: string, area: string, a: AreaFile) {
-	writeFileSync(join(root, MESSAGES_DIR, area, AREA_FILE), canonicalJson({ ...a }));
+	writeFileSync(
+		join(root, MESSAGES_DIR, area, AREA_FILE),
+		canonicalJson({ ...a }),
+	);
 }
 
 /** surfaces.json in the layout it is kept in: one line per surface. */
 export function renderSurfaces(c: SurfacesConfig): string {
-	const surfaces = Object.keys(c.surfaces).sort(cmp).map((name) => {
-		const d = c.surfaces[name];
-		const output = OUTPUTS.filter((k) => d[k] !== undefined).map((k) => `${JSON.stringify(k)}: ${JSON.stringify(d[k])}`);
-		return `\t\t${JSON.stringify(name)}: { ${output.join(", ")} }`;
-	});
+	const surfaces = Object.keys(c.surfaces)
+		.sort(cmp)
+		.map((name) => {
+			const d = c.surfaces[name];
+			const output = OUTPUTS.filter((k) => d[k] !== undefined).map(
+				(k) => `${JSON.stringify(k)}: ${JSON.stringify(d[k])}`,
+			);
+			return `\t\t${JSON.stringify(name)}: { ${output.join(", ")} }`;
+		});
 	return `{\n\t"budget": { "keys": ${c.budget.keys}, "bytes": ${c.budget.bytes} },\n\t"surfaces": {\n${surfaces.join(",\n")}\n\t}\n}\n`;
 }
 
 /** The areas a surface consumes: the common ones, then its own, without duplicates. */
-export const consumedAreas = (config: SurfacesConfig, surface: string): string[] => [...new Set([...COMMON_AREAS, ...(config.surfaces[surface]?.areas ?? [])])];
+export const consumedAreas = (
+	config: SurfacesConfig,
+	surface: string,
+): string[] => [
+	...new Set([...COMMON_AREAS, ...(config.surfaces[surface]?.areas ?? [])]),
+];
 
 /** Surfaces that consume `area`. */
-export const consumers = (config: SurfacesConfig, area: string): string[] => Object.keys(config.surfaces).filter((s) => consumedAreas(config, s).includes(area));
+export const consumers = (config: SurfacesConfig, area: string): string[] =>
+	Object.keys(config.surfaces).filter((s) =>
+		consumedAreas(config, s).includes(area),
+	);
 
 /** Why a JSON file is not in canonical form (sorted keys, one per line, LF, trailing newline), or undefined. */
-export function formatProblem(text: string, obj: Record<string, unknown>): string | undefined {
+export function formatProblem(
+	text: string,
+	obj: Record<string, unknown>,
+): string | undefined {
 	if (text.includes("\r")) return "uses CRLF line endings";
 	if (!text.endsWith("\n")) return "has no trailing newline";
 	const keys = Object.keys(obj);
-	if (keys.some((k, i) => i > 0 && cmp(keys[i - 1], k) > 0)) return "keys are not sorted";
-	if (text !== canonicalJson(obj, detectIndent(text))) return "is not one key per line with consistent indentation";
+	if (keys.some((k, i) => i > 0 && cmp(keys[i - 1], k) > 0))
+		return "keys are not sorted";
+	if (text !== canonicalJson(obj, detectIndent(text)))
+		return "is not one key per line with consistent indentation";
 	return undefined;
 }
 
@@ -185,18 +317,26 @@ interface RawFile {
 	lines: Map<string, number>;
 }
 
-function readObject(root: string, file: string, problems: Finding[]): RawFile | undefined {
+function readObject(
+	root: string,
+	file: string,
+	problems: Finding[],
+): RawFile | undefined {
 	const path = join(root, file);
 	if (!existsSync(path)) return undefined;
 	const text = readText(path);
 	try {
 		const obj = JSON.parse(text);
-		if (typeof obj !== "object" || obj === null || Array.isArray(obj)) throw new Error("expected a JSON object");
+		if (typeof obj !== "object" || obj === null || Array.isArray(obj))
+			throw new Error("expected a JSON object");
 		const why = formatProblem(text, obj);
-		if (why) problems.push(problem("format", file, `${why}; run bun run i18n:fix`));
+		if (why)
+			problems.push(problem("format", file, `${why}; run bun run i18n:fix`));
 		return { file, text, obj, lines: keyLines(text, detectIndent(text)) };
 	} catch (e) {
-		problems.push(problem("catalog", file, `invalid JSON: ${(e as Error).message}`));
+		problems.push(
+			problem("catalog", file, `invalid JSON: ${(e as Error).message}`),
+		);
 		return undefined;
 	}
 }
@@ -204,11 +344,22 @@ function readObject(root: string, file: string, problems: Finding[]): RawFile | 
 /** The description and flags of one meta.json entry, or why it is malformed. */
 function metaEntry(v: unknown): MetaEntry | string {
 	if (typeof v === "string") return { description: v };
-	if (typeof v !== "object" || v === null || Array.isArray(v)) return "a meta entry is a description string or an object";
+	if (typeof v !== "object" || v === null || Array.isArray(v))
+		return "a meta entry is a description string or an object";
 	const o: Record<string, unknown> = Object.fromEntries(Object.entries(v));
-	const unknown = Object.keys(o).filter((k) => !["description", "platform", "distinct", "maxLength", "sentence"].includes(k));
+	const unknown = Object.keys(o).filter(
+		(k) =>
+			![
+				"description",
+				"platform",
+				"distinct",
+				"maxLength",
+				"sentence",
+			].includes(k),
+	);
 	if (unknown.length) return `unknown meta field(s): ${unknown.join(", ")}`;
-	if (typeof o.description !== "string") return "an object meta entry needs a string `description`";
+	if (typeof o.description !== "string")
+		return "an object meta entry needs a string `description`";
 	const out: MetaEntry = { description: o.description };
 	if (o.platform !== undefined) {
 		const p = PLATFORMS.find((x) => x === o.platform);
@@ -216,25 +367,41 @@ function metaEntry(v: unknown): MetaEntry | string {
 		out.platform = p;
 	}
 	if (o.distinct !== undefined) {
-		if (typeof o.distinct !== "string" || o.distinct.trim() === "") return "`distinct` needs a reason";
+		if (typeof o.distinct !== "string" || o.distinct.trim() === "")
+			return "`distinct` needs a reason";
 		out.distinct = o.distinct;
 	}
 	if (o.sentence !== undefined) {
-		if (typeof o.sentence !== "string" || o.sentence.trim() === "") return "`sentence` needs a reason";
+		if (typeof o.sentence !== "string" || o.sentence.trim() === "")
+			return "`sentence` needs a reason";
 		out.sentence = o.sentence;
 	}
 	if (o.maxLength !== undefined) {
-		if (typeof o.maxLength !== "number" || !Number.isInteger(o.maxLength) || o.maxLength < 1) return "`maxLength` must be a positive integer";
+		if (
+			typeof o.maxLength !== "number" ||
+			!Number.isInteger(o.maxLength) ||
+			o.maxLength < 1
+		)
+			return "`maxLength` must be a positive integer";
 		out.maxLength = o.maxLength;
 	}
 	return out;
 }
 
 /** The `i18n-distinct: reason` marker of a description. */
-const distinctOf = (m: MetaEntry) => m.distinct ?? /i18n-distinct:\s*(\S[^\n]*)/.exec(m.description)?.[1]?.trim();
+const distinctOf = (m: MetaEntry) =>
+	m.distinct ?? /i18n-distinct:\s*(\S[^\n]*)/.exec(m.description)?.[1]?.trim();
 
 /** An Entry for one value: references inlined through `lookup`, shape and texts taken from the resolved message. */
-export function makeEntry(o: { key: string; area: string; file: string; line?: number; value: MsgValue; lookup: (key: string) => MsgValue | undefined; meta?: MetaEntry }): Entry {
+export function makeEntry(o: {
+	key: string;
+	area: string;
+	file: string;
+	line?: number;
+	value: MsgValue;
+	lookup: (key: string) => MsgValue | undefined;
+	meta?: MetaEntry;
+}): Entry {
 	let resolved: MsgValue = o.value;
 	let whole: MsgValue = o.value;
 	let refError: string | undefined;
@@ -269,20 +436,48 @@ export function loadSource(ctx: Ctx): Source {
 	const { root } = ctx;
 	const { config, problems } = loadSurfacesConfig(root);
 	const base = ctx.locales.default;
-	const locales = [base, ...Object.keys(ctx.locales.locales).filter((l) => l !== base)];
+	const locales = [
+		base,
+		...Object.keys(ctx.locales.locales).filter((l) => l !== base),
+	];
 	const dir = join(root, MESSAGES_DIR);
-	const names = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
+	const names = existsSync(dir)
+		? readdirSync(dir, { withFileTypes: true })
+				.filter((e) => e.isDirectory())
+				.map((e) => e.name)
+				.sort()
+		: [];
 	const areas = new Map<string, Area>();
 	const raw = new Map<string, Map<string, RawFile>>();
 
 	for (const name of names) {
 		const adir = `${MESSAGES_DIR}/${name}`;
 		const aproblems: Finding[] = [];
-		if (!AREA_PATTERN.test(name)) aproblems.push(problem("config", adir, "an area directory is snake_case (lowercase words joined by underscores)"));
+		if (!AREA_PATTERN.test(name))
+			aproblems.push(
+				problem(
+					"config",
+					adir,
+					"an area directory is snake_case (lowercase words joined by underscores)",
+				),
+			);
 		for (const f of readdirSync(join(dir, name))) {
 			const m = /^(.+)\.json$/.exec(f);
-			if (!m || m[1] === "meta" || m[1] === "lock" || m[1] === "area" || locales.includes(m[1])) continue;
-			aproblems.push(problem("config", `${adir}/${f}`, `not a locale of ${LOCALES_FILE}; an area holds <locale>.json, meta.json, area.json and lock.json (add a language with bun run i18n:add-locale <tag>)`));
+			if (
+				!m ||
+				m[1] === "meta" ||
+				m[1] === "lock" ||
+				m[1] === "area" ||
+				locales.includes(m[1])
+			)
+				continue;
+			aproblems.push(
+				problem(
+					"config",
+					`${adir}/${f}`,
+					`not a locale of ${LOCALES_FILE}; an area holds <locale>.json, meta.json, area.json and lock.json (add a language with bun run i18n:add-locale <tag>)`,
+				),
+			);
 		}
 		const files = new Map<string, RawFile>();
 		for (const l of locales) {
@@ -294,25 +489,45 @@ export function loadSource(ctx: Ctx): Source {
 		const mraw = readObject(root, `${adir}/meta.json`, aproblems);
 		for (const [k, v] of Object.entries(mraw?.obj ?? {})) {
 			const e = metaEntry(v);
-			if (typeof e === "string") aproblems.push(problem("description", `${adir}/meta.json`, e, k, mraw?.lines.get(k)));
+			if (typeof e === "string")
+				aproblems.push(
+					problem("description", `${adir}/meta.json`, e, k, mraw?.lines.get(k)),
+				);
 			else meta.set(k, e);
 		}
-		areas.set(name, { name, dir: adir, base, locales, entries: new Map(locales.map((l) => [l, new Map()])), meta, problems: aproblems, generated: config.generatedAreas[name] });
+		areas.set(name, {
+			name,
+			dir: adir,
+			base,
+			locales,
+			entries: new Map(locales.map((l) => [l, new Map()])),
+			meta,
+			problems: aproblems,
+			generated: config.generatedAreas[name],
+		});
 	}
 
 	// Every value of every area per locale, so a reference can be inlined from any area.
-	const values = new Map<string, Map<string, ParaglideValue>>(locales.map((l) => [l, new Map()]));
+	const values = new Map<string, Map<string, ParaglideValue>>(
+		locales.map((l) => [l, new Map()]),
+	);
 	for (const [name, files] of raw) {
 		const area = areas.get(name);
 		for (const [l, f] of files) {
 			for (const [key, v] of Object.entries(f.obj)) {
 				const bad = paraglideProblem(v);
-				if (bad) area?.problems.push(problem("catalog", f.file, bad, key, f.lines.get(key)));
+				if (bad)
+					area?.problems.push(
+						problem("catalog", f.file, bad, key, f.lines.get(key)),
+					);
 				else values.get(l)?.set(key, v as ParaglideValue);
 			}
 		}
 	}
-	const lookup = (l: string) => (key: string): MsgValue | undefined => values.get(l)?.get(key) ?? values.get(base)?.get(key);
+	const lookup =
+		(l: string) =>
+		(key: string): MsgValue | undefined =>
+			values.get(l)?.get(key) ?? values.get(base)?.get(key);
 
 	for (const [name, files] of raw) {
 		const area = areas.get(name);
@@ -322,12 +537,28 @@ export function loadSource(ctx: Ctx): Source {
 			for (const key of Object.keys(f.obj)) {
 				const value = values.get(l)?.get(key);
 				if (value === undefined) continue;
-				const entry = makeEntry({ key, area: name, file: f.file, line: f.lines.get(key), value, lookup: lookup(l), meta: l === base ? area.meta.get(key) : undefined });
+				const entry = makeEntry({
+					key,
+					area: name,
+					file: f.file,
+					line: f.lines.get(key),
+					value,
+					lookup: lookup(l),
+					meta: l === base ? area.meta.get(key) : undefined,
+				});
 				map?.set(key, entry);
 			}
 		}
 		for (const k of area.meta.keys()) {
-			if (!area.entries.get(base)?.has(k)) area.problems.push(problem("description", `${area.dir}/meta.json`, "describes a key that is not in the English catalog of this area", k));
+			if (!area.entries.get(base)?.has(k))
+				area.problems.push(
+					problem(
+						"description",
+						`${area.dir}/meta.json`,
+						"describes a key that is not in the English catalog of this area",
+						k,
+					),
+				);
 		}
 	}
 	return { root, lookup, config, areas, problems };
@@ -341,6 +572,11 @@ export function areasFor(source: Source, surface?: string): Area[] {
 }
 
 /** Longest area name that prefixes `key` (`common_os_trash` is in `common_os`, not `common`). */
-export function areaOfKey(key: string, areaNames: string[]): string | undefined {
-	return [...areaNames].sort((a, b) => b.length - a.length).find((a) => key.startsWith(`${a}_`));
+export function areaOfKey(
+	key: string,
+	areaNames: string[],
+): string | undefined {
+	return [...areaNames]
+		.sort((a, b) => b.length - a.length)
+		.find((a) => key.startsWith(`${a}_`));
 }

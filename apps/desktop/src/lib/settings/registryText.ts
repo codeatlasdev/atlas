@@ -6,6 +6,7 @@
  * `keywords` stay plain strings on purpose: they hold words in every language people may type.
  */
 import { kbd } from "#lib/keys.ts";
+import { shortcutFor } from "#lib/keymap.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { CATEGORIES as SOUND_CATEGORIES } from "#lib/sound/categories.ts";
 import { SPECS } from "#lib/sound/policy.ts";
@@ -866,7 +867,10 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"agent-custom": {
 		label: m.settings_agents_agent_add_agent,
-		description: () => m.settings_registry_agents_agent_custom_description({ key: kbd("cmd-shift-a") }),
+		description: () =>
+			m.settings_registry_agents_agent_custom_description({
+				key: shortcutFor("atlas::NewAgentSession") ?? m.shell_commands_new_agent_session(),
+			}),
 		keywords: "custom opencode gemini amp aider cli preset add agente personalizado adicionar executar",
 	},
 	quick: {

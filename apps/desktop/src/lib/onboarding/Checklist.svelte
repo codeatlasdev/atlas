@@ -7,11 +7,15 @@
 	import { corner } from "#lib/shell/corner.svelte.ts";
 	import { reducedMotion } from "#lib/shell/cornerMotion.ts";
 	import { onboarding } from "./state.svelte.ts";
-	import { CHECKLIST, nextItem, progress } from "./checklist.ts";
+	import { blocked, checklistItems, nextItem, progress } from "./checklist.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let p = $derived(progress(onboarding.state));
-	let next = $derived(nextItem(onboarding.state));
+	let items = $derived(checklistItems(store.projects));
+	let at = $derived({ projects: store.projects, current: store.current, worktree: !!ws.selected });
+	let p = $derived(progress(onboarding.state, items));
+	let next = $derived(nextItem(onboarding.state, items));
 	let visible = $derived(
 		onboarding.loaded &&
 			!onboarding.firstRun &&
@@ -52,6 +56,7 @@
 				<button
 					class="x"
 					aria-label={m.onboarding_checklist_dismiss_checklist()}
+					title={m.onboarding_checklist_dismiss_checklist()}
 					onclick={() => void onboarding.dismissChecklist()}
 				>
 					<X size={12} />
@@ -59,21 +64,27 @@
 			</header>
 			{#if open}
 				<ul transition:slide={{ duration: reducedMotion() ? 0 : 200 }}>
-					{#each CHECKLIST as c (c.id)}
+					{#each items as c (c.id)}
 						{@const done = onboarding.state.checklist.done.includes(c.id)}
+						{@const why = done ? undefined : blocked(c.id, at)}
 						<li>
 							<button
 								class="item"
 								class:done
 								class:next={next?.id === c.id}
-								disabled={done}
+								disabled={done || !!why}
 								onclick={() => c.command && runCommand(c.command)}
 							>
 								<span class="box">
 									{#if done}<Check size={10} strokeWidth={3} />{/if}
 								</span>
-								<span class="label">{c.label}</span>
-								{#if c.command && !done && shortcutFor(c.command)}<Kbd>{shortcutFor(c.command)}</Kbd>{/if}
+								<span class="text">
+									<span class="label">{c.label}</span>
+									{#if why}<small class="why">{why}</small>{/if}
+								</span>
+								{#if c.command && !done && !why && shortcutFor(c.command)}<Kbd>
+										{shortcutFor(c.command)}
+									</Kbd>{/if}
 							</button>
 						</li>
 					{/each}
@@ -178,8 +189,14 @@
 		text-decoration: line-through;
 		text-decoration-color: color-mix(in oklab, currentColor 50%, transparent);
 	}
-	.label {
+	.text {
 		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.why {
+		font-size: 11px;
+		color: var(--ca-text-secondary);
 	}
 	.box {
 		display: grid;

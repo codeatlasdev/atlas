@@ -1,6 +1,6 @@
 {
 	"workbench_editor_breadcrumbs": "Trilha de navegação",
-	"workbench_editor_changes_vs_head": "Alterações em relação ao HEAD",
+	"workbench_editor_changes_vs_head": "Diff em relação ao HEAD",
 	"workbench_editor_cm_close": "fechar",
 	"workbench_editor_cm_completions": "Sugestões",
 	"workbench_editor_cm_control_character": "Caractere de controle",

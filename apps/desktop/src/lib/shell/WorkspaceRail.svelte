@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
-	import { kbd } from "#lib/keys.ts";
 	import { SHOW_DELAY_MS, HIDE_DELAY_MS } from "./workspaceRail.ts";
 	import { expireHint, hintPending, markHintSeen } from "./edgeHint.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -22,7 +21,9 @@
 	const RAIL_W = 72;
 	const SLIDE_MS = 180;
 
-	const shortcut = $derived(shortcutFor("atlas::ToggleCrewWorkspace") ?? kbd("cmd-shift-b"));
+	const shortcut = $derived(shortcutFor("atlas::ToggleCrewWorkspace"));
+	const titled = (plain: string, keyed: (v: { shortcut: string }) => string) =>
+		shortcut ? keyed({ shortcut }) : plain;
 	const needsYouCount = $derived(crew.needsYouCount);
 
 	// "Push everything aside" without reflowing: animating a width relays out the sidebar, the page and every
@@ -124,7 +125,8 @@
 ></div>
 {#if hint && !visible}
 	<button class="crew-edge-hint edge-hint" onclick={() => (visible = true)} onmouseenter={onHotZoneEnter}>
-		{m.shell_chrome_workspace_rail_workspaces()} <span class="kbd">{shortcut}</span>
+		{m.shell_chrome_workspace_rail_workspaces()}
+		{#if shortcut}<span class="kbd">{shortcut}</span>{/if}
 	</button>
 {/if}
 
@@ -144,7 +146,7 @@
 		class:active={ws.appMode === "ide"}
 		onclick={() => setMode("ide")}
 		aria-label={m.shell_chrome_workspace_rail_ide_workspace()}
-		title={m.shell_chrome_workspace_rail_ide_shortcut({ shortcut })}
+		title={titled(m.shell_chrome_workspace_rail_ide_workspace(), m.shell_chrome_workspace_rail_ide_shortcut)}
 	>
 		<div class="pill" aria-hidden="true"></div>
 		<CodeXml size={24} />
@@ -160,7 +162,10 @@
 			class:active={ws.appMode === "crew"}
 			onclick={() => setMode("crew")}
 			aria-label={m.shell_chrome_workspace_rail_atlas_crew_workspace()}
-			title={m.shell_chrome_workspace_rail_atlas_crew_shortcut({ shortcut })}
+			title={titled(
+				m.shell_chrome_workspace_rail_atlas_crew_workspace(),
+				m.shell_chrome_workspace_rail_atlas_crew_shortcut,
+			)}
 		>
 			<div class="pill" aria-hidden="true"></div>
 			<CrewFlag size={34} />

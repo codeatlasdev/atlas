@@ -192,6 +192,7 @@
 		<button
 			class="icon"
 			aria-label={m.sidebar_refresh()}
+			title={m.sidebar_refresh()}
 			disabled={reading}
 			onclick={() => (tab === "agents" ? loadSessions() : loadPorts())}
 		>

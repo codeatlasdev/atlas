@@ -44,6 +44,7 @@
 			type="button"
 			{...props}
 			class="plus"
+			data-tour="new-tab"
 			aria-label={m.workbench_new_tab_menu_new_tab()}
 			title={newTabKey
 				? m.workbench_new_tab_menu_new_tab_key({ key: newTabKey })
@@ -76,17 +77,17 @@
 		</DropdownMenuItem>
 		<DropdownMenuItem onclick={() => openKind("logs")}>
 			{#snippet icon()}<ScrollText />{/snippet}
-			{m.panel_tab_logs()}
+			{m.shell_commands_logs()}
 		</DropdownMenuItem>
 		<DropdownMenuItem onclick={() => openKind("config")}>
 			{#snippet icon()}<FileCode2 />{/snippet}
-			{m.panel_tab_config()}
+			{m.shell_commands_config()}
 		</DropdownMenuItem>
 	{/if}
 	{#if w && project?.kind !== "folder"}
 		<DropdownMenuItem onclick={() => openDiff(w.id)}>
 			{#snippet icon()}<FileDiff />{/snippet}
-			{m.workbench_tab_changes()}
+			{m.workbench_tab_diff()}
 		</DropdownMenuItem>
 		<DropdownMenuItem onclick={() => pr.openTab(w.id)}>
 			{#snippet icon()}<GitPullRequest />{/snippet}

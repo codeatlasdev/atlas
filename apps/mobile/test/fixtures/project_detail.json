@@ -4,6 +4,7 @@
       "pane_key": "p-in",
       "status": {
         "agent": "omp",
+        "cwd": null,
         "last_message": "oi",
         "model": null,
         "prompt": "diga oi",
@@ -14,6 +15,8 @@
         "tab_id": null,
         "title": null,
         "updated_at": 1700000000000,
+        "work_branch": null,
+        "work_dir": null,
         "worktree_id": null
       }
     }

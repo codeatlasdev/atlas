@@ -428,7 +428,6 @@ for (const [screen, setup] of SCREENS) {
 		// The chrome around a screen (sidebar, header) is the same everywhere: once is enough.
 		if (done.has(title) || !only.test(`${screen} ${title}`)) continue;
 		done.add(title);
-		await open(setup);
 		const ways: ("click" | "context" | "keyboard")[] =
 			c.kind !== "context"
 				? ["click"]
@@ -438,7 +437,7 @@ for (const [screen, setup] of SCREENS) {
 		// A control that wedges the page is a finding, not the end of the sweep.
 		try {
 			for (const how of ways) {
-				if (how !== ways[0]) await open(setup);
+				await open(setup);
 				const e = await doing("act", c, how);
 				if (e.missing) continue;
 				const control = how === "keyboard" ? `${title} (Shift+F10)` : title;

@@ -24,7 +24,7 @@
 	"crew_live_ended_open_rule": "Open the rule",
 	"crew_live_ended_paused": "It was paused.",
 	"crew_live_ended_policy_refused": "The policy rule \"{rule}\" refused a call.",
-	"crew_live_ended_raise": "Raise the limit",
+	"crew_live_ended_see_limit": "See the limit",
 	"crew_live_ended_server_restart": "The server restarted too many times.",
 	"crew_live_ended_wall_time": "It hit the time limit.",
 	"crew_live_ended_wall_time_minutes": "It hit the {minutes} minute limit.",
@@ -59,6 +59,7 @@
 	"crew_live_need_secret": "{name} needs a secret for {what} to use {tool}.",
 	"crew_live_need_sign_in": "{name} needs a sign-in to {what} to use {tool}.",
 	"crew_live_need_skip": "Go on without it",
+	"crew_live_quiet_nobody_told": "Quiet run: nobody is told",
 	"crew_live_read_files": [
 		{
 			"declarations": [

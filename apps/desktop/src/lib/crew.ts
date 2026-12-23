@@ -534,6 +534,8 @@ export interface TaskNeed {
 export interface CrewmateTask {
 	id: string;
 	deliveries?: TaskDelivery[];
+	/** How a `done` task ended when that is more than done: `quiet`, an automation that had nothing to report. */
+	outcome?: string;
 	ended_because?: TaskEnded;
 	needs?: TaskNeed[];
 	ts: number;

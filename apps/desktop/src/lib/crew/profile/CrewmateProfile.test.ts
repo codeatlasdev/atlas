@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The profile page against the real component and the real crew store, with the Tauri boundary scripted as a crew
@@ -51,7 +51,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Select");
+await uiKit.useRealKit("Button", "Select", "Dialog");
 Element.prototype.animate = () => ({
 	cancel() {},
 	finish() {},
@@ -486,5 +486,32 @@ describe("the conversation of its tasks (#1063, #1323)", () => {
 		expect(trigger(old)).toBeNull();
 		const remote = await withCap({ agent: "x", engine: { kind: "agui" } });
 		expect(trigger(remote)).toBeNull();
+	});
+});
+
+// A task's card opens the profile on the setting it needs (#1229, #1233): the settings dialog, on that section.
+describe("a profile opened on a settings section", () => {
+	// The dialog's code loads the first time it opens: have it in the module cache, so `open` settles with it mounted.
+	beforeAll(() => import("../settings/CrewmateSettingsDialogBody.svelte"));
+	const pane = () => document.querySelector(".settings-content")?.getAttribute("aria-label") ?? null;
+
+	for (const [section, label] of [
+		["secrets", "Secrets"],
+		["usage", "Usage"],
+	]) {
+		test(`opens the settings dialog on ${section}`, async () => {
+			await open({}, { focus: section });
+			// The dialog's module arrives through `Lazy`: a turn of the event loop, not only of the microtasks.
+			for (let i = 0; i < 200 && !pane(); i++) {
+				await new Promise((r) => setTimeout(r, 5));
+				await settle();
+			}
+			expect(pane()).toBe(label);
+		});
+	}
+
+	test("a plain profile opens no dialog", async () => {
+		await open();
+		expect(pane()).toBeNull();
 	});
 });

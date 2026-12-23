@@ -115,6 +115,11 @@ impl Rig {
     }
 
     async fn task(&self) -> String {
+        self.send("done").await
+    }
+
+    /// A task, once it is in `state`.
+    async fn send(&self, state: &str) -> String {
         let task = self
             .client
             .call(
@@ -130,7 +135,7 @@ impl Rig {
             &self.client,
             &self.id,
             &task,
-            "done",
+            state,
             atlas_core::scaling::HANG,
         )
         .await;
@@ -237,5 +242,36 @@ async fn a_result_held_by_quiet_hours_says_until_when_and_then_that_it_was_sent(
     r.clock.store(NOON + 3601, Ordering::SeqCst);
     notify::sweep(&r.hub);
     r.telegram(&task, "sent").await;
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A card nobody could be told about says so in the "Needs you" list, where the owner is looking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_whose_message_failed_is_listed_as_unreached() {
+    let (api, _) = bot(vec![(
+        403,
+        json!({"ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user"}),
+    )])
+    .await;
+    let r = Rig::new(
+        &api,
+        "Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which?\",\"options\":[\"a\",\"b\"]}",
+    )
+    .await;
+    let task = r.send("waiting_action").await;
+    r.telegram(&task, "failed").await;
+    let listed = r.client.call("crew_attention", json!({})).await.unwrap();
+    let mut entry = listed["entries"][0].clone();
+    assert_eq!(entry["unreached"][0]["reason"], "blocked", "{listed}");
+    entry["crewmate_id"] = json!("crewmate-1");
+    entry["task_id"] = json!("task-1");
+    entry["id"] = json!("card:task-1");
+    entry["since"] = json!(1_700_000_000);
+    entry["age_s"] = json!(0);
+    entry["unreached"][0]["at"] = json!(1_700_000_000);
+    super::contract::check(
+        "crew_attention_unreached.json",
+        &json!({"entries": [entry]}),
+    );
     r.client.call("shutdown", json!({})).await.ok();
 }

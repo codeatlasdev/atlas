@@ -2229,3 +2229,41 @@ async fn a_loop_of_refusals_by_a_rule_writes_a_bounded_number_of_lines() {
         "the repeats were not counted: {lines:?}"
     );
 }
+
+// #1233: a secret that is not there, asked for again and again, is one card naming it, and the third refusal tells the
+// agent to stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_asked_for_three_times_asks_the_owner_once() {
+    let rig = rig("claude", "ask").await;
+    let pane = task(&rig, "t-need", |_| {}).await;
+    for _ in 0..2 {
+        let (_, body) = read_secret(&rig, &pane, "LINEAR_KEY", "exec").await;
+        assert!(
+            !body["error"].as_str().unwrap().contains("Refused"),
+            "{body}"
+        );
+    }
+    let (_, third) = read_secret(&rig, &pane, "LINEAR_KEY", "exec").await;
+    assert!(
+        third["error"].as_str().unwrap().contains("Refused 3 times"),
+        "{third}"
+    );
+    let needs = hub(&rig)
+        .await
+        .crew
+        .store
+        .task(&rig.id, "t-need")
+        .unwrap()
+        .needs;
+    assert_eq!(needs.len(), 1, "{needs:?}");
+    assert_eq!(needs[0].what, "LINEAR_KEY");
+    assert_eq!(needs[0].kind, crate::crew::refusals::NeedKind::Secret);
+    let (_, fourth) = read_secret(&rig, &pane, "LINEAR_KEY", "exec").await;
+    assert!(
+        fourth["error"]
+            .as_str()
+            .unwrap()
+            .contains("Refused 4 times"),
+        "{fourth}"
+    );
+}

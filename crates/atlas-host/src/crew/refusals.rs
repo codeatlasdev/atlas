@@ -41,6 +41,9 @@ pub struct Need {
 #[derive(Default)]
 struct OfTask {
     counts: HashMap<(NeedKind, String), u32>,
+    /// The external servers that refused this task themselves, and how: hostd stops calling them at the limit. A
+    /// capability hostd denies is not here: a grant lets the next call through with nothing else to do.
+    servers: HashMap<String, NeedKind>,
     /// The last refusal, for the cause of a task that then fails (`crew::ended`).
     last: Option<Ended>,
 }
@@ -74,6 +77,12 @@ impl Refusals {
             .counts
             .get(&(kind, what.to_string()))?;
         (limit > 0 && n >= limit).then(|| stop(n, kind, what))
+    }
+
+    /// What to tell the agent instead of calling `server` again, once it refused the task as often as the limit.
+    pub(crate) fn server_blocked(&self, task: &str, server: &str, limit: u32) -> Option<String> {
+        let kind = *self.0.lock().get(task)?.servers.get(server)?;
+        self.blocked(task, kind, server, limit)
     }
 
     /// The task ended.
@@ -156,27 +165,16 @@ pub(crate) fn note(
     Some(stop(times, kind, what))
 }
 
-/// What an external server's error says it wants, when it says so.
-pub(crate) fn server_wants(output: &str) -> Option<NeedKind> {
-    let text: String = output.chars().take(2000).collect::<String>().to_lowercase();
-    let says = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    if says(&[
-        "not signed in",
-        "not logged in",
-        "unauthorized",
-        "authentication required",
-        "sign in required",
-    ]) {
+/// What a third party's refusal asks for, from the OAuth error code it sends (RFC 6750 §3.1): `invalid_token` is a
+/// sign-in, `insufficient_scope` a grant. An MCP server answers over HTTP and the engine hands hostd the body or the
+/// `WWW-Authenticate` header as text, so the code is looked for where a server writes it, quoted. Any other error says
+/// nothing hostd can act on: it is not guessed from its words.
+pub(crate) fn third_party_refusal(output: &str) -> Option<NeedKind> {
+    let carries = |code: &str| output.contains(&format!("\"{code}\""));
+    if carries("invalid_token") {
         Some(NeedKind::SignIn)
-    } else if says(&["no grant", "not granted", "forbidden", "insufficient scope"]) {
+    } else if carries("insufficient_scope") {
         Some(NeedKind::Grant)
-    } else if says(&[
-        "missing api key",
-        "missing secret",
-        "api key is required",
-        "missing token",
-    ]) {
-        Some(NeedKind::Secret)
     } else {
         None
     }
@@ -187,7 +185,15 @@ pub(crate) fn failed_call(hub: &Hub, crewmate_id: &str, task_id: &str, tool: &st
     let Some(server) = server_of(tool) else {
         return;
     };
-    if let Some(kind) = server_wants(output) {
+    if let Some(kind) = third_party_refusal(output) {
+        hub.crew
+            .refusals
+            .0
+            .lock()
+            .entry(task_id.to_string())
+            .or_default()
+            .servers
+            .insert(server.to_string(), kind);
         note(hub, crewmate_id, task_id, kind, server, None, tool);
     }
 }
@@ -229,18 +235,30 @@ pub(crate) fn unblock(
 mod tests {
     use super::*;
 
+    // What real servers answer a request with a bad token (2026-12-23): the body of https://mcp.linear.app/mcp, and
+    // the `WWW-Authenticate` of https://api.githubcopilot.com/mcp/ and https://mcp.notion.com/mcp.
+    const LINEAR: &str = r#"{"error":"invalid_token","error_description":"Invalid access token"}"#;
+    const GITHUB: &str = r#"Bearer error="invalid_token", error_description="Invalid token", resource_metadata="https://api.githubcopilot.com/.well-known/oauth-protected-resource/mcp/""#;
+    const NOTION: &str = r#"Bearer realm="OAuth", resource_metadata="https://mcp.notion.com/.well-known/oauth-protected-resource/mcp", error="invalid_token", scope="default""#;
+
     #[test]
-    fn a_server_error_says_what_it_wants() {
+    fn a_refusal_is_read_from_the_code_the_server_sends_never_from_its_words() {
+        for real in [LINEAR, GITHUB, NOTION] {
+            assert_eq!(third_party_refusal(real), Some(NeedKind::SignIn), "{real}");
+        }
+        // RFC 6750 §3.1's other code a person can fix.
         assert_eq!(
-            server_wants("Error: Not signed in."),
-            Some(NeedKind::SignIn)
-        );
-        assert_eq!(
-            server_wants("403 Forbidden: no grant"),
+            third_party_refusal(r#"{"error":"insufficient_scope"}"#),
             Some(NeedKind::Grant)
         );
-        assert_eq!(server_wants("missing API key"), Some(NeedKind::Secret));
-        assert_eq!(server_wants("issue 42 does not exist"), None);
+        for words in [
+            "Error: not signed in. Run the OAuth flow.",
+            "403 Forbidden",
+            "missing API key",
+            "the invalid_token test in issue 42 fails",
+        ] {
+            assert_eq!(third_party_refusal(words), None, "{words}");
+        }
         assert_eq!(server_of("mcp__linear__list"), Some("linear"));
         assert_eq!(server_of("mcp__atlas__approve"), None);
         assert_eq!(server_of("Bash"), None);

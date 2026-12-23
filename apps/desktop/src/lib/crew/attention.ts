@@ -5,6 +5,7 @@
 
 import { parseAuthor, type Author } from "#lib/crew/chat/authors.ts";
 import { parsePrs, type ReadyPr } from "#lib/crew/prs/prs.ts";
+import type { TaskDelivery, TaskNeed } from "#lib/crew.ts";
 
 /** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`, `needs`
  * (a tool that keeps being refused), `merge_ready` (pull requests ready to merge). */
@@ -37,6 +38,10 @@ export interface AttentionEntry {
 	/** Seconds it had waited by hostd's clock when the list was read. */
 	ageS: number;
 	errorCode?: string;
+	/** For `needs`: what the refused tool asks for. */
+	need?: TaskNeed;
+	/** The messages about a decision that did not arrive. */
+	unreached?: TaskDelivery[];
 	answer: AttentionAnswer;
 	/** On a server with members (#1316): the member it is for, who answers it (`for` of hostd's entry), and who asked for the work. */
 	forMember?: string;
@@ -68,6 +73,8 @@ export function parseAttention(reply: unknown): AttentionEntry[] | null {
 			since: (typeof e.since === "number" ? e.since : 0) * 1000,
 			ageS: typeof e.age_s === "number" ? e.age_s : 0,
 			...(typeof e.error_code === "string" ? { errorCode: e.error_code } : {}),
+			need: e.need as TaskNeed | undefined,
+			unreached: e.unreached as TaskDelivery[] | undefined,
 			answer: ((e.answer as AttentionAnswer | undefined) ?? { via: "" }) as AttentionAnswer,
 			...(typeof e.for === "string" ? { forMember: e.for } : {}),
 			...(parseAuthor(e.asked_by) ? { askedBy: parseAuthor(e.asked_by)! } : {}),

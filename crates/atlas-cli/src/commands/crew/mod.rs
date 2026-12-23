@@ -15,6 +15,7 @@
 //! - `agui`      the tokens of the AG-UI endpoint, an app's (end users) included
 //! - `members`   the people of a server and their roles (owner, operator, viewer)
 //! - `first-mate` show or choose the crewmate that takes the messages that name no crewmate
+//! - `task`      unblock a task whose tool keeps being refused, or send its message again
 //! - `invite`    invite a person with a link; `invites` lists, renews and revokes the pending ones
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
 //! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
@@ -47,6 +48,7 @@ mod resources;
 mod secrets;
 #[cfg(all(test, unix))]
 mod server_sim;
+mod task;
 mod toolchain;
 mod transfer;
 mod units;
@@ -113,6 +115,8 @@ pub enum CrewCommands {
     /// Show or choose the first mate of a crew server: the crewmate that takes the messages that name no crewmate
     #[command(name = "first-mate")]
     FirstMate(Box<first_mate::FirstMateArgs>),
+    /// Answer a task from a terminal: unblock a tool that keeps being refused, or send its message again
+    Task(Box<task::TaskArgs>),
     /// Invite a person to a crew server: prints a link, a code and the id of the invite (single use, 24 h by default)
     Invite(Box<invites::InviteArgs>),
     /// List the pending invites of a crew server, or take one back or give it a new link
@@ -227,6 +231,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Agui(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
             CrewCommands::FirstMate(a) => a.run().await,
+            CrewCommands::Task(a) => a.run().await,
             CrewCommands::Invite(a) => a.run().await,
             CrewCommands::Invites(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,

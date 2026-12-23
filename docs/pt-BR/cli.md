@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "e9f7c6fcad0869f33af9dc27a76a3c0b14b7cd3f"
+source_sha: "ce2805ee075b1e8c1a466e0fa163532b6d78b9ec"
 translation: machine
 ---
 
@@ -362,6 +362,8 @@ atlas crew capabilities <ssh-target> [--crewmate <ID>] [--json]
 atlas crew logs <ssh-target> [-f|--follow]
 atlas crew login <ssh-target> <omp|claude|codex|opencode>
 atlas crew pair <ssh-target> [--port <N>]
+atlas crew task unblock <ssh-target> <crewmate> <task> [--skip] [--json]
+atlas crew task notify <ssh-target> <crewmate> <task> [--json]
 ```
 
 Transforma um servidor Linux (x86_64 ou aarch64) com systemd e sudo em um crew server que roda crewmates 24 horas por dia, e o gerencia por SSH. O `install` também migra um servidor instalado com o nome antigo `atlas-bot` e mantém os dados e o usuário de sistema dele; `atlas bot …` é um alias oculto de `atlas crew …`. `--binary` (ou `ATLAS_CREW_BINARY` no `install`) envia um build de Linux em vez de baixar a versão desta CLI. O `update` coloca no servidor a versão desta CLI (ou `--version X`), mantém o binário anterior como `atlas.prev`, espera o hostd e faz rollback sozinho se ele não responder; `--rollback` restaura o `atlas.prev`. O `status` termina com a versão do atlas no servidor e se ela está atrás desta CLI. O `uninstall` lista primeiro o que vai excluir, oferece uma exportação e pergunta o nome do servidor em um terminal (`--yes` pula as perguntas, mas ainda imprime o que foi removido; sem terminal e sem `--yes` ele recusa). O `export` grava um `.tar.gz` versionado com os crewmates, a memória, o histórico de tarefas, as automações e o uso (segredos só com `--with-secrets`, e então o arquivo fica com permissão 0600; nunca o checkout de `work/` nem os logins dos agentes); o `import` o restaura, recusando colisões de id a menos que haja `--rename`. Guia completo: [Atlas Crew](crew.md#fazer-backup-e-mover-crewmates), seção sobre backup e migração de crewmates.

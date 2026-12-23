@@ -25,6 +25,7 @@ export function inPlaceValues(entry: AttentionEntry): string[] {
 	if (entry.forEndUser) return [];
 	const { via, values = [] } = entry.answer;
 	if (via === "agent_approve") return values.filter((v) => v === "allow" || v === "deny");
+	if (via === "crew_task_unblock") return values;
 	if (via === "crewmate_action_answer") {
 		return IN_PLACE.filter((v) => values.includes(v));
 	}
@@ -84,6 +85,15 @@ export async function answerEntry(
 	const at = route(hostKey);
 	if (entry.kind === "failed") {
 		await call("crew_attention_dismiss", { ...at, id: entry.crewmateId, task: entry.taskId });
+		return;
+	}
+	if (entry.answer.via === "crew_task_unblock") {
+		await call("crew_task_unblock", {
+			...at,
+			id: entry.crewmateId,
+			task: entry.taskId,
+			skip: value === "skip",
+		});
 		return;
 	}
 	if (entry.answer.via === "agent_approve") {

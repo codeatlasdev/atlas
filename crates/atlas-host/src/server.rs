@@ -1673,6 +1673,8 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateAnswer { .. }
+        | HostCmd::CrewTaskUnblock { .. }
+        | HostCmd::CrewmateNotifyAgain { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
@@ -2099,8 +2101,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewAttentionDismiss { .. }
-        | HostCmd::CrewTaskUnblock { .. }
-        | HostCmd::CrewmateNotifyAgain { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
@@ -2230,6 +2230,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateMemoryArchive { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
+        | HostCmd::CrewTaskUnblock { .. }
+        | HostCmd::CrewmateNotifyAgain { .. }
         | HostCmd::AgentApprove { .. }
         | HostCmd::AgentApprovalInput { .. }
         | HostCmd::GroupList {}

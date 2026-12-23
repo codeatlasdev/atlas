@@ -69,7 +69,11 @@
 				disabled={busy !== null}
 				onclick={() => void answer(v)}
 			>
-				{valueLabel(v)}
+				{#if entry.kind === "needs"}
+					{v === "skip" ? m.crew_live_need_skip() : m.crew_live_need_retry()}
+				{:else}
+					{valueLabel(v)}
+				{/if}
 			</Button>
 		{/each}
 		{#if review}

@@ -60,11 +60,13 @@ fn check_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+type TestHook = (std::path::PathBuf, std::sync::Arc<dyn Fn() + Send + Sync>);
+
 /// What happens between a command acting and its receipt being recorded, by hostd directory (a test's handover there).
 #[cfg(test)]
-pub(crate) static TEST_BEFORE_RECEIPT: parking_lot::Mutex<
-    Vec<(std::path::PathBuf, std::sync::Arc<dyn Fn() + Send + Sync>)>,
-> = parking_lot::Mutex::new(Vec::new());
+pub(crate) static TEST_BEFORE_RECEIPT: parking_lot::Mutex<Vec<TestHook>> =
+    parking_lot::Mutex::new(Vec::new());
 
 impl CrewStore {
     /// Run `act` once per `command_id` of crewmate `crewmate_id`. `act` returns what the command answers and the

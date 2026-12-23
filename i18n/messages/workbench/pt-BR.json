@@ -1,4 +1,5 @@
 {
+	"workbench_agent_restart_not_moved": "A sessão continuou na pasta em que começou: o omp não conseguiu trazê-la para cá. {error}",
 	"workbench_agent_where_follow": "Levar a aba para lá",
 	"workbench_agent_where_label": "Onde este agente trabalha",
 	"workbench_agent_where_main": "checkout principal",

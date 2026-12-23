@@ -165,6 +165,8 @@ bun run desktop:dev        # hot reload: Vite + the Tauri shell; Rust changes re
 atlas link --desktop       # make /Applications/Atlas.app your debug bundle
 ```
 
+**"refusing to start … is not an installed build" (exit 3).** A debug build, or one run from cargo's `target/`, does not touch your `~/.atlas` unless it is told to: it stops before it opens a window or writes a file. For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` uses your own HOME because it sets `ATLAS_ALLOW_HOME=1`.
+
 While linked, the app shows a **Dev build** badge and refuses to update over your build.
 
 Debug builds run a bridge on `~/.atlas/desktop-debug.sock`, so you (or an AI agent) can inspect the app without the mouse:

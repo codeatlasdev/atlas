@@ -1,4 +1,5 @@
 {
+	"workbench_agent_restart_not_moved": "The session resumed in the folder it started in: omp could not move it here. {error}",
 	"workbench_agent_where_follow": "Move tab there",
 	"workbench_agent_where_label": "Where this agent works",
 	"workbench_agent_where_main": "main checkout",

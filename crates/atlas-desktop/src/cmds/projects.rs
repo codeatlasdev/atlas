@@ -196,7 +196,13 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
         profiles: d.profiles,
         parent: e.parent.clone(),
         port_offset: e.port_offset,
-        branch: e.branch.clone(),
+        // What is checked out now; the registry's value is only what Atlas last set (none for a main checkout).
+        branch: e
+            .host
+            .is_none()
+            .then(|| atlas_host::agents::place::branch(root))
+            .flatten()
+            .or_else(|| e.branch.clone()),
         host: e.host.clone(),
         identity: e.identity.clone(),
         config_source: d.config_source,

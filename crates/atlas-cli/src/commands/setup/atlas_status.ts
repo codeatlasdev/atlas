@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 
 interface Ctx {
 	sessionManager?: { getSessionId?: () => string; getSessionFile?: () => string | undefined };
+	cwd?: string;
 	model?: { id?: string };
 }
 type Handler = (event: Record<string, unknown>, ctx: Ctx) => unknown;
@@ -79,6 +80,8 @@ function payload(name: string, event: Record<string, unknown>, ctx: Ctx): Record
 		p.session_id = ctx.sessionManager?.getSessionId?.();
 		p.session_file = ctx.sessionManager?.getSessionFile?.();
 	} catch {}
+	// Where the session runs; it changes with `/move`.
+	p.cwd = ctx.cwd;
 	p.model = ctx.model?.id;
 	if (name === "tool_call" || name.startsWith("tool_")) p.tool_name = event.toolName ?? event.name;
 	// What the tool acts on (a path, a command), so the crew's working line can say "Reading app.ts".

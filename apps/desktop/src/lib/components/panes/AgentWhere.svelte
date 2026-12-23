@@ -16,6 +16,8 @@
 	const w = $derived(ws.worktree(place.worktreeId));
 	const project = $derived(store.projects.find((p) => p.id === w?.repoId)?.name);
 	const from = $derived(ws.worktree(tab.worktreeId));
+	// hostd reads it where the agent works, so a `git switch` there shows without waiting for the sidebar.
+	const branch = $derived(agents.status[tab.id]?.work_branch || w?.branch);
 	const name = (x: { isMain: boolean; name: string } | undefined) =>
 		!x ? "" : x.isMain ? m.workbench_agent_where_main() : x.name;
 </script>
@@ -26,8 +28,8 @@
 			<span class="dim">{project}</span>
 			<span class="dim" aria-hidden="true">›</span>
 			<span>{name(w)}</span>
-			{#if w.branch}
-				<span class="branch"><GitBranch size={11} />{w.branch}</span>
+			{#if branch}
+				<span class="branch"><GitBranch size={11} />{branch}</span>
 			{/if}
 		</span>
 		{#if place.moved}

@@ -40,6 +40,7 @@ interface AgentStatus {
 	tab_id: string | null;
 	/** The git checkout the agent last changed something in (hostd). */
 	work_dir?: string | null;
+	work_branch?: string | null;
 }
 
 interface Inbox {

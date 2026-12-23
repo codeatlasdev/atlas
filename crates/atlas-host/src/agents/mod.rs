@@ -10,6 +10,7 @@ pub(crate) mod hook_auth;
 pub mod hook_server;
 pub mod integrations;
 pub(crate) mod launch;
+pub mod place;
 pub(crate) use launch::plan as launch_plan;
 #[cfg(all(test, unix))]
 pub(crate) use launch::{TEST_BIN_LOCK as LAUNCH_TEST_BIN_LOCK, set_test_bin as launch_test_bin};
@@ -19,6 +20,7 @@ mod tests;
 pub mod tree;
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -50,6 +52,15 @@ pub struct AgentStatus {
     pub state_started_at: u64,
     pub worktree_id: Option<String>,
     pub tab_id: Option<String>,
+    /// The folder its session runs in, as the hooks report it.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// The git checkout it last changed something in ([`place`]): where it works now, wherever its tab was opened.
+    #[serde(default)]
+    pub work_dir: Option<String>,
+    /// The branch checked out there when the agent was last heard from.
+    #[serde(default)]
+    pub work_branch: Option<String>,
     /// The session's title as the agent named it (omp's `title` entry), for lists.
     #[serde(default)]
     pub title: Option<String>,
@@ -72,6 +83,8 @@ impl AgentStatus {
             && self.last_message == o.last_message
             && self.worktree_id == o.worktree_id
             && self.tab_id == o.tab_id
+            && self.work_dir == o.work_dir
+            && self.work_branch == o.work_branch
             && self.title == o.title
     }
 }
@@ -378,6 +391,17 @@ impl AgentHub {
             }
         };
         let p = &body["payload"];
+        // The filesystem is read before the lock: which checkout this event speaks of.
+        let cwd = p["cwd"].as_str().filter(|s| !s.is_empty());
+        let here = cwd.and_then(|c| place::checkout(Path::new(c)));
+        let touched = match (p["work_path"].as_str(), p["shell_path"].as_str()) {
+            (Some(path), _) => Some((PathBuf::from(path), false)),
+            (None, Some(path)) => Some((PathBuf::from(path), true)),
+            _ => p["tool_name"]
+                .as_str()
+                .and_then(|t| place::target(t, &p["tool_input"], cwd)),
+        }
+        .and_then(|(path, shell)| Some((place::checkout(&path)?, shell)));
         let mut panes = self.panes.lock();
         let known = panes.contains_key(&pane);
         let st = panes.entry(pane.clone()).or_insert_with(|| AgentStatus {
@@ -392,6 +416,9 @@ impl AgentHub {
             state_started_at: now,
             worktree_id: None,
             tab_id: None,
+            cwd: None,
+            work_dir: None,
+            work_branch: None,
             title: None,
         });
         let before = st.clone();
@@ -416,6 +443,29 @@ impl AgentHub {
                 st.state_started_at = now;
             }
         } else {
+            // The session's own folder moved (`cd`, EnterWorktree, `/move`): the agent is there now. The same
+            // folder again says nothing, so work it does elsewhere keeps the pane there.
+            if let Some(cwd) = cwd
+                && st.cwd.as_deref() != Some(cwd)
+            {
+                st.cwd = Some(cwd.to_string());
+                if let Some(dir) = &here {
+                    st.work_dir = Some(dir.to_string_lossy().into_owned());
+                }
+            }
+            if let Some((dir, shell)) = &touched
+                && (!shell
+                    || st
+                        .work_dir
+                        .as_deref()
+                        .is_some_and(|w| place::same_repo(Path::new(w), dir)))
+            {
+                st.work_dir = Some(dir.to_string_lossy().into_owned());
+            }
+            st.work_branch = st
+                .work_dir
+                .as_deref()
+                .and_then(|d| place::branch(Path::new(d)));
             st.session_id = str_of("session_id").or(st.session_id.take());
             if file.is_some() && file != st.session_file {
                 st.title = None;

@@ -42,13 +42,15 @@
 	let running = $derived(panes.filter((p) => p.st?.state === "working"));
 	const repos = $derived(store.projects.filter((p) => !p.parent));
 
-	function focus(tabId: string) {
+	/** Show an agent's tab; once it is closed, the worktree the entry is about still opens. */
+	function focus(tabId: string, worktreeId?: string) {
 		const t = ws.tab(tabId);
-		if (!t) return;
+		const id = t?.worktreeId ?? worktreeId;
+		if (!id || !ws.worktree(id)) return;
 		ws.view = "worktree";
-		store.selected = t.worktreeId;
-		ws.select(t.worktreeId);
-		ws.activate(t.id);
+		store.selected = id;
+		ws.select(id);
+		if (t) ws.activate(t.id);
 	}
 
 	const age = (ts: number) => {
@@ -180,7 +182,7 @@
 			</button>
 		{/each}
 		{#each feed as e, i (i + ":" + e.ts)}
-			<button class="line" onclick={() => focus(e.tabId)}>
+			<button class="line" onclick={() => focus(e.tabId, e.worktreeId)}>
 				<AgentGlyph state={e.state as AgentState} />
 				<span class="time">{dateTime(e.ts, { timeStyle: "medium" })}</span>
 				<AgentLogo agent={e.agent} size={12} /><b>{e.agent}</b>

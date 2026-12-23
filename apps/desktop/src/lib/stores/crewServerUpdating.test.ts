@@ -32,6 +32,7 @@ tauriMock("@tauri-apps/api/event", () => ({
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const { crew } = await import("./crew.svelte.ts");
+const { presenceOf } = await import("#lib/crew/status/presence.ts");
 const { until } = await import("../../../test/until.ts");
 
 const conn = () => crew.connOf(crew.servers.find((h) => h.key === KEY)!);
@@ -108,4 +109,9 @@ test("a server that announced nothing is out of reach, never updating", async ()
 	down = true;
 	await crew.refreshHost(KEY);
 	expect(conn()).toBe("unreachable");
+});
+
+test("a crewmate of a server being updated is marked updating, not offline", () => {
+	expect(presenceOf({ state: "idle", serverOk: false, serverUpdating: true })).toEqual({ kind: "updating" });
+	expect(presenceOf({ state: "idle", serverOk: false })).toEqual({ kind: "offline" });
 });

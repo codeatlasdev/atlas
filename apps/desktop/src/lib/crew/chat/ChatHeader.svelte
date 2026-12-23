@@ -169,7 +169,7 @@
 
 {#if updating}
 	<div class="offline-banner updating" role="status">
-		<Spinner size="sm" />
+		<Spinner size={12} />
 		{m.crew_workspace_sidebar_updating({ server: updating })}
 	</div>
 {:else if !hostOnline}

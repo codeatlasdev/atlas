@@ -28,7 +28,7 @@
 
 {#if updating}
 	<div class="srv" role="status" aria-busy="true">
-		<Spinner size="sm" />
+		<Spinner size={20} />
 		<p class="title">{m.crew_workspace_sidebar_updating({ server: label })}</p>
 		<p class="why">{m.crew_workspace_sidebar_updating_back()}</p>
 	</div>

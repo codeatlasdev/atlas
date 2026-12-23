@@ -662,7 +662,8 @@ class CrewStore {
 		if (!to) return;
 		const { hostKey, crewmateId } = to;
 		// Held here while its server is being updated: the daemon going down takes nothing new.
-		await this.whenUpdated(hostKey);
+		const updated = this.whenUpdated(hostKey);
+		if (updated) await updated;
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		const route = { ...hostArgs(hostKey), id: crewmateId };
 		const attachments = await toSent(
@@ -1604,9 +1605,10 @@ class CrewStore {
 	}
 
 	/** Resolves when `key` is not being updated: back, or past its window (then what is sent to it fails as usual). */
-	whenUpdated(key: string): Promise<void> {
+	whenUpdated(key: string): Promise<void> | undefined {
 		const u = this.#updates.get(key);
-		return u ? new Promise((go) => u.waiting.push(go)) : Promise.resolve();
+		// Nothing to wait for is no promise: a send to any other server starts at once, not a tick later.
+		return u && new Promise((go) => u.waiting.push(go));
 	}
 
 	/** The newest read of each server (`refreshHost`), and how many failed in a row, for the retry delay. */

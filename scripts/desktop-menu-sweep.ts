@@ -372,8 +372,8 @@ async function open(setup: string) {
 	await page(`const a = window.__atlas; if (!a) return false;
 		a.updates.open = false; a.ws.appMode = "ide"; a.ws.view = "dashboard";
 		await new Promise((r) => setTimeout(r, 0));
-		for (const id of Object.keys(a.ws.doc.tabs)) a.ws.closeTab(id, true, true);
-		Object.assign(a.ws.doc, { tabs: {}, groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
+		for (const { id } of [...a.ws.doc.tabs]) a.ws.closeTab(id, true, true);
+		Object.assign(a.ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
 		return true`).catch(() => false);
 	await Bun.sleep(SETTLE_MS);
 	// A language picked by the control before this one would rename every control.

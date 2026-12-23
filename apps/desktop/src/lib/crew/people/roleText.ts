@@ -75,7 +75,10 @@ const GROUPS: { abilities: readonly string[]; say: () => string }[] = [
 	{ abilities: ["task", "answer", "mode"], say: () => m.hostd_member_group_work() },
 	{ abilities: ["rails", "policy", "bypass"], say: () => m.hostd_member_group_guards() },
 	{ abilities: ["secrets", "budgets"], say: () => m.hostd_member_group_money() },
-	{ abilities: ["settings", "crew", "members", "merge", "computer"], say: () => m.hostd_member_group_server() },
+	{
+		abilities: ["settings", "crew", "members", "merge", "computer"],
+		say: () => m.hostd_member_group_server(),
+	},
 ];
 
 /** What `role` cannot do, to follow "cannot": groups where it lacks the whole group, else the single abilities. Empty for the owner. */

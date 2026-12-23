@@ -57,7 +57,10 @@ test("a watch is found by repository and number, not by number alone", () => {
 // hostd's own serialization (`crew::tests::prs`, testdata/crew).
 test("the merge_ready entry hostd sends reads as its pull requests, the failing one blocked", () => {
 	const fixture = JSON.parse(
-		readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/crew_attention_merge_ready.json"), "utf8"),
+		readFileSync(
+			join(import.meta.dir, "../../../../../../testdata/crew/crew_attention_merge_ready.json"),
+			"utf8",
+		),
 	);
 	const entry = parseAttention(fixture)![0]!;
 	expect(entry.kind).toBe("merge_ready");

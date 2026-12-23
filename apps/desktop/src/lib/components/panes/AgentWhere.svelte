@@ -13,6 +13,7 @@
 	let { tab }: { tab: Tab } = $props();
 
 	const place = $derived(agents.place(tab));
+	const silent = $derived(agents.silent(tab));
 	const w = $derived(ws.worktree(place.worktreeId));
 	const project = $derived(store.projects.find((p) => p.id === w?.repoId)?.name);
 	const from = $derived(ws.worktree(tab.worktreeId));
@@ -29,7 +30,16 @@
 </script>
 
 <div class="where" class:moved={place.moved} role="note" aria-label={m.workbench_agent_where_label()}>
-	{#if w}
+	{#if silent && w}
+		<span class="note">
+			{m.workbench_agent_where_unknown({ project: project ?? "", name: name(w), agent: silent.label })}
+		</span>
+		{#if silent.enable}
+			<Button size="sm" variant="ghost" onclick={() => agents.enableIntegration(silent.enable!)}>
+				{m.shell_space_view_integration_enable()}
+			</Button>
+		{/if}
+	{:else if w}
 		<span class="place" title={w.path}>
 			<span class="dim">{project}</span>
 			<span class="dim" aria-hidden="true">›</span>

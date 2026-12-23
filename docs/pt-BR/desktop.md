@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "d1eb350d00c9ba5f9acc289c3961205aa1e42cc7"
+source_sha: "9f22c0cace683e2f5b436f6e157ca6b9492f7c53"
 translation: machine
 ---
 
@@ -259,7 +259,7 @@ Uma worktree sem abas abertas mostra um estado de boas-vindas com **Novo termina
 
 Os agentes rodam em terminais da worktree com `ATLAS_HOOK_ENDPOINT` definido. O omp informa pela extensão `atlas-status`, que o `atlas setup omp --apply` instala; o Claude Code e o Codex, pelo `atlas hook` (`atlas setup claude-code|codex --apply`). Os eventos vão para um servidor em loopback no `atlas hostd` (`~/.atlas/desktop/hook-endpoint.env`, token novo a cada execução do daemon), que guarda o estado dos agentes enquanto a janela está fechada e o envia ao app e ao [Atlas Mobile](mobile.md). Quando um turno termina ou o agente precisa de você enquanto você olha outra coisa, o Atlas marca a worktree como não lida, a adiciona à caixa do sino, mostra uma notificação e atualiza o selo do Dock. Depois de reiniciar o app, o estado do omp é recuperado a partir do título do terminal dele. Configurações → Agentes: agente padrão, permissões (manual / aprovação automática), argumentos extras, agentes personalizados, comandos rápidos. Configurações → Notificações e sons: notificações e sons. Configurações → Integrações: shell, onde os links abrem, hooks de agentes, hosts SSH, Mobile.
 
-**Onde um agente trabalha.** A linha acima do terminal de um agente mostra o projeto, a worktree e a branch em que ele trabalha, e a barra lateral e a tela de Agentes o contam ali. Começa na worktree da aba e acompanha o agente: um arquivo que ele edita em outro checkout, um comando de shell que ele roda em outra worktree do mesmo repositório, ou a sessão mudando de pasta (`/move`, a ferramenta de worktree do Claude Code). Ler arquivos em outro lugar não o move. Quando ele foi para outra worktree, a linha diz de onde ele veio e **Levar a aba para lá** leva a aba, com o terminal, para aquela worktree. Uma worktree que o agente acabou de criar entra na barra lateral; um checkout que o Atlas não lista aparece pela pasta. Depois de atualizar, rode `atlas setup omp --apply` de novo (ou atualize o Atlas) para a extensão informar a pasta da sessão.
+**Onde um agente trabalha.** A linha acima do terminal de um agente mostra o projeto, a worktree e a branch em que ele trabalha, e a barra lateral e a tela de Agentes o contam ali. Começa na worktree da aba e acompanha o agente: um arquivo que ele edita em outro checkout, um comando de shell que ele roda em outra worktree do mesmo repositório, ou a sessão mudando de pasta (`/move`, a ferramenta de worktree do Claude Code). Ler arquivos em outro lugar não o move. Quando ele foi para outra worktree, a linha diz de onde ele veio e **Levar a aba para lá** leva a aba, com o terminal, para aquela worktree. Uma worktree que o agente acabou de criar entra na barra lateral; um checkout que o Atlas não lista aparece pela pasta. Um agente com a integração desligada, ou um agente personalizado, não informa nada: a linha diz onde a aba foi aberta e que o local atual é desconhecido, com **Ativar** quando há uma integração para ligar. Depois de atualizar, rode `atlas setup omp --apply` de novo (ou atualize o Atlas) para a extensão informar a pasta da sessão.
 
 ## Hosts SSH
 

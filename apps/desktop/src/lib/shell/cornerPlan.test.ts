@@ -24,10 +24,14 @@ describe("order: errors and actions first, then the checklist, then suggestions"
 		expect(plan.queued).toEqual(["tip"]);
 	});
 
-	test("with no toast the suggestion sits above the checklist", () => {
-		const plan = planCorner([claim("list", "checklist", 1), claim("tip", "suggestion", 2)], ui());
-		expect(plan.order).toEqual(["list", "tip"]);
-		expect(plan.suggestion).toBe("tip");
+	// #1439: a suggestion and the open checklist together covered a quarter of every screen.
+	test("one card at a time: the checklist waits while a suggestion is asking", () => {
+		const claims = [claim("list", "checklist", 1), claim("tip", "suggestion", 2)];
+		const plan = planCorner(claims, ui());
+		expect(plan.order).toEqual(["tip"]);
+		expect(plan.checklist).toBeNull();
+		// Answered: the checklist is back.
+		expect(planCorner([claims[0]], ui()).order).toEqual(["list"]);
 	});
 
 	test("the newest toast is nearest the corner", () => {
@@ -119,10 +123,6 @@ describe("the checklist folds to its header while a toast is up and comes back a
 		const closed = ui({ checklistOpen: false });
 		expect(planCorner([list, claim("t", "toast", 2)], closed).checklist.collapsed).toBe(true);
 		expect(planCorner([list], closed).checklist.collapsed).toBe(true);
-	});
-
-	test("a suggestion alone does not fold it", () => {
-		expect(planCorner([list, claim("tip", "suggestion", 2)], ui()).checklist.collapsed).toBe(false);
 	});
 
 	test("the user can open it over a toast (pinned); otherwise the toast wins", () => {

@@ -319,12 +319,16 @@ fn pr_value(p: &Pr) -> Value {
 }
 
 impl MergeReady {
-    /// One `merge_ready` entry per repository with a ready pull request, as `(id, oldest ts, body)`. Reads the last round's
-    /// answers and, when they are old, asks for another.
-    pub(crate) fn entries(&self, hub: &Hub) -> Vec<(String, u64, serde_json::Map<String, Value>)> {
+    /// Ask for another round when the answers are old: a client is reading the list. Never from a report or a push, which
+    /// build the list too and must not spend GitHub calls.
+    pub(crate) fn kick_if_stale(&self, hub: &Hub) {
         if self.asked.lock().is_none_or(|at| at.elapsed() >= STALE) {
             self.kick(hub);
         }
+    }
+
+    /// One `merge_ready` entry per repository with a ready pull request, as `(id, oldest ts, body)`, from the last round.
+    pub(crate) fn entries(&self) -> Vec<(String, u64, serde_json::Map<String, Value>)> {
         let prs = self.prs.lock();
         let mut out: Vec<(String, u64, serde_json::Map<String, Value>)> = vec![];
         let mut seen: HashSet<&str> = HashSet::new();

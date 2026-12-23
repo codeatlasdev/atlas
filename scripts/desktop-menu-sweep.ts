@@ -433,61 +433,68 @@ for (const [screen, setup] of SCREENS) {
 				: c.row
 					? ["context", "keyboard"]
 					: ["context"];
-		for (const how of ways) {
-			if (how !== ways[0]) await open(setup);
-			const e = await doing("act", c, how);
-			if (e.missing) continue;
-			const control = how === "keyboard" ? `${title} (Shift+F10)` : title;
-			if (c.kind === "button") {
-				await row(
-					screen,
-					control,
-					"does something",
-					e.changed ? [] : ["nothing happens"],
-				);
-				continue;
-			}
-			if (!e.layer) {
-				await row(screen, control, "opens a menu", ["no menu opens"]);
-				continue;
-			}
-			const items = e.layer.items;
-			const problems = await inspect(e);
-			if (problems.length) {
-				// `inspect` closed it: open it again so the evidence shows the state judged.
-				await open(setup);
-				await doing("act", c, how);
-			}
-			await row(
-				screen,
-				control,
-				`opens a ${e.layer.role} at the control`,
-				problems,
-			);
-			if (how !== ways[0]) continue;
-			for (const text of items) {
-				const id = `${title} → ${text}`;
-				if (done.has(id)) continue;
-				done.add(id);
-				await open(setup);
-				await doing("act", c, how);
-				let r = await doing("item", text);
-				if (r.missing) {
-					// Some rows arrive after the menu opens (installed agents).
-					await Bun.sleep(1000);
-					r = await doing("item", text);
+		// A control that wedges the page is a finding, not the end of the sweep.
+		try {
+			for (const how of ways) {
+				if (how !== ways[0]) await open(setup);
+				const e = await doing("act", c, how);
+				if (e.missing) continue;
+				const control = how === "keyboard" ? `${title} (Shift+F10)` : title;
+				if (c.kind === "button") {
+					await row(
+						screen,
+						control,
+						"does something",
+						e.changed ? [] : ["nothing happens"],
+					);
+					continue;
+				}
+				if (!e.layer) {
+					await row(screen, control, "opens a menu", ["no menu opens"]);
+					continue;
+				}
+				const items = e.layer.items;
+				const problems = await inspect(e);
+				if (problems.length) {
+					// `inspect` closed it: open it again so the evidence shows the state judged.
+					await open(setup);
+					await doing("act", c, how);
 				}
 				await row(
 					screen,
-					id,
-					"does something",
-					r.missing
-						? ["the item is gone on reopen"]
-						: r.changed
-							? []
-							: ["nothing happens"],
+					control,
+					`opens a ${e.layer.role} at the control`,
+					problems,
 				);
+				if (how !== ways[0]) continue;
+				for (const text of items) {
+					const id = `${title} → ${text}`;
+					if (done.has(id)) continue;
+					done.add(id);
+					await open(setup);
+					await doing("act", c, how);
+					let r = await doing("item", text);
+					if (r.missing) {
+						// Some rows arrive after the menu opens (installed agents).
+						await Bun.sleep(1000);
+						r = await doing("item", text);
+					}
+					await row(
+						screen,
+						id,
+						"does something",
+						r.missing
+							? ["the item is gone on reopen"]
+							: r.changed
+								? []
+								: ["nothing happens"],
+					);
+				}
 			}
+		} catch (error) {
+			await row(screen, title, "answers", [
+				String(error).split("\n")[0].slice(0, 200),
+			]);
 		}
 	}
 }

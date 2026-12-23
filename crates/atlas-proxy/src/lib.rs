@@ -142,9 +142,9 @@ const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// to ask the run to start the service (#1170).
 const CONNECT_FIRST: std::time::Duration = std::time::Duration::from_millis(250);
 /// How long each later connect waits, at most (and never past what is left of the hold). A service that has bound its
-/// port and does not listen yet (python's `http.server` looks the host name up in between, which took over 30 s on a
-/// CI runner) leaves the SYN unanswered on macOS, and a connect with no limit then waits for the OS's own give-up
-/// (7.8 s measured on macOS 27, where `net.inet.tcp.keepinit` says 75 s), which can end past the hold (#1284). A cut
+/// port and does not listen yet (python's `http.server` looks the host name up in between, which took 35 s on a
+/// macOS CI runner) leaves the SYN unanswered on macOS, and a connect with no limit then waits for the OS's own
+/// give-up (seconds to over a minute on macOS, about two minutes on Linux), which can end far past the hold. A cut
 /// connect is retried with a fresh SYN, which is answered the moment the service listens. Above the ~2 s a refusal
 /// takes on Windows, so that one is still seen as a refusal.
 const CONNECT_RETRY: std::time::Duration = std::time::Duration::from_secs(3);

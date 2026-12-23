@@ -13,6 +13,8 @@ use std::process::Command;
 use atlas_core::proxy::{Route, Routes};
 use serde_json::Value;
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
 fn atlas(home: &Path, args: &[&str]) -> std::process::Output {
@@ -223,7 +225,7 @@ fn proxy_report(home: &Path, root: &Path, status: &Value, service_port: u16) -> 
         "ps (python, atlas)",
         run_text("ps", &["-axo", "pid,ppid,stat,etime,command"])
             .lines()
-            .filter(|l| l.contains("http.server") || l.contains("atlas"))
+            .filter(|l| l.contains("web.py") || l.contains("atlas"))
             .collect::<Vec<_>>()
             .join("\n"),
     );
@@ -269,8 +271,10 @@ fn api_state(root: &Path) -> Option<String> {
 fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("wake");
-    std::fs::create_dir_all(root.join("www")).unwrap();
-    std::fs::write(root.join("www/index.html"), "woke").unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("index.html"), "woke").unwrap();
+    // Not `python3 -m http.server`: its name lookup takes longer than the proxy's hold on macOS CI (#1284).
+    std::fs::write(root.join("web.py"), common::WEB_SERVER).unwrap();
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
         .local_addr()
@@ -279,7 +283,7 @@ fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
     std::fs::write(
         root.join("atlas.yaml"),
         format!(
-            "name: wake\nservices:\n  api:\n    command: python3 -m http.server {port} --bind 127.0.0.1 --directory www\n    port: {port}\n    autostart: on_request\n"
+            "name: wake\nservices:\n  api:\n    command: python3 web.py {port}\n    port: {port}\n    autostart: on_request\n"
         ),
     )
     .unwrap();

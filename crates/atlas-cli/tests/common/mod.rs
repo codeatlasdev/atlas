@@ -8,6 +8,27 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// Static HTTP server for a fixture service: written to `web.py` in the project and run as
+/// `python3 web.py PORT`, it serves the folder it runs in. NOT `python3 -m http.server`: its
+/// `server_bind` calls `socket.getfqdn()` before `listen()`, and on the macOS CI runners that
+/// reverse-DNS lookup takes 35 s, so the port never opened inside a 30 s window (a headless
+/// fixture stayed `starting`, the proxy answered an on-request start with a 502, #1284). Binding
+/// through `TCPServer.server_bind` skips the lookup. Guarded by
+/// `fixture_web_server_does_not_resolve_names` (tests/mcp).
+pub const WEB_SERVER: &str = "\
+import http.server, socketserver, sys
+
+class Server(http.server.ThreadingHTTPServer):
+    server_bind = socketserver.TCPServer.server_bind
+
+http.server.test(
+    HandlerClass=http.server.SimpleHTTPRequestHandler,
+    ServerClass=Server,
+    port=int(sys.argv[1]),
+    bind='127.0.0.1',
+)
+";
+
 pub fn python_available() -> bool {
     Command::new("python3")
         .arg("--version")

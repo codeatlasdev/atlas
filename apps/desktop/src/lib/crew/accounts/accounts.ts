@@ -84,7 +84,7 @@ export function parseAccounts(reply: unknown): EngineAccounts[] {
 	return out;
 }
 
-const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});
+export const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});
 
 /**
  * The sign-in is the crewmate's own on a server where crewmates run as their own Linux users (a crewmate not flagged

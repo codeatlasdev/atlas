@@ -85,7 +85,13 @@ describe("plan usage", () => {
 	});
 
 	test("a crewmate is warned only at 90% of the account it runs on", async () => {
+		calls.length = 0;
 		await plan.loadPlan("ssh:me@box");
+		await plan.setPlanHold("ssh:me@box", 80);
+		expect(calls).toEqual([
+			{ cmd: "crew_plan_usage", args: { host: "ssh:me@box", refresh: false } },
+			{ cmd: "crew_settings_set", args: { host: "ssh:me@box", plan_hold_pct: 80 } },
+		]);
 		expect(planHigh("ssh:me@box", "cm-ana")).toBe(0);
 		reply = structuredClone(fx);
 		reply.readings.find((r) => r.crewmates.includes("cm-ana")).windows[1].used_pct = 92;

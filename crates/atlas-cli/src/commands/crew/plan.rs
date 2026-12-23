@@ -26,7 +26,7 @@ fn window_name(w: &Value) -> String {
 fn reset(at: u64) -> String {
     jiff::Timestamp::from_second(at as i64)
         .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime("%d/%m %H:%M")
                 .to_string()
         })

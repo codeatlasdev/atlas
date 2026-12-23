@@ -3,6 +3,7 @@
  * for a reading. A number is only ever one hostd got from the engine: a reading without windows says why instead.
  */
 import { builtinAgent } from "#lib/agentRegistry.ts";
+import { route } from "#lib/crew/accounts/accounts.ts";
 import { hostCall } from "#lib/host.ts";
 import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -63,14 +64,14 @@ export function parsePlan(reply: unknown): PlanReply {
 
 /** Read `hostKey`'s plans and keep them; `refresh` asks the engines again (at most once a minute each). */
 export async function loadPlan(hostKey: string, refresh = false): Promise<PlanReply> {
-	const reply = parsePlan(await hostCall(hostKey, "crew_plan_usage", { refresh }));
+	const reply = parsePlan(await hostCall("crew_plan_usage", { ...route(hostKey), refresh }));
 	plans.by[hostKey] = reply.readings;
 	return reply;
 }
 
 /** `0` turns the rule off. */
 export async function setPlanHold(hostKey: string, pct: number): Promise<void> {
-	await hostCall(hostKey, "crew_settings_set", { plan_hold_pct: pct });
+	await hostCall("crew_settings_set", { ...route(hostKey), plan_hold_pct: pct });
 }
 
 export function planAccount(r: PlanReading): string {

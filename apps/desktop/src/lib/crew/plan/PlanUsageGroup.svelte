@@ -87,7 +87,7 @@
 				aria-label={m.crew_accounts_plan_hold()}
 				size="sm"
 				value={String(reply.holdPct ?? 0)}
-				onValueChange={(v: string) => void hold(v)}
+				onchange={(v: string) => void hold(v)}
 				items={holds}
 			/>
 		</Row>

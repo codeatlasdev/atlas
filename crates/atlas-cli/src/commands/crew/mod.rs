@@ -39,6 +39,7 @@ mod isolation;
 mod layout;
 mod members;
 mod pair;
+mod plan;
 mod privileged;
 mod resources;
 mod secrets;
@@ -724,6 +725,12 @@ impl AtlasCommand for StatusArgs {
         // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
         let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
         let unsealed = helpers::unsealed(hostd_json.as_ref());
+        // How much of each engine plan is used; `None` from a server whose hostd does not say (older, or not running).
+        let plans = plan::readings(
+            &r.exec(&resources::script("crew_plan_usage", &serde_json::json!({})))
+                .await?
+                .stdout,
+        );
 
         if self.json {
             let cli = env!("CARGO_PKG_VERSION");
@@ -763,6 +770,8 @@ impl AtlasCommand for StatusArgs {
                 "write_sandbox": write_sandbox,
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
                 "engine_unsealed": &unsealed,
+                // The plan windows of every engine account (`crew_plan_usage`); `null`: the server did not say.
+                "plan_usage": &plans,
                 // What to run to bring what is behind up to date; empty when nothing is.
                 "fix": fixes,
             });
@@ -796,6 +805,12 @@ impl AtlasCommand for StatusArgs {
             println!("{line}");
         }
         if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {
+            println!("{line}");
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        for line in plan::lines(plans.as_deref().unwrap_or_default(), now) {
             println!("{line}");
         }
         Ok(())

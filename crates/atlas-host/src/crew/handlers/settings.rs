@@ -359,6 +359,7 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "allow_bypass": settings.allow_bypass,
         "allow_full_bypass": settings.allow_full_bypass,
         "public_url": settings.public_url,
+        "plan_hold_pct": settings.plan_hold_pct,
         // What agents run under now, or why there is no cap: asked of the helper, never assumed.
         "memory_cap": super::super::memory_cap::report(hub),
         // What every gate's run may use together (its own cgroup, outside the agents' leaves), and whether the helper applies it.
@@ -384,6 +385,8 @@ pub(crate) struct SettingsIn {
     pub allow_full_bypass: Option<bool>,
     /// Absent leaves it, `""` clears it (webhooks off).
     pub public_url: Option<String>,
+    /// Absent leaves it, `0` turns the rule off.
+    pub plan_hold_pct: Option<u8>,
 }
 
 /// `CrewSettingsSet`
@@ -399,7 +402,11 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         allow_bypass,
         allow_full_bypass,
         public_url,
+        plan_hold_pct,
     } = input;
+    if plan_hold_pct.is_some_and(|p| p > 99) {
+        return Err("plan_hold_pct is a percentage from 1 to 99, or 0 to turn the rule off".into());
+    }
     if max_agents == Some(0) {
         return Err("max_agents must be at least 1: 0 would stop every task".into());
     }
@@ -436,6 +443,9 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     if let Some(m) = heavy_max {
         settings.heavy_memory_max = m;
+    }
+    if let Some(p) = plan_hold_pct {
+        settings.plan_hold_pct = (p > 0).then_some(p);
     }
     if let Some(allow) = allow_bypass {
         settings.allow_bypass = allow;
@@ -494,6 +504,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         "allow_bypass": settings.allow_bypass,
         "allow_full_bypass": settings.allow_full_bypass,
         "public_url": settings.public_url,
+        "plan_hold_pct": settings.plan_hold_pct,
         "webhook_error": webhook_error,
     }))
 }

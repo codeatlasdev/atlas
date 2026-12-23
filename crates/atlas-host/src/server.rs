@@ -2103,7 +2103,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewSettingsGet {}
         | HostCmd::CrewResourcesGet {}
         | HostCmd::CrewmateResources { .. }
-        | HostCmd::CrewEngineStatus { .. }) => crate::crew::handle(hub, crewmate).await,
+        | HostCmd::CrewEngineStatus { .. }
+        | HostCmd::CrewPlanUsage { .. }) => crate::crew::handle(hub, crewmate).await,
         HostCmd::CrewEngineLogin {
             engine,
             crewmate,

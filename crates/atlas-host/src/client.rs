@@ -312,6 +312,8 @@ const LONG: &[&str] = &[
     "crew_github_login_cancel",
     "crew_github_logout",
     "crew_engine_status",
+    // Runs each engine's usage command (up to 30 s).
+    "crew_plan_usage",
     "crew_engine_login",
     // Asks the provider whether an API key works before it keeps it (up to 15 s).
     "crew_engine_account_add",

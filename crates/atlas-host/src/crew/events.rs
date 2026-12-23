@@ -30,6 +30,8 @@ pub(crate) enum CrewEvent {
     CrewmateApprovalUnanswered,
     /// An engine's sign-in expired (`engine_login::note_task_failure`).
     CrewEngineAuth,
+    /// A plan window moved (`plan_usage`).
+    CrewPlanUsage,
     /// A typed event of a task's run (`crew::run_events`); pushed only to a connection that asked (`push_wants`).
     CrewRun,
     /// What needs a person changed (`crew::attention`); pushed only to a connection that asked.
@@ -58,6 +60,7 @@ impl CrewEvent {
             Self::CrewPaused => "crew_paused",
             Self::CrewmateApprovalUnanswered => "crewmate_approval_unanswered",
             Self::CrewEngineAuth => "crew_engine_auth",
+            Self::CrewPlanUsage => "crew_plan_usage",
             Self::CrewRun => "crew_run",
             Self::CrewAttention => "crew_attention",
             Self::CapabilityChanged => "capability_changed",
@@ -78,6 +81,7 @@ impl CrewEvent {
             "crew_paused" => Self::CrewPaused,
             "crewmate_approval_unanswered" => Self::CrewmateApprovalUnanswered,
             "crew_engine_auth" => Self::CrewEngineAuth,
+            "crew_plan_usage" => Self::CrewPlanUsage,
             "crew_run" => Self::CrewRun,
             "crew_attention" => Self::CrewAttention,
             "capability_changed" => Self::CapabilityChanged,
@@ -107,6 +111,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewmateApprovalUnanswered => Some(Scope::Read),
         // An engine's sign-in is gone: state only, no tool input. A phone's engine settings row updates.
         CrewEvent::CrewEngineAuth => Some(Scope::Read),
+        // Percentages and reset times of an account's plan, no tool input: what `crew_plan_usage` answers at `read`.
+        CrewEvent::CrewPlanUsage => Some(Scope::Read),
         // A tool call's start and end, the phase, the final reply: what `crewmate_task` carries at `read`. A held call
         // is announced by its request id and tool name only: what it is for is `agent_approval`'s, and needs `approve`.
         CrewEvent::CrewRun => Some(Scope::Read),
@@ -213,6 +219,11 @@ pub(crate) fn engine_auth_needs_signin(
     .to_string()
 }
 
+/// `{"ev":"crew_plan_usage","readings":[…]}`: the rows `crew_plan_usage` answers, all of them, when one moved.
+pub(crate) fn plan_usage(readings: &[Value]) -> String {
+    json!({"ev": CrewEvent::CrewPlanUsage.name(), "readings": readings}).to_string()
+}
+
 /// The capability a connection must have asked for (`push_wants`) to be pushed `ev`, or `None` when every client gets
 /// it. **Exhaustive**, like [`crew_event_scope`]: a new event is decided here too.
 pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
@@ -227,6 +238,7 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::CrewmateApprovalUnanswered
         | CrewEvent::CapabilityChanged
         | CrewEvent::CrewEngineAuth
+        | CrewEvent::CrewPlanUsage
         | CrewEvent::KnowledgeChanged
         | CrewEvent::MemberJoined
         | CrewEvent::CrewPresence => None,

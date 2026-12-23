@@ -134,6 +134,15 @@ pub(crate) enum Body {
         to: String,
         until: u64,
     },
+    /// An engine account passed 90% of a plan window (`crew::plan_usage`); `account` is its label (or omp's provider),
+    /// empty for the default sign-in.
+    Plan {
+        engine: String,
+        account: String,
+        window: String,
+        used_pct: u32,
+        resets_at: Option<u64>,
+    },
     /// Nothing typed: the report's `title` is the text. What a digest carries (`Report::digest`).
     None,
 }
@@ -286,6 +295,22 @@ impl Report {
                 used: stop.used,
                 max: stop.max,
             },
+            addressed: None,
+        }
+    }
+
+    /// An account passed 90% of a plan window: not a decision, so quiet hours hold it; `window` names the account, the
+    /// window and its reset, so it is said once.
+    pub(crate) fn plan(crewmate_id: &str, crewmate: &str, body: Body, window: &str) -> Self {
+        Self {
+            category: Category::Budget,
+            task_id: String::new(),
+            crewmate_id: crewmate_id.to_string(),
+            crewmate: crewmate.to_string(),
+            title: String::new(),
+            decision_required: false,
+            key: format!("plan:{window}"),
+            body,
             addressed: None,
         }
     }

@@ -259,6 +259,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewEngineAccountAdd { .. }
         | C::CrewEngineAccountRemove { .. }
         | C::CrewEngineStatus { .. }
+        | C::CrewPlanUsage { .. }
         | C::CrewRecruitTurn { .. }
         | C::CrewResourcesGet {}
         | C::CrewResourcesSet { .. }

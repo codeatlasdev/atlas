@@ -1,0 +1,118 @@
+{
+ "generatedAt": 1797991593295,
+ "reports": [
+  {
+   "provider": "anthropic",
+   "fetchedAt": 1797991593293,
+   "limits": [
+    {
+     "id": "anthropic:5h",
+     "label": "Claude 5 Hour",
+     "scope": {
+      "provider": "anthropic",
+      "windowId": "5h",
+      "shared": true
+     },
+     "window": {
+      "id": "5h",
+      "label": "5 Hour",
+      "durationMs": 18000000,
+      "resetsAt": 1797998400000
+     },
+     "amount": {
+      "used": 56,
+      "limit": 100,
+      "remaining": 44,
+      "usedFraction": 0.56,
+      "remainingFraction": 0.43999999999999995,
+      "unit": "percent"
+     },
+     "status": "ok"
+    },
+    {
+     "id": "anthropic:7d",
+     "label": "Claude 7 Day",
+     "scope": {
+      "provider": "anthropic",
+      "windowId": "7d",
+      "shared": true
+     },
+     "window": {
+      "id": "7d",
+      "label": "7 Day",
+      "durationMs": 604800000,
+      "resetsAt": 1798333200000
+     },
+     "amount": {
+      "used": 85,
+      "limit": 100,
+      "remaining": 15,
+      "usedFraction": 0.85,
+      "remainingFraction": 0.15000000000000002,
+      "unit": "percent"
+     },
+     "status": "ok"
+    },
+    {
+     "id": "anthropic:7d:fable",
+     "label": "Claude 7 Day (Fable)",
+     "scope": {
+      "provider": "anthropic",
+      "windowId": "7d",
+      "tier": "fable"
+     },
+     "window": {
+      "id": "7d",
+      "label": "7 Day",
+      "durationMs": 604800000,
+      "resetsAt": 1798333200000
+     },
+     "amount": {
+      "used": 0,
+      "limit": 100,
+      "remaining": 100,
+      "usedFraction": 0,
+      "remainingFraction": 1,
+      "unit": "percent"
+     },
+     "status": "ok"
+    }
+   ],
+   "metadata": {},
+   "resetCredits": {
+    "availableCount": 0,
+    "redeemableCount": 0,
+    "eligible": false,
+    "credits": []
+   }
+  }
+ ],
+ "accountsWithoutUsage": [],
+ "disabledCredentials": [],
+ "capacity": {
+  "anthropic": [
+   {
+    "window": "5h",
+    "durationMs": 18000000,
+    "accounts": 1,
+    "usedAccounts": 0.56,
+    "remainingAccounts": 0.43999999999999995
+   },
+   {
+    "window": "7d",
+    "durationMs": 604800000,
+    "accounts": 1,
+    "usedAccounts": 0.85,
+    "remainingAccounts": 0.15000000000000002
+   },
+   {
+    "window": "7d",
+    "durationMs": 604800000,
+    "meter": "fable",
+    "accounts": 1,
+    "usedAccounts": 0,
+    "remainingAccounts": 1
+   }
+  ]
+ }
+}

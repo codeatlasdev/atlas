@@ -134,6 +134,11 @@
 	"crew_telegram_photo_fetch_failed": "Tarefa não enfileirada: não foi possível baixar a foto ({reason})",
 	"crew_telegram_pick_gone": "Essa mensagem não está mais esperando. Envie de novo.",
 	"crew_telegram_picked": "Enviado para {name}.",
+	"crew_telegram_plan": "{account} está em {pct}% da janela {window}.",
+	"crew_telegram_plan_resets": "Zera em {when}.",
+	"crew_telegram_plan_window_5h": "de 5 horas",
+	"crew_telegram_plan_window_month": "de 30 dias",
+	"crew_telegram_plan_window_week": "semanal",
 	"crew_telegram_prompt_too_long": "O prompt tem mais de {max} caracteres.",
 	"crew_telegram_read_only_refused": [
 		{

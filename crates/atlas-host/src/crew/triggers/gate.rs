@@ -200,6 +200,7 @@ pub(crate) enum Reason {
     Rate,
     Missed,
     Budget,
+    Plan,
     Cap,
     RepoOutsideGroup,
     AlreadyQueued,
@@ -214,6 +215,7 @@ impl Reason {
             Reason::Rate => "rate",
             Reason::Missed => "missed",
             Reason::Budget => "budget",
+            Reason::Plan => "plan",
             Reason::Cap => "cap",
             Reason::RepoOutsideGroup => "repo_outside_group",
             Reason::AlreadyQueued => "already_queued",
@@ -429,6 +431,13 @@ fn decide(
                 json!({"queued": queued, "max_queued": max}),
             );
         }
+    }
+
+    // The owner's share of the plan (`plan_hold_pct`): what starts by the clock or from GitHub leaves it alone.
+    if matches!(event.kind, Kind::Schedule | Kind::Interval | Kind::Github)
+        && crate::crew::plan_usage::holds_automations(hub, crewmate, now_s)
+    {
+        return skip(Reason::Plan, json!({}));
     }
 
     if let Some(stop) = crate::crew::budget::exhausted(hub, crewmate_id, now_s, None) {

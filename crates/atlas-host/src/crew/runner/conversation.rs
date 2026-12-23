@@ -384,7 +384,11 @@ impl Turn<'_> {
                     *self.limit_resets.lock(),
                 )
             {
-                tried.push(super::accounts::current(task).to_string());
+                let account = super::accounts::current(task).to_string();
+                if engine::split_code(e).0 == Some(engine::codes::USAGE_LIMIT) {
+                    crate::crew::plan_usage::after_limit(hub, crewmate, &account).await;
+                }
+                tried.push(account);
                 continue;
             }
             return ran.map_err(|e| {

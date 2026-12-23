@@ -45,7 +45,7 @@ pub(crate) mod isolation;
 mod org_block;
 mod outcome;
 mod profile;
-mod prompt;
+pub(crate) mod prompt;
 mod pty;
 mod recover;
 mod reporting;

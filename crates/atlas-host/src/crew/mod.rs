@@ -90,6 +90,7 @@ pub(crate) mod mirror;
 pub(crate) mod notify;
 pub(crate) mod pane;
 pub(crate) mod policy;
+pub(crate) mod plan_usage;
 pub(crate) mod presence;
 pub(crate) mod proc;
 pub(crate) mod profile;
@@ -536,6 +537,7 @@ pub(crate) async fn handle_coded(
             allow_bypass,
             allow_full_bypass,
             public_url,
+            plan_hold_pct,
         } => {
             // The crew's mode default, `allow_bypass` and slot caps bound every crewmate: not an agent's to move.
             approval::owner_only(origin, "change the crew's settings")?;
@@ -558,6 +560,7 @@ pub(crate) async fn handle_coded(
                     allow_bypass,
                     allow_full_bypass,
                     public_url,
+                    plan_hold_pct,
                 },
                 origin,
             )
@@ -733,6 +736,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewPause {} => hub.crew.set_paused(hub, true).map(|()| json!({})),
         HostCmd::CrewResume {} => hub.crew.set_paused(hub, false).map(|()| json!({})),
         HostCmd::EngineLimits {} => s::engine_limits(),
+        HostCmd::CrewPlanUsage { refresh } => plan_usage::get(hub, refresh).await,
         HostCmd::CrewEngineStatus {
             refresh,
             crewmate,

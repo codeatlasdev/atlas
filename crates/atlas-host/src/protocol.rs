@@ -1972,6 +1972,19 @@ pub enum HostCmd {
         /// it as it is, an empty string turns webhooks off.
         #[serde(default)]
         public_url: Option<String>,
+        /// Automations (schedule, interval, GitHub events) do not start while the account they would run on has a plan
+        /// window above this percentage (1 to 99); `0` turns the rule off, absent leaves it as it is.
+        #[serde(default)]
+        plan_hold_pct: Option<u8>,
+    },
+    /// How much of each engine account's plan is used (`crew::plan_usage`): `{readings: [{engine, account, label, crewmate?,
+    /// crewmates, state: ok | stale | not_available, reason?, read_at?, windows: [{name, window_mins, used_pct, resets_at?,
+    /// provider?}]}], hold_pct}`. Cached; an account never read is read now, `refresh` reads every one not read in the last
+    /// minute. Reading never starts a model turn.
+    #[serde(rename = "crew_plan_usage")]
+    CrewPlanUsage {
+        #[serde(default)]
+        refresh: bool,
     },
     /// A terminal that runs only `engine`'s login command as the crew user (`crew::engine_login`); the reply is
     /// `{engine, pty}` and the phone attaches with its terminal screen. `engine` is one of `claude`, `codex`,

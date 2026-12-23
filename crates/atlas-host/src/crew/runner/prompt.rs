@@ -564,7 +564,7 @@ fn limited_note(note: Option<super::cards::Note>) -> String {
 /// The per-agent env overrides of `<dir>/agent-env/<agent>.env` (`KEY=VALUE` lines; `#` comments and
 /// blank lines skipped, surrounding quotes of a value dropped). The file the provider setup in the
 /// desktop writes: a custom provider key reaches every engine and the terminal agent through it.
-pub(super) fn load_agent_env(dir: &Path, agent: &str) -> BTreeMap<String, String> {
+pub(crate) fn load_agent_env(dir: &Path, agent: &str) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     let Ok(data) = std::fs::read_to_string(dir.join("agent-env").join(format!("{agent}.env")))

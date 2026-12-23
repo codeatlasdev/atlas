@@ -265,7 +265,14 @@ pub(crate) fn my_limits(
         .and_then(|t| hub.crew.store.task(crewmate_id, t))
         .ok_or("my_limits: only a crewmate's task can call it (no task pane)")?;
     let wall = task.run.budget.as_ref().and_then(|b| b.wall_minutes);
-    Ok(limits_for_agent(hub, crewmate_id, &task.id, wall))
+    let mut limits = limits_for_agent(hub, crewmate_id, &task.id, wall);
+    // The plan the task spends (`crew::plan_usage`), as last read: asking starts no engine.
+    if let Ok(c) = hub.crew.store.load_crewmate(crewmate_id)
+        && let Some(plan) = crate::crew::plan_usage::of_crewmate(hub, &c)
+    {
+        limits["plan"] = plan;
+    }
+    Ok(limits)
 }
 
 /// The MCP tool schema of [`my_limits`].

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 import { until } from "../../../test/until.ts";
 
@@ -23,6 +23,8 @@ await (
 	"Tabs/TabsTrigger",
 	"Tabs/TabsContent",
 );
+const animate = Element.prototype.animate;
+afterAll(() => void (Element.prototype.animate = animate));
 Element.prototype.animate = () => ({
 	cancel() {},
 	finish() {},

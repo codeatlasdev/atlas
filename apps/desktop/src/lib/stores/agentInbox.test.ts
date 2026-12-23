@@ -15,10 +15,12 @@ const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 
 const saved = [ws.doc.tabs, ws.doc.worktrees, ws.pushFeed];
+const { focused, notify } = agents;
 ws.pushFeed = () => {};
 afterAll(() => {
 	[ws.doc.tabs, ws.doc.worktrees, ws.pushFeed] = saved;
 	agents.inbox = [];
+	Object.assign(agents, { focused, notify });
 	delete agents.status.n1;
 });
 

@@ -35,6 +35,8 @@ await (
 const { toast } = await import("@codeatlasdev/ui");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
+const { agents } = await import("#lib/stores/agents.svelte.ts");
+const agentList = agents.list;
 const { quick } = await import("#lib/stores/quick.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { default: SshSettings } = await import("./SshSettings.svelte");
@@ -46,6 +48,7 @@ afterEach(() => {
 	app = undefined;
 	ask.current = null;
 	removedHosts = [];
+	agents.list = agentList;
 	store.projects = [];
 	quick.list = [];
 	document.body.innerHTML = "";

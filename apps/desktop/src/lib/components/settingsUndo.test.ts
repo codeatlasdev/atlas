@@ -24,6 +24,7 @@ const { default: ShortcutSettings } = await import("./ShortcutSettings.svelte");
 let app;
 afterEach(() => {
 	if (app) unmount(app);
+	keymap.user = {};
 	document.body.innerHTML = "";
 });
 

@@ -59,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
 	mock.restore();
 	done?.();
+	crewNav.recruiting = null;
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 });
 

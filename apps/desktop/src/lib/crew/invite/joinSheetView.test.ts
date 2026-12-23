@@ -17,7 +17,7 @@ const preview = (owner, invited_by) => ({
 	owner,
 	invited_by,
 	can: ["see", "task", "answer", "mode"],
-	cannot: ["rails", "policy", "budgets", "secrets", "bypass", "settings", "crew", "members", "computer"],
+	cannot: ["rails", "policy", "budgets", "secrets", "bypass", "settings", "crew", "members", "merge", "computer"],
 	crewmates: [],
 });
 let outcome: () => unknown;

@@ -63,6 +63,12 @@ const { EditorView } = await import("@codemirror/view");
 const { default: LooseEditor } = await import("./LooseEditor.svelte");
 const { loose } = await import("#lib/stores/loose.svelte.ts");
 const { saveActive } = await import("#lib/shell/editors.ts");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
+const savedView = ws.view;
+afterAll(() => {
+	for (const f of [...loose.files]) loose.close(f);
+	ws.view = savedView;
+});
 
 let done: (() => void) | undefined;
 beforeEach(() => {
@@ -184,4 +190,18 @@ test("switching to another file and back keeps the typed text and the caret", as
 	done?.();
 	done = undefined;
 	unmountFirst();
+});
+
+// ⌘S used to reach whatever editor was hidden behind the screen: in Agents and Dashboard it does nothing.
+test("Save in Agents or Dashboard writes nothing, and back on the file it writes", async () => {
+	const { view } = await open("/Users/m/Downloads/agents.txt", "one\n");
+	view.dispatch({ changes: { from: 0, insert: "mine " } });
+	for (const screen of ["agents", "dashboard"]) {
+		ws.view = screen;
+		await saveNow();
+		expect(writes).toEqual([]);
+	}
+	ws.view = "file";
+	await saveNow();
+	expect(writes).toEqual(["mine one\n"]);
 });

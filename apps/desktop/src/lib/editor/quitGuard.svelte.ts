@@ -8,12 +8,13 @@ import { docs } from "#lib/editor/docs.svelte.ts";
 
 const tell = (unsaved: boolean) => invoke("app_unsaved", { unsaved })?.catch(() => {});
 
-/** The shell held a quit (or a restart into an update): ask, then let it through. */
+/** The shell held a quit (or a restart into an update): say it arrived, ask, then let it through. */
 async function onQuit(reason: "quit" | "relaunch") {
+	// First of all: a request nobody acknowledges lets the next quit through (a hung page never traps the app).
+	void invoke("app_quit_seen")?.catch(() => {});
 	const { settle } = await import("#lib/shell/closeGuard.ts");
 	if (!(await settle([...docs.keys()]))) return;
-	await tell(false);
-	await invoke(reason === "relaunch" ? "relaunch" : "app_quit");
+	await invoke(reason === "relaunch" ? "relaunch" : "app_quit", { answered: true });
 }
 
 void listen<"quit" | "relaunch">("app://quit-requested", (e) => void onQuit(e.payload))?.catch(() => {});

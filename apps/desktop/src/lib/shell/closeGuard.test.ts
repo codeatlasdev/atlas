@@ -8,9 +8,10 @@ import { tauriMock } from "../../../test/tauri.ts";
 import { until } from "../../../test/until.ts";
 
 const invoked: string[] = [];
+const args: Record<string, unknown> = {};
 const events: Record<string, (e: { payload: unknown }) => void> = {};
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (cmd) => (invoked.push(cmd), cmd === "swipe_native" ? false : null),
+	invoke: async (cmd, a) => (invoked.push(cmd), (args[cmd] = a), cmd === "swipe_native" ? false : null),
 	Channel: class {},
 }));
 tauriMock("@tauri-apps/api/event", () => ({
@@ -51,6 +52,19 @@ const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { loose } = await import("#lib/stores/loose.svelte.ts");
 const { closeActive, closeAll } = await import("./closeTab.ts");
 const { default: PaneTreeHarness } = await import("../../../test/PaneTreeHarness.svelte");
+
+/** What this file changes in the workspace goes back for the next file in the process. */
+const savedDoc = { ...ws.doc };
+const savedView = ws.view;
+afterAll(async () => {
+	Object.assign(ws.doc, savedDoc);
+	ws.view = savedView;
+	agents.status = {};
+	ask.current = null;
+	target.remove();
+	// The tab group registered swipe zones: the engine goes back to never having been asked.
+	(await import("#lib/shell/nativeSwipe.ts")).stopNativeSwipe();
+});
 
 const { EditorView } = await import("@codemirror/view");
 const realFocus = EditorView.prototype.focus;
@@ -193,5 +207,23 @@ test("a file in conflict asks Keep, Discard or Cancel on close and on quit", asy
 	events["app://quit-requested"]({ payload: "quit" });
 	await answer("Keep my version");
 	await until(() => invoked.includes("app_quit"), "the quit");
+	expect(disk).toBe("mine one\n");
+});
+
+// The shell lets a second quit through when the first was never acknowledged, so the acknowledgement comes first.
+test("a held relaunch is acknowledged before the question, and Keep relaunches with the answer", async () => {
+	ws.openTab("w", { kind: "editor", label: "b.txt", path: "b.txt" }, group().id);
+	await until(() => target.querySelector(".cm-content"), "the editor");
+	const view = EditorView.findFromDOM(target.querySelector(".cm-editor"));
+	view.dispatch({ changes: { from: 0, insert: "mine " } });
+	disk = "theirs, and longer\n";
+	mtime++;
+
+	events["app://quit-requested"]({ payload: "relaunch" });
+	expect(invoked).toContain("app_quit_seen");
+	expect(invoked).not.toContain("relaunch");
+	await answer("Keep my version");
+	await until(() => invoked.includes("relaunch"), "the relaunch");
+	expect(args.relaunch).toEqual({ answered: true });
 	expect(disk).toBe("mine one\n");
 });

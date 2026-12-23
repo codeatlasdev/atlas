@@ -237,6 +237,8 @@
 				// Fresh buffer behind a hidden host: the reset's blank frame is never on screen.
 				t.write(b, () => {
 					done?.();
+					// xterm parses later, also after `dispose`, and `refresh` then crashes its DOM renderer.
+					if (!alive) return;
 					const render = t.onRender(() => {
 						render.dispose();
 						drawn = true;

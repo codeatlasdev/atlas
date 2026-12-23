@@ -10,7 +10,14 @@
  * It only ever talks to an agent instance. `report.md` in --out has one row per control.
  */
 import { $ } from "bun";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { inflateSync } from "node:zlib";
@@ -174,7 +181,23 @@ const escape = () => (document.activeElement ?? document.body).dispatchEvent(new
 const gone = () => layers().every((el) => before.has(el));
 // Hides the new layer (or puts it back) without closing it, to see what it alone puts on screen.
 const hide = (on) => { for (const el of layers()) if (!before.has(el)) el.style.setProperty("opacity", on ? "0" : "1", "important"); };
-window.__sweep = { list, act, item, effect, escape, gone, hide };
+// A patch of a known colour, above everything: a capture that does not show the current one is an old frame.
+const mark = document.createElement("div");
+mark.setAttribute("popover", "manual");
+mark.style.cssText = "position:fixed;margin:0;border:0;padding:0;width:6px;height:6px;inset:auto";
+const stamp = async (x, y, colour) => {
+	if (mark.matches(":popover-open")) mark.hidePopover();
+	Object.assign(mark.style, { left: x + "px", top: y + "px", background: colour });
+	if (!mark.isConnected) document.body.append(mark);
+	mark.showPopover();
+	// Two frames, where the display draws them (a locked Mac does not; its snapshot renders anyway).
+	await Promise.race([
+		new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+		new Promise((r) => setTimeout(r, 1000)),
+	]);
+};
+const unstamp = () => mark.remove();
+window.__sweep = { list, act, item, effect, escape, gone, hide, stamp, unstamp };
 return true;
 `;
 
@@ -289,11 +312,22 @@ const workbench = (panel: string) => `
 	a.docks.leftPanel = ${JSON.stringify(panel)};`;
 const view = (v: string) =>
 	`const a = window.__atlas; a.updates.open = false; a.docks.sidebar = true; a.ws.view = ${JSON.stringify(v)};`;
-const SCREENS: [string, string][] = [
+const SCREENS: [string, string, number?][] = [
 	["explorer", workbench("explorer")],
 	["source control", workbench("git")],
 	["search", workbench("search")],
 	["agents", view("agents")],
+	[
+		"crew",
+		`const a = window.__atlas; a.updates.open = false; a.ws.appMode = "crew";`,
+	],
+	// The narrow window: only what opens a layer, where it can run off the edge.
+	["explorer 900px", workbench("explorer"), 900],
+	[
+		"settings/general 900px",
+		`const a = window.__atlas; a.ws.view = "worktree"; a.updates.show("general");`,
+		900,
+	],
 	["dashboard", view("dashboard")],
 	...[
 		"general",
@@ -331,6 +365,17 @@ async function fresh() {
 
 /** Puts a screen up on a clean page, so one control's dialog, menu or edit never reaches the next. */
 async function open(setup: string) {
+	// Clean state, so a failing row reproduces alone with --only: the files, the tabs and their terminals.
+	for (const root of [project, other])
+		await $`git -C ${root} reset -q --hard && git -C ${root} clean -qfdx`;
+	writeFileSync(join(project, "src", "a.ts"), "export const a = 2;\n");
+	await page(`const a = window.__atlas; if (!a) return false;
+		a.updates.open = false; a.ws.appMode = "ide"; a.ws.view = "dashboard";
+		await new Promise((r) => setTimeout(r, 0));
+		for (const { id } of [...a.ws.doc.tabs]) a.ws.closeTab(id, true, true);
+		Object.assign(a.ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
+		return true`).catch(() => false);
+	await Bun.sleep(SETTLE_MS);
 	// A language picked by the control before this one would rename every control.
 	await page(
 		`return await window.__TAURI_INTERNALS__.invoke("locale_set", { tag: "en" })`,
@@ -377,16 +422,15 @@ const row = async (
 		got: got || "as expected",
 		ok: !problems.length,
 	});
-	if (problems.length)
-		await $`${atlas} desktop debug shot ${join(out, `fail-${rows.length}.png`)}`
-			.quiet()
-			.nothrow();
+	const png = join(out, `fail-${rows.length}.png`);
+	if (problems.length && !existsSync(png))
+		await $`${atlas} desktop debug shot ${png}`.quiet().nothrow();
 	if (problems.length)
 		console.log(`FAIL ${screen} · ${control}: ${problems.join("; ")}`);
 };
 
 /** A layer a user can see and use: painted, inside the window, next to what opened it, gone on Escape. */
-async function inspect(e: Effect): Promise<string[]> {
+async function inspect(e: Effect, evidence: string): Promise<string[]> {
 	const problems: string[] = [];
 	const [x, y, w, h] = e.layer!.rect;
 	const [vw, vh] = e.view;
@@ -404,14 +448,37 @@ async function inspect(e: Effect): Promise<string[]> {
 		Math.max(0, y + 2),
 		Math.min(w - 4, vw - x - 2),
 		Math.min(h - 4, vh - y - 2),
-	];
-	if (inner[2] < 1 || inner[3] < 1) return problems;
-	// Painted: hiding the layer changes what is on screen where it says it is.
-	const shown = await shot(inner, join(shots, "shown.png"));
-	await call("hide", true);
-	if (differs(shown, await shot(inner, join(shots, "hidden.png"))) < 0.005)
-		problems.push("open in the DOM but not painted");
-	await call("hide", false);
+	].map(Math.round);
+	if (inner[2] >= 6 && inner[3] >= 6) {
+		const capture = async (
+			name: "shown" | "hidden",
+			colour: string,
+			green: boolean,
+		) => {
+			await call("stamp", inner[0], inner[1], colour);
+			const px = await shot(inner, join(shots, `${name}.png`));
+			if (px[1] > 180 !== green || px[0] > 180 === green)
+				problems.push(
+					`the ${name} capture is an old frame (marker ${px.slice(0, 3)})`,
+				);
+			return px;
+		};
+		// Painted: hiding the layer changes what is on screen where it says it is.
+		const shown = await capture("shown", "#00ff00", true);
+		await call("hide", true);
+		const hidden = await capture("hidden", "#ff00ff", false);
+		if (differs(shown, hidden) < 0.005)
+			problems.push("open in the DOM but not painted");
+		await call("hide", false);
+		await call("unstamp");
+	}
+	// The evidence is of the layer as judged: before Escape.
+	if (problems.length) {
+		await $`${atlas} desktop debug shot ${evidence}.png`.quiet().nothrow();
+		for (const name of ["shown", "hidden"])
+			if (existsSync(join(shots, `${name}.png`)))
+				copyFileSync(join(shots, `${name}.png`), `${evidence}-${name}.png`);
+	}
 	await call("escape");
 	await Bun.sleep(SETTLE_MS);
 	if (!(await call<boolean>("gone"))) problems.push("Escape does not close it");
@@ -420,14 +487,21 @@ async function inspect(e: Effect): Promise<string[]> {
 
 await fresh();
 const done = new Set<string>();
-for (const [screen, setup] of SCREENS) {
+for (const [screen, setup, width] of SCREENS) {
+	await $`${atlas} desktop debug resize ${width ?? 1280} 800`.quiet().nothrow();
 	await open(setup);
 	const controls = await call<Control[]>("list");
 	for (const c of controls) {
 		const title = `${c.kind} “${c.label}”${c.nth ? ` #${c.nth + 1}` : ""}`;
 		// The chrome around a screen (sidebar, header) is the same everywhere: once is enough.
-		if (done.has(title) || !only.test(`${screen} ${title}`)) continue;
-		done.add(title);
+		const key = `${width ?? ""} ${title}`;
+		if (
+			(width && c.kind === "button") ||
+			done.has(key) ||
+			!only.test(`${screen} ${title}`)
+		)
+			continue;
+		done.add(key);
 		const ways: ("click" | "context" | "keyboard")[] =
 			c.kind !== "context"
 				? ["click"]
@@ -455,12 +529,7 @@ for (const [screen, setup] of SCREENS) {
 					continue;
 				}
 				const items = e.layer.items;
-				const problems = await inspect(e);
-				if (problems.length) {
-					// `inspect` closed it: open it again so the evidence shows the state judged.
-					await open(setup);
-					await doing("act", c, how);
-				}
+				const problems = await inspect(e, join(out, `fail-${rows.length + 1}`));
 				await row(
 					screen,
 					control,
@@ -470,7 +539,7 @@ for (const [screen, setup] of SCREENS) {
 				if (how !== ways[0]) continue;
 				for (const text of items) {
 					const id = `${title} → ${text}`;
-					if (done.has(id)) continue;
+					if (width || done.has(id)) continue;
 					done.add(id);
 					await open(setup);
 					await doing("act", c, how);

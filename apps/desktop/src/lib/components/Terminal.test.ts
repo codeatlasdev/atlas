@@ -42,6 +42,8 @@ interface Addon {
 	dispose?(): void;
 }
 
+/** When set, `write` callbacks wait here for the test to run them. */
+let held: (() => void)[] | undefined;
 class FakeTerminal {
 	cols = 80;
 	rows = 24;
@@ -77,7 +79,9 @@ class FakeTerminal {
 		renderCb = cb;
 		return { dispose() {} };
 	}
-	refresh() {}
+	refresh() {
+		log.push("refresh");
+	}
 	onData() {}
 	onSelectionChange() {
 		return { dispose() {} };
@@ -95,7 +99,9 @@ class FakeTerminal {
 	}
 	write(_b: unknown, cb?: () => void) {
 		log.push("write");
-		cb?.();
+		// xterm parses on a later task, also after `dispose`.
+		if (held) held.push(cb!);
+		else cb?.();
 	}
 	dispose() {
 		log.push("dispose");
@@ -255,6 +261,7 @@ beforeEach(() => {
 	};
 });
 afterEach(() => {
+	held = undefined;
 	// The stub must not outlive this file: later suites (VirtualList) need the full observer API.
 	globalThis.ResizeObserver = realRO;
 	if (realOffset) Object.defineProperty(HTMLElement.prototype, "offsetWidth", realOffset);
@@ -423,4 +430,19 @@ test("when the webfonts finish loading the family list is resolved again so xter
 	await Promise.resolve();
 	expect(log.filter((l) => l.startsWith("font:")).at(-1)).toBe("font:Fira Code, mono, monospace");
 	unmount(app);
+});
+
+// Incident (#1438 sweep, Linux): closing or splitting a terminal whose history was still being parsed threw
+// `this._renderer.value.dimensions` and left the panes empty. xterm runs a `write` callback after `dispose`, and
+// `refresh` on a disposed terminal crashes its DOM renderer path (no WebGL there).
+test("history parsed after the terminal is closed does not touch the disposed terminal", async () => {
+	held = [];
+	const { app } = setup();
+	await Promise.resolve();
+	emit({ data: btoa("history"), replay: true });
+	unmount(app);
+	flushSync();
+	const before = log.length;
+	for (const parsed of held.splice(0)) parsed();
+	expect(log.slice(before)).not.toContain("refresh");
 });

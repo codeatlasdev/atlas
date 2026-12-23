@@ -146,7 +146,7 @@ interface Shell {
 /** The workspace store, as far as the tab-zone bench needs it. */
 interface Ws {
 	selected?: { id: string };
-	focusedGroup(worktreeId: string): { id: string; order: string[]; activeTab: string | null };
+	openGroup(worktreeId: string): { id: string; order: string[]; activeTab: string | null };
 	openTab(worktreeId: string, partial: { kind: string; label: string }, groupId?: string): { id: string };
 	activate(tabId: string): void;
 }
@@ -158,7 +158,7 @@ interface Ws {
 export function prepareTabs(ws: Ws, count: number) {
 	const wid = ws.selected?.id;
 	if (!wid) throw new Error("no worktree selected");
-	const g = ws.focusedGroup(wid);
+	const g = ws.openGroup(wid);
 	while (g.order.length < count)
 		ws.openTab(wid, { kind: "services", label: `bench ${g.order.length}` }, g.id);
 	ws.activate(g.order[Math.floor(g.order.length / 2)]!);
@@ -188,7 +188,7 @@ function spaceModel(shell: Shell): PageModel {
 }
 
 function tabModel(ws: Ws, group: string): PageModel {
-	const g = () => ws.focusedGroup(ws.selected!.id);
+	const g = () => ws.openGroup(ws.selected!.id);
 	const body = () => {
 		const active = g().activeTab;
 		return document.querySelector<HTMLElement>(`.pane[data-tab="${CSS.escape(active ?? "")}"]`)

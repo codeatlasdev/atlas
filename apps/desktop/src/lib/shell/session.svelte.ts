@@ -119,7 +119,7 @@ function syncEffects() {
 	$effect(() => {
 		const w = ws.selected;
 		if (!w || ws.view !== "worktree") return;
-		const tabId = ws.focusedGroup(w.id).activeTab;
+		const tabId = ws.focusedGroup(w.id)?.activeTab ?? null;
 		untrack(() => shell.note({ worktreeId: w.id, tabId }));
 	});
 }

@@ -117,7 +117,7 @@ function fakeWs(initial: string[]) {
 		g,
 		ws: {
 			selected: { id: "w" },
-			focusedGroup: () => g,
+			openGroup: () => g,
 			openTab: (_w, p, gid) => {
 				const id = `n${g.order.length}`;
 				g.order.push(id);

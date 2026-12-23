@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toast } from "@codeatlasdev/ui";
 	/** Body of a terminal tab: ended banner, then the GPU terminal or the xterm.js fallback. */
 	import { IconButton } from "@codeatlasdev/ui";
 	import { RotateCw } from "@lucide/svelte";
@@ -36,6 +37,11 @@
 		const root = ws.worktree(t.worktreeId)?.path;
 		return root ? probe.isFile(token, t.cwd ?? null, root) : false;
 	};
+
+	async function restart() {
+		const error = await agents.restart(t.id);
+		if (error) toast.error(m.workbench_agent_restart_not_moved({ error }));
+	}
 </script>
 
 {#if t.chat && !ended}
@@ -64,12 +70,7 @@
 		</span>
 		<!-- A watched terminal is a task's: it ends with the task, there is nothing to start again from here. -->
 		{#if !t.watch}
-			<IconButton
-				size="sm"
-				variant="ghost"
-				aria-label={m.settings_host_action_restart()}
-				onclick={() => agents.restart(t.id)}
-			>
+			<IconButton size="sm" variant="ghost" aria-label={m.settings_host_action_restart()} onclick={restart}>
 				<RotateCw size={13} />
 			</IconButton>
 			<span class="hint">{m.settings_host_action_restart()}</span>

@@ -6,6 +6,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 const asked = [];
+let notMoved = null;
 const bound = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
@@ -13,7 +14,12 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (cmd !== "agent_command") return null;
 		asked.push(args);
 		const tail = args.resume ? ["--resume", args.resume] : [];
-		return { argv: [args.agent, ...tail], env: { ATLAS_WORKTREE_ID: args.worktreeId }, label: args.agent };
+		return {
+			argv: [args.agent, ...tail],
+			env: { ATLAS_WORKTREE_ID: args.worktreeId },
+			label: args.agent,
+			notMoved,
+		};
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
@@ -28,6 +34,7 @@ afterAll(() => {
 	delete agents.status.r1;
 });
 beforeEach(() => {
+	notMoved = null;
 	asked.length = bound.length = restarted.length = 0;
 	delete agents.status.r1;
 	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/w", name: "w", isMain: true }];
@@ -95,4 +102,13 @@ test("the restarted agent is bound to the folder it starts in", async () => {
 	tabWith("codex", { cwd: "/w-moved" });
 	await agents.restart("r1");
 	expect(bound).toEqual([{ pane: "r1", agent: "codex", cwd: "/w-moved" }]);
+});
+
+// An omp that cannot move its session still restarts the tab, and says where it went on.
+test("a session omp could not move is resumed all the same", async () => {
+	tabWith("omp");
+	heard("omp");
+	notMoved = "unknown command: session";
+	expect(await agents.restart("r1")).toBe("unknown command: session");
+	expect(restarted).toEqual(["r1"]);
 });

@@ -246,9 +246,11 @@ class Agents {
 	/**
 	 * Start an ended (or running) tab again. An agent tab continues its session: replaying the launch argv would open an
 	 * empty one and send the first prompt again (#1439).
+	 * Resolves to why omp could not move the session to the tab's folder, when it could not (the caller says so).
 	 */
-	async restart(tabId: string) {
+	async restart(tabId: string): Promise<string | null> {
 		const t = ws.tab(tabId);
+		let notMoved: string | null = null;
 		if (t?.agent && !t.watch && !ws.hostDown) {
 			try {
 				const cwd = t.cwd ?? ws.worktree(t.worktreeId)?.path;
@@ -263,15 +265,16 @@ class Agents {
 						cwd: cwd ?? null,
 					},
 				);
-				if (cmd.notMoved) toast.error(m.workbench_agent_restart_not_moved({ error: cmd.notMoved }));
+				notMoved = cmd.notMoved ?? null;
 				t.argv = t.chat ? [...cmd.argv, "--mode", "rpc-ui"] : cmd.argv;
 				t.env = cmd.env;
 				if (cwd) void invoke("agent_bind", { pane: tabId, agent: t.agent, cwd }).catch(() => {});
 			} catch (e) {
-				return void toast.error(errText(e));
+				return (toast.error(errText(e)), null);
 			}
 		}
 		await ws.restart(tabId);
+		return notMoved;
 	}
 
 	/** Re-read the agent list (after custom agents change in Settings). */

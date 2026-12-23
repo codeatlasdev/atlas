@@ -1,0 +1,27 @@
+{
+  "triggers": [
+    {
+      "enabled": true,
+      "id": "watch-1",
+      "kind": {
+        "allow_auto": false,
+        "authors": [
+          "owner",
+          "member",
+          "collaborator"
+        ],
+        "events": [
+          "ci_failed",
+          "pr_review_comment"
+        ],
+        "pr": 7,
+        "repo": "o/r",
+        "type": "github"
+      },
+      "max_per_hour": 6,
+      "max_queued": 2,
+      "next_fire": null,
+      "prompt": "A pull request you opened is being watched until it merges.\n{{event}}\nFix what is clearly wrong, push to the pull request's branch and explain the change in a comment on the pull request. When a review comment is ambiguous or asks for a decision, do not guess: ask with ask_user. When a comment repeats one you already handled, say so in a short reply and change nothing."
+    }
+  ]
+}

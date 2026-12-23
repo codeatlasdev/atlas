@@ -24,7 +24,28 @@ class MergeReadyRows extends ConsumerStatefulWidget {
 class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
   /// What the last press said of each pull request, by url.
   final _said = <String, String>{};
+
+  /// The urls whose last press could not ask GitHub.
+  final _lost = <String>{};
   bool _busy = false;
+
+  Future<void> _retry(String url) async {
+    setState(() => _busy = true);
+    final device = widget.item.device;
+    final error = await askPrsAgain(ref, device);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (error == null) {
+        _said.remove(url);
+        _lost.remove(url);
+      }
+    });
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    }
+    ref.invalidate(crewAttentionProvider(device));
+  }
 
   Future<void> _dismiss() async {
     setState(() => _busy = true);
@@ -46,6 +67,7 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
       setState(() => _said[p.url] = l10n.mobile_crew_prs_merging);
       final said = await mergePr(ref, device, p);
       if (!mounted) return;
+      if (said.code == 'unreachable') _lost.add(p.url);
       setState(
         () => _said[p.url] = switch (said.outcome) {
           'merged' => l10n.mobile_crew_prs_merged,
@@ -77,7 +99,11 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
               style: t.bodyMedium!.copyWith(color: c.text),
             ),
             Text(
-              p.crewmateName,
+              [
+                p.crewmateName,
+                if (p.gate == 'passed') l10n.mobile_crew_prs_gate_passed,
+                if ((p.checks ?? 0) > 0) l10n.mobile_crew_prs_checks(p.checks!),
+              ].join(' · '),
               style: t.bodySmall!.copyWith(color: c.muted),
             ),
             if (_said[p.url] != null || p.blocker != null)
@@ -89,7 +115,12 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
                   style: t.bodySmall!.copyWith(color: c.warning),
                 ),
               ),
-            if (!p.canMerge)
+            if (p.blocker == 'unreachable' || _lost.contains(p.url))
+              TextButton(
+                onPressed: _busy ? null : () => _retry(p.url),
+                child: Text(l10n.common_action_retry),
+              )
+            else if (!p.canMerge)
               TextButton(
                 onPressed: () => openLink(Uri.parse(p.url)),
                 child: Text(l10n.mobile_crew_prs_on_github),

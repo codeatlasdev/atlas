@@ -412,7 +412,11 @@ class CrewmateTask {
     this.deliveries = const [],
     this.endedBecause,
     this.needs = const [],
+    this.outcome,
   });
+
+  /// `quiet` for a run that ended with nothing to report: nobody is told (#690).
+  final String? outcome;
 
   /// Whether the message about it reached each person, why it did not finish, and what a refused tool needs.
   final List<TaskDelivery> deliveries;
@@ -515,6 +519,7 @@ class CrewmateTask {
         : TaskEnded.fromJson(
             (j['ended_because'] as Map).cast<String, dynamic>(),
           ),
+    outcome: j['outcome'] as String?,
     needs: [
       for (final n in (j['needs'] as List<dynamic>?) ?? const [])
         TaskNeed.fromJson((n as Map).cast<String, dynamic>()),

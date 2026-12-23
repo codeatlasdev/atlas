@@ -11,6 +11,8 @@ class ReadyPr {
     required this.crewmateName,
     required this.taskId,
     required this.canMerge,
+    this.gate = 'none',
+    this.checks,
     this.blocker,
     this.blockerDetail = '',
   });
@@ -25,6 +27,12 @@ class ReadyPr {
   final String crewmateName;
   final String taskId;
   final bool canMerge;
+
+  /// `passed`, `failed` or `none` (the profile names no gate).
+  final String gate;
+
+  /// Check runs that passed, when all did.
+  final int? checks;
 
   /// Why it cannot be merged now (hostd's code), null when it is ready.
   final String? blocker;
@@ -43,6 +51,8 @@ class ReadyPr {
       crewmateName: j['crewmate_name'] as String? ?? '',
       taskId: j['task_id'] as String? ?? '',
       canMerge: j['can_merge'] == true,
+      gate: j['gate'] as String? ?? 'none',
+      checks: ((j['checks'] as Map?)?['ran'] as num?)?.toInt(),
       blocker: b?['code'] as String?,
       blockerDetail: b?['detail'] as String? ?? '',
     );

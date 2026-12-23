@@ -9,9 +9,12 @@ use serde_json::{Value, json};
 
 use super::attachments::wait_for;
 use super::channels::{OWNER_CHAT, telegram_daemon};
-use super::fixture::{Hooks, fake_agent, hub_of, lock_agent_bin, use_agent_bin, wait_task_state};
+use super::fixture::{
+    Hooks, daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, use_agent_bin, wait_task_state,
+};
 use crate::HostClient;
 use crate::crew::notify;
+use crate::crew::store::{Task, TaskState};
 
 /// 2026-03-02T12:00:00Z.
 const NOON: u64 = 1_772_452_800;
@@ -67,6 +70,7 @@ struct Rig {
     _tmp: tempfile::TempDir,
     client: HostClient,
     hub: Arc<crate::server::Hub>,
+    dir: std::path::PathBuf,
     id: String,
     clock: Arc<AtomicU64>,
 }
@@ -109,6 +113,7 @@ impl Rig {
             _tmp: tmp,
             client,
             hub,
+            dir,
             id,
             clock,
         }
@@ -274,4 +279,80 @@ async fn a_card_whose_message_failed_is_listed_as_unreached() {
         &json!({"entries": [entry]}),
     );
     r.client.call("shutdown", json!({})).await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_error_is_sent_again_twice_and_the_record_shows_the_last_result() {
+    let fail = (502, json!({"ok": false, "error_code": 502}));
+    let (api, sends) = bot(vec![fail.clone(), fail.clone()]).await;
+    let r = Rig::new(&api, "ok").await;
+    let task = r.task().await;
+    r.telegram(&task, "sent").await;
+    assert_eq!(*sends.lock(), 3);
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_keeps_failing_is_tried_three_times_and_no_more() {
+    let fail = (500, json!({"ok": false, "error_code": 500}));
+    let (api, sends) = bot(vec![fail.clone(), fail.clone(), fail]).await;
+    let r = Rig::new(&api, "ok").await;
+    let task = r.task().await;
+    let d = r.telegram(&task, "failed").await;
+    assert_eq!(
+        (d["reason"].as_str(), d["status"].as_u64()),
+        (Some("server"), Some(500)),
+        "{d}"
+    );
+    assert_eq!(*sends.lock(), 3);
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// Reports of one automation inside a window are one message: each task it covered says it waits, then that it was sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folded_burst_is_recorded_on_every_task_it_covered() {
+    let (api, _) = bot(vec![]).await;
+    let r = Rig::new(&api, "ok").await;
+    let ids = ["b1", "b2", "b3"];
+    for id in ids {
+        let mut t = Task::new("trigger", "go");
+        t.id = id.into();
+        t.state = TaskState::Done;
+        t.trigger_id = Some("iv".into());
+        r.hub.crew.store.append_task(&r.id, &t).unwrap();
+        notify::notify(&r.hub, notify::Report::outcome(&r.id, "Pat", &t).unwrap());
+    }
+    for id in &ids[1..] {
+        let d = r.telegram(id, "held").await;
+        assert_eq!(d["reason"], "folded", "{d}");
+    }
+    r.clock.store(NOON + 61, Ordering::SeqCst);
+    notify::sweep(&r.hub);
+    for id in &ids[1..] {
+        let d = r.telegram(id, "sent").await;
+        assert_eq!(d["count"], 3, "{d}");
+    }
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_record_is_still_there_after_hostd_restarts() {
+    let (api, _) = bot(vec![]).await;
+    let r = Rig::new(&api, "ok").await;
+    let task = r.task().await;
+    let before = r.telegram(&task, "sent").await;
+    stop_daemon(&r.client, &r.dir).await;
+    let again = daemon(&r.dir).await;
+    let list = again
+        .call("crewmate_tasks", json!({"id": r.id}))
+        .await
+        .unwrap();
+    let kept = list["tasks"][0]["deliveries"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{list}"))
+        .iter()
+        .find(|d| d["channel"] == "telegram")
+        .cloned();
+    assert_eq!(kept, Some(before));
+    again.call("shutdown", json!({})).await.ok();
 }

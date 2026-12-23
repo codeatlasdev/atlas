@@ -331,6 +331,10 @@ pub(crate) fn task_slim(crewmate_id: &str, task: &Task, rev: u64) -> String {
             t[key] = json!(v);
         }
     }
+    // The notification of a failed task says why and where it stopped.
+    if let Some(ended) = &task.ended_because {
+        t["ended_because"] = json!(ended);
+    }
     // A quiet run notifies nobody: the notification reads it.
     if let Some(outcome) = task.outcome {
         t["outcome"] = json!(outcome);

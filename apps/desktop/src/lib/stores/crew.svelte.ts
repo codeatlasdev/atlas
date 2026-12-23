@@ -5,7 +5,7 @@
  * daemon (key `""`) takes no host arg.
  */
 import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
-import { approvalNotification, noticeSound, taskNotification, type CrewNotice } from "#lib/crew/notify.ts";
+import type { CrewNotice } from "#lib/crew/notify.ts";
 import { shouldNotify } from "#lib/termNotice.ts";
 import { crewSounds } from "#lib/crew/sound.svelte.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
@@ -293,6 +293,7 @@ class CrewStore {
 
 		this.#lastSeen = loadSeen(localStorage);
 		// Loaded ahead, so a notification reads the settings the moment it fires.
+		void import("#lib/crew/notify.ts").then((m) => (this.#notify = m)).catch(() => {});
 		void import("#lib/stores/agents.svelte.ts").then((m) => (this.#agents = m.agents)).catch(() => {});
 		// Listen before the first reads: a server still connecting holds `Promise.all` for up to 20 s, and every push of the
 		// servers that already answered would be lost in that window. A second `init` replaces the first one's listeners.
@@ -302,7 +303,7 @@ class CrewStore {
 				ev: string;
 				paused?: boolean;
 				crewmate_id?: string;
-				task?: { id: string; state: string; result?: string; error?: string; outcome?: string };
+				task?: Pick<CrewmateTask, "id" | "state" | "result" | "error" | "outcome" | "ended_because">;
 				pane_key?: string;
 				tool_name?: string;
 			}>("host://event", (e) => void this.onHostEvent(e.payload)),
@@ -883,9 +884,11 @@ class CrewStore {
 					const entries = parseAttention(await hostCall<unknown>("crew_attention", hostArgs(key)));
 					if (!entries) throw new Error("crew_attention: not a list");
 					// What was already waiting when the server was first read is history; what shows up later is news.
-					if (firstRead) crewSounds.remember(entries.map((e) => e.id));
+					// A `merge_ready` entry with nothing ready asks for nothing yet: it chimes when something is.
+					const asking = entries.filter((e) => e.ready !== 0);
+					if (firstRead) crewSounds.remember(asking.map((e) => e.id));
 					else {
-						for (const e of entries) {
+						for (const e of asking) {
 							crewSounds.announce({
 								kind: "needs_you",
 								key: e.id,
@@ -1740,15 +1743,23 @@ class CrewStore {
 	 * only when the Crew chime (Settings) is not the one that plays it.
 	 */
 	#agents: typeof import("#lib/stores/agents.svelte.ts").agents | undefined;
+	/** The words of a notification: not part of what loads at startup. */
+	#notify: typeof import("#lib/crew/notify.ts") | undefined;
 
-	private async notifyOwner(note: CrewNotice, crewmateId: string | undefined): Promise<void> {
+	private async notifyOwner(
+		words: (notify: typeof import("#lib/crew/notify.ts")) => CrewNotice | null,
+		crewmateId: string | undefined,
+	): Promise<void> {
 		// What the person is looking at is decided now, not after the store loads.
 		const windowFocused = typeof document !== "undefined" && document.hasFocus();
 		const tabVisible = this.watching(crewmateId);
+		const notify = (this.#notify ??= await import("#lib/crew/notify.ts"));
+		const note = words(notify);
+		if (!note) return;
 		// The agents store holds the notification settings and pulls in the whole workspace: loaded once, then read as is.
 		const agents = (this.#agents ??= (await import("#lib/stores/agents.svelte.ts")).agents);
 		if (!shouldNotify(agents.notify, { windowFocused, tabVisible })) return;
-		const sound = noticeSound(agents.notify.sound, crewSounds.pref, note.kind);
+		const sound = notify.noticeSound(agents.notify.sound, crewSounds.pref, note.kind);
 		await invoke("agent_notify", { title: note.title, body: note.body, sound }).catch(() => {});
 	}
 
@@ -1756,7 +1767,7 @@ class CrewStore {
 		ev: string;
 		paused?: boolean;
 		crewmate_id?: string;
-		task?: { id: string; state: string; result?: string; error?: string };
+		task?: Pick<CrewmateTask, "id" | "state" | "result" | "error" | "outcome" | "ended_because">;
 		pane_key?: string;
 		tool_name?: string;
 		req?: string;
@@ -1806,9 +1817,11 @@ class CrewStore {
 			const { crewmate_id: crewmateId, task } = payload;
 			if (task) {
 				const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
-				const note = taskNotification(entry?.crewmate.name, task);
-				if (note) void this.notifyOwner(note, crewmateId);
-				if (note && task.state === "done") {
+				const name = entry?.crewmate.name;
+				if (task.state === "done" || task.state === "failed") {
+					void this.notifyOwner((n) => n.taskNotification(name, task), crewmateId);
+				}
+				if (task.state === "done" && task.outcome !== "quiet") {
 					crewSounds.announce({ kind: "done", key: `${task.id}:done`, watching: this.watching(crewmateId) });
 				}
 			}
@@ -1864,7 +1877,8 @@ class CrewStore {
 		if (payload.ev === "agent_approval" && payload.pane_key?.startsWith("crew:")) {
 			const crewmateId = payload.pane_key.split(":")[1];
 			const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
-			void this.notifyOwner(approvalNotification(entry?.crewmate.name, payload.tool_name), crewmateId);
+			const tool = payload.tool_name;
+			void this.notifyOwner((n) => n.approvalNotification(entry?.crewmate.name, tool), crewmateId);
 			this.scheduleRefresh(entry?.hostKey ?? "", 200);
 		}
 	}

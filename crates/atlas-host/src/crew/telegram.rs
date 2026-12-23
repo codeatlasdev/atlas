@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::crew::delivery::{Delivery, DeliveryState, reason};
+use crate::crew::delivery::{Delivery, DeliveryState, RETRIES, backoff, reason};
 use crate::crew::store::receipts::Done;
 use crate::paths::Loaded;
 use crate::server::Hub;
@@ -67,11 +67,10 @@ pub(crate) struct SendError {
 
 /// The longest wait a 429 is honoured for; past it the message is recorded as failed.
 const RETRY_AFTER_MAX: u64 = 300;
-/// The most times one message is sent again because Telegram said to.
-const RETRIES: u32 = 2;
 
-/// Make one Bot API call and read what Telegram answered. A 429 that names `retry_after` is waited out and sent again;
-/// nothing else is retried (a lost connection may have delivered the message already).
+/// Make one Bot API call and read what Telegram answered. A 429 that names `retry_after` is waited out, a network or
+/// server error is waited a moment (a lost connection may then deliver the message twice, which beats not at all), and
+/// the call is made again, [`RETRIES`] times in all. The error is the last one.
 async fn call(request: impl Fn() -> reqwest::RequestBuilder) -> Result<Value, SendError> {
     let mut retries = 0;
     loop {
@@ -85,6 +84,11 @@ async fn call(request: impl Fn() -> reqwest::RequestBuilder) -> Result<Value, Se
             Err(e) => {
                 // i18n-ignore: log
                 eprintln!("atlas crew: telegram: {}", e.without_url());
+                if retries < RETRIES {
+                    retries += 1;
+                    backoff(retries).await;
+                    continue;
+                }
                 return Err(failed(reason::NETWORK, None));
             }
         };
@@ -100,6 +104,11 @@ async fn call(request: impl Fn() -> reqwest::RequestBuilder) -> Result<Value, Se
         {
             retries += 1;
             tokio::time::sleep(Duration::from_secs(wait)).await;
+            continue;
+        }
+        if status >= 500 && retries < RETRIES {
+            retries += 1;
+            backoff(retries).await;
             continue;
         }
         // i18n-ignore: log

@@ -483,4 +483,11 @@ fn crewmate_task_delivery_fixture_is_a_real_payload() {
     assert_eq!(live["failed"]["ended_because"]["class"], "wall_time");
     assert_eq!(live["needs"]["needs"][0]["kind"], "sign_in");
     super::contract::check("crewmate_task_delivery.json", &live);
+    // A client that syncs gets the slim push: its notification of the failure needs the cause and the step too.
+    let slim: Value =
+        serde_json::from_str(&crate::crew::events::task_slim("c1", &failed, 1)).unwrap();
+    assert_eq!(
+        slim["task"]["ended_because"]["class"], "wall_time",
+        "{slim}"
+    );
 }

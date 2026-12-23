@@ -51,7 +51,8 @@ export function attentionOf(by: AttentionByHost): BoardAttention {
 	return {
 		covers: (hostKey) => by[hostKey] !== undefined,
 		has: (hostKey, crewmateId, taskId) =>
-			by[hostKey]?.entries.some((e) => e.crewmateId === crewmateId && e.taskId === taskId) ?? false,
+			by[hostKey]?.entries.some((e) => e.crewmateId === crewmateId && e.taskId === taskId && e.ready !== 0) ??
+			false,
 	};
 }
 

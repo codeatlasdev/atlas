@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use serde_json::json;
 
-use crate::crew::delivery::reason;
+use crate::crew::delivery::{RETRIES, backoff, reason};
 use crate::crew::now_s;
 use crate::paths::Loaded;
 
@@ -77,7 +77,7 @@ pub async fn notify_agent(tokens: &[PushToken], msg: &crate::agents::push::PushM
     let (Some(client), Some(base)) = (HTTP.as_ref(), relay_base()) else {
         return vec![];
     };
-    send_all(client, &base, tokens, agent_body(msg))
+    send_all(client, &base, tokens, agent_body(msg), 0)
         .await
         .expired
 }
@@ -94,15 +94,17 @@ pub(crate) async fn notify_via(
     tokens: &[PushToken],
     kind: &str,
 ) -> Pushed {
-    send_all(client, base, tokens, json!({"kind": kind})).await
+    send_all(client, base, tokens, json!({"kind": kind}), RETRIES).await
 }
 
-/// POST `body` plus each token's own `token` and `grant` to the relay's `/v1/notify`.
+/// POST `body` plus each token's own `token` and `grant` to the relay's `/v1/notify`, sending a token's again up to
+/// `retries` times after a network or server error.
 pub(crate) async fn send_all(
     client: &reqwest::Client,
     base: &str,
     tokens: &[PushToken],
     body: serde_json::Value,
+    retries: u32,
 ) -> Pushed {
     let url = format!("{base}/v1/notify");
     let mut out = Pushed::default();
@@ -113,7 +115,20 @@ pub(crate) async fn send_all(
         let mut body = body.clone();
         body["token"] = json!(t.token);
         body["grant"] = json!(t.grant);
-        match client.post(&url).json(&body).send().await {
+        let mut tried = 0;
+        let response = loop {
+            let response = client.post(&url).json(&body).send().await;
+            let transient = match &response {
+                Ok(r) => r.status().is_server_error(),
+                Err(_) => true,
+            };
+            if !transient || tried == retries {
+                break response;
+            }
+            tried += 1;
+            backoff(tried).await;
+        };
+        match response {
             Ok(r) if matches!(r.status().as_u16(), 403 | 410) => {
                 out.expired.push(t.token.clone());
                 out.failed
@@ -329,6 +344,21 @@ mod tests {
                 expired.is_empty(),
                 "status {status} must not drop the token"
             );
+        }
+    }
+
+    // A server error is tried three times in all; a refusal (4xx) once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_5xx_is_sent_again_twice_and_a_4xx_is_not() {
+        for (status, posts) in [(502, 3), (400, 1), (429, 1)] {
+            let (base, mut rx) = fake_relay(status).await;
+            let pushed = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_done").await;
+            assert_eq!(pushed.failed.map(|f| f.1), Some(Some(status)));
+            let mut seen = 0;
+            while rx.try_recv().is_ok() {
+                seen += 1;
+            }
+            assert_eq!(seen, posts, "status {status}");
         }
     }
 

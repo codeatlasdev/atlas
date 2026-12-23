@@ -80,7 +80,7 @@
 	/** Needs you as the attention list says it (the strip, the view and the board agree); a server without it keeps the old rule. */
 	const needs = (n: OrgNode): boolean =>
 		crew.attention[n.hostKey] !== undefined
-			? crew.attention[n.hostKey]!.entries.some((e) => e.crewmateId === n.id)
+			? crew.attention[n.hostKey]!.entries.some((e) => e.crewmateId === n.id && e.ready !== 0)
 			: n.needsYou;
 
 	function laneTitle(l: { name: string | null; hostName: string }): string {

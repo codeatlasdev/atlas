@@ -244,6 +244,8 @@
 		gap: 8px;
 		height: var(--title-row);
 		flex: none;
+		/* The crumbs answer to this row's width (Crumbs.svelte). */
+		container: title-row / inline-size;
 		padding: 0 10px 0 10px;
 		transition: padding-left var(--dur-slow) var(--ease);
 	}

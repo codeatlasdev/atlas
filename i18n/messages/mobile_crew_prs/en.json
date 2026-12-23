@@ -13,8 +13,10 @@
 	"mobile_crew_prs_blocked_review_required": "Required review missing",
 	"mobile_crew_prs_blocked_stacked": "Merge {detail} first",
 	"mobile_crew_prs_blocked_unreachable": "Could not ask GitHub",
+	"mobile_crew_prs_checks": "{count} checks passed",
 	"mobile_crew_prs_dismiss": "Dismiss",
 	"mobile_crew_prs_enqueued": "In the merge queue",
+	"mobile_crew_prs_gate_passed": "Gate passed",
 	"mobile_crew_prs_merge": "Merge",
 	"mobile_crew_prs_merge_all": "Merge all",
 	"mobile_crew_prs_merged": "Merged",
@@ -24,14 +26,17 @@
 		{
 			"declarations": [
 				"input count",
+				"local countExact = count",
 				"local countPlural = count: plural"
 			],
 			"selectors": [
+				"countExact",
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{count} pull request ready",
-				"countPlural=*": "{count} pull requests ready"
+				"countExact=0, countPlural=*": "Pull requests blocked",
+				"countExact=*, countPlural=one": "{count} pull request ready",
+				"countExact=*, countPlural=*": "{count} pull requests ready"
 			}
 		}
 	],

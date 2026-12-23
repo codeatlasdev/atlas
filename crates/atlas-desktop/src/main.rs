@@ -251,6 +251,7 @@ macro_rules! handlers {
             pty_stream::pty_stream_ack,
             pty_stream::pty_stream_stop,
             host::host_status,
+            host::host_silent,
             host::host_take_prompt,
             host::host_restart,
             host::host_postpone,

@@ -65,6 +65,7 @@
 	"mobile_crew_run_need_skip": "Go on without it",
 	"mobile_crew_run_needs_you": "Needs you",
 	"mobile_crew_run_needs_you_count": "Needs you · {count}",
+	"mobile_crew_run_quiet_nobody_told": "Quiet run: nobody is told",
 	"mobile_crew_run_retry": "Try again",
 	"mobile_crew_run_stopped_at": "Stopped at: {step}",
 	"mobile_crew_run_stopped_at_item": "Stopped at: {step} ({item} of {of})",

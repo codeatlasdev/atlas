@@ -3,7 +3,7 @@
 // listed tool is neither decided nor classified, so a new tool of a harness update cannot be silently unguarded.
 
 /** omp tools `fromOmp` turns into a `Call`. */
-export const OMP_DECIDED = ["bash", "write", "edit", "ast_edit", "notebook", "eval", "debug", "github"] as const;
+export const OMP_DECIDED = ["bash", "write", "edit", "ast_edit", "lsp", "notebook", "eval", "debug", "github"] as const;
 
 /** omp tools the guard has no opinion on, and why. `mcp__*` tools run in their own server, outside the guard. */
 export const OMP_CLASSIFIED: Record<string, string> = {
@@ -21,7 +21,6 @@ export const OMP_CLASSIFIED: Record<string, string> = {
 	goal: "session bookkeeping",
 	grep: "read-only search",
 	learn: "long-term memory, kept in omp's own state",
-	lsp: "queries and refactors inside the session's workspace; the tool's edits go through the workspace's own files",
 	manage_skill: "managed skills, kept in omp's own state",
 	memory_edit: "long-term memory, kept in omp's own state",
 	new_context: "session bookkeeping",

@@ -6,6 +6,7 @@
 //!
 //! Path projects are validated and returned as-is.
 
+use atlas_core::worktree_lock::{Lock, norm, reason_for_app, reason_in};
 use std::path::{Path, PathBuf};
 
 use crate::crew::gitrun::Git;
@@ -536,13 +537,23 @@ pub async fn start_task_tree(
     // tree-access: stat of the task's own entry under `tasks/`
     if !tree.join(".git").exists() {
         let tree_str = tree.to_string_lossy().into_owned();
+        release_lock(git, main, &tree_str).await;
         // An entry left by a crash names this task: `worktree add` would call the new one `<task>1`, and git for the task
         // (the helper pins it to `worktrees/<task>`, the write sandbox grants it) would not find it.
         let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
         git_out(
             git,
             Some(main),
-            &["worktree", "add", "--no-checkout", "--detach", &tree_str],
+            &[
+                "worktree",
+                "add",
+                "--no-checkout",
+                "--detach",
+                "--lock",
+                "--reason",
+                &reason_for_app(t.task_id),
+                &tree_str,
+            ],
             false,
         )
         .await?;
@@ -714,13 +725,20 @@ pub async fn remove_task_tree(
         )
         .await?;
     let tree_str = tree.to_string_lossy().into_owned();
-    git_out(
+    release_lock(git, main, &tree_str).await;
+    if let Err(e) = git_out(
         git,
         Some(main),
         &["worktree", "remove", "--force", &tree_str],
         false,
     )
-    .await?;
+    .await
+    {
+        let reason = reason_for_app(task_id);
+        let lock = ["worktree", "lock", "--reason", &reason, &tree_str];
+        let _ = git_out(git, Some(main), &lock, false).await;
+        return Err(e);
+    }
     let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
     // Its remote-tracking namespace goes with it (nothing else reads it).
     let ns = format!("refs/remotes/{TASK_REMOTES}/{task_id}/");
@@ -1004,6 +1022,15 @@ pub async fn remove_checkout(base_dir: &Path, crewmate_id: &str) -> Result<(), S
 
     let mut left = vec![];
     let wt = worktree.to_string_lossy().into_owned();
+    // Atlas's locks on the crewmate's worktree and on those of tasks that never ended: they all go with its directory,
+    // and a locked record would outlive it (`git worktree prune` skips it).
+    let own = norm(&worktree.parent().unwrap_or(base_dir).to_string_lossy()) + "/";
+    let git = Git::local();
+    for tree in list.lines().filter_map(|l| l.strip_prefix("worktree ")) {
+        if norm(tree).starts_with(&own) {
+            release_lock(&git, &shared, tree).await;
+        }
+    }
     if let Err(e) = git_run(&["worktree", "remove", "--force", &wt], Some(&shared)).await {
         left.push(e);
     }
@@ -1112,6 +1139,18 @@ pub(super) async fn git_out(
     }
 }
 
+/// Release Atlas's own lock on the worktree `tree` of the repository `main`, so it can be removed or, when its directory
+/// is gone, pruned. Another owner's lock stays.
+async fn release_lock(git: &Git, main: &Path, tree: &str) {
+    let list = ["worktree", "list", "--porcelain"];
+    let list = git_out(git, Some(main), &list, false)
+        .await
+        .unwrap_or_default();
+    if matches!(Lock::of(reason_in(&list, tree).as_deref()), Lock::App(_)) {
+        let _ = git_out(git, Some(main), &["worktree", "unlock", tree], false).await;
+    }
+}
+
 /// The lock of one repo's shared clone: two crewmates of the same repo take turns, crewmates of different repos check
 /// out at the same time.
 fn checkout_lock(shared_dir: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
@@ -1202,9 +1241,21 @@ async fn prepare_git(
             "atlas/{crewmate_id}/{}",
             upstream.trim_start_matches("origin/")
         );
+        // A directory lost with its record still there (a crash, a removal by hand) is made again.
+        release_lock(&Git::local(), &shared_dir, &wt_str).await;
+        git_run(&["worktree", "prune"], Some(&shared_dir)).await?;
         git_run(
             &[
-                "worktree", "add", "--track", "-B", &local, &wt_str, &upstream,
+                "worktree",
+                "add",
+                "--lock",
+                "--reason",
+                &reason_for_app(crewmate_id),
+                "--track",
+                "-B",
+                &local,
+                &wt_str,
+                &upstream,
             ],
             Some(&shared_dir),
         )
@@ -3199,6 +3250,75 @@ mod tests {
             .unwrap();
         assert!(o.status.success(), "git {args:?}");
         String::from_utf8_lossy(&o.stdout).into_owned()
+    }
+
+    // #1414: Atlas's own crew worktrees had no lock, so anybody's `git worktree remove --force` took them.
+    #[tokio::test]
+    async fn crew_worktrees_are_locked_and_atlas_releases_them_also_after_a_crash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let base = tmp.path().join("hostd");
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let git = Git::local();
+        let w = prepare(&p, "crewmate-a", &base, None, &git).await.unwrap();
+        let tree = tasks_dir(&base, "crewmate-a", None).join("t1");
+        std::fs::create_dir_all(tree.parent().unwrap()).unwrap();
+        let own = task_branch("crewmate-a", "t1");
+        let start = TaskStart {
+            crewmate_id: "crewmate-a",
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        let locks = || {
+            let mut found: Vec<String> = git_out(&w, &["worktree", "list", "--porcelain"])
+                .lines()
+                .filter_map(|l| l.strip_prefix("locked ").map(str::to_string))
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(
+            locks(),
+            ["owner=app:atlas crewmate-a", "owner=app:atlas t1"]
+        );
+
+        // A directory lost with its lock still recorded is made again, for the task and for the crewmate.
+        std::fs::remove_dir_all(&tree).unwrap();
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .expect("the task's worktree again");
+        remove_task_tree(&w, &tree, "crewmate-a", "t1", &git)
+            .await
+            .unwrap();
+        assert!(!tree.exists());
+        assert_eq!(locks(), ["owner=app:atlas crewmate-a"]);
+        std::fs::remove_dir_all(&w).unwrap();
+        prepare(&p, "crewmate-a", &base, None, &git)
+            .await
+            .expect("the crewmate's worktree again");
+
+        // Deleting the crewmate releases what a task that never ended left locked.
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        let shared = base.join("projects").join(git_slug(match &p {
+            ProjectRef::Git { url, .. } => url,
+            ProjectRef::Path { .. } => unreachable!(),
+        }));
+        let _ = remove_checkout(&base, "crewmate-a").await;
+        let left = git_out(&shared, &["worktree", "list", "--porcelain"]);
+        assert!(!left.contains("locked"), "{left}");
+        assert!(!w.exists());
     }
 
     // Regression (#297): deleting a crewmate removed `crew/<id>/` with `remove_dir_all` only, so the

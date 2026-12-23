@@ -9,10 +9,11 @@ use super::fixture::{hub_of, log_task};
 use super::permissions::rig;
 use super::policy::{bash, deny, set};
 use super::secrets::task;
+use crate::crew::ended::Cause;
 use crate::crew::engine::launch::McpServer;
 use crate::crew::engine::tests::claude_settings_tests::{FakeApi, installed};
 use crate::crew::engine::{Exec, ToolEvent, TurnCancel, TurnCtx, run_turn};
-use crate::crew::store::{CrewmateSession, EngineConfig, EngineSettings};
+use crate::crew::store::{CrewmateSession, EngineConfig, EngineSettings, TaskState};
 
 fn text(reply: &Value) -> String {
     reply["message"].as_str().unwrap_or_default().to_string()
@@ -117,6 +118,87 @@ async fn an_mcp_server_that_is_not_signed_in_is_not_reached_a_fourth_time() {
             .await,
     );
     assert!(next.contains("Refused 3 times"), "{next}");
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// One rule that matches two tools: each is counted alone, so two tools refused twice each raise nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_tools_refused_twice_each_by_one_rule_raise_nothing() {
+    let r = rig("claude", "bypass").await;
+    let task = log_task(&r.dir, &r.id, "t-two");
+    let rule = json!({"id": "no-write", "label": "no writes", "match": {"tool": ["Write", "Edit"]},
+                      "effect": "deny", "reason": "no"});
+    set(&r, "crew", None, json!([rule])).await.unwrap();
+    let input = json!({"file_path": r.work.join("a.txt")});
+    for tool in ["Write", "Edit", "Write", "Edit"] {
+        let m = text(&r.decided(&task, tool, input.clone()).await);
+        assert!(!m.contains("Refused"), "{m}");
+    }
+    assert_eq!(record(&r.dir, &r.id, &task).await["needs"], Value::Null);
+    let third = text(&r.decided(&task, "Write", input).await);
+    assert!(third.contains("Refused 3 times"), "{third}");
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// "Skip it": the card goes, the call keeps being answered with the stop sentence, and nobody is asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn skip_takes_the_card_away_and_the_call_stays_stopped() {
+    let r = rig("claude", "bypass").await;
+    let task = log_task(&r.dir, &r.id, "t-skip");
+    set(
+        &r,
+        "crew",
+        None,
+        json!([deny("no-push", &["git", "push"], "no pushes")]),
+    )
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        r.decided(&task, "Bash", bash("git push")).await;
+    }
+    r.client
+        .call(
+            "crew_task_unblock",
+            json!({"id": r.id, "task": task, "skip": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(record(&r.dir, &r.id, &task).await["needs"], Value::Null);
+    let lines = audited(&r.client).await;
+    let next = text(&r.decided(&task, "Bash", bash("git push")).await);
+    assert!(next.contains("Refused 3 times"), "{next}");
+    assert_eq!(audited(&r.client).await, lines);
+    assert_eq!(record(&r.dir, &r.id, &task).await["needs"], Value::Null);
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A task that fails after a refusal says the refusal; an engine error that came later is the cause instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_call_is_the_cause_until_something_later_ends_the_task() {
+    let r = rig("claude", "bypass").await;
+    let id = log_task(&r.dir, &r.id, "t-cause");
+    set(
+        &r,
+        "crew",
+        None,
+        json!([deny("no-push", &["git", "push"], "no pushes")]),
+    )
+    .await
+    .unwrap();
+    r.decided(&id, "Bash", bash("git push")).await;
+    let hub = hub_of(&r.dir).await;
+    let mut failed = hub.crew.store.task(&r.id, &id).unwrap();
+    failed.state = TaskState::Failed;
+    let ended = crate::crew::ended::of(&hub, &r.id, &failed, None);
+    assert_eq!(
+        (ended.class, ended.detail.as_deref(), ended.rule.as_deref()),
+        (Cause::PolicyRefused, Some("no-push"), Some("no-push"))
+    );
+    failed.error_code = Some(crate::crew::engine::codes::PROVIDER_ERROR.into());
+    assert_eq!(
+        crate::crew::ended::of(&hub, &r.id, &failed, None).class,
+        Cause::EngineError
+    );
     r.client.call("shutdown", json!({})).await.ok();
 }
 

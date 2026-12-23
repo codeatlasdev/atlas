@@ -262,17 +262,21 @@ async fn handle<R: Runtime>(app: &AppHandle<R>, raw: &Value) -> Result<Value, St
         return crate::capture::handle(real, c, &args).await;
     }
     match parse(raw)? {
-        Req::Info => {
+        Req::Info { frames } => {
             let win = app.get_window("main").ok_or("main window not found")?;
             let view = app.get_webview("main").ok_or("main webview not found")?;
-            Ok(json!({
+            let mut info = json!({
                 "pid": std::process::id(),
                 "url": view.url().map(|u| u.to_string()).unwrap_or_default(),
                 "visible": win.is_visible().unwrap_or(false),
                 "window_id": crate::window_number(&win),
                 "agent": crate::agent_mode::Mode::current() == crate::agent_mode::Mode::Agent,
                 "socket": socket_path(),
-            }))
+            });
+            if frames {
+                say_frames(app, &mut info).await;
+            }
+            Ok(info)
         }
         Req::KillWebProcess => {
             let real: &dyn std::any::Any = app;
@@ -346,7 +350,11 @@ async fn handle<R: Runtime>(app: &AppHandle<R>, raw: &Value) -> Result<Value, St
             target,
             full,
             window,
-        } => shot(app, out, target, full, window).await,
+        } => {
+            let mut taken = shot(app, out, target, full, window).await?;
+            say_frames(app, &mut taken).await;
+            Ok(taken)
+        }
         Req::Record { out, stop, fps } => record(app, out, stop, fps).await,
         Req::Frame { since, wait_ms } => {
             let real: &dyn std::any::Any = app;
@@ -499,6 +507,20 @@ async fn gesture_replay<R: Runtime>(app: &AppHandle<R>, trace: PathBuf) -> Resul
 #[cfg(not(target_os = "macos"))]
 async fn gesture_replay<R: Runtime>(_: &AppHandle<R>, _: PathBuf) -> Result<Value, String> {
     Err("gesture replay is macOS only".into())
+}
+
+const NO_FRAMES: &str = "the page runs no animation frames (the window is hidden or the Mac is locked): what fades or slides in may be missing from a screenshot";
+
+/// Adds `frames` to a reply, with a note when the page draws none (#1446). A page that does not answer (still
+/// booting) adds nothing.
+async fn say_frames<R: Runtime>(app: &AppHandle<R>, reply: &mut Value) {
+    let Ok(frames) = page_api(app, "runsFrames", &[], Duration::from_secs(2)).await else {
+        return;
+    };
+    if frames == false {
+        reply["note"] = json!(NO_FRAMES);
+    }
+    reply["frames"] = frames;
 }
 
 /// `shot`: a page snapshot (whole page, an element, a rect; `full` grows the view to the content first) or, with

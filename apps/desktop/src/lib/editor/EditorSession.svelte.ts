@@ -392,7 +392,11 @@ export class EditorSession {
 		} else if (effect === "prompt-conflict" && diskText !== undefined) {
 			this.conflict = { text: diskText };
 			this.hooks.onConflict();
-		} else if (effect === "notice-deleted") this.deleted = true;
+		} else if (effect === "notice-deleted") {
+			// Deleted is what happened last: "changed on disk" has nothing left to load.
+			this.conflict = null;
+			this.deleted = true;
+		}
 	}
 
 	/** The user's answer to a conflict (`reload` takes the disk, `keep` writes the buffer over it). */
@@ -444,6 +448,7 @@ export class EditorSession {
 		const text = await this.#readDisk();
 		if (text === null) return "unreadable";
 		this.#disk = { mtime: st.mtime, size: st.size };
+		this.deleted = false;
 		// The reducer compares the disk with the buffer as it would be written; typing does not keep that
 		// copy, so make it now (not for our own write coming back: that one matches `lastSaved`).
 		const buffer = text === this.#ext.lastSaved ? undefined : this.#snapshot();

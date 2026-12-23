@@ -251,20 +251,19 @@ class Updates {
 		}
 	}
 
-	/** The cards with live offers. A failure leaves the copy-only cards and sets `channelsError`. */
+	/** The cards with live offers. Until they arrive, and after a failure (`channelsError`), the copy-only cards show. */
 	async loadChannels() {
 		if (this.channelsLoading) return;
 		this.channelsLoading = true;
 		this.channelsError = null;
 		try {
 			await this.loadChannelState();
+			// The channels are known without the network: only what they offer waits for it.
+			if (!this.channels.length)
+				this.channels = parseChannelViews(await invoke("update_channels_offline").catch(() => []));
 			this.channels = parseChannelViews(await invoke("update_channels"));
 		} catch (e) {
 			this.channelsError = errText(e);
-			// Keep what was shown; on a cold start fall back to the copy so the cards still render.
-			if (!this.channels.length) {
-				this.channels = parseChannelViews(await invoke("update_channels_offline").catch(() => []));
-			}
 		} finally {
 			this.channelsLoading = false;
 		}

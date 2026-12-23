@@ -1738,7 +1738,10 @@ async fn decide_call(
             };
             let limit = hub.crew.store.load_crew_settings().refusal_limit;
             if let Some((kind, what, _)) = counted
-                && let Some(stop) = hub.crew.refusals.blocked(&task_id, kind, what, limit)
+                && let Some(stop) = hub
+                    .crew
+                    .refusals
+                    .blocked(&task_id, kind, what, &tool, limit)
             {
                 return finish(
                     hub,

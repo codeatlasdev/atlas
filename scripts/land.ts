@@ -44,6 +44,7 @@ import {
 	nextAction,
 	resolveSourceSha,
 } from "./land-decide";
+import { parseWorktreeList } from "./lib/agent-guard/locks";
 
 const POLL_MS = Number(process.env.ATLAS_LAND_POLL_MS ?? 60_000);
 const ROOT = resolve(import.meta.dir, "..");
@@ -211,11 +212,27 @@ async function ciRed(
 
 // ---------- updating a branch ----------
 
+/** The lock of the merge worktree, which stays between runs: Atlas's own, so agents and cleanups leave it. */
+const LAND_LOCK = "owner=app:atlas land queue";
+
 /** The worktree the queue merges in: next to this checkout, never the checkout itself (other agents work there). */
 async function landTree(root: string): Promise<string> {
 	const dir = resolve(root, "..", `${basename(root)}-land`);
-	if (!existsSync(join(dir, ".git")))
-		await gitOk(root, "worktree", "add", "--detach", dir, "origin/main");
+	if (existsSync(join(dir, ".git"))) return dir;
+	// A directory removed by hand, or by a run that died, leaves git's locked record: only the queue's own lock is released.
+	const stale = parseWorktreeList(
+		await gitOk(root, "worktree", "list", "--porcelain"),
+		false,
+	).find((w) => w.lock === LAND_LOCK && basename(w.path) === basename(dir));
+	if (stale) {
+		await gitOk(root, "worktree", "unlock", stale.path);
+		await gitOk(root, "worktree", "prune");
+	}
+	await gitOk(
+		root,
+		...["worktree", "add", "--lock", "--reason", LAND_LOCK],
+		...["--detach", dir, "origin/main"],
+	);
 	return dir;
 }
 

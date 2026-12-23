@@ -531,6 +531,35 @@ fn a_burst_message_says_the_count_and_the_window_in_the_server_language() {
     );
 }
 
+#[test]
+fn a_burst_of_failures_names_the_most_common_cause_in_both_languages() {
+    use crate::crew::ended::Cause;
+    let covered = [
+        Cause::WallTime,
+        Cause::Budget,
+        Cause::Unknown,
+        Cause::Unknown,
+        Cause::Budget,
+    ]
+    .into_iter()
+    .map(|c| (String::new(), Some(c)))
+    .collect();
+    let burst = Out::of(
+        outcome(Category::Failed, "", Some("boom")),
+        5,
+        Span::Window,
+        covered,
+    );
+    assert_eq!(
+        text::counted("en", &burst, 1),
+        "Ana: failed 5 times in the last minute Most common cause: The budget stopped it."
+    );
+    assert_eq!(
+        text::counted("pt-BR", &burst, 1),
+        "Ana: falhou 5 vezes no último minuto Causa mais comum: O orçamento interrompeu a tarefa."
+    );
+}
+
 // Each card that waits for a person has a message of its own, with what the agent asked untouched.
 #[test]
 fn a_parked_card_tells_what_the_task_waits_for() {

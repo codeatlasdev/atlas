@@ -192,13 +192,29 @@
 		syncLsp();
 	}
 
-	onMount(() => {
+	/** Cancels the retry of a load the silent host failed. */
+	let waiting: (() => void) | undefined;
+	function open() {
 		load().catch((e) => {
 			if (e?.name === "AbortError") return;
 			error = errText(e);
 			own = "error";
+			// Not the file's fault: the load is tried again when the host answers.
+			if (e?.code !== "hostd.unanswered") return;
+			void import("#lib/stores/hostSilent.ts").then(({ whenHostAnswers }) => {
+				if (abort.signal.aborted) return;
+				waiting = whenHostAnswers(ws.worktree(worktreeId)?.hostId ?? "local", () => {
+					own = null;
+					open();
+				});
+			});
 		});
+	}
+
+	onMount(() => {
+		open();
 		return () => {
+			waiting?.();
 			abort.abort();
 			const v = view;
 			void session

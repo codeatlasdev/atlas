@@ -19,6 +19,17 @@ describe("the notification of a finished task", () => {
 		});
 	});
 
+	// #1229: the cause and the step, not only the engine's error text.
+	test("a failed task with a cause says why and where it stopped, and keeps the error", () => {
+		const note = taskNotification("Ana", {
+			id: "t",
+			state: "failed",
+			error: "boom",
+			ended_because: { class: "wall_time", detail: "30", stopped_at: "Update the changelog", item: 3, of: 5 },
+		});
+		expect(note?.body).toBe("It hit the 30 minute limit.\nStopped at: Update the changelog (3 of 5)\nboom");
+	});
+
 	// Regression (dogfood B9): the preview of a reply ate what was inside backticks, so a sentence lost its subject.
 	test("a reply's markdown marks go but the text of a code span stays", () => {
 		const body = taskNotification("Ana", {

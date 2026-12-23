@@ -24,6 +24,7 @@ class Corner {
 	checklistOpen = $state(savedOpen());
 	checklistPinned = $state(false);
 	toastsExpanded = $state(false);
+	crowded = $state(false);
 	plan = $derived(planCorner(this.claims, this));
 
 	/** Take a place in the corner; returns the release. A claim made later is newer. */
@@ -69,7 +70,7 @@ class Corner {
 			this.checklistPinned = false;
 		} else {
 			this.checklistOpen = true;
-			this.checklistPinned = this.plan.toasts.length > 0;
+			this.checklistPinned = this.plan.toasts.length > 0 || this.crowded;
 		}
 		try {
 			localStorage.setItem(CHECKLIST_KEY, this.checklistOpen ? "1" : "0");

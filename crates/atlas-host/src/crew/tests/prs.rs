@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::clean_tree::git;
 use super::fixture::{
     Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
 };
 use super::github_e2e::{tasks_of, until};
-use super::github_fake::FakeGithub;
+use super::github_fake::{FakeGithub, Write};
 use super::members::{code, connection_of, member, run};
 use crate::HostClient;
 use crate::crew::github::TEST_GITHUB_API;
@@ -469,4 +470,223 @@ async fn a_stacked_pull_request_waits_for_its_base_and_is_retargeted_after_it_me
             json!({"base": "main"})
         )]
     );
+}
+
+/// Whether the crew's numbers count the entry as something that needs the owner.
+async fn needs_you_now(client: &HostClient) -> u64 {
+    let report = client
+        .call(
+            "crew_value",
+            json!({"since": crate::crew::now_s() - 3600, "until": crate::crew::now_s(), "lookup": false}),
+        )
+        .await
+        .unwrap();
+    report["needs_you"]["now"]["count"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{report}"))
+}
+
+// Blocked ones are not merged yet, so the entry stays and says why; with nothing to press it asks for no attention.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_with_only_blocked_pull_requests_is_listed_and_asks_for_nothing() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage(&api, 1, "a1", "success");
+    stage(&api, 2, "b1", "success");
+    let mut draft = pull(1, "a1");
+    draft["draft"] = json!(true);
+    let mut conflict = pull(2, "b1");
+    conflict["mergeable"] = json!(false);
+    conflict["mergeable_state"] = json!("dirty");
+    api.app.lock().insert("o/r/pulls/1".into(), Ok(draft));
+    api.app.lock().insert("o/r/pulls/2".into(), Ok(conflict));
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    opened(&dir, &id, 1);
+    opened(&dir, &id, 2);
+
+    let prs = ready(&client).await;
+    assert_eq!(prs[0]["blocker"]["code"], "draft", "{prs:?}");
+    assert_eq!(
+        prs[1]["blocker"],
+        json!({"code": "conflicts", "detail": "main"})
+    );
+    let list = client.call("crew_attention", json!({})).await.unwrap();
+    let entry = &list["entries"][0];
+    assert_eq!(entry["kind"], "merge_ready", "{list}");
+    assert_eq!(entry["ready"], 0, "{list}");
+    assert_eq!(entry["prs"].as_array().map(Vec::len), Some(2), "{list}");
+    assert_eq!(needs_you_now(&client).await, 0);
+}
+
+// The switch off takes the automation away, and the pull request is no longer told to anybody.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_the_watch_off_removes_its_automation() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage(&api, 7, "a1", "success");
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    let set =
+        |enabled: bool| json!({"crewmate": id, "repo": "o/r", "number": 7, "enabled": enabled});
+    client.call("crewmate_pr_watch", set(true)).await.unwrap();
+    let mut list = client.call("crewmate_list", json!({})).await.unwrap();
+    let mut trigger = list["crewmates"][0]["triggers"][0].take();
+    assert_eq!(trigger["kind"]["pr"], 7, "{trigger}");
+    // What the desktop and the phone read to show the switch on (`testdata/crew/`).
+    trigger["id"] = json!("watch-1");
+    super::contract::check("crew_pr_watch.json", &json!({"triggers": [trigger]}));
+
+    let off = client.call("crewmate_pr_watch", set(false)).await.unwrap();
+    assert_eq!(off["watching"], false, "{off}");
+    let list = client.call("crewmate_list", json!({})).await.unwrap();
+    assert!(
+        list["crewmates"][0]["triggers"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{list}"
+    );
+}
+
+/// A clone of a bare repository that has `main` and the pull request's branch `work-7`.
+fn pr_checkout(tmp: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (bare, work) = (tmp.join("origin.git"), tmp.join("work"));
+    git(tmp, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    git(tmp, &["clone", "-q", "origin.git", "work"]);
+    for (key, value) in [
+        ("user.email", "nami@example.com"),
+        ("user.name", "Nami"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(&work, &["config", key, value]);
+    }
+    std::fs::write(work.join("a.rs"), "slow\n").unwrap();
+    git(&work, &["add", "a.rs"]);
+    git(&work, &["commit", "-qm", "base"]);
+    git(&work, &["push", "-q", "origin", "HEAD:main", "HEAD:work-7"]);
+    (bare, work)
+}
+
+// What the watch's task is told lets an agent do both halves: a clear comment is fixed, pushed to the pull request's
+// branch and explained there; an unclear one asks the owner and changes nothing. The agent is a script that only acts on
+// the instructions it was given: it pushes only when told the branch, and asks only when told to ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clear_review_comment_ends_in_a_push_and_a_comment_and_an_unclear_one_asks() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let (bare, work) = pr_checkout(tmp.path());
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage(&api, 7, "a1", "success");
+    api.issues.lock().insert(
+        7,
+        json!({"number": 7, "title": "Change 7", "author_association": "MEMBER", "user": {"login": "nami-bot"}}),
+    );
+    for (cid, body) in [
+        (700, "O(n^2) loop, use a set"),
+        (701, "Should this be renamed?"),
+    ] {
+        api.review_comments.lock().insert(
+            cid,
+            json!({"id": cid, "body": body, "path": "a.rs", "line": 1,
+                   "author_association": "MEMBER", "user": {"login": "dev"}}),
+        );
+    }
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    let ask = Hooks::new()
+        .done("Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Rename it?\",\"options\":[\"yes\",\"no\"]}")
+        .script();
+    let fix = Hooks::new()
+        .shell(
+            "git fetch -q origin work-7 && git checkout -q work-7 && echo fast > a.rs && \
+             git commit -qam 'use a set' && git push -q origin work-7",
+        )
+        .done("Used a set, so the loop is linear now.")
+        .script();
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &format!(
+            "case \"$*\" in\n*'Should this be renamed?'*)\ncase \"$*\" in *'ask with ask_user'*) : ;; *) exit 1 ;; esac\n\
+             {ask}\n;;\nesac\n\
+             case \"$*\" in *'git fetch origin work-7 && git checkout work-7'*) : ;; *) exit 1 ;; esac\n{fix}"
+        ),
+    ));
+
+    let client = daemon(&dir).await;
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Nami", "role": "r", "agent": "claude", "approval": "auto", "workdir": work}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    client
+        .call(
+            "crewmate_pr_watch",
+            json!({"crewmate": id, "repo": "o/r", "number": 7, "enabled": true}),
+        )
+        .await
+        .unwrap();
+    let list = client.call("crewmate_list", json!({})).await.unwrap();
+    let watch = list["crewmates"][0]["triggers"][0]["id"].as_str().unwrap();
+    let seen = dir
+        .join("crew")
+        .join(&id)
+        .join(format!("{watch}_seen.jsonl"));
+    until("the watch's baseline", async || seen.exists().then_some(())).await;
+    let comment = |cid: u64| {
+        json!({"id": format!("r{cid}"), "type": "PullRequestReviewCommentEvent", "payload": {
+            "action": "created",
+            "pull_request": {"number": 7, "title": "Change 7", "head": {"ref": "work-7"}},
+            "comment": {"id": cid, "user": {"login": "dev"}}}})
+    };
+
+    *api.events.lock() = vec![comment(700)];
+    until("the clear comment's task to finish", async || {
+        tasks_of(&client, &id)
+            .await
+            .into_iter()
+            .find(|t| t["state"] == "done")
+    })
+    .await;
+    assert_eq!(
+        git(&bare, &["log", "-1", "--format=%s", "work-7"]).trim(),
+        "use a set"
+    );
+    until("the explanation on the pull request", async || {
+        api.writes
+            .lock()
+            .iter()
+            .any(|w| {
+                matches!(w, Write::Create { number: 7, body } | Write::Edit { body, .. }
+                    if body.contains("the loop is linear now"))
+            })
+            .then_some(())
+    })
+    .await;
+
+    let pushed = git(&bare, &["rev-parse", "work-7"]);
+    *api.events.lock() = vec![comment(701), comment(700)];
+    let asked = until("the unclear comment to ask", async || {
+        tasks_of(&client, &id)
+            .await
+            .into_iter()
+            .find(|t| t["state"] == "waiting_action")
+    })
+    .await;
+    assert_eq!(asked["action"]["question"], "Rename it?", "{asked}");
+    assert_eq!(git(&bare, &["rev-parse", "work-7"]), pushed);
 }

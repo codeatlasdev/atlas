@@ -46,13 +46,22 @@
 
 	// A panel (profile, recruit) covers the view it was opened over; choosing another crewmate by any path (⌘1…⌘9, a
 	// strip, a card) or another view takes it away, so the thing just chosen is what shows. Only a change counts: the
-	// first run of the effect must not close a panel that was opened before it.
+	// first run of the effect must not close a panel that was opened before it. A profile selects the crewmate it shows:
+	// that is not another one being chosen.
 	let shown = { selected: crew.selected, view: crewView.value };
 	$effect(() => {
 		const now = { selected: crew.selected, view: crewView.value };
 		if (now.selected === shown.selected && now.view === shown.view) return;
+		const sameView = now.view === shown.view;
 		shown = now;
-		untrack(() => crewNav.closePanel());
+		untrack(() => {
+			const panel = crewNav.panel;
+			const own =
+				panel?.kind === "profile" &&
+				panel.hostKey === now.selected?.hostKey &&
+				panel.crewmateId === now.selected.crewmateId;
+			if (!(sameView && own)) crewNav.closePanel();
+		});
 	});
 
 	// A deep link or a search hit of Settings that names a crew server's page (`updates.openCrewServer`): shown here.

@@ -27,6 +27,7 @@
 	"errors_headline_rejection_hint": "Line under the background task title: what happened, that the app still runs, what to do.",
 	"errors_headline_rejection_title": "Title of the error toast for an unhandled promise rejection: something the app started on its own.",
 	"errors_headline_restart_host_title": "Title of the error toast when the Restart terminal host button itself fails.",
+	"errors_host_unanswered": "A call to the terminal host timed out",
 	"errors_panel_ai_note": "Note at the top of the Ask AI list: each action copies a full prompt, opens an agent with it when a worktree is open, and nothing is sent until the person sends it.",
 	"errors_panel_already_reported": "Note on the error screen when an open GitHub issue already has this error's fingerprint. {number} is the issue number, {title} its title.",
 	"errors_panel_ask_ai": "Button of the error card that opens the list of AI actions, and the accessible name of that list.",

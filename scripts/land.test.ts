@@ -191,3 +191,16 @@ test("the lint reads the merged CHANGELOG.md, not the one in the directory land 
 		process.chdir(cwd);
 	}
 });
+
+test("the merge worktree is locked, and one whose directory was lost is made again", async () => {
+	for (const name of ["feat/one", "feat/two"]) {
+		git(root, "checkout", "-q", "-b", name, "main");
+		commit(root, { [`${name}.txt`]: "x\n" }, name);
+		git(root, "push", "-q", "origin", name);
+	}
+	git(root, "checkout", "-q", "main");
+	expect(await update(view("feat/one"), root)).toBeNull();
+	expect(git(root, "worktree", "list", "--porcelain")).toContain("locked owner=app:atlas land queue");
+	rmSync(`${root}-land`, { recursive: true, force: true });
+	expect(await update(view("feat/two"), root)).toBeNull();
+});

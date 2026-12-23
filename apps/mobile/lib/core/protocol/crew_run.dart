@@ -430,6 +430,10 @@ class AttentionEntry {
     ready: (j['ready'] as num?)?.toInt() ?? 0,
   );
 
+  /// Whether it asks the owner to do something now: every entry but a `merge_ready` whose pull requests are all
+  /// blocked. What counts entries counts these.
+  bool get asks => !(kind == AttentionKind.mergeReady && ready == 0);
+
   /// How long it has waited at [now], counting from [readAt], when the list was read.
   Duration age(DateTime readAt, DateTime now) =>
       Duration(seconds: ageS) +

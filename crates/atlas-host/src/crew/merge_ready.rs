@@ -39,6 +39,12 @@ Fix what is clearly wrong, push to the pull request's branch and explain the cha
 When a review comment is ambiguous or asks for a decision, do not guess: ask with ask_user. When a comment repeats one you \
 already handled, say so in a short reply and change nothing.";
 
+/// Whether an entry of the attention list asks the owner to do something now: every one but a `merge_ready` whose pull
+/// requests are all blocked. What counts entries counts these.
+pub(crate) fn asks(entry: &Value) -> bool {
+    entry["ready"] != 0
+}
+
 /// A task whose review names a pull request.
 #[derive(Debug, Clone)]
 struct Candidate {
@@ -329,7 +335,8 @@ impl MergeReady {
         }
     }
 
-    /// One `merge_ready` entry per repository with a ready pull request, as `(id, oldest ts, body)`, from the last round.
+    /// One `merge_ready` entry per repository with a pull request not yet merged, closed or dismissed, as
+    /// `(id, oldest ts, body)`, from the last round. One whose `ready` is 0 shows the blockers and [asks] for nothing.
     pub(crate) fn entries(&self) -> Vec<(String, u64, serde_json::Map<String, Value>)> {
         let prs = self.prs.lock();
         let mut out: Vec<(String, u64, serde_json::Map<String, Value>)> = vec![];
@@ -342,7 +349,11 @@ impl MergeReady {
                 .iter()
                 .filter(|q| q.c.repo == p.c.repo && !q.c.dismissed)
                 .collect();
-            let Some(first) = group.iter().find(|q| q.v.blocker.is_none()) else {
+            let Some(first) = group
+                .iter()
+                .find(|q| q.v.blocker.is_none())
+                .or(group.first())
+            else {
                 continue;
             };
             let Value::Object(body) = json!({

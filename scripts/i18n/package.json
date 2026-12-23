@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "svelte": "^5.61.0"
+    "svelte": "^5.61.1"
   }
 }

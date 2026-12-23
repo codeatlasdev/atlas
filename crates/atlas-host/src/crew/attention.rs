@@ -191,12 +191,12 @@ impl Attention {
     }
 
     pub(crate) fn settle(&self, hub: &Hub) {
-        let mut ids: Vec<String> = self
-            .list(hub)
+        let list = self.list(hub);
+        let count = list.iter().filter(|e| super::merge_ready::asks(e)).count();
+        let mut ids: Vec<String> = list
             .iter()
             .filter_map(|e| e["id"].as_str().map(str::to_string))
             .collect();
-        let count = ids.len();
         // A `merge_ready` entry keeps its id while its pull requests change.
         ids.push(hub.crew.merge_ready.revision());
         {

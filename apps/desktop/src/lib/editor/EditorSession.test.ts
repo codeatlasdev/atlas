@@ -428,3 +428,38 @@ describe("the buffer equals what someone else wrote to the disk", () => {
 		await s.dispose();
 	});
 });
+
+/** The watcher says the file changed; resolves once the session has looked at it. */
+async function watcherSays(done: () => boolean) {
+	for (const l of listeners) l({ payload: { ev: "fs_event", id: watchIds.at(-1), paths: [ABS] } });
+	for (let i = 0; i < 1000 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+}
+
+// #1447: a file deleted while it had unsaved edits still said it "changed on disk".
+test("a file in conflict that is then deleted says deleted, and recreated says so no more", async () => {
+	const s = await open("one\n");
+	type(s, "mine\n");
+	touch("theirs\n");
+	await watcherSays(() => !!s.conflict);
+	expect(s.conflict).toEqual({ text: "theirs\n" });
+
+	const stat = host.fsStat;
+	host.fsStat = async () => {
+		throw new Error("No such file or directory");
+	};
+	try {
+		await watcherSays(() => s.deleted);
+	} finally {
+		host.fsStat = stat;
+	}
+	expect({ deleted: s.deleted, conflict: s.conflict }).toEqual({ deleted: true, conflict: null });
+	expect(s.view.state.doc.toString()).toBe("mine\n");
+
+	touch("back\n");
+	await watcherSays(() => !!s.conflict);
+	expect({ deleted: s.deleted, conflict: s.conflict }).toEqual({
+		deleted: false,
+		conflict: { text: "back\n" },
+	});
+	await s.dispose();
+});

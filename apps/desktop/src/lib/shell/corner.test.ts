@@ -95,3 +95,17 @@ describe("the +N more row", () => {
 		expect(corner.toastsExpanded).toBe(false);
 	});
 });
+
+// #1447: at 900 px the open Getting started card covered the last known path of a missing project.
+test("a screen with no room for the card folds it, and its header still opens it", () => {
+	corner.reset();
+	const release = corner.claim("checklist", "checklist");
+	corner.crowded = true;
+	expect(corner.plan.checklist?.collapsed).toBe(true);
+	corner.toggleChecklist();
+	expect(corner.plan.checklist?.collapsed).toBe(false);
+	corner.crowded = false;
+	expect(corner.plan.checklist?.collapsed).toBe(false);
+	release();
+	corner.reset();
+});

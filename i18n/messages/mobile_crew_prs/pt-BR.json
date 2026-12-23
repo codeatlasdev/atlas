@@ -13,8 +13,10 @@
 	"mobile_crew_prs_blocked_review_required": "Falta a revisão obrigatória",
 	"mobile_crew_prs_blocked_stacked": "Faça o merge de {detail} primeiro",
 	"mobile_crew_prs_blocked_unreachable": "Não foi possível consultar o GitHub",
+	"mobile_crew_prs_checks": "{count} checks passaram",
 	"mobile_crew_prs_dismiss": "Dispensar",
 	"mobile_crew_prs_enqueued": "Na fila de merge",
+	"mobile_crew_prs_gate_passed": "Gate passou",
 	"mobile_crew_prs_merge": "Fazer merge",
 	"mobile_crew_prs_merge_all": "Fazer merge de todos",
 	"mobile_crew_prs_merged": "Merge feito",
@@ -24,14 +26,17 @@
 		{
 			"declarations": [
 				"input count",
+				"local countExact = count",
 				"local countPlural = count: plural"
 			],
 			"selectors": [
+				"countExact",
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{count} pull request pronto",
-				"countPlural=*": "{count} pull requests prontos"
+				"countExact=0, countPlural=*": "Pull requests bloqueados",
+				"countExact=*, countPlural=one": "{count} pull request pronto",
+				"countExact=*, countPlural=*": "{count} pull requests prontos"
 			}
 		}
 	],

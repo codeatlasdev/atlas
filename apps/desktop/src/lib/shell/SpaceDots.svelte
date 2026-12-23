@@ -10,7 +10,7 @@
 
 	/**
 	 * Arc's space strip: one icon per project at the bottom of the sidebar (its emoji, icon, logo
-	 * or monogram). The active one is ringed; a running stack breathes. Click to switch; ⌃1…⌃9
+	 * or monogram), with its name under it. The active one is ringed; a running stack breathes. Click to switch; ⌃1…⌃9
 	 * and ⌥⌘←/→ do the same. Right-click opens the project's menu (icon, pin, reveal, remove): the
 	 * strip stays reachable with the sidebar collapsed, so Remove from Atlas lives here too (#98).
 	 */
@@ -44,6 +44,7 @@
 						oncontextmenu={(e) => openMenu(e, s.id)}
 					>
 						<ProjectIcon id={s.id} size={22} ring={on} />
+						<span class="name">{s.name}</span>
 					</button>
 				{/snippet}
 			</Tip>
@@ -63,8 +64,10 @@
 	}
 	.space {
 		display: grid;
-		place-items: center;
-		padding: 3px;
+		justify-items: center;
+		gap: 2px;
+		width: 48px;
+		padding: 3px 1px;
 		border: 0;
 		border-radius: 9px;
 		background: none;
@@ -72,6 +75,18 @@
 		transition:
 			opacity var(--dur) var(--ease),
 			transform var(--dur) var(--ease);
+	}
+	.name {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 10px;
+		line-height: 1.2;
+		color: var(--ca-text-secondary);
+	}
+	.space.on .name {
+		color: var(--ca-text-primary);
 	}
 	.space:hover,
 	.space.on {

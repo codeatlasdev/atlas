@@ -17,7 +17,9 @@ export function crewPresence(
 	opts: { now?: number; starting?: false | "starting" | "slow" } = {},
 ): { presence: Presence; step?: string } {
 	const live = liveOf(crew.runs, crewmate);
-	const needs = crew.attention[hostKey]?.entries.filter((e) => e.crewmateId === crewmate.id).length;
+	const needs = crew.attention[hostKey]?.entries.filter(
+		(e) => e.crewmateId === crewmate.id && e.ready !== 0,
+	).length;
 	const presence = presenceOf({
 		state: crewmate.state,
 		status: crew.statusOf(hostKey, crewmate),

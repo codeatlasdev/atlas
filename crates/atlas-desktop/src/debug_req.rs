@@ -30,7 +30,10 @@ pub enum Target {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Req {
-    Info,
+    /// `frames`: also say whether the page draws (`debug info`; the readiness poll does not wait for it).
+    Info {
+        frames: bool,
+    },
     /// Kill the main webview's web process (Linux): the recovery path of `webview_guard`.
     KillWebProcess,
     Logs {
@@ -181,7 +184,9 @@ fn target(v: &Value) -> Result<Target, String> {
 
 pub fn parse(v: &Value) -> Result<Req, String> {
     match v["cmd"].as_str().unwrap_or_default() {
-        "info" => Ok(Req::Info),
+        "info" => Ok(Req::Info {
+            frames: v["frames"] == true,
+        }),
         "kill_web_process" => Ok(Req::KillWebProcess),
         "logs" => Ok(Req::Logs {
             since: v["since"].as_u64().unwrap_or(0),

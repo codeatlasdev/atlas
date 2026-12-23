@@ -672,6 +672,7 @@ pub(crate) fn collect(inp: &Inputs, scope: &Scope, window: Window) -> Result<Rep
             let mine: Vec<&Value> = entries
                 .iter()
                 .filter(|e| e["crewmate_id"].as_str().is_some_and(|i| ids.contains(i)))
+                .filter(|e| crate::crew::merge_ready::asks(e))
                 .collect();
             let mut n = NeedsNow {
                 count: mine.len() as u32,

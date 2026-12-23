@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "d130aa9249ec79bee53c92f56a8da6801c95f34b"
+source_sha: "75f3ce420fac20f89c8de314bcf32bc675d8ffe8"
 translation: machine
 ---
 
@@ -1304,7 +1304,7 @@ O portão então não inicia `issue_opened` nem `pr_opened` desse crewmate para 
 
 ### Pull requests prontos e vigiar um deles
 
-Uma tarefa concluída cuja revisão cita um pull request aparece em **Precisa de você** quando dá para fazer o merge: aberto, sem ser rascunho, sem conflitos, todos os checks verdes (com os obrigatórios presentes) e o gate do perfil aprovado ou não definido. Há uma entrada por repositório (`merge_ready`), com **Fazer merge** em cada pull request e **Fazer merge de todos**.
+Uma tarefa concluída cuja revisão cita um pull request aparece em **Precisa de você** quando dá para fazer o merge: aberto, sem ser rascunho, sem conflitos, todos os checks verdes (com os obrigatórios presentes) e o gate do perfil aprovado ou não definido. Há uma entrada por repositório (`merge_ready`), com **Fazer merge** em cada pull request e **Fazer merge de todos**. A entrada fica até todos os pull requests dela terem merge, serem fechados ou descartados, e diz o que bloqueia cada um que não está pronto; sem nenhum pronto (`ready: 0`) ela é listada, mas não conta como algo esperando você e não toca som.
 
 - **Só o dono faz o merge, clicando.** Nada faz merge por tempo nem por chamada de um crewmate: `default.pr-merge` continua segurando ou negando `gh pr merge` para crewmates, e um membro que não é o dono é recusado pelo papel.
 - O clique leva o commit head que você viu. O hostd lê o pull request de novo e não faz merge de um head que mudou ("Mudou desde que você olhou, revise de novo"). Um bloqueado não impede os outros, exceto o empilhado sobre ele.
@@ -1320,7 +1320,7 @@ atlas crew prs <alvo-ssh> merge https://github.com/owner/repo/pull/7 --dry-run
 atlas crew prs <alvo-ssh> watch <id-do-crewmate> https://github.com/owner/repo/pull/7   # --off para
 ```
 
-O comando de merge do próprio repositório (por exemplo `bun run pr:merge`) não é executado pelo Atlas. As ferramentas MCP de um crewmate não recebem nada disso.
+O comando de merge do próprio repositório (por exemplo `bun run pr:merge`) não é executado pelo Atlas: isso rodaria o código do repositório no servidor com o direito de fazer merge. As ferramentas MCP de um crewmate não recebem nada disso.
 
 ## Telegram
 
@@ -1551,15 +1551,15 @@ O hostd envia `{"ev": "crew_presence", "crewmate_id", "people": [...]}` a toda c
 
 ### Se chegou até você
 
-Cada tarefa guarda uma linha por pessoa e canal em `deliveries`: `{who, channel: "telegram"|"push", state, at, reason?, status?, until?, count?}`. `state` é `sent`, `failed`, `held` (horário de silêncio, com `until`, ou uma janela de rajada que vai contá-la) ou `skipped` (sem destino). `reason` é um código: `blocked`, `rate_limited`, `rejected`, `server`, `network`, `no_chat`, `no_phone`, `connected`, `recent`, `off`, `expired`, `quiet_hours`, `folded`. A linha não tem o texto da mensagem. Um `429` do Telegram é reenviado depois do `retry_after` que ele informa (até duas vezes); nada mais é reenviado sozinho. `crewmate_notify_again {id, task}` envia a mensagem de novo, na hora.
+Cada tarefa guarda uma linha por pessoa e canal em `deliveries`: `{who, channel: "telegram"|"push", state, at, reason?, status?, until?, count?}`. `state` é `sent`, `failed`, `held` (horário de silêncio, com `until`, ou uma janela de rajada que vai contá-la) ou `skipped` (sem destino). `reason` é um código: `blocked`, `rate_limited`, `rejected`, `server`, `network`, `no_chat`, `no_phone`, `connected`, `recent`, `off`, `expired`, `quiet_hours`, `folded`. A linha não tem o texto da mensagem. Uma mensagem é reenviada no máximo duas vezes: depois do `retry_after` de um `429` do Telegram, e depois de uma espera curta num erro de rede ou `5xx` (Telegram ou relay de push; uma conexão perdida depois de a mensagem chegar pode, assim, entregá-la duas vezes). Outro `4xx` é definitivo, e a linha guarda o último resultado. `crewmate_notify_again {id, task}` envia a mensagem de novo, na hora.
 
 ### Por que uma tarefa não terminou
 
-Uma tarefa que falhou ou foi pausada tem `ended_because {class, detail?, rule?, stopped_at?, item?, of?}`. `class` é `engine_limit`, `budget`, `wall_time`, `approval_expired`, `approval_denied`, `policy_refused`, `oom_or_cgroup`, `engine_error`, `paused`, `server_restart` ou `unknown`; `stopped_at` é o item do plano que estava ativo (`item` de `of`), senão a última chamada de ferramenta. O aviso de uma tarefa que ninguém digitou (uma automação, um encadeamento, um evento do GitHub) diz os dois depois do erro, e uma rajada de falhas nomeia a causa mais comum.
+Uma tarefa que falhou ou foi pausada tem `ended_because {class, detail?, rule?, stopped_at?, item?, of?}`. `class` é `engine_limit`, `budget`, `wall_time`, `approval_expired`, `approval_denied`, `policy_refused`, `oom_or_cgroup`, `engine_error`, `paused`, `server_restart` ou `unknown`; `stopped_at` é o item do plano que estava ativo (`item` de `of`), senão a última chamada de ferramenta. O aviso de uma tarefa que ninguém digitou (uma automação, um encadeamento, um evento do GitHub) diz os dois depois do erro, e uma rajada de falhas nomeia a causa mais comum. Quando uma execução teve mais de uma, vale a mais recente: um erro do engine que a encerrou, acima de uma chamada recusada antes. A notificação do sistema no Desktop para uma tarefa que falhou também diz a causa e o passo.
 
 ### Uma ferramenta recusada várias vezes
 
-Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política, pelas permissões (uma ferramenta que ninguém liberou), pelo hostd recusando um segredo ou por um servidor MCP externo que responde com o código OAuth `invalid_token` ou `insufficient_scope` (RFC 6750), o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. Um erro externo sem um desses códigos não diz nada que o hostd possa usar e não é contado. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada. No Desktop, **Abrir ajustes** no card leva aonde se resolve: a própria regra, no caso de uma regra de política (as do crew, da equipe e do crewmate podem ser mudadas ou removidas ali), os Segredos do crewmate para um login ou um segredo, as Ferramentas para uma permissão. Uma tarefa que falhou pelo limite de tempo tem **Aumentar o limite**: o limite por tarefa em Uso, no crewmate, é editado ali mesmo (só o dono), e avisa quando a mudança vale também para a equipe ou para todos os crewmates. Pelo terminal: `atlas crew task unblock <destino-ssh> <crewmate> <tarefa> [--skip] [--json]` e `atlas crew task notify <destino-ssh> <crewmate> <tarefa> [--json]`. Os dois são do dono: a conexão do próprio crewmate é recusada, então um agente não zera a própria contagem.
+Quando uma tarefa é recusada do mesmo jeito `refusal_limit` vezes (`crew_settings_set`, padrão 3, `0` desliga), por uma regra de política contra uma ferramenta (duas ferramentas são contadas separadamente), pelas permissões (uma ferramenta que ninguém liberou), pelo hostd recusando um segredo ou por um servidor MCP externo que responde com o código OAuth `invalid_token` ou `insufficient_scope` (RFC 6750), o agente é avisado para parar, a tarefa lista isso em `needs` e o dono é avisado uma vez. Um servidor que continua recusando não é chamado de novo. Um erro externo sem um desses códigos não diz nada que o hostd possa usar e não é contado. `crew_task_unblock {id, task}` diz que foi resolvido e reinicia a contagem; com `skip: true` a tarefa segue sem ele. Nenhum dos dois concede nada. No Desktop, **Abrir ajustes** no card leva aonde se resolve: a própria regra, no caso de uma regra de política (as do crew, da equipe e do crewmate podem ser mudadas ou removidas ali), os Segredos do crewmate para um login ou um segredo, as Ferramentas para uma permissão. Uma tarefa que falhou pelo limite de tempo tem **Aumentar o limite**: o limite por tarefa em Uso, no crewmate, é editado ali mesmo (só o dono), e avisa quando a mudança vale também para a equipe ou para todos os crewmates. Pelo terminal: `atlas crew task unblock <destino-ssh> <crewmate> <tarefa> [--skip] [--json]` e `atlas crew task notify <destino-ssh> <crewmate> <tarefa> [--json]`. Os dois são do dono: a conexão do próprio crewmate é recusada, então um agente não zera a própria contagem.
 
 ## Resumos e o relatório de valor
 

@@ -42,6 +42,19 @@ pub(crate) mod reason {
     pub const FOLDED: &str = "folded";
 }
 
+/// The most times one message is sent again after a network error, a server error or (Telegram) a 429 with a wait.
+/// Another 4xx is final.
+pub(crate) const RETRIES: u32 = 2;
+
+/// The wait before the `n`th of those sends after a network or server error: 1 s, then 2 s.
+pub(crate) async fn backoff(n: u32) {
+    let first = if cfg!(test) { 10 } else { 1000 };
+    tokio::time::sleep(std::time::Duration::from_millis(
+        first << n.saturating_sub(1),
+    ))
+    .await;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delivery {
     /// `owner`, or a member's id.

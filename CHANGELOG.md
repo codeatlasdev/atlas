@@ -8,6 +8,8 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- **Desktop: the screens say what is wrong.** A terminal host that does not answer is said in your language (Source control says it where the branch goes) and the file loads as soon as the host answers; a file deleted with unsaved edits says it was deleted; the Getting started card folds on a missing project's screen in a narrow window; the project squares under the sidebar have their names. <!-- areas: desktop -->
+- **Crew: Profile, Rename and Customize look work on a crewmate whose chat is not open.** The panel closed as soon as it opened. <!-- areas: desktop, crew -->
 - **Desktop: the editor, Source control and settings screens say what they mean.** A clean tree reads **No changes** and **Push** waits until git has answered; a conflicted file's mark and long paths cut at the start draw cleanly; the Panel's **Run now** stays on screen in a narrow window and its empty title is no longer half English in pt-BR; number fields in Settings end where the other controls do. Settings > General no longer grows under your click while the update channels load, and a Dashboard card shows its whole location. <!-- areas: desktop -->
 - **`atlas desktop --agent --restart --name <n>`** quits the app of an agent instance the way a user does and starts it again with the same home, hostd and environment (debug builds, for agents working on Atlas). <!-- areas: cli, desktop -->
 - **Desktop: the Agents screen lists every open agent.** Its header counted idle ones while the screen said there was no activity; a Dashboard card shows where the agent works on a line of its own. <!-- areas: desktop -->
@@ -75,6 +77,9 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- Desktop: the update channel can be picked at once in Settings > General; only what each channel offers waits for the network. <!-- areas: desktop -->
+- **Agent guards: omp's edits, renames and unreadable targets can no longer touch another checkout.** The guard reads the files of omp's `edit` and `lsp`, refuses a destructive git command or bulk delete whose target it cannot resolve, and refuses removing a worktree your session did not lock; crew and `bun run land` worktrees are now locked. <!-- areas: contributors, crew -->
+- **Crew: delivery, failure causes, refused tools and ready pull requests behave as announced.** A message that hit a network or server error is sent again twice; a rule refusing two different tools no longer asks you for anything until one of them is refused three times; a failed task names its most recent cause, also in Desktop's system notification; a repository whose pull requests are all blocked stays in **Needs you** with the reasons, without counting as waiting; and the phone shows the gate and checks of a ready pull request, **Retry** when GitHub cannot be reached, and "Quiet run: nobody is told". <!-- areas: crew, desktop, mobile -->
 - **Atlas no longer holds `index.lock` against your own git.** The status it polls rewrote the repository's index on the side, so a `git add` or commit at the same moment could fail. <!-- areas: desktop, runtime -->
 - Desktop: Settings > Workspaces no longer breaks with a linked worktree, and its Scan button is off when there is nothing to scan. <!-- areas: desktop -->
 - **Atlas Crew: the UI gate no longer misses a page that jumps in WebKit.** The layout shift caused by the last image to load was read before the browser had noted it, so now and then a page that jumps passed the `cls` check. The gate now waits for the next two frames before it reads. <!-- areas: crew -->

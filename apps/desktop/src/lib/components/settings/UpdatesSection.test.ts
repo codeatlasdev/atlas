@@ -6,9 +6,16 @@ import { tauriMock } from "../../../../test/tauri.ts";
 
 // Incident (first-user pass, shot 25): Settings > Updates showed "Atlas is up to date" and "Checking…" at once.
 // Real section, real store: what is asserted is the card a reader sees while the store is in each state.
+let network = Promise.resolve();
 tauriMock("@tauri-apps/api/core", () => ({
 	// The real serialization of `update_channels` (written by the Rust tests), so the channel cards render for real.
-	invoke: async (cmd) => (cmd === "update_channels" ? fixtureViews.views : null),
+	invoke: async (cmd) => {
+		if (cmd === "update_channels") return (await network, fixtureViews.views);
+		// What the app knows with no network: the same cards with nothing offered.
+		if (cmd === "update_channels_offline")
+			return fixtureViews.views.map((v) => ({ ...v, offered: null, action: "none" }));
+		return null;
+	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
@@ -141,4 +148,31 @@ test("a build newer than the followed channel offers says which channel and whic
 test("a finished check says when it finished", () => {
 	const c = card({ release: release(), checkedAt: Date.now() });
 	expect(c.hero).toContain("Checked at");
+});
+
+// The menu sweep in CI: on a slow answer from GitHub the picker was a grey block, although the three channels are known
+// without it.
+test("the channel can be picked while its offer is still being read", async () => {
+	let answer;
+	network = new Promise((r) => (answer = r));
+	u.channels = [];
+	card({});
+	const settle = async () => {
+		for (let i = 0; i < 10; i++) await Promise.resolve();
+		flushSync();
+	};
+	await settle();
+	const chan = document.querySelector(".chan");
+	const names = () =>
+		[...chan.querySelectorAll(".seg button, .seg [role=radio]")].map((b) => b.textContent.trim());
+	expect(names()).toEqual(["Stable", "Beta", "Alpha"]);
+	expect(chan.textContent).toContain("Checking");
+	const offered = fixtureViews.views.find((v) => v.offered).offered;
+	expect(chan.textContent).not.toContain(offered);
+	answer();
+	network = Promise.resolve();
+	await settle();
+	expect(u.channels).toHaveLength(3);
+	expect(u.channels.some((v) => v.offered === offered)).toBe(true);
+	expect(chan.textContent).not.toContain("Checking");
 });

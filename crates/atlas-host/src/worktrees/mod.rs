@@ -9,3 +9,4 @@ pub mod clean;
 pub mod local;
 pub mod naming;
 pub mod registry;
+pub mod tidy;

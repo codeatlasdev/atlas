@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "016a2616aa8869565da4a046a3af6714716c2bcc"
+source_sha: "0006fa08244d112e928e755de004407a907ee12f"
 translation: machine
 ---
 
@@ -106,6 +106,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_start_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service` | sim |
 | [`atlas_run_action`](#atlas_run_action) | `action`, `confirmed?` | sim |
 | [`atlas_hygiene`](#atlas_hygiene) | nenhum | não |
+| [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | não |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | heartbeat ativo |
 | [`atlas_heavy_status`](#atlas_heavy_status) | nenhum | não |
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | não |
@@ -314,6 +315,18 @@ O agente deve mostrar esse texto ao usuário e tentar novamente só se ele conco
 ### `atlas_hygiene`
 
 Relatório só de leitura sobre o que o Atlas e os agentes deixaram para trás: processos órfãos marcados (`orphans[]`: `pid`, `name`, `session`, `kind`, `label`, `project`), disco por projeto (`projects[]`: `target`, `node_modules`, `logs`, `worktrees`, `indexed`), diretórios temporários e de cache registrados em relação aos limites (`dirs[]`) e o que uma correção liberaria (`freeable`). É o mesmo valor de `atlas doctor --hygiene --json`. Não muda nada: para liberar espaço, peça ao usuário que rode `atlas doctor --hygiene --fix` (ou use Configurações > Workspaces > Hygiene no Atlas Desktop). Veja [sessões e higiene](runtime.md#sessões-e-higiene).
+
+### `atlas_projects_tidy`
+
+Mantém a lista de projetos e worktrees do Atlas fiel ao git e ao disco: o mesmo que [`atlas wt tidy --json`](cli.md#atlas-wt). Só altera os registros do Atlas (nenhuma pasta, branch ou worktree do git é apagada) e só mostra o que faria, a não ser que você peça para aplicar.
+
+| Argumento | Tipo | Padrão | Notas |
+|---|---|---|---|
+| `apply` | boolean | false | Grava as mudanças. |
+| `projects` | boolean | false | Também remove projetos cuja pasta sumiu com certeza. |
+| `undo` | boolean | false | Desfaz a última execução aplicada. |
+
+Devolve `{applied, removed, moved, added, kept, batch}`; cada entrada de `kept` diz o motivo em `why` (`volume`, `denied`, `repository`, `locked`, `project`, `worktrees`).
 
 ### `atlas_wait_ready`
 

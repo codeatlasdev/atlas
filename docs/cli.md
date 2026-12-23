@@ -459,7 +459,11 @@ atlas wt create --repo <name|id|path> [--name N] [--base REF] [--agent omp|claud
 atlas wt rm <id|name|path> [--force]
 atlas wt set <id> [--name N] [--comment C] [--unread true|false]
 atlas wt current [PATH]
+atlas wt tidy [--apply] [--projects] [--json]
+atlas wt untidy [--json]
 ```
+
+`tidy` keeps the list of projects and worktrees true to git and the disk. It is a dry run unless `--apply`, and it only edits Atlas's records: no folder, branch or git worktree is deleted. A worktree leaves when its repository answers, git no longer lists it (or lists it as prunable) and the folder is gone. Unmounted volumes, folders that cannot be read, locked worktrees and SSH checkouts are kept (the CLI does not ask SSH hosts; Atlas Desktop does). Worktrees listed under a subfolder project move to the repository's root project. `--projects` also drops projects whose folder is gone for sure. `untidy` takes back the last applied run. Both work with Atlas Desktop closed.
 
 Needs Atlas Desktop running (control socket `~/.atlas/desktop.sock`). `create` waits until the worktree exists and returns its terminals (`pty` ids). `rm` keeps an unmerged branch unless `--force`.
 

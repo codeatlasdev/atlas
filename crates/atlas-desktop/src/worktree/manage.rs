@@ -220,6 +220,15 @@ pub async fn worktrees_import(
         &["worktree", "list", "--porcelain"],
     )
     .await?;
+    // git lists the whole repository from any folder of it: the worktrees belong to the main checkout's project,
+    // never to a subfolder of it that happens to be a project too (#1437).
+    let main = out.lines().find_map(|l| l.strip_prefix("worktree "));
+    if main.is_some_and(|m| {
+        atlas_core::worktree_lock::norm(m) != atlas_core::worktree_lock::norm(&repo.root)
+    }) && repo.host.is_none()
+    {
+        return Ok(0);
+    }
     // Probe the disk (async) first; the registry is touched once, under its lock, so offsets and dedup see the
     // entries other commands added meanwhile.
     let mut found: Vec<(String, String, Option<String>)> = Vec::new();
@@ -236,7 +245,8 @@ pub async fn worktrees_import(
         let Some(p) = path else { continue };
         let p_s = p.to_string_lossy().into_owned();
         let id = registry::id_for_host(repo.host.as_deref(), &p);
-        if hub.exists(repo.host(), &format!("{p_s}/atlas.yaml")).await {
+        // A checkout has `.git`; a listed folder that is gone (prunable) does not.
+        if p_s != repo.root && hub.exists(repo.host(), &format!("{p_s}/.git")).await {
             found.push((id, p_s, branch));
         }
     }

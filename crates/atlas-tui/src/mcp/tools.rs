@@ -133,6 +133,12 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_projects_tidy",
+        description: "Keep Atlas's list of projects and worktrees true to git and the disk. Only Atlas's records change: no folder, branch or git worktree is ever touched. A worktree leaves when its repository answers and git no longer lists it (or lists it prunable) and the folder is gone; unmounted volumes, unreadable folders, SSH hosts and locked worktrees are kept. Returns {applied, removed, moved, added, kept (with why), batch}. Dry run unless `apply: true`; `projects: true` also drops projects whose folder is gone for sure; `undo: true` takes back the last applied run.",
+        schema: schema_tidy,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_wait_ready",
         description: "Block until a service (or all services when omitted) is running and healthy, polling the live status. `running` already includes the service's `ready:` probe when it has one: a `degraded` (ready probe failing / repeated errors) or `unhealthy` (hung) service is still waited for. Fails fast if the service enters `failed`; on timeout returns the current states plus, for each blocking service, the failing probe's message (degraded) or since-when and last output lines (unhealthy). Typical use: atlas_restart_service then atlas_wait_ready. `suspended` and `disabled` services are not waited for when waiting on all.",
         schema: schema_wait_ready,
@@ -317,6 +323,42 @@ fn schema_run_action() -> Value {
     })
 }
 
+fn schema_tidy() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "apply": {"type": "boolean", "default": false, "description": "Write the changes (default: only report them)."},
+            "projects": {"type": "boolean", "default": false, "description": "Also drop projects whose folder is gone for sure."},
+            "undo": {"type": "boolean", "default": false, "description": "Undo the last applied run instead."}
+        },
+        "additionalProperties": false
+    })
+}
+
+/// `atlas wt tidy` in a child: the registry and git belong to the CLI, not to this crate.
+async fn tidy_tool(args: &Value) -> ToolResult {
+    let flag = |k: &str| args[k].as_bool().unwrap_or(false);
+    let mut argv = vec!["wt", if flag("undo") { "untidy" } else { "tidy" }, "--json"];
+    if !flag("undo") {
+        argv.extend(flag("apply").then_some("--apply"));
+        argv.extend(flag("projects").then_some("--projects"));
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = tokio::process::Command::new(exe);
+    atlas_core::sys::CommandExt::no_window(&mut cmd)
+        .args(argv)
+        .env(atlas_core::lang::ENV, atlas_core::lang::DEFAULT)
+        .stdin(std::process::Stdio::null());
+    let out = cmd
+        .output()
+        .await
+        .map_err(|e| format!("cannot run atlas: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 fn schema_wait_ready() -> Value {
     json!({
         "type": "object",
@@ -365,6 +407,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_share" => share_tool(root, args, caller).await,
         "atlas_config_explain" => explain_tool(root, args),
         "atlas_hygiene" => hygiene_tool().await,
+        "atlas_projects_tidy" => tidy_tool(args).await,
         "atlas_heavy_status" => heavy_status_tool(),
         "atlas_last_result" => last_result_in(&atlas_core::taskcache::Cache::default_cache(), args),
         "atlas_affected" => super::affected::affected_in(root, args),
@@ -1159,6 +1202,7 @@ mod tests {
                 "atlas_start_service",
                 "atlas_run_action",
                 "atlas_hygiene",
+                "atlas_projects_tidy",
                 "atlas_wait_ready",
                 "atlas_heavy_status",
                 "atlas_last_result",

@@ -2,16 +2,20 @@
 
 use atlas_core::sys::CommandExt as _;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use atlas_host::worktrees::tidy;
 use atlas_tui::{config, status};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 
 use super::discover::{self, Event, Found, ScanOpts};
 use super::{notify_changed, root_of, update_entry};
+use crate::host::HostHub;
 use crate::live::LiveHub;
+use crate::worktree::exec_on;
 use crate::registry::{self, Entry};
 
 #[derive(Serialize)]
@@ -47,8 +51,10 @@ pub struct ProjectView {
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Missing {
-    /// The folder itself no longer exists (deleted, moved, unmounted drive).
+    /// The folder itself no longer exists (deleted or moved).
     Root,
+    /// It cannot be read now (unmounted volume, permissions): nothing says it is gone.
+    Unreadable,
 }
 
 /// `ProjectView.config_source`: `file` (an `atlas.yaml` is on disk), `detected` (in memory; offer "Save as
@@ -92,7 +98,11 @@ fn missing_of(e: &Entry) -> Option<Missing> {
     if e.is_remote() {
         return None;
     }
-    (!Path::new(&e.root).is_dir()).then_some(Missing::Root)
+    match tidy::folder(Path::new(&e.root), &[]) {
+        tidy::Folder::Present { .. } => None,
+        tidy::Folder::Gone => Some(Missing::Root),
+        tidy::Folder::Unreadable(_) => Some(Missing::Unreadable),
+    }
 }
 
 /// The part of a `ProjectView` that comes from reading the checkout (config + live runner).
@@ -709,35 +719,63 @@ fn relink(entries: &mut [Entry], id: &str, picked: &Path) -> Result<String, Stri
     Ok(root_s)
 }
 
-/// Drop every local project whose folder or atlas.yaml is gone. Returns how many were removed.
+/// Keep the registry true to git and the disk (`atlas_host::worktrees::tidy`): `apply: false` only reports, `auto`
+/// is Atlas on its own (what was undone stays), `projects` also removes gone projects. An SSH repository is asked
+/// through hostd; one that does not answer keeps everything.
 #[tauri::command]
-pub fn projects_remove_missing(app: AppHandle, hub: State<'_, LiveHub>) -> Result<usize, String> {
-    let gone = registry::edit(|entries| Ok(take_missing(entries)))?;
-    if gone.is_empty() {
-        return Ok(0);
+pub async fn projects_tidy(
+    app: AppHandle,
+    hub: State<'_, Arc<HostHub>>,
+    apply: bool,
+    auto: Option<bool>,
+    projects: Option<bool>,
+) -> Result<tidy::Report, String> {
+    let opts = tidy::Options {
+        apply,
+        auto: auto.unwrap_or(false),
+        projects: projects.unwrap_or(false),
+        removable: Vec::new(),
+    };
+    let entries = registry::load()?;
+    let (remote, local): (Vec<_>, Vec<_>) = tidy::queries(&entries)
+        .into_iter()
+        .partition(|q| q.host.is_some());
+    let mut lists = off_main(move || tidy::answer_local(local)).await?;
+    for q in remote {
+        let host = q.host.unwrap_or_default();
+        for dir in q.dirs {
+            let argv = ["git", "worktree", "list", "--porcelain"];
+            if let Ok(out) = exec_on(&hub, &host, Path::new(&dir), &argv, 15_000).await
+                && out.code == Some(0)
+            {
+                lists.insert(q.repo.clone(), out.stdout);
+                break;
+            }
+        }
     }
-    for id in &gone {
-        hub.remove(id);
+    let report = off_main(move || tidy::run(&registry::path()?, &lists, &opts)).await??;
+    if apply && report.changed() {
+        applied(&app, &report.removed);
     }
-    notify_changed(&app);
-    Ok(gone.len())
+    Ok(report)
 }
 
-/// Remove missing local entries; a linked worktree whose main checkout goes too goes with it.
-fn take_missing(entries: &mut Vec<Entry>) -> Vec<String> {
-    let mut gone: Vec<String> = entries
-        .iter()
-        .filter(|e| missing_of(e).is_some())
-        .map(|e| e.id.clone())
-        .collect();
-    let orphans: Vec<String> = entries
-        .iter()
-        .filter(|e| e.parent.as_ref().is_some_and(|p| gone.contains(p)) && !gone.contains(&e.id))
-        .map(|e| e.id.clone())
-        .collect();
-    gone.extend(orphans);
-    entries.retain(|e| !gone.contains(&e.id));
-    gone
+/// Take back what [`projects_tidy`] did (`batch`, else the latest run).
+#[tauri::command]
+pub async fn projects_tidy_undo(app: AppHandle, batch: Option<u64>) -> Result<tidy::Report, String> {
+    let report = off_main(move || tidy::undo(&registry::path()?, batch)).await??;
+    if report.changed() {
+        applied(&app, &report.added);
+    }
+    Ok(report)
+}
+
+fn applied(app: &AppHandle, gone: &[tidy::Item]) {
+    let hub = app.state::<LiveHub>();
+    for item in gone {
+        hub.remove(&item.id);
+    }
+    notify_changed(app);
 }
 
 /// Where a missing project went: looks for an atlas.yaml with the same git remote (or, failing
@@ -1023,24 +1061,6 @@ mod tests {
             missing_of(&entry("a", &t.path().join("f"))),
             Some(Missing::Root)
         );
-    }
-
-    #[test]
-    fn take_missing_removes_only_gone_projects_and_their_orphaned_worktrees() {
-        let t = tempfile::tempdir().unwrap();
-        project(&t.path().join("ok"));
-        project(&t.path().join("wt-of-gone"));
-        let mut entries = vec![
-            entry("ok", &t.path().join("ok")),
-            entry("gone", &t.path().join("gone")),
-            entry("wt", &t.path().join("wt-of-gone")),
-        ];
-        entries[2].parent = Some("gone".into());
-        let removed = take_missing(&mut entries);
-        assert_eq!(removed, ["gone", "wt"]);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, "ok");
-        assert!(take_missing(&mut entries).is_empty());
     }
 
     #[test]

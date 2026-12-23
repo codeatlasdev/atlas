@@ -12,6 +12,7 @@
 	import { baseName, dirOf } from "#lib/openPath.ts";
 	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { loose } from "#lib/stores/loose.svelte.ts";
+	import { requestCloseLoose } from "#lib/shell/closeTab.ts";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import LooseEditor from "./LooseEditor.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -48,7 +49,7 @@
 					type="button"
 					class="x"
 					aria-label={m.workbench_loose_view_close_file({ name: baseName(f) })}
-					onclick={() => loose.close(f)}
+					onclick={() => void requestCloseLoose([f])}
 				>
 					<X size={11} />
 				</button>

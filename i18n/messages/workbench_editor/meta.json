@@ -45,6 +45,7 @@
 	"workbench_editor_eol_mixed": "Status bar item when a file mixes line endings",
 	"workbench_editor_eol_mixed_title": "Tooltip of the line ending item when the file mixes them",
 	"workbench_editor_errors": "Number of errors in the file, in the status bar and the language server item",
+	"workbench_editor_file_not_found": "Shown in an editor tab whose file does not exist",
 	"workbench_editor_find_all": {
 		"description": "Find panel button text next to Replace: replace all matches",
 		"distinct": "feminine: replaces all matches (correspondências); the logs filter All is masculine"
@@ -84,6 +85,8 @@
 	"workbench_editor_notice_huge": "Notice above a huge file",
 	"workbench_editor_notice_large": "Notice above a large file",
 	"workbench_editor_open_preview_key": "Tooltip of the HTML file's preview button; key is its shortcut",
+	"workbench_editor_read_only": "Editor status bar item of a dependency or external source",
+	"workbench_editor_read_only_title": "Tooltip of the Read-only status item",
 	"workbench_editor_rich_view_key": "Tooltip of the Markdown rendered view button; key is its shortcut",
 	"workbench_editor_save_failed": "Toast when saving a file fails",
 	"workbench_editor_select_encoding": "Tooltip of the encoding item of the status bar",

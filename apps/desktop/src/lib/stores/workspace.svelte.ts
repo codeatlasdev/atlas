@@ -6,16 +6,7 @@ import { registerFact } from "#lib/errors/facts.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 import { host, type PtySummary } from "#lib/host.ts";
-import {
-	closable,
-	firstMovable,
-	mruNext,
-	pinned,
-	pinnedFirst,
-	pushClosed,
-	snapshot,
-	tabAt,
-} from "#lib/stores/tabs.ts";
+import { firstMovable, mruNext, pinned, pinnedFirst, pushClosed, snapshot, tabAt } from "#lib/stores/tabs.ts";
 import { clampRatio, leaves, removeLeaf, splitAt, splitLeaf } from "#lib/stores/layout.ts";
 import { rightNeighbor } from "#lib/stores/preview.ts";
 import { ptyRequest } from "#lib/stores/ptySpawn.ts";
@@ -419,13 +410,6 @@ class Workspace {
 		if (r) this.doc.recentTabs[t.worktreeId] = r.filter((x) => x !== tabId);
 		if (g) this.dropGroupIfEmpty(g.id);
 		return true;
-	}
-
-	/** Close every tab of `groupId` except `keep` and pinned ones; returns the closed ids. */
-	closeMany(groupId: string, keep?: string): string[] {
-		const ids = closable(this.group(groupId)?.order ?? [], (id) => this.tab(id), keep);
-		for (const id of ids) this.closeTab(id);
-		return ids;
 	}
 
 	/** Reopen the most recently closed tab of the worktree. Terminals restart in their cwd. */

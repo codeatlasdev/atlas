@@ -258,7 +258,7 @@
 					{:else if section === "permissions"}
 						<Frozen frozen={!online} {ownerOnly}><Permissions {hostKey} /></Frozen>
 					{:else if section === "agents"}
-						<Frozen frozen={!online} {ownerOnly}><Agents {hostKey} name={server.name} /></Frozen>
+						<Agents {hostKey} name={server.name} frozen={!online} {ownerOnly} />
 					{:else if section === "integrations"}
 						<Frozen frozen={!online} {ownerOnly}><Integrations {hostKey} name={server.name} /></Frozen>
 					{:else if section === "notifications"}

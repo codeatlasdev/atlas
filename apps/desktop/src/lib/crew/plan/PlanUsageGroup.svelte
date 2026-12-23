@@ -13,7 +13,8 @@
 	import PlanWindows from "./PlanWindows.svelte";
 	import { type PlanReply, loadPlan, planAccount, setPlanHold } from "./plan.ts";
 
-	let { hostKey }: { hostKey: string } = $props();
+	// `ownerOnly`: why the person reading may not change the hold rule (null: they may). Reading is everyone's.
+	let { hostKey, ownerOnly = null }: { hostKey: string; ownerOnly?: string | null } = $props();
 
 	let reply = $state<PlanReply | null>(null);
 	let error = $state("");
@@ -80,12 +81,15 @@
 		<Row
 			id="crew-plan-hold"
 			label={m.crew_accounts_plan_hold()}
-			description={m.crew_accounts_plan_hold_hint()}
+			description={ownerOnly
+				? `${m.crew_accounts_plan_hold_hint()} ${ownerOnly}`
+				: m.crew_accounts_plan_hold_hint()}
 			stack
 		>
 			<SegmentedControl
 				aria-label={m.crew_accounts_plan_hold()}
 				size="sm"
+				disabled={ownerOnly !== null}
 				value={String(reply.holdPct ?? 0)}
 				onchange={(v: string) => void hold(v)}
 				items={holds}

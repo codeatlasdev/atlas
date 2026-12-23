@@ -53,6 +53,7 @@
 	"settings_agents_crew_adding": "Adicionando…",
 	"settings_agents_crew_agent_signed_in": "{label}: sessão iniciada",
 	"settings_agents_crew_agent_signed_out": "{label}: sem sessão iniciada",
+	"settings_agents_crew_agent_unchecked": "{label}: não foi possível verificar",
 	"settings_agents_crew_agents": "Agentes",
 	"settings_agents_crew_description": "Crew servers rodam crewmates 24 h por dia no seu próprio servidor. Adicione um crew server depois de rodar `atlas crew install user@host`.",
 	"settings_agents_crew_display_name": "Nome de exibição",

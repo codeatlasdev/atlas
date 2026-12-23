@@ -2,6 +2,7 @@
 import "../../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../../test/tauri.ts";
+import plan from "../../../../../../../testdata/crew/crew_plan_usage.json" with { type: "json" };
 import people from "../../../../../../../testdata/crew/member_list_people.json" with { type: "json" };
 
 // A crew server's settings page (#1318) on the real page, the real sections and the real kit, with two servers. Only
@@ -32,8 +33,19 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
 		if (a.cmd === "member_list") return memberList;
 		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
+		// Whether Atlas's hooks are installed: not whether an engine is signed in.
 		if (a.cmd === "agent_integrations")
-			return { agents: [{ id: "claude", label: host === A ? "Claude Code" : "Codex", state: "ok" }] };
+			return { agents: [{ id: "claude", label: "Claude Code", state: "missing" }] };
+		if (a.cmd === "crew_engine_status")
+			return {
+				engines: [
+					{ engine: host === A ? "claude" : "codex", state: "signed_in" },
+					{ engine: "omp", state: "needs_signin" },
+					{ engine: "opencode", state: "not_installed" },
+				],
+				isolated: false,
+			};
+		if (a.cmd === "crew_plan_usage") return structuredClone(plan);
 		return {};
 	},
 }));
@@ -435,4 +447,34 @@ test("Agents and models has the server's plan usage and the hold rule", async ()
 	await settle();
 	expect(t.querySelector('[data-setting="crew-plan-hold"]')).not.toBeNull();
 	expect(calls.some((c) => c.cmd === "crew_plan_usage" && c.host === A)).toBe(true);
+});
+
+// The list read the hooks' setup state, so every engine said "not signed in" beside accounts that were signed in.
+test("the Engines list says what each installed engine's own sign-in check says", async () => {
+	const t = await render({ section: "agents" });
+	await settle();
+	const row = t.querySelector('[data-setting="crew-engines"]').textContent;
+	expect(row).toContain("Claude Code: signed in");
+	expect(row).toContain("omp: not signed in");
+	expect(row).not.toContain("OpenCode");
+});
+
+// #1267: everyone on the server reads the plan (`crew_plan_usage` needs See); only the hold rule is the owner's.
+test("an Operator reads the plan and can read it again; only Hold automations is off and says why", async () => {
+	memberList = people.as_member;
+	const t = await render({ section: "agents" });
+	await settle();
+	const rows = [...t.querySelectorAll('[data-setting^="crew-plan-"]')];
+	const reasons = rows
+		.filter((r) => r.textContent.includes("Only the owner of north"))
+		.map((r) => r.dataset.setting);
+	expect(reasons).toEqual(["crew-plan-hold"]);
+	const off = (b) => b.disabled || b.closest("fieldset")?.disabled || b.closest("[data-disabled]") !== null;
+	expect([...t.querySelectorAll('[data-setting="crew-plan-hold"] button')].every(off)).toBe(true);
+	const readNow = t.querySelector('[data-setting="crew-plan-refresh"] button');
+	expect(off(readNow)).toBe(false);
+	calls.length = 0;
+	readNow.click();
+	await settle();
+	expect(calls.filter((c) => c.cmd === "crew_plan_usage").map((c) => c.args.refresh)).toContain(true);
 });

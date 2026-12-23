@@ -2,6 +2,7 @@
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	/** The "+" menu of a tab strip: new terminal/agent/panel/changes/PR tabs, split, rename, close. */
 	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
+	import { closeGroup } from "#lib/shell/closeTab.ts";
 	import {
 		FileCode2,
 		FileDiff,
@@ -38,7 +39,7 @@
 	}
 </script>
 
-<DropdownMenu align="start">
+<DropdownMenu align="start" class="newtab-menu">
 	{#snippet triggerChild(props)}
 		<button
 			type="button"
@@ -111,11 +112,11 @@
 				{m.workbench_new_tab_menu_reload_terminal()}
 			</DropdownMenuItem>
 		{/if}
-		<DropdownMenuItem onclick={() => ws.closeMany(groupId, active.id)}>
+		<DropdownMenuItem onclick={() => void closeGroup(groupId, active.id)}>
 			{m.workbench_new_tab_menu_close_others()}
 			<span class="kbd">{shortcutFor("pane::CloseOtherItems") ?? ""}</span>
 		</DropdownMenuItem>
-		<DropdownMenuItem onclick={() => ws.closeMany(groupId)}>
+		<DropdownMenuItem onclick={() => void closeGroup(groupId)}>
 			{m.workbench_new_tab_menu_close_all()}
 			<span class="kbd">{shortcutFor("pane::CloseAllItems") ?? ""}</span>
 		</DropdownMenuItem>
@@ -123,6 +124,19 @@
 </DropdownMenu>
 
 <style>
+	/* As tall as the window leaves room for (the kit caps it by `--ca-available-height`); when it still scrolls, the
+	   scrollbar stays on screen instead of macOS's hidden overlay one. */
+	:global(.ca-dropdown-content.newtab-menu) {
+		--ca-menu-max: 100vh;
+		scrollbar-width: auto;
+	}
+	:global(.newtab-menu::-webkit-scrollbar) {
+		width: 8px;
+	}
+	:global(.newtab-menu::-webkit-scrollbar-thumb) {
+		border-radius: 4px;
+		background: var(--ca-outline-default);
+	}
 	.plus {
 		display: inline-flex;
 		align-items: center;

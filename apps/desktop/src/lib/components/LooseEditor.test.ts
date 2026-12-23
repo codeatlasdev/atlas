@@ -62,6 +62,7 @@ const { flushSync, mount, unmount, tick } = await import("svelte");
 const { EditorView } = await import("@codemirror/view");
 const { default: LooseEditor } = await import("./LooseEditor.svelte");
 const { loose } = await import("#lib/stores/loose.svelte.ts");
+const { saveActive } = await import("#lib/shell/editors.ts");
 
 let done: (() => void) | undefined;
 beforeEach(() => {
@@ -82,9 +83,9 @@ const settle = async () => {
 	}
 };
 
-/** ⌘S: the save that does not wait for the idle autosave (that timer is covered by EditorSession.test.ts). */
+/** ⌘S: the `workspace::Save` command (the save that does not wait for the idle autosave). */
 const saveNow = async () => {
-	window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true }));
+	await saveActive();
 	await settle();
 };
 
@@ -96,10 +97,11 @@ afterAll(() => (EditorView.prototype.focus = realFocus));
 
 async function open(path: string, text: string) {
 	touch(text);
+	loose.open(path);
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(LooseEditor, { target, props: { path } }));
-	done = () => (unmount(app), target.remove());
+	done = () => (unmount(app), target.remove(), loose.close(path));
 	await settle();
 	const dom = target.querySelector(".cm-editor");
 	return { target, view: dom ? EditorView.findFromDOM(dom) : null };
@@ -164,5 +166,22 @@ test("`atlas notes.md:3` lands on that line, once", async () => {
 	const { view } = await open("/Users/m/Downloads/long.txt", "one\ntwo\nthree\nfour\n");
 	expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(3);
 	expect(loose.takeLine("/Users/m/Downloads/long.txt")).toBeUndefined();
-	loose.close("/Users/m/Downloads/long.txt");
+});
+
+// Audit of 2026-12-23: switching loose files destroyed the editor, with its caret and undo history.
+test("switching to another file and back keeps the typed text and the caret", async () => {
+	const path = "/Users/m/Downloads/keep.txt";
+	const first = await open(path, "one\n");
+	first.view.dispatch({ changes: { from: 0, insert: "mine " }, selection: { anchor: 5 } });
+	const unmountFirst = done;
+	// What `{#key loose.active}` does: the component goes, the file stays open.
+	done = undefined;
+	loose.open("/Users/m/Downloads/other.txt");
+	first.target.remove();
+	const second = await open(path, "one\n");
+	expect(second.view.state.doc.toString()).toBe("mine one\n");
+	expect(second.view.state.selection.main.head).toBe(5);
+	done?.();
+	done = undefined;
+	unmountFirst();
 });

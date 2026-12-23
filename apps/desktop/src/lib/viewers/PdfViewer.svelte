@@ -286,7 +286,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="pdf">
+<div class="pdf" data-owns-zoom={focused || undefined}>
 	{#if status !== "ready"}
 		<PdfStatus {status} {errorKind} {errorText} {onopen} {onreveal} />
 	{:else if sidebar}

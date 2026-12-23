@@ -107,7 +107,7 @@ export function slots({ prefs, features }: EditorSetupOptions): Record<keyof Edi
 		lineNumbers: prefs.line_numbers ? lineNumbers() : [],
 		foldGutter: features.foldGutter ? foldGutter() : [],
 		activeLine: prefs.highlight_active_line ? [highlightActiveLine(), highlightActiveLineGutter()] : [],
-		wrap: features.wrap || prefs.word_wrap ? EditorView.lineWrapping : [],
+		wrap: features.wrap ? EditorView.lineWrapping : [],
 		indent: [EditorState.tabSize.of(prefs.tab_size), indentUnit.of(indentUnitFor(prefs))],
 		guides: features.indentGuides && prefs.indent_guides ? indentGuides : [],
 		brackets: features.bracketColors && prefs.bracket_pair_colorization ? bracketColors : [],

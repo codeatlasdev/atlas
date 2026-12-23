@@ -111,7 +111,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="viewer">
+<div class="viewer" data-owns-zoom={focused || undefined}>
 	<div
 		class="stage"
 		class:pan={manual !== null}

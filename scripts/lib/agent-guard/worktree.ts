@@ -69,15 +69,12 @@ export function worktreeVerdict(ctx: Ctx, args: string[], dir: string): Verdict 
 	}
 	const target = positional[0];
 	if (target === undefined || unresolvable(target)) {
-		// Targets from stdin (`xargs`), a variable or a glob: only a forced remove is a risk, and it is one.
-		if (sub === "remove" && force > 0) {
-			return deny(
-				ctx,
-				"delete",
-				"refused: `git worktree remove --force` with a target the guard cannot read (a variable, a glob, or stdin) would discard whatever worktree that turns out to be, locked or not. Name each worktree literally, without --force (git refuses a dirty or locked one on its own).",
-			);
-		}
-		return undefined;
+		// Targets from stdin (`xargs`), a variable or a glob: it may be anyone's worktree.
+		return deny(
+			ctx,
+			"delete",
+			`refused: \`git worktree ${sub}\` with a target the guard cannot read (a variable, a loop, a glob, a command substitution or stdin) may hit a worktree that is not yours. Name each worktree literally: git worktree ${sub} <dir>.`,
+		);
 	}
 	const w = findWorktree(ctx, tree, target, dir);
 	if (w === undefined) return undefined; // git reports the unknown worktree itself
@@ -89,8 +86,15 @@ export function worktreeVerdict(ctx: Ctx, args: string[], dir: string): Verdict 
 		const by = owner ? `owned by ${owner}` : "locked by someone the guard does not know (a lock without `owner=`)";
 		return deny(ctx, "delete", `refused: worktree ${w} is ${by}${lock ? `: "${lock}"` : ""}. Only its owner removes, moves or unlocks it; leave it, or ask the maintainer.`);
 	}
+	if (sub === "remove" && w !== ctx.tree()?.root) {
+		return deny(
+			ctx,
+			"delete",
+			`refused: worktree ${w} is not locked by your session, so it is not yours to remove: an unlocked worktree names no owner and someone may be working in it. Leave it, or ask the maintainer. One you created stays locked until you remove it, in one command: git worktree unlock <dir> && git worktree remove <dir>.`,
+		);
+	}
 	if (sub === "remove" && force > 0) {
-		return deny(ctx, "delete", `refused: \`git worktree remove --force\` on ${w} discards uncommitted work without asking. Drop --force: git refuses a dirty or locked worktree on its own, and that is the answer to respect.`);
+		return deny(ctx, "delete", `refused: \`git worktree remove --force\` on ${w} discards uncommitted work without asking. Drop --force: git refuses a dirty worktree on its own, and that is the answer to respect.`);
 	}
 	if (sub === "move") return deny(ctx, "write", `refused: ${w} is not locked by your session, so it is not yours to move. Leave it where it is.`);
 	return undefined;

@@ -75,6 +75,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- **Agent guards: omp's edits, renames and unreadable targets can no longer touch another checkout.** The guard reads the files of omp's `edit` and `lsp`, refuses a destructive git command or bulk delete whose target it cannot resolve, and refuses removing a worktree your session did not lock; crew and `bun run land` worktrees are now locked. <!-- areas: contributors, crew -->
 - **Atlas no longer holds `index.lock` against your own git.** The status it polls rewrote the repository's index on the side, so a `git add` or commit at the same moment could fail. <!-- areas: desktop, runtime -->
 - Desktop: Settings > Workspaces no longer breaks with a linked worktree, and its Scan button is off when there is nothing to scan. <!-- areas: desktop -->
 - **Atlas Crew: the UI gate no longer misses a page that jumps in WebKit.** The layout shift caused by the last image to load was read before the browser had noted it, so now and then a page that jumps passed the `cls` check. The gate now waits for the next two frames before it reads. <!-- areas: crew -->

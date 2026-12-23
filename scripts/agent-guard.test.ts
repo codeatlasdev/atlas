@@ -352,7 +352,7 @@ describe("shell reader", () => {
 		expect(parseShell(`a b && c 'd e' "f g" ; h | i`).map((s) => s.words)).toEqual([["a", "b"], ["c", "d e", "f g"], ["h"], ["i"]]);
 		expect(parseShell("echo hi 2>err.log >> out.log >| clob 2>&1 <in")).toEqual([{ words: ["echo", "hi"], writes: ["err.log", "out.log", "clob"] }]);
 		expect(parseShell("echo a\\ b")[0].words).toEqual(["echo", "a b"]);
-		expect(parseShell("echo $(git stash)")).toEqual([{ words: ["git", "stash"], writes: [] }, { words: ["echo", ""], writes: [] }]);
+		expect(parseShell("echo $(git stash)")).toEqual([{ words: ["git", "stash"], writes: [] }, { words: ["echo", "$(git stash)"], writes: [] }]);
 	});
 
 	test("heredoc bodies are data, the command after them is read again", () => {
@@ -532,7 +532,8 @@ describe.skipIf(process.platform === "win32")("worktrees, deletes and outside mo
 		[`git -C ${W.a} worktree remove ${M}`, "delete", "delete", "delete"],
 		[`git -C ${M} worktree move ${W.free} ${join(wt.base, "moved")}`, "write", "write", "write"],
 		[`git -C ${M} worktree move ${W.theirs} ${join(wt.base, "moved")}`, "delete", "delete", "delete"],
-		[`git -C ${M} worktree remove ${W.free}`, "allow", "allow", "allow"], // git refuses a dirty tree itself
+		[`git -C ${M} worktree remove ${W.free}`, "delete", "delete", "delete"], // unlocked names no owner: not provably yours
+		[`git -C ${M} worktree unlock ${W.mine} && git -C ${M} worktree remove ${W.mine}`, "allow", "allow", "allow"],
 		[`git -C ${M} worktree unlock ${W.free}`, "allow", "allow", "allow"],
 		[`git -C ${M} worktree remove ${W.mine}`, "allow", "allow", "allow"], // locked by this session
 		[`git -C ${M} worktree remove --force ${W.mine}`, "allow", "allow", "allow"],
@@ -663,7 +664,7 @@ describe.skipIf(process.platform === "win32")("worktrees, deletes and outside mo
 		expect(m(`git -C ${M} worktree remove ${W.theirs}`)).toContain(`owned by session:${S2}: "owner=session:${S2} theirs"`);
 		expect(m(`git -C ${M} worktree remove ${W.app}`)).toContain("owned by app:atlas");
 		expect(m(`git -C ${M} worktree remove ${W.human}`)).toContain('locked by someone the guard does not know (a lock without `owner=`): "agent X session Y"');
-		expect(m(`git -C ${M} worktree remove --force ${W.free}`)).toContain("Drop --force");
+		expect(m(`git -C ${M} worktree remove ${W.free}`)).toContain("git worktree unlock <dir> && git worktree remove <dir>");
 		expect(m(`git -C ${M} worktree remove ${M}`)).toContain("primary checkout");
 		const add = m(`git -C ${M} worktree add -b feat/n ${join(wt.base, "n")} origin/main`);
 		expect(add).toContain(`git worktree add --lock --reason "owner=session:${S1} <short-name>" -b feat/n ${join(wt.base, "n")} origin/main`);
@@ -810,6 +811,154 @@ describe.skipIf(process.platform === "win32")("worktrees, deletes and outside mo
 		}
 	});
 
+	// ── the 1.5.0-alpha.32 audit: omp's `edit` input, `lsp`, and targets nobody can read (#1023, #1413) ──────────
+	const omp = (toolName: string, input: unknown, mode: Mode = "linked"): Verdict => {
+		const call = fromOmp({ toolName, input });
+		return call ? decide(call, wctx(mode)) : { allow: true };
+	};
+	const sloppy = (...files: string[]) => ({ input: files.map((f) => `@@:open ${f}\n@@:find\na\n@@:rep\nb\n`).join("") });
+
+	test("omp's `@@:open` edit input is read: any of its files in another checkout refuses the call", () => {
+		for (const input of [
+			sloppy(join(M, "x.rs")),
+			sloppy("x.rs", join(W.b, "y.rs")),
+			sloppy("../atlas-wt-b/y.rs"), // relative to the session cwd
+			sloppy(JSON.stringify(join(M, "x.rs"))),
+			sloppy(`@${join(M, "x.rs")}`), // omp drops the `@`
+			{ input: `\n@@:open ${join(M, "x.rs")}\r\n@@:find\r\na\r\n` },
+			{ input: `*** Begin Patch\n*** Update File: ${join(M, "x.rs")}\n@@\n-a\n+b\n*** End Patch` },
+			{ input: `[a.rs#1A2B]\nPUT 1.=1:\n+x\nMV ${join(M, "x.rs")}` },
+			{ input: `# ${join(M, "x.rs")}\n- rename it` },
+		]) {
+			check(omp("edit", input), "write");
+		}
+	});
+
+	test("an `edit` of your own files is allowed, and a body that quotes a header is text", () => {
+		for (const input of [
+			sloppy("x.rs", join(W.a, "sub", "y.rs")),
+			sloppy("local://plan.md"),
+			{ input: `@@:open x.rs\n@@:find\n\\@@:open ${M}/x.rs\n  [${M}/y.rs#1A2B]\n*** Add File: ${M}/z\n@@:rep\nb\n` },
+			{ input: "[x.rs#1A2B]\nPUT 1.=1:\n+@@:open /nowhere" },
+			{ path: "x.rs", old_string: "a", new_string: "b" },
+		]) {
+			check(omp("edit", input), "allow");
+		}
+	});
+
+	test("an `edit` whose files cannot be read is refused and says why", () => {
+		for (const input of [{}, { input: "replace a with b" }, sloppy(""), sloppy('"unterminated'), { input: `@@:open x.rs\n@@:find\na\n@@:open \n` }]) {
+			const v = omp("edit", input);
+			check(v, "write");
+			expect(message(v)).toContain("cannot read which files this `edit` call changes");
+		}
+	});
+
+	test("`lsp` calls that write are decided like edits; queries and previews are not", () => {
+		const theirs = join(M, "x.rs");
+		for (const input of [
+			{ action: "rename", file: theirs, symbol: "a", new_name: "b" },
+			{ action: "rename_file", file: theirs, new_name: join(W.a, "y.rs") },
+			{ action: "rename_file", file: "x.rs", new_name: theirs },
+			{ action: "code_actions", file: theirs, apply: true },
+		]) {
+			check(omp("lsp", input), "write");
+		}
+		for (const input of [
+			{ action: "rename", file: theirs, new_name: "b", apply: false },
+			{ action: "code_actions", file: theirs },
+			{ action: "references", file: theirs },
+			{ action: "rename", file: "x.rs", new_name: "b" },
+		]) {
+			check(omp("lsp", input), "allow");
+		}
+	});
+
+	test("`lsp` and `ast_edit` run inside bash are decided like the tools", () => {
+		const theirs = join(M, "x.rs");
+		const json = JSON.stringify({ paths: [theirs], ops: [] });
+		for (const command of [
+			`lsp rename --file ${theirs} --symbol a --new-name b`,
+			`lsp --action=rename_file --file x.rs --new-name ${theirs}`,
+			`lsp code_actions --file ${theirs} --apply`,
+			`lsp -j '{"action":"rename","file":"${theirs}","new_name":"b"}'`,
+			`ast_edit --ops '{"pat":"a","out":"b"}' --paths x.rs ${theirs}`,
+			`ast_edit -j '${json}'`,
+			`ast_edit - <<'EOF'\n${json}\nEOF`,
+		]) {
+			check(cmd(command, "linked"), "write");
+		}
+		// arguments the guard cannot see
+		for (const command of ["ast_edit @args.json", 'ast_edit --paths "$DIR"', "cat a.json | lsp rename -j -"]) check(cmd(command, "linked"), "delete");
+		for (const command of [`lsp references --file ${theirs} --symbol a`, `lsp rename --file ${theirs} --new-name b --no-apply`, "lsp rename --help", "ast_edit --paths x.rs --ops '{\"pat\":\"a\",\"out\":\"b\"}'"]) {
+			check(cmd(command, "linked"), "allow");
+		}
+	});
+
+	test("a destructive git command or bulk delete whose target cannot be told is refused", () => {
+		for (const command of [
+			`git -C "$D" reset --hard`,
+			`git -C $(cat dir) clean -fdx`,
+			`git --git-dir="$D/.git" --work-tree="$D" checkout -- .`,
+			`GIT_DIR=$D/.git git reset --hard`,
+			`cd "$D" && git restore .`,
+			`cd - && git switch -f main`,
+			`for d in ${W.theirs}; do git -C $d reset --hard; done`,
+			`for d in a b; do rm -rf $d; done`,
+			`for f in *.log; do rm -f "$f"; done`,
+			`ls | while read -r d; do rm -rf "$d"; done`,
+			`rm -rf "$D"`,
+			`rm -rf "$D/"`,
+			"rm -rf $(cat list)",
+			"rm -rf `cat list`",
+			`cd "$D" && rm -rf target`,
+			`D=$(cat f); rm -rf "$D"`,
+			"cat list | xargs rm -rf",
+			`ls ${W.a} | xargs rm`,
+			`parallel rm -rf < list`,
+			`find "$D" -name x -delete`,
+			`find "$D" -exec rm -rf {} +`,
+			`rsync -a --delete src/ "$D"`,
+			`cat l | xargs git -C ${M} worktree remove`,
+			`git -C ${M} worktree remove "$D"`,
+		]) {
+			const v = cmd(command, "linked");
+			expect(v.allow, command).toBe(false);
+			if (!v.allow) expect(v.message, command).toContain("literal");
+		}
+		// an assignment in the same command makes the target known, and it is judged by where it is
+		check(cmd(`D=${M}; git -C "$D" reset --hard`, "linked"), "write");
+		check(cmd(`D=${W.theirs}; rm -rf "\${D:?}"`, "linked"), "write");
+		check(cmd(`export D=${W.theirs} && git worktree remove "$D"`, "linked"), "delete");
+	});
+
+	test("what agents really run stays allowed", () => {
+		for (const command of [
+			`TMP=$(mktemp -d); rm -rf "$TMP"`,
+			`tmp="$(mktemp -d)"; git -C "$tmp" reset --hard; rm -rf "$tmp/x"`,
+			`T=$(mktemp -d -t guard) && cd "$T" && git clean -fdx && rm -rf *`,
+			`cd "$(mktemp -d)" && rm -rf build`,
+			`rm -rf "$TMPDIR/x"`,
+			"for i in 1 2; do rm -rf /tmp/atlas-x-$i; done",
+			`cd "$(git rev-parse --show-toplevel)" && rm -rf target`,
+			`git -C "$PWD" checkout -- x.rs`,
+			`W=${W.a}; git -C "$W" reset --hard && rm -rf "$W/target"`,
+			"rm -rf target apps/desktop/.svelte-kit",
+			`rm -f "$LOG"`,
+			`git -C "$D" status && git -C "$D" log -1`,
+			`cd "$D" && git reset HEAD x.rs && git restore --staged x.rs && git clean -n`,
+			"find . -name '*.orig' | xargs rm",
+			"find . -name '*.orig' -delete",
+			"printf '%s\\n' target/a target/b | xargs rm -rf",
+			"ls | xargs -I{} rm -rf /tmp/atlas-x/{}",
+			"git ls-files | xargs grep -n x",
+		]) {
+			// `ctxA` keeps the real temp dirs as scratch, as a session does.
+			const v = bash(command);
+			expect(v.allow, `${command}: ${message(v)}`).toBe(true);
+		}
+	});
+
 	test("omp's debug launch is a command, its other actions and the github tool's reads are not", () => {
 		expect(fromOmp({ toolName: "debug", input: { action: "launch", program: "git", args: ["push", "origin", "main"] } })).toEqual({ kind: "bash", command: "git push origin main", cwd: undefined });
 		expect(fromOmp({ toolName: "debug", input: { action: "continue" } })).toBeUndefined();
@@ -845,6 +994,7 @@ describe("lock reasons, tool classification, override names", () => {
 			eval: { language: "js", code: "1" },
 			debug: { action: "launch", program: "x" },
 			github: { op: "pr_push" },
+			lsp: { action: "rename", file: "/a/b" },
 		};
 		for (const t of OMP_DECIDED) expect(fromOmp({ toolName: t, input: sample[t] }), t).toBeDefined();
 		for (const t of Object.keys(OMP_CLASSIFIED)) expect(fromOmp({ toolName: t, input: { path: "/a", command: "ls", code: "1", program: "x", action: "launch", op: "pr_push" } }), t).toBeUndefined();

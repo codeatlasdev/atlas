@@ -239,7 +239,7 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                     s.font_new.take(),
                     s.ligatures.take(),
                     s.focused,
-                    s.bell_until.is_some(),
+                    ringing(s.bell_until, Instant::now()),
                     s.rebuild.take(),
                     demand,
                 )
@@ -453,9 +453,24 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
     }
 }
 
+/// The visual bell still tints: one that rang while the pane was hidden is over by the time it shows again.
+fn ringing(until: Option<Instant>, now: Instant) -> bool {
+    until.is_some_and(|until| until > now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #1439: coming back to a project flashed the agent's terminal grey with a bell rung while it was away.
+    #[test]
+    fn a_bell_that_is_over_does_not_tint_the_frame_drawn_later() {
+        let rang = Instant::now();
+        let until = Some(rang + std::time::Duration::from_millis(120));
+        assert!(ringing(until, rang));
+        assert!(!ringing(until, rang + std::time::Duration::from_secs(30)));
+        assert!(!ringing(None, rang));
+    }
     use atlas_core::scaling::HANG;
     use parking_lot::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

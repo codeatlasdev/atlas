@@ -5,7 +5,8 @@
 //! on a private virtual display, see `crates/atlas-desktop/src/agent_mode.rs`), its own `HOME`, `ATLAS_HOSTD_DIR`
 //! and `ATLAS_DEBUG_SOCK`, so any number of agents run side by side without sharing a bridge, a hostd or a config.
 //! Everything of one instance lives in one short directory (`/tmp/atlas-agent-<name>`; a unix socket path is limited
-//! to 104 bytes). `--stop` ends exactly the processes recorded there, never a process it did not start.
+//! to 104 bytes). `--stop` ends exactly the processes recorded there, never a process it did not start. `--restart`
+//! quits the app the way the user does and starts it again on the same directory, HOME, hostd and environment.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant};
 use super::desktop_agent_linux as linux;
 use anyhow::{Context, Result, bail};
 use atlas_core::hygiene::Registry;
+use atlas_core::hygiene::{Dir, DirKind, Kind, Owner, Root, now_secs};
 use atlas_i18n::t;
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +68,11 @@ pub struct Record {
     pub exe: PathBuf,
     #[serde(default)]
     pub aux: Vec<Aux>,
+    /// The hygiene session and the app's whole environment: what `--restart` starts the app with again.
+    #[serde(default)]
+    pub session: String,
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
 }
 
 /// A name is a short directory component: letters, digits, `-`, `_`.
@@ -367,7 +374,6 @@ pub fn start(o: StartOpts) -> Result<()> {
         let user_home = dirs::home_dir().with_context(|| t!("cmd_desktop_no_home"))?;
         seed_scratch(&user_home, &s)?;
     }
-    let log = std::fs::File::create(s.log())?;
     let session = atlas_core::hygiene::new_session_id();
     // Linux: the instance's own headless compositor and session bus (#280, #281), tagged like the app so a crash
     // that skips `--stop` leaves them to `atlas doctor --hygiene` too. Its record is written before the app starts,
@@ -387,76 +393,97 @@ pub fn start(o: StartOpts) -> Result<()> {
         })?;
         aux = d.aux;
         display_env = d.env;
-        let rec = Record {
-            name: name.clone(),
-            pid: 0,
-            socket: s.socket(),
-            hostd: s.hostd(),
-            exe: app.clone(),
-            aux: aux.clone(),
-        };
-        std::fs::write(s.record(), serde_json::to_string_pretty(&rec)?)?;
     }
-    let mut cmd = Command::new(&app);
-    cmd.env_clear()
-        .envs(app_env(&s, &o.atlas_bin))
-        // Everything the instance starts (its hostd, terminals, browsers) answers to it: when the
-        // instance dies without `--stop`, `atlas doctor --hygiene` finds the tree by this tag.
-        .env(atlas_core::hygiene::SESSION_ENV, &session)
-        .envs(o.extra_env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log);
-    for (k, v) in forwarded_env(std::env::vars_os()) {
-        cmd.env(k, v);
-    }
+    // Later entries win: the instance's own variables, then the caller's forwarded ones.
+    let mut env = app_env(&s, &o.atlas_bin);
+    // Everything the instance starts (its hostd, terminals, browsers) answers to it: when the
+    // instance dies without `--stop`, `atlas doctor --hygiene` finds the tree by this tag.
+    env.push((atlas_core::hygiene::SESSION_ENV.into(), session.clone()));
+    env.extend(o.extra_env);
+    env.extend(
+        forwarded_env(std::env::vars_os())
+            .into_iter()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.to_string_lossy().into_owned(),
+                )
+            }),
+    );
+    #[cfg(target_os = "linux")]
+    env.extend(
+        display_env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
+    let rec = Record {
+        name,
+        pid: 0,
+        socket: s.socket(),
+        hostd: s.hostd(),
+        exe: app,
+        aux,
+        session,
+        env,
+    };
+    std::fs::write(s.record(), serde_json::to_string_pretty(&rec)?)?;
+    launch(&s, rec)
+}
+
+/// Start the app of `rec` in its instance and wait until its window is shown. Prints the ready line; whatever fails
+/// stops the instance, so none is left dead.
+fn launch(s: &Session, mut rec: Record) -> Result<()> {
     // Linux: the display variables of the private compositor and bus. The final environment is checked before the
     // app starts, so a wrong variable fails closed instead of putting a window on the user's session.
     #[cfg(target_os = "linux")]
     {
-        cmd.envs(display_env.iter().map(|(k, v)| (*k, v)));
         let env_of = |k: &str| {
-            cmd.get_envs()
-                .find(|(n, _)| *n == k)
-                .and_then(|(_, v)| v)
-                .map(|v| v.to_string_lossy().into_owned())
+            rec.env
+                .iter()
+                .rev()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
         };
         if let Err(e) = atlas_core::agent_display::verify_linux(env_of) {
-            let _ = stop_one(&s);
+            let _ = stop_one(s);
             bail!(
                 "{}",
                 t!("cmd_desktop_display_mismatch", reason = e.to_string())
             );
         }
     }
+    // A restart keeps the log of the run before.
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(s.log())?;
+    let seen = log.metadata()?.len();
+    let mut cmd = Command::new(&rec.exe);
+    cmd.env_clear()
+        .envs(rec.env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
     let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            let _ = stop_one(&s);
+            let _ = stop_one(s);
             return Err(e).with_context(|| {
                 t!(
                     "cmd_desktop_start_failed",
-                    program = app.display().to_string()
+                    program = rec.exe.display().to_string()
                 )
             });
         }
     };
     let pid = child.id();
-    register_instance(&Registry::open(), &s, &session, pid, &name);
-    let rec = Record {
-        name: name.clone(),
-        pid,
-        socket: s.socket(),
-        hostd: s.hostd(),
-        exe: app,
-        aux,
-    };
+    register_instance(&Registry::open(), s, &rec.session, pid, &rec.name);
+    rec.pid = pid;
     std::fs::write(s.record(), serde_json::to_string_pretty(&rec)?)?;
-    let dry = o
-        .extra_env
+    let dry = rec
+        .env
         .iter()
-        .any(|(k, v)| k == "ATLAS_AGENT_DRYRUN" && v == "1")
-        || std::env::var("ATLAS_AGENT_DRYRUN").is_ok_and(|v| v == "1");
+        .any(|(k, v)| k == "ATLAS_AGENT_DRYRUN" && v == "1");
     let t0 = Instant::now();
     let mut child = child;
     loop {
@@ -464,7 +491,7 @@ pub fn start(o: StartOpts) -> Result<()> {
             match readiness(&info, pid) {
                 Readiness::Ready => break,
                 Readiness::NotAgent => {
-                    let _ = stop_one(&s);
+                    let _ = stop_one(s);
                     bail!("{}", t!("cmd_desktop_not_agent_mode"));
                 }
                 Readiness::Waiting => {}
@@ -473,9 +500,10 @@ pub fn start(o: StartOpts) -> Result<()> {
         // The app ends itself on a refusal (exit 3: its window would not have been provably on its own display) and
         // after a dry run (exit 0, nothing shown). Report either from its log, never as a mystery.
         if let Some(status) = child.try_wait()? {
-            let log = std::fs::read_to_string(s.log()).unwrap_or_default();
+            let log = std::fs::read(s.log()).unwrap_or_default();
+            let log = String::from_utf8_lossy(log.get(seen as usize..).unwrap_or_default());
             let line = |tag: &str| log.lines().find(|l| l.contains(tag)).map(str::to_owned);
-            let _ = stop_one(&s);
+            let _ = stop_one(s);
             if let Some(l) = line("REFUSED to show the window") {
                 bail!(
                     "{}",
@@ -503,11 +531,11 @@ pub fn start(o: StartOpts) -> Result<()> {
         }
         #[cfg(target_os = "linux")]
         if atlas_core::sys::interrupted() {
-            let _ = stop_one(&s);
+            let _ = stop_one(s);
             bail!("{}", t!("cmd_desktop_interrupted"));
         }
         if t0.elapsed() > READY_TIMEOUT {
-            let _ = stop_one(&s);
+            let _ = stop_one(s);
             bail!(
                 "{}",
                 t!(
@@ -528,11 +556,105 @@ pub fn start(o: StartOpts) -> Result<()> {
     #[cfg(not(target_os = "linux"))]
     let interrupted = false;
     if interrupted || child.try_wait()?.is_some() {
-        let _ = stop_one(&s);
+        let _ = stop_one(s);
         bail!("{}", t!("cmd_desktop_ended_settling"));
     }
-    println!("{}", ready_line(&s, pid));
+    println!("{}", ready_line(s, pid));
     Ok(())
+}
+
+/// Longest `--restart` waits for the app to leave after asking it to quit.
+const QUIT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The instance `name` under `root` as `--restart` needs it: one of ours, with the record to start it again from.
+fn restartable(root: &Path, name: &str) -> Result<(Session, Record)> {
+    let s = session_in(root, name)?;
+    is_ours(&s.dir, my_uid())
+        .then(|| std::fs::read(s.record()).ok())
+        .flatten()
+        .and_then(|raw| serde_json::from_slice::<Record>(&raw).ok())
+        .filter(|r| r.pid != 0 && !r.session.is_empty() && !r.env.is_empty())
+        .map(|r| (s, r))
+        .with_context(|| t!("cmd_desktop_no_such_instance", name = name))
+}
+
+/// The instance's hygiene records die with its app, and a sweep then deletes its directory and ends its hostd. While
+/// the app is down (and until the new one is registered) `owner`, the process restarting it, holds them instead: if
+/// that one dies too, the instance is reclaimed as any dead one is.
+fn hold_instance(registry: &Registry, s: &Session, session: &str, owner: Owner) -> Result<()> {
+    let sessions = [session.to_string()];
+    let hostd = Registry::at(&atlas_host::paths::hygiene_base(
+        &atlas_host::paths::scrollback_dir(&s.hostd()),
+    ));
+    for r in [&hostd, registry] {
+        r.add_root(Root {
+            session: session.to_string(),
+            owner,
+            pid: owner.pid,
+            start: owner.start,
+            kind: Kind::Other,
+            label: format!("agent instance {} restarting", s.name),
+            project: None,
+            started_at: now_secs(),
+        })?;
+        r.set_owner(&sessions, owner)?;
+    }
+    Ok(())
+}
+
+/// Quit the app as the user does (the tray's Quit, Ctrl+Q): the page is asked to run `app_quit`, no signal is sent.
+/// An app that already ended has nothing left to quit.
+fn quit_app(rec: &Record, patience: Duration) -> Result<()> {
+    let alive = || running_exe(rec.pid).is_some_and(|e| exe_matches(&e, &rec.exe));
+    if !alive() {
+        return Ok(());
+    }
+    // The app may end before it answers: what counts is that it ends.
+    let asked = bridge(
+        &rec.socket,
+        &serde_json::json!({"cmd": "eval", "js": "window.__TAURI_INTERNALS__.invoke(\"app_quit\")"}),
+    );
+    let t0 = Instant::now();
+    while alive() {
+        if t0.elapsed() >= patience {
+            let why = asked.err().map(|e| e.to_string()).unwrap_or_default();
+            bail!(
+                "{}",
+                t!(
+                    "cmd_desktop_quit_timeout",
+                    name = rec.name.as_str(),
+                    secs = patience.as_secs(),
+                    error = why
+                )
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+/// `--restart`: quit the app of the instance `name` and start it again on the same directory and environment.
+pub fn restart(name: &str) -> Result<()> {
+    let root = temp_root()?;
+    let _turn = StartLock::acquire(
+        &root.join("atlas-agent.lock"),
+        start_patience(std::env::var("ATLAS_AGENT_START_WAIT").ok().as_deref()),
+        |p| {
+            eprintln!(
+                "{}",
+                t!("cmd_desktop_lock_waiting", path = p.display().to_string())
+            );
+        },
+    )?;
+    let (s, rec) = restartable(&root, name)?;
+    // Before quitting: an app that cannot start again must not be quit.
+    #[cfg(target_os = "macos")]
+    atlas_core::agent_display::check_start(Duration::from_secs(3)).map_err(anyhow::Error::msg)?;
+    #[cfg(target_os = "linux")]
+    atlas_core::sys::watch_interrupts();
+    hold_instance(&Registry::open(), &s, &rec.session, Owner::current())?;
+    quit_app(&rec, QUIT_TIMEOUT)?;
+    launch(&s, rec)
 }
 
 /// An instance's scratch directory (HOME, hostd dir, log) can reach gigabytes over a long run and
@@ -540,7 +662,6 @@ pub fn start(o: StartOpts) -> Result<()> {
 /// `atlas doctor --hygiene` and the sweeps reclaim it once the instance is gone, and cap it.
 /// Best effort: a full disk must not stop an instance.
 fn register_instance(registry: &Registry, s: &Session, session: &str, pid: u32, name: &str) {
-    use atlas_core::hygiene::{Dir, DirKind, Kind, Owner, Root, now_secs};
     let start = atlas_core::procs::start_time(pid).unwrap_or(0);
     let owner = Owner { pid, start };
     let root = Root {
@@ -601,10 +722,15 @@ fn readiness(info: &serde_json::Value, pid: u32) -> Readiness {
 }
 
 fn bridge_info(sock: &Path) -> Result<serde_json::Value> {
+    bridge(sock, &serde_json::json!({"cmd": "info"}))
+}
+
+/// One request to the instance's debug bridge; its `result`.
+fn bridge(sock: &Path, request: &serde_json::Value) -> Result<serde_json::Value> {
     use std::io::{BufRead, BufReader, Write};
     let stream = std::os::unix::net::UnixStream::connect(sock)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    (&stream).write_all(b"{\"cmd\":\"info\"}\n")?;
+    (&stream).write_all(format!("{request}\n").as_bytes())?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line)?;
     let v: serde_json::Value = serde_json::from_str(&line)?;
@@ -1139,6 +1265,126 @@ mod tests {
             scan.orphans
         );
         assert_eq!(scan.live, 1);
+    }
+
+    /// An instance on `root` as a start leaves it, its app already gone.
+    fn an_instance(root: &Path, registry: &Registry, name: &str) -> (Session, Record) {
+        let s = session_in(root, name).unwrap();
+        std::fs::create_dir_all(s.hostd()).unwrap();
+        let mut app = Command::new("true").spawn().unwrap();
+        let pid = app.id();
+        register_instance(registry, &s, "s1", pid, name);
+        app.wait().unwrap();
+        // Past the grace a sweep gives a brand-new directory.
+        let mut dir = registry.dirs().pop().unwrap();
+        dir.created_at = 0;
+        registry.add_dir(dir).unwrap();
+        let rec = Record {
+            name: name.into(),
+            pid,
+            socket: s.socket(),
+            hostd: s.hostd(),
+            exe: "/bin/true".into(),
+            aux: vec![],
+            session: "s1".into(),
+            env: vec![("HOME".into(), "h".into())],
+        };
+        std::fs::write(s.record(), serde_json::to_string(&rec).unwrap()).unwrap();
+        (s, rec)
+    }
+
+    /// Incident (#1439 walk): quitting an instance to open it again let the hygiene sweep delete its directory, also
+    /// while the app was starting. The process restarting it holds it; once that one dies it is reclaimed as usual.
+    #[test]
+    fn a_quit_instance_survives_the_sweep_only_while_something_restarts_it() {
+        use atlas_core::hygiene::enforce_caps;
+        let root = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
+        let registry = Registry::at(user.path());
+        let (s, rec) = an_instance(root.path(), &registry, "a1");
+        assert_eq!(enforce_caps(&registry, true).dirs_removed, 1);
+
+        let mut restarter = Command::new("sleep").arg("60").spawn().unwrap();
+        let owner = Owner {
+            pid: restarter.id(),
+            start: atlas_core::procs::start_time(restarter.id()).unwrap(),
+        };
+        hold_instance(&registry, &s, &rec.session, owner).unwrap();
+        assert_eq!(enforce_caps(&registry, false).dirs_removed, 0);
+        registry.prune().unwrap();
+        assert_eq!(enforce_caps(&registry, false).dirs_removed, 0);
+        assert!(s.record().is_file());
+
+        restarter.kill().unwrap();
+        restarter.wait().unwrap();
+        assert_eq!(enforce_caps(&registry, false).dirs_removed, 1);
+        assert!(!s.dir.exists(), "a dead instance leaves no directory");
+    }
+
+    #[test]
+    fn only_a_recorded_instance_of_ours_can_be_restarted() {
+        let root = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
+        let registry = Registry::at(user.path());
+        an_instance(root.path(), &registry, "ok");
+        assert_eq!(restartable(root.path(), "ok").unwrap().1.session, "s1");
+        std::fs::create_dir(root.path().join("atlas-agent-bare")).unwrap();
+        std::os::unix::fs::symlink(
+            root.path().join("atlas-agent-ok"),
+            root.path().join("atlas-agent-link"),
+        )
+        .unwrap();
+        for name in ["nobody", "bare", "link", "../ok"] {
+            assert!(restartable(root.path(), name).is_err(), "{name}");
+        }
+    }
+
+    /// The app is asked to quit, as the user's Quit does; it is never signalled, so an app that does not leave is
+    /// left running and reported.
+    #[test]
+    fn a_restart_quits_the_app_by_asking_it() {
+        use std::io::{BufRead, BufReader, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("d.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let mut app = Command::new("sleep").arg("60").spawn().unwrap();
+        let rec = Record {
+            name: "a1".into(),
+            pid: app.id(),
+            socket: sock,
+            hostd: dir.path().into(),
+            exe: running_exe(app.id()).unwrap(),
+            aux: vec![],
+            session: "s1".into(),
+            env: vec![],
+        };
+        let answer = move |then: fn(u32), pid: u32| {
+            let listener = listener.try_clone().unwrap();
+            std::thread::spawn(move || {
+                let (conn, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&conn).read_line(&mut line).unwrap();
+                then(pid);
+                (&conn)
+                    .write_all(b"{\"ok\":true,\"result\":null}\n")
+                    .unwrap();
+                line
+            })
+        };
+        let deaf = answer(|_| {}, rec.pid);
+        assert!(quit_app(&rec, Duration::from_millis(300)).is_err());
+        assert!(deaf.join().unwrap().contains("app_quit"));
+        assert!(app.try_wait().unwrap().is_none(), "no signal was sent");
+
+        // SAFETY: the pid of the child this test started.
+        let obeys = answer(
+            |pid| unsafe { _ = libc::kill(pid as libc::pid_t, libc::SIGTERM) },
+            rec.pid,
+        );
+        let reaper = std::thread::spawn(move || app.wait());
+        quit_app(&rec, HANG).unwrap();
+        obeys.join().unwrap();
+        reaper.join().unwrap().unwrap();
     }
 
     #[test]

@@ -68,6 +68,15 @@ pub async fn relocate(
     session_path(&unpacked).ok_or_else(|| format!("omp session unpack named no file: {unpacked}"))
 }
 
+/// What makes `agent`'s resume run in `cwd` (a tab the user moved). `codex resume` otherwise stops at a prompt whose
+/// default is the session's old folder.
+pub fn resume_in(agent: &str, cwd: &str) -> Vec<String> {
+    match agent {
+        "codex" => vec!["--cd".into(), cwd.into()],
+        _ => Vec::new(),
+    }
+}
+
 /// The `cwd` of the `{"type":"session"}` header among a session file's first lines.
 fn header_cwd(head: &str) -> Option<String> {
     head.lines()
@@ -87,6 +96,14 @@ fn session_path(out: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #1439: after Move tab there, Restart left Codex asking which folder to use, the old one selected.
+    #[test]
+    fn codex_is_told_the_folder_of_a_moved_tab() {
+        assert_eq!(resume_in("codex", "/w-fix"), ["--cd", "/w-fix"]);
+        assert!(resume_in("omp", "/w-fix").is_empty());
+        assert!(resume_in("claude", "/w-fix").is_empty());
+    }
 
     // Shapes recorded from omp 19.8.10 (ids and paths invented).
     #[test]

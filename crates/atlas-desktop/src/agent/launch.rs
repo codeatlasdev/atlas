@@ -106,8 +106,11 @@ pub async fn agent_command(
         yolo,
         extra.and_then(|m| m.get(&def.id)).and_then(Value::as_str),
         prompt,
-        resume,
+        resume.clone(),
     ));
+    if let (Some(_), Some(cwd)) = (&resume, &cwd) {
+        argv.extend(super::relocate::resume_in(&def.id, cwd));
+    }
     let token = atlas_host::paths::new_id();
     let mut env: serde_json::Map<String, Value> =
         def.env.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
@@ -121,5 +124,7 @@ pub async fn agent_command(
     ] {
         env.insert(k.into(), json!(v));
     }
-    Ok(json!({"argv": argv, "env": env, "label": def.label, "notMoved": not_moved}))
+    Ok(
+        json!({"argv": argv, "env": env, "label": def.label, "resume": resume, "notMoved": not_moved}),
+    )
 }

@@ -543,8 +543,13 @@ fn transparent_on(configured: bool, os: &str, native_terminal: bool) -> bool {
 /// the frame belongs to the platform config (`decorations: false` on Windows, drawn by `WindowControls`); a
 /// `.window-state.json` written while an older build had native decorations restored `"decorated": true` and
 /// gave Windows users two title bars (native caption above the page's own min/max/close).
-fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
+/// An agent instance restores nothing: `park_and_show` places its window, and restoring `maximized` orders the
+/// hidden window in, on the user's screen, before that (a restarted instance is the first to have a saved state).
+fn window_state_flags(agent: bool) -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
+    if agent {
+        return StateFlags::empty();
+    }
     StateFlags::all() - StateFlags::VISIBLE - StateFlags::DECORATIONS
 }
 
@@ -728,7 +733,9 @@ fn main() {
                 ])
                 // Pins are `shots-pin-<n>`: any number of them, so the exact-label denylist cannot name them.
                 .with_filter(|label| !shots::surface::is_pin_label(label))
-                .with_state_flags(window_state_flags())
+                .with_state_flags(window_state_flags(
+                    !agent_mode::Mode::current().focus_allowed(),
+                ))
                 .build(),
         )
         .setup(|app| {
@@ -936,13 +943,19 @@ mod window_tests {
     // `"decorated": true` and the plugin put the native caption back over the page's own WindowControls.
     #[test]
     fn window_state_never_restores_the_frame_or_visibility() {
-        let f = window_state_flags();
+        let f = window_state_flags(false);
         assert!(
             !f.contains(StateFlags::DECORATIONS),
             "the frame is the platform config's"
         );
         assert!(!f.contains(StateFlags::VISIBLE), "showing is boot's call");
         assert!(f.contains(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED));
+    }
+
+    // #1439: the first restarted agent instance maximized its hidden window before it was parked off screen.
+    #[test]
+    fn an_agent_instance_restores_no_window_state() {
+        assert!(window_state_flags(true).is_empty());
     }
 
     // Incident (2026-10-26, Arch: lag and ghost frames): `tauri.conf.json` makes the main window transparent for the

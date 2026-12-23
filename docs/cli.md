@@ -436,9 +436,10 @@ On Linux, a distro that has a release package (Arch, Debian, Ubuntu, Fedora, RHE
 ```text
 atlas desktop --agent [--name NAME] [--scratch]   # start an isolated instance, print its ATLAS_DEBUG_SOCK
 atlas desktop --agent --stop [--name NAME]        # stop one instance, or all
+atlas desktop --agent --restart --name NAME       # quit its app and start it again
 ```
 
-Debug builds only (inside the atlas repo or from `target/debug/atlas`). The instance has its own `HOME`, hostd dir and debug socket under `/tmp/atlas-agent-<name>/`, no Dock icon or tray, never takes focus and lives on a private virtual display, so it never appears on your desktop. `--scratch` seeds its `HOME` with your `~/.atlas/desktop` settings only. `bun run desktop:agent` wraps it and builds the bundle when missing. Details: [Desktop app](desktop.md#agent-instances-bun-run-desktopagent).
+Debug builds only (inside the atlas repo or from `target/debug/atlas`). The instance has its own `HOME`, hostd dir and debug socket under `/tmp/atlas-agent-<name>/`, no Dock icon or tray, never takes focus and lives on a private virtual display, so it never appears on your desktop. `--restart` quits the app as the user's Quit does and starts it again with the same `HOME`, hostd and environment, so terminals keep running and the next run restores the workspace; it prints the same ready line. Use it instead of quitting by hand, which leaves the instance's directory to be reclaimed. `--scratch` seeds its `HOME` with your `~/.atlas/desktop` settings only. `bun run desktop:agent` wraps it and builds the bundle when missing. Details: [Desktop app](desktop.md#agent-instances-bun-run-desktopagent).
 
 ### `atlas desktop debug`
 

@@ -492,6 +492,7 @@ bun run desktop:agent -- --name a1 [--scratch]
 # atlas-agent ready name=a1 pid=123 ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock
 export ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock
 atlas desktop debug state
+bun run desktop:agent -- --restart --name a1   # quit and reopen it: same HOME, hostd and terminals
 bun run desktop:agent -- --stop --name a1      # or --stop for all of them
 ```
 

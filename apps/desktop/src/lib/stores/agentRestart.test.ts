@@ -52,7 +52,10 @@ test("omp resumes the session file of this tab and the first prompt is not sent 
 	const tab = tabWith("omp");
 	heard("omp");
 	await agents.restart("r1");
-	expect(asked).toEqual([{ agent: "omp", tabId: "r1", worktreeId: "w", prompt: null, resume: "/s/a.jsonl" }]);
+	// The folder the tab is in goes along: omp's session is moved there before it resumes.
+	expect(asked).toEqual([
+		{ agent: "omp", tabId: "r1", worktreeId: "w", prompt: null, resume: "/s/a.jsonl", cwd: "/w" },
+	]);
 	expect(ws.tab("r1").argv).toEqual(["omp", "--resume", "/s/a.jsonl"]);
 	expect(tab.argv).not.toContain("fix the bug");
 	expect(restarted).toEqual(["r1"]);

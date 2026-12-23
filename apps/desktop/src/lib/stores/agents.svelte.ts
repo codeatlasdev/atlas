@@ -251,16 +251,21 @@ class Agents {
 		const t = ws.tab(tabId);
 		if (t?.agent && !t.watch && !ws.hostDown) {
 			try {
-				const cmd = await invoke<{ argv: string[]; env: Record<string, string> }>("agent_command", {
-					agent: t.agent,
-					tabId,
-					worktreeId: t.worktreeId,
-					prompt: null,
-					resume: t.session ?? null,
-				});
+				const cwd = t.cwd ?? ws.worktree(t.worktreeId)?.path;
+				const cmd = await invoke<{ argv: string[]; env: Record<string, string>; notMoved?: string | null }>(
+					"agent_command",
+					{
+						agent: t.agent,
+						tabId,
+						worktreeId: t.worktreeId,
+						prompt: null,
+						resume: t.session ?? null,
+						cwd: cwd ?? null,
+					},
+				);
+				if (cmd.notMoved) toast.error(m.workbench_agent_restart_not_moved({ error: cmd.notMoved }));
 				t.argv = t.chat ? [...cmd.argv, "--mode", "rpc-ui"] : cmd.argv;
 				t.env = cmd.env;
-				const cwd = t.cwd ?? ws.worktree(t.worktreeId)?.path;
 				if (cwd) void invoke("agent_bind", { pane: tabId, agent: t.agent, cwd }).catch(() => {});
 			} catch (e) {
 				return void toast.error(errText(e));

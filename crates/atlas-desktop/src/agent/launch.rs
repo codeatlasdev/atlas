@@ -33,6 +33,7 @@ pub async fn agent_command(
     worktree_id: String,
     prompt: Option<String>,
     resume: Option<String>,
+    cwd: Option<String>,
 ) -> Result<Value, String> {
     let def = registry::find(&agent).ok_or_else(|| format!("unknown agent {agent}"))?;
     let entry = crate::registry::load()?
@@ -84,6 +85,19 @@ pub async fn agent_command(
     let extra = s.get("agentArgs").and_then(Value::as_object);
     let mut argv = prefix;
     argv.push(bin);
+    // A tab that moved takes its session along; one omp cannot move is resumed where it was, and says so.
+    let mut resume = resume;
+    let mut not_moved = None;
+    if let (true, Some(file), Some(cwd)) = (def.id == "omp", resume.as_deref(), cwd.as_deref())
+        && file.ends_with(".jsonl")
+    {
+        let host = remote.map_or(crate::host::LOCAL, |e| e.host());
+        let omp: Vec<&str> = argv.iter().map(String::as_str).collect();
+        match super::relocate::relocate(&hub, host, &omp, file, cwd).await {
+            Ok(moved) => resume = Some(moved),
+            Err(e) => not_moved = Some(e),
+        }
+    }
     if def.id == "omp" {
         argv.push(format!("--config={overlay}"));
     }
@@ -107,5 +121,5 @@ pub async fn agent_command(
     ] {
         env.insert(k.into(), json!(v));
     }
-    Ok(json!({"argv": argv, "env": env, "label": def.label}))
+    Ok(json!({"argv": argv, "env": env, "label": def.label, "notMoved": not_moved}))
 }

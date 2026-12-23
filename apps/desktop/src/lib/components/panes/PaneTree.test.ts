@@ -30,10 +30,14 @@ await mockModule("#lib/host.ts", () => ({
 await mockModule("#lib/components/panes/TerminalPane.svelte", async () => ({
 	default: (await import("../../../../test/StandIn.svelte")).default,
 }));
+await mockModule("#lib/panel/Panel.svelte", async () => ({
+	default: (await import("../../../../test/PanelStub.svelte")).default,
+}));
 // Dynamic on purpose: test/setup.ts registers the Svelte loader and the mocks above must exist before these load.
 const { flushSync, mount, unmount } = await import("svelte");
 const swipe = await import("#lib/shell/nativeSwipe.ts");
 const { ws, leaves } = await import("#lib/stores/workspace.svelte.ts");
+const { store } = await import("#lib/stores/projects.svelte.ts");
 const { default: PaneTreeHarness } = await import("../../../../test/PaneTreeHarness.svelte");
 
 const saved = { ...ws.doc };
@@ -87,4 +91,23 @@ test("closing every tab of a split leaves the other panes working", async () => 
 		(l) => l.querySelectorAll("[role=tab]").length,
 	);
 	expect(onScreen).toEqual(groups().map((g) => g.order.length));
+});
+
+// Incident (#1439, agent walk): in a linked worktree the header and its Start acted on that worktree, while the Panel
+// under them showed the main checkout's path and services.
+test("the Panel of a linked worktree shows that worktree's own project", async () => {
+	const projects = store.projects;
+	store.projects = [
+		{ id: "shop", name: "shop", root: "/code/shop" },
+		{ id: "fix", name: "shop-fix", root: "/code/shop-fix", parent: "shop" },
+	];
+	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
+	ws.doc.worktrees = [{ id: "fix", repoId: "shop", path: "/code/shop-fix", name: "shop-fix" }];
+	ws.select("fix");
+	if (app) unmount(app);
+	app = mount(PaneTreeHarness, { target, props: { id: "fix" } });
+	flushSync();
+	await until(() => target.querySelector("[data-stub=panel]"), "the Panel to load");
+	expect(target.querySelector("[data-stub=panel]").textContent).toBe("/code/shop-fix");
+	store.projects = projects;
 });

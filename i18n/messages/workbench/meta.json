@@ -1,4 +1,5 @@
 {
+	"workbench_agent_restart_not_moved": "Toast after Restart on an agent tab that had moved to another folder, when omp refused to move its session",
 	"workbench_agent_where_follow": "Button: move the agent's tab to the worktree the agent is working in now",
 	"workbench_agent_where_label": "Accessible name of the line above an agent terminal that names its project, worktree and branch",
 	"workbench_agent_where_main": "The project's own folder, as opposed to a linked worktree; shown in the agent location line",

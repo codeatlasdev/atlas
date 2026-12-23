@@ -61,7 +61,7 @@ describe("the planned doctests run where the old command failed", () => {
 		expect(ofBin.commands.map((c) => c.id)).not.toContain("doctests");
 		const ofLib = plan(["crates/libby/src/lib.rs"], m.graph, { libs: [...m.libs] });
 		const d = ofLib.commands.find((c) => c.id === "doctests")!;
-		expect(d.cmd).toBe("cargo test -p libby --locked --doc"); // binny depends on libby but has no library
+		expect(d.cmd).toBe("cargo test -p libby --locked --doc --no-fail-fast"); // binny depends on libby but has no library
 		// Every planned `cargo test` command succeeds in the real workspace (offline: no dependencies).
 		for (const c of [...ofBin.commands, ...ofLib.commands].filter((x) => x.cmd.startsWith("cargo test"))) {
 			const r = cargo(c.cmd.replace(/^cargo /, "").split(" ").filter((a) => a !== "--locked"));

@@ -30,7 +30,7 @@ const jobNames = Object.keys(jobs).filter((j) => !INFRA.has(j));
 const pkg = JSON.parse(read("package.json"));
 
 /** Whitespace-collapsed command text with the differences between a dev machine and a runner removed. */
-const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+( \S*SHARDS\S*)?/, "").replaceAll(" --no-fail-fast", "").replaceAll("bun scripts/sh.ts ", "").trim();
+const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+/, "").replaceAll(" --no-fail-fast", "").replaceAll("bun scripts/sh.ts ", "").trim();
 
 /** Every command line a job runs, composite actions included, plus the actions it uses. */
 function jobLines(name: string): string[] {
@@ -65,6 +65,27 @@ describe("ci.yml and the map list the same jobs", () => {
 
 	test("the one required check, `CI`, waits for every job", () => {
 		expect([...ci.jobs.ci!.needs!].sort()).toEqual(["plan", ...jobNames].sort());
+	});
+});
+
+// The Rust gate is split over matrix shards: a shard left out of the matrix, or a partition count that disagrees with
+// it, would silently run only part of the suite.
+describe("the sharded Rust gate runs the whole suite", () => {
+	for (const j of ["rust-macos", "rust-linux"]) {
+		test(`${j}: the matrix has every shard of the count the gate is told`, () => {
+			const job = jobs[j] as Job & { strategy: { matrix: { shard: string } } };
+			const count = Number(job.steps!.find((s) => s.uses === "./.github/actions/rust-gate")!.with!.shards);
+			const full = [...job.strategy.matrix.shard.matchAll(/'(\[[\d, ]+\])'/g)].at(-1)![1]!;
+			expect(JSON.parse(full)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+		});
+	}
+
+	test("the gate partitions the tests by the shard, and clippy and the doctests run in one shard each", () => {
+		const { steps } = yaml<{ runs: { steps: (Step & { name: string; if?: string })[] } }>(".github/actions/rust-gate/action.yml").runs;
+		const step = (name: string) => steps.find((s) => s.name === name)!;
+		expect(step("Test").run).toContain('--partition "hash:$SHARD/$SHARDS"');
+		expect(step("Clippy").if).toContain("inputs.shard == '1'");
+		expect(step("Doctests").if).toContain("inputs.shard == inputs.shards");
 	});
 });
 

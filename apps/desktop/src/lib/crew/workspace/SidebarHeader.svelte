@@ -5,6 +5,7 @@
 	import { kbd } from "#lib/keys.ts";
 	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import BackToProjects from "#lib/crew/workspace/BackToProjects.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -48,6 +49,7 @@
 		</Tooltip>
 	</div>
 	<div class="views"><ViewSwitcher compact /></div>
+	<div class="back"><BackToProjects /></div>
 </div>
 
 <style>
@@ -70,6 +72,10 @@
 	}
 	.views {
 		padding: 0 var(--side-gutter) 4px;
+	}
+	.back {
+		flex: 1 0 100%;
+		padding: 0 calc(var(--side-gutter) - 6px) 4px;
 	}
 	/* Windows and Linux: no traffic lights, so no band: one compact row, the views first and the buttons right. */
 	:global(html.opaque-window) .head {

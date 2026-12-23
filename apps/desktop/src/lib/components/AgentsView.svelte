@@ -7,6 +7,7 @@
 	import { agents, type AgentState } from "#lib/stores/agents.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { agentStateLabel } from "#lib/agentState.ts";
@@ -77,6 +78,7 @@
 </script>
 
 <header data-tauri-drag-region>
+	<ShowSidebar />
 	<h1>{mode === "agents" ? m.workbench_agents_title_agents() : m.workbench_agents_title_dashboard()}</h1>
 	{#if panes.length}
 		<span class="sub">{m.workbench_agents_summary({ working: running.length, total: panes.length })}</span>

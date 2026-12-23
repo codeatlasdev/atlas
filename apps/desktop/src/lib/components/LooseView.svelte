@@ -12,6 +12,7 @@
 	import { baseName, dirOf } from "#lib/openPath.ts";
 	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { loose } from "#lib/stores/loose.svelte.ts";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import LooseEditor from "./LooseEditor.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -30,6 +31,7 @@
 </script>
 
 <header data-tauri-drag-region class:inset={!docks.sidebar}>
+	<ShowSidebar />
 	<div class="tabs" role="tablist" aria-label={m.workbench_loose_view_open_files()}>
 		{#each loose.files as f (f)}
 			<div class="tab" class:on={f === loose.active}>

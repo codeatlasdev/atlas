@@ -109,7 +109,8 @@ export function showExplorerOnce(worktreeId: string) {
 
 /** Toggle one dock (and leave pane zoom). Pinning or hiding drops any peek. */
 export function toggleDock(side: DockSide) {
-	docks[side] = !docks[side];
+	// Zoom hides every dock: the button brings its own back, whatever was open under it.
+	docks[side] = docks.zoomed || !docks[side];
 	docks.zoomed = false;
 	if (side === "right") peek.right = false;
 }

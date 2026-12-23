@@ -2,7 +2,7 @@
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
 	import { Checkbox, IconButton, Kbd, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import { Bot, ChevronRight, LayoutDashboard, PanelLeftClose, RefreshCw } from "@lucide/svelte";
+	import { Bot, ChevronRight, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import IdentityDialog from "#lib/components/IdentityDialog.svelte";
@@ -14,7 +14,7 @@
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
-	import { toggleSidebar } from "#lib/stores/docks.svelte.ts";
+	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
@@ -122,6 +122,9 @@
 		return () => void off.then((u) => u());
 	});
 
+	/** Hidden, this sidebar is on screen only as a peek from the edge: the button keeps it there. */
+	let hideLabel = $derived(docks.sidebar ? m.sidebar_hide_sidebar() : m.shell_chrome_pin_sidebar());
+
 	onMount(() =>
 		register(
 			named([
@@ -161,17 +164,17 @@
 
 <aside class="sidebar" class:dropping data-tour="sidebar" bind:this={asideEl} use:swipe={spaceSwipe()}>
 	<div class="drag" data-tauri-drag-region>
-		<Tip label={m.sidebar_hide_sidebar()} command="shell::ToggleSidebar" side="bottom">
+		<Tip label={hideLabel} command="shell::ToggleSidebar" side="bottom">
 			{#snippet child(props)}
 				<IconButton
 					{...props}
 					class="hide-btn"
 					variant="ghost"
 					size="sm"
-					aria-label={m.sidebar_hide_sidebar()}
+					aria-label={hideLabel}
 					onclick={toggleSidebar}
 				>
-					<PanelLeftClose size={15} />
+					{#if docks.sidebar}<PanelLeftClose size={15} />{:else}<Pin size={14} />{/if}
 				</IconButton>
 			{/snippet}
 		</Tip>

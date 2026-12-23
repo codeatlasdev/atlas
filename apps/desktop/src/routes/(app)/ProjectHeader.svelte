@@ -26,7 +26,9 @@
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import InboxBell from "#lib/shell/InboxBell.svelte";
+	import LayoutChip from "#lib/shell/LayoutChip.svelte";
 	import RightToggle from "#lib/shell/RightToggle.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
@@ -96,6 +98,7 @@
 </script>
 
 <header data-tauri-drag-region class:inset={!docks.sidebar}>
+	<ShowSidebar />
 	<Crumbs />
 	{#if folder}
 		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}>
@@ -137,6 +140,7 @@
 			onClear={() => (agents.inbox = [])}
 			onSettings={() => updates.show("notifications")}
 		/>
+		<LayoutChip />
 		<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
 			{#each DOCKS as d (d.side)}
 				<Tip label={d.label()} command={d.command}>
@@ -144,9 +148,9 @@
 						<button
 							{...props}
 							class="dock-btn"
-							class:on={docks[d.side]}
+							class:on={docks[d.side] && !docks.zoomed}
 							aria-label={d.label()}
-							aria-pressed={docks[d.side]}
+							aria-pressed={docks[d.side] && !docks.zoomed}
 							onclick={() => toggleDock(d.side)}
 						>
 							<d.icon size={15} />

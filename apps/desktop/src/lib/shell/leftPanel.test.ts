@@ -11,7 +11,9 @@ tauriMock("@tauri-apps/api/event", () => ({
 	listen: async () => () => {},
 	emit: async () => events.push(1),
 }));
-await (await import("../../../test/uiKit.ts")).useRealKit("Spinner", "ToggleGroup/SegmentedControl");
+await (
+	await import("../../../test/uiKit.ts")
+).useRealKit("Spinner", "ToggleGroup/SegmentedControl", "Button", "Button/IconButton", "Tooltip");
 const { flushSync, mount, unmount } = await import("svelte");
 const { docks, toggleLeftPanel, toggleDock } = await import("#lib/stores/docks.svelte.ts");
 const { searchState } = await import("#lib/search/search.svelte.ts");
@@ -79,4 +81,47 @@ test("the spinner of a running search has a size, and the count of the last resu
 	flushSync();
 	expect(spinner()).not.toBeNull();
 	expect(el.querySelector(".status").textContent).toContain("3 results in 1 file");
+});
+
+test("while a pane is zoomed, a dock button brings its dock back instead of closing what was under it", () => {
+	Object.assign(docks, { left: true, bottom: false, zoomed: true });
+	toggleDock("left");
+	expect(docks).toMatchObject({ zoomed: false, left: true });
+	docks.zoomed = true;
+	toggleDock("bottom");
+	expect(docks).toMatchObject({ zoomed: false, left: true, bottom: true });
+	toggleDock("bottom");
+	expect(docks.bottom).toBe(false);
+});
+
+test("zoomed and centered panes say so and are undone one at a time", async () => {
+	const { default: LayoutChip } = await import("./LayoutChip.svelte");
+	Object.assign(docks, { zoomed: true, centered: true });
+	const el = show(LayoutChip);
+	const press = () => (el.querySelector("button").click(), flushSync());
+	expect(el.textContent).toContain("Restore panes");
+	press();
+	expect(docks).toMatchObject({ zoomed: false, centered: true });
+	expect(el.textContent).toContain("Leave centered layout");
+	press();
+	expect(docks.centered).toBe(false);
+	expect(el.querySelector("button")).toBeNull();
+});
+
+test("a hidden sidebar has a button that shows it", async () => {
+	const { default: ShowSidebar } = await import("./ShowSidebar.svelte");
+	docks.sidebar = false;
+	const el = show(ShowSidebar);
+	el.querySelector("[aria-label='Show sidebar']").click();
+	flushSync();
+	expect(docks.sidebar).toBe(true);
+	expect(el.querySelector("button")).toBeNull();
+});
+
+test("the crew workspace has a visible way back to the projects", async () => {
+	const { default: BackToProjects } = await import("#lib/crew/workspace/BackToProjects.svelte");
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	ws.appMode = "crew";
+	show(BackToProjects).querySelector("button").click();
+	expect(ws.appMode).toBe("ide");
 });

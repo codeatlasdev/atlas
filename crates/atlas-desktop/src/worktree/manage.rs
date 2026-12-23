@@ -314,10 +314,14 @@ pub async fn worktree_stats(hub: State<'_, Arc<HostHub>>, id: String) -> Result<
             .next()
             .and_then(|n| n.parse::<u64>().ok())
     });
-    let dirty = git(&hub, &dir, &["status", "--porcelain"])
-        .await
-        .map(|s| !s.trim().is_empty())
-        .ok();
+    let dirty = git(
+        &hub,
+        &dir,
+        &["--no-optional-locks", "status", "--porcelain"],
+    )
+    .await
+    .map(|s| !s.trim().is_empty())
+    .ok();
     let base = match &e.branch {
         Some(b) => git(&hub, &dir, &["config", &format!("branch.{b}.base")])
             .await

@@ -23,6 +23,7 @@
     "reason": "crewmates do not run as their own users here (no spawn helper)"
   },
   "public_url": null,
+  "plan_hold_pct": null,
   "short_replies": true,
   "short_replies_model": null,
   "summarizer": {}

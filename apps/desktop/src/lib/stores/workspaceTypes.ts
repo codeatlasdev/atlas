@@ -26,6 +26,8 @@ export interface Tab {
 	path?: string;
 	url?: string;
 	agent?: string;
+	/** The agent's own session, as its resume flag takes it: Restart continues it. */
+	session?: string;
 	prNumber?: number;
 	/** Pipe-mode agent (omp rpc-ui): rendered as native chat. */
 	chat?: boolean;

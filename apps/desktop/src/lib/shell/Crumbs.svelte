@@ -4,6 +4,7 @@
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import { tabLabel } from "#lib/stores/tabLabel.ts";
 	import { openBranchPicker } from "#lib/stores/branch.svelte.ts";
 	import Tip from "#lib/components/Tip.svelte";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
@@ -16,9 +17,9 @@
 	const space = useSpace();
 	const w = $derived(space.worktree);
 	const tab = $derived(w ? ws.focusedTab(w.id) : undefined);
-	const tabLabel = $derived(tab ? (tab.pty && ws.titles[tab.pty]) || tab.label : "");
+	const tabName = $derived(tab ? tabLabel(tab, tab.pty ? ws.titles[tab.pty] : "") : "");
 	const spaceName = $derived(shell.active?.name ?? "");
-	const wtName = $derived(w ? (w.isMain ? "main" : w.name) : "");
+	const wtName = $derived(w ? (w.isMain ? m.workbench_agent_where_main() : w.name) : "");
 
 	/** Segment 1: the space's main checkout. 2: the worktree (re-shows its last tab). 3: the tab (re-activates it). */
 	function toSpace() {
@@ -30,9 +31,9 @@
 		const v = shell.target(delta);
 		if (!v) return bare;
 		const t = v.tabId ? ws.tab(v.tabId) : undefined;
-		const tl = t ? (t.pty && ws.titles[t.pty]) || t.label : "";
+		const tl = t ? tabLabel(t, t.pty ? ws.titles[t.pty] : "") : "";
 		const vw = ws.worktree(v.worktreeId);
-		const wn = vw ? (vw.isMain ? "main" : vw.name) : "";
+		const wn = vw ? (vw.isMain ? m.workbench_agent_where_main() : vw.name) : "";
 		const label = v.worktreeId === w?.id ? tl || wn : [wn, tl].filter(Boolean).join(" › ");
 		if (!label) return bare;
 		return delta < 0
@@ -87,7 +88,7 @@
 	{/if}
 	{#if tab}
 		<ChevronRight size={11} class="sep" />
-		<span class="seg last" aria-current="page"><span class="label">{tabLabel}</span></span>
+		<span class="seg last" aria-current="page"><span class="label">{tabName}</span></span>
 	{/if}
 </nav>
 

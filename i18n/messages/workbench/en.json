@@ -1,4 +1,9 @@
 {
+	"workbench_agent_where_follow": "Move tab there",
+	"workbench_agent_where_label": "Where this agent works",
+	"workbench_agent_where_main": "main checkout",
+	"workbench_agent_where_moved": "Moved here from {name}",
+	"workbench_agent_where_unlisted": "Working outside the sidebar, in {folder}",
 	"workbench_ask_confirm": "OK",
 	"workbench_dock_resize_bottom": "Resize bottom dock",
 	"workbench_dock_resize_side": "Resize side dock",

@@ -6,6 +6,7 @@
 	import { errors } from "#lib/errors/errors.svelte.ts";
 	import Terminal from "#lib/components/Terminal.svelte";
 	import { gpu } from "#lib/stores/gpu.svelte.ts";
+	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { useNativeTerminal } from "#lib/components/terminal/openFailure.ts";
 	import { openPreview } from "#lib/stores/browser.svelte.ts";
 	import PaneNotice from "./PaneNotice.svelte";
@@ -67,7 +68,7 @@
 				size="sm"
 				variant="ghost"
 				aria-label={m.settings_host_action_restart()}
-				onclick={() => ws.restart(t.id)}
+				onclick={() => agents.restart(t.id)}
 			>
 				<RotateCw size={13} />
 			</IconButton>

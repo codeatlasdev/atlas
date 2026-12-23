@@ -1,4 +1,9 @@
 {
+	"workbench_agent_where_follow": "Levar a aba para lá",
+	"workbench_agent_where_label": "Onde este agente trabalha",
+	"workbench_agent_where_main": "checkout principal",
+	"workbench_agent_where_moved": "Veio de: {name}",
+	"workbench_agent_where_unlisted": "Trabalhando fora da barra lateral, em {folder}",
 	"workbench_ask_confirm": "OK",
 	"workbench_dock_resize_bottom": "Redimensionar o dock inferior",
 	"workbench_dock_resize_side": "Redimensionar o dock lateral",

@@ -196,7 +196,13 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
         profiles: d.profiles,
         parent: e.parent.clone(),
         port_offset: e.port_offset,
-        branch: e.branch.clone(),
+        // What is checked out now; the registry's value is only what Atlas last set (none for a main checkout).
+        branch: e
+            .host
+            .is_none()
+            .then(|| atlas_host::agents::place::branch(root))
+            .flatten()
+            .or_else(|| e.branch.clone()),
         host: e.host.clone(),
         identity: e.identity.clone(),
         config_source: d.config_source,
@@ -1611,6 +1617,17 @@ mod tests {
         real["folder"]["root"] = "/projects/Downloads".into();
         real["detected"]["root"] = "/projects/shop".into();
         check_fixture("project-views.json", &real);
+    }
+
+    // #1439: a main checkout had no branch anywhere in the app, and a `git switch` in a terminal never showed.
+    #[test]
+    fn project_views_report_the_checked_out_branch() {
+        let t = tempfile::tempdir().unwrap();
+        let shop = t.path().join("shop");
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/fix/login\n").unwrap();
+        let shown = serde_json::to_value(view(&entry("shop", &shop), None)).unwrap();
+        assert_eq!(shown["branch"], "fix/login");
     }
 
     // Contract: `ctl.test.ts` routes opens by the shape of the REAL `path_locate` reply. The values are fixed here, not

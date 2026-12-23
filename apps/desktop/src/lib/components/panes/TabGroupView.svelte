@@ -32,6 +32,7 @@
 	import NewTabMenu from "./NewTabMenu.svelte";
 	import TabStrip from "./TabStrip.svelte";
 	import PaneNotice from "./PaneNotice.svelte";
+	import AgentWhere from "./AgentWhere.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { tabLabel } from "#lib/stores/tabLabel.ts";
 
@@ -223,6 +224,7 @@
 							close={pinned(t) ? undefined : () => ws.closeTab(t.id)}
 						>
 							<CrashProbe id={t.id} />
+							{#if t.agent}<AgentWhere tab={t} />{/if}
 							{#if t.chat && t.pty && !t.rawView && !ws.ended(t)}
 								<Lazy
 									load={() => import("#lib/components/ChatTab.svelte")}

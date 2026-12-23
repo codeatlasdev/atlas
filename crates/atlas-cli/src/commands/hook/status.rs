@@ -43,6 +43,18 @@ pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
     if let Some(v) = s("tool_name") {
         p["tool_name"] = v.into();
     }
+    // Where the agent works (#1439): the session's folder, and the file or folder this call acts on. The path is
+    // read out of the raw input here, so the input itself never leaves the hook.
+    if let Some(v) = s("cwd") {
+        p["cwd"] = v.into();
+    }
+    if event == Event::PreToolUse
+        && let Some((path, shell)) =
+            atlas_host::agents::place::target(s("tool_name")?, input.get("tool_input")?, s("cwd"))
+    {
+        let key = if shell { "shell_path" } else { "work_path" };
+        p[key] = path.to_string_lossy().into_owned().into();
+    }
     // Forward the call's own id so hostd's journal can pair pre-tool and post-tool hooks (#936 item 10).
     // Raw tool_input is NOT forwarded — it may be large (a whole file) and clients never read it
     // from the hook payload; hostd computes the hash and scrubbed summary from the input it receives.
@@ -166,6 +178,25 @@ mod tests {
                 .get("tool_use_id")
                 .is_none()
         );
+    }
+
+    // #1439: Claude and Codex report where they work without the call's input.
+    #[test]
+    fn a_tool_call_status_says_where_it_acts() {
+        let edit = json!({"tool_name": "Edit", "cwd": "/w/shop", "tool_input": {"file_path": "/w/shop-fix/a.rs"}});
+        let p = status_payload(Event::PreToolUse, &edit).unwrap();
+        assert_eq!(p["cwd"], "/w/shop");
+        assert_eq!(p["work_path"], "/w/shop-fix/a.rs");
+        let sh = json!({"tool_name": "Bash", "cwd": "/w/shop", "tool_input": {"command": "cd /w/shop-fix && ls"}});
+        assert_eq!(
+            status_payload(Event::PreToolUse, &sh).unwrap()["shell_path"],
+            "/w/shop-fix"
+        );
+        // A call that names no file still reports the session's folder.
+        let read =
+            json!({"tool_name": "Read", "cwd": "/w/shop", "tool_input": {"file_path": "/w/x"}});
+        let p = status_payload(Event::PreToolUse, &read).unwrap();
+        assert!(p.get("work_path").is_none() && p["cwd"] == "/w/shop");
     }
 
     #[test]

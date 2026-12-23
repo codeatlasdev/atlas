@@ -9,6 +9,8 @@ import { host } from "#lib/host.ts";
 import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
+import { agentPlace } from "#lib/stores/agentWhere.ts";
+import { store } from "#lib/stores/projects.svelte.ts";
 import { activityTracker } from "#lib/stores/agentActivity.ts";
 import type { AgentIntegration } from "#lib/stores/agentIntegration.ts";
 
@@ -36,6 +38,9 @@ interface AgentStatus {
 	state_started_at: number;
 	worktree_id: string | null;
 	tab_id: string | null;
+	/** The git checkout the agent last changed something in (hostd). */
+	work_dir?: string | null;
+	work_branch?: string | null;
 }
 
 interface Inbox {
@@ -171,15 +176,37 @@ class Agents {
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
 	}
 
+	/** Which worktree the agent of this tab works in now (#1439). */
+	place(tab: Tab) {
+		return agentPlace(tab, this.status[tab.id]?.work_dir, ws.doc.worktrees);
+	}
+
+	/** An agent went into a checkout the sidebar does not have: it may be a worktree it just made. */
+	private discover(pane: string) {
+		const tab = ws.tab(pane);
+		const repo = tab && ws.worktree(tab.worktreeId)?.repoId;
+		if (!repo || this.place(tab).folder === undefined) return;
+		void api.worktreesImport(repo).then(
+			(n) => (n ? store.refresh() : undefined),
+			() => {},
+		);
+	}
+
 	private apply(pane: string, st: AgentStatus, fromTitle = false) {
 		const prev = this.status[pane]?.state;
+		const dir = this.status[pane]?.work_dir;
 		this.status[pane] = st;
+		if (st.work_dir !== dir) this.discover(pane);
 		const tab = ws.tab(pane);
+		// Only a session with a conversation in it can be resumed.
+		const session = st.agent === "omp" ? st.session_file : st.session_id;
+		if (tab && session && (st.prompt || st.last_message)) tab.session = session;
 		const worktreeId = tab?.worktreeId ?? st.worktree_id;
 		if (!worktreeId || prev === st.state) return;
+		// The history says where the work was done; unread and notifications stay with the tab that is opened to see it.
 		ws.pushFeed({
 			ts: Date.now(),
-			worktreeId,
+			worktreeId: (tab && this.place(tab).worktreeId) || worktreeId,
 			tabId: pane,
 			agent: st.agent,
 			state: st.state,
@@ -201,6 +228,32 @@ class Agents {
 		].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+	}
+
+	/**
+	 * Start an ended (or running) tab again. An agent tab continues its session: replaying the launch argv would open an
+	 * empty one and send the first prompt again (#1439).
+	 */
+	async restart(tabId: string) {
+		const t = ws.tab(tabId);
+		if (t?.agent && !t.watch && !ws.hostDown) {
+			try {
+				const cmd = await invoke<{ argv: string[]; env: Record<string, string> }>("agent_command", {
+					agent: t.agent,
+					tabId,
+					worktreeId: t.worktreeId,
+					prompt: null,
+					resume: t.session ?? null,
+				});
+				t.argv = t.chat ? [...cmd.argv, "--mode", "rpc-ui"] : cmd.argv;
+				t.env = cmd.env;
+				const cwd = t.cwd ?? ws.worktree(t.worktreeId)?.path;
+				if (cwd) void invoke("agent_bind", { pane: tabId, agent: t.agent, cwd }).catch(() => {});
+			} catch (e) {
+				return void toast.error(errText(e));
+			}
+		}
+		await ws.restart(tabId);
 	}
 
 	/** Re-read the agent list (after custom agents change in Settings). */

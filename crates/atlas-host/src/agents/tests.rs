@@ -813,3 +813,70 @@ fn a_read_of_the_whole_input_shares_it_instead_of_copying_it() {
     );
     assert!(std::sync::Arc::ptr_eq(&a, &b));
 }
+
+/// #1439: the pane says which checkout the agent works in and follows it; its subagents and its reads do not move it.
+#[test]
+fn work_dir_follows_what_the_agent_changes() {
+    let t = tempfile::tempdir().unwrap();
+    let (main, fix) = (t.path().join("shop"), t.path().join("shop-fix"));
+    for d in [&main, &fix] {
+        std::fs::create_dir_all(d.join(".git")).unwrap();
+    }
+    let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    let hub = AgentHub::default();
+    let at = |p: Value| {
+        let body = json!({"pane_key": "t1", "payload": p});
+        hub.apply("omp", &body).unwrap().1.work_dir
+    };
+    let call = |tool: &str, input: Value| json!({"event": "tool_call", "tool_name": tool, "tool_input": input, "cwd": s(&main), "session_file": "/s/a.jsonl"});
+    assert_eq!(
+        at(json!({"event": "session_start", "cwd": s(&main), "session_file": "/s/a.jsonl"})),
+        Some(s(&main))
+    );
+    assert_eq!(
+        at(call("write", json!({"path": s(&fix.join("a.rs"))}))),
+        Some(s(&fix))
+    );
+    // The session's folder has not changed: a later event carrying it does not move the agent back.
+    assert_eq!(
+        at(json!({"event": "message_end", "cwd": s(&main)})),
+        Some(s(&fix))
+    );
+    assert_eq!(
+        at(call("read", json!({"path": s(&main.join("a.rs"))}))),
+        Some(s(&fix))
+    );
+    // A scratch file outside any repository is not a place to work in.
+    assert_eq!(
+        at(call(
+            "write",
+            json!({"path": s(&t.path().join("note.txt"))})
+        )),
+        Some(s(&fix))
+    );
+    // A subagent in another checkout leaves the pane where it is.
+    let mut sub = call("write", json!({"path": "b.rs"}));
+    sub["session_file"] = "/s/a/Sub.jsonl".into();
+    assert_eq!(at(sub), Some(s(&fix)));
+    // A branch switch in that checkout shows with the agent's next event.
+    std::fs::write(fix.join(".git/HEAD"), "ref: refs/heads/feat/x\n").unwrap();
+    let body = json!({"pane_key": "t1", "payload": {"event": "message_end"}});
+    assert_eq!(
+        hub.apply("omp", &body).unwrap().1.work_branch.as_deref(),
+        Some("feat/x")
+    );
+    // The session itself moves (Claude's `cd`/EnterWorktree, omp's `/move`).
+    assert_eq!(
+        at(json!({"event": "agent_start", "cwd": s(&fix)})),
+        Some(s(&fix))
+    );
+    assert_eq!(
+        at(json!({"event": "agent_start", "cwd": s(&main)})),
+        Some(s(&main))
+    );
+    // Claude and Codex: their hook process already read the path out of the call.
+    assert_eq!(
+        at(json!({"event": "pre_tool_use", "work_path": s(&fix.join("x")), "cwd": s(&main)})),
+        Some(s(&fix))
+    );
+}

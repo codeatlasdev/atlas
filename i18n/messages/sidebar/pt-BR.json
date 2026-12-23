@@ -401,6 +401,7 @@
   ],
   "sidebar_unreadable": "Sem leitura",
   "sidebar_worktree_row_main": "principal",
+  "sidebar_worktree_row_ports": "Os serviços dela usam portas deslocadas em {offset}",
   "sidebar_worktree_row_pr": "PR #{number}",
   "sidebar_worktree_row_pr_closed": "fechado",
   "sidebar_worktree_row_pr_merged": "com merge",

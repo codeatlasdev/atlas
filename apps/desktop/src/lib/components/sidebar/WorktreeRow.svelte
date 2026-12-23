@@ -34,6 +34,7 @@
 				.map((t) => agents.status[t.id]?.state ?? "idle"),
 		),
 	);
+	const label = $derived(p.parent ? (w?.name ?? p.root.split("/").pop()) : m.sidebar_worktree_row_main());
 	/** The selected row paints with its space's accent, which it carries itself: on `.app` it would restyle the chrome (#452). */
 	const active = $derived(ws.view === "worktree" && store.selected === p.id);
 
@@ -67,8 +68,8 @@
 	>
 		{#if glyph}<AgentGlyph state={glyph} />{:else}<span class="glyph"><GitBranch size={11} /></span>{/if}
 		<span class="name">
-			{p.parent ? (w?.name ?? p.root.split("/").pop()) : m.sidebar_worktree_row_main()}
-			{#if p.branch}<small class="branch">{p.branch}</small>{/if}
+			{label}
+			{#if p.branch && p.branch !== label}<small class="branch">{p.branch}</small>{/if}
 		</span>
 		{#if w?.linkedPr}
 			{@const v = pr.views[p.id]}
@@ -79,7 +80,9 @@
 		{#if p.missing}<span class="chip">
 				{p.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
 			</span>{/if}
-		{#if shifted}<span class="chip">+{p.port_offset}</span>{/if}
+		{#if shifted}<span class="chip" title={m.sidebar_worktree_row_ports({ offset: p.port_offset })}>
+				+{p.port_offset}
+			</span>{/if}
 		{#if p.parent && p.pinned}<Pin size={11} class="pin" />{/if}
 		<span class="meta">
 			{#if p.running}<span class="count">{up}/{live?.services.length || p.services_total}</span>{/if}

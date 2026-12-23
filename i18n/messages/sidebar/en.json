@@ -392,6 +392,7 @@
   ],
   "sidebar_unreadable": "Can't read",
   "sidebar_worktree_row_main": "main",
+  "sidebar_worktree_row_ports": "Its services use ports shifted by {offset}",
   "sidebar_worktree_row_pr": "PR #{number}",
   "sidebar_worktree_row_pr_closed": "closed",
   "sidebar_worktree_row_pr_merged": "merged",

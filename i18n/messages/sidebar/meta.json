@@ -123,6 +123,7 @@
   "sidebar_tidy_removed": "Toast after the sidebar list was reconciled: entries that left",
   "sidebar_unreadable": "Badge of a folder that cannot be read right now (unmounted disk, permissions)",
   "sidebar_worktree_row_main": "Name of the row of a project's main checkout in the worktree list; linked worktrees show their own name.",
+  "sidebar_worktree_row_ports": "Tooltip of the +100 chip of a worktree row",
   "sidebar_worktree_row_pr": "Chip of a worktree with a linked pull request whose state is not known yet. {number} is the pull request number.",
   "sidebar_worktree_row_pr_closed": "Pull request state word in the chip of a worktree row: closed without merge. Value CLOSED of gh.",
   "sidebar_worktree_row_pr_merged": {

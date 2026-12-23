@@ -5,7 +5,7 @@
 	 */
 	import { invoke } from "@tauri-apps/api/core";
 	import { m } from "#lib/i18n/m.ts";
-	import { dragOffset, keyScroll } from "./scrollbar.ts";
+	import { dragOffset, keyScroll, trackClick } from "./scrollbar.ts";
 
 	let {
 		tab,
@@ -28,12 +28,17 @@
 		e.stopPropagation();
 		const el = e.currentTarget as HTMLElement;
 		el.setPointerCapture(e.pointerId);
+		const box = el.getBoundingClientRect();
 		const stats = await invoke<Record<string, { rows: number }>>("term_stats");
-		drag = { y: e.clientY, from: offset, rows: stats[tab]?.rows ?? 24 };
+		const rows = stats[tab]?.rows ?? 24;
+		const page = trackClick(e.clientY - box.top, box.height, offset, rows, max);
+		if (page) to(page);
+		else drag = { y: e.clientY, from: offset, rows };
 	}
 
 	function onpointermove(e: PointerEvent) {
-		if (!drag) return;
+		// The button may have gone up while `term_stats` was on its way.
+		if (!drag || !(e.buttons & 1)) return;
 		const height = (e.currentTarget as HTMLElement).clientHeight;
 		to({ offset: dragOffset(drag.from, e.clientY - drag.y, height, drag.rows, max) });
 	}

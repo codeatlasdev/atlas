@@ -1619,6 +1619,17 @@ mod tests {
         check_fixture("project-views.json", &real);
     }
 
+    // #1439: a main checkout had no branch anywhere in the app, and a `git switch` in a terminal never showed.
+    #[test]
+    fn project_views_report_the_checked_out_branch() {
+        let t = tempfile::tempdir().unwrap();
+        let shop = t.path().join("shop");
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/fix/login\n").unwrap();
+        let shown = serde_json::to_value(view(&entry("shop", &shop), None)).unwrap();
+        assert_eq!(shown["branch"], "fix/login");
+    }
+
     // Contract: `ctl.test.ts` routes opens by the shape of the REAL `path_locate` reply. The values are fixed here, not
     // computed by `locate` (whose answer depends on what sits above the temp dir; the tests above pin that).
     #[test]

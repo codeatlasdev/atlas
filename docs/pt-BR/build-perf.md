@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "c94deac40bccb97ec3e0b5bb739fff438af8fe56"
+source_sha: "605f1d835ae2fe5d8b5ad6d18e0788d7081af3bb"
 translation: machine
 ---
 
@@ -76,6 +76,20 @@ Meça com nada mais compilando (um `cargo install` simultâneo transformou 49 s 
 | cargo-sweep | sem manutenção; o `bun run sweep` apaga o `target/build` no lugar dele |
 | `opt-level = 3` por dependência para proc-macros | sem necessidade medida; reveja se o `--timings` mostrar a expansão de macros no caminho crítico |
 | `debug = "line-tables-only"` em release | adotado (#318) para símbolos de crash: o `[profile.release]` mantém as tabelas de linhas, então um backtrace de release tem arquivo:linha e o `scripts/symbols.sh extract` consegue publicar o arquivo de debug de cada binário de release (docs/release.md, "Symbols"). No macOS, o workflow de release define `split-debuginfo=packed`, então o `.dSYM` fica em um arquivo separado. Os binários distribuídos voltam a ser stripped logo depois do build (`scripts/symbols.sh split`), então só o arquivo intermediário em `target/` fica maior; os tamanhos distribuídos estão no log do workflow de release (etapas `Symbols`) e em #470 |
+
+## Um worktree novo: semeie o `target/` (macOS)
+
+Um worktree novo compila do zero. Antes, clone o `target/` de uma árvore já compilada: o APFS compartilha os blocos, então leva segundos e quase nenhum disco.
+
+```bash
+warm=../atlas-wt-other   # qualquer worktree com um build terminado
+new=../atlas-wt-new
+[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target"
+```
+
+Sem uma árvore compilada, a linha não faz nada e o primeiro build é do zero. Não clone uma árvore que está compilando agora. Medido em 2026-12-23, `cargo nextest run -p atlas-host --no-run`, uma execução de cada em uma máquina ocupada (load 15-47, então leia a contagem de crates antes dos segundos): do zero, 481 s e 345 crates compilados; semeado em outro caminho, 75 s e 5 (os do próprio workspace); a segunda execução na árvore semeada, 1 s e 0. O clone de um `target/` de 8,4 GB levou 3 s.
+
+Rejeitado: slots fixos de worktree reaproveitados. Semear mantém um worktree por tarefa e já pula tudo menos os crates do workspace.
 
 ## Editor
 

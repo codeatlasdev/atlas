@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "8b358eda3e7c3d57f6d7bb390766dd2c00b3569c"
+source_sha: "ad5577dc29216159203efead2964b795a5b816af"
 translation: machine
 ---
 
@@ -82,6 +82,8 @@ Os passos 5, 6, 9 e 10 rodam por `bun scripts/sh.ts`, então usam o Git Bash no 
 
 **A base do diff.** O `check:changed` e o job plan do CI compartilham um único resolvedor, `scripts/lib/base.ts`: `--base <ref>` (ou `ATLAS_BASE`) se informado; senão, no CI, o primeiro pai do merge-ref do pull request (a ponta do main com a qual o GitHub fez o merge, não o sha da base que o evento registrou) ou o commit que um push substituiu; senão, localmente, o merge base com `origin/main` (depois `main`). Alterações commitadas, em stage, fora do stage e não rastreadas contam todas. Sem base utilizável (`workflow_dispatch`, uma branch nova, histórico raso), roda tudo: "sem base" nunca significa "nada mudou". Rode `git fetch origin main` antes de verificar localmente; um `origin/main` desatualizado faz os arquivos mais novos do main parecerem seus. Outras ferramentas que julgam uma alteração contra uma base (os ratchets de i18n) importam o `resolveBase` dali.
 
+**Como ele roda.** Toda verificação roda, mesmo depois que outra falha, e o nextest e os doctests rodam com `--no-fail-fast`. As verificações pesadas (builds, suítes grandes) rodam uma depois da outra atrás da fila pesada da máquina; as leves rodam ao lado delas, cada uma impressa inteira quando termina. O resumo lista cada falha com o comando que roda de novo só ela (`bun run check --only <id>`; o `check:changed` aceita as mesmas opções). Uma execução simples sempre roda tudo. Enquanto corrige uma falha, o `--resume` pula as verificações que passaram nas últimas 24 h com a mesma árvore (arquivos não rastreados inclusive), comando, merge base e toolchain; as que leem a rede (`volatile` no `map.ts`: cargo-deny, o build do site) sempre rodam, e o relatório diz o que foi retomado. O gate final de um lote nunca usa `--resume`. O registro é o `atlas-checks.json` no diretório git do worktree, e o `--json` devolve o último relatório em `last` e a fila pesada em `queue`; cada resultado diz quanto tempo esperou pela fila (`waited`). As verificações que escrevem arquivos gerados na árvore de fontes começam depois das leves que a varrem.
+
 Rode o gate sozinho e leia o código de saída antes do push. Um pull request deve passar nele.
 
 ### Comandos
@@ -92,6 +94,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 |---|---|
 | `bun run setup` | a verificação prévia única: rustup, bun, dependências do frontend, `cargo-tauri`, `cargo-deny`, `cargo-nextest`, `actionlint`, `zizmor` (idempotente; igual ao `scripts/setup.sh`) |
 | `bun run check` | **o gate**, acima |
+| `bun run batch <branch…> [--dry-run] [--json]` | o merge que o integrador faz dos branches de trabalho em um só, veja [Fluxo em lote](#fluxo-em-lote) |
 | `bun run sweep` | libera `target/build` (artefatos intermediários; o próximo build os recria), veja [Desempenho de build](build-perf.md) |
 | `bun run fmt` | `cargo fmt` e prettier para o frontend do desktop |
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`; a versão do jscpd é fixada no script `dup`, porque uma versão nova conta de outro jeito: a 5.4.4 deixou um `main` sem mudança em 1,54%) |
@@ -366,6 +369,16 @@ O que nunca é traduzido: o `--json` e outras saídas de máquina, o MCP, as ski
 O fluxo é definido uma única vez, no [CONTRIBUTING.md](https://github.com/codeatlasdev/atlas/blob/main/CONTRIBUTING.md#pull-request-flow-and-who-merges): branch `type/short-desc` a partir do `main`, um pull request em rascunho, CI verde e duas aprovações de pessoas que não sejam a autora, para contribuidores externos (os mantenedores, o time `atlas-maintainers`, podem fazer merge dos próprios pull requests sem aprovações). Um mantenedor faz o merge (squash) dos pull requests externos, e só mantenedores publicam versões. A governança e o motivo da regra estão no [GOVERNANCE.md](https://github.com/codeatlasdev/atlas/blob/main/GOVERNANCE.md).
 
 Antes de abrir: faça a alteração com os testes e as atualizações de documentação dela, rode `bun run check` e preencha o template, vinculando a issue que ele fecha. Pull requests pequenos e focados são revisados mais rápido que os grandes.
+
+### Fluxo em lote
+
+Um branch de trabalho pode rodar o CI sem o job de macOS, cujos runners são escassos: `gh workflow run CI --ref <branch> -f macos=false`. A execução se chama `[macOS left out]`, produz `CI (macOS left out)` em vez do check obrigatório `CI`, e o `pr:merge` e o gate de release a ignoram. A capacidade de runners é compartilhada por todas as execuções (cerca de três ao mesmo tempo já enfileiram jobs): dispare uma vez por head terminado, e o lote passa antes de um branch de trabalho.
+
+O padrão para trabalho de agentes espalhado em vários branches: um pull request e um gate completo. Um branch precisa estar atualizado para entrar, então dez pull requests custam dez rodadas de CI em série.
+
+1. Cada agente trabalha em um branch próprio, sem pull request, faz push depois de cada passo que funciona e entrega depois do `bun run check:changed`.
+2. Um integrador, no branch do lote, roda `bun run batch <branch…>` (antes com `--dry-run`). Ele faz o merge de cada branch com um commit de merge assinado (sign-off), resolve o conflito de `source_sha:` de página pt-BR, regenera os arquivos gerados e lista os branches que deixou de fora com os arquivos em conflito. Nunca faz push. Saída 1 significa que um branch ficou de fora ou uma regeneração falhou.
+3. O integrador roda o `bun run check`, abre o único pull request e o leva até o fim.
 
 ## Proteções para agentes
 

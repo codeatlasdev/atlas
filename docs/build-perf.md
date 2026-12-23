@@ -75,6 +75,20 @@ Measure with nothing else compiling (a concurrent `cargo install` turned 49 s in
 | per-dep `opt-level = 3` for proc-macros | no measured need; revisit if `--timings` shows macro expansion on the critical path |
 | `debug = "line-tables-only"` in release | adopted (#318) for crash symbols: `[profile.release]` keeps line tables so a release backtrace has file:line and `scripts/symbols.sh extract` can publish the debug file of each release binary (docs/release.md, "Symbols"). On macOS the release workflow sets `split-debuginfo=packed` so the `.dSYM` is a separate archive. The shipped binaries are stripped again right after the build (`scripts/symbols.sh split`), so only the intermediate file in `target/` is larger; the sizes shipped are in the release workflow log (`Symbols` steps) and in #470 |
 
+## A new worktree: seed `target/` (macOS)
+
+A new worktree builds cold. Clone a warm tree's `target/` first: APFS shares the blocks, so it takes seconds and little disk.
+
+```bash
+warm=../atlas-wt-other   # any worktree with a finished build
+new=../atlas-wt-new
+[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target"
+```
+
+With no warm tree the line does nothing and the first build is cold. Do not clone a tree that is building right now. Measured 2026-12-23, `cargo nextest run -p atlas-host --no-run`, one run each on a busy machine (load 15-47, so read the crate counts before the seconds): cold 481 s and 345 crates compiled; seeded at another path 75 s and 5 (the workspace's own); the second run in the seeded tree 1 s and 0. The clone of an 8.4 GB `target/` took 3 s.
+
+Rejected: fixed, reused worktree slots. Seeding keeps a worktree per task and already skips all but the workspace crates.
+
 ## Editor
 
 Leave `rust-analyzer.cargo.targetDir` unset so rust-analyzer shares `target/`: a second tree costs gigabytes, the lock contention costs seconds. Clippy on save is optional (`"rust-analyzer.check.command": "clippy"` in VS Code settings, `"check": { "command": "clippy" }` under `lsp.rust-analyzer.initialization_options` in Zed).

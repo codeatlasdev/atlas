@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MACOS_LEFT_OUT } from "../pr-merge-decide.ts";
 import { AREAS, CHECKS, CI_RUNS_ALL, EMBEDS, IGNORE, OVERLAY } from "./map.ts";
 
 const root = join(import.meta.dir, "..", "..");
@@ -30,7 +31,7 @@ const jobNames = Object.keys(jobs).filter((j) => !INFRA.has(j));
 const pkg = JSON.parse(read("package.json"));
 
 /** Whitespace-collapsed command text with the differences between a dev machine and a runner removed. */
-const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replaceAll("bun scripts/sh.ts ", "").trim();
+const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+/, "").replaceAll(" --no-fail-fast", "").replaceAll("bun scripts/sh.ts ", "").trim();
 
 /** Every command line a job runs, composite actions included, plus the actions it uses. */
 function jobLines(name: string): string[] {
@@ -65,6 +66,85 @@ describe("ci.yml and the map list the same jobs", () => {
 
 	test("the one required check, `CI`, waits for every job", () => {
 		expect([...ci.jobs.ci!.needs!].sort()).toEqual(["plan", ...jobNames].sort());
+	});
+});
+
+// The Rust gate is split over matrix shards: a shard left out of the matrix, or a partition count that disagrees with
+// it, would silently run only part of the suite.
+describe("the sharded Rust gate runs the whole suite", () => {
+	for (const j of ["rust-linux"]) {
+		test(`${j}: the matrix has every shard of the count the gate is told`, () => {
+			const job = jobs[j] as Job & { strategy: { matrix: { shard: string } } };
+			const count = Number(job.steps!.find((s) => s.uses === "./.github/actions/rust-gate")!.with!.shards);
+			const full = [...job.strategy.matrix.shard.matchAll(/'(\[[\d, ]+\])'/g)].at(-1)![1]!;
+			expect(JSON.parse(full)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+		});
+	}
+
+	test("the gate partitions the tests by the shard, and clippy and the doctests run in one shard each", () => {
+		const { steps } = yaml<{ runs: { steps: (Step & { name: string; if?: string })[] } }>(".github/actions/rust-gate/action.yml").runs;
+		const step = (name: string) => steps.find((s) => s.name === name)!;
+		expect(step("Test").run).toContain('--partition "hash:$SHARD/$SHARDS"');
+		expect(step("Clippy").if).toContain("inputs.shard == '1'");
+		expect(step("Doctests").if).toContain("inputs.shard == inputs.shards");
+	});
+});
+
+// A dispatch may leave macOS out for a topic branch. Such a run must say so in its name, never produce the required
+// `CI` check, and be recognisable to pr:merge and ci-passed.sh.
+describe("a run that leaves macOS out cannot pass for a full one", () => {
+	const off = "github.event_name == 'workflow_dispatch' && !inputs.macos";
+	const raw = yaml<{ "run-name": string; on: { workflow_dispatch: { inputs: { macos: { default: boolean } } } } }>(".github/workflows/ci.yml");
+
+	test("macOS runs unless a dispatch turns it off, and only the macOS job reads that", () => {
+		expect(raw.on.workflow_dispatch.inputs.macos.default).toBe(true);
+		expect(jobs["rust-macos"]!.if).toContain("(github.event_name != 'workflow_dispatch' || inputs.macos)");
+		for (const j of jobNames.filter((x) => x !== "rust-macos")) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
+	});
+
+	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.sh read", () => {
+		expect(raw["run-name"]).toContain(off);
+		expect(raw["run-name"]).toContain(MACOS_LEFT_OUT);
+		expect((jobs.ci as Job & { name: string }).name).toBe(`\${{ ${off} && 'CI (macOS left out)' || 'CI' }}`);
+		expect(read("scripts/ci-passed.sh")).toContain(MACOS_LEFT_OUT);
+	});
+});
+
+// Superseded topic heads piled up and held runners. The two expressions use only operators JavaScript shares with
+// GitHub's, so they are evaluated here for real events.
+describe("a newer run cancels the one it supersedes, and only that one", () => {
+	const { concurrency } = yaml<{ concurrency: { group: string; "cancel-in-progress": string } }>(".github/workflows/ci.yml");
+	type Event = { event_name: string; ref: string; number?: number; macos?: boolean };
+	const evaluate = (text: string, e: Event) =>
+		text.replace(/\$\{\{(.*?)\}\}/g, (_m, expr: string) =>
+			String(
+				new Function("github", "inputs", "startsWith", `return (${expr});`)(
+					{ workflow: "CI", event_name: e.event_name, ref: e.ref, event: { pull_request: { number: e.number } } },
+					{ macos: e.macos ?? null },
+					(a: string, b: string) => a.startsWith(b),
+				),
+			),
+		);
+	const group = (e: Event) => evaluate(concurrency.group, e);
+	const cancels = (e: Event) => evaluate(concurrency["cancel-in-progress"], e) === "true";
+	const dispatch = (ref: string, macos = true): Event => ({ event_name: "workflow_dispatch", ref, macos });
+
+	test("a dispatch on a topic branch replaces the older one of the same kind", () => {
+		const e = dispatch("refs/heads/perf/x", false);
+		expect(cancels(e)).toBe(true);
+		expect(group(e)).toBe(group({ ...e }));
+	});
+
+	test("a full run and one without macOS never cancel each other", () => {
+		expect(group(dispatch("refs/heads/perf/x", true))).not.toBe(group(dispatch("refs/heads/perf/x", false)));
+	});
+
+	test("main and release branches are never cancelled; pull requests still are", () => {
+		for (const ref of ["refs/heads/main", "refs/heads/release/1.5"]) {
+			expect(cancels(dispatch(ref))).toBe(false);
+			expect(cancels({ event_name: "push", ref })).toBe(false);
+		}
+		expect(cancels({ event_name: "pull_request", ref: "refs/pull/7/merge", number: 7 })).toBe(true);
 	});
 });
 

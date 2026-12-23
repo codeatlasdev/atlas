@@ -5,8 +5,9 @@
  * `bun test --parallel` alone starts one worker per core: about 14 GB on a 12-core laptop. Two suites at once (two
  * worktrees, two agents) went past its 24 GB and froze it (macOS jetsam: 51 bun processes holding 23.7 GB). So:
  *
- * - on a dev machine with `atlas` the run waits its turn in the machine-wide heavy queue (`atlas run --heavy`), and a run
- *   started inside a heavy job (the gate's `desktop` check) uses that job's slot;
+ * - on a dev machine with `atlas` the run waits its turn in the machine-wide heavy queue (`atlas run --heavy`, which says
+ *   what it waits behind and for how long; `atlas heavy status --json`), and a run started inside a heavy job (the gate's
+ *   `desktop` check) uses that job's slot; a run naming at most 10 test files does not queue and uses 2 workers;
  * - it runs as many workers as its share of the machine allows: its CPU share (`ATLAS_HEAVY_WORKERS`, set by the queue)
  *   and the memory that share holds, whichever is less; without the queue (a CI runner) the cores and 40 % of the memory;
  * - `ATLAS_TEST_WORKERS=N` sets the count by hand.
@@ -16,10 +17,10 @@
  * `bun run test <files or dirs>` runs only those, in parallel. The test environment (TZ, locale, browser conditions) is
  * always the suite's own.
  */
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { join } from "node:path";
-import { preflightProblem, queueWith, workers } from "./testWorkers.ts";
+import { preflightProblem, queueWith, SMALL_WORKERS, smallRun, workers } from "./testWorkers.ts";
 
 async function run(argv: string[], env?: Record<string, string>): Promise<number> {
 	const p = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...env } });
@@ -34,14 +35,17 @@ if (import.meta.main) {
 		console.error(problem);
 		process.exit(1);
 	}
+	const small = smallRun(args, (p) => existsSync(p) && statSync(p).isFile());
 	const atlas = queueWith(process.env, (b) => Bun.which(b));
-	if (atlas) {
+	if (atlas && !small) {
 		// The marker goes in by hand too: an atlas older than ATLAS_HEAVY_JOB would otherwise queue this run again, for ever.
 		const self = ["env", "ATLAS_HEAVY_JOB=1", process.execPath, import.meta.path, ...args];
 		process.exit(await run([atlas, "run", "--heavy", "--label", "desktop-test", "--", ...self]));
 	}
-	const n = workers(process.env, availableParallelism(), Math.floor(totalmem() / 2 ** 20));
-	console.error(`desktop tests: ${n} worker(s) (ATLAS_TEST_WORKERS overrides)`);
+	const share = workers(process.env, availableParallelism(), Math.floor(totalmem() / 2 ** 20));
+	const n = small && !process.env.ATLAS_TEST_WORKERS ? Math.min(SMALL_WORKERS, share) : share;
+	const why = atlas && small ? `, ${args.length} named file(s): not queued` : "";
+	console.error(`desktop tests: ${n} worker(s)${why} (ATLAS_TEST_WORKERS overrides)`);
 	const env = { TZ: "UTC", LC_ALL: "en_US.UTF-8" };
 	const files = args.length > 0 ? args : ["src"];
 	let code = await run(

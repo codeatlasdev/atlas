@@ -49,6 +49,12 @@ pub(crate) static TEST_AFTER_SESSION_SAVED: parking_lot::Mutex<Option<SessionSav
 pub(crate) static TEST_PAUSE_BEFORE_SPAWN: crate::crew::test_scope::PerRuntime<Duration> =
     crate::crew::test_scope::PerRuntime::new();
 
+pub(crate) type BeforeExitCheck = std::sync::Arc<dyn Fn(&dyn Fn() -> bool) + Send + Sync>;
+/// Runs in the poll of a terminal agent between the look at its events and the look at its exit, with a probe of
+/// whether it has exited. Belongs to the hostd of the test that set it (`test_scope`).
+pub(crate) static TEST_BEFORE_EXIT_CHECK: crate::crew::test_scope::PerRuntime<BeforeExitCheck> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// A pause after the task is stored `running` and before its start is pushed (`crew_run` `phase running`): the window
 /// in which the store says `running` and the clients have not been told yet.
 /// Belongs to the hostd of the test that set it (`test_scope`).

@@ -3,7 +3,7 @@
 //! Config at `<dir>/telegram.json` (0600): `{token, chats: [i64]}`: the token and the owner's chats. The chats of a member
 //! of the crew (`crew::members`, #1315) are in `<dir>/members/telegram.json`, never in the file an older hostd rewrites:
 //! it would read them as the owner's.
-//! `ATLAS_TELEGRAM_API` env overrides the base URL (for tests).
+//! A test's daemon talks to its fake Bot API (`talk_to`).
 //!
 //! Poll loop: `getUpdates?timeout=50&offset=<offset>`, backoff 5 s → 5 min on error.
 //! Outbound messages use the same reqwest client as `push.rs`.
@@ -240,6 +240,28 @@ pub(crate) fn speak_in(dir: &Path, tag: &'static str) {
     SPEAKING.lock().push((dir.to_path_buf(), tag));
 }
 
+/// The hostd directories whose bridge talks to a test's fake Bot API, by directory as [`SPEAKING`] is. Not an
+/// environment variable: that is the whole process's, so a daemon of one test could read the fake of another, or none
+/// and send to the real API.
+#[cfg(all(test, unix))]
+static TALKING: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// The bridge serving `dir` talks to the Bot API at `base` (tests).
+#[cfg(all(test, unix))]
+pub(crate) fn talk_to(dir: &Path, base: &str) {
+    TALKING.lock().push((dir.to_path_buf(), base.to_string()));
+}
+
+#[cfg(all(test, unix))]
+fn fixed_api(dir: &Path) -> Option<String> {
+    TALKING
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| d == dir)
+        .map(|(_, base)| base.clone())
+}
+
 #[cfg(all(test, unix))]
 fn fixed_lang(dir: &Path) -> Option<&'static str> {
     SPEAKING
@@ -276,9 +298,11 @@ pub(crate) struct TelegramBridge {
 
 impl TelegramBridge {
     pub(crate) fn new(dir: PathBuf) -> Self {
-        let api_base = std::env::var("ATLAS_TELEGRAM_API")
-            .unwrap_or_else(|_| "https://api.telegram.org".to_string());
-        Self::new_with_api(dir, api_base)
+        #[cfg(all(test, unix))]
+        if let Some(api) = fixed_api(&dir) {
+            return Self::new_with_api(dir, api);
+        }
+        Self::new_with_api(dir, "https://api.telegram.org")
     }
 
     pub(crate) fn new_with_api(dir: PathBuf, api_base: impl Into<String>) -> Self {

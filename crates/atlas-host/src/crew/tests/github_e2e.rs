@@ -1375,13 +1375,13 @@ fn stage_pr_of_the_commit(api: &FakeGithub) {
     );
 }
 
-/// Wait until the trigger's first round of runs and deployments has claimed what existed (the baseline marker).
-async fn baselined(dir: &std::path::Path, id: &str) {
-    until("the runs baseline", async || {
-        seen_of(dir, id)
-            .await
-            .contains("baseline:runs")
-            .then_some(())
+const RUNS_READ: &str = "baseline:runs";
+const DEPLOYMENTS_READ: &str = "baseline:deployments";
+
+/// Wait until the trigger's first read of a source has claimed what existed (its baseline marker, written with the claims).
+async fn baselined(dir: &std::path::Path, id: &str, marker: &str) {
+    until(marker, async || {
+        seen_of(dir, id).await.contains(marker).then_some(())
     })
     .await;
 }
@@ -1423,7 +1423,7 @@ async fn the_poll_starts_one_task_per_successful_deploy_run_on_main_once_per_run
             {"field": "head_branch", "op": "is_one_of", "value": ["main"]}]}),
     )
     .await;
-    baselined(&dir, &id).await;
+    baselined(&dir, &id, RUNS_READ).await;
     assert!(
         seen_of(&dir, &id).await.contains("workflow_run:o/r:100"),
         "the old deploy is claimed as history"
@@ -1513,7 +1513,7 @@ async fn the_poll_starts_one_task_when_a_deployment_succeeds_and_none_for_one_st
             {"field": "environment", "op": "is_one_of", "value": ["production"]}]}),
     )
     .await;
-    baselined(&dir, &id).await;
+    baselined(&dir, &id, DEPLOYMENTS_READ).await;
 
     // 401 is running; 402 went to staging (not asked for).
     api.stage(
@@ -1564,6 +1564,93 @@ async fn the_poll_starts_one_task_when_a_deployment_succeeds_and_none_for_one_st
             .await
             .contains("deployment_status:o/r:401:success")
     );
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// What existed before is history however long GitHub takes to show it: a first read that fails (a 502, a status that does
+// not come) records nothing, and the read that works claims the old deploy instead of telling it as news. An event added to
+// an automation later has its own first read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_read_that_fails_leaves_the_old_deploys_history() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_pr_of_the_commit(&api);
+    api.stage(
+        RUNS,
+        json!({"workflow_runs": [listed_run(100, "deploy.yml", "main", "success")]}),
+    );
+    api.stage(
+        DEPLOYMENTS,
+        json!([{"id": 400, "sha": DEPLOYED_SHA, "ref": "main", "environment": "production", "task": "deploy"}]),
+    );
+    const STATUSES: &str = "deployments/400/statuses?per_page=1";
+    api.stage(
+        STATUSES,
+        json!([{"id": 1, "state": "success", "environment": "production"}]),
+    );
+    let fail = |path: &str| {
+        api.rest_errors
+            .lock()
+            .insert(path.into(), "GitHub answered 502".into());
+    };
+    let heal = |path: &str| {
+        api.rest_errors.lock().remove(path);
+    };
+    fail(RUNS);
+    fail(STATUSES);
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["workflow_run"]}),
+    )
+    .await;
+    more_polls_of(&api, RUNS, 2).await;
+    assert!(
+        !seen_of(&dir, &id).await.contains(RUNS_READ),
+        "nothing was read yet"
+    );
+    heal(RUNS);
+    baselined(&dir, &id, RUNS_READ).await;
+    assert!(seen_of(&dir, &id).await.contains("workflow_run:o/r:100"));
+
+    // The automation now wants deployments too: the one that already succeeded is history to it as well.
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["workflow_run", "deployment_status"]}),
+    )
+    .await;
+    more_polls_of(&api, STATUSES, 2).await;
+    assert!(!seen_of(&dir, &id).await.contains(DEPLOYMENTS_READ));
+    heal(STATUSES);
+    baselined(&dir, &id, DEPLOYMENTS_READ).await;
+    assert!(
+        seen_of(&dir, &id)
+            .await
+            .contains("deployment_status:o/r:400:success")
+    );
+    more_polls_of(&api, RUNS, 3).await;
+    let tasks = tasks_of(&client, &id).await;
+    assert!(tasks.is_empty(), "both deploys are history: {tasks:?}");
+
+    // What happens from here on is news.
+    api.stage(
+        RUNS,
+        json!({"workflow_runs": [listed_run(101, "deploy.yml", "main", "success"),
+                                 listed_run(100, "deploy.yml", "main", "success")]}),
+    );
+    until("the new deploy's task", async || {
+        (tasks_of(&client, &id).await.len() == 1).then_some(())
+    })
+    .await;
 
     reset();
     client.call("shutdown", json!({})).await.ok();

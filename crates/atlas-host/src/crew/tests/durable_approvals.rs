@@ -39,7 +39,6 @@ if [ "$who" = a ]; then
   # A tracked file git is told not to look at.
   # A tree with more files than a state may cost, or whose files are too many bytes to read, or with one huge changed file.
   [ -f "$LOG/many" ] && seq 1 5001 | sed 's/^/m/' | xargs touch
-  [ -f "$LOG/big" ] && for i in $(seq 1 40); do head -c 8000000 /dev/zero > big$i; done
   [ -f "$LOG/huge" ] && [ -z "$SID" ] && head -c 70000000 /dev/zero > README.md
   [ -f "$LOG/skip" ] && { git update-index --skip-worktree README.md; cmd="echo r15"; }
   # The turn of A stays alive until B has posted.
@@ -1697,34 +1696,29 @@ async fn a_tree_over_the_budget_voids_the_allow() {
     rig.finish().await;
 }
 
-// Round 4, Med: reading a big tree is blocking work and runs on the blocking pool: with a single worker for the whole hostd, a
-// task that ticks every few milliseconds is not held up while a tree of several hundred megabytes is read.
+// Round 4, Med: reading a big tree is blocking work and runs on the blocking pool: with a single worker for the whole hostd,
+// the runtime still runs tasks while the tree is being read. Asked from inside the read, so it holds whatever the machine's
+// load and the tree's size: were the read on the only worker, the task asked of it could never run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn hashing_a_big_tree_does_not_hold_up_the_runtime() {
+async fn reading_the_tree_does_not_hold_up_the_runtime() {
     let rig = rig(json!({"suspend_after_s": 0})).await;
-    std::fs::create_dir_all(&rig.log).unwrap();
-    std::fs::write(rig.log.join("big"), "").unwrap();
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let probe = {
-        let stop = stop.clone();
-        tokio::spawn(async move {
-            let (mut last, mut worst) = (std::time::Instant::now(), Duration::ZERO);
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-                worst = worst.max(last.elapsed());
-                last = std::time::Instant::now();
-            }
-            worst
-        })
-    };
+    let answered = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let seen = answered.clone();
+    crate::crew::runner::suspend::TEST_WHILE_HASHING.set(Some(std::sync::Arc::new(move || {
+        let (ran, runs) = std::sync::mpsc::channel();
+        tokio::runtime::Handle::current().spawn(async move { ran.send(()) });
+        seen.lock()
+            .push(runs.recv_timeout(atlas_core::scaling::HANG).is_ok());
+    })));
     let a = rig.send("TASK-A").await;
     rig.suspended(&a, None).await;
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    let worst = probe.await.unwrap();
+    let answered = answered.lock().clone();
+    assert!(!answered.is_empty(), "the tree was never read");
     assert!(
-        worst < Duration::from_millis(300),
-        "the runtime was held for {worst:?} while the tree was read"
+        answered.iter().all(|ran| *ran),
+        "the tree was read on the runtime's only worker: {answered:?}"
     );
+    crate::crew::runner::suspend::TEST_WHILE_HASHING.set(None);
     rig.finish().await;
 }
 

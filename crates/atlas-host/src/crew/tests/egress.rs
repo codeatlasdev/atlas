@@ -480,11 +480,11 @@ async fn a_task_the_owner_did_not_start_runs_with_ssh_denied_on_a_crewmate_with_
     let v: Value = serde_json::from_str(told["content"][0]["text"].as_str().unwrap()).unwrap();
     let task = v["task"].as_str().unwrap().to_string();
     wait_task_state(&w.client, &w.id, &task, "done", atlas_core::scaling::HANG).await;
-    assert_eq!(
-        w.get().await["egress_effective"]["ssh"],
-        "allow",
-        "nothing is running now"
-    );
+    // `done` is stored before the runner lets the task go: wait for that, seen as ssh being back.
+    super::github_e2e::until("ssh back once nothing runs", async || {
+        (w.get().await["egress_effective"]["ssh"] == "allow").then_some(())
+    })
+    .await;
     let audit = w.audit("egress_applied").await;
     assert!(
         audit

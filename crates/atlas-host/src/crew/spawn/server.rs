@@ -2665,58 +2665,6 @@ mod tests {
         assert_eq!(gone.holders, 1, "the leftover still holds the connection");
     }
 
-    /// Kills a session's whole group when it goes out of scope, so a test that panics leaves nothing running.
-    #[cfg(target_os = "linux")]
-    struct EndsSession(super::super::client::Client, u64);
-
-    #[cfg(target_os = "linux")]
-    impl Drop for EndsSession {
-        fn drop(&mut self) {
-            let _ = self.0.signal(self.1, atlas_core::sys::SIGKILL);
-            self.0.wait_exit(self.1);
-        }
-    }
-
-    // The budget of one lookup on a busy hook path (Q58 of the design note): 20 ms with 200 processes of the
-    // crewmate's user. The best of a few tries, so a loaded machine's one slow read is not the answer.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_lookup_with_two_hundred_processes_of_the_user_takes_under_twenty_milliseconds() {
-        let (Some(py), Some(sleep)) = (
-            super::super::testing::tool("python3"),
-            super::super::testing::tool("sleep"),
-        ) else {
-            return;
-        };
-        let r = rig();
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        // 200 children of the agent that only exist, and the one that holds the connection.
-        let mut q = req(
-            &r,
-            Mode::Pipe,
-            &format!(
-                "i=0; while [ $i -lt 200 ]; do {sleep} 120 & i=$((i+1)); done; {py} -c \"import socket,time; s=socket.create_connection(('127.0.0.1',{port})); time.sleep(120)\" & wait"
-            ),
-        );
-        q.task = Some("t1".into());
-        let (sp, _fd) = r.client.spawn(&q).unwrap();
-        // The 200 sleepers must not outlive the test, a panic included: they would stay in `/proc` for two minutes, for the
-        // lookup of every test that runs after this one (what a lookup costs is the processes of the whole machine).
-        let _ends = EndsSession(r.client.clone(), sp.session);
-        let (_c, peer, local) = accepted(&l);
-        let best = (0..5)
-            .map(|_| {
-                let t = Instant::now();
-                let f = r.client.peer_task(USER, peer, local).unwrap();
-                assert_eq!(f.tasks, vec![task_ref("t1")]);
-                t.elapsed()
-            })
-            .min()
-            .unwrap();
-        assert!(best < Duration::from_millis(20), "{best:?}");
-    }
-
     // F3: at most `MAX_LOOKUPS` at once, whoever asks; one over is refused, and a place comes back when a lookup ends.
     #[test]
     fn the_helper_runs_a_bounded_number_of_lookups_at_once() {

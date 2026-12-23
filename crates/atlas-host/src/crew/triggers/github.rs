@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use super::github_events::{
     Cfg, Fired, MAX_CI_PRS, ci_open_prs, decide, deployed, deployment_claim_key, run_claim_key,
-    workflow_run,
+    wanted_deployment, wanted_run, workflow_run,
 };
 use crate::crew::claims::Claims;
 use crate::crew::github::GithubApi;
@@ -370,9 +370,10 @@ fn wants_runs(trigger: &Trigger) -> bool {
 const MAX_RUNS: usize = 30;
 const MAX_DEPLOYMENTS: usize = 10;
 
-/// The marker a trigger's seen file holds once the runs and deployments that existed when it started wanting them were
-/// claimed as history.
+/// The markers a trigger's seen file holds once the runs, and the deployments, that existed when it started wanting them
+/// were claimed as history. One each: they are read apart, and an automation may start wanting one of them later.
 const RUNS_BASELINE: &str = "baseline:runs";
+const DEPLOYMENTS_BASELINE: &str = "baseline:deployments";
 
 /// [`poll_runs`] for a trigger the webhook covers: the cfg is built here, since the main path has not.
 async fn poll_runs_covered(
@@ -397,9 +398,9 @@ async fn poll_runs_covered(
 
 /// The poll's `workflow_run` and `deployment_status`: the repository's newest completed runs and deployments, each decided
 /// by the function a delivery goes through, each claimed in the seen file before it fires (once per run id, once per
-/// deployment and state), so a webhook and the poll make one task between them. The first round of a trigger that wants
-/// them only claims what exists: a deploy that finished last week is history. A run or deployment whose lookups fail is
-/// left for the next poll.
+/// deployment and state), so a webhook and the poll make one task between them. The first read of each that succeeds only
+/// claims what exists ([`record_history`]): a deploy that finished last week is history, however long GitHub took to
+/// answer. A run or deployment whose lookups fail is left for the next poll.
 async fn poll_runs(
     hub: &Arc<Hub>,
     api: &dyn GithubApi,
@@ -415,19 +416,6 @@ async fn poll_runs(
     if !(wants("workflow_run") || wants("deployment_status")) {
         return;
     }
-    let baseline = match seen.claim(RUNS_BASELINE) {
-        Ok(first) => first,
-        Err(e) => {
-            // i18n-ignore: log
-            eprintln!(
-                "triggers/github: {repo}: cannot baseline the runs of trigger {}: {e}; not polled for {} min",
-                trigger.id,
-                BACKOFF.as_secs() / 60
-            );
-            hold(format!("{}:{}", crewmate.id, trigger.id));
-            return;
-        }
-    };
     let claimed = seen.keys();
     let mut out = Vec::new();
     if wants("workflow_run") {
@@ -440,20 +428,31 @@ async fn poll_runs(
         {
             // Newest first in the list; the tasks start oldest first, as things happened.
             Ok(list) => {
-                for run in list["workflow_runs"].as_array().into_iter().flatten().rev() {
-                    let Some(id) = run["id"].as_u64() else {
-                        continue;
-                    };
-                    if claimed.contains(&run_claim_key(repo, id)) {
-                        continue;
+                let runs = list["workflow_runs"].as_array().into_iter().flatten().rev();
+                if !claimed.contains(RUNS_BASELINE) {
+                    let history = runs
+                        .filter_map(|run| wanted_run(repo, run, cfg).ok().flatten())
+                        .map(|run| run_claim_key(repo, run.id))
+                        .collect();
+                    if !record_history(crewmate, trigger, repo, seen, history, RUNS_BASELINE) {
+                        return;
                     }
-                    match workflow_run(api, repo, run, cfg).await {
-                        Ok(f) => out.extend(f),
-                        Err(e) => {
-                            // i18n-ignore: log
-                            eprintln!(
-                                "triggers/github: {repo}: workflow run {id}: {e}; will retry"
-                            );
+                } else {
+                    for run in runs {
+                        let Some(id) = run["id"].as_u64() else {
+                            continue;
+                        };
+                        if claimed.contains(&run_claim_key(repo, id)) {
+                            continue;
+                        }
+                        match workflow_run(api, repo, run, cfg).await {
+                            Ok(f) => out.extend(f),
+                            Err(e) => {
+                                // i18n-ignore: log
+                                eprintln!(
+                                    "triggers/github: {repo}: workflow run {id}: {e}; will retry"
+                                );
+                            }
                         }
                     }
                 }
@@ -470,6 +469,8 @@ async fn poll_runs(
             .await
         {
             Ok(list) => {
+                let baseline = !claimed.contains(DEPLOYMENTS_BASELINE);
+                let (mut history, mut unread) = (Vec::new(), false);
                 for d in list.as_array().into_iter().flatten().rev() {
                     let Some(id) = d["id"].as_u64() else {
                         continue;
@@ -484,6 +485,7 @@ async fn poll_runs(
                             eprintln!(
                                 "triggers/github: {repo}: statuses of deployment {id}: {e}; will retry"
                             );
+                            unread = true;
                             continue;
                         }
                     };
@@ -491,6 +493,12 @@ async fn poll_runs(
                         continue;
                     };
                     if claimed.contains(&deployment_claim_key(repo, id, state)) {
+                        continue;
+                    }
+                    if baseline {
+                        if let Ok(Some(d)) = wanted_deployment(d, &status, cfg) {
+                            history.push(deployment_claim_key(repo, d.id, d.state));
+                        }
                         continue;
                     }
                     match deployed(api, repo, d, &status, cfg).await {
@@ -501,6 +509,20 @@ async fn poll_runs(
                         }
                     }
                 }
+                // A status that could not be read may be history: the whole baseline is asked again.
+                if baseline
+                    && !unread
+                    && !record_history(
+                        crewmate,
+                        trigger,
+                        repo,
+                        seen,
+                        history,
+                        DEPLOYMENTS_BASELINE,
+                    )
+                {
+                    return;
+                }
             }
             Err(e) => {
                 // i18n-ignore: log
@@ -508,7 +530,36 @@ async fn poll_runs(
             }
         }
     }
-    fire_claimed(hub, crewmate, trigger, seen, out, baseline);
+    fire_claimed(hub, crewmate, trigger, seen, out, false);
+}
+
+/// Claim `history` as already told and mark the source read, in one write with the marker last: whoever sees the marker
+/// sees the history claimed, and a hostd that dies in between asks again. `false`: the seen file cannot be written, the
+/// trigger rests and nothing may fire.
+fn record_history(
+    crewmate: &Crewmate,
+    trigger: &Trigger,
+    repo: &str,
+    seen: &Claims,
+    history: Vec<String>,
+    marker: &str,
+) -> bool {
+    let keys: Vec<&str> = history
+        .iter()
+        .map(String::as_str)
+        .chain([marker])
+        .collect();
+    let Err(e) = seen.take_all(&keys) else {
+        return true;
+    };
+    // i18n-ignore: log
+    eprintln!(
+        "triggers/github: {repo}: cannot record what existed before trigger {}: {e}; not polled for {} min",
+        trigger.id,
+        BACKOFF.as_secs() / 60
+    );
+    hold(format!("{}:{}", crewmate.id, trigger.id));
+    false
 }
 
 /// `trigger_notice {trigger_id, code, ..}`: something about how this automation can work that the owner should be able

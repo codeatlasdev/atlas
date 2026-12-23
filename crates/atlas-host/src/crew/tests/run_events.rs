@@ -518,15 +518,16 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
     );
     let hub = hub_of(&ran.dir).await;
     let mut events = ran.client.events();
-    // Push until the file is full and past it: the clients hold what was pushed, the file what fit.
-    let mut held = 0;
+    // Push until the file is full and past it: the clients hold what was pushed, the file what fit. Long names keep the
+    // pushes that fill it far under what the client's channel holds, which this test reads only afterwards.
+    let req = "r".repeat(1024);
     while !hub.crew.store.read_run_events(id, task).1 {
         hub.crew.runs.emit_for_task(
             &hub,
             id,
             task,
             RunEvent::ApprovalHeld {
-                req: "r".into(),
+                req: req.clone(),
                 tool: "Bash".into(),
                 expires_at: 1,
             },
@@ -543,17 +544,15 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
             },
         );
     }
-    while let Ok(ev) = events.try_recv() {
-        if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
-            held = held.max(ev["seq"].as_u64().unwrap());
-            assert!(ev.get("gen").is_none(), "{ev}");
-        }
-    }
     let (stored, _) = hub.crew.store.read_run_events(id, task);
     let last_stored = serde_json::from_str::<Value>(stored.last().unwrap()).unwrap()["seq"]
         .as_u64()
         .unwrap();
+    // The pushes cross a socket: wait for the newest one to arrive.
+    let held = hub.crew.runs.newest(&hub, id, task);
     assert!(held >= last_stored + 5, "pushes went past the file");
+    let pushed = run_events(&mut events, task, |e| e["seq"] == held).await;
+    assert!(pushed.iter().all(|e| e.get("gen").is_none()));
 
     stop_daemon(&ran.client, &ran.dir).await;
     let again = daemon(&ran.dir).await;

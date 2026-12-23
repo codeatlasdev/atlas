@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use atlas_host::worktrees::naming::free_offset;
 use atlas_host::worktrees::tidy;
 use atlas_tui::{config, status};
 use serde::Serialize;
@@ -314,13 +315,19 @@ fn register(entries: &mut Vec<Entry>, picked: &Path) -> Result<(Entry, bool), St
     if let Some(e) = existing(entries, &id, &root) {
         return Ok((e.clone(), false));
     }
+    // A linked worktree is not a second project: it hangs from its repository, which is added with it.
+    let parent = match main_checkout(&root) {
+        Some(main) => Some(register(entries, &main)?.0.id),
+        None => None,
+    };
+    let port_offset = parent.as_deref().map_or(0, |p| free_offset(entries, p));
     let entry = Entry {
         id,
         root: root.to_string_lossy().into_owned(),
         pinned: false,
         added: atlas_core::time::utc_rfc3339_now(),
-        parent: None,
-        port_offset: 0,
+        parent,
+        port_offset,
         branch: None,
         host: None,
         identity: None,
@@ -328,6 +335,20 @@ fn register(entries: &mut Vec<Entry>, picked: &Path) -> Result<(Entry, bool), St
     };
     entries.push(entry.clone());
     Ok((entry, true))
+}
+
+/// The main checkout of the linked worktree at `root`: its `.git` is a file naming `<main>/.git/worktrees/<name>`.
+/// `None` for anything else (a submodule's points into `modules`), and when the main checkout is not there.
+fn main_checkout(root: &Path) -> Option<std::path::PathBuf> {
+    let text = std::fs::read_to_string(root.join(".git")).ok()?;
+    let gitdir = root.join(text.strip_prefix("gitdir:")?.trim());
+    let trees = gitdir.parent()?;
+    let dot_git = trees.parent()?;
+    if !trees.ends_with("worktrees") || !dot_git.ends_with(".git") {
+        return None;
+    }
+    let main = atlas_core::paths::canonical(dot_git.parent()?).ok()?;
+    main.is_dir().then_some(main)
 }
 
 /// What the Add flow learns about a picked folder before touching anything.
@@ -1222,6 +1243,36 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert!(!bare.join("atlas.yaml").exists());
         assert_eq!(view(&e, None).config_source, ConfigSourceView::Detected);
+    }
+
+    /// Incident (#1437): adding a linked worktree's folder before its repository was imported made a second project
+    /// with the same name as the main one.
+    #[test]
+    fn adding_a_linked_worktree_registers_it_under_its_repository() {
+        let t = tempfile::tempdir().unwrap();
+        let main = t.path().join("shop");
+        let wt = t.path().join("shop-fix");
+        std::fs::create_dir_all(main.join(".git/worktrees/shop-fix")).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(
+            wt.join(".git"),
+            format!(
+                "gitdir: {}\n",
+                main.join(".git/worktrees/shop-fix").display()
+            ),
+        )
+        .unwrap();
+        let mut entries = Vec::new();
+        let (e, fresh) = register(&mut entries, &wt).unwrap();
+        assert!(fresh);
+        assert_eq!(entries.len(), 2);
+        let repo = entries.iter().find(|x| x.parent.is_none()).unwrap();
+        assert_eq!(
+            Path::new(&repo.root),
+            atlas_core::paths::canonical(&main).unwrap()
+        );
+        assert_eq!(e.parent.as_deref(), Some(repo.id.as_str()));
+        assert_eq!(e.port_offset, 100);
     }
 
     // Incident (#65): a main project removed from the app left its linked worktrees registered with a dangling

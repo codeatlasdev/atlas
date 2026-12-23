@@ -423,6 +423,7 @@
 				type="button"
 				class="more"
 				aria-label={m.capture_quick_page_more_actions()}
+				aria-haspopup="menu"
 				tabindex="-1"
 				onclick={(ev) => {
 					ev.stopPropagation();

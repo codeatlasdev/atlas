@@ -266,6 +266,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # Every menu, select, popover and button, used: opens, is painted where its control is, closes, raises no error.
+      # A real webview is the only thing that sees paint and layout (#1438).
+      - name: Menus and buttons work
+        env:
+          ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+        run: bun scripts/desktop-menu-sweep.ts --start --out menu-sweep-out
+
+      - name: Menu sweep report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux-menu-sweep
+          path: menu-sweep-out/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Screenshot and logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

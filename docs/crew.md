@@ -406,7 +406,7 @@ The server shows how much of each engine account's plan is used: the 5-hour wind
 | --- | --- | --- |
 | Claude Code | the `get_usage` control request of `claude -p --input-format stream-json` (what its `/usage` screen reads) | 2.1.340 |
 | Codex | `account/rateLimits/read` of `codex app-server` | 0.179.0 |
-| omp | `omp usage --json`, per provider it is signed in to | 19.8.10 |
+| omp | `omp usage --json`, per provider with a plan login; an omp on an API key or a proxy has **no plan to report** | 19.8.10 |
 | OpenCode | nothing: it has no plan window to read, so it says **not available** | 2.0.16 |
 
 - **When.** Every 5 minutes while a crewmate on the account works, after a usage-limit error, and when a client asks (**Read now**). Never more than once a minute per account.

@@ -33,7 +33,7 @@
 	"crew_accounts_plan_not_available": "Indisponível",
 	"crew_accounts_plan_pct": "{pct}% usado",
 	"crew_accounts_plan_reason_failed": "A engine não respondeu",
-	"crew_accounts_plan_reason_no_plan": "Este login não tem janela de plano",
+	"crew_accounts_plan_reason_no_plan": "nenhum plano a informar",
 	"crew_accounts_plan_reason_not_installed": "A engine não está instalada neste servidor",
 	"crew_accounts_plan_reason_signed_out": "Sem login",
 	"crew_accounts_plan_reason_unreadable": "Não foi possível entender a resposta da engine",

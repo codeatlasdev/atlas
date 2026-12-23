@@ -1,0 +1,19 @@
+{
+  "generatedAt": 1798012873363,
+  "reports": [],
+  "accountsWithoutUsage": [],
+  "disabledCredentials": [
+    {
+      "id": 1,
+      "provider": "anthropic",
+      "type": "oauth",
+      "cause": "oauth refresh failed: OAuthError: anthropic token refresh failed: 400 {\"error\": \"invalid_grant\", \"error_description\": \"Refresh token expired\"}",
+      "email": "ma*",
+      "accountId": "5b*",
+      "orgId": "c5*",
+      "orgName": "Co*",
+      "disabledAtMs": 1797314985000
+    }
+  ],
+  "capacity": {}
+}

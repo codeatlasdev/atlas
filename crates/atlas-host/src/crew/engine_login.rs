@@ -179,7 +179,7 @@ pub(crate) const NOT_INSTALLED: &str = "crew.engine.not_installed";
 const READY_TTL: Duration = Duration::from_secs(60);
 
 /// Whether the status command's output says signed in, for the engines whose exit code does not.
-fn signed_in_output(engine: &str, stdout: &str) -> bool {
+pub(crate) fn signed_in_output(engine: &str, stdout: &str) -> bool {
     match engine {
         // `omp models --json` lists the models the omp can use right now: the ones of a provider it has a key for, stored
         // (OAuth, `omp login`) or in the environment (`OPENROUTER_API_KEY`). `apple/on-device` is listed with no key at all

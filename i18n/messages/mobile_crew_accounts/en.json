@@ -33,7 +33,7 @@
 	"mobile_crew_accounts_plan_line": "{window}: {pct}% used",
 	"mobile_crew_accounts_plan_not_available": "Not available",
 	"mobile_crew_accounts_plan_reason_failed": "The engine did not answer",
-	"mobile_crew_accounts_plan_reason_no_plan": "This sign-in has no plan window",
+	"mobile_crew_accounts_plan_reason_no_plan": "no plan to report",
 	"mobile_crew_accounts_plan_reason_unreadable": "The engine's answer could not be read",
 	"mobile_crew_accounts_plan_reason_unsupported": "This engine does not report its plan",
 	"mobile_crew_accounts_plan_resets": "Resets {when}",

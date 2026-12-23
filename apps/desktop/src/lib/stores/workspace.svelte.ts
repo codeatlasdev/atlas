@@ -365,6 +365,24 @@ class Workspace {
 		if (from.id !== to.id) this.dropGroupIfEmpty(from.id);
 	}
 
+	/** Take a tab (its terminal keeps running) to another worktree and show it there (#1439). */
+	moveTabToWorktree(tabId: string, worktreeId: string) {
+		const t = this.tab(tabId);
+		const to = this.worktree(worktreeId);
+		if (!t || !to || t.worktreeId === worktreeId || pinned(t)) return;
+		const from = t.worktreeId;
+		this.ensureLayout(worktreeId);
+		this.ensurePanel(worktreeId);
+		const group = this.focusedGroup(worktreeId);
+		this.doc.recentTabs[from] = (this.doc.recentTabs[from] ?? []).filter((id) => id !== tabId);
+		t.worktreeId = worktreeId;
+		// A restart starts it where it is now.
+		t.cwd = to.path;
+		this.moveTab(tabId, group.id);
+		this.select(worktreeId);
+		this.activate(tabId);
+	}
+
 	/**
 	 * Close a tab. The pinned Panel refuses (`false`); `force` is for dropping stray
 	 * duplicates. A reopenable tab is remembered for ⌘⇧T.

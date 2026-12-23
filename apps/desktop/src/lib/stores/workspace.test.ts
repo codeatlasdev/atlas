@@ -414,3 +414,20 @@ test("watching a crewmate's terminal opens a tab on its pty, shows it again inst
 	expect(ws.doc.closed[W] ?? []).toEqual([]);
 	expect(created).toHaveLength(before);
 });
+
+// #1439: an agent that moved to another worktree is followed by taking its tab there, terminal and all.
+test("a tab moves to another worktree with its terminal and that worktree is selected", () => {
+	fresh();
+	ws.doc.worktrees.push({ id: "w2", repoId: "r", path: "/tmp/w2", name: "w2", isMain: false });
+	const t = ws.openTab(W, { kind: "terminal", label: "omp", agent: "omp", pty: "p9", cwd: "/tmp/w" });
+	const before = killed.length;
+	ws.moveTabToWorktree(t.id, "w2");
+	const moved = ws.tab(t.id);
+	expect([moved.worktreeId, moved.pty, moved.cwd]).toEqual(["w2", "p9", "/tmp/w2"]);
+	expect(ws.doc.selected).toBe("w2");
+	expect(ws.focusedTab("w2").id).toBe(t.id);
+	expect(ws.tabsOf(W).map((x) => x.id)).not.toContain(t.id);
+	expect(ws.focusedGroup(W).order).not.toContain(t.id);
+	expect(killed.length).toBe(before);
+	ws.doc.worktrees.pop();
+});

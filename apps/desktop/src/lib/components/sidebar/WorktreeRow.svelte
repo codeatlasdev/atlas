@@ -25,12 +25,12 @@
 		p.port_offset && !(!p.host && hasNamedUrls(live?.services, store.configs[p.id]?.services)),
 	);
 	const up = $derived(live?.services.filter((s) => s.state === "running").length ?? 0);
-	/** Strongest agent state among the worktree's terminal tabs. */
+	/** Strongest state among the agents working in this worktree. */
 	const glyph = $derived(
 		strongest(
-			ws
-				.tabsOf(p.id)
-				.filter((t) => t.agent)
+			ws.doc.tabs
+				// Where each agent works, not the worktree its tab happens to sit in (#1439).
+				.filter((t) => t.agent && (agents.place(t).worktreeId ?? t.worktreeId) === p.id)
 				.map((t) => agents.status[t.id]?.state ?? "idle"),
 		),
 	);

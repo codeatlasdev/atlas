@@ -9,6 +9,8 @@ import { host } from "#lib/host.ts";
 import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
+import { agentPlace } from "#lib/stores/agentWhere.ts";
+import { store } from "#lib/stores/projects.svelte.ts";
 import { activityTracker } from "#lib/stores/agentActivity.ts";
 import type { AgentIntegration } from "#lib/stores/agentIntegration.ts";
 
@@ -36,6 +38,8 @@ interface AgentStatus {
 	state_started_at: number;
 	worktree_id: string | null;
 	tab_id: string | null;
+	/** The git checkout the agent last changed something in (hostd). */
+	work_dir?: string | null;
 }
 
 interface Inbox {
@@ -171,9 +175,27 @@ class Agents {
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
 	}
 
+	/** Which worktree the agent of this tab works in now (#1439). */
+	place(tab: Tab) {
+		return agentPlace(tab, this.status[tab.id]?.work_dir, ws.doc.worktrees);
+	}
+
+	/** An agent went into a checkout the sidebar does not have: it may be a worktree it just made. */
+	private discover(pane: string) {
+		const tab = ws.tab(pane);
+		const repo = tab && ws.worktree(tab.worktreeId)?.repoId;
+		if (!repo || this.place(tab).folder === undefined) return;
+		void api.worktreesImport(repo).then(
+			(n) => (n ? store.refresh() : undefined),
+			() => {},
+		);
+	}
+
 	private apply(pane: string, st: AgentStatus, fromTitle = false) {
 		const prev = this.status[pane]?.state;
+		const dir = this.status[pane]?.work_dir;
 		this.status[pane] = st;
+		if (st.work_dir !== dir) this.discover(pane);
 		const tab = ws.tab(pane);
 		const worktreeId = tab?.worktreeId ?? st.worktree_id;
 		if (!worktreeId || prev === st.state) return;

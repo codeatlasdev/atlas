@@ -26,7 +26,10 @@
 	let panes = $derived(
 		ws.doc.tabs
 			.filter((t) => t.agent && t.pty)
-			.map((t) => ({ tab: t, st: agents.status[t.id], w: ws.worktree(t.worktreeId) }))
+			.map((t) => {
+				const at = agents.place(t).worktreeId ?? t.worktreeId;
+				return { tab: t, st: agents.status[t.id], at, w: ws.worktree(at) };
+			})
 			.filter((x) => x.w),
 	);
 	let feed = $derived(
@@ -55,7 +58,7 @@
 	const where = (worktreeId: string) => {
 		const w = ws.worktree(worktreeId);
 		return w
-			? `${store.projects.find((p) => p.id === w.repoId)?.name ?? ""} / ${w.isMain ? "main" : w.name}`
+			? `${store.projects.find((p) => p.id === w.repoId)?.name ?? ""} / ${w.isMain ? m.workbench_agent_where_main() : w.name}`
 			: "?";
 	};
 </script>
@@ -143,7 +146,7 @@
 								<div class="row">
 									<AgentGlyph state={p.st?.state ?? "idle"} /><AgentLogo agent={p.tab.agent} size={12} /><b>
 										{p.tab.agent}
-									</b><span class="dim">{where(p.tab.worktreeId)}</span>
+									</b><span class="dim">{where(p.at)}</span>
 								</div>
 								{#if p.st?.prompt}<p class="prompt">{p.st.prompt}</p>{/if}
 								{#if p.st?.last_message}<p class="msg">{p.st.last_message}</p>{/if}
@@ -171,7 +174,7 @@
 		{#each running as p (p.tab.id)}
 			<button class="line pinned" onclick={() => focus(p.tab.id)}>
 				<AgentGlyph state="working" /><AgentLogo agent={p.tab.agent} size={12} /><b>{p.tab.agent}</b><span>
-					{where(p.tab.worktreeId)}
+					{where(p.at)}
 				</span>
 				<span class="dim">{p.st?.prompt ?? ""}</span>
 			</button>

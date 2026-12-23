@@ -23,7 +23,7 @@ use atlas_core::scaling::HANG;
 use serde_json::Value;
 
 mod common;
-use common::{libc_kill, output_within, reserve_port, wait_for_with};
+use common::{WEB_SERVER, libc_kill, output_within, reserve_port, wait_for_with};
 
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
@@ -59,10 +59,11 @@ impl Repo {
         std::fs::write(
             main.join("atlas.yaml"),
             format!(
-                "name: ports\nproxy: false\nservices:\n  server:\n    command: python3 -m http.server --bind 127.0.0.1 ${{self.port}}\n    port: {port}\n"
+                "name: ports\nproxy: false\nservices:\n  server:\n    command: python3 web.py ${{self.port}}\n    port: {port}\n"
             ),
         )
         .unwrap();
+        std::fs::write(main.join("web.py"), WEB_SERVER).unwrap();
         git(&main, &["init", "-q", "-b", "main"]);
         git(&main, &["add", "-A"]);
         git(&main, &["commit", "-q", "-m", "base"]);

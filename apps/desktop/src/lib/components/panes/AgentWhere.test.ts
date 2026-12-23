@@ -21,7 +21,15 @@ const wt = (id, name, branch, isMain = false) => ({
 	branch,
 	isMain,
 });
-const saved = [ws.doc.worktrees, ws.doc.tabs, store.projects, store.selected, ws.moveTabToWorktree];
+const saved = [
+	ws.doc.worktrees,
+	ws.doc.tabs,
+	store.projects,
+	store.selected,
+	ws.moveTabToWorktree,
+	agents.integrations,
+	agents.enableIntegration,
+];
 ws.doc.worktrees = [wt("shop", "shop", "main", true), wt("fix", "shop-fix", "fix/login")];
 store.projects = [{ id: "shop", name: "shop" }];
 const tab = { id: "t1", worktreeId: "shop", agent: "omp" };
@@ -31,7 +39,15 @@ const app = flushSync(() => mount(AgentWhere, { target, props: { tab } }));
 afterAll(() => {
 	unmount(app);
 	target.remove();
-	[ws.doc.worktrees, ws.doc.tabs, store.projects, store.selected, ws.moveTabToWorktree] = saved;
+	[
+		ws.doc.worktrees,
+		ws.doc.tabs,
+		store.projects,
+		store.selected,
+		ws.moveTabToWorktree,
+		agents.integrations,
+		agents.enableIntegration,
+	] = saved;
 	delete agents.status.t1;
 });
 
@@ -71,4 +87,29 @@ test("following the agent moves the tab and the sidebar selection with it", () =
 	target.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	expect(moved).toEqual([["t1", "fix"]]);
 	expect(store.selected).toBe("fix");
+});
+
+// #1439: without its hooks an agent never says where it went, and the line presented the tab's worktree as fact.
+test("an agent whose integration is off has no known location and offers to turn it on", () => {
+	agents.integrations = [{ id: "omp", label: "omp", setup: "omp", state: "missing" }];
+	const enabled = [];
+	agents.enableIntegration = async (id) => void enabled.push(id);
+	delete agents.status.t1;
+	flushSync();
+	expect(text()).toBe("Opened in shop › main checkout. Where omp works now is unknown. Enable");
+	target.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	expect(enabled).toEqual(["omp"]);
+	// It does report after all: the report is what is shown.
+	at("/code/fix", "fix/login");
+	expect(text()).toContain("shop › shop-fix fix/login");
+	agents.integrations = [];
+});
+
+test("a custom agent has no integration to turn on, and no known location either", () => {
+	agents.list = [{ id: "omp", label: "My CLI", installed: true, path: null, version: null, custom: true }];
+	delete agents.status.t1;
+	flushSync();
+	expect(text()).toBe("Opened in shop › main checkout. Where My CLI works now is unknown.");
+	expect(target.querySelector("button")).toBeNull();
+	agents.list = [];
 });

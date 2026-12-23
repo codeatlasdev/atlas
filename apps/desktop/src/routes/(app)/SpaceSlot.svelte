@@ -6,6 +6,7 @@
 	 */
 	import { untrack } from "svelte";
 	import { provideSpace } from "#lib/shell/spaceCtx.ts";
+	import { layerWorktree } from "#lib/shell/selection.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -13,7 +14,9 @@
 
 	let { id, current, moving }: { id: string; current: boolean; moving: boolean } = $props();
 
-	let worktreeId = $derived(current ? ws.doc.selected : shell.landing(id));
+	let worktreeId = $derived(
+		layerWorktree(current, ws.selected, id, store.selected, current ? "" : shell.landing(id)),
+	);
 	let worktree = $derived(ws.worktree(worktreeId));
 	let project = $derived(
 		store.projects.find((p) => p.id === (current ? store.selected : worktreeId)) ?? null,

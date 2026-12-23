@@ -8,7 +8,8 @@
  *   1. toasts: errors and anything that needs action now outrank plain ones; on screen newest first, at most
  *      `MAX_TOASTS`, the rest fold into one "+N more" row;
  *   2. the Getting started checklist, folded to its header while any toast is up;
- *   3. one suggestion (arrival order), only while no toast is up: it waits its turn.
+ *   3. one suggestion (arrival order), only while no toast is up: it waits its turn. While one is asking, the
+ *      checklist waits: the two together cover a quarter of the window.
  */
 
 export type CardKind = "alert" | "toast" | "checklist" | "suggestion";
@@ -63,14 +64,16 @@ export function planCorner(claims: Claim[], ui: CornerUi): CornerPlan {
 	const hiddenToasts = toasts.length - visible.length;
 	const moreRow = hiddenToasts > 0 ? "more" : ui.toastsExpanded && toasts.length > MAX_TOASTS ? "less" : null;
 
-	const list = claims.filter((c) => c.kind === "checklist").sort((a, b) => a.seq - b.seq)[0];
-	const checklist = list
-		? { id: list.id, collapsed: !ui.checklistOpen || (toasts.length > 0 && !ui.checklistPinned) }
-		: null;
-
 	const waiting = claims.filter((c) => c.kind === "suggestion").sort((a, b) => a.seq - b.seq);
 	const suggestion = toasts.length === 0 ? (waiting[0]?.id ?? null) : null;
 	const queued = waiting.filter((c) => c.id !== suggestion).map((c) => c.id);
+
+	const list = suggestion
+		? undefined
+		: claims.filter((c) => c.kind === "checklist").sort((a, b) => a.seq - b.seq)[0];
+	const checklist = list
+		? { id: list.id, collapsed: !ui.checklistOpen || (toasts.length > 0 && !ui.checklistPinned) }
+		: null;
 
 	const order = [...visible];
 	if (moreRow) order.push(MORE_ID);

@@ -181,6 +181,19 @@ class Agents {
 		return agentPlace(tab, this.status[tab.id]?.work_dir, ws.doc.worktrees);
 	}
 
+	/**
+	 * Set when Atlas cannot know where this agent works: nothing was heard from it and it has no hooks (integration
+	 * off, or a custom agent), so the tab's worktree is only where it was opened (#1439). `enable` when there is an
+	 * integration to turn on.
+	 */
+	silent(tab: Tab): { label: string; enable?: string } | undefined {
+		if (this.status[tab.id]?.work_dir || ws.worktree(tab.worktreeId)?.hostId) return;
+		const off = this.integrations.find((a) => a.id === tab.agent && a.state === "missing");
+		if (off) return { label: off.label, enable: off.id };
+		const custom = this.list.find((a) => a.id === tab.agent && a.custom);
+		if (custom) return { label: custom.label };
+	}
+
 	/** An agent went into a checkout the sidebar does not have: it may be a worktree it just made. */
 	private discover(pane: string) {
 		const tab = ws.tab(pane);

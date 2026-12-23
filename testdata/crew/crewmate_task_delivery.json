@@ -1,0 +1,75 @@
+{
+  "failed": {
+    "deliveries": [
+      {
+        "at": 1700000500,
+        "channel": "telegram",
+        "reason": "blocked",
+        "state": "failed",
+        "status": 403,
+        "who": "owner"
+      },
+      {
+        "at": 1700000500,
+        "channel": "push",
+        "reason": "no_phone",
+        "state": "skipped",
+        "who": "owner"
+      }
+    ],
+    "ended_because": {
+      "class": "wall_time",
+      "detail": "30",
+      "item": 3,
+      "of": 5,
+      "stopped_at": "Update the changelog"
+    },
+    "error": "Stopped: the task ran for its limit of 30 minutes (wall_minutes_per_task).",
+    "error_code": "crew.budget.wall_time",
+    "finished_at": 1700000400,
+    "id": "task-ended-1",
+    "prompt": "nightly changelog",
+    "source": "trigger",
+    "spoken": "",
+    "state": "failed",
+    "summarized": false,
+    "trigger_id": "iv",
+    "ts": 1700000000,
+    "waited_s": 0
+  },
+  "needs": {
+    "deliveries": [
+      {
+        "at": 1700000500,
+        "channel": "telegram",
+        "reason": "quiet_hours",
+        "state": "held",
+        "until": 1700003600,
+        "who": "owner"
+      },
+      {
+        "at": 1700000500,
+        "channel": "push",
+        "state": "sent",
+        "who": "owner"
+      }
+    ],
+    "id": "task-needs-1",
+    "needs": [
+      {
+        "at": 1700000200,
+        "kind": "sign_in",
+        "times": 3,
+        "tool": "mcp__linear__list_issues",
+        "what": "linear"
+      }
+    ],
+    "prompt": "open the issues",
+    "source": "desktop",
+    "spoken": "",
+    "state": "running",
+    "summarized": false,
+    "ts": 1700000100,
+    "waited_s": 0
+  }
+}

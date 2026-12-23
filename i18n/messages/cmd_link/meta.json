@@ -53,6 +53,7 @@
 		"platform": "windows"
 	},
 	"cmd_link_tidy_dry": "atlas wt tidy without --apply",
+	"cmd_link_tidy_restored": "atlas wt untidy result",
 	"cmd_link_tidy_summary": "Summary line of atlas wt tidy",
 	"cmd_link_title": "Heading of `atlas link`, after a blue diamond.",
 	"cmd_link_unlinked_app": "Result line of `atlas unlink` for the desktop app, after a green check. {path} is the app.",

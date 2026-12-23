@@ -110,7 +110,12 @@ impl AtlasCommand for WtArgs {
             WtCommands::Untidy => {
                 let report = tidy::undo(&registry::path().map_err(anyhow::Error::msg)?, None)
                     .map_err(anyhow::Error::msg)?;
-                return print_tidy(&report, true, j);
+                if j {
+                    return print_tidy(&report, true, j);
+                }
+                let restored = report.removed.len() + report.moved.len();
+                println!("{}", t!("cmd_link_tidy_restored", count = restored));
+                return Ok(());
             }
             WtCommands::Ls { repo } => call(
                 "worktree_list",

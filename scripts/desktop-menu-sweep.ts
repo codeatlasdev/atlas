@@ -66,14 +66,42 @@ const SETTLE_MS = 250;
 
 /** How long a control or a menu row may take to show up on a screen that was just put up. */
 const APPEAR_MS = 10_000;
-/** Waits for the page to have it: a screen, a menu row or an installed agent arrives after what asked for it. */
-async function appears(fn: "has" | "hasItem", arg: unknown) {
+/**
+ * Waits for the control to be there and to stay put: a page still loading moves it, and a layer opened on it meanwhile
+ * is left behind, unpainted (WebKit hides what is anchored to something scrolled out of view).
+ */
+async function settled(c: Control) {
 	const deadline = Date.now() + APPEAR_MS;
-	while (!(await call<boolean>(fn, arg))) {
-		if (Date.now() > deadline) return false;
+	for (let seen: string | null = null; Date.now() < deadline;) {
+		const now = await call<string | null>("place", c);
+		if (now && now === seen) return;
+		seen = now;
 		await Bun.sleep(SETTLE_MS);
 	}
-	return true;
+}
+
+/** Waits for the menu to have the row: some (installed agents) arrive after it opens. */
+async function hasRow(text: string) {
+	const deadline = Date.now() + APPEAR_MS;
+	while (!(await call<boolean>("hasItem", text)) && Date.now() < deadline)
+		await Bun.sleep(SETTLE_MS);
+}
+
+/**
+ * The controls of the screen once it has stopped changing: what is read from disk or git arrives after the page, and
+ * a button shown only until then ("Push" before the first status) is not one a user finds there.
+ */
+async function controlsOfScreen() {
+	const deadline = Date.now() + APPEAR_MS;
+	let seen = "";
+	for (let same = 0; ;) {
+		const list = await call<Control[]>("list");
+		const now = JSON.stringify(list);
+		same = now === seen ? same + 1 : 0;
+		if (same >= 3 || Date.now() > deadline) return list;
+		seen = now;
+		await Bun.sleep(SETTLE_MS);
+	}
 }
 
 /** Does it, waits, and says what happened. */
@@ -193,7 +221,12 @@ const row = (text) => {
 	const layer = layers().find((el) => !before.has(el)) ?? layers().at(-1);
 	return [...(layer?.querySelectorAll("[role^=menuitem], [role=option]") ?? [])].find((e) => label(e) === text);
 };
-const has = (c) => !!find(c);
+// Where the control is, scrolled to as it will be used; null while it is not on the screen.
+const place = (c) => {
+	const el = find(c);
+	el?.scrollIntoView({ block: "nearest" });
+	return el ? JSON.stringify(el.getBoundingClientRect()) : null;
+};
 const hasItem = (text) => !!row(text);
 const item = (text) => {
 	const el = row(text);
@@ -222,7 +255,7 @@ const stamp = async (x, y, colour) => {
 	]);
 };
 const unstamp = () => mark.remove();
-window.__sweep = { list, has, hasItem, act, item, effect, escape, gone, hide, stamp, unstamp };
+window.__sweep = { list, place, hasItem, act, item, effect, escape, gone, hide, stamp, unstamp };
 return true;
 `;
 
@@ -499,14 +532,38 @@ const RESTORE = () => `const i = window.__TAURI_INTERNALS__.invoke;
 	for (const [key, value] of ${saved.storage}) localStorage.setItem(key, value);
 	return true`;
 
+/**
+ * Stops what "Start stack" left, and returns once nothing of it runs. The click answers before the start has finished:
+ * a stop sent meanwhile finds no runner, and the one that then comes up writes `.logs/` into the fixture (a row more in
+ * the file tree, and a `git clean` that fails on a folder being written).
+ */
+async function stopStacks() {
+	const deadline = Date.now() + APPEAR_MS * 3;
+	for (;;) {
+		const running = (await $`ps -Ao args`.text())
+			.split("\n")
+			.filter(
+				(line) =>
+					/ dev .*--dir .*atlas-sweep-/.test(line) &&
+					[project, other].some((p) => line.includes(basename(p))),
+			);
+		if (!running.length) return;
+		if (Date.now() > deadline)
+			throw new Error(
+				`a stack of the fixture will not stop: ${running.join(" | ")}`,
+			);
+		await page(`const i = window.__TAURI_INTERNALS__.invoke;
+			for (const p of await i("projects_list")) if (${JSON.stringify([basename(project), basename(other)])}.some((n) => p.root.endsWith(n))) await i("stack_stop", { id: p.id });
+			return true`);
+		await Bun.sleep(SETTLE_MS);
+	}
+}
+
 /** Puts a screen up on a clean page, so one control's dialog, menu or edit never reaches the next. */
 async function open(setup: string) {
 	// Clean state, so a failing row reproduces alone with --only: the stacks, the files, the tabs and their terminals,
 	// and what the app remembers (a switch flipped, a checklist step done or folded by the control before this one).
-	// A stack left running by "Start stack" renames that row to "Stop stack" for the controls after it.
-	await page(`const i = window.__TAURI_INTERNALS__.invoke;
-		for (const p of await i("projects_list")) if (${JSON.stringify([basename(project), basename(other)])}.some((n) => p.root.endsWith(n))) await i("stack_stop", { id: p.id });
-		return true`);
+	await stopStacks();
 	for (const root of [project, other])
 		await $`git -C ${root} reset -q --hard && git -C ${root} clean -qfdx`;
 	writeFileSync(join(project, "src", "a.ts"), "export const a = 2;\n");
@@ -645,7 +702,7 @@ const done = new Set<string>();
 for (const [screen, setup, width] of SCREENS) {
 	await $`${atlas} desktop debug resize ${width ?? 1280} 800`.quiet().nothrow();
 	await open(setup);
-	const controls = await call<Control[]>("list");
+	const controls = await controlsOfScreen();
 	for (const c of controls) {
 		const title = `${c.kind} “${c.label}”${c.nth ? ` #${c.nth + 1}` : ""}`;
 		// The chrome around a screen (sidebar, header) is the same everywhere: once is enough.
@@ -673,7 +730,7 @@ for (const [screen, setup, width] of SCREENS) {
 			for (const how of ways) {
 				await open(setup);
 				const control = how === "keyboard" ? `${title} (Shift+F10)` : title;
-				await appears("has", c);
+				await settled(c);
 				const e = await doing("act", c, how);
 				if (e.missing) {
 					await row(screen, control, "is there", ["gone on reopen"]);
@@ -706,9 +763,9 @@ for (const [screen, setup, width] of SCREENS) {
 					if (width || done.has(id)) continue;
 					done.add(id);
 					await open(setup);
-					await appears("has", c);
+					await settled(c);
 					await doing("act", c, how);
-					await appears("hasItem", text);
+					await hasRow(text);
 					const r = await doing("item", text);
 					await row(
 						screen,

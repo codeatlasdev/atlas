@@ -24,7 +24,7 @@
 	"crew_live_ended_open_rule": "Abrir a regra",
 	"crew_live_ended_paused": "Foi pausada.",
 	"crew_live_ended_policy_refused": "A regra de política \"{rule}\" recusou uma chamada.",
-	"crew_live_ended_see_limit": "Ver o limite",
+	"crew_live_ended_raise": "Aumentar o limite",
 	"crew_live_ended_server_restart": "O servidor reiniciou vezes demais.",
 	"crew_live_ended_wall_time": "Atingiu o limite de tempo.",
 	"crew_live_ended_wall_time_minutes": "Atingiu o limite de {minutes} minutos.",

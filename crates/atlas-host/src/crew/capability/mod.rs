@@ -378,26 +378,33 @@ pub(crate) fn kind_of(hub: &Hub, c: &Crewmate, tool: &str) -> Option<Kind> {
 /// somebody else may have written. Taint it (`Task::untrusted`: every later call waits for a person, and what it
 /// starts inherits the taint) unless the owner vouched for the server (`trusted_output`). Called once a call of
 /// `pane` is decided `allow`.
-pub(crate) fn note_external_call(hub: &Hub, pane: &str, tool: &str) {
+/// The external server of an MCP `tool` as `crewmate_id`'s engine reports it (`mcp__<server>__<tool>`, omp's
+/// `mcp__<server>_<tool>`), by the name it is registered under. `None` for any other tool and hostd's own.
+pub(crate) fn external_server(hub: &Hub, crewmate_id: &str, tool: &str) -> Option<String> {
     if !names::is_mcp(tool) {
-        return;
+        return None;
     }
-    let Some(crewmate_id) = crate::crew::pane::crewmate_id(pane) else {
-        return;
-    };
-    let Ok(c) = hub.crew.store.load_crewmate(crewmate_id) else {
-        return;
-    };
+    let c = hub.crew.store.load_crewmate(crewmate_id).ok()?;
     let engine = engine_of(&c);
-    let caps = &hub.crew.capabilities;
     let registered = if names::sanitizes(engine) {
-        caps.server_names()
+        hub.crew.capabilities.server_names()
     } else {
         vec![]
     };
-    let names::Called::External { server, .. } = names::parse(engine, tool, &registered) else {
+    match names::parse(engine, tool, &registered) {
+        names::Called::External { server, .. } => Some(server),
+        _ => None,
+    }
+}
+
+pub(crate) fn note_external_call(hub: &Hub, pane: &str, tool: &str) {
+    let Some(crewmate_id) = crate::crew::pane::crewmate_id(pane) else {
         return;
     };
+    let Some(server) = external_server(hub, crewmate_id, tool) else {
+        return;
+    };
+    let caps = &hub.crew.capabilities;
     // A server nobody can read the definition of is not trusted.
     let trusted = matches!(caps.server(&server), Loaded::Ok(d) if d.trusted_output);
     if trusted {

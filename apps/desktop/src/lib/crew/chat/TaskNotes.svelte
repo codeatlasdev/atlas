@@ -29,10 +29,12 @@
 		);
 	}
 
+	/** The rule whose dialog is open, by id. */
+	let rule = $state<string>();
+
 	function open(n: TaskNeed) {
-		const section = needSection(n);
-		if (section === "permissions") crewNav.openSettings({ hostKey, section });
-		else crewNav.openProfile(hostKey, crewmate.id, section);
+		if (n.kind === "rule") rule = n.what;
+		else crewNav.openProfile(hostKey, crewmate.id, needSection(n));
 	}
 </script>
 
@@ -56,18 +58,24 @@
 		{#if stopped}<span class="stopped">{stopped}</span>{/if}
 		{#if ended.class === "wall_time" || ended.class === "budget"}
 			<Button size="sm" variant="ghost" onclick={() => crewNav.openProfile(hostKey, crewmate.id, "usage")}>
-				{m.crew_live_ended_see_limit()}
+				{m.crew_live_ended_raise()}
 			</Button>
 		{:else if ended.class === "policy_refused"}
-			<Button
-				size="sm"
-				variant="ghost"
-				onclick={() => crewNav.openSettings({ hostKey, section: "permissions" })}
-			>
+			<Button size="sm" variant="ghost" onclick={() => (rule = ended.rule)}>
 				{m.crew_live_ended_open_rule()}
 			</Button>
 		{/if}
 	</div>
+{/if}
+{#if rule}
+	{#await import("./RuleDialog.svelte") then { default: RuleDialog }}
+		<RuleDialog
+			bind:open={() => true, () => (rule = undefined)}
+			{hostKey}
+			crewmateId={crewmate.id}
+			ruleId={rule}
+		/>
+	{/await}
 {/if}
 {#if t.outcome === "quiet" && !delivered}
 	<div class="delivered" data-task-quiet>{m.crew_live_quiet_nobody_told()}</div>

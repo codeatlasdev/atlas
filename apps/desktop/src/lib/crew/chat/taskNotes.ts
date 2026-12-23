@@ -93,9 +93,10 @@ export function needText(n: TaskNeed, name: string): string {
 	return m.crew_live_need_rule(args);
 }
 
-/** Where the thing a need asks for is set: a section of the crewmate's profile, or the server's permissions. */
-export function needSection(n: TaskNeed): SectionId | "permissions" {
-	if (n.kind === "secret") return "secrets";
-	if (n.kind === "rule") return "permissions";
-	return "tools";
+/**
+ * The profile section where a need other than a rule is fixed: an external server's sign-in is a secret its definition
+ * names, so it is replaced there; a grant is given under the tools.
+ */
+export function needSection(n: TaskNeed): SectionId {
+	return n.kind === "grant" ? "tools" : "secrets";
 }

@@ -291,6 +291,7 @@ pub(crate) fn finish_task(
         task.state = TaskState::Cancelled;
         task.error = stored.error;
         task.error_code = stored.error_code;
+        task.ended_because = stored.ended_because;
     } else {
         match outcome {
             Ok(result) => {
@@ -361,6 +362,16 @@ pub(crate) fn finish_task(
     {
         task.outcome = None;
     }
+    match task.state {
+        TaskState::Failed => {
+            let minutes = wall_stop;
+            let ended = crate::crew::ended::of(hub, &crewmate.id, task, minutes);
+            task.ended_because = Some(ended);
+        }
+        TaskState::Done => task.ended_because = None,
+        _ => {}
+    }
+    hub.crew.refusals.forget(&task.id);
     audit_task(hub, &crewmate.id, "task_finished", task);
     crate::crew::knowledge::taint::task_ended(hub, &crewmate.id, &task.id);
     // The result is announced even when it cannot be stored: the clients and Telegram still hear it,

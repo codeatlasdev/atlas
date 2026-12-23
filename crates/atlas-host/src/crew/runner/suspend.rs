@@ -1118,6 +1118,10 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
     t.action = None;
     t.run.waiting_on = None;
     t.error_code = Some(CODE_EXPIRED.to_string());
+    t.ended_because = Some(crate::crew::ended::Ended::new(
+        crate::crew::ended::Cause::ApprovalExpired,
+        Some(card.tool.clone()),
+    ));
     finish_task(
         hub,
         &crewmate,

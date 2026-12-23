@@ -123,7 +123,10 @@ fn position(hub: &Hub, crewmate_id: &str, task: &Task, ended: &mut Ended) {
         let event = v.get("event").unwrap_or(&v);
         match event["type"].as_str() {
             Some("plan") => {
-                let items = event["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+                let items = event["items"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
                 let at = items
                     .iter()
                     .position(|i| i["status"] == "active")

@@ -28,6 +28,7 @@
 	],
 	"crew_telegram_budget_tokens": "{name} reached its daily token limit ({used} of {max} tokens). New work waits until you raise it for today in Atlas, or until tomorrow.",
 	"crew_telegram_budget_usd": "{name} reached its daily cost limit (${used} of ${max}). New work waits until you raise it for today in Atlas, or until tomorrow.",
+	"crew_telegram_burst_cause": "{text} Most common cause: {cause}",
 	"crew_telegram_burst_done": [
 		{
 			"declarations": [
@@ -89,6 +90,17 @@
 	"crew_telegram_digest_tokens": "Tokens: {tokens}",
 	"crew_telegram_end_user_only": "This card is a question to {who}: only they can answer it.",
 	"crew_telegram_end_user_who": "{name} (via {via})",
+	"crew_telegram_ended_approval_denied": "A request was denied.",
+	"crew_telegram_ended_approval_expired": "An approval for {tool} expired.",
+	"crew_telegram_ended_budget": "The budget stopped it.",
+	"crew_telegram_ended_engine_error": "The engine reported an error.",
+	"crew_telegram_ended_engine_limit": "The engine reached a usage limit.",
+	"crew_telegram_ended_oom": "It ran out of memory.",
+	"crew_telegram_ended_paused": "It was paused.",
+	"crew_telegram_ended_policy_refused": "The policy rule \"{rule}\" refused a call.",
+	"crew_telegram_ended_server_restart": "The server restarted too many times.",
+	"crew_telegram_ended_wall_time": "It hit the time limit.",
+	"crew_telegram_ended_wall_time_minutes": "It hit the {minutes} minute limit.",
 	"crew_telegram_error_unknown": "unknown",
 	"crew_telegram_first_mate_made": "{name} is the first mate now. Messages that name no crewmate go to {name}.",
 	"crew_telegram_input_allow_refused": "This call's input is too large to read in this chat, so it cannot be allowed here. Open Atlas Desktop or the phone.",
@@ -116,6 +128,10 @@
 			}
 		}
 	],
+	"crew_telegram_need_grant": "{name} needs a grant for {what} to go on ({tool}).",
+	"crew_telegram_need_rule": "{name} keeps being refused by the policy rule {what} ({tool}). Change the rule in the Atlas app, or let it go on without.",
+	"crew_telegram_need_secret": "{name} needs a secret for {what} to go on ({tool}).",
+	"crew_telegram_need_sign_in": "{name} needs a sign-in to {what} to go on ({tool}).",
 	"crew_telegram_no_crewmates": "No crewmates configured.",
 	"crew_telegram_not_queued": "Not queued: {reason}",
 	"crew_telegram_parked_add_trigger": "{name} proposes an automation: {reason}\n\nAdd it or dismiss it in the Atlas app.",
@@ -158,6 +174,8 @@
 	"crew_telegram_role_refused": "Your role on this crew ({role}) cannot do this. Ask the owner.",
 	"crew_telegram_role_viewer": "viewer",
 	"crew_telegram_send_to": "Send to {name}",
+	"crew_telegram_stopped_at": "Stopped at: {step}",
+	"crew_telegram_stopped_at_item": "Stopped at: {step} ({item} of {of})",
 	"crew_telegram_task_done": "{name}: done\n\n{result}",
 	"crew_telegram_task_done_read_only": "{name}: done (read-only)\n\n{result}",
 	"crew_telegram_task_error": "Error: {error}",

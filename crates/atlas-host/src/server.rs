@@ -2084,6 +2084,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewAttentionDismiss { .. }
+        | HostCmd::CrewTaskUnblock { .. }
+        | HostCmd::CrewmateNotifyAgain { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }

@@ -137,10 +137,6 @@ pub(crate) mod approvals;
 #[cfg(unix)]
 mod attachments;
 #[cfg(unix)]
-mod delivery;
-#[cfg(unix)]
-mod refusals;
-#[cfg(unix)]
 mod audit;
 #[cfg(unix)]
 mod audit_chain;
@@ -180,6 +176,8 @@ mod crewmate_status;
 mod crewmates;
 #[cfg(unix)]
 mod delegation;
+#[cfg(unix)]
+mod delivery;
 #[cfg(unix)]
 mod devenv;
 #[cfg(unix)]
@@ -304,6 +302,8 @@ mod push;
 mod read_only;
 #[cfg(unix)]
 mod recruit;
+#[cfg(unix)]
+mod refusals;
 #[cfg(unix)]
 mod resource_limits;
 #[cfg(unix)]

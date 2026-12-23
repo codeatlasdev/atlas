@@ -298,6 +298,15 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 let mut body = base(kind, c, &t.id);
                 body.insert("action_kind".into(), json!(action_kind));
                 body.insert("answer".into(), answer);
+                // A decision whose message did not arrive: whoever is looking now should know the phone was not reached.
+                let lost: Vec<_> = t
+                    .deliveries
+                    .iter()
+                    .filter(|d| d.state == crate::crew::delivery::DeliveryState::Failed)
+                    .collect();
+                if !lost.is_empty() {
+                    body.insert("unreached".into(), json!(lost));
+                }
                 // A question to an end user: members read it, they do not answer it (#1394).
                 if let Some(who) = t.end_user_card() {
                     body.insert(
@@ -319,6 +328,24 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 }
             }
             _ => {}
+        }
+        if !matches!(
+            t.state,
+            TaskState::Done | TaskState::Failed | TaskState::Cancelled
+        ) {
+            for need in &t.needs {
+                let mut body = base("needs", c, &t.id);
+                body.insert("need".into(), json!(need));
+                body.insert(
+                    "answer".into(),
+                    answer_via("crew_task_unblock", json!({ "values": ["retry", "skip"] })),
+                );
+                items.push(Item {
+                    id: format!("needs:{}:{}", t.id, need.what),
+                    began_ms: Some(need.at * 1000),
+                    body,
+                });
+            }
         }
         if let Some(ask) = t.ask.as_ref().filter(|a| a.answered.is_none())
             && hub.crew.ask_waiting(&ask.id)
@@ -343,6 +370,9 @@ fn failed(c: &Crewmate, t: &Task, ended: u64) -> Item {
     let mut body = base("failed", c, &t.id);
     if let Some(code) = &t.error_code {
         body.insert("error_code".into(), json!(code));
+    }
+    if let Some(ended) = &t.ended_because {
+        body.insert("ended_because".into(), json!(ended));
     }
     body.insert("answer".into(), answer_via("crewmate_task", json!({})));
     Item {

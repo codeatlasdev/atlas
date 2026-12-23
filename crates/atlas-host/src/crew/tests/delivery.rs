@@ -212,7 +212,10 @@ async fn an_unreachable_telegram_is_recorded_as_a_network_failure() {
         .find(|d| d["channel"] == "push")
         .unwrap_or_else(|| panic!("{t}"))
         .clone();
-    assert_eq!((push["state"].as_str(), push["reason"].as_str()), (Some("skipped"), Some("no_phone")));
+    assert_eq!(
+        (push["state"].as_str(), push["reason"].as_str()),
+        (Some("skipped"), Some("no_phone"))
+    );
     r.client.call("shutdown", json!({})).await.ok();
 }
 

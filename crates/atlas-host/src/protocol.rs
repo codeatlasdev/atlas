@@ -1226,6 +1226,20 @@ pub enum HostCmd {
         id: String,
         task: String,
     },
+    /// The owner answered the card of a task whose tool keeps being refused (`crew::refusals`): they signed in, granted or
+    /// changed the rule (the count starts over), or with `skip` the task goes on without it. Replies `{}`.
+    CrewTaskUnblock {
+        id: String,
+        task: String,
+        #[serde(default)]
+        skip: bool,
+    },
+    /// Send the message about an ended or parked task again, to everyone it is for (`crew::delivery`). Replies `{}`; the
+    /// task's `deliveries` say what happened.
+    CrewmateNotifyAgain {
+        id: String,
+        task: String,
+    },
     /// A crewmate's memory: `{text, memory: {bytes, cap, over, archive_bytes}}`. With `archive`, `text` is what hostd moved
     /// out of `memory.md` so far (`memory.archive.md`, at most 1 MiB of it) instead.
     CrewmateMemory {
@@ -1972,6 +1986,9 @@ pub enum HostCmd {
         /// it as it is, an empty string turns webhooks off.
         #[serde(default)]
         public_url: Option<String>,
+        /// Refusals of one kind before a task is told to stop and the owner to unblock it (default 3); 0 turns it off.
+        #[serde(default)]
+        refusal_limit: Option<u32>,
     },
     /// A terminal that runs only `engine`'s login command as the crew user (`crew::engine_login`); the reply is
     /// `{engine, pty}` and the phone attaches with its terminal screen. `engine` is one of `claude`, `codex`,

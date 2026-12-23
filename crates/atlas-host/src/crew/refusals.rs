@@ -60,7 +60,13 @@ impl Refusals {
     }
 
     /// What to tell the agent when the refusal `(kind, what)` of `task` is past the limit.
-    pub(crate) fn blocked(&self, task: &str, kind: NeedKind, what: &str, limit: u32) -> Option<String> {
+    pub(crate) fn blocked(
+        &self,
+        task: &str,
+        kind: NeedKind,
+        what: &str,
+        limit: u32,
+    ) -> Option<String> {
         let n = *self
             .0
             .lock()
@@ -103,7 +109,10 @@ pub(crate) fn note(
         let mut map = hub.crew.refusals.0.lock();
         let of = map.entry(task_id.to_string()).or_default();
         if kind == NeedKind::Rule {
-            let mut ended = Ended::new(Cause::PolicyRefused, Some(label.unwrap_or(what).to_string()));
+            let mut ended = Ended::new(
+                Cause::PolicyRefused,
+                Some(label.unwrap_or(what).to_string()),
+            );
             ended.rule = Some(what.to_string());
             of.last = Some(ended);
         }
@@ -161,7 +170,12 @@ pub(crate) fn server_wants(output: &str) -> Option<NeedKind> {
         Some(NeedKind::SignIn)
     } else if says(&["no grant", "not granted", "forbidden", "insufficient scope"]) {
         Some(NeedKind::Grant)
-    } else if says(&["missing api key", "missing secret", "api key is required", "missing token"]) {
+    } else if says(&[
+        "missing api key",
+        "missing secret",
+        "api key is required",
+        "missing token",
+    ]) {
         Some(NeedKind::Secret)
     } else {
         None
@@ -217,8 +231,14 @@ mod tests {
 
     #[test]
     fn a_server_error_says_what_it_wants() {
-        assert_eq!(server_wants("Error: Not signed in."), Some(NeedKind::SignIn));
-        assert_eq!(server_wants("403 Forbidden: no grant"), Some(NeedKind::Grant));
+        assert_eq!(
+            server_wants("Error: Not signed in."),
+            Some(NeedKind::SignIn)
+        );
+        assert_eq!(
+            server_wants("403 Forbidden: no grant"),
+            Some(NeedKind::Grant)
+        );
         assert_eq!(server_wants("missing API key"), Some(NeedKind::Secret));
         assert_eq!(server_wants("issue 42 does not exist"), None);
         assert_eq!(server_of("mcp__linear__list"), Some("linear"));

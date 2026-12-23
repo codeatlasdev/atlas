@@ -194,6 +194,22 @@
         "task"
       ]
     },
+    "crew_task_unblock": {
+      "optional": [
+        "skip"
+      ],
+      "required": [
+        "id",
+        "task"
+      ]
+    },
+    "crewmate_notify_again": {
+      "optional": [],
+      "required": [
+        "id",
+        "task"
+      ]
+    },
     "crew_audit": {
       "optional": [
         "kind",

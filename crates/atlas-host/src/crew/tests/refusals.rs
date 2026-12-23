@@ -11,12 +11,21 @@ fn text(reply: &Value) -> String {
 }
 
 async fn record(dir: &std::path::Path, id: &str, task: &str) -> Value {
-    hub_of(dir).await.crew.store.task(id, task).unwrap().to_client()
+    hub_of(dir)
+        .await
+        .crew
+        .store
+        .task(id, task)
+        .unwrap()
+        .to_client()
 }
 
 async fn audited(client: &crate::HostClient) -> usize {
     let page = client
-        .call("crew_audit", json!({"kind": "approval_decision", "limit": 100}))
+        .call(
+            "crew_audit",
+            json!({"kind": "approval_decision", "limit": 100}),
+        )
         .await
         .unwrap();
     page["events"].as_array().unwrap().len()
@@ -26,9 +35,14 @@ async fn audited(client: &crate::HostClient) -> usize {
 async fn a_deny_rule_hit_three_times_asks_the_owner_once_and_is_not_audited_again() {
     let r = rig("claude", "bypass").await;
     let task = log_task(&r.dir, &r.id, "t-refused");
-    set(&r, "crew", None, json!([deny("no-push", &["git", "push"], "no pushes")]))
-        .await
-        .unwrap();
+    set(
+        &r,
+        "crew",
+        None,
+        json!([deny("no-push", &["git", "push"], "no pushes")]),
+    )
+    .await
+    .unwrap();
     for _ in 0..2 {
         r.decided(&task, "Bash", bash("git push")).await;
     }
@@ -46,7 +60,7 @@ async fn a_deny_rule_hit_three_times_asks_the_owner_once_and_is_not_audited_agai
     assert_eq!(audited(&r.client).await, lines);
     // Another tool refused twice raises nothing more, and clearing starts the count over.
     r.client
-        .call("crew_task_unblock", json!({"id": r.id, "task_id": task}))
+        .call("crew_task_unblock", json!({"id": r.id, "task": task}))
         .await
         .unwrap();
     assert_eq!(record(&r.dir, &r.id, &task).await["needs"], Value::Null);
@@ -75,7 +89,10 @@ async fn an_mcp_server_that_is_not_signed_in_is_not_reached_a_fourth_time() {
         (needs[0]["kind"].as_str(), needs[0]["what"].as_str()),
         (Some("sign_in"), Some("linear"))
     );
-    let next = text(&r.decided(&task, "mcp__linear__list_issues", json!({})).await);
+    let next = text(
+        &r.decided(&task, "mcp__linear__list_issues", json!({}))
+            .await,
+    );
     assert!(next.contains("Refused 3 times"), "{next}");
     r.client.call("shutdown", json!({})).await.ok();
 }
@@ -88,9 +105,14 @@ async fn a_limit_of_zero_turns_it_off() {
         .call("crew_settings_set", json!({"refusal_limit": 0}))
         .await
         .unwrap();
-    set(&r, "crew", None, json!([deny("no-push", &["git", "push"], "no pushes")]))
-        .await
-        .unwrap();
+    set(
+        &r,
+        "crew",
+        None,
+        json!([deny("no-push", &["git", "push"], "no pushes")]),
+    )
+    .await
+    .unwrap();
     for _ in 0..5 {
         let m = text(&r.decided(&task, "Bash", bash("git push")).await);
         assert!(!m.contains("Refused"), "{m}");

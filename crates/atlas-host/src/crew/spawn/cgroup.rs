@@ -183,6 +183,13 @@ pub fn oom_reason(oom: Oom) -> String {
     format!("ran out of memory (cap {}); raise {raise}", human(oom.cap))
 }
 
+/// Whether `message` is one of [`oom_reason`]'s: the kernel killed for memory.
+pub fn is_oom(message: &str) -> bool {
+    message.contains(SHARED_OOM)
+        || message.starts_with("ran out of memory (cap ")
+        || message.starts_with("the gate ran out of memory (cap ")
+}
+
 /// `message` (an error a task ends with) with the tasks that ran at the same time named, when it is a [`SHARED_OOM`]
 /// report: the reader then knows which siblings to look at. Anything else is returned as it is.
 pub fn with_concurrent_tasks(message: String, others: &[String]) -> String {

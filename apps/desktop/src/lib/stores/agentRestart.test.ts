@@ -6,6 +6,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 const asked = [];
+let notMoved = null;
 const bound = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
@@ -13,7 +14,12 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (cmd !== "agent_command") return null;
 		asked.push(args);
 		const tail = args.resume ? ["--resume", args.resume] : [];
-		return { argv: [args.agent, ...tail], env: { ATLAS_WORKTREE_ID: args.worktreeId }, label: args.agent };
+		return {
+			argv: [args.agent, ...tail],
+			env: { ATLAS_WORKTREE_ID: args.worktreeId },
+			label: args.agent,
+			notMoved,
+		};
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
@@ -28,6 +34,7 @@ afterAll(() => {
 	delete agents.status.r1;
 });
 beforeEach(() => {
+	notMoved = null;
 	asked.length = bound.length = restarted.length = 0;
 	delete agents.status.r1;
 	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/w", name: "w", isMain: true }];
@@ -52,7 +59,10 @@ test("omp resumes the session file of this tab and the first prompt is not sent 
 	const tab = tabWith("omp");
 	heard("omp");
 	await agents.restart("r1");
-	expect(asked).toEqual([{ agent: "omp", tabId: "r1", worktreeId: "w", prompt: null, resume: "/s/a.jsonl" }]);
+	// The folder the tab is in goes along: omp's session is moved there before it resumes.
+	expect(asked).toEqual([
+		{ agent: "omp", tabId: "r1", worktreeId: "w", prompt: null, resume: "/s/a.jsonl", cwd: "/w" },
+	]);
 	expect(ws.tab("r1").argv).toEqual(["omp", "--resume", "/s/a.jsonl"]);
 	expect(tab.argv).not.toContain("fix the bug");
 	expect(restarted).toEqual(["r1"]);
@@ -92,4 +102,13 @@ test("the restarted agent is bound to the folder it starts in", async () => {
 	tabWith("codex", { cwd: "/w-moved" });
 	await agents.restart("r1");
 	expect(bound).toEqual([{ pane: "r1", agent: "codex", cwd: "/w-moved" }]);
+});
+
+// An omp that cannot move its session still restarts the tab, and says where it went on.
+test("a session omp could not move is resumed all the same", async () => {
+	tabWith("omp");
+	heard("omp");
+	notMoved = "unknown command: session";
+	expect(await agents.restart("r1")).toBe("unknown command: session");
+	expect(restarted).toEqual(["r1"]);
 });

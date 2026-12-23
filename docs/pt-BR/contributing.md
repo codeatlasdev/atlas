@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "9abb94041bd3de6fcc19960810dfd01fbc65948e"
+source_sha: "7364276841c019ca0c67ce86a52d5dd95965ec9b"
 translation: machine
 ---
 
@@ -166,6 +166,8 @@ Para instalar o build em vez de ligá-lo: `cargo build -p atlas-cli && codesign 
 bun run desktop:dev        # hot reload: Vite + o shell do Tauri; mudanças em Rust recompilam
 atlas link --desktop       # faz de /Applications/Atlas.app o seu bundle de debug
 ```
+
+**"refusing to start … is not an installed build" (saída 3).** Um build de debug, ou um rodado de dentro do `target/` do cargo, não toca no seu `~/.atlas` sem que você mande: ele para antes de abrir uma janela ou gravar um arquivo. Para uma instância isolada, rode `bun run desktop:agent`; o `bun run desktop:dev` usa o seu próprio HOME porque define `ATLAS_ALLOW_HOME=1`.
 
 Enquanto estiver ligado, o app mostra um selo **Dev build** e se recusa a atualizar por cima do seu build.
 

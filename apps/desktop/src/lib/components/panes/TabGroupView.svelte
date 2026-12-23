@@ -73,7 +73,10 @@
 		return () => clearTimeout(h);
 	});
 	let w = $derived(ws.worktree(g?.worktreeId));
-	let project = $derived(store.projects.find((p) => p.id === w?.repoId));
+	// A linked worktree is its own project (its path, its services, its ports), as the header has it.
+	let project = $derived(
+		store.projects.find((p) => p.id === w?.id) ?? store.projects.find((p) => p.id === w?.repoId),
+	);
 	let dropZone = $state<"right" | "bottom" | "center" | null>(null);
 	let renaming = $state<string | null>(null);
 	let groupEl = $state<HTMLElement | null>(null);

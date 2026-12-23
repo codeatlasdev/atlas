@@ -259,6 +259,7 @@
 	"cmd_crew_unit_write_failed": "writing {unit} failed: {why}",
 	"cmd_crew_unknown_agent": "Unknown agent \"{agent}\". Supported: {supported}",
 	"cmd_crew_unsupported_host": "atlas crew needs a Linux x86_64 or aarch64 host with systemd and sudo (got: {uname})",
+	"cmd_crew_update_announced": "Connected clients show \"Updating {server}\" until it is back.",
 	"cmd_crew_update_done": "atlas on {host} updated; the previous binary is kept (`atlas crew update {target} --rollback`).",
 	"cmd_crew_update_down": "hostd is down on {target}: the update failed and the rollback did not bring it back either. See the logs: `atlas crew logs {target}`",
 	"cmd_crew_update_failed": "Update failed on {target}: {reason}",

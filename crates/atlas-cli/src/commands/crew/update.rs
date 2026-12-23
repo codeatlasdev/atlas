@@ -253,6 +253,7 @@ impl AtlasCommand for UpdateArgs {
             "\x1b[36m▸\x1b[0m {}",
             t!("cmd_crew_update_step_restart", service = SERVICE)
         );
+        eprintln!("  {}", t!("cmd_crew_update_announced", server = host));
         // `--rollback` flips atlas and atlas.prev: running it twice undoes it, so a dropped ssh link must not
         // retry it (`exec_once`). The swap is guarded against a second run and may be retried.
         let o = match plan {

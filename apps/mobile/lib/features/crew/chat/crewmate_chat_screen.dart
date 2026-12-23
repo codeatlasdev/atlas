@@ -279,9 +279,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     String? failure;
     try {
       // Held while the server is being updated: the daemon going down takes nothing new.
-      await ref
-          .read(crewUpdatingProvider(widget.device).notifier)
-          .whenBack();
+      await ref.read(crewUpdatingProvider(widget.device).notifier).whenBack();
       final mux = await requireMuxOf(ref, widget.device);
       final attachments = await toSent(
         images,

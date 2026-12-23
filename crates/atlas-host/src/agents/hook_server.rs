@@ -410,6 +410,7 @@ impl Guard {
             && let Err(e) = paths::write_private(file, &serde_json::json!(new).to_string())
         {
             // The reserve works until this hostd ends; the next one earns it again.
+            // i18n-ignore: hostd log line
             eprintln!("hook server: cannot keep the webhook trust: {e}");
         }
     }

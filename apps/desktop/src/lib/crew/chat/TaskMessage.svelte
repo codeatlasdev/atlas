@@ -45,6 +45,7 @@
 	import TaskReview from "./TaskReview.svelte";
 	import { engineIdOf, engineLabel } from "./engineSetup.ts";
 	import { openTaskTerminal, taskHasTerminal, workedMs } from "./taskOutcome.ts";
+	import TaskNotes from "./TaskNotes.svelte";
 	import { settledReview } from "./taskReview.ts";
 	import { cardView, expandKey, fmtElapsed, fmtTime, sourceLabel } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -504,6 +505,14 @@
 						onanswer={(pane, req, answer) => void chat.approval(pane, req, answer)}
 					/>
 				{/if}
+			</div>
+		</div>
+	{/if}
+
+	{#if t.needs || t.ended_because || t.deliveries}
+		<div class="msg-in">
+			<div class="msg-in-body">
+				<TaskNotes task={t} {crewmate} {hostKey} />
 			</div>
 		</div>
 	{/if}

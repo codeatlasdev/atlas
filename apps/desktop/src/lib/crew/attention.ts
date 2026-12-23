@@ -5,10 +5,10 @@
 
 import { parseAuthor, type Author } from "#lib/crew/chat/authors.ts";
 
-/** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`. */
-export type AttentionKind = "approval" | "question" | "card" | "budget" | "failed" | "unknown";
+/** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`, `needs` (a tool that keeps being refused). */
+export type AttentionKind = "approval" | "question" | "card" | "budget" | "failed" | "needs" | "unknown";
 
-const KINDS = ["approval", "question", "card", "budget", "failed"];
+const KINDS = ["approval", "question", "card", "budget", "failed", "needs"];
 
 /** What answering takes: the command (`via`) and the values it accepts, or a free `input`. */
 export interface AttentionAnswer {

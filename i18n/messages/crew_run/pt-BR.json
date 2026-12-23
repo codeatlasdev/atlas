@@ -33,6 +33,7 @@
 	"crew_run_attention_empty_hint": "Chamadas retidas, perguntas, cards e falhas de todos os crewmates aparecem aqui.",
 	"crew_run_attention_error": "Não foi possível ler o que precisa de você.",
 	"crew_run_attention_failed": "A tarefa falhou",
+	"crew_run_attention_needs": "Uma ferramenta continua sendo recusada",
 	"crew_run_attention_open": "Abrir a tarefa de {name}",
 	"crew_run_attention_question": "Fez uma pergunta a você",
 	"crew_run_attention_read_first": "Leia a chamada no chat antes de permitir.",

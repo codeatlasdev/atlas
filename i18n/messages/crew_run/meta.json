@@ -33,6 +33,7 @@
 	"crew_run_attention_empty_hint": "Hint under the empty state of the view that lists what needs the owner.",
 	"crew_run_attention_error": "Error state of the view that lists what needs the owner, shown with a Retry button.",
 	"crew_run_attention_failed": "Attention list: the crewmate's latest task failed.",
+	"crew_run_attention_needs": "Entry of the list of what needs you",
 	"crew_run_attention_open": "Accessible name of an entry of the attention list: opens that crewmate's chat at the task.",
 	"crew_run_attention_question": "Attention list: the agent is waiting for an answer to its question.",
 	"crew_run_attention_read_first": "Toast when Allow of a held call is refused until its large input is read in the chat",

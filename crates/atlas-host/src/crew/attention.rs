@@ -190,7 +190,7 @@ impl Attention {
         });
     }
 
-    fn settle(&self, hub: &Hub) {
+    pub(crate) fn settle(&self, hub: &Hub) {
         let mut ids: Vec<String> = self
             .list(hub)
             .iter()

@@ -1,6 +1,7 @@
 //! Pull requests that are ready (#1236) and watched ones (#1247), through a real hostd and a fake GitHub.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -155,6 +156,13 @@ async fn merge_all_merges_what_it_can_and_never_a_moved_head() {
     let entries = audit["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "{audit}");
     assert_eq!(entries[0]["head"], "a1", "{audit}");
+    let verify = client.call("crew_audit_verify", json!({})).await.unwrap();
+    for log in verify["logs"].as_array().unwrap() {
+        assert!(
+            ["ok", "empty"].contains(&log["report"]["status"].as_str().unwrap()),
+            "{verify}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -286,4 +294,179 @@ async fn a_watched_pr_gets_one_task_for_its_failed_commit_and_ends_when_closed()
         .await
         .unwrap();
     assert_eq!(audit["entries"][0]["reason"], "merged", "{audit}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_and_a_push_ask_github_nothing_and_a_client_reading_the_list_asks_once() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage(&api, 1, "a1", "success");
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    opened(&dir, &id, 1);
+    let rounds = || hub.crew.merge_ready.rounds.load(Ordering::SeqCst);
+
+    client
+        .call(
+            "crew_value",
+            json!({"since": 0, "until": u32::MAX, "lookup": false}),
+        )
+        .await
+        .unwrap();
+    hub.crew.attention.settle(&hub);
+    assert_eq!(rounds(), 0);
+
+    client.call("crew_attention", json!({})).await.unwrap();
+    client.call("crew_attention", json!({})).await.unwrap();
+    assert_eq!(rounds(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_comment_wakes_the_watch_of_its_pull_request_only() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    for (n, sha) in [(7, "a1"), (8, "z1")] {
+        stage(&api, n, sha, "success");
+        api.issues.lock().insert(
+            n,
+            json!({"number": n, "title": format!("Change {n}"), "author_association": "MEMBER",
+                   "user": {"login": "nami-bot"}}),
+        );
+        api.review_comments.lock().insert(
+            n * 100,
+            json!({"id": n * 100, "body": "O(n^2) loop", "path": "src/a.rs", "line": 4,
+                   "author_association": "MEMBER", "user": {"login": "dev"}}),
+        );
+    }
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("fixed").script(),
+    ));
+
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    client
+        .call(
+            "crewmate_pr_watch",
+            json!({"crewmate": id, "repo": "o/r", "number": 7, "enabled": true}),
+        )
+        .await
+        .unwrap();
+    let list = client.call("crewmate_list", json!({})).await.unwrap();
+    let watch = list["crewmates"][0]["triggers"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let seen = dir
+        .join("crew")
+        .join(&id)
+        .join(format!("{watch}_seen.jsonl"));
+    until("the watch's baseline", async || seen.exists().then_some(())).await;
+
+    let comment = |n: u64| {
+        json!({"id": format!("r{n}"), "type": "PullRequestReviewCommentEvent", "payload": {
+            "action": "created",
+            "pull_request": {"number": n, "title": format!("Change {n}"), "head": {"ref": format!("work-{n}")}},
+            "comment": {"id": n * 100, "user": {"login": "dev"}}}})
+    };
+    // Newest first, so PR 8's is decided before PR 7's: once 7 has its task, 8 has been looked at.
+    *api.events.lock() = vec![comment(7), comment(8)];
+    until("the comment to start a task", async || {
+        (!tasks_of(&client, &id).await.is_empty()).then_some(())
+    })
+    .await;
+    let tasks = tasks_of(&client, &id).await;
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert_eq!(tasks[0]["origin"]["number"], 7, "{tasks:?}");
+    assert_eq!(tasks[0]["origin"]["kind"], "pr_review_comment", "{tasks:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_with_a_merge_queue_is_enqueued_at_the_head_shown() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage(&api, 1, "a1", "success");
+    api.stage("rules/branches/main", json!([{"type": "merge_queue"}]));
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    opened(&dir, &id, 1);
+
+    let results = press(&client, &[(1, "a1")], false).await;
+    assert_eq!(results[0]["outcome"], "queued", "{results:?}");
+    let writes = api.app_writes.lock().clone();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert_eq!(
+        (writes[0].0.as_str(), writes[0].1.as_str()),
+        ("POST", "graphql")
+    );
+    assert!(
+        writes[0].2["query"]
+            .as_str()
+            .unwrap()
+            .contains("enqueuePullRequest")
+    );
+    assert_eq!(
+        writes[0].2["variables"],
+        json!({"id": "PR_1", "head": "a1"})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stacked_pull_request_waits_for_its_base_and_is_retargeted_after_it_merges() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage(&api, 2, "b1", "success");
+    let mut stacked = pull(2, "b1");
+    stacked["base"]["ref"] = json!("work-1");
+    api.app.lock().insert("o/r/pulls/2".into(), Ok(stacked));
+    api.stage("rules/branches/work-1", json!([]));
+    api.stage_error(
+        "branches/work-1/protection/required_status_checks",
+        "404 Not Found",
+    );
+    let under = "pulls?head=o:work-1&state=all&per_page=1";
+    api.stage(
+        under,
+        json!([{"number": 1, "state": "open", "base": {"ref": "main"}}]),
+    );
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    opened(&dir, &id, 2);
+
+    let results = press(&client, &[(2, "b1")], false).await;
+    assert_eq!(results[0]["code"], "stacked", "{results:?}");
+    assert!(api.app_writes.lock().is_empty());
+
+    api.stage(
+        under,
+        json!([{"number": 1, "state": "closed", "merged_at": "2026-12-01T00:00:00Z", "base": {"ref": "main"}}]),
+    );
+    let results = press(&client, &[(2, "b1")], false).await;
+    assert_eq!(results[0]["code"], "retargeted", "{results:?}");
+    assert_eq!(
+        api.app_writes.lock().clone(),
+        vec![(
+            "PATCH".to_string(),
+            "repos/o/r/pulls/2".to_string(),
+            json!({"base": "main"})
+        )]
+    );
 }

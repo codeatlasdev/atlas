@@ -72,7 +72,10 @@ impl Sandbox {
 
     fn worktree(&self, repo: &Path, name: &str) -> PathBuf {
         let wt = self.dir.join("trees").join(name);
-        git(repo, &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()]);
+        git(
+            repo,
+            &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()],
+        );
         wt
     }
 
@@ -178,7 +181,10 @@ fn the_incident_registry_reconciles_to_its_live_entries() {
         assert_eq!(e.parent.as_deref(), Some(root.id.as_str()));
     }
     // The 3 gone projects stay: nothing proves they will not come back, the user removes them.
-    assert_eq!(after.iter().filter(|e| e.id.starts_with("deleted")).count(), 3);
+    assert_eq!(
+        after.iter().filter(|e| e.id.starts_with("deleted")).count(),
+        3
+    );
     // Offsets of the gone worktrees are free again.
     assert_eq!(super::super::naming::free_offset(&after, &root.id), 300);
 }
@@ -230,7 +236,10 @@ fn an_unmounted_volume_keeps_its_worktrees_even_when_git_calls_them_prunable() {
     let repo = b.repo("r");
     let volumes = b.dir.join("Volumes");
     let wt = volumes.join("disk/wt");
-    git(&repo, &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()]);
+    git(
+        &repo,
+        &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()],
+    );
     b.save(&[
         entry("r", &repo, None, 0),
         entry("wt", &wt, Some("r"), 100),

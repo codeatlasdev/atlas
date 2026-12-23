@@ -15,8 +15,8 @@ use super::discover::{self, Event, Found, ScanOpts};
 use super::{notify_changed, root_of, update_entry};
 use crate::host::HostHub;
 use crate::live::LiveHub;
-use crate::worktree::exec_on;
 use crate::registry::{self, Entry};
+use crate::worktree::exec_on;
 
 #[derive(Serialize)]
 pub struct ProjectView {
@@ -762,7 +762,10 @@ pub async fn projects_tidy(
 
 /// Take back what [`projects_tidy`] did (`batch`, else the latest run).
 #[tauri::command]
-pub async fn projects_tidy_undo(app: AppHandle, batch: Option<u64>) -> Result<tidy::Report, String> {
+pub async fn projects_tidy_undo(
+    app: AppHandle,
+    batch: Option<u64>,
+) -> Result<tidy::Report, String> {
     let report = off_main(move || tidy::undo(&registry::path()?, batch)).await??;
     if report.changed() {
         applied(&app, &report.added);

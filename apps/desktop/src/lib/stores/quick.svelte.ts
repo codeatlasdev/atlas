@@ -37,7 +37,7 @@ class Quick {
 			await ws.newTerminal(worktreeId, { argv: ["sh", "-lc", q.command], label: q.label, groupId });
 			return;
 		}
-		const focused = ws.tab(ws.focusedGroup(worktreeId).activeTab);
+		const focused = ws.focusedTab(worktreeId);
 		const target = focused?.agent ? focused : agents.tabsIn(worktreeId)[0];
 		if (target) await agents.send(target.id, q.command);
 		else await agents.launch(worktreeId, agents.defaultAgent, { prompt: q.command, groupId });

@@ -36,6 +36,7 @@
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { historySwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
+	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { cancelSwitcher } from "#lib/shell/switcher.svelte.ts";
 	import { onKeydown, onKeydownCapture, onKeyup } from "#lib/shell/windowKeys.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -54,6 +55,11 @@
 	// A crew server's settings page is part of the Crew workspace: a deep link or a search hit that names it goes there.
 	$effect(() => {
 		if (updates.crewServer) ws.appMode = "crew";
+	});
+	// Back / Forward bound the content's native swipe zone: tell the engine when the history starts or stops having one.
+	$effect(() => {
+		void [shell.canGo(-1), shell.canGo(1)];
+		pushZones();
 	});
 	// Windows and Linux: no native title bar (app.html sets the class before first paint).
 	const customChrome = document.documentElement.classList.contains("custom-chrome");

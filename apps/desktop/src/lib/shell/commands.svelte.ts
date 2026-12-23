@@ -55,7 +55,7 @@ async function toggleTerminalPanel() {
 	const w = ws.selected;
 	if (!w) return;
 	const g = ws.bottomGroup(w.id);
-	if (docks.bottom && ws.focusedGroup(w.id).id === g.id) {
+	if (docks.bottom && ws.focusedGroup(w.id)?.id === g.id) {
 		docks.bottom = false;
 		ws.focusTree(w.id);
 		return;
@@ -163,7 +163,7 @@ function paletteCommands(): Command[] {
 function tabCommands(): Command[] {
 	const split = (dir: "h" | "v") => () => {
 		const g = ws.focusedGroup(ws.selected!.id);
-		if (g.activeTab) ws.split(g.id, dir, g.activeTab);
+		if (g?.activeTab) ws.split(g.id, dir, g.activeTab);
 	};
 	return named([
 		{
@@ -196,11 +196,11 @@ function tabCommands(): Command[] {
 			label: () => m.shell_commands_open_html_preview(),
 			run: () => {
 				const w = ws.selected!;
-				void previewHtml(w.id, ws.tab(ws.focusedGroup(w.id).activeTab)!.path!);
+				void previewHtml(w.id, ws.focusedTab(w.id)!.path!);
 			},
 			when: () => {
 				const w = ws.selected;
-				const t = w && ws.tab(ws.focusedGroup(w.id).activeTab);
+				const t = w && ws.focusedTab(w.id);
 				return t?.kind === "editor" && isHtml(t.path);
 			},
 		},
@@ -208,10 +208,10 @@ function tabCommands(): Command[] {
 			id: "terminal::Reload",
 			label: () => m.shell_commands_reload_terminal(),
 			run: () => {
-				const tab = ws.focusedGroup(ws.selected!.id).activeTab;
+				const tab = ws.focusedTab(ws.selected!.id)!.id;
 				void reloadTermView(tab).catch((e) => toast.error(errText(e)));
 			},
-			when: () => !!ws.selected && hasTermView(ws.focusedGroup(ws.selected.id).activeTab),
+			when: () => !!ws.selected && hasTermView(ws.focusedTab(ws.selected.id)?.id),
 		},
 		{
 			id: "pane::CloseActiveItem",
@@ -224,14 +224,14 @@ function tabCommands(): Command[] {
 			label: () => m.shell_commands_close_other_tabs(),
 			run: () => {
 				const g = ws.focusedGroup(ws.selected!.id);
-				ws.closeMany(g.id, g.activeTab ?? undefined);
+				if (g) ws.closeMany(g.id, g.activeTab ?? undefined);
 			},
 			when: hasWt,
 		},
 		{
 			id: "pane::CloseAllItems",
 			label: () => m.shell_commands_close_all_tabs(),
-			run: () => ws.closeMany(ws.focusedGroup(ws.selected!.id).id),
+			run: () => ws.closeMany(ws.openGroup(ws.selected!.id).id),
 			when: hasWt,
 		},
 		{

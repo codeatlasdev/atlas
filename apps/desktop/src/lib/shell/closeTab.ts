@@ -10,8 +10,8 @@ export async function closeActive() {
 	const w = ws.selected;
 	if (!w) return;
 	const g = ws.focusedGroup(w.id);
-	const t = ws.tab(g.activeTab);
-	if (!t) return;
+	const t = ws.tab(g?.activeTab);
+	if (!g || !t) return;
 	if (pinned(t)) {
 		// The Panel stays open: tell the user once, and move on to a neighbour.
 		toast.info(m.shell_commands_panel_stays_open());

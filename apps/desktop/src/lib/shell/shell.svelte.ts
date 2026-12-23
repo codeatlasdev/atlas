@@ -155,7 +155,7 @@ class Shell {
 		if (!r) return;
 		// `history.at` already points at the target, so the visit the layout effect records next is a no-op.
 		this.history = r.history;
-		const tabNow = ws.selected ? ws.focusedGroup(ws.selected.id).activeTab : null;
+		const tabNow = ws.selected ? (ws.focusedGroup(ws.selected.id)?.activeTab ?? null) : null;
 		const unchanged = ws.selected?.id === r.to.worktreeId && (!r.to.tabId || r.to.tabId === tabNow);
 		this.#arriving = unchanged ? null : r.to;
 		const fromSpace = this.activeId;

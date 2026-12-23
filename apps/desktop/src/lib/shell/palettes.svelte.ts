@@ -155,7 +155,7 @@ export function fileItems(q: string): PaletteItem[] {
 			description: i > 0 ? f.slice(0, i) : undefined,
 			run: (split: boolean) => {
 				if (split) {
-					const g = ws.split(ws.focusedGroup(w.id).id, "h");
+					const g = ws.split(ws.openGroup(w.id).id, "h");
 					if (g) ws.focusGroup(g.id);
 				}
 				openFile(w.id, f);

@@ -72,7 +72,7 @@
 					{#if empty}
 						<Welcome worktreeId={wt.id} />
 					{:else if docks.zoomed}
-						<TabGroupView groupId={ws.focusedGroup(wt.id).id} />
+						<TabGroupView groupId={ws.focusedGroup(wt.id)!.id} />
 					{:else}
 						<PaneTree {layout} worktreeId={wt.id} />
 					{/if}

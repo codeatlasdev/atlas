@@ -23,6 +23,6 @@ export function goTab(tabId: string, split: boolean) {
 	const t = ws.tab(tabId);
 	if (!t) return;
 	goWorktree(t.worktreeId);
-	if (split) ws.split(ws.focusedGroup(t.worktreeId).id, "h", t.id);
+	if (split) ws.split(ws.openGroup(t.worktreeId).id, "h", t.id);
 	else ws.activate(t.id);
 }

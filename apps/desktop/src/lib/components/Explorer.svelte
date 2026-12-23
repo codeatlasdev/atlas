@@ -341,7 +341,7 @@
 
 	function onkeydown(e: KeyboardEvent) {
 		if (primaryKey(e) && e.altKey && e.shiftKey && e.code === "KeyC") {
-			const t = ws.tab(ws.focusedGroup(worktreeId).activeTab);
+			const t = ws.focusedTab(worktreeId);
 			if (t?.path) {
 				void copy(t.path);
 				e.preventDefault();

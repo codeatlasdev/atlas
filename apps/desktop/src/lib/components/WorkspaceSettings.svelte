@@ -224,7 +224,9 @@
 		label={m.settings_general_workspace_linked_worktrees()}
 		description={m.settings_general_workspace_tick_the_ones_you_no()}
 	>
-		<Button size="sm" variant="glass" onclick={scan}>{m.settings_general_workspace_scan()}</Button>
+		<Button size="sm" variant="glass" disabled={!linked.length} onclick={scan}>
+			{m.settings_general_workspace_scan()}
+		</Button>
 		<Button
 			size="sm"
 			variant="destructive"
@@ -237,7 +239,12 @@
 	{#each linked as p (p.id)}
 		{@const s = stats[p.id]}
 		<div class="wt">
-			<Checkbox bind:checked={picked[p.id]} hideLabel label={ws.worktree(p.id)?.name ?? p.root} />
+			<!-- Not picked yet is `undefined`, which the kit's `checked` (it has a default) refuses to bind. -->
+			<Checkbox
+				bind:checked={() => picked[p.id] ?? false, (v) => (picked[p.id] = v)}
+				hideLabel
+				label={ws.worktree(p.id)?.name ?? p.root}
+			/>
 			<span class="name">{ws.worktree(p.id)?.name ?? p.root}</span>
 			<span class="mono">{p.branch ?? ""}</span>
 			{#if s === "loading"}<Spinner size={11} />{:else if s}

@@ -1,0 +1,26 @@
+{
+  "omp": {
+    "source": "omp 19.8.6: packages/coding-agent/src/tools/builtin-names.ts (the built-in names), tools/registry.ts (the factories and the always-on hidden tools) and docs/tools/*.md; ssh, browser, computer, dsm, notebook, generate_image and tts from docs/tools/ and the agent-guard audit of 2026-12-21. Regenerate by reading those files in the installed binary (strings ~/.local/bin/omp).",
+    "tools": [
+      "ask", "ast_edit", "ast_grep", "bash", "browser", "checkpoint", "computer", "context_notes", "debug", "dsm", "edit", "eval", "find",
+      "generate_image", "github", "gitlab", "glob", "goal", "grep", "learn", "lsp", "manage_skill", "memory_edit", "new_context", "notebook",
+      "read", "recall", "reflect", "retain", "rewind", "security_scan", "ssh", "task", "think", "todo", "tts", "video_read", "wait", "web_search",
+      "write", "yield"
+    ]
+  },
+  "claude": {
+    "source": "https://code.claude.com/docs/en/tools-reference (the tool table, read 2026-12-21); hook matchers: https://code.claude.com/docs/en/hooks",
+    "tools": [
+      "Agent", "Artifact", "AskUserQuestion", "Bash", "CodeHost", "CronCreate", "CronDelete", "CronList", "Edit", "EndConversation", "EnterPlanMode",
+      "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "ListPlugins", "ListSkills", "LSP",
+      "McpEvents", "Monitor", "NotebookEdit", "PowerShell", "propose_skills", "PushNotification", "Read", "ReadMcpResourceTool", "RemoteTrigger", "REPL",
+      "ReportFindings", "ScheduleWakeup", "SearchPlugins", "SearchSkills", "SendFeedback", "SendMessage", "SendUserFile", "ShareOnboardingGuide", "Skill",
+      "SubagentHandback", "SuggestPluginInstall", "SuggestSkills", "TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite",
+      "ToolSearch", "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow", "Write"
+    ]
+  },
+  "codex": {
+    "source": "https://developers.openai.com/codex/hooks (PreToolUse: tool_name is Bash, apply_patch (also matched as Edit or Write) or an MCP name mcp__server__tool)",
+    "tools": ["Bash", "apply_patch"]
+  }
+}

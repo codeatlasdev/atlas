@@ -815,13 +815,17 @@ async fn a_plan_window_past_ninety_percent_is_told_once_also_after_a_restart() {
 // the owner it failed: no Telegram message, no push, no failed task on a client (what the desktop notifies from).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upgrade_under_a_running_task_raises_no_failure_notice() {
-    let rig = Rig::new(|flag| {
-        format!(
-            "if [ -e {f} ]; then printf '{{\"type\":\"result\",\"session_id\":\"s\",\"result\":\"resumed once\",\"is_error\":false}}\\n'; exit 0; fi; touch {f}; sleep 600",
-            f = flag.display()
-        )
-    })
-    .await;
+    let rig = Rig::new(|_| "exit 0".into()).await;
+    // The engine's first turn stays running; the one after the upgrade answers.
+    let bin = fake_agent(
+        rig.dir.parent().unwrap(),
+        "claude-engine",
+        &format!(
+            "if [ -e {f} ]; then printf '{{\"type\":\"result\",\"session_id\":\"s\",\"result\":\"resumed once\",\"is_error\":false}}\\n'; exit 0; fi\ntouch {f}; exec sleep 600",
+            f = rig.flag.display()
+        ),
+    );
+    crate::crew::engine::set_test_engine_bin(Some(&bin.to_string_lossy()));
     // A headless engine: its turn is what an upgrade ends and resumes (a terminal agent moves with its pty,
     // `crew_upgrade.rs`).
     let id = rig
@@ -867,5 +871,6 @@ async fn an_upgrade_under_a_running_task_raises_no_failure_notice() {
             assert_ne!(e["task"]["state"], "failed", "{e}");
         }
     }
+    crate::crew::engine::set_test_engine_bin(None);
     new.call("shutdown", json!({})).await.ok();
 }

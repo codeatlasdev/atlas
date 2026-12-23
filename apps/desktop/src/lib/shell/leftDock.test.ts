@@ -15,6 +15,7 @@ await (await import("../../../test/uiKit.ts")).installUiKit();
 const { flushSync, mount, unmount } = await import("svelte");
 const { docks, toggleSidebar } = await import("#lib/stores/docks.svelte.ts");
 const { registeredCommands } = await import("#lib/keymap.svelte.ts");
+const { stopNativeSwipe } = await import("./nativeSwipe.ts");
 const { default: LeftDock } = await import("./LeftDock.svelte");
 
 const target = document.createElement("div");
@@ -25,6 +26,7 @@ afterAll(() => {
 	unmount(app);
 	target.remove();
 	docks.sidebar = true;
+	stopNativeSwipe(); // the sidebar's swipe asked the shell; the next file starts it with its own
 });
 
 const projectCommands = () =>

@@ -164,3 +164,29 @@ test("a root that cannot be listed says why and can be tried again", async () =>
 	await new Promise((r) => setTimeout(r, 20));
 	expect(names(target)).toEqual(["ok.ts"]);
 });
+
+// Editor audit of 2026-12-23, row 3: a rename left the tab on the old name, and closing it wrote the old file back.
+test("renaming from the tree retargets the open tabs, also those under a renamed folder", async () => {
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	const worktrees = ws.doc.worktrees;
+	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/w", name: "w", isMain: true }];
+	const renamed = [];
+	host.fsRename = async (from, to) => void renamed.push([from, to]);
+	try {
+		const t = await open({ w: [dir("src")] });
+		const tab = ws.openTab("w", { kind: "editor", label: "in.ts", path: "src/in.ts" });
+		rows(t)[0].focus();
+		press(t, "F2");
+		for (let i = 0; i < 4; i++) await tick();
+		const input = t.querySelector("input");
+		input.value = "lib";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		for (let i = 0; i < 8; i++) await tick();
+		expect(renamed).toEqual([["/w/src", "/w/lib"]]);
+		expect(ws.tab(tab.id).path).toBe("lib/in.ts");
+	} finally {
+		delete host.fsRename;
+		ws.doc.worktrees = worktrees;
+	}
+});

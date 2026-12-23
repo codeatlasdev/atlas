@@ -10,7 +10,7 @@ import { IS_MAC } from "#lib/keys.ts";
 import { named, setSurfaceKeys, type Command } from "#lib/keymap.svelte.ts";
 import { browserKey } from "#lib/stores/browser.svelte.ts";
 import { focusSearch } from "#lib/search/search.svelte.ts";
-import { closeActive } from "#lib/shell/closeTab.ts";
+import { closeActive, closeAll, closeEditors, closeOthers } from "#lib/shell/closeTab.ts";
 import { activeEditor, saveActive } from "#lib/shell/editors.ts";
 import { goWorktree, recentWorktrees } from "#lib/shell/navigate.ts";
 import { openQuick, palettes } from "#lib/shell/palettes.svelte.ts";
@@ -220,22 +220,19 @@ function tabCommands(): Command[] {
 			id: "pane::CloseActiveItem",
 			label: () => m.shell_commands_close_tab(),
 			run: () => void closeActive(),
-			when: hasWt,
+			when: () => ws.view === "file" || hasWt(),
 		},
 		{
 			id: "pane::CloseOtherItems",
 			label: () => m.shell_commands_close_other_tabs(),
-			run: () => {
-				const g = ws.focusedGroup(ws.selected!.id);
-				if (g) ws.closeMany(g.id, g.activeTab ?? undefined);
-			},
-			when: hasWt,
+			run: () => void closeOthers(),
+			when: () => ws.view === "file" || hasWt(),
 		},
 		{
 			id: "pane::CloseAllItems",
 			label: () => m.shell_commands_close_all_tabs(),
-			run: () => ws.closeMany(ws.openGroup(ws.selected!.id).id),
-			when: hasWt,
+			run: () => void closeAll(),
+			when: () => ws.view === "file" || hasWt(),
 		},
 		{
 			id: "pane::ReopenClosedItem",
@@ -265,11 +262,7 @@ function tabCommands(): Command[] {
 		{
 			id: "atlas::CloseEditors",
 			label: () => m.shell_commands_close_all_editors(),
-			run: () =>
-				ws
-					.tabsOf(ws.selected!.id)
-					.filter((t) => t.kind === "editor")
-					.forEach((t) => ws.closeTab(t.id)),
+			run: () => void closeEditors(),
 			when: hasWt,
 		},
 		{ id: "pane::SplitRight", label: () => m.shell_commands_split_right(), run: split("h"), when: hasWt },

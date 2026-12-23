@@ -8,6 +8,7 @@ mod affected_tests;
 mod crew_dry_run;
 pub mod logs;
 pub mod prompts;
+mod replaced;
 pub mod resources;
 pub mod tools;
 
@@ -319,10 +320,31 @@ fn busy_reply(msg: &Value) -> Option<Value> {
 /// Serve MCP on stdin/stdout until stdin closes. Requests run concurrently so a
 /// long `atlas_wait_ready` never blocks `ping` or other calls.
 pub async fn serve(root: &Path) -> anyhow::Result<()> {
-    serve_io(root, tokio::io::stdin(), tokio::io::stdout()).await
+    let binary = replaced::Binary::current();
+    if serve_watching(root, tokio::io::stdin(), tokio::io::stdout(), binary).await? {
+        // Every response is written. Returning would wait on tokio's blocking stdin read, which
+        // only ends when the client closes its end.
+        std::process::exit(0);
+    }
+    Ok(())
 }
 
 pub async fn serve_io<R, W>(root: &Path, input: R, output: W) -> anyhow::Result<()>
+where
+    R: tokio::io::AsyncRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    serve_watching(root, input, output, None).await.map(drop)
+}
+
+/// [`serve_io`] that also watches its own `binary`; `true` when it stopped because that binary was
+/// replaced and the client will start the new one.
+async fn serve_watching<R, W>(
+    root: &Path,
+    input: R,
+    output: W,
+    binary: Option<replaced::Binary>,
+) -> anyhow::Result<bool>
 where
     R: tokio::io::AsyncRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -342,11 +364,38 @@ where
     let mut inflight = tokio::task::JoinSet::new();
     let mut buf = Vec::new();
     let mut result = Ok(());
+    let mut restart = false;
+    let binary = binary.map(std::sync::Arc::new);
+    let mut check = tokio::time::interval(replaced::CHECK_EVERY);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         buf.clear();
         // Byte-oriented, bounded read: invalid UTF-8 becomes a parse error, not a
         // dead server; a line past the limit ends the session instead of eating RAM.
-        match crate::control::read_bounded_line(&mut input, &mut buf).await {
+        // The read stays pinned across checks, so a half-read line is never dropped.
+        let line = {
+            let read = crate::control::read_bounded_line(&mut input, &mut buf);
+            tokio::pin!(read);
+            loop {
+                tokio::select! {
+                    line = &mut read => break Some(line),
+                    _ = check.tick(), if binary.is_some() => {
+                        while inflight.try_join_next().is_some() {}
+                        if inflight.is_empty()
+                            && replaced::respawns(server.caller().client_label().as_deref())
+                            && binary.as_ref().is_some_and(|b| b.replaced())
+                        {
+                            break None;
+                        }
+                    }
+                }
+            }
+        };
+        let Some(line) = line else {
+            restart = true;
+            break;
+        };
+        match line {
             Ok(Some(())) => {}
             Ok(None) => break,
             Err(e) => {
@@ -388,8 +437,16 @@ where
         }
         let server = server.clone();
         let tx = tx.clone();
+        let binary = binary.clone();
         inflight.spawn(async move {
-            if let Some(resp) = server.handle_message(msg).await {
+            let tool_call = msg.get("method").and_then(Value::as_str) == Some("tools/call");
+            if let Some(mut resp) = server.handle_message(msg).await {
+                if tool_call
+                    && !replaced::respawns(server.caller().client_label().as_deref())
+                    && binary.is_some_and(|b| b.replaced())
+                {
+                    replaced::add_notice(&mut resp);
+                }
                 let _ = tx.send(resp).await;
             }
         });
@@ -398,7 +455,7 @@ where
     while inflight.join_next().await.is_some() {}
     drop(tx);
     let _ = writer.await;
-    result
+    result.map(|()| restart)
 }
 
 #[cfg(test)]

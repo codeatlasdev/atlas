@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "0bc30658ca421e24da586345fc4281477a606c45"
+source_sha: "837ac69f09e0f0a8be5932b6573ace8b137178ee"
 translation: machine
 ---
 
@@ -386,7 +386,7 @@ atlas update channel [<stable|beta|alpha>] [--json]
 # alias: atlas up; também alias oculto: atlas self-update
 ```
 
-Procura a versão mais nova do seu [canal de versões](versioning.md#canais) (com `curl`, sem login e sem chamadas à API do GitHub: o feed público `releases.atom` para todo canal: Stable é a tag mais nova sem rótulo de pré-lançamento, nunca só o redirecionamento `releases/latest`, que é o alpha mais novo enquanto o Alpha é o padrão) e, se ela é mais nova que a versão em execução, baixa o `atlas-<version>-<platform>.tar.gz` e o `.sha256` dele da versão, verifica o checksum, substitui o binário em execução no lugar (mantendo um backup que é restaurado se o app não puder acompanhar) e depois atualiza as skills e qualquer configuração de OMP, Claude Code ou Codex que encontrar, usando o novo binário (falhas não são fatais). Um [Atlas Desktop](desktop.md) instalado é levado para a mesma versão (`atlas desktop --sync`) e o terminal host é reconciliado. `--check` só reporta. Instalações pelo Homebrew são orientadas a rodar `brew upgrade atlas`. Recusa enquanto o `atlas link` está ativo (ele sobrescreveria o build de desenvolvimento); rode `atlas unlink` primeiro.
+Procura a versão mais nova do seu [canal de versões](versioning.md#canais) (com `curl`, sem login e sem chamadas à API do GitHub: o feed público `releases.atom` para todo canal: Stable é a tag mais nova sem rótulo de pré-lançamento, nunca só o redirecionamento `releases/latest`, que é o alpha mais novo enquanto o Alpha é o padrão) e, se ela é mais nova que a versão em execução, baixa o `atlas-<version>-<platform>.tar.gz` e o `.sha256` dele da versão, verifica o checksum, substitui o binário em execução no lugar (mantendo um backup que é restaurado se o app não puder acompanhar) e depois atualiza as skills e qualquer configuração de OMP, Claude Code, Codex ou OpenCode que encontrar, usando o novo binário (falhas não são fatais). Um [Atlas Desktop](desktop.md) instalado é levado para a mesma versão (`atlas desktop --sync`) e o terminal host é reconciliado. `--check` só reporta. Instalações pelo Homebrew são orientadas a rodar `brew upgrade atlas`. Recusa enquanto o `atlas link` está ativo (ele sobrescreveria o build de desenvolvimento); rode `atlas unlink` primeiro.
 
 **Falhas de rede.** Toda requisição tem um timeout de conexão de 10 s e repete erros transitórios até 3 vezes; um download não tem limite total de tempo (o bundle do desktop é grande), mas é abortado quando fica abaixo de 1 KB/s por 30 s, e o curl o retoma na nova tentativa. Uma consulta que falha é um erro, nunca uma resposta diferente: se o feed de versões não pode ser lido, ou se o build beta/alpha mais novo não pode ser confirmado como publicado (só um 404 explícito significa "ainda não publicado"), o `atlas update` reporta a falha em vez de oferecer o Stable ou um build mais antigo, e o resultado em cache da verificação é mantido.
 
@@ -511,7 +511,7 @@ Copia o binário em execução para `<dir>/atlas`, configura o `PATH` para fish,
 
 ```text
 atlas setup                                   # detecta agentes no PATH, imprime o status + os próximos comandos
-atlas setup omp|claude-code|codex [--scope user|project] [--apply] [--force] [--uninstall]
+atlas setup omp|claude-code|codex|opencode [--scope user|project] [--apply] [--force] [--uninstall] [--dry-run] [--json]
 ```
 
 Integração de agente em um comando para [OMP, Claude Code e Codex](agents.md). Cada variante instala a entrada do servidor MCP `atlas`, disponibiliza as skills incluídas para aquele agente (o Codex compartilha o `~/.agents/skills` do OMP; o Claude Code recebe `~/.claude/skills`) e registra hooks que injetam o `atlas dev --status` no início da sessão e se recusam a iniciar a TUI interativa. É uma **simulação** a menos que `--apply` seja dado; ele mescla na configuração existente sem tocar nas outras entradas (comentários e ordem das chaves preservados), é idempotente e só substitui ou remove artefatos de que o Atlas é dono (`--force` sobrescreve uma entrada `atlas` de terceiros). `--scope project` grava no projeto (o ancestral mais próximo com `atlas.yaml`): `.omp/`, `.mcp.json` + `.claude/`, ou `.codex/`. Sobrescritas: `PI_CODING_AGENT_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` e `HOME`. Detalhes completos: [Configuração de agentes](agents.md).
@@ -530,10 +530,10 @@ O comando que o Claude Code e o Codex rodam para os hooks que o `atlas setup` re
 atlas skills list
 atlas skills install [NAMES...] [--local]
 atlas skills update [--local]
-atlas skills status [--local]
+atlas skills status [--local] [--json]
 ```
 
-Skills são instruções para agentes compiladas dentro do binário `atlas`, então sempre correspondem à versão dele (sem rede). O `install` sem nomes instala todas (`atlas`, `atlas-desktop`, `atlas-install`); o `update` reescreve as skills instaladas cujo conteúdo difere da cópia incluída. Por padrão elas vão para `~/.agents/skills/` (registradas em `~/.atlas/.atlas-skills.json`), que o OMP e o Codex leem (o Claude Code lê `~/.claude/skills`; `atlas setup claude-code --apply` as instala lá); `--local` usa o `.agents/` do diretório atual. `atlas setup omp|codex --apply` também as instala.
+Skills são instruções para agentes compiladas dentro do binário `atlas`, então sempre correspondem à versão dele (sem rede). O `install` sem nomes instala todas (`atlas`, `atlas-desktop`, `atlas-install`); o `update` reescreve as skills instaladas cujo conteúdo difere da cópia incluída. Por padrão elas vão para `~/.agents/skills/` (registradas em `~/.atlas/.atlas-skills.json`), que o OMP e o Codex leem (o Claude Code lê `~/.claude/skills`; `atlas setup claude-code --apply` as instala lá); `--local` usa o `.agents/` do diretório atual. `atlas setup omp|codex --apply` também as instala. O `install` também atualiza as cópias do Claude Code e do plugin do omp que existirem e remove dos três lugares as skills que o Atlas não distribui mais (uma editada fica e é reportada). O `status` mostra cada cópia com a versão e lista as sobras; `--json` imprime o mesmo.
 
 ## `atlas version`
 

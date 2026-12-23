@@ -39,13 +39,16 @@ pub enum Scope {
 
 #[derive(Debug, Args)]
 pub struct SetupArgs {
+    /// Print what is installed and what a setup would change, as JSON
+    #[arg(long)]
+    pub json: bool,
     #[command(subcommand)]
     pub harness: Option<Harness>,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Harness {
-    /// Set up OMP (oh-my-pi): one plugin with the MCP server, hook, rules, subagent and skills
+    /// Set up OMP (oh-my-pi): one plugin with the MCP server, hook, subagent and skills
     Omp(HarnessArgs),
     /// Set up Claude Code: MCP server entry, skills, and hooks
     #[command(name = "claude-code")]
@@ -79,6 +82,12 @@ pub struct HarnessArgs {
     /// Used by `atlas update`: re-apply quietly, only if atlas was already set up
     #[arg(long, hide = true, conflicts_with_all = ["uninstall", "apply"])]
     pub refresh: bool,
+    /// Only print the plan, the default
+    #[arg(long, conflicts_with_all = ["apply", "refresh", "check"])]
+    pub dry_run: bool,
+    /// Print the plan as JSON; writes nothing
+    #[arg(long, conflicts_with_all = ["apply", "refresh", "check"])]
+    pub json: bool,
 }
 
 /// The agents `atlas setup` knows, in detection order.
@@ -346,48 +355,140 @@ pub use atlas_core::paths::which;
 
 impl AtlasCommand for SetupArgs {
     async fn run(self) -> Result<()> {
-        match self.harness {
-            None => detect(),
-            Some(Harness::Omp(args)) => run_agent(Agent::Omp, args),
-            Some(Harness::ClaudeCode(args)) => run_agent(Agent::ClaudeCode, args),
-            Some(Harness::Codex(args)) => run_agent(Agent::Codex, args),
-            Some(Harness::OpenCode(args)) => run_agent(Agent::OpenCode, args),
-        }
+        let json = self.json;
+        let (agent, mut args) = match self.harness {
+            None => return detect(json),
+            Some(Harness::Omp(args)) => (Agent::Omp, args),
+            Some(Harness::ClaudeCode(args)) => (Agent::ClaudeCode, args),
+            Some(Harness::Codex(args)) => (Agent::Codex, args),
+            Some(Harness::OpenCode(args)) => (Agent::OpenCode, args),
+        };
+        args.json |= json;
+        run_agent(agent, args)
     }
 }
 
+/// A skills directory an agent reads, and the manifest recording what Atlas installed there.
+pub struct SkillsDir {
+    /// Stable id in `--json` output.
+    pub id: &'static str,
+    pub dir: PathBuf,
+    pub manifest: PathBuf,
+}
+
+/// Every user-wide place Atlas installs skills.
+pub fn skills_dirs(env: &Env) -> [SkillsDir; 3] {
+    let dir = |id, t: SkillsTarget| SkillsDir {
+        id,
+        dir: t.dir,
+        manifest: t.manifest,
+    };
+    [
+        dir("shared", shared::shared_skills_target(env)),
+        dir("claude-code", shared::claude_skills_target(env)),
+        dir("omp-plugin", shared::plugin_skills_target(env)),
+    ]
+}
+
 /// `atlas setup` with no harness: report what is installed and what to run.
-fn detect() -> Result<()> {
+fn detect(json: bool) -> Result<()> {
     let env = Env::from_process()?;
+    let mut leftovers = Vec::new();
+    for target in skills_dirs(&env) {
+        for l in atlas_skills::retired::leftovers(&target.dir, &target.manifest)? {
+            leftovers.push((target.id, l));
+        }
+    }
+    let plans: Vec<_> = Agent::ALL
+        .into_iter()
+        .map(|agent| {
+            let found = which(agent.binary());
+            let plan = found.as_ref().map(|_| {
+                agent
+                    .resolve(&env, Scope::User, None)
+                    .and_then(|paths| paths.plan_install(Scope::User, false, "atlas"))
+            });
+            (agent, found, plan)
+        })
+        .collect();
+    let state = |plan: &Result<Plan>| match plan {
+        Ok(p) if p.has_conflict() || (p.has_kept() && !p.has_changes()) => "attention",
+        Ok(p) if p.has_changes() => "outdated",
+        Ok(_) => "up_to_date",
+        Err(_) => "error",
+    };
+
+    if json {
+        let agents: Vec<_> = plans
+            .iter()
+            .map(|(agent, _, plan)| {
+                let mut v = match plan {
+                    Some(Ok(p)) => p.to_json(),
+                    Some(Err(e)) => serde_json::json!({ "error": format!("{e:#}") }),
+                    None => serde_json::json!({}),
+                };
+                v["agent"] = agent.name().into();
+                v["found"] = plan.is_some().into();
+                v["state"] = plan.as_ref().map_or("not_found", state).into();
+                v
+            })
+            .collect();
+        let leftovers: Vec<_> = leftovers
+            .iter()
+            .map(|(target, l)| {
+                serde_json::json!({
+                    "target": target, "name": l.name, "path": l.path, "removable": l.removable,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({ "agents": agents, "leftovers": leftovers })
+        );
+        return Ok(());
+    }
+
     println!("\x1b[1;34m◆\x1b[0m {}", t!("cmd_setup_detect_title"));
     println!();
     let mut found = Vec::new();
-    for agent in Agent::ALL {
+    for (agent, binary, plan) in &plans {
         let pad = " ".repeat(12 - agent.name().len());
-        match which(agent.binary()) {
-            Some(p) => {
+        match (binary, plan) {
+            (Some(p), Some(plan)) => {
                 println!(
                     "  \x1b[32m✓\x1b[0m {}{pad}{}",
                     agent.name(),
                     t!("cmd_setup_detect_found", path = p.display().to_string())
                 );
-                let state = match agent
-                    .resolve(&env, Scope::User, None)
-                    .and_then(|paths| paths.plan_install(Scope::User, false, "atlas"))
-                {
-                    Ok(plan) if plan.has_conflict() => t!("cmd_setup_state_attention"),
-                    Ok(plan) if plan.has_changes() => t!("cmd_setup_state_outdated"),
-                    Ok(_) => t!("cmd_setup_state_ok"),
-                    Err(e) => t!("cmd_setup_state_error", error = format!("{e:#}")),
+                let words = match (state(plan), plan) {
+                    ("attention", _) => t!("cmd_setup_state_attention"),
+                    ("outdated", _) => t!("cmd_setup_state_outdated"),
+                    (_, Err(e)) => t!("cmd_setup_state_error", error = format!("{e:#}")),
+                    _ => t!("cmd_setup_state_ok"),
                 };
-                println!("        {}", t!("cmd_setup_detect_status", state = state));
-                found.push(agent);
+                println!("        {}", t!("cmd_setup_detect_status", state = words));
+                found.push(*agent);
             }
-            None => println!(
+            _ => println!(
                 "  \x1b[2m·\x1b[0m {}{pad}{}",
                 agent.name(),
                 t!("cmd_setup_detect_not_found")
             ),
+        }
+    }
+    if !leftovers.is_empty() {
+        println!();
+        println!("  {}", t!("cmd_setup_leftovers_title"));
+        for (_, l) in &leftovers {
+            let note = if l.removable {
+                t!(
+                    "cmd_setup_leftovers_removable",
+                    command = bold("atlas skills install")
+                )
+            } else {
+                t!("cmd_setup_leftover_kept")
+            };
+            println!("    {}  {note}", l.path.display());
         }
     }
     println!();
@@ -468,6 +569,18 @@ fn run_agent(agent: Agent, args: HarnessArgs) -> Result<()> {
         ));
     }
 
+    if args.json {
+        let mut v = plan.to_json();
+        v["agent"] = agent.name().into();
+        v["scope"] = match args.scope {
+            Scope::User => "user",
+            Scope::Project => "project",
+        }
+        .into();
+        println!("{v}");
+        return Ok(());
+    }
+
     let scope_label = match args.scope {
         Scope::User => t!(
             "cmd_setup_scope_user",
@@ -506,7 +619,9 @@ fn run_agent(agent: Agent, args: HarnessArgs) -> Result<()> {
         println!();
         println!(
             "  \x1b[32m✓\x1b[0m {}",
-            if args.uninstall {
+            if plan.has_kept() {
+                t!("cmd_setup_kept_note")
+            } else if args.uninstall {
                 t!("cmd_setup_applied_nothing_to_remove")
             } else {
                 t!("cmd_setup_action_up_to_date")
@@ -544,6 +659,8 @@ fn finish_dry_run(agent: Agent, plan: &Plan, uninstall: bool) {
                 command = bold(&format!("atlas setup {} {flag}", agent.name()))
             )
         );
+    } else if plan.has_kept() {
+        println!("  \x1b[33m!\x1b[0m {}", t!("cmd_setup_kept_note"));
     } else if uninstall {
         println!("  {}", t!("cmd_setup_dry_nothing_to_remove"));
     } else {
@@ -556,7 +673,8 @@ fn finish_dry_run(agent: Agent, plan: &Plan, uninstall: bool) {
 /// set up; never touches foreign entries.
 fn refresh_agent(agent: Agent, env: &Env, project_root: Option<&Path>) -> Result<()> {
     let mut scopes = vec![(Scope::User, None)];
-    if let Some(root) = project_root {
+    // OpenCode plugins are global: it has no project scope.
+    if let Some(root) = project_root.filter(|_| agent != Agent::OpenCode) {
         scopes.push((Scope::Project, Some(root)));
     }
     for (scope, root) in scopes {

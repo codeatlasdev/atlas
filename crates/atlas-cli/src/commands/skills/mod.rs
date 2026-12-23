@@ -2,6 +2,8 @@ use anyhow::Result;
 use clap::Subcommand;
 use std::path::PathBuf;
 
+use super::setup::{Env, SkillsDir, skills_dirs};
+
 pub mod install;
 mod list;
 mod status;
@@ -32,6 +34,9 @@ pub enum SkillsCommands {
         /// Show local .agents/ skills instead of ~/.agents/skills
         #[arg(long)]
         local: bool,
+        /// Print every copy and leftover as JSON
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -41,8 +46,36 @@ pub fn handle(cmd: SkillsCommands) -> Result<()> {
         SkillsCommands::Install { names, local } => install::handle(names, !local),
         // Skills are embedded in the binary, so update == install (rewrites only on diff).
         SkillsCommands::Update { local } => install::handle(Vec::new(), !local),
-        SkillsCommands::Status { local } => status::handle(!local),
+        SkillsCommands::Status { local, json } => status::handle(!local, json),
     }
+}
+
+/// The places skills live: every user-wide one, or the project's `.agents` with `--local`.
+pub fn targets(global: bool) -> Result<Vec<SkillsDir>> {
+    Ok(if global {
+        skills_dirs(&Env::from_process()?).into()
+    } else {
+        vec![SkillsDir {
+            id: "local",
+            dir: skills_dir(false),
+            manifest: manifest_path(false),
+        }]
+    })
+}
+
+/// Every user-wide copy that is not what this binary ships: a skill that differs, or a leftover.
+pub fn stale() -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for target in targets(true)? {
+        for skill in atlas_skills::embedded::all() {
+            if skill.state_in(&target.dir) == atlas_skills::SkillState::Outdated {
+                out.push(target.dir.join(&skill.name));
+            }
+        }
+        let leftovers = atlas_skills::retired::leftovers(&target.dir, &target.manifest)?;
+        out.extend(leftovers.into_iter().map(|l| l.path));
+    }
+    Ok(out)
 }
 
 /// Resolve the skills install directory.

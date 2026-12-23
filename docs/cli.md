@@ -384,7 +384,7 @@ atlas update channel [<stable|beta|alpha>] [--json]
 # alias: atlas up; also hidden alias: atlas self-update
 ```
 
-Looks up the newest release of your [release channel](versioning.md#channels) (with `curl`, no login and no GitHub API calls: the public `releases.atom` feed for every channel: Stable is the newest tag without a prerelease label, never the `releases/latest` redirect alone, which is the newest alpha while Alpha is the default) and, if it is newer than the running version, downloads `atlas-<version>-<platform>.tar.gz` and its `.sha256` from the release, verifies the checksum, replaces the running binary in place (keeping a backup that is restored if the app cannot follow), and then refreshes skills and any OMP, Claude Code or Codex setup it finds, using the new binary (failures are non-fatal). An installed [Atlas Desktop](desktop.md) is brought to the same version (`atlas desktop --sync`) and the terminal host is reconciled. `--check` only reports. Homebrew installs are told to run `brew upgrade atlas`. Refuses while `atlas link` is active (it would overwrite the dev build); run `atlas unlink` first.
+Looks up the newest release of your [release channel](versioning.md#channels) (with `curl`, no login and no GitHub API calls: the public `releases.atom` feed for every channel: Stable is the newest tag without a prerelease label, never the `releases/latest` redirect alone, which is the newest alpha while Alpha is the default) and, if it is newer than the running version, downloads `atlas-<version>-<platform>.tar.gz` and its `.sha256` from the release, verifies the checksum, replaces the running binary in place (keeping a backup that is restored if the app cannot follow), and then refreshes skills and every agent setup it finds (OMP, Claude Code, Codex, OpenCode), using the new binary (failures are non-fatal). An installed [Atlas Desktop](desktop.md) is brought to the same version (`atlas desktop --sync`) and the terminal host is reconciled. `--check` only reports. Homebrew installs are told to run `brew upgrade atlas`. Refuses while `atlas link` is active (it would overwrite the dev build); run `atlas unlink` first.
 
 **Network failures.** Every request has a 10 s connect timeout and retries transient errors up to 3 times; a download has no total time limit (the desktop bundle is large) but is aborted when it stays under 1 KB/s for 30 s, and curl resumes it on retry. A failed lookup is an error, never a different answer: if the release feed cannot be read, or the newest beta/alpha build cannot be confirmed as published (only an explicit 404 means "not published yet"), `atlas update` reports the failure instead of offering Stable or an older build, and the cached check result is kept.
 
@@ -509,7 +509,7 @@ Copies the running binary to `<dir>/atlas`, configures `PATH` for fish, zsh and 
 
 ```text
 atlas setup                                   # detect agents on PATH, print status + next commands
-atlas setup omp|claude-code|codex [--scope user|project] [--apply] [--force] [--uninstall]
+atlas setup omp|claude-code|codex|opencode [--scope user|project] [--apply] [--force] [--uninstall] [--dry-run] [--json]
 ```
 
 One-command agent integration for [OMP, Claude Code and Codex](agents.md). Each variant installs the `atlas` MCP server entry, makes the bundled skills available to that agent (Codex shares OMP's `~/.agents/skills`; Claude Code gets `~/.claude/skills`) and registers hooks that inject `atlas dev --status` at session start and refuse to start the interactive TUI. It is a **dry run** unless `--apply` is given; it merges into existing config without touching other entries (comments and key order kept), is idempotent, and only replaces or removes artifacts Atlas owns (`--force` overrides a foreign `atlas` entry). `--scope project` writes into the project (nearest `atlas.yaml` ancestor): `.omp/`, `.mcp.json` + `.claude/`, or `.codex/`. Overrides: `PI_CODING_AGENT_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `HOME`. Full details: [Agent setup](agents.md).
@@ -528,10 +528,10 @@ The command Claude Code and Codex run for the hooks that `atlas setup` registers
 atlas skills list
 atlas skills install [NAMES...] [--local]
 atlas skills update [--local]
-atlas skills status [--local]
+atlas skills status [--local] [--json]
 ```
 
-Skills are agent instructions compiled into the `atlas` binary, so they always match its version (no network). `install` with no names installs all (`atlas`, `atlas-desktop`, `atlas-install`); `update` rewrites installed skills whose content differs from the bundled copy. By default they go to `~/.agents/skills/` (tracked in `~/.atlas/.atlas-skills.json`), which OMP and Codex read (Claude Code reads `~/.claude/skills` instead; `atlas setup claude-code --apply` installs them there); `--local` uses `.agents/` in the current directory instead. `atlas setup omp|codex --apply` installs them too.
+Skills are agent instructions compiled into the `atlas` binary, so they always match its version (no network). `install` with no names installs all (`atlas`, `atlas-desktop`, `atlas-install`); `update` rewrites installed skills whose content differs from the bundled copy. By default they go to `~/.agents/skills/` (tracked in `~/.atlas/.atlas-skills.json`), which OMP and Codex read (Claude Code reads `~/.claude/skills` instead; `atlas setup claude-code --apply` installs them there); `--local` uses `.agents/` in the current directory instead. `atlas setup omp|codex --apply` installs them too. `install` also refreshes the Claude Code and omp plugin copies that exist and removes skills Atlas no longer ships from all three places (an edited one is kept and reported). `status` shows every copy with its version and lists leftovers; `--json` prints the same.
 
 ## `atlas version`
 

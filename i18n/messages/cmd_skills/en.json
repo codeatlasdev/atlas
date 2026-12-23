@@ -1,10 +1,12 @@
 {
+	"cmd_skills_attention_count": "{outdated} outdated, {leftovers} left over",
 	"cmd_skills_col_bundled": "BUNDLED",
 	"cmd_skills_col_description": "DESCRIPTION",
 	"cmd_skills_col_installed": "INSTALLED",
 	"cmd_skills_col_name": "NAME",
 	"cmd_skills_col_skill": "SKILL",
 	"cmd_skills_col_version": "VERSION",
+	"cmd_skills_copy_updated": "updated {path}",
 	"cmd_skills_install_hint": "Run {command} to install all",
 	"cmd_skills_installed": "installed v{version}",
 	"cmd_skills_installed_total": [
@@ -22,6 +24,8 @@
 			}
 		}
 	],
+	"cmd_skills_kept": "kept {path}: no longer part of Atlas, but edited or yours",
+	"cmd_skills_leftover": "no longer part of Atlas",
 	"cmd_skills_list_total": [
 		{
 			"declarations": [
@@ -38,21 +42,7 @@
 		}
 	],
 	"cmd_skills_nothing_changed": "Nothing changed ({dir}).",
-	"cmd_skills_outdated_count": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} outdated",
-				"countPlural=*": "{count} outdated"
-			}
-		}
-	],
+	"cmd_skills_removed": "removed {path}: no longer part of Atlas",
 	"cmd_skills_status_total": [
 		{
 			"declarations": [

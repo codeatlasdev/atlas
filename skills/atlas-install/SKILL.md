@@ -2,7 +2,7 @@
 name: atlas-install
 description: Install, update, and wire up the atlas CLI on a developer machine, including connecting it to the OMP, Claude Code or Codex coding agents (MCP server, skills, hooks). Use when a new developer sets up atlas, when `atlas` is not found or outdated, when the atlas MCP tools or skills are missing in the agent, or when working on atlas itself and testing a local build with atlas link.
 metadata:
-  version: "4.2.0"
+  version: "4.3.0"
 ---
 
 # atlas install and agent setup
@@ -21,7 +21,7 @@ metadata:
    atlas setup claude-code --apply    # writes it
    ```
    Registers the `atlas` MCP server (`atlas mcp`), makes the skills available and adds hooks (`atlas hook <agent> …` for Claude Code and Codex). Existing MCP servers, skills, hooks and settings are preserved, and running `--apply` again reports `up to date`. If a different `atlas` MCP entry already exists it refuses; `--force` replaces it.
-   **OMP is different: it gets one plugin.** `atlas setup omp --apply` writes `~/.atlas/omp-plugin/` (`package.json`, `.mcp.json`, `hooks/pre/atlas.ts` with header `managed by atlas setup`, `rules/`, `agents/`, `skills/`) and runs `omp plugin link ~/.atlas/omp-plugin`. If `omp` is not on PATH the files are still written and the plan prints the link command. It also removes an older atlas-owned `~/.omp/agent/hooks/pre/atlas.ts` and `mcpServers.atlas` entry so nothing loads twice.
+   **OMP is different: it gets one plugin.** `atlas setup omp --apply` writes `~/.atlas/omp-plugin/` (`package.json`, `.mcp.json`, `hooks/pre/atlas.ts` with header `managed by atlas setup`, `agents/`, `skills/`) and runs `omp plugin link ~/.atlas/omp-plugin`. If `omp` is not on PATH the files are still written and the plan prints the link command. It also removes an older atlas-owned `~/.omp/agent/hooks/pre/atlas.ts` and `mcpServers.atlas` entry so nothing loads twice.
 3. Restart the agent. OMP: restart the session (the hook loads at start; `/reload-plugins` only refreshes skills and MCP), then `/mcp list` and `omp plugin list` (`atlas-omp`). Claude Code: `claude mcp get atlas` should say Connected. Codex: run `/hooks` once to trust the atlas hooks (they are skipped until reviewed), `codex mcp get atlas`.
 4. In a project: `atlas init` creates `atlas.yaml`; `atlas config check` validates it.
 
@@ -40,10 +40,10 @@ atlas setup              # per agent: "set up, up to date"
 
 ```bash
 atlas update --check     # only report
-atlas update             # new binary, then refreshes skills and the OMP / Claude Code / Codex setups it already made
+atlas update             # new binary, then refreshes skills and the agent setups it already made
 ```
 
-Skills ship inside the binary, so updating atlas updates the skills and rewrites the omp plugin files (the link stays valid). After an update, run `/mcp reconnect` in OMP so the server process restarts on the new binary. Homebrew installs: `atlas update` tells you to run `brew upgrade atlas`. Atlas also checks at most once a day and prints a notice.
+Skills ship inside the binary, so updating atlas updates the skills and rewrites the omp plugin files (the link stays valid). The update refreshes every agent that is set up and removes skills Atlas no longer ships. OMP moves to the new `atlas mcp` on its next call; in Claude Code and Codex run `/mcp reconnect atlas` (or restart) when a tool result asks for it. Homebrew installs: `atlas update` tells you to run `brew upgrade atlas`. Atlas also checks at most once a day and prints a notice.
 
 ## Skills only
 

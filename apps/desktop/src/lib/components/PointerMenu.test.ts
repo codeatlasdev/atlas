@@ -109,3 +109,25 @@ test("reopening and then closing leaves no menu mounted", async () => {
 	expect(document.querySelectorAll("[role=menu]").length, "a closed menu stayed mounted").toBe(0);
 	done();
 });
+
+// Incident (#1438, alpha.31): right-click and `…` in the file tree showed no menu. The kit anchors an `anchor={x,y}` menu on a
+// zero-size `position: fixed` marker rendered beside the menu. In the app that was inside the pager: `will-change: transform`
+// made the marker's x/y relative to the content card (the menu 260 px off), and WebKit then treats a zero-size anchor clipped
+// by `overflow: hidden` as invisible and paints nothing (`position-visibility: anchor-visible`). happy-dom does no layout, so
+// this pins the condition; scripts/desktop-menu-sweep.ts measures the pixels in the real app.
+test("the pointer anchor and the menu live outside whatever contains the list", async () => {
+	const pane = document.createElement("div");
+	pane.style.cssText = "will-change: transform; overflow: hidden";
+	document.body.append(pane);
+	const app = flushSync(() => mount(PointerMenu, { target: pane, props: { items: [{ label: "Open", run() {} }] } }));
+	await app.openAt(120, 80);
+	await tick();
+	const point = document.querySelector(".ca-dropdown__point");
+	expect(point, "no pointer anchor").not.toBeNull();
+	expect(pane.contains(point), "anchor inside the transformed pane").toBe(false);
+	expect(pane.contains(menu()), "menu inside the transformed pane").toBe(false);
+	unmount(app);
+	flushSync();
+	expect(document.querySelector(".ca-dropdown__point, [role=menu]"), "left behind after unmount").toBeNull();
+	pane.remove();
+});

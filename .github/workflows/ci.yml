@@ -20,11 +20,12 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && forma
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run. Runs on main and release branches are never
-# cancelled: they save the caches every pull request restores.
+# A new push to a pull request cancels its older run, and a new dispatch on a topic branch the older one of its kind (with
+# or without macOS: one never cancels the other). Runs on main and release branches are never cancelled: they save the
+# caches every pull request restores. scripts/checks/map.test.ts evaluates both expressions.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'no-macos' || 'full' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/')) }}
 
 env:
   CARGO_TERM_COLOR: always

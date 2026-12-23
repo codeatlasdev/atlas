@@ -18,6 +18,21 @@
 	],
 	"native_menu_app_quit": "Sair do Atlas",
 	"native_menu_app_services": "Serviços",
+	"native_menu_app_settings": [
+		{
+			"declarations": [
+				"input os"
+			],
+			"selectors": [
+				"os"
+			],
+			"match": {
+				"os=mac": "Ajustes…",
+				"os=windows": "Configurações…",
+				"os=*": "Preferências…"
+			}
+		}
+	],
 	"native_menu_capture_all_in_one": [
 		{
 			"declarations": [

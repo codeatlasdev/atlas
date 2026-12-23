@@ -4,6 +4,7 @@
 	"native_menu_app_hide_others": "App menu item that hides every other app (macOS).",
 	"native_menu_app_quit": "App menu item that quits Atlas (macOS menu bar). The tray's quit item follows each OS's own word.",
 	"native_menu_app_services": "App menu item that opens the macOS Services submenu.",
+	"native_menu_app_settings": "App menu item that opens Atlas Settings. Each OS names it its own way: Settings (macOS 13+, Windows), Preferences (Linux desktops). pt-BR on macOS is Ajustes, as in the system's own menus. i18n-allow glossary:settings",
 	"native_menu_capture_all_in_one": "Capture menu item: the overlay that takes a region, window, screen, text or recording from one place.",
 	"native_menu_capture_fullscreen": "Capture menu item: screenshot of a whole display.",
 	"native_menu_capture_gif": "Capture menu item: screen recording saved as a GIF.",

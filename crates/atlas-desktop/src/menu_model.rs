@@ -4,7 +4,8 @@
 //! debug bridge.
 //!
 //! The catalog areas are `native_menu` (menu bar, capture entries) and `native_tray` (tray, dock); an item that runs a
-//! frontend command shows that command's own name (`shell_commands`, one message with the palette). A message's `os`
+//! frontend command shows that command's own name (`shell_commands`, one message with the palette), except the
+//! system's Settings item, which keeps each OS's own word. A message's `os`
 //! select (Quit / Exit, Settings / Preferences) is added by atlas-i18n for the OS the process runs on.
 
 use atlas_i18n::t_in;
@@ -220,7 +221,8 @@ fn app(tag: &str) -> Entry {
         vec![
             Entry::predefined(Predefined::About, t_in!(tag, "native_menu_app_about")),
             Entry::Separator,
-            cmd("zed::OpenSettings", t_in!(tag, "shell_commands_settings")),
+            // The system's own item: every macOS app calls it this, with the ellipsis ("Ajustes…" in pt-BR).
+            cmd("zed::OpenSettings", t_in!(tag, "native_menu_app_settings")),
             Entry::Separator,
             Entry::predefined(Predefined::Services, t_in!(tag, "native_menu_app_services")),
             Entry::Separator,
@@ -514,6 +516,19 @@ mod tests {
             assert_eq!(on("en", os, "native_tray_quit"), en, "{os}");
             assert_eq!(on("pt-BR", os, "native_tray_quit"), pt, "{os}");
         }
+    }
+
+    // Standard system item: macOS apps all say "Settings…" ("Ajustes…"), Linux says "Preferences…".
+    #[test]
+    fn the_settings_item_keeps_the_name_of_its_system() {
+        let settings = |tag, os| lookup_on(tag, "native_menu_app_settings", None, os).unwrap();
+        assert_eq!(settings("en", "mac"), "Settings…");
+        assert_eq!(settings("pt-BR", "mac"), "Ajustes…");
+        assert_eq!(settings("en", "linux"), "Preferences…");
+        assert_eq!(settings("pt-BR", "linux"), "Preferências…");
+        // The item itself carries that message, not the in-app command's name.
+        let label = settings("pt-BR", atlas_i18n::os());
+        assert!(texts(&bar("pt-BR")).contains(&label));
     }
 
     // Native menus keep the casing of their own system, because AppKit, Windows and GTK put their own items next to

@@ -33,19 +33,23 @@
 	}
 </script>
 
-<div class="pointer-menu" use:onBody>
-	<DropdownMenu bind:open anchor={at} align="start" side="bottom" sideOffset={0}>
-		{#each items as item, i (item.label)}
-			{#if i > 0 && item.group !== items[i - 1].group}<DropdownMenuSeparator />{/if}
-			<DropdownMenuItem variant={item.destructive ? "destructive" : "default"} onclick={item.run}>
-				{item.label}
-			</DropdownMenuItem>
-		{/each}
-	</DropdownMenu>
+<!-- The outer box stays where it is written: Svelte walks a component's own nodes, so the moved one is not one of them. -->
+<div class="pointer-menu">
+	<div use:onBody>
+		<DropdownMenu bind:open anchor={at} align="start" side="bottom" sideOffset={0}>
+			{#each items as item, i (item.label)}
+				{#if i > 0 && item.group !== items[i - 1].group}<DropdownMenuSeparator />{/if}
+				<DropdownMenuItem variant={item.destructive ? "destructive" : "default"} onclick={item.run}>
+					{item.label}
+				</DropdownMenuItem>
+			{/each}
+		</DropdownMenu>
+	</div>
 </div>
 
 <style>
-	.pointer-menu {
+	.pointer-menu,
+	.pointer-menu > div {
 		display: contents;
 	}
 </style>

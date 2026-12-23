@@ -119,7 +119,9 @@ test("the pointer anchor and the menu live outside whatever contains the list", 
 	const pane = document.createElement("div");
 	pane.style.cssText = "will-change: transform; overflow: hidden";
 	document.body.append(pane);
-	const app = flushSync(() => mount(PointerMenu, { target: pane, props: { items: [{ label: "Open", run() {} }] } }));
+	const app = flushSync(() =>
+		mount(PointerMenu, { target: pane, props: { items: [{ label: "Open", run() {} }] } }),
+	);
 	await app.openAt(120, 80);
 	await tick();
 	const point = document.querySelector(".ca-dropdown__point");

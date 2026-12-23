@@ -815,9 +815,14 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         vertical: Space.sm,
                       ),
                       child: Text(
-                        context.l10n.mobile_crew_status_updating(
-                          widget.device.name,
-                        ),
+                        // A message held for the server says what it waits for.
+                        _sending
+                            ? context.l10n.mobile_crew_status_waits_update(
+                                widget.device.name,
+                              )
+                            : context.l10n.mobile_crew_status_updating(
+                                widget.device.name,
+                              ),
                         style: Theme.of(context).textTheme.bodySmall!
                             .copyWith(color: c.muted),
                       ),

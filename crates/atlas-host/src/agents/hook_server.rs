@@ -372,8 +372,22 @@ impl Guard {
         let trust = std::fs::read(&file)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
+        #[cfg(not(test))]
+        let sizes = Sizes::default();
+        // A test that holds bodies open while it works takes the clock out of them: a loaded machine must not cut them.
+        #[cfg(test)]
+        let sizes = if TEST_PATIENT.lock().contains(dir) {
+            let wait = std::time::Duration::from_secs(600);
+            Sizes {
+                wait,
+                body_grace: wait,
+                ..Sizes::default()
+            }
+        } else {
+            Sizes::default()
+        };
         Arc::new(Self {
-            sizes: Sizes::default(),
+            sizes,
             trust: parking_lot::Mutex::new(trust),
             trust_file: Some(file),
             addrs: parking_lot::Mutex::new(std::collections::HashMap::new()),
@@ -704,6 +718,12 @@ impl Drop for Slot {
         }
     }
 }
+
+/// The hostd directories whose hook server never cuts a body for being slow.
+#[cfg(test)]
+pub(crate) static TEST_PATIENT: std::sync::LazyLock<
+    parking_lot::Mutex<std::collections::HashSet<std::path::PathBuf>>,
+> = std::sync::LazyLock::new(Default::default);
 
 #[cfg(test)]
 pub(crate) static TEST_PEER_UIDS: std::sync::LazyLock<

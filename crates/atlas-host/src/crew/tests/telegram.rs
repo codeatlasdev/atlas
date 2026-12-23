@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use super::fixture::daemon;
+use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
+use super::fixture::{create_crewmate, daemon, hub_of};
 
 // Incident: the Telegram bridge worked but nothing could set it up (no client ever called
 // `crew_telegram_set`), and the docs described a settings screen that did not exist. The desktop
@@ -215,4 +216,98 @@ async fn client_with_crewmate(dir: &std::path::Path) {
     let first = daemon(dir).await;
     super::fixture::create_crewmate(&first, "Eyes").await;
     first.call("shutdown", json!({})).await.ok();
+}
+
+/// A Bot API whose first `getUpdates` waits for `release` and then hands over one message; records every path and text.
+async fn gated_telegram(
+    release: std::sync::Arc<tokio::sync::Notify>,
+) -> (String, std::sync::Arc<parking_lot::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let api = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", api.local_addr().unwrap());
+    let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+    let s = seen.clone();
+    let handed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = api.accept().await {
+            let (s, handed, release) = (s.clone(), handed.clone(), release.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                s.lock().push(req.clone());
+                let result = if req.contains("/getUpdates") {
+                    if handed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        std::future::pending::<()>().await;
+                    }
+                    release.notified().await;
+                    json!([{"update_id": 1, "message": {"message_id": 7, "chat": {"id": 42}, "text": "fix the header"}}])
+                } else {
+                    json!({})
+                };
+                let body = json!({"ok": true, "result": result}).to_string();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(format!("{head}{body}").as_bytes()).await;
+            });
+        }
+    });
+    (base, seen)
+}
+
+// #1245: a message that reaches a hostd after it handed over is neither answered nor confirmed, so the successor's
+// poll gets it. Before, the old one dropped the task, recorded the message as done and confirmed it: lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_telegram_message_during_a_handover_is_left_for_the_successor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    let (base, seen) = gated_telegram(release.clone()).await;
+    let client = daemon_with_telegram(&dir, &base).await;
+    let id = create_crewmate(&client, "Eyes").await;
+    wait_for("the long poll", || {
+        seen.lock()
+            .iter()
+            .any(|r| r.contains("/getUpdates"))
+            .then_some(())
+    })
+    .await;
+    let hub = hub_of(&dir).await;
+    crate::crew::runner::handoff::end_turns(&hub).await;
+    release.notify_one();
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let seen = seen.lock().clone();
+    assert!(
+        !seen.iter().any(|r| r.contains("offset=2")),
+        "confirmed: {seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|r| r.contains("/sendMessage")),
+        "answered: {seen:?}"
+    );
+    assert!(
+        !dir.join(format!("crew/{id}/receipts.jsonl")).exists(),
+        "the successor would take it as done"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #1245: the owner is told once, in one line, that the server is being updated.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_announced_update_sends_the_owner_one_telegram_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let (base, _, sent) = fake_telegram(json!([]), Vec::new(), 0).await;
+    let client = daemon_with_telegram(&dir, &base).await;
+    for _ in 0..2 {
+        client.call("upgrade_announce", json!({})).await.unwrap();
+    }
+    wait_for("the line", || (!sent.lock().is_empty()).then_some(())).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let sent = sent.lock().clone();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].starts_with("Updating "), "{sent:?}");
+    client.call("shutdown", json!({})).await.ok();
 }

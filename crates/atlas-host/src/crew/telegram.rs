@@ -445,6 +445,10 @@ impl TelegramBridge {
     }
 
     /// Set the Hub back-reference (called once from `CrewHub::start`).
+    fn handed_over(&self) -> bool {
+        self.hub().is_some_and(|h| h.crew.handoff.is_over())
+    }
+
     pub(crate) fn set_hub(&self, hub: Weak<Hub>) {
         let _ = self.hub_weak.set(hub);
     }
@@ -933,7 +937,15 @@ impl TelegramBridge {
                             if let Some(updates) = v["result"].as_array() {
                                 for upd in updates {
                                     let upd_id = upd["update_id"].as_i64().unwrap_or(0);
+                                    // A hostd that handed over writes nothing: what it has not handled for sure is left
+                                    // unconfirmed, and the successor's poll reads it (`runner::handoff`).
+                                    if self.handed_over() {
+                                        return;
+                                    }
                                     self.handle_update(upd).await;
+                                    if self.handed_over() {
+                                        return;
+                                    }
                                     offset = upd_id + 1;
                                 }
                             }

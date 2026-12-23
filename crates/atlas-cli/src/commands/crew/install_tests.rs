@@ -226,6 +226,27 @@ fn a_rollback_restarts_the_helpers_before_hostd() {
     );
 }
 
+// #1245: the binary about to take over announces to the running hostd before anything restarts, naming who did it.
+#[test]
+fn an_update_and_a_rollback_announce_before_the_restart() {
+    for (script, from, other) in [
+        (binary::swap_script(1), "atlas.new", "atlas.new"),
+        (binary::rollback_script(1), "atlas.prev", "atlas.prev"),
+    ] {
+        let sim = Sim::new();
+        sim.install_atlas("lib/atlas-crew/atlas", OLD, true);
+        sim.install_atlas(&format!("lib/atlas-crew/{other}"), NEW, true);
+        sim.write("var/lib/atlas-crew/.keep", b"");
+        let r = sim.run(&script, b"");
+        assert_eq!(r.code, Some(0), "{}\n{}", r.stdout, r.stderr);
+        let log = sim.read("log/systemctl");
+        let told = log
+            .find(&format!("announce {from} hostd --announce-upgrade "))
+            .unwrap_or_else(|| panic!("nothing announced: {log}"));
+        assert!(told < log.find("restart").unwrap(), "{log}");
+    }
+}
+
 #[test]
 fn a_failed_update_restarts_the_helpers_again_after_restoring_the_binary() {
     let sim = Sim::new();

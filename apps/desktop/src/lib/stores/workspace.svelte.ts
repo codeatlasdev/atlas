@@ -195,6 +195,19 @@ class Workspace {
 		return l;
 	}
 
+	/** One pane with every tab of the worktree, no splits and no bottom dock: the way out of a layout that cannot be drawn. */
+	resetLayout(worktreeId: string) {
+		const tabs = this.tabsOf(worktreeId);
+		this.doc.groups = this.doc.groups.filter((g) => g.worktreeId !== worktreeId);
+		delete this.doc.layouts[worktreeId];
+		delete this.doc.bottomGroup[worktreeId];
+		this.ensureLayout(worktreeId);
+		const g = this.focusedGroup(worktreeId)!;
+		for (const t of tabs) t.groupId = g.id;
+		g.order = tabs.map((t) => t.id);
+		g.activeTab = g.order[0] ?? null;
+	}
+
 	private newGroup(worktreeId: string): TabGroup {
 		const g: TabGroup = { id: uid(), worktreeId, activeTab: null, order: [] };
 		this.doc.groups.push(g);

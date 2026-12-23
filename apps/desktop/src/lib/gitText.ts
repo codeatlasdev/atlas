@@ -30,6 +30,10 @@ export function statusText(status: string): string {
 			return m.git_diff_view_status_renamed();
 		case "untracked":
 			return m.git_diff_view_status_untracked();
+		case "typechange":
+			return m.git_diff_view_status_typechange();
+		case "conflict":
+			return m.git_diff_view_status_conflict();
 		default:
 			return status;
 	}

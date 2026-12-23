@@ -444,3 +444,31 @@ test("asking what is focused in a worktree with no layout changes nothing", () =
 	expect([ws.doc.groups.length, Object.keys(ws.doc.layouts).length]).toEqual(before);
 	ws.doc.worktrees = ws.doc.worktrees.filter((w) => w.id !== "unopened");
 });
+
+// The Workbench card's way out for a layout that cannot be drawn: every tab in one pane, none lost.
+test("resetting a worktree's layout puts all its tabs in one pane", () => {
+	const tab = (id, groupId, worktreeId = W) => ({
+		id,
+		groupId,
+		worktreeId,
+		kind: "editor",
+		label: id,
+		createdAt: 0,
+	});
+	ws.doc.tabs = [tab("a", "g1"), tab("b", "g2"), tab("c", "g3"), tab("other", "o1", "w2")];
+	ws.doc.groups = [
+		{ id: "g1", worktreeId: W, order: ["a"], activeTab: "a" },
+		{ id: "g2", worktreeId: W, order: ["b"], activeTab: "b" },
+		{ id: "g3", worktreeId: W, order: ["c"], activeTab: "c" },
+		{ id: "o1", worktreeId: "w2", order: ["other"], activeTab: "other" },
+	];
+	ws.doc.layouts = { [W]: {}, w2: { type: "leaf", group: "o1" } };
+	ws.doc.bottomGroup = { [W]: "g3" };
+	ws.resetLayout(W);
+	const g = ws.focusedGroup(W);
+	expect([g.order, g.activeTab]).toEqual([["a", "b", "c"], "a"]);
+	expect(ws.doc.layouts[W]).toEqual({ type: "leaf", group: g.id });
+	expect(ws.tabsOf(W).every((t) => t.groupId === g.id)).toBe(true);
+	expect(ws.doc.bottomGroup[W]).toBeUndefined();
+	expect(ws.group("o1").order).toEqual(["other"]);
+});

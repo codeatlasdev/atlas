@@ -1,4 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { toast } from "@codeatlasdev/ui";
 import { api, errText, type ProjectConfig, type ProjectView } from "#lib/api.ts";
 import { announceTidy } from "#lib/stores/tidy.ts";
@@ -353,7 +354,10 @@ class Store {
 
 	async loadConfig(id: string) {
 		try {
-			this.configs[id] = await api.projectConfig(id);
+			const config = await api.projectConfig(id);
+			// `depends_on: [db, db]` is a valid atlas.yaml, and the service card keys a chip by name.
+			for (const s of config?.services ?? []) s.depends_on = dedupeBy(s.depends_on ?? []);
+			this.configs[id] = config;
 			delete this.configFailed[id];
 		} catch {
 			// Invalid config: the project's `error` field already says why. With no error and no config the panel

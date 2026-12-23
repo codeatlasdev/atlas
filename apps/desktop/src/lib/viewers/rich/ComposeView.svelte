@@ -78,7 +78,7 @@
 				</div>
 			</header>
 
-			{#each model.unknownDeps as u (u.service + u.dep)}
+			{#each model.unknownDeps as u (`${u.service}\0${u.dep}`)}
 				<div class="rv-banner warn">
 					<TriangleAlert size={14} />
 					{m.viewers_devops_compose_view_unknown_dep({ service: u.service, dep: u.dep })}

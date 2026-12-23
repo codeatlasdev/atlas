@@ -218,7 +218,7 @@ pub async fn diff(
             files.push(untracked(&root, rel));
         }
     }
-    Ok(json!({"files": files, "truncated": truncated}))
+    Ok(json!({"files": review::merge_by_path(files), "truncated": truncated}))
 }
 
 pub async fn stage(data_dir: &Path, root: &str, paths: &[String]) -> Result<Value, String> {

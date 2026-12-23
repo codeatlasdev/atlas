@@ -11,7 +11,7 @@ use crate::host::HostHub;
 use crate::worktree::git;
 
 use atlas_core::git_review::{
-    FileDiff, Hunk, Line, REVIEW_DIFF, UNTRACKED_MAX, base_for, parse, status_json,
+    FileDiff, Hunk, Line, REVIEW_DIFF, UNTRACKED_MAX, base_for, merge_by_path, parse, status_json,
 };
 
 /// Untracked files read at once. Each read is a hostd round trip (a network one for an SSH checkout), so reading
@@ -163,7 +163,7 @@ pub async fn git_diff(
         let rels: Vec<&str> = list.split('\0').filter(|s| !s.is_empty()).collect();
         files.extend(untracked_all(&hub, &dir, &rels).await);
     }
-    Ok(json!({"files": files, "base": base_used}))
+    Ok(json!({"files": merge_by_path(files), "base": base_used}))
 }
 
 type GitFuture<'a> = std::pin::Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;

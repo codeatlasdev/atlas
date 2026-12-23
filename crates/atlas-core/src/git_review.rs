@@ -3,6 +3,8 @@
 //! the commit-message half builds the prompt from the staged diff (secrets withheld, lockfiles named, long files
 //! cut) and runs the agent CLI the user picked, non-interactively. Nothing here ever commits.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -114,7 +116,7 @@ pub struct FileDiff {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub old_path: Option<String>,
-    /// `modified|added|deleted|renamed|untracked`
+    /// One of [`FILE_STATUSES`].
     pub status: &'static str,
     pub staged: bool,
     pub binary: bool,
@@ -128,16 +130,29 @@ fn range(s: &str) -> (u32, u32) {
     (start, len)
 }
 
-/// Parse `git diff --no-color -U3 -M` output.
+/// Parse `git diff --no-color -U3 -M` output, the combined form of a conflicted merge included.
 pub fn parse(diff: &str, staged: bool) -> Vec<FileDiff> {
     let mut files: Vec<FileDiff> = Vec::new();
     let (mut old_no, mut new_no) = (0u32, 0u32);
+    // Columns before a hunk line's text: one per parent, so 2 or more in the combined diff of a conflict.
+    let mut columns = 1;
     for l in diff.lines() {
-        if let Some(rest) = l.strip_prefix("diff --git ") {
+        let section = if let Some(rest) = l.strip_prefix("diff --git ") {
+            Some((diff_header(rest).1, "modified"))
+        } else {
+            // `diff --cc` / `--combined`: changed on both sides. `* Unmerged path`: a conflict with no patch (changed
+            // on one side, deleted on the other; or any conflict in the staged diff). Neither path has `a/` or `b/`.
+            l.strip_prefix("diff --cc ")
+                .or_else(|| l.strip_prefix("diff --combined "))
+                .or_else(|| l.strip_prefix("* Unmerged path "))
+                .map(|path| (unquote(path), "conflict"))
+        };
+        if let Some((path, status)) = section {
+            columns = 1;
             files.push(FileDiff {
-                path: diff_header(rest).1,
+                path,
                 old_path: None,
-                status: "modified",
+                status,
                 staged,
                 binary: false,
                 hunks: Vec::new(),
@@ -145,7 +160,7 @@ pub fn parse(diff: &str, staged: bool) -> Vec<FileDiff> {
             continue;
         }
         let Some(f) = files.last_mut() else { continue };
-        if f.hunks.is_empty() {
+        if f.hunks.is_empty() && f.status != "conflict" {
             if l.starts_with("new file mode") {
                 f.status = "added";
             } else if l.starts_with("deleted file mode") {
@@ -157,10 +172,18 @@ pub fn parse(diff: &str, staged: bool) -> Vec<FileDiff> {
                 f.binary = true;
             }
         }
-        if let Some(h) = l.strip_prefix("@@ ") {
+        if l.starts_with("@@") {
+            // `@@ -a,b +c,d @@`, or with one more `@` and `-` range per further parent. The first parent is "old".
+            let h = l.trim_start_matches('@');
+            columns = (l.len() - h.len()).saturating_sub(1).max(1);
             let mut parts = h.split_whitespace();
             let (os, ol) = range(parts.next().unwrap_or("-0").trim_start_matches('-'));
-            let (ns, nl) = range(parts.next().unwrap_or("+0").trim_start_matches('+'));
+            let (ns, nl) = range(
+                parts
+                    .find(|p| p.starts_with('+'))
+                    .unwrap_or("+0")
+                    .trim_start_matches('+'),
+            );
             (old_no, new_no) = (os, ns);
             f.hunks.push(Hunk {
                 header: l.to_string(),
@@ -175,21 +198,30 @@ pub fn parse(diff: &str, staged: bool) -> Vec<FileDiff> {
         let Some(h) = f.hunks.last_mut() else {
             continue;
         };
-        let (kind, text) = match l.as_bytes().first() {
-            Some(b'+') => ("add", &l[1..]),
-            Some(b'-') => ("del", &l[1..]),
-            Some(b' ') => ("ctx", &l[1..]),
-            Some(b'\\') => continue,
-            None => ("ctx", ""),
-            _ => continue,
+        let marks = &l.as_bytes()[..columns.min(l.len())];
+        if marks.iter().any(|b| !matches!(b, b'+' | b'-' | b' ')) {
+            continue; // `\ No newline at end of file`
+        }
+        // A `-` in any column: not in the result. Else a `+` in any: the result has it and some parent did not.
+        let kind = if marks.contains(&b'-') {
+            "del"
+        } else if marks.contains(&b'+') {
+            "add"
+        } else {
+            "ctx"
         };
+        let text = &l[marks.len()..];
+        // In the first parent: a removed line it had, or a kept line it did not add.
+        let in_old = marks
+            .first()
+            .is_none_or(|&b| (kind == "del") == (b == b'-') && b != b'+');
         let line = Line {
             kind,
             text: text.to_string(),
-            old_no: (kind != "add").then_some(old_no),
+            old_no: in_old.then_some(old_no),
             new_no: (kind != "del").then_some(new_no),
         };
-        if kind != "add" {
+        if in_old {
             old_no += 1;
         }
         if kind != "del" {
@@ -198,6 +230,33 @@ pub fn parse(diff: &str, staged: bool) -> Vec<FileDiff> {
         h.lines.push(line);
     }
     files
+}
+
+/// One entry per path, which is what every client keys its list by. git prints a path twice for a type change (the
+/// old kind deleted, the new one added), and the callers add `ls-files --others` to a diff that may already hold the
+/// path (`git rm --cached` of a file kept on disk). The hunks of both stay, in the order printed; the status is
+/// `conflict` if either is, else `untracked` if either is, else `typechange` for deleted plus added.
+pub fn merge_by_path(files: Vec<FileDiff>) -> Vec<FileDiff> {
+    let mut at: HashMap<String, usize> = HashMap::with_capacity(files.len());
+    let mut out: Vec<FileDiff> = Vec::with_capacity(files.len());
+    for f in files {
+        let Some(&i) = at.get(&f.path) else {
+            at.insert(f.path.clone(), out.len());
+            out.push(f);
+            continue;
+        };
+        let kept = &mut out[i];
+        kept.status = match (kept.status, f.status) {
+            ("conflict", _) | (_, "conflict") => "conflict",
+            ("untracked", _) | (_, "untracked") => "untracked",
+            ("deleted", "added") | ("added", "deleted") => "typechange",
+            (first, _) => first,
+        };
+        kept.binary |= f.binary;
+        kept.old_path = kept.old_path.take().or(f.old_path);
+        kept.hunks.extend(f.hunks);
+    }
+    out
 }
 
 /// Entries of `git status --porcelain=v2 -z --branch [--ignored]`: (branch, upstream, ab, entries).
@@ -253,7 +312,15 @@ pub async fn base_for<Fut: Future<Output = Result<String, String>>>(
 pub const OPERATIONS: [&str; 2] = ["merge", "rebase"];
 /// The `status` of a [`FileDiff`]. The desktop words each one (`statusText`); `untracked` is the status of a new
 /// file's diff, which the desktop shell builds itself.
-pub const FILE_STATUSES: [&str; 5] = ["modified", "added", "deleted", "renamed", "untracked"];
+pub const FILE_STATUSES: [&str; 7] = [
+    "modified",
+    "added",
+    "deleted",
+    "renamed",
+    "untracked",
+    "typechange",
+    "conflict",
+];
 
 /// `merge` or `rebase` while one is in progress in the checkout at `dir`. The git dir is `.git`, or what a linked
 /// worktree's `.git` file (`gitdir: <path>`) points to: a file read, not a `rev-parse` process.
@@ -1195,6 +1262,104 @@ mod commit_msg_tests {
             // A file that only has a new timestamp is not a change.
             assert!(!out.contains("diff --git"), "{read:?}: {out}");
         }
+    }
+
+    /// Base-mode Changes after `git rm --cached` (kept on disk) and after a file became a symlink: git prints the
+    /// same path twice (crash `each_key_duplicate` in the Changes tab).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_git_prints_twice_is_one_file_and_keeps_both_sides() {
+        let (d, _) = staged(&[("kept.txt", b"old\n"), ("link", b"file\n")]);
+        git(d.path(), &["commit", "-qm", "a"]);
+        git(d.path(), &["rm", "-q", "--cached", "kept.txt"]);
+        std::fs::remove_file(d.path().join("link")).unwrap();
+        std::os::unix::fs::symlink("kept.txt", d.path().join("link")).unwrap();
+        let mut files = parse(
+            &git(d.path(), &[&REVIEW_DIFF[..], &["HEAD"]].concat()),
+            false,
+        );
+        // What the callers append for `ls-files --others`.
+        files.extend(parse(
+            &String::from_utf8_lossy(
+                &Command::new("git")
+                    .arg("-C")
+                    .arg(d.path())
+                    .args(new_file_args("kept.txt"))
+                    .output()
+                    .unwrap()
+                    .stdout,
+            ),
+            false,
+        ));
+        files.last_mut().unwrap().status = "untracked";
+        let files = merge_by_path(files);
+        let got: Vec<_> = files
+            .iter()
+            .map(|f| (f.path.as_str(), f.status, f.hunks.len()))
+            .collect();
+        assert_eq!(
+            got,
+            [("kept.txt", "untracked", 2), ("link", "typechange", 2)]
+        );
+    }
+
+    /// During a merge `git diff` prints `diff --cc` (both changed) and `* Unmerged path` (changed and deleted): the
+    /// parser ignored both, so Changes said "No changes" or glued the lines onto the file above.
+    #[test]
+    fn a_conflicted_file_is_its_own_entry() {
+        let (d, _) = staged(&[("a.txt", b"a\n"), ("f.txt", b"a\nb\n"), ("g.txt", b"x\n")]);
+        git(d.path(), &["commit", "-qm", "1"]);
+        git(d.path(), &["checkout", "-qb", "other"]);
+        std::fs::write(d.path().join("f.txt"), "a\nO\n").unwrap();
+        git(d.path(), &["rm", "-q", "g.txt"]);
+        git(d.path(), &["commit", "-qam", "o"]);
+        git(d.path(), &["checkout", "-q", "main"]);
+        std::fs::write(d.path().join("f.txt"), "a\nM\n").unwrap();
+        std::fs::write(d.path().join("g.txt"), "y\n").unwrap();
+        git(d.path(), &["commit", "-qam", "m"]);
+        let merge = Command::new("git")
+            .arg("-C")
+            .arg(d.path())
+            .args([
+                "-c",
+                "user.email=a@b",
+                "-c",
+                "user.name=n",
+                "merge",
+                "other",
+            ])
+            .output()
+            .unwrap();
+        assert!(!merge.status.success(), "the merge conflicts");
+        std::fs::write(d.path().join("a.txt"), "changed\n").unwrap();
+
+        let files = merge_by_path(parse(&git(d.path(), &REVIEW_DIFF), false));
+        let got: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.status)).collect();
+        assert_eq!(
+            got,
+            [
+                ("a.txt", "modified"),
+                ("f.txt", "conflict"),
+                ("g.txt", "conflict")
+            ]
+        );
+        assert_eq!(
+            files[0].hunks[0].lines.len(),
+            2,
+            "no conflict line under a.txt"
+        );
+        let lines = &files[1].hunks[0].lines;
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.kind == "add" && l.text == "<<<<<<< HEAD"),
+            "{lines:?}"
+        );
+        assert!(lines.iter().any(|l| l.text == "M") && lines.iter().any(|l| l.text == "O"));
+        assert_eq!(
+            lines.last().unwrap().new_no,
+            Some(files[1].hunks[0].new_lines)
+        );
     }
 
     /// A real repo with one commit and these staged changes, and the real `git diff --cached` of them.

@@ -124,12 +124,15 @@
 	/** A patch is for the files on screen: not while git is busy, and not while they belong to another comparison. */
 	let staging = $derived(!!pending.label(gitKey) || shownSource !== source);
 
+	/** No patch of one hunk applies to these: an untracked file, a change of kind, a combined (conflict) diff. */
+	const wholeFile = (f: FileDiff) => ["untracked", "typechange", "conflict"].includes(f.status);
+
 	function stage(f: FileDiff, h?: DiffHunk) {
 		const unstage = curMode === "staged";
 		return pending.run(gitKey, "stage", async () => {
 			try {
 				const r =
-					!h || f.status === "untracked"
+					!h || wholeFile(f)
 						? await git.run(
 								worktreeId,
 								unstage ? ["restore", "--staged", "--", f.path] : ["add", "--", f.path],
@@ -328,7 +331,7 @@
 						{:else if r.kind === "hunk"}
 							<div class="hunk-head">
 								<span class="mono">{r.hunk.header}</span>
-								{#if r.f.status !== "untracked"}
+								{#if !wholeFile(r.f)}
 									<button
 										class="act"
 										disabled={staging}
@@ -446,12 +449,14 @@
 	.untracked .st {
 		color: var(--atlas-vcs-added, var(--ca-semantic-success));
 	}
+	.typechange .st,
 	.modified .st {
 		color: var(--atlas-vcs-modified, var(--ca-semantic-warning));
 	}
 	.renamed .st {
 		color: var(--atlas-vcs-renamed, var(--ca-semantic-info));
 	}
+	.conflict .st,
 	.deleted .st {
 		color: var(--atlas-vcs-deleted, var(--ca-semantic-error));
 	}

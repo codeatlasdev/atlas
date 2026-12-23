@@ -481,3 +481,32 @@ test("a failed Create pull request keeps the dialog and what was typed, and can 
 	await until(() => title(), "a fresh dialog");
 	expect(title().value).toBe("");
 });
+
+// Regression: an unsubmitted review has no `submittedAt`, and sorting the timeline threw on it, killing the tab. Two
+// checks with one name and link (two workflows) threw `each_key_duplicate`.
+test("a pending review is not in the timeline, and two checks of one name both show", async () => {
+	openPr();
+	const view = JSON.parse(gh.view.stdout);
+	view.reviews = [
+		{ author: { login: "me" }, state: "PENDING", body: "not sent yet", submittedAt: null },
+		{ author: { login: "ana" }, state: "APPROVED", body: "ship it", submittedAt: "2026-01-02T00:00:00Z" },
+	];
+	view.comments = [{ author: { login: "bo" }, body: "a comment", createdAt: "2026-01-01T00:00:00Z" }];
+	gh.view = { ...gh.view, stdout: JSON.stringify(view) };
+	const check = { name: "test", link: "", description: "" };
+	gh.checks = {
+		code: 1,
+		stderr: "",
+		stdout: JSON.stringify([
+			{ ...check, state: "SUCCESS", workflow: "a" },
+			{ ...check, state: "FAILURE", workflow: "b" },
+			{ ...check, state: "SUCCESS", workflow: "b" },
+		]),
+	};
+	await open();
+	await until(() => text().includes("ship it") && text().includes("a comment"), "the timeline");
+	expect(text()).not.toContain("not sent yet");
+	// The same workflow twice is one row, and the failure wins; another workflow is its own row.
+	await until(() => document.body.querySelectorAll(".checks .check").length === 2, "the two checks");
+	expect(button("Fix broken checks")).toBeDefined();
+});

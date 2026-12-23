@@ -1,6 +1,7 @@
 /** atlas.yaml / atlas.local.yaml as a display model: services with their `depends_on` graph, actions, tunnel, infra. */
 import { asRecord, asString, asArray, isRecord } from "#lib/viewers/rich/data.ts";
 import { topoOrder } from "#lib/viewers/rich/compose.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 
 export interface AtlasService {
 	name: string;
@@ -17,6 +18,8 @@ export interface AtlasService {
 }
 
 export interface AtlasAction {
+	/** Position in the file: two actions may share a key and a label and still be different. */
+	id: number;
 	key: string;
 	label: string;
 	command: string;
@@ -56,7 +59,7 @@ export function atlasModel(value: unknown): AtlasDoc {
 			critical: s.critical === true,
 			enabled: s.enabled !== false,
 			dependsOn: Array.isArray(dep)
-				? dep.map((d) => ({ name: String(d), condition: null }))
+				? dedupeBy(dep.map(String)).map((d) => ({ name: d, condition: null }))
 				: Object.entries(asRecord(dep)).map(([n, c]) => ({
 						name: n,
 						condition: typeof c === "string" ? c : null,
@@ -72,9 +75,10 @@ export function atlasModel(value: unknown): AtlasDoc {
 	return {
 		name: asString(r.name) ?? null,
 		services,
-		actions: asArray(r.actions).map((a) => {
+		actions: asArray(r.actions).map((a, id) => {
 			const x = asRecord(a);
 			return {
+				id,
 				key: String(x.key ?? ""),
 				label: asString(x.label) ?? "",
 				command: asString(x.command) ?? "",
@@ -93,7 +97,7 @@ export function atlasModel(value: unknown): AtlasDoc {
 				}
 			: null,
 		preCommand: asString(r.pre_command) ?? null,
-		envFiles: asArray(envFiles).map(String),
+		envFiles: dedupeBy(asArray(envFiles).map(String)),
 		infra: Object.keys(asRecord(asRecord(r.infra).services ?? r.infra)).filter(
 			(k) => k !== "compose_file" && k !== "file",
 		),

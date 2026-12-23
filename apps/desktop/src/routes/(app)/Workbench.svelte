@@ -47,6 +47,7 @@
 				: docks.leftPanel === "search"
 					? "Search"
 					: "Source control"}
+			identity={`${id}\0${docks.leftPanel}`}
 			title={m.shell_workbench_this_panel_hit_an_error()}
 			hint={m.shell_contain_default_hint()}
 		>

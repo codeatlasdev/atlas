@@ -345,7 +345,7 @@
 				{#if checksError}
 					<p class="banner" role="alert">{m.git_pr_tab_could_not_read_checks({ error: checksError })}</p>
 				{/if}
-				{#each checks as c (c.name + c.link)}
+				{#each checks as c (`${c.workflow}\0${c.name}\0${c.link}`)}
 					<button class="check" onclick={() => c.state === "FAILURE" && showLog(c)}>
 						<StatusChip status={chip(c.state)} label={checkStateText(c.state)} />
 						<span class="name">{c.workflow ? `${c.workflow} / ` : ""}{c.name}</span>

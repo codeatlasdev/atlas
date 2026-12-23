@@ -97,7 +97,12 @@
 />
 
 {#snippet sidebar()}
-	<Contain where="Sidebar" title={m.shell_layout_sidebar_title()} hint={m.shell_layout_sidebar_hint()}>
+	<Contain
+		where="Sidebar"
+		titlebar
+		title={m.shell_layout_sidebar_title()}
+		hint={m.shell_layout_sidebar_hint()}
+	>
 		<Sidebar
 			onJump={() => (palettes.jump = true)}
 			onAgent={(id) => {

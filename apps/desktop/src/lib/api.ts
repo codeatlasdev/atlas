@@ -346,7 +346,7 @@ export interface DiffHunk {
 export interface FileDiff {
 	path: string;
 	old_path?: string;
-	status: "modified" | "added" | "deleted" | "renamed" | "untracked";
+	status: "modified" | "added" | "deleted" | "renamed" | "untracked" | "typechange" | "conflict";
 	staged: boolean;
 	binary: boolean;
 	hunks: DiffHunk[];

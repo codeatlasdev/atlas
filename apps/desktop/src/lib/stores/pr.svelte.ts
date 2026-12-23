@@ -1,5 +1,6 @@
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { gitToast, ghToast } from "#lib/gitToast.ts";
 import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -118,6 +119,8 @@ class Prs {
 			l = { kind: "error", message: errText(e) };
 		}
 		if (l.kind === "pr") {
+			// Your own unsubmitted review is in the list, with no date and not yet said to anyone.
+			l.pr.reviews = (l.pr.reviews ?? []).filter((r) => r.state !== "PENDING");
 			this.views[worktreeId] = l.pr;
 			const w = ws.worktree(worktreeId);
 			if (w && w.linkedPr !== l.pr.number) w.linkedPr = l.pr.number;
@@ -163,7 +166,13 @@ class Prs {
 			"name,state,link,workflow,description",
 		]);
 		// gh exits non-zero for failing or pending checks too: the JSON is the answer whenever there is one.
-		if (r.stdout.trim()) return JSON.parse(r.stdout) as Check[];
+		// A workflow run twice lists a check twice: one row, and a failure among them is what it says.
+		if (r.stdout.trim())
+			return dedupeBy(
+				JSON.parse(r.stdout) as Check[],
+				(c) => `${c.workflow}\0${c.name}\0${c.link}`,
+				(a, b) => (b.state === "FAILURE" ? b : a),
+			);
 		if (r.code === 0 || /no checks reported/i.test(r.stderr)) return [];
 		throw new Error(r.stderr.trim() || "gh pr checks failed");
 	}

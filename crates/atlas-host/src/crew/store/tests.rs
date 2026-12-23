@@ -627,3 +627,24 @@ fn a_session_is_held_by_another_task_when_that_tasks_file_names_it() {
     store.save_session("c1", &session("legacy")).unwrap();
     assert!(store.session_stored_by_other("c1", "t1", "legacy"));
 }
+
+// Regression: two equal keys in `ask_user` broke the card, and an answer by key could mean either.
+#[test]
+fn ask_options_have_one_key_each_and_lose_no_choice() {
+    let option = |key: &str, title: &str| AskOption {
+        key: key.into(),
+        title: title.into(),
+        subtitle: None,
+    };
+    let got = unique_options(vec![
+        option("a", "Yes"),
+        option("a", "Yes"),
+        option("a", "Later"),
+        option("a-2", "Maybe"),
+    ]);
+    let got: Vec<_> = got
+        .iter()
+        .map(|o| (o.key.as_str(), o.title.as_str()))
+        .collect();
+    assert_eq!(got, [("a", "Yes"), ("a-2", "Later"), ("a-2-2", "Maybe")]);
+}

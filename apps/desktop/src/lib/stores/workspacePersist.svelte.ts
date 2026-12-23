@@ -79,7 +79,9 @@ export class WorkspacePersist {
 				}),
 			),
 		]);
-		ws.doc = { ...emptyDoc(), ...(raw ?? {}) };
+		// Loaded with a saved document, not in the startup chunks (bundle budget).
+		const doc = { ...emptyDoc(), ...(raw ?? {}) };
+		ws.doc = raw ? (await import("#lib/stores/workspaceRepair.ts")).repairDoc(doc) : doc;
 		ws.loaded = true;
 		if (recovered)
 			toast.error(

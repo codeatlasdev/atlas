@@ -173,3 +173,63 @@ test("a reconnect that lands while an error waits for its messages is not undone
 	await error;
 	expect(ws.hostError).toBeNull();
 });
+
+// Regression: a workspace.json with a group with no `order`, a layout `{}` or two tabs with one id showed the
+// Workbench error card on every launch.
+test("a damaged workspace of the right shape is repaired on load, keeping every tab", async () => {
+	const tab = (id, extra = {}) => ({
+		id,
+		worktreeId: "w1",
+		groupId: "g1",
+		kind: "editor",
+		label: id,
+		...extra,
+	});
+	const saved = {
+		...emptyDoc(),
+		worktrees: [
+			{ id: "w1", repoId: "r", path: "/p", name: "p", isMain: true },
+			{ id: "w2", repoId: "r", path: "/q", name: "q", isMain: false },
+			{ id: "w1", repoId: "r", path: "/p", name: "renamed", isMain: true },
+		],
+		// `a` twice, identical: one tab. `b` twice with different files: two tabs.
+		tabs: [
+			tab("a"),
+			tab("a"),
+			tab("b", { path: "x" }),
+			tab("b", { path: "y" }),
+			tab("c", { groupId: "gone" }),
+		],
+		groups: [
+			{ id: "g1", worktreeId: "w1", activeTab: "zz" },
+			{ id: "g2", worktreeId: "w2", order: "x", activeTab: null },
+		],
+		layouts: {
+			w1: { type: "split", dir: "h", ratio: "x", first: { type: "leaf", group: "g1" }, second: {} },
+			w2: {},
+		},
+		recentWorktrees: ["w1", "w1"],
+		urlHistory: { w1: ["u", "u"] },
+	};
+	const { doc } = await boot(load(saved));
+	expect(doc.worktrees.map((w) => [w.id, w.name])).toEqual([
+		["w1", "renamed"],
+		["w2", "q"],
+	]);
+	expect(doc.tabs.map((t) => [t.id, t.path])).toEqual([
+		["a", undefined],
+		["b", "x"],
+		["b~2", "y"],
+		["c", undefined],
+	]);
+	expect(doc.tabs.every((t) => t.groupId === "g1")).toBe(true);
+	expect(doc.groups.find((g) => g.id === "g1")).toEqual({
+		id: "g1",
+		worktreeId: "w1",
+		activeTab: "a",
+		order: ["a", "b", "b~2", "c"],
+	});
+	expect(doc.layouts).toEqual({ w1: { type: "leaf", group: "g1" } });
+	expect(doc.recentWorktrees).toEqual(["w1"]);
+	expect(doc.urlHistory.w1).toEqual(["u"]);
+});

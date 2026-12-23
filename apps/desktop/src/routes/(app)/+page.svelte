@@ -25,6 +25,7 @@
 {:else if ws.view !== "worktree"}
 	<Contain
 		where="Agents view"
+		identity={ws.view}
 		title={m.shell_app_page_this_view_hit_an_error()}
 		hint={m.shell_contain_default_hint()}
 	>

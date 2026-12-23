@@ -1,0 +1,11 @@
+{
+	"cmd_crew_pair_code": "Row under the QR code of `atlas crew pair`: the pairing code. Aligned with the link row by the spaces here.",
+	"cmd_crew_pair_desktop": "Line of atlas crew pair: how to use the same invite from Atlas Desktop.",
+	"cmd_crew_pair_expires": "Last paragraph of `atlas crew pair`. {host} is the server's host name.",
+	"cmd_crew_pair_failed": "Error of `atlas crew pair`. {reason} is the server's own message.",
+	"cmd_crew_pair_link": "Row under the QR code of `atlas crew pair`: the pairing link. {url} is a link, keep it.",
+	"cmd_crew_pair_no_invite": "Cause line of `atlas crew pair` when the server's output has no invite.",
+	"cmd_crew_pair_node": "Line of atlas crew pair: the crew server's iroh node id, for a desktop that joins with the six digits typed apart from the link. {node} is a 64-character id, kept verbatim.",
+	"cmd_crew_pair_open": "First line under the QR code of `atlas crew pair`. \"Add a computer\" is the label of the phone app, which is not translated yet: keep it as it is.",
+	"cmd_crew_pair_too_long": "Cause line of `atlas crew pair`."
+}

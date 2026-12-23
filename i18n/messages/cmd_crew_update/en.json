@@ -1,0 +1,14 @@
+{
+	"cmd_crew_update_announced": "Connected clients show \"Updating {server}\" until it is back.",
+	"cmd_crew_update_done": "atlas on {host} updated; the previous binary is kept (`atlas crew update {target} --rollback`).",
+	"cmd_crew_update_down": "hostd is down on {target}: the update failed and the rollback did not bring it back either. See the logs: `atlas crew logs {target}`",
+	"cmd_crew_update_failed": "Update failed on {target}: {reason}",
+	"cmd_crew_update_node_failed": "{host} was updated, but its capture runtime still has no Node.js of its own, so the capture tool will not work there until it does: {reason}",
+	"cmd_crew_update_rolled_back": "The new binary did not bring hostd up within {secs} s, so Atlas rolled back to the previous one, which is running. See the logs: `atlas crew logs {target}`",
+	"cmd_crew_update_step_node": "Installed the Node.js the capture runner uses on {host}",
+	"cmd_crew_update_step_restart": "Restarting {service} and waiting for hostd",
+	"cmd_crew_update_step_restore": "Restoring the previous binary on {host}",
+	"cmd_crew_update_step_runner": "Refreshed the capture runner on {host}",
+	"cmd_crew_update_step_stage": "Staging atlas {version} ({triple}) on {host}",
+	"cmd_crew_update_step_upload": "Uploading {path} to {host}"
+}

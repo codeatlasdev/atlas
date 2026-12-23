@@ -247,9 +247,9 @@ class Store {
 			this.#unlistenChanged = changed;
 			this.#unlistenError = error;
 		});
+		// The first selection is `followSelection`'s: it needs the workspace's saved one too.
 		const listed = () => {
 			this.loaded = true;
-			if (!this.selected && this.sorted.length) this.selected = this.sorted[0].id;
 		};
 		await this.refresh(listed);
 		// A failed list was already toasted; the UI still leaves its loading state.

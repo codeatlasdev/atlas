@@ -137,6 +137,10 @@ pub(crate) mod approvals;
 #[cfg(unix)]
 mod attachments;
 #[cfg(unix)]
+mod delivery;
+#[cfg(unix)]
+mod refusals;
+#[cfg(unix)]
 mod audit;
 #[cfg(unix)]
 mod audit_chain;

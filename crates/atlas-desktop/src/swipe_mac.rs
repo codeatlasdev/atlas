@@ -241,7 +241,7 @@ fn point_in_main(app: &AppHandle, ev: &NSEvent, mtm: MainThreadMarker) -> Option
 /// The one place an `NSEvent` becomes a [`Sample`]. `scrollingDeltaX` is already direction-corrected by AppKit
 /// (natural scrolling: fingers left = negative), which is what the engine's convention is. The replay cannot
 /// cover this function (it starts from samples); everything after it is the same code in both paths.
-fn sample_of(ev: &NSEvent, p: (f64, f64)) -> Sample {
+pub(crate) fn sample_of(ev: &NSEvent, p: (f64, f64)) -> Sample {
     Sample {
         // `NSEvent.timestamp` is the event's own hardware time (s since boot): jitter-free pacing.
         t: ev.timestamp() * 1000.0,

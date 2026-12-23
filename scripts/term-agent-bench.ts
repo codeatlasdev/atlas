@@ -232,8 +232,9 @@ async function main() {
 				let rows = 0, notches = 0, acc = 0;
 				for (const e of ev) {
 					const wait = e.t - (performance.now() - t0); if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-					if (!e.dy) continue;
-					const r = e.dy / cellH; rows += r;
+					if (!e.dx) continue;
+					// \`synth\` puts the finger travel on x: this leg scrolls vertically.
+					const r = e.dx / cellH; rows += r;
 					acc += r; const whole = Math.trunc(acc); acc -= whole; notches += Math.abs(whole);
 					await T.invoke("term_wheel", { tab: ${JSON.stringify(tab)}, e: { rows: r, precise: true, col: ${perNotchCol ? "Math.min(notches, " + (cell.cols - 1) + ")" : "0"}, row: 0, shift: false, alt: false, ctrl: false, readonly: false } });
 				}

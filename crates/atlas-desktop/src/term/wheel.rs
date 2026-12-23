@@ -90,6 +90,7 @@ pub fn term_wheel(tab: String, e: WheelArgs) -> Result<(), String> {
     let sh = with_term(&tab)?;
     let stamp = Instant::now();
     sh.last_wheel.lock().replace(stamp);
+    super::probe::wheel();
     if sh.wheel_event(&e) {
         schedule_settle(sh, stamp);
     }

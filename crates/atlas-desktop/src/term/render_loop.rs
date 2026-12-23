@@ -399,6 +399,11 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         match cur.render(&frame) {
             Ok(true) => {
                 dog.presented(Instant::now());
+                super::probe::frame(
+                    f64::from(frame.total_lines.saturating_sub(frame.rows))
+                        - f64::from(frame.display_offset)
+                        - f64::from(frame.scroll_frac),
+                );
                 if stall_logged {
                     (hooks.incident)("terminal-recovered", "frames are being presented again");
                     stall_logged = false;

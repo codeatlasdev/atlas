@@ -45,12 +45,23 @@ pub struct InstallArgs {
     /// changes, nothing printed but one line. What the Windows installer runs after every update.
     #[arg(long, conflicts_with = "dir")]
     pub upgrade: bool,
+    /// With `--upgrade`: when no `atlas` is installed anywhere (not in `~/.atlas/bin`, not on `PATH`),
+    /// copy this binary there. Only the binary: `atlas install` adds it to `PATH`. What Atlas Desktop
+    /// runs with the CLI it carries.
+    #[arg(long, requires = "upgrade")]
+    pub seed: bool,
+    /// With `--upgrade`: say what would be done, write nothing.
+    #[arg(long, requires = "upgrade")]
+    pub dry_run: bool,
+    /// With `--upgrade`: one JSON object instead of a sentence.
+    #[arg(long, requires = "upgrade")]
+    pub json: bool,
 }
 
 impl AtlasCommand for InstallArgs {
     async fn run(self) -> Result<()> {
         if self.upgrade {
-            return upgrade_existing();
+            return upgrade_existing(&self);
         }
         handle(self.dir).await
     }
@@ -124,46 +135,113 @@ fn installed_version(exe: &Path) -> Option<String> {
         .map(|v| v.trim().to_string())
 }
 
+/// What `install --upgrade [--seed]` does, as `--json` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    /// Nothing at `~/.atlas/bin`, and not asked to seed.
+    Absent,
+    /// Nothing at `~/.atlas/bin`, but another install is on `PATH`: a copy would shadow it.
+    Elsewhere,
+    Seed,
+    Linked,
+    Current,
+    Replace,
+    /// This process is the installed copy being judged.
+    Itself,
+}
+
+impl Action {
+    fn id(self) -> &'static str {
+        match self {
+            Action::Absent => "absent",
+            Action::Elsewhere => "elsewhere",
+            Action::Seed => "installed",
+            Action::Linked => "linked",
+            Action::Current => "current",
+            Action::Replace => "replaced",
+            Action::Itself => "self",
+        }
+    }
+
+    fn writes(self) -> bool {
+        matches!(self, Action::Seed | Action::Replace)
+    }
+}
+
+/// `elsewhere`: an `atlas` someone installed outside `~/.atlas/bin`; `me`: the binary running.
+fn plan_upgrade(found: &Upgrade, seed: bool, elsewhere: bool, me: &Path, dest: &Path) -> Action {
+    match found {
+        Upgrade::Absent if !seed => Action::Absent,
+        Upgrade::Absent if elsewhere => Action::Elsewhere,
+        Upgrade::Absent => Action::Seed,
+        Upgrade::Linked => Action::Linked,
+        Upgrade::Current(_) => Action::Current,
+        Upgrade::Replace(_) if me == dest => Action::Itself,
+        Upgrade::Replace(_) => Action::Replace,
+    }
+}
+
 /// `atlas install --upgrade`: see [`InstallArgs::upgrade`]. Never fails because the existing CLI
 /// is odd: an error is only a copy that could not be written.
-fn upgrade_existing() -> Result<()> {
+fn upgrade_existing(args: &InstallArgs) -> Result<()> {
     let dest = dirs::home_dir()
         .context(t!("cmd_install_no_home"))?
         .join(INSTALL_DIR)
         .join(atlas_core::paths::exe("atlas"));
     let own = env!("CARGO_PKG_VERSION");
-    let path = dest.display().to_string();
-    match judge_upgrade(&dest, own, installed_version) {
-        Upgrade::Absent => println!("{}", t!("cmd_install_upgrade_absent", path = path)),
-        Upgrade::Linked => println!("{}", t!("cmd_install_upgrade_linked", path = path)),
-        Upgrade::Current(v) => println!(
-            "{}",
-            t!("cmd_install_upgrade_current", version = v, path = path)
-        ),
-        Upgrade::Replace(old) => {
-            let old = old.unwrap_or_else(|| t!("cmd_install_version_unreadable"));
-            let me = std::env::current_exe().context(t!("cmd_install_no_exe"))?;
-            // Running the installed copy itself (`~/.atlas/bin/atlas install --upgrade`): it is
-            // the one being judged, so a newer self is simply not there to copy from.
-            if me == dest {
-                println!(
-                    "{}",
-                    t!("cmd_install_upgrade_self", version = old, path = path)
-                );
-                return Ok(());
-            }
-            replace_binary(&me, &dest)?;
-            println!(
-                "{}",
-                t!(
-                    "cmd_install_upgrade_replaced",
-                    old = old,
-                    new = own,
-                    path = path
-                )
-            );
-        }
+    let me = std::env::current_exe().context(t!("cmd_install_no_exe"))?;
+    let found = judge_upgrade(&dest, own, installed_version);
+    let elsewhere =
+        std::env::var_os("PATH").is_some_and(|p| atlas_core::paths::installed_cli_in(&p).is_some());
+    let action = plan_upgrade(&found, args.seed, elsewhere, &me, &dest);
+    if action.writes() && !args.dry_run {
+        replace_binary(&me, &dest)?;
     }
+    let path = dest.display().to_string();
+    let old = match found {
+        Upgrade::Current(v) => Some(v),
+        Upgrade::Replace(v) => v,
+        Upgrade::Absent | Upgrade::Linked => None,
+    };
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "action": action.id(),
+                "path": path,
+                "version": own,
+                "installed": old,
+                "dryRun": args.dry_run,
+            })
+        );
+        return Ok(());
+    }
+    let old = || {
+        old.clone()
+            .unwrap_or_else(|| t!("cmd_install_version_unreadable"))
+    };
+    let line = match action {
+        Action::Absent => t!("cmd_install_upgrade_absent", path = path),
+        Action::Elsewhere => t!("cmd_install_upgrade_elsewhere", path = path),
+        Action::Linked => t!("cmd_install_upgrade_linked", path = path),
+        Action::Current => t!("cmd_install_upgrade_current", version = old(), path = path),
+        Action::Itself => t!("cmd_install_upgrade_self", version = old(), path = path),
+        Action::Seed if args.dry_run => t!("cmd_install_upgrade_would_install", path = path),
+        Action::Seed => t!("cmd_install_copied", path = path),
+        Action::Replace if args.dry_run => t!(
+            "cmd_install_upgrade_would_replace",
+            old = old(),
+            new = own,
+            path = path
+        ),
+        Action::Replace => t!(
+            "cmd_install_upgrade_replaced",
+            old = old(),
+            new = own,
+            path = path
+        ),
+    };
+    println!("{line}");
     Ok(())
 }
 
@@ -196,7 +274,7 @@ fn replace_binary(src: &Path, dest: &Path) -> Result<()> {
         )
     })?;
     let tmp = Staging(staging_path(dir, std::process::id()));
-    std::fs::copy(src, &tmp.0).with_context(|| {
+    copy_contents(src, &tmp.0).with_context(|| {
         t!(
             "cmd_install_copy_failed",
             path = tmp.0.display().to_string()
@@ -209,6 +287,16 @@ fn replace_binary(src: &Path, dest: &Path) -> Result<()> {
             path = dest.display().to_string()
         )
     })
+}
+
+/// The bytes only, never `fs::copy`: macOS copies extended attributes too, and a CLI copied out of a
+/// downloaded app would keep its quarantine mark.
+fn copy_contents(src: &Path, dest: &Path) -> std::io::Result<()> {
+    std::io::copy(
+        &mut std::fs::File::open(src)?,
+        &mut std::fs::File::create(dest)?,
+    )?;
+    Ok(())
 }
 
 /// What [`install_binary`] did with the CLI at the destination.
@@ -1399,5 +1487,27 @@ mod tests {
         );
         assert!(!is_newer("garbage", "1.5.0"));
         assert!(!is_newer("1.5.0", "garbage"));
+    }
+
+    // The desktop app runs `install --upgrade --seed` with the CLI inside it on every start.
+    #[test]
+    fn the_app_seeds_only_when_nothing_is_installed() {
+        let (me, dest) = (Path::new("/app/atlas"), Path::new("/h/.atlas/bin/atlas"));
+        let plan = |found, elsewhere| plan_upgrade(&found, true, elsewhere, me, dest);
+        assert_eq!(plan(Upgrade::Absent, false), Action::Seed);
+        assert_eq!(plan(Upgrade::Absent, true), Action::Elsewhere);
+        assert_eq!(
+            plan(Upgrade::Current("9.0.0".into()), false),
+            Action::Current
+        );
+        assert_eq!(plan(Upgrade::Linked, false), Action::Linked);
+        assert_eq!(
+            plan(Upgrade::Replace(Some("1.0.0".into())), true),
+            Action::Replace
+        );
+        assert_eq!(
+            plan_upgrade(&Upgrade::Absent, false, false, me, dest),
+            Action::Absent
+        );
     }
 }

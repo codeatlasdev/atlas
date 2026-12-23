@@ -20,6 +20,8 @@ export const AREAS: Record<string, string[]> = {
 		"apps/desktop/**",
 		"skills/**",
 		"scripts/linux-launch-check.sh",
+		"scripts/first-run-check.ts",
+		"scripts/linux-headless.sh",
 		"scripts/linux-startup-bench.ts",
 		"scripts/linux-idle-gate.sh",
 		"scripts/linux-idle-bench.ts",
@@ -182,6 +184,13 @@ export const CHECKS: Check[] = [
 		ci: ["desktop-linux"],
 		ciRun: "scripts/linux-launch-check.sh",
 		why: "opens the Linux build on a headless sway (WebKitGTK, Mesa llvmpipe); run scripts/linux-launch-check.sh on a Linux machine with sway",
+	},
+	{
+		id: "desktop-first-run",
+		area: "rust",
+		ci: ["first-run-linux"],
+		ciRun: "scripts/first-run-check.ts",
+		why: "packages the Linux app with its CLI and opens it with an empty HOME until a terminal host answers it; needs a built AppImage and sway",
 	},
 	{
 		id: "desktop-menu-sweep",

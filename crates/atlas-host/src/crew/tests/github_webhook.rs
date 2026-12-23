@@ -1482,7 +1482,7 @@ async fn connect_as(uid: u32, port: u16) -> tokio::net::TcpStream {
 
 /// The status of a delivery sent by `uid`: signed when `signed`.
 async fn post_as(rig: &Rig, uid: u32, delivery: &str, signed: bool) -> u16 {
-    let body = serde_json::to_vec(&payload("issue_comment")).unwrap();
+    let body = serde_json::to_vec(&payload("issue_comment_created")).unwrap();
     let signature = if signed {
         format!("X-Hub-Signature-256: {}\r\n", sign(WEBHOOK_SECRET, &body))
     } else {

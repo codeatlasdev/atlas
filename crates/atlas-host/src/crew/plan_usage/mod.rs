@@ -15,6 +15,7 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+#[cfg(not(test))]
 use std::sync::Weak;
 use std::time::Duration;
 
@@ -475,7 +476,8 @@ async fn refresh(hub: &Hub, all: &[Target], due: Vec<&Target>, gap: u64) {
         asked
             .iter()
             .map(|t| {
-                Box::pin(ask(hub, &t.key)) as std::pin::Pin<Box<dyn Future<Output = Reading> + Send + '_>>
+                Box::pin(ask(hub, &t.key))
+                    as std::pin::Pin<Box<dyn Future<Output = Reading> + Send + '_>>
             })
             .collect(),
     )

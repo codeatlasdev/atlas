@@ -50,7 +50,9 @@ fn omp_says_the_shared_windows_of_each_provider_and_no_model_tier() {
 
 #[test]
 fn an_engine_without_a_number_says_why() {
-    let why = |engine, out| parse(engine, out).unwrap_err().reason;
+    fn why(engine: &str, out: &str) -> Reason {
+        parse(engine, out).unwrap_err().reason
+    }
     assert_eq!(why("claude", CLAUDE_OUT), Reason::NoPlan);
     assert_eq!(why("codex", CODEX_OUT), Reason::SignedOut);
     assert_eq!(why("opencode", ""), Reason::Unsupported);

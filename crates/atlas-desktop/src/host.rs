@@ -210,6 +210,8 @@ pub struct HostHub {
     /// Remote hosts with a connection attempt under way (`remote::keep`): a call to one waits for the attempt's outcome
     /// instead of failing with "still connecting" (every first read of a crew server did, on every launch).
     connecting: Mutex<std::collections::HashSet<String>>,
+    /// Hosts that left a call unanswered and have not answered since (`host://silent`, `host_silent`).
+    silent: tokio::sync::watch::Sender<std::collections::BTreeSet<String>>,
     /// Debug only: `ATLAS_DEBUG_FAKE_HOST` is on and restarts only clear the fake state.
     #[cfg(debug_assertions)]
     fake: Mutex<Option<Fake>>,
@@ -225,11 +227,13 @@ pub struct HostHub {
 /// | `hostd.older` | `version`, `app_version`, `missing` | `host://status` (`reasonCode`, `reasonArgs`) |
 /// | `hostd.unreachable` | `why` (optional, the redacted last error) | `host://error`, a rejected `host_call` |
 /// | `hostd.upgrade_failed` | `error` (the cause, English) | `host://error` |
+/// | `hostd.unanswered` | none | a rejected `host_call`: the host did not answer in time (see `host://silent`) |
 /// | `hostd.remote_unreachable` | `host`, `why` | a rejected `host_call` |
 /// | `hostd.remote_connecting` | `host` | a rejected `host_call` |
 /// | `hostd.upgraded`, `hostd.events_dropped` | none | `host://toast` |
 /// | `hostd.closed`, `hostd.disconnected`, `hostd.start_failed`, `hostd.refused`, `hostd.cli_not_found` | see `atlas_host::client::CODES` | `host://error`, a rejected `host_call` |
 pub const UNREACHABLE: &str = "hostd.unreachable";
+pub const UNANSWERED: &str = "hostd.unanswered";
 pub const UPGRADE_FAILED: &str = "hostd.upgrade_failed";
 pub const REMOTE_UNREACHABLE: &str = "hostd.remote_unreachable";
 pub const REMOTE_CONNECTING: &str = "hostd.remote_connecting";
@@ -240,6 +244,7 @@ pub const EVENTS_DROPPED: &str = "hostd.events_dropped";
 #[cfg(test)]
 const CODES: &[&str] = &[
     UNREACHABLE,
+    UNANSWERED,
     UPGRADE_FAILED,
     REMOTE_UNREACHABLE,
     REMOTE_CONNECTING,
@@ -264,6 +269,9 @@ impl HostFail {
 
     /// The failure behind `e`: the first [`Coded`] of its chain gives code and args, the whole chain the English.
     fn from_error(e: &atlas_host::client::CallError) -> Self {
+        if e.downcast_ref::<atlas_host::client::Unanswered>().is_some() {
+            return unanswered();
+        }
         match e.chain().find_map(|c| c.downcast_ref::<Coded>()) {
             Some(c) => Self::Coded(Coded {
                 message: format!("{e:#}"),
@@ -316,6 +324,15 @@ impl From<&str> for HostFail {
     fn from(m: &str) -> Self {
         Self::Text(m.to_string())
     }
+}
+
+/// A terminal host that did not answer a call in time (the client's deadline).
+fn unanswered() -> HostFail {
+    HostFail::coded(
+        UNANSWERED,
+        json!({}),
+        "The terminal host did not answer in time. Try again, or restart the terminal host.",
+    )
 }
 
 /// The local terminal host cannot be reached: what happened and what to do. `why` is the connect loop's last error
@@ -479,18 +496,40 @@ impl HostHub {
             }
             args["env"] = Value::Object(env);
         }
-        let res = self
-            .client_coded(&host)
-            .await?
-            .call(cmd, args)
-            .await
-            .map_err(|e| HostFail::from_error(&e))?;
+        let client = self.client_coded(&host).await?;
+        let res = client.call(cmd, args).await.map_err(|e| {
+            if e.downcast_ref::<atlas_host::client::Unanswered>().is_some() {
+                self.await_answer(&host, client.clone());
+            }
+            HostFail::from_error(&e)
+        })?;
         // Whatever command made the pty (`pty_create`, `crew_engine_login`, `agent_launch`, a shell open): the host that
         // answered owns it, and `pty_stream`/`pty_write` must reach that host, not the local one.
         if let Some(p) = res["pty"].as_str() {
             self.pty_host.lock().insert(p.to_string(), host);
         }
         Ok(res)
+    }
+
+    /// `host` left a call unanswered: keep one `info` waiting until it answers (or the connection ends, which the
+    /// reconnect loop reports) and say both in `silent`. Nothing polls: the request waiting when the host comes back
+    /// is answered at once.
+    fn await_answer(&self, host: &str, c: HostClient) {
+        if !self.silent.send_if_modified(|s| s.insert(host.to_string())) {
+            return;
+        }
+        let (silent, host) = (self.silent.clone(), host.to_string());
+        tokio::spawn(async move {
+            while c
+                .call("info", json!({}))
+                .await
+                .is_err_and(|e| e.downcast_ref::<atlas_host::client::Unanswered>().is_some())
+            {
+            }
+            silent.send_modify(|s| {
+                s.remove(&host);
+            });
+        });
     }
 
     /// Re-learn what `host` runs (after (re)connecting, and after its events lagged): which host owns each existing
@@ -1177,6 +1216,14 @@ pub fn start(app: &AppHandle) {
         *hub.fake.lock() = Fake::from_env();
     }
     spawn_idle_watch(app);
+    let mut silent = app.state::<Arc<HostHub>>().silent.subscribe();
+    let to = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while silent.changed().await.is_ok() {
+            let hosts = silent.borrow_and_update().clone();
+            let _ = to.emit("host://silent", hosts);
+        }
+    });
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let hub = app.state::<Arc<HostHub>>().inner().clone();
@@ -1385,6 +1432,12 @@ pub async fn host_pty_list(hub: tauri::State<'_, Arc<HostHub>>) -> Result<Vec<Va
     Ok(list)
 }
 
+/// The hosts that are not answering right now; changes arrive as `host://silent`.
+#[tauri::command]
+pub fn host_silent(hub: tauri::State<'_, Arc<HostHub>>) -> std::collections::BTreeSet<String> {
+    hub.silent.borrow().clone()
+}
+
 /// The reconciled state of the local terminal host, `null` before the first reconcile.
 #[tauri::command]
 pub fn host_status(hub: tauri::State<'_, Arc<HostHub>>) -> Option<HostState> {
@@ -1555,6 +1608,55 @@ mod tests {
         });
         let c = HostClient::connect(&sock, "t", "test").await.unwrap();
         (tmp, c)
+    }
+
+    /// A hostd that stops answering after its hello: nothing until `awake` is set.
+    async fn hostd_that_stalls(
+        awake: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> (tempfile::TempDir, HostClient) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("h.sock");
+        let listener = atlas_core::ipc::Listener::bind(&sock).unwrap();
+        tokio::spawn(async move {
+            let (r, mut w) = atlas_core::ipc::split(listener.accept().await.unwrap());
+            let mut r = BufReader::new(r).lines();
+            r.next_line().await.unwrap();
+            w.write_all(b"{\"ok\":true}\n").await.unwrap();
+            while let Ok(Some(line)) = r.next_line().await {
+                if !awake.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
+                let v: Value = serde_json::from_str(&line).unwrap();
+                let reply = json!({"id": v["id"], "ok": true, "data": {}});
+                w.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+            }
+        });
+        let c = HostClient::connect(&sock, "t", "test").await.unwrap();
+        (tmp, c)
+    }
+
+    // #1447: the editor showed hostd's English "did not answer" in every language (it had no code), and nothing told
+    // the screens when the host answered again.
+    #[tokio::test]
+    async fn a_silent_host_is_said_with_a_code_and_the_app_hears_when_it_answers() {
+        let awake = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (_tmp, c) = hostd_that_stalls(awake.clone()).await;
+        let hub = HostHub::default();
+        hub.clients.write().await.insert(LOCAL.into(), c);
+        let mut silent = hub.silent.subscribe();
+        tokio::time::pause(); // the call deadlines pass at once
+        let e = hub
+            .call_coded("fs_stat", json!({"path": "/x"}))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, HostFail::Coded(c) if c.code == "hostd.unanswered"),
+            "{e:?}"
+        );
+        assert!(silent.borrow_and_update().contains(LOCAL));
+        awake.store(true, std::sync::atomic::Ordering::SeqCst);
+        silent.wait_for(|s| s.is_empty()).await.unwrap();
     }
 
     // The Connect terminal of a crew server's engine was blank and dead: `crew_engine_login` makes the pty on hostd, so the
@@ -2068,6 +2170,8 @@ mod tests {
         let errors = [
             unreachable(None).payload(),
             unreachable(Some("socket in use")).payload(),
+            unanswered()
+            .payload(),
             upgrade_failed(&atlas_host::client::CallError::msg(
                 "takeover failed; the old host keeps running: the new hostd did not connect in time",
             ))

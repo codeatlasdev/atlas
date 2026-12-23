@@ -34,6 +34,8 @@ export interface CornerUi {
 	checklistPinned: boolean;
 	/** The "+N more" row was opened. */
 	toastsExpanded: boolean;
+	/** The screen underneath has no room for the open checklist. */
+	crowded?: boolean;
 }
 
 export interface CornerPlan {
@@ -72,7 +74,10 @@ export function planCorner(claims: Claim[], ui: CornerUi): CornerPlan {
 		? undefined
 		: claims.filter((c) => c.kind === "checklist").sort((a, b) => a.seq - b.seq)[0];
 	const checklist = list
-		? { id: list.id, collapsed: !ui.checklistOpen || (toasts.length > 0 && !ui.checklistPinned) }
+		? {
+				id: list.id,
+				collapsed: !ui.checklistOpen || ((toasts.length > 0 || !!ui.crowded) && !ui.checklistPinned),
+			}
 		: null;
 
 	const order = [...visible];

@@ -151,7 +151,7 @@ fn absolute(p: &Path) -> Result<PathBuf> {
 pub fn to_request(cmd: &DebugCmd) -> Result<(Value, Duration)> {
     let extra = |ms: u64| Duration::from_millis(ms);
     Ok(match cmd {
-        DebugCmd::Info => (json!({ "cmd": "info" }), Duration::ZERO),
+        DebugCmd::Info => (json!({ "cmd": "info", "frames": true }), Duration::ZERO),
         DebugCmd::Logs { since, .. } => (json!({ "cmd": "logs", "since": since }), Duration::ZERO),
         DebugCmd::Eval { js } => (json!({ "cmd": "eval", "js": js }), Duration::ZERO),
         DebugCmd::State => (json!({ "cmd": "state" }), Duration::ZERO),

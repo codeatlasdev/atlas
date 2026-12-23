@@ -47,6 +47,10 @@ const STATUS_ARGS = [
 ];
 /** While set, `git_status` does not answer. */
 let held;
+/** While set, the host has not answered: `git_status` rejects as hostd's deadline does. */
+let silent;
+/** The page's `host://silent` listeners: the test plays the shell. */
+let silentListeners = [];
 function status() {
 	const probe = git(STATUS_ARGS);
 	if (probe.code !== 0) throw `git ${STATUS_ARGS.join(" ")}: ${probe.stderr.trim()}`;
@@ -73,7 +77,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 				return git(args.args, args.stdin ?? undefined);
 			case "git_status":
 				if (held) await held;
+				if (silent) throw "hostd did not answer `exec` within 10s";
 				return status();
+			case "host_silent":
+				return silent ? ["local"] : [];
 			case "gh_identity":
 				return gh;
 			case "commit_msg_provider":
@@ -83,7 +90,12 @@ tauriMock("@tauri-apps/api/core", () => ({
 		}
 	},
 }));
-tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({
+	listen: async (name, handler) => {
+		if (name === "host://silent") silentListeners.push(handler);
+		return () => {};
+	},
+}));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 // Other suites replace "#lib/api.ts" (and the status feed built on it) for the whole run: this one needs the real
 // `git` calls over the mocked IPC above, so it puts the real module back, as a private instance.
@@ -504,4 +516,24 @@ test("a failed push says why in a sentence and keeps git's output for Fix with A
 test("the developer's own global git config is exactly as these tests found it", () => {
 	expect(snapshot()).toEqual(before);
 	expect(readFileSync(globalConfig, "utf8")).toContain("useConfigOnly");
+});
+
+// #1447: while the terminal host did not answer, the panel showed only "…" for the branch.
+test("a host that does not answer is said where the branch goes, until it answers", async () => {
+	silent = true;
+	silentListeners = [];
+	try {
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() => mount(SourceControl, { target, props: { worktreeId: "wt" } }));
+		done = () => (unmount(app), gitStatus.refresh("wt"));
+		await until(() => text().includes("The terminal host is not answering"), "the silent host to be said");
+		expect(toasts).toEqual([]);
+		silent = false;
+		for (const h of silentListeners) h({ payload: [] });
+		await until(() => text().includes("main"), "the branch once the host answers");
+		expect(text()).not.toContain("not answering");
+	} finally {
+		silent = false;
+	}
 });

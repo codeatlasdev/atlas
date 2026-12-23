@@ -131,10 +131,16 @@ const visible = (el) => {
 		&& el.checkVisibility({ visibilityProperty: true }) && !el.closest("[inert], [aria-hidden=true]");
 };
 const EMPTY = "file tree, empty area";
-const label = (el) => el.matches(".explorer .list") ? EMPTY : (el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || el.className || el.tagName)
-	.toString().trim().replace(/\s+/g, " ").slice(0, 60);
+// The crew's three context menus sit on a region around its buttons, whose text changes (the time of the last message).
+const CREW = [[".row-wrap", ".name", "crew row "], [".hero-wrap", ".hero-name", "crew favourite "], [".header:has(> .header-pill)", ".pill-name", "crew chat header "]];
+const label = (el) => {
+	if (el.matches(".explorer .list")) return EMPTY;
+	const crew = CREW.find(([region]) => el.matches(region));
+	return (crew ? crew[2] + el.querySelector(crew[1])?.textContent : el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || el.className || el.tagName)
+		.toString().trim().replace(/\s+/g, " ").slice(0, 60);
+};
 const POPUP = "[aria-haspopup]";
-const CONTEXT = "[data-rel], .explorer .list, .project[role=button], [data-tour=spaces] [role=tab]";
+const CONTEXT = "[data-rel], .explorer .list, .project[role=button], [data-tour=spaces] [role=tab], " + CREW.map(([region]) => region).join(", ");
 const ICON = "button:not([aria-haspopup]):not([disabled]):not([role=menuitem]), [role=button]:not([aria-haspopup]):not([aria-disabled=true]), [role=tab], [role=switch], [role=checkbox]";
 const root = () => document.querySelector("dialog[open]") ?? document;
 // A tooltip opens under the pointer, not on a click. A breadcrumb goes to where you already are on the screens swept.
@@ -380,6 +386,27 @@ const workbench = (panel: string) => `
 	await a.shell.switchTo(a.shell.spaces.find((s) => s.name === ${JSON.stringify(basename(project))}).id);
 	a.docks.zoomed = false; a.docks.left = true; a.docks.sidebar = true; a.docks.bottom = false; a.docks.right = false;
 	a.docks.leftPanel = ${JSON.stringify(panel)};`;
+// The workbench with a terminal, an editor and a diff open, `front` the one in sight: their panes and tab strip have
+// controls of their own, which a screen with no tab never shows.
+const tabs = (
+	front: "terminal" | "editor" | "diff",
+) => `${workbench("explorer")}
+	const id = a.ws.selected.id;
+	const open = {
+		terminal: () => a.ws.newTerminal(id, { argv: ["sleep", "600"], label: "sweep" }),
+		editor: () => a.ws.openTab(id, { kind: "editor", label: "a.ts", path: "src/a.ts" }),
+		diff: () => a.ws.openTab(id, { kind: "diff", label: "Changes" }),
+	};
+	for (const kind of ["terminal", "editor", "diff"]) if (kind !== ${JSON.stringify(front)}) await open[kind]();
+	await open[${JSON.stringify(front)}]();`;
+// Two crewmates (the first is the favourite, the other a row) with the second's conversation open, so each of the three
+// menus is there once. Making them needs a crew
+// server, which this machine must not install: the store holds them as a server that answered; a failed read keeps them.
+const CREWMATES = `const a = window.__atlas; a.updates.open = false; a.ws.appMode = "crew";
+	for (let i = 0; i < 100 && !a.crew.settled; i++) await new Promise((r) => setTimeout(r, 100));
+	const mate = (id, name, role) => ({ id, name, role, agent: "omp", approval: "ask", mode: "ask", state: "idle", queued: 0 });
+	a.crew.servers[0] = { ...a.crew.servers[0], ok: true, conn: "ok", error: undefined, crewmates: [mate("sweep-ada", "Ada", "backend"), mate("sweep-bo", "Bo", "frontend")] };
+	await a.crew.select(a.crew.servers[0].key, "sweep-bo").catch(() => {});`;
 const view = (v: string) =>
 	`const a = window.__atlas; a.updates.open = false; a.docks.sidebar = true; a.ws.view = ${JSON.stringify(v)};`;
 const SCREENS: [string, string, number?][] = [
@@ -391,6 +418,10 @@ const SCREENS: [string, string, number?][] = [
 		"crew",
 		`const a = window.__atlas; a.updates.open = false; a.ws.appMode = "crew";`,
 	],
+	["crew with crewmates", CREWMATES],
+	["terminal open", tabs("terminal")],
+	["editor open", tabs("editor")],
+	["diff open", tabs("diff")],
 	// The narrow window: only what opens a layer, where it can run off the edge.
 	["explorer 900px", workbench("explorer"), 900],
 	[

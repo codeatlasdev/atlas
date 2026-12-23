@@ -35,6 +35,7 @@
 	"git_commit_group_conflicts": "Conflicts",
 	"git_commit_group_staged": "Staged",
 	"git_commit_group_untracked": "Untracked",
+	"git_commit_host_silent": "The terminal host is not answering",
 	"git_commit_message_placeholder": "Commit message ({key} to commit)",
 	"git_commit_notice_all": "Nothing was staged: used all changes",
 	"git_commit_notice_all_with": "Nothing was staged: used all changes. {omitted}",

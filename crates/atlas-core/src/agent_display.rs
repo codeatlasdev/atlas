@@ -153,9 +153,9 @@ pub fn orphan_report(orphans: &[SeenDisplay]) -> String {
     )
 }
 
-/// The start guard, pure: a real display must be awake and no orphan may be listed.
-pub fn start_gate(real_awake: bool, orphans: &[SeenDisplay]) -> Result<(), String> {
-    if !real_awake {
+/// The start guard, pure: the session must be unlocked, a real display awake and no orphan listed.
+pub fn start_gate(real_awake: bool, locked: bool, orphans: &[SeenDisplay]) -> Result<(), String> {
+    if locked || !real_awake {
         return Err(NO_REAL_DISPLAY.into());
     }
     if !orphans.is_empty() {
@@ -213,6 +213,42 @@ pub fn seen_displays() -> Vec<SeenDisplay> {
     }
 }
 
+/// Whether the login session's screen is locked. A locked Mac keeps its displays active until they sleep, so the
+/// display list cannot tell. No session dictionary or no key: not locked.
+#[cfg(target_os = "macos")]
+pub fn session_locked() -> bool {
+    use std::ffi::c_void;
+    type CfRef = *const c_void;
+    const UTF8: u32 = 0x0800_0100;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> CfRef;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanTrue: CfRef;
+        fn CFStringCreateWithCString(alloc: CfRef, s: *const std::ffi::c_char, enc: u32) -> CfRef;
+        fn CFDictionaryGetValue(dict: CfRef, key: CfRef) -> CfRef;
+        fn CFEqual(a: CfRef, b: CfRef) -> u8;
+        fn CFRelease(v: CfRef);
+    }
+    // SAFETY: CoreFoundation C API. The dictionary and the key are ours to release (create rule); the value is
+    // borrowed from the dictionary and only compared while it lives.
+    unsafe {
+        let session = CGSessionCopyCurrentDictionary();
+        if session.is_null() {
+            return false;
+        }
+        let key =
+            CFStringCreateWithCString(std::ptr::null(), c"CGSSessionScreenIsLocked".as_ptr(), UTF8);
+        let value = CFDictionaryGetValue(session, key);
+        let locked = !value.is_null() && CFEqual(value, kCFBooleanTrue) != 0;
+        CFRelease(key);
+        CFRelease(session);
+        locked
+    }
+}
+
 /// The orphan agent displays right now.
 #[cfg(target_os = "macos")]
 pub fn orphan_displays() -> Vec<SeenDisplay> {
@@ -226,7 +262,11 @@ pub fn check_start(settle: std::time::Duration) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     loop {
         let seen = seen_displays();
-        let verdict = start_gate(real_awake(&seen), &orphans(&seen, crate::sys::pid_alive));
+        let verdict = start_gate(
+            real_awake(&seen),
+            session_locked(),
+            &orphans(&seen, crate::sys::pid_alive),
+        );
         if verdict.is_ok() || t0.elapsed() >= settle {
             return verdict;
         }
@@ -371,7 +411,7 @@ mod tests {
             "the panel is asleep and the rest are agents'"
         );
         assert_eq!(
-            start_gate(real_awake(&seen), &[]),
+            start_gate(real_awake(&seen), false, &[]),
             Err(NO_REAL_DISPLAY.into())
         );
         let mut awake = seen;
@@ -384,7 +424,7 @@ mod tests {
         let mut seen = incident();
         seen[0].active = true; // awake again
         let o = orphans(&seen, |_| false);
-        let why = start_gate(real_awake(&seen), &o).unwrap_err();
+        let why = start_gate(real_awake(&seen), false, &o).unwrap_err();
         for want in [
             "5 orphan",
             "x=11592",
@@ -394,6 +434,17 @@ mod tests {
         ] {
             assert!(why.contains(want), "{want} missing from: {why}");
         }
-        assert_eq!(start_gate(true, &[]), Ok(()));
+        assert_eq!(start_gate(true, false, &[]), Ok(()));
+    }
+
+    // #1446: a locked Mac whose screen had not slept yet still had an active display, and two instances started.
+    #[test]
+    fn no_display_is_created_while_the_session_is_locked_even_with_a_display_on() {
+        let panel = [display(1, 0x610, 4_251_086_178, true, 0.0)];
+        assert_eq!(
+            start_gate(real_awake(&panel), true, &[]),
+            Err(NO_REAL_DISPLAY.into())
+        );
+        assert_eq!(start_gate(real_awake(&panel), false, &[]), Ok(()));
     }
 }

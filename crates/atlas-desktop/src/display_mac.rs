@@ -73,6 +73,8 @@ impl ConfigLock {
 pub trait Backend {
     /// Create the display, `pixels` large, 2x HiDPI; returns its `CGDirectDisplayID`.
     fn create(&mut self, pixels: (u32, u32), hidpi: bool) -> Result<u32, String>;
+    /// Whether the user's session is locked (`atlas_core::agent_display::session_locked`).
+    fn locked(&self) -> bool;
     /// Bounds of every active display that is the user's, top-left origin.
     fn real_bounds(&self) -> Vec<Rect>;
     /// Bounds of the virtual displays other agent instances own (active, but never the user's).
@@ -136,7 +138,7 @@ impl<B: Backend> Display<B> {
         } else {
             backend.orphans()
         };
-        atlas_core::agent_display::start_gate(!real.is_empty(), &orphans)?;
+        atlas_core::agent_display::start_gate(!real.is_empty(), backend.locked(), &orphans)?;
         let pixels = crate::agent_mode::backing_pixels(logical, scale);
         let id = backend.create(pixels, scale == 2)?;
         // Right of everything on screen, other agents' displays included, so instances never share a spot.
@@ -235,6 +237,7 @@ mod tests {
         retina_flakes: u32,
         /// Agent displays left by instances that are gone.
         orphans: Vec<SeenDisplay>,
+        locked: bool,
     }
 
     impl Backend for Fake {
@@ -253,6 +256,9 @@ mod tests {
                 return Err(NO_MODES.into());
             }
             Ok(())
+        }
+        fn locked(&self) -> bool {
+            self.locked
         }
         fn real_bounds(&self) -> Vec<Rect> {
             self.real.clone()
@@ -365,6 +371,7 @@ mod tests {
                 fail_retina: false,
                 retina_flakes: 0,
                 orphans: vec![],
+                locked: false,
             },
             log,
         )
@@ -520,6 +527,16 @@ mod tests {
     fn no_display_is_created_while_no_real_display_is_awake() {
         let (mut b, log) = fake(None, false);
         b.real = vec![];
+        let e = Display::create(b, (1280, 820), 2).err().expect("refused");
+        assert_eq!(e, atlas_core::agent_display::NO_REAL_DISPLAY);
+        assert!(log.borrow().calls.is_empty(), "nothing touched the OS");
+    }
+
+    /// A locked Mac whose screen has not slept still lists an active display (#1446).
+    #[test]
+    fn no_display_is_created_while_the_session_is_locked() {
+        let (mut b, log) = fake(None, false);
+        b.locked = true;
         let e = Display::create(b, (1280, 820), 2).err().expect("refused");
         assert_eq!(e, atlas_core::agent_display::NO_REAL_DISPLAY);
         assert!(log.borrow().calls.is_empty(), "nothing touched the OS");
@@ -802,6 +819,10 @@ impl Backend for Cg {
             self.display = Some(disp);
             Ok(id)
         }
+    }
+
+    fn locked(&self) -> bool {
+        atlas_core::agent_display::session_locked()
     }
 
     fn real_bounds(&self) -> Vec<Rect> {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** What a project shows when its folder is gone: why, the last known path and the ways out. */
+	import { onDestroy } from "svelte";
 	import { Button, EmptyState, Spinner } from "@codeatlasdev/ui";
 	import { FolderSearch, RefreshCw } from "@lucide/svelte";
 	import { api, type ProjectView } from "#lib/api.ts";
@@ -13,6 +14,7 @@
 	import type { Found } from "#lib/components/sidebar/discovery.ts";
 	import { tilde } from "#lib/format.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { corner } from "#lib/shell/corner.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { p }: { p: ProjectView } = $props();
@@ -20,6 +22,9 @@
 	/** The moved copy Atlas found (same remote or name); `undefined` while looking, `null` = none. */
 	let suggestion = $state<Found | null | undefined>(undefined);
 	let searched = $state("");
+
+	// The open Getting started card would sit on the path of a narrow window: it folds to its header while this is up.
+	onDestroy(() => (corner.crowded = false));
 
 	// Look for a moved copy once per missing project (and again if it is relinked elsewhere).
 	$effect(() => {
@@ -35,6 +40,8 @@
 			.catch(() => (suggestion = null));
 	});
 </script>
+
+<svelte:window bind:innerWidth={() => 0, (width) => (corner.crowded = width < 1300)} />
 
 <div class="drag-strip" data-tauri-drag-region></div>
 <div class="wrap">

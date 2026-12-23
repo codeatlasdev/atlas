@@ -1011,3 +1011,30 @@ async fn the_hold_rule_skips_an_automation_and_never_the_owners_task() {
     ));
     r.stop().await;
 }
+
+// #1267: the timer reads only the accounts of a crewmate that is working, and at most every five minutes.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_timer_reads_an_account_while_its_crewmate_works() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Ana", None).await;
+    std::fs::write(r.file("usage-default"), usage(10, 20, budget::now() + 7200)).unwrap();
+    let asked = || {
+        std::fs::read_to_string(r.file("usage-calls"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    crate::crew::plan_usage::tick(&r.hub).await;
+    assert_eq!(asked(), 0, "nobody works, nothing is asked");
+    r.hub.crew.runners.test_set_running(&id, "t", true);
+    crate::crew::plan_usage::tick(&r.hub).await;
+    r.clock.fetch_add(60, Ordering::SeqCst);
+    crate::crew::plan_usage::tick(&r.hub).await;
+    assert_eq!(asked(), 1);
+    r.clock.fetch_add(241, Ordering::SeqCst);
+    crate::crew::plan_usage::tick(&r.hub).await;
+    assert_eq!(asked(), 2);
+    r.hub.crew.runners.test_set_running(&id, "t", false);
+    r.stop().await;
+}

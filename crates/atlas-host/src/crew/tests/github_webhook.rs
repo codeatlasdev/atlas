@@ -1452,10 +1452,7 @@ async fn connect_as(uid: u32, port: u16) -> tokio::net::TcpStream {
     crate::agents::hook_server::TEST_PEER_UIDS
         .lock()
         .insert(socket.local_addr().unwrap().port(), uid);
-    socket
-        .connect(([127, 0, 0, 1], port).into())
-        .await
-        .unwrap()
+    socket.connect(([127, 0, 0, 1], port).into()).await.unwrap()
 }
 
 /// The status of a delivery sent by `uid`: signed when `signed`.

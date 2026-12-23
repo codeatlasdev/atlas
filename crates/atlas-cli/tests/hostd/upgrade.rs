@@ -109,7 +109,10 @@ async fn an_announced_restart_is_said_in_info_with_who_started_it() {
     assert!(out.status.success(), "{out:?}");
     let u = c.call("info", json!({})).await.unwrap()["upgrading"].clone();
     assert_eq!(u["by"], "ana", "{u}");
-    assert!(u["to"].is_string() && u["wait_s"].as_u64().unwrap() > 100, "{u}");
+    assert!(
+        u["to"].is_string() && u["wait_s"].as_u64().unwrap() > 100,
+        "{u}"
+    );
 }
 
 // Regression: #670. `atlas update` with no terminal open failed every time ("waiting for the new hostd: failed to

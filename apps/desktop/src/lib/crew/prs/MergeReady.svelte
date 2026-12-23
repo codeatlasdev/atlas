@@ -28,6 +28,21 @@
 		await crew.loadAttention(hostKey);
 	}
 
+	/** Ask GitHub about them again (the server re-reads every candidate), then read the list. */
+	async function retry(url: string) {
+		if (busy) return;
+		busy = true;
+		try {
+			await hostCall("crew_prs_ready", hostKey ? { host: hostKey } : {});
+			delete states[url];
+			await crew.loadAttention(hostKey);
+		} catch (e) {
+			toast.error(errText(e));
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function dismiss() {
 		try {
 			for (const p of prs) {
@@ -74,6 +89,7 @@
 	<ul>
 		{#each prs as p (p.url)}
 			{@const state = states[p.url]}
+			{@const unreachable = (state?.state === "blocked" ? state.code : p.blocker?.code) === "unreachable"}
 			<li>
 				<div class="what">
 					<a href={p.url} target="_blank" rel="noreferrer noopener">{p.title || p.url}</a>
@@ -84,7 +100,11 @@
 						</span>
 					{/if}
 				</div>
-				{#if !p.canMerge}
+				{#if unreachable}
+					<Button size="sm" variant="ghost" disabled={busy} onclick={() => void retry(p.url)}>
+						{m.common_action_retry()}
+					</Button>
+				{:else if !p.canMerge}
 					<Button size="sm" variant="ghost" href={p.url} target="_blank" rel="noreferrer noopener">
 						{m.crew_prs_on_github()}
 					</Button>

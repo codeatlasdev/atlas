@@ -13,6 +13,7 @@
 	"mobile_crew_prs_blocked_review_required": "Required review missing",
 	"mobile_crew_prs_blocked_stacked": "Merge {detail} first",
 	"mobile_crew_prs_blocked_unreachable": "Could not ask GitHub",
+	"mobile_crew_prs_dismiss": "Dismiss",
 	"mobile_crew_prs_enqueued": "In the merge queue",
 	"mobile_crew_prs_merge": "Merge",
 	"mobile_crew_prs_merge_all": "Merge all",

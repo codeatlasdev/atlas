@@ -26,6 +26,18 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
   final _said = <String, String>{};
   bool _busy = false;
 
+  Future<void> _dismiss() async {
+    setState(() => _busy = true);
+    final device = widget.item.device;
+    final error = await dismissPrs(ref, device, widget.item.entry.prs);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    }
+    ref.invalidate(crewAttentionProvider(device));
+  }
+
   Future<void> _merge(List<ReadyPr> prs) async {
     setState(() => _busy = true);
     final l10n = context.l10n;
@@ -93,6 +105,10 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
               onPressed: _busy ? null : () => _merge(ready),
               child: Text(l10n.mobile_crew_prs_merge_all),
             ),
+          TextButton(
+            onPressed: _busy ? null : _dismiss,
+            child: Text(l10n.mobile_crew_prs_dismiss),
+          ),
         ],
       ),
     );

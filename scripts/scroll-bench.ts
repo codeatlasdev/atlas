@@ -70,7 +70,8 @@ function trackpad(seed: number, travel: number): ScrollSample[] {
 	return synth({ ...at, travel, ms: 400, momentum: 0.8, seed, precise: true, noise: 0 }).map((e) => ({
 		...e,
 		dx: 0,
-		dy: e.dx,
+		// macOS point deltas are whole.
+		dy: Math.round(e.dx),
 	}));
 }
 
@@ -154,7 +155,7 @@ async function main() {
 			}
 			await Bun.sleep(1000);
 			rect = await evalJs(
-				`const r = document.querySelector('textarea[data-term-tab=${JSON.stringify(tab).slice(1, -1)}]').parentElement.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }`,
+				`const r = document.querySelector('textarea[data-term-tab="${tab}"]').parentElement.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }`,
 			);
 			at.x = Math.round(rect.x + rect.w / 2);
 			at.y = Math.round(rect.y + rect.h / 2);
@@ -169,7 +170,7 @@ async function main() {
 					const events = make(round + 1);
 					await invoke("term_scroll_to", `{ tab: ${JSON.stringify(tab)}, to: "bottom" }`);
 					// Start mid-history: every direction has somewhere to go.
-					if (ready) await evalJs(`for (let i = 0; i < 3; i++) await window.__TAURI_INTERNALS__.invoke("term_scroll_to", { tab: ${JSON.stringify(tab)}, to: "page_up" }); return 1`);
+					if (ready) await evalJs(`for (let i = 0; i < 3; i++) await window.__TAURI_INTERNALS__.invoke("term_scroll_to", { tab: ${JSON.stringify(tab)}, to: "pageUp" }); return 1`);
 					await Bun.sleep(300);
 					const before = ready ? 0 : await seen(count);
 					await evalJs(

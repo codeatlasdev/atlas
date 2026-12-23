@@ -157,6 +157,35 @@ pub struct Vt {
 /// Default scrollback line cap.
 const SCROLLBACK: usize = 10_000;
 
+/// Run a parse step without moving a reader who is scrolled back. alacritty moves the view up by every line a scroll
+/// region or a delete-lines pushes around, also when nothing enters the history, so an agent TUI redrawing its bottom
+/// rows walked the view off into blank space. A row in the history is never rewritten and keeps its allocation, so
+/// the line that was at the top of the view is found again by address: it can only have moved further up.
+fn keeping_view(t: &mut Term<Proxy>, f: impl FnOnce(&mut Term<Proxy>)) {
+    let before = t.grid().display_offset().min(t.grid().history_size());
+    if before == 0 || t.mode().contains(TermMode::ALT_SCREEN) {
+        return f(t);
+    }
+    let row = |t: &Term<Proxy>, offset: usize| {
+        std::ptr::from_ref(&t.grid()[Line(-(offset as i32))][Column(0)])
+    };
+    let was = row(t, before);
+    f(t);
+    let now = t.grid().display_offset();
+    // At the bottom (history cleared, reset) or on the other screen there is no reader to hold.
+    if now < before || t.mode().contains(TermMode::ALT_SCREEN) {
+        return;
+    }
+    let history = t.grid().history_size();
+    // Gone (recycled by a full history): the oldest line there is.
+    let to = (before..=now.min(history))
+        .find(|&offset| row(t, offset) == was)
+        .unwrap_or(history);
+    if to != now {
+        t.scroll_display(Scroll::Delta(to as i32 - now as i32));
+    }
+}
+
 impl Vt {
     /// `on_event` is called with the VT locks held: it must never call back into this `Vt`.
     pub fn new(cols: u16, rows: u16, on_event: impl Fn(VtEvent) + Send + Sync + 'static) -> Self {
@@ -237,7 +266,7 @@ impl Vt {
                 Seq::Kitty(_) | Seq::Sixel(_) => true,
             };
             if positional && p.sync_timeout().sync_timeout().is_some() {
-                p.stop_sync(&mut *t);
+                keeping_view(&mut t, |t| p.stop_sync(t));
             }
             self.track_alt(&t, &mut sh);
             match seq {
@@ -272,6 +301,10 @@ impl Vt {
     /// `Processor::advance`. When the bytes will recycle big history rows (a flood of text into a full scrollback)
     /// they go in one line at a time, each after a fetch of the next rows it recycles (`warm`).
     fn advance(&self, p: &mut Processor, t: &mut Term<Proxy>, bytes: &[u8]) {
+        keeping_view(t, |t| self.parse(p, t, bytes));
+    }
+
+    fn parse(&self, p: &mut Processor, t: &mut Term<Proxy>, bytes: &[u8]) {
         let history = t.grid().history_size();
         let cap = history::history_lines(
             self.scrollback.load(Ordering::Relaxed),
@@ -368,7 +401,7 @@ impl Vt {
     pub fn flush_sync(&self) {
         let mut p = self.parser.lock();
         if p.sync_timeout().sync_timeout().is_some() {
-            p.stop_sync(&mut *self.term.lock());
+            keeping_view(&mut self.term.lock(), |t| p.stop_sync(t));
         }
     }
 
@@ -384,7 +417,7 @@ impl Vt {
         let mut p = self.parser.lock();
         let mut t = self.term.lock();
         if p.sync_timeout().sync_timeout().is_some() {
-            p.stop_sync(&mut *t);
+            keeping_view(&mut t, |t| p.stop_sync(t));
         }
         drop(p);
         t.resize(Size {

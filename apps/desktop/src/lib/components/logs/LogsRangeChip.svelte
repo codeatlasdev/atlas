@@ -62,7 +62,7 @@
 		{/if}
 	</div>
 	{#if open}
-		<div class="rangepop" role="dialog" aria-label={m.logs_range_chip_time_range()}>
+		<div class="rangepop" data-native-cover role="dialog" aria-label={m.logs_range_chip_time_range()}>
 			{#each LAST_PRESETS as minutes (minutes)}
 				<button
 					class="opt"

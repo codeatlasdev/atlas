@@ -49,7 +49,7 @@
 		</button>
 	{/snippet}
 	{#snippet children({ close })}
-		<div class="panel" role="dialog" aria-label={m.shell_chrome_notifications()}>
+		<div class="panel" data-native-cover role="dialog" aria-label={m.shell_chrome_notifications()}>
 			<div class="head">
 				<b>{m.shell_chrome_notifications()}</b>
 				<span class="acts">

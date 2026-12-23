@@ -49,6 +49,7 @@
 <div
 	use:modalOverlay
 	class="viewer"
+	data-native-cover
 	role="dialog"
 	aria-modal="true"
 	aria-label={m.crew_chat_capture_viewer_title()}

@@ -11,14 +11,11 @@
 		tab,
 		offset,
 		max,
-		onleave,
 	}: {
 		tab: string;
 		/** Lines up from the live bottom. */
 		offset: number;
 		max: number;
-		/** The strip goes away while it holds the keyboard: hand it back to the terminal. */
-		onleave: () => void;
 	} = $props();
 
 	let drag: { y: number; from: number; rows: number } | null = null;
@@ -48,12 +45,6 @@
 		e.stopPropagation();
 		to(where);
 	}
-
-	function leaving(el: HTMLElement) {
-		return () => {
-			if (document.activeElement === el) onleave();
-		};
-	}
 </script>
 
 <div
@@ -72,7 +63,6 @@
 	onpointercancel={() => (drag = null)}
 	onmousedown={(e) => e.stopPropagation()}
 	{onkeydown}
-	{@attach leaving}
 ></div>
 
 <style>

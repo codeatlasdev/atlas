@@ -135,6 +135,7 @@
 {#if step && box && pos}
 	<div
 		class="tour"
+		data-native-cover
 		role="dialog"
 		aria-modal="true"
 		aria-label={m.onboarding_help_settings_tour_label()}

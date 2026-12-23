@@ -302,7 +302,11 @@
 			if (e.payload === tab) input?.focus();
 		});
 		const scrolled = listen<{ tab: string; offset: number; max: number }>("term://scrolled", (e) => {
-			if (e.payload.tab === tab) scroll = { offset: e.payload.offset, max: e.payload.max };
+			if (e.payload.tab !== tab) return;
+			// At the bottom the scrollbar goes away: if it had the keyboard, the terminal takes it back.
+			if (!e.payload.offset && area?.querySelector("[role=scrollbar]") === document.activeElement)
+				input?.focus();
+			scroll = { offset: e.payload.offset, max: e.payload.max };
 		});
 		// OSC 7: Restart reopens in the shell's current directory.
 		// OSC 52 with `terminal.osc52: "ask"`: the program wants to set the clipboard.
@@ -383,7 +387,7 @@
 		<!-- The slot's own colour (padding around the native view); the core carves the view's hole out of it. -->
 		<div class="fill" data-native-fill style:background={slotBg}></div>
 		{#if scroll.offset > 0}
-			<TermScrollbar {tab} offset={scroll.offset} max={scroll.max} onleave={() => input?.focus()} />
+			<TermScrollbar {tab} offset={scroll.offset} max={scroll.max} />
 			<div class="bottom">
 				<Button
 					variant="glass"
@@ -395,7 +399,7 @@
 					}}
 					onclick={() => runTermAction({ kind: "scroll", to: "bottom" })}
 				>
-					<ArrowDown size={14} />
+					{#snippet leading()}<ArrowDown size={14} />{/snippet}
 					{m.workbench_term_jump_bottom()}
 				</Button>
 			</div>

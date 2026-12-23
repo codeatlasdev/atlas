@@ -98,6 +98,7 @@
 <div
 	use:modalOverlay
 	class="crew-onboarding overlay"
+	data-native-cover
 	role="dialog"
 	aria-modal="true"
 	aria-label={m.crew_onboarding_atlas_crew_setup()}

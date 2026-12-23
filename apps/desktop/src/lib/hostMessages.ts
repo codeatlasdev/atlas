@@ -360,7 +360,9 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const reason = s("reason");
 			if (path === undefined || reason === undefined) return undefined;
 			if (s("owner")) return m.hostd_wire_worktree_locked_owner({ path, owner: s("owner")!, reason });
-			return reason ? m.hostd_wire_worktree_locked({ path, reason }) : m.hostd_wire_worktree_locked_bare({ path });
+			return reason
+				? m.hostd_wire_worktree_locked({ path, reason })
+				: m.hostd_wire_worktree_locked_bare({ path });
 		}
 		case "crew.member.not_found":
 			return m.hostd_wire_member_not_found();

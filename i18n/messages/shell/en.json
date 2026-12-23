@@ -36,6 +36,7 @@
 	"shell_space_view_integration_not_now": "Not now",
 	"shell_space_view_integration_title": "Enable {label} integration",
 	"shell_space_view_title": "The workspace hit an error",
+	"shell_workbench_left_panel_aria": "What the left panel shows",
 	"shell_workbench_not_a_git_repository": "Not a git repository",
 	"shell_workbench_this_folder_has_no_version": "This folder has no version control, so there are no changes or pull requests to show.",
 	"shell_workbench_this_panel_hit_an_error": "This panel hit an error"

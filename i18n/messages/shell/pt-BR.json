@@ -36,6 +36,7 @@
 	"shell_space_view_integration_not_now": "Agora não",
 	"shell_space_view_integration_title": "Ativar a integração com {label}",
 	"shell_space_view_title": "O espaço de trabalho teve um erro",
+	"shell_workbench_left_panel_aria": "O que o painel esquerdo mostra",
 	"shell_workbench_not_a_git_repository": "Não é um repositório git",
 	"shell_workbench_this_folder_has_no_version": "Esta pasta não tem controle de versão, então não há alterações nem pull requests para mostrar.",
 	"shell_workbench_this_panel_hit_an_error": "Erro neste painel"

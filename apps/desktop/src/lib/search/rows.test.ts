@@ -15,6 +15,7 @@ describe("navKey", () => {
 		expect(navKey("ArrowDown", rows, 1)).toEqual({ type: "move", to: 2 });
 		expect(navKey("ArrowUp", rows, 2)).toEqual({ type: "move", to: 1 });
 		expect(navKey("ArrowUp", rows, 0)).toEqual({ type: "leave" });
+		expect(navKey("Escape", rows, 2)).toEqual({ type: "leave" });
 	});
 	test("left/right fold a file row", () => {
 		expect(navKey("ArrowLeft", rows, 0)).toEqual({ type: "fold", path: "a.ts", collapsed: true });

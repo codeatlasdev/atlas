@@ -49,6 +49,8 @@ export function navKey(key: string, rows: Row[], cursor: number): NavAction | nu
 	switch (key) {
 		case "ArrowDown":
 			return { type: "move", to: cursor + 1 };
+		case "Escape":
+			return { type: "leave" };
 		case "ArrowUp":
 			return cursor === 0 ? { type: "leave" } : { type: "move", to: cursor - 1 };
 		case "Enter":

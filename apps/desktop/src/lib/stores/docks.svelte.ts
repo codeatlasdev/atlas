@@ -11,7 +11,7 @@ import { clampSize, DOCK_DEFAULTS, type DockSide } from "#lib/docksize.ts";
 
 const KEY = "atlas.docks";
 
-type LeftPanel = "explorer" | "scm" | "search";
+export type LeftPanel = "explorer" | "scm" | "search";
 
 interface DockState {
 	left: boolean;
@@ -71,13 +71,27 @@ $effect.root(() => {
 	});
 });
 
+/** What the left dock showed before the search, for `leaveSearch`. */
+let beforeSearch: { panel: LeftPanel; open: boolean } = { panel: "explorer", open: true };
+
+/** Show `panel` in the left dock and open the dock. */
+export function showLeftPanel(panel: LeftPanel) {
+	if (panel === "search" && docks.leftPanel !== "search")
+		beforeSearch = { panel: docks.leftPanel, open: docks.left };
+	docks.leftPanel = panel;
+	docks.left = true;
+}
+
+/** Escape in the search: back to what was there before it, the closed dock included. */
+export function leaveSearch() {
+	docks.leftPanel = beforeSearch.panel;
+	docks.left = beforeSearch.open;
+}
+
 /** Show `panel` in the left dock; toggles the dock off if it is already showing it. */
 export function toggleLeftPanel(panel: LeftPanel) {
 	if (docks.left && docks.leftPanel === panel) docks.left = false;
-	else {
-		docks.leftPanel = panel;
-		docks.left = true;
-	}
+	else showLeftPanel(panel);
 	docks.zoomed = false;
 }
 
@@ -90,8 +104,7 @@ const explorerShown = new Set<string>();
 export function showExplorerOnce(worktreeId: string) {
 	if (explorerShown.has(worktreeId)) return;
 	explorerShown.add(worktreeId);
-	docks.leftPanel = "explorer";
-	docks.left = true;
+	showLeftPanel("explorer");
 }
 
 /** Toggle one dock (and leave pane zoom). Pinning or hiding drops any peek. */

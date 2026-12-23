@@ -36,6 +36,7 @@
 	"shell_space_view_integration_not_now": "Ghost button of the agent integration suggestion card: hides the suggestion on this computer; Settings still turns it on.",
 	"shell_space_view_integration_title": "Title of the corner suggestion card that offers to turn on a coding agent's integration. {label} is the agent's name (omp, Claude Code, Codex), kept as is.",
 	"shell_space_view_title": "Title of the error card that replaces the workbench (tabs, panes, docks) of a worktree when it crashes.",
+	"shell_workbench_left_panel_aria": "Accessible name of the Files / Search / Changes switch at the top of the left dock",
 	"shell_workbench_not_a_git_repository": "Text in a <b> element, in Workbench (apps/desktop/src/routes/(app)/Workbench.svelte). Extracted by i18n:extract: refine this description on review.",
 	"shell_workbench_this_folder_has_no_version": "Text in a <span> element, in Workbench (apps/desktop/src/routes/(app)/Workbench.svelte). Extracted by i18n:extract: refine this description on review.",
 	"shell_workbench_this_panel_hit_an_error": "Tooltip (title attribute) of a <Contain> component, in Workbench (apps/desktop/src/routes/(app)/Workbench.svelte). Extracted by i18n:extract: refine this description on review."

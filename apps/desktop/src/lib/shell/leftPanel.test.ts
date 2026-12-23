@@ -1,0 +1,82 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../test/setup.ts";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
+
+// Reported from daily use: somebody opened the search by accident and could not get back to the files. The panel had no
+// way out, and closing the dock, or the app, brought the search back.
+const { events } = { events: [] };
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => new Promise(() => {}), Channel: class {} }));
+tauriMock("@tauri-apps/api/event", () => ({
+	listen: async () => () => {},
+	emit: async () => events.push(1),
+}));
+await (await import("../../../test/uiKit.ts")).useRealKit("Spinner", "ToggleGroup/SegmentedControl");
+const { flushSync, mount, unmount } = await import("svelte");
+const { docks, toggleLeftPanel, toggleDock } = await import("#lib/stores/docks.svelte.ts");
+const { searchState } = await import("#lib/search/search.svelte.ts");
+const { default: LeftPanelTabs } = await import("./LeftPanelTabs.svelte");
+const { default: SearchPanel } = await import("#lib/search/SearchPanel.svelte");
+
+let done = [];
+const show = (Component, props = {}) => {
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(Component, { target, props }));
+	done.push(() => (unmount(app), target.remove()));
+	return target;
+};
+beforeEach(() => Object.assign(docks, { left: true, leftPanel: "explorer" }));
+afterEach(() => (done.forEach((f) => f()), (done = [])));
+
+const press = (el, key) => {
+	el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+	flushSync();
+};
+
+test("from the search, the files are one click away", () => {
+	toggleLeftPanel("search");
+	const el = show(LeftPanelTabs);
+	const on = () => el.querySelector("[aria-checked=true]").textContent.trim();
+	expect(on()).toBe("Search");
+	[...el.querySelectorAll("[role=radio]")].find((b) => b.textContent.trim() === "Files").click();
+	flushSync();
+	expect(docks).toMatchObject({ left: true, leftPanel: "explorer" });
+	expect(on()).toBe("Files");
+});
+
+test("Escape clears the query first, then goes back to what was there before the search", () => {
+	docks.leftPanel = "scm";
+	toggleLeftPanel("search");
+	const field = show(SearchPanel, { worktreeId: "w1" }).querySelector("input");
+	searchState("w1").query = "todo";
+	flushSync();
+	press(field, "Escape");
+	expect(searchState("w1").query).toBe("");
+	expect(docks.leftPanel).toBe("search");
+	press(field, "Escape");
+	expect(docks).toMatchObject({ left: true, leftPanel: "scm" });
+});
+
+test("a search that opened the dock closes it again with Escape, and the dock comes back with the files", () => {
+	docks.left = false;
+	toggleLeftPanel("search");
+	press(show(SearchPanel, { worktreeId: "w2" }).querySelector("input"), "Escape");
+	expect(docks.left).toBe(false);
+	toggleDock("left");
+	expect(docks).toMatchObject({ left: true, leftPanel: "explorer" });
+});
+
+test("the spinner of a running search has a size, and the count of the last results stays", () => {
+	const s = searchState("w3");
+	Object.assign(s, { query: "a", phase: "running", matches: 0, files: [] });
+	const el = show(SearchPanel, { worktreeId: "w3" });
+	const spinner = () => el.querySelector(".status .ca-spinner");
+	// `size="small"` was invalid CSS, so the drawing grew to the width of the panel.
+	expect(spinner().style.getPropertyValue("--spinner-size")).toMatch(/^\d+px$/);
+	expect(el.querySelector(".status").textContent).toContain("Searching");
+	Object.assign(s, { matches: 3, files: [{ path: "a.ts", matches: [] }] });
+	flushSync();
+	expect(spinner()).not.toBeNull();
+	expect(el.querySelector(".status").textContent).toContain("3 results in 1 file");
+});

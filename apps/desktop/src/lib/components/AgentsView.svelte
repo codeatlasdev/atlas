@@ -55,11 +55,13 @@
 		const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
 		return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
 	};
-	const where = (worktreeId: string) => {
+	/** Project, worktree and branch; `branch` is where the agent was last seen, when it says more than the list. */
+	const where = (worktreeId: string, branch?: string | null) => {
 		const w = ws.worktree(worktreeId);
-		return w
-			? `${store.projects.find((p) => p.id === w.repoId)?.name ?? ""} / ${w.isMain ? m.workbench_agent_where_main() : w.name}`
-			: "?";
+		if (!w) return "?";
+		const project = store.projects.find((p) => p.id === w.repoId)?.name ?? "";
+		const on = branch || w.branch;
+		return `${project} / ${w.isMain ? m.workbench_agent_where_main() : w.name}${on ? ` · ${on}` : ""}`;
 	};
 </script>
 
@@ -146,7 +148,7 @@
 								<div class="row">
 									<AgentGlyph state={p.st?.state ?? "idle"} /><AgentLogo agent={p.tab.agent} size={12} /><b>
 										{p.tab.agent}
-									</b><span class="dim">{where(p.at)}</span>
+									</b><span class="dim">{where(p.at, p.st?.work_branch)}</span>
 								</div>
 								{#if p.st?.prompt}<p class="prompt">{p.st.prompt}</p>{/if}
 								{#if p.st?.last_message}<p class="msg">{p.st.last_message}</p>{/if}
@@ -174,7 +176,7 @@
 		{#each running as p (p.tab.id)}
 			<button class="line pinned" onclick={() => focus(p.tab.id)}>
 				<AgentGlyph state="working" /><AgentLogo agent={p.tab.agent} size={12} /><b>{p.tab.agent}</b><span>
-					{where(p.at)}
+					{where(p.at, p.st?.work_branch)}
 				</span>
 				<span class="dim">{p.st?.prompt ?? ""}</span>
 			</button>
@@ -217,7 +219,10 @@
 	.filters {
 		margin-left: auto;
 		display: flex;
+		flex-shrink: 0;
 		gap: 8px;
+		/* "All projects" wrapped onto two lines inside its own box. */
+		white-space: nowrap;
 	}
 	.none {
 		flex: 1;

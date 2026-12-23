@@ -232,6 +232,8 @@ function pixels(path: string) {
 
 const shots = mkdtempSync(join(tmpdir(), "atlas-sweep-"));
 async function shot(rect: number[], file: string) {
+	// Linux shots are the compositor's last frame: what just changed needs one to be drawn.
+	await Bun.sleep(SETTLE_MS);
 	await $`${atlas} desktop debug shot ${file} --rect ${rect.map(Math.round).join(",")}`.quiet();
 	return pixels(file);
 }

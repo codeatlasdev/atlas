@@ -13,6 +13,7 @@
 	"mobile_crew_prs_blocked_review_required": "Why not merged",
 	"mobile_crew_prs_blocked_stacked": "Why not merged: stacked",
 	"mobile_crew_prs_blocked_unreachable": "Why not merged",
+	"mobile_crew_prs_dismiss": "Puts the ready pull requests entry away",
 	"mobile_crew_prs_enqueued": "Row state",
 	"mobile_crew_prs_merge": "Button that merges one pull request",
 	"mobile_crew_prs_merge_all": "Button that merges every ready pull request",

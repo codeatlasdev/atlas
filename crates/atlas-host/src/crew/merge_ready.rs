@@ -9,7 +9,7 @@
 //! The trigger poll ends the watches (`Trigger` of kind `github` with `pr`) of the pull requests that were merged or closed.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -86,6 +86,8 @@ pub(crate) struct MergeReady {
     gone: Mutex<HashSet<String>>,
     asked: Mutex<Option<Instant>>,
     refreshing: AtomicBool,
+    /// Rounds started by [`MergeReady::kick`].
+    pub(crate) rounds: AtomicUsize,
     /// One merge at a time: the second press of the same button waits, then finds it merged.
     merging: tokio::sync::Mutex<()>,
 }
@@ -383,6 +385,7 @@ impl MergeReady {
         if self.refreshing.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.rounds.fetch_add(1, Ordering::SeqCst);
         let hub = hub.clone();
         rt.spawn(async move {
             refresh(&hub).await;

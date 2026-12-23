@@ -13,6 +13,7 @@
 	"mobile_crew_prs_blocked_review_required": "Falta a revisão obrigatória",
 	"mobile_crew_prs_blocked_stacked": "Faça o merge de {detail} primeiro",
 	"mobile_crew_prs_blocked_unreachable": "Não foi possível consultar o GitHub",
+	"mobile_crew_prs_dismiss": "Dispensar",
 	"mobile_crew_prs_enqueued": "Na fila de merge",
 	"mobile_crew_prs_merge": "Fazer merge",
 	"mobile_crew_prs_merge_all": "Fazer merge de todos",

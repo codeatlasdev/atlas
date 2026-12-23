@@ -182,3 +182,24 @@ Future<({String outcome, String code, String detail})> mergePr(
     return (outcome: 'blocked', code: 'error', detail: '$e');
   }
 }
+
+/// Put the entry away: each of its tasks is acknowledged (`crew_attention_dismiss`); the server's words when it refuses.
+Future<String?> dismissPrs(
+  WidgetRef ref,
+  MacDevice device,
+  List<ReadyPr> prs,
+) async {
+  try {
+    final mux = await requireMuxOf(ref, device);
+    for (final p in prs) {
+      final resp = await mux.call('crew_attention_dismiss', {
+        'id': p.crewmateId,
+        'task': p.taskId,
+      });
+      if (resp['ok'] != true) return '${resp['error']}';
+    }
+    return null;
+  } catch (e) {
+    return '$e';
+  }
+}

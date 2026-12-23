@@ -172,7 +172,7 @@ fn the_incident_registry_reconciles_to_its_live_entries() {
     assert_eq!(after.len(), 35);
     let root = after
         .iter()
-        .find(|e| e.root == b.dir.join("repo-a").to_string_lossy())
+        .find(|e| Path::new(&e.root) == b.dir.join("repo-a"))
         .expect("the repository root is registered");
     assert_eq!(root.parent, None);
     assert_eq!(done.added.len(), 1);
@@ -303,10 +303,8 @@ fn remove_all_never_takes_a_live_worktree_and_keeps_the_parent_it_hangs_from() {
     assert!(!has("sub"));
     let live = left.iter().find(|e| e.id == "live").unwrap();
     let parent = live.parent.clone().unwrap();
-    assert_eq!(
-        left.iter().find(|e| e.id == parent).unwrap().root,
-        repo.to_string_lossy()
-    );
+    let root = &left.iter().find(|e| e.id == parent).unwrap().root;
+    assert_eq!(Path::new(root), repo);
     assert!(done.kept.iter().any(|k| k.id == "main"));
 }
 

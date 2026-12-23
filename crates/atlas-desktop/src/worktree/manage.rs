@@ -232,7 +232,8 @@ pub async fn worktrees_import(
     // Probe the disk (async) first; the registry is touched once, under its lock, so offsets and dedup see the
     // entries other commands added meanwhile.
     let mut found: Vec<(String, String, Option<String>)> = Vec::new();
-    for block in out.split("\n\n") {
+    // The first block is the main checkout itself.
+    for block in out.split("\n\n").skip(1) {
         let mut path = None;
         let mut branch = None;
         for l in block.lines() {
@@ -246,7 +247,7 @@ pub async fn worktrees_import(
         let p_s = p.to_string_lossy().into_owned();
         let id = registry::id_for_host(repo.host.as_deref(), &p);
         // A checkout has `.git`; a listed folder that is gone (prunable) does not.
-        if p_s != repo.root && hub.exists(repo.host(), &format!("{p_s}/.git")).await {
+        if hub.exists(repo.host(), &format!("{p_s}/.git")).await {
             found.push((id, p_s, branch));
         }
     }

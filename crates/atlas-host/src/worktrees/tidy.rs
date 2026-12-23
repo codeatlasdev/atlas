@@ -451,6 +451,13 @@ fn reconcile(
         if !e.is_remote() && !Path::new(main_path).is_dir() {
             continue;
         }
+        // In the registry's spelling (git prints Windows paths its own way): the id is a hash of it.
+        let main_root = if e.is_remote() {
+            main_path.clone()
+        } else {
+            atlas_core::paths::canonical(Path::new(main_path))
+                .map_or_else(|_| main_path.clone(), |p| p.to_string_lossy().into_owned())
+        };
         let target = entries
             .iter()
             .enumerate()
@@ -459,14 +466,14 @@ fn reconcile(
             .or_else(|| {
                 added
                     .iter()
-                    .find(|x| x.host == e.host && x.root == *main_path)
+                    .find(|x| x.host == e.host && x.root == main_root)
                     .map(|x| x.id.clone())
             })
             .unwrap_or_else(|| {
-                let id = id_for_host(e.host.as_deref(), Path::new(main_path));
+                let id = id_for_host(e.host.as_deref(), Path::new(&main_root));
                 added.push(Entry {
                     id: id.clone(),
-                    root: main_path.clone(),
+                    root: main_root.clone(),
                     pinned: false,
                     added: atlas_core::time::utc_rfc3339_now(),
                     parent: None,

@@ -8,6 +8,8 @@
 //! [`locked`]. The TypeScript side of the same grammar is `lockOwner` in `scripts/lib/agent-guard/locks.ts`;
 //! both are tested against `testdata/worktree-lock-reasons.json`.
 
+use std::path::Path;
+
 use serde_json::json;
 
 use crate::progress::Coded;
@@ -76,9 +78,21 @@ pub fn reason_in(porcelain: &str, path: &str) -> Option<String> {
     None
 }
 
-/// Slashes forward and no trailing one: git prints `C:/x` on Windows, a caller may hold `C:\x`.
+/// One spelling of a folder: git's and the caller's differ by slashes, by a Windows 8.3 short name or `\\?\` prefix, by a
+/// symlinked temp dir. The worktree itself may be gone, so the nearest folder that exists is resolved and the rest appended.
 fn norm(p: &str) -> String {
-    let p = p.replace('\\', "/");
+    let path = Path::new(p);
+    let resolved = path
+        .ancestors()
+        .find_map(|a| {
+            Some(
+                crate::paths::canonical(a)
+                    .ok()?
+                    .join(path.strip_prefix(a).ok()?),
+            )
+        })
+        .unwrap_or_else(|| path.to_path_buf());
+    let p = resolved.to_string_lossy().replace('\\', "/");
     p.trim_end_matches('/').to_string()
 }
 
@@ -198,6 +212,27 @@ mod tests {
             reason_in("worktree C:/w/a\nlocked x\n", "C:\\w\\a").as_deref(),
             Some("x")
         );
+    }
+
+    // git prints its own spelling of a folder: on Windows the long name (`RUNNER~1` in the caller's) and no `\\?\` (which
+    // hostd's registry has), on macOS `/private/var` for `/var`. A gone worktree is still the one git lists.
+    #[cfg(unix)]
+    #[test]
+    fn a_gone_worktree_is_matched_through_another_spelling_of_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let out = format!(
+            "worktree {}/gone\nlocked owner=app:atlas gone\n",
+            real.display()
+        );
+        assert_eq!(
+            reason_in(&out, &link.join("gone").to_string_lossy()).as_deref(),
+            Some("owner=app:atlas gone")
+        );
+        assert_eq!(reason_in(&out, &link.join("other").to_string_lossy()), None);
     }
 
     #[test]

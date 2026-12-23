@@ -20,9 +20,18 @@ main ── alpha ── alpha ──────────────▶  ev
 - **Merging, when a maintainer is running you and asks for it, is `bun run pr:merge <pr>` and nothing else.** Run it with `--dry-run --json` first and act on `reasons` (each names its fix). Never type `gh pr merge`, `--admin`, `--subject` or a `Closes #N` yourself: the script builds the squash message from the PR's linked issues and refuses a stale, red or mis-titled PR, or one with any check of its head (not only `ci.yml`) pending, failed or missing. Details: [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-flow-and-who-merges).
 - Bypass is for maintainers: merging their own PR without approvals, a release, or an emergency hotfix (with a note saying what was bypassed and why). An agent never pushes to `main`, merges a PR or uses the bypass unless a maintainer is running it and asks for exactly that. If you are not sure whom you are working for, open a PR.
 
+## Batch flow (the default for agent work)
+
+More than one agent or issue at once: one pull request and one full gate, not one per change (`main` must be up to date to merge, so N pull requests cost N CI rounds in series).
+
+1. Each agent owns a topic branch `type/short-desc` and its files. No pull request, no merge, no merging `main` just to be up to date. Commit and push after every working step; run its own tests while editing and `bun run check:changed` before handing over the branch and head sha.
+2. One integrator owns the batch branch and runs `bun run batch <branch…> --dry-run`, then without `--dry-run`: it merges the topic branches, resolves the pt-BR `source_sha:` conflict, regenerates the generated files, and lists each branch it left out with the conflicted files. It resolves those by hand.
+3. The integrator alone runs the full `bun run check` on the batch head, opens the one pull request and gets CI green.
+
 ## The gate
 
 1. `bun run check` on its own; read the exit code (`> /tmp/check.log 2>&1; echo rc=$?`). Never chain `git push` or a release after it with `;`.
+   Every check runs, also after one failed; the summary names each failure with `bun run check --only <id>`. Fix, then run `bun run check` again: what already passed on the same tree is not repeated (`--fresh` repeats it).
 2. Formatting failures: `bun run fmt`, never hand-format.
 3. CI runs on PRs and on pushes to `main` and `release/**`. After a push, wait until the run is `completed` and read its `conclusion`. `gh run watch --exit-status` returns 1 on GitHub API 502s while the run is still in progress, so its exit code alone means nothing:
    ```bash

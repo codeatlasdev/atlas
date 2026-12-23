@@ -31,7 +31,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 - Parallel agent work lands as one PR: topic branches without PRs, one integrator (`bun run batch`), one full gate (skill `atlas-workflow`).
 - Edit loop: `bun run check:changed` runs the checks your changes affect, from the same map as the gate (`scripts/checks/map.ts`); `--dry-run --json` says what would run and why. `bun run check` runs every check CI can run on one machine. To add a check or map a path, edit that file only (docs/contributing.md#the-gate).
 - `bun run desktop:check` frontend; `bun run mobile:check` Flutter; `bun run release:test` repo scripts (`bun test scripts`, includes the AGENTS.md and skills tests); `bun run lint:workflows` workflows; `bun run dup` duplication, keep it at or below 1.5%.
-- Heavy commands (cargo build/test, benches) go through `atlas run --heavy -- <cmd>`: the machine-wide queue protects every worktree and agent. The gate and `bun run test` in `apps/desktop` queue themselves: run desktop tests as `bun run test <files>`, never a bare `bun test --parallel` (12 workers, ~14 GB).
+- Heavy commands (cargo build/test, benches) go through `atlas run --heavy -- <cmd>`: the machine-wide queue protects every worktree and agent. The gate and `bun run test` in `apps/desktop` queue themselves (up to 10 named test files do not queue): run desktop tests as `bun run test <files>`, never a bare `bun test --parallel` (12 workers, ~14 GB).
 - `CHANGELOG.md`: a line under `## [Unreleased]`, then `bun scripts/changelog-lint.ts` (merges can duplicate entries).
 - Toolchain is pinned in `rust-toolchain.toml`; workspace lints apply to every crate: fix warnings, no global `allow`. `scripts/setup.sh` is the one idempotent preflight.
 

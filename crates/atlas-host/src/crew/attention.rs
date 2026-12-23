@@ -134,6 +134,13 @@ impl Attention {
             held_calls(&c, &pending, &mut items);
             tasks_of(hub, &c, now / 1000, &mut items);
         }
+        for (id, ts, body) in hub.crew.merge_ready.entries(hub) {
+            items.push(Item {
+                id,
+                began_ms: Some(ts * 1000),
+                body,
+            });
+        }
         // On a server with members each entry says who asked for the work and whose it is to answer (#1316).
         if hub.crew.members.active() {
             for i in &mut items {
@@ -184,11 +191,14 @@ impl Attention {
     }
 
     fn settle(&self, hub: &Hub) {
-        let ids: Vec<String> = self
+        let mut ids: Vec<String> = self
             .list(hub)
             .iter()
             .filter_map(|e| e["id"].as_str().map(str::to_string))
             .collect();
+        let count = ids.len();
+        // A `merge_ready` entry keeps its id while its pull requests change.
+        ids.push(hub.crew.merge_ready.revision());
         {
             let mut pushed = self.pushed.lock();
             if *pushed == ids {
@@ -196,7 +206,7 @@ impl Attention {
             }
             pushed.clone_from(&ids);
         }
-        hub.broadcast_cap(PUSH_RUN_EVENTS, events::attention(ids.len()));
+        hub.broadcast_cap(PUSH_RUN_EVENTS, events::attention(count));
     }
 }
 
@@ -213,6 +223,11 @@ fn whose(hub: &Hub, item: &mut Item) {
     let Some(t) = hub.crew.store.task(crewmate, task) else {
         return;
     };
+    // Merging is the owner's, whoever asked for the work.
+    if item.id.starts_with("merge_ready:") {
+        item.body.insert("for".into(), json!(super::members::OWNER));
+        return;
+    }
     let addressed = item
         .id
         .starts_with("question:")

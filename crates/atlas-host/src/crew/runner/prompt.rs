@@ -546,7 +546,8 @@ Supported kinds: connect_github {reason}, provide_secret {name, label, reason}, 
 input {label, reason, placeholder?}, choose {question, options:[...]}, \
 sign_in_engine {engine}, \
 add_trigger {trigger: {type, ...}, prompt, reason} \
-(trigger types: schedule {cron}, interval {every_secs}, github {repo, events}, \
+(trigger types: schedule {cron}, interval {every_secs}, github {repo, events} \
+(to watch one pull request until it merges, when asked: github {repo, pr: <number>, events: [\"ci_failed\",\"pr_review_comment\"]}), \
 file {path, glob?}, crewmate {from_crewmate, on}, service {project_dir, service, on}; \
 cron is in the user's local time when tz is known).\n";
 

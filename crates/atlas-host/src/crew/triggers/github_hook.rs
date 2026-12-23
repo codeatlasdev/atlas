@@ -126,6 +126,10 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
             return;
         }
     };
+    // What a ready pull request is made of changed.
+    if matches!(event, "pull_request" | "check_run" | "pull_request_review") {
+        hub.crew.merge_ready.kick(hub);
+    }
     for crewmate in hub.crew.store.list_crewmates() {
         // A held crewmate (paused or archived) starts nothing from this delivery, and none of its GitHub work is
         // looked up for it.

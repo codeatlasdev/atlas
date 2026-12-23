@@ -258,6 +258,7 @@ mod limits;
 mod locate;
 #[cfg(unix)]
 mod members;
+mod prs;
 #[cfg(unix)]
 mod memory_archive;
 #[cfg(unix)]

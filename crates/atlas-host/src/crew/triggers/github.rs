@@ -113,6 +113,14 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         if wants_runs(trigger) {
             poll_runs_covered(hub, api, crewmate, trigger, &seen).await;
         }
+        // A watch turned on after its pull request's checks failed: no delivery will say so again.
+        if let Ok(login) = api.login().await
+            && let Some((_, cfg)) = Cfg::for_trigger(crewmate, trigger, login, &hub.crew.store)
+            && cfg.pr.is_some()
+            && wants_ci(&cfg)
+        {
+            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, false).await;
+        }
         return;
     }
     let resuming = hooked.exists();
@@ -158,8 +166,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         }
         // What is already green or red is history too: claimed now, so only the commits whose checks end from here on
         // fire.
+        // A watch is the exception: it was turned on to have the failure that is there fixed.
         if wants_ci(&cfg) {
-            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, true).await;
+            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, cfg.pr.is_none()).await;
         }
         poll_runs(hub, api, crewmate, trigger, &cfg, &seen).await;
         return;

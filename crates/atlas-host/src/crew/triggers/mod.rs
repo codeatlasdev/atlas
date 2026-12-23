@@ -88,10 +88,18 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
             assignee,
             filters,
             follow_days,
+            pr,
             ..
         } => {
             if repo.is_empty() {
                 return Err("github repo must not be empty".into());
+            }
+            if pr.is_some()
+                && !events
+                    .iter()
+                    .all(|e| e == "ci_failed" || e == "pr_review_comment")
+            {
+                return Err("watching a pull request takes the events ci_failed and pr_review_comment only".into());
             }
             const VALID: &[&str] = &[
                 "pr_opened",

@@ -210,6 +210,10 @@ pub enum TriggerKind {
         /// starts one (a task still queued, running or waiting always counts). Unset: [`DEFAULT_FOLLOW_DAYS`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         follow_days: Option<u64>,
+        /// Watch one pull request (#1247): only `ci_failed` and `pr_review_comment` about this number start a task, and
+        /// the automation is removed when the pull request is merged or closed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
     },
     File {
         path: String,

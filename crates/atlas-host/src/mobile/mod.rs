@@ -655,6 +655,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // The attention list names a held call by request id and tool, never what it is for; the run events of a task
         // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
         | C::CrewAttention {}
+        | C::CrewPrsReady {}
         | C::CrewRunSince { .. }
         | C::CrewTextSince { .. }
         | C::CrewSync { .. }
@@ -767,6 +768,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewToolchainStatus {} => Scope::Read,
         C::CrewToolchainRecord { .. } => return Err("not available on mobile"),
         C::CrewmateTriggersSet { .. } | C::CrewmateTriggerRun { .. } => Scope::Act,
+        C::CrewmatePrWatch { .. } => Scope::Act,
+        // A merge is at least the answer to a held call (`default.pr-merge`).
+        C::CrewPrsMerge { .. } => Scope::Approve,
         C::CrewmateAnswer { .. } => Scope::Act,
         C::CrewmateUsage { .. } | C::CrewmateAudit { .. } | C::CrewAudit { .. } => Scope::Read,
         // The chain, its signed heads and the server's public audit key: read-only, no value of any secret is in them.

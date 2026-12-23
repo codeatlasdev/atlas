@@ -43,6 +43,8 @@ pub(crate) struct Cfg {
     /// For `issue_comment`: the numbers of the issues and PRs of the repo that have a task of this crewmate, live or
     /// ended within the automation's `follow_days` ([`followed`]). Empty for an automation that does not want the event.
     pub followed: HashSet<u64>,
+    /// A watch: only what is about this pull request.
+    pub pr: Option<u64>,
 }
 
 impl Cfg {
@@ -62,6 +64,7 @@ impl Cfg {
             authors,
             filters,
             follow_days,
+            pr,
             ..
         } = &trigger.kind
         else {
@@ -83,6 +86,7 @@ impl Cfg {
                 filters: filters.clone(),
                 own_login,
                 followed,
+                pr: *pr,
             },
         ))
     }
@@ -156,6 +160,27 @@ pub(crate) struct Fired {
 }
 
 pub(crate) async fn decide(
+    api: &dyn GithubApi,
+    repo: &str,
+    ev: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let Some(mut fired) = decide_any(api, repo, ev, cfg).await? else {
+        return Ok(None);
+    };
+    if let Some(n) = cfg.pr {
+        if fired.origin.as_ref().and_then(|o| o.number) != Some(n) {
+            return Ok(None);
+        }
+        // One task per head commit however many checks fail, the same key the poll claims.
+        if let Some(sha) = ev["payload"]["check_run"]["head_sha"].as_str() {
+            fired.claim = Some(failed_claim_key(repo, sha));
+        }
+    }
+    Ok(Some(fired))
+}
+
+async fn decide_any(
     api: &dyn GithubApi,
     repo: &str,
     ev: &Value,
@@ -1020,12 +1045,17 @@ pub(crate) async fn ci_open_prs(
     cfg: &Cfg,
     claimed: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<CiRound, String> {
-    let list = api
-        .rest_get(
-            repo,
-            "pulls?state=open&sort=updated&direction=desc&per_page=30",
-        )
-        .await?;
+    // A watch reads its own pull request, however long ago it was updated.
+    let list = match cfg.pr {
+        Some(n) => Value::Array(vec![api.rest_get(repo, &format!("pulls/{n}")).await?]),
+        None => {
+            api.rest_get(
+                repo,
+                "pulls?state=open&sort=updated&direction=desc&per_page=30",
+            )
+            .await?
+        }
+    };
     let wants = |name: &str| cfg.events.iter().any(|e| e == name);
     let (passed, failed) = (wants("ci_passed"), wants("ci_failed"));
     let mut required = RequiredCache::new();

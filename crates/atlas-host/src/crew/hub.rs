@@ -82,6 +82,7 @@ pub(crate) struct CrewHub {
     pub(crate) streams: super::stream::Streams,
     /// What needs a person across every crewmate, and what was last pushed about it (`attention`).
     pub(crate) attention: super::attention::Attention,
+    pub(crate) merge_ready: super::merge_ready::MergeReady,
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
@@ -191,6 +192,7 @@ impl CrewHub {
             streams: Default::default(),
             sync: Default::default(),
             attention: Default::default(),
+            merge_ready: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
             gates: Default::default(),
             paused: std::sync::atomic::AtomicBool::new(paused),
@@ -328,6 +330,7 @@ impl CrewHub {
         // scheduler (`triggers::start`) is the only ticker.
         triggers::migrate_routines(&self.store, &self.audit);
         triggers::start(hub.clone());
+        tokio::spawn(crate::crew::merge_ready::run(hub.clone()));
         // A wait the last process left open is over: close its record, remember the call (`approval_records`).
         self.approvals
             .set_interrupted(super::approval_records::sweep_at_start(self));

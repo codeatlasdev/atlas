@@ -1333,7 +1333,9 @@ mod commit_msg_tests {
         assert!(!merge.status.success(), "the merge conflicts");
         std::fs::write(d.path().join("a.txt"), "changed\n").unwrap();
 
-        let files = merge_by_path(parse(&git(d.path(), &REVIEW_DIFF), false));
+        let mut files = merge_by_path(parse(&git(d.path(), &REVIEW_DIFF), false));
+        // git lists a conflicted file ahead of the others: the order is its own.
+        files.sort_by(|a, b| a.path.cmp(&b.path));
         let got: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.status)).collect();
         assert_eq!(
             got,

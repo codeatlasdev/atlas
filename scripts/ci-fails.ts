@@ -7,7 +7,7 @@ import { AGGREGATE, failed, listJobs } from "./ci-lost-runner";
 import { ghCommand, ghOut, run } from "./gh";
 
 export interface Failure {
-	kind: "nextest" | "bun" | "cargo test" | "compile" | "panic" | "bundle";
+	kind: "nextest" | "bun" | "cargo test" | "compile" | "panic" | "bundle" | "types" | "format";
 	name: string;
 	/** The nextest binary id or the test file. */
 	file?: string;
@@ -45,8 +45,20 @@ export function parseLog(log: string): Failure[] {
 			add({ kind: "compile", name: `${line.trim()}${at ? ` ${at.trim()}` : ""}` });
 		} else if ((m = /panicked at (.+)$/.exec(line))) add({ kind: "panic", name: `${m[1]} ${(lines[i + 1] ?? "").trim()}`.trim() });
 		else if (/^bundle budget: /.test(line)) add({ kind: "bundle", name: line });
+		// svelte-check: the place on one line, the error on the next.
+		else if ((m = /^Error: (.+)$/.exec(line))) {
+			const at = /^(?:.*\/)?((?:apps|site)\/\S+?):(\d+:\d+)$/.exec(lines[i - 1] ?? "");
+			if (at) add({ kind: "types", name: `${at[2]} ${m[1]}`, file: at[1]! });
+		} else if ((m = /^\[warn\] (\S+\.\w+)$/.exec(line))) add({ kind: "format", name: m[1]! });
 	}
 	return [...out.values()];
+}
+
+/** The last lines of what the failed step printed: the job's own cleanup comes after them and says nothing. */
+export function endOf(log: string): string[] {
+	const lines = clean(log).filter((l) => l.trim());
+	const cleanup = lines.indexOf("Post job cleanup.");
+	return lines.slice(0, cleanup < 0 ? undefined : cleanup).slice(-15);
 }
 
 export function reruns(failures: Failure[]): string[] {
@@ -64,6 +76,9 @@ export function reruns(failures: Failure[]): string[] {
 	const other = files.filter((f) => !f.startsWith("src/"));
 	if (other.length) out.push(`bun test ${other.map((f) => `./${f}`).join(" ")}`);
 	if (desktop.length) out.push(`cd apps/desktop && bun run test ${desktop.join(" ")}`);
+	if (failures.some((f) => f.kind === "types")) out.push("cd apps/desktop && bunx svelte-check --tsconfig ./tsconfig.json --threshold error");
+	const format = [...new Set(failures.filter((f) => f.kind === "format").map((f) => f.name))];
+	if (format.length) out.push(`cd apps/desktop && bunx prettier --write ${format.join(" ")}`);
 	return out;
 }
 
@@ -118,7 +133,7 @@ async function main(args: string[]): Promise<number> {
 			try {
 				const log = await jobLog(repo, j.id);
 				const found = parseLog(log);
-				const lines = found.length ? [] : clean(log).filter((l) => l.trim()).slice(-15);
+				const lines = found.length ? [] : endOf(log);
 				return { name: j.name, conclusion: j.conclusion, found, ...(lines.length ? { tail: lines } : {}) };
 			} catch (e) {
 				return { name: j.name, conclusion: j.conclusion, found: [] as Failure[], error: `could not read its log: ${(e as Error).message}` };

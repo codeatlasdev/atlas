@@ -120,3 +120,35 @@ describe("bun run ci:fails", () => {
 		expect(ci({ jobs: [job(5, "Site build", "success")], logs: {} }, "77").code).toBe(0);
 	});
 });
+
+describe("the frontend job", () => {
+	const { parseLog, reruns, endOf } = require("./ci-fails.ts") as typeof import("./ci-fails.ts");
+
+	test("names the type errors of svelte-check with their place, not its warnings", () => {
+		const log = stamp([
+			"/home/runner/work/atlas/atlas/apps/desktop/src/lib/a.svelte:3:1",
+			`${C}Warn${O}: unused CSS selector (css)`,
+			"/home/runner/work/atlas/atlas/apps/desktop/src/lib/crew/TaskNotes.svelte:35:50",
+			`${C}Error${O}: Argument of type 'SectionId' is not assignable to parameter of type 'ProfileFocus'.`,
+			"Error: a line no place comes before",
+			"svelte-check found 1 errors and 1 warnings in 2 files",
+		]);
+		expect(parseLog(log)).toEqual([
+			{ kind: "types", file: "apps/desktop/src/lib/crew/TaskNotes.svelte", name: "35:50 Argument of type 'SectionId' is not assignable to parameter of type 'ProfileFocus'." },
+		]);
+		expect(reruns(parseLog(log))).toEqual(["cd apps/desktop && bunx svelte-check --tsconfig ./tsconfig.json --threshold error"]);
+	});
+
+	test("names the files prettier would change and the command that changes them", () => {
+		const log = stamp(["[warn] src/lib/crew/people/roleText.ts", "[warn] Code style issues found in 1 file. Run Prettier with --write to fix."]);
+		expect(parseLog(log)).toEqual([{ kind: "format", name: "src/lib/crew/people/roleText.ts" }]);
+		expect(reruns(parseLog(log))).toEqual(["cd apps/desktop && bunx prettier --write src/lib/crew/people/roleText.ts"]);
+	});
+
+	test("the end of an unrecognised log is the end of the step, not of the job's cleanup", () => {
+		expect(endOf(stamp(["the cause", "##[error]Process completed with exit code 1.", "Post job cleanup.", "[command]/usr/bin/git version"]))).toEqual([
+			"the cause",
+			"##[error]Process completed with exit code 1.",
+		]);
+	});
+});

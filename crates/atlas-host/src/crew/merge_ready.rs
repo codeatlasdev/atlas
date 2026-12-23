@@ -6,7 +6,7 @@
 //! refused before it gets here) and carries the head commit the owner was shown. It reads the pull request again, refuses a
 //! head that moved, and sends that sha to GitHub, which refuses too.
 //!
-//! The same round ends the watches (`Trigger` of kind `github` with `pr`) of the pull requests that were merged or closed.
+//! The trigger poll ends the watches (`Trigger` of kind `github` with `pr`) of the pull requests that were merged or closed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -236,8 +236,7 @@ async fn blocker(
     }
 }
 
-/// Ask GitHub about every candidate again, and end the watches of the pull requests that were merged or closed. Returns the
-/// open ones, oldest first with a stacked pull request after its base.
+/// Ask GitHub about every candidate again. Returns the open ones, oldest first with a stacked pull request after its base.
 async fn refresh(hub: &Arc<Hub>) -> Vec<Pr> {
     let me = &hub.crew.merge_ready;
     let api = hub.crew.github();
@@ -261,7 +260,6 @@ async fn refresh(hub: &Arc<Hub>) -> Vec<Pr> {
     let changed = key(&me.prs.lock()) != key(&out);
     me.prs.lock().clone_from(&out);
     *me.asked.lock() = Some(Instant::now());
-    end_watches(hub, api.as_ref()).await;
     if changed {
         hub.crew.attention.poke(hub.clone());
     }
@@ -392,7 +390,7 @@ impl MergeReady {
     }
 }
 
-/// The round on its own clock. Nothing is asked of GitHub while there is no candidate and no watch.
+/// The round on its own clock. Nothing is asked of GitHub while there is no candidate.
 pub(crate) async fn run(hub: Weak<Hub>) {
     loop {
         tokio::time::sleep(EVERY).await;
@@ -580,7 +578,7 @@ pub(crate) async fn watch(
     if enabled {
         // Without a sign-in nothing would ever wake the crewmate.
         hub.crew.github().login().await.map_err(|e| {
-            crate::protocol::Failure::from(crate::protocol::Coded::new(
+            crate::protocol::Failure::from(atlas_core::progress::Coded::new(
                 "crew.pr_watch.no_github",
                 json!({"reason": e}),
                 format!("sign the crew server in to GitHub first (crew_github_login_start): {e}"),
@@ -644,48 +642,47 @@ pub(crate) fn adopt_subject(hub: &Hub, crewmate_id: &str, repo: &str, number: u6
     }
 }
 
-async fn end_watches(hub: &Arc<Hub>, api: &dyn GithubApi) {
-    let store = &hub.crew.store;
-    for c in store.list_crewmates() {
-        for t in &c.triggers {
-            let TriggerKind::Github {
-                repo, pr: Some(n), ..
-            } = &t.kind
-            else {
-                continue;
-            };
-            let Ok(pr) = api.rest_get(repo, &format!("pulls/{n}")).await else {
-                continue;
-            };
-            if pr["state"] != "closed" {
-                continue;
-            }
-            let reason = if pr["merged"] == true || pr["merged_at"].is_string() {
-                "merged"
-            } else {
-                "closed"
-            };
-            let _update = store.lock_crewmate_update();
-            let Ok(mut fresh) = store.load_crewmate(&c.id) else {
-                continue;
-            };
-            fresh.triggers.retain(|x| x.id != t.id);
-            if let Err(e) = store.save_crewmate(&fresh) {
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: crewmate {}: cannot end the watch of {repo}#{n}: {e}",
-                    c.id
-                );
-                continue;
-            }
-            hub.crew.audit.record(
-                Some(&c.id),
-                "pr_watch_ended",
-                json!({"pr": format!("https://github.com/{repo}/pull/{n}"), "reason": reason}),
-            );
-            hub.broadcast(events::crewmate_updated(&c.id));
-        }
+/// End the watch `t` of `c` when its pull request was merged or closed; `true` when it did. The trigger poll asks before each
+/// round, so a watch ends within one of them.
+pub(crate) async fn end_watch(hub: &Hub, api: &dyn GithubApi, c: &Crewmate, t: &Trigger) -> bool {
+    let TriggerKind::Github {
+        repo, pr: Some(n), ..
+    } = &t.kind
+    else {
+        return false;
+    };
+    let Ok(pr) = api.rest_get(repo, &format!("pulls/{n}")).await else {
+        return false;
+    };
+    if pr["state"] != "closed" {
+        return false;
     }
+    let reason = if pr["merged"] == true || pr["merged_at"].is_string() {
+        "merged"
+    } else {
+        "closed"
+    };
+    let store = &hub.crew.store;
+    let _update = store.lock_crewmate_update();
+    let Ok(mut fresh) = store.load_crewmate(&c.id) else {
+        return false;
+    };
+    fresh.triggers.retain(|x| x.id != t.id);
+    if let Err(e) = store.save_crewmate(&fresh) {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: crewmate {}: cannot end the watch of {repo}#{n}: {e}",
+            c.id
+        );
+        return false;
+    }
+    hub.crew.audit.record(
+        Some(&c.id),
+        "pr_watch_ended",
+        json!({"pr": format!("https://github.com/{repo}/pull/{n}"), "reason": reason}),
+    );
+    hub.broadcast(events::crewmate_updated(&c.id));
+    true
 }
 
 /// `per_subject`, when the crewmate's engine keeps a conversation to carry on.

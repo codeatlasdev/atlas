@@ -149,7 +149,7 @@ async fn merge_all_merges_what_it_can_and_never_a_moved_head() {
         )]
     );
     let audit = client
-        .call("crew_audit", json!({"kind": "pr_merged"}))
+        .call("crewmate_audit", json!({"id": id, "kind": "pr_merged"}))
         .await
         .unwrap();
     let entries = audit["entries"].as_array().unwrap();
@@ -279,7 +279,10 @@ async fn a_watched_pr_gets_one_task_for_its_failed_commit_and_ends_when_closed()
     })
     .await;
     let audit = client
-        .call("crew_audit", json!({"kind": "pr_watch_ended"}))
+        .call(
+            "crewmate_audit",
+            json!({"id": id, "kind": "pr_watch_ended"}),
+        )
         .await
         .unwrap();
     assert_eq!(audit["entries"][0]["reason"], "merged", "{audit}");

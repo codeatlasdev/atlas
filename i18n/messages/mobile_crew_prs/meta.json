@@ -22,5 +22,6 @@
 	"mobile_crew_prs_title": "Needs you entry title. i18n-allow pt-zero: hostd lists the entry only with a ready pull request (merge_ready::entries)",
 	"mobile_crew_prs_watch": "Switch on the review of a finished task",
 	"mobile_crew_prs_watch_off": "Under the switch when off",
-	"mobile_crew_prs_watch_on": "Under the switch when on"
+	"mobile_crew_prs_watch_on": "Under the switch when on",
+	"mobile_crew_prs_watching": "Name of the watch in the automations list"
 }

@@ -36,5 +36,6 @@
 	],
 	"mobile_crew_prs_watch": "Watch this PR",
 	"mobile_crew_prs_watch_off": "Not watching",
-	"mobile_crew_prs_watch_on": "Watching: failed checks and review comments wake {name} until it merges"
+	"mobile_crew_prs_watch_on": "Watching: failed checks and review comments wake {name} until it merges",
+	"mobile_crew_prs_watching": "Watching PR #{number} in {repo}"
 }

@@ -175,6 +175,9 @@ String describeTrigger(
     }(),
     WebhookTrigger() => l.mobile_crew_chat_trigger_webhook,
     GithubTrigger(:final events, :final repo) => () {
+      if (kind.extra['pr'] case final int n) {
+        return l.mobile_crew_prs_watching(n, repo);
+      }
       final phrases = events
           .map((e) => _githubEventPhrase(l, e) ?? unknown)
           .toList();

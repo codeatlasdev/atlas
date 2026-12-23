@@ -36,5 +36,6 @@
 	],
 	"mobile_crew_prs_watch": "Vigiar este PR",
 	"mobile_crew_prs_watch_off": "Sem vigiar",
-	"mobile_crew_prs_watch_on": "Vigiando: checks que falham e comentários de revisão acordam {name} até o merge"
+	"mobile_crew_prs_watch_on": "Vigiando: checks que falham e comentários de revisão acordam {name} até o merge",
+	"mobile_crew_prs_watching": "Vigiando o PR #{number} em {repo}"
 }

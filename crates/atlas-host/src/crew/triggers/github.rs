@@ -90,6 +90,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
     if held(&key) {
         return;
     }
+    if crate::crew::merge_ready::end_watch(hub, api, crewmate, trigger).await {
+        return;
+    }
     let dir = hub.crew.store.crewmate_dir(&crewmate.id);
     let seen = Claims::of_trigger(&hub.crew.store, &crewmate.id, &trigger.id);
     // Marks a trigger whose repo the webhook covers: the poll is off for it, and when it comes back it must not

@@ -33,7 +33,7 @@
 	"mobile_crew_accounts_plan_line": "{window}: {pct}% usado",
 	"mobile_crew_accounts_plan_not_available": "Indisponível",
 	"mobile_crew_accounts_plan_reason_failed": "A engine não respondeu",
-	"mobile_crew_accounts_plan_reason_no_plan": "Este login não tem janela de plano",
+	"mobile_crew_accounts_plan_reason_no_plan": "nenhum plano a informar",
 	"mobile_crew_accounts_plan_reason_unreadable": "Não foi possível entender a resposta da engine",
 	"mobile_crew_accounts_plan_reason_unsupported": "Esta engine não informa o plano",
 	"mobile_crew_accounts_plan_resets": "Zera {when}",

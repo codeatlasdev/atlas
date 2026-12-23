@@ -283,14 +283,12 @@ fn omp(out: &str) -> Reading {
         }
     }
     if windows.is_empty() {
-        let signed_out = v["disabledCredentials"]
-            .as_array()
-            .is_some_and(|d| !d.is_empty());
-        return Err(if signed_out && reports.is_empty() {
-            miss(Reason::SignedOut, "omp: its provider sign-ins are disabled")
-        } else {
-            miss(Reason::NoPlan, "omp: no provider reports a plan window")
-        });
+        // Never "signed out" from here: `omp usage` knows only the OAuth logins that have a plan (a disabled one stays
+        // listed for ever), while omp may run on an API key or a proxy. Whether it is signed in is the sign-in check's.
+        return Err(miss(
+            Reason::NoPlan,
+            "omp: no provider reports a plan window",
+        ));
     }
     Ok(windows)
 }

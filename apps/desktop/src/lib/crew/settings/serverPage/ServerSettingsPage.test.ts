@@ -3,6 +3,7 @@ import "../../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../../test/tauri.ts";
 import plan from "../../../../../../../testdata/crew/crew_plan_usage.json" with { type: "json" };
+import { inLocale } from "../../../../../test/locale.ts";
 import people from "../../../../../../../testdata/crew/member_list_people.json" with { type: "json" };
 
 // A crew server's settings page (#1318) on the real page, the real sections and the real kit, with two servers. Only
@@ -477,4 +478,31 @@ test("an Operator reads the plan and can read it again; only Hold automations is
 	readNow.click();
 	await settle();
 	expect(calls.filter((c) => c.cmd === "crew_plan_usage").map((c) => c.args.refresh)).toContain(true);
+});
+
+// The registry copied each page's name when it was built, so the left nav kept the language the app started in.
+test("the left nav follows the language while the page is open", async () => {
+	const t = await render({ section: "agents" });
+	const nav = () => [...t.querySelectorAll('[role="tab"]')].map((b) => b.textContent.trim());
+	expect(nav()).toContain("Overview");
+	await inLocale("pt-BR", async () => {
+		await settle();
+		expect(nav()).toContain("Visão geral");
+		expect(nav()).toContain("Agentes e modelos");
+		expect(t.querySelector("h2, h1")?.textContent).not.toContain("Agents and models");
+	});
+});
+
+// The same registry names the pages of the main Settings dialog.
+test("every Settings page is named in the language shown", async () => {
+	const { REGISTRY } = await import("#lib/settings/registry.ts");
+	const { PAGE_TEXT } = await import("#lib/settings/registryText.ts");
+	await inLocale("pt-BR", () => {
+		for (const c of REGISTRY)
+			for (const p of c.pages)
+				if (p.id) {
+					expect(p.label).toBe(PAGE_TEXT[`${c.id}/${p.id}`].label());
+					expect(p.description).toBe(PAGE_TEXT[`${c.id}/${p.id}`].description());
+				}
+	});
 });

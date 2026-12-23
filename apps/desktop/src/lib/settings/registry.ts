@@ -119,16 +119,8 @@ function item(i: ItemIds): ItemDef {
 
 function page(c: CategoryIds, p: PageIds, pi: number): PageDef {
 	const t = p.id ? textOf(PAGE_TEXT, `${c.id}/${p.id}`) : undefined;
-	return {
+	const def: PageDef = {
 		...(p.id && { id: p.id }),
-		...(t && {
-			get label() {
-				return t.label();
-			},
-			get description() {
-				return t.description();
-			},
-		}),
 		...(p.aliases && { aliases: p.aliases }),
 		files: p.files,
 		groups: p.groups.map((g, gi) => {
@@ -141,6 +133,13 @@ function page(c: CategoryIds, p: PageIds, pi: number): PageDef {
 			};
 		}),
 	};
+	// Defined, not spread: a spread reads a getter once and keeps the text of the language it was built in.
+	return t
+		? Object.defineProperties(def, {
+				label: { enumerable: true, get: () => t.label() },
+				description: { enumerable: true, get: () => t.description() },
+			})
+		: def;
 }
 
 function category(c: CategoryIds): CategoryDef {

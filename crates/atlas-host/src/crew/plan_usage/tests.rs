@@ -48,6 +48,22 @@ fn omp_says_the_shared_windows_of_each_provider_and_no_model_tier() {
     assert_eq!(w[0].resets_at, Some(1_797_998_400));
 }
 
+// Both are what omp 19.8.10 printed on a machine that runs on an API key through a proxy, with one old OAuth login that
+// expired: the sign-in check says signed in, so the plan reading must not say signed out.
+#[test]
+fn omp_on_an_api_key_is_signed_in_and_has_no_plan_to_report() {
+    assert!(crate::crew::engine_login::signed_in_output(
+        "omp",
+        include_str!("testdata/omp-19.8.10-api-key-models.json")
+    ));
+    let miss = parse(
+        "omp",
+        include_str!("testdata/omp-19.8.10-api-key-usage.json"),
+    )
+    .unwrap_err();
+    assert_eq!(miss.reason, Reason::NoPlan, "{}", miss.why);
+}
+
 #[test]
 fn an_engine_without_a_number_says_why() {
     fn why(engine: &str, out: &str) -> Reason {

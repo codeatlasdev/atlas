@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "fede617ce810134e8532d2cc8ccd03fc924f934a"
+source_sha: "f867b22f0f8747962a86218da1ac4358469c550b"
 translation: machine
 ---
 
@@ -406,7 +406,7 @@ O servidor mostra quanto do plano de cada conta de engine já foi usado: a janel
 | --- | --- | --- |
 | Claude Code | o pedido de controle `get_usage` do `claude -p --input-format stream-json` (o que a tela `/usage` lê) | 2.1.340 |
 | Codex | `account/rateLimits/read` do `codex app-server` | 0.179.0 |
-| omp | `omp usage --json`, por provedor em que está logado | 19.8.10 |
+| omp | `omp usage --json`, por provedor com login de plano; um omp com chave de API ou proxy não tem **nenhum plano a informar** | 19.8.10 |
 | OpenCode | nada: não há janela de plano para ler, então diz **indisponível** | 2.0.16 |
 
 - **Quando.** A cada 5 minutos enquanto um crewmate da conta trabalha, depois de um erro de limite de uso, e quando um cliente pede (**Ler agora**). Nunca mais de uma vez por minuto por conta.

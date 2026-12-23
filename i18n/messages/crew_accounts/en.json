@@ -33,7 +33,7 @@
 	"crew_accounts_plan_not_available": "Not available",
 	"crew_accounts_plan_pct": "{pct}% used",
 	"crew_accounts_plan_reason_failed": "The engine did not answer",
-	"crew_accounts_plan_reason_no_plan": "This sign-in has no plan window",
+	"crew_accounts_plan_reason_no_plan": "no plan to report",
 	"crew_accounts_plan_reason_not_installed": "The engine is not installed on this server",
 	"crew_accounts_plan_reason_signed_out": "Signed out",
 	"crew_accounts_plan_reason_unreadable": "The engine's answer could not be read",

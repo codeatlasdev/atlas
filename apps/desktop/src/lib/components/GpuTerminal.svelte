@@ -384,7 +384,7 @@
 		{#if scrolledBack}
 			<div class="bottom">
 				<Button
-					variant="secondary"
+					variant="glass"
 					size="sm"
 					icon={ArrowDown}
 					onmousedown={(e: MouseEvent) => {

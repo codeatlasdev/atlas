@@ -17,8 +17,11 @@ class SidebarState {
 	deleteIds = $state<string[]>([]);
 	deleteForce = $state(false);
 
-	/** Children of a repo, pinned first, unfiltered. */
-	kids = (repoId: string) => childrenOf(store.sorted, repoId);
+	/** The "Not used lately" and "Not found" groups, collapsed by default. */
+	openGroups = $state<Record<"unused" | "gone", boolean>>({ unused: false, gone: false });
+
+	/** Children of a repo that are on disk, pinned first, unfiltered (gone ones sit in their own group). */
+	kids = (repoId: string) => childrenOf(store.sorted, repoId).filter((p) => !p.missing);
 
 	matches = (p: ProjectView, w: Worktree | undefined) => matches(p, w, this.filter, this.showArchived);
 

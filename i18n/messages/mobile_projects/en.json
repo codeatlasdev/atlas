@@ -76,6 +76,8 @@
 	"mobile_projects_worktree_has_commits_not_pushed": "It has commits that are not pushed to any remote yet.",
 	"mobile_projects_worktree_has_uncommitted_changes_commit": "It has uncommitted changes. Commit or discard them on your computer first.",
 	"mobile_projects_worktree_holds_gitignored_env_files": "It holds gitignored .env files that would be deleted with it.",
+	"mobile_projects_worktree_locked": "This worktree is locked, so Atlas does not remove it.",
+	"mobile_projects_worktree_locked_by": "{owner} holds this worktree, so Atlas does not remove it.",
 	"mobile_projects_worktrees_hide": "Hide worktrees",
 	"mobile_projects_worktrees_section_changes": "changes",
 	"mobile_projects_worktrees_section_create": "Create",

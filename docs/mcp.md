@@ -104,6 +104,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_start_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service` | yes |
 | [`atlas_run_action`](#atlas_run_action) | `action`, `confirmed?` | yes |
 | [`atlas_hygiene`](#atlas_hygiene) | none | no |
+| [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | no |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | live heartbeat |
 | [`atlas_heavy_status`](#atlas_heavy_status) | none | no |
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | no |
@@ -312,6 +313,18 @@ The agent must show that text to the user and retry only if they agree. Other er
 ### `atlas_hygiene`
 
 Look-only report of what Atlas and agents left behind: orphaned tagged processes (`orphans[]`: `pid`, `name`, `session`, `kind`, `label`, `project`), disk per project (`projects[]`: `target`, `node_modules`, `logs`, `worktrees`, `indexed`), registered temp/cache dirs against their caps (`dirs[]`) and what a fix would free (`freeable`). It is the same value as `atlas doctor --hygiene --json`. It changes nothing: to free anything, tell the user to run `atlas doctor --hygiene --fix` (or use Settings > Workspaces > Hygiene in Atlas Desktop). See [sessions and hygiene](runtime.md#sessions-and-hygiene).
+
+### `atlas_projects_tidy`
+
+Keeps Atlas's list of projects and worktrees true to git and the disk: the same as [`atlas wt tidy --json`](cli.md#atlas-wt). It edits only Atlas's records (no folder, branch or git worktree is deleted) and is a dry run unless asked to apply.
+
+| Argument | Type | Default | Notes |
+|---|---|---|---|
+| `apply` | boolean | false | Write the changes. |
+| `projects` | boolean | false | Also drop projects whose folder is gone for sure. |
+| `undo` | boolean | false | Take back the last applied run. |
+
+Returns `{applied, removed, moved, added, kept, batch}`; every `kept` entry says `why` (`volume`, `denied`, `repository`, `locked`, `project`, `worktrees`).
 
 ### `atlas_wait_ready`
 

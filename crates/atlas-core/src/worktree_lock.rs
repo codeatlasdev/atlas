@@ -80,7 +80,7 @@ pub fn reason_in(porcelain: &str, path: &str) -> Option<String> {
 
 /// One spelling of a folder: git's and the caller's differ by slashes, by a Windows 8.3 short name or `\\?\` prefix, by a
 /// symlinked temp dir. The worktree itself may be gone, so the nearest folder that exists is resolved and the rest appended.
-fn norm(p: &str) -> String {
+pub fn norm(p: &str) -> String {
     let path = Path::new(p);
     let resolved = path
         .ancestors()

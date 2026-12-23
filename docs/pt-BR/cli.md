@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "6775aee97b40b83228cc0693d718b3a310a668e4"
+source_sha: "e9f7c6fcad0869f33af9dc27a76a3c0b14b7cd3f"
 translation: machine
 ---
 
@@ -462,7 +462,11 @@ atlas wt create --repo <name|id|path> [--name N] [--base REF] [--agent omp|claud
 atlas wt rm <id|name|path> [--force]
 atlas wt set <id> [--name N] [--comment C] [--unread true|false]
 atlas wt current [PATH]
+atlas wt tidy [--apply] [--projects] [--json]
+atlas wt untidy [--json]
 ```
+
+O `tidy` mantém a lista de projetos e worktrees fiel ao git e ao disco. Sem `--apply` ele só mostra o que faria, e só altera os registros do Atlas: nenhuma pasta, branch ou worktree do git é apagada. Uma worktree sai quando o repositório dela responde, o git não a lista mais (ou a lista como prunable) e a pasta sumiu. Volumes desmontados, pastas sem permissão de leitura, worktrees travadas e checkouts SSH são mantidos (a CLI não consulta hosts SSH; o Atlas Desktop consulta). Worktrees listadas sob um projeto de subpasta passam para o projeto da raiz do repositório. `--projects` também remove projetos cuja pasta sumiu com certeza. `untidy` desfaz a última execução aplicada. Os dois funcionam com o Atlas Desktop fechado.
 
 Precisa do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
 

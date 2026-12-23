@@ -19,9 +19,13 @@ export const EDITOR_OWNED: Readonly<Record<string, string>> = {
 	"shift-cmd-k": "Delete line (shell: Jump)",
 };
 
+/** The find bar's own toggles (`search.ts`): they win over the global keys while it has focus. */
+const FIND_OWNED = /^(ctrl-alt|alt-cmd)-[cwrlf]$/;
+
 /** Is `e` a chord the focused editor owns? `target` is where the key goes (the focused element). */
 export function editorOwnsKey(e: KeyboardEvent, target: EventTarget | null = e.target): boolean {
 	if (!(target instanceof Element) || !target.closest(".cm-editor")) return false;
 	const stroke = strokeOf(e);
-	return stroke !== null && Object.hasOwn(EDITOR_OWNED, stroke);
+	if (stroke === null) return false;
+	return Object.hasOwn(EDITOR_OWNED, stroke) || (FIND_OWNED.test(stroke) && !!target.closest(".cm-find"));
 }

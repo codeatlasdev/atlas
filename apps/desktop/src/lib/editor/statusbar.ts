@@ -20,6 +20,7 @@ export interface StatusInput {
 	/** Language-server chip text (`tsserver`, `Starting…`), omitted when none. */
 	lspChip?: string;
 	problems: { errors: number; warnings: number };
+	readOnly?: boolean;
 	tier: Tier;
 	wrap: boolean;
 }
@@ -148,6 +149,13 @@ export function statusItems(i: StatusInput): StatusItem[] {
 			kind: errors > 0 ? "error" : "warning",
 		});
 	}
+	if (i.readOnly)
+		items.push({
+			id: "readonly",
+			text: m.workbench_editor_read_only(),
+			title: m.workbench_editor_read_only_title(),
+			kind: "info",
+		});
 	items.push({
 		id: "indent",
 		text: indentText(i.indent),

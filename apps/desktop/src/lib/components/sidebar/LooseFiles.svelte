@@ -5,6 +5,7 @@
 	 */
 	import { ChevronRight, FileText, X } from "@lucide/svelte";
 	import { baseName } from "#lib/openPath.ts";
+	import { requestCloseLoose } from "#lib/shell/closeTab.ts";
 	import { loose } from "#lib/stores/loose.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -35,7 +36,7 @@
 					onauxclick={(e) => {
 						if (e.button !== 1) return;
 						e.preventDefault();
-						loose.close(f);
+						void requestCloseLoose([f]);
 					}}
 				>
 					<button class="name" onclick={() => loose.open(f)}>
@@ -44,7 +45,7 @@
 					<button
 						class="x"
 						aria-label={m.sidebar_loose_files_close_file({ name: baseName(f) })}
-						onclick={() => loose.close(f)}
+						onclick={() => void requestCloseLoose([f])}
 					>
 						<X size={11} />
 					</button>

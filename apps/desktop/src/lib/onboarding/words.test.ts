@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -33,13 +33,15 @@ afterEach(() => {
 	termFocus.on = false;
 });
 
-// Reduced motion: the card's slide would otherwise be cancelled at unmount.
+// Reduced motion: the card's slide would otherwise be cancelled at unmount. The next file gets the real one back.
+const media = window.matchMedia;
 window.matchMedia = (q) => ({
 	matches: q.includes("reduce"),
 	addEventListener() {},
 	removeEventListener() {},
 	media: q,
 });
+afterAll(() => void (window.matchMedia = media));
 
 function card() {
 	onboarding.loaded = true;

@@ -23,6 +23,8 @@ export interface Tab {
 	argv?: string[];
 	cwd?: string;
 	env?: Record<string, string>;
+	/** The user took this agent tab to another worktree: its next Restart takes the omp session along. */
+	moveSession?: boolean;
 	path?: string;
 	url?: string;
 	agent?: string;

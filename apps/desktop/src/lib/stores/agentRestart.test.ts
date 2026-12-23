@@ -25,6 +25,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
+const { restartTab } = await import("#lib/stores/agentRestart.ts");
 
 const saved = [ws.doc.tabs, ws.doc.worktrees, ws.doc.feed, ws.restart];
 const restarted = [];
@@ -58,10 +59,9 @@ const heard = (agent, extra) =>
 test("omp resumes the session file of this tab and the first prompt is not sent again", async () => {
 	const tab = tabWith("omp");
 	heard("omp");
-	await agents.restart("r1");
-	// The folder the tab is in goes along: omp's session is moved there before it resumes.
+	await restartTab("r1");
 	expect(asked).toEqual([
-		{ agent: "omp", tabId: "r1", worktreeId: "w", prompt: null, resume: "/s/a.jsonl", cwd: "/w" },
+		{ agent: "omp", tabId: "r1", worktreeId: "w", prompt: null, resume: "/s/a.jsonl", cwd: null },
 	]);
 	expect(ws.tab("r1").argv).toEqual(["omp", "--resume", "/s/a.jsonl"]);
 	expect(tab.argv).not.toContain("fix the bug");
@@ -72,27 +72,27 @@ test("claude and codex resume by session id, also after hostd forgot the pane", 
 	tabWith("claude");
 	heard("claude");
 	delete agents.status.r1;
-	await agents.restart("r1");
+	await restartTab("r1");
 	expect(asked[0].resume).toBe("S1");
 });
 
 test("a chat tab keeps speaking the chat protocol", async () => {
 	tabWith("omp", { chat: true });
 	heard("omp");
-	await agents.restart("r1");
+	await restartTab("r1");
 	expect(ws.tab("r1").argv).toEqual(["omp", "--resume", "/s/a.jsonl", "--mode", "rpc-ui"]);
 });
 
 test("a session with no conversation yet is not resumed", async () => {
 	tabWith("omp");
 	heard("omp", { prompt: null, last_message: null });
-	await agents.restart("r1");
+	await restartTab("r1");
 	expect(asked[0].resume).toBeNull();
 });
 
 test("a plain terminal restarts as it was", async () => {
 	ws.doc.tabs = [{ id: "r1", worktreeId: "w", kind: "terminal", argv: ["htop"] }];
-	await agents.restart("r1");
+	await restartTab("r1");
 	expect(asked).toEqual([]);
 	expect(restarted).toEqual(["r1"]);
 });
@@ -100,7 +100,7 @@ test("a plain terminal restarts as it was", async () => {
 // Codex's hooks carry no pane key: they are matched by folder, which changes when the tab followed the agent.
 test("the restarted agent is bound to the folder it starts in", async () => {
 	tabWith("codex", { cwd: "/w-moved" });
-	await agents.restart("r1");
+	await restartTab("r1");
 	expect(bound).toEqual([{ pane: "r1", agent: "codex", cwd: "/w-moved" }]);
 });
 
@@ -109,6 +109,47 @@ test("a session omp could not move is resumed all the same", async () => {
 	tabWith("omp");
 	heard("omp");
 	notMoved = "unknown command: session";
-	expect(await agents.restart("r1")).toBe("unknown command: session");
+	expect(await restartTab("r1")).toBe("unknown command: session");
 	expect(restarted).toEqual(["r1"]);
+});
+
+// `omp --resume` goes back to the folder saved in the session. Only a tab the user took along (Move tab there) asks for
+// the session to be moved; dragging it to the tab's folder otherwise undid the agent's own `/move`.
+test("Restart continues where the agent went when the user did not move the tab", async () => {
+	tabWith("omp", { cwd: "/w" });
+	heard("omp", { work_dir: "/w-b" });
+	await restartTab("r1");
+	expect(asked[0].cwd).toBeNull();
+});
+
+test("Restart takes the session to the worktree the user moved the tab to, once", async () => {
+	tabWith("omp", { cwd: "/w-b", moveSession: true });
+	heard("omp");
+	await restartTab("r1");
+	await restartTab("r1");
+	expect(asked.map((a) => a.cwd)).toEqual(["/w-b", null]);
+});
+
+test("an agent that left the folder the tab was moved to is not dragged back", async () => {
+	tabWith("omp", { cwd: "/w-b", moveSession: true });
+	heard("omp", { work_dir: "/w-c" });
+	await restartTab("r1");
+	expect(asked[0].cwd).toBeNull();
+});
+
+test("a session omp could not move is moved on the next Restart", async () => {
+	tabWith("omp", { cwd: "/w-b", moveSession: true });
+	heard("omp");
+	notMoved = "unknown command: session";
+	await restartTab("r1");
+	await restartTab("r1");
+	expect(asked.map((a) => a.cwd)).toEqual(["/w-b", "/w-b"]);
+});
+
+test("Codex keeps being told the folder of a moved tab: it records it only with its next turn", async () => {
+	tabWith("codex", { cwd: "/w-b", moveSession: true });
+	heard("codex");
+	await restartTab("r1");
+	await restartTab("r1");
+	expect(asked.map((a) => a.cwd)).toEqual(["/w-b", "/w-b"]);
 });

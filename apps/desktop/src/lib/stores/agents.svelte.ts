@@ -107,7 +107,10 @@ class Agents {
 				}
 				if (e.payload.ev === "pty_title") {
 					const state = titleState(e.payload.title ?? "");
+					const cur = this.status[tab.id];
 					if (state) this.fallback(tab, state);
+					// "Working" that only a spinning title said ends with the spinner (Codex loading a resumed session).
+					else if (cur?.updated_at === 0 && cur.state === "working") this.fallback(tab, "idle");
 				}
 				if (e.payload.ev === "pty_activity" && this.list.find((a) => a.id === tab.agent)?.custom)
 					this.activity.bump(tab.id);
@@ -138,6 +141,8 @@ class Agents {
 		const cur = this.status[tab.id];
 		if (cur && Date.now() - cur.updated_at < HOOK_GRACE_MS) return;
 		if (cur?.state === state) return;
+		// `π > task` only says "not working": it does not turn a finished or waiting agent into an idle one.
+		if (state === "idle" && (cur?.state === "done" || cur?.state === "waiting")) return;
 		this.apply(
 			tab.id,
 			{
@@ -241,40 +246,6 @@ class Agents {
 		].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
-	}
-
-	/**
-	 * Start an ended (or running) tab again. An agent tab continues its session: replaying the launch argv would open an
-	 * empty one and send the first prompt again (#1439).
-	 * Resolves to why omp could not move the session to the tab's folder, when it could not (the caller says so).
-	 */
-	async restart(tabId: string): Promise<string | null> {
-		const t = ws.tab(tabId);
-		let notMoved: string | null = null;
-		if (t?.agent && !t.watch && !ws.hostDown) {
-			try {
-				const cwd = t.cwd ?? ws.worktree(t.worktreeId)?.path;
-				const cmd = await invoke<{ argv: string[]; env: Record<string, string>; notMoved?: string | null }>(
-					"agent_command",
-					{
-						agent: t.agent,
-						tabId,
-						worktreeId: t.worktreeId,
-						prompt: null,
-						resume: t.session ?? null,
-						cwd: cwd ?? null,
-					},
-				);
-				notMoved = cmd.notMoved ?? null;
-				t.argv = t.chat ? [...cmd.argv, "--mode", "rpc-ui"] : cmd.argv;
-				t.env = cmd.env;
-				if (cwd) void invoke("agent_bind", { pane: tabId, agent: t.agent, cwd }).catch(() => {});
-			} catch (e) {
-				return (toast.error(errText(e)), null);
-			}
-		}
-		await ws.restart(tabId);
-		return notMoved;
 	}
 
 	/** Re-read the agent list (after custom agents change in Settings). */

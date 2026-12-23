@@ -385,6 +385,7 @@ class Workspace {
 		t.worktreeId = worktreeId;
 		// A restart starts it where it is now.
 		t.cwd = to.path;
+		t.moveSession = true;
 		this.moveTab(tabId, group.id);
 		this.select(worktreeId);
 		this.activate(tabId);

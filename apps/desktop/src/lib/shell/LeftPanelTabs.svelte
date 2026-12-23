@@ -22,10 +22,10 @@
 
 <style>
 	.tabs {
-		/* Three labels fit from the default width down; the kit's padding cut "Alterações". */
-		--ca-seg-sm-item-padding-x: 4px;
+		/* Three labels fit down to the narrowest dock (180 px), in Portuguese too. */
+		--ca-seg-sm-item-padding-x: 3px;
 		flex-shrink: 0;
-		padding: 6px 8px;
+		padding: 6px 4px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 </style>

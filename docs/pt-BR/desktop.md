@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "a14f0b9fb9ff3d4ef66a4aa24dce9a71327bfb60"
+source_sha: "b3300ced264beb69d6f07646826121138432fba6"
 translation: machine
 ---
 
@@ -565,7 +565,7 @@ bun scripts/flicker-sweep.ts [--only settings,terminal] [--out /tmp/flicker-swee
 bun scripts/flicker-sweep.ts --judge /tmp/x.mov [--surface name]      # julga uma gravação, sem o app
 ```
 
-Ela inicia a própria instância (`--name sweep`, HOME de scratch, três repositórios descartáveis em `/tmp/flicker-sweep-fixtures`: uma stack com um serviço em crash loop, uma ação e um diff não commitado, mais dois espaços vizinhos) e a para no fim. Uma gravação por superfície, para que um achado nomeie a sua superfície: boot (linha de base ociosa), seleção na barra lateral, troca de espaço, Painel (cards se preenchendo, serviço com falha), toast de ação e painel de saída, Logs, Alterações, Configurações (todas as seções), diálogos, menus e tooltips, trocas de espaço por clique e por gesto de trackpad reproduzido, ocultar/restaurar a janela, paleta, toast de erro, abrir/fechar terminal, redimensionar a janela com um terminal ativo, aba de navegador, trocas de abas (`--list` as imprime; `scripts/flicker-sweep-surfaces.ts` é o único lugar para acrescentar uma). O `atlas desktop debug resize W H` redimensiona a janela no meio da gravação; o `atlas desktop debug hide [--restore]` esconde a janela de uma instância de agente e a mostra de novo pelo posicionamento protegido.
+Ela inicia a própria instância (`--name sweep`, HOME de scratch, três repositórios descartáveis em `/tmp/flicker-sweep-fixtures-*`: uma stack com um serviço em crash loop, uma ação e um diff não commitado, mais dois espaços vizinhos) e a para no fim. Uma gravação por superfície, para que um achado nomeie a sua superfície: boot (linha de base ociosa), seleção na barra lateral, troca de espaço, Painel (cards se preenchendo, serviço com falha), toast de ação e painel de saída, Logs, Alterações, Configurações (todas as seções), diálogos, menus e tooltips, trocas de espaço por clique e por gesto de trackpad reproduzido, ocultar/restaurar a janela, paleta, toast de erro, abrir/fechar terminal, redimensionar a janela com um terminal ativo, aba de navegador, trocas de abas (`--list` as imprime; `scripts/flicker-sweep-surfaces.ts` é o único lugar para acrescentar uma). O `atlas desktop debug resize W H` redimensiona a janela no meio da gravação; o `atlas desktop debug hide [--restore]` esconde a janela de uma instância de agente e a mostra de novo pelo posicionamento protegido.
 
 **Quadros fantasma.** As superfícies que chamam `mark()` depois de uma transição (diálogos, trocas de espaço, restaurar, abas) também são julgadas por fantasmas (`ghostFrames`): a marca é feita na página quando o pager está em repouso e toda animação terminou, e cada um dos 6 quadros mostrados a partir de 50 ms depois dela precisa corresponder à imagem estabilizada daquela transição (o último quadro em até 1 s, antes da próxima marca) em menos de `minCells` células por `delta`. Um quadro que não corresponde mostrou uma imagem mais velha: um fantasma. O veredito imprime `ghost frames: N` por superfície e falha em qualquer um; um erro `[layers]` vindo da página também falha a varredura. Contexto: [postmortems/ghost-frames.md](../postmortems/ghost-frames.md).
 

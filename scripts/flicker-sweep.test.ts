@@ -136,16 +136,35 @@ describe.skipIf(noAtlas)("fixtures.cleanup leaves no process behind", () => {
 	const alive = (root: string) => Bun.spawnSync(["pgrep", "-f", "--", `dev --runner --dir ${root}`]).stdout.toString().trim().split("\n").filter(Boolean);
 
 	// Windows has no pgrep, so the probe saw nothing and the test leaked the runner it started.
-	test.skipIf(process.platform === "win32")("a running fixture stack is stopped by cleanup()", async () => {
+	const running = (pid: string) => Bun.spawnSync(["kill", "-0", pid]).exitCode === 0;
+
+	// Incident (#1421): every run used the same directory, so a second run (another worktree's gate) deleted the first
+	// run's stack under its runner and then found that runner when it looked for its own.
+	test.skipIf(process.platform === "win32")("cleanup() stops the runners its own fixtures started, and nothing of another run's", async () => {
 		expect(existsSync(ATLAS), `${ATLAS} is missing: run cargo build -p atlas-cli`).toBe(true);
-		const fx = fixtures();
-		const root = fx.roots[1]!; // sweep-docs: one small service
-		const up = Bun.spawnSync([ATLAS, "dev", "--detach", "--dir", root], { stdout: "pipe", stderr: "pipe" });
-		expect(up.exitCode, up.stderr.toString()).toBe(0);
-		for (let i = 0; i < 40 && alive(root).length === 0; i++) await Bun.sleep(250);
-		expect(alive(root).length, "the runner should be up before cleanup").toBeGreaterThan(0);
-		fx.cleanup();
-		for (let i = 0; i < 40 && alive(root).length > 0; i++) await Bun.sleep(250);
-		expect(alive(root)).toEqual([]);
-	}, 30_000);
+		const start = async () => {
+			const fx = fixtures();
+			const root = fx.roots[1]!; // sweep-docs: one small service
+			const up = Bun.spawnSync([ATLAS, "dev", "--detach", "--dir", root], { stdout: "pipe", stderr: "pipe" });
+			expect(up.exitCode, up.stderr.toString()).toBe(0);
+			for (let i = 0; i < 40 && alive(root).length === 0; i++) await Bun.sleep(250);
+			const pids = alive(root);
+			expect(pids.length, "the runner should be up before cleanup").toBeGreaterThan(0);
+			return { fx, pids };
+		};
+		const stopped = async (pids: string[]) => {
+			for (let i = 0; i < 40 && pids.some(running); i++) await Bun.sleep(250);
+			return pids.filter(running);
+		};
+		const first = await start();
+		const second = await start();
+		try {
+			second.fx.cleanup();
+			expect(await stopped(second.pids)).toEqual([]);
+			expect(first.pids.filter(running), "the other run's runner").toEqual(first.pids);
+		} finally {
+			first.fx.cleanup();
+		}
+		expect(await stopped(first.pids)).toEqual([]);
+	}, 60_000);
 });

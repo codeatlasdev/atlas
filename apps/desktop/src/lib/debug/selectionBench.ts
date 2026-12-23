@@ -36,8 +36,13 @@ export interface Budget {
 	nodesP95: number;
 }
 
-/** Selection ≤ 8 ms of main thread (p95), and no layer-sized DOM churn (a layer is ~350 nodes). */
-export const BUDGET: Budget = { stallP95Ms: 8, flushP95Ms: 8, nodesP95: 120 };
+/**
+ * Selection ≤ 8 ms of synchronous flush (p95), no layer-sized DOM churn (a layer is ~350 nodes), and a stall under one
+ * 60 Hz frame. The stall is flush plus WebKit's own style, layout and paint: measured p95 13 / 13 / 14 ms on the release
+ * Mac (M4 Pro, macOS 27.2, idle, 13 spaces, 40 rounds; `main` c48f7dc9, #452) and 11 ms at the commit that first asked
+ * for 8, which therefore never held. The regression this guards against stalled 44-50 ms.
+ */
+export const BUDGET: Budget = { stallP95Ms: 16, flushP95Ms: 8, nodesP95: 120 };
 
 const round = (n: number) => Math.round(n * 10) / 10;
 

@@ -69,6 +69,16 @@ headless_up() {
   if [ -s "$work/display" ]; then DISPLAY="$(cat "$work/display")"; export DISPLAY; fi
 }
 
+# A bench that exits 4 says its own measurement is not valid (the state it measures did not happen): measure once more.
+# The second exit code is the answer, so two invalid runs stay "invalid" (4) and are never reported as a regression.
+retry_invalid() {
+  "$@"
+  local rc=$?
+  [ "$rc" -eq 4 ] || return "$rc"
+  echo "invalid run: one more try" >&2
+  "$@"
+}
+
 # Before any input is sent to the display (wtype, swaymsg focus): the runtime dir, the Wayland socket and sway's socket are
 # all inside this session's own $work, never the caller's (/run/user/...). Exit 3 with the variable named; nothing was sent.
 headless_assert_private() {

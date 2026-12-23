@@ -2,8 +2,8 @@
 	/**
 	 * RecruitPanel — hiring a crewmate as a short chat with the big living face: asleep until it can think, nodding at
 	 * every answer, dressing up as you answer, with a nameplate that fills as the conversation settles name, job and
-	 * project. It ends in an offer card; nothing exists on the crew server until Recruit. Cancel (or leaving) creates
-	 * nothing.
+	 * project. It ends in an offer card; nothing exists on the crew server until Recruit. Cancel creates nothing and
+	 * asks first; leaving keeps the conversation for the next time.
 	 * The crew workspace mounts it for `crewNav.panel` of kind recruit.
 	 */
 	import { tick, untrack } from "svelte";
@@ -19,25 +19,44 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { RecruitFlow, type RecruitSeed } from "./recruit.svelte.ts";
 
 	let { seed, onclose }: { seed: RecruitSeed; onclose: () => void } = $props();
 
-	// A new seed (another click on a Recruit button while this is open) starts the conversation over.
+	// A conversation with answers is taken up again; otherwise a new seed (another click on a Recruit button while
+	// this is open) starts over.
 	const flow = $derived.by(() => {
 		const s = seed;
-		return untrack(
-			() =>
-				new RecruitFlow(
-					s,
-					ws.doc.worktrees.map((w) => ({ name: w.name, path: w.path, branch: w.branch || undefined })),
-				),
-		);
+		return untrack(() => {
+			if (crewNav.recruiting?.resumable) return crewNav.recruiting;
+			return (crewNav.recruiting = new RecruitFlow(
+				s,
+				ws.doc.worktrees.map((w) => ({ name: w.name, path: w.path, branch: w.branch || undefined })),
+			));
+		});
 	});
+
+	async function cancel() {
+		const f = flow;
+		if (
+			f.resumable &&
+			!(await confirmDialog(m.workbench_ask_discard_title(), {
+				confirmLabel: m.capture_discard(),
+				destructive: true,
+			}))
+		)
+			return;
+		f.dispose();
+		onclose();
+	}
 
 	$effect(() => {
 		const f = flow;
+		f.shown = true;
+		if (untrack(() => f.resumable)) return () => (f.shown = false);
 		// init reads the store (the server, its engines): that must not make this effect run again when the crew list
 		// refreshes (after Recruit it did, and the cleanup below stopped the chat from opening).
 		void untrack(() => f.init()).then(() => {
@@ -47,7 +66,10 @@
 				replayCrewOnboarding();
 			}
 		});
-		return () => f.dispose();
+		return () => {
+			f.shown = false;
+			if (!f.resumable) f.dispose();
+		};
 	});
 
 	const q = $derived(flow.question);
@@ -170,7 +192,7 @@
 			{/if}
 		</div>
 		<h2>{m.crew_recruit_title()}</h2>
-		<Button variant="ghost" size="sm" onclick={onclose} disabled={flow.step === "offer" && flow.busy}>
+		<Button variant="ghost" size="sm" onclick={cancel} disabled={flow.step === "offer" && flow.busy}>
 			{m.common_action_cancel()}
 		</Button>
 	</header>
@@ -305,7 +327,7 @@
 					{/if}
 					{#if q.step === "offer"}<Lazy
 							load={() => import("./OfferCard.svelte")}
-							props={{ flow, oncancel: onclose }}
+							props={{ flow, oncancel: cancel }}
 						/>{/if}
 				</div>
 			</div>

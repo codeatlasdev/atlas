@@ -4,6 +4,7 @@
 	repository rule is changed where it lives, and this says so.
 -->
 <script lang="ts">
+	import { discardGuard } from "#lib/discardGuard.ts";
 	import { Button, Dialog, TextArea, toast } from "@codeatlasdev/ui";
 	import { onMount } from "svelte";
 	import { errText } from "#lib/api.ts";
@@ -21,6 +22,10 @@
 	let text = $state("");
 	let failed = $state("");
 	let busy = $state(false);
+	const dismiss = discardGuard(
+		() => !!found && text !== JSON.stringify(found.rules[found.index], null, 2),
+		(v) => (open = v),
+	);
 
 	onMount(async () => {
 		try {
@@ -45,7 +50,7 @@
 	}
 </script>
 
-<Dialog bind:open title={m.crew_budget_rule_title({ rule: ruleId })}>
+<Dialog bind:open={() => open, dismiss.set} title={m.crew_budget_rule_title({ rule: ruleId })}>
 	{#if failed}
 		<p role="alert">{failed}</p>
 	{:else if found === null}

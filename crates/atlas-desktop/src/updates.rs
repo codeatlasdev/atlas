@@ -654,8 +654,8 @@ pub async fn unlink(app: AppHandle) -> Result<(), String> {
 
 /// Reopen the (possibly replaced) bundle, then quit this process.
 #[tauri::command]
-pub fn relaunch(app: AppHandle) -> Result<(), String> {
-    if crate::lifecycle::held_for_unsaved(&app, "relaunch") {
+pub fn relaunch(app: AppHandle, answered: Option<bool>) -> Result<(), String> {
+    if crate::lifecycle::held_for_unsaved(&app, "relaunch", answered == Some(true)) {
         return Ok(());
     }
     let bundle = atlas_core::paths::installed_app()

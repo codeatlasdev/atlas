@@ -130,10 +130,10 @@
 			items={agents.inbox.map((n) => ({
 				id: n.id,
 				title: n.title,
-				body: n.body,
+				body: agents.inboxBody(n),
 				read: n.read,
 				time: new Date(n.ts).toLocaleTimeString(),
-				variant: n.body === "Needs you" ? "warning" : "success",
+				variant: n.state === "needs_you" ? "warning" : "success",
 			}))}
 			onRead={openInbox}
 			onReadAll={() => agents.inbox.forEach((n) => (n.read = true))}

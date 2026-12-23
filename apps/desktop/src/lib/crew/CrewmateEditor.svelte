@@ -85,6 +85,7 @@
 	} from "#lib/crew/lookLabels.ts";
 	import type { EquipPart } from "#lib/crew/rig.ts";
 	import { errText } from "#lib/api.ts";
+	import { discardGuard } from "#lib/discardGuard.ts";
 	import { IS_MAC, kbd, strokesOf } from "#lib/keys.ts";
 
 	interface Props {
@@ -224,6 +225,10 @@
 	}
 
 	const changed = $derived(!sameLook(draft, look));
+	const dismiss = discardGuard(
+		() => changed,
+		(v) => (open = v),
+	);
 	const hasPaint = $derived(draft.paint !== undefined);
 
 	/** Whether the piece of a tab wears colours the person changed: the tab shows a dot. */
@@ -289,7 +294,7 @@
 <svelte:window {onkeydown} />
 
 <Dialog
-	bind:open
+	bind:open={() => open, dismiss.set}
 	title={m.crew_workspace_crewmate_editor_customize_look()}
 	size="split"
 	splitColumns="minmax(0, 1fr)"

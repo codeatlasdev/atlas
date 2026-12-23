@@ -55,6 +55,7 @@ const { EditorSession } = await import("./EditorSession.svelte.ts");
 const { prefs } = await import("#lib/stores/prefs.svelte.ts");
 
 const ABS = "/w/a.ts";
+afterAll(() => document.body.replaceChildren());
 beforeEach(() => {
 	files = {};
 	writes = [];

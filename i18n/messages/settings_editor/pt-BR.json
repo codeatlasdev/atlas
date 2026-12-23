@@ -37,6 +37,7 @@
 	"settings_editor_custom_settings": "Configurações",
 	"settings_editor_custom_settings_aria": "Configurações de {language} (JSON)",
 	"settings_editor_custom_settings_help": "Enviadas ao servidor como configuração do workspace (um objeto JSON).",
+	"settings_editor_custom_was_reset": "Padrão restaurado para {name}",
 	"settings_editor_edit_settings_json": "editar settings.json",
 	"settings_editor_json_not_object": "Precisa ser um objeto JSON, como {example}.",
 	"settings_editor_json_not_valid": "Não é um JSON válido: {message}",

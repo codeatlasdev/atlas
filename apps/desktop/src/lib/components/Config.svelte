@@ -1,8 +1,10 @@
 <script module lang="ts">
 	import { api as hostApi } from "#lib/api.ts";
 	import { docs, type OpenDoc } from "#lib/editor/docs.svelte.ts";
-	import "#lib/editor/quitGuard.svelte.ts";
+	import { startQuitGuard } from "#lib/editor/quitGuard.svelte.ts";
 	import { store as projects } from "#lib/stores/projects.svelte.ts";
+
+	startQuitGuard();
 
 	/** The atlas.yaml buffer of one tab: it outlives the component, so unsaved edits survive and can be asked about. */
 	class ConfigDoc implements OpenDoc {

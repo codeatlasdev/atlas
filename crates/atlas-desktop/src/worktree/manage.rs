@@ -60,13 +60,8 @@ pub async fn worktree_auto_remove(
         (true, None) => return Ok(json!({"kept": "not_merged"})),
     };
     let run = hostd_runner(hub.inner().clone(), dir);
-    // A cleaner skips what somebody else holds and says who: `{kept: "locked", reason, owner?}`.
-    if let Lock::Other(reason) = clean::lock_of(&run).await? {
-        let mut kept = json!({"kept": "locked", "reason": reason});
-        if let Some(owner) = atlas_core::worktree_lock::owner_of(&reason) {
-            kept["owner"] = json!(owner);
-        }
-        return Ok(kept);
+    if let Some(held) = held_by_other(&run).await? {
+        return Ok(held);
     }
     if let Some(why) = keep_reason(&run, head.as_deref()).await? {
         return Ok(json!({"kept": why}));
@@ -75,6 +70,42 @@ pub async fn worktree_auto_remove(
     live.remove(&id);
     let _ = app.emit("projects://changed", ());
     Ok(json!({"removed": true, "branch": e.branch}))
+}
+
+/// A cleaner skips what somebody else holds and says who: `{kept: "locked", reason, owner?}`.
+async fn held_by_other(run: clean::Run<'_>) -> Result<Option<Value>, String> {
+    let Lock::Other(reason) = clean::lock_of(run).await? else {
+        return Ok(None);
+    };
+    let mut kept = json!({"kept": "locked", "reason": reason});
+    if let Some(owner) = atlas_core::worktree_lock::owner_of(&reason) {
+        kept["owner"] = json!(owner);
+    }
+    Ok(Some(kept))
+}
+
+/// What deleting worktree `id` would destroy, asked before the person confirms: `{kept}` as [`worktree_auto_remove`]
+/// answers it (`null` when nothing would be lost).
+#[tauri::command]
+pub async fn worktree_risk(hub: State<'_, Arc<HostHub>>, id: String) -> Result<Value, String> {
+    risk(hub.inner(), &id).await
+}
+
+pub(super) async fn risk(hub: &Arc<HostHub>, id: &str) -> Result<Value, String> {
+    let e = registry::load()?
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or("unknown worktree")?;
+    let dir = PathBuf::from(&e.root);
+    // A local folder that is gone has nothing left to lose; on a host that does not answer, git below says so.
+    if !e.is_remote() && !dir.exists() {
+        return Ok(json!({"kept": null}));
+    }
+    let run = hostd_runner(hub.clone(), dir);
+    if let Some(held) = held_by_other(&run).await? {
+        return Ok(held);
+    }
+    Ok(json!({"kept": crate::git_branch::keep_reason(&run, None).await?}))
 }
 
 /// Remove worktree `id`. Atlas's own lock (`owner=app:atlas`) is released for the removal; a worktree locked by anybody

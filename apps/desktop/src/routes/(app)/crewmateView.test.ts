@@ -162,3 +162,19 @@ describe("a server that is being updated", () => {
 		expect(box.placeholder).toBe("Message Ada…");
 	});
 });
+
+// Flow audit, row 2: the draft lived in a `ChatState` that died with the view, so opening the Board, the profile or
+// settings and coming back lost the typed text.
+describe("leaving the chat and coming back", () => {
+	test("keeps what was typed", async () => {
+		const first = await open();
+		first.box.value = "a long message, not sent yet";
+		first.box.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		done();
+		const second = await open();
+		expect(second.box.value).toBe("a long message, not sent yet");
+		second.box.value = "";
+		second.box.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+});

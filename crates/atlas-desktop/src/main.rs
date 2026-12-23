@@ -267,6 +267,7 @@ macro_rules! handlers {
             worktree::git_refs,
             worktree::worktrees_import,
             worktree::worktree_stats,
+            worktree::worktree_risk,
             git::git_diff,
             git::git_status,
             git::git_run,
@@ -319,6 +320,7 @@ macro_rules! handlers {
             zoom::zoom_set,
             lifecycle::app_quit,
             lifecycle::app_unsaved,
+            lifecycle::app_quit_seen,
             live_server::live_open,
             live_server::live_touch,
             live_server::live_stop,
@@ -826,8 +828,7 @@ fn main() {
         })
         .on_page_load(|wv, p| {
             if wv.label() == "main" {
-                // A page loading anew holds no edits.
-                lifecycle::app_unsaved(false);
+                lifecycle::page_loaded();
                 boot::mark(&format!("page:{:?}", p.event()));
             }
         })
@@ -844,7 +845,7 @@ fn main() {
                     let _ = win.hide();
                     #[cfg(windows)]
                     webview_win::sync(win.app_handle());
-                } else if lifecycle::held_for_unsaved(win.app_handle(), "quit") {
+                } else if lifecycle::held_for_unsaved(win.app_handle(), "quit", false) {
                     api.prevent_close();
                 }
             }

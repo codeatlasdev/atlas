@@ -222,8 +222,19 @@ pub struct ImageDraw {
 impl Vt {
     /// Copy the visible screen into `f`. Frames are driven by new bytes (the caller's
     /// wakeup), not `Term::damage`: alacritty damages the cursor line on every call.
-    pub fn snapshot(&self, pal: &Palette, f: &mut Frame) {
+    /// `false`: the grid holds half a synchronized update (`Shell::torn`) or half a replay; `f` is left as it was and nothing is to be
+    /// drawn, the layer keeps the last frame.
+    pub fn snapshot(&self, pal: &Palette, f: &mut Frame) -> bool {
         let t = self.term.lock();
+        if self.replaying.load(std::sync::atomic::Ordering::Acquire)
+            || self
+                .shell
+                .lock()
+                .torn
+                .is_some_and(|until| std::time::Instant::now() < until)
+        {
+            return false;
+        }
         let (cols, rows) = (t.columns(), t.screen_lines());
         let c = t.renderable_content();
         let clear = rgba(pal.bg(c.colors));
@@ -459,5 +470,6 @@ impl Vt {
                 });
             }
         }
+        true
     }
 }

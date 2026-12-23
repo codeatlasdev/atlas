@@ -97,7 +97,7 @@ export async function loadKeymap() {
 	adopt(await api.settings());
 }
 
-async function saveKeymap(next: Record<string, string | null>) {
+export async function saveKeymap(next: Record<string, string | null>) {
 	adopt(await api.settingsPatch({ keymap: next }));
 }
 

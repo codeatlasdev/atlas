@@ -53,6 +53,15 @@ const { ws, leaves } = await import("#lib/stores/workspace.svelte.ts");
 const { requestGoto } = await import("#lib/symbols.ts");
 const { default: Editor } = await import("./Editor.svelte");
 
+/** What this file changes in the workspace goes back for the next file in the process. */
+const savedDoc = { ...ws.doc };
+const savedView = ws.view;
+afterAll(async () => {
+	Object.assign(ws.doc, savedDoc);
+	ws.view = savedView;
+	document.body.replaceChildren();
+});
+
 const realFocus = EditorView.prototype.focus;
 beforeAll(() => (EditorView.prototype.focus = () => {}));
 afterAll(() => (EditorView.prototype.focus = realFocus));

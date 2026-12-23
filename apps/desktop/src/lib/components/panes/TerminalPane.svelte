@@ -56,6 +56,7 @@
 			size="sm"
 			variant="ghost"
 			aria-label={m.workbench_term_pane_restart_host()}
+			title={m.workbench_term_pane_restart_host()}
 			onclick={() => errors.restartHost()}
 		>
 			<RotateCw size={13} />
@@ -71,7 +72,13 @@
 		</span>
 		<!-- A watched terminal is a task's: it ends with the task, there is nothing to start again from here. -->
 		{#if !t.watch}
-			<IconButton size="sm" variant="ghost" aria-label={m.settings_host_action_restart()} onclick={restart}>
+			<IconButton
+				size="sm"
+				variant="ghost"
+				aria-label={m.settings_host_action_restart()}
+				title={m.settings_host_action_restart()}
+				onclick={restart}
+			>
 				<RotateCw size={13} />
 			</IconButton>
 			<span class="hint">{m.settings_host_action_restart()}</span>

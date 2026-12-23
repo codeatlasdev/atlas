@@ -46,7 +46,7 @@
 		if (!w) return;
 		store.focusedService = r.service;
 		activity.seek = { project: projectId, service: r.service, ts: r.from };
-		ws.reveal(w.id, (t) => t.kind === "logs", { kind: "logs", label: m.panel_tab_logs() });
+		ws.reveal(w.id, (t) => t.kind === "logs", { kind: "logs", label: m.shell_commands_logs() });
 		activity.open = false;
 	}
 

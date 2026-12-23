@@ -276,7 +276,7 @@ Defaults follow macOS, Zed and browser conventions. Every shortcut is a named co
 | Keys                      | Action                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | ⌘⇧P                       | command palette                                                                                                              |
-| ⌘K                        | jump palette: recent terminals and worktrees, commands, "Create worktree <query>"; Shift-Enter opens beside. In a focused terminal ⌘K clears the screen and scrollback instead (Ghostty's `clear_screen`); the palette is still on ⌘⇧P and the Go menu |
+| ⌘K                        | jump palette: recent terminals and worktrees, commands, "Create worktree <query>"; Shift-Enter opens beside. In a focused terminal ⌘K clears the screen and scrollback instead (Ghostty's `clear_screen`); jump there with ⇧⌘K (in a file editor ⇧⌘K deletes the line). In a browser tab ⌘L focuses the address and ⌘R reloads the page |
 | ⌘P / ⌘⇧O                  | go to file / go to symbol in the open editor                                                                                 |
 | ⌘⇧F                       | search in project                                                                                                            |
 | ⌘B / ⌘J / ⌥⌘Y             | left dock / bottom dock (terminals) / all docks (Windows/Linux: Ctrl+B is the sidebar, the left dock is Alt+Shift+B)         |

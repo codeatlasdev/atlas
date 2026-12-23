@@ -55,12 +55,12 @@
 		}
 	],
 	"settings_theme_grid_show_themes": "Mostrar temas",
-	"settings_theme_interface_tab_dim_inactive_description": "Quanto os painéis que você não está usando continuam visíveis: 0,2 é bem tênue e 1 não esmaece.",
+	"settings_theme_interface_tab_dim_inactive_description": "Quanto as divisões que você não está usando continuam visíveis: 0,2 é bem tênue e 1 não esmaece.",
 	"settings_theme_interface_tab_folder_indent_description": "Quanto cada nível de pasta é recuado.",
 	"settings_theme_interface_tab_font_sample": "Serviços, worktrees e agentes, tudo em um só lugar.",
 	"settings_theme_interface_tab_font_size_description": "Tamanho do texto em todo o app.",
 	"settings_theme_interface_tab_left": "Esquerda",
-	"settings_theme_interface_tab_pane_border_description": "Contorne o painel em que você está trabalhando. 0 oculta a borda.",
+	"settings_theme_interface_tab_pane_border_description": "Contorne a divisão em que você está trabalhando. 0 oculta a borda.",
 	"settings_theme_interface_tab_right": "Direita",
 	"settings_theme_interface_tab_zoom": "Zoom",
 	"settings_theme_issues_files": [

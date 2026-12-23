@@ -59,6 +59,9 @@
 	"settings_general_shell_links_services_start_with_the_path": "Text in the <SectionTitle> component, in ShellLinks (apps/desktop/src/lib/components/settings/ShellLinks.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_shell_links_shell_for_your_projects": "Tooltip (title attribute) of a <SectionTitle> component, in ShellLinks (apps/desktop/src/lib/components/settings/ShellLinks.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_shortcut_add": "Label of the button of a command whose default shortcut was removed.",
+	"settings_general_shortcut_also_used": {
+		"description": "Warning after binding a key that the terminal, editor or browser tab already uses; where is the surface's name."
+	},
 	"settings_general_shortcut_click_then_press_the_new": "Tooltip (title attribute) of a <button> element, in ShortcutSettings (apps/desktop/src/lib/components/ShortcutSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_shortcut_displaced": "Info toast after a shortcut moved from another command to this one. {key} is the shortcut, {command} the command that lost it.",
 	"settings_general_shortcut_if_you_pick_a_shortcut": "Paragraph in a <p> element, in ShortcutSettings (apps/desktop/src/lib/components/ShortcutSettings.svelte). Extracted by i18n:extract: refine this description on review.",

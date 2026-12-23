@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "c0786742bc259d3f9627fbaa565d9ca082c2b8b6"
+source_sha: "a4cf67ff3ad6b607c7a5598a893f5cbd4f36963e"
 translation: machine
 ---
 
@@ -278,7 +278,7 @@ Os padrões seguem as convenções do macOS, do Zed e dos navegadores. Todo atal
 | Teclas                    | Ação |
 | ------------------------- | ---- |
 | ⌘⇧P                       | paleta de comandos |
-| ⌘K                        | paleta de ir para: terminais e worktrees recentes, comandos, "Criar worktree <consulta>"; Shift+Enter abre ao lado. Num terminal em foco, o ⌘K limpa a tela e o scrollback (o `clear_screen` do Ghostty); a paleta continua no ⌘⇧P e no menu Ir |
+| ⌘K                        | paleta de ir para: terminais e worktrees recentes, comandos, "Criar worktree <consulta>"; Shift+Enter abre ao lado. Num terminal em foco, o ⌘K limpa a tela e o scrollback (o `clear_screen` do Ghostty); lá, pule com ⇧⌘K (num editor de arquivo, ⇧⌘K exclui a linha). Numa aba do navegador, ⌘L vai para o campo de endereço e ⌘R recarrega a página |
 | ⌘P / ⌘⇧O                  | ir para arquivo / ir para símbolo no editor aberto |
 | ⌘⇧F                       | pesquisar no projeto |
 | ⌘B / ⌘J / ⌥⌘Y             | dock esquerdo / dock inferior (terminais) / todos os docks (Windows/Linux: Ctrl+B é a barra lateral, o dock esquerdo é Alt+Shift+B) |

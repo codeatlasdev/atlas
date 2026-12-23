@@ -203,6 +203,7 @@
   "sidebar_project_head_running": "Running",
   "sidebar_project_head_show_worktrees": "Show worktrees of {name}",
   "sidebar_project_head_stopped": "Stopped",
+  "sidebar_project_head_worktree_hint": "A worktree is a second copy of the project's files on its own branch.",
   "sidebar_project_head_worktrees": [
     {
       "declarations": [

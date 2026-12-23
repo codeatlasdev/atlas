@@ -20,7 +20,12 @@ pub fn target(tool: &str, input: &Value, cwd: Option<&str>) -> Option<(PathBuf, 
                     // A patch names its files in its own headers.
                     text("input")
                         .or_else(|| text("patch"))
-                        .or_else(|| input.get("command")?.as_array()?.last()?.as_str())
+                        .or_else(|| {
+                            let command = input.get("command")?;
+                            command
+                                .as_str()
+                                .or_else(|| command.as_array()?.last()?.as_str())
+                        })
                         .and_then(patched_file)
                 })?;
             (raw, false)
@@ -190,6 +195,9 @@ mod tests {
                 "{patch}"
             );
         }
+        // Codex hands the patch over as `command`, a string.
+        let patch = "*** Begin Patch\n*** Add File: /code/shop-fix/a.rs\n";
+        assert_eq!(at("apply_patch", json!({"command": patch})), fix);
         assert_eq!(
             at("write", json!({"path": "../shop-fix/a.rs"})).as_deref(),
             Some("/code/shop/../shop-fix/a.rs")

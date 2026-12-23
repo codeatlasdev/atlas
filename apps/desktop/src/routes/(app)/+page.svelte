@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Contain from "#lib/errors/Contain.svelte";
-	import AgentsView from "#lib/components/AgentsView.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -29,7 +28,8 @@
 		title={m.shell_app_page_this_view_hit_an_error()}
 		hint={m.shell_contain_default_hint()}
 	>
-		<AgentsView mode={ws.view} />
+		<!-- Not on the first screen: the Agents and Dashboard chunk loads when one of them opens. -->
+		<Lazy load={() => import("#lib/components/AgentsView.svelte")} props={{ mode: ws.view }} />
 	</Contain>
 {:else if !store.current}
 	<NoProject />

@@ -302,11 +302,9 @@ pub(crate) fn dispatch(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
 fn scroll_terminal(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
     let dy = ev.scrollingDeltaY();
     let phase = ev.phase();
-    let ends = phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled);
     // A lift or the end of the momentum carries no delta and still has to let the offset snap.
-    if dy == 0.0 && !ends && !ev.momentumPhase().contains(NSEventPhase::Ended) {
-        return false;
-    }
+    let ends = phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled)
+        || ev.momentumPhase().contains(NSEventPhase::Ended);
     let Some(win) = app.get_window("main").and_then(|w| w.ns_window().ok()) else {
         return false;
     };
@@ -314,7 +312,7 @@ fn scroll_terminal(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
     let Some(content) = unsafe { &*(win as *const NSWindow) }.contentView() else {
         return false;
     };
-    let Some((tab, at)) = crate::natives::terminal_at(&content, p.0, p.1) else {
+    let Some((tab, at)) = crate::natives::terminal_at(&content, p, dy, ends) else {
         return false;
     };
     // SAFETY: Tauri's live main NSWindow, on the main thread.

@@ -8,7 +8,10 @@ use super::{APP, with_term, write_clipboard, write_primary};
 /// Selected text → system clipboard (⌘C). Returns the text.
 #[tauri::command]
 pub fn term_copy(tab: String) -> Result<Option<String>, String> {
-    let text = with_term(&tab)?.vt.end_selection();
+    let sh = with_term(&tab)?;
+    sh.selecting
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let text = sh.vt.end_selection();
     if let Some(t) = &text {
         write_clipboard(t);
     }
@@ -32,6 +35,8 @@ pub fn term_select_start(
     block: bool,
 ) -> Result<(), String> {
     let sh = with_term(&tab)?;
+    sh.selecting
+        .store(true, std::sync::atomic::Ordering::Relaxed);
     let (col, row) = (col as usize, row as i32);
     match (clicks, block) {
         (_, true) => sh
@@ -59,6 +64,8 @@ pub fn term_select_start(
 #[tauri::command]
 pub fn term_select_extend(tab: String, col: u16, row: u16, frac: f32) -> Result<(), String> {
     let sh = with_term(&tab)?;
+    sh.selecting
+        .store(true, std::sync::atomic::Ordering::Relaxed);
     sh.vt.extend_selection(col as usize, row as i32, side(frac));
     sh.redraw();
     Ok(())
@@ -86,7 +93,10 @@ pub fn term_select_update(tab: String, col: u16, row: u16, frac: f32) -> Result<
 /// on by default) its text also goes to the clipboard.
 #[tauri::command]
 pub fn term_select_end(tab: String, copy: Option<bool>) -> Result<Option<String>, String> {
-    let text = with_term(&tab)?.vt.end_selection();
+    let sh = with_term(&tab)?;
+    sh.selecting
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let text = sh.vt.end_selection();
     if let Some(t) = &text {
         // Linux: whatever is selected is the PRIMARY selection, whether or not it is also copied (`copy-on-select`).
         write_primary(t);
@@ -100,6 +110,8 @@ pub fn term_select_end(tab: String, copy: Option<bool>) -> Result<Option<String>
 #[tauri::command]
 pub fn term_clear_selection(tab: String) -> Result<(), String> {
     let sh = with_term(&tab)?;
+    sh.selecting
+        .store(false, std::sync::atomic::Ordering::Relaxed);
     sh.vt.clear_selection();
     sh.redraw();
     Ok(())

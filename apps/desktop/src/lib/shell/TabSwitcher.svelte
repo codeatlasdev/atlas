@@ -41,7 +41,12 @@
 </script>
 
 {#if switcher.s}
-	<div class="switcher" role="listbox" aria-label={m.shell_chrome_tab_switcher_recent_tabs()}>
+	<div
+		class="switcher"
+		data-native-cover
+		role="listbox"
+		aria-label={m.shell_chrome_tab_switcher_recent_tabs()}
+	>
 		{#each items as it, i (it.id)}
 			<div class="row" class:on={i === switcher.s.index} role="option" aria-selected={i === switcher.s.index}>
 				{#if it.agent}<AgentLogo agent={it.agent} />{:else}<it.Icon size={14} />{/if}

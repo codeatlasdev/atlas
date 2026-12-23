@@ -102,8 +102,8 @@
 </script>
 
 {#if open}
-	<div class="backdrop" role="presentation" onclick={() => (open = false)}></div>
-	<div class="palette" role="dialog" aria-label={hint}>
+	<div class="backdrop" data-native-cover role="presentation" onclick={() => (open = false)}></div>
+	<div class="palette" data-native-cover role="dialog" aria-label={hint}>
 		<input bind:this={input} bind:value={query} placeholder={hint} {onkeydown} oninput={() => (sel = 0)} />
 		<div class="list" bind:this={list}>
 			{#each results as it, i (it.group + it.id)}

@@ -27,11 +27,12 @@ pub struct Delta {
 }
 
 /// The delta of a macOS scroll event, as Ghostty reads it: `dy` is `scrollingDeltaY` (positive = up), in points for a
-/// trackpad (doubled: its pixels on a 2x display) and in lines for a wheel, where a slow notch reports ±0.1 and
+/// trackpad (times `scale`, the display's backing scale, so the text follows the fingers on 1x and 2x alike) and in
+/// lines for a wheel, where a slow notch reports ±0.1 and
 /// counts as a whole one.
-pub fn mac_delta(dy: f64, precise: bool) -> Delta {
+pub fn mac_delta(dy: f64, precise: bool, scale: f64) -> Delta {
     let px = if precise {
-        dy * 2.0
+        dy * scale
     } else if dy == 0.0 {
         0.0
     } else {
@@ -229,17 +230,29 @@ mod tests {
 
     // Incident (1.5.0-alpha.31): one notch of a slow wheel moved a fraction of a row, so it took dozens to scroll.
     #[test]
-    fn a_slow_wheel_notch_is_three_rows_and_a_trackpad_point_is_two_pixels() {
+    fn a_slow_wheel_notch_is_three_rows_at_any_scale() {
         let mut a = Accum::default();
-        assert_eq!(a.take(mac_delta(0.1, false), H), 3);
-        assert_eq!(a.take(mac_delta(-0.1, false), H), -3);
+        assert_eq!(a.take(mac_delta(0.1, false, 2.0), H), 3);
+        assert_eq!(a.take(mac_delta(-0.1, false, 2.0), H), -3);
         assert_eq!(
-            a.take(mac_delta(4.0, false), H),
+            a.take(mac_delta(4.0, false, 2.0), H),
             12,
             "a fast spin keeps its ramp"
         );
-        assert_eq!(a.take(mac_delta(0.0, false), H), 0);
-        assert_eq!(mac_delta(5.0, true), pixels(10.0));
+        assert_eq!(a.take(mac_delta(0.0, false, 2.0), H), 0);
+        assert_eq!(a.take(mac_delta(0.1, false, 1.0), H), 3);
+    }
+
+    // The cell is `scale` times as many pixels as points, so the same finger travel is the same rows on any display.
+    #[test]
+    fn a_trackpad_moves_the_same_rows_on_a_1x_and_a_2x_display() {
+        for scale in [1.0, 2.0] {
+            let cell_h = 16.0 * scale;
+            assert_eq!(
+                Accum::default().take(mac_delta(48.0, true, scale), cell_h),
+                3
+            );
+        }
     }
 
     // Incident: the trackpad's many small deltas were rounded one by one (never scrolled, or over-scrolled).

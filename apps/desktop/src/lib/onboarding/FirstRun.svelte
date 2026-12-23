@@ -60,7 +60,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="first" role="dialog" aria-label={m.onboarding_welcome_to_atlas()}>
+<div class="first" data-native-cover role="dialog" aria-label={m.onboarding_welcome_to_atlas()}>
 	<div class="drag" data-tauri-drag-region></div>
 	<Deck bind:atProjects onfinish={() => void finish()} onskip={skip} />
 </div>

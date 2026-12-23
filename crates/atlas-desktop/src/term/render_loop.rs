@@ -97,8 +97,10 @@ pub(super) struct Hooks<R> {
     pub(super) on_font: FontHook,
     /// A frame is on the layer: the native view may be shown (see `Placement`).
     pub(super) on_first_frame: Box<dyn FnMut() + Send>,
-    /// The presented viewport left the live bottom (`true`) or came back to it: the page offers to jump down.
-    pub(super) on_scrolled: Box<dyn FnMut(bool) + Send>,
+    /// Where the presented viewport is, `(lines up from the live bottom, scrollback lines)`: the page's scrollbar
+    /// and jump-down button. Told when it changes while scrolled back, when it returns to the bottom (`(0, _)`), and
+    /// again whenever the view is shown anew (the page's component may be a fresh one).
+    pub(super) on_scrolled: Box<dyn FnMut(u32, u32) + Send>,
     /// Build a replacement surface and renderer at `(physical w, h)` (a new native view, so it
     /// runs on the main thread) and retire the old one, which it drops before releasing the old
     /// view (a surface must be gone before its view). `Err` gives the old renderer back (boxed):
@@ -134,8 +136,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
     let mut stall_logged = false;
     // Output arrived while the view was parked: draw once when it is shown again.
     let mut stale = false;
-    // Whether the last presented frame was scrolled back into history.
-    let mut back = false;
+    // What `on_scrolled` was last told; `None`: nothing since the view was (re)shown.
+    let mut told: Option<(u32, u32)> = None;
     // When this terminal last started a draw: the next one waits for a refresh interval after it.
     let mut last_draw: Option<Instant> = None;
     loop {
@@ -251,6 +253,7 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         // Shown again after being parked: the view waits off screen for a fresh frame (`Placement::request`), so
         // one is drawn now and the hook puts the view over its pane, like a first frame.
         if sh.placement.lock().awaiting() {
+            told = None;
             first_frame_pending = true;
             stale = true;
         }
@@ -416,9 +419,16 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                         - f64::from(frame.display_offset)
                         - f64::from(frame.scroll_frac),
                 );
-                if back != (frame.display_offset > 0) {
-                    back = !back;
-                    (hooks.on_scrolled)(back);
+                let max = frame.total_lines.saturating_sub(frame.rows);
+                // At the bottom only the offset matters: output there grows `max` with every frame.
+                let at = if frame.display_offset == 0 {
+                    (0, 0)
+                } else {
+                    (frame.display_offset, max)
+                };
+                if told != Some(at) {
+                    told = Some(at);
+                    (hooks.on_scrolled)(at.0, at.1);
                 }
                 if stall_logged {
                     (hooks.incident)("terminal-recovered", "frames are being presented again");
@@ -475,7 +485,7 @@ mod tests {
         drawn: Mutex<Vec<String>>,
         release: AtomicBool,
         /// What `on_scrolled` was told.
-        scrolled: Mutex<Vec<bool>>,
+        scrolled: Mutex<Vec<u32>>,
         /// While set, `rebuild` cannot make a new surface and gives the old renderer back.
         rebuild_fails: AtomicBool,
         /// Renderers alive now (a `Fake` counts itself in `new` and out in `drop`): what a release gives back.
@@ -592,7 +602,7 @@ mod tests {
             let hooks = Hooks {
                 on_resize: Box::new(|_, _| {}),
                 on_font: Box::new(|_, _| {}),
-                on_scrolled: Box::new(move |back| l6.scrolled.lock().push(back)),
+                on_scrolled: Box::new(move |offset, _| l6.scrolled.lock().push(offset)),
                 on_first_frame: Box::new(move || {
                     l1.first_frames.fetch_add(1, Ordering::SeqCst);
                 }),
@@ -977,7 +987,7 @@ mod tests {
                 l.presented.load(Ordering::SeqCst) > n
             });
         }
-        assert_eq!(*rig.log.scrolled.lock(), [true, false]);
+        assert_eq!(*rig.log.scrolled.lock(), [0, 3, 5, 0]);
         rig.stop();
     }
 

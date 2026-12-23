@@ -31,6 +31,7 @@
 	import { Pointer } from "./terminal/pointer.ts";
 	import { SINK_REST, sinkBox, type CursorStats, type SinkBox } from "./terminal/ime.ts";
 	import { restSink, sinkText } from "./terminal/sink.ts";
+	import TermScrollbar from "./terminal/TermScrollbar.svelte";
 	import TermSearchBar from "./terminal/TermSearchBar.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -65,8 +66,8 @@
 	let query = $state("");
 	let useRegex = $state(false);
 	let matchCase = $state(false);
-	/** The viewport is up in the scrollback: offer the way back down. */
-	let scrolledBack = $state(false);
+	/** Where the viewport is up in the scrollback (`offset` lines from the bottom, 0 = at it). */
+	let scroll = $state({ offset: 0, max: 0 });
 	/** The pointer is over a live link (⌘ held): the slot shows the pointer hand. */
 	let overLink = $state(false);
 
@@ -300,8 +301,12 @@
 		const focus = listen<string>("term://focus", (e) => {
 			if (e.payload === tab) input?.focus();
 		});
-		const scrolled = listen<{ tab: string; back: boolean }>("term://scrolled", (e) => {
-			if (e.payload.tab === tab) scrolledBack = e.payload.back;
+		const scrolled = listen<{ tab: string; offset: number; max: number }>("term://scrolled", (e) => {
+			if (e.payload.tab !== tab) return;
+			// At the bottom the scrollbar goes away: if it had the keyboard, the terminal takes it back.
+			if (!e.payload.offset && area?.querySelector("[role=scrollbar]") === document.activeElement)
+				input?.focus();
+			scroll = { offset: e.payload.offset, max: e.payload.max };
 		});
 		// OSC 7: Restart reopens in the shell's current directory.
 		// OSC 52 with `terminal.osc52: "ask"`: the program wants to set the clipboard.
@@ -381,7 +386,8 @@
 	>
 		<!-- The slot's own colour (padding around the native view); the core carves the view's hole out of it. -->
 		<div class="fill" data-native-fill style:background={slotBg}></div>
-		{#if scrolledBack}
+		{#if scroll.offset > 0}
+			<TermScrollbar {tab} offset={scroll.offset} max={scroll.max} />
 			<div class="bottom">
 				<Button
 					variant="glass"
@@ -393,12 +399,13 @@
 					}}
 					onclick={() => runTermAction({ kind: "scroll", to: "bottom" })}
 				>
-					<ArrowDown size={14} />
+					{#snippet leading()}<ArrowDown size={14} />{/snippet}
 					{m.workbench_term_jump_bottom()}
 				</Button>
 			</div>
 		{/if}
 		<textarea
+			id="term-{tab}"
 			bind:this={input}
 			class="sink"
 			data-term-tab={tab}

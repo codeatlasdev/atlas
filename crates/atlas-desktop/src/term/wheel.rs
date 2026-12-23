@@ -3,8 +3,10 @@
 //! offset the renderer draws). A short silence after the last event snaps the offset to the nearest row.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use atlas_term::Side;
 use atlas_term::wheel::{Delta, Route};
 
 use super::shared::Shared;
@@ -50,7 +52,14 @@ impl Shared {
         );
         match out.route {
             Route::Write(bytes) => self.write(&bytes),
-            Route::Scroll(n) => self.vt.scroll(n),
+            Route::Scroll(n) => {
+                self.vt.scroll(n);
+                // A scroll while the button selects moves the text under a still pointer: the selection ends there.
+                if self.selecting.load(Ordering::Relaxed) {
+                    self.vt
+                        .update_selection(a.col as usize, i32::from(a.row), Side::Right);
+                }
+            }
             Route::None => {}
         }
         self.update(|s| {
@@ -133,7 +142,7 @@ pub fn native_scroll(tab: &str, s: &NativeScroll) -> bool {
         (st.cell, st.scale, cols, rows)
     };
     let (cell_w, cell_h) = (f64::from(cell[0]).max(1.0), f64::from(cell[1]).max(1.0));
-    let d = atlas_term::wheel::mac_delta(s.dy, s.precise);
+    let d = atlas_term::wheel::mac_delta(s.dy, s.precise, scale);
     let index =
         |at: f64, cell: f64, n: u16| ((at * scale / cell).max(0.0) as u16).min(n.saturating_sub(1));
     apply(
@@ -146,7 +155,7 @@ pub fn native_scroll(tab: &str, s: &NativeScroll) -> bool {
             shift: s.shift,
             alt: s.alt,
             ctrl: s.ctrl,
-            readonly: sh.ended.load(std::sync::atomic::Ordering::Relaxed),
+            readonly: sh.ended.load(Ordering::Relaxed),
         },
         s.touching,
     );
@@ -272,6 +281,47 @@ mod tests {
         assert!(
             sh.vt.scrollbar().0 >= off,
             "new output pulled the viewport down"
+        );
+    }
+
+    // Selecting with the button down and scrolling without moving the pointer: the selection has to take the lines
+    // that come in, or what ⌘C copies is not what was swept over.
+    #[test]
+    fn a_scroll_while_selecting_extends_the_selection_to_the_pointer() {
+        let sh = rig();
+        sh.vt
+            .start_selection(0, 0, atlas_term::SelectionType::Lines, Side::Left);
+        sh.selecting.store(true, Ordering::Relaxed);
+        sh.wheel_event(&args(5.0));
+        let lines = sh.vt.end_selection().unwrap().lines().count();
+        assert_eq!(
+            lines, 6,
+            "the five rows that scrolled in, and the one it started on"
+        );
+    }
+
+    #[test]
+    fn a_scroll_after_the_button_is_up_leaves_the_selection_alone() {
+        let sh = rig();
+        sh.vt
+            .start_selection(0, 0, atlas_term::SelectionType::Lines, Side::Left);
+        sh.wheel_event(&args(5.0));
+        assert_eq!(sh.vt.end_selection().unwrap().lines().count(), 1);
+    }
+
+    // An input method composes where the cursor is: scrolled back, the preedit was drawn nowhere.
+    #[test]
+    fn composing_goes_back_to_the_cursor() {
+        let sh = rig();
+        sh.wheel_event(&args(10.0));
+        sh.set_preedit("にほ".into());
+        assert_eq!(sh.vt.scrollbar().0, 0);
+        sh.wheel_event(&args(10.0));
+        sh.set_preedit(String::new());
+        assert_eq!(
+            sh.vt.scrollbar().0,
+            10,
+            "the end of a composition moves nothing"
         );
     }
 

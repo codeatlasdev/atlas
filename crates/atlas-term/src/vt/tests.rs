@@ -370,6 +370,42 @@ fn a_synchronized_update_is_held_for_a_second_like_ghostty() {
     assert_eq!(vt.text(), "hidden more");
 }
 
+fn drawn(f: &Frame) -> String {
+    f.glyphs.iter().map(|g| g.ch).collect()
+}
+
+// Incident (the terminal blinking empty): omp writes a prompt mark (OSC 133;A) before each user message, inside the
+// synchronized update of a full repaint. The mark needs the grid as of its position, so the update was ended there:
+// the cleared screen with the first rows was drawn, and the rest followed rows at a time.
+#[test]
+fn a_prompt_mark_inside_a_synchronized_update_never_draws_the_half_frame() {
+    let vt = Vt::new(20, 4, |_| {});
+    vt.feed(b"\x1b[Hold frame");
+    let mut f = Frame::default();
+    vt.snapshot(&pal(), &mut f);
+    vt.feed(b"\x1b[?2026h\x1b[2J\x1b[Htop\r\n\x1b]133;A\x07mid");
+    vt.snapshot(&pal(), &mut f);
+    assert_eq!(drawn(&f), "oldframe", "a torn frame reached the screen");
+    vt.feed(b"\r\nend");
+    vt.snapshot(&pal(), &mut f);
+    assert_eq!(drawn(&f), "oldframe");
+    // The end arrives together with the next update's beginning: the finished frame is shown.
+    vt.feed(b"\x1b[?2026l\x1b[?2026h\x1b[2J");
+    vt.snapshot(&pal(), &mut f);
+    assert_eq!(drawn(&f), "topmidend");
+}
+
+// A program that never ends the update it started before a mark: the deadline shows what there is.
+#[test]
+fn a_torn_update_that_never_ends_is_drawn_once_flushed() {
+    let vt = Vt::new(20, 4, |_| {});
+    let mut f = Frame::default();
+    vt.feed(b"\x1b[?2026h\x1b]133;A\x07prompt");
+    vt.flush_sync();
+    vt.snapshot(&pal(), &mut f);
+    assert_eq!(drawn(&f), "prompt");
+}
+
 // Ghostty `stream_terminal.zig`: a resize always ends the hold (the half frame was laid out for the old grid).
 #[test]
 fn a_resize_ends_a_pending_synchronized_update() {

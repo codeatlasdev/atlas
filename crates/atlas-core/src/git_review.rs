@@ -17,8 +17,10 @@ pub const UNTRACKED_MAX: u64 = 512 * 1024;
 /// Args of the `git_status` command; the tests run the real git with exactly these.
 /// `--untracked-files=all` lists every untracked file (git collapses a new folder to `dir/` otherwise);
 /// `--ignored=matching` keeps an ignored directory as one `dir/` entry (`traditional` + `-uall` would list every
-/// file of `node_modules/`).
-pub const STATUS_ARGS: [&str; 6] = [
+/// file of `node_modules/`). `--no-optional-locks`: this runs on every refresh, and the index rewrite `git status`
+/// does on the side holds `index.lock` against the user's own `git add` or commit.
+pub const STATUS_ARGS: [&str; 7] = [
+    "--no-optional-locks",
     "status",
     "--porcelain=v2",
     "-z",
@@ -1165,6 +1167,25 @@ mod commit_msg_tests {
             String::from_utf8_lossy(&o.stderr)
         );
         String::from_utf8_lossy(&o.stdout).into_owned()
+    }
+
+    // The status poll held `.git/index.lock` while it refreshed the index, so a `git add` of the user's at the same
+    // moment failed with "Unable to create index.lock" (found by the Linux menu sweep, #1438).
+    #[test]
+    fn the_status_poll_never_writes_the_index() {
+        let (d, _) = staged(&[("a.txt", b"a\n")]);
+        git(d.path(), &["commit", "-qm", "a"]);
+        // Same content, new timestamp: a status allowed to refresh the index rewrites it to remember that.
+        std::fs::File::options()
+            .write(true)
+            .open(d.path().join("a.txt"))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+            .unwrap();
+        let index = d.path().join(".git/index");
+        let before = std::fs::read(&index).unwrap();
+        git(d.path(), &STATUS_ARGS);
+        assert_eq!(std::fs::read(&index).unwrap(), before);
     }
 
     /// A real repo with one commit and these staged changes, and the real `git diff --cached` of them.

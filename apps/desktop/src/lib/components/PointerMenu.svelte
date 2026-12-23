@@ -36,7 +36,14 @@
 <!-- The outer box stays where it is written: Svelte walks a component's own nodes, so the moved one is not one of them. -->
 <div class="pointer-menu" style="display: contents">
 	<div style="display: contents" use:onBody>
-		<DropdownMenu bind:open anchor={at} align="start" side="bottom" sideOffset={0}>
+		<!-- The kit flips a menu up but not sideways: in the right half of the window it opens to the left of the point. -->
+		<DropdownMenu
+			bind:open
+			anchor={at}
+			align={at && at.x > window.innerWidth / 2 ? "end" : "start"}
+			side="bottom"
+			sideOffset={0}
+		>
 			{#each items as item, i (item.label)}
 				{#if i > 0 && item.group !== items[i - 1].group}<DropdownMenuSeparator />{/if}
 				<DropdownMenuItem variant={item.destructive ? "destructive" : "default"} onclick={item.run}>

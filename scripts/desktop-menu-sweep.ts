@@ -88,9 +88,9 @@ const POPUP = "[aria-haspopup]";
 const CONTEXT = "[data-rel], .explorer .list, .project[role=button], [data-tour=spaces] [role=tab]";
 const ICON = "button:not([aria-haspopup]):not([disabled]):not([role=menuitem]), [role=button]:not([aria-haspopup]):not([aria-disabled=true]), [role=tab], [role=switch], [role=checkbox]";
 const root = () => document.querySelector("dialog[open]") ?? document;
-// A breadcrumb goes to where you already are on the screens swept.
+// A tooltip opens under the pointer, not on a click. A breadcrumb goes to where you already are on the screens swept.
 const all = (kind) => [...root().querySelectorAll(kind === "context" ? CONTEXT : kind === "popup" ? POPUP : ICON)]
-	.filter((el) => visible(el) && !el.matches(":disabled") && !el.closest(".crumbs"));
+	.filter((el) => visible(el) && !el.matches(":disabled, .ca-tooltip__trigger") && !el.closest(".crumbs"));
 const find = (c) => all(c.kind).filter((el) => label(el) === c.label)[c.nth];
 const list = () => {
 	const found = [];

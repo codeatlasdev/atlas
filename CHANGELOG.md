@@ -77,6 +77,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- Desktop: the update channel can be picked at once in Settings > General; only what each channel offers waits for the network. <!-- areas: desktop -->
 - **Agent guards: omp's edits, renames and unreadable targets can no longer touch another checkout.** The guard reads the files of omp's `edit` and `lsp`, refuses a destructive git command or bulk delete whose target it cannot resolve, and refuses removing a worktree your session did not lock; crew and `bun run land` worktrees are now locked. <!-- areas: contributors, crew -->
 - **Crew: delivery, failure causes, refused tools and ready pull requests behave as announced.** A message that hit a network or server error is sent again twice; a rule refusing two different tools no longer asks you for anything until one of them is refused three times; a failed task names its most recent cause, also in Desktop's system notification; a repository whose pull requests are all blocked stays in **Needs you** with the reasons, without counting as waiting; and the phone shows the gate and checks of a ready pull request, **Retry** when GitHub cannot be reached, and "Quiet run: nobody is told". <!-- areas: crew, desktop, mobile -->
 - **Atlas no longer holds `index.lock` against your own git.** The status it polls rewrote the repository's index on the side, so a `git add` or commit at the same moment could fail. <!-- areas: desktop, runtime -->

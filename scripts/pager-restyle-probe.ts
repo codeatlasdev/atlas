@@ -16,7 +16,7 @@ import { spawn } from "bun";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromeArgs } from "./headless-chrome.ts";
+import { chromeArgs, findChrome } from "./headless-chrome.ts";
 // The app's own Svelte (the repo root has no svelte): resolved from apps/desktop, so the probe compiles the component
 // with the exact compiler the app ships.
 const svelte = (sub: string) => Bun.resolveSync(`svelte/${sub}`, join(import.meta.dir, "../apps/desktop"));
@@ -93,12 +93,7 @@ type Cost = {
 async function main() {
 	const nodes = Number(arg("nodes", "23000"));
 	const budgetMs = Number(arg("budget-ms", "10"));
-	const chrome =
-		arg("chrome") ??
-		process.env.CHROME ??
-		(await Bun.$`ls -d ${process.env.HOME}/Library/Caches/ms-playwright/chromium-*/chrome-mac-arm64/*.app/Contents/MacOS/*`
-			.text()
-			.then((s) => s.split("\n")[0]));
+	const chrome = arg("chrome") ?? findChrome();
 	if (!chrome)
 		throw new Error("no Chromium: pass --chrome <path> or set CHROME");
 

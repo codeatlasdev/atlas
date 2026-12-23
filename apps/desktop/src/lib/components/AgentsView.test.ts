@@ -10,6 +10,7 @@ await (await import("../../../test/uiKit.ts")).useRealKit("Select", "EmptyState"
 const { flushSync, mount, unmount } = await import("svelte");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
+const { clock } = await import("#lib/clock.svelte.ts");
 const { default: AgentsView } = await import("./AgentsView.svelte");
 
 const saved = [
@@ -85,20 +86,21 @@ test("a new event adds a row and leaves the others alone", () => {
 
 // UX flows audit row 18: "in this state for 5s" was read once and never moved.
 test("the age of an agent's state moves with the clock", () => {
-	// The shared clock ticks on the timers of whoever subscribed first: the view of the first test has to go.
-	unmount(app);
-	app = undefined;
+	// The shared clock ticks on the timers of whoever subscribed first, maybe another file: `refresh` is its tick here.
 	jest.useFakeTimers();
 	jest.setSystemTime(100_000);
+	clock.refresh();
 	ws.doc.feed = [];
 	ws.doc.tabs = [
 		{ id: "idle1", worktreeId: "w", kind: "terminal", agent: "omp", pty: "p", createdAt: 95_000 },
 	];
 	const { host, done } = show("dashboard");
 	expect(host.textContent).toContain("5s");
-	jest.advanceTimersByTime(120_000);
+	jest.setSystemTime(220_000);
+	clock.refresh();
 	flushSync();
 	expect(host.textContent).toContain("2m");
 	done();
 	jest.useRealTimers();
+	clock.refresh();
 });

@@ -71,6 +71,7 @@ const split = async (g, dir) => {
 };
 
 test("closing every tab of a split leaves the other panes working", async () => {
+	swipe.stopNativeSwipe(); // a file before this one may have asked, outside Tauri, and the answer is kept
 	await swipe.initNativeSwipe();
 	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
 	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];

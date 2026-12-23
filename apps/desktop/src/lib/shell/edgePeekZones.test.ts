@@ -50,6 +50,7 @@ const run = async (ms: number) => {
 let cmp: ReturnType<typeof mount> | undefined;
 let regs: { destroy(): void }[] = [];
 beforeEach(() => {
+	stopNativeSwipe(); // the answer is kept per page: a file before this one may have asked outside Tauri
 	jest.useFakeTimers();
 	pushes.length = 0;
 	// `initNativeSwipe` only turns native on inside Tauri; rAF runs on the fake clock (16 ms frames).

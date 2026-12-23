@@ -190,6 +190,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateTasks { .. }
         | C::CrewmateCancel { .. }
         | C::CrewAttentionDismiss { .. }
+        | C::CrewTaskUnblock { .. }
+        | C::CrewmateNotifyAgain { .. }
         | C::CrewmateBudgetRaise { .. }
         | C::CrewmateMemory { .. }
         | C::CrewmateMemorySet { .. }

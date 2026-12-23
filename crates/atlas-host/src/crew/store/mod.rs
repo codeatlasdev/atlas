@@ -1215,6 +1215,7 @@ impl Default for CrewSettings {
             allow_full_bypass: true,
             voice: Default::default(),
             public_url: None,
+            refusal_limit: 3,
             first_mates: Default::default(),
             first_mate_archived: Default::default(),
         }

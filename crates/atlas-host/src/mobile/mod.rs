@@ -671,7 +671,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewSend { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateCancel { .. }
-        | C::CrewAttentionDismiss { .. } => Scope::Act,
+        | C::CrewAttentionDismiss { .. }
+        | C::CrewTaskUnblock { .. }
+        | C::CrewmateNotifyAgain { .. } => Scope::Act,
         // Switching the permission mode is what answering a prompt amounts to (a phone that may allow a call may
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,

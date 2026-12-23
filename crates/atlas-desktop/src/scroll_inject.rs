@@ -3,11 +3,12 @@
 //! monitor (swipes, then the terminal under the pointer), then, when nothing took it, the webview's `scrollWheel:`. Never OS input, never the user's app: agent
 //! instances only.
 
+#[cfg(target_os = "macos")]
 use crate::term::probe::Samples;
 
 /// One event of a trace (`lib/shell/trace.ts` `ScrollSample`): `x`,`y` in window points from the top left.
 #[derive(serde::Deserialize, Clone, Copy, Debug)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(target_os = "macos")]
 pub struct Event {
     t: f64,
     phase: crate::swipe_engine::Phase,
@@ -20,7 +21,7 @@ pub struct Event {
 }
 
 #[derive(serde::Serialize)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(target_os = "macos")]
 pub struct Recorded {
     /// When each event was delivered, in the order given, ms since the start.
     pub injected: Vec<f64>,
@@ -55,7 +56,7 @@ pub async fn term_scroll_inject(
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
-pub async fn term_scroll_inject(events: Vec<Event>) -> Result<Recorded, String> {
+pub async fn term_scroll_inject(events: serde_json::Value) -> Result<(), String> {
     let _ = events;
     Err("term_scroll_inject is macOS only".into())
 }

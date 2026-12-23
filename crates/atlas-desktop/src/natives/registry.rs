@@ -95,6 +95,7 @@ impl Registry {
     }
 
     /// Every view of `kind`, with its tab id.
+    #[cfg(target_os = "macos")]
     pub fn of_kind<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = (&'a str, View)> {
         self.views
             .iter()

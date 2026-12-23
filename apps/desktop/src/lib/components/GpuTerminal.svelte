@@ -386,7 +386,6 @@
 				<Button
 					variant="glass"
 					size="sm"
-					icon={ArrowDown}
 					onmousedown={(e: MouseEvent) => {
 						// The slot's handler would start a selection under the button, and take the keyboard.
 						e.preventDefault();
@@ -394,6 +393,7 @@
 					}}
 					onclick={() => runTermAction({ kind: "scroll", to: "bottom" })}
 				>
+					<ArrowDown size={14} />
 					{m.workbench_term_jump_bottom()}
 				</Button>
 			</div>

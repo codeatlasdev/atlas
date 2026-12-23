@@ -2,7 +2,6 @@
 title: "Contribuir"
 source: contributing.md
 source_sha: "6693467a31c67230d3ad4a53f138d11198b950c2"
->>>>>>> origin/feat/alpha32-batch
 translation: machine
 ---
 

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import { cpuMs, expectLinear, expectQuadratic } from "../../test/scaling.ts";
+import { cpuMs, expectLinear, expectQuadratic, growthRounds } from "../../test/scaling.ts";
 
 // The editor, redaction and bracket-colour guards rest on these helpers telling a linear pass from a quadratic one on any
 // runner. Incidents: a single linear pass measured 38.6 against the bound of 24 (2026-11-19, PR #631's CI), and four
@@ -96,4 +96,22 @@ test("the clock is the calling thread's: other threads of the process burning CP
 			for (const w of spinners) w.terminate();
 			URL.revokeObjectURL(url);
 		});
+});
+
+// CI, 2026-12-23: "the cost grew by 999000.0" for a linear pass. That runner's thread clock moves in steps of 1 ms, and
+// one reading of the calibration was inflated, so the operation was repeated too few times and its small size read 0.
+test("a clock that moves in steps and one inflated reading do not spoil the measure", () => {
+	for (const inflated of [1, 2, 3]) {
+		let cpu = 0;
+		let reads = 0;
+		const clock = () => {
+			if (++reads === inflated * 2) cpu += 6;
+			return Math.floor(cpu);
+		};
+		const linear = (n: number) => () => void (cpu += n / 100_000);
+		for (const ratio of growthRounds(linear, 4800, { clock })) {
+			expect(ratio).toBeGreaterThan(5);
+			expect(ratio).toBeLessThan(12);
+		}
+	}
 });

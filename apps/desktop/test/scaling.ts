@@ -25,36 +25,39 @@ export const cpuMs = () => {
 	return (u.user + u.system) / 1000;
 };
 
-/** CPU ms of `reps` calls of `fn`. */
-function time(fn: () => unknown, reps: number): number {
-	const t0 = cpuMs();
+/** ms of `reps` calls of `fn` on `clock`. */
+function time(fn: () => unknown, reps: number, clock: () => number): number {
+	const t0 = clock();
 	for (let k = 0; k < reps; k++) fn();
-	return cpuMs() - t0;
+	return clock() - t0;
 }
 
 /**
  * The ratio of CPU time of `prepare(n * factor)()` over `prepare(n)()`, once per round. `prepare` builds the input (not
  * timed) and returns the operation. The operation is repeated enough times that the small size costs at least `minMs`
- * of CPU, so the clock's resolution does not matter. Each round is the minimum of `runs` samples of each size, taken
+ * of CPU, several steps of the coarsest clock seen (1 ms). Each round is the minimum of `runs` samples of each size, taken
  * alternately.
  */
 export function growthRounds(
 	prepare: (n: number) => () => unknown,
 	n: number,
-	{ factor = 8, runs = 7, minMs = 4, rounds = 3 } = {},
+	{ factor = 8, runs = 7, minMs = 4, rounds = 3, clock = cpuMs } = {},
 ): number[] {
 	const small = prepare(n);
 	const big = prepare(n * factor);
 	small();
 	big(); // warm up: JIT, caches
 	let reps = 1;
-	while (time(small, reps) < minMs && reps < 1 << 22) reps *= 2;
+	// Every one of three readings, not one: a single inflated reading stopped here with too few repetitions, and on a
+	// clock that moves in steps of 1 ms (a CI runner's) the small size then read 0.
+	const longEnough = () => [0, 1, 2].every(() => time(small, reps, clock) >= minMs);
+	while (!longEnough() && reps < 1 << 22) reps *= 2;
 	return Array.from({ length: rounds }, () => {
 		let s = Infinity;
 		let b = Infinity;
 		for (let r = 0; r < runs; r++) {
-			s = Math.min(s, time(small, reps));
-			b = Math.min(b, time(big, reps));
+			s = Math.min(s, time(small, reps, clock));
+			b = Math.min(b, time(big, reps, clock));
 		}
 		return b / Math.max(s, 1e-6);
 	});

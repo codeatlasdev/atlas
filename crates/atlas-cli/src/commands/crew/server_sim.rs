@@ -140,7 +140,11 @@ impl Sim {
         } else {
             "exit 1".to_string()
         };
-        format!("#!/bin/sh\n# {version}\ncase \"$*\" in *--status*) {status};; esac\n").into_bytes()
+        format!(
+            "#!/bin/sh\n# {version}\ncase \"$*\" in *--status*) {status};; \
+             *--announce-upgrade*) echo \"announce ${{0##*/}} $*\" >> \"$ROOT/log/systemctl\";; esac\n"
+        )
+        .into_bytes()
     }
 
     pub fn install_atlas(&self, rel: &str, version: &str, healthy: bool) {

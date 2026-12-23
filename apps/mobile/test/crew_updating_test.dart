@@ -17,8 +17,9 @@ import 'support/demo_harness.dart';
 const _device = MacDevice(nodeId: 'mac-1', name: 'box');
 
 class _Host implements Transport {
+  _Host({this.upgrading = false});
   final _in = StreamController<String>.broadcast();
-  bool upgrading = true;
+  bool upgrading;
   @override
   Stream<String> get incomingLines => _in.stream;
   @override
@@ -74,9 +75,32 @@ void main() {
     expect(c.read(crewUpdatingProvider(_device)), isFalse);
   });
 
+  test(
+    'a phone that connects, and opens the screen, mid-update is told',
+    () async {
+      final host = _Host(upgrading: true);
+      final c = ProviderContainer(
+        overrides: [
+          macStorageProvider.overrideWithValue(DemoStorage([_device])),
+          transportFactoryProvider.overrideWithValue((_, _) async => host),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(connectionNotifierProvider(_device), (_, _) {});
+      await c.read(connectionNotifierProvider(_device).future);
+      await pumpEventQueue();
+      // No push at all: `info` on connect said it, before anything watched.
+      c.listen(crewUpdatingProvider(_device), (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(crewUpdatingProvider(_device)), isTrue);
+    },
+  );
+
   test('a server that no longer says it is upgrading is back', () async {
     final (c, host) = await _connected();
     host.push({'ev': 'hostd_upgrading', 'wait_s': 120});
+    await pumpEventQueue();
+    host.upgrading = true;
     await pumpEventQueue();
     host.upgrading = false;
     await c.read(crewUpdatingProvider(_device).notifier).whenBack();

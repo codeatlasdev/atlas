@@ -86,6 +86,11 @@ impl CrewStore {
             return Ok(Done::Repeat(r.result.clone()));
         }
         let (value, result) = act()?;
+        // A hostd that handed over writes nothing (`CrewStore::freeze`): a receipt for a write it dropped would make the
+        // successor take the command as done.
+        if self.is_frozen() {
+            return Ok(Done::Acted(value));
+        }
         let line = Receipt {
             id: command_id.to_string(),
             kind: kind.to_string(),

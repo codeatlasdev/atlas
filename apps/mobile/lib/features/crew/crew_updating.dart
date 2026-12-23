@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
-import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// How often a server that is being updated is asked whether it is back.
@@ -27,10 +26,10 @@ class CrewUpdating extends Notifier<bool> {
 
   @override
   bool build() {
-    ref.listen(devicePushEventsProvider(device), (_, ev) {
-      final e = ev.value;
-      if (e?['ev'] == 'hostd_upgrading') _announced(e!['wait_s'] as int? ?? 0);
-    });
+    // The connection hears it, in `info` on connect or as a push, whether or not a screen is watching this.
+    ref.listen(upgradeUntilProvider(device), (_, until) => _announced(until));
+    final until = ref.read(upgradeUntilProvider(device));
+    if (until != null) Future.microtask(() => _announced(until));
     ref.onDispose(() {
       _window?.cancel();
       _ask?.cancel();
@@ -46,10 +45,11 @@ class CrewUpdating extends Notifier<bool> {
     return c.future;
   }
 
-  void _announced(int waitS) {
-    if (waitS <= 0 || state) return;
+  void _announced(DateTime? until) {
+    final left = until?.difference(DateTime.now()) ?? Duration.zero;
+    if (left <= Duration.zero || state || !ref.mounted) return;
     state = true;
-    _window = Timer(Duration(seconds: waitS), _over);
+    _window = Timer(left, _over);
     _ask = Timer.periodic(_poll, (_) async {
       final mux = ref.read(connectionNotifierProvider(device)).value;
       if (mux == null) return;

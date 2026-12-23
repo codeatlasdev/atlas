@@ -114,7 +114,12 @@ pub fn tagged_any(key: &str, also: &str) -> Vec<(Proc, String, Option<String>)> 
 /// a pid the session recorded at boot has gone to a short-lived process of ours (#520). Never
 /// includes pid 0/1 or this process.
 pub fn tree(root: u32, rows: &[Proc]) -> Vec<u32> {
-    let me = std::process::id();
+    tree_excluding(std::process::id(), root, rows)
+}
+
+/// [`tree`] with the caller's pid as a parameter: a test's table has fixed pids, and the test process may hold any of
+/// them (#899).
+fn tree_excluding(me: u32, root: u32, rows: &[Proc]) -> Vec<u32> {
     let start: HashMap<u32, u64> = rows.iter().map(|r| (r.pid, r.start)).collect();
     let mut kids: HashMap<u32, Vec<u32>> = HashMap::new();
     for r in rows {
@@ -585,9 +590,14 @@ mod tests {
             p(400, 100, 10),
             p(500, 999, 80),
         ];
-        assert_eq!(tree(100, &rows), vec![100, 200, 300]);
-        assert_eq!(tree(200, &rows), vec![200, 300]);
-        assert!(tree(7777, &rows).is_empty());
+        assert_eq!(tree_excluding(0, 100, &rows), vec![100, 200, 300]);
+        assert_eq!(tree_excluding(0, 200, &rows), vec![200, 300]);
+        assert!(tree_excluding(0, 7777, &rows).is_empty());
+        // The caller is never returned, nor what is only below it.
+        assert_eq!(tree_excluding(200, 100, &rows), vec![100]);
+        assert_eq!(tree_excluding(100, 100, &rows), vec![200, 300]);
+        let me = std::process::id();
+        assert!(tree(me, &[p(me, 1, 10)]).is_empty(), "this process");
     }
 
     // Incident (#520, the Windows CI runner lost its interactive session during the manager tests): a service's root
@@ -610,15 +620,21 @@ mod tests {
             p(7002, 7000, 100),
             p(4, 0, 1),
         ];
-        assert!(tree(7140, &session).is_empty(), "root not in the table");
+        assert!(
+            tree_excluding(0, 7140, &session).is_empty(),
+            "root not in the table"
+        );
         let mut blind = session.to_vec();
         blind.push(p(7140, 4, 0));
-        assert!(tree(7140, &blind).is_empty(), "root start unknown");
+        assert!(
+            tree_excluding(0, 7140, &blind).is_empty(),
+            "root start unknown"
+        );
         // The same number held by a live process that started after the session: only its own child follows it.
         let mut real = session.to_vec();
         real.push(p(7140, 4, 150));
         real.push(p(7200, 7140, 160));
-        assert_eq!(tree(7140, &real), vec![7140, 7200]);
+        assert_eq!(tree_excluding(0, 7140, &real), vec![7140, 7200]);
     }
 
     #[cfg(target_os = "macos")]

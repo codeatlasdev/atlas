@@ -24,7 +24,7 @@ main ── alpha ── alpha ──────────────▶  ev
 
 More than one agent or issue at once: one pull request and one full gate, not one per change (`main` must be up to date to merge, so N pull requests cost N CI rounds in series).
 
-0. New worktree on macOS: before the first build, `[ -d <warm>/target ] && [ ! -e <new>/target ] && cp -Rcp <warm>/target <new>/target` (`<warm>`: a worktree whose build finished). Without one, the build is just cold (docs/build-perf.md).
+0. New worktree on macOS: before the first build, `rmdir <new>/target 2>/dev/null; [ ! -e <new>/target ] && cp -Rcp <warm>/target <new>/target || echo "not seeded"` (`<warm>`: a worktree whose build finished). Without one, the build is just cold (docs/build-perf.md).
 1. Each agent owns a topic branch `type/short-desc` and its files. No pull request, no merge, no merging `main` just to be up to date. Commit and push after every working step; run its own tests while editing and `bun run check:changed` before handing over the branch and head sha.
 2. One integrator owns the batch branch and runs `bun run batch <branch…> --dry-run`, then without `--dry-run`: it merges the topic branches, resolves the pt-BR `source_sha:` conflict, regenerates the generated files, and lists each branch it left out with the conflicted files. It resolves those by hand.
 3. The integrator alone runs the full `bun run check` on the batch head, opens the one pull request and gets CI green.
@@ -40,7 +40,7 @@ A topic branch checks itself on CI without taking a macOS runner: `gh workflow r
    ```bash
    id=$(gh run list -L 1 --workflow CI --branch main --json databaseId -q '.[0].databaseId')
    gh run view $id --json status,conclusion,jobs -q '.status,.conclusion,(.jobs[]|"\(.name) \(.conclusion)")'
-   gh run view --job <job-id> --log-failed | grep -E "error|\(fail\)" -A5
+   bun run ci:fails            # or: <run id> | --branch <b> | --pr <n>; --json. Failing tests, errors and the rerun commands, also while it runs
    ```
 4. A red CI job is a bug: regression test first (skill `real-tests`), then the fix.
 5. On `main`, a push whose tree its pull request already tested shows the non-Rust jobs as skipped and the Rust jobs as build-only (`scripts/ci-tested.sh`); that is expected, and `CI` is still green; the i18n job still runs on every push to `main` (merge skew shows only on the merged tree). Workflow changes: `bun run lint:workflows` (actionlint + zizmor) before pushing.

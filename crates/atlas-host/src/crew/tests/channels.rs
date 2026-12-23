@@ -148,13 +148,8 @@ pub(super) async fn fake_bot() -> (String, Calls) {
 
 /// A hostd in `dir` whose Telegram bridge talks to the fake Bot API at `api` (`dir/telegram.json` is already written).
 pub(super) async fn telegram_daemon(dir: &std::path::Path, api: &str) -> HostClient {
-    static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _g = ENV.lock().await;
-    // SAFETY: serialised by ENV; nothing else reads it between set and the daemon's start.
-    unsafe { std::env::set_var("ATLAS_TELEGRAM_API", api) };
-    let c = daemon(dir).await;
-    unsafe { std::env::remove_var("ATLAS_TELEGRAM_API") };
-    c
+    crate::crew::telegram::talk_to(dir, api);
+    daemon(dir).await
 }
 
 pub(super) struct Rig {

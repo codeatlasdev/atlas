@@ -113,6 +113,65 @@ async fn an_agent_that_finishes_before_the_runner_looks_still_ends_done() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// Incident (CI Linux, run 49051591709): the runner found nothing from the agent in its channel, then looked at the
+// process: an agent that reported its end and exited between the two looks failed with "agent exited (code 0)". The test
+// holds the runner between them until the agent has done both.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_reports_and_exits_between_the_runners_two_looks_ends_done() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let go = tmp.path().join("go");
+    let wait = format!("while [ ! -f \"{}\" ]; do sleep 0.05; done", go.display());
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().shell(&wait).done("last words").script(),
+    ));
+    crate::crew::runner::TEST_BEFORE_EXIT_CHECK.set(Some(std::sync::Arc::new(
+        move |exited: &dyn Fn() -> bool| {
+            if go.exists() {
+                return;
+            }
+            std::fs::write(&go, "").unwrap();
+            tokio::task::block_in_place(|| {
+                let end = std::time::Instant::now() + atlas_core::scaling::HANG;
+                while !exited() {
+                    assert!(std::time::Instant::now() < end, "the agent never exited");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+        },
+    )));
+
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Last", "role": "r", "agent": "claude", "approval": "auto"}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "hi", "source": "test"}),
+        )
+        .await
+        .unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(task["result"], "last words", "{task}");
+
+    crate::crew::runner::TEST_BEFORE_EXIT_CHECK.set(None);
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // Incident: on a ship, an omp crewmate whose project was codeatlasdev/ac ran in ~/.atlas with nothing cloned: the
 // terminal (PTY) runner never prepared the project, only the conversational one did. The crewmate answered from
 // `git ls-remote` and kept saying the user's Mac folder was not mounted. Any crewmate with a project must start its

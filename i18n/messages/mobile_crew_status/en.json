@@ -36,5 +36,7 @@
 	"mobile_crew_status_pause": "Pause",
 	"mobile_crew_status_paused": "Paused",
 	"mobile_crew_status_restore": "Restore",
-	"mobile_crew_status_resume": "Resume"
+	"mobile_crew_status_resume": "Resume",
+	"mobile_crew_status_updating": "Updating {server}",
+	"mobile_crew_status_waits_update": "Waits for {server} to finish updating"
 }

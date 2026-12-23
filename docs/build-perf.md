@@ -82,7 +82,8 @@ A new worktree builds cold. Clone a warm tree's `target/` first: APFS shares the
 ```bash
 warm=../atlas-wt-other   # any worktree with a finished build
 new=../atlas-wt-new
-[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target"
+rmdir "$new/target" 2>/dev/null   # an empty one, left by a tool, would skip the clone
+[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target" || echo "not seeded: the first build is cold"
 ```
 
 With no warm tree the line does nothing and the first build is cold. Do not clone a tree that is building right now. Measured 2026-12-23, `cargo nextest run -p atlas-host --no-run`, one run each on a busy machine (load 15-47, so read the crate counts before the seconds): cold 481 s and 345 crates compiled; seeded at another path 75 s and 5 (the workspace's own); the second run in the seeded tree 1 s and 0. The clone of an 8.4 GB `target/` took 3 s.

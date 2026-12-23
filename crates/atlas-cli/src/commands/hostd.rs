@@ -19,8 +19,9 @@ use super::hostd_reconcile::{
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
-/// (`atlas crew first-mate`).
-pub const CREW_CALLS: [&str; 22] = [
+/// (`atlas crew first-mate`), and the plan windows `atlas crew status` prints.
+pub const CREW_CALLS: [&str; 26] = [
+    "crew_plan_usage",
     "crew_agui_get",
     "crew_agui_token_create",
     "crew_agui_token_revoke",
@@ -39,6 +40,9 @@ pub const CREW_CALLS: [&str; 22] = [
     "member_assign",
     "crew_telegram_link",
     "crew_presence",
+    "crew_prs_ready",
+    "crew_prs_merge",
+    "crewmate_pr_watch",
     "invite_create",
     "invite_list",
     "invite_revoke",
@@ -82,6 +86,9 @@ pub struct HostdArgs {
     /// Resume the crewmates after `--crew-pause`
     #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "mobile_pair"])]
     pub crew_resume: bool,
+    /// Tell the running hostd's clients that this binary is about to replace it (`atlas crew update`, before the restart).
+    #[arg(long, value_name = "BY", hide = true, conflicts_with_all = ["stop", "status", "upgrade"])]
+    pub announce_upgrade: Option<String>,
     /// Issue a pairing invite for a phone (code, addresses, relay) and print it as one JSON object; waits for the
     /// relay address so the link works off the LAN (`atlas crew pair` runs this on a crew server)
     #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "crew_export", "crew_import"])]
@@ -532,6 +539,17 @@ impl AtlasCommand for HostdArgs {
                     t!("cmd_hostd_crew_resumed")
                 }
             );
+            return Ok(());
+        }
+        if let Some(by) = self.announce_upgrade {
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            c.call(
+                "upgrade_announce",
+                json!({"to": env!("CARGO_PKG_VERSION"), "by": by}),
+            )
+            .await?;
             return Ok(());
         }
         if self.stop || self.status || self.upgrade {

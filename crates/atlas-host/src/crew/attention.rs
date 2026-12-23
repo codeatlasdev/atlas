@@ -134,6 +134,13 @@ impl Attention {
             held_calls(&c, &pending, &mut items);
             tasks_of(hub, &c, now / 1000, &mut items);
         }
+        for (id, ts, body) in hub.crew.merge_ready.entries() {
+            items.push(Item {
+                id,
+                began_ms: Some(ts * 1000),
+                body,
+            });
+        }
         // On a server with members each entry says who asked for the work and whose it is to answer (#1316).
         if hub.crew.members.active() {
             for i in &mut items {
@@ -184,11 +191,14 @@ impl Attention {
     }
 
     fn settle(&self, hub: &Hub) {
-        let ids: Vec<String> = self
+        let mut ids: Vec<String> = self
             .list(hub)
             .iter()
             .filter_map(|e| e["id"].as_str().map(str::to_string))
             .collect();
+        let count = ids.len();
+        // A `merge_ready` entry keeps its id while its pull requests change.
+        ids.push(hub.crew.merge_ready.revision());
         {
             let mut pushed = self.pushed.lock();
             if *pushed == ids {
@@ -196,7 +206,7 @@ impl Attention {
             }
             pushed.clone_from(&ids);
         }
-        hub.broadcast_cap(PUSH_RUN_EVENTS, events::attention(ids.len()));
+        hub.broadcast_cap(PUSH_RUN_EVENTS, events::attention(count));
     }
 }
 
@@ -213,6 +223,11 @@ fn whose(hub: &Hub, item: &mut Item) {
     let Some(t) = hub.crew.store.task(crewmate, task) else {
         return;
     };
+    // Merging is the owner's, whoever asked for the work.
+    if item.id.starts_with("merge_ready:") {
+        item.body.insert("for".into(), json!(super::members::OWNER));
+        return;
+    }
     let addressed = item
         .id
         .starts_with("question:")
@@ -298,6 +313,15 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 let mut body = base(kind, c, &t.id);
                 body.insert("action_kind".into(), json!(action_kind));
                 body.insert("answer".into(), answer);
+                // A decision whose message did not arrive: whoever is looking now should know the phone was not reached.
+                let lost: Vec<_> = t
+                    .deliveries
+                    .iter()
+                    .filter(|d| d.state == crate::crew::delivery::DeliveryState::Failed)
+                    .collect();
+                if !lost.is_empty() {
+                    body.insert("unreached".into(), json!(lost));
+                }
                 // A question to an end user: members read it, they do not answer it (#1394).
                 if let Some(who) = t.end_user_card() {
                     body.insert(
@@ -319,6 +343,24 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 }
             }
             _ => {}
+        }
+        if !matches!(
+            t.state,
+            TaskState::Done | TaskState::Failed | TaskState::Cancelled
+        ) {
+            for need in &t.needs {
+                let mut body = base("needs", c, &t.id);
+                body.insert("need".into(), json!(need));
+                body.insert(
+                    "answer".into(),
+                    answer_via("crew_task_unblock", json!({ "values": ["retry", "skip"] })),
+                );
+                items.push(Item {
+                    id: format!("needs:{}:{}", t.id, need.what),
+                    began_ms: Some(need.at * 1000),
+                    body,
+                });
+            }
         }
         if let Some(ask) = t.ask.as_ref().filter(|a| a.answered.is_none())
             && hub.crew.ask_waiting(&ask.id)
@@ -344,6 +386,9 @@ fn failed(c: &Crewmate, t: &Task, ended: u64) -> Item {
     if let Some(code) = &t.error_code {
         body.insert("error_code".into(), json!(code));
     }
+    if let Some(ended) = &t.ended_because {
+        body.insert("ended_because".into(), json!(ended));
+    }
     body.insert("answer".into(), answer_via("crewmate_task", json!({})));
     Item {
         id: format!("failed:{}", t.id),
@@ -354,5 +399,6 @@ fn failed(c: &Crewmate, t: &Task, ended: u64) -> Item {
 
 /// `CrewAttention`.
 pub(crate) fn read(hub: &Hub) -> Value {
+    hub.crew.merge_ready.kick_if_stale(hub);
     json!({ "entries": hub.crew.attention.list(hub) })
 }

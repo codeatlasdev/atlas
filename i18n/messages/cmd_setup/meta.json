@@ -2,6 +2,7 @@
 	"cmd_setup_action_absent": "Verb of a plan row of an uninstall: Atlas has nothing there to remove.",
 	"cmd_setup_action_conflict": "Verb of a plan row: an entry Atlas did not create is in the way. Printed in capitals.",
 	"cmd_setup_action_create": "Verb of a plan row in the dry run of `atlas setup`: a file or entry will be created. Padded to 13 columns.",
+	"cmd_setup_action_kept": "Setup plan action: a file left in place",
 	"cmd_setup_action_remove": {
 		"description": "Verb of a plan row in an uninstall dry run.",
 		"distinct": "lowercase verb of a plan row, not the Remove button"
@@ -52,6 +53,7 @@
 	"cmd_setup_json_hooks_not_object": "Error when the hooks key of a settings file has the wrong type.",
 	"cmd_setup_json_not_object": "Error when a config file is JSON but not an object.",
 	"cmd_setup_json_servers_not_object": "Error when the mcpServers key of an MCP config has the wrong type.",
+	"cmd_setup_kept_note": "Setup summary when files were kept",
 	"cmd_setup_label_hooks": "Name of a plan row: the atlas hooks in the settings file of the agent.",
 	"cmd_setup_label_legacy_hook": "Name of a plan row: the hook file that older Atlas versions wrote for omp.",
 	"cmd_setup_label_mcp": "Name of a plan row: the atlas entry in the MCP config of the agent.",
@@ -59,6 +61,10 @@
 	"cmd_setup_label_plugin_link": "Name of a plan row: the link between the omp plugin folder and omp.",
 	"cmd_setup_label_skills": "Name of a plan row: the bundled skills installed for the agent.",
 	"cmd_setup_label_skills_shared": "Name of a plan row: the bundled skills in the folder that omp and Codex share.",
+	"cmd_setup_leftover_kept": "Why a retired skill was not deleted",
+	"cmd_setup_leftover_remove": "Setup plan detail: a file Atlas shipped earlier and now removes",
+	"cmd_setup_leftovers_removable": "What deletes a retired skill; {command} is a command",
+	"cmd_setup_leftovers_title": "Heading of the list of retired skills",
 	"cmd_setup_mcp_conflict": "Detail of the MCP row when the config already has an atlas entry that Atlas did not write. {current} is that entry. Two lines.",
 	"cmd_setup_mcp_foreign": "Detail of the MCP row of an uninstall when the atlas entry is not Atlas's.",
 	"cmd_setup_mcp_note_claude": "End of the detail of the MCP row for Claude Code when the entry is updated.",

@@ -8,9 +8,11 @@
 
 #![cfg(unix)]
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use atlas_core::scaling::HANG;
@@ -95,13 +97,92 @@ fn run(home: &Path, args: &[&str], stdin: &str, lang: &str) -> Output {
         .unwrap()
         .write_all(stdin.as_bytes())
         .unwrap();
-    // stdin is closed by the drop above: a stdio server ends on EOF. A hang is a failure, not a wait.
-    let deadline = Instant::now() + HANG;
-    while child.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "atlas {args:?} did not exit");
+    // stdin is closed by the drop above: a stdio server ends on EOF.
+    finish(child, args, HANG)
+}
+
+/// Wait for `child`, reading both pipes while it runs so a long answer never blocks it. One still running after `limit` is
+/// a failure that says what it had printed and what it was doing (#1299), and is killed.
+fn finish(mut child: Child, args: &[&str], limit: Duration) -> Output {
+    fn drain(mut pipe: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, JoinHandle<()>) {
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let into = got.clone();
+        let reader = std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                into.lock().unwrap().extend_from_slice(&chunk[..n]);
+            }
+        });
+        (got, reader)
+    }
+    let (stdout, out_reader) = drain(child.stdout.take().unwrap());
+    let (stderr, err_reader) = drain(child.stderr.take().unwrap());
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            // Its state (`R` busy, `S` waiting) and, where `ps` knows it, what it waits on.
+            let state = Command::new("ps")
+                .args(["-o", "stat=,wchan=,time=", "-p", &child.id().to_string()])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|e| format!("unknown ({e})"));
+            let _ = child.kill();
+            let _ = child.wait();
+            // Its pipes end with it, unless a process below it holds them: then what was read so far is what there is.
+            let end = Instant::now() + HANG;
+            while !(out_reader.is_finished() && err_reader.is_finished()) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let text =
+                |b: &Mutex<Vec<u8>>| String::from_utf8_lossy(&b.lock().unwrap()).into_owned();
+            panic!(
+                "atlas {args:?} did not exit within {limit:?}\nstate (stat wchan time): {state}\nstdout: {}\nstderr: {}",
+                text(&stdout),
+                text(&stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    out_reader.join().unwrap();
+    err_reader.join().unwrap();
+    let take = |b: Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap());
+    Output {
+        status,
+        stdout: take(stdout),
+        stderr: take(stderr),
+    }
+}
+
+// The harness itself: a command that never exits fails with what it had printed, not with "did not exit" alone.
+#[test]
+fn a_command_that_does_not_exit_reports_what_it_printed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let printed = tmp.path().join("printed");
+    let child = Command::new("sh")
+        .args([
+            "-c",
+            "echo half an answer; echo why >&2; : > \"$0\"; exec sleep 600",
+        ])
+        .arg(&printed)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let end = Instant::now() + HANG;
+    while !printed.exists() {
+        assert!(Instant::now() < end, "the fixture printed nothing");
         std::thread::sleep(Duration::from_millis(20));
     }
-    child.wait_with_output().unwrap()
+    let failed = std::panic::catch_unwind(|| finish(child, &["stuck"], Duration::ZERO))
+        .expect_err("it never exits");
+    let said = failed.downcast_ref::<String>().unwrap();
+    for part in ["did not exit", "stdout: half an answer", "stderr: why"] {
+        assert!(said.contains(part), "{part:?} is not in {said}");
+    }
 }
 
 fn project() -> tempfile::TempDir {

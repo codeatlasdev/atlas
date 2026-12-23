@@ -1361,6 +1361,16 @@ async fn a_members_phone_is_refused_by_its_role_before_the_phone_allow_list() {
             assert_eq!(r["args"]["ability"], *ability, "{role} {cmd}: {r}");
             assert_eq!(r["args"]["needs"], "owner", "{role} {cmd}: {r}");
         }
+        // Reading the plan is anyone's (#1267); how much of it automations leave is the owner's.
+        let r = phone.call("crew_plan_usage", json!({})).await.unwrap();
+        assert_eq!(r["ok"], true, "{role}: {r}");
+        let r = phone
+            .call("crew_settings_set", json!({"plan_hold_pct": 80}))
+            .await
+            .unwrap();
+        assert_eq!(r["ok"], false, "{role}: {r}");
+        let kept = client.call("crew_settings_get", json!({})).await.unwrap();
+        assert_eq!(kept["plan_hold_pct"], Value::Null, "{role}: {kept}");
     }
 
     // The owner's own phone: nothing in the role table refuses it, so the phone is the reason and the wording stays.

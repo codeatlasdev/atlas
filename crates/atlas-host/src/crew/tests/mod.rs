@@ -177,6 +177,8 @@ mod crewmates;
 #[cfg(unix)]
 mod delegation;
 #[cfg(unix)]
+mod delivery;
+#[cfg(unix)]
 mod devenv;
 #[cfg(unix)]
 mod digest;
@@ -295,11 +297,15 @@ mod projects;
 #[cfg(unix)]
 mod prove_ui;
 #[cfg(unix)]
+mod prs;
+#[cfg(unix)]
 mod push;
 #[cfg(unix)]
 mod read_only;
 #[cfg(unix)]
 mod recruit;
+#[cfg(unix)]
+mod refusals;
 #[cfg(unix)]
 mod resource_limits;
 #[cfg(unix)]

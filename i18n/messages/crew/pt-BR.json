@@ -104,6 +104,50 @@
 	"crew_permission_settings_mode_hint": "O que este crewmate pode fazer sem perguntar a você. Também dá para trocar na caixa de mensagem.",
 	"crew_permission_suspended": "O agente não está rodando enquanto isso espera. Ele continua quando você responder. Expira em {time}.",
 	"crew_permission_unattended_warning": "Atenção: tarefas de agendamentos, de outros crewmates e de eventos externos rodam aqui sem aprovação e sem checagem da política, porque o crew permite (allow_unattended_engines).",
+	"crew_prs_blocked_behind": "Desatualizado em relação a {detail}",
+	"crew_prs_blocked_checks_failed": "Checks falharam: {detail}",
+	"crew_prs_blocked_checks_pending": "Checks ainda rodando",
+	"crew_prs_blocked_closed": "Já teve merge ou foi fechado",
+	"crew_prs_blocked_computing": "O GitHub ainda está verificando, tente de novo",
+	"crew_prs_blocked_conflicts": "Conflito com {detail}",
+	"crew_prs_blocked_draft": "Ainda é um rascunho",
+	"crew_prs_blocked_gate_failed": "O gate falhou",
+	"crew_prs_blocked_moved": "Mudou desde que você olhou, revise de novo",
+	"crew_prs_blocked_other": "O GitHub recusou: {detail}",
+	"crew_prs_blocked_retargeted": "Agora aponta para {detail}, clique de novo",
+	"crew_prs_blocked_review_required": "Falta a revisão obrigatória",
+	"crew_prs_blocked_stacked": "Faça o merge de {detail} primeiro",
+	"crew_prs_blocked_unreachable": "Não foi possível consultar o GitHub",
+	"crew_prs_checks": "{count} checks passaram",
+	"crew_prs_dismiss": "Dispensar",
+	"crew_prs_done": "Merges feitos: {count}",
+	"crew_prs_enqueued": "Na fila de merge",
+	"crew_prs_gate_passed": "Gate passou",
+	"crew_prs_merge": "Fazer merge",
+	"crew_prs_merge_all": "Fazer merge de todos",
+	"crew_prs_merged": "Merge feito",
+	"crew_prs_merging": "Fazendo merge",
+	"crew_prs_on_github": "Fazer merge no GitHub",
+	"crew_prs_queued": "Na fila",
+	"crew_prs_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} pull request pronto",
+				"countPlural=*": "{count} pull requests prontos"
+			}
+		}
+	],
+	"crew_prs_watch": "Vigiar este PR",
+	"crew_prs_watch_off": "Sem vigiar",
+	"crew_prs_watch_on": "Vigiando: checks que falham e comentários de revisão acordam {name} até o merge",
+	"crew_prs_watching": "Vigiando o PR #{number} em {repo}",
 	"crew_status_action_archive": "Arquivar",
 	"crew_status_action_pause": "Pausar",
 	"crew_status_action_restore": "Restaurar",

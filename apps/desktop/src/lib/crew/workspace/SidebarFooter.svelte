@@ -80,14 +80,17 @@
 		const c = crew.connOf(h);
 		return c === "ok"
 			? m.crew_workspace_sidebar_footer_server_online()
-			: c === "unreachable"
-				? m.crew_workspace_sidebar_footer_server_unreachable()
-				: m.crew_workspace_sidebar_footer_server_connecting();
+			: c === "updating"
+				? m.crew_workspace_sidebar_footer_server_updating()
+				: c === "unreachable"
+					? m.crew_workspace_sidebar_footer_server_unreachable()
+					: m.crew_workspace_sidebar_footer_server_connecting();
 	};
 </script>
 
 <!-- Footer: the crew server pill -->
 <div class="dm-footer">
+	<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
 	<div class="footer-pill-wrap">
 		{#if remoteServers.length === 0}
 			<button

@@ -11,6 +11,7 @@
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
+//! - `prs`       the ready pull requests of the crew, merging them, and watching one until it merges
 //! - `agui`      the tokens of the AG-UI endpoint, an app's (end users) included
 //! - `members`   the people of a server and their roles (owner, operator, viewer)
 //! - `first-mate` show or choose the crewmate that takes the messages that name no crewmate
@@ -39,7 +40,9 @@ mod isolation;
 mod layout;
 mod members;
 mod pair;
+mod plan;
 mod privileged;
+mod prs;
 mod resources;
 mod secrets;
 #[cfg(all(test, unix))]
@@ -101,6 +104,8 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
     Resources(Box<resources::ResourcesArgs>),
+    /// Pull requests of a crew server: list the ready ones, merge them, watch one until it merges
+    Prs(Box<prs::PrsArgs>),
     /// The tokens of a crew server's AG-UI endpoint: list, mint (for an app's end users too), revoke
     Agui(Box<agui::AguiArgs>),
     /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
@@ -218,6 +223,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Containers(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
+            CrewCommands::Prs(a) => a.run().await,
             CrewCommands::Agui(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
             CrewCommands::FirstMate(a) => a.run().await,
@@ -724,6 +730,15 @@ impl AtlasCommand for StatusArgs {
         // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
         let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
         let unsealed = helpers::unsealed(hostd_json.as_ref());
+        // How much of each engine plan is used; `None` from a server whose hostd does not say (older, or not running).
+        let plans = plan::readings(
+            &r.exec(&resources::script(
+                "crew_plan_usage",
+                &serde_json::json!({}),
+            ))
+            .await?
+            .stdout,
+        );
 
         if self.json {
             let cli = env!("CARGO_PKG_VERSION");
@@ -763,6 +778,8 @@ impl AtlasCommand for StatusArgs {
                 "write_sandbox": write_sandbox,
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
                 "engine_unsealed": &unsealed,
+                // The plan windows of every engine account (`crew_plan_usage`); `null`: the server did not say.
+                "plan_usage": &plans,
                 // What to run to bring what is behind up to date; empty when nothing is.
                 "fix": fixes,
             });
@@ -796,6 +813,12 @@ impl AtlasCommand for StatusArgs {
             println!("{line}");
         }
         if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {
+            println!("{line}");
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        for line in plan::lines(plans.as_deref().unwrap_or_default(), now) {
             println!("{line}");
         }
         Ok(())

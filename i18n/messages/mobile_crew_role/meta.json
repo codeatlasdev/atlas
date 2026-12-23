@@ -5,6 +5,7 @@
 	"mobile_crew_role_ability_computer": "What the ability `computer` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
 	"mobile_crew_role_ability_crew": "What the ability `crew` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
 	"mobile_crew_role_ability_members": "What the ability `members` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_merge": "What a role can do",
 	"mobile_crew_role_ability_mode": "What the ability `mode` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
 	"mobile_crew_role_ability_policy": "What the ability `policy` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
 	"mobile_crew_role_ability_rails": "What the ability `rails` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",

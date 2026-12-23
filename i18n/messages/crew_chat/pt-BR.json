@@ -210,5 +210,6 @@
 	"crew_chat_terminal_on_server": "em {server}",
 	"crew_chat_thread_jump_to_present": "Ir para o mais recente",
 	"crew_chat_thread_new": "NOVAS",
-	"crew_chat_thread_task_history": "Histórico de tarefas"
+	"crew_chat_thread_task_history": "Histórico de tarefas",
+	"crew_chat_waits_for_update": "Espera {server} terminar de atualizar"
 }

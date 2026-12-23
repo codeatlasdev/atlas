@@ -6,6 +6,7 @@
  */
 import { toast } from "@codeatlasdev/ui";
 import { api, errText } from "#lib/api.ts";
+import { m } from "#lib/i18n/m.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { candidates, cleanupPrefs, restorable, type Cleaned } from "#lib/stores/autoCleanup.ts";
@@ -13,6 +14,7 @@ import { candidates, cleanupPrefs, restorable, type Cleaned } from "#lib/stores/
 const EVERY_MS = 15 * 60_000;
 
 let sweeping = false;
+const held = new Set<string>();
 
 export async function sweep(now = Date.now()) {
 	if (sweeping) return;
@@ -29,6 +31,15 @@ export async function sweep(now = Date.now()) {
 				toast.error(errText(e));
 				return null;
 			});
+			// Somebody else holds it: say who, once per run of the app.
+			if (r && "kept" in r && r.kept === "locked" && !held.has(w.id)) {
+				held.add(w.id);
+				toast.info(
+					r.owner
+						? m.sidebar_cleanup_locked_owner({ name: w.name, owner: r.owner })
+						: m.sidebar_cleanup_locked({ name: w.name }),
+				);
+			}
 			if (!r || !("removed" in r)) continue;
 			ws.removeWorktree(w.id);
 			if (store.selected === w.id) store.selected = null;

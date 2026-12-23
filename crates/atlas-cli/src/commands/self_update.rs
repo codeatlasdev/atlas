@@ -1030,17 +1030,13 @@ fn sync_desktop_best_effort(exe: &std::path::Path) {
     }
 }
 
-/// Run `exe` to refresh the skills and, when already set up, the OMP / Claude Code / Codex
-/// integrations (hooks, MCP entry), all embedded in that binary: the running process still
+/// Run `exe` to refresh the skills and, when already set up, the integrations (hooks, MCP entry)
+/// of every agent in `data/agents.json`, all embedded in that binary: the running process still
 /// holds its own (old) copy. Failures are non-fatal.
 fn refresh_with(exe: &std::path::Path) {
-    for args in [
-        &["skills", "install"][..],
-        &["setup", "omp", "--refresh"][..],
-        &["setup", "claude-code", "--refresh"][..],
-        &["setup", "codex", "--refresh"][..],
-    ] {
-        run_self_with(exe, args);
+    run_self_with(exe, &["skills", "install"]);
+    for agent in atlas_core::agents::all() {
+        run_self_with(exe, &["setup", &agent.setup, "--refresh"]);
     }
 }
 

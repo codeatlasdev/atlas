@@ -7,6 +7,9 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
+      "ended_because": {
+        "class": "unknown"
+      },
       "id": "failed:task-1",
       "kind": "failed",
       "since": 1700000000,

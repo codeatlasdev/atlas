@@ -123,7 +123,11 @@ export const GATE_BUDGET: Record<string, number> = { welcome: 3, workspace: 4, "
 export function judgeGate(windows: Window[], budgets: Record<string, number> = GATE_BUDGET): string[] {
 	return Object.entries(budgets).flatMap(([scenario, budget]) => {
 		const w = windows.filter((x) => x.label.endsWith(`/${scenario}`));
-		return w.length ? w.flatMap((x) => (x.live && !x.live.ok ? [`${x.label}: ${x.live.why}`] : judgeWindow(x, budget))) : [`${scenario}: no window measured`];
+		if (!w.length) return [`${scenario}: no window measured`];
+		// The gate measures an invalid state once more: a window in which it did happen is the measurement.
+		const valid = w.filter((x) => !x.live || x.live.ok);
+		if (!valid.length) return [`invalid run, not a regression: ${w.at(-1)!.label}: ${w.at(-1)!.live!.why}`];
+		return valid.flatMap((x) => judgeWindow(x, budget));
 	});
 }
 
@@ -461,7 +465,7 @@ async function measure() {
 	const out = arg("out");
 	if (out) appendFileSync(out, `${JSON.stringify(res)}\n`);
 	const live = res.live as Live | undefined;
-	if (live && !live.ok) (console.error(`NOT A VALID RUN ${w.label}: ${live.why}`), process.exit(1));
+	if (live && !live.ok) (console.error(`NOT A VALID RUN ${w.label}: ${live.why}`), process.exit(4));
 }
 
 if (import.meta.main) {

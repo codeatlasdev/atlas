@@ -69,6 +69,9 @@ class HostInfo {
   /// This crew server has the limits of an automation, and routines are schedule automations (#690).
   bool get hasStartGate => caps.contains(startGateCap);
 
+  /// Ready pull requests and watches (`crew_prs`, #1236, #1247).
+  bool get hasPrs => caps.contains('crew_prs');
+
   /// This crew server has `session: fresh | continue` on a crewmate and its automations (#1063).
   bool get hasSession => caps.contains(crewSessionCap);
 

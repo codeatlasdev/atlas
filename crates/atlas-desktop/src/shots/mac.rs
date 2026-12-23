@@ -323,8 +323,23 @@ mod tests {
         assert_ne!(child, libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE as u32);
     }
 
-    fn unique_board() -> objc2::rc::Retained<NSPasteboard> {
-        NSPasteboard::pasteboardWithUniqueName()
+    /// A pasteboard only this test writes, given back to the server when dropped. Not `pasteboardWithUniqueName`: under
+    /// load two processes get the same "unique" name from the server, and whichever clears it takes it from the other,
+    /// whose write is then refused (#903).
+    struct Board(objc2::rc::Retained<NSPasteboard>);
+
+    impl Board {
+        fn new(tag: &str) -> Self {
+            let name = format!("br.com.codeatlas.atlas.test-{}-{tag}", std::process::id());
+            Self(NSPasteboard::pasteboardWithName(&NSString::from_str(&name)))
+        }
+    }
+
+    impl Drop for Board {
+        fn drop(&mut self) {
+            // SAFETY: the pasteboard is this test's own and nothing uses it afterwards.
+            let _: () = unsafe { objc2::msg_send![&*self.0, releaseGlobally] };
+        }
     }
 
     fn png_fixture(tag: &str) -> std::path::PathBuf {
@@ -340,8 +355,9 @@ mod tests {
     #[test]
     fn a_copied_screenshot_is_a_png_and_a_file_url_on_the_pasteboard() {
         let p = png_fixture("img");
-        let board = unique_board();
-        copy_image_to(&board, &p).unwrap();
+        let board = Board::new("img");
+        let board = &board.0;
+        copy_image_to(board, &p).unwrap();
         // SAFETY: reading the types of a pasteboard owned by this test.
         let (png, url) = unsafe {
             (
@@ -359,8 +375,9 @@ mod tests {
     #[test]
     fn a_copied_file_is_only_its_url_on_the_pasteboard() {
         let p = png_fixture("file");
-        let board = unique_board();
-        copy_file_to(&board, &p).unwrap();
+        let board = Board::new("file");
+        let board = &board.0;
+        copy_file_to(board, &p).unwrap();
         // SAFETY: as above.
         let (png, url) = unsafe {
             (

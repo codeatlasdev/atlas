@@ -361,6 +361,12 @@
       "optional": [],
       "required": []
     },
+    "crew_plan_usage": {
+      "optional": [
+        "refresh"
+      ],
+      "required": []
+    },
     "crew_policy_get": {
       "optional": [
         "id",
@@ -394,6 +400,18 @@
         "crewmate_id",
         "typing"
       ],
+      "required": []
+    },
+    "crew_prs_merge": {
+      "optional": [
+        "dry_run"
+      ],
+      "required": [
+        "prs"
+      ]
+    },
+    "crew_prs_ready": {
+      "optional": [],
       "required": []
     },
     "crew_recruit_turn": {
@@ -499,7 +517,9 @@
         "default_approval",
         "heavy_memory_max",
         "max_agents",
+        "plan_hold_pct",
         "public_url",
+        "refusal_limit",
         "short_replies",
         "short_replies_model"
       ],
@@ -512,6 +532,15 @@
         "watch"
       ],
       "required": []
+    },
+    "crew_task_unblock": {
+      "optional": [
+        "skip"
+      ],
+      "required": [
+        "id",
+        "task"
+      ]
     },
     "crew_telegram_link": {
       "optional": [
@@ -736,6 +765,13 @@
         "text"
       ]
     },
+    "crewmate_notify_again": {
+      "optional": [],
+      "required": [
+        "id",
+        "task"
+      ]
+    },
     "crewmate_org_allow_delegation": {
       "optional": [],
       "required": [
@@ -757,6 +793,15 @@
       "optional": [],
       "required": [
         "id"
+      ]
+    },
+    "crewmate_pr_watch": {
+      "optional": [],
+      "required": [
+        "crewmate",
+        "enabled",
+        "number",
+        "repo"
       ]
     },
     "crewmate_recording_set": {
@@ -1610,6 +1655,13 @@
       "required": [
         "exe"
       ]
+    },
+    "upgrade_announce": {
+      "optional": [
+        "by",
+        "to"
+      ],
+      "required": []
     },
     "worktree_create": {
       "optional": [

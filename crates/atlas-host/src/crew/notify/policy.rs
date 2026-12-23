@@ -53,6 +53,15 @@ pub(crate) enum Channel {
     Push,
 }
 
+impl Channel {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Channel::Telegram => "telegram",
+            Channel::Push => "push",
+        }
+    }
+}
+
 /// `quiet_hours`: see the module docs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -274,6 +283,14 @@ impl Settings {
     /// Messages one crewmate may send per window.
     pub(crate) fn max_per_window(&self) -> usize {
         self.policy.max_per_window.unwrap_or(MAX_PER_WINDOW) as usize
+    }
+
+    /// When the quiet hours holding `category` at `now_s` end: the first minute that does not hold it.
+    pub(crate) fn held_until(&self, category: Category, now_s: u64) -> Option<u64> {
+        let minute = now_s - now_s % 60;
+        (1..=1440)
+            .map(|m| minute + m * 60)
+            .find(|at| !self.holds(category, *at))
     }
 
     /// Whether quiet hours hold a report of `category` at `now_s` (unix seconds). `needs_you` never.

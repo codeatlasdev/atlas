@@ -25,6 +25,7 @@ import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/protocol_banner.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_updating.dart';
 import 'package:atlas_mobile/features/crew/crew_groups.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/first_mate_sheet.dart';
@@ -145,16 +146,20 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
     final failed = <({MacDevice device, Object error})>[];
     // Computers still on their first answer: neither their crew nor an error to show yet.
     final reaching = <MacDevice>[];
+    // Computers that announced an update: they say that, whatever else is wrong with them meanwhile.
+    final updating = <MacDevice>[];
     // The crew groups (#804) of each crew server, for the logbook.
     final serverGroups =
         <({MacDevice device, String hostName, List<CrewGroup> groups})>[];
     for (final device in devices) {
       final crew = ref.watch(crewProvider(device));
-      if (crew.isLoading && !crew.hasValue) {
+      final isUpdating = ref.watch(crewUpdatingProvider(device));
+      if (isUpdating) updating.add(device);
+      if (crew.isLoading && !crew.hasValue && !isUpdating) {
         loading = true;
         reaching.add(device);
       }
-      if (crew.hasError && !crew.hasValue) {
+      if (crew.hasError && !crew.hasValue && !isUpdating) {
         failed.add((device: device, error: crew.error!));
       }
       // `value` of an `AsyncValue` that is reloading or in error keeps the last answer: the crew stays on
@@ -238,7 +243,8 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                     error: failed.single.error,
                     onRetry: () => ref.invalidate(crewProvider(devices.single)),
                   )
-                : allEntries.isEmpty && failed.isNotEmpty
+                : allEntries.isEmpty &&
+                      (failed.isNotEmpty || updating.isNotEmpty)
                 // Several computers, none loaded: each one's own state (its error and its own "Try again", or
                 // still reaching), never only the first computer's error and one "Try again" for all.
                 ? ListView(
@@ -248,6 +254,8 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                     ),
                     children: [
                       ProtocolBanner(devices: devices),
+                      for (final d in updating)
+                        _ComputerReaching(device: d, updating: true),
                       for (final d in reaching) _ComputerReaching(device: d),
                       for (final f in failed)
                         _ComputerFailed(
@@ -353,6 +361,10 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                       SliverToBoxAdapter(
                         child: ProtocolBanner(devices: devices),
                       ),
+                      for (final d in updating)
+                        SliverToBoxAdapter(
+                          child: _ComputerReaching(device: d, updating: true),
+                        ),
                       for (final p in pausable) ...[
                         if (pausable.length > 1)
                           SliverToBoxAdapter(
@@ -595,10 +607,12 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
   }
 }
 
-/// A computer whose crew is still being asked for: its name and a spinner, beside the crew of the others.
+/// A computer whose crew is still being asked for, or that is being updated: its name and a spinner, beside the
+/// crew of the others.
 class _ComputerReaching extends StatelessWidget {
-  const _ComputerReaching({required this.device});
+  const _ComputerReaching({required this.device, this.updating = false});
   final MacDevice device;
+  final bool updating;
 
   @override
   Widget build(BuildContext context) {
@@ -615,7 +629,9 @@ class _ComputerReaching extends StatelessWidget {
           // Wraps: at the largest text "Reaching <computer>…" is wider than the phone.
           Expanded(
             child: Text(
-              context.l10n.mobile_ui_computer_state_reaching(device.name),
+              updating
+                  ? context.l10n.mobile_crew_status_updating(device.name)
+                  : context.l10n.mobile_ui_computer_state_reaching(device.name),
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.muted),
             ),

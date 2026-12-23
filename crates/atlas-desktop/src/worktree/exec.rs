@@ -43,7 +43,7 @@ pub(crate) async fn exec(
 }
 
 /// [`exec`] on an explicit host (paths not registered yet, e.g. a new worktree).
-pub(super) async fn exec_on(
+pub(crate) async fn exec_on(
     hub: &HostHub,
     host: &str,
     cwd: &Path,

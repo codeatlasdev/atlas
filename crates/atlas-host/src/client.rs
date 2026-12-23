@@ -136,6 +136,9 @@ const QUICK: &[&str] = &[
     "capability_server_set",
     "capability_set",
     "crew_attention",
+    "crew_prs_ready",
+    "crew_prs_merge",
+    "crewmate_pr_watch",
     "crew_agui_engine_get",
     "crew_agui_engine_set",
     "crew_engine_account_remove",
@@ -188,6 +191,8 @@ const QUICK: &[&str] = &[
     "crewmate_attachment_put",
     "crewmate_audit",
     "crew_attention_dismiss",
+    "crew_task_unblock",
+    "crewmate_notify_again",
     "crewmate_cancel",
     "crewmate_capability_set",
     "crewmate_create",
@@ -312,6 +317,8 @@ const LONG: &[&str] = &[
     "crew_github_login_cancel",
     "crew_github_logout",
     "crew_engine_status",
+    // Runs each engine's usage command (up to 30 s).
+    "crew_plan_usage",
     "crew_engine_login",
     // Asks the provider whether an API key works before it keeps it (up to 15 s).
     "crew_engine_account_add",
@@ -353,6 +360,7 @@ const LONG: &[&str] = &[
     "worktree_create",
     "worktree_remove",
     "upgrade",
+    "upgrade_announce",
     // Run `atlas update --check` (up to 45 s on a slow network); `atlas_update` checks first, then starts it.
     "atlas_update_check",
     "atlas_update",

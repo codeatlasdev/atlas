@@ -44,7 +44,7 @@
 		hostKey: string;
 		crewmateId: string;
 		/** The field that gets the cursor when the page opens (Rename = "name"); "look" opens the look editor; "project"
-		 *  brings the project card into view (a task refused for its folder). */
+		 *  brings the project card into view (a task refused for its folder); a settings section opens the dialog on it. */
 		focus?: ProfileFocus;
 		onclose: () => void;
 	} = $props();
@@ -113,12 +113,13 @@
 		if (focus === "look") lookOpen = true;
 		else if (focus === "project")
 			void tick().then(() => projectEl?.scrollIntoView({ block: "center", behavior: "smooth" }));
-		else
+		else if (focus === "name" || focus === "role")
 			void tick().then(() => {
 				const el = focus === "name" ? nameEl : roleEl;
 				el?.focus();
 				el?.select();
 			});
+		else openSettings(focus);
 	});
 
 	// ─── name ────────────────────────────────────────────────────────────────

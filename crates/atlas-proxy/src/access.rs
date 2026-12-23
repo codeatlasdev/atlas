@@ -3,12 +3,11 @@
 //! path is logged without its query string: a query often carries a token.
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// How often an open upgraded connection (an HMR WebSocket) refreshes the log's time: it is one request that stays
-/// open, and the runner's `idle_stop` reads the log's mtime as the last request.
-pub(crate) const KEEPALIVE: Duration = Duration::from_secs(1);
+/// How often a request in flight refreshes the log's time (see [`InUse`]).
+const KEEPALIVE: Duration = Duration::from_secs(1);
 
 /// A log past this size moves to `proxy-<service>.prev.log` (replacing the previous one) before the next line.
 pub(crate) const ROTATE_BYTES: u64 = 2 * 1024 * 1024;
@@ -46,9 +45,35 @@ pub(crate) fn record(
     }
 }
 
-/// Set the log's modification time to now, adding no line. Only an existing log: the proxy creates nothing.
-pub(crate) fn touch(root: &Path, service: &str) {
+/// A request in flight: until this is dropped the log's time stays fresh. The runner's `idle_stop` reads that time as
+/// the last request, and a line is written only once the request is answered, so a long call, a stream or an open HMR
+/// socket would otherwise look like silence and lose its service.
+pub(crate) struct InUse(tokio::task::AbortHandle);
+
+impl InUse {
+    pub(crate) fn new(root: PathBuf, service: String) -> Self {
+        let task = tokio::spawn(async move {
+            let mut every = tokio::time::interval(KEEPALIVE);
+            loop {
+                every.tick().await;
+                touch(&root, &service);
+            }
+        });
+        Self(task.abort_handle())
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Set the log's modification time to now, adding no line. The first request finds no log yet, so it is created, but
+/// never its folder.
+fn touch(root: &Path, service: &str) {
     if let Ok(f) = std::fs::OpenOptions::new()
+        .create(true)
         .append(true)
         .open(atlas_core::proxy::access_log(root, service))
     {

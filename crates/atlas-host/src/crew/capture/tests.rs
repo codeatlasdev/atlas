@@ -325,13 +325,15 @@ fn the_lock_matches_the_package_and_hashes_every_tarball() {
 
 // ── The real thing: node + Playwright + browsers ────────────────────────────────────────────────
 
-/// Where Playwright's browsers are, if any: `PLAYWRIGHT_BROWSERS_PATH`, else the per-user cache.
+/// Where Playwright's browsers are, if any: `PLAYWRIGHT_BROWSERS_PATH`, else a cache of the pinned version alone
+/// ([`install_hint`]), else the per-user cache, where another project's Playwright deletes the builds it does not use.
 fn browsers_cache() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
         return Some(PathBuf::from(p));
     }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     [
+        home.join(format!(".cache/atlas-playwright-{PLAYWRIGHT_VERSION}")),
         home.join("Library/Caches/ms-playwright"),
         home.join(".cache/ms-playwright"),
     ]
@@ -339,13 +341,36 @@ fn browsers_cache() -> Option<PathBuf> {
     .find(|p| p.is_dir())
 }
 
-fn has_browser(cache: &Path, prefix: &str) -> bool {
-    std::fs::read_dir(cache)
-        .map(|d| {
-            d.flatten()
-                .any(|e| e.file_name().to_string_lossy().starts_with(prefix))
-        })
-        .unwrap_or(false)
+/// Whether the cache holds the build of `browser` that the package installed in `dir` launches: any other build of it
+/// is not found by Playwright.
+fn has_pinned(dir: &Path, browser: &str) -> bool {
+    let list = std::fs::read(dir.join("node_modules/playwright-core/browsers.json")).unwrap();
+    let list: Value = serde_json::from_slice(&list).unwrap();
+    let revision = list["browsers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == browser)
+        .and_then(|b| b["revision"].as_str())
+        .unwrap_or_else(|| panic!("no {browser} in browsers.json"));
+    let folder = format!("{}-{revision}", browser.replace('-', "_"));
+    browsers_cache().is_some_and(|c| c.join(folder).is_dir())
+}
+
+fn install_hint() -> String {
+    format!(
+        "PLAYWRIGHT_BROWSERS_PATH=~/.cache/atlas-playwright-{PLAYWRIGHT_VERSION} npx playwright@{PLAYWRIGHT_VERSION} install chromium-headless-shell webkit"
+    )
+}
+
+/// A real-browser test that cannot run here says so and passes, except where the browsers are a promise: CI's macOS job
+/// installs them and sets `ATLAS_REQUIRE_BROWSERS`, so a missing one is a broken runner and not a silent pass.
+fn skip(who: &str, why: impl std::fmt::Display) {
+    assert!(
+        std::env::var_os("ATLAS_REQUIRE_BROWSERS").is_none(),
+        "{who} did not run and ATLAS_REQUIRE_BROWSERS is set: {why}"
+    );
+    eprintln!("SKIP {who}: {why}");
 }
 
 /// Why the real run cannot happen here, or `None` when it can.
@@ -357,18 +382,14 @@ fn real_run_blocker() -> Option<String> {
     {
         return Some("node is not installed".into());
     }
-    let Some(cache) = browsers_cache() else {
-        return Some("no Playwright browsers cache (PLAYWRIGHT_BROWSERS_PATH, ~/Library/Caches/ms-playwright, ~/.cache/ms-playwright)".into());
-    };
-    if !has_browser(&cache, "chromium") {
-        return Some(format!("no chromium in {}", cache.display()));
-    }
-    None
+    browsers_cache()
+        .is_none()
+        .then(|| format!("no Playwright browsers: {}", install_hint()))
 }
 
 /// Install the pinned package where `runner.mjs` can `require("playwright")`, from the lock like the
 /// real install (`npm ci`), without downloading browsers (they come from the cache found above).
-/// `Err` with the reason when that cannot be done.
+/// `Err` with the reason when that cannot be done, or when the cache lacks the Chromium this version launches.
 fn install_runner_package(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("package.json"), package_json()).map_err(|e| e.to_string())?;
@@ -381,14 +402,19 @@ fn install_runner_package(dir: &Path) -> Result<(), String> {
         .current_dir(dir)
         .output()
         .map_err(|e| format!("npm: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !out.status.success() {
+        return Err(format!(
             "npm ci failed: {}",
             String::from_utf8_lossy(&out.stderr)
-        ))
+        ));
     }
+    if !has_pinned(dir, "chromium-headless-shell") {
+        return Err(format!(
+            "the Chromium of Playwright {PLAYWRIGHT_VERSION} is not installed: {}",
+            install_hint()
+        ));
+    }
+    Ok(())
 }
 
 /// A page that is different at 390 and 1440 px and in the dark theme, so a screenshot that ignored
@@ -403,7 +429,7 @@ const PAGE: &str = "<!doctype html><meta name=viewport content='width=device-wid
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_playwright_run_captures_the_matrix() {
     if let Some(why) = real_run_blocker() {
-        eprintln!("SKIP a_real_playwright_run_captures_the_matrix: {why}");
+        skip("a_real_playwright_run_captures_the_matrix", why);
         return;
     }
     let _g = TEST_LOCK.lock().await;
@@ -412,11 +438,9 @@ async fn a_real_playwright_run_captures_the_matrix() {
     let dir = tmp.path().join("hostd");
     let cap = capture_dir(&dir);
     if let Err(why) = install_runner_package(&cap) {
-        eprintln!("SKIP a_real_playwright_run_captures_the_matrix: {why}");
+        skip("a_real_playwright_run_captures_the_matrix", why);
         return;
     }
-    // The cache holds whatever version the machine has; the pinned one may want a different build.
-    // Point the runner at the cache and skip when the pinned version cannot launch.
     std::os::unix::fs::symlink(browsers_cache().unwrap(), cap.join("browsers")).unwrap();
 
     let page = tmp.path().join("page.html");
@@ -437,7 +461,7 @@ async fn a_real_playwright_run_captures_the_matrix() {
         }
     });
 
-    let engines = if has_browser(&browsers_cache().unwrap(), "webkit") {
+    let engines = if has_pinned(&cap, "webkit") {
         json!(["chromium", "webkit"])
     } else {
         json!(["chromium"])
@@ -510,13 +534,6 @@ async fn a_real_playwright_run_captures_the_matrix() {
             assert!(
                 sizes.len() > 1,
                 "every cell produced the same image: the matrix was ignored"
-            );
-        }
-        // The pinned Playwright wants its own browser build; a cache from another version cannot
-        // launch it. That is a machine without the pinned browsers: skip, saying so.
-        Err(e) if e.contains("Executable doesn't exist") => {
-            eprintln!(
-                "SKIP a_real_playwright_run_captures_the_matrix: pinned {PLAYWRIGHT_VERSION} browsers not installed: {e}"
             );
         }
         Err(e) => panic!("real capture failed: {e}"),
@@ -641,12 +658,11 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_
     let tmp = tempfile::tempdir().unwrap();
     let dir = match real_runner(tmp.path(), T) {
         Ok(d) => d,
-        Err(why) => return eprintln!("SKIP {T}: {why}"),
+        Err(why) => return skip(T, why),
     };
-    let cache = browsers_cache().unwrap();
-    if !has_browser(&cache, "webkit") {
+    if !has_pinned(&capture_dir(&dir), "webkit") {
         // The acceptance is both engines: half of it is not a pass.
-        return eprintln!("SKIP {T}: no webkit in {}", cache.display());
+        return skip(T, format!("no webkit: {}", install_hint()));
     }
     let engines = json!(["chromium", "webkit"]);
     let port = serve_fixtures();
@@ -659,11 +675,6 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_
         ] {
             let per_engine = match findings_of(&dir, &out, port, &file, 390, &engines).await {
                 Ok(f) => f,
-                Err(e) if e.contains("Executable doesn't exist") => {
-                    return eprintln!(
-                        "SKIP {T}: pinned {PLAYWRIGHT_VERSION} browsers not installed: {e}"
-                    );
-                }
                 Err(e) => panic!("{file}: {e}"),
             };
             assert_eq!(per_engine.len(), 2, "{file}: both engines ran");
@@ -721,10 +732,10 @@ async fn a_clean_page_has_no_finding_at_phone_and_desktop_widths_in_both_engines
     let tmp = tempfile::tempdir().unwrap();
     let dir = match real_runner(tmp.path(), T) {
         Ok(d) => d,
-        Err(why) => return eprintln!("SKIP {T}: {why}"),
+        Err(why) => return skip(T, why),
     };
-    if !has_browser(&browsers_cache().unwrap(), "webkit") {
-        return eprintln!("SKIP {T}: no webkit");
+    if !has_pinned(&capture_dir(&dir), "webkit") {
+        return skip(T, format!("no webkit: {}", install_hint()));
     }
     let engines = json!(["chromium", "webkit"]);
     let port = serve_fixtures();
@@ -740,11 +751,6 @@ async fn a_clean_page_has_no_finding_at_phone_and_desktop_widths_in_both_engines
                         "clean page at {width} on {cell}: {found:?}"
                     );
                 }
-            }
-            Err(e) if e.contains("Executable doesn't exist") => {
-                return eprintln!(
-                    "SKIP {T}: pinned {PLAYWRIGHT_VERSION} browsers not installed: {e}"
-                );
             }
             Err(e) => panic!("clean page: {e}"),
         }
@@ -835,7 +841,7 @@ async fn a_real_browser_behind_the_guard_loads_the_askers_page_and_never_reaches
     let tmp = tempfile::tempdir().unwrap();
     let dir = match real_runner(tmp.path(), T) {
         Ok(d) => d,
-        Err(why) => return eprintln!("SKIP {T}: {why}"),
+        Err(why) => return skip(T, why),
     };
     let (b_port, b_hits) = route_server(vec![(
         "/secret",

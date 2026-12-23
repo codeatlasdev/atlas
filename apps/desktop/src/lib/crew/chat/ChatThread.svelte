@@ -21,6 +21,7 @@
 	import { fmtDate, needsDateSeparator } from "./taskView.ts";
 	import { triggerIcon } from "#lib/crew/settings/triggerIcons.ts";
 	import "./chat.css";
+	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -39,6 +40,7 @@
 
 	const grouped = $derived(groupTasks(tasks));
 	const pending = $derived(chat.pending);
+	const updating = $derived(updatingServer(hostKey));
 	/** On a server with several people a message on its way is yours: the thread names it, as it will once it is a task. */
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const me = $derived(
@@ -111,7 +113,9 @@
 						<div class="msg-meta">{m.crew_conv_images({ count: p.images })}</div>
 					{/if}
 					{#if p.state === "sending"}
-						<div class="msg-meta">{m.crew_conv_sending()}</div>
+						<div class="msg-meta">
+							{updating ? m.crew_chat_waits_for_update({ server: updating }) : m.crew_conv_sending()}
+						</div>
 					{:else}
 						<div class="not-sent" role="alert">
 							<span class="not-sent-label">{m.crew_conv_not_sent()}</span>

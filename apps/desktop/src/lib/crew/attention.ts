@@ -4,11 +4,14 @@
  */
 
 import { parseAuthor, type Author } from "#lib/crew/chat/authors.ts";
+import { parsePrs, type ReadyPr } from "#lib/crew/prs/prs.ts";
 
-/** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`. */
-export type AttentionKind = "approval" | "question" | "card" | "budget" | "failed" | "unknown";
+/** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`, `needs`
+ * (a tool that keeps being refused), `merge_ready` (pull requests ready to merge). */
+export type AttentionKind =
+	"approval" | "question" | "card" | "budget" | "failed" | "needs" | "merge_ready" | "unknown";
 
-const KINDS = ["approval", "question", "card", "budget", "failed"];
+const KINDS = ["approval", "question", "card", "budget", "failed", "needs", "merge_ready"];
 
 /** What answering takes: the command (`via`) and the values it accepts, or a free `input`. */
 export interface AttentionAnswer {
@@ -39,6 +42,9 @@ export interface AttentionEntry {
 	forMember?: string;
 	askedBy?: Author;
 	/** The end user of an app a `choose` or `input` card is a question to (#1394): only they answer it, members read it. */
+	/** `merge_ready` (#1236): the pull requests of one repository, and how many of them are ready. */
+	prs?: ReadyPr[];
+	ready?: number;
 	forEndUser?: Author;
 }
 
@@ -66,6 +72,9 @@ export function parseAttention(reply: unknown): AttentionEntry[] | null {
 			...(typeof e.for === "string" ? { forMember: e.for } : {}),
 			...(parseAuthor(e.asked_by) ? { askedBy: parseAuthor(e.asked_by)! } : {}),
 			...(parseAuthor(e.for_end_user) ? { forEndUser: parseAuthor(e.for_end_user)! } : {}),
+			...(kind === "merge_ready"
+				? { prs: parsePrs(e.prs), ready: typeof e.ready === "number" ? e.ready : 0 }
+				: {}),
 		};
 	});
 }

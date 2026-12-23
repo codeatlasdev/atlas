@@ -40,6 +40,7 @@
 		"description": "Label of the first check of `atlas doctor`: does a new terminal find `atlas`.",
 		"distinct": "check label, lowercase"
 	},
+	"cmd_misc_dc_name_skills": "Doctor check label",
 	"cmd_misc_dc_name_terminal_host": {
 		"description": "Label of the fourth check of `atlas doctor`: does hostd answer.",
 		"distinct": "check label, lowercase"
@@ -52,6 +53,8 @@
 	"cmd_misc_dc_path_ok": "Detail of the this-terminal check when it passes.",
 	"cmd_misc_dc_probe_failed": "Detail of the new-terminal check when the probe failed; {why} is the cause (a dc_why_* message or the system's text).",
 	"cmd_misc_dc_probe_failed_fix": "Fix of the new-terminal check when the probe failed. The command stays as typed.",
+	"cmd_misc_dc_skills_ok": "Doctor: skills are fine",
+	"cmd_misc_dc_skills_stale": "Doctor: stale skill copies",
 	"cmd_misc_dc_unknown_error": "Shown in place of the cause when the login-shell probe failed with no message.",
 	"cmd_misc_dc_unknown_version": "Shown as the version of an installed desktop app whose version could not be read: `<path> is an unknown version, the CLI is 1.5.0`.",
 	"cmd_misc_dc_why_hostd_silent": "Cause of a silent hostd: the handshake timed out.",

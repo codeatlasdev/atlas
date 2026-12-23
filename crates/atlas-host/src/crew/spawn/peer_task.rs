@@ -507,13 +507,26 @@ fn exact_in_namespace(
 ///   missed here becomes a refusal, never a wrong attribution.
 #[cfg(target_os = "linux")]
 fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
+    holders_with(uid, inode, budget, &real_uid)
+}
+
+#[cfg(target_os = "linux")]
+fn real_uid(pid: u32) -> Option<u32> {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .and_then(|s| super::server::status_uid(&s))
+}
+
+/// [`holders_of`] with the read of a process's real uid as a parameter.
+#[cfg(target_os = "linux")]
+fn holders_with(
+    uid: u32,
+    inode: u64,
+    budget: Budget,
+    real_uid: &dyn Fn(u32) -> Option<u32>,
+) -> io::Result<(Vec<u32>, usize)> {
     use std::os::unix::fs::MetadataExt;
     let want = format!("socket:[{inode}]");
-    let real_uid = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/status"))
-            .ok()
-            .and_then(|s| super::server::status_uid(&s))
-    };
     let (mut out, mut scanned) = (vec![], 0usize);
     for e in std::fs::read_dir("/proc")?.flatten() {
         if std::time::Instant::now() > budget.deadline {
@@ -859,6 +872,64 @@ mod tests {
         assert!(warn.is_some_and(|w| w.contains("another boot")));
     }
 
+    // The budget of one lookup on a busy hook path (Q58 of the design note): what it costs is the work per process of the
+    // machine, so a process of the crewmate that does not hold the socket costs a look at its descriptors and no read of its
+    // `status` (that read was the larger half of the cost). Counted, not timed: how long it takes is the machine's load.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_lookup_reads_the_status_of_no_idle_process_of_the_user() {
+        use std::os::fd::AsRawFd;
+        struct Sleepers(Vec<std::process::Child>);
+        impl Drop for Sleepers {
+            fn drop(&mut self) {
+                for c in &mut self.0 {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+        }
+        let Some(sleep) = super::super::testing::tool("sleep") else {
+            return;
+        };
+        let mut idle = Sleepers(vec![]);
+        for _ in 0..200 {
+            idle.0.push(
+                std::process::Command::new(&sleep)
+                    .arg("120")
+                    .spawn()
+                    .unwrap(),
+            );
+        }
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let held = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let link = std::fs::read_link(format!("/proc/self/fd/{}", held.as_raw_fd())).unwrap();
+        let inode = link
+            .to_str()
+            .and_then(|t| t.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok())
+            .unwrap();
+        let read = std::cell::RefCell::new(std::collections::HashSet::new());
+        let budget = Budget {
+            deadline: std::time::Instant::now() + atlas_core::scaling::HANG,
+            max_fds: usize::MAX,
+            max_rows: MAX_TABLE_ROWS,
+        };
+        let (holders, scanned) = holders_with(atlas_core::sys::euid(), inode, budget, &|pid| {
+            read.borrow_mut().insert(pid);
+            real_uid(pid)
+        })
+        .unwrap();
+        assert!(holders.contains(&std::process::id()), "{holders:?}");
+        assert!(scanned >= idle.0.len(), "they were looked at: {scanned}");
+        let read = read.borrow();
+        let paid: Vec<u32> = idle
+            .0
+            .iter()
+            .map(|c| c.id())
+            .filter(|p| read.contains(p))
+            .collect();
+        assert!(paid.is_empty(), "status read for idle processes: {paid:?}");
+    }
+
     // F3, with the real /proc: a flood of descriptors cannot make a lookup cost more than its budget, and costs a user other
     // than the flooder nothing. The flooder is a child process (not this test process: its descriptors are shared with
     // every test running beside it).
@@ -905,11 +976,9 @@ mod tests {
         };
         assert!(is_out_of_time(&holders_of(me, nobody, late).unwrap_err()));
         // Another user: none of the flooder's descriptors are read, so the flood is not felt.
-        let t = std::time::Instant::now();
         let (holders, scanned) =
             holders_of(me.wrapping_add(1), nobody, budget(MAX_FDS_SCANNED)).unwrap();
         assert_eq!((holders.len(), scanned), (0, 0));
-        assert!(t.elapsed() < LOOKUP_TIME, "{:?}", t.elapsed());
         let _ = flooder.kill();
         let _ = flooder.wait();
     }

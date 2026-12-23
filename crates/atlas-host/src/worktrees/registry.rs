@@ -122,7 +122,7 @@ pub fn path_in(base: &Path) -> PathBuf {
     base.join("desktop").join("projects.json")
 }
 
-fn path() -> Result<PathBuf, String> {
+pub fn path() -> Result<PathBuf, String> {
     dirs::home_dir()
         .map(|h| path_in(&h.join(".atlas")))
         .ok_or_else(|| "cannot locate home directory".to_string())

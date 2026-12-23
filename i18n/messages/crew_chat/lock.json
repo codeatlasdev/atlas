@@ -146,6 +146,7 @@
     "crew_chat_terminal_on_server": "5aff92ce6b04",
     "crew_chat_thread_jump_to_present": "97f1d750e639",
     "crew_chat_thread_new": "00a2b031191a",
-    "crew_chat_thread_task_history": "f56358a81b5e"
+    "crew_chat_thread_task_history": "f56358a81b5e",
+    "crew_chat_waits_for_update": "0a00ba9bb079"
   }
 }

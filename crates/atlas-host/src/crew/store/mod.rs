@@ -59,6 +59,10 @@ const FILE: &str = "crewmate.json";
 const LEGACY_FILE: &str = "bot.json";
 
 /// How many tasks `crewmate_tasks` returns when the client gives no limit.
+fn default_refusal_limit() -> u32 {
+    3
+}
+
 pub(crate) fn default_task_limit() -> usize {
     50
 }
@@ -210,6 +214,10 @@ pub enum TriggerKind {
         /// starts one (a task still queued, running or waiting always counts). Unset: [`DEFAULT_FOLLOW_DAYS`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         follow_days: Option<u64>,
+        /// Watch one pull request (#1247): only `ci_failed` and `pr_review_comment` about this number start a task, and
+        /// the automation is removed when the pull request is merged or closed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
     },
     File {
         path: String,
@@ -896,6 +904,15 @@ pub struct Task {
     /// Who picked or typed `answer` (the card's `choose` or `input`), and from where. It lives with `answer`: a new card clears both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer_by: Option<super::routing::Answered>,
+    /// Whether the last message about this task reached each person (`crew::delivery`, #1221): one line per person and channel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<super::delivery::Delivery>,
+    /// Where a failed task stopped and why (`crew::ended`, #1229); absent for a task that did not fail or be paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_because: Option<super::ended::Ended>,
+    /// What the task needs from the owner before a tool it keeps being refused can work (`crew::refusals`, #1233).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<super::refusals::Need>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -941,6 +958,8 @@ impl Task {
         self.read_only_refused = self.read_only_refused.max(stored.read_only_refused);
         self.attachments = stored.attachments.clone();
         self.ask = stored.ask.clone();
+        self.deliveries = stored.deliveries.clone();
+        self.needs = stored.needs.clone();
         if self.run.taint.is_none() {
             self.run.taint = stored.run.taint.clone();
         }
@@ -1050,6 +1069,9 @@ impl Task {
             steered_by: vec![],
             author: None,
             answer_by: None,
+            deliveries: vec![],
+            ended_because: None,
+            needs: vec![],
         }
     }
 }
@@ -1094,11 +1116,18 @@ pub struct CrewSettings {
     /// Dictation (`crew::voice`): off until the owner turns it on.
     #[serde(default)]
     pub voice: super::voice::VoiceSettings,
+    /// How many times one task may be refused the same way before the agent is told to stop and the owner is told what it
+    /// needs (`crew::refusals`). 0 turns it off.
+    #[serde(default = "default_refusal_limit")]
+    pub refusal_limit: u32,
     /// The public base URL GitHub reaches this server at (the operator's reverse proxy or tunnel, never Atlas
     /// itself), normalized by [`normalize_public_url`]. Set: the GitHub App's webhook posts to
     /// `<url>/github/webhook`. Unset: GitHub events come from the poll alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_url: Option<String>,
+    /// The share of a plan window above which automations do not start (`plan_usage`); `None`: they always do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_hold_pct: Option<u8>,
     /// The first mate of each scope (#1259, [`first_mate`]): scope → crewmate id; `""` is the crewmates in no group, any
     /// other scope is a group id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1182,6 +1211,7 @@ fn default_mode() -> Mode {
 impl Default for CrewSettings {
     fn default() -> Self {
         Self {
+            plan_hold_pct: None,
             short_replies: true,
             short_replies_model: None,
             paused: false,
@@ -1193,6 +1223,7 @@ impl Default for CrewSettings {
             allow_full_bypass: true,
             voice: Default::default(),
             public_url: None,
+            refusal_limit: 3,
             first_mates: Default::default(),
             first_mate_archived: Default::default(),
         }
@@ -1628,6 +1659,8 @@ impl CrewStore {
             let same = (task.ui || !stored.ui)
                 && task.attachments == stored.attachments
                 && task.ask == stored.ask
+                && task.deliveries == stored.deliveries
+                && task.needs == stored.needs
                 && (task.run.taint.is_some() || stored.run.taint.is_none())
                 && task.run.waiting_on
                     == if ended {

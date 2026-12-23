@@ -50,6 +50,10 @@
         "min_role": "owner"
       },
       {
+        "id": "merge",
+        "min_role": "owner"
+      },
+      {
         "id": "computer",
         "min_role": "owner"
       }
@@ -121,6 +125,7 @@
           "settings",
           "crew",
           "members",
+          "merge",
           "computer"
         ],
         "cannot": [],
@@ -142,6 +147,7 @@
           "settings",
           "crew",
           "members",
+          "merge",
           "computer"
         ],
         "role": "operator"
@@ -162,6 +168,7 @@
           "settings",
           "crew",
           "members",
+          "merge",
           "computer"
         ],
         "role": "viewer"
@@ -216,6 +223,10 @@
       },
       {
         "id": "members",
+        "min_role": "owner"
+      },
+      {
+        "id": "merge",
         "min_role": "owner"
       },
       {
@@ -306,6 +317,7 @@
           "settings",
           "crew",
           "members",
+          "merge",
           "computer"
         ],
         "cannot": [],
@@ -327,6 +339,7 @@
           "settings",
           "crew",
           "members",
+          "merge",
           "computer"
         ],
         "role": "operator"
@@ -347,6 +360,7 @@
           "settings",
           "crew",
           "members",
+          "merge",
           "computer"
         ],
         "role": "viewer"

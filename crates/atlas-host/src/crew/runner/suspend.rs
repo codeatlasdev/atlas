@@ -531,6 +531,12 @@ pub(crate) fn is_plain(p: &str) -> bool {
             .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
+/// Test seam: runs where the tree's files are about to be read, so a test can ask the runtime for work from there.
+#[cfg(test)]
+pub(crate) static TEST_WHILE_HASHING: crate::crew::test_scope::PerRuntime<
+    std::sync::Arc<dyn Fn() + Send + Sync>,
+> = crate::crew::test_scope::PerRuntime::new();
+
 /// The digest of `files` and of the files the call names, under [`MAX_FILES`] and [`MAX_TOTAL`] (`None` past them).
 pub(crate) fn digest_all(
     dir: &std::path::Path,
@@ -538,6 +544,10 @@ pub(crate) fn digest_all(
     input: &Value,
 ) -> Option<String> {
     use sha2::{Digest, Sha256};
+    #[cfg(test)]
+    if let Some(f) = TEST_WHILE_HASHING.get() {
+        f();
+    }
     files.extend(named_files(dir, input));
     files.sort();
     files.dedup();
@@ -1118,6 +1128,10 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
     t.action = None;
     t.run.waiting_on = None;
     t.error_code = Some(CODE_EXPIRED.to_string());
+    t.ended_because = Some(crate::crew::ended::Ended::new(
+        crate::crew::ended::Cause::ApprovalExpired,
+        Some(card.tool.clone()),
+    ));
     finish_task(
         hub,
         &crewmate,

@@ -21,7 +21,8 @@ use super::hooks_json;
 use super::plan::{Plan, SkillsTarget};
 use super::shared::{
     hooks_install_item, hooks_uninstall_item, mcp_install_item, mcp_uninstall_item, read_opt,
-    shared_skills_target, skills_install_item, skills_uninstall_item, user_scope_skills_warning,
+    shared_skills_target, skills_install_item, skills_leftover_items, skills_uninstall_item,
+    user_scope_skills_warning,
 };
 use super::{Env, Scope};
 use crate::commands::hook::Harness;
@@ -74,6 +75,10 @@ pub fn plan_install(paths: &Paths, scope: Scope, force: bool, command: &str) -> 
 
     // Codex reads ~/.agents/skills, which OMP shares: same install, same manifest.
     plan.items.push(skills_install_item(
+        t!("cmd_setup_label_skills_shared"),
+        &paths.skills,
+    )?);
+    plan.items.extend(skills_leftover_items(
         t!("cmd_setup_label_skills_shared"),
         &paths.skills,
     )?);

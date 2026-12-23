@@ -106,16 +106,19 @@ export interface Gauge {
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
 export const gauge = {
-	/** The 5-minute load against the cores; the gate (`max_load`) is where a heavy job starts waiting. */
+	/**
+	 * The 5-minute load against the cores; the gate (`max_load`) is where a heavy job starts waiting, judged on the lower
+	 * of the 1 and 5-minute loads as the queue does (`heavy::gate_load`).
+	 */
 	load(r: MachineReport): Gauge {
 		if (!r.load) return { value: null, limit: null, over: false, label: m.panel_machine_no_reading() };
-		const { five } = r.load;
+		const { one, five } = r.load;
 		const max = r.gates.max_load;
 		const cores = Math.max(r.cores, 0);
 		return {
 			value: cores ? clamp(five / cores) : 1,
 			limit: max != null && cores ? clamp(max / cores) : null,
-			over: max != null && five >= max,
+			over: max != null && Math.min(one, five) >= max,
 			label: m.panel_machine_load_cores({
 				load: formatNumber(five, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
 				cores: r.cores,

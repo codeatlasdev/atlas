@@ -91,6 +91,8 @@ pub(crate) struct Hub {
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
     #[cfg_attr(windows, allow(dead_code))]
     pub(crate) upgraded: tokio::sync::Mutex<bool>,
+    /// The upgrade clients were told about (`crate::upgrade::announce`).
+    pub(crate) upgrading: crate::upgrade::Announced,
     /// The locked pid file; its fd travels to the successor on upgrade. Held for the lock
     /// alone on Windows.
     #[cfg_attr(windows, allow(dead_code))]
@@ -157,6 +159,7 @@ impl Hub {
             spawning: parking_lot::RwLock::new(()),
             handed_off: Arc::new(Notify::new()),
             upgraded: tokio::sync::Mutex::new(false),
+            upgrading: Default::default(),
             lock,
             lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
             subscribers: Mutex::new(HashMap::new()),
@@ -234,6 +237,9 @@ impl Hub {
         let unsealed = self.crew.unsealed.lock().clone();
         if !unsealed.is_empty() {
             info["engine_unsealed"] = json!(unsealed);
+        }
+        if let Some(upgrading) = crate::upgrade::announced(self) {
+            info["upgrading"] = upgrading;
         }
         // What the last update check found; absent until one is on record (`atlas_update_check` makes one).
         if let Some(update) = crate::update::cached(&self.registry) {
@@ -885,6 +891,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         spawning: parking_lot::RwLock::new(()),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
+        upgrading: Default::default(),
         lock,
         lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
         subscribers: Mutex::new(HashMap::new()),
@@ -1551,6 +1558,9 @@ pub(crate) async fn answer(
             stdin,
             timeout_ms,
         } => crate::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
+        HostCmd::WorktreeRemove { id } => {
+            crate::worktrees::local::remove(hub.data_dir(), &id).await
+        }
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)
@@ -1674,6 +1684,9 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateMemoryArchive { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateTriggerRun { .. }
+        | HostCmd::CrewPrsReady {}
+        | HostCmd::CrewPrsMerge { .. }
+        | HostCmd::CrewmatePrWatch { .. }
         | HostCmd::CrewTelegramLink { .. }
         | HostCmd::CrewmateRoutineSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
@@ -1873,7 +1886,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::FsStat { .. }
         | HostCmd::FsMkdir { .. }
         | HostCmd::FsRename { .. }
-        | HostCmd::FsRemove { .. } => Err("handled by answer".into()),
+        | HostCmd::FsRemove { .. }
+        | HostCmd::WorktreeRemove { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,
         HostCmd::AtlasUpdate {} => crate::update::start(hub, &hub.origin_of(conn_id)).await,
@@ -1938,9 +1952,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 crate::worktrees::local::CreateReq { name, base },
             )
             .await
-        }
-        HostCmd::WorktreeRemove { id } => {
-            crate::worktrees::local::remove(hub.data_dir(), &id).await
         }
         HostCmd::ProjectList {} => {
             let (panes, status) = agent_panes(hub).await;
@@ -2066,6 +2077,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         })),
         HostCmd::AgentIntegrations {} => Ok(crate::agents::integrations::all().await),
         HostCmd::Upgrade { exe } => crate::upgrade::run(hub, &exe).await,
+        HostCmd::UpgradeAnnounce { to, by } => {
+            crate::upgrade::announce(hub, to.as_deref(), by.as_deref());
+            Ok(json!({}))
+        }
         HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
@@ -2084,6 +2099,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewAttentionDismiss { .. }
+        | HostCmd::CrewTaskUnblock { .. }
+        | HostCmd::CrewmateNotifyAgain { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
@@ -2103,7 +2120,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewSettingsGet {}
         | HostCmd::CrewResourcesGet {}
         | HostCmd::CrewmateResources { .. }
-        | HostCmd::CrewEngineStatus { .. }) => crate::crew::handle(hub, crewmate).await,
+        | HostCmd::CrewEngineStatus { .. }
+        | HostCmd::CrewPlanUsage { .. }) => crate::crew::handle(hub, crewmate).await,
         HostCmd::CrewEngineLogin {
             engine,
             crewmate,
@@ -2204,6 +2222,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateTriggerRun { .. }
+        | HostCmd::CrewPrsReady {}
+        | HostCmd::CrewPrsMerge { .. }
+        | HostCmd::CrewmatePrWatch { .. }
         | HostCmd::CrewmateRoutineSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateMemoryArchive { .. }

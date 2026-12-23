@@ -5,6 +5,7 @@
 	 * button (a real button, visible on hover and on focus) and a right-click or Shift+F10 on the row.
 	 */
 	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
+	import { planHigh } from "#lib/crew/plan/plan.svelte.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { roleTag, previewIcon } from "#lib/crew/crewLogic.ts";
 	import { plainText } from "#lib/plainText.ts";
@@ -45,6 +46,7 @@
 	const face = $derived(crewFace(hostKey, crewmate, presence));
 
 	const tag = $derived(roleTag(crewmate.role));
+	const plan = $derived(planHigh(hostKey, crewmate.id));
 	const icon = $derived(previewIcon(crewmate.last, crewmate.state));
 	const isWorking = $derived(crewmate.state === "working");
 	const isOffline = $derived(presence.kind === "offline");
@@ -56,7 +58,9 @@
 	);
 	/** Kinds the row says in words; working and needs you are the face and the dot. */
 	const tagged = $derived(
-		["paused", "archived", "failed", "stale", "offline", "queued", "unknown"].includes(presence.kind),
+		["paused", "archived", "failed", "stale", "offline", "updating", "queued", "unknown"].includes(
+			presence.kind,
+		),
 	);
 
 	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */
@@ -116,6 +120,14 @@
 					{/if}
 					{#if tagged}
 						<PresenceChip {presence} step={live.step} />
+					{/if}
+					{#if plan}
+						<span
+							class="plan-dot"
+							role="img"
+							title={m.crew_accounts_plan_high({ pct: plan })}
+							aria-label={m.crew_accounts_plan_high({ pct: plan })}
+						></span>
 					{/if}
 					<span class="time">{fmtTime(crewmate.last?.ts)}</span>
 				</div>
@@ -303,6 +315,13 @@
 		font-weight: 500;
 	}
 
+	.plan-dot {
+		width: 7px;
+		height: 7px;
+		flex: none;
+		border-radius: 50%;
+		background: var(--ca-semantic-warning);
+	}
 	.unread-badge {
 		flex: none;
 		width: 8px;

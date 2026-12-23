@@ -21,6 +21,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart'
     show HostRefusal;
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
+import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// `cmd` on [device]'s connection; the `data` of the reply, or a [StateError] with the reason.
@@ -231,6 +232,15 @@ final engineStatusProvider = FutureProvider.autoDispose
       return parseEngineStatus(
         await callCrew(ref, device, 'crew_engine_status', {'refresh': true}),
       );
+    });
+
+/// The plan windows of [device]'s engine accounts (`crew_plan_usage`, #1267), read again when the server says one moved.
+final planUsageProvider = FutureProvider.autoDispose
+    .family<List<PlanReading>, MacDevice>((ref, device) async {
+      ref.listen(devicePushEventsProvider(device), (_, ev) {
+        if (ev.value?['ev'] == 'crew_plan_usage') ref.invalidateSelf();
+      });
+      return parsePlanUsage(await callCrew(ref, device, 'crew_plan_usage', {}));
     });
 
 /// [engineStatusProvider] for one crewmate: where each crewmate runs as its own Linux user, an engine account is signed in per

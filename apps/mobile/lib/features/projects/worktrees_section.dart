@@ -54,6 +54,7 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
     if (resp['ok'] != true) {
       setState(
         () => _notice =
+            worktreeRefusal(context.l10n, resp) ??
             resp['error'] as String? ??
             context.l10n.mobile_crew_run_tool_failed,
       );

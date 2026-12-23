@@ -225,18 +225,21 @@ pub(crate) fn cancel(
     Ok(json!({}))
 }
 
-/// `CrewAttentionDismiss`: a failed task the owner has seen leaves the attention list.
+/// `CrewAttentionDismiss`: a failed task, or a pull request that is ready, that the owner has seen leaves the attention
+/// list.
 pub(crate) fn attention_dismiss(hub: &Hub, id: &str, task: &str) -> Result<Value, String> {
     hub.crew
         .store
         .update_task(id, task, |t| {
-            if t.state != TaskState::Failed {
+            let has_pr = t.review.as_ref().is_some_and(|r| r.pr_url.is_some());
+            if t.state != TaskState::Failed && !(t.state == TaskState::Done && has_pr) {
                 return Err(format!("task {task} did not fail: nothing to dismiss"));
             }
             t.acknowledged = true;
             Ok(())
         })?
         .ok_or_else(|| format!("task {task} not found"))?;
+    hub.crew.merge_ready.dismiss(task);
     if let Some(hub) = hub.crew.hub_arc() {
         hub.crew.attention.poke(hub.clone());
     }
@@ -661,7 +664,7 @@ fn answer_action_card(
                     .store
                     .load_crewmate(id)
                     .map_err(|e| format!("load_crewmate: {e}"))?;
-                let new_trigger = Trigger {
+                let mut new_trigger = Trigger {
                     id: paths::new_id(),
                     kind: trigger_kind.clone(),
                     enabled: true,
@@ -672,6 +675,18 @@ fn answer_action_card(
                     session: None,
                     gate: Default::default(),
                 };
+                // A proposed watch of one pull request gets the limits and the conversation of the switch.
+                if let crate::crew::store::TriggerKind::Github {
+                    repo, pr: Some(n), ..
+                } = trigger_kind
+                {
+                    let watch: Trigger =
+                        serde_json::from_value(crate::crew::merge_ready::watch_trigger(repo, *n))
+                            .map_err(|e| e.to_string())?;
+                    new_trigger.gate = watch.gate;
+                    new_trigger.session = crate::crew::merge_ready::session_for(&fresh);
+                    crate::crew::merge_ready::adopt_subject(hub, id, repo, *n);
+                }
                 triggers::validate_trigger(&new_trigger)?;
                 // A GitHub automation names a repository of the crewmate's group (#806).
                 if let Some(g) = hub.crew.store.group_of_crewmate(id)

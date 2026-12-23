@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use std::path::Path;
 
 use crate::manifest::{InstalledSkill, SkillsManifest};
+use crate::retired;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_skills.rs"));
 
@@ -67,6 +68,13 @@ pub fn all() -> Vec<EmbeddedSkill> {
     out
 }
 
+/// The version of the copy of skill `name` installed under `dir`, from its frontmatter.
+pub fn installed_version(dir: &Path, name: &str) -> Option<String> {
+    let md = std::fs::read_to_string(dir.join(name).join("SKILL.md")).ok()?;
+    let md = md.replace("\r\n", "\n");
+    Some(parse_frontmatter(&md).ok()?.version)
+}
+
 /// Look up one embedded skill by name.
 pub fn get(name: &str) -> Option<EmbeddedSkill> {
     all().into_iter().find(|s| s.name == name)
@@ -92,12 +100,7 @@ impl EmbeddedSkill {
     }
 
     /// Write every file of this skill under `dir/<name>/` (atomic per file).
-    /// Removes a legacy flat `<name>.md` left by pre-package atlas versions.
     pub fn write_to(&self, dir: &Path) -> Result<()> {
-        let legacy = dir.join(format!("{}.md", self.name));
-        if legacy.is_file() {
-            let _ = std::fs::remove_file(&legacy);
-        }
         let base = dir.join(&self.name);
         for f in &self.files {
             atlas_core::fs::write_atomic(
@@ -117,6 +120,11 @@ impl EmbeddedSkill {
             installed_at: jiff::Timestamp::now(),
             file: format!("{}/SKILL.md", self.name),
             files: self.files.iter().map(|f| f.path.to_string()).collect(),
+            hashes: self
+                .files
+                .iter()
+                .map(|f| (f.path.to_string(), retired::hash(f.content.as_bytes())))
+                .collect(),
         }
     }
 }
@@ -163,7 +171,10 @@ pub fn install(
     let mut dirty = false;
     for s in selected {
         let state = s.state_in(dir);
-        let tracked = manifest.get(&s.name).is_some();
+        let entry = s.to_manifest_entry();
+        let tracked = manifest
+            .get(&s.name)
+            .is_some_and(|m| m.hashes == entry.hashes);
         let outcome = match state {
             SkillState::UpToDate => InstallOutcome::UpToDate,
             SkillState::Missing => InstallOutcome::Installed,
@@ -173,7 +184,7 @@ pub fn install(
             s.write_to(dir)?;
         }
         if outcome != InstallOutcome::UpToDate || !tracked {
-            manifest.upsert(s.to_manifest_entry());
+            manifest.upsert(entry);
             dirty = true;
         }
         results.push((s.name.clone(), outcome));

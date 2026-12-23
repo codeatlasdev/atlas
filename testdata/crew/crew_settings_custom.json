@@ -22,7 +22,9 @@
     "available": false,
     "reason": "crewmates do not run as their own users here (no spawn helper)"
   },
+  "plan_hold_pct": null,
   "public_url": null,
+  "refusal_limit": 3,
   "short_replies": false,
   "short_replies_model": "haiku",
   "summarizer": {}

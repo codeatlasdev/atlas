@@ -45,8 +45,10 @@
 	import TaskReview from "./TaskReview.svelte";
 	import { engineIdOf, engineLabel } from "./engineSetup.ts";
 	import { openTaskTerminal, taskHasTerminal, workedMs } from "./taskOutcome.ts";
+	import TaskNotes from "./TaskNotes.svelte";
 	import { settledReview } from "./taskReview.ts";
 	import { cardView, expandKey, fmtElapsed, fmtTime, sourceLabel } from "./taskView.ts";
+	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -61,9 +63,12 @@
 	}
 
 	let { task: t, crewmate, hostKey, chat, groupStart, now, triggerIcon: TrigIcon }: Props = $props();
+	/** Whether the server can watch a pull request (`crew_prs`). */
+	const prsCap = $derived(crew.servers.find((s) => s.key === hostKey)?.prsCap === true);
 
 	/** The people of the server: a chat with more than one of them names who wrote each message (#1316). */
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
+	const updating = $derived(updatingServer(hostKey));
 	const shared = $derived(isShared(people));
 	/** A person outside the crew is always named, on a server with one person too: the owner must know who is asking (#1317). */
 	const byEndUser = $derived(t.author?.kind === "end_user");
@@ -294,7 +299,9 @@
 				})}
 			</div>
 		{:else if t.state === "queued"}
-			<div class="msg-meta muted">{queuedLabel(t)}</div>
+			<div class="msg-meta muted">
+				{updating ? m.crew_chat_waits_for_update({ server: updating }) : queuedLabel(t)}
+			</div>
 		{/if}
 		{#if t.state === "queued"}
 			<div class="queue-actions">
@@ -435,7 +442,13 @@
 						align="start"
 					/>
 				{/if}
-				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
+				{#if review}<TaskReview
+						{review}
+						taskId={t.id}
+						crewmateId={crewmate.id}
+						{hostKey}
+						watcher={prsCap ? crewmate : undefined}
+					/>{/if}
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
 				{#if t.read_only && t.read_only_refused}<ReadOnlyRefused task={t} {chat} />{/if}
 			</div>
@@ -504,6 +517,14 @@
 						onanswer={(pane, req, answer) => void chat.approval(pane, req, answer)}
 					/>
 				{/if}
+			</div>
+		</div>
+	{/if}
+
+	{#if t.needs || t.ended_because || t.deliveries}
+		<div class="msg-in">
+			<div class="msg-in-body">
+				<TaskNotes task={t} {crewmate} {hostKey} />
 			</div>
 		</div>
 	{/if}

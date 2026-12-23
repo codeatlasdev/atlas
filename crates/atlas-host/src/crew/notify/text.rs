@@ -5,6 +5,8 @@ use atlas_i18n::t_in;
 
 use super::state::{Out, Span};
 use super::{Body, Category, Report};
+use crate::crew::ended::{Cause, Ended};
+use crate::crew::refusals::{Need, NeedKind};
 use crate::crew::store::TaskAction;
 
 /// Telegram refuses a message past this many characters.
@@ -25,6 +27,7 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
         Body::Outcome {
             result,
             error,
+            ended,
             read_only,
         } => match (r.category, read_only) {
             (Category::Done, None) => t_in!(
@@ -55,7 +58,7 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
                 let error = error
                     .clone()
                     .unwrap_or_else(|| t_in!(lang, "crew_telegram_error_unknown"));
-                if read_only.is_some() {
+                let told = if read_only.is_some() {
                     t_in!(
                         lang,
                         "crew_telegram_task_failed_read_only",
@@ -69,6 +72,10 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
                         name = name,
                         error = error
                     )
+                };
+                match ended {
+                    Some(e) => why(lang, told, e),
+                    None => told,
                 }
             }
             _ => return None,
@@ -85,7 +92,15 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
             name = name,
             question = question.as_str()
         ),
+        Body::Plan {
+            engine,
+            account,
+            window,
+            used_pct,
+            resets_at,
+        } => plan(lang, engine, account, window, *used_pct, *resets_at),
         Body::Card(action) => parked(lang, r, action)?,
+        Body::Need(n) => need(lang, name, n),
         Body::Budget { limit, used, max } => budget(lang, name, limit, *used, *max),
         Body::Accounts {
             engine,
@@ -97,6 +112,100 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
         Body::Approval { .. } => return None,
     };
     Some(cut(text))
+}
+
+/// `told` with why the run stopped and where, on lines of their own.
+fn why(lang: &'static str, mut told: String, e: &Ended) -> String {
+    if let Some(cause) = cause(lang, e) {
+        told.push('\n');
+        told.push_str(&cause);
+    }
+    if let Some(step) = e.stopped_at.as_deref() {
+        told.push('\n');
+        told.push_str(&match (e.item, e.of) {
+            (Some(item), Some(of)) => t_in!(
+                lang,
+                "crew_telegram_stopped_at_item",
+                step = step,
+                item = item,
+                of = of
+            ),
+            _ => t_in!(lang, "crew_telegram_stopped_at", step = step),
+        });
+    }
+    told
+}
+
+/// The sentence of a cause; `None` for `unknown`, where the error text is all there is.
+fn cause(lang: &'static str, e: &Ended) -> Option<String> {
+    let detail = e.detail.as_deref().unwrap_or_default();
+    Some(match e.class {
+        Cause::EngineLimit => t_in!(lang, "crew_telegram_ended_engine_limit"),
+        Cause::Budget => t_in!(lang, "crew_telegram_ended_budget"),
+        Cause::WallTime if detail.is_empty() => t_in!(lang, "crew_telegram_ended_wall_time"),
+        Cause::WallTime => t_in!(
+            lang,
+            "crew_telegram_ended_wall_time_minutes",
+            minutes = detail
+        ),
+        Cause::ApprovalExpired => {
+            t_in!(lang, "crew_telegram_ended_approval_expired", tool = detail)
+        }
+        Cause::ApprovalDenied => t_in!(lang, "crew_telegram_ended_approval_denied"),
+        Cause::PolicyRefused => {
+            t_in!(lang, "crew_telegram_ended_policy_refused", rule = detail)
+        }
+        Cause::OomOrCgroup => t_in!(lang, "crew_telegram_ended_oom"),
+        Cause::EngineError => t_in!(lang, "crew_telegram_ended_engine_error"),
+        Cause::Paused => t_in!(lang, "crew_telegram_ended_paused"),
+        Cause::ServerRestart => t_in!(lang, "crew_telegram_ended_server_restart"),
+        Cause::Unknown => return None,
+    })
+}
+
+/// What a tool that keeps being refused needs.
+fn need(lang: &'static str, name: &str, n: &Need) -> String {
+    let what = n.label.as_deref().unwrap_or(&n.what);
+    let tool = n.tool.as_str();
+    match n.kind {
+        NeedKind::Grant => t_in!(
+            lang,
+            "crew_telegram_need_grant",
+            name = name,
+            what = what,
+            tool = tool
+        ),
+        NeedKind::SignIn => t_in!(
+            lang,
+            "crew_telegram_need_sign_in",
+            name = name,
+            what = what,
+            tool = tool
+        ),
+        NeedKind::Secret => t_in!(
+            lang,
+            "crew_telegram_need_secret",
+            name = name,
+            what = what,
+            tool = tool
+        ),
+        NeedKind::Rule | NeedKind::Unknown => t_in!(
+            lang,
+            "crew_telegram_need_rule",
+            name = name,
+            what = what,
+            tool = tool
+        ),
+    }
+}
+
+/// The cause most of the covered tasks share.
+fn common_cause(o: &Out) -> Option<Cause> {
+    o.covered
+        .iter()
+        .filter_map(|(_, c)| *c)
+        .filter(|c| *c != Cause::Unknown)
+        .max_by_key(|c| o.covered.iter().filter(|(_, x)| *x == Some(*c)).count())
 }
 
 /// What a crewmate whose engine account is at its plan limit says: it moved to `to`, or (no `to`) waits for the return.
@@ -131,6 +240,45 @@ fn accounts(
             from = who(from),
             to = who(to)
         )
+    }
+}
+
+/// "claude · Work is at 92% of its weekly window".
+fn plan(
+    lang: &'static str,
+    engine: &str,
+    account: &str,
+    window: &str,
+    used_pct: u32,
+    resets_at: Option<u64>,
+) -> String {
+    let who = if account.is_empty() {
+        engine.to_string()
+    } else {
+        format!("{engine} · {account}")
+    };
+    let window = match window {
+        "5h" => t_in!(lang, "crew_telegram_plan_window_5h"),
+        "week" => t_in!(lang, "crew_telegram_plan_window_week"),
+        "month" => t_in!(lang, "crew_telegram_plan_window_month"),
+        other => other.to_string(),
+    };
+    let text = t_in!(
+        lang,
+        "crew_telegram_plan",
+        account = who,
+        pct = u64::from(used_pct),
+        window = window
+    );
+    match resets_at.and_then(|at| jiff::Timestamp::from_second(at as i64).ok()) {
+        Some(at) => {
+            let when = at.strftime("%d/%m %H:%M UTC").to_string();
+            format!(
+                "{text} {}",
+                t_in!(lang, "crew_telegram_plan_resets", when = when)
+            )
+        }
+        None => text,
     }
 }
 
@@ -348,13 +496,20 @@ pub(super) fn counted(lang: &'static str, o: &Out, window_min: u32) -> String {
                 count = o.count,
                 minutes = window_min
             ),
-            _ => t_in!(
-                lang,
-                "crew_telegram_burst_failed",
-                name = name,
-                count = o.count,
-                minutes = window_min
-            ),
+            _ => {
+                let told = t_in!(
+                    lang,
+                    "crew_telegram_burst_failed",
+                    name = name,
+                    count = o.count,
+                    minutes = window_min
+                );
+                let said = common_cause(o).and_then(|c| cause(lang, &Ended::new(c, None)));
+                match said {
+                    Some(c) => t_in!(lang, "crew_telegram_burst_cause", text = told, cause = c),
+                    None => told,
+                }
+            }
         };
     }
     let latest = single(lang, r).unwrap_or_else(|| r.title.clone());

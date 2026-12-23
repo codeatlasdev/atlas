@@ -14,6 +14,7 @@ export const STILL_STARTING_MS = 10_000;
 
 export type Presence =
 	| { kind: "offline" }
+	| { kind: "updating" }
 	| { kind: "archived" }
 	| { kind: "paused" }
 	| { kind: "needs_you"; count: number }
@@ -35,6 +36,8 @@ export interface PresenceInput {
 	lastState?: TaskState;
 	/** Whether its crew server answered the last read; `false` is offline. */
 	serverOk?: boolean;
+	/** Its crew server announced an update and is within the window: not offline. */
+	serverUpdating?: boolean;
 	/** How many things wait for the person (held calls, questions, cards), when known; at least 1 when it needs you. */
 	needs?: number;
 	/** A message was just sent and its task is not running yet; `slow` once no sign of it came for too long. */
@@ -47,10 +50,11 @@ export interface PresenceInput {
 }
 
 /**
- * The one thing to say about a crewmate. The more urgent wins: its server is out of reach, then its standing (archived,
+ * The one thing to say about a crewmate. The more urgent wins: its server is being updated or out of reach, then its standing (archived,
  * paused), then it waits for the person, then a message is on its way, then it went quiet, then what it is doing, then how the last task ended.
  */
 export function presenceOf(i: PresenceInput): Presence {
+	if (i.serverUpdating) return { kind: "updating" };
 	if (i.serverOk === false) return { kind: "offline" };
 	if (i.status === "archived") return { kind: "archived" };
 	if (i.status === "paused") return { kind: "paused" };
@@ -71,6 +75,8 @@ export function presenceLabel(p: Presence, step?: string): string {
 	switch (p.kind) {
 		case "offline":
 			return m.crew_workspace_status_offline();
+		case "updating":
+			return m.crew_workspace_sidebar_footer_server_updating();
 		case "archived":
 			return m.crew_status_archived();
 		case "paused":

@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/accounts/engine_accounts_card.dart';
+import 'package:atlas_mobile/features/crew/accounts/plan_usage_card.dart';
 import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/engine_signin.dart';
@@ -242,6 +243,7 @@ class _FormState extends ConsumerState<_Form> {
         _SectionHeader(l.mobile_crew_settings_section_agents),
         _EngineSignin(device: widget.device),
         EngineAccountsCards(device: widget.device),
+        PlanUsageCard(device: widget.device),
         AtlasCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

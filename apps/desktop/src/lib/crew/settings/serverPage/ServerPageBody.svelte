@@ -186,9 +186,11 @@
 			<p class="facts">
 				{conn === "ok"
 					? m.crew_workspace_sidebar_footer_server_online()
-					: conn === "unreachable"
-						? m.crew_workspace_sidebar_footer_server_unreachable()
-						: m.crew_workspace_sidebar_footer_server_connecting()}
+					: conn === "updating"
+						? m.crew_workspace_sidebar_footer_server_updating()
+						: conn === "unreachable"
+							? m.crew_workspace_sidebar_footer_server_unreachable()
+							: m.crew_workspace_sidebar_footer_server_connecting()}
 				{#if update.version}· {m.crew_server_page_version({ version: update.version })}{/if}
 				{#if server.paused}· {m.crew_workspace_sidebar_footer_paused()}{/if}
 			</p>
@@ -215,7 +217,7 @@
 	>
 		{#snippet children()}
 			<div class="pane" bind:this={paneEl}>
-				{#if !online}
+				{#if !online && conn !== "updating"}
 					<Alert
 						severity={conn === "unreachable" ? "warning" : "info"}
 						title={conn === "unreachable"

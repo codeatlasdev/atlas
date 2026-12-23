@@ -655,6 +655,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // The attention list names a held call by request id and tool, never what it is for; the run events of a task
         // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
         | C::CrewAttention {}
+        | C::CrewPrsReady {}
         | C::CrewRunSince { .. }
         | C::CrewTextSince { .. }
         | C::CrewSync { .. }
@@ -671,7 +672,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewSend { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateCancel { .. }
-        | C::CrewAttentionDismiss { .. } => Scope::Act,
+        | C::CrewAttentionDismiss { .. }
+        | C::CrewTaskUnblock { .. }
+        | C::CrewmateNotifyAgain { .. } => Scope::Act,
         // Switching the permission mode is what answering a prompt amounts to (a phone that may allow a call may
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
@@ -767,6 +770,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewToolchainStatus {} => Scope::Read,
         C::CrewToolchainRecord { .. } => return Err("not available on mobile"),
         C::CrewmateTriggersSet { .. } | C::CrewmateTriggerRun { .. } => Scope::Act,
+        C::CrewmatePrWatch { .. } => Scope::Act,
+        // A merge is at least the answer to a held call (`default.pr-merge`).
+        C::CrewPrsMerge { .. } => Scope::Approve,
         C::CrewmateAnswer { .. } => Scope::Act,
         C::CrewmateUsage { .. } | C::CrewmateAudit { .. } | C::CrewAudit { .. } => Scope::Read,
         // The chain, its signed heads and the server's public audit key: read-only, no value of any secret is in them.
@@ -836,7 +842,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal
         // cannot be attached (`CrewCall` below), so the phone pairs with the crew server for this.
-        C::CrewEngineStatus { .. } => Scope::Read,
+        C::CrewEngineStatus { .. } | C::CrewPlanUsage { .. } => Scope::Read,
         C::CrewEngineLogin { .. } | C::CrewEngineAccountAdd { .. } | C::CrewEngineAccountRemove { .. } => Scope::Act,
         // A model call on the crew server's engine, spoken as the crewmate being recruited: it changes nothing, but it
         // spends the owner's subscription.

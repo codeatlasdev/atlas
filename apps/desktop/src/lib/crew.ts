@@ -183,6 +183,8 @@ export interface Trigger {
 				filters?: GithubFilter[];
 				/** For `issue_comment`: days after a task ended that a comment on its issue or PR still starts one (server default 7). */
 				follow_days?: number;
+				/** A watch of this one pull request: removed by the server when it is merged or closed. */
+				pr?: number;
 		  }
 		| { type: "file"; path: string; glob?: string }
 		| { type: "crewmate"; from_crewmate: string; on: "done" | "failed" }
@@ -497,8 +499,43 @@ export interface TaskReview {
 	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };
 }
 
+/** What happened to the message about a task, for one person on one channel (`crew::delivery`). Times are unix seconds. */
+export interface TaskDelivery {
+	who: string;
+	channel: string;
+	state: string;
+	at: number;
+	reason?: string;
+	status?: number;
+	until?: number;
+	count?: number;
+}
+
+/** Why a task did not finish and where it stopped (`crew::ended`): `class` is a code, `detail` what it names. */
+export interface TaskEnded {
+	class: string;
+	detail?: string;
+	rule?: string;
+	stopped_at?: string;
+	item?: number;
+	of?: number;
+}
+
+/** What a tool that keeps being refused needs from the owner (`crew::refusals`). */
+export interface TaskNeed {
+	kind: string;
+	what: string;
+	tool: string;
+	label?: string;
+	times: number;
+	at: number;
+}
+
 export interface CrewmateTask {
 	id: string;
+	deliveries?: TaskDelivery[];
+	ended_because?: TaskEnded;
+	needs?: TaskNeed[];
 	ts: number;
 	source: TaskSource;
 	prompt: string;

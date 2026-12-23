@@ -70,12 +70,20 @@ pub(crate) fn hook(hub: &Hub, path: &str, v: &Value) {
             // so that the fold can tell it happened. Use `ended_or_finished` with no output (item 9).
             feed.ended_or_finished(id, tool, input, None, None);
         }
-        _ => feed.ended(
-            id,
-            tool,
-            Some(p["is_error"].as_bool() != Some(true)),
-            p["tool_output"].as_str(),
-        ),
+        _ => {
+            let ok = p["is_error"].as_bool() != Some(true);
+            let output = p["tool_output"].as_str();
+            feed.ended(id, tool, Some(ok), output);
+            if !ok {
+                crate::crew::refusals::failed_call(
+                    hub,
+                    crewmate_id,
+                    task_id,
+                    tool,
+                    output.unwrap_or_default(),
+                );
+            }
+        }
     }
 }
 
@@ -103,6 +111,9 @@ pub(crate) fn engine_finished(
 ) {
     if let Some(feed) = Feed::open(hub, crewmate_id, task_id, Some(work)) {
         feed.ended_or_finished(Some(id), tool, input, Some(!failed), Some(output));
+    }
+    if failed {
+        crate::crew::refusals::failed_call(hub, crewmate_id, task_id, tool, output);
     }
 }
 

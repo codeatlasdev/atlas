@@ -526,3 +526,28 @@ Future<List<PendingInvite>> _invitesOf(Ref ref, MacDevice device) async {
     return const [];
   }
 }
+
+/// Turn the watch of one pull request on or off (`crewmate_pr_watch`); the server's words when it refuses.
+Future<String?> setPrWatch(
+  WidgetRef ref,
+  MacDevice device,
+  String crewmateId,
+  String repo,
+  int number,
+  bool enabled,
+) async {
+  try {
+    final mux = await requireMuxOf(ref, device);
+    final resp = await mux.call('crewmate_pr_watch', {
+      'crewmate': crewmateId,
+      'repo': repo,
+      'number': number,
+      'enabled': enabled,
+    });
+    if (resp['ok'] != true) return '${resp['error']}';
+    ref.invalidate(crewProvider(device));
+    return null;
+  } catch (e) {
+    return '$e';
+  }
+}

@@ -66,6 +66,55 @@ async fn agent_state_survives_an_upgrade() {
     assert_eq!(later["panes"]["p1"]["state"], "working", "{later}");
 }
 
+// #1245: clients are told before the daemon goes, so they say "Updating" and not "Can't reach"; the one that comes back
+// says nothing of it.
+#[tokio::test]
+async fn a_connected_client_is_told_before_the_hostd_is_upgraded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (_d, c) = start(dir).await;
+    let old_pid = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let mut events = c.events();
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let told = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let e = events.recv().await.expect("the connection ended untold");
+            if e["ev"] == "hostd_upgrading" {
+                break e;
+            }
+        }
+    })
+    .await
+    .expect("no hostd_upgrading");
+    assert!(told["from"].is_string() && told["wait_s"] == 120, "{told}");
+    let c2 = connect_retry(dir, old_pid).await;
+    let info = c2.call("info", json!({})).await.unwrap();
+    let _kill_new = Pid::of(info["pid"].as_u64().unwrap(), dir);
+    assert!(info["upgrading"].is_null(), "{info}");
+}
+
+// `atlas crew update` announces before it restarts the service: a client that connects meanwhile reads it in `info`.
+#[tokio::test]
+async fn an_announced_restart_is_said_in_info_with_who_started_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (_d, c) = start(dir).await;
+    let out = Command::new(BIN)
+        .args(["hostd", "--announce-upgrade", "ana", "--dir"])
+        .arg(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let u = c.call("info", json!({})).await.unwrap()["upgrading"].clone();
+    assert_eq!(u["by"], "ana", "{u}");
+    assert!(
+        u["to"].is_string() && u["wait_s"].as_u64().unwrap() > 100,
+        "{u}"
+    );
+}
+
 // Regression: #670. `atlas update` with no terminal open failed every time ("waiting for the new hostd: failed to
 // fill whole buffer"): the old daemon's empty first chunk was taken for the end of the handoff, the successor never
 // received the pid-file lock, found it held and exited. Two real processes, no pty.

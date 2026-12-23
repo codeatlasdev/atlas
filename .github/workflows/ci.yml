@@ -100,10 +100,20 @@ jobs:
       ATLAS_REQUIRE_LOCALE: "1"
       # The IPv6-loopback tests of atlas-tui: these runners have `::1`, so a missing one is a broken runner, not a skip.
       ATLAS_REQUIRE_IPV6: "1"
+      # The real-browser tests of the crew's capture run here only (macOS needs no system packages for WebKit): without
+      # the browsers they would pass without running.
+      ATLAS_REQUIRE_BROWSERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Browsers of the pinned Playwright
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        run: |
+          version=$(node -p 'require("./crates/atlas-host/src/crew/capture/package-lock.json").packages["node_modules/playwright"].version')
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/atlas-playwright-$version"
+          npx --yes "playwright@$version" install chromium-headless-shell webkit
 
       - uses: ./.github/actions/rust-gate
         with:
@@ -599,6 +609,12 @@ jobs:
       - name: PyYAML (scripts/test-labels.sh)
         shell: bash
         run: bash scripts/py.sh -c "import yaml" 2>/dev/null || bash scripts/py.sh -m pip install --quiet pyyaml
+
+      # scripts/format-pushed.test.ts judges files with the desktop's own prettier and its Svelte plugin.
+      - name: Install the desktop dependencies
+        timeout-minutes: 3
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
 
       - name: bun run release:test
         run: bun run release:test

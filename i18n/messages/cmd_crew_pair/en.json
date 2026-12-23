@@ -1,0 +1,11 @@
+{
+	"cmd_crew_pair_code": "code  {code}",
+	"cmd_crew_pair_desktop": "In Atlas Desktop: Add a crew server, then Join with a code or link, and paste the link (no SSH needed).",
+	"cmd_crew_pair_expires": "It works once and expires in {secs} s. The phone pairs with {host} directly: the crew keeps working with your computer off.",
+	"cmd_crew_pair_failed": "Couldn't get a pairing invite from {target}: {reason}\n  Is the crew server installed and running? Check with `atlas crew status {target}`.",
+	"cmd_crew_pair_link": "link  {url}",
+	"cmd_crew_pair_no_invite": "The crew server did not answer with a pairing invite",
+	"cmd_crew_pair_node": "server ID  {node}",
+	"cmd_crew_pair_open": "Open Atlas Mobile → Add a computer → scan this code, or type it.",
+	"cmd_crew_pair_too_long": "The pairing link is too long for a QR code"
+}

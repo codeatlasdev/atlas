@@ -613,8 +613,7 @@ pub(super) async fn fake_telegram(
 }
 
 /// A hostd whose Telegram bridge talks to `base`, with chat 42 already linked, and speaks English whatever
-/// the machine is set to. `ATLAS_TELEGRAM_API` is read when the daemon starts and is process-wide, so it is
-/// held only for that moment, under one lock.
+/// the machine is set to.
 pub(super) async fn daemon_with_telegram(dir: &std::path::Path, base: &str) -> HostClient {
     daemon_with_telegram_speaking(dir, base, "en").await
 }
@@ -635,7 +634,6 @@ pub(super) async fn daemon_with_telegram_chats(
     lang: &'static str,
     chats: &[i64],
 ) -> HostClient {
-    static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
         dir.join("telegram.json"),
@@ -643,12 +641,8 @@ pub(super) async fn daemon_with_telegram_chats(
     )
     .unwrap();
     crate::crew::telegram::speak_in(dir, lang);
-    let _g = ENV.lock().await;
-    // SAFETY: serialised by ENV; nothing else in the test binary reads it between set and the daemon's start.
-    unsafe { std::env::set_var("ATLAS_TELEGRAM_API", base) };
-    let client = daemon(dir).await;
-    unsafe { std::env::remove_var("ATLAS_TELEGRAM_API") };
-    client
+    crate::crew::telegram::talk_to(dir, base);
+    daemon(dir).await
 }
 
 pub(super) async fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {

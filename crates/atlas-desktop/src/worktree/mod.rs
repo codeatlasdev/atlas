@@ -18,4 +18,4 @@ mod setup_payload;
 pub use create::*;
 pub use manage::*;
 
-pub(crate) use exec::{exec, git};
+pub(crate) use exec::{exec, exec_on, git};

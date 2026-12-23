@@ -33,7 +33,7 @@ export function inPlaceValues(entry: AttentionEntry): string[] {
 
 /** Whether `entry` has an answer the list cannot give: its row says "Review" and opens the chat. */
 export function needsReview(entry: AttentionEntry): boolean {
-	if (entry.kind === "failed" || entry.forEndUser) return false;
+	if (entry.kind === "failed" || entry.kind === "merge_ready" || entry.forEndUser) return false;
 	const values = entry.answer.values ?? [];
 	return (
 		entry.answer.via !== "agent_approve" &&

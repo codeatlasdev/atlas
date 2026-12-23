@@ -46,6 +46,51 @@ const ACCEPT_TIMEOUT: Duration = Duration::from_secs(20);
 #[cfg(unix)]
 const ACK_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long a client says "Updating" after hostd announced it, before it says the server cannot be reached.
+pub const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// An upgrade hostd announced and has not lived through or given up: when, and what `info.upgrading` says of it.
+pub(crate) type Announced = parking_lot::Mutex<Option<(std::time::Instant, Value)>>;
+
+/// Tell every client, before this daemon goes down, that it is coming back as `to` (when known) because `by` (when known)
+/// is updating it: the push `hostd_upgrading`, `info.upgrading` for a client that connects meanwhile, and one Telegram
+/// line on a crew server. A second announcement within the window keeps the first.
+pub(crate) fn announce(hub: &Hub, to: Option<&str>, by: Option<&str>) {
+    if announced(hub).is_some() {
+        return;
+    }
+    let from = env!("CARGO_PKG_VERSION");
+    let mut v = json!({"from": from, "wait_s": UPGRADE_WAIT.as_secs()});
+    if let Some(to) = to {
+        v["to"] = json!(to);
+    }
+    if let Some(by) = by {
+        v["by"] = json!(by);
+    }
+    *hub.upgrading.lock() = Some((std::time::Instant::now(), v.clone()));
+    v["ev"] = json!(crate::crew::events::CrewEvent::HostdUpgrading.name());
+    hub.broadcast(v.to_string());
+    if hub.crew_host {
+        let tg = &hub.crew.telegram;
+        tg.send_message(
+            crate::crew::telegram::To::chats(&tg.chats_of(crate::crew::members::OWNER)),
+            &t_in!(
+                tg.lang(),
+                "crew_telegram_server_updating",
+                server = crate::server::hostname()
+            ),
+        );
+    }
+}
+
+/// `info.upgrading`: the announced upgrade, with what is left of the window; `None` when there is none or it is over.
+pub(crate) fn announced(hub: &Hub) -> Option<Value> {
+    let (at, mut v) = hub.upgrading.lock().clone()?;
+    let left = UPGRADE_WAIT.checked_sub(at.elapsed())?;
+    v["wait_s"] = json!(left.as_secs().max(1));
+    Some(v)
+}
+
 /// Windows: a pty cannot move to another process, so there is no live upgrade (the daemon does
 /// not advertise the `upgrade` capability and clients restart it when no terminal runs).
 #[cfg(windows)]
@@ -83,8 +128,13 @@ pub(crate) async fn run(hub: &Hub, exe: &str) -> Result<Value, String> {
     if *done {
         return Ok(json!({"handed_off": 0, "already": true}));
     }
+    announce(hub, None, None);
     let r = run_inner(hub, exe).await.map_err(|e| format!("{e:#}"));
     *done = r.is_ok();
+    if r.is_err() {
+        // This daemon keeps serving: clients read it again and find no upgrade.
+        *hub.upgrading.lock() = None;
+    }
     r
 }
 

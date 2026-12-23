@@ -113,6 +113,7 @@ impl Shared {
     /// (a new one was a blank pane for a few frames, on every dock, lid and AirPlay change) and just draws again; a
     /// surface that did get lost fails that draw and the watchdog rebuilds it. Only a new scale needs a new surface
     /// and font. `scale`: the window's now, `None` when it cannot be read.
+    #[cfg(any(target_os = "macos", test))]
     pub(super) fn screens_changed(&self, scale: Option<f64>) -> bool {
         let mut rebuilt = false;
         self.update(|s| match scale {

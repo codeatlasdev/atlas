@@ -45,6 +45,8 @@ const STATUS_ARGS = [
 	"--ignored=matching",
 	"--untracked-files=all",
 ];
+/** While set, `git_status` does not answer. */
+let held;
 function status() {
 	const probe = git(STATUS_ARGS);
 	if (probe.code !== 0) throw `git ${STATUS_ARGS.join(" ")}: ${probe.stderr.trim()}`;
@@ -52,8 +54,16 @@ function status() {
 		.stdout.split("\n")
 		.filter(Boolean);
 	const branch = (out.shift() ?? "").replace(/^## (No commits yet on )?/, "").split("...")[0] || "main";
-	const entries = out.map((l) => ({ x: l[0], y: l[1], path: l.slice(3) }));
-	return { branch, upstream: null, ab: null, base: "HEAD", vs_base: null, entries, operation: null };
+	const entries = out.map((l) => ({ x: l[0], y: l[1], path: l.slice(3), conflict: l.startsWith("UU") }));
+	return {
+		branch,
+		upstream: null,
+		ab: null,
+		base: "HEAD",
+		vs_base: null,
+		entries,
+		operation: existsSync(join(repo, ".git", "MERGE_HEAD")) ? "merge" : null,
+	};
 }
 
 tauriMock("@tauri-apps/api/core", () => ({
@@ -62,6 +72,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			case "git_run":
 				return git(args.args, args.stdin ?? undefined);
 			case "git_status":
+				if (held) await held;
 				return status();
 			case "gh_identity":
 				return gh;
@@ -181,6 +192,73 @@ async function readyToCommit(message = "first commit") {
 	await until(() => button("Commit"), "files to be staged");
 	type(document.body.querySelector("textarea"), message);
 }
+
+// Seen on screen: the conflicted row's "!" had the class of the operation banner, which gave a one-letter cell the
+// banner's tinted box and padding.
+test("a conflicted file's status letter does not take the styles of the merge banner", async () => {
+	const g = (...a) =>
+		Bun.spawnSync(["git", "-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a], {
+			env: env(),
+		});
+	g("add", "-A");
+	g("commit", "-qm", "base");
+	g("checkout", "-qb", "other");
+	writeFileSync(join(repo, "f.txt"), "theirs\n");
+	g("commit", "-qam", "theirs");
+	g("checkout", "-q", "main");
+	writeFileSync(join(repo, "f.txt"), "ours\n");
+	g("commit", "-qam", "ours");
+	g("merge", "other");
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(SourceControl, { target, props: { worktreeId: "wt" } }));
+	done = () => (unmount(app), gitStatus.refresh("wt"));
+	await until(
+		() => target.querySelector(".entry .code") && target.querySelector(".row-btns"),
+		"the conflict",
+	);
+	const code = target.querySelector(".entry .code");
+	expect(code.textContent).toBe("!");
+	const banner = button("Abort").closest(".row-btns").parentElement;
+	const shared = [...banner.classList].filter((c) => !c.startsWith("svelte-") && code.classList.contains(c));
+	expect(shared).toEqual([]);
+});
+
+// A clean tree left the panel blank under its buttons: nothing said whether there was nothing or nothing had loaded.
+test("a clean tree says there are no changes, and stops saying it when a file changes", async () => {
+	const g = (...a) =>
+		Bun.spawnSync(["git", "-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a], {
+			env: env(),
+		});
+	g("add", "-A");
+	g("commit", "-qm", "base");
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(SourceControl, { target, props: { worktreeId: "wt" } }));
+	done = () => (unmount(app), gitStatus.refresh("wt"));
+	await until(() => text().includes("No changes"), "the empty state");
+	writeFileSync(join(repo, "f.txt"), "edited\n");
+	await gitStatus.refresh("wt");
+	await until(() => !text().includes("No changes"), "the change to replace the empty state");
+});
+
+// With the terminal host not answering, the panel offered "Push" for a tree it had not read.
+test("until git has answered, no primary action is offered", async () => {
+	const answer = Promise.withResolvers();
+	held = answer.promise;
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(SourceControl, { target, props: { worktreeId: "wt" } }));
+	done = () => (unmount(app), gitStatus.refresh("wt"));
+	try {
+		await until(() => button("Push"), "the panel");
+		expect(button("Push").disabled).toBe(true);
+	} finally {
+		held = undefined;
+		answer.resolve();
+	}
+	await until(() => button("Stage all")?.disabled === false, "the status");
+});
 
 test("Commit with no identity asks for one instead of showing git's wall of text, then commits with it", async () => {
 	gh = { name: "Octo Cat", email: "1+octo@users.noreply.github.com" };

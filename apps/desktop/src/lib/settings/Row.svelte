@@ -103,6 +103,8 @@
 		font-size: 12px;
 		line-height: 1.45;
 		color: var(--ca-text-secondary);
+		/* Versions and paths of the agents listed under one another: their digits line up. */
+		font-variant-numeric: tabular-nums;
 	}
 	.control {
 		flex-shrink: 0;

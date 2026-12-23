@@ -33,8 +33,12 @@
 		font-size: 12px;
 	}
 	input.num {
-		width: 64px;
+		width: 72px;
 		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	input.unit {
+		padding-right: calc(var(--unit) + 12px);
 	}
 	input.text {
 		max-width: 100%;

@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- **Desktop: the editor, Source control and settings screens say what they mean.** A clean tree reads **No changes** and **Push** waits until git has answered; a conflicted file's mark and long paths cut at the start draw cleanly; the Panel's **Run now** stays on screen in a narrow window and its empty title is no longer half English in pt-BR; number fields in Settings end where the other controls do. Settings > General no longer grows under your click while the update channels load, and a Dashboard card shows its whole location. <!-- areas: desktop -->
 - **`atlas desktop --agent --restart --name <n>`** quits the app of an agent instance the way a user does and starts it again with the same home, hostd and environment (debug builds, for agents working on Atlas). <!-- areas: cli, desktop -->
 - **Desktop: the Agents screen lists every open agent.** Its header counted idle ones while the screen said there was no activity; a Dashboard card shows where the agent works on a line of its own. <!-- areas: desktop -->
 - In a narrow Atlas Desktop window the project header no longer draws over itself: the branch, the back and forward arrows and "Save as atlas.yaml" (still in the project menu) give way. <!-- areas: desktop -->

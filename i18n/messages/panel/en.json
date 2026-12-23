@@ -55,7 +55,6 @@
 	"panel_memory_rising_title": "Memory is rising {rate}",
 	"panel_memory_rising_title_size": "Memory is rising {rate} · {size} MB",
 	"panel_no_services_yet": "No services yet",
-	"panel_nothing_to_run_yet": "{stack}: nothing to run yet",
 	"panel_ops_actions": "Actions",
 	"panel_ops_activity_new": [
 		{

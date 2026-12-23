@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PathText from "../PathText.svelte";
 	/**
 	 * "Find projects": results stream in from the Rust scan. Grouped by scan root, filterable,
 	 * multi-select, with moved-copy hints for missing projects and an optional "Could use Atlas"
@@ -135,8 +136,8 @@
 		{#if discovery.running}
 			<Spinner size={12} />
 			<span>{scanningLine(discovery.dirs, discovery.elapsedMs, split.projects.length)}</span>
-			<span class="cur mono" dir="rtl" title={discovery.current}>
-				<bdi dir="ltr">{tilde(discovery.current)}</bdi>
+			<span class="cur mono">
+				<PathText path={tilde(discovery.current)} title={discovery.current} />
 			</span>
 			<Button size="sm" variant="ghost" onclick={() => discovery.cancel()}>{m.common_action_cancel()}</Button>
 		{:else if discovery.error}
@@ -304,10 +305,6 @@
 	.status .cur {
 		flex: 1;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		text-align: left;
 		font-size: 11px;
 		color: var(--ca-text-secondary);
 	}

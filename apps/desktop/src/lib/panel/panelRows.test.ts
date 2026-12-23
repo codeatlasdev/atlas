@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import { mockModule } from "../../../test/mockModule.ts";
 import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
+import { inLocale } from "../../../test/locale.ts";
+import { m } from "#lib/i18n/m.ts";
 
 // Incident (#289, docs/perf/linux-webkit-study.md): the runner re-sends every service row every few seconds, and the
 // dashboard answered each time with a new array of service names, which rebuilt the charts' series (a canvas redraw per
@@ -126,4 +128,17 @@ test("a new sample moves the timeline's right edge to the sample's time, whateve
 	} finally {
 		setSystemTime();
 	}
+});
+
+// Seen on screen: in pt-BR the empty Panel was titled "Node project: nada para executar ainda", the stack label being
+// atlas-core's English.
+test("a detected project with nothing to run has no English stack label in its pt-BR title", async () => {
+	const project = { ...views.detected, id: "bare", name: "bare", root: "/projects/bare", running: false };
+	store.projects = [project];
+	store.configs.bare = { services: [], detected: "Node project (package.json)" };
+	await inLocale("pt-BR", () => {
+		const t = open(project);
+		expect(t.textContent).toContain(m.panel_no_services_yet());
+		expect(t.textContent).not.toContain("Node project");
+	});
 });

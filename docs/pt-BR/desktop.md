@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "c1f2cec81c333927d01150b026fcdaa597d8f123"
+source_sha: "c0786742bc259d3f9627fbaa565d9ca082c2b8b6"
 translation: machine
 ---
 
@@ -494,6 +494,7 @@ bun run desktop:agent -- --name a1 [--scratch]
 # atlas-agent ready name=a1 pid=123 ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock
 export ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock
 atlas desktop debug state
+bun run desktop:agent -- --restart --name a1   # encerra e reabre: mesmo HOME, hostd e terminais
 bun run desktop:agent -- --stop --name a1      # ou --stop para parar todas
 ```
 

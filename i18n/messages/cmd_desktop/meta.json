@@ -56,6 +56,7 @@
   "cmd_desktop_not_installer": "Error of `atlas desktop --from <file>` on Windows for a file that is not an executable. {path} is the file.",
   "cmd_desktop_not_your_dir": "Error of `atlas desktop --agent --stop` when the instance folder belongs to another user or is a link. {path} is the folder.",
   "cmd_desktop_pkg_missing_binary": "Error after a distro package install on Linux when the app is not where the package should put it.",
+  "cmd_desktop_quit_timeout": "Error of `atlas desktop --agent --restart` when the app does not leave after being asked to quit. {error} is the bridge's error or empty.",
   "cmd_desktop_rect_format": "Error of `atlas desktop debug --rect` with a value that is not four numbers.",
   "cmd_desktop_restored": "Warning when an earlier update was killed halfway and `atlas desktop` put the old app back. {path} is the app.",
   "cmd_desktop_run_failed": "Cause line when a system tool used to install or open the app (tar, ditto, open) could not start. {command} is the command line.",

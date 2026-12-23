@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- **`atlas desktop --agent --restart --name <n>`** quits the app of an agent instance the way a user does and starts it again with the same home, hostd and environment (debug builds, for agents working on Atlas). <!-- areas: cli, desktop -->
 - **Desktop: the Agents screen lists every open agent.** Its header counted idle ones while the screen said there was no activity; a Dashboard card shows where the agent works on a line of its own. <!-- areas: desktop -->
 - In a narrow Atlas Desktop window the project header no longer draws over itself: the branch, the back and forward arrows and "Save as atlas.yaml" (still in the project menu) give way. <!-- areas: desktop -->
 - **`atlas update` leaves no stale agent integration behind.** Skills and the omp rule Atlas shipped earlier and no longer ships are removed (one you edited is kept and reported; `atlas skills status`, `atlas setup` and `atlas doctor` list them), OpenCode is refreshed with the other agents, an omp session moves to the new `atlas mcp` on its next call (Claude Code and Codex results ask for `/mcp reconnect atlas`), and `atlas setup` takes `--dry-run` and `--json`. <!-- areas: cli, mcp -->

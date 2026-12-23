@@ -54,6 +54,7 @@
     "cmd_desktop_not_installer": "08b65e815d3a",
     "cmd_desktop_not_your_dir": "d900eb21c69a",
     "cmd_desktop_pkg_missing_binary": "db5895ca18b3",
+    "cmd_desktop_quit_timeout": "b75cbbde1602",
     "cmd_desktop_rect_format": "399b996bc009",
     "cmd_desktop_restored": "277c27325cb6",
     "cmd_desktop_run_failed": "676b3c1bd740",

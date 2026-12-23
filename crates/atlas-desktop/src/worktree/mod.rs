@@ -12,6 +12,8 @@
 
 mod create;
 mod exec;
+#[cfg(all(test, unix))]
+mod lifecycle_tests;
 mod manage;
 mod setup_payload;
 

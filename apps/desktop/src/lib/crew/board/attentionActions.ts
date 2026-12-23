@@ -25,6 +25,7 @@ export function inPlaceValues(entry: AttentionEntry): string[] {
 	if (entry.forEndUser) return [];
 	const { via, values = [] } = entry.answer;
 	if (via === "agent_approve") return values.filter((v) => v === "allow" || v === "deny");
+	if (via === "crew_task_unblock") return values;
 	if (via === "crewmate_action_answer") {
 		return IN_PLACE.filter((v) => values.includes(v));
 	}
@@ -33,7 +34,7 @@ export function inPlaceValues(entry: AttentionEntry): string[] {
 
 /** Whether `entry` has an answer the list cannot give: its row says "Review" and opens the chat. */
 export function needsReview(entry: AttentionEntry): boolean {
-	if (entry.kind === "failed" || entry.forEndUser) return false;
+	if (entry.kind === "failed" || entry.kind === "merge_ready" || entry.forEndUser) return false;
 	const values = entry.answer.values ?? [];
 	return (
 		entry.answer.via !== "agent_approve" &&
@@ -84,6 +85,15 @@ export async function answerEntry(
 	const at = route(hostKey);
 	if (entry.kind === "failed") {
 		await call("crew_attention_dismiss", { ...at, id: entry.crewmateId, task: entry.taskId });
+		return;
+	}
+	if (entry.answer.via === "crew_task_unblock") {
+		await call("crew_task_unblock", {
+			...at,
+			id: entry.crewmateId,
+			task: entry.taskId,
+			skip: value === "skip",
+		});
 		return;
 	}
 	if (entry.answer.via === "agent_approve") {

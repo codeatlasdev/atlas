@@ -89,6 +89,8 @@ pub enum ScrollTo {
     Bottom,
     PageUp,
     PageDown,
+    /// This many lines up from the live bottom (the scrollbar).
+    Offset(u32),
 }
 
 #[tauri::command]
@@ -99,7 +101,13 @@ pub fn term_scroll_to(tab: String, to: ScrollTo) -> Result<(), String> {
         ScrollTo::Bottom => sh.vt.scroll_to_bottom(),
         ScrollTo::PageUp => sh.vt.scroll_page(true),
         ScrollTo::PageDown => sh.vt.scroll_page(false),
+        ScrollTo::Offset(lines) => {
+            let by = i64::from(lines) - i64::from(sh.vt.scrollbar().0);
+            sh.vt
+                .scroll(by.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
+        }
     }
+    sh.wheel_reset();
     sh.redraw();
     Ok(())
 }

@@ -8,7 +8,7 @@ import {
 	normalizeEol,
 	trimTrailingWhitespace,
 } from "./detect.ts";
-import { growth, linearBound } from "../../../test/scaling.ts";
+import { expectLinear } from "../../../test/scaling.ts";
 
 const FALLBACK = { style: "space", size: 4 } as const;
 
@@ -109,7 +109,7 @@ test("applySavePolicy combines trim, final newline and eol", () => {
 
 // Incident class (editor core, large files): a scan that backtracks or rebuilds a string per character is fine on a
 // normal file and freezes the editor on a minified one (5 MB, one line). The guard is how the cost GROWS with the one
-// line: CPU time at 8x the size over the cost at 1x (test/scaling.ts), ~8 for a linear pass and ~64 for a quadratic one,
+// line: thread CPU time at 8x the size over the cost at 1x (test/scaling.ts), ~8 for a linear pass and ~64 for a quadratic one,
 // whatever the machine or its load. It was `< 500 ms` on 5 MB, which failed under load with nothing regressed; the sizes
 // are small so that a quadratic regression is red in seconds instead of hanging a 5 MB scan.
 const minified = (n: number) => "var a=1;".repeat(n / 8); // no newline, nothing to trim
@@ -140,7 +140,7 @@ const over =
 
 for (const [name, scan, check] of scans)
 	test(`${name} reads a minified single line right and costs linear time in its length`, () => {
-		expect(growth(over(minified, scan, check), 16_384)).toBeLessThan(linearBound());
+		expectLinear(over(minified, scan, check), 16_384);
 	});
 
 test("a long run of trailing spaces does not blow up", () => {
@@ -150,5 +150,5 @@ test("a long run of trailing spaces does not blow up", () => {
 		trimTrailingWhitespace,
 		(_, r) => expect(r).toBe("x\ny"),
 	);
-	expect(growth(spaces, 16_384)).toBeLessThan(linearBound());
+	expectLinear(spaces, 16_384);
 });

@@ -4,6 +4,7 @@
 	 * focus, always for a task that needs you): Cancel a queued or working task, Retry a failed or cancelled one, and the
 	 * answers of its attention entry (Allow / Deny, Dismiss...), so nothing needs the chat just to say yes.
 	 */
+	import { causeText } from "#lib/crew/chat/taskNotes.ts";
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import type { AttentionEntry } from "#lib/crew/attention.ts";
@@ -122,6 +123,10 @@
 
 		<!-- The work as the agent named it; the message only until it has a name. -->
 		<span class="card-prompt">{card.title ?? card.task.prompt}</span>
+
+		{#if card.failed && card.task.ended_because && causeText(card.task.ended_because)}
+			<span class="card-link">{causeText(card.task.ended_because)}</span>
+		{/if}
 
 		{#if delegatedBy}
 			<span class="card-link">{delegatedBy}</span>

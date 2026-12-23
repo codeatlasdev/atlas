@@ -9,6 +9,8 @@ import { host } from "#lib/host.ts";
 import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
+import { agentPlace } from "#lib/stores/agentWhere.ts";
+import { store } from "#lib/stores/projects.svelte.ts";
 import { activityTracker } from "#lib/stores/agentActivity.ts";
 import type { AgentIntegration } from "#lib/stores/agentIntegration.ts";
 
@@ -36,6 +38,9 @@ interface AgentStatus {
 	state_started_at: number;
 	worktree_id: string | null;
 	tab_id: string | null;
+	/** The git checkout the agent last changed something in (hostd). */
+	work_dir?: string | null;
+	work_branch?: string | null;
 }
 
 interface Inbox {
@@ -102,7 +107,10 @@ class Agents {
 				}
 				if (e.payload.ev === "pty_title") {
 					const state = titleState(e.payload.title ?? "");
+					const cur = this.status[tab.id];
 					if (state) this.fallback(tab, state);
+					// "Working" that only a spinning title said ends with the spinner (Codex loading a resumed session).
+					else if (cur?.updated_at === 0 && cur.state === "working") this.fallback(tab, "idle");
 				}
 				if (e.payload.ev === "pty_activity" && this.list.find((a) => a.id === tab.agent)?.custom)
 					this.activity.bump(tab.id);
@@ -133,6 +141,8 @@ class Agents {
 		const cur = this.status[tab.id];
 		if (cur && Date.now() - cur.updated_at < HOOK_GRACE_MS) return;
 		if (cur?.state === state) return;
+		// `π > task` only says "not working": it does not turn a finished or waiting agent into an idle one.
+		if (state === "idle" && (cur?.state === "done" || cur?.state === "waiting")) return;
 		this.apply(
 			tab.id,
 			{
@@ -171,15 +181,50 @@ class Agents {
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
 	}
 
+	/** Which worktree the agent of this tab works in now (#1439). */
+	place(tab: Tab) {
+		return agentPlace(tab, this.status[tab.id]?.work_dir, ws.doc.worktrees);
+	}
+
+	/**
+	 * Set when Atlas cannot know where this agent works: nothing was heard from it and it has no hooks (integration
+	 * off, or a custom agent), so the tab's worktree is only where it was opened (#1439). `enable` when there is an
+	 * integration to turn on.
+	 */
+	silent(tab: Tab): { label: string; enable?: string } | undefined {
+		if (this.status[tab.id]?.work_dir || ws.worktree(tab.worktreeId)?.hostId) return;
+		const off = this.integrations.find((a) => a.id === tab.agent && a.state === "missing");
+		if (off) return { label: off.label, enable: off.id };
+		const custom = this.list.find((a) => a.id === tab.agent && a.custom);
+		if (custom) return { label: custom.label };
+	}
+
+	/** An agent went into a checkout the sidebar does not have: it may be a worktree it just made. */
+	private discover(pane: string) {
+		const tab = ws.tab(pane);
+		const repo = tab && ws.worktree(tab.worktreeId)?.repoId;
+		if (!repo || this.place(tab).folder === undefined) return;
+		void api.worktreesImport(repo).then(
+			(n) => (n ? store.refresh() : undefined),
+			() => {},
+		);
+	}
+
 	private apply(pane: string, st: AgentStatus, fromTitle = false) {
 		const prev = this.status[pane]?.state;
+		const dir = this.status[pane]?.work_dir;
 		this.status[pane] = st;
+		if (st.work_dir !== dir) this.discover(pane);
 		const tab = ws.tab(pane);
+		// Only a session with a conversation in it can be resumed.
+		const session = st.agent === "omp" ? st.session_file : st.session_id;
+		if (tab && session && (st.prompt || st.last_message)) tab.session = session;
 		const worktreeId = tab?.worktreeId ?? st.worktree_id;
 		if (!worktreeId || prev === st.state) return;
+		// The history says where the work was done; unread and notifications stay with the tab that is opened to see it.
 		ws.pushFeed({
 			ts: Date.now(),
-			worktreeId,
+			worktreeId: (tab && this.place(tab).worktreeId) || worktreeId,
 			tabId: pane,
 			agent: st.agent,
 			state: st.state,

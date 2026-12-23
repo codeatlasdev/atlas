@@ -138,3 +138,27 @@ describe("a crewmate with no conversation yet", () => {
 		await until(() => document.activeElement === target.querySelector("textarea"), "the cursor in the box");
 	});
 });
+
+describe("a server that is being updated", () => {
+	afterEach(() => crew.dispose());
+
+	// #1245: a message sent then is held for the server, so the box must take it (it was disabled, "… is offline").
+	test("still takes a message; a server that is only offline does not", async () => {
+		const key = "ssh:atlas-crew@box";
+		crew.servers = [{ key, name: "box", ok: false, conn: "unreachable", crewmates: [mate], paused: false }];
+		crew.selected = { hostKey: key, crewmateId: "c1", hostName: "box" };
+		// A crewmate with history: a new one shows the first tasks instead of the box.
+		crew.tasks = [{ ...liveAsking, state: "done", ask: undefined, result: "ok" }];
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() => mount(CrewmateView, { target }));
+		done = () => (unmount(app), target.remove());
+		await until(() => target.querySelector("textarea"), "the message box");
+		const box = target.querySelector("textarea") as HTMLTextAreaElement;
+		expect(box.disabled).toBe(true);
+		await crew["onHostEvent"]({ ev: "hostd_upgrading", host: key, wait_s: 120 });
+		flushSync();
+		expect(box.disabled).toBe(false);
+		expect(box.placeholder).toBe("Message Ada…");
+	});
+});

@@ -498,6 +498,8 @@ class CrewSettings {
     this.allowBypass = true,
     this.allowFullBypass = false,
     this.memoryBudget,
+    this.planHoldPct,
+    this.knowsPlanHold = false,
   });
   final bool shortReplies;
   final String? shortRepliesModel;
@@ -516,6 +518,12 @@ class CrewSettings {
   /// Null from a hostd that predates it.
   final MemoryBudget? memoryBudget;
 
+  /// `plan_hold_pct` (#1267): automations are skipped above this share of the plan; null: off.
+  final int? planHoldPct;
+
+  /// Whether the server has the rule: an older hostd sends no `plan_hold_pct`, and is sent none.
+  final bool knowsPlanHold;
+
   factory CrewSettings.fromJson(Map<String, dynamic> j) => CrewSettings(
     shortReplies: j['short_replies'] as bool? ?? true,
     shortRepliesModel: j['short_replies_model'] as String?,
@@ -527,6 +535,8 @@ class CrewSettings {
       final Map<String, dynamic> b => MemoryBudget.fromJson(b),
       _ => null,
     },
+    planHoldPct: (j['plan_hold_pct'] as num?)?.toInt(),
+    knowsPlanHold: j.containsKey('plan_hold_pct'),
   );
 
   CrewSettings copyWith({
@@ -541,6 +551,8 @@ class CrewSettings {
     allowBypass: allowBypass ?? this.allowBypass,
     allowFullBypass: allowFullBypass ?? this.allowFullBypass,
     memoryBudget: memoryBudget,
+    planHoldPct: planHoldPct,
+    knowsPlanHold: knowsPlanHold,
   );
 
   /// The `crew_settings_set` args; an empty model clears it (hostd falls back to the default).
@@ -552,6 +564,7 @@ class CrewSettings {
     'default_approval': defaultMode.wire,
     'allow_bypass': allowBypass,
     // Only what the phone can change is sent; Full bypass is switched on the computer.
+    if (knowsPlanHold) 'plan_hold_pct': planHoldPct ?? 0,
   };
 }
 
@@ -711,6 +724,102 @@ List<EngineStatus> parseEngineStatus(Map<String, dynamic> data) {
   ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
   return [for (final k in keyed) k.$3];
 }
+
+/// One window of a plan, as the engine said it (`crew_plan_usage`, #1267).
+class PlanWindow {
+  const PlanWindow({
+    required this.name,
+    required this.usedPct,
+    this.resetsAt,
+    this.provider,
+  });
+
+  /// `5h`, `week`, `month` or `<hours>h`.
+  final String name;
+  final int usedPct;
+
+  /// Unix seconds; null when the engine does not say.
+  final int? resetsAt;
+  final String? provider;
+}
+
+/// The plan reading of one engine account. Without [windows] there is no number to show, and [reason] says why.
+class PlanReading {
+  const PlanReading({
+    required this.engine,
+    required this.account,
+    required this.label,
+    required this.state,
+    required this.windows,
+    this.crewmates = const [],
+    this.reason,
+    this.readAt,
+  });
+
+  final String engine;
+  final String account;
+  final String label;
+
+  /// `ok`, `stale` or `not_available`.
+  final String state;
+  final List<PlanWindow> windows;
+
+  /// The crewmates whose next task runs on this account.
+  final List<String> crewmates;
+  final String? reason;
+  final int? readAt;
+
+  factory PlanReading.fromJson(Map<String, dynamic> j) {
+    final state = j['state'] as String? ?? 'not_available';
+    return PlanReading(
+      engine: j['engine'].toString(),
+      account: j['account'].toString(),
+      label: j['label'] as String? ?? '',
+      // A state this app does not know shows no number.
+      state: state,
+      reason: j['reason'] as String?,
+      crewmates: [
+        for (final id in (j['crewmates'] as List? ?? const [])) '$id',
+      ],
+      readAt: (j['read_at'] as num?)?.toInt(),
+      windows: [
+        if (state == 'ok' || state == 'stale')
+          for (final w in (j['windows'] as List? ?? const []))
+            if (w is Map && w['name'] is String && w['used_pct'] is num)
+              PlanWindow(
+                name: w['name'] as String,
+                usedPct: (w['used_pct'] as num).toInt(),
+                resetsAt: (w['resets_at'] as num?)?.toInt(),
+                provider: w['provider'] as String?,
+              ),
+      ],
+    );
+  }
+
+  String get engineName => engineLabels[engine] ?? engine;
+}
+
+/// The share of a window a warning starts at; hostd's one report uses the same.
+const planHighPct = 90;
+
+/// The fullest window, at [planHighPct] or more, of the account [crewmateId]'s next task runs on; null below it.
+int? planHigh(List<PlanReading> readings, String crewmateId) {
+  for (final r in readings) {
+    if (!r.crewmates.contains(crewmateId)) continue;
+    var top = 0;
+    for (final w in r.windows) {
+      if (w.usedPct > top) top = w.usedPct;
+    }
+    return top >= planHighPct ? top : null;
+  }
+  return null;
+}
+
+/// The `readings` of a `crew_plan_usage` reply (or push).
+List<PlanReading> parsePlanUsage(Map<String, dynamic> data) => [
+  for (final r in (data['readings'] as List? ?? const []))
+    if (r is Map) PlanReading.fromJson(r.cast<String, dynamic>()),
+];
 
 /// The `crew_engine_login` reply: the terminal to open.
 class EngineLogin {

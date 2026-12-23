@@ -23,14 +23,17 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 - **Commits** need a DCO sign-off (`git commit -s`) and a cryptographic signature (`commit.gpgsign=true`; the ruleset requires signed commits, CONTRIBUTING.md "Signed commits"); `git config user.email` must be the maintainer's real identity, never changed with `git config --global`. The AI policy is in `CONTRIBUTING.md`. Stage explicit paths.
 - Guards are enforced, not advisory: `.claude/settings.json`, `.codex/hooks.json`, `.omp/extensions/agent-guard.ts` and the `pre-push` hook (`scripts/setup.sh` installs it) refuse writes outside your worktree, pushes to `main`/`release/*`, force-push, merges (incl. `bun run pr:merge`), `git stash`
   and branch/tag deletes; a refusal names the fix, only a maintainer lifts it (`ATLAS_MAINTAINER_OK`, docs/contributing.md "Agent guards"). Use absolute paths under your worktree.
+  Create your worktree locked: `git worktree add --lock --reason "owner=session:<your session id> <short>" -b <type/short> <dir> origin/main`; never remove, move or unlock a worktree you did not create, nor `rm` one.
 - Merging is `bun run pr:merge <pr>` only (maintainer-run; use `--dry-run --json` first); never type `gh pr merge`, `--admin` or a `Closes #N` yourself. See CONTRIBUTING.md#pull-request-flow-and-who-merges.
 
 ## Which command checks what
 
-- `bun run check` is the only gate. Run it on its own and read the exit code; never chain `git push` or `release` after it with `;`.
+- `bun run check` is the only gate. Run it on its own and read the exit code; never chain `git push` or `release` after it with `;`. It runs every check, also after a failure (`--only <id>`; `--resume` while fixing, never for the final gate).
+- Parallel agent work lands as one PR: topic branches without PRs, one integrator (`bun run batch`), one full gate (skill `atlas-workflow`).
 - Edit loop: `bun run check:changed` runs the checks your changes affect, from the same map as the gate (`scripts/checks/map.ts`); `--dry-run --json` says what would run and why. `bun run check` runs every check CI can run on one machine. To add a check or map a path, edit that file only (docs/contributing.md#the-gate).
 - `bun run desktop:check` frontend; `bun run mobile:check` Flutter; `bun run release:test` repo scripts (`bun test scripts`, includes the AGENTS.md and skills tests); `bun run lint:workflows` workflows; `bun run dup` duplication, keep it at or below 1.5%.
-- Heavy commands (cargo build/test, benches) go through `atlas run --heavy -- <cmd>`: the machine-wide queue protects every worktree and agent. The gate and `bun run test` in `apps/desktop` queue themselves: run desktop tests as `bun run test <files>`, never a bare `bun test --parallel` (12 workers, ~14 GB).
+- Heavy commands (cargo build/test, benches) go through `atlas run --heavy -- <cmd>`: the machine-wide queue protects every worktree and agent. The gate queues itself, and so does `bun run test <files>` in `apps/desktop` (not up to 10 named files); never a bare `bun test --parallel` (12 workers, ~14 GB).
+- A script that starts Chromium uses `scripts/headless-chrome.ts` (never the login keychain).
 - `CHANGELOG.md`: a line under `## [Unreleased]`, then `bun scripts/changelog-lint.ts` (merges can duplicate entries).
 - Toolchain is pinned in `rust-toolchain.toml`; workspace lints apply to every crate: fix warnings, no global `allow`. `scripts/setup.sh` is the one idempotent preflight.
 

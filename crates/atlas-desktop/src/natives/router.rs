@@ -46,6 +46,26 @@ pub struct Decision {
     pub consume: bool,
 }
 
+/// The terminal that takes a scroll event at `(x, y)`, with the point from its own top left corner; `None` leaves the
+/// event to the page. Terminals are not router targets (their clicks are the page's), only their scroll is taken:
+/// unless the page paints over the point (menu, dialog, palette, popover), or the event neither moves vertically
+/// (`dy`) nor ends a gesture (`ends`: the offset has to snap).
+pub fn scroll_owner<'a>(
+    terminals: impl IntoIterator<Item = (&'a str, Rect)>,
+    overlays: &[Rect],
+    (x, y): (f64, f64),
+    dy: f64,
+    ends: bool,
+) -> Option<(&'a str, (f64, f64))> {
+    if (dy == 0.0 && !ends) || overlays.iter().any(|o| o.contains(x, y)) {
+        return None;
+    }
+    terminals
+        .into_iter()
+        .find(|(_, f)| f.contains(x, y))
+        .map(|(tab, f)| (tab, (x - f.x, y - f.y)))
+}
+
 #[derive(Debug, Default)]
 pub struct Router {
     pin: Option<Owner>,
@@ -136,6 +156,43 @@ mod tests {
                 consume: false
             }
         );
+    }
+
+    const LEFT: Rect = Rect::new(0.0, 100.0, 400.0, 300.0);
+    const RIGHT: Rect = Rect::new(402.0, 100.0, 400.0, 300.0);
+
+    fn split() -> [(&'static str, Rect); 2] {
+        [("left", LEFT), ("right", RIGHT)]
+    }
+
+    #[test]
+    fn each_terminal_of_a_split_takes_only_the_scroll_over_itself() {
+        let at = |x, y| scroll_owner(split(), &[], (x, y), 5.0, false);
+        assert_eq!(at(10.0, 110.0), Some(("left", (10.0, 10.0))));
+        assert_eq!(at(500.0, 200.0), Some(("right", (98.0, 100.0))));
+        // The divider, the tab strip above and anything outside are the page's.
+        assert_eq!(at(401.0, 200.0), None);
+        assert_eq!(at(10.0, 50.0), None);
+    }
+
+    #[test]
+    fn a_menu_or_dialog_over_a_terminal_keeps_its_own_scroll() {
+        let over = |x, y| scroll_owner(split(), &[MENU], (x, y), -3.0, false);
+        assert_eq!(over(310.0, 160.0), None);
+        assert!(over(299.0, 160.0).is_some(), "beside the menu");
+        let modal = Rect::new(0.0, 0.0, 1280.0, 820.0);
+        assert_eq!(
+            scroll_owner(split(), &[modal], (10.0, 110.0), 5.0, false),
+            None
+        );
+    }
+
+    // A horizontal swipe's events (no vertical part) stay the page's; a lift with no delta still reaches the
+    // terminal so that the sub-row offset snaps.
+    #[test]
+    fn only_vertical_movement_or_the_end_of_a_gesture_is_taken() {
+        assert_eq!(scroll_owner(split(), &[], (10.0, 110.0), 0.0, false), None);
+        assert!(scroll_owner(split(), &[], (10.0, 110.0), 0.0, true).is_some());
     }
 
     /// The point of the hit map: the page paints a menu over the slot, so a click on the menu is the page's, and

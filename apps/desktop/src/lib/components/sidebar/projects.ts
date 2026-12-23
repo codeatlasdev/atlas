@@ -8,6 +8,7 @@ import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 import { discovery } from "#lib/stores/discovery.svelte.ts";
 import { addedToast, addPlan, removeDescription } from "./addProject.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
+import { announceTidy } from "#lib/stores/tidy.ts";
 
 /** Pick a folder and add it. */
 export async function addProject() {
@@ -68,16 +69,18 @@ export async function addPaths(paths: string[]) {
 	if (fresh.length === 1) await announceAdded(fresh[0]!.id, fresh[0]!);
 }
 
-/** Re-check every project on disk and say what changed. */
+/** Re-check every project against git and the disk, now, and say what changed. */
 export async function refreshProjects() {
 	const before = new Set(store.missing.map((p) => p.id));
+	const report = await store.run("tidy", () => api.tidy({ apply: true }));
 	await store.refresh();
+	if (report && announceTidy(report, () => store.refresh())) return;
 	const now = store.missing;
 	const fresh = now.filter((p) => !before.has(p.id)).length;
 	const back = [...before].filter((id) => store.projects.some((p) => p.id === id && !p.missing)).length;
 	if (!now.length && !back) toast.info(m.sidebar_projects_all_found());
 	else if (back && !fresh) toast.success(m.sidebar_projects_found_again({ count: back }));
-	else if (now.length) toast.warning(m.sidebar_projects_not_found({ count: now.length }));
+	else if (now.length) toast.info(m.sidebar_projects_not_found({ count: now.length }));
 }
 
 /** Pick the new folder of a missing project. */
@@ -108,17 +111,28 @@ export async function removeProject(id: string) {
 	await store.refresh();
 }
 
-/** Remove every project whose folder is gone, after confirming. */
+/** Take out everything that is gone for sure, after naming it. What cannot be read now stays. */
 export async function removeAllMissing() {
-	const gone = store.missing;
-	if (!gone.length) return;
-	const ok = await confirmDialog(m.sidebar_projects_remove_missing_title({ count: gone.length }), {
-		description: `${list(gone.map((p) => p.name))}\n${m.sidebar_projects_remove_missing_note()}`,
-		confirmLabel: m.sidebar_remove_all(),
+	const plan = await store.run("tidy", () => api.tidy({ apply: false, projects: true }));
+	if (!plan) return;
+	const stay = plan.kept.length;
+	if (!plan.removed.length) {
+		toast.info(m.sidebar_tidy_nothing());
+		return;
+	}
+	const names = plan.removed.map(
+		(r) => store.projects.find((p) => p.id === r.id)?.name ?? r.root.split("/").pop()!,
+	);
+	const shown = names.length > 12 ? [...names.slice(0, 12), "…"] : names;
+	const note = [list(shown), m.sidebar_projects_remove_missing_note()];
+	if (stay) note.push(m.sidebar_tidy_kept({ count: stay }));
+	const ok = await confirmDialog(m.sidebar_projects_remove_missing_title({ count: names.length }), {
+		description: note.join("\n"),
+		confirmLabel: m.common_action_remove(),
 		destructive: true,
 	});
 	if (!ok) return;
-	const n = await store.run("remove-missing", () => api.removeMissing());
+	const done = await store.run("tidy", () => api.tidy({ apply: true, projects: true }));
 	await store.refresh();
-	if (n) toast.success(m.sidebar_projects_removed_missing({ count: n }));
+	if (done) announceTidy(done, () => store.refresh());
 }

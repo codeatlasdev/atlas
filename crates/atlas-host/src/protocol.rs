@@ -205,6 +205,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_dry_run");
         // `crew_value`, `crew_digest_get`, `crew_digest_set`, `crew_digest_list` (#701): digests and value reports.
         v.push("crew_value");
+        // `crew_prs_ready`, `crew_prs_merge`, `crewmate_pr_watch` and the `merge_ready` attention entry (#1236, #1247).
+        v.push("crew_prs");
         // Organization memory (#699): `knowledge_*` commands, the `knowledge_changed` push, `knowledge_injected`,
         // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
         // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
@@ -320,6 +322,13 @@ fn default_lines() -> u32 {
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub struct SecretText(pub String);
+
+/// A pull request and the head commit whoever merges it was shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrAt {
+    pub url: String,
+    pub head: String,
+}
 
 impl std::fmt::Debug for SecretText {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -507,6 +516,14 @@ pub enum HostCmd {
         /// The `atlas` binary to take over with (must be this user's own, e.g. the freshly
         /// installed `~/.atlas/bin/atlas`).
         exe: String,
+    },
+    /// The daemon is about to be restarted on another version (`atlas crew update`): tell the connected clients, so they
+    /// say "Updating" instead of "Can't reach" (`crate::upgrade::announce`).
+    UpgradeAnnounce {
+        #[serde(default)]
+        to: Option<String>,
+        #[serde(default)]
+        by: Option<String>,
     },
     Shutdown {},
     /// Open (or re-open after a reconnect) a document for language-server features.
@@ -1226,6 +1243,20 @@ pub enum HostCmd {
         id: String,
         task: String,
     },
+    /// The owner answered the card of a task whose tool keeps being refused (`crew::refusals`): they signed in, granted or
+    /// changed the rule (the count starts over), or with `skip` the task goes on without it. Replies `{}`.
+    CrewTaskUnblock {
+        id: String,
+        task: String,
+        #[serde(default)]
+        skip: bool,
+    },
+    /// Send the message about an ended or parked task again, to everyone it is for (`crew::delivery`). Replies `{}`; the
+    /// task's `deliveries` say what happened.
+    CrewmateNotifyAgain {
+        id: String,
+        task: String,
+    },
     /// A crewmate's memory: `{text, memory: {bytes, cap, over, archive_bytes}}`. With `archive`, `text` is what hostd moved
     /// out of `memory.md` so far (`memory.archive.md`, at most 1 MiB of it) instead.
     CrewmateMemory {
@@ -1642,6 +1673,32 @@ pub enum HostCmd {
     /// answer was given, and a `crew_attention {count}` push says when the list changed.
     #[serde(rename = "crew_attention")]
     CrewAttention {},
+    /// The open pull requests of the crew's finished tasks, read from GitHub now (cap `crew_prs`, #1236): `{prs: [{url,
+    /// repo, number, title, head, base, crewmate_id, crewmate_name, task_id, gate, checks?, ready, blocker?, can_merge}]}`,
+    /// oldest first, a stacked one after its base. `blocker` is `{code, detail}`; `can_merge` is false where no GitHub App
+    /// installation covers the repository. Phone scope `read`.
+    #[serde(rename = "crew_prs_ready")]
+    CrewPrsReady {},
+    /// The owner's press (cap `crew_prs`, #1236): merge (or enqueue) each pull request at the head commit the owner was
+    /// shown, in the order given: `{results: [{url, outcome: merged|queued|would_merge|blocked, code?, detail?, head?,
+    /// method?}], dry_run}`. A head that moved is not merged; one that is blocked does not stop the next. `dry_run` reads
+    /// everything and writes nothing. Owner only, never a `crewmate:<id>` connection. Phone scope `approve`.
+    #[serde(rename = "crew_prs_merge")]
+    CrewPrsMerge {
+        prs: Vec<PrAt>,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Watch one pull request, or stop (cap `crew_prs`, #1247): a failed check or a review comment on it starts a task of
+    /// `crewmate`, until it is merged or closed. The watch is a GitHub automation of that pull request alone. Replies
+    /// `{watching}`.
+    #[serde(rename = "crewmate_pr_watch")]
+    CrewmatePrWatch {
+        crewmate: String,
+        repo: String,
+        number: u64,
+        enabled: bool,
+    },
     /// What a crewmate may use (cap `crew_capabilities`, #704): `{builtin, servers, grants, errors, effective?}`.
     /// `builtin` is every tool of hostd's own MCP server, `servers` the registered external servers' definitions (never a
     /// secret: a definition holds none), `grants` every grants file by scope, `errors` the files that cannot be used, and,
@@ -1972,6 +2029,22 @@ pub enum HostCmd {
         /// it as it is, an empty string turns webhooks off.
         #[serde(default)]
         public_url: Option<String>,
+        /// Refusals of one kind before a task is told to stop and the owner to unblock it (default 3); 0 turns it off.
+        #[serde(default)]
+        refusal_limit: Option<u32>,
+        /// Automations (schedule, interval, GitHub events) do not start while the account they would run on has a plan
+        /// window above this percentage (1 to 99); `0` turns the rule off, absent leaves it as it is.
+        #[serde(default)]
+        plan_hold_pct: Option<u8>,
+    },
+    /// How much of each engine account's plan is used (`crew::plan_usage`): `{readings: [{engine, account, label, crewmate?,
+    /// crewmates, state: ok | stale | not_available, reason?, read_at?, windows: [{name, window_mins, used_pct, resets_at?,
+    /// provider?}]}], hold_pct}`. Cached; an account never read is read now, `refresh` reads every one not read in the last
+    /// minute. Reading never starts a model turn.
+    #[serde(rename = "crew_plan_usage")]
+    CrewPlanUsage {
+        #[serde(default)]
+        refresh: bool,
     },
     /// A terminal that runs only `engine`'s login command as the crew user (`crew::engine_login`); the reply is
     /// `{engine, pty}` and the phone attaches with its terminal screen. `engine` is one of `claude`, `codex`,
@@ -2299,6 +2372,7 @@ impl From<Failure> for String {
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -2379,6 +2453,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::invites::NOT_PENDING,
     crate::crew::members::invites::GITHUB,
     crate::mobile::FORBIDDEN,
+    atlas_core::worktree_lock::LOCKED,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2775,6 +2850,11 @@ mod tests {
             ),
             crate::crew::members::invites::github_failure("luan-dev", "unknown"),
             crate::crew::members::invites::github_failure("luan-dev", "unreachable"),
+            atlas_core::worktree_lock::locked(
+                "/work/shop-wt/fix-login",
+                "owner=session:01a2490f guard work",
+            ),
+            atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
         ];
         let errors: Vec<Value> = samples
             .iter()

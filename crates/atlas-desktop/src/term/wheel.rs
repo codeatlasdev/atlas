@@ -3,8 +3,10 @@
 //! offset the renderer draws). A short silence after the last event snaps the offset to the nearest row.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use atlas_term::Side;
 use atlas_term::wheel::{Delta, Route};
 
 use super::shared::Shared;
@@ -50,7 +52,14 @@ impl Shared {
         );
         match out.route {
             Route::Write(bytes) => self.write(&bytes),
-            Route::Scroll(n) => self.vt.scroll(n),
+            Route::Scroll(n) => {
+                self.vt.scroll(n);
+                // A scroll while the button selects moves the text under a still pointer: the selection ends there.
+                if self.selecting.load(Ordering::Relaxed) {
+                    self.vt
+                        .update_selection(a.col as usize, i32::from(a.row), Side::Right);
+                }
+            }
             Route::None => {}
         }
         self.update(|s| {
@@ -87,13 +96,70 @@ impl Shared {
 /// scroll of the scrollback, or both nothing and a smaller offset.
 #[tauri::command]
 pub fn term_wheel(tab: String, e: WheelArgs) -> Result<(), String> {
-    let sh = with_term(&tab)?;
+    apply(with_term(&tab)?, &e, false);
+    Ok(())
+}
+
+/// One wheel event, from the page or from AppKit. `touching`: fingers still on the trackpad, so nothing snaps yet.
+fn apply(sh: Arc<Shared>, e: &WheelArgs, touching: bool) {
     let stamp = Instant::now();
     sh.last_wheel.lock().replace(stamp);
-    if sh.wheel_event(&e) {
+    super::probe::wheel();
+    sh.state.lock().fast_until = Some(stamp + SETTLE);
+    if sh.wheel_event(e) && !touching {
         schedule_settle(sh, stamp);
     }
-    Ok(())
+}
+
+/// One scroll event as AppKit delivers it, over the terminal view of `tab`.
+#[cfg(target_os = "macos")]
+pub struct NativeScroll {
+    /// `scrollingDeltaY`: points (precise) or lines.
+    pub dy: f64,
+    pub precise: bool,
+    /// Fingers on the trackpad (the gesture phase began or changed): no snap until they lift.
+    pub touching: bool,
+    /// The pointer from the view's top left corner, points.
+    pub at: (f64, f64),
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+    /// The refresh interval of the window's display.
+    pub refresh: std::time::Duration,
+}
+
+/// Scroll the terminal of `tab` with a native event: no trip through WebKit and IPC, every event with its own delta.
+/// `false`: no such terminal (the event stays the page's).
+#[cfg(target_os = "macos")]
+pub fn native_scroll(tab: &str, s: &NativeScroll) -> bool {
+    let Ok(sh) = with_term(tab) else {
+        return false;
+    };
+    let (cell, scale, cols, rows) = {
+        let mut st = sh.state.lock();
+        st.refresh = s.refresh;
+        let (cols, rows) = sh.vt.size();
+        (st.cell, st.scale, cols, rows)
+    };
+    let (cell_w, cell_h) = (f64::from(cell[0]).max(1.0), f64::from(cell[1]).max(1.0));
+    let d = atlas_term::wheel::mac_delta(s.dy, s.precise, scale);
+    let index =
+        |at: f64, cell: f64, n: u16| ((at * scale / cell).max(0.0) as u16).min(n.saturating_sub(1));
+    apply(
+        sh.clone(),
+        &WheelArgs {
+            rows: if d.precise { d.px / cell_h } else { d.px },
+            precise: d.precise,
+            col: index(s.at.0, cell_w, cols),
+            row: index(s.at.1, cell_h, rows),
+            shift: s.shift,
+            alt: s.alt,
+            ctrl: s.ctrl,
+            readonly: sh.ended.load(Ordering::Relaxed),
+        },
+        s.touching,
+    );
+    true
 }
 
 /// After `SETTLE` of silence, snap. Every event re-arms by replacing the stamp: only the task whose stamp is
@@ -215,6 +281,47 @@ mod tests {
         assert!(
             sh.vt.scrollbar().0 >= off,
             "new output pulled the viewport down"
+        );
+    }
+
+    // Selecting with the button down and scrolling without moving the pointer: the selection has to take the lines
+    // that come in, or what ⌘C copies is not what was swept over.
+    #[test]
+    fn a_scroll_while_selecting_extends_the_selection_to_the_pointer() {
+        let sh = rig();
+        sh.vt
+            .start_selection(0, 0, atlas_term::SelectionType::Lines, Side::Left);
+        sh.selecting.store(true, Ordering::Relaxed);
+        sh.wheel_event(&args(5.0));
+        let lines = sh.vt.end_selection().unwrap().lines().count();
+        assert_eq!(
+            lines, 6,
+            "the five rows that scrolled in, and the one it started on"
+        );
+    }
+
+    #[test]
+    fn a_scroll_after_the_button_is_up_leaves_the_selection_alone() {
+        let sh = rig();
+        sh.vt
+            .start_selection(0, 0, atlas_term::SelectionType::Lines, Side::Left);
+        sh.wheel_event(&args(5.0));
+        assert_eq!(sh.vt.end_selection().unwrap().lines().count(), 1);
+    }
+
+    // An input method composes where the cursor is: scrolled back, the preedit was drawn nowhere.
+    #[test]
+    fn composing_goes_back_to_the_cursor() {
+        let sh = rig();
+        sh.wheel_event(&args(10.0));
+        sh.set_preedit("にほ".into());
+        assert_eq!(sh.vt.scrollbar().0, 0);
+        sh.wheel_event(&args(10.0));
+        sh.set_preedit(String::new());
+        assert_eq!(
+            sh.vt.scrollbar().0,
+            10,
+            "the end of a composition moves nothing"
         );
     }
 

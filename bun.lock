@@ -12,7 +12,7 @@
       "name": "@atlas/studio",
       "version": "0.0.0",
       "dependencies": {
-        "hyperframes": "0.10.19",
+        "hyperframes": "0.10.44",
         "shiki": "^4.6.1",
       },
       "devDependencies": {
@@ -154,7 +154,7 @@
 
     "@swc/helpers": ["@swc/helpers@0.5.23", "", { "dependencies": { "tslib": "^2.8.0" } }, "sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw=="],
 
-    "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
+    "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 
     "@types/hast": ["@types/hast@3.0.5", "", { "dependencies": { "@types/unist": "*" } }, "sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g=="],
 
@@ -178,7 +178,7 @@
 
     "brotli": ["brotli@1.3.3", "", { "dependencies": { "base64-js": "^1.1.2" } }, "sha512-oTKjJdShmDuGW94SyyaoQvAjf30dZaHnjJ8uAF+u2/vGJkJbJPJAT1gDiOJP5v1Zb6f9KEyW/1HpuaWIXtGHPg=="],
 
-    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
 
@@ -244,7 +244,7 @@
 
     "html-void-elements": ["html-void-elements@3.0.0", "", {}, "sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg=="],
 
-    "hyperframes": ["hyperframes@0.10.19", "", { "dependencies": { "@hono/node-server": "^2.1.6", "@puppeteer/browsers": "^3.2.2", "acorn": "^8.17.0", "adm-zip": "^0.6.1", "citty": "^0.2.1", "compare-versions": "^6.1.1", "css-tree": "^3.2.1", "debug": "^4.4.0", "esbuild": "^0.28.2", "fontkit": "^2.0.4", "giget": "^3.2.0", "hono": "^4.13.16", "ignore": "^5.3.2", "open": "^10.0.0", "postcss": "^8.5.8", "puppeteer-core": "^25.10.0", "undici": "8.13.0", "yauzl": "^3.4.0" }, "optionalDependencies": { "sharp": "^0.35.5" }, "bin": { "hyperframes": "bin/hyperframes.mjs", "hyperframes-localize-fonts": "bin/hyperframes-localize-fonts.mjs" } }, "sha512-DuQ1kexhd/l0KzdHz8E1Fhp3oUSfA5y5vBgvThcUp1cx9TGbXvj7jryg4XESmPNkq7rhzXwqBHjAYnz8M+/CSA=="],
+    "hyperframes": ["hyperframes@0.10.44", "", { "dependencies": { "@hono/node-server": "^2.1.6", "@puppeteer/browsers": "^3.2.2", "acorn": "^8.17.0", "adm-zip": "^0.6.1", "citty": "^0.2.1", "compare-versions": "^6.1.1", "css-tree": "^3.2.1", "debug": "^4.4.0", "esbuild": "^0.28.2", "fontkit": "^2.0.4", "giget": "^3.2.0", "hono": "^4.13.16", "ignore": "^5.3.2", "open": "^10.0.0", "postcss": "^8.5.8", "puppeteer-core": "^25.10.0", "undici": "8.13.0", "yauzl": "^3.4.0" }, "optionalDependencies": { "sharp": "^0.35.5" }, "bin": { "hyperframes": "bin/hyperframes.mjs", "hyperframes-localize-fonts": "bin/hyperframes-localize-fonts.mjs" } }, "sha512-0bWkzm6Uv14KDmtHl5c0j9iyi2kXnACjfs8V1643ArqsZwXVm35WXLwET7UCQ0HaTY//q6l62djZFcqTyMR/Cw=="],
 
     "ignore": ["ignore@5.3.2", "", {}, "sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g=="],
 

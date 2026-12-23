@@ -45,7 +45,7 @@ pub(crate) mod isolation;
 mod org_block;
 mod outcome;
 mod profile;
-mod prompt;
+pub(crate) mod prompt;
 mod pty;
 mod recover;
 mod reporting;
@@ -118,9 +118,9 @@ pub(crate) use action::parse_atlas_action;
 pub(crate) use testing::TEST_AFTER_SESSION_SAVED;
 #[cfg(all(test, unix))]
 pub(crate) use testing::{
-    TEST_BIN_LOCK, TEST_FORCE_GITHUB_AUTH, TEST_GITHUB_LOGGED_IN, TEST_PAUSE_AFTER_SPAWN,
-    TEST_PAUSE_BEFORE_REGISTER, TEST_PAUSE_BEFORE_SPAWN, TEST_PAUSE_BEFORE_START_PUSH,
-    set_test_agent_bin, set_test_summarizer_bin,
+    TEST_BEFORE_EXIT_CHECK, TEST_BIN_LOCK, TEST_FORCE_GITHUB_AUTH, TEST_GITHUB_LOGGED_IN,
+    TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_REGISTER, TEST_PAUSE_BEFORE_SPAWN,
+    TEST_PAUSE_BEFORE_START_PUSH, set_test_agent_bin, set_test_summarizer_bin,
 };
 
 /// 2-hour hard timeout per task.
@@ -462,11 +462,7 @@ pub(crate) fn cancel_with(
 
     // Update task state to Cancelled in the store.
     update_task(hub, store, crewmate_id, task_id, |t| {
-        t.state = TaskState::Cancelled;
-        t.finished_at = Some(now_s());
-        if let Some(reason) = reason {
-            t.error = Some(reason.to_string());
-        }
+        cancelled(t, reason);
         audit_task(hub, crewmate_id, "task_finished", t);
     });
     // After the log's lock is let go: clearing a taint mark reads the log.
@@ -496,6 +492,21 @@ pub(crate) fn cancel_with(
     Ok(())
 }
 
+/// The record of a task stopped by a cancel (`reason` is its error; a pause is a cause of its own).
+fn cancelled(t: &mut Task, reason: Option<&str>) {
+    t.state = TaskState::Cancelled;
+    t.finished_at = Some(now_s());
+    if let Some(reason) = reason {
+        t.error = Some(reason.to_string());
+    }
+    if reason == Some("paused") {
+        t.ended_because = Some(crate::crew::ended::Ended::new(
+            crate::crew::ended::Cause::Paused,
+            None,
+        ));
+    }
+}
+
 /// A cancel of a task no runner knows while a successor of a live upgrade has not recovered yet (it is queued, on a card, or its
 /// agent runs): the store takes the cancel at once, and recovery then leaves the task alone. The kill of a running agent waits for
 /// recovery (`handoff`). `false` when nothing is held back or the task is not one the store holds as unfinished.
@@ -519,11 +530,7 @@ fn cancel_held(
         return false;
     }
     update_task(hub, store, crewmate_id, task_id, |t| {
-        t.state = TaskState::Cancelled;
-        t.finished_at = Some(now_s());
-        if let Some(reason) = reason {
-            t.error = Some(reason.to_string());
-        }
+        cancelled(t, reason);
         audit_task(hub, crewmate_id, "task_finished", t);
     });
     crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);

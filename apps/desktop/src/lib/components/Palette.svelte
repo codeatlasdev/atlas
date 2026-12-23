@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+	import PathText from "./PathText.svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import { tick } from "svelte";
 	import { fuzzy, highlight } from "#lib/fuzzy.ts";
@@ -102,8 +103,8 @@
 </script>
 
 {#if open}
-	<div class="backdrop" role="presentation" onclick={() => (open = false)}></div>
-	<div class="palette" role="dialog" aria-label={hint}>
+	<div class="backdrop" data-native-cover role="presentation" onclick={() => (open = false)}></div>
+	<div class="palette" data-native-cover role="dialog" aria-label={hint}>
 		<input bind:this={input} bind:value={query} placeholder={hint} {onkeydown} oninput={() => (sel = 0)} />
 		<div class="list" bind:this={list}>
 			{#each results as it, i (it.group + it.id)}
@@ -124,7 +125,7 @@
 									{r.text}
 								</mark>{:else}{r.text}{/if}{/each}
 					</span>
-					{#if it.description}<span class="desc" dir="rtl"><bdi dir="ltr">{it.description}</bdi></span>{/if}
+					{#if it.description}<span class="desc"><PathText path={it.description} /></span>{/if}
 					{#if it.shortcut}<Kbd>{it.shortcut}</Kbd>{/if}
 				</button>
 			{:else}
@@ -229,12 +230,8 @@
 	.desc {
 		flex: 1;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
-		text-align: left;
 	}
 	.row :global(.ca-kbd) {
 		margin-left: auto;

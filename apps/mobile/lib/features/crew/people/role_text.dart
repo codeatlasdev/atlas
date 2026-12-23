@@ -20,6 +20,7 @@ String? abilityPhrase(AppLocalizations l, String id) => switch (id) {
   'settings' => l.mobile_crew_role_ability_settings,
   'crew' => l.mobile_crew_role_ability_crew,
   'members' => l.mobile_crew_role_ability_members,
+  'merge' => l.mobile_crew_role_ability_merge,
   'computer' => l.mobile_crew_role_ability_computer,
   _ => null,
 };
@@ -52,7 +53,7 @@ List<String> cannotPhrases(AppLocalizations l, Iterable<String> ids) {
     (const ['rails', 'policy', 'bypass'], l.mobile_crew_role_group_guards),
     (const ['secrets', 'budgets'], l.mobile_crew_role_group_money),
     (
-      const ['settings', 'crew', 'members', 'computer'],
+      const ['settings', 'crew', 'members', 'merge', 'computer'],
       l.mobile_crew_role_group_server,
     ),
   ];

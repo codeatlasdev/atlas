@@ -475,7 +475,11 @@ export async function startCtl() {
 			const value = await h(args ?? {});
 			await invoke("ctl_reply", { id, ok: true, value: value ?? null });
 		} catch (err) {
-			await invoke("ctl_reply", { id, ok: false, value: errText(err) });
+			await invoke("ctl_reply", {
+				id,
+				ok: false,
+				value: err instanceof Error && "machine" in err ? err.machine : errText(err),
+			});
 		}
 	});
 	return () => {

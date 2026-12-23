@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 use super::policy::Settings;
 use super::{Category, Report};
+use crate::crew::ended::Cause;
 
 /// Why a message stands for more than one report.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,31 @@ pub(super) struct Out {
     pub report: Report,
     pub count: u32,
     pub span: Span,
+    /// The tasks the message stands for, each with why it failed (`crew::ended`): all of them are told it went.
+    pub covered: Vec<(String, Option<Cause>)>,
+}
+
+impl Out {
+    pub(super) fn of(
+        report: Report,
+        count: u32,
+        span: Span,
+        mut covered: Vec<(String, Option<Cause>)>,
+    ) -> Self {
+        if covered.is_empty() {
+            covered.push(covers(&report));
+        }
+        Self {
+            report,
+            count,
+            span,
+            covered,
+        }
+    }
+}
+
+fn covers(r: &Report) -> (String, Option<Cause>) {
+    (r.task_id.clone(), r.cause())
 }
 
 /// What came in for one key since its window opened.
@@ -30,12 +56,14 @@ struct Window {
     first_sent: bool,
     folded: u32,
     last: Option<Report>,
+    covered: Vec<(String, Option<Cause>)>,
 }
 
 /// Reports of one key held by quiet hours.
 struct Held {
     report: Report,
     count: u32,
+    covered: Vec<(String, Option<Cause>)>,
 }
 
 /// After a push, how long the next one of the same kind to the same crewmate waits (what `agents::push` does per pane).
@@ -70,8 +98,10 @@ impl State {
             let held = self.held.entry(key).or_insert_with(|| Held {
                 report: report.clone(),
                 count: 0,
+                covered: vec![],
             });
             held.count += 1;
+            held.covered.push(covers(&report));
             held.report = report;
             return vec![];
         }
@@ -88,6 +118,7 @@ impl State {
             // A decision is told once per key and window: the same card again is a replay, not news.
             if !urgent {
                 w.folded += 1;
+                w.covered.push(covers(&report));
                 w.last = Some(report);
             }
             return out;
@@ -95,27 +126,20 @@ impl State {
         if urgent {
             self.windows.insert(key, Window::opened(now, true));
             self.note_sent(&report.crewmate_id, now, s);
-            out.push(Out {
-                report,
-                count: 1,
-                span: Span::Window,
-            });
+            out.push(Out::of(report, 1, Span::Window, vec![]));
             return out;
         }
         if self.rate_full(&report.crewmate_id, s, now) {
             let mut w = Window::opened(now, false);
             w.folded = 1;
+            w.covered.push(covers(&report));
             w.last = Some(report);
             self.windows.insert(key, w);
             return out;
         }
         self.note_sent(&report.crewmate_id, now, s);
         self.windows.insert(key, Window::opened(now, true));
-        out.push(Out {
-            report,
-            count: 1,
-            span: Span::Window,
-        });
+        out.push(Out::of(report, 1, Span::Window, vec![]));
         out
     }
 
@@ -145,11 +169,7 @@ impl State {
         for key in released {
             if let Some(h) = self.held.remove(&key) {
                 self.note_sent(&h.report.crewmate_id, now, s);
-                out.push(Out {
-                    report: h.report,
-                    count: h.count,
-                    span: Span::Held,
-                });
+                out.push(Out::of(h.report, h.count, Span::Held, h.covered));
             }
         }
         out
@@ -205,6 +225,7 @@ impl Window {
             first_sent,
             folded: 0,
             last: None,
+            covered: vec![],
         }
     }
 
@@ -212,10 +233,11 @@ impl Window {
     /// was the whole story.
     fn into_out(self) -> Option<Out> {
         let report = self.last?;
-        Some(Out {
-            count: self.folded + u32::from(self.first_sent),
+        Some(Out::of(
             report,
-            span: Span::Window,
-        })
+            self.folded + u32::from(self.first_sent),
+            Span::Window,
+            self.covered,
+        ))
     }
 }

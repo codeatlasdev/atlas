@@ -12,7 +12,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import RowMenu from "./RowMenu.svelte";
 	import { hasNamedUrls } from "#lib/panel/overview.ts";
-	import { prChip, strongest } from "./model.ts";
+	import { prChip, strongest, branchHint } from "./model.ts";
 	import { sidebar } from "./state.svelte.ts";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -25,15 +25,17 @@
 		p.port_offset && !(!p.host && hasNamedUrls(live?.services, store.configs[p.id]?.services)),
 	);
 	const up = $derived(live?.services.filter((s) => s.state === "running").length ?? 0);
-	/** Strongest agent state among the worktree's terminal tabs. */
+	/** Strongest state among the agents working in this worktree. */
 	const glyph = $derived(
 		strongest(
-			ws
-				.tabsOf(p.id)
-				.filter((t) => t.agent)
+			ws.doc.tabs
+				// Where each agent works, not the worktree its tab happens to sit in (#1439).
+				.filter((t) => t.agent && (agents.place(t).worktreeId ?? t.worktreeId) === p.id)
 				.map((t) => agents.status[t.id]?.state ?? "idle"),
 		),
 	);
+	const label = $derived(p.parent ? (w?.name ?? p.root.split("/").pop()) : m.sidebar_worktree_row_main());
+	const branch = $derived(branchHint(p.branch, label ?? ""));
 	/** The selected row paints with its space's accent, which it carries itself: on `.app` it would restyle the chrome (#452). */
 	const active = $derived(ws.view === "worktree" && store.selected === p.id);
 
@@ -67,8 +69,8 @@
 	>
 		{#if glyph}<AgentGlyph state={glyph} />{:else}<span class="glyph"><GitBranch size={11} /></span>{/if}
 		<span class="name">
-			{p.parent ? (w?.name ?? p.root.split("/").pop()) : m.sidebar_worktree_row_main()}
-			{#if p.branch}<small class="branch">{p.branch}</small>{/if}
+			{label}
+			{#if branch}<small class="branch">{branch}</small>{/if}
 		</span>
 		{#if w?.linkedPr}
 			{@const v = pr.views[p.id]}
@@ -76,8 +78,13 @@
 				{prChip(w.linkedPr, v?.state)}
 			</span>
 		{/if}
-		{#if p.missing}<span class="chip warn">{m.sidebar_not_found()}</span>{/if}
-		{#if shifted}<span class="chip">+{p.port_offset}</span>{/if}
+		{#if p.missing}<span class="chip">
+				{p.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
+			</span>{/if}
+		{#if shifted && p.running}
+			{@const ports = m.sidebar_worktree_row_ports({ offset: p.port_offset })}
+			<span class="chip" role="img" aria-label={ports} title={ports}>+{p.port_offset}</span>
+		{/if}
 		{#if p.parent && p.pinned}<Pin size={11} class="pin" />{/if}
 		<span class="meta">
 			{#if p.running}<span class="count">{up}/{live?.services.length || p.services_total}</span>{/if}
@@ -107,10 +114,6 @@
 	.item.missing .name,
 	.item.missing .glyph {
 		opacity: 0.5;
-	}
-	.chip.warn {
-		color: var(--ca-semantic-warning);
-		background: color-mix(in oklab, var(--dot-warn) 14%, transparent);
 	}
 	.item.multi {
 		box-shadow: inset 0 0 0 1px var(--ca-brand-main);

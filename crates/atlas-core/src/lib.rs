@@ -56,6 +56,7 @@ pub mod taskcache;
 pub mod time;
 pub mod update_cache;
 pub mod util;
+pub mod worktree_lock;
 pub mod yanked;
 
 pub use error::AtlasError;

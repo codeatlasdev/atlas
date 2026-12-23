@@ -48,6 +48,9 @@ pub struct Facts {
     pub hostd: Result<(), Why>,
     /// Whether the local proxy's URLs are https (#875).
     pub https: Https,
+    /// Installed skill copies that are outdated or no longer shipped; `Err` carries why they
+    /// could not be read.
+    pub stale_skills: Result<Vec<PathBuf>, Why>,
 }
 
 /// The local proxy's https: on once `atlas proxy trust` installed its CA.
@@ -280,6 +283,34 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
             fix: Some("atlas proxy trust".into()),
         },
     });
+    v.push(match &f.stale_skills {
+        Ok(stale) if stale.is_empty() => Check {
+            name: "skills",
+            status: Status::Ok,
+            detail: t_in!(tag, "cmd_misc_dc_skills_ok"),
+            fix: None,
+        },
+        Ok(stale) => Check {
+            name: "skills",
+            status: Status::Warn,
+            detail: t_in!(
+                tag,
+                "cmd_misc_dc_skills_stale",
+                paths = stale
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            fix: Some("atlas skills install".into()),
+        },
+        Err(why) => Check {
+            name: "skills",
+            status: Status::Warn,
+            detail: why.text(tag),
+            fix: Some("atlas skills status".into()),
+        },
+    });
     v
 }
 
@@ -291,6 +322,7 @@ fn label(tag: &str, name: &str) -> String {
         "desktop app" => t_in!(tag, "cmd_misc_dc_name_desktop_app"),
         "terminal host" => t_in!(tag, "cmd_misc_dc_name_terminal_host"),
         "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
+        "skills" => t_in!(tag, "cmd_misc_dc_name_skills"),
         other => other.to_string(),
     }
 }
@@ -359,6 +391,7 @@ impl Facts {
             app,
             gui,
             hostd,
+            stale_skills: super::skills::stale().map_err(|e| Why::Other(format!("{e:#}"))),
             https: if std::env::var("ATLAS_PROXY_TLS").is_ok_and(|v| v.trim() == "0") {
                 Https::Off
             } else if atlas_core::proxy::ca_trusted(&atlas_core::proxy::dir()) {
@@ -469,6 +502,7 @@ mod tests {
             hostd: Ok(()),
             login_error: None,
             https: Https::Trusted,
+            stale_skills: Ok(Vec::new()),
         }
     }
 

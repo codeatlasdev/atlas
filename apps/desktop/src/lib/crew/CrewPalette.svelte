@@ -138,6 +138,7 @@
 	<div
 		class="pal-list"
 		class:closing={!open}
+		data-native-cover
 		role="listbox"
 		aria-label={m.crew_workspace_palette_crew_and_commands()}
 	>

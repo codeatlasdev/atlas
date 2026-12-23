@@ -76,12 +76,15 @@ pub(crate) struct CrewHub {
     pub(crate) journal: super::journal::Journal,
     /// The typed events of every task's run: their numbers, their files, the push (`run_events`).
     pub(crate) runs: super::run_events::RunLog,
+    /// The repeated refusals of running tasks (`crew::refusals`).
+    pub(crate) refusals: super::refusals::Refusals,
     /// The cursor over what clients are told, and the numbers of it (`sync`).
     pub(crate) sync: super::sync::SyncLog,
     /// The reply of each running task as it is written (`stream`).
     pub(crate) streams: super::stream::Streams,
     /// What needs a person across every crewmate, and what was last pushed about it (`attention`).
     pub(crate) attention: super::attention::Attention,
+    pub(crate) merge_ready: super::merge_ready::MergeReady,
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
@@ -96,6 +99,8 @@ pub(crate) struct CrewHub {
     pub(crate) engine_auth: super::engine_login::EngineAuth,
     /// The engine accounts added on this server, their keys and holds (`engine_accounts`, #1266).
     pub(crate) engine_accounts: super::engine_accounts::Accounts,
+    /// What each engine said of its plan windows (`plan_usage`, #1267).
+    pub(crate) plans: super::plan_usage::Plans,
     /// The last `signed_in` / `needs_signin` / ... answer per engine, for `crew_engine_status` without refresh.
     pub(crate) engine_auth_seen: Mutex<std::collections::HashMap<String, String>>,
     /// Task grants, what each agent was told about its mode, and the wake-up of waiting calls (`approval`).
@@ -188,15 +193,18 @@ impl CrewHub {
             tape: runner::Tape::default(),
             journal: Default::default(),
             runs: Default::default(),
+            refusals: Default::default(),
             streams: Default::default(),
             sync: Default::default(),
             attention: Default::default(),
+            merge_ready: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
             gates: Default::default(),
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),
             engine_auth: Default::default(),
             engine_accounts: super::engine_accounts::Accounts::new(dir),
+            plans: super::plan_usage::Plans::new(dir),
             engine_auth_seen: Mutex::new(std::collections::HashMap::new()),
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
@@ -328,6 +336,7 @@ impl CrewHub {
         // scheduler (`triggers::start`) is the only ticker.
         triggers::migrate_routines(&self.store, &self.audit);
         triggers::start(hub.clone());
+        tokio::spawn(crate::crew::merge_ready::run(hub.clone()));
         // A wait the last process left open is over: close its record, remember the call (`approval_records`).
         self.approvals
             .set_interrupted(super::approval_records::sweep_at_start(self));
@@ -356,6 +365,8 @@ impl CrewHub {
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
         super::presence::start(hub.clone());
+        #[cfg(not(test))]
+        super::plan_usage::start(hub.clone());
         super::members::invites::start(hub.clone());
         super::digest::job::start(hub.clone());
         self.agui.start(hub.clone());

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import agentGuard from "../.omp/extensions/agent-guard";
-import { GIT_ENV, git, makeRepo, runChild } from "./lib/agent-guard/fixture";
+import { GIT_ENV, git, makeRepo, ompSession, runChild } from "./lib/agent-guard/fixture";
 
 // End to end: the real entry points, driven the way the harnesses and git drive them.
 const entry = join(import.meta.dir, "agent-guard.ts");
@@ -10,8 +10,8 @@ const hooksDir = join(import.meta.dir, "git-hooks");
 const r = makeRepo();
 
 /** What Claude Code writes on the hook's stdin for a PreToolUse event. */
-function claudeHook(tool_name: string, tool_input: unknown, env: Record<string, string> = {}) {
-	const payload = { session_id: "s", transcript_path: "/x", cwd: r.a, permission_mode: "default", hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: "t" };
+function claudeHook(tool_name: string, tool_input: unknown, env: Record<string, string> = {}, session = "s") {
+	const payload = { session_id: session, transcript_path: "/x", cwd: r.a, permission_mode: "default", hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: "t" };
 	const p = runChild([process.execPath, entry, "hook"], { cwd: r.a, stdin: new TextEncoder().encode(JSON.stringify(payload)), env: { ...process.env, ATLAS_MAINTAINER_OK: "", ...env } });
 	return { code: p.exitCode, stderr: p.stderr.toString(), stdout: p.stdout.toString() };
 }
@@ -46,6 +46,18 @@ test("Claude Code hook: Bash commands are judged, other tools are not", () => {
 	expect(claudeHook("Read", { file_path: join(r.main, "x") }).code).toBe(0);
 });
 
+// The worktree rules read the session from the harness: Claude Code and Codex put `session_id` in the payload. The path
+// is nowhere near a scratch dir, and `git worktree add` decides before git runs, so nothing has to exist there.
+const addCmd = (session: string) => `git -C ${r.main} worktree add --lock --reason "owner=session:${session} guard" -b feat/c /guard-e2e-no-such-dir/c`;
+
+test("Claude Code hook: a worktree is created locked by this session, and only then", () => {
+	expect(claudeHook("Bash", { command: addCmd("abc") }, {}, "abc").code).toBe(0);
+	const other = claudeHook("Bash", { command: addCmd("abc") }, {}, "xyz");
+	expect(other.code).toBe(2);
+	expect(other.stderr).toContain('git worktree add --lock --reason "owner=session:xyz <short-name>"');
+	expect(claudeHook("PowerShell", { command: "git push origin main" }).code).toBe(2);
+});
+
 test("hook: the maintainer's environment lifts the rule, and --json reports the verdict", () => {
 	expect(claudeHook("Bash", { command: "git push origin main" }, { ATLAS_MAINTAINER_OK: "push" }).code).toBe(0);
 	const payload = JSON.stringify({ cwd: r.a, tool_name: "Bash", tool_input: { command: "git stash" } });
@@ -73,6 +85,27 @@ test("omp extension: tool_call is blocked with the same message, allowed otherwi
 	expect(await call({ toolName: "bash", input: { command: "git stash pop" } })).toMatchObject({ block: true });
 	expect(await call({ toolName: "write", input: { path: join(r.a, "x.rs"), content: "" } })).toBeUndefined();
 	expect(await call({ toolName: "read", input: { path: join(r.main, "x.rs") } })).toBeUndefined();
+});
+
+test("omp extension: eval cells are decided, and the session id comes from sessionManager", async () => {
+	let handler: ((e: unknown, c: unknown) => Promise<unknown>) | undefined;
+	agentGuard({ on: (_event, h) => void (handler = h as typeof handler) });
+	const call = (e: unknown, session: string) => (handler as NonNullable<typeof handler>)(e, { cwd: r.a, sessionManager: { getSessionId: () => session } });
+	expect(await call({ toolName: "eval", input: { language: "py", code: 'import os\nos.system("git stash")' } }, "abc")).toMatchObject({ block: true, reason: expect.stringContaining("shared by every worktree") });
+	expect(await call({ toolName: "eval", input: { language: "js", code: "console.log(1 + 1)" } }, "abc")).toBeUndefined();
+	expect(await call({ toolName: "bash", input: { command: addCmd("abc") } }, "abc")).toBeUndefined();
+	expect(await call({ toolName: "bash", input: { command: addCmd("abc") } }, "xyz")).toMatchObject({ block: true });
+});
+
+test("omp extension: a task subagent acts as its root session, a user's fork does not", async () => {
+	let handler: ((e: unknown, c: unknown) => Promise<unknown>) | undefined;
+	agentGuard({ on: (_event, h) => void (handler = h as typeof handler) });
+	const root = ompSession(join(r.base, "sessions"), "root-id");
+	const call = (sessionManager: unknown) => (handler as NonNullable<typeof handler>)({ toolName: "bash", input: { command: addCmd("root-id") } }, { cwd: r.a, sessionManager });
+	const sub = ompSession(join(r.base, "sessions"), "sub-id", { parentSession: root.file, forkTrigger: "task" });
+	expect(await call(sub.manager)).toBeUndefined();
+	const fork = ompSession(join(r.base, "sessions"), "fork-id", { parentSession: root.file, forkTrigger: "fork" });
+	expect(await call(fork.manager)).toMatchObject({ block: true, reason: expect.stringContaining("owner=session:fork-id") });
 });
 
 // The git-level backstop, with real git and a real remote.

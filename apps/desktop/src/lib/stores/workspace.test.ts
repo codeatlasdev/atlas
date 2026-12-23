@@ -414,3 +414,33 @@ test("watching a crewmate's terminal opens a tab on its pty, shows it again inst
 	expect(ws.doc.closed[W] ?? []).toEqual([]);
 	expect(created).toHaveLength(before);
 });
+
+// #1439: an agent that moved to another worktree is followed by taking its tab there, terminal and all.
+test("a tab moves to another worktree with its terminal and that worktree is selected", () => {
+	fresh();
+	ws.doc.worktrees.push({ id: "w2", repoId: "r", path: "/tmp/w2", name: "w2", isMain: false });
+	const t = ws.openTab(W, { kind: "terminal", label: "omp", agent: "omp", pty: "p9", cwd: "/tmp/w" });
+	const before = killed.length;
+	ws.moveTabToWorktree(t.id, "w2");
+	const moved = ws.tab(t.id);
+	expect([moved.worktreeId, moved.pty, moved.cwd]).toEqual(["w2", "p9", "/tmp/w2"]);
+	expect(ws.doc.selected).toBe("w2");
+	expect(ws.focusedTab("w2").id).toBe(t.id);
+	expect(ws.tabsOf(W).map((x) => x.id)).not.toContain(t.id);
+	expect(ws.focusedGroup(W).order).not.toContain(t.id);
+	expect(killed.length).toBe(before);
+	ws.doc.worktrees.pop();
+});
+
+// Incident (#1439, Linux sweep): `state_unsafe_mutation`. The command list asks for the focused editor inside a
+// `$derived`; for a worktree with no layout yet the store created one (a write) while answering.
+test("asking what is focused in a worktree with no layout changes nothing", () => {
+	ws.doc.worktrees.push({ id: "unopened", repoId: "r", path: "/tmp/u", name: "u" });
+	const before = [ws.doc.groups.length, Object.keys(ws.doc.layouts).length];
+	expect(ws.focusedGroup("unopened")).toBeUndefined();
+	expect(ws.focusedTab("unopened")).toBeUndefined();
+	ws.activateNth("unopened", 1);
+	ws.cycle("unopened", 1);
+	expect([ws.doc.groups.length, Object.keys(ws.doc.layouts).length]).toEqual(before);
+	ws.doc.worktrees = ws.doc.worktrees.filter((w) => w.id !== "unopened");
+});

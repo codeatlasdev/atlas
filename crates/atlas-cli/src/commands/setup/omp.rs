@@ -1,4 +1,4 @@
-//! OMP (oh-my-pi) harness: one managed plugin (`~/.atlas/omp-plugin`: MCP server, hook, rules,
+//! OMP (oh-my-pi) harness: one managed plugin (`~/.atlas/omp-plugin`: MCP server, hook,
 //! subagent, skills) linked with `omp plugin link`, plus the shared `~/.agents/skills` copy.
 
 use std::io::Read;
@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use atlas_i18n::t;
-use atlas_skills::embedded;
+use atlas_skills::{embedded, retired};
 
 use super::json_merge;
 use super::plan::{Action, Item, Op, Plan, SkillsTarget};
 use super::shared::{
-    file_mentions_owned_atlas_mcp_json, mcp_uninstall_item, read_opt, shared_skills_target,
-    skills_install_item, skills_uninstall_item,
+    file_mentions_owned_atlas_mcp_json, leftover_item, mcp_uninstall_item, read_opt,
+    shared_skills_target, skills_install_item, skills_leftover_items, skills_uninstall_item,
 };
 use super::{Env, Scope};
 
@@ -27,14 +27,13 @@ pub const HOOK_MARKER: &str = "managed by atlas setup";
 /// Name of the plugin as recorded in `omp plugin list`.
 pub const PLUGIN_NAME: &str = "atlas-omp";
 
-const RULE_NO_DEV_TUI: &str = "---
-description: Never start the interactive atlas dev stack from a tool; use the atlas MCP tools.
-condition: '(?m)^\\s*(?:\\S*/)?atlas\\s+dev(?!\\s+--(?:status|ci|headless|help)\\b)'
-scope: ['tool:bash']
-interruptMode: always
----
-`atlas dev` is an interactive TUI the user starts. Do not run it. Use atlas_status / atlas_logs / atlas_restart_service / atlas_wait_ready (MCP), or `atlas dev --status`. If the stack is down, start it with atlas_up (MCP).
-";
+/// The rule older versions shipped next to the hook's own `atlas dev` block, which now is the
+/// single guard: the SHA-256 of every version of it, so an edited one is kept.
+const RETIRED_RULE: &str = "rules/atlas-no-dev-tui.md";
+const RETIRED_RULE_HASHES: &[&str] = &[
+    "c5dbef1a2f1b2d9338de74541ef64885fc3481ced0a24fafa0a700f32a632c25",
+    "f8565a10b667971abd42e6ab75e71d605697af2a6206c0a6eca620fef2332709",
+];
 
 const AGENT_ATLAS_OPS: &str = "---
 name: atlas-ops
@@ -153,7 +152,7 @@ fn plugin_files(command: &str) -> Vec<(String, String)> {
         "name": PLUGIN_NAME,
         "version": env!("CARGO_PKG_VERSION"),
         "type": "module",
-        "description": "Atlas dev-environment tools for omp: MCP server, hook, skills, rules, subagent",
+        "description": "Atlas dev-environment tools for omp: MCP server, hook, skills, subagent",
         "omp": { "extensions": ["./hooks/pre/atlas.ts", "./extensions/atlas-status.ts"] },
     });
     let mcp = serde_json::json!({
@@ -172,10 +171,6 @@ fn plugin_files(command: &str) -> Vec<(String, String)> {
             STATUS_EXTENSION.replace("__ATLAS_VERSION__", env!("CARGO_PKG_VERSION")),
         ),
         (".mcp.json".to_string(), json(&mcp)),
-        (
-            "rules/atlas-no-dev-tui.md".to_string(),
-            RULE_NO_DEV_TUI.to_string(),
-        ),
         (
             "agents/atlas-ops.md".to_string(),
             AGENT_ATLAS_OPS.to_string(),
@@ -264,6 +259,22 @@ pub fn plan_install(paths: &Paths, scope: Scope, _force: bool, command: &str) ->
         t!("cmd_setup_label_skills"),
         &paths.skills,
     )?);
+
+    plan.items.extend(skills_leftover_items(
+        t!("cmd_setup_label_skills"),
+        &paths.skills,
+    )?);
+    plan.items.extend(skills_leftover_items(
+        t!("cmd_setup_label_plugin"),
+        &SkillsTarget {
+            dir: paths.plugin_dir.join("skills"),
+            manifest: paths.skills.manifest.clone(),
+        },
+    )?);
+    plan.items.extend(
+        retired::file(&paths.plugin_dir.join(RETIRED_RULE), RETIRED_RULE_HASHES)
+            .map(|l| leftover_item(t!("cmd_setup_label_plugin"), l)),
+    );
 
     // 4. Legacy migration: the same hook/MCP entry must not load twice.
     legacy_removals(paths, &mut plan, Legacy::MigrateOwned)?;
@@ -466,7 +477,6 @@ mod tests {
             "package.json",
             ".mcp.json",
             "hooks/pre/atlas.ts",
-            "rules/atlas-no-dev-tui.md",
             "agents/atlas-ops.md",
             "skills/atlas/SKILL.md",
             "skills/atlas/yaml.md",
@@ -578,14 +588,5 @@ mod tests {
                 .iter()
                 .any(|w| *w == t!("cmd_setup_omp_project_warning"))
         );
-    }
-
-    #[test]
-    fn rule_condition_matches_interactive_atlas_dev_only() {
-        // The rule text is a JS regex evaluated by omp; sanity-check the shipped file shape.
-        assert!(RULE_NO_DEV_TUI.starts_with("---\n"));
-        assert!(RULE_NO_DEV_TUI.contains("scope: ['tool:bash']"));
-        assert!(RULE_NO_DEV_TUI.contains("interruptMode: always"));
-        assert!(AGENT_ATLAS_OPS.contains("name: atlas-ops"));
     }
 }

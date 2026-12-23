@@ -161,9 +161,11 @@ pub struct Inputs {
 }
 
 pub fn aggregate(i: Inputs) -> Report {
-    let holding = i
-        .gates
-        .hold(i.load.map(|l| l.1), i.mem_available_pct)
+    // As the next job to get a slot meets them: beside the ones that run now.
+    let beside = i.heavy.running.len().min(i.heavy.slots.saturating_sub(1));
+    let gates = i.gates.beside(beside, i.heavy.slots, i.cores);
+    let holding = gates
+        .hold(i.load.map(heavy::gate_load), i.mem_available_pct)
         .map(|h| match h {
             heavy::Hold::Load { .. } => "load",
             heavy::Hold::Memory { .. } => "memory",
@@ -192,8 +194,8 @@ pub fn aggregate(i: Inputs) -> Report {
         mem_available_pct: i.mem_available_pct,
         mem_total_bytes: i.mem_total_bytes,
         gates: GateView {
-            max_load: i.gates.max_load,
-            min_mem_pct: i.gates.min_mem_pct,
+            max_load: gates.max_load,
+            min_mem_pct: gates.min_mem_pct,
             holding,
         },
         heavy: i.heavy,
@@ -610,20 +612,20 @@ mod tests {
 
     #[test]
     fn the_gate_view_names_what_holds_a_job_back() {
-        // Defaults on 12 cores: load < 9, at least 20 percent free.
+        // Defaults on 12 cores: load < 9, plus the 6 cores (12 over 2 slots) of the one job that runs, at least 20 percent free.
         let ok = aggregate(inputs());
         assert_eq!(
             (ok.gates.max_load, ok.gates.min_mem_pct, ok.gates.holding),
-            (Some(9.0), Some(20), None)
+            (Some(15.0), Some(20), None)
         );
 
         let mut busy = inputs();
-        busy.load = Some((9.5, 9.5, 9.5));
+        busy.load = Some((15.5, 15.5, 15.5));
         assert_eq!(aggregate(busy).gates.holding, Some("load"));
 
         // Memory is reported before load: it freezes a machine, a busy CPU only slows it.
         let mut both = inputs();
-        both.load = Some((9.5, 9.5, 9.5));
+        both.load = Some((15.5, 15.5, 15.5));
         both.mem_available_pct = Some(10);
         assert_eq!(aggregate(both).gates.holding, Some("memory"));
 

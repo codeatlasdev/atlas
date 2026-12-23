@@ -30,6 +30,7 @@ fn cfg(events: &[&str], followed: &[u64]) -> Cfg {
         filters: Vec::new(),
         own_login: "nami-bot".into(),
         followed: followed.iter().copied().collect(),
+        pr: None,
     }
 }
 

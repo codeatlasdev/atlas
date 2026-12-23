@@ -46,10 +46,13 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use self::state::{Out, State};
+use self::state::{Out, Span, State};
+use crate::crew::delivery::{self, Delivery, DeliveryState, reason};
+use crate::crew::ended::{Cause, Ended};
+use crate::crew::refusals::Need;
 use crate::crew::routing;
 use crate::crew::store::{Outcome, Task, TaskAction, TaskState};
-use crate::crew::telegram::{CardBody, CardButtons, To};
+use crate::crew::telegram::{CardBody, CardButtons, To, Track};
 use crate::server::Hub;
 
 /// How often [`start`]'s loop looks for windows that ended and quiet hours that are over.
@@ -103,6 +106,8 @@ pub(crate) enum Body {
     Outcome {
         result: Option<String>,
         error: Option<String>,
+        /// Why it stopped, said for a task nobody typed (an automation, a chain, a GitHub event).
+        ended: Option<Box<Ended>>,
         /// The task was read-only (`crew::read_only`): how many calls hostd refused it. `None` for a task that was not.
         read_only: Option<u32>,
     },
@@ -123,6 +128,8 @@ pub(crate) enum Body {
     Unanswered { tool: String },
     /// The agent asked the owner a question (`ask_user`).
     Ask { question: String },
+    /// A tool of the task keeps being refused (`crew::refusals`).
+    Need(Need),
     /// A crewmate used up a daily limit (`crew::budget`): the limit, with what was used and allowed in its unit.
     Budget { limit: String, used: f64, max: f64 },
     /// A crewmate's engine account was at its plan limit (`crew::engine_accounts`): the task moved from `from` to `to`
@@ -133,6 +140,15 @@ pub(crate) enum Body {
         from: String,
         to: String,
         until: u64,
+    },
+    /// An engine account passed 90% of a plan window (`crew::plan_usage`); `account` is its label (or omp's provider),
+    /// empty for the default sign-in.
+    Plan {
+        engine: String,
+        account: String,
+        window: String,
+        used_pct: u32,
+        resets_at: Option<u64>,
     },
     /// Nothing typed: the report's `title` is the text. What a digest carries (`Report::digest`).
     None,
@@ -186,6 +202,14 @@ impl Report {
         }
     }
 
+    /// Why the task it is about failed, when that is known.
+    pub(crate) fn cause(&self) -> Option<Cause> {
+        match &self.body {
+            Body::Outcome { ended, .. } => ended.as_ref().map(|e| e.class),
+            _ => None,
+        }
+    }
+
     /// How `task` ended: `None` for an ending nobody is told about (cancelled, or a state that is not an end).
     /// A quiet end is a `quiet` report: it reaches nobody under the default policy, through the same path.
     pub(crate) fn outcome(crewmate_id: &str, crewmate: &str, task: &Task) -> Option<Self> {
@@ -208,6 +232,13 @@ impl Report {
             body: Body::Outcome {
                 result: task.result.clone(),
                 error: task.error.clone(),
+                ended: task
+                    .ended_because
+                    .clone()
+                    .filter(|_| {
+                        task.trigger_id.is_some() || !task.chain.is_empty() || task.origin.is_some()
+                    })
+                    .map(Box::new),
                 read_only: task.read_only.then_some(task.read_only_refused),
             },
             addressed: None,
@@ -235,6 +266,21 @@ impl Report {
             decision_required: true,
             key: format!("card:{crewmate_id}:{}:{:x}", task.id, h.finish()),
             body: Body::Card(action.clone()),
+            addressed: None,
+        }
+    }
+
+    /// A tool of `task_id` keeps being refused and `need` says what would unblock it. Told once; nothing waits on it.
+    pub(crate) fn needs(crewmate_id: &str, crewmate: &str, task_id: &str, need: Need) -> Self {
+        Self {
+            category: Category::NeedsYou,
+            task_id: task_id.to_string(),
+            crewmate_id: crewmate_id.to_string(),
+            crewmate: crewmate.to_string(),
+            title: String::new(),
+            decision_required: false,
+            key: format!("needs:{crewmate_id}:{task_id}:{}", need.what),
+            body: Body::Need(need),
             addressed: None,
         }
     }
@@ -286,6 +332,22 @@ impl Report {
                 used: stop.used,
                 max: stop.max,
             },
+            addressed: None,
+        }
+    }
+
+    /// An account passed 90% of a plan window: not a decision, so quiet hours hold it; `window` names the account, the
+    /// window and its reset, so it is said once.
+    pub(crate) fn plan(crewmate_id: &str, crewmate: &str, body: Body, window: &str) -> Self {
+        Self {
+            category: Category::Budget,
+            task_id: String::new(),
+            crewmate_id: crewmate_id.to_string(),
+            crewmate: crewmate.to_string(),
+            title: String::new(),
+            decision_required: false,
+            key: format!("plan:{window}"),
+            body,
             addressed: None,
         }
     }
@@ -460,11 +522,60 @@ pub(crate) fn notify(hub: &Hub, report: Report) {
 /// `report` to one person: their settings over the server's, their own windows, their own chats and phones.
 pub(crate) fn tell(hub: &Hub, server: &policy::Settings, who: &str, report: Report, now: u64) {
     let mine = routing::settings_of(hub, server, who);
+    let (category, urgent) = (report.category, report.urgent());
+    let (crewmate, task) = (report.crewmate_id.clone(), report.task_id.clone());
     let out = hub
         .crew
         .notifier
         .with(who, |st| st.admit(&mine, report, now));
+    // Not in what goes out now: quiet hours hold it, or its window will count it in.
+    let reachable = hub.crew.telegram.configured() || !hub.crew.push_tokens.lock().is_empty();
+    if reachable && !urgent && !task.is_empty() && !out.iter().any(|o| o.report.task_id == task) {
+        let held = mine.holds(category, now);
+        for channel in mine.channels(category) {
+            let why = if held {
+                reason::QUIET_HOURS
+            } else {
+                reason::FOLDED
+            };
+            let mut d = Delivery::new(who, channel.name(), DeliveryState::Held, Some(why));
+            d.until = held.then(|| mine.held_until(category, now)).flatten();
+            delivery::record(hub, &crewmate, std::slice::from_ref(&task), &d);
+        }
+    }
     deliver(hub, &mine, who, out, now);
+}
+
+/// Send the message about `task_id` again, now, to everyone it is for (`crewmate_notify_again`): past quiet hours and
+/// windows, because a person asked.
+pub(crate) fn again(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<(), String> {
+    let crewmate = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .map_err(|e| format!("cannot read crewmate {crewmate_id}: {e}"))?;
+    let task = hub
+        .crew
+        .store
+        .task(crewmate_id, task_id)
+        .ok_or_else(|| format!("task {task_id} not found"))?;
+    let report = match (&task.state, &task.action) {
+        (TaskState::WaitingAction, Some(action)) => {
+            Some(Report::parked(crewmate_id, &crewmate.name, &task, action))
+        }
+        _ => Report::outcome(crewmate_id, &crewmate.name, &task),
+    }
+    .ok_or_else(|| {
+        format!("task {task_id} has nothing to send: send it again once it ended or waits for you")
+    })?;
+    let settings = hub.crew.policy.notify_settings();
+    let now = now();
+    for who in &routing::route(hub, &settings, &report).to {
+        let mine = routing::settings_of(hub, &settings, who);
+        let out = vec![Out::of(report.clone(), 1, Span::Window, vec![])];
+        deliver(hub, &mine, who, out, now);
+    }
+    Ok(())
 }
 
 /// Deliver what a window that ended and quiet hours that are over have been holding, and move on the decisions nobody
@@ -506,6 +617,16 @@ fn deliver(hub: &Hub, settings: &policy::Settings, who: &str, out: Vec<Out>, now
     }
 }
 
+/// Where the result of sending `o` to `who` is recorded.
+fn track(who: &str, o: &Out) -> Track {
+    Track {
+        crewmate_id: o.report.crewmate_id.clone(),
+        tasks: o.covered.iter().map(|(id, _)| id.clone()).collect(),
+        who: who.to_string(),
+        count: o.count,
+    }
+}
+
 fn telegram(hub: &Hub, settings: &policy::Settings, who: &str, o: &Out) {
     let tg = &hub.crew.telegram;
     let r = &o.report;
@@ -514,13 +635,15 @@ fn telegram(hub: &Hub, settings: &policy::Settings, who: &str, o: &Out) {
     let offer = (o.count == 1)
         .then(|| routing::subject_of_offer(hub, r))
         .flatten();
+    let track = track(who, o);
     let to = To {
         chats: &chats,
         offer: offer.as_deref(),
+        track: Some(&track),
     };
     if o.count > 1 {
         tg.send_message(
-            To::chats(&chats),
+            To { offer: None, ..to },
             &text::counted(tg.lang(), o, settings.window_min()),
         );
         return;
@@ -621,31 +744,73 @@ fn push(hub: &Hub, who: &str, o: &Out, now: u64) {
     let Some(kind) = r.category.push_kind() else {
         return;
     };
+    // A server nobody set up to notify (no bot, no phone) has nothing to say on every task.
+    if !hub.crew.telegram.configured() && hub.crew.push_tokens.lock().is_empty() {
+        return;
+    }
+    let track = track(who, o);
+    let said = |hub: &Hub, state, why: Option<&str>, status| {
+        let mut d = Delivery::new(&track.who, "push", state, why);
+        d.status = status;
+        d.count = (track.count > 1).then_some(track.count);
+        delivery::record(hub, &track.crewmate_id, &track.tasks, &d);
+    };
     if !hub
         .crew
         .notifier
         .with(who, |st| st.push_allowed(&r.crewmate_id, kind, now))
     {
+        said(hub, DeliveryState::Skipped, Some(reason::RECENT), None);
         return;
     }
     let live = hub.mobile.live_node_ids();
-    let tokens: Vec<_> = hub
+    let mine: Vec<_> = hub
         .crew
         .push_tokens
         .lock()
         .iter()
-        .filter(|t| !live.contains(&t.node_id) && routing::person_of_node(hub, &t.node_id) == who)
+        .filter(|t| routing::person_of_node(hub, &t.node_id) == who)
+        .cloned()
+        .collect();
+    let tokens: Vec<_> = mine
+        .iter()
+        .filter(|t| !live.contains(&t.node_id) && !t.grant.is_empty())
         .cloned()
         .collect();
     if tokens.is_empty() {
+        let why = if mine.iter().any(|t| live.contains(&t.node_id)) {
+            reason::CONNECTED
+        } else {
+            reason::NO_PHONE
+        };
+        said(hub, DeliveryState::Skipped, Some(why), None);
         return;
     }
     let crew = hub.crew.clone();
     tokio::spawn(async move {
-        let expired = crate::crew::push::notify(&tokens, kind).await;
-        if !expired.is_empty() {
-            crew.drop_tokens(&expired);
+        let pushed = crate::crew::push::notify(&tokens, kind).await;
+        if let Some(p) = pushed.as_ref().filter(|p| !p.expired.is_empty()) {
+            crew.drop_tokens(&p.expired);
         }
+        let Some(hub) = crew.hub_arc() else { return };
+        let mut d = match &pushed {
+            None => Delivery::new(
+                &track.who,
+                "push",
+                DeliveryState::Skipped,
+                Some(reason::OFF),
+            ),
+            Some(p) => match p.failed {
+                Some((why, status)) => {
+                    let mut d = Delivery::new(&track.who, "push", DeliveryState::Failed, Some(why));
+                    d.status = status;
+                    d
+                }
+                None => Delivery::new(&track.who, "push", DeliveryState::Sent, None),
+            },
+        };
+        d.count = (track.count > 1).then_some(track.count);
+        delivery::record(&hub, &track.crewmate_id, &track.tasks, &d);
     });
 }
 

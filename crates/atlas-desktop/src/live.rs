@@ -89,6 +89,12 @@ impl LiveHub {
             let hub = handle.state::<LiveHub>();
             let roots = hub.roots.lock();
             for p in &ev.paths {
+                // git added or dropped a worktree of a watched checkout: let the list catch up.
+                if p.parent()
+                    .is_some_and(|d| d.ends_with(Path::new(".git").join("worktrees")))
+                {
+                    let _ = handle.emit("projects://worktrees", ());
+                }
                 let is_cfg = p
                     .file_name()
                     .is_some_and(|n| n == "atlas.yaml" || n == "atlas.local.yaml");
@@ -114,6 +120,11 @@ impl LiveHub {
         }
         if let Some(w) = self.watcher.lock().as_mut() {
             let _ = w.watch(root, RecursiveMode::NonRecursive);
+            // Only a main checkout has this, and only once it has had a linked worktree.
+            let trees = root.join(".git").join("worktrees");
+            if trees.is_dir() {
+                let _ = w.watch(&trees, RecursiveMode::NonRecursive);
+            }
         }
         self.roots.lock().insert(root.to_path_buf(), id.to_string());
         let task =
@@ -130,6 +141,7 @@ impl LiveHub {
             roots.remove(&root);
             if let Some(w) = self.watcher.lock().as_mut() {
                 let _ = w.unwatch(&root);
+                let _ = w.unwatch(&root.join(".git").join("worktrees"));
             }
         }
     }

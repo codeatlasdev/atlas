@@ -48,6 +48,8 @@
 	"mobile_projects_worktree_has_commits_not_pushed": "Text returned or tabled in worktree",
 	"mobile_projects_worktree_has_uncommitted_changes_commit": "Text returned or tabled in worktree",
 	"mobile_projects_worktree_holds_gitignored_env_files": "Text returned or tabled in worktree",
+	"mobile_projects_worktree_locked": "Phone: removal refused, the worktree is locked",
+	"mobile_projects_worktree_locked_by": "Phone: removal refused, somebody holds the worktree's lock",
 	"mobile_projects_worktrees_hide": "Row under a project on the phone's home that folds its expanded worktrees back",
 	"mobile_projects_worktrees_section_changes": "Text in worktrees_section",
 	"mobile_projects_worktrees_section_create": "Text in worktrees_section",

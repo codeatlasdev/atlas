@@ -70,6 +70,11 @@ pub struct DesktopArgs {
     #[arg(long, requires = "agent")]
     pub stop: bool,
 
+    /// With --agent --name: quit that instance the way a user does and start it again, keeping its HOME, hostd and
+    /// environment
+    #[arg(long, requires_all = ["agent", "name"], conflicts_with_all = ["stop", "scratch", "gc"])]
+    pub restart: bool,
+
     /// With --agent: delete the WebKit stores left by agent instances that no longer exist
     #[arg(long, requires = "agent", conflicts_with_all = ["stop", "name", "scratch"])]
     pub gc: bool,
@@ -103,6 +108,9 @@ impl AtlasCommand for DesktopArgs {
             None => {}
         }
         if self.agent {
+            if let Some(name) = self.name.as_deref().filter(|_| self.restart) {
+                return restart_agent(name);
+            }
             return agent(self.stop, self.gc, self.name, self.scratch);
         }
         if self.dev {
@@ -657,6 +665,16 @@ pub(crate) fn open(app: &Path, args: &[std::ffi::OsString]) -> Result<()> {
 #[cfg(windows)]
 fn agent(_stop: bool, _gc: bool, _name: Option<String>, _scratch: bool) -> Result<()> {
     bail!("{}", t!("cmd_desktop_agent_not_on_windows"))
+}
+
+#[cfg(windows)]
+fn restart_agent(_name: &str) -> Result<()> {
+    bail!("{}", t!("cmd_desktop_agent_not_on_windows"))
+}
+
+#[cfg(unix)]
+fn restart_agent(name: &str) -> Result<()> {
+    super::desktop_agent::restart(name)
 }
 
 /// `atlas desktop --agent [--name N] [--scratch] [--stop]`: see `desktop_agent.rs`.

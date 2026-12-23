@@ -16,7 +16,7 @@
 # daemon with its program; the daemon starts without the caller's display variables.
 headless_session() {
   env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u GDK_BACKEND -u DBUS_SESSION_BUS_ADDRESS \
-    HOME="${ATLAS_HEADLESS_HOME:-$work/home}" XDG_RUNTIME_DIR="$work/run" \
+    HOME="${ATLAS_HEADLESS_HOME:-$work/home}" XDG_RUNTIME_DIR="$work/run" ATLAS_ALLOW_HOME=1 \
     dbus-run-session --config-file="$work/session.conf" -- "$@"
 }
 
@@ -47,6 +47,8 @@ headless_up() {
   # HOME is a fresh throwaway unless the caller brings one (ATLAS_HEADLESS_HOME: scripts/linux-first-run.sh installs into it first).
   export HOME="${ATLAS_HEADLESS_HOME:-$work/home}" XDG_RUNTIME_DIR="$work/run"
   export ATLAS_HOSTD_DIR="$HOME/.atlas"
+  # A build from the checkout refuses a HOME it was not given: this one is the throwaway above.
+  export ATLAS_ALLOW_HOME=1
   # The app reads the desktop it runs on (tiling, title row): ours is sway, not the caller's.
   # NO_AT_BRIDGE/GTK_A11Y: no at-spi launcher, which would bind an accessibility bus (an orphan once rebound the user's).
   export NO_AT_BRIDGE=1 GTK_A11Y=none
@@ -67,6 +69,16 @@ headless_up() {
   swaymsg exec "sh -c 'printf %s \"\$DISPLAY\" > $work/display'" >/dev/null 2>&1 || true
   for _ in $(seq 100); do [ -s "$work/display" ] && break; sleep 0.05; done
   if [ -s "$work/display" ]; then DISPLAY="$(cat "$work/display")"; export DISPLAY; fi
+}
+
+# A bench that exits 4 says its own measurement is not valid (the state it measures did not happen): measure once more.
+# The second exit code is the answer, so two invalid runs stay "invalid" (4) and are never reported as a regression.
+retry_invalid() {
+  "$@"
+  local rc=$?
+  [ "$rc" -eq 4 ] || return "$rc"
+  echo "invalid run: one more try" >&2
+  "$@"
 }
 
 # Before any input is sent to the display (wtype, swaymsg focus): the runtime dir, the Wayland socket and sway's socket are

@@ -44,6 +44,9 @@ pub(super) struct State {
     /// Rows (-1..1) the content is drawn below its row grid: the sub-row offset of a smooth scroll
     /// (`wheel::term_wheel`). The render thread asks the snapshot for overscan rows while it is not 0.
     pub(super) scroll_frac: f32,
+    /// While a wheel gesture runs (until this instant) frames are paced at the display's `refresh`, not at 60 Hz.
+    pub(super) fast_until: Option<Instant>,
+    pub(super) refresh: Duration,
     /// Physical pixels per logical pixel the terminal is drawn at (its font and swapchain are sized by it). Linux: the
     /// compositor's scale for the window, which changes when the window moves to another output.
     pub(super) scale: f64,
@@ -74,6 +77,10 @@ pub(super) struct Shared {
     pub(super) wheel: Mutex<atlas_term::wheel::Wheel>,
     /// When the last wheel event arrived: the settle task acts only if it is still the latest.
     pub(super) last_wheel: Mutex<Option<Instant>>,
+    /// The output stream is over (the program exited, or its host is gone): the wheel is the terminal's.
+    pub(super) ended: std::sync::atomic::AtomicBool,
+    /// The button is down on a selection (`term_select_start` until `term_select_end`): a scroll extends it.
+    pub(super) selecting: std::sync::atomic::AtomicBool,
 }
 
 /// hostd drops a request line over 1 MiB; base64 grows a chunk by 4/3.
@@ -110,6 +117,18 @@ impl Shared {
     pub(super) fn update(&self, f: impl FnOnce(&mut State)) {
         f(&mut self.state.lock());
         self.wake.notify_one();
+    }
+
+    /// The input method's preedit. Composing is typing: the view goes to the cursor it is drawn at.
+    pub(super) fn set_preedit(&self, text: String) {
+        if !text.is_empty() {
+            self.wheel_reset();
+            self.vt.scroll_to_bottom();
+        }
+        self.update(|s| {
+            s.preedit = text;
+            s.dirty = true;
+        });
     }
 
     /// Queue bytes for the pty.
@@ -232,6 +251,8 @@ impl Shared {
                 font_new: None,
                 font_spec: Default::default(),
                 scroll_frac: 0.0,
+                fast_until: None,
+                refresh: super::render_loop::FRAME_INTERVAL,
                 scale: 2.0,
                 rebuild_failures: 0,
                 preedit: String::new(),
@@ -243,6 +264,8 @@ impl Shared {
             writer,
             wheel: Mutex::default(),
             last_wheel: Mutex::new(None),
+            ended: Default::default(),
+            selecting: Default::default(),
         }
     }
 }

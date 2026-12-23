@@ -37,6 +37,8 @@
     "mobile_crew_status_pause": "1550d72740e6",
     "mobile_crew_status_paused": "b0c0000eeb00",
     "mobile_crew_status_restore": "9fb92d5ac48a",
-    "mobile_crew_status_resume": "77f38f38bc77"
+    "mobile_crew_status_resume": "77f38f38bc77",
+    "mobile_crew_status_updating": "9d4ed7c30db1",
+    "mobile_crew_status_waits_update": "0a00ba9bb079"
   }
 }

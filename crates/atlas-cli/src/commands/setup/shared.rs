@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use atlas_i18n::t;
-use atlas_skills::{SkillState, SkillsManifest, embedded};
+use atlas_skills::{SkillState, SkillsManifest, embedded, retired};
 
 use super::Env;
 use super::plan::{Action, Item, MergeOutcome, Op, Plan, RemoveOutcome, SkillsTarget};
@@ -40,6 +40,57 @@ pub fn shared_skills_target(env: &Env) -> SkillsTarget {
         dir: env.home.join(".agents").join("skills"),
         manifest: env.home.join(".atlas").join(".atlas-skills.json"),
     }
+}
+
+/// Claude Code's own skills copy; the manifest lives next to it, per config dir, so two
+/// `CLAUDE_CONFIG_DIR`s never share ownership records.
+pub fn claude_skills_target(env: &Env) -> SkillsTarget {
+    SkillsTarget {
+        dir: env.claude_dir.join("skills"),
+        manifest: env.claude_dir.join(".atlas-skills.json"),
+    }
+}
+
+/// The omp plugin's copy (the one omp prefers).
+pub fn plugin_skills_target(env: &Env) -> SkillsTarget {
+    SkillsTarget {
+        dir: env.home.join(".atlas").join("omp-plugin").join("skills"),
+        manifest: shared_skills_target(env).manifest,
+    }
+}
+
+/// A leftover as a plan item: removed when Atlas's own, else reported.
+pub fn leftover_item(label: String, leftover: retired::Leftover) -> Item {
+    let (action, detail, op, path) = if leftover.removable {
+        (
+            Action::Remove,
+            t!("cmd_setup_leftover_remove"),
+            Op::RemoveLeftover(leftover.clone()),
+            leftover.path,
+        )
+    } else {
+        (
+            Action::Kept,
+            t!("cmd_setup_leftover_kept"),
+            Op::None,
+            leftover.path,
+        )
+    };
+    Item {
+        label,
+        path,
+        action,
+        detail,
+        op,
+    }
+}
+
+/// Items for every skill `target` holds that this binary no longer ships.
+pub fn skills_leftover_items(label: String, target: &SkillsTarget) -> Result<Vec<Item>> {
+    Ok(retired::leftovers(&target.dir, &target.manifest)?
+        .into_iter()
+        .map(|l| leftover_item(label.clone(), l))
+        .collect())
 }
 
 /// MCP-entry plan item. `key` is what the entry is called in the file, for display.

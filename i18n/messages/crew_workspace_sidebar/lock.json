@@ -16,6 +16,7 @@
     "crew_workspace_sidebar_footer_server_connecting": "c461411bac27",
     "crew_workspace_sidebar_footer_server_online": "b11148e2002e",
     "crew_workspace_sidebar_footer_server_unreachable": "c05af577d0fd",
+    "crew_workspace_sidebar_footer_server_updating": "a163d38403fd",
     "crew_workspace_sidebar_footer_servers": "13b88173c91b",
     "crew_workspace_sidebar_footer_servers_count": "b9437c801a7e",
     "crew_workspace_sidebar_footer_whats_new": "d6b26fc152f5",
@@ -29,6 +30,8 @@
     "crew_workspace_sidebar_invite_sub": "9e12cba9987e",
     "crew_workspace_sidebar_new_group": "d39e1153b248",
     "crew_workspace_sidebar_new_group_ellipsis": "16399374b3dc",
-    "crew_workspace_sidebar_retrying_in": "6ebcde363e9a"
+    "crew_workspace_sidebar_retrying_in": "6ebcde363e9a",
+    "crew_workspace_sidebar_updating": "9d4ed7c30db1",
+    "crew_workspace_sidebar_updating_back": "5915838f0d47"
   }
 }

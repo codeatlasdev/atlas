@@ -60,5 +60,5 @@ export function configKey(e: KeyboardEvent): boolean {
 
 function activeKind() {
 	const w = ws.selected;
-	return w ? ws.tab(ws.focusedGroup(w.id).activeTab)?.kind : undefined;
+	return w ? ws.focusedTab(w.id)?.kind : undefined;
 }

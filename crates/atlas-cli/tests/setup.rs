@@ -120,6 +120,7 @@ impl Sandbox {
                 .env("PI_CODING_AGENT_DIR", &self.agent)
                 .env("CLAUDE_CONFIG_DIR", &self.claude)
                 .env("CODEX_HOME", &self.codex)
+                .env_remove("XDG_CONFIG_HOME")
                 .env("OMP_FAKE_LOG", &self.omp_log)
                 .env("OMP_FAKE_STATE", &self.omp_state)
                 .env("PATH", path),
@@ -188,7 +189,6 @@ fn dry_run_writes_nothing_apply_is_idempotent_uninstall_is_clean() {
         "package.json",
         ".mcp.json",
         "hooks/pre/atlas.ts",
-        "rules/atlas-no-dev-tui.md",
         "agents/atlas-ops.md",
         "skills/atlas/SKILL.md",
         "skills/atlas/yaml.md",
@@ -1120,4 +1120,125 @@ fn update_refresh_rewrites_claude_and_codex_only_when_already_set_up() {
             .unwrap()
             .contains("/old/bin")
     );
+}
+
+/// Files as older Atlas versions shipped them (from the git history of `skills/`).
+macro_rules! shipped {
+    ($rel:literal) => {
+        include_str!(concat!("../../atlas-skills/testdata/retired/", $rel))
+    };
+}
+
+fn put(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+/// A machine that was set up by an older Atlas: retired skills in all three places, the retired
+/// rule, an old OpenCode plugin, one retired skill the user edited and one skill of their own.
+fn older_install(sb: &Sandbox) -> [PathBuf; 3] {
+    assert!(
+        sb.run(&sb.proj, &["setup", "omp", "--apply"])
+            .status
+            .success()
+    );
+    let targets = [
+        sb.home.join(".agents/skills"),
+        sb.claude.join("skills"),
+        sb.plugin().join("skills"),
+    ];
+    for dir in &targets {
+        put(
+            &dir.join("atlas-infra/SKILL.md"),
+            shipped!("atlas-infra/SKILL.md"),
+        );
+        put(&dir.join("warp/SKILL.md"), shipped!("warp/SKILL.md"));
+        put(&dir.join("mine/SKILL.md"), "my own skill\n");
+    }
+    put(
+        &targets[0].join("warp-access.md"),
+        shipped!("warp-access.md"),
+    );
+    put(
+        &targets[1].join("warp/SKILL.md"),
+        &format!("{}\nmy note\n", shipped!("warp/SKILL.md")),
+    );
+    put(
+        &sb.plugin().join("rules/atlas-no-dev-tui.md"),
+        shipped!("atlas-no-dev-tui.md"),
+    );
+    put(
+        &sb.home.join(".config/opencode/plugins/atlas-status.ts"),
+        "// managed by atlas setup — atlas 0.1.0\nexport const old = 1;\n",
+    );
+    targets
+}
+
+#[test]
+fn an_update_removes_what_atlas_shipped_earlier_and_keeps_what_the_user_touched() {
+    let sb = Sandbox::new();
+    let targets = older_install(&sb);
+    let [shared, claude, plugin] = &targets;
+    let edited = claude.join("warp/SKILL.md");
+
+    // Seen before anything is written: status, dry run and the bare report all name them.
+    let status = sb.run(&sb.proj, &["skills", "status", "--json"]);
+    let status: Value = serde_json::from_slice(&status.stdout).expect("skills status --json");
+    let leftovers: Vec<(String, bool)> = status["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|t| t["leftovers"].as_array().unwrap())
+        .map(|l| {
+            (
+                l["path"].as_str().unwrap().to_string(),
+                l["removable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(leftovers.len(), 7, "{leftovers:?}");
+    assert!(leftovers.contains(&(edited.display().to_string().replace("/SKILL.md", ""), false)));
+    let dry = sb.run(&sb.proj, &["setup", "omp", "--dry-run", "--json"]);
+    let dry: Value = serde_json::from_slice(&dry.stdout).expect("setup --json");
+    assert_eq!(dry["changes"], true);
+    assert!(
+        dry["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["op"] == "remove_leftover" && i["action"] == "remove"),
+        "{dry}"
+    );
+    assert!(
+        shared.join("atlas-infra/SKILL.md").exists(),
+        "dry run wrote"
+    );
+    let report = out(&sb.run(&sb.proj, &["setup"]));
+    assert!(report.contains("atlas-infra"), "{report}");
+
+    // The two steps of the update's refresh.
+    for args in [
+        &["skills", "install"][..],
+        &["setup", "omp", "--refresh"],
+        &["setup", "opencode", "--refresh"],
+    ] {
+        let o = sb.run(&sb.proj, args);
+        assert!(o.status.success(), "{args:?}: {}", out(&o));
+    }
+
+    for dir in &targets {
+        assert!(!dir.join("atlas-infra").exists(), "{}", dir.display());
+        assert!(dir.join("mine/SKILL.md").exists(), "{}", dir.display());
+    }
+    assert!(!shared.join("warp").exists() && !plugin.join("warp").exists());
+    assert!(!shared.join("warp-access.md").exists());
+    assert!(edited.exists(), "an edited skill is never deleted");
+    assert!(!sb.plugin().join("rules/atlas-no-dev-tui.md").exists());
+    let opencode =
+        std::fs::read_to_string(sb.home.join(".config/opencode/plugins/atlas-status.ts")).unwrap();
+    assert!(!opencode.contains("export const old"), "{opencode}");
+
+    // The edited one stays reported, and nothing calls that "up to date".
+    let again = out(&sb.run(&sb.proj, &["setup", "claude-code"]));
+    assert!(again.contains("warp"), "{again}");
 }

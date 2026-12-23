@@ -173,7 +173,10 @@ class Workspace {
 		this.doc.selected = id;
 		this.doc.recentWorktrees = [id, ...this.doc.recentWorktrees.filter((x) => x !== id)].slice(0, 20);
 		const w = this.worktree(id);
-		if (w && document.hasFocus()) w.unread = false;
+		if (w) {
+			w.lastActivityAt = Date.now();
+			if (document.hasFocus()) w.unread = false;
+		}
 		this.ensureLayout(id);
 		this.ensurePanel(id);
 	}
@@ -197,23 +200,27 @@ class Workspace {
 		return this.doc.groups[this.doc.groups.length - 1];
 	}
 
-	/** Active tab of the focused group, without creating anything: safe inside `$derived`. */
-	focusedTab(worktreeId: string): Tab | undefined {
+	/**
+	 * The group with focus, `undefined` for a worktree with no layout yet. A read: it creates nothing, so it is safe
+	 * inside `$derived` and templates. To put something in it, use `openGroup`.
+	 */
+	focusedGroup(worktreeId: string): TabGroup | undefined {
 		const l = this.doc.layouts[worktreeId];
 		if (!l) return undefined;
 		const id = this.doc.focusedGroup[worktreeId];
-		const g = this.group(
-			id && (leaves(l).includes(id) || id === this.doc.bottomGroup[worktreeId]) ? id : leaves(l)[0],
-		);
-		return g ? this.tab(g.activeTab) : undefined;
+		if (id && id === this.doc.bottomGroup[worktreeId] && this.group(id)) return this.group(id);
+		return this.group(leaves(l).includes(id) ? id : leaves(l)[0]);
 	}
 
-	focusedGroup(worktreeId: string): TabGroup {
+	/** The focused group, creating the worktree's layout when it has none: the target of a new tab or split. */
+	openGroup(worktreeId: string): TabGroup {
 		this.ensureLayout(worktreeId);
-		const id = this.doc.focusedGroup[worktreeId];
-		const l = this.doc.layouts[worktreeId];
-		if (id && id === this.doc.bottomGroup[worktreeId] && this.group(id)) return this.group(id)!;
-		return this.group(leaves(l).includes(id) ? id : leaves(l)[0])!;
+		return this.focusedGroup(worktreeId)!;
+	}
+
+	/** Active tab of the focused group. */
+	focusedTab(worktreeId: string): Tab | undefined {
+		return this.tab(this.focusedGroup(worktreeId)?.activeTab);
 	}
 
 	focusGroup(groupId: string) {
@@ -254,7 +261,7 @@ class Workspace {
 	 * so repeated opens do not keep splitting; else a new group split to its right.
 	 */
 	sideGroup(worktreeId: string): string | undefined {
-		const from = this.focusedGroup(worktreeId);
+		const from = this.openGroup(worktreeId);
 		const bottom = this.doc.bottomGroup[worktreeId];
 		return (
 			rightNeighbor(this.doc.layouts[worktreeId], from.id, (g) => g === bottom) ??
@@ -326,7 +333,7 @@ class Workspace {
 		partial: Omit<Tab, "id" | "worktreeId" | "groupId" | "createdAt"> & { id?: string },
 		groupId?: string,
 	): Tab {
-		const g = this.group(groupId) ?? this.focusedGroup(worktreeId);
+		const g = this.group(groupId) ?? this.openGroup(worktreeId);
 		const t: Tab = { ...partial, id: partial.id ?? uid(), worktreeId, groupId: g.id, createdAt: Date.now() };
 		this.doc.tabs.push(t);
 		const floor = firstMovable(g.order, (id) => this.tab(id));
@@ -363,6 +370,25 @@ class Workspace {
 		t.groupId = to.id;
 		this.activate(tabId);
 		if (from.id !== to.id) this.dropGroupIfEmpty(from.id);
+	}
+
+	/** Take a tab (its terminal keeps running) to another worktree and show it there (#1439). */
+	moveTabToWorktree(tabId: string, worktreeId: string) {
+		const t = this.tab(tabId);
+		const to = this.worktree(worktreeId);
+		if (!t || !to || t.worktreeId === worktreeId || pinned(t)) return;
+		const from = t.worktreeId;
+		this.ensureLayout(worktreeId);
+		this.ensurePanel(worktreeId);
+		const group = this.openGroup(worktreeId);
+		this.doc.recentTabs[from] = (this.doc.recentTabs[from] ?? []).filter((id) => id !== tabId);
+		t.worktreeId = worktreeId;
+		// A restart starts it where it is now.
+		t.cwd = to.path;
+		t.moveSession = true;
+		this.moveTab(tabId, group.id);
+		this.select(worktreeId);
+		this.activate(tabId);
 	}
 
 	/**
@@ -407,7 +433,7 @@ class Workspace {
 		const c = stack[stack.length - 1];
 		if (!c) return;
 		this.doc.closed[worktreeId] = stack.slice(0, -1);
-		const groupId = this.focusedGroup(worktreeId).id;
+		const groupId = this.openGroup(worktreeId).id;
 		let t: Tab | undefined;
 		if (c.kind === "terminal") {
 			const { argv, env, label, agent, chat, cwd } = c;
@@ -430,7 +456,7 @@ class Workspace {
 
 	/** ⌘N in the focused group: 1…8 by position, 9 = last. */
 	activateNth(worktreeId: string, n: number) {
-		const id = tabAt(this.focusedGroup(worktreeId).order, n);
+		const id = tabAt(this.focusedGroup(worktreeId)?.order ?? [], n);
 		if (id) this.activate(id);
 	}
 
@@ -448,7 +474,7 @@ class Workspace {
 
 	cycle(worktreeId: string, delta: 1 | -1) {
 		const g = this.focusedGroup(worktreeId);
-		if (!g.order.length) return;
+		if (!g?.order.length) return;
 		const i = g.activeTab ? g.order.indexOf(g.activeTab) : 0;
 		this.activate(g.order[(i + delta + g.order.length) % g.order.length]);
 	}

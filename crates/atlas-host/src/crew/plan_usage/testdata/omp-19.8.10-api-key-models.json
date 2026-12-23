@@ -1,0 +1,89 @@
+{
+ "models": [
+  {
+   "provider": "apple",
+   "kind": "chat",
+   "id": "on-device",
+   "selector": "apple/on-device",
+   "name": "Apple AFM 3 Core Advanced",
+   "contextWindow": 8192,
+   "maxTokens": 8192,
+   "reasoning": false,
+   "thinking": null,
+   "input": [
+    "text",
+    "image"
+   ],
+   "cost": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "pricingStatus": "unknown",
+   "compat": null
+  },
+  {
+   "provider": "codeatlas",
+   "kind": "chat",
+   "id": "auto/best-coding",
+   "selector": "codeatlas/auto/best-coding",
+   "name": "Best Coding",
+   "contextWindow": 1048576,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "thinking": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "input": [
+    "text",
+    "image"
+   ],
+   "cost": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "pricingStatus": "unknown",
+   "compat": {
+    "clampOutputToModelMax": true
+   }
+  },
+  {
+   "provider": "codeatlas",
+   "kind": "chat",
+   "id": "auto/best-coding-fast",
+   "selector": "codeatlas/auto/best-coding-fast",
+   "name": "Best Coding Fast",
+   "contextWindow": 1048576,
+   "maxTokens": 65536,
+   "reasoning": true,
+   "thinking": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "input": [
+    "text",
+    "image"
+   ],
+   "cost": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "pricingStatus": "unknown",
+   "compat": {
+    "clampOutputToModelMax": true
+   }
+  }
+ ]
+}

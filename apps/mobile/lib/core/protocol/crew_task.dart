@@ -409,7 +409,15 @@ class CrewmateTask {
     this.author,
     this.answerBy,
     this.forEndUser,
+    this.deliveries = const [],
+    this.endedBecause,
+    this.needs = const [],
   });
+
+  /// Whether the message about it reached each person, why it did not finish, and what a refused tool needs.
+  final List<TaskDelivery> deliveries;
+  final TaskEnded? endedBecause;
+  final List<TaskNeed> needs;
 
   /// The states this build knows; any other is one a newer crew server added ("Update Atlas to see this").
   static const knownStates = {
@@ -498,6 +506,95 @@ class CrewmateTask {
     author: CrewAuthor.tryParse(j['author']),
     answerBy: CrewAnswerer.tryParse(j['answer_by']),
     forEndUser: CrewAuthor.tryParse(j['for_end_user']),
+    deliveries: [
+      for (final d in (j['deliveries'] as List<dynamic>?) ?? const [])
+        TaskDelivery.fromJson((d as Map).cast<String, dynamic>()),
+    ],
+    endedBecause: j['ended_because'] == null
+        ? null
+        : TaskEnded.fromJson(
+            (j['ended_because'] as Map).cast<String, dynamic>(),
+          ),
+    needs: [
+      for (final n in (j['needs'] as List<dynamic>?) ?? const [])
+        TaskNeed.fromJson((n as Map).cast<String, dynamic>()),
+    ],
+  );
+}
+
+/// What happened to the message about a task, for one person on one channel (hostd `crew::delivery`). Unix seconds.
+class TaskDelivery {
+  const TaskDelivery({
+    required this.who,
+    required this.channel,
+    required this.state,
+    required this.at,
+    this.reason,
+    this.until,
+  });
+
+  final String who;
+  final String channel;
+  final String state; // sent|failed|held|skipped, or one a newer hostd added
+  final int at;
+  final String? reason;
+  final int? until;
+
+  factory TaskDelivery.fromJson(Map<String, dynamic> j) => TaskDelivery(
+    who: j['who'] as String? ?? '',
+    channel: j['channel'] as String? ?? '',
+    state: j['state'] as String? ?? '',
+    at: (j['at'] as num?)?.toInt() ?? 0,
+    reason: j['reason'] as String?,
+    until: (j['until'] as num?)?.toInt(),
+  );
+}
+
+/// Why a task did not finish and where it stopped (hostd `crew::ended`).
+class TaskEnded {
+  const TaskEnded({
+    required this.cause,
+    this.detail,
+    this.stoppedAt,
+    this.item,
+    this.of,
+  });
+
+  /// The `class` code.
+  final String cause;
+  final String? detail;
+  final String? stoppedAt;
+  final int? item;
+  final int? of;
+
+  factory TaskEnded.fromJson(Map<String, dynamic> j) => TaskEnded(
+    cause: j['class'] as String? ?? 'unknown',
+    detail: j['detail'] as String?,
+    stoppedAt: j['stopped_at'] as String?,
+    item: (j['item'] as num?)?.toInt(),
+    of: (j['of'] as num?)?.toInt(),
+  );
+}
+
+/// What a tool that keeps being refused needs from the owner (hostd `crew::refusals`).
+class TaskNeed {
+  const TaskNeed({
+    required this.kind,
+    required this.what,
+    required this.tool,
+    this.label,
+  });
+
+  final String kind;
+  final String what;
+  final String tool;
+  final String? label;
+
+  factory TaskNeed.fromJson(Map<String, dynamic> j) => TaskNeed(
+    kind: j['kind'] as String? ?? '',
+    what: j['what'] as String? ?? '',
+    tool: j['tool'] as String? ?? '',
+    label: j['label'] as String?,
   );
 }
 

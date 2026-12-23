@@ -26,6 +26,21 @@ pub struct Delta {
     pub precise: bool,
 }
 
+/// The delta of a macOS scroll event, as Ghostty reads it: `dy` is `scrollingDeltaY` (positive = up), in points for a
+/// trackpad (times `scale`, the display's backing scale, so the text follows the fingers on 1x and 2x alike) and in
+/// lines for a wheel, where a slow notch reports ±0.1 and
+/// counts as a whole one.
+pub fn mac_delta(dy: f64, precise: bool, scale: f64) -> Delta {
+    let px = if precise {
+        dy * scale
+    } else if dy == 0.0 {
+        0.0
+    } else {
+        dy.signum() * dy.abs().max(1.0)
+    };
+    Delta { px, precise }
+}
+
 /// The sub-row remainder between events.
 #[derive(Default, Debug)]
 pub struct Accum {
@@ -210,6 +225,33 @@ mod tests {
         Delta {
             px: n,
             precise: false,
+        }
+    }
+
+    // Incident (1.5.0-alpha.31): one notch of a slow wheel moved a fraction of a row, so it took dozens to scroll.
+    #[test]
+    fn a_slow_wheel_notch_is_three_rows_at_any_scale() {
+        let mut a = Accum::default();
+        assert_eq!(a.take(mac_delta(0.1, false, 2.0), H), 3);
+        assert_eq!(a.take(mac_delta(-0.1, false, 2.0), H), -3);
+        assert_eq!(
+            a.take(mac_delta(4.0, false, 2.0), H),
+            12,
+            "a fast spin keeps its ramp"
+        );
+        assert_eq!(a.take(mac_delta(0.0, false, 2.0), H), 0);
+        assert_eq!(a.take(mac_delta(0.1, false, 1.0), H), 3);
+    }
+
+    // The cell is `scale` times as many pixels as points, so the same finger travel is the same rows on any display.
+    #[test]
+    fn a_trackpad_moves_the_same_rows_on_a_1x_and_a_2x_display() {
+        for scale in [1.0, 2.0] {
+            let cell_h = 16.0 * scale;
+            assert_eq!(
+                Accum::default().take(mac_delta(48.0, true, scale), cell_h),
+                3
+            );
         }
     }
 

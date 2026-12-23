@@ -325,13 +325,15 @@ fn the_lock_matches_the_package_and_hashes_every_tarball() {
 
 // ── The real thing: node + Playwright + browsers ────────────────────────────────────────────────
 
-/// Where Playwright's browsers are, if any: `PLAYWRIGHT_BROWSERS_PATH`, else the per-user cache.
+/// Where Playwright's browsers are, if any: `PLAYWRIGHT_BROWSERS_PATH`, else a cache of the pinned version alone
+/// ([`install_hint`]), else the per-user cache, where another project's Playwright deletes the builds it does not use.
 fn browsers_cache() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
         return Some(PathBuf::from(p));
     }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     [
+        home.join(format!(".cache/atlas-playwright-{PLAYWRIGHT_VERSION}")),
         home.join("Library/Caches/ms-playwright"),
         home.join(".cache/ms-playwright"),
     ]
@@ -339,13 +341,36 @@ fn browsers_cache() -> Option<PathBuf> {
     .find(|p| p.is_dir())
 }
 
-fn has_browser(cache: &Path, prefix: &str) -> bool {
-    std::fs::read_dir(cache)
-        .map(|d| {
-            d.flatten()
-                .any(|e| e.file_name().to_string_lossy().starts_with(prefix))
-        })
-        .unwrap_or(false)
+/// Whether the cache holds the build of `browser` that the package installed in `dir` launches: any other build of it
+/// is not found by Playwright.
+fn has_pinned(dir: &Path, browser: &str) -> bool {
+    let list = std::fs::read(dir.join("node_modules/playwright-core/browsers.json")).unwrap();
+    let list: Value = serde_json::from_slice(&list).unwrap();
+    let revision = list["browsers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == browser)
+        .and_then(|b| b["revision"].as_str())
+        .unwrap_or_else(|| panic!("no {browser} in browsers.json"));
+    let folder = format!("{}-{revision}", browser.replace('-', "_"));
+    browsers_cache().is_some_and(|c| c.join(folder).is_dir())
+}
+
+fn install_hint() -> String {
+    format!(
+        "PLAYWRIGHT_BROWSERS_PATH=~/.cache/atlas-playwright-{PLAYWRIGHT_VERSION} npx playwright@{PLAYWRIGHT_VERSION} install chromium-headless-shell webkit"
+    )
+}
+
+/// A real-browser test that cannot run here says so and passes, except where the browsers are a promise: CI's macOS job
+/// installs them and sets `ATLAS_REQUIRE_BROWSERS`, so a missing one is a broken runner and not a silent pass.
+fn skip(who: &str, why: impl std::fmt::Display) {
+    assert!(
+        std::env::var_os("ATLAS_REQUIRE_BROWSERS").is_none(),
+        "{who} did not run and ATLAS_REQUIRE_BROWSERS is set: {why}"
+    );
+    eprintln!("SKIP {who}: {why}");
 }
 
 /// Why the real run cannot happen here, or `None` when it can.
@@ -357,18 +382,14 @@ fn real_run_blocker() -> Option<String> {
     {
         return Some("node is not installed".into());
     }
-    let Some(cache) = browsers_cache() else {
-        return Some("no Playwright browsers cache (PLAYWRIGHT_BROWSERS_PATH, ~/Library/Caches/ms-playwright, ~/.cache/ms-playwright)".into());
-    };
-    if !has_browser(&cache, "chromium") {
-        return Some(format!("no chromium in {}", cache.display()));
-    }
-    None
+    browsers_cache()
+        .is_none()
+        .then(|| format!("no Playwright browsers: {}", install_hint()))
 }
 
 /// Install the pinned package where `runner.mjs` can `require("playwright")`, from the lock like the
 /// real install (`npm ci`), without downloading browsers (they come from the cache found above).
-/// `Err` with the reason when that cannot be done.
+/// `Err` with the reason when that cannot be done, or when the cache lacks the Chromium this version launches.
 fn install_runner_package(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("package.json"), package_json()).map_err(|e| e.to_string())?;
@@ -381,14 +402,19 @@ fn install_runner_package(dir: &Path) -> Result<(), String> {
         .current_dir(dir)
         .output()
         .map_err(|e| format!("npm: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !out.status.success() {
+        return Err(format!(
             "npm ci failed: {}",
             String::from_utf8_lossy(&out.stderr)
-        ))
+        ));
     }
+    if !has_pinned(dir, "chromium-headless-shell") {
+        return Err(format!(
+            "the Chromium of Playwright {PLAYWRIGHT_VERSION} is not installed: {}",
+            install_hint()
+        ));
+    }
+    Ok(())
 }
 
 /// A page that is different at 390 and 1440 px and in the dark theme, so a screenshot that ignored
@@ -403,7 +429,7 @@ const PAGE: &str = "<!doctype html><meta name=viewport content='width=device-wid
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_playwright_run_captures_the_matrix() {
     if let Some(why) = real_run_blocker() {
-        eprintln!("SKIP a_real_playwright_run_captures_the_matrix: {why}");
+        skip("a_real_playwright_run_captures_the_matrix", why);
         return;
     }
     let _g = TEST_LOCK.lock().await;
@@ -412,11 +438,9 @@ async fn a_real_playwright_run_captures_the_matrix() {
     let dir = tmp.path().join("hostd");
     let cap = capture_dir(&dir);
     if let Err(why) = install_runner_package(&cap) {
-        eprintln!("SKIP a_real_playwright_run_captures_the_matrix: {why}");
+        skip("a_real_playwright_run_captures_the_matrix", why);
         return;
     }
-    // The cache holds whatever version the machine has; the pinned one may want a different build.
-    // Point the runner at the cache and skip when the pinned version cannot launch.
     std::os::unix::fs::symlink(browsers_cache().unwrap(), cap.join("browsers")).unwrap();
 
     let page = tmp.path().join("page.html");
@@ -437,7 +461,7 @@ async fn a_real_playwright_run_captures_the_matrix() {
         }
     });
 
-    let engines = if has_browser(&browsers_cache().unwrap(), "webkit") {
+    let engines = if has_pinned(&cap, "webkit") {
         json!(["chromium", "webkit"])
     } else {
         json!(["chromium"])
@@ -512,13 +536,6 @@ async fn a_real_playwright_run_captures_the_matrix() {
                 "every cell produced the same image: the matrix was ignored"
             );
         }
-        // The pinned Playwright wants its own browser build; a cache from another version cannot
-        // launch it. That is a machine without the pinned browsers: skip, saying so.
-        Err(e) if e.contains("Executable doesn't exist") => {
-            eprintln!(
-                "SKIP a_real_playwright_run_captures_the_matrix: pinned {PLAYWRIGHT_VERSION} browsers not installed: {e}"
-            );
-        }
         Err(e) => panic!("real capture failed: {e}"),
     }
 }
@@ -538,9 +555,33 @@ const DETECTOR_FIXTURES: [(&str, &str); 7] = [
     ("focus-after-tap", "focus-after-tap"),
 ];
 
-/// How long the server holds a `.svg` back: the image that arrives after the page laid out (the
-/// classic layout-shift cause) in `cls.*.html`.
-const SLOW_IMAGE: Duration = Duration::from_millis(300);
+/// The page loads that have shown a frame. The server holds a `.svg` back until its own load is in here: the image that
+/// arrives after the page was painted is the classic layout-shift cause (`cls.*.html`), and a fixed delay lost to a
+/// browser that needed longer than that for its first frame.
+#[derive(Default)]
+struct Painted {
+    loads: std::sync::Mutex<std::collections::HashSet<String>>,
+    changed: std::sync::Condvar,
+}
+
+impl Painted {
+    fn mark(&self, load: &str) {
+        self.loads.lock().unwrap().insert(load.to_string());
+        self.changed.notify_all();
+    }
+
+    fn wait(&self, load: &str) {
+        let loads = self.loads.lock().unwrap();
+        drop(
+            self.changed
+                .wait_timeout_while(loads, atlas_core::scaling::HANG, |l| !l.contains(load))
+                .unwrap(),
+        );
+    }
+}
+
+/// Added to every page served: two frames in, the first one is on screen.
+const TELL_PAINTED: &str = "<script>requestAnimationFrame(()=>requestAnimationFrame(()=>fetch(\"/painted?LOAD\")))</script>";
 
 /// Serve `FIXTURES` on a free port: `GET /<file>` is `<FIXTURES>/<file>` (a real navigation, so
 /// the layout-shift observer registered before it sees the load). `.svg` files are slow.
@@ -548,37 +589,47 @@ fn serve_fixtures() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        for s in listener.incoming().flatten() {
+        let painted = std::sync::Arc::new(Painted::default());
+        for (n, s) in listener.incoming().flatten().enumerate() {
+            let painted = painted.clone();
             // One thread per connection: a held-back image must not hold the page back too.
-            std::thread::spawn(move || serve_one(s));
+            std::thread::spawn(move || serve_one(s, &n.to_string(), &painted));
         }
     });
     port
 }
 
-fn serve_one(mut s: std::net::TcpStream) {
+/// Answer one request. `load` names the page load a page served here starts; its image and its "painted" carry it back.
+fn serve_one(mut s: std::net::TcpStream, load: &str, painted: &Painted) {
     use std::io::{Read, Write};
     let mut buf = [0u8; 2048];
     let n = s.read(&mut buf).unwrap_or(0);
     let req = String::from_utf8_lossy(&buf[..n]);
-    let name = req
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
+    let target = req.split_whitespace().nth(1).unwrap_or("/");
+    let (name, of_load) = target
         .trim_start_matches('/')
-        .to_string();
+        .split_once('?')
+        .unwrap_or((target.trim_start_matches('/'), ""));
+    if name == "painted" {
+        painted.mark(of_load);
+        let _ = write!(s, "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        return;
+    }
     // Fixtures are flat files: nothing with a path in it is served.
     let body = if name.contains('/') || name.contains("..") {
         None
     } else {
-        std::fs::read_to_string(Path::new(FIXTURES).join(&name)).ok()
+        std::fs::read_to_string(Path::new(FIXTURES).join(name)).ok()
     };
     let _ = match body {
         Some(b) => {
             let svg = name.ends_with(".svg");
-            if svg {
-                std::thread::sleep(SLOW_IMAGE);
-            }
+            let b = if svg {
+                painted.wait(of_load);
+                b
+            } else {
+                b.replace(".svg\"", &format!(".svg?{load}\"")) + &TELL_PAINTED.replace("LOAD", load)
+            };
             write!(
                 s,
                 "HTTP/1.1 200 OK\r\nContent-Type: {}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
@@ -606,6 +657,61 @@ pub(crate) fn real_runner(tmp: &Path, who: &str) -> Result<PathBuf, String> {
     )
     .map_err(|e| format!("{who}: {e}"))?;
     Ok(dir)
+}
+
+/// WebKit has no `layout-shift` entries: the observer notes a shift in the frame after it. Read right after `load`, the
+/// shift that the last image caused was missing in about one load in four, and a page that jumps passed: hence twenty.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shift_that_ends_the_load_is_read_in_webkit() {
+    const T: &str = "a_shift_that_ends_the_load_is_read_in_webkit";
+    const READ: &str = r#"
+        import { webkit } from "playwright";
+        import { detect, observeShifts } from "./detectors.mjs";
+        const browser = await webkit.launch();
+        let jumped = 0;
+        for (let i = 0; i < 20; i++) {
+            const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+            await page.addInitScript(observeShifts);
+            await page.goto(process.env.PAGE, { waitUntil: "load" });
+            if ((await detect(page, { only: ["cls"] })).length) jumped++;
+            await page.close();
+        }
+        console.log(jumped);
+        await browser.close();
+    "#;
+    let _g = TEST_LOCK.lock().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = match real_runner(tmp.path(), T) {
+        Ok(d) => capture_dir(&d),
+        Err(why) => return skip(T, why),
+    };
+    if !has_pinned(&dir, "webkit") {
+        return skip(T, format!("no webkit: {}", install_hint()));
+    }
+    std::fs::write(dir.join("read.mjs"), READ).unwrap();
+    let port = serve_fixtures();
+    for (file, jumps) in [("cls.fail.html", "20"), ("cls.fixed.html", "0")] {
+        let out = tokio::process::Command::new("node")
+            .arg("read.mjs")
+            .current_dir(&dir)
+            .env("PLAYWRIGHT_BROWSERS_PATH", dir.join("browsers"))
+            .env("PAGE", format!("http://127.0.0.1:{port}/{file}"))
+            .kill_on_drop(true)
+            .output()
+            .await
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{file}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            said.trim(),
+            jumps,
+            "{file}: loads out of 20 with a shift found"
+        );
+    }
 }
 
 /// Capture `file` with the detectors in `engines` at `width` and return each engine's findings.
@@ -641,12 +747,11 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_
     let tmp = tempfile::tempdir().unwrap();
     let dir = match real_runner(tmp.path(), T) {
         Ok(d) => d,
-        Err(why) => return eprintln!("SKIP {T}: {why}"),
+        Err(why) => return skip(T, why),
     };
-    let cache = browsers_cache().unwrap();
-    if !has_browser(&cache, "webkit") {
+    if !has_pinned(&capture_dir(&dir), "webkit") {
         // The acceptance is both engines: half of it is not a pass.
-        return eprintln!("SKIP {T}: no webkit in {}", cache.display());
+        return skip(T, format!("no webkit: {}", install_hint()));
     }
     let engines = json!(["chromium", "webkit"]);
     let port = serve_fixtures();
@@ -659,11 +764,6 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_
         ] {
             let per_engine = match findings_of(&dir, &out, port, &file, 390, &engines).await {
                 Ok(f) => f,
-                Err(e) if e.contains("Executable doesn't exist") => {
-                    return eprintln!(
-                        "SKIP {T}: pinned {PLAYWRIGHT_VERSION} browsers not installed: {e}"
-                    );
-                }
                 Err(e) => panic!("{file}: {e}"),
             };
             assert_eq!(per_engine.len(), 2, "{file}: both engines ran");
@@ -721,10 +821,10 @@ async fn a_clean_page_has_no_finding_at_phone_and_desktop_widths_in_both_engines
     let tmp = tempfile::tempdir().unwrap();
     let dir = match real_runner(tmp.path(), T) {
         Ok(d) => d,
-        Err(why) => return eprintln!("SKIP {T}: {why}"),
+        Err(why) => return skip(T, why),
     };
-    if !has_browser(&browsers_cache().unwrap(), "webkit") {
-        return eprintln!("SKIP {T}: no webkit");
+    if !has_pinned(&capture_dir(&dir), "webkit") {
+        return skip(T, format!("no webkit: {}", install_hint()));
     }
     let engines = json!(["chromium", "webkit"]);
     let port = serve_fixtures();
@@ -740,11 +840,6 @@ async fn a_clean_page_has_no_finding_at_phone_and_desktop_widths_in_both_engines
                         "clean page at {width} on {cell}: {found:?}"
                     );
                 }
-            }
-            Err(e) if e.contains("Executable doesn't exist") => {
-                return eprintln!(
-                    "SKIP {T}: pinned {PLAYWRIGHT_VERSION} browsers not installed: {e}"
-                );
             }
             Err(e) => panic!("clean page: {e}"),
         }
@@ -835,7 +930,7 @@ async fn a_real_browser_behind_the_guard_loads_the_askers_page_and_never_reaches
     let tmp = tempfile::tempdir().unwrap();
     let dir = match real_runner(tmp.path(), T) {
         Ok(d) => d,
-        Err(why) => return eprintln!("SKIP {T}: {why}"),
+        Err(why) => return skip(T, why),
     };
     let (b_port, b_hits) = route_server(vec![(
         "/secret",

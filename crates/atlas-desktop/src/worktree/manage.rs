@@ -1,6 +1,7 @@
 //! Managing existing worktrees: remove (with the archive hook), the base-ref list,
 //! importing worktrees made outside Atlas, and the cleanup-list stats.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,9 +10,12 @@ use tauri::{AppHandle, Emitter, State};
 
 use super::create::hook_env;
 use super::exec::{exec, exec_on, git};
-use crate::host::HostHub;
+use crate::git_branch::hostd_runner;
+use crate::host::{HostFail, HostHub};
 use crate::live::LiveHub;
 use crate::registry::{self, Entry};
+use atlas_core::worktree_lock::Lock;
+use atlas_host::worktrees::clean;
 use atlas_host::worktrees::naming::free_offset;
 
 #[tauri::command]
@@ -21,8 +25,8 @@ pub async fn worktree_remove(
     live: State<'_, LiveHub>,
     id: String,
     force: bool,
-) -> Result<Value, String> {
-    let res = remove(&hub, &id, force, false).await?;
+) -> Result<Value, HostFail> {
+    let res = remove(hub.inner(), &id, force, false).await?;
     live.remove(&id);
     let _ = app.emit("projects://changed", ());
     Ok(res)
@@ -55,17 +59,33 @@ pub async fn worktree_auto_remove(
         },
         (true, None) => return Ok(json!({"kept": "not_merged"})),
     };
-    if let Some(why) = keep_reason(&hostd_runner(hub.inner().clone(), dir), head.as_deref()).await?
-    {
+    let run = hostd_runner(hub.inner().clone(), dir);
+    // A cleaner skips what somebody else holds and says who: `{kept: "locked", reason, owner?}`.
+    if let Lock::Other(reason) = clean::lock_of(&run).await? {
+        let mut kept = json!({"kept": "locked", "reason": reason});
+        if let Some(owner) = atlas_core::worktree_lock::owner_of(&reason) {
+            kept["owner"] = json!(owner);
+        }
+        return Ok(kept);
+    }
+    if let Some(why) = keep_reason(&run, head.as_deref()).await? {
         return Ok(json!({"kept": why}));
     }
-    remove(&hub, &id, false, true).await?;
+    remove(hub.inner(), &id, false, true).await?;
     live.remove(&id);
     let _ = app.emit("projects://changed", ());
     Ok(json!({"removed": true, "branch": e.branch}))
 }
 
-async fn remove(hub: &HostHub, id: &str, force: bool, keep_branch: bool) -> Result<Value, String> {
+/// Remove worktree `id`. Atlas's own lock (`owner=app:atlas`) is released for the removal; a worktree locked by anybody
+/// else is refused with the coded failure `worktree.locked` (naming the holder and the reason) before its stack stops or
+/// its archive hook runs, `force` or not. A worktree made before Atlas locked its trees has no lock: removed as always.
+pub(super) async fn remove(
+    hub: &Arc<HostHub>,
+    id: &str,
+    force: bool,
+    keep_branch: bool,
+) -> Result<Value, HostFail> {
     let entries = registry::load()?;
     let e = entries
         .iter()
@@ -87,6 +107,13 @@ async fn remove(hub: &HostHub, id: &str, force: bool, keep_branch: bool) -> Resu
     let host = e.host().to_string();
     let wt_s = wt.to_string_lossy().into_owned();
     let exists = hub.exists(&host, &wt_s).await;
+    let in_wt = hostd_runner(hub.clone(), wt.clone());
+    let in_root = hostd_runner(hub.clone(), root.clone());
+    if exists && let Lock::Other(reason) = clean::lock_of(&in_wt).await? {
+        return Err(HostFail::Coded(atlas_core::worktree_lock::locked(
+            &wt_s, &reason,
+        )));
+    }
     if e.is_remote() {
         let _ = exec_on(hub, &host, &wt, &["atlas", "down", "--dir", &wt_s], 30_000).await;
     } else {
@@ -124,15 +151,15 @@ async fn remove(hub: &HostHub, id: &str, force: bool, keep_branch: bool) -> Resu
         let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
         let _ = exec(hub, &wt, &refs, 120_000).await;
     }
-    let mut args = vec!["worktree", "remove"];
-    if force {
-        args.push("--force");
-    }
-    args.push(&wt_s);
     if exists {
-        git(hub, &root, &args).await?;
+        clean::remove(&in_wt, &in_root, &wt_s, force)
+            .await
+            .map_err(|r| match r {
+                clean::Refused::Locked(c) => HostFail::Coded(c),
+                clean::Refused::Git(e) => HostFail::Text(e),
+            })?;
     } else {
-        let _ = git(hub, &root, &["worktree", "prune"]).await;
+        clean::prune_missing(&in_root, &wt_s).await?;
     }
     let mut preserved = None;
     if let Some(b) = e.branch.as_ref().filter(|_| !keep_branch) {
@@ -177,6 +204,32 @@ pub async fn git_refs(hub: State<'_, Arc<HostHub>>, id: String) -> Result<Vec<St
         .collect())
 }
 
+/// The linked worktrees of a `git worktree list --porcelain` answer that are checkouts, as `(folder, branch)`. A
+/// checkout has `.git` (asked through `exists`); a listed folder that is gone does not. No `atlas.yaml` is asked for.
+async fn checkouts<F: Future<Output = bool>>(
+    porcelain: &str,
+    exists: impl Fn(String) -> F,
+) -> Vec<(String, Option<String>)> {
+    let mut found = Vec::new();
+    // The first block is the main checkout itself.
+    for block in porcelain.split("\n\n").skip(1) {
+        let mut path = None;
+        let mut branch = None;
+        for l in block.lines() {
+            if let Some(p) = l.strip_prefix("worktree ") {
+                path = Some(p.to_string());
+            } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
+                branch = Some(b.to_string());
+            }
+        }
+        let Some(path) = path else { continue };
+        if exists(format!("{path}/.git")).await {
+            found.push((path, branch));
+        }
+    }
+    found
+}
+
 /// Register worktrees of `repo_id` created outside Atlas (`git worktree add`).
 #[tauri::command]
 pub async fn worktrees_import(
@@ -194,26 +247,29 @@ pub async fn worktrees_import(
         &["worktree", "list", "--porcelain"],
     )
     .await?;
+    // git lists the whole repository from any folder of it: the worktrees belong to the main checkout's project,
+    // never to a subfolder of it that happens to be a project too (#1437).
+    let main = out.lines().find_map(|l| l.strip_prefix("worktree "));
+    if main.is_some_and(|m| {
+        atlas_core::worktree_lock::norm(m) != atlas_core::worktree_lock::norm(&repo.root)
+    }) && repo.host.is_none()
+    {
+        return Ok(0);
+    }
     // Probe the disk (async) first; the registry is touched once, under its lock, so offsets and dedup see the
     // entries other commands added meanwhile.
-    let mut found: Vec<(String, String, Option<String>)> = Vec::new();
-    for block in out.split("\n\n") {
-        let mut path = None;
-        let mut branch = None;
-        for l in block.lines() {
-            if let Some(p) = l.strip_prefix("worktree ") {
-                path = Some(PathBuf::from(p));
-            } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
-                branch = Some(b.to_string());
-            }
-        }
-        let Some(p) = path else { continue };
-        let p_s = p.to_string_lossy().into_owned();
-        let id = registry::id_for_host(repo.host.as_deref(), &p);
-        if hub.exists(repo.host(), &format!("{p_s}/atlas.yaml")).await {
-            found.push((id, p_s, branch));
-        }
-    }
+    let host = repo.host().to_string();
+    let found: Vec<_> = checkouts(&out, |dot_git| {
+        let (hub, host) = (hub.inner().clone(), host.clone());
+        async move { hub.exists(&host, &dot_git).await }
+    })
+    .await
+    .into_iter()
+    .map(|(root, branch)| {
+        let id = registry::id_for_host(repo.host.as_deref(), Path::new(&root));
+        (id, root, branch)
+    })
+    .collect();
     let added = registry::edit(|entries| {
         let mut added = 0;
         for (id, root, branch) in found {
@@ -258,10 +314,14 @@ pub async fn worktree_stats(hub: State<'_, Arc<HostHub>>, id: String) -> Result<
             .next()
             .and_then(|n| n.parse::<u64>().ok())
     });
-    let dirty = git(&hub, &dir, &["status", "--porcelain"])
-        .await
-        .map(|s| !s.trim().is_empty())
-        .ok();
+    let dirty = git(
+        &hub,
+        &dir,
+        &["--no-optional-locks", "status", "--porcelain"],
+    )
+    .await
+    .map(|s| !s.trim().is_empty())
+    .ok();
     let base = match &e.branch {
         Some(b) => git(&hub, &dir, &["config", &format!("branch.{b}.base")])
             .await
@@ -296,4 +356,56 @@ pub async fn worktree_stats(hub: State<'_, Arc<HostHub>>, id: String) -> Result<
     Ok(
         json!({"kb": kb, "dirty": dirty, "ahead": ahead, "behind": behind, "base": base, "last_commit": last}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checkouts;
+
+    /// An agent's `git worktree add` in a repository with no `atlas.yaml` shows up all the same.
+    #[tokio::test]
+    async fn an_imported_worktree_needs_no_atlas_yaml() {
+        let t = tempfile::tempdir().unwrap();
+        let main = t.path().join("repo");
+        let wt = t.path().join("wt");
+        std::fs::create_dir_all(&main).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&main)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-qm", "one", "--allow-empty"]);
+        git(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "agent",
+            &wt.to_string_lossy(),
+        ]);
+        let found = checkouts(&git(&["worktree", "list", "--porcelain"]), |p| async move {
+            std::path::Path::new(&p).exists()
+        })
+        .await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.as_deref(), Some("agent"));
+    }
 }

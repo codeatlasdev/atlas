@@ -21,7 +21,7 @@ import { startNativeClicks } from "#lib/nativeClicks.ts";
 import { startNativeFocus } from "#lib/native/focus.ts";
 import { allNativeSurfaces } from "#lib/native/surface.ts";
 import { host } from "#lib/host.ts";
-import { errors, startErrorHandler } from "#lib/errors/errors.svelte.ts";
+import { startErrorHandler } from "#lib/errors/errors.svelte.ts";
 import { loadKeymap, register } from "#lib/keymap.svelte.ts";
 import { startCtl } from "#lib/ctl.ts";
 import { startAutoCleanup } from "#lib/stores/autoCleanup.svelte.ts";
@@ -29,17 +29,15 @@ import { startMenu } from "#lib/menu.svelte.ts";
 import { startModalWatch } from "#lib/modalOpen.ts";
 import { metrics } from "#lib/panel/metrics.svelte.ts";
 import { offerGhostty, startThemeCommands } from "#lib/shell/themeCommands.svelte.ts";
+import { followSelection } from "#lib/shell/selection.ts";
 import { shell } from "#lib/shell/shell.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { browserPrefs } from "#lib/stores/browser.svelte.ts";
 import { initHostStatus } from "#lib/stores/hostStatus.svelte.ts";
 import { onboarding } from "#lib/onboarding/state.svelte.ts";
-import { ask, confirmDialog, promptDialog } from "#lib/stores/ask.svelte.ts";
-import { discovery } from "#lib/stores/discovery.svelte.ts";
-import { welcome } from "#lib/onboarding/welcome.svelte.ts";
 import { sound } from "#lib/sound/sound.svelte.ts";
-import { loadPrefs, prefs } from "#lib/stores/prefs.svelte.ts";
+import { loadPrefs } from "#lib/stores/prefs.svelte.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { quick } from "#lib/stores/quick.svelte.ts";
 import { themes } from "#lib/stores/theme.svelte.ts";
@@ -48,72 +46,18 @@ import { startDockFeed } from "#lib/stores/dockFeed.svelte.ts";
 import { startTrayFeed } from "#lib/stores/trayFeed.svelte.ts";
 import { updates } from "#lib/stores/updates.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
-import { editors } from "#lib/symbols.ts";
-import { lsp, docOf } from "#lib/lsp/client.svelte.ts";
-import { navigator as jumps } from "#lib/lsp/history.ts";
+import { lsp } from "#lib/lsp/client.svelte.ts";
 import { hooks, worktrees } from "#lib/stores/worktrees.svelte.ts";
-import * as captureDom from "#lib/capture/dom.ts";
-import * as agentDebug from "#lib/debug/agent.ts";
-import { runSelectionBench, type BenchEnv } from "#lib/debug/selectionBench.ts";
-import { idleFloor, runGesture, type GestureRunOpts } from "#lib/debug/gestureRun.ts";
-import { swipeDebug } from "#lib/shell/nativeSwipe.ts";
-import { docks } from "#lib/stores/docks.svelte.ts";
-import { easeInOutCubic } from "#lib/capture/motion.ts";
 
-/** The live stores, shared with `ctl.ts` (HMR-safe) and, in debug builds, `atlas desktop debug eval`. */
+/**
+ * The live stores, shared with `ctl.ts` (HMR-safe). Debug and dev builds also get the page side of
+ * `atlas desktop debug` and the capture driver, loaded apart: a release never downloads them at startup.
+ */
 function exposeStores() {
 	const stores = { ws, store, agents, worktrees, api, host, crew };
-	if ("__ATLAS_DEBUG__" in window) {
-		Object.assign(window, {
-			__atlas: {
-				...stores,
-				shell,
-				docks,
-				prefs,
-				themes,
-				updates,
-				/** The overlays `scripts/contrast-audit.ts` opens: dialogs (`ask`), the project scan and the kit's toasts. */
-				ask,
-				confirmDialog,
-				promptDialog,
-				discovery,
-				toast,
-				/** The first-run flow and its persisted state, for `atlas desktop debug eval`. */
-				onboarding,
-				welcome,
-				sound,
-				/** Live CodeMirror views by `worktreeId:path`, the LSP state and the jump history (scripts/validate-goto-definition.sh). */
-				editors,
-				lsp,
-				docOf,
-				jumps,
-				/** Make tab `id` throw on its next render (`on = false` heals it); exercises the error boundaries. */
-				crashTab: (id: string, on = true) => (on ? (errors.crashing[id] = true) : delete errors.crashing[id]),
-				/** Reject from a timer: no boundary can catch it, so it surfaces as the toast. */
-				throwLater: (msg = "Debug: uncaught error from a timer") =>
-					setTimeout(() => void Promise.reject(new Error(msg)), 0),
-			},
-		});
-	}
-	// The page side of `atlas desktop debug wait|click|type|a11y|perf|state|rect` (lib/debug/agent.ts): debug builds only.
-	if ("__ATLAS_DEBUG__" in window) {
-		Object.assign(window, {
-			__atlasDebug: {
-				...agentDebug,
-				perf: agentDebug.perfRecorder(),
-				state: () => agentDebug.stateSummary(stores),
-				view: () => ({ w: innerWidth, h: innerHeight, scale: devicePixelRatio }),
-				/** A→B→A space selections: per-selection flush, main-thread stall and DOM churn (`scripts/selection-bench.ts`). */
-				selectionBench: (o: Omit<BenchEnv, "shell"> = {}) => runSelectionBench({ shell, ...o }),
-				/** One replayed gesture trace into the real engine, with frame/stall/reflow/transform recording (`scripts/gesture-bench.ts`). */
-				gesture: (o: GestureRunOpts) => runGesture({ shell, ws, ...o }),
-				swipe: swipeDebug,
-				idleFloor,
-			},
-		});
-	}
-	// the DOM driver scripted recordings use (lib/capture); Studio's coded scenes call it through the debug bridge
-	Object.assign(window, { __atlasCtlStores: stores, __atlasCapture: { ...captureDom, easeInOutCubic } });
+	Object.assign(window, { __atlasCtlStores: stores });
+	if ("__ATLAS_DEBUG__" in window || import.meta.env.DEV)
+		void import("#lib/debug/install.ts").then((d) => d.installDebug(stores));
 }
 
 /** Reactive syncs between the workspace, the project registry and the OS. */
@@ -160,32 +104,22 @@ function syncEffects() {
 		for (const p of store.projects)
 			if (!p.parent && !imported[p.id]) {
 				imported[p.id] = true;
-				api.worktreesImport(p.id).then(
-					(n) => {
-						if (n) void store.refresh();
-					},
-					() => {},
-				);
+				void worktrees.importNow(p.id);
 			}
 	});
 
 	// Selection follows the sidebar; a fresh worktree opens its default tab.
 	$effect(() => {
-		const id = store.selected;
-		const ready = ws.loaded && store.loaded && store.projects.length;
-		untrack(() => {
-			if (!ready || !id || !ws.worktree(id)) return;
-			if (ws.doc.selected !== id) ws.select(id);
-			ws.ensureLayout(id);
-			ws.ensurePanel(id);
-		});
+		// What a new selection depends on; `followSelection` reads the rest untracked.
+		void [store.selected, ws.loaded, store.loaded, store.projects.length];
+		untrack(followSelection);
 	});
 
 	// Remember (worktree, tab) visits for ⌘[ / ⌘].
 	$effect(() => {
 		const w = ws.selected;
 		if (!w || ws.view !== "worktree") return;
-		const tabId = ws.focusedGroup(w.id).activeTab;
+		const tabId = ws.focusedGroup(w.id)?.activeTab ?? null;
 		untrack(() => shell.note({ worktreeId: w.id, tabId }));
 	});
 }

@@ -864,6 +864,8 @@ async fn a_task_over_its_wall_time_is_stopped_with_its_process_tree_and_a_named_
     r.advance(61);
     let failed = wait_task_state(&r.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
     assert_eq!(failed["error_code"], "crew.budget.wall_time", "{failed}");
+    assert_eq!(failed["ended_because"]["class"], "wall_time", "{failed}");
+    assert_eq!(failed["ended_because"]["detail"], "1", "{failed}");
     assert_eq!(
         failed["error"], "Stopped: the task ran for its limit of 1 minute (wall_minutes_per_task).",
         "{failed}"

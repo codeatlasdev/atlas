@@ -57,7 +57,8 @@ test("a server that was still connecting is read again by itself and the can't-r
 	const timers: { fn: () => void; ms: number }[] = [];
 	const real = globalThis.setTimeout;
 	const spy = spyOn(globalThis, "setTimeout").mockImplementation((fn, ms, ...rest) => {
-		if (typeof ms === "number" && ms >= 2000) {
+		// Only the store's own retry: a poll or a toast another file of this worker left running also sets timers.
+		if (new Error().stack.includes("scheduleRefresh")) {
 			timers.push({ fn, ms });
 			return 0;
 		}

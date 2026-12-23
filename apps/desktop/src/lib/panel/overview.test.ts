@@ -1,14 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import {
-	emptyPanel,
-	hasNamedUrls,
-	lastLines,
-	namesLabel,
-	portsLabel,
-	serviceRows,
-	stackKind,
-} from "./overview.ts";
+import { emptyPanel, hasNamedUrls, lastLines, namesLabel, portsLabel, serviceRows } from "./overview.ts";
 
 const def = (name, extra = {}) => ({ name, enabled: true, port: null, depends_on: [], ...extra });
 
@@ -83,7 +75,6 @@ describe("emptyPanel: what the panel says when there are no service rows", () =>
 	test("a detected stack with no service names the stack and offers to set services up", () => {
 		expect(emptyPanel(project(), cfg({ detected: "Rust project (Cargo.toml)" }))).toEqual({
 			kind: "detected",
-			detected: "Rust project (Cargo.toml)",
 		});
 	});
 	test("nothing recognised and no file: its own state", () => {
@@ -98,10 +89,6 @@ describe("emptyPanel: what the panel says when there are no service rows", () =>
 		expect(emptyPanel(project(), undefined, false)).toEqual({ kind: "loading" });
 		// A broken atlas.yaml still defers to its banner.
 		expect(emptyPanel(project({ error: "x" }), undefined, true)).toEqual({ kind: "broken" });
-	});
-	test("the headline names the stack without its manifest detail", () => {
-		expect(stackKind("Rust project (Cargo.toml, axum)")).toBe("Rust project");
-		expect(stackKind("Go project")).toBe("Go project");
 	});
 });
 

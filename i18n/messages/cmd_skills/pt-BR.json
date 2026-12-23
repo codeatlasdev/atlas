@@ -1,10 +1,12 @@
 {
+	"cmd_skills_attention_count": "{outdated} desatualizadas, {leftovers} sobrando",
 	"cmd_skills_col_bundled": "INCLUÍDA",
 	"cmd_skills_col_description": "DESCRIÇÃO",
 	"cmd_skills_col_installed": "INSTALADA",
 	"cmd_skills_col_name": "NOME",
 	"cmd_skills_col_skill": "SKILL",
 	"cmd_skills_col_version": "VERSÃO",
+	"cmd_skills_copy_updated": "{path} atualizado",
 	"cmd_skills_install_hint": "Rode {command} para instalar todas",
 	"cmd_skills_installed": "v{version} instalada",
 	"cmd_skills_installed_total": [
@@ -25,6 +27,8 @@
 			}
 		}
 	],
+	"cmd_skills_kept": "{path} mantido: não faz mais parte do Atlas, mas foi editado ou é seu",
+	"cmd_skills_leftover": "não faz mais parte do Atlas",
 	"cmd_skills_list_total": [
 		{
 			"declarations": [
@@ -44,24 +48,7 @@
 		}
 	],
 	"cmd_skills_nothing_changed": "Nada mudou ({dir}).",
-	"cmd_skills_outdated_count": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma desatualizada",
-				"countExact=*, countPlural=one": "{count} desatualizada",
-				"countExact=*, countPlural=*": "{count} desatualizadas"
-			}
-		}
-	],
+	"cmd_skills_removed": "{path} removido: não faz mais parte do Atlas",
 	"cmd_skills_status_total": [
 		{
 			"declarations": [

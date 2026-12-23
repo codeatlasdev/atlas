@@ -213,12 +213,15 @@ pub(crate) fn bind(
 /// process that controls everything it says, and `session_file` is a path hostd opens as the crew user to name the
 /// chat and to serve its history (`agents::history`, `agents::tree`): a crewmate could name another crewmate's
 /// files or `hostd.token`. The session files of such a crewmate live in its own home, which hostd cannot read
-/// anyway, so the path is dropped, not checked. The global token (hostd's own agents, the desktop's) keeps it.
+/// anyway, so the path is dropped, not checked. So are the folders `agents::place` opens to say where an agent works.
+/// The global token (hostd's own agents, the desktop's) keeps them.
 pub(crate) fn scrub(caller: &Caller, body: &mut Value) {
     if !matches!(caller, Caller::Global)
         && let Some(p) = body.get_mut("payload").and_then(Value::as_object_mut)
     {
-        p.remove("session_file");
+        for path in ["session_file", "cwd", "work_path", "shell_path"] {
+            p.remove(path);
+        }
     }
 }
 
@@ -458,6 +461,33 @@ mod tests {
         let mut none = json!({"pane_key": "p"});
         scrub(&me(), &mut none);
         assert_eq!(none, json!({"pane_key": "p"}));
+    }
+
+    // #1439 opens the folder an event names to say which checkout and branch the agent works in. A crewmate would pick
+    // that folder: a `.git` of its own that links anywhere, or a FIFO that never answers.
+    #[test]
+    fn a_crewmates_event_cannot_name_a_folder_for_hostd_to_open() {
+        let t = tempfile::tempdir().unwrap();
+        let at = t.path().join("shop");
+        std::fs::create_dir_all(at.join(".git")).unwrap();
+        let (dir, file) = (at.to_string_lossy(), at.join("a.rs"));
+        for payload in [
+            json!({"event": "session_start", "cwd": dir}),
+            json!({"event": "pre_tool_use", "work_path": file, "cwd": dir}),
+            json!({"event": "tool_call", "tool_name": "write", "tool_input": {"path": file}, "cwd": dir}),
+            json!({"event": "tool_call", "tool_name": "write", "tool_input": {"path": file}}),
+        ] {
+            let place = |caller: &Caller| {
+                let mut body = json!({"pane_key": "p", "payload": payload.clone()});
+                scrub(caller, &mut body);
+                let hub = crate::agents::AgentHub::default();
+                hub.apply("omp", &body).unwrap().1.work_dir
+            };
+            assert_eq!(place(&me()), None, "{payload}");
+            if payload.get("cwd").is_some() {
+                assert_eq!(place(&Caller::Global).as_deref(), Some(&*dir), "{payload}");
+            }
+        }
     }
 
     // ---- #951: a request is the task that makes it ----

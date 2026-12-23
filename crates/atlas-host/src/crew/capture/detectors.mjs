@@ -456,7 +456,16 @@ export async function detect(page, opts) {
 	const out = [...findings];
 
 	if (want("cls")) {
-		const s = await page.evaluate(() => window.__atlasShifts || null);
+		// A shift is recorded in the frame after it happens, and this may run before that frame: let two
+		// go by first. The timer is for a page that draws no frames.
+		const s = await page.evaluate(
+			() =>
+				new Promise((done) => {
+					const read = () => done(window.__atlasShifts || null);
+					setTimeout(read, 1000);
+					requestAnimationFrame(() => requestAnimationFrame(read));
+				}),
+		);
 		if (s && s.total >= o.clsWarn) {
 			const worst = [...s.entries].sort((a, b) => b.value - a.value)[0];
 			out.push({

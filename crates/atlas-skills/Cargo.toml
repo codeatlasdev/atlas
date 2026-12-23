@@ -23,6 +23,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 jiff = { workspace = true }
+sha2 = "0.11"
 atlas-core = { path = "../atlas-core" }
 
 [dev-dependencies]

@@ -4,6 +4,7 @@ import { stepPhrase } from "#lib/crew/stepPhrase.ts";
 import { liveOf } from "#lib/crew/status/live.ts";
 import { type Presence, presenceOf } from "#lib/crew/status/presence.ts";
 import { clock } from "#lib/clock.svelte.ts";
+import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
 /**
@@ -23,6 +24,7 @@ export function crewPresence(
 		queued: crewmate.queued,
 		lastState: crewmate.last?.state,
 		serverOk: crew.serverOk(hostKey),
+		serverUpdating: !!updatingServer(hostKey),
 		needs,
 		step: live.step,
 		activityAt: live.activityAt,

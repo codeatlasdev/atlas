@@ -83,6 +83,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         C::Upgrade { .. } => {
             Route::Refuse("lab hostd has no live upgrade: restart it with `bun run mobile:lab`")
         }
+        C::UpgradeAnnounce { .. } => Route::Refuse("lab hostd is not updated by `atlas crew update`"),
         C::AtlasUpdate {} => Route::Refuse(
             "lab hostd does not update Atlas: it follows a main hostd that does",
         ),
@@ -142,6 +143,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewCall { .. } => Route::Local,
         C::CrewmateList {}
         | C::CrewAttention {}
+        | C::CrewPrsReady {}
         | C::CrewRunSince { .. }
         | C::CrewTextSince { .. }
         | C::CrewSync { .. }
@@ -190,6 +192,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateTasks { .. }
         | C::CrewmateCancel { .. }
         | C::CrewAttentionDismiss { .. }
+        | C::CrewTaskUnblock { .. }
+        | C::CrewmateNotifyAgain { .. }
         | C::CrewmateBudgetRaise { .. }
         | C::CrewmateMemory { .. }
         | C::CrewmateMemorySet { .. }
@@ -197,6 +201,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
         | C::CrewmateTriggerRun { .. }
+        | C::CrewPrsMerge { .. }
+        | C::CrewmatePrWatch { .. }
         | C::CrewmateSecretSet { .. }
         | C::CrewmateSecrets { .. }
         | C::CrewSecretRevoke { .. }
@@ -259,6 +265,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewEngineAccountAdd { .. }
         | C::CrewEngineAccountRemove { .. }
         | C::CrewEngineStatus { .. }
+        | C::CrewPlanUsage { .. }
         | C::CrewRecruitTurn { .. }
         | C::CrewResourcesGet {}
         | C::CrewResourcesSet { .. }

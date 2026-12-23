@@ -16,12 +16,13 @@ use serde_json::{Value, json};
 
 #[path = "../common/mod.rs"]
 mod common;
-use common::{free_port, libc_kill, wait_for};
+use common::{WEB_SERVER, free_port, libc_kill, wait_for};
 
 mod agents;
 mod lifecycle;
 mod not_running;
 mod protocol;
+mod replaced;
 mod running;
 mod socket;
 
@@ -277,26 +278,6 @@ impl Project {
     }
 }
 
-/// Static HTTP server for the `web` fixture, written to `web.py` in the project. NOT
-/// `python3 -m http.server`: its `server_bind` calls `socket.getfqdn()` before `listen()`, and
-/// on the macOS CI runners that reverse-DNS lookup stalls for tens of seconds, so the port
-/// never opened inside the 30s window (every `atlas dev --headless` fixture stayed `starting`
-/// with an empty `web.log` and note "waiting for :PORT"). Binding through
-/// `TCPServer.server_bind` skips the lookup. Guarded by `fixture_web_server_does_not_resolve_names`.
-const WEB_SERVER: &str = "\
-import http.server, socketserver, sys
-
-class Server(http.server.ThreadingHTTPServer):
-    server_bind = socketserver.TCPServer.server_bind
-
-http.server.test(
-    HandlerClass=http.server.SimpleHTTPRequestHandler,
-    ServerClass=Server,
-    port=int(sys.argv[1]),
-    bind='127.0.0.1',
-)
-";
-
 /// A temp project: web (static server, port+health), ticker (port-less, prints incl. ERROR),
 /// never (port that nothing listens on → never ready), plus actions.
 fn project() -> Project {
@@ -363,7 +344,9 @@ fn serves_with_stalled_dns(dir: &Path, args: &[&str], port: u16, within: Duratio
     let deadline = Instant::now() + within;
     let mut up = false;
     while Instant::now() < deadline {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        // Bounded: a port that is bound and not listening yet drops the SYN, and macOS then waits up to 75 s.
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
             up = true;
             break;
         }

@@ -77,6 +77,12 @@ final demoModeProvider = StateProvider<bool>((ref) => false);
 final protocolMismatchProvider =
     StateProvider.family<ProtocolMismatch?, MacDevice>((ref, device) => null);
 
+/// Until when a computer that said it is being updated (`info.upgrading` on connect, the `hostd_upgrading` push) is
+/// waited for; `null` when it never said so.
+final upgradeUntilProvider = StateProvider.family<DateTime?, MacDevice>(
+  (ref, device) => null,
+);
+
 /// Manages the [Multiplexer] lifecycle for a single paired Mac.
 ///
 /// - Reconnects with exponential backoff (1 s → 30 s) while the app is foregrounded.
@@ -147,6 +153,9 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
       await _setMismatch(null);
       _mux = mux;
       _backoffSeconds = 1;
+      mux.pushEvents.listen((e) {
+        if (e['ev'] == 'hostd_upgrading') _upgrading(e['wait_s']);
+      });
 
       // Reconnect when transport closes (only while foregrounded).
       mux.done.then((_) {
@@ -172,6 +181,9 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
         .timeout(probeTimeout, onTimeout: () => const {});
     if (resp['ok'] != true) return null;
     final data = resp['data'] as Map<String, dynamic>?;
+    // Connected in the middle of an update: the push went by before.
+    final upgrading = data?['upgrading'];
+    if (upgrading is Map) _upgrading(upgrading['wait_s']);
     final mismatch = checkHostProto(data, _device);
     // A computer that can choose its pushes is asked for the run events and the attention list (#696), the reply as it is
     // written and the numbered pushes with their cursor (#709): an older one
@@ -187,6 +199,16 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
       );
     }
     return mismatch;
+  }
+
+  void _upgrading(Object? waitS) {
+    if (waitS is! int || waitS <= 0) return;
+    final until = DateTime.now().add(Duration(seconds: waitS));
+    Future.microtask(() {
+      if (ref.mounted) {
+        ref.read(upgradeUntilProvider(_device).notifier).state = until;
+      }
+    });
   }
 
   /// Not inside `build`: Riverpod forbids changing another provider while one is building.

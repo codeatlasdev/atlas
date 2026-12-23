@@ -1,0 +1,11 @@
+[
+  { "reason": "owner=session:01a2490f-9014-71e6-b503-e14377acc331 guard", "owner": "session:01a2490f-9014-71e6-b503-e14377acc331" },
+  { "reason": "owner=session:abc", "owner": "session:abc" },
+  { "reason": "owner=app:atlas feat-x", "owner": "app:atlas" },
+  { "reason": "owner=app:atlas", "owner": "app:atlas" },
+  { "reason": "", "owner": null },
+  { "reason": "agent X session Y", "owner": null },
+  { "reason": " owner=session:abc", "owner": null },
+  { "reason": "owner=", "owner": null },
+  { "reason": "owner=robot:x", "owner": null }
+]

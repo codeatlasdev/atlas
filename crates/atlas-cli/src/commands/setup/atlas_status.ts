@@ -8,7 +8,10 @@
 import { readFileSync } from "node:fs";
 
 interface Ctx {
+	hasUI?: boolean;
+	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
 	sessionManager?: { getSessionId?: () => string; getSessionFile?: () => string | undefined };
+	cwd?: string;
 	model?: { id?: string };
 }
 type Handler = (event: Record<string, unknown>, ctx: Ctx) => unknown;
@@ -79,6 +82,8 @@ function payload(name: string, event: Record<string, unknown>, ctx: Ctx): Record
 		p.session_id = ctx.sessionManager?.getSessionId?.();
 		p.session_file = ctx.sessionManager?.getSessionFile?.();
 	} catch {}
+	// Where the session runs; it changes with `/move`.
+	p.cwd = ctx.cwd;
 	p.model = ctx.model?.id;
 	if (name === "tool_call" || name.startsWith("tool_")) p.tool_name = event.toolName ?? event.name;
 	// What the tool acts on (a path, a command), so the crew's working line can say "Reading app.ts".
@@ -96,7 +101,27 @@ function payload(name: string, event: Record<string, unknown>, ctx: Ctx): Record
 	return p;
 }
 
+/** The version that wrote this file as it is on disk now; `atlas update` rewrites it under open sessions. */
+const HEADER = /^\/\/ managed by atlas setup — atlas (\S+)/;
+const LOADED = "__ATLAS_VERSION__";
+
+function notifyWhenUpdated(pi: Api): void {
+	let told = false;
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (told || !ctx.hasUI) return undefined;
+		try {
+			const now = HEADER.exec(readFileSync(new URL(import.meta.url), "utf8"))?.[1];
+			if (now && now !== LOADED) {
+				told = true;
+				ctx.ui?.notify(`Atlas was updated to ${now}; restart this omp session to load the new hook`, "warning");
+			}
+		} catch {}
+		return undefined;
+	});
+}
+
 export default function atlasStatus(pi: Api): void {
+	notifyWhenUpdated(pi);
 	if (!ENDPOINT) return;
 	for (const name of EVENTS) {
 		pi.on(name, (event, ctx) => {

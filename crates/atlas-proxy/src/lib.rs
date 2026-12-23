@@ -24,6 +24,7 @@ use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 
 mod access;
 mod facts;
@@ -94,8 +95,13 @@ pub struct Settings {
     /// Return once no live route has existed for this long (counted from the start, so the runner that launched
     /// the proxy has time to publish): a proxy nobody uses never lingers. `None`: serve until the process ends.
     pub idle: Option<std::time::Duration>,
-    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502.
+    /// How long a request waits to be connected to a service that is `starting` (a restart, a hot reload) before it
+    /// gets a 502. It bounds the ask to start one and every connect.
     pub hold: std::time::Duration,
+    /// How long a connected service may take to begin its answer before the request gets a 504, counted while it is
+    /// the service's turn, not while the client uploads. Only the answer's head is bounded: a body that streams, a
+    /// WebSocket or an event stream is never cut.
+    pub response: std::time::Duration,
     /// Starts `autostart: on_request` services (`atlas proxy` asks the run's control socket). `None`: such a request
     /// is answered like any service that is not running.
     pub start: Option<Starter>,
@@ -122,6 +128,7 @@ impl Default for Settings {
         Settings {
             idle: None,
             hold: HOLD,
+            response: RESPONSE,
             start: None,
             tls: None,
             lan: false,
@@ -131,14 +138,22 @@ impl Default for Settings {
 
 /// How long a request waits for a starting service by default.
 pub const HOLD: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a service may take to begin its answer by default. Minutes, not seconds: a cold compile, a debugger
+/// breakpoint, a long model call or a big export are alive and take that long.
+pub const RESPONSE: std::time::Duration = std::time::Duration::from_secs(600);
 /// How long a request retries a service in any other state: a restart passes through `stopped` for an instant.
 const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long the first connect to a service's loopback port waits. A listening port answers in microseconds, but on
 /// Windows a refused one takes ~2 s (the TCP stack retries the SYN on RST), and the proxy must know the port is down
-/// to ask the run to start the service (#1170). Only the first: a later attempt is not cut short, because a service
-/// that has bound its port and does not listen yet (python's `http.server` looks the host name up in between, which
-/// took over 30 s on a CI runner) leaves the SYN unanswered on macOS until it does, and the retried SYN then connects.
+/// to ask the run to start the service (#1170).
 const CONNECT_FIRST: std::time::Duration = std::time::Duration::from_millis(250);
+/// How long each later connect waits, at most (and never past what is left of the hold). A service that has bound its
+/// port and does not listen yet (python's `http.server` looks the host name up in between, which took 35 s on a
+/// macOS CI runner) leaves the SYN unanswered on macOS, and a connect with no limit then waits for the OS's own
+/// give-up (seconds to over a minute on macOS, about two minutes on Linux), which can end far past the hold. A cut
+/// connect is retried with a fresh SYN, which is answered the moment the service listens. Above the ~2 s a refusal
+/// takes on Windows, so that one is still seen as a refusal.
+const CONNECT_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
 /// Log lines a failure explains itself with.
 const LAST_LINES: usize = 20;
 
@@ -159,6 +174,7 @@ pub async fn serve(
         routes,
         port,
         hold: settings.hold,
+        response: settings.response,
         start: settings.start,
         asked: Mutex::new(HashMap::new()),
         tls: settings.tls,
@@ -206,6 +222,7 @@ struct Ctx {
     routes: Routes,
     port: u16,
     hold: std::time::Duration,
+    response: std::time::Duration,
     start: Option<Starter>,
     /// When each on-request service was last asked to start. A start is a restart for the run, so the requests of
     /// one page load must ask once, not once each; the others wait for the same start.
@@ -217,7 +234,11 @@ struct Ctx {
 impl Ctx {
     /// Ask the run to start `route`'s service unless this proxy asked within the hold. `Ok(true)`: a start is under
     /// way (asked now or a moment ago), so the request waits for it like for a `starting` service.
-    async fn start_on_request(&self, route: &Route) -> Result<bool, String> {
+    async fn start_on_request(
+        &self,
+        route: &Route,
+        within: std::time::Duration,
+    ) -> Result<bool, String> {
         let Some(start) = &self.start else {
             return Ok(false);
         };
@@ -232,7 +253,16 @@ impl Ctx {
             }
             asked.insert(key.clone(), Instant::now());
         }
-        match start(key.0, key.1).await {
+        // The run answers on its own clock (35 s at most); a run that is stuck must not hold the request past `within`.
+        let asked = tokio::time::timeout(within, start(key.0, key.1))
+            .await
+            .unwrap_or_else(|_| {
+                Err(format!(
+                    "the run did not answer the ask to start {} within {within:?}",
+                    route.service
+                ))
+            });
+        match asked {
             Ok(()) => Ok(true),
             Err(e) => {
                 // A failed ask is not a start under way: the next request asks again.
@@ -481,6 +511,7 @@ async fn answer(
     if from_lan {
         set(req.headers_mut(), "host", &route.hostname);
     }
+    let in_use = access::InUse::new(route.root.clone(), route.service.clone());
     let resp = forward(req, peer, &host_header, &route, hops, ctx, secure).await;
     access::record(
         &route.root,
@@ -490,7 +521,13 @@ async fn answer(
         resp.status().as_u16(),
         began.elapsed(),
     );
-    resp
+    resp.map(|body| {
+        Streaming {
+            body,
+            _in_use: in_use,
+        }
+        .boxed()
+    })
 }
 
 /// A browser's page load over http (`Upgrade-Insecure-Requests: 1` on a GET) goes to https once the CA is trusted.
@@ -591,28 +628,29 @@ async fn forward(
     );
     set(&mut parts.headers, HOPS, &(hops + 1).to_string());
 
-    let mut resp = match sender.send_request(Request::from_parts(parts, body)).await {
-        Ok(r) => r,
-        Err(e) => return unreachable(route, &e.to_string()),
+    // Connected, the service has `response` to begin its answer each time it is its turn: a slow but alive one (a cold
+    // compile, a breakpoint) is not cut at the hold. A client that goes away drops this future and a service that
+    // closes fails `send_request`, so neither waits for it. What follows the head (a stream, an upgrade) is unbounded.
+    let (turn, service_turn) = watch::channel(Some(tokio::time::Instant::now()));
+    let body = Watched { body, turn };
+    let mut resp = tokio::select! {
+        r = sender.send_request(Request::from_parts(parts, body)) => match r {
+            Ok(r) => r,
+            Err(e) => return unreachable(route, &e.to_string()),
+        },
+        () = silent_for(service_turn, ctx.response) => return no_answer(route, ctx.response),
     };
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS
         && let Some(client_upgrade) = client_upgrade
     {
         let backend_upgrade = hyper::upgrade::on(&mut resp);
-        let (root, service) = (route.root.clone(), route.service.clone());
+        // An open socket (HMR) is a page in use for as long as it lives.
+        let in_use = access::InUse::new(route.root.clone(), route.service.clone());
         tokio::spawn(async move {
+            let _in_use = in_use;
             if let (Ok(client), Ok(backend)) = tokio::join!(client_upgrade, backend_upgrade) {
                 let (mut client, mut backend) = (TokioIo::new(client), TokioIo::new(backend));
-                let copy = tokio::io::copy_bidirectional(&mut client, &mut backend);
-                tokio::pin!(copy);
-                // An open socket (HMR) is a page in use: keep the request log's time fresh for `idle_stop`.
-                let mut alive = tokio::time::interval(access::KEEPALIVE);
-                loop {
-                    tokio::select! {
-                        _ = &mut copy => break,
-                        _ = alive.tick() => access::touch(&root, &service),
-                    }
-                }
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut backend).await;
             }
         });
         let (parts, _) = resp.into_parts();
@@ -647,7 +685,7 @@ async fn connect_waiting(
 ) -> io::Result<TcpStream> {
     let started = Instant::now();
     let mut waking = false;
-    let mut limit = Some(CONNECT_FIRST);
+    let mut limit = CONNECT_FIRST;
     let (mut seen, mut changed) = (None, started);
     loop {
         match connect(route.port, limit).await {
@@ -661,7 +699,7 @@ async fn connect_waiting(
                 // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
                 if route.on_request && !waking && state.as_deref() == Some("stopped") {
                     waking = ctx
-                        .start_on_request(route)
+                        .start_on_request(route, ctx.hold.saturating_sub(started.elapsed()))
                         .await
                         .map_err(io::Error::other)?;
                 }
@@ -676,24 +714,25 @@ async fn connect_waiting(
                     return Err(e);
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                limit = None;
+                limit = CONNECT_RETRY.min(ctx.hold.saturating_sub(started.elapsed()));
             }
         }
     }
 }
 
 /// Connect to `127.0.0.1` and `::1` at once (a refusal on Windows is slow per address, so one after the other adds
-/// up), each for at most `limit` when there is one: the first to answer wins. A service that listens only on `::1`
+/// up), each for at most `limit`: the first to answer wins. A service that listens only on `::1`
 /// (a dev server bound to `localhost` on macOS) is reached too. Both failing is the IPv4 error.
-async fn connect(port: u16, limit: Option<std::time::Duration>) -> io::Result<TcpStream> {
+async fn connect(port: u16, limit: std::time::Duration) -> io::Result<TcpStream> {
     let one = |ip: IpAddr| async move {
-        let connect = TcpStream::connect((ip, port));
-        match limit {
-            Some(limit) => tokio::time::timeout(limit, connect)
-                .await
-                .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
-            None => connect.await,
-        }
+        tokio::time::timeout(limit, TcpStream::connect((ip, port)))
+            .await
+            .unwrap_or_else(|_| {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("the connection was not accepted within {limit:?}"),
+                ))
+            })
     };
     let (mut v4, mut v6) = (
         std::pin::pin!(one(Ipv4Addr::LOCALHOST.into())),
@@ -720,25 +759,130 @@ async fn connect(port: u16, limit: Option<std::time::Duration>) -> io::Result<Tc
 /// The 502 for a service that did not answer, with what the run knows: its state, last exit, last log lines and
 /// the step that fixes it.
 fn unreachable(route: &Route, cause: &str) -> Response<Body> {
+    not_answering(
+        route,
+        StatusCode::BAD_GATEWAY,
+        "bad_gateway",
+        format!(
+            "{} is not answering on port {}: {cause}",
+            route.service, route.port
+        ),
+    )
+}
+
+/// The 504 for a service that took the request and sent no answer within `waited` (#1284).
+fn no_answer(route: &Route, waited: std::time::Duration) -> Response<Body> {
+    not_answering(
+        route,
+        StatusCode::GATEWAY_TIMEOUT,
+        "gateway_timeout",
+        format!(
+            "{} took the request on port {} and sent no answer within {waited:.0?}",
+            route.service, route.port
+        ),
+    )
+}
+
+fn not_answering(route: &Route, status: StatusCode, code: &str, message: String) -> Response<Body> {
     let (state, exit_code) = match facts::state(&route.root, &route.service) {
         Some((s, e)) => (Some(s), e),
         None => (None, None),
     };
     proxy_response(
-        StatusCode::BAD_GATEWAY,
+        status,
         "application/json",
         json_body(serde_json::json!({
-            "error": "bad_gateway",
+            "error": code,
             "host": route.hostname,
             "service": route.service,
             "port": route.port,
             "state": state,
             "exit_code": exit_code,
-            "message": format!("{} is not answering on port {}: {cause}", route.service, route.port),
+            "message": message,
             "last_lines": facts::last_lines(&route.root, &route.service, LAST_LINES),
             "next": facts::next_step(&route.service, state.as_deref()),
         })),
     )
+}
+
+/// A request body that says whose turn it is: `None` while the proxy waits for the client to send more, else when the
+/// service was last handed something to take or to answer.
+struct Watched {
+    body: Incoming,
+    turn: watch::Sender<Option<tokio::time::Instant>>,
+}
+
+impl hyper::body::Body for Watched {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, hyper::Error>>> {
+        let polled = Pin::new(&mut self.body).poll_frame(cx);
+        self.turn
+            .send_replace((!polled.is_pending()).then(tokio::time::Instant::now));
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
+    }
+}
+
+/// A response body that keeps its service in use until the last byte is sent or the client leaves.
+struct Streaming {
+    body: Body,
+    _in_use: access::InUse,
+}
+
+impl hyper::body::Body for Streaming {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, hyper::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
+    }
+}
+
+/// Returns once it has been the service's turn for `allowance`: it neither took more of the request nor answered.
+async fn silent_for(
+    mut turn: watch::Receiver<Option<tokio::time::Instant>>,
+    allowance: std::time::Duration,
+) {
+    loop {
+        let since = *turn.borrow_and_update();
+        let deadline = async {
+            match since {
+                Some(since) => tokio::time::sleep_until(since + allowance).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = deadline => return,
+            changed = turn.changed() => if changed.is_err() {
+                // The body is done with: from here on it is the service's turn.
+                let since = turn.borrow().unwrap_or_else(tokio::time::Instant::now);
+                return tokio::time::sleep_until(since + allowance).await;
+            }
+        }
+    }
 }
 
 fn is_upgrade(h: &HeaderMap) -> bool {

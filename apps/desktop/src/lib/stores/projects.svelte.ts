@@ -1,6 +1,7 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "@codeatlasdev/ui";
 import { api, errText, type ProjectConfig, type ProjectView } from "#lib/api.ts";
+import { announceTidy } from "#lib/stores/tidy.ts";
 import { sound } from "#lib/sound/sound.svelte.ts";
 import { stackSound } from "#lib/sound/triggers.ts";
 import { Ring, toLogLine, type LogLine, type RawLog } from "#lib/logs/model.ts";
@@ -129,6 +130,8 @@ const ALERT_EVERY_MS = 60_000;
 /** Window focus re-checks projects on disk at most this often. */
 const FOCUS_EVERY_MS = 5_000;
 const MAX_EVENTS = 200;
+/** How long the first list waits for the registry to catch up with git (an SSH host may be slow). */
+const FIRST_TIDY_MS = 1_500;
 let seq = 0;
 
 function emptyLive(): Live {
@@ -160,6 +163,16 @@ function timeline(ev: RunnerEvent): TimelineEvent | null {
 			return { ts, kind: "tunnel", text: `tunnel ${ev.state}` };
 	}
 	return null;
+}
+
+/** The sidebar keys its rows by id, and one repeated id takes the whole list down: the first wins. */
+function oneRowPerId(list: ProjectView[]): ProjectView[] {
+	const seen = new Set<string>();
+	return list.filter((p) => {
+		if (!seen.has(p.id)) return !!seen.add(p.id);
+		console.warn(`[atlas] the project list repeats ${p.id} (${p.root}); showing it once`);
+		return false;
+	});
 }
 
 class Store {
@@ -229,11 +242,31 @@ class Store {
 		if (now - this.#lastFocus < FOCUS_EVERY_MS) return;
 		this.#lastFocus = now;
 		void this.refresh();
+		void this.tidy();
+	}
+
+	/** Wired by the worktrees store: register what git has that the list does not. */
+	importWorktrees?: (repoId: string) => Promise<void>;
+
+	async worktreesChanged() {
+		for (const p of this.projects) if (!p.parent && !p.missing) await this.importWorktrees?.(p.id);
+		await this.tidy();
+	}
+
+	/** Let the registry catch up with git and the disk, on its own; whatever it undid stays undone. */
+	async tidy() {
+		try {
+			// The command emits `projects://changed` itself when it changed anything.
+			announceTidy(await api.tidy({ apply: true, auto: true }), () => this.refresh());
+		} catch (e) {
+			toast.error(errText(e));
+		}
 	}
 
 	#started = false;
 	#unlistenChanged: UnlistenFn | null = null;
 	#unlistenError: UnlistenFn | null = null;
+	#unlistenWorktrees: UnlistenFn | null = null;
 
 	async init() {
 		if (this.#started) return;
@@ -243,14 +276,21 @@ class Store {
 		const listeners = Promise.all([
 			listen("projects://changed", () => this.refresh()),
 			listen<string>("projects://error", (e) => toast.error(e.payload)),
-		]).then(([changed, error]) => {
+			// git's worktree list of a project changed (`live.rs`).
+			listen("projects://worktrees", () => this.worktreesChanged()),
+		]).then(([changed, error, worktrees]) => {
+			this.#unlistenWorktrees = worktrees;
 			this.#unlistenChanged = changed;
 			this.#unlistenError = error;
 		});
+		// The first selection is `followSelection`'s: it needs the workspace's saved one too.
 		const listed = () => {
 			this.loaded = true;
-			if (!this.selected && this.sorted.length) this.selected = this.sorted[0].id;
 		};
+		// The first list is already the true one: hundreds of gone rows that empty themselves a moment later help nobody.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([this.tidy(), new Promise((r) => (timer = setTimeout(r, FIRST_TIDY_MS)))]);
+		clearTimeout(timer);
 		await this.refresh(listed);
 		// A failed list was already toasted; the UI still leaves its loading state.
 		if (!this.loaded) listed();
@@ -261,6 +301,8 @@ class Store {
 	dispose() {
 		this.#unlistenChanged?.();
 		this.#unlistenError?.();
+		this.#unlistenWorktrees?.();
+		this.#unlistenWorktrees = null;
 		this.#unlistenChanged = null;
 		this.#unlistenError = null;
 		for (const off of this.#unlisten.values()) off.then((f) => f());
@@ -271,7 +313,7 @@ class Store {
 	/** `onListed` runs as soon as the project list is in, before the runners are attached. */
 	async refresh(onListed?: () => void) {
 		try {
-			this.projects = await api.list();
+			this.projects = oneRowPerId(await api.list());
 			this.listError = null;
 			onListed?.();
 		} catch (e) {

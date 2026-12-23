@@ -49,6 +49,11 @@ if [ "$1 $2" = "auth status" ]; then
   if [ -f "$T/signedout-$id" ]; then echo "Not logged in" >&2; exit 1; fi
   echo '{{"loggedIn":true}}'; exit 0
 fi
+# The usage request (`crew::plan_usage`), answered from `usage-<id>`: no model turn, so it is not one of `calls`.
+if [ "$1 $2 $3" = "-p --input-format stream-json" ]; then
+  read -r line
+  case "$line" in *get_usage*) echo "$id" >> "$T/usage-calls"; cat "$T/usage-$id" 2>/dev/null; exit 0;; esac
+fi
 echo "$id" >> "$T/calls"
 # `ANTHROPIC_API_KEY` is what an API key account is given: a task that echoes it must never show it.
 if [ -f "$T/echo-key" ]; then key="${{ANTHROPIC_API_KEY:-none}}"; else key=""; fi
@@ -405,6 +410,8 @@ async fn a_turn_that_waits_out_a_plan_limit_moves_on_without_waiting_for_the_res
     let r = Rig::new().await;
     let (first, second) = (r.add("Work Claude").await, r.add("Personal Claude").await);
     let id = r.crewmate("Ana", Some(&[&first, &second])).await;
+    // A fixed time: the reply is also the fixture the desktop and the phone read.
+    r.clock.store(1_797_990_000, Ordering::SeqCst);
     let resets = budget::now() + 7200;
     std::fs::write(
         r.file("retry.jsonl"),
@@ -859,4 +866,202 @@ async fn engine_account_fixtures_are_real_payloads() {
     super::contract::check("crew_engine_accounts.json", &fixture);
     r.stop().await;
     crate::crew::engine_accounts::check::TEST_BASE.set(None);
+}
+
+/// The recorded `get_usage` answer of claude 2.1.340 with these percentages and resets (five hours, week).
+fn usage(five: u32, week: u32, resets: u64) -> String {
+    let at = jiff::Timestamp::from_second(resets as i64)
+        .unwrap()
+        .to_string();
+    include_str!("../plan_usage/testdata/claude-2.1.340.jsonl")
+        .replace("\"utilization\":56", &format!("\"utilization\":{five}"))
+        .replace("\"utilization\":85", &format!("\"utilization\":{week}"))
+        .replace("2026-12-23T04:00:00+00:00", &at)
+        .replace("2026-12-27T01:00:00+00:00", &at)
+}
+
+// #1267: the windows the engine reports, per account; an account whose source stops answering shows no number.
+#[tokio::test(flavor = "multi_thread")]
+async fn crew_plan_usage_reads_each_account_and_never_makes_a_number_up() {
+    let r = Rig::new().await;
+    let work = r.add("Work Claude").await;
+    let id = r.crewmate("Ana", Some(&[&work])).await;
+    // A fixed time: the reply is also the fixture the desktop and the phone read.
+    r.clock.store(1_797_990_000, Ordering::SeqCst);
+    let resets = budget::now() + 7200;
+    std::fs::write(r.file(&format!("usage-{work}")), usage(56, 85, resets)).unwrap();
+
+    let v = r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    let rows = v["readings"].as_array().unwrap();
+    let mine = rows.iter().find(|x| x["account"] == work.as_str()).unwrap();
+    assert_eq!(mine["state"], "ok", "{mine}");
+    assert_eq!(mine["label"], "Work Claude");
+    assert_eq!(mine["crewmates"], json!([id]));
+    assert_eq!(mine["windows"][0]["name"], "5h");
+    assert_eq!(mine["windows"][0]["used_pct"], 56);
+    assert_eq!(mine["windows"][1]["used_pct"], 85);
+    assert_eq!(mine["windows"][1]["resets_at"], resets);
+    assert!(
+        r.calls().is_empty(),
+        "reading runs no turn: {:?}",
+        r.calls()
+    );
+    let text = v
+        .to_string()
+        .replace(&work, "acc-000000000000")
+        .replace(&id, "cm-ana");
+    super::contract::check(
+        "crew_plan_usage.json",
+        &serde_json::from_str(&text).unwrap(),
+    );
+
+    // Asked again within the minute: the cache answers. Past it, a source that is gone leaves the last value, stale.
+    std::fs::remove_file(r.file(&format!("usage-{work}"))).unwrap();
+    r.clock.fetch_add(61, Ordering::SeqCst);
+    let v = r
+        .client
+        .call("crew_plan_usage", json!({"refresh": true}))
+        .await
+        .unwrap();
+    let mine = v["readings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["account"] == work.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (mine["state"].as_str(), mine["reason"].as_str()),
+        (Some("stale"), Some("failed")),
+        "{mine}"
+    );
+    assert_eq!(mine["windows"][1]["used_pct"], 85);
+    r.stop().await;
+}
+
+// #1267 and #1380: the engine refuses without saying until when; the account is held until the reset of the used-up window.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limit_hold_ends_at_the_reset_the_engine_reports() {
+    let r = Rig::new().await;
+    let (first, second) = (r.add("Work Claude").await, r.add("Personal Claude").await);
+    let id = r.crewmate("Ana", Some(&[&first, &second])).await;
+    let resets = budget::now() + 3 * 86_400;
+    r.set(&format!("limit-{first}"), true);
+    std::fs::write(r.file(&format!("usage-{first}")), usage(40, 100, resets)).unwrap();
+
+    r.run(&id).await;
+    let s = r
+        .client
+        .call("crew_engine_status", json!({"engine": "claude"}))
+        .await
+        .unwrap();
+    let held = s["engines"][0]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == first.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(held["hold"]["until"], resets, "{held}");
+    assert_eq!(held["hold"]["known"], true, "{held}");
+
+    // Past the 30 minutes a hold of unknown end lasts, the account is still held: the next task stays on the second.
+    r.set(&format!("limit-{first}"), false);
+    r.clock.fetch_add(
+        crate::crew::engine_accounts::DEFAULT_HOLD + 60,
+        Ordering::SeqCst,
+    );
+    assert_eq!(r.run(&id).await["result"], format!("served-by:{second}"));
+    // At the reset the engine reported, the first is back.
+    r.clock.store(resets + 1, Ordering::SeqCst);
+    assert_eq!(r.run(&id).await["result"], format!("served-by:{first}"));
+    r.stop().await;
+}
+
+// #1267: above the owner's share automations do not start, what the owner asks does.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hold_rule_skips_an_automation_and_never_the_owners_task() {
+    use crate::crew::triggers::gate::{Event, Kind, Reason, Verdict, gate};
+    let r = Rig::new().await;
+    let id = r.crewmate("Ana", None).await;
+    r.client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [{"id": "iv", "kind": {"type": "interval", "every_secs": 86400},
+                   "enabled": true, "prompt": "look"}]}),
+        )
+        .await
+        .unwrap();
+    std::fs::write(
+        r.file("usage-default"),
+        usage(10, 85, budget::now() + 86_400),
+    )
+    .unwrap();
+    r.client
+        .call("crew_settings_set", json!({"plan_hold_pct": 80}))
+        .await
+        .unwrap();
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+
+    let fired = gate(
+        &r.hub,
+        &id,
+        "iv",
+        budget::now(),
+        Event::own(Kind::Interval, "look"),
+    );
+    assert_eq!(fired, Verdict::Skipped(Reason::Plan));
+    let skipped = r.audit(&id, "trigger_skipped").await;
+    assert_eq!(skipped[0]["reason"], "plan", "{skipped:?}");
+    assert_eq!(r.run(&id).await["state"], "done");
+    // The window reset: the automation runs again.
+    let later = budget::now() + 90_000;
+    assert!(matches!(
+        gate(&r.hub, &id, "iv", later, Event::own(Kind::Interval, "look")),
+        Verdict::Fired(_)
+    ));
+    r.stop().await;
+}
+
+// #1267: the timer reads only the accounts of a crewmate that is working, and at most every five minutes.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_timer_reads_an_account_while_its_crewmate_works() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Ana", None).await;
+    std::fs::write(r.file("usage-default"), usage(10, 20, budget::now() + 7200)).unwrap();
+    let asked = || {
+        std::fs::read_to_string(r.file("usage-calls"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    crate::crew::plan_usage::tick(&r.hub).await;
+    assert_eq!(asked(), 0, "nobody works, nothing is asked");
+    r.hub.crew.runners.test_set_running(&id, "t", true);
+    crate::crew::plan_usage::tick(&r.hub).await;
+    r.clock.fetch_add(60, Ordering::SeqCst);
+    crate::crew::plan_usage::tick(&r.hub).await;
+    assert_eq!(asked(), 1);
+    r.clock.fetch_add(241, Ordering::SeqCst);
+    crate::crew::plan_usage::tick(&r.hub).await;
+    assert_eq!(asked(), 2);
+    r.hub.crew.runners.test_set_running(&id, "t", false);
+    r.stop().await;
+}
+
+// #1267: the agent's `my_limits` says how much of the plan it runs on is used, as last read.
+#[tokio::test(flavor = "multi_thread")]
+async fn my_limits_tells_the_agent_how_much_of_its_plan_is_used() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Ana", None).await;
+    std::fs::write(r.file("usage-default"), usage(56, 85, budget::now() + 7200)).unwrap();
+    let task = r.run(&id).await;
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    let pane = format!("crew:{id}:{}", task["id"].as_str().unwrap());
+    let (status, body) =
+        super::prove_ui::post_hook(&r.dir, &id, "my_limits", json!({"pane_key": pane})).await;
+    assert!(status.contains("200"), "{status} {body}");
+    assert_eq!(body["plan"]["windows"][1]["used_pct"], 85, "{body}");
+    r.stop().await;
 }

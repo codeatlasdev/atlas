@@ -148,5 +148,6 @@
 	"crew_chat_terminal_on_server": "Which crew server runs the task shown in the task terminal view",
 	"crew_chat_thread_jump_to_present": "Pill over the thread when the user scrolled up: jumps to the latest message.",
 	"crew_chat_thread_new": "Divider label before the tasks that arrived since the user last looked. Capital letters on purpose.",
-	"crew_chat_thread_task_history": "Accessible name of the scrolling task thread."
+	"crew_chat_thread_task_history": "Accessible name of the scrolling task thread.",
+	"crew_chat_waits_for_update": "Shown while a crew server is being updated"
 }

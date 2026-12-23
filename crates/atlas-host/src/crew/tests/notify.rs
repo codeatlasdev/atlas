@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{
-    Hooks, create_crewmate, fake_agent, hub_of, lock_agent_bin, log_task, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, fake_agent, hub_of, lock_agent_bin, log_task, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use super::prove_ui::post_hook;
 use crate::HostClient;
@@ -86,6 +86,8 @@ struct Rig {
     dir: PathBuf,
     client: HostClient,
     hub: Arc<Hub>,
+    /// The fake Bot API, for a hostd started again on the same state.
+    api: String,
     /// Every Telegram message text, in the order the fake Bot API got them.
     sent: Arc<Mutex<Vec<String>>>,
     /// The body of every push the relay got.
@@ -128,6 +130,7 @@ impl Rig {
             dir,
             client,
             hub,
+            api,
             sent,
             pushes,
             clock,
@@ -542,6 +545,7 @@ async fn a_push_carries_its_kind_and_nothing_else_for_every_category() {
     let outcome = Body::Outcome {
         result: Some(secret.into()),
         error: Some(secret.into()),
+        ended: None,
         read_only: None,
     };
     let cards = [
@@ -760,4 +764,113 @@ async fn someone_joining_with_an_invite_tells_the_owner_by_the_policy() {
     }
     let _ = r.settled().await;
     assert_eq!(r.pushes.lock().len(), 1, "{:?}", r.pushes.lock());
+}
+
+// #1267: an account past 90% of a plan window is told once per account and window: not again at the next read, and not
+// again after a restart, when the notifier remembers nothing and only what hostd wrote down does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_window_past_ninety_percent_is_told_once_also_after_a_restart() {
+    let mut r = Rig::new(|flag| {
+        format!(
+            "if [ \"$1 $2 $3\" = \"-p --input-format stream-json\" ]; then read -r line; cat \"{}\"; exit 0; fi",
+            flag.with_file_name("usage").display()
+        )
+    })
+    .await;
+    let usage = include_str!("../plan_usage/testdata/claude-2.1.340.jsonl")
+        .replace("\"utilization\":85", "\"utilization\":92");
+    std::fs::write(r.flag.with_file_name("usage"), usage).unwrap();
+    let _path = crate::crew::engine_login::TestPath::set(r.flag.with_file_name("bin"));
+    let plan_clock = Arc::new(AtomicU64::new(crate::crew::now_s()));
+    crate::crew::budget::TEST_CLOCK.set(Some(plan_clock.clone()));
+    r.client
+        .call(
+            "crewmate_create",
+            json!({"name": "Ana", "role": "r", "agent": "claude", "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap();
+    let told = |m: &[String]| m.iter().filter(|m| m.contains("92%")).count();
+
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    r.telegram_has("92%").await;
+    plan_clock.fetch_add(61, Ordering::SeqCst);
+    r.client
+        .call("crew_plan_usage", json!({"refresh": true}))
+        .await
+        .unwrap();
+    assert_eq!(told(&r.settled().await), 1);
+
+    stop_daemon(&r.client, &r.dir).await;
+    r.client = daemon_with_telegram(&r.dir, &r.api).await;
+    r.hub = hub_of(&r.dir).await;
+    plan_clock.fetch_add(61, Ordering::SeqCst);
+    r.client.call("crew_plan_usage", json!({})).await.unwrap();
+    let after = r.settled().await;
+    assert_eq!(told(&after), 1, "{after:?}");
+    crate::crew::budget::TEST_CLOCK.set(None);
+}
+
+// #1245: a headless turn running through an upgrade is ended by the old hostd and resumed by the new one. Neither tells
+// the owner it failed: no Telegram message, no push, no failed task on a client (what the desktop notifies from).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upgrade_under_a_running_task_raises_no_failure_notice() {
+    let rig = Rig::new(|_| "exit 0".into()).await;
+    // The engine's first turn stays running; the one after the upgrade answers.
+    let bin = fake_agent(
+        rig.dir.parent().unwrap(),
+        "claude-engine",
+        &format!(
+            "if [ -e {f} ]; then printf '{{\"type\":\"result\",\"session_id\":\"s\",\"result\":\"resumed once\",\"is_error\":false}}\\n'; exit 0; fi\ntouch {f}; exec sleep 600",
+            f = rig.flag.display()
+        ),
+    );
+    crate::crew::engine::set_test_engine_bin(Some(&bin.to_string_lossy()));
+    // A headless engine: its turn is what an upgrade ends and resumes (a terminal agent moves with its pty,
+    // `crew_upgrade.rs`).
+    let id = rig
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Worker", "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut before = rig.client.events();
+    let task = rig.task(&id).await;
+    wait_for("the turn to run", || rig.flag.exists().then_some(())).await;
+
+    crate::crew::runner::handoff::end_turns(&rig.hub).await;
+    rig.client.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let new = daemon_with_telegram(&rig.dir, &rig.api).await;
+    let mut after = new.events();
+    let done = wait_task_state(&new, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["result"], "resumed once", "{done}");
+    assert_eq!(done["resumed"], true, "{done}");
+    rig.telegram_has("resumed once").await;
+
+    let sent = rig.sent.lock().clone();
+    assert!(
+        sent.iter().all(|m| !m.to_lowercase().contains("fail")),
+        "{sent:?}"
+    );
+    let kinds: Vec<String> = rig
+        .pushes
+        .lock()
+        .iter()
+        .map(|p| p["kind"].as_str().unwrap_or("?").to_string())
+        .collect();
+    assert!(kinds.iter().all(|k| !k.contains("fail")), "{kinds:?}");
+    for events in [&mut before, &mut after] {
+        while let Ok(e) = events.try_recv() {
+            assert_ne!(e["task"]["state"], "failed", "{e}");
+        }
+    }
+    crate::crew::engine::set_test_engine_bin(None);
+    new.call("shutdown", json!({})).await.ok();
 }

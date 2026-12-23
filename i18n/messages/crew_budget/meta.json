@@ -14,8 +14,19 @@
 	"crew_budget_row_tokens": "Budget row: tokens used today of the daily limit",
 	"crew_budget_row_usd": "Budget row: cost in US dollars used today of the daily limit",
 	"crew_budget_row_wall": "Budget row: the longest an agent may run for one task. i18n-allow pt-zero: a wall limit is at least 1 minute (budget::Limits::check); BudgetRows and taskError only show it when set",
+	"crew_budget_rule_elsewhere": "Shown when a rule cannot be edited from the desktop",
+	"crew_budget_rule_label": "Label of the text box with one policy rule as JSON",
+	"crew_budget_rule_of_crew": "Line in the policy rule dialog",
+	"crew_budget_rule_of_crewmate": "Line in the policy rule dialog",
+	"crew_budget_rule_of_team": "Line in the policy rule dialog",
+	"crew_budget_rule_remove": "Button in the policy rule dialog",
+	"crew_budget_rule_title": "Title of the dialog of one crew policy rule",
 	"crew_budget_task_stopped": "Note on a task the owner stopped on its budget card",
 	"crew_budget_task_wall_time": "Text of a task that failed because its agent ran for the wall-time limit of the budget; {minutes} is the limit. i18n-allow pt-zero: a wall limit is at least 1 minute (budget::Limits::check); BudgetRows and taskError only show it when set",
 	"crew_budget_usd_engines": "Explains which engines report a cost; {engines} is a list of engine names",
-	"crew_budget_usd_not_reported": "Warning on a crewmate whose engine reports no cost but has a dollar limit"
+	"crew_budget_usd_not_reported": "Warning on a crewmate whose engine reports no cost but has a dollar limit",
+	"crew_budget_wall_change": "Button beside the time limit per task of a crewmate",
+	"crew_budget_wall_every_crewmate": "Warning under the time limit field",
+	"crew_budget_wall_label": "Accessible name of the time limit field",
+	"crew_budget_wall_whole_team": "Warning under the time limit field"
 }

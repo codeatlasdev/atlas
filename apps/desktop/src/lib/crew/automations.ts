@@ -176,6 +176,7 @@ export function describeTrigger(
 		case "webhook":
 			return m.crew_automation_describe_webhook();
 		case "github":
+			if (kind.pr !== undefined) return m.crew_prs_watching({ number: kind.pr, repo: kind.repo });
 			return m.crew_automation_describe_github({
 				events: list(kind.events.map(githubEventPhrase), "disjunction"),
 				repo: kind.repo,

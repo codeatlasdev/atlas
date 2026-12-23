@@ -43,6 +43,8 @@ pub(crate) struct Cfg {
     /// For `issue_comment`: the numbers of the issues and PRs of the repo that have a task of this crewmate, live or
     /// ended within the automation's `follow_days` ([`followed`]). Empty for an automation that does not want the event.
     pub followed: HashSet<u64>,
+    /// A watch: only what is about this pull request.
+    pub pr: Option<u64>,
 }
 
 impl Cfg {
@@ -62,6 +64,7 @@ impl Cfg {
             authors,
             filters,
             follow_days,
+            pr,
             ..
         } = &trigger.kind
         else {
@@ -83,6 +86,7 @@ impl Cfg {
                 filters: filters.clone(),
                 own_login,
                 followed,
+                pr: *pr,
             },
         ))
     }
@@ -156,6 +160,27 @@ pub(crate) struct Fired {
 }
 
 pub(crate) async fn decide(
+    api: &dyn GithubApi,
+    repo: &str,
+    ev: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let Some(mut fired) = decide_any(api, repo, ev, cfg).await? else {
+        return Ok(None);
+    };
+    if let Some(n) = cfg.pr {
+        if fired.origin.as_ref().and_then(|o| o.number) != Some(n) {
+            return Ok(None);
+        }
+        // One task per head commit however many checks fail, the same key the poll claims.
+        if let Some(sha) = ev["payload"]["check_run"]["head_sha"].as_str() {
+            fired.claim = Some(failed_claim_key(repo, sha));
+        }
+    }
+    Ok(Some(fired))
+}
+
+async fn decide_any(
     api: &dyn GithubApi,
     repo: &str,
     ev: &Value,
@@ -515,16 +540,24 @@ pub(crate) fn deployment_claim_key(repo: &str, deployment_id: u64, state: &str) 
     )
 }
 
-/// `workflow_run`: a run of `repo`'s own workflows has ended. Only a run of the repository's own code (a fork's pull request
-/// runs the fork's workflow file), and by default only one that succeeded (a `conclusion` rule in `filters` says otherwise);
-/// the other rules of `filters` (`workflow`: the name or the file, `head_branch`) apply to it. The task carries the run, its
-/// commit and the pull requests that hold the commit.
-pub(crate) async fn workflow_run(
-    api: &dyn GithubApi,
+/// A run `cfg` wants a task for, by what the run itself says (no lookup).
+pub(crate) struct WantedRun<'a> {
+    pub id: u64,
+    sha: &'a str,
+    name: &'a str,
+    file: &'a str,
+    branch: Option<&'a str>,
+    conclusion: &'a str,
+}
+
+/// Only a finished run of the repository's own code (a fork's pull request runs the fork's workflow file), and by default
+/// only one that succeeded (a `conclusion` rule in `filters` says otherwise); the other rules of `filters` (`workflow`: the
+/// name or the file, `head_branch`) apply to it.
+pub(crate) fn wanted_run<'a>(
     repo: &str,
-    run: &Value,
+    run: &'a Value,
     cfg: &Cfg,
-) -> Result<Option<Fired>, String> {
+) -> Result<Option<WantedRun<'a>>, String> {
     let id = run["id"].as_u64().ok_or("workflow run without an id")?;
     // Not finished yet.
     let Some(conclusion) = run["conclusion"].as_str() else {
@@ -561,6 +594,35 @@ pub(crate) async fn workflow_run(
     ) {
         return Ok(None);
     }
+    Ok(Some(WantedRun {
+        id,
+        sha,
+        name,
+        file,
+        branch,
+        conclusion,
+    }))
+}
+
+/// `workflow_run`: a run [`wanted_run`] has ended. The task carries the run, its commit and the pull requests that hold the
+/// commit.
+pub(crate) async fn workflow_run(
+    api: &dyn GithubApi,
+    repo: &str,
+    run: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let Some(WantedRun {
+        id,
+        sha,
+        name,
+        file,
+        branch,
+        conclusion,
+    }) = wanted_run(repo, run, cfg)?
+    else {
+        return Ok(None);
+    };
     let prs = pull_requests_of(api, repo, sha, cfg).await?;
     let text = format!(
         "Workflow \"{}\" ({file}) run {id}, attempt {}, ended with conclusion {conclusion} on branch {}, commit {sha}: {}\n{prs}",
@@ -574,17 +636,23 @@ pub(crate) async fn workflow_run(
     Ok(Some(f))
 }
 
-/// `deployment_status`: a deployment of `repo` reached a state (`status`: the delivery's `deployment_status`, or the newest
-/// of `deployments/<id>/statuses`). By default only `success` (a `state` rule in `filters` says otherwise); the other rules
-/// are `environment` and `head_branch` (the ref that was deployed). The task carries the deployment, its commit and the pull
-/// requests that hold the commit.
-pub(crate) async fn deployed(
-    api: &dyn GithubApi,
-    repo: &str,
-    deployment: &Value,
-    status: &Value,
+/// A deployment state `cfg` wants a task for, by what the deployment and its status say (no lookup).
+pub(crate) struct WantedDeployment<'a> {
+    pub id: u64,
+    pub state: &'a str,
+    sha: &'a str,
+    environment: Option<&'a str>,
+    git_ref: Option<&'a str>,
+}
+
+/// `status`: the delivery's `deployment_status`, or the newest of `deployments/<id>/statuses`. By default only `success` (a
+/// `state` rule in `filters` says otherwise); the other rules are `environment` and `head_branch` (the ref that was
+/// deployed).
+pub(crate) fn wanted_deployment<'a>(
+    deployment: &'a Value,
+    status: &'a Value,
     cfg: &Cfg,
-) -> Result<Option<Fired>, String> {
+) -> Result<Option<WantedDeployment<'a>>, String> {
     let id = deployment["id"]
         .as_u64()
         .ok_or("deployment without an id")?;
@@ -607,6 +675,34 @@ pub(crate) async fn deployed(
     ) {
         return Ok(None);
     }
+    Ok(Some(WantedDeployment {
+        id,
+        state,
+        sha,
+        environment,
+        git_ref,
+    }))
+}
+
+/// `deployment_status`: a deployment of `repo` reached a state [`wanted_deployment`]. The task carries the deployment, its
+/// commit and the pull requests that hold the commit.
+pub(crate) async fn deployed(
+    api: &dyn GithubApi,
+    repo: &str,
+    deployment: &Value,
+    status: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let Some(WantedDeployment {
+        id,
+        state,
+        sha,
+        environment,
+        git_ref,
+    }) = wanted_deployment(deployment, status, cfg)?
+    else {
+        return Ok(None);
+    };
     let prs = pull_requests_of(api, repo, sha, cfg).await?;
     let text = format!(
         "Deployment {id} to environment \"{}\" is {state}: ref {}, commit {sha}.\n{prs}",
@@ -1020,12 +1116,17 @@ pub(crate) async fn ci_open_prs(
     cfg: &Cfg,
     claimed: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<CiRound, String> {
-    let list = api
-        .rest_get(
-            repo,
-            "pulls?state=open&sort=updated&direction=desc&per_page=30",
-        )
-        .await?;
+    // A watch reads its own pull request, however long ago it was updated.
+    let list = match cfg.pr {
+        Some(n) => Value::Array(vec![api.rest_get(repo, &format!("pulls/{n}")).await?]),
+        None => {
+            api.rest_get(
+                repo,
+                "pulls?state=open&sort=updated&direction=desc&per_page=30",
+            )
+            .await?
+        }
+    };
     let wants = |name: &str| cfg.events.iter().any(|e| e == name);
     let (passed, failed) = (wants("ci_passed"), wants("ci_failed"));
     let mut required = RequiredCache::new();

@@ -53,6 +53,15 @@ struct Tally {
     model_requests: usize,
 }
 
+/// No file of any folder of the turn holds the secret's value.
+fn assert_no_value_in(folders: &[PathBuf]) {
+    let mut found = vec![];
+    for dir in folders {
+        files_with(dir, VALUE, &mut found);
+    }
+    assert!(found.is_empty(), "the value is in {found:?}");
+}
+
 /// What one turn did: the starts that sent `initialize` and the leases hostd made.
 struct Turn {
     initialized: usize,
@@ -413,8 +422,10 @@ impl Setup {
                 "{leases} leases for the starts {log:?}, at most {allowed:?}"
             );
         }
+        // A turn that calls nothing may also end before the server of its first start read a line (seen on a loaded
+        // machine), so only what it may not exceed holds then.
         assert!(
-            allowed.contains(&initialized),
+            initialized <= *allowed.end() && (!calling || initialized >= *allowed.start()),
             "starts that sent `initialize`: {initialized}, allowed {allowed:?}: {log:?}"
         );
         Turn {
@@ -530,11 +541,7 @@ impl Setup {
             "the engine's config does not name the secret: nothing to check ({seen})"
         );
         assert!(!live.contains(VALUE), "{live}");
-        let mut found = vec![];
-        for dir in folders {
-            files_with(dir, VALUE, &mut found);
-        }
-        assert!(found.is_empty(), "the value is in {found:?}");
+        assert_no_value_in(folders);
 
         // No process above the server holds it: the wrappers hold their own part, the engine is the one the endpoint was
         // handed to. The server walks up from its parent (Linux and macOS: `env_dump_mcp.mjs`).
@@ -636,14 +643,26 @@ async fn one_card_for_the_turn(kind: &str, calling: bool) {
     let turn = s.account(&before, starts_of(kind), calling).await;
     if calling {
         s.assert_served(&before).await;
+        assert_eq!(
+            asked, turn.leases,
+            "the owner was asked {asked} times for {} leases of one {kind} turn",
+            turn.leases
+        );
+    } else {
+        // The turn may end between the owner's answer and the lease: hostd then refuses the read of an ended task, and
+        // that start's card has no lease (seen under load). One card a start, never a second for one.
+        assert!(
+            turn.leases <= asked && asked <= *starts_of(kind).end(),
+            "the owner was asked {asked} times for {} leases of one {kind} turn",
+            turn.leases
+        );
     }
-    assert_eq!(
-        asked, turn.leases,
-        "the owner was asked {asked} times for {} leases of one {kind} turn",
-        turn.leases
-    );
-    // What the owner approved is what the served start got.
-    s.check(&folders).await;
+    // What the owner approved is what the served start got. A turn that calls nothing may end with no server started.
+    if calling || s.dump.exists() {
+        s.check(&folders).await;
+    } else {
+        assert_no_value_in(&folders);
+    }
     s.nothing_outlives_the_turn().await;
 }
 

@@ -17,8 +17,10 @@ pub const UNTRACKED_MAX: u64 = 512 * 1024;
 /// Args of the `git_status` command; the tests run the real git with exactly these.
 /// `--untracked-files=all` lists every untracked file (git collapses a new folder to `dir/` otherwise);
 /// `--ignored=matching` keeps an ignored directory as one `dir/` entry (`traditional` + `-uall` would list every
-/// file of `node_modules/`).
-pub const STATUS_ARGS: [&str; 6] = [
+/// file of `node_modules/`). `--no-optional-locks`: this runs on every refresh, and the index rewrite `git status`
+/// does on the side holds `index.lock` against the user's own `git add` or commit.
+pub const STATUS_ARGS: [&str; 7] = [
+    "--no-optional-locks",
     "status",
     "--porcelain=v2",
     "-z",
@@ -33,8 +35,11 @@ pub const STATUS_ARGS: [&str; 6] = [
 // driver (difftastic and friends) prints no `diff --git` header, so an untracked file's content would be filed under
 // the previous file's section and a `.env` would slip past the secret filter.
 
-/// Args of the diff behind the Changes view (add `--cached`, or a base, after them).
-pub const REVIEW_DIFF: [&str; 7] = [
+/// Args of the diff behind the Changes view (add `--cached`, or a base, after them). A diff of the working tree
+/// rewrites the index on the side too, and `--no-optional-locks` does not stop it: `diff.autoRefreshIndex` does.
+pub const REVIEW_DIFF: [&str; 9] = [
+    "-c",
+    "diff.autoRefreshIndex=false",
     "diff",
     "--no-color",
     "-U3",
@@ -56,7 +61,9 @@ pub const STAGED_CHANGES: [&str; 7] = [
 ];
 
 /// Args of the "nothing is staged" fallback: tracked changes (new files come through [`new_file_args`]).
-pub const ALL_CHANGES: [&str; 7] = [
+pub const ALL_CHANGES: [&str; 9] = [
+    "-c",
+    "diff.autoRefreshIndex=false",
     "diff",
     "HEAD",
     "--no-color",
@@ -1165,6 +1172,29 @@ mod commit_msg_tests {
             String::from_utf8_lossy(&o.stderr)
         );
         String::from_utf8_lossy(&o.stdout).into_owned()
+    }
+
+    // The status poll held `.git/index.lock` while it refreshed the index, so a `git add` of the user's at the same
+    // moment failed with "Unable to create index.lock" (found by the Linux menu sweep, #1438).
+    #[test]
+    fn the_status_and_diff_reads_never_write_the_index() {
+        let (d, _) = staged(&[("a.txt", b"a\n")]);
+        git(d.path(), &["commit", "-qm", "a"]);
+        // Same content, new timestamp: a status allowed to refresh the index rewrites it to remember that.
+        std::fs::File::options()
+            .write(true)
+            .open(d.path().join("a.txt"))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+            .unwrap();
+        let index = d.path().join(".git/index");
+        let before = std::fs::read(&index).unwrap();
+        for read in [&STATUS_ARGS[..], &REVIEW_DIFF, &ALL_CHANGES] {
+            let out = git(d.path(), read);
+            assert_eq!(std::fs::read(&index).unwrap(), before, "{read:?}");
+            // A file that only has a new timestamp is not a change.
+            assert!(!out.contains("diff --git"), "{read:?}: {out}");
+        }
     }
 
     /// A real repo with one commit and these staged changes, and the real `git diff --cached` of them.

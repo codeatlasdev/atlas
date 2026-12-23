@@ -5,6 +5,7 @@
 	Opening a row goes to its crewmate's chat at the task. It clears when answered (hostd pushes the change).
 -->
 <script lang="ts">
+	import { deliveriesText } from "#lib/crew/chat/taskNotes.ts";
 	import { onMount } from "svelte";
 	import { ChevronRight } from "@lucide/svelte";
 	import { Button, SegmentedControl, Skeleton } from "@codeatlasdev/ui";
@@ -114,7 +115,11 @@
 								<span class="who">{entry.crewmateName}</span>
 								<span class="what">{attentionTitle(entry)}</span>
 								<span class="means">
-									{[answerMeaning(entry), whoLine(entry, sharedPeople(hostKey)?.people, scope === "everyone")]
+									{[
+										answerMeaning(entry),
+										whoLine(entry, sharedPeople(hostKey)?.people, scope === "everyone"),
+										deliveriesText({ deliveries: entry.unreached }, entry.forMember),
+									]
 										.filter(Boolean)
 										.join(" · ")}
 								</span>

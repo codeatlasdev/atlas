@@ -315,6 +315,7 @@ pub fn swap_script(timeout_s: u32) -> String {
 test -x {d}/atlas.new || {{ echo 'no staged binary at {d}/atlas.new' >&2; exit 2; }}
 kept=
 if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then sudo cp -p {d}/atlas {d}/atlas.prev.new && sudo mv -f {d}/atlas.prev.new {d}/atlas.prev || exit 2; kept=1; fi
+{announce}
 sudo mv -f {d}/atlas.new {d}/atlas || exit 2
 {cleanup}
 {helpers}
@@ -332,6 +333,7 @@ echo 'update: rollback-failed' >&2; exit 4"#,
         restart = restart_and_wait(),
         helpers = restart_helpers(),
         containers = CONTAINERS_UNIT,
+        announce = announce("atlas.new"),
         cleanup = legacy_userns_cleanup(),
     )
 }
@@ -343,6 +345,7 @@ pub fn rollback_script(timeout_s: u32) -> String {
     format!(
         r#"u=$({WHICH_USER}); {health}
 test -x {d}/atlas.prev || {{ echo 'no previous binary at {d}/atlas.prev: nothing to roll back to' >&2; exit 2; }}
+{announce}
 sudo mv -f {d}/atlas {d}/atlas.swap || exit 2
 sudo mv -f {d}/atlas.prev {d}/atlas || exit 2
 sudo mv -f {d}/atlas.swap {d}/atlas.prev || exit 2
@@ -352,6 +355,15 @@ echo 'update: rollback-failed' >&2; exit 4"#,
         health = health_wait(timeout_s),
         restart = restart_and_wait(),
         helpers = restart_helpers(),
+        announce = announce("atlas.prev"),
+    )
+}
+
+/// Shell: the binary about to be put in place tells the running hostd's clients that it is being updated, by whoever ran
+/// this. A hostd (or a binary) from before this says nothing, and the update goes on as before.
+fn announce(binary: &str) -> String {
+    format!(
+        r#"sudo -u "$u" {INSTALL_DIR}/{binary} hostd --announce-upgrade "$(id -un)" --dir "/var/lib/$u/.atlas" >/dev/null 2>&1 || true"#
     )
 }
 

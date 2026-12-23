@@ -28,6 +28,7 @@
 	],
 	"crew_telegram_budget_tokens": "{name} atingiu o limite diário de tokens ({used} de {max} tokens). O trabalho novo espera até você aumentar o limite de hoje no Atlas, ou até amanhã.",
 	"crew_telegram_budget_usd": "{name} atingiu o limite diário de custo (US$ {used} de US$ {max}). O trabalho novo espera até você aumentar o limite de hoje no Atlas, ou até amanhã.",
+	"crew_telegram_burst_cause": "{text} Causa mais comum: {cause}",
 	"crew_telegram_burst_done": [
 		{
 			"declarations": [
@@ -89,6 +90,17 @@
 	"crew_telegram_digest_tokens": "Tokens: {tokens}",
 	"crew_telegram_end_user_only": "Este card é uma pergunta para {who}: só essa pessoa pode respondê-lo.",
 	"crew_telegram_end_user_who": "{name} (via {via})",
+	"crew_telegram_ended_approval_denied": "Um pedido foi negado.",
+	"crew_telegram_ended_approval_expired": "Uma aprovação para {tool} expirou.",
+	"crew_telegram_ended_budget": "O orçamento interrompeu a tarefa.",
+	"crew_telegram_ended_engine_error": "O engine informou um erro.",
+	"crew_telegram_ended_engine_limit": "O engine atingiu um limite de uso.",
+	"crew_telegram_ended_oom": "Faltou memória.",
+	"crew_telegram_ended_paused": "Foi pausada.",
+	"crew_telegram_ended_policy_refused": "A regra de política \"{rule}\" recusou uma chamada.",
+	"crew_telegram_ended_server_restart": "O servidor reiniciou vezes demais.",
+	"crew_telegram_ended_wall_time": "Atingiu o limite de tempo.",
+	"crew_telegram_ended_wall_time_minutes": "Atingiu o limite de {minutes} minutos.",
 	"crew_telegram_error_unknown": "desconhecido",
 	"crew_telegram_first_mate_made": "{name} é o imediato agora. As mensagens que não citam um crewmate vão para {name}.",
 	"crew_telegram_input_allow_refused": "A entrada desta chamada é grande demais para ler neste chat, então ela não pode ser permitida aqui. Abra o Atlas Desktop ou o celular.",
@@ -116,6 +128,10 @@
 			}
 		}
 	],
+	"crew_telegram_need_grant": "{name} precisa de permissão para {what} para continuar ({tool}).",
+	"crew_telegram_need_rule": "{name} continua recebendo recusa da regra de política {what} ({tool}). Mude a regra no app Atlas ou deixe seguir sem isso.",
+	"crew_telegram_need_secret": "{name} precisa de um segredo para {what} para continuar ({tool}).",
+	"crew_telegram_need_sign_in": "{name} precisa de login em {what} para continuar ({tool}).",
 	"crew_telegram_no_crewmates": "Nenhum crewmate configurado.",
 	"crew_telegram_not_queued": "Tarefa não enfileirada: {reason}",
 	"crew_telegram_parked_add_trigger": "{name} propõe uma automação: {reason}\n\nAdicione ou dispense no app do Atlas.",
@@ -134,6 +150,11 @@
 	"crew_telegram_photo_fetch_failed": "Tarefa não enfileirada: não foi possível baixar a foto ({reason})",
 	"crew_telegram_pick_gone": "Essa mensagem não está mais esperando. Envie de novo.",
 	"crew_telegram_picked": "Enviado para {name}.",
+	"crew_telegram_plan": "{account} está em {pct}% da janela {window}.",
+	"crew_telegram_plan_resets": "Zera em {when}.",
+	"crew_telegram_plan_window_5h": "de 5 horas",
+	"crew_telegram_plan_window_month": "de 30 dias",
+	"crew_telegram_plan_window_week": "semanal",
 	"crew_telegram_prompt_too_long": "O prompt tem mais de {max} caracteres.",
 	"crew_telegram_read_only_refused": [
 		{
@@ -158,6 +179,9 @@
 	"crew_telegram_role_refused": "Seu papel nesta crew ({role}) não permite isso. Peça ao dono.",
 	"crew_telegram_role_viewer": "visualizador",
 	"crew_telegram_send_to": "Enviar para {name}",
+	"crew_telegram_server_updating": "Atualizando {server}. Volta em instantes.",
+	"crew_telegram_stopped_at": "Parou em: {step}",
+	"crew_telegram_stopped_at_item": "Parou em: {step} ({item} de {of})",
 	"crew_telegram_task_done": "{name}: tarefa concluída\n\n{result}",
 	"crew_telegram_task_done_read_only": "{name}: concluída (somente leitura)\n\n{result}",
 	"crew_telegram_task_error": "Erro: {error}",

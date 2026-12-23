@@ -3,8 +3,9 @@
 	 * ServerStatus: what the sidebar says about a crew server that is not answering yet. Connecting (the first read, or its
 	 * tunnel coming up) shows the shape of a crew and "Connecting to {server}…", never an empty crew; only a server that
 	 * really failed says "Can't reach {server}", with why, when it is read again by itself, and a Retry that shows it works.
+	 * One that announced an update says "Updating {server}", with nothing to press.
 	 */
-	import { Button, Skeleton } from "@codeatlasdev/ui";
+	import { Button, Skeleton, Spinner } from "@codeatlasdev/ui";
 	import { RotateCw, WifiOff } from "@lucide/svelte";
 	import { crew, type ServerEntry } from "#lib/stores/crew.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
@@ -17,6 +18,7 @@
 	useNow(1000);
 	const label = $derived(crewServerLabel(server.name));
 	const unreachable = $derived(crew.connOf(server) === "unreachable");
+	const updating = $derived(crew.connOf(server) === "updating");
 	// Reading the shared clock re-runs this each second; the time itself is read fresh (the clock's stamp is as old as its last tick).
 	const seconds = $derived.by(() => {
 		void clock.now;
@@ -24,7 +26,13 @@
 	});
 </script>
 
-{#if unreachable}
+{#if updating}
+	<div class="srv" role="status" aria-busy="true">
+		<Spinner size={20} />
+		<p class="title">{m.crew_workspace_sidebar_updating({ server: label })}</p>
+		<p class="why">{m.crew_workspace_sidebar_updating_back()}</p>
+	</div>
+{:else if unreachable}
 	<div class="srv" role="status">
 		<span class="badge" aria-hidden="true"><WifiOff size={16} /></span>
 		<p class="title">{m.crew_workspace_sidebar_cant_reach({ server: label })}</p>

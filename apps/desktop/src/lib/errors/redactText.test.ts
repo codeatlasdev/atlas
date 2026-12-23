@@ -1,12 +1,12 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { growth, linearBound } from "../../../test/scaling.ts";
+import { expectLinear } from "../../../test/scaling.ts";
 import { redactText } from "./report.ts";
 
 // A crash report carries whatever the app logged: a base64 blob, a minified bundle line, a data URL. `redactText`
 // runs on all of it in the page, so a rule that restarts at every character of one long run freezes the report
 // dialog (100k characters took 1.5 s, and 17 s with separators). The check is the growth of the cost with the size
-// of the run (CPU time at 8x over 1x, test/scaling.ts), not a wall-clock budget.
+// of the run (thread CPU time at 8x over 1x, test/scaling.ts), not a wall-clock budget.
 describe("redactText scales linearly with a long run", () => {
 	// One entry per way a run of token characters can look: no separators (word characters only, the `scheme://` rule),
 	// separators at every other character (the `\b` of the named-secret and token rules), and repeated rule prefixes.
@@ -28,12 +28,10 @@ describe("redactText scales linearly with a long run", () => {
 	};
 	for (const [name, run] of Object.entries(RUNS)) {
 		test(`${name}: 8x the run costs about 8x`, () => {
-			expect(
-				growth((n) => {
-					const s = run(n);
-					return () => redactText(s);
-				}, 4800),
-			).toBeLessThan(linearBound());
+			expectLinear((n) => {
+				const s = run(n);
+				return () => redactText(s);
+			}, 4800);
 		});
 	}
 });

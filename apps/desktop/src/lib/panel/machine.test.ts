@@ -71,14 +71,20 @@ describe("gauge", () => {
 	test("load is a fraction of the cores and its threshold is where a heavy job waits", () => {
 		const g = gauge.load(report);
 		expect(g.value).toBeCloseTo(4.0 / 12);
-		expect(g.limit).toBeCloseTo(9 / 12);
+		// One job runs on this 12-core machine: the line sits past its cores (9 + 6), drawn at the end.
+		expect(g.limit).toBe(1);
+		const alone = { ...report, gates: { ...report.gates, max_load: 9 } };
+		expect(gauge.load(alone).limit).toBeCloseTo(9 / 12);
 		expect(g.label).toBe("4.0 of 12 cores");
 		expect(g.over).toBe(false);
 	});
 
 	test("load at or above the gate is over, memory under its floor is over", () => {
-		expect(gauge.load({ ...report, load: { one: 1, five: 9, fifteen: 1 } }).over).toBe(true);
-		expect(gauge.load({ ...report, load: { one: 1, five: 8.99, fifteen: 1 } }).over).toBe(false);
+		const at = (one: number, five: number) => gauge.load({ ...report, load: { one, five, fifteen: 1 } }).over;
+		expect(at(15, 15)).toBe(true);
+		expect(at(15, 14.99)).toBe(false);
+		// The build behind the 5-minute figure is over: nothing waits.
+		expect(at(2, 20)).toBe(false);
 		const low = gauge.memory({ ...report, mem_available_pct: 19 });
 		expect(low.over).toBe(true);
 		expect(gauge.memory({ ...report, mem_available_pct: 20 }).over).toBe(false);

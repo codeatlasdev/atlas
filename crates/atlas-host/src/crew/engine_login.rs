@@ -179,7 +179,7 @@ pub(crate) const NOT_INSTALLED: &str = "crew.engine.not_installed";
 const READY_TTL: Duration = Duration::from_secs(60);
 
 /// Whether the status command's output says signed in, for the engines whose exit code does not.
-fn signed_in_output(engine: &str, stdout: &str) -> bool {
+pub(crate) fn signed_in_output(engine: &str, stdout: &str) -> bool {
     match engine {
         // `omp models --json` lists the models the omp can use right now: the ones of a provider it has a key for, stored
         // (OAuth, `omp login`) or in the environment (`OPENROUTER_API_KEY`). `apple/on-device` is listed with no key at all
@@ -299,7 +299,7 @@ fn user_bins() -> Vec<&'static str> {
 }
 
 /// `PATH` for an engine command: the user's bin directories first.
-fn engine_path() -> std::ffi::OsString {
+pub(crate) fn engine_path() -> std::ffi::OsString {
     #[cfg(all(test, unix))]
     if let Some(dir) = TEST_PATH.lock().clone() {
         // Only the fakes (and the system shell tools they use): a developer's real `codex` must not answer.
@@ -656,7 +656,9 @@ fn remember(
 type Boxed<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Poll `futs` together and return their outputs in order (a slow status command does not hold the others).
-async fn join_all<T>(futs: Vec<Boxed<'_, T>>) -> Vec<T> {
+pub(crate) async fn join_all<T>(
+    futs: Vec<std::pin::Pin<Box<dyn Future<Output = T> + Send + '_>>>,
+) -> Vec<T> {
     let mut futs: Vec<_> = futs.into_iter().map(|f| (f, None::<T>)).collect();
     std::future::poll_fn(move |cx| {
         let mut pending = false;

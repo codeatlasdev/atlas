@@ -1,5 +1,13 @@
 {
   "pt-BR": {
+    "workbench_agent_restart_not_moved": "4c813d503f94",
+    "workbench_agent_where_follow": "bbd5bf6f7fc8",
+    "workbench_agent_where_label": "0f50be453672",
+    "workbench_agent_where_main": "0ccc43a08eab",
+    "workbench_agent_where_moved": "7ef549d65451",
+    "workbench_agent_where_unknown": "a4144eac8421",
+    "workbench_agent_where_unlisted": "72751fd8bcb3",
+    "workbench_agent_where_unsure": "8d8609a08dc2",
     "workbench_ask_confirm": "98c4922bb641",
     "workbench_dock_resize_bottom": "a400a75b6728",
     "workbench_dock_resize_side": "5274d00f4924",

@@ -12,10 +12,12 @@
 
 mod create;
 mod exec;
+#[cfg(all(test, unix))]
+mod lifecycle_tests;
 mod manage;
 mod setup_payload;
 
 pub use create::*;
 pub use manage::*;
 
-pub(crate) use exec::{exec, git};
+pub(crate) use exec::{exec, exec_on, git};

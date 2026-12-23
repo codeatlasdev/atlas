@@ -18,7 +18,7 @@
 	import { metrics } from "./metrics.svelte.ts";
 	import { provideLiveRev } from "./liveRev.svelte.ts";
 	import { windowFocus } from "#lib/stores/windowFocus.svelte.ts";
-	import { emptyPanel, lastLines, serviceRows, stackKind } from "./overview.ts";
+	import { emptyPanel, lastLines, serviceRows } from "./overview.ts";
 	import { isGreen, needsAttention } from "./serviceState.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -115,24 +115,14 @@
 <div class="scroll" bind:this={root}>
 	<PanelHeader {project} {cfg} {live} {uptime} />
 
-	{#if empty.kind === "detected"}
-		<div class="hero">
-			<EmptyState
-				icon={FileCog}
-				title={m.panel_nothing_to_run_yet({ stack: stackKind(empty.detected) })}
-				description={m.panel_atlas_recognized_this_folder_but()}
-			>
-				{#snippet actions()}
-					<Button variant="glass" onclick={openConfig}>{m.panel_set_up_services()}</Button>
-				{/snippet}
-			</EmptyState>
-		</div>
-	{:else if empty.kind === "nothing"}
+	{#if empty.kind === "detected" || empty.kind === "nothing"}
 		<div class="hero">
 			<EmptyState
 				icon={FileCog}
 				title={m.panel_no_services_yet()}
-				description={m.panel_atlas_did_not_recognize_a()}
+				description={empty.kind === "detected"
+					? m.panel_atlas_recognized_this_folder_but()
+					: m.panel_atlas_did_not_recognize_a()}
 			>
 				{#snippet actions()}
 					<Button variant="glass" onclick={openConfig}>{m.panel_set_up_services()}</Button>

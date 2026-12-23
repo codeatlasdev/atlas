@@ -341,7 +341,7 @@
 
 	function onkeydown(e: KeyboardEvent) {
 		if (primaryKey(e) && e.altKey && e.shiftKey && e.code === "KeyC") {
-			const t = ws.tab(ws.focusedGroup(worktreeId).activeTab);
+			const t = ws.focusedTab(worktreeId);
 			if (t?.path) {
 				void copy(t.path);
 				e.preventDefault();
@@ -423,6 +423,7 @@
 				type="button"
 				class="more"
 				aria-label={m.capture_quick_page_more_actions()}
+				aria-haspopup="menu"
 				tabindex="-1"
 				onclick={(ev) => {
 					ev.stopPropagation();

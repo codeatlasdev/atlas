@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
+use atlas_host::worktrees::{registry, tidy};
 use atlas_i18n::t;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
@@ -79,6 +80,17 @@ pub enum WtCommands {
     },
     /// Resolve the worktree containing a path
     Current { path: Option<String> },
+    /// Drop records of worktrees git no longer has (dry run; no folder, branch or worktree is touched)
+    Tidy {
+        /// Write the changes
+        #[arg(long)]
+        apply: bool,
+        /// Also drop projects whose folder is gone for sure
+        #[arg(long)]
+        projects: bool,
+    },
+    /// Undo the last applied `tidy`
+    Untidy,
 }
 
 #[derive(Debug, Args)]
@@ -94,6 +106,17 @@ impl AtlasCommand for WtArgs {
         let j = self.json;
         let timeout = Duration::from_secs(900);
         let v = match self.command {
+            WtCommands::Tidy { apply, projects } => return tidy_cmd(apply, projects, j),
+            WtCommands::Untidy => {
+                let report = tidy::undo(&registry::path().map_err(anyhow::Error::msg)?, None)
+                    .map_err(anyhow::Error::msg)?;
+                if j {
+                    return print_tidy(&report, true, j);
+                }
+                let restored = report.removed.len() + report.moved.len();
+                println!("{}", t!("cmd_link_tidy_restored", count = restored));
+                return Ok(());
+            }
             WtCommands::Ls { repo } => call(
                 "worktree_list",
                 json!({"repo": repo}),
@@ -147,6 +170,52 @@ impl AtlasCommand for WtArgs {
         jprint(&v, j);
         Ok(())
     }
+}
+
+/// Works on the registry file itself, with Atlas Desktop open or closed. SSH repositories are not asked here, so
+/// their entries stay.
+fn tidy_cmd(apply: bool, projects: bool, json: bool) -> Result<()> {
+    let path = registry::path().map_err(anyhow::Error::msg)?;
+    let lists = tidy::gather_local(&registry::load_at(&path).map_err(anyhow::Error::msg)?);
+    let opts = tidy::Options {
+        apply,
+        projects,
+        ..tidy::Options::default()
+    };
+    let report = tidy::run(&path, &lists, &opts).map_err(anyhow::Error::msg)?;
+    print_tidy(&report, apply, json)
+}
+
+fn print_tidy(report: &tidy::Report, applied: bool, json: bool) -> Result<()> {
+    if json {
+        let mut v = serde_json::to_value(report)?;
+        v["applied"] = applied.into();
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        return Ok(());
+    }
+    for (mark, rows) in [
+        ("-", &report.removed),
+        ("~", &report.moved),
+        ("+", &report.added),
+    ] {
+        for r in rows {
+            println!("{mark} {}", r.root);
+        }
+    }
+    let (removed, moved, kept) = (report.removed.len(), report.moved.len(), report.kept.len());
+    println!(
+        "{}",
+        t!(
+            "cmd_link_tidy_summary",
+            removed = removed,
+            moved = moved,
+            kept = kept
+        )
+    );
+    if !applied && report.changed() {
+        println!("{}", t!("cmd_link_tidy_dry"));
+    }
+    Ok(())
 }
 
 // Atlas Desktop-side `atlas term` is implemented in hostd.rs; the CLI dispatcher

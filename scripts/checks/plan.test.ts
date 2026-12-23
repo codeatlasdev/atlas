@@ -185,8 +185,8 @@ describe("commands", () => {
 		expect(c).toEqual([
 			"cargo fmt --all -- --check",
 			`cargo clippy ${pk} --all-targets --locked -- -D warnings`,
-			`cargo nextest run ${pk} --locked`,
-			`cargo test ${pk} --locked --doc`,
+			`cargo nextest run ${pk} --locked --no-fail-fast`,
+			`cargo test ${pk} --locked --doc --no-fail-fast`,
 			"bun run dup",
 		]);
 	});
@@ -220,9 +220,9 @@ describe("commands", () => {
 	});
 
 	test("the checks only CI can run are listed with the reason, per touched area", () => {
-		expect(ciOnly().map((k) => k.id)).toEqual(["desktop-opens", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests", "arm64-build", "desktop-one-process", "installer"]);
+		expect(ciOnly().map((k) => k.id)).toEqual(["desktop-opens", "desktop-menu-sweep", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests-hooks", "root-tests", "arm64-build", "desktop-one-process", "installer"]);
 		expect(ciOnly(plan(["services/push-relay/main.go"], graph))).toEqual([]);
-		expect(ciOnly(plan(["crates/atlas-core/src/lib.rs"], graph)).map((k) => k.id)).toEqual(["desktop-opens", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests", "arm64-build"]);
+		expect(ciOnly(plan(["crates/atlas-core/src/lib.rs"], graph)).map((k) => k.id)).toEqual(["desktop-opens", "desktop-menu-sweep", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests-hooks", "root-tests", "arm64-build"]);
 		expect(ciOnly().every((k) => k.why.length > 20)).toBe(true);
 	});
 });
@@ -237,21 +237,21 @@ describe("doctests only for packages with a library", () => {
 	test("a change confined to a bin-only crate has no doctests step, and the other steps keep their scope", () => {
 		const p = plan(["crates/atlas-desktop/src/workspace.rs"], graph, { libs });
 		expect(p.commands.map((c) => c.id)).toEqual(["fmt", "clippy", "nextest", "i18n", "dup"]);
-		expect(p.commands.find((c) => c.id === "nextest")!.cmd).toBe("cargo nextest run -p atlas-desktop --locked");
+		expect(p.commands.find((c) => c.id === "nextest")!.cmd).toBe("cargo nextest run -p atlas-desktop --locked --no-fail-fast");
 	});
 
 	test("a scoped change runs --doc for the library packages among the crates and their dependents only", () => {
-		expect(doc(["crates/atlas-lsp/src/manager.rs"])).toBe("cargo test -p atlas-host -p atlas-lsp --locked --doc");
-		expect(doc(["crates/atlas-core/src/fs.rs"])).toBe("cargo test -p atlas-core -p atlas-host -p atlas-lsp -p atlas-skills -p atlas-tui --locked --doc");
+		expect(doc(["crates/atlas-lsp/src/manager.rs"])).toBe("cargo test -p atlas-host -p atlas-lsp --locked --doc --no-fail-fast");
+		expect(doc(["crates/atlas-core/src/fs.rs"])).toBe("cargo test -p atlas-core -p atlas-host -p atlas-lsp -p atlas-skills -p atlas-tui --locked --doc --no-fail-fast");
 	});
 
 	test("the whole workspace (the gate, an unknown path) keeps `--workspace`: cargo skips bin-only members itself", () => {
-		expect(plan(undefined, graph, { libs }).commands.find((c) => c.id === "doctests")!.cmd).toBe("cargo test --workspace --locked --doc");
-		expect(doc(["Cargo.lock"])).toBe("cargo test --workspace --locked --doc");
+		expect(plan(undefined, graph, { libs }).commands.find((c) => c.id === "doctests")!.cmd).toBe("cargo test --workspace --locked --doc --no-fail-fast");
+		expect(doc(["Cargo.lock"])).toBe("cargo test --workspace --locked --doc --no-fail-fast");
 	});
 
 	test("without library information every crate is assumed to have one (the planner stays pure)", () => {
-		expect(plan(["crates/atlas-desktop/src/x.rs"], graph).commands.find((c) => c.id === "doctests")!.cmd).toBe("cargo test -p atlas-desktop --locked --doc");
+		expect(plan(["crates/atlas-desktop/src/x.rs"], graph).commands.find((c) => c.id === "doctests")!.cmd).toBe("cargo test -p atlas-desktop --locked --doc --no-fail-fast");
 	});
 });
 

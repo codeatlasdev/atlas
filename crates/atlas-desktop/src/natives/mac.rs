@@ -119,6 +119,24 @@ fn frame_in_window(view: &NSView, content: &NSView) -> Option<Rect> {
     Some(Rect::new(f.origin.x, y, f.size.width, f.size.height))
 }
 
+/// `router::scroll_owner` with the live terminal views' frames and the page's hit map.
+pub(super) fn terminal_at(
+    content: &NSView,
+    point: (f64, f64),
+    dy: f64,
+    ends: bool,
+) -> Option<(String, (f64, f64))> {
+    with_registry(|r| {
+        let terminals = r.of_kind("terminal").filter_map(|(tab, v)| {
+            // SAFETY: registered views are live until `unregister`, which precedes their destruction.
+            let view = unsafe { &*(v.ptr as *const NSView) };
+            Some((tab, frame_in_window(view, content)?))
+        });
+        super::router::scroll_owner(terminals, r.overlays(), point, dy, ends)
+            .map(|(tab, at)| (tab.to_string(), at))
+    })
+}
+
 /// One local monitor of the main window: the router's decision, carried out.
 ///
 /// A native view owns the event: the matching responder method of that view gets it (a press also makes it first

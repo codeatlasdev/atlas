@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_prs.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
@@ -153,3 +154,52 @@ final crewAttentionAllProvider =
       items.sort((a, b) => a.entry.since.compareTo(b.entry.since));
       return (items: items, loading: loading, error: error);
     });
+
+/// Merge one pull request at the head the person was shown (`crew_prs_merge`, `approve` scope).
+Future<({String outcome, String code, String detail})> mergePr(
+  WidgetRef ref,
+  MacDevice device,
+  ReadyPr pr,
+) async {
+  try {
+    final mux = await requireMuxOf(ref, device);
+    final resp = await mux.call('crew_prs_merge', {
+      'prs': [
+        {'url': pr.url, 'head': pr.head},
+      ],
+      'dry_run': false,
+    });
+    if (resp['ok'] != true) {
+      return (outcome: 'blocked', code: 'error', detail: '${resp['error']}');
+    }
+    final r = ((resp['data'] as Map)['results'] as List).first as Map;
+    return (
+      outcome: r['outcome'] as String? ?? 'blocked',
+      code: r['code'] as String? ?? '',
+      detail: r['detail'] as String? ?? '',
+    );
+  } catch (e) {
+    return (outcome: 'blocked', code: 'error', detail: '$e');
+  }
+}
+
+/// Put the entry away: each of its tasks is acknowledged (`crew_attention_dismiss`); the server's words when it refuses.
+Future<String?> dismissPrs(
+  WidgetRef ref,
+  MacDevice device,
+  List<ReadyPr> prs,
+) async {
+  try {
+    final mux = await requireMuxOf(ref, device);
+    for (final p in prs) {
+      final resp = await mux.call('crew_attention_dismiss', {
+        'id': p.crewmateId,
+        'task': p.taskId,
+      });
+      if (resp['ok'] != true) return '${resp['error']}';
+    }
+    return null;
+  } catch (e) {
+    return '$e';
+  }
+}

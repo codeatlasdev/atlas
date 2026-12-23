@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use super::clean::{self, Fut, Out};
 use super::naming::{free_offset, random_sea_name, slug};
 use super::registry::{self, Entry};
+use crate::protocol::Failure;
+use atlas_core::worktree_lock::{self, Lock};
 
 /// Longest a phone-triggered `worktree.archive` hook may run.
 const ARCHIVE_TIMEOUT_MS: u64 = 120_000;
@@ -157,7 +159,7 @@ async fn row(e: &Entry, main: bool) -> Value {
         if let Ok(b) = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).await {
             branch = Some(b.trim().to_string()).filter(|b| !b.is_empty());
         }
-        dirty = git(dir, &["status", "--porcelain"])
+        dirty = git(dir, &["--no-optional-locks", "status", "--porcelain"])
             .await
             .is_ok_and(|s| !s.trim().is_empty());
     }
@@ -362,29 +364,22 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
 
     let _ = git(&root, &["fetch", "origin", "--prune"]).await;
     let remote = format!("origin/{branch}");
-    if ref_exists(&root, &format!("refs/heads/{branch}")).await {
-        git(&root, &["worktree", "add", &dir_s, &branch]).await?;
+    let from = if ref_exists(&root, &format!("refs/heads/{branch}")).await {
+        clean::AddFrom::Branch
     } else if ref_exists(&root, &format!("refs/remotes/{remote}")).await {
-        git(
-            &root,
-            &["worktree", "add", "--track", "-b", &branch, &dir_s, &remote],
-        )
-        .await?;
+        clean::AddFrom::Remote(&remote)
     } else {
-        git(
-            &root,
-            &[
-                "worktree",
-                "add",
-                "--no-track",
-                "-b",
-                &branch,
-                &dir_s,
-                &base_ref,
-            ],
-        )
-        .await?;
-    }
+        clean::AddFrom::Base(&base_ref)
+    };
+    // Locked at birth by Atlas (`owner=app:atlas`): `git worktree remove --force` by anybody else is refused.
+    clean::add(
+        &runner(root.clone()),
+        &atlas_core::worktree_lock::reason_for_app(&name),
+        &dir_s,
+        &branch,
+        from,
+    )
+    .await?;
     let _ = git(
         &dir,
         &[
@@ -468,7 +463,11 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
 /// Remove worktree `id` only when nothing would be lost: the desktop's auto clean-up rule
 /// ([`clean::keep_reason`]: dirty, secrets, unpushed), never `--force`, branch kept so it can be
 /// restored. Answers `{kept: reason}` or `{removed: true, branch}`; a phone cannot force.
-pub async fn remove(base: &Path, id: &str) -> Result<Value, String> {
+///
+/// Atlas's own lock (`owner=app:atlas`) is released for the removal; a worktree locked by anyone else (an agent
+/// session, a person) is refused with the coded failure `worktree.locked`, before its archive hook or stack are
+/// touched. A worktree made before Atlas locked its trees has no lock and is removed as always.
+pub async fn remove(base: &Path, id: &str) -> Result<Value, Failure> {
     let all = load_local(base)?;
     let e = all
         .iter()
@@ -487,8 +486,12 @@ pub async fn remove(base: &Path, id: &str) -> Result<Value, String> {
     );
     let wt = PathBuf::from(&e.root);
     let wt_s = wt.to_string_lossy().into_owned();
+    let (in_wt, in_root) = (runner(wt.clone()), runner(root.clone()));
     if wt.is_dir() {
-        if let Some(why) = clean::keep_reason(&runner(wt.clone()), None).await? {
+        if let Lock::Other(reason) = clean::lock_of(&in_wt).await? {
+            return Err(Failure::Coded(worktree_lock::locked(&wt_s, &reason)));
+        }
+        if let Some(why) = clean::keep_reason(&in_wt, None).await? {
             return Ok(json!({"kept": why}));
         }
         // This worktree's stack stops first, as the desktop does, so nothing keeps its files open.
@@ -508,9 +511,14 @@ pub async fn remove(base: &Path, id: &str) -> Result<Value, String> {
             )
             .await;
         }
-        git(&root, &["worktree", "remove", &wt_s]).await?;
+        clean::remove(&in_wt, &in_root, &wt_s, false)
+            .await
+            .map_err(|r| match r {
+                clean::Refused::Locked(c) => Failure::Coded(c),
+                clean::Refused::Git(e) => Failure::Text(e),
+            })?;
     } else {
-        let _ = git(&root, &["worktree", "prune"]).await;
+        clean::prune_missing(&in_root, &wt_s).await?;
     }
     registry::edit_at(&registry::path_in(base), |all| {
         all.retain(|x| x.id != e.id);
@@ -867,6 +875,124 @@ mod tests {
         assert!(git(&b.repo, &["branch", "--list", "done"]).contains("done"));
     }
 
+    /// What `git worktree list --porcelain` says of the worktree at `path`: its lock reason.
+    fn lock_reason(repo: &Path, path: &Path) -> Option<String> {
+        atlas_core::worktree_lock::reason_in(
+            &git(repo, &["worktree", "list", "--porcelain"]),
+            &path.to_string_lossy(),
+        )
+    }
+
+    // The incident (#1413): a loop of `git worktree remove --force` took 29 worktrees in use. Atlas's trees are
+    // locked at birth, so that one command fails; Atlas's own removal still works.
+    #[tokio::test]
+    async fn created_worktrees_are_locked_by_atlas_and_only_atlas_removes_them() {
+        let b = sandbox();
+        let v = create(
+            &b.base,
+            &b.id,
+            CreateReq {
+                name: Some("held".into()),
+                base: None,
+            },
+        )
+        .await
+        .unwrap();
+        let path = PathBuf::from(v["worktree"]["path"].as_str().unwrap());
+        assert_eq!(
+            lock_reason(&b.repo, &path).as_deref(),
+            Some("owner=app:atlas held")
+        );
+        let forced = Command::new("git")
+            .arg("-C")
+            .arg(&b.repo)
+            .args(["worktree", "remove", "--force"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(!forced.status.success(), "a forced removal must be refused");
+        assert!(String::from_utf8_lossy(&forced.stderr).contains("locked"));
+        assert!(path.exists());
+
+        let r = remove(&b.base, v["worktree"]["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r["removed"], true);
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn remove_refuses_a_worktree_locked_by_someone_else_and_names_the_lock() {
+        let b = sandbox();
+        for (name, reason) in [
+            ("agent", "owner=session:abc guard work"),
+            ("person", "do not touch"),
+        ] {
+            let v = create(
+                &b.base,
+                &b.id,
+                CreateReq {
+                    name: Some(name.into()),
+                    base: None,
+                },
+            )
+            .await
+            .unwrap();
+            let path = PathBuf::from(v["worktree"]["path"].as_str().unwrap());
+            // Whoever else works in it takes the lock over from Atlas.
+            git(&b.repo, &["worktree", "unlock", path.to_str().unwrap()]);
+            git(
+                &b.repo,
+                &[
+                    "worktree",
+                    "lock",
+                    "--reason",
+                    reason,
+                    path.to_str().unwrap(),
+                ],
+            );
+            let id = v["worktree"]["id"].as_str().unwrap();
+            let Err(Failure::Coded(c)) = remove(&b.base, id).await else {
+                panic!("{name}: a lock of someone else is a coded refusal");
+            };
+            assert_eq!(c.code, "worktree.locked", "{name}");
+            assert_eq!(c.args["reason"], reason, "{name}");
+            assert!(c.message.contains(reason), "{name}: {}", c.message);
+            assert!(path.exists(), "{name}: nothing deleted");
+            assert_eq!(lock_reason(&b.repo, &path).as_deref(), Some(reason));
+            assert!(
+                registry::load_at(&registry::path_in(&b.base))
+                    .unwrap()
+                    .iter()
+                    .any(|e| e.id == id),
+                "{name}: still registered"
+            );
+        }
+    }
+
+    // Worktrees made before Atlas locked its trees are not migrated: they have no lock and are removed as always.
+    #[tokio::test]
+    async fn a_worktree_from_before_the_locks_is_removed_as_always() {
+        let b = sandbox();
+        let v = create(
+            &b.base,
+            &b.id,
+            CreateReq {
+                name: Some("old".into()),
+                base: None,
+            },
+        )
+        .await
+        .unwrap();
+        let path = PathBuf::from(v["worktree"]["path"].as_str().unwrap());
+        git(&b.repo, &["worktree", "unlock", path.to_str().unwrap()]);
+        let r = remove(&b.base, v["worktree"]["id"].as_str().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r["removed"], true);
+        assert!(!path.exists());
+    }
+
     #[tokio::test]
     async fn remove_refuses_dirty_untracked_secrets_and_unpushed_work() {
         let b = sandbox();
@@ -921,17 +1047,9 @@ mod tests {
     #[tokio::test]
     async fn remove_never_touches_a_main_checkout_or_an_unknown_id() {
         let b = sandbox();
+        assert!(String::from(remove(&b.base, &b.id).await.unwrap_err()).contains("main checkout"));
         assert!(
-            remove(&b.base, &b.id)
-                .await
-                .unwrap_err()
-                .contains("main checkout")
-        );
-        assert!(
-            remove(&b.base, "nope")
-                .await
-                .unwrap_err()
-                .contains("unknown worktree")
+            String::from(remove(&b.base, "nope").await.unwrap_err()).contains("unknown worktree")
         );
         assert!(b.repo.join("f.txt").is_file());
     }

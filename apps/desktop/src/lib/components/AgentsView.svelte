@@ -26,7 +26,10 @@
 	let panes = $derived(
 		ws.doc.tabs
 			.filter((t) => t.agent && t.pty)
-			.map((t) => ({ tab: t, st: agents.status[t.id], w: ws.worktree(t.worktreeId) }))
+			.map((t) => {
+				const at = agents.place(t).worktreeId ?? t.worktreeId;
+				return { tab: t, st: agents.status[t.id], at, w: ws.worktree(at), unknown: !!agents.silent(t) };
+			})
 			.filter((x) => x.w),
 	);
 	let feed = $derived(
@@ -37,26 +40,39 @@
 		),
 	);
 	let running = $derived(panes.filter((p) => p.st?.state === "working"));
+	/** Every open agent the filters keep, listed above the history: an idle one is still there to go back to. */
+	let open = $derived(
+		panes.filter(
+			(p) =>
+				(repo === "all" || p.w?.repoId === repo) &&
+				(stateFilter === "all" || (p.st?.state ?? "idle") === stateFilter),
+		),
+	);
 	const repos = $derived(store.projects.filter((p) => !p.parent));
 
-	function focus(tabId: string) {
+	/** Show an agent's tab; once it is closed, the worktree the entry is about still opens. */
+	function focus(tabId: string, worktreeId?: string) {
 		const t = ws.tab(tabId);
-		if (!t) return;
+		const id = t?.worktreeId ?? worktreeId;
+		if (!id || !ws.worktree(id)) return;
 		ws.view = "worktree";
-		store.selected = t.worktreeId;
-		ws.select(t.worktreeId);
-		ws.activate(t.id);
+		store.selected = id;
+		ws.select(id);
+		if (t) ws.activate(t.id);
 	}
 
 	const age = (ts: number) => {
 		const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
 		return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
 	};
-	const where = (worktreeId: string) => {
+	/** Project, worktree and branch; `branch` is where the agent was last seen, when it says more than the list. */
+	const where = (worktreeId: string, branch?: string | null, unknown = false) => {
 		const w = ws.worktree(worktreeId);
-		return w
-			? `${store.projects.find((p) => p.id === w.repoId)?.name ?? ""} / ${w.isMain ? "main" : w.name}`
-			: "?";
+		if (!w) return "?";
+		const project = store.projects.find((p) => p.id === w.repoId)?.name ?? "";
+		const on = branch || w.branch;
+		const at = `${project} / ${w.isMain ? m.workbench_agent_where_main() : w.name}${on ? ` · ${on}` : ""}`;
+		return unknown ? m.workbench_agent_where_unsure({ place: at }) : at;
 	};
 </script>
 
@@ -143,8 +159,10 @@
 								<div class="row">
 									<AgentGlyph state={p.st?.state ?? "idle"} /><AgentLogo agent={p.tab.agent} size={12} /><b>
 										{p.tab.agent}
-									</b><span class="dim">{where(p.tab.worktreeId)}</span>
+									</b>
 								</div>
+								<!-- Its own line: beside the name it was cut to "shop / …", which says nothing about where. -->
+								<div class="dim place">{where(p.at, p.st?.work_branch, p.unknown)}</div>
 								{#if p.st?.prompt}<p class="prompt">{p.st.prompt}</p>{/if}
 								{#if p.st?.last_message}<p class="msg">{p.st.last_message}</p>{/if}
 								<div class="dim">
@@ -152,14 +170,12 @@
 								</div>
 							</Card>
 						</button>
-					{:else}
-						<div class="col-empty">{m.common_state_empty()}</div>
 					{/each}
 				</section>
 			{/each}
 		</div>
 	{/if}
-{:else if !running.length && !feed.length}
+{:else if !open.length && !feed.length}
 	{@render none(
 		repo !== "all" || stateFilter !== "all"
 			? m.workbench_agents_feed_no_match()
@@ -168,16 +184,18 @@
 	)}
 {:else}
 	<div class="feed">
-		{#each running as p (p.tab.id)}
+		{#each open as p (p.tab.id)}
 			<button class="line pinned" onclick={() => focus(p.tab.id)}>
-				<AgentGlyph state="working" /><AgentLogo agent={p.tab.agent} size={12} /><b>{p.tab.agent}</b><span>
-					{where(p.tab.worktreeId)}
+				<AgentGlyph state={p.st?.state ?? "idle"} /><AgentLogo agent={p.tab.agent} size={12} /><b>
+					{p.tab.agent}
+				</b><span>
+					{where(p.at, p.st?.work_branch, p.unknown)}
 				</span>
 				<span class="dim">{p.st?.prompt ?? ""}</span>
 			</button>
 		{/each}
 		{#each feed as e, i (i + ":" + e.ts)}
-			<button class="line" onclick={() => focus(e.tabId)}>
+			<button class="line" onclick={() => focus(e.tabId, e.worktreeId)}>
 				<AgentGlyph state={e.state as AgentState} />
 				<span class="time">{dateTime(e.ts, { timeStyle: "medium" })}</span>
 				<AgentLogo agent={e.agent} size={12} /><b>{e.agent}</b>
@@ -214,7 +232,10 @@
 	.filters {
 		margin-left: auto;
 		display: flex;
+		flex-shrink: 0;
 		gap: 8px;
+		/* "All projects" wrapped onto two lines inside its own box. */
+		white-space: nowrap;
 	}
 	.none {
 		flex: 1;
@@ -243,16 +264,18 @@
 		font-size: 11px;
 		color: inherit;
 	}
-	.col-empty {
-		padding: 14px 0;
-		text-align: center;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
-		border: 0.5px dashed var(--ca-outline-subtle);
-		border-radius: 10px;
-	}
 	.where {
 		white-space: nowrap;
+	}
+	/* Both classes: `.dim` below clips to one line, and a card's location must wrap. */
+	.dim.place {
+		margin-top: 2px;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.board,
+	.feed {
+		font-variant-numeric: tabular-nums;
 	}
 	.board {
 		flex: 1;

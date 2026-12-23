@@ -80,12 +80,14 @@ pub enum Ability {
     Crew,
     /// Add, change and remove members, and the devices that are theirs.
     Members,
+    /// Merge the crew's pull requests.
+    Merge,
     /// The computer itself: terminals, files, commands, updates, the other crew servers.
     Computer,
 }
 
 impl Ability {
-    pub const ALL: [Ability; 13] = [
+    pub const ALL: [Ability; 14] = [
         Ability::See,
         Ability::Task,
         Ability::Answer,
@@ -98,6 +100,7 @@ impl Ability {
         Ability::Settings,
         Ability::Crew,
         Ability::Members,
+        Ability::Merge,
         Ability::Computer,
     ];
 
@@ -116,6 +119,7 @@ impl Ability {
             Ability::Settings => "settings",
             Ability::Crew => "crew",
             Ability::Members => "members",
+            Ability::Merge => "merge",
             Ability::Computer => "computer",
         }
     }
@@ -133,6 +137,7 @@ impl Ability {
             | Ability::Settings
             | Ability::Crew
             | Ability::Members
+            | Ability::Merge
             | Ability::Computer => Role::Owner,
         }
     }
@@ -152,6 +157,7 @@ impl Ability {
             Ability::Settings => "change the server's settings",
             Ability::Crew => "manage crewmates, groups and automations",
             Ability::Members => "manage members and their devices",
+            Ability::Merge => "merge pull requests",
             Ability::Computer => "use the server's terminals, files and updates",
         }
     }
@@ -214,6 +220,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewResourcesGet {}
         | C::CrewmateResources { .. }
         | C::CrewAttention {}
+        | C::CrewPrsReady {}
         | C::CapabilityList { .. }
         | C::CrewRunSince { .. }
         | C::CrewTextSince { .. }
@@ -222,6 +229,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewAguiGet {}
         | C::CrewPolicyGet { .. }
         | C::CrewEngineStatus { .. }
+        | C::CrewPlanUsage { .. }
         // A phone's own push registration is how it hears about what it may see.
         | C::PushRegister { .. }
         | C::PushUnregister { .. }
@@ -236,11 +244,15 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewPresence {} => Ability::See,
 
         // Work.
+        C::CrewPrsMerge { .. } => Ability::Merge,
+
         C::CrewmateTask { .. }
         | C::CrewSend { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateCancel { .. }
         | C::CrewAttentionDismiss { .. }
+        | C::CrewTaskUnblock { .. }
+        | C::CrewmateNotifyAgain { .. }
         | C::CrewmateTriggerRun { .. } => Ability::Task,
 
         // Answers. What a particular card or call needs on top is decided where it is known (`card_ability`, `check_approve`).
@@ -349,6 +361,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewmateMemoryArchive { .. }
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
+        | C::CrewmatePrWatch { .. }
         | C::CrewmateSetGroup { .. }
         | C::CrewmateSetFirstMate { .. }
         | C::GroupCreate { .. }
@@ -409,6 +422,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::FsUnwatch { .. }
         | C::AtlasUpdate {}
         | C::Upgrade { .. }
+        | C::UpgradeAnnounce { .. }
         | C::Shutdown {}
         | C::LspOpen { .. }
         | C::LspChange { .. }

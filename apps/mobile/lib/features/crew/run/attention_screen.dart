@@ -16,6 +16,7 @@ import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/run/attention_text.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
+import 'package:atlas_mobile/features/crew/run/merge_ready_rows.dart';
 
 enum AttentionScope { mine, everyone }
 
@@ -204,12 +205,20 @@ class AttentionList extends StatelessWidget {
       padding: const EdgeInsets.all(Space.md),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: Space.sm),
-      itemBuilder: (_, i) => AttentionTile(
-        item: items[i],
-        onTap: () => onOpen(items[i]),
-        people: people[items[i].device.nodeId],
-        everyone: everyone,
-      ),
+      itemBuilder: (_, i) {
+        final tile = AttentionTile(
+          item: items[i],
+          onTap: () => onOpen(items[i]),
+          people: people[items[i].device.nodeId],
+          everyone: everyone,
+        );
+        return items[i].entry.prs.isEmpty
+            ? tile
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [tile, MergeReadyRows(item: items[i])],
+              );
+      },
     );
   }
 }

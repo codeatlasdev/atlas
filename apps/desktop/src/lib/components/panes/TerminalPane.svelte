@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toast } from "@codeatlasdev/ui";
 	/** Body of a terminal tab: ended banner, then the GPU terminal or the xterm.js fallback. */
 	import { IconButton } from "@codeatlasdev/ui";
 	import { RotateCw } from "@lucide/svelte";
@@ -6,6 +7,8 @@
 	import { errors } from "#lib/errors/errors.svelte.ts";
 	import Terminal from "#lib/components/Terminal.svelte";
 	import { gpu } from "#lib/stores/gpu.svelte.ts";
+	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { restartTab } from "#lib/stores/agentRestart.ts";
 	import { useNativeTerminal } from "#lib/components/terminal/openFailure.ts";
 	import { openPreview } from "#lib/stores/browser.svelte.ts";
 	import PaneNotice from "./PaneNotice.svelte";
@@ -35,6 +38,11 @@
 		const root = ws.worktree(t.worktreeId)?.path;
 		return root ? probe.isFile(token, t.cwd ?? null, root) : false;
 	};
+
+	async function restart() {
+		const error = await restartTab(t.id);
+		if (error) toast.error(m.workbench_agent_restart_not_moved({ error }));
+	}
 </script>
 
 {#if t.chat && !ended}
@@ -63,12 +71,7 @@
 		</span>
 		<!-- A watched terminal is a task's: it ends with the task, there is nothing to start again from here. -->
 		{#if !t.watch}
-			<IconButton
-				size="sm"
-				variant="ghost"
-				aria-label={m.settings_host_action_restart()}
-				onclick={() => ws.restart(t.id)}
-			>
+			<IconButton size="sm" variant="ghost" aria-label={m.settings_host_action_restart()} onclick={restart}>
 				<RotateCw size={13} />
 			</IconButton>
 			<span class="hint">{m.settings_host_action_restart()}</span>

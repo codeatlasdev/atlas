@@ -162,10 +162,7 @@ pub fn term_focus(tab: String, focused: bool) -> Result<(), String> {
 /// cursor until then. The committed text arrives as ordinary input.
 #[tauri::command]
 pub fn term_preedit(tab: String, text: String) -> Result<(), String> {
-    with_term(&tab)?.update(|s| {
-        s.preedit = text;
-        s.dirty = true;
-    });
+    with_term(&tab)?.set_preedit(text);
     Ok(())
 }
 

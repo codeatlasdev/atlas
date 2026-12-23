@@ -4,6 +4,7 @@
 /// (`testdata/crew/crew_run_*.json`, `crew_attention_*.json`).
 library;
 
+import 'package:atlas_mobile/core/protocol/crew_prs.dart';
 import 'package:atlas_mobile/core/protocol/crew_author.dart';
 
 /// The capability a crew server reports in `info.caps` when it pushes run events and lists what needs a person.
@@ -323,7 +324,7 @@ class RunState {
 
 /// What kind of thing waits for a person: `approval` (a held call), `question` (`ask_user`), `card` (a parked task),
 /// `budget` (a budget stop), `failed`; `unknown` for a kind a newer crew server has.
-enum AttentionKind { approval, question, card, budget, failed, unknown }
+enum AttentionKind { approval, question, card, budget, failed, needs, mergeReady, unknown }
 
 /// What answering takes: the command (`via`) and the values it accepts, or a free `input` (`text`, `secret`).
 class AttentionAnswer {
@@ -367,6 +368,8 @@ class AttentionEntry {
     this.forMember,
     this.askedBy,
     this.forEndUser,
+    this.prs = const [],
+    this.ready = 0,
   });
 
   final String id;
@@ -396,10 +399,16 @@ class AttentionEntry {
   /// The end user of an app a `choose` or `input` card is a question to (#1394): only they answer it, members read it.
   final CrewAuthor? forEndUser;
 
+  /// `merge_ready` (#1236): the pull requests of one repository, and how many of them are ready.
+  final List<ReadyPr> prs;
+  final int ready;
+
   factory AttentionEntry.fromJson(Map<String, dynamic> j) => AttentionEntry(
     id: j['id'] as String? ?? '',
     kind: AttentionKind.values.firstWhere(
-      (k) => k.name == j['kind'] && k != AttentionKind.unknown,
+      (k) =>
+          (k == AttentionKind.mergeReady ? 'merge_ready' : k.name) == j['kind'] &&
+          k != AttentionKind.unknown,
       orElse: () => AttentionKind.unknown,
     ),
     actionKind: j['action_kind'] as String?,
@@ -414,6 +423,11 @@ class AttentionEntry {
     forMember: j['for'] as String?,
     askedBy: CrewAuthor.tryParse(j['asked_by']),
     forEndUser: CrewAuthor.tryParse(j['for_end_user']),
+    prs: [
+      for (final p in (j['prs'] as List?) ?? const [])
+        ReadyPr.fromJson((p as Map).cast()),
+    ],
+    ready: (j['ready'] as num?)?.toInt() ?? 0,
   );
 
   /// How long it has waited at [now], counting from [readAt], when the list was read.

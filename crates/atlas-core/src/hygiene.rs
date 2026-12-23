@@ -46,6 +46,28 @@ pub const OWNER_ENV: &str = "ATLAS_SESSION_OWNER";
 /// read-modify-fsync; ten seconds is far past any honest queue and still ends a stuck one.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
+/// Ask `try_lock` until it takes the lock or `elapsed` reaches `wait`, `pause`ing between tries. Short critical
+/// sections, but many writers (every daemon's ticker, every spawn) and an fsync per save: the budget is by the clock.
+/// Counting tries undercounted time on Windows, where a 10 ms sleep lasts a timer tick, and gave up after ~2 s of
+/// honest contention, losing the write (CI, 8 concurrent writers).
+fn wait_for_lock(
+    wait: Duration,
+    mut try_lock: impl FnMut() -> std::io::Result<bool>,
+    mut elapsed: impl FnMut() -> Duration,
+    mut pause: impl FnMut(),
+) -> std::io::Result<()> {
+    while !try_lock()? {
+        if elapsed() >= wait {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "hygiene registry is locked",
+            ));
+        }
+        pause();
+    }
+    Ok(())
+}
+
 /// SIGTERM-to-SIGKILL grace of a reap.
 pub const GRACE: Duration = Duration::from_secs(3);
 
@@ -296,20 +318,13 @@ impl Registry {
             .truncate(false)
             .write(true)
             .open(&lock_path)?;
-        // Short critical sections, but many writers (every daemon's ticker, every spawn) and an
-        // fsync per save: wait up to LOCK_WAIT by the clock. Counting tries undercounted time on
-        // Windows, where a 10 ms sleep lasts a timer tick, and gave up after ~2 s of honest
-        // contention, losing the write (CI, 8 concurrent writers).
-        let deadline = std::time::Instant::now() + self.lock_wait;
-        while !crate::sys::try_lock(&lock)? {
-            if std::time::Instant::now() >= deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "hygiene registry is locked",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let started = std::time::Instant::now();
+        wait_for_lock(
+            self.lock_wait,
+            || crate::sys::try_lock(&lock),
+            || started.elapsed(),
+            || std::thread::sleep(Duration::from_millis(10)),
+        )?;
         let mut store = self.load();
         let before = serde_json::to_vec_pretty(&store).unwrap_or_default();
         let out = f(&mut store);

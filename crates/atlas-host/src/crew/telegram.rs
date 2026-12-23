@@ -3,7 +3,7 @@
 //! Config at `<dir>/telegram.json` (0600): `{token, chats: [i64]}`: the token and the owner's chats. The chats of a member
 //! of the crew (`crew::members`, #1315) are in `<dir>/members/telegram.json`, never in the file an older hostd rewrites:
 //! it would read them as the owner's.
-//! `ATLAS_TELEGRAM_API` env overrides the base URL (for tests).
+//! A test's daemon talks to its fake Bot API (`talk_to`).
 //!
 //! Poll loop: `getUpdates?timeout=50&offset=<offset>`, backoff 5 s → 5 min on error.
 //! Outbound messages use the same reqwest client as `push.rs`.
@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::crew::delivery::{Delivery, DeliveryState, reason};
 use crate::crew::store::receipts::Done;
 use crate::paths::Loaded;
 use crate::server::Hub;
@@ -55,21 +56,115 @@ fn member_chats_path(dir: &Path) -> PathBuf {
     dir.join("members").join("telegram.json")
 }
 
-/// A message that waits for an answer was sent: remember where, so the offer can edit it when someone else answers.
-async fn note_sent(
-    hub: Option<&Hub>,
-    offer: Option<&str>,
-    chat_id: i64,
-    sent: Result<reqwest::Response, reqwest::Error>,
+/// Why Telegram did not take a call: the reason code of `crew::delivery`, never the request (its URL holds the token).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SendError {
+    pub reason: &'static str,
+    pub status: Option<u16>,
+    /// The seconds a 429 asks to wait.
+    pub retry_after: Option<u64>,
+}
+
+/// The longest wait a 429 is honoured for; past it the message is recorded as failed.
+const RETRY_AFTER_MAX: u64 = 300;
+/// The most times one message is sent again because Telegram said to.
+const RETRIES: u32 = 2;
+
+/// Make one Bot API call and read what Telegram answered. A 429 that names `retry_after` is waited out and sent again;
+/// nothing else is retried (a lost connection may have delivered the message already).
+async fn call(request: impl Fn() -> reqwest::RequestBuilder) -> Result<Value, SendError> {
+    let mut retries = 0;
+    loop {
+        let failed = |reason, status| SendError {
+            reason,
+            status,
+            retry_after: None,
+        };
+        let response = match request().send().await {
+            Ok(r) => r,
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("atlas crew: telegram: {}", e.without_url());
+                return Err(failed(reason::NETWORK, None));
+            }
+        };
+        let status = response.status().as_u16();
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        if (200..300).contains(&status) {
+            return Ok(body);
+        }
+        let retry_after = body["parameters"]["retry_after"].as_u64();
+        if status == 429
+            && let Some(wait) = retry_after.filter(|w| *w <= RETRY_AFTER_MAX)
+            && retries < RETRIES
+        {
+            retries += 1;
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            continue;
+        }
+        // i18n-ignore: log
+        eprintln!("atlas crew: telegram answered {status}");
+        return Err(SendError {
+            retry_after,
+            ..failed(
+                match status {
+                    403 => reason::BLOCKED,
+                    429 => reason::RATE_LIMITED,
+                    500.. => reason::SERVER,
+                    _ => reason::REJECTED,
+                },
+                Some(status),
+            )
+        });
+    }
+}
+
+/// The task (or tasks a counted message stands for) and the person a send is recorded on.
+#[derive(Clone)]
+pub(crate) struct Track {
+    pub crewmate_id: String,
+    pub tasks: Vec<String>,
+    pub who: String,
+    pub count: u32,
+}
+
+impl Track {
+    fn record(&self, hub: Option<&Hub>, failed: Option<SendError>) {
+        let Some(hub) = hub else { return };
+        let state = match failed {
+            Some(_) => DeliveryState::Failed,
+            None => DeliveryState::Sent,
+        };
+        let mut d = Delivery::new(&self.who, "telegram", state, failed.map(|f| f.reason));
+        d.count = (self.count > 1).then_some(self.count);
+        if let Some(f) = failed {
+            d.status = f.status;
+            d.until = f.retry_after.map(|s| d.at + s);
+        }
+        crate::crew::delivery::record(hub, &self.crewmate_id, &self.tasks, &d);
+    }
+}
+
+/// One `sendMessage` of a report: a message that waits for an answer is remembered, so the offer can edit it when
+/// someone else answers. The first failure of the chats is kept in `failed`.
+async fn send(
+    client: &reqwest::Client,
+    url: String,
+    body: &Value,
+    (hub, offer, chat_id): (Option<&Hub>, Option<&str>, i64),
+    failed: &mut Option<SendError>,
 ) {
-    let (Some(hub), Some(offer), Ok(resp)) = (hub, offer, sent) else {
-        return;
-    };
-    let Ok(v) = resp.json::<Value>().await else {
-        return;
-    };
-    if let Some(message_id) = v["result"]["message_id"].as_i64() {
-        crate::crew::routing::note_message(hub, offer, chat_id, message_id);
+    match call(|| client.post(&url).json(body)).await {
+        Ok(v) => {
+            if let (Some(hub), Some(offer), Some(message_id)) =
+                (hub, offer, v["result"]["message_id"].as_i64())
+            {
+                crate::crew::routing::note_message(hub, offer, chat_id, message_id);
+            }
+        }
+        Err(e) => {
+            failed.get_or_insert(e);
+        }
     }
 }
 
@@ -79,11 +174,18 @@ async fn note_sent(
 pub(crate) struct To<'a> {
     pub chats: &'a [i64],
     pub offer: Option<&'a str>,
+    /// Where the result of the send is recorded; `None` for a message about no task.
+    pub track: Option<&'a Track>,
 }
 
 impl<'a> To<'a> {
+    /// A message about no task: nothing records its delivery.
     pub(crate) fn chats(chats: &'a [i64]) -> Self {
-        Self { chats, offer: None }
+        Self {
+            chats,
+            offer: None,
+            track: None,
+        }
     }
 }
 
@@ -240,6 +342,28 @@ pub(crate) fn speak_in(dir: &Path, tag: &'static str) {
     SPEAKING.lock().push((dir.to_path_buf(), tag));
 }
 
+/// The hostd directories whose bridge talks to a test's fake Bot API, by directory as [`SPEAKING`] is. Not an
+/// environment variable: that is the whole process's, so a daemon of one test could read the fake of another, or none
+/// and send to the real API.
+#[cfg(all(test, unix))]
+static TALKING: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// The bridge serving `dir` talks to the Bot API at `base` (tests).
+#[cfg(all(test, unix))]
+pub(crate) fn talk_to(dir: &Path, base: &str) {
+    TALKING.lock().push((dir.to_path_buf(), base.to_string()));
+}
+
+#[cfg(all(test, unix))]
+fn fixed_api(dir: &Path) -> Option<String> {
+    TALKING
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| d == dir)
+        .map(|(_, base)| base.clone())
+}
+
 #[cfg(all(test, unix))]
 fn fixed_lang(dir: &Path) -> Option<&'static str> {
     SPEAKING
@@ -276,9 +400,11 @@ pub(crate) struct TelegramBridge {
 
 impl TelegramBridge {
     pub(crate) fn new(dir: PathBuf) -> Self {
-        let api_base = std::env::var("ATLAS_TELEGRAM_API")
-            .unwrap_or_else(|_| "https://api.telegram.org".to_string());
-        Self::new_with_api(dir, api_base)
+        #[cfg(all(test, unix))]
+        if let Some(api) = fixed_api(&dir) {
+            return Self::new_with_api(dir, api);
+        }
+        Self::new_with_api(dir, "https://api.telegram.org")
     }
 
     pub(crate) fn new_with_api(dir: PathBuf, api_base: impl Into<String>) -> Self {
@@ -319,6 +445,10 @@ impl TelegramBridge {
     }
 
     /// Set the Hub back-reference (called once from `CrewHub::start`).
+    fn handed_over(&self) -> bool {
+        self.hub().is_some_and(|h| h.crew.handoff.is_over())
+    }
+
     pub(crate) fn set_hub(&self, hub: Weak<Hub>) {
         let _ = self.hub_weak.set(hub);
     }
@@ -439,26 +569,54 @@ impl TelegramBridge {
             .collect()
     }
 
+    /// Whether a bot is set: without one there is no Telegram channel to report on.
+    pub(crate) fn configured(&self) -> bool {
+        !self.config.lock().token.is_empty()
+    }
+
+    /// Nothing to send to: said on the task rather than nowhere.
+    fn not_linked(&self, track: Option<&Track>) {
+        let (Some(t), Some(hub)) = (track, self.hub()) else {
+            return;
+        };
+        if !self.configured() {
+            return;
+        }
+        let d = Delivery::new(
+            &t.who,
+            "telegram",
+            DeliveryState::Skipped,
+            Some(reason::NO_CHAT),
+        );
+        crate::crew::delivery::record(&hub, &t.crewmate_id, &t.tasks, &d);
+    }
+
     /// Fire-and-forget: send `text` to `to`.
     pub(crate) fn send_message(&self, to: To<'_>, text: &str) {
         let token = self.config.lock().token.clone();
         if token.is_empty() || to.chats.is_empty() {
+            self.not_linked(to.track);
             return;
         }
         let chats = to.chats.to_vec();
         let offer = to.offer.map(str::to_string);
         let hub = self.hub();
+        let track = to.track.cloned();
         let text = text.to_string();
         let base = self.api_base.clone();
         tokio::spawn(async move {
             let Some(client) = crate::crew::push::HTTP.as_ref() else {
                 return;
             };
+            let mut failed = None;
             for chat_id in chats {
                 let url = api_url(&base, &token, "sendMessage");
                 let body = json!({"chat_id": chat_id, "text": text});
-                let sent = client.post(&url).json(&body).send().await;
-                note_sent(hub.as_deref(), offer.as_deref(), chat_id, sent).await;
+                let at = (hub.as_deref(), offer.as_deref(), chat_id);
+                send(client, url, &body, at, &mut failed).await;
+            }
+            if let Some(t) = track {
+                t.record(hub.as_deref(), failed);
             }
         });
     }
@@ -476,7 +634,7 @@ impl TelegramBridge {
             };
             let url = api_url(&base, &token, "editMessageText");
             let body = json!({"chat_id": chat_id, "message_id": message_id, "text": text});
-            let _ = client.post(&url).json(&body).send().await;
+            let _ = call(|| client.post(&url).json(&body)).await;
         });
     }
 
@@ -494,11 +652,13 @@ impl TelegramBridge {
     ) {
         let token = self.config.lock().token.clone();
         if token.is_empty() || to.chats.is_empty() {
+            self.not_linked(to.track);
             return;
         }
         let chats = to.chats.to_vec();
         let offer = to.offer.map(str::to_string);
         let hub = self.hub();
+        let track = to.track.cloned();
         let lang = self.lang();
         let text = t_in!(
             lang,
@@ -539,6 +699,7 @@ impl TelegramBridge {
                     deny_button
                 ]]})
             };
+            let mut failed = None;
             for chat_id in &chats {
                 let url = api_url(&base, &token, "sendMessage");
                 let body = json!({
@@ -547,8 +708,11 @@ impl TelegramBridge {
                     "parse_mode": "Markdown",
                     "reply_markup": keyboard
                 });
-                let sent = client.post(&url).json(&body).send().await;
-                note_sent(hub.as_deref(), offer.as_deref(), *chat_id, sent).await;
+                let at = (hub.as_deref(), offer.as_deref(), *chat_id);
+                send(client, url, &body, at, &mut failed).await;
+            }
+            if let Some(t) = track {
+                t.record(hub.as_deref(), failed);
             }
         });
     }
@@ -569,11 +733,13 @@ impl TelegramBridge {
     ) {
         let token = self.config.lock().token.clone();
         if token.is_empty() || to.chats.is_empty() {
+            self.not_linked(to.track);
             return;
         }
         let chats = to.chats.to_vec();
         let offer = to.offer.map(str::to_string);
         let hub = self.hub();
+        let track = to.track.cloned();
         let images = self
             .hub()
             .map(|hub| card_images_of(&hub.crew.store, crewmate_id, task_id));
@@ -626,20 +792,27 @@ impl TelegramBridge {
             let Some(client) = crate::crew::push::HTTP.as_ref() else {
                 return;
             };
+            let mut failed = None;
             for chat_id in chats {
                 if let Some(images) = images.as_ref().filter(|i| !i.is_empty()) {
                     let (content_type, body) = media_group_body(chat_id, images);
-                    let _ = client
-                        .post(api_url(&base, &token, "sendMediaGroup"))
-                        .header("content-type", content_type)
-                        .body(body)
-                        .send()
-                        .await;
+                    let url = api_url(&base, &token, "sendMediaGroup");
+                    // The pictures are extra: the message below is what the delivery records.
+                    let _ = call(|| {
+                        client
+                            .post(&url)
+                            .header("content-type", &content_type)
+                            .body(body.clone())
+                    })
+                    .await;
                 }
                 let url = api_url(&base, &token, "sendMessage");
                 let body = json!({"chat_id": chat_id, "text": text, "reply_markup": keyboard});
-                let sent = client.post(&url).json(&body).send().await;
-                note_sent(hub.as_deref(), offer.as_deref(), chat_id, sent).await;
+                let at = (hub.as_deref(), offer.as_deref(), chat_id);
+                send(client, url, &body, at, &mut failed).await;
+            }
+            if let Some(t) = track {
+                t.record(hub.as_deref(), failed);
             }
         });
     }
@@ -764,7 +937,15 @@ impl TelegramBridge {
                             if let Some(updates) = v["result"].as_array() {
                                 for upd in updates {
                                     let upd_id = upd["update_id"].as_i64().unwrap_or(0);
+                                    // A hostd that handed over writes nothing: what it has not handled for sure is left
+                                    // unconfirmed, and the successor's poll reads it (`runner::handoff`).
+                                    if self.handed_over() {
+                                        return;
+                                    }
                                     self.handle_update(upd).await;
+                                    if self.handed_over() {
+                                        return;
+                                    }
                                     offset = upd_id + 1;
                                 }
                             }
@@ -942,7 +1123,7 @@ impl TelegramBridge {
                 let Some(client) = crate::crew::push::HTTP.as_ref() else {
                     return;
                 };
-                let _ = client.post(&url).json(&body).send().await;
+                let _ = call(|| client.post(&url).json(&body)).await;
             }
         }
     }
@@ -956,7 +1137,7 @@ impl TelegramBridge {
         let url = api_url(&self.api_base, &token, "editMessageText");
         let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
         if let Some(client) = crate::crew::push::HTTP.as_ref() {
-            let _ = client.post(&url).json(&body).send().await;
+            let _ = call(|| client.post(&url).json(&body)).await;
         }
     }
 
@@ -1635,6 +1816,17 @@ impl TelegramBridge {
         }
         // The same Telegram message twice (the poll's offset is lost on a restart, so an update can come again)
         // is one task: its id is the command id (`crew::store::receipts`).
+        // Saved by a hostd that stopped before it recorded the receipt: the task itself says which message made it.
+        if let Some(id) = &marks.command_id
+            && hub
+                .crew
+                .store
+                .read_tasks(&crewmate.id, 50)
+                .iter()
+                .any(|t| t.command_id.as_ref() == Some(id))
+        {
+            return false;
+        }
         let made = hub.crew.store.once(
             &crewmate.id,
             marks.command_id.as_deref(),
@@ -1646,6 +1838,7 @@ impl TelegramBridge {
                 task.ui = marks.ui;
                 task.dictated = marks.dictated;
                 task.read_only = marks.read_only;
+                task.command_id.clone_from(&marks.command_id);
                 // On a server with members the task names the person behind this chat.
                 crate::crew::members::made(&hub, &mut task, &crewmate.id, &origin);
                 crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
@@ -1719,7 +1912,7 @@ impl TelegramBridge {
         let Some(client) = crate::crew::push::HTTP.as_ref() else {
             return;
         };
-        let _ = client.post(&url).json(&body).send().await;
+        let _ = call(|| client.post(&url).json(&body)).await;
     }
 }
 

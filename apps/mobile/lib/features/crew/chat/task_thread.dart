@@ -3,9 +3,13 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:atlas_mobile/features/crew/crew_updating.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
+import 'package:atlas_mobile/features/crew/chat/task_notes.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_author.dart';
@@ -27,6 +31,7 @@ import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 import 'package:atlas_mobile/features/crew/widgets/read_only_chip.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
 import 'package:atlas_mobile/features/crew/chat/review_card.dart';
+import 'package:atlas_mobile/features/crew/chat/watch_pr_row.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
 import 'package:atlas_mobile/features/crew/chat/tool_rows.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
@@ -191,10 +196,25 @@ class CrewmateTaskPair extends StatelessWidget {
             refused: task.readOnlyRefused,
             onRunAgain: () => onRunAgain!(task),
           ),
+        TaskNotes(
+          task: task,
+          device: device,
+          crewmateId: crewmateId,
+          crewmateName: crewmateName,
+        ),
         // What the finished task changed and proved: branch, pull request, gate, files.
         if (task.review != null &&
             const {'done', 'failed', 'cancelled'}.contains(task.state))
           TaskReviewCard(review: task.review!),
+        if (task.review?.prUrl != null && task.state == 'done')
+          for (final b in crewmates.where((b) => b.id == crewmateId))
+            WatchPrRow(
+              url: task.review!.prUrl!,
+              device: device,
+              crewmateId: crewmateId,
+              crewmateName: b.name,
+              triggers: b.triggers,
+            ),
 
         // ── approval bubble (inline with task) ─────────────────────────
         if (pendingApproval != null) ...[
@@ -374,12 +394,18 @@ class _CrewmateBubble extends StatelessWidget {
     Widget content;
     switch (task.state) {
       case 'queued':
-        content = Text(
-          task.preparing != null
-              ? context.l10n.mobile_crew_chat_task_downloading(task.preparing!)
-              : '${task.queuedLabel(context.l10n)}…',
-          style: Theme.of(context).textTheme.bodyLarge!
-              .copyWith(color: c.muted),
+        content = Consumer(
+          builder: (context, ref, _) => Text(
+            ref.watch(crewUpdatingProvider(device))
+                ? context.l10n.mobile_crew_status_waits_update(device.name)
+                : task.preparing != null
+                ? context.l10n.mobile_crew_chat_task_downloading(
+                    task.preparing!,
+                  )
+                : '${task.queuedLabel(context.l10n)}…',
+            style: Theme.of(context).textTheme.bodyLarge!
+                .copyWith(color: c.muted),
+          ),
         );
 
       case 'running':

@@ -6,6 +6,7 @@
           "pane_key": "p1",
           "status": {
             "agent": "claude",
+            "cwd": null,
             "last_message": null,
             "model": null,
             "prompt": null,
@@ -16,6 +17,8 @@
             "tab_id": null,
             "title": null,
             "updated_at": 1700000000000,
+            "work_branch": null,
+            "work_dir": null,
             "worktree_id": null
           }
         }

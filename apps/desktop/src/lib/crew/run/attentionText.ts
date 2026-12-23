@@ -4,6 +4,7 @@
  */
 import type { AttentionEntry } from "#lib/crew/attention.ts";
 import { authorNamed } from "#lib/crew/chat/authors.ts";
+import { needText } from "#lib/crew/chat/taskNotes.ts";
 import { displayName, type People } from "#lib/crew/people/people.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -18,6 +19,10 @@ export function attentionTitle(e: AttentionEntry): string {
 			return m.crew_run_attention_failed();
 		case "budget":
 			return m.crew_run_attention_budget();
+		case "needs":
+			return e.need ? needText(e.need, e.crewmateName) : m.crew_run_attention_needs();
+		case "merge_ready":
+			return m.crew_prs_title({ count: e.ready ?? 0 });
 		case "card":
 			switch (e.actionKind) {
 				case "connect_github":
@@ -58,6 +63,8 @@ export function answerMeaning(e: AttentionEntry): string | undefined {
 	const { via, values = [], input } = e.answer;
 	const has = (v: string) => values.includes(v);
 	if (via === "agent_approve") return m.crew_run_answer_allow_deny();
+	// The buttons of a refused tool say it in full.
+	if (via === "crew_task_unblock") return undefined;
 	if (via === "crewmate_task") return m.crew_run_answer_new_task();
 	if (via === "crew_github_connect_resume") return m.crew_run_answer_connect();
 	if (input === "secret") return m.crew_run_answer_secret();

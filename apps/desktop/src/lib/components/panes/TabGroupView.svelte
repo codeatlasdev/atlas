@@ -48,10 +48,10 @@
 		const id = g?.activeTab;
 		if (id && !seen[id]) seen[id] = true;
 	});
-	// The native swipe zone of this group says which neighbours exist (`can` reads `order` and `activeTab` inside
-	// closures, which the `use:swipe` argument does not track): tell the engine again whenever they change.
+	// The native swipe zone of this group says which neighbours exist, i.e. where the active tab is in `order` (`can`
+	// reads them inside closures, which the `use:swipe` argument does not track): tell the engine again when it moves.
 	$effect(() => {
-		void [g?.order.length, g?.activeTab];
+		void [g?.order.length, g?.order.indexOf(g.activeTab ?? "")];
 		pushZones();
 	});
 	// A space that became current fills in its other tabs one per timer tick: they are hidden, so
@@ -73,7 +73,10 @@
 		return () => clearTimeout(h);
 	});
 	let w = $derived(ws.worktree(g?.worktreeId));
-	let project = $derived(store.projects.find((p) => p.id === w?.repoId));
+	// A linked worktree is its own project (its path, its services, its ports), as the header has it.
+	let project = $derived(
+		store.projects.find((p) => p.id === w?.id) ?? store.projects.find((p) => p.id === w?.repoId),
+	);
 	let dropZone = $state<"right" | "bottom" | "center" | null>(null);
 	let renaming = $state<string | null>(null);
 	let groupEl = $state<HTMLElement | null>(null);
@@ -223,6 +226,12 @@
 							close={pinned(t) ? undefined : () => ws.closeTab(t.id)}
 						>
 							<CrashProbe id={t.id} />
+							{#if t.agent}
+								<Lazy load={() => import("./AgentWhere.svelte")} props={{ tab: t }}>
+									<!-- The line's height, so the terminal under it is not resized when it arrives. -->
+									{#snippet pending()}<div style="height: 24px; flex: none"></div>{/snippet}
+								</Lazy>
+							{/if}
 							{#if t.chat && t.pty && !t.rawView && !ws.ended(t)}
 								<Lazy
 									load={() => import("#lib/components/ChatTab.svelte")}

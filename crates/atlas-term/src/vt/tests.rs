@@ -276,6 +276,12 @@ fn jumps_between_prompts_in_scrollback() {
     assert!(!vt.jump_to_prompt(true));
     assert!(vt.jump_to_prompt(false));
     assert_eq!(vt.scrollbar().0, 5);
+    // ⌘↓ past the newest prompt goes back to the live bottom instead of doing nothing.
+    vt.scroll(-3);
+    assert_eq!(vt.scrollbar().0, 2);
+    assert!(vt.jump_to_prompt(false));
+    assert_eq!(vt.scrollbar().0, 0);
+    assert!(!vt.jump_to_prompt(false));
 }
 
 #[test]
@@ -1289,4 +1295,81 @@ fn an_empty_preedit_or_a_cursor_out_of_view_draws_nothing() {
             .iter()
             .any(|g| g.ch == 'n' && g.fg == [235, 235, 235, 255])
     );
+}
+
+/// The first line of the viewport, scrolled back or not.
+fn top_line(vt: &Vt) -> String {
+    let mut f = Frame::default();
+    vt.snapshot(&pal(), &mut f);
+    let mut cells: Vec<_> = f.glyphs.iter().filter(|g| g.row == 0).collect();
+    cells.sort_by_key(|g| g.col);
+    cells.iter().map(|g| g.ch).collect()
+}
+
+// A pane resize (a split, the find bar, the window) while reading the history must not move the reader.
+#[test]
+fn a_resize_keeps_the_lines_being_read_in_view() {
+    let vt = Vt::new(40, 10, |_| {});
+    for i in 0..200 {
+        vt.feed(format!("line{i:03}\r\n").as_bytes());
+    }
+    vt.scroll(50);
+    let top = top_line(&vt);
+    for (cols, rows) in [(40, 6), (40, 14), (20, 14), (60, 10)] {
+        vt.resize(cols, rows);
+        assert_eq!(top_line(&vt), top, "after {cols}x{rows}");
+    }
+}
+
+// Incident (omp answering while the user reads back): alacritty moves a scrolled-back view up for every scroll of a
+// region or deleted line, whether or not a line reaches the history, so the view drifted past the oldest line into
+// blank space (offset 2157 of 1188 lines).
+#[test]
+fn a_program_redrawing_part_of_the_screen_does_not_move_a_reader() {
+    let vt = Vt::new(40, 10, |_| {});
+    for i in 0..30 {
+        vt.feed(format!("line{i:03}\r\n").as_bytes());
+    }
+    vt.scroll(15);
+    let top = top_line(&vt);
+    // Delete lines in mid-screen, and a scroll region below the first row (omp, Claude Code).
+    for _ in 0..50 {
+        vt.feed(b"\x1b[5;1H\x1b[2M\x1b[3;8r\x1b[8;1Hstatus\n\n\x1b[2S\x1b[r");
+    }
+    assert_eq!(vt.scrollbar().0, 15);
+    assert_eq!(top_line(&vt), top);
+}
+
+#[test]
+fn a_reader_stays_on_the_same_line_while_output_enters_the_history() {
+    let vt = Vt::new(40, 10, |_| {});
+    for i in 0..30 {
+        vt.feed(format!("line{i:03}\r\n").as_bytes());
+    }
+    vt.scroll(15);
+    let top = top_line(&vt);
+    vt.feed(b"\x1b[10;1Hmore\r\nmore\r\nmore\r\n\x1b[5;1H\x1b[M");
+    assert_eq!(top_line(&vt), top);
+    // In a synchronized update, applied when it ends.
+    vt.feed(b"\x1b[?2026h\x1b[10;1Hmore\r\n\x1b[5;1H\x1b[M\x1b[?2026l");
+    assert_eq!(top_line(&vt), top);
+}
+
+// At the history cap the oldest line is recycled: a reader of it stays on the oldest there is.
+#[test]
+fn a_reader_of_a_line_that_leaves_a_full_history_stays_at_the_top() {
+    let vt = Vt::new(40, 10, |_| {});
+    vt.set_options(20, "block", false);
+    for i in 0..60 {
+        vt.feed(format!("line{i:03}\r\n").as_bytes());
+    }
+    vt.scroll(18);
+    let top = top_line(&vt);
+    vt.feed(b"a\r\n");
+    assert_eq!(top_line(&vt), top);
+    for _ in 0..40 {
+        vt.feed(b"b\r\n");
+    }
+    let (offset, max) = vt.scrollbar();
+    assert_eq!(offset, max);
 }

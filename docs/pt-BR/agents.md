@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: "a198547c73ecbf760c3a58e66e52f86b819544e6"
+source_sha: "9d9216487cf3c69dd33d0d2a6ec4e966cb033a09"
 translation: machine
 ---
 
@@ -34,6 +34,16 @@ Flags comuns (nos três): `--scope user|project`, `--apply`, `--force`, `--unins
 | `--apply` | Executa o plano. Sem ela, nada é gravado. |
 | `--force` | Substitui uma entrada MCP `atlas` ou um arquivo de hook que o Atlas não criou. |
 | `--uninstall` | Remove só o que é do Atlas (simulação, a menos que use `--apply`). |
+| `--dry-run` | Só imprime o plano (o padrão). |
+| `--json` | Imprime o plano como JSON e não grava nada; `atlas setup --json` mostra o estado de cada agente e as sobras. |
+
+## Atualizações
+
+O `atlas update` roda o `atlas skills install` e atualiza todo agente já configurado, OpenCode incluído.
+
+- **Arquivos aposentados são removidos.** Uma skill ou regra que o Atlas distribuía e não distribui mais é apagada de `~/.agents/skills`, `~/.claude/skills` e do plugin do omp, só quando é byte a byte uma versão distribuída pelo Atlas. A que você editou ou escreveu fica e é reportada. `atlas skills status`, `atlas setup` e `atlas doctor` listam as sobras.
+- **O `atlas mcp` em execução passa adiante.** Quando o binário é substituído, o servidor iniciado pelo omp sai assim que não há chamada em andamento, e o omp inicia o novo na próxima chamada. Claude Code e Codex não reiniciam um servidor stdio, então o deles continua rodando e cada resultado de ferramenta pede para você rodar `/mcp reconnect atlas` ou reiniciar o agente.
+- **Sessões abertas do omp avisam.** O hook carrega no início da sessão; uma sessão aberta avisa uma vez que o Atlas foi atualizado.
 
 ## O que os hooks fazem
 
@@ -68,7 +78,6 @@ Tudo para o omp é um plugin só, `~/.atlas/omp-plugin/`, ligado ao omp com `omp
 | Manifesto do plugin | `~/.atlas/omp-plugin/package.json` (`name: atlas-omp`) |
 | Servidor MCP `atlas` | `~/.atlas/omp-plugin/.mcp.json` |
 | Hook | `~/.atlas/omp-plugin/hooks/pre/atlas.ts` |
-| Regra (TTSR) | `~/.atlas/omp-plugin/rules/atlas-no-dev-tui.md` |
 | Subagente `atlas-ops` | `~/.atlas/omp-plugin/agents/atlas-ops.md` |
 | Skills | `~/.atlas/omp-plugin/skills/<name>/` e `~/.agents/skills/<name>/` |
 | Link | `omp plugin link ~/.atlas/omp-plugin` (estado em `omp plugin list`) |
@@ -78,8 +87,6 @@ Tudo para o omp é um plugin só, `~/.atlas/omp-plugin/`, ligado ao omp com `omp
 **Servidor MCP.** O `.mcp.json` declara `{"type":"stdio","command":"atlas","args":["mcp"]}` em `mcpServers.atlas`. Se o `atlas` não está no `PATH`, o caminho absoluto do binário em execução é gravado no lugar, e o plano avisa. Veja [MCP](mcp.md) para as ferramentas, os recursos e os prompts (`/atlas:status`, `/atlas:diagnose <service>`, `/atlas:add-service`).
 
 **Skills.** As skills `atlas`, `atlas-desktop` e `atlas-install` vêm compiladas no binário, então sempre combinam com a versão que você roda; nada é baixado do GitHub. O omp as carrega do plugin (e prefere essa cópia); o mesmo conjunto fica em `~/.agents/skills/` para o Claude Code e o Codex. A propriedade da cópia compartilhada fica registrada em `~/.atlas/.atlas-skills.json`. `atlas skills list|status|install|update` trabalham sobre a mesma cópia embutida.
-
-**Regra.** `atlas-no-dev-tui` é uma regra TTSR: quando o modelo começa a gerar um comando bash que roda `atlas dev` (exceto `--status`, `--ci`, `--headless`, `--help`), o omp interrompe a geração e mostra o lembrete para usar as ferramentas MCP.
 
 **Subagente.** O `atlas-ops` diagnostica e corrige um serviço com problema pelas ferramentas MCP (status, logs, correção, reinício, espera até ficar pronto) e nunca inicia nem para a stack inteira.
 
@@ -190,7 +197,7 @@ Documentação usada: [MCP](https://developers.openai.com/codex/mcp), [skills](h
 | `ignorado  Link do plugin  … omp não encontrado no PATH` | Instale o omp e rode o `omp plugin link <dir>` impresso (ou rode `atlas setup omp --apply` de novo). |
 | Nenhuma mensagem de status no início da sessão | O hook procura o `atlas.yaml` a partir do diretório de trabalho da sessão, subindo. |
 | `erro: --scope project precisa de um atlas.yaml em <dir> ou em uma pasta acima` | Rode de dentro do projeto. |
-| Faltam skills no omp / Codex | `atlas skills status` mostra o que está instalado em `~/.agents/skills`. |
+| Faltam skills no omp / Codex | `atlas skills status` mostra cada cópia instalada e sua versão; `atlas skills install` atualiza todas. |
 | Faltam skills no Claude Code | Elas ficam em `~/.claude/skills` (ou `$CLAUDE_CONFIG_DIR/skills`), não em `~/.agents/skills`. |
 | `claude mcp get atlas` não mostra Connected | O `atlas` não está no `PATH` do Claude Code: rode `atlas setup claude-code --apply` de novo em um shell onde `which atlas` funcione. |
 | O Claude Code ignora a entrada do `.mcp.json` do projeto | Aprove no prompt interativo, ou rode `claude mcp reset-project-choices`. |

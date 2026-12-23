@@ -2,17 +2,22 @@
 
 use atlas_core::sys::CommandExt as _;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use atlas_host::worktrees::naming::free_offset;
+use atlas_host::worktrees::tidy;
 use atlas_tui::{config, status};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 
 use super::discover::{self, Event, Found, ScanOpts};
 use super::{notify_changed, root_of, update_entry};
+use crate::host::HostHub;
 use crate::live::LiveHub;
 use crate::registry::{self, Entry};
+use crate::worktree::exec_on;
 
 #[derive(Serialize)]
 pub struct ProjectView {
@@ -47,8 +52,10 @@ pub struct ProjectView {
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Missing {
-    /// The folder itself no longer exists (deleted, moved, unmounted drive).
+    /// The folder itself no longer exists (deleted or moved).
     Root,
+    /// It cannot be read now (unmounted volume, permissions): nothing says it is gone.
+    Unreadable,
 }
 
 /// `ProjectView.config_source`: `file` (an `atlas.yaml` is on disk), `detected` (in memory; offer "Save as
@@ -92,7 +99,11 @@ fn missing_of(e: &Entry) -> Option<Missing> {
     if e.is_remote() {
         return None;
     }
-    (!Path::new(&e.root).is_dir()).then_some(Missing::Root)
+    match tidy::folder(Path::new(&e.root), &[]) {
+        tidy::Folder::Present { .. } => None,
+        tidy::Folder::Gone => Some(Missing::Root),
+        tidy::Folder::Unreadable(_) => Some(Missing::Unreadable),
+    }
 }
 
 /// The part of a `ProjectView` that comes from reading the checkout (config + live runner).
@@ -196,7 +207,13 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
         profiles: d.profiles,
         parent: e.parent.clone(),
         port_offset: e.port_offset,
-        branch: e.branch.clone(),
+        // What is checked out now; the registry's value is only what Atlas last set (none for a main checkout).
+        branch: e
+            .host
+            .is_none()
+            .then(|| atlas_host::agents::place::branch(root))
+            .flatten()
+            .or_else(|| e.branch.clone()),
         host: e.host.clone(),
         identity: e.identity.clone(),
         config_source: d.config_source,
@@ -304,13 +321,19 @@ fn register(entries: &mut Vec<Entry>, picked: &Path) -> Result<(Entry, bool), St
     if let Some(e) = existing(entries, &id, &root) {
         return Ok((e.clone(), false));
     }
+    // A linked worktree is not a second project: it hangs from its repository, which is added with it.
+    let parent = match main_checkout(&root) {
+        Some(main) => Some(register(entries, &main)?.0.id),
+        None => None,
+    };
+    let port_offset = parent.as_deref().map_or(0, |p| free_offset(entries, p));
     let entry = Entry {
         id,
         root: root.to_string_lossy().into_owned(),
         pinned: false,
         added: atlas_core::time::utc_rfc3339_now(),
-        parent: None,
-        port_offset: 0,
+        parent,
+        port_offset,
         branch: None,
         host: None,
         identity: None,
@@ -318,6 +341,20 @@ fn register(entries: &mut Vec<Entry>, picked: &Path) -> Result<(Entry, bool), St
     };
     entries.push(entry.clone());
     Ok((entry, true))
+}
+
+/// The main checkout of the linked worktree at `root`: its `.git` is a file naming `<main>/.git/worktrees/<name>`.
+/// `None` for anything else (a submodule's points into `modules`), and when the main checkout is not there.
+fn main_checkout(root: &Path) -> Option<std::path::PathBuf> {
+    let text = std::fs::read_to_string(root.join(".git")).ok()?;
+    let gitdir = root.join(text.strip_prefix("gitdir:")?.trim());
+    let trees = gitdir.parent()?;
+    let dot_git = trees.parent()?;
+    if !trees.ends_with("worktrees") || !dot_git.ends_with(".git") {
+        return None;
+    }
+    let main = atlas_core::paths::canonical(dot_git.parent()?).ok()?;
+    main.is_dir().then_some(main)
 }
 
 /// What the Add flow learns about a picked folder before touching anything.
@@ -709,35 +746,66 @@ fn relink(entries: &mut [Entry], id: &str, picked: &Path) -> Result<String, Stri
     Ok(root_s)
 }
 
-/// Drop every local project whose folder or atlas.yaml is gone. Returns how many were removed.
+/// Keep the registry true to git and the disk (`atlas_host::worktrees::tidy`): `apply: false` only reports, `auto`
+/// is Atlas on its own (what was undone stays), `projects` also removes gone projects. An SSH repository is asked
+/// through hostd; one that does not answer keeps everything.
 #[tauri::command]
-pub fn projects_remove_missing(app: AppHandle, hub: State<'_, LiveHub>) -> Result<usize, String> {
-    let gone = registry::edit(|entries| Ok(take_missing(entries)))?;
-    if gone.is_empty() {
-        return Ok(0);
+pub async fn projects_tidy(
+    app: AppHandle,
+    hub: State<'_, Arc<HostHub>>,
+    apply: bool,
+    auto: Option<bool>,
+    projects: Option<bool>,
+) -> Result<tidy::Report, String> {
+    let opts = tidy::Options {
+        apply,
+        auto: auto.unwrap_or(false),
+        projects: projects.unwrap_or(false),
+        removable: Vec::new(),
+    };
+    let entries = registry::load()?;
+    let (remote, local): (Vec<_>, Vec<_>) = tidy::queries(&entries)
+        .into_iter()
+        .partition(|q| q.host.is_some());
+    let mut lists = off_main(move || tidy::answer_local(local)).await?;
+    for q in remote {
+        let host = q.host.unwrap_or_default();
+        for dir in q.dirs {
+            let argv = ["git", "worktree", "list", "--porcelain"];
+            if let Ok(out) = exec_on(&hub, &host, Path::new(&dir), &argv, 15_000).await
+                && out.code == Some(0)
+            {
+                lists.insert(q.repo.clone(), out.stdout);
+                break;
+            }
+        }
     }
-    for id in &gone {
-        hub.remove(id);
+    let report = off_main(move || tidy::run(&registry::path()?, &lists, &opts)).await??;
+    if apply && report.changed() {
+        applied(&app, &report.removed);
     }
-    notify_changed(&app);
-    Ok(gone.len())
+    Ok(report)
 }
 
-/// Remove missing local entries; a linked worktree whose main checkout goes too goes with it.
-fn take_missing(entries: &mut Vec<Entry>) -> Vec<String> {
-    let mut gone: Vec<String> = entries
-        .iter()
-        .filter(|e| missing_of(e).is_some())
-        .map(|e| e.id.clone())
-        .collect();
-    let orphans: Vec<String> = entries
-        .iter()
-        .filter(|e| e.parent.as_ref().is_some_and(|p| gone.contains(p)) && !gone.contains(&e.id))
-        .map(|e| e.id.clone())
-        .collect();
-    gone.extend(orphans);
-    entries.retain(|e| !gone.contains(&e.id));
-    gone
+/// Take back what [`projects_tidy`] did (`batch`, else the latest run).
+#[tauri::command]
+pub async fn projects_tidy_undo(
+    app: AppHandle,
+    batch: Option<u64>,
+) -> Result<tidy::Report, String> {
+    let report = off_main(move || tidy::undo(&registry::path()?, batch)).await??;
+    if report.changed() {
+        applied(&app, &report.added);
+    }
+    Ok(report)
+}
+
+fn applied(app: &AppHandle, gone: &[tidy::Item]) {
+    let hub = app.state::<LiveHub>();
+    for item in gone {
+        hub.remove(&item.id);
+    }
+    notify_changed(app);
 }
 
 /// Where a missing project went: looks for an atlas.yaml with the same git remote (or, failing
@@ -1026,24 +1094,6 @@ mod tests {
     }
 
     #[test]
-    fn take_missing_removes_only_gone_projects_and_their_orphaned_worktrees() {
-        let t = tempfile::tempdir().unwrap();
-        project(&t.path().join("ok"));
-        project(&t.path().join("wt-of-gone"));
-        let mut entries = vec![
-            entry("ok", &t.path().join("ok")),
-            entry("gone", &t.path().join("gone")),
-            entry("wt", &t.path().join("wt-of-gone")),
-        ];
-        entries[2].parent = Some("gone".into());
-        let removed = take_missing(&mut entries);
-        assert_eq!(removed, ["gone", "wt"]);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, "ok");
-        assert!(take_missing(&mut entries).is_empty());
-    }
-
-    #[test]
     fn relink_keeps_the_id_and_validates_the_target() {
         let t = tempfile::tempdir().unwrap();
         let new = t.path().join("moved");
@@ -1199,6 +1249,36 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert!(!bare.join("atlas.yaml").exists());
         assert_eq!(view(&e, None).config_source, ConfigSourceView::Detected);
+    }
+
+    /// Incident (#1437): adding a linked worktree's folder before its repository was imported made a second project
+    /// with the same name as the main one.
+    #[test]
+    fn adding_a_linked_worktree_registers_it_under_its_repository() {
+        let t = tempfile::tempdir().unwrap();
+        let main = t.path().join("shop");
+        let wt = t.path().join("shop-fix");
+        std::fs::create_dir_all(main.join(".git/worktrees/shop-fix")).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(
+            wt.join(".git"),
+            format!(
+                "gitdir: {}\n",
+                main.join(".git/worktrees/shop-fix").display()
+            ),
+        )
+        .unwrap();
+        let mut entries = Vec::new();
+        let (e, fresh) = register(&mut entries, &wt).unwrap();
+        assert!(fresh);
+        assert_eq!(entries.len(), 2);
+        let repo = entries.iter().find(|x| x.parent.is_none()).unwrap();
+        assert_eq!(
+            Path::new(&repo.root),
+            atlas_core::paths::canonical(&main).unwrap()
+        );
+        assert_eq!(e.parent.as_deref(), Some(repo.id.as_str()));
+        assert_eq!(e.port_offset, 100);
     }
 
     // Incident (#65): a main project removed from the app left its linked worktrees registered with a dangling
@@ -1611,6 +1691,17 @@ mod tests {
         real["folder"]["root"] = "/projects/Downloads".into();
         real["detected"]["root"] = "/projects/shop".into();
         check_fixture("project-views.json", &real);
+    }
+
+    // #1439: a main checkout had no branch anywhere in the app, and a `git switch` in a terminal never showed.
+    #[test]
+    fn project_views_report_the_checked_out_branch() {
+        let t = tempfile::tempdir().unwrap();
+        let shop = t.path().join("shop");
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/fix/login\n").unwrap();
+        let shown = serde_json::to_value(view(&entry("shop", &shop), None)).unwrap();
+        assert_eq!(shown["branch"], "fix/login");
     }
 
     // Contract: `ctl.test.ts` routes opens by the shape of the REAL `path_locate` reply. The values are fixed here, not

@@ -546,7 +546,8 @@ Supported kinds: connect_github {reason}, provide_secret {name, label, reason}, 
 input {label, reason, placeholder?}, choose {question, options:[...]}, \
 sign_in_engine {engine}, \
 add_trigger {trigger: {type, ...}, prompt, reason} \
-(trigger types: schedule {cron}, interval {every_secs}, github {repo, events}, \
+(trigger types: schedule {cron}, interval {every_secs}, github {repo, events} \
+(to watch one pull request until it merges, when asked: github {repo, pr: <number>, events: [\"ci_failed\",\"pr_review_comment\"]}), \
 file {path, glob?}, crewmate {from_crewmate, on}, service {project_dir, service, on}; \
 cron is in the user's local time when tz is known).\n";
 
@@ -564,7 +565,7 @@ fn limited_note(note: Option<super::cards::Note>) -> String {
 /// The per-agent env overrides of `<dir>/agent-env/<agent>.env` (`KEY=VALUE` lines; `#` comments and
 /// blank lines skipped, surrounding quotes of a value dropped). The file the provider setup in the
 /// desktop writes: a custom provider key reaches every engine and the terminal agent through it.
-pub(super) fn load_agent_env(dir: &Path, agent: &str) -> BTreeMap<String, String> {
+pub(crate) fn load_agent_env(dir: &Path, agent: &str) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     let Ok(data) = std::fs::read_to_string(dir.join("agent-env").join(format!("{agent}.env")))

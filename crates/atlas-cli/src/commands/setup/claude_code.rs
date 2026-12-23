@@ -20,8 +20,9 @@ use super::hooks_json;
 use super::json_merge;
 use super::plan::{Plan, SkillsTarget};
 use super::shared::{
-    hooks_install_item, hooks_uninstall_item, mcp_install_item, mcp_uninstall_item, read_opt,
-    skills_install_item, skills_uninstall_item, user_scope_skills_warning,
+    claude_skills_target, hooks_install_item, hooks_uninstall_item, mcp_install_item,
+    mcp_uninstall_item, read_opt, skills_install_item, skills_leftover_items,
+    skills_uninstall_item, user_scope_skills_warning,
 };
 use super::{Env, Scope};
 use crate::commands::hook::Harness;
@@ -40,12 +41,8 @@ pub struct Paths {
 
 impl Paths {
     pub fn resolve(env: &Env, scope: Scope, project_root: Option<&Path>) -> Result<Self> {
-        // Skills are user-scope for both scopes (like OMP): the manifest lives next to them,
-        // per config dir, so two `CLAUDE_CONFIG_DIR`s never share ownership records.
-        let skills = SkillsTarget {
-            dir: env.claude_dir.join("skills"),
-            manifest: env.claude_dir.join(".atlas-skills.json"),
-        };
+        // Skills are user-scope for both scopes (like OMP).
+        let skills = claude_skills_target(env);
         Ok(match scope {
             Scope::User => Self {
                 mcp_json: env.claude_json.clone(),
@@ -88,6 +85,10 @@ pub fn plan_install(paths: &Paths, scope: Scope, force: bool, command: &str) -> 
     ));
 
     plan.items.push(skills_install_item(
+        t!("cmd_setup_label_skills"),
+        &paths.skills,
+    )?);
+    plan.items.extend(skills_leftover_items(
         t!("cmd_setup_label_skills"),
         &paths.skills,
     )?);

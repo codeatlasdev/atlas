@@ -1,5 +1,6 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Tracks installed skills for a given directory.
@@ -21,6 +22,10 @@ pub struct InstalledSkill {
     /// Flat skill: `["skill-name.md"]`. Package: `["SKILL.md", "other.md", …]`.
     #[serde(default)]
     pub files: Vec<String>,
+    /// SHA-256 of each file as installed, so a later version that no longer ships the skill can
+    /// tell its own copy from an edited one. Absent in manifests written by older versions.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hashes: BTreeMap<String, String>,
 }
 
 impl SkillsManifest {

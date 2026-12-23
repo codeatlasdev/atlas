@@ -47,7 +47,7 @@
 		D: "deleted",
 		R: "renamed",
 		C: "renamed",
-		"!": "conflict",
+		"!": "clash",
 	};
 
 	let { worktreeId }: { worktreeId: string } = $props();
@@ -380,7 +380,7 @@
 				{/if}
 			{/if}
 			<div class="row-btns">
-				<Button size="sm" disabled={!!busy || primaryKind === "done"} onclick={primary}>
+				<Button size="sm" disabled={!!busy || !st || primaryKind === "done"} onclick={primary}>
 					{#snippet leading()}{#if busy && busy !== "ai"}<Spinner size={12} />{/if}{/snippet}
 					{primaryLabel}
 				</Button>
@@ -483,6 +483,9 @@
 				</Button>
 			</div>
 		{/if}
+
+		<!-- Only once git has answered: before that the list is not known to be empty. -->
+		{#if st && !rows.length}<p class="dim none">{m.git_diff_view_no_changes()}</p>{/if}
 
 		<VirtualList bind:this={vl} bind:scroller class="lists" items={rows} key={(r) => r.key} estimate={24}>
 			{#snippet item(r)}
@@ -655,7 +658,8 @@
 	.code.renamed {
 		color: var(--atlas-vcs-renamed, var(--ca-semantic-info));
 	}
-	.code.conflict {
+	/* Not `conflict`: that is the operation banner above, with its own box and padding. */
+	.code.clash {
 		color: var(--ca-semantic-error);
 	}
 	button {
@@ -693,6 +697,10 @@
 		border-radius: 6px;
 		background: transparent;
 		color: var(--ca-text-primary);
+	}
+	.none {
+		margin: 0;
+		padding: 0 10px 8px;
 	}
 	.dim {
 		color: var(--ca-text-secondary);

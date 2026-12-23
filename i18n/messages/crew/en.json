@@ -104,6 +104,50 @@
 	"crew_permission_settings_mode_hint": "What this crewmate may do without asking you. You can also switch it from the message box.",
 	"crew_permission_suspended": "The agent is not running while this waits. It continues when you answer. Expires {time}.",
 	"crew_permission_unattended_warning": "Warning: tasks from schedules, other crewmates and outside events run here with no approval and no policy check, because the crew allows it (allow_unattended_engines).",
+	"crew_prs_blocked_behind": "Out of date with {detail}",
+	"crew_prs_blocked_checks_failed": "Checks failed: {detail}",
+	"crew_prs_blocked_checks_pending": "Checks still running",
+	"crew_prs_blocked_closed": "Already merged or closed",
+	"crew_prs_blocked_computing": "GitHub is still checking it, try again",
+	"crew_prs_blocked_conflicts": "Conflicts with {detail}",
+	"crew_prs_blocked_draft": "Still a draft",
+	"crew_prs_blocked_gate_failed": "The gate failed",
+	"crew_prs_blocked_moved": "Changed since you looked, review again",
+	"crew_prs_blocked_other": "GitHub refused: {detail}",
+	"crew_prs_blocked_retargeted": "Now points at {detail}, press again",
+	"crew_prs_blocked_review_required": "Required review missing",
+	"crew_prs_blocked_stacked": "Merge {detail} first",
+	"crew_prs_blocked_unreachable": "Could not ask GitHub",
+	"crew_prs_checks": "{count} checks passed",
+	"crew_prs_dismiss": "Dismiss",
+	"crew_prs_done": "Merged {count}",
+	"crew_prs_enqueued": "In the merge queue",
+	"crew_prs_gate_passed": "Gate passed",
+	"crew_prs_merge": "Merge",
+	"crew_prs_merge_all": "Merge all",
+	"crew_prs_merged": "Merged",
+	"crew_prs_merging": "Merging",
+	"crew_prs_on_github": "Merge on GitHub",
+	"crew_prs_queued": "Waiting its turn",
+	"crew_prs_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} pull request ready",
+				"countPlural=*": "{count} pull requests ready"
+			}
+		}
+	],
+	"crew_prs_watch": "Watch this PR",
+	"crew_prs_watch_off": "Not watching",
+	"crew_prs_watch_on": "Watching: failed checks and review comments wake {name} until it merges",
+	"crew_prs_watching": "Watching PR #{number} in {repo}",
 	"crew_status_action_archive": "Archive",
 	"crew_status_action_pause": "Pause",
 	"crew_status_action_restore": "Restore",

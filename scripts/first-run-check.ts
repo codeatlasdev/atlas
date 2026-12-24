@@ -21,6 +21,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -132,8 +133,10 @@ function newPerson(home: string): NodeJS.ProcessEnv {
 function expectedCli(artifact: string, program: string, home: string): string | null {
 	const installed = join(home, ".atlas/bin", exe("atlas"));
 	if (existsSync(installed)) return installed;
-	const packaged = !/\.(AppImage|dmg|app|app\.tar\.gz)$/.test(artifact) && (win || dirname(program) === "/usr/bin");
-	const beside = join(dirname(program), exe("atlas"));
+	// Resolved: Arch's /usr/sbin is a link to /usr/bin and comes first on PATH.
+	const dir = dirname(realpathSync(program));
+	const packaged = !/\.(AppImage|dmg|app|app\.tar\.gz)$/.test(artifact) && (win || dir === "/usr/bin");
+	const beside = join(dir, exe("atlas"));
 	return packaged && existsSync(beside) ? beside : null;
 }
 

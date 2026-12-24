@@ -272,7 +272,7 @@ function notice(tag: string, result: "ready" | "failed", runUrl: string): string
 	let heading = "";
 	for (const line of section.split("\n")) {
 		if (line.startsWith("### ")) heading = line.slice(4).trim().toLowerCase();
-		else if (line.startsWith("- ")) {
+		else if (heading && line.startsWith("- ")) {
 			counts[heading] = (counts[heading] ?? 0) + 1;
 			const title = /^- \*\*(.+?)\.?\*\*/.exec(line)?.[1];
 			if (title) titles.push(title);

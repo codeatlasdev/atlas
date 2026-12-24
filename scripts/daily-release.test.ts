@@ -345,9 +345,13 @@ describe("tell", () => {
 		tell("failure");
 		expect(w.state().issues).toHaveLength(1);
 		expect(w.state().issues[0]!.comments).toBe(0);
+		// A release with a hand-written introduction: its bullets are not changes.
+		w.write("CHANGELOG.md", readFileSync(join(w.root, "CHANGELOG.md"), "utf8").replace(/(## \[1\.0\.0-alpha\.2\][^\n]*\n)/, "$1\nAlso:\n- **Intro highlight.** Not an entry.\n"));
 		tell("success");
 		tell("success");
 		const [issue] = w.state().issues;
+		expect(issue!.body).toContain("1 change(s) (1 added)");
+		expect(issue!.body).not.toContain("Intro highlight");
 		expect(issue!.comments).toBe(1);
 		expect(issue!.body).toContain("The tabs thing");
 		expect(issue!.body).toContain(`bun run release:publish v${c.version}`);

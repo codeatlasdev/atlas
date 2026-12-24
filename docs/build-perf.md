@@ -77,7 +77,7 @@ Measure with nothing else compiling (a concurrent `cargo install` turned 49 s in
 
 ## A new worktree: seed `target/` (macOS)
 
-A new worktree builds cold. Clone a warm tree's `target/` first: APFS shares the blocks, so it takes seconds and little disk.
+A new worktree builds cold. `bun run wt:new <branch>` clones a finished `target/` for you (APFS shares the blocks, so it takes seconds and little disk). By hand, for a worktree made another way:
 
 ```bash
 warm=../atlas-wt-other   # any worktree with a finished build

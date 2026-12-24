@@ -1,7 +1,7 @@
 ---
 title: "Instalação"
 source: installation.md
-source_sha: "58459d8e22cc1245d9142777b4199d7d902aa24e"
+source_sha: "b7e9155e3f557dbd2c84f919c5959fece24ae36f"
 translation: machine
 ---
 
@@ -17,7 +17,7 @@ translation: machine
 
 ## Instalar uma versão
 
-O instalador baixa o binário da última versão estável no GitHub, confere o SHA-256 e roda o `atlas install` do próprio binário: ele copia o `atlas` para `~/.atlas/bin/atlas`, adiciona esse diretório ao `PATH` de todo shell detectado (fish, zsh, bash) e instala as skills de agente que vêm no pacote. Quando essa versão estável não tem build para a sua plataforma (nenhuma versão Stable tem build para Linux ainda: o Linux sai a partir da 1.5.0-alpha.7), ele parte do build mais novo do canal padrão (Alpha); com `ATLAS_CHANNEL=stable` ou `beta`, ele para e avisa. Precisa de `curl`, `tar` e `sha256sum` (ou `shasum`), nunca usa `sudo` e encerra com uma mensagem em qualquer sistema que não seja macOS em Apple silicon ou Linux x86_64.
+O instalador deixa você no build mais novo do canal padrão, que é o Alpha enquanto o Atlas está em alpha (veja [abaixo](#instalar-uma-versão-beta-ou-alpha)). Ele baixa o binário do último Stable no GitHub, confere o SHA-256 e roda o `atlas install` do próprio binário: ele copia o `atlas` para `~/.atlas/bin/atlas`, adiciona esse diretório ao `PATH` de todo shell detectado (fish, zsh, bash) e instala as skills de agente que vêm no pacote. Quando essa versão estável não tem build para a sua plataforma (nenhuma versão Stable tem build para Linux ainda: o Linux sai a partir da 1.5.0-alpha.7), ele parte do build mais novo do canal padrão (Alpha); com `ATLAS_CHANNEL=stable` ou `beta`, ele para e avisa. Precisa de `curl`, `tar` e `sha256sum` (ou `shasum`), nunca usa `sudo` e encerra com uma mensagem em qualquer sistema que não seja macOS em Apple silicon ou Linux x86_64.
 
 ```bash
 curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh
@@ -91,6 +91,8 @@ Na primeira vez, o comando baixa o app que combina com a versão da sua CLI, con
 - **macOS:** o `Atlas.app` vai para `/Applications`. Você também pode baixar à mão o `Atlas-<version>-aarch64-apple-darwin.dmg` na página da versão.
 - **Linux:** em uma distribuição com pacote da versão, o `atlas desktop` instala **esse pacote** e não o AppImage: Arch e derivadas (pacote do pacman), Debian, Ubuntu e Mint (`.deb`), Fedora e RHEL (`.rpm`), openSUSE (`.rpm`), escolhido por `ID` / `ID_LIKE` em `/etc/os-release` e só quando esse gerenciador de pacotes existe na máquina e a CPU é x86_64. Ele baixa o arquivo, confere o checksum, mostra o comando (por exemplo `sudo pacman -U …`), pergunta `[Y/n]` e roda como root pelo `sudo` em um terminal, ou pelo `pkexec` sem terminal; `--yes` pula a pergunta. O pacote instala o `atlas-desktop` em `/usr/bin` com uma entrada no menu, e o seu gerenciador de pacotes o atualiza. Sem terminal e sem `--yes`, quando você responde não, quando a instalação falha (uma distribuição com WebKitGTK mais antigo do que o pacote exige), no Manjaro (ele segura bibliotecas em relação ao Arch) e em qualquer outra distribuição, o AppImage vai para `~/.local/bin/atlas-desktop`, com uma entrada "Atlas" no menu de aplicativos, e o `atlas update` o mantém na versão da CLI. `atlas desktop --appimage` força o AppImage. O `install.sh` entrega o seu terminal (`/dev/tty`) ao `atlas desktop` para que ele possa perguntar. **O Linux aarch64 ainda não tem build do Atlas Desktop** (a versão traz a CLI para essa plataforma, para crew servers): o `atlas desktop` avisa e aponta para a página de versões, em vez de pedir um arquivo que não existe; `atlas desktop --from <AppImage>` instala um build seu, e o `atlas update` o deixa como está.
 - **Windows:** o instalador por usuário da versão roda em silêncio em `%LOCALAPPDATA%\Atlas` (sem direitos de administrador), com uma entrada no menu Iniciar e um desinstalador em Configurações › Aplicativos. O `atlas update` o mantém na versão da CLI.
+
+Você não precisa da CLI antes. O `.dmg`, o AppImage, o `.deb`, o `.rpm` ou o `Atlas-Setup.exe` baixados trazem o `atlas` do mesmo build. Quando não há nenhum instalado, o app o copia para `~/.atlas/bin` (um pacote Linux o mantém em `/usr/bin`) e, no macOS e no Linux, oferece uma vez adicioná-lo ao `PATH` do seu terminal (também em Configurações → Geral → Atualizações). Um `atlas` mais novo que já esteja lá nunca é substituído; um mais antigo em `~/.atlas/bin` é atualizado para a versão do app.
 
 Veja detalhes em [App desktop](desktop.md).
 

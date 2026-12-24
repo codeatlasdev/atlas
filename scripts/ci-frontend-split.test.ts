@@ -1,5 +1,5 @@
 // The desktop suite is the `test-one-process` modes (sorted, reversed, explicit cases), one matrix job each, running at
-// the same time beside `frontend` (svelte-check, prettier, bundle). This keeps the split honest: a mode `bun run test`
+// the same time beside `frontend` (svelte-check, format, bundle). This keeps the split honest: a mode `bun run test`
 // runs must have its job (a dropped one would pass CI and leak state between files unseen), `frontend` must not run the
 // suite again, and every long step has its own limit so a cancelled job names the step it was in.
 import { expect, test } from "bun:test";

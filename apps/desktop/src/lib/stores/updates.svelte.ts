@@ -44,7 +44,13 @@ import {
 
 interface SystemInfo {
 	app: { version: string; bundle: string | null; linked_to: string | null; dev: boolean };
-	cli: { path: string | null; version: string | null; linked_to: string | null; error: string | null };
+	cli: {
+		path: string | null;
+		version: string | null;
+		linked_to: string | null;
+		error: string | null;
+		needs_path: boolean;
+	};
 }
 
 export interface Release {
@@ -202,7 +208,28 @@ class Updates {
 		}, CHECK_EVERY_MS);
 		await this.check();
 		await this.#afterUpdate();
+		await this.#offerPath();
 	}
+
+	/** A downloaded app installs the CLI but edits no shell file: ask, once. Settings keeps the button. */
+	async #offerPath() {
+		if (!this.info?.cli.needs_path || this.prefs.pathOffered) return;
+		toast.info(m.settings_updates_path_missing(), {
+			duration: Number.POSITIVE_INFINITY,
+			action: { label: m.settings_updates_add_to_path(), onClick: () => void this.addToPath() },
+		});
+		await this.#save({ pathOffered: true });
+	}
+
+	addToPath = async () => {
+		try {
+			await invoke("cli_add_to_path");
+			toast.success(m.settings_updates_path_added());
+			this.info = await invoke<SystemInfo>("system_info");
+		} catch (e) {
+			toast.error(errText(e));
+		}
+	};
 
 	dispose() {
 		this.#unlisten.forEach((u) => u());

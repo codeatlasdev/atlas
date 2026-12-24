@@ -87,7 +87,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: echo "tested=$(bun scripts/ci-tested.ts "$REPO" "$SHA")" | tee -a "$GITHUB_OUTPUT"
 
-  # Everything that is cheap to know: format, lockfile, prettier, catalogs, change log, workflows and the path map.
+  # Everything that is cheap to know: format, lockfile, catalogs, change log, workflows and the path map.
   # Every other job needs it, so a red static check costs about two minutes and not a matrix. Each step runs only when
   # its area changed (scripts/checks/map.ts). On a push whose tree was tested in its pull request only i18n runs: two
   # pull requests that each pass alone can break the baseline together (merge skew), and only the merged tree shows it.
@@ -124,12 +124,10 @@ jobs:
           cargo fmt --all -- --check
           cargo metadata --locked --format-version 1 > /dev/null
 
-      - name: Prettier
+      - name: Frontend format
         if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
         working-directory: apps/desktop
-        run: |
-          bun install --frozen-lockfile
-          bun run lint
+        run: bun run lint
 
       # Catalogs, locks, glossary, translated docs, the writing lint and the hardcoded-text ratchets (scripts/i18n).
       - name: i18n (catalogs, writing, ratchets)
@@ -389,6 +387,68 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The first screen of someone new, on the built package: a debug AppImage carrying the CLI, opened with an empty HOME
+  # and no `atlas` anywhere, has to end as a client of a terminal host (scripts/first-run-check.ts).
+  first-run-linux:
+    name: First run (Linux)
+    needs: [plan, gate]
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: System libraries (Tauri/WebKitGTK) and the headless display
+        timeout-minutes: 10
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev sway grim dbus libgl1-mesa-dri libegl1 libgles2 xwayland fonts-dejavu-core
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Cache cargo
+        # The inline ignore: restore only (never saved from here); the report it uploads is read by people, never run.
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
+        with:
+          shared-key: rust-linux
+          save-if: false
+
+      - name: Build the app and package it as an AppImage with the CLI
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          (cd apps/desktop && bun install --frozen-lockfile && bun run build)
+          cargo build --locked -p atlas-cli
+          cargo build --locked -p atlas-desktop --features tauri/custom-protocol
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
+          cd crates/atlas-desktop
+          cargo tauri bundle --debug --ci --bundles appimage \
+            --config '{"bundle":{"linux":{"appimage":{"bundleMediaFramework":false,"files":{"/usr/bin/atlas":"../../target/debug/atlas"}}}}}'
+
+      - name: First run
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+        run: |
+          bun scripts/first-run-check.ts "$(ls target/debug/bundle/appimage/*.AppImage)" --out first-run-out --json
+
+      - name: First run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-run-linux
+          path: first-run-out/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The release's Linux aarch64 CLI (crew servers on Graviton, Oracle A1, Hetzner CAX) is built on
   # `ubuntu-22.04-arm`, and `publish` waits for it. Building it here on every push to main means a
   # break on that target (a dependency, the runner image) shows on main, not in the middle of a
@@ -556,7 +616,7 @@ jobs:
             echo "::warning title=io cap not exercised::${line}"
           fi
 
-  # svelte-check, prettier and the bundle budget. The suite itself runs in the `frontend-one-process` jobs below.
+  # svelte-check, the format and the bundle budget. The suite itself runs in the `frontend-one-process` jobs below.
   frontend:
     name: Desktop frontend + skills
     needs: [plan, gate]
@@ -580,7 +640,7 @@ jobs:
 
       # A step limit below the job's: a slow runner ends THIS step, and the job's annotation names it, instead of a bare
       # "exceeded the maximum execution time" with the log cut off.
-      - name: svelte-check, prettier, bundle budget
+      - name: svelte-check, format, bundle budget
         timeout-minutes: 10
         env:
           ATLAS_TEST_SUITE: elsewhere # the `frontend-one-process` jobs run it
@@ -681,7 +741,7 @@ jobs:
         shell: bash
         run: cargo build --locked -p atlas-cli
 
-      # scripts/format-pushed.test.ts judges files with the desktop's own prettier and its Svelte plugin.
+      # scripts/pager-restyle-probe.ts compiles a component with the desktop's own Svelte.
       - name: Install the desktop dependencies
         timeout-minutes: 3
         working-directory: apps/desktop
@@ -869,7 +929,7 @@ jobs:
   # plus this explicit check is what keeps a broken run from going green.
   ci:
     name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
-    needs: [plan, gate, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
+    needs: [plan, gate, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

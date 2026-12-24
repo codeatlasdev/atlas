@@ -219,6 +219,9 @@ jobs:
       # adds none by default (measured: no `Timestamp=` in `codesign -dvv`), but notarization refuses a signature without
       # a secure timestamp; a `codesign` first on PATH that adds the flag makes Tauri's signatures notarizable.
       # Signing happens in this step, on the binaries Strip already took the debug info from.
+      # The app carries the CLI of the same build (Contents/MacOS/atlas), so a person who only drags the .dmg has one.
+      # It is signed first, on its own (Entitlements-cli.plist), and the app's signature seals it: the tarball and the
+      # app hold the same bytes.
       - name: Bundle desktop app
         env:
           DEVELOPER_ID: ${{ steps.sign.outputs.developer-id }}
@@ -233,10 +236,16 @@ jobs:
             printf '#!/bin/sh\nexec /usr/bin/codesign --timestamp "$@"\n' > "$RUNNER_TEMP/bin/codesign"
             chmod +x "$RUNNER_TEMP/bin/codesign"
             export PATH="$RUNNER_TEMP/bin:$PATH"
+            codesign --force --sign "$SIGNING_IDENTITY" --options runtime \
+              --entitlements crates/atlas-desktop/Entitlements-cli.plist target/aarch64-apple-darwin/release/atlas
+          else
+            # Ad-hoc, so macOS does not SIGKILL it on first run.
+            codesign --sign - --force target/aarch64-apple-darwin/release/atlas
           fi
-          (cd crates/atlas-desktop && cargo tauri bundle --target aarch64-apple-darwin --bundles app,dmg --ci)
+          (cd crates/atlas-desktop && cargo tauri bundle --target aarch64-apple-darwin --bundles app,dmg --ci \
+            --config '{"bundle":{"macOS":{"files":{"MacOS/atlas":"../../target/aarch64-apple-darwin/release/atlas"}}}}')
 
-      # The CLI is signed here (hardened runtime, secure timestamp, Entitlements-cli.plist) and notarized as a zip; a bare
+      # The tarball's CLI is notarized here as a zip; a bare
       # binary cannot be stapled, so Gatekeeper checks its ticket online on first run. The dmg is notarized and stapled
       # BEFORE Package copies it, because stapling changes its bytes and Package writes the .sha256. Then every claim
       # the docs make is checked on the real files: signature, Team ID, hardened runtime, entitlements, Gatekeeper.
@@ -255,9 +264,6 @@ jobs:
           DMG=$1
           TEAM=${SIGNING_IDENTITY##*(}
           TEAM=${TEAM%)*}
-
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp \
-            --entitlements crates/atlas-desktop/Entitlements-cli.plist "$CLI"
 
           notarize() {
             local out status id
@@ -297,7 +303,8 @@ jobs:
             has "not Developer ID" "Authority=Developer ID Application" codesign -dvv "$f"
             has "no secure timestamp" "Timestamp=" codesign -dvv "$f"
           done
-          for f in "$APP" "$CLI"; do has "no hardened runtime" "flags=0x[0-9a-f]+\(.*runtime" codesign -dvv "$f"; done
+          has "the app's CLI is not the signed one" "Authority=Developer ID Application" codesign -dvv "$APP/Contents/MacOS/atlas"
+          for f in "$APP" "$CLI" "$APP/Contents/MacOS/atlas"; do has "no hardened runtime" "flags=0x[0-9a-f]+\(.*runtime" codesign -dvv "$f"; done
           has "app entitlements" "com.apple.security.device.audio-input" codesign -d --entitlements - "$APP"
           if grep get-task-allow <<< "$(codesign -d --entitlements - "$APP" "$CLI" 2>&1)" > /dev/null; then
             echo "::error::a notarized build must not carry get-task-allow"
@@ -306,8 +313,6 @@ jobs:
           exit "$fail"
 
       - name: Package
-        env:
-          DEVELOPER_ID: ${{ steps.sign.outputs.developer-id }}
         run: |
           ATLAS_VERSION=${TAG#v}
           mkdir -p dist
@@ -322,10 +327,6 @@ jobs:
             ls -l dist/ "${BUNDLE:-target/aarch64-apple-darwin/release/bundle}"/dmg/*.dmg 2>/dev/null || true
           else
             echo "::warning::no .dSYM was produced: this release has no symbols for macOS"
-          fi
-          # Ad-hoc sign so macOS Gatekeeper doesn't SIGKILL on first run (a Developer ID build was signed above)
-          if [ "$DEVELOPER_ID" != true ]; then
-            codesign --sign - --force --preserve-metadata=entitlements,requirements,flags dist/atlas
           fi
           cd dist
           tar czf "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz" atlas
@@ -939,7 +940,7 @@ jobs:
             slug: arch
             image: archlinux:latest
             pkg: dist/*.pkg.tar.zst
-            setup: pacman -Syu --noconfirm --needed git sway grim mesa dbus ttf-dejavu xorg-xwayland procps-ng && cp "$(command -v sway)" /usr/local/bin/sway
+            setup: pacman -Syu --noconfirm --needed git unzip sway grim mesa dbus ttf-dejavu xorg-xwayland procps-ng && cp "$(command -v sway)" /usr/local/bin/sway
             install: pacman -U --noconfirm dist/*.pkg.tar.zst
             remove: sudo pacman -R codeatlas-atlas-bin
             owned: pacman -Q codeatlas-atlas-bin
@@ -947,7 +948,7 @@ jobs:
             slug: fedora
             image: fedora:latest
             pkg: dist/*.rpm
-            setup: dnf install -y git sway grim mesa-dri-drivers dbus-daemon dejavu-sans-fonts xorg-x11-server-Xwayland procps-ng findutils && cp "$(command -v sway)" /usr/local/bin/sway
+            setup: dnf install -y git unzip sway grim mesa-dri-drivers dbus-daemon dejavu-sans-fonts xorg-x11-server-Xwayland procps-ng findutils && cp "$(command -v sway)" /usr/local/bin/sway
             install: dnf install -y dist/*.rpm
             remove: sudo dnf remove atlas
             owned: rpm -q atlas
@@ -955,7 +956,7 @@ jobs:
             slug: ubuntu
             image: ubuntu:24.04
             pkg: dist/*.deb
-            setup: apt-get update && apt-get install -y --no-install-recommends ca-certificates git sway grim dbus libgl1-mesa-dri libegl1 xwayland fonts-dejavu-core procps
+            setup: apt-get update && apt-get install -y --no-install-recommends ca-certificates git unzip sway grim dbus libgl1-mesa-dri libegl1 xwayland fonts-dejavu-core procps
             install: apt-get install -y ./dist/*.deb
             remove: sudo apt remove atlas
             owned: dpkg -l atlas | grep -q '^ii'
@@ -963,7 +964,7 @@ jobs:
             slug: debian
             image: debian:stable
             pkg: dist/*.deb
-            setup: apt-get update && apt-get install -y --no-install-recommends ca-certificates git sway grim dbus libgl1-mesa-dri libegl1 xwayland fonts-dejavu-core procps
+            setup: apt-get update && apt-get install -y --no-install-recommends ca-certificates git unzip sway grim dbus libgl1-mesa-dri libegl1 xwayland fonts-dejavu-core procps
             install: apt-get install -y ./dist/*.deb
             remove: sudo apt remove atlas
             owned: dpkg -l atlas | grep -q '^ii'
@@ -1026,6 +1027,21 @@ jobs:
         run: |
           scripts/linux-launch-check.sh --out check/package --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 "$(command -v atlas-desktop)"
 
+      # The first screen of someone new (empty HOME): a connected terminal host, from the package's own CLI.
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: First run of the installed package
+        run: |
+          VERSION_ARGS=()
+          if [ "${{ inputs.build_only }}" != true ]; then VERSION_ARGS=(--version "${TAG#v}"); fi
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun scripts/first-run-check.ts "$(command -v atlas-desktop)" \
+            "${VERSION_ARGS[@]}" --out check/first-run-package --json
+        shell: bash
+
       # #277: a package install is removed through its package manager, which uninstall names in its list and then runs
       # (root here, so no sudo). Last of the steps that need the package. A scratch HOME without XDG_CONFIG_HOME or
       # ZDOTDIR keeps it off the runner's own files.
@@ -1037,6 +1053,16 @@ jobs:
           env -u XDG_CONFIG_HOME -u ZDOTDIR HOME="$H" atlas uninstall --yes
           if command -v atlas-desktop; then echo "atlas-desktop is still installed" >&2; exit 1; fi
           if ${{ matrix.owned }}; then echo "the package is still installed" >&2; exit 1; fi
+
+      # After the uninstall: no atlas anywhere, only what the AppImage carries (its libraries stay installed).
+      - name: First run of the AppImage
+        run: |
+          if command -v atlas; then echo "an atlas is still on PATH" >&2; exit 1; fi
+          VERSION_ARGS=()
+          if [ "${{ inputs.build_only }}" != true ]; then VERSION_ARGS=(--version "${TAG#v}"); fi
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun scripts/first-run-check.ts "$(ls dist/Atlas-*.AppImage)" \
+            "${VERSION_ARGS[@]}" --out check/first-run-appimage --json
+        shell: bash
 
       - name: Screenshots and logs
         if: ${{ !cancelled() }}
@@ -1074,6 +1100,12 @@ jobs:
         with:
           name: atlas-x86_64-pc-windows-msvc
           path: dist/
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
 
       - name: The check fails on a program that is not an app
         shell: pwsh
@@ -1116,6 +1148,12 @@ jobs:
           name: atlas-aarch64-apple-darwin
           path: dist/
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: The check fails on a program that is not an app
         run: scripts/macos-launch-check.sh --negative --out check/negative
 
@@ -1124,6 +1162,14 @@ jobs:
           VERSION_ARGS=()
           if [ "$BUILD_ONLY" != true ]; then VERSION_ARGS=(--version "${TAG#v}"); fi
           scripts/macos-launch-check.sh --out check/macos ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} dist
+
+      - name: First run of the .dmg and of the .app.tar.gz
+        run: |
+          VERSION_ARGS=()
+          if [ "$BUILD_ONLY" != true ]; then VERSION_ARGS=(--version "${TAG#v}"); fi
+          for f in dist/*.dmg dist/*.app.tar.gz; do
+            bun scripts/first-run-check.ts "$f" ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} --out "check/first-run-${f##*.}" --json
+          done
 
       - name: Screenshots and logs
         if: ${{ !cancelled() }}

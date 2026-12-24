@@ -4,7 +4,7 @@
 		"assets/templates/app-icon.svg": "74334050a298686b6e06536c42073dcb5e5365ab3d079d74b87998ceb6fdb740",
 		"assets/templates/tray-template.svg": "678b5c780047437e72754c90ae7443cb4c0d2552f85285352da3d78007a724ab",
 		"assets/templates/logo-animated.svg": "eec79fe859f1869fd37d86799ac194a68cd7034d894588dacd5654f206e08b86",
-		"scripts/icons.ts": "5d7505c21f94f379a3eb085e03b575cf93b4ab01697d2057afa22a2bd11f8738"
+		"scripts/icons.ts": "9d0fade2ed8ad9dc5ed2fee3ec834ed9e9e23840fa25cac189353f104ea1e723"
 	},
 	"rasters": {
 		"assets/app-icon-1024.png": "1024x1024:78362c58b89e8aad891421acc4fe31f5e3a65b2b30221482cbd5a6f3346d1327",

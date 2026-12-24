@@ -695,7 +695,7 @@ fn stats_fixture_is_the_real_serialization() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/desktop/src/__fixtures__/task_cache_stats.json");
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
+        // Tab-indented, as `bun fmt --check src` (useTabs) wants the committed file.
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
             &mut buf,

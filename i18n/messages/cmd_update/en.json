@@ -61,6 +61,7 @@
   "cmd_update_hint_linked": "atlas v{version} is available (running a linked/dev build; `atlas update` skipped)",
   "cmd_update_host_check_error": "Terminal host check failed: {reason}. Run `atlas hostd --check`.",
   "cmd_update_host_check_failed": "Terminal host check failed ({status}). Run `atlas hostd --check`.",
+  "cmd_update_inside_app": "This atlas is part of the Atlas app at {path} and is updated with it. Run `{path} install`, then `atlas update`.",
   "cmd_update_install_ask": "Install v{version} now? [y/N]",
   "cmd_update_installed_by": "Installed by {manager}: `atlas update` downloads, verifies and installs the package.",
   "cmd_update_installing": "Installing...",

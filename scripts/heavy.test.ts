@@ -210,7 +210,7 @@ describe("heavy.sh with an atlas that predates the queue, or none", () => {
 
 	test("the load threshold defaults to 0.75 * cores and a job caps CARGO_BUILD_JOBS unless the user did", () => {
 		const dir = mkdtempSync(join(tmpdir(), "heavy-"));
-		const env = { ...fallbackEnv(dir), ATLAS_HEAVY_MEMFREE: "90", ATLAS_HEAVY_WAIT: "0" };
+		const env: Record<string, string> = { ...fallbackEnv(dir), ATLAS_HEAVY_MEMFREE: "90", ATLAS_HEAVY_WAIT: "0" };
 		delete env.ATLAS_HEAVY_MAXLOAD; // the default threshold
 		// A load of 1000 is above 0.75 * any machine's cores: the wait message shows the threshold in use.
 		const fakeBin = join(dir, "bin");

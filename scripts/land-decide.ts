@@ -47,7 +47,7 @@ const AGGREGATE = "CI";
  * What to do with one PR now. Order matters: a PR that is behind or conflicting is updated before its checks are
  * read (checks of a stale head say nothing about what would land); red is judged only on an up-to-date head.
  */
-export function nextAction(f: PrFacts, ci: CiRed, reruns: number): Action {
+export function nextAction(f: PrFacts, ci: CiRed | null, reruns: number): Action {
 	if (f.state === "MERGED") return { kind: "done", why: "merged" };
 	if (f.state === "CLOSED")
 		return { kind: "drop", why: "closed without merging" };

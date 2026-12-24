@@ -309,7 +309,8 @@ describe("shell commands", () => {
 
 	test("an agent cannot give itself the override, with or without the real one", () => {
 		for (const cmd of ["ATLAS_MAINTAINER_OK=all git push origin main", "export ATLAS_MAINTAINER_OK=push; git push origin main", "env ATLAS_MAINTAINER_OK=merge gh pr merge 5"]) {
-			for (const env of [{}, { ATLAS_MAINTAINER_OK: "all" }]) {
+			const envs: Record<string, string>[] = [{}, { ATLAS_MAINTAINER_OK: "all" }];
+			for (const env of envs) {
 				const v = bash(cmd, ctxA(env));
 				expect(v.allow).toBe(false);
 				if (!v.allow) expect(v.action).toBe("self-override");

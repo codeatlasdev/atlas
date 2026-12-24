@@ -33,7 +33,7 @@ const red = (name: string, bucket: "fail" | "cancel" = "fail"): PrFacts => ({
 
 describe("nextAction", () => {
 	test.each<
-		[string, PrFacts, Parameters<typeof nextAction>[1], number, string]
+		[string, PrFacts, Parameters<typeof nextAction>[1], number, ReturnType<typeof nextAction>["kind"]]
 	>([
 		["merged upstream", { ...green, state: "MERGED" }, null, 0, "done"],
 		["closed", { ...green, state: "CLOSED" }, null, 0, "drop"],

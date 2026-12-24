@@ -39,7 +39,8 @@ function pushed(stdin: string): Map<string, string> {
 		const base = known ? remoteSha : git("merge-base", "origin/main", localSha)?.trim();
 		if (!base) continue;
 		const names = git("diff", "--name-only", "-z", "--diff-filter=d", base, localSha, "--", "apps/desktop/src", "*.rs");
-		const paths = names?.split("\0").filter(Boolean) ?? [];
+		if (names === undefined) throw new Error(`git diff failed: cannot tell which files ${localSha} sends`);
+		const paths = names.split("\0").filter(Boolean);
 		texts(localSha, paths).forEach((text, i) => files.set(paths[i], text));
 	}
 	return files;
@@ -59,6 +60,7 @@ function webProblems(files: [string, string][]): string[] {
 		const r = Bun.spawnSync([process.execPath, "fmt", "--no-script", "--list-different", "src"], { cwd: dir, stderr: "pipe" });
 		// Exit 2 also means a file that does not parse: the type check reports it, with a better message.
 		const bad = r.stdout.toString().split("\n").filter((l) => l.startsWith("src/"));
+		if (r.exitCode === null) throw new Error(`bun fmt was killed by ${r.signalCode}`);
 		if (r.exitCode === 1 && !bad.length) throw new Error(`bun fmt said nothing it would change: ${r.stderr}`);
 		return bad;
 	} finally {
@@ -74,6 +76,7 @@ async function rustProblems(files: [string, string][]): Promise<string[]> {
 			const [path, text] = next;
 			const p = Bun.spawn(["rustfmt", "--edition", "2024", "--emit", "stdout"], { stdin: Buffer.from(text), stderr: "ignore" });
 			const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+			if (p.signalCode) throw new Error(`rustfmt was killed by ${p.signalCode} on ${path}`);
 			if (code === 0 && out !== text) bad.push(path);
 		}
 	};

@@ -116,6 +116,10 @@ jobs:
         if: ${{ needs.plan.outputs.tested != 'true' }}
         run: bun scripts/changelog-lint.ts
 
+      - name: Type check scripts/
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.scripts == 'true' }}
+        run: bun run typecheck:scripts
+
       # rust-toolchain.toml pins the version; rustup installs it (with rustfmt) on first use.
       - name: Rust format and lockfile
         if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}

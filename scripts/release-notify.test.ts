@@ -69,7 +69,7 @@ describe("issueOf (GitHub's real answer)", () => {
 
   test("a report closed as a duplicate that mentions the issue, and the duplicate event naming it canonical, are its duplicates", () => {
     const base = { number: 5, stateReason: "COMPLETED", labels: { nodes: [] } };
-    const node = (...items: object[]) => ({ ...base, timelineItems: { nodes: items } });
+    const node = (...items: Parameters<typeof issueOf>[0]["timelineItems"]["nodes"]) => ({ ...base, timelineItems: { nodes: items } });
     const got = issueOf(
       node(
         { __typename: "CrossReferencedEvent", source: { number: 9, stateReason: "DUPLICATE" } },

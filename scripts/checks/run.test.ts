@@ -3,7 +3,7 @@
 // Incident: `cargo test -p <bin-only crate> --doc` fails with "no library targets found", and the planner emitted it for
 // every change confined to atlas-desktop or atlas-cli.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS } from "./map.ts";
@@ -179,7 +179,9 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		const first = await r.gate(cmds);
 		const there = await run(cmds, { cwd: other, gate: "bun run check", resume: true, env: DEV });
 		expect(r.runs("good")).toBe(1);
-		expect(there.results[0]).toMatchObject({ status: "resumed", provedBy: { by: realpathSync(r.cwd) } });
+		// As git names it: on Windows the temp directory comes with a short name (RUNNER~1) that git spells out.
+		const top = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], { cwd: r.cwd }).stdout.toString().trim();
+		expect(there.results[0]).toMatchObject({ status: "resumed", provedBy: { by: top } });
 		expect(Date.parse(there.results[0]!.provedBy!.at)).toBeGreaterThan(Date.now() - 60_000);
 		expect(first.results[0]!.status).toBe("passed");
 		// The other worktree's own report is its own: it did not take over the first one's.

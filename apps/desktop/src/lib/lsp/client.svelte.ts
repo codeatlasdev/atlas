@@ -9,7 +9,7 @@ import { untrack } from "svelte";
 import type { ChangeSet, Text } from "@codemirror/state";
 import type { ChangeBuffer } from "#lib/lsp/changes.ts";
 import { hostCall } from "#lib/host.ts";
-import { pathToUri, type TextEdit } from "#lib/lsp/convert.ts";
+import { pathToUri, type TextEdit, type WorkspaceEdit } from "#lib/lsp/convert.ts";
 import { mergeLspOverrides } from "#lib/lsp/overrides.ts";
 import type { ProjectLsp } from "#lib/lsp/projectParse.ts";
 import { invalidateProjectSettings, isProjectSettingsPath, projectLsp } from "#lib/lsp/projectSettings.ts";
@@ -75,10 +75,15 @@ export const lsp = $state<{
 }>({ servers: [], diagnostics: {} });
 
 type DiagListener = (version: number | null | undefined, diags: LspDiagnostic[]) => void;
+type EditHandler = (edit: WorkspaceEdit) => Promise<boolean>;
 
 const docs: Record<string, LspDoc> = {};
+let editHandler: EditHandler | null = null;
 let rid = 0;
 let stopSync: (() => void) | null = null;
+
+/** Registered by the workspace: applies a server-initiated WorkspaceEdit (open docs + disk). */
+export const setApplyEditHandler = (h: EditHandler) => (editHandler = h);
 
 /** Start the app-wide hostd sync (idempotent): the server list at start, status pushes, diagnostics, reconnects. */
 export function startLspEvents() {
@@ -99,8 +104,11 @@ function onEvent(p: Record<string, unknown> & { ev: string }) {
 		lsp.diagnostics[path] = diags;
 		docs[path]?.onDiagnostics(p.version as number | null | undefined, diags);
 	} else if (p.ev === "lsp_apply_edit") {
-		// Nothing here applies a server-initiated edit, so the server is told it was not applied.
-		hostCall("lsp_apply_edit_result", { id: String(p.id), applied: false }).catch(() => {});
+		const id = String(p.id);
+		const run = editHandler?.(p.edit as WorkspaceEdit) ?? Promise.resolve(false);
+		void run
+			.catch(() => false)
+			.then((applied) => hostCall("lsp_apply_edit_result", { id, applied }).catch(() => {}));
 	}
 }
 

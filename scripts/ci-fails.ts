@@ -49,7 +49,11 @@ export function parseLog(log: string): Failure[] {
 		else if ((m = /^Error: (.+)$/.exec(line))) {
 			const at = /^(?:.*\/)?((?:apps|site)\/\S+?):(\d+:\d+)$/.exec(lines[i - 1] ?? "");
 			if (at) add({ kind: "types", name: `${at[2]} ${m[1]}`, file: at[1]! });
-		} else if ((m = /^\[warn\] (\S+\.\w+)$/.exec(line))) add({ kind: "format", name: m[1]! });
+		} else if (/^\d+ files? needs? formatting\. Run bun fmt/.test(line)) {
+			// The names come first, one per line, back to the command (a file that does not parse prints its error between).
+			const from = lines.findLastIndex((l, at) => at < i && l.startsWith("$ "));
+			for (const name of lines.slice(from + 1, i)) if (/^src\/\S+\.\w+$/.test(name)) add({ kind: "format", name });
+		}
 	}
 	return [...out.values()];
 }
@@ -78,7 +82,7 @@ export function reruns(failures: Failure[]): string[] {
 	if (desktop.length) out.push(`cd apps/desktop && bun run test ${desktop.join(" ")}`);
 	if (failures.some((f) => f.kind === "types")) out.push("cd apps/desktop && bunx svelte-check --tsconfig ./tsconfig.json --threshold error");
 	const format = [...new Set(failures.filter((f) => f.kind === "format").map((f) => f.name))];
-	if (format.length) out.push(`cd apps/desktop && bunx prettier --write ${format.join(" ")}`);
+	if (format.length) out.push(`cd apps/desktop && bun fmt ${format.join(" ")}`);
 	return out;
 }
 

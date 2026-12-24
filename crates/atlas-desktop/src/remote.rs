@@ -687,7 +687,7 @@ mod reason_tests {
             .map(|s| (s.kind().to_string(), serde_json::Value::String(s.wire())))
             .collect();
         assert_eq!(wires.len(), samples().len(), "one sample per kind");
-        // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
+        // Tab-indented, as `bun fmt --check src` (useTabs) wants the committed file.
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
             &mut buf,

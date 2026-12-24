@@ -84,10 +84,25 @@ describe.skipIf(process.platform === "win32")("wt:done", () => {
 		writeFileSync(join(r.dir, ".env"), "SECRET=1\n");
 		mkdirSync(join(r.dir, "node_modules"));
 		writeFileSync(join(r.dir, "node_modules", "dep.js"), "");
+		mkdirSync(join(r.dir, ".atlas"));
+		writeFileSync(join(r.dir, ".atlas", "settings.json"), "{}\n"); // written by hand, per project
 		const kept = await done(r.main, "feat/x", { env: me });
-		expect(kept.reasons).toEqual([expect.stringContaining(".env")]);
+		expect(kept.reasons).toEqual([expect.stringMatching(/\.atlas\/.*\.env|\.env.*\.atlas\//)]);
 		expect(kept.reasons[0]).not.toContain("node_modules");
 		expect(existsSync(r.dir)).toBe(true);
+	}, SLOW);
+
+	// An agent keeps a second checkout in its own target/ (to run old code): ignored there, so git would delete it too.
+	test("keeps a worktree that holds another worktree in an ignored directory", async () => {
+		const r = await worked("feat/x");
+		r.git(r.dir, "push", "-q", "origin", "feat/x");
+		const inner = join(r.dir, "target", "old");
+		r.git(r.dir, "worktree", "add", "-q", "--detach", inner, "origin/main");
+		writeFileSync(join(inner, "only-here.txt"), "work\n");
+		const kept = await done(r.main, "feat/x", { env: me });
+		expect(existsSync(join(inner, "only-here.txt"))).toBe(true);
+		expect(kept.removed).toBe(false);
+		expect(kept.reasons.join()).toContain(inner);
 	}, SLOW);
 
 	test("keeps a worktree a process is in", async () => {

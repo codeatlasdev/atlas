@@ -35,7 +35,7 @@ export function fixture(): Fixture {
 		git(cwd, "add", file);
 		git(cwd, "commit", "-qm", `${file} ${n++}`);
 	};
-	commit(main, ".gitignore", "target/\n.env\nnode_modules/\n");
+	commit(main, ".gitignore", "target/\n.env\nnode_modules/\n.atlas/\n");
 	commit(main, "a.txt", "one\n");
 	git(main, "remote", "add", "origin", join(root, "origin.git"));
 	git(main, "push", "-q", "-u", "origin", "main");

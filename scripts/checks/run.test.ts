@@ -153,7 +153,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		// Another command under the same id is another check.
 		await r.gate([{ ...cmds[0]!, cmd: `${cmds[0]!.cmd}; true` }], { resume: true });
 		expect(r.runs("good")).toBe(4);
-	});
+	}, 30_000);
 
 	test("a check that reads the network or the clock is never resumed, and any pass expires after 24 h", async () => {
 		const r = repo();

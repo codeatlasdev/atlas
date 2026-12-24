@@ -150,7 +150,7 @@ export async function create(cwd: string, branch: string, opts: { from?: string;
 
 /** Ignored paths a command or a tool writes again. Anything else ignored (.env, *.local, unknown) stops a removal. */
 const REGENERABLE =
-	/(^|\/)(target|target\.partial|node_modules|\.svelte-kit|\.astro|\.wrangler|\.turbo|dist|build|coverage|__pycache__|\.dart_tool|\.logs|\.atlas)\/$|(^|\/)(\.DS_Store|[^/]+\.(tsbuildinfo|pyc|g\.dart|freezed\.dart))$|^apps\/mobile\/lib\/l10n\/|^apps\/desktop\/\.i18n\/$|^apps\/desktop\/src\/.+\.gen\.(ts|json)$|^apps\/desktop\/(src\/lib\/(paraglide|icon-data)\/|[^/]*paraglide[^/]*\/)|(^|\/)project\.inlang\/(cache\/|\.gitignore$|\.meta\.json$|project_id$|README\.md$)|(^|\/)messages\/en-XA\.json$/;
+	/(^|\/)(target|target\.partial|node_modules|\.svelte-kit|\.astro|\.wrangler|\.turbo|dist|build|coverage|__pycache__|\.dart_tool|\.logs)\/$|(^|\/)(\.DS_Store|[^/]+\.(tsbuildinfo|pyc|g\.dart|freezed\.dart))$|^apps\/mobile\/lib\/l10n\/|^apps\/desktop\/\.i18n\/$|^crates\/atlas-desktop\/gen\/$|^apps\/desktop\/src\/.+\.gen\.(ts|json)$|^apps\/desktop\/(src\/lib\/(paraglide|icon-data)\/|[^/]*paraglide[^/]*\/)|(^|\/)project\.inlang\/(cache\/|\.gitignore$|\.meta\.json$|project_id$|README\.md$)|(^|\/)messages\/en-XA\.json$/;
 
 export interface Done {
 	branch?: string;
@@ -184,6 +184,8 @@ export async function done(cwd: string, which: string, opts: { dry?: boolean; en
 	const odd = lines.filter((l) => l.startsWith("! ")).map((l) => l.slice(2)).filter((p) => !REGENERABLE.test(p));
 	if (changed.length) reasons.push(`${changed.length} uncommitted or untracked file(s): git -C ${w.path} status`);
 	if (odd.length) reasons.push(`ignored files no command makes again (move or delete them yourself): ${odd.slice(0, 10).join(", ")}${odd.length > 10 ? ` and ${odd.length - 10} more` : ""}`);
+	const nested = all.filter((t) => t !== w && within(w.path, t.path));
+	if (nested.length) reasons.push(`${nested.length} other worktree(s) inside it, removed with it (bun run wt:done them first): ${nested.map((t) => t.path).join(", ")}`);
 	const onMain = main?.onMain === "new" || main?.onMain === "yes";
 	if (unpushed && !onMain) reasons.push(`${unpushed} commit(s) neither pushed nor on main${fetch.code === 0 ? "" : " (origin could not be fetched)"}`);
 	if (typeof procs === "string") reasons.push(`cannot tell whether a process is inside: ${procs}`);

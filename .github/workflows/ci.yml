@@ -172,8 +172,7 @@ jobs:
     # One job, not shards: macOS runners are the scarce thing (both shards of a split once waited 20 min for one and were
     # cancelled). Almost all of it is macOS-only work: clippy, the test build and the tests.
     if: ${{ needs.plan.outputs.rust == 'true' && needs.plan.outputs.mac == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
-    # A paid or larger runner is switched on with the repository variable, no code change. Unset (and in a fork's pull
-    # request, which gets no variables) it is the free one.
+    # A paid or larger runner is switched on with the repository variable, no code change. Unset, it is the free one.
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
     # hostd's git test runs a real git under a pt_BR.UTF-8 parent: the runner must have the locale, or that
@@ -312,7 +311,8 @@ jobs:
       # Restores the Linux gate's cache (same profile and dependencies, only tauri differs) and saves none: a second
       # entry of 1 GB for the same crates pushed others out of the repository's 10 GB.
       - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The inline ignore below: restore only (never saved from here); what the job uploads is read by people, never run or published.
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
         with:
           shared-key: rust-linux
           save-if: false
@@ -685,7 +685,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The inline ignore below: restore only (never saved from here); what the job uploads is read by people, never run or published.
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
         with:
           shared-key: ${{ runner.os == 'Windows' && 'rust-windows' || 'rust-linux' }}
           save-if: false

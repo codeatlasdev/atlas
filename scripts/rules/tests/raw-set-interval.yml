@@ -1,0 +1,7 @@
+id: raw-set-interval
+valid:
+  - 'clock.every(1000, tick);'
+  - 'clearInterval(id);'
+invalid:
+  - 'setInterval(tick, 1000);'
+  - 'const id = window.setInterval(() => tick(), 1000);'

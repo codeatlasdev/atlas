@@ -239,6 +239,8 @@ export class Pointer {
 			this.#scroller = undefined;
 			return;
 		}
+		// autoscroll while the pointer is held at an edge: user input drives it
+		// ast-grep-ignore: raw-set-interval
 		this.#scroller ??= setInterval(() => this.#scrollTick(), AUTOSCROLL_MS);
 	}
 

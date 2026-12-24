@@ -16,6 +16,8 @@
     "lint:workflows": "bun scripts/sh.ts scripts/lint-workflows.sh",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
     "dup": "bunx jscpd@5.4.3",
+    "rules": "bun install --frozen-lockfile && bun scripts/rules/run.ts",
+    "rules:test": "bun install --frozen-lockfile && ast-grep test --skip-snapshot-tests",
     "deps:outdated": "bun scripts/sh.ts scripts/deps.sh outdated",
     "deps:update": "bun scripts/sh.ts scripts/deps.sh update",
     "desktop:dev": "bun scripts/sh.ts scripts/setup.sh --quiet && cargo build -q -p atlas-cli && cd crates/atlas-desktop && ATLAS_ALLOW_HOME=1 ATLAS_HOSTD_DIR=\"$HOME/.atlas/dev\" ATLAS_BIN=\"$PWD/../../target/debug/atlas\" cargo tauri dev --config tauri.dev.conf.json",
@@ -65,7 +67,7 @@
     "release:dry": "bun scripts/sh.ts scripts/release.sh --dry-run",
     "release:publish": "bun scripts/sh.ts scripts/release.sh --publish",
     "release:notify": "bun scripts/release-notify.ts",
-    "release:test": "bun run i18n:install && bun run agui:install && bun test scripts --timeout 120000 && bun scripts/sh.ts scripts/py.sh -m unittest scripts/test_generate_manifest.py && bun scripts/sh.ts scripts/test-bootstrap-channel.sh && bun scripts/sh.ts scripts/test-labels.sh",
+    "release:test": "bun install --frozen-lockfile && bun run i18n:install && bun run agui:install && bun test scripts --timeout 120000 && bun scripts/sh.ts scripts/py.sh -m unittest scripts/test_generate_manifest.py && bun scripts/sh.ts scripts/test-bootstrap-channel.sh && bun scripts/sh.ts scripts/test-labels.sh",
     "test": "bun run desktop:test && bun run release:test"
   },
   "license": "MIT OR Apache-2.0",
@@ -81,6 +83,10 @@
     "studio"
   ],
   "devDependencies": {
+    "@ast-grep/cli": "0.51.4",
     "uqr": "^0.1.3"
-  }
+  },
+  "trustedDependencies": [
+    "@ast-grep/cli"
+  ]
 }

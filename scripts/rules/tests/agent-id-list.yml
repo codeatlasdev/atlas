@@ -1,0 +1,23 @@
+id: agent-id-list-rust
+valid:
+  - 'let a = ["omp"];'
+  - 'let a = ["claude-code", "x"];'
+  - 'f(["a", "b"], "omp");'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn t() { let a = ["omp", "claude"]; }
+    }
+invalid:
+  - 'fn f() { let a = ["omp", "claude", "codex"]; }'
+  - 'fn f() { for a in &["codex", "omp"] {} }'
+  - 'fn f() { let v = vec!["claude", "opencode"]; }'
+---
+id: agent-id-list-ts
+valid:
+  - 'const a = ["omp"];'
+  - 'm.get("claude")'
+  - 'f("omp", "claude")'
+invalid:
+  - 'const a = ["omp", "claude"];'
+  - "const a = ['claude', 'x', 'opencode'];"

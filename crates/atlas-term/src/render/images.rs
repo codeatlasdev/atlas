@@ -40,6 +40,7 @@ impl<T> TexCache<T> {
     }
 
     /// Texture bytes currently held.
+    #[cfg(test)]
     pub(super) fn bytes(&self) -> u64 {
         self.bytes
     }

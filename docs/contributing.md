@@ -70,7 +70,7 @@ bun run check
 8. `bun run i18n:check` (translations: missing, outdated, unused, duplicated or mismatched strings, hardcoded user-facing text, docs translations; offline, seconds; see [Translating Atlas](#translating-atlas))
 9. `scripts/mobile-check.sh` (the native crate's fmt and clippy, then Flutter analyze and test for `apps/mobile`; skipped with a notice when Flutter is not installed)
 10. `scripts/push-relay-check.sh` (the Go push relay in `services/push-relay`; skipped with a notice when Go is not installed)
-11. `bun run release:test` (the repo scripts' own tests, the release manifest tests in Python, the bootstrap channel vectors and the label checks); CI runs it on Linux and Windows in the "Repo scripts" job
+11. `bun run release:test` (the repo scripts' own tests, the release manifest tests in Python, the installer tests and the label checks); CI runs it on Linux and Windows in the "Repo scripts" job
 12. `bun run dup` (jscpd, at most 1.5% duplication)
 13. `bun run site:check` and `bun run site:build` (astro check, type-check and build of `site/`, which also renders `docs/`)
 

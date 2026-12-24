@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "27923ae7c85faa776d9b685f37e7aad5ad2f6ba8"
+source_sha: "8517a556025a008571fa970eac150241d707720e"
 translation: machine
 ---
 
@@ -72,7 +72,7 @@ O `bun run check` é o gate local: toda verificação que os jobs obrigatórios 
 8. `bun run i18n:check` (traduções: textos ausentes, desatualizados, sem uso, duplicados ou divergentes, texto fixo voltado ao usuário, traduções da documentação; offline, segundos; veja [Traduzir o Atlas](#traduzir-o-atlas))
 9. `scripts/mobile-check.sh` (fmt e clippy do crate nativo, depois Flutter analyze e test para `apps/mobile`; ignorado com um aviso quando o Flutter não está instalado)
 10. `scripts/push-relay-check.sh` (o push relay em Go, em `services/push-relay`; ignorado com um aviso quando o Go não está instalado)
-11. `bun run release:test` (os testes dos próprios scripts do repositório, os testes do manifesto de release em Python, os vetores do canal de bootstrap e as verificações de labels); o CI roda no Linux e no Windows, no job "Repo scripts"
+11. `bun run release:test` (os testes dos próprios scripts do repositório, os testes do manifesto de release em Python, os testes do instalador e as verificações de labels); o CI roda no Linux e no Windows, no job "Repo scripts"
 12. `bun run dup` (jscpd, no máximo 1,5% de duplicação)
 13. `bun run site:check` e `bun run site:build` (astro check, verificação de tipos e build de `site/`, que também renderiza `docs/`)
 

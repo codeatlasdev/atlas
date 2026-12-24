@@ -29,24 +29,18 @@ On Windows, in PowerShell (see [Windows](#windows)):
 irm https://atlas.codeatlas.com.br/install.ps1 | iex
 ```
 
-In a terminal, the script also offers to set up each coding agent it finds (omp, Claude Code, Codex) with `atlas setup <agent> --apply`; it writes nothing without a `y`.
-
-`scripts/bootstrap.sh` in the repository does the same from GitHub: it runs `atlas install` (PATH entries and bundled skills) and offers to set up any agent it finds. It needs only `curl`, no `gh`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/codeatlasdev/atlas/main/scripts/bootstrap.sh | bash
-```
+In a terminal, the script also offers to set up each coding agent it finds (omp, Claude Code, Codex) with `atlas setup <agent> --apply`; it writes nothing without a `y`. The old `scripts/bootstrap.sh` command now runs this same script.
 
 ### Install a beta or alpha
 
-`ATLAS_CHANNEL=stable|beta|alpha` picks the [release channel](versioning.md#channels). Without it you get the **default channel, which is Alpha while Atlas is in alpha** (the newest build from `main`; Stable once a real Stable exists), so the plain one-liner above already installs the newest alpha. Both installers accept it:
+`ATLAS_CHANNEL=stable|beta|alpha` picks the [release channel](versioning.md#channels). Without it you get the **default channel, which is Alpha while Atlas is in alpha** (the newest build from `main`; Stable once a real Stable exists), so the plain one-liner above already installs the newest alpha. The installer accepts it:
 
 ```bash
 curl -fsSL https://atlas.codeatlas.com.br/install.sh | ATLAS_CHANNEL=stable sh   # only soaked builds
-curl -fsSL https://raw.githubusercontent.com/codeatlasdev/atlas/main/scripts/bootstrap.sh | ATLAS_CHANNEL=beta bash
+curl -fsSL https://atlas.codeatlas.com.br/install.sh | ATLAS_CHANNEL=beta sh
 ```
 
-On Alpha, `install.sh` downloads the default channel's newest build (the latest Stable if that build is not there for your platform); on Stable and Beta it downloads the latest Stable. It then runs `atlas update` (the default channel, nothing saved) or `atlas update --channel <name>` (an explicit choice, saved) through the CLI's verified update path. `bootstrap.sh` picks the right release itself.
+On Alpha, `install.sh` downloads the default channel's newest build (the latest Stable if that build is not there for your platform); on Stable and Beta it downloads the latest Stable. It then runs `atlas update` (the default channel, nothing saved) or `atlas update --channel <name>` (an explicit choice, saved) through the CLI's verified update path.
 
 Beta installs the newest beta or release candidate, Alpha the newest alpha, beta or release candidate; both fall back to the latest Stable when that is newer (or when nothing else is published), and Stable installs releases only. The installer reads only the public `releases.atom` feed (older pages with `?after=` when needed) and the `releases/latest` redirect (no GitHub API, so no rate limit) and picks the highest SemVer precedence. Stable is the newest release without a prerelease label, never the redirect alone: while Alpha is the default, GitHub's "Latest" is the newest alpha. An explicit `ATLAS_CHANNEL` is saved to `~/.atlas/update-channel`, so `atlas update` keeps following it; with none, nothing is saved and `atlas update` follows the default. What each channel promises: [Versioning and release channels](versioning.md).
 

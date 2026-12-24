@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Where a client looks for updates. [`Channel::default`] is what a machine follows until its
 /// user picks one (absent or unreadable `update-channel`): **Alpha** until the first Stable that
 /// meets the general availability criteria (`docs/versioning.md`). Mirrored by `DEFAULT_CHANNEL`
-/// in `site/functions/_lib/channels.ts` and `scripts/bootstrap.sh`, and recorded as `default` in
+/// in `site/functions/_lib/channels.ts` and `site/public/install.sh`, and recorded as `default` in
 /// `data/channels.json` (what `release.yml` reads); tests fail if they differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

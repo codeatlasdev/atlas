@@ -15,7 +15,7 @@
 # Debian 12, Ubuntu 22.04 and newer). Linux packages (.deb, .rpm, Arch, AppImage) are on the release page.
 set -eu
 
-# The channel nobody chose. Same value as DEFAULT_CHANNEL in scripts/bootstrap.sh and `#[default]`
+# The channel nobody chose. Same value as `#[default]`
 # on atlas_core::channel::Channel (docs/versioning.md lists every copy to flip at GA).
 DEFAULT_CHANNEL=alpha
 

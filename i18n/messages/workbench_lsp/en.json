@@ -21,6 +21,7 @@
 	"workbench_lsp_crashed": "Stopped · {label}",
 	"workbench_lsp_crashed_summary": "{label} stopped unexpectedly.",
 	"workbench_lsp_custom_not_found": "Server not found",
+	"workbench_lsp_file_too_large": "{path} is too large to edit (over 16 MB)",
 	"workbench_lsp_group_quick_fixes": "Quick fixes",
 	"workbench_lsp_host_old_ends": [
 		{
@@ -103,6 +104,7 @@
 		}
 	],
 	"workbench_lsp_running_summary": "{label} is running. Completion, diagnostics, hover and go to definition are on.",
+	"workbench_lsp_server_edit_failed": "The language server's edit could not be applied: {error}",
 	"workbench_lsp_source_custom": "Source: your custom command.",
 	"workbench_lsp_source_managed": "Source: installed by Atlas.",
 	"workbench_lsp_source_path": "Source: found on your PATH.",

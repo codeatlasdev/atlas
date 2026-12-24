@@ -6,6 +6,7 @@
 import type { EditorView } from "@codemirror/view";
 import { b64decode, host } from "#lib/host.ts";
 import { planWorkspaceEdit, type WorkspaceEdit } from "#lib/lsp/convert.ts";
+import { m } from "#lib/i18n/m.ts";
 
 /** Open editor by absolute path; registry keys are `worktreeId:relPath`, so the workspace maps them. */
 type Resolve = (absPath: string) => EditorView | undefined;
@@ -22,9 +23,9 @@ export interface ApplyResult {
 }
 
 export async function applyWorkspaceEdit(edit: WorkspaceEdit): Promise<ApplyResult> {
-	const { files, ops } = planWorkspaceEdit(edit);
 	let n = 0;
 	try {
+		const { files, ops } = planWorkspaceEdit(edit);
 		// CodeMirror's half loads here, not at startup (a rename is the rare path; the editor's chunk is usually warm).
 		const { applyTextEdits, editsToChanges } = await import("#lib/lsp/changes.ts");
 		for (const op of ops) {
@@ -42,6 +43,7 @@ export async function applyWorkspaceEdit(edit: WorkspaceEdit): Promise<ApplyResu
 				});
 			} else {
 				const r = await host.fsRead(path, 16 * 1024 * 1024);
+				if (r.truncated) throw new Error(m.workbench_lsp_file_too_large({ path }));
 				await host.fsWrite(path, applyTextEdits(b64decode(r.data), edits));
 			}
 			n++;

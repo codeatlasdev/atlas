@@ -7,6 +7,8 @@
  *   ATLAS_DEBUG_SOCK=<agent instance> bun scripts/desktop-menu-sweep.ts [--out DIR] [--only REGEX] [--shard I/N]
  *   ATLAS_BIN=target/debug/atlas bun scripts/desktop-menu-sweep.ts --start      # its own agent instance (CI, Linux)
  *
+ * An instance you start yourself needs `ATLAS_DEBUG_FIXED_UPDATES=1`, or its update check asks GitHub.
+ *
  * It only ever talks to an agent instance. `report.md` in --out has one row per control, each failed one with its picture
  * (`fail-<row>.png`, the window as it was when the row failed). `--shard 1/3`, `2/3` and `3/3`
  * sweep disjoint thirds of the controls, so three runs, each with its own instance, can go side by side.
@@ -45,7 +47,10 @@ if (own) {
 	process.on("exit", stop);
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
 		process.on(signal, () => process.exit(1));
-	const started = await $`${atlas} desktop --agent --name ${name}`.text();
+	// What Settings ▸ General shows must not depend on an answer from GitHub (`updates.rs`, debug builds only).
+	const started = await $`${atlas} desktop --agent --name ${name}`
+		.env({ ...process.env, ATLAS_DEBUG_FIXED_UPDATES: "1" })
+		.text();
 	process.env.ATLAS_DEBUG_SOCK = /ATLAS_DEBUG_SOCK=(\S+)/.exec(started)![1];
 }
 if (!process.env.ATLAS_DEBUG_SOCK)

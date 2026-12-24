@@ -428,9 +428,4 @@ impl ViewIndex {
                 .range(range.start.min(self.rows.len())..range.end.min(self.rows.len())),
         )
     }
-
-    /// Hits inside row `i`.
-    pub fn hits_at(&self, i: usize) -> usize {
-        self.rows.get(i).map_or(0, |r| r.hits as usize)
-    }
 }

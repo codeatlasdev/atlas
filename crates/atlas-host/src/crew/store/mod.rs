@@ -2020,11 +2020,6 @@ impl CrewStore {
         }
     }
 
-    /// Whether `crew.json` cannot be read now (the crew is paused because of it).
-    pub fn crew_settings_unreadable(&self) -> bool {
-        self.read_crew_settings().is_err()
-    }
-
     /// Replace an unreadable `crew.json` with a fresh paused one, the old bytes kept as
     /// `crew.json.corrupt-<unix_ms>`. A no-op for a healthy or missing file. The one explicit way out of
     /// the fail-closed state (`crew_resume` calls it before it writes).

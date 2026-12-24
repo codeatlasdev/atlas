@@ -85,6 +85,18 @@ export function judge(baseline: Baseline, report: BenchReport, opts: { absolute?
 	return { ok, lines };
 }
 
+/** Two measurements as one: the faster ratio of each corpus. A slower parser is slow in both; a bad moment of the machine is not. */
+export function bestOf(first: BenchReport, second: BenchReport): BenchReport {
+	const again = new Map(second.corpora.map((c) => [c.corpus, c]));
+	return {
+		...first,
+		corpora: first.corpora.map((c) => {
+			const other = again.get(c.corpus);
+			return other && other.ratio > c.ratio ? other : c;
+		}),
+	};
+}
+
 /** A baseline from a report: ratios as measured, floors at `floorFraction` of the best MB/s (the margin under which a change is a regression on that machine). */
 export function makeBaseline(report: BenchReport, machine: Record<string, unknown>, tolerance = 0.3, floorFraction = 0.85): Baseline {
 	const corpora: Record<string, BaselineCorpus> = {};

@@ -294,7 +294,7 @@ async function git(...args: string[]): Promise<string> {
 
 const lines = (s: string) => s.split("\n").filter(Boolean);
 
-async function readState(request: string, flags: { forceSoak: boolean; bump?: "major" }): Promise<NextInput> {
+export async function readState(request: string, flags: { forceSoak: boolean; bump?: "major" }): Promise<NextInput> {
   const cargo = await Bun.file("crates/atlas-cli/Cargo.toml").text();
   const current = /^version = "(.*)"/m.exec(cargo)?.[1] ?? "";
   const remoteTags = lines(await git("ls-remote", "--tags", "--refs", "origin", "refs/tags/v*").catch(() => "")).map((l) => l.split("refs/tags/")[1]);

@@ -24,6 +24,10 @@ on:
         required: false
         default: false
         type: boolean
+      commit:
+        description: "The daily release (daily-release.yml): the release commit to build; the draft gets no tag until it is published"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,7 +37,7 @@ env:
   # A build-only run names its files after a throwaway valid prerelease version (the Arch package version is
   # rendered from it) and builds the dispatched commit; a release builds the tag.
   TAG: ${{ inputs.build_only && format('v0.0.0-alpha.{0}', github.run_number) || inputs.tag || github.ref_name }}
-  REF: ${{ inputs.build_only && github.sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+  REF: ${{ inputs.build_only && github.sha || inputs.commit || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -47,11 +51,27 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      published: ${{ steps.published.outputs.published }}
     steps:
       # The script comes from the workflow's own ref (main on a dispatch): an older tag may predate it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Publishing a daily release's draft creates its tag, and that tag push starts this workflow again: what is already
+      # public is never rebuilt (a dispatch still may, `bun run release:publish`).
+      - name: A published release is not built again
+        id: published
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft 2> /dev/null)" = false ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is already published: nothing to build"
+          fi
 
       - name: A release dispatch names its tag
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.tag == '' }}
@@ -60,11 +80,12 @@ jobs:
           exit 1
 
       - name: CI passed on the tagged commit
-        if: ${{ !inputs.build_only }}
+        if: ${{ !inputs.build_only && steps.published.outputs.published != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: scripts/ci-passed.sh "$REPO" "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+          COMMIT: ${{ inputs.commit }}
+        run: scripts/ci-passed.sh "$REPO" "$(gh api "repos/$REPO/commits/${COMMIT:-$TAG}" --jq .sha)"
 
       # The Crew's "What's new" page is built from the Crew headlines of this version's CHANGELOG.md section: each one a person
       # can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog. `bun run release` checks the
@@ -92,6 +113,7 @@ jobs:
   build:
     name: Build (aarch64-apple-darwin)
     needs: gate
+    if: ${{ needs.gate.outputs.published != 'true' }}
     # macos-14 was retired by GitHub ("The configuration 'macos-14-arm64-us-default' is not supported", 2026-11-12:
     # the job was cancelled in 1 s and nothing was published). Same Apple-silicon image family as CI.
     runs-on: macos-latest
@@ -362,6 +384,7 @@ jobs:
   build-linux:
     name: Build (x86_64-unknown-linux-gnu)
     needs: gate
+    if: ${{ needs.gate.outputs.published != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -451,6 +474,7 @@ jobs:
   build-linux-arm64:
     name: Build (aarch64-unknown-linux-gnu)
     needs: gate
+    if: ${{ needs.gate.outputs.published != 'true' }}
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 60
     steps:
@@ -519,6 +543,7 @@ jobs:
   windows-binaries:
     name: Build binaries (x86_64-pc-windows-msvc)
     needs: gate
+    if: ${{ needs.gate.outputs.published != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -1218,6 +1243,7 @@ jobs:
 
       - name: Promotion source
         id: promoted
+        if: ${{ !inputs.commit }}
         run: |
           git fetch --force --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
           echo "from=$(git for-each-ref "refs/tags/$TAG" --format='%(contents)' | sed -n 's/^Promoted from: //p' | head -1)" >> "$GITHUB_OUTPUT"
@@ -1228,6 +1254,9 @@ jobs:
           ATLAS_PROMOTED_FROM: ${{ steps.promoted.outputs.from }}
         run: |
           ATLAS_VERSION=${TAG#v}
+          # The commit that was checked out and built: on a dispatch GITHUB_SHA is main's head, not the release's.
+          ATLAS_COMMIT="$(git rev-parse HEAD)"
+          export ATLAS_COMMIT
           python3 scripts/generate-manifest.py "$ATLAS_VERSION" artifacts/ > manifest.json
 
       # One checksum file over every asset (the per-file .sha256 files stay for `atlas update`).
@@ -1255,6 +1284,7 @@ jobs:
         env:
           MAKE_LATEST: ${{ steps.flags.outputs.make_latest }}
           GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
         run: |
           V=${TAG#v}
           case "$V" in
@@ -1272,7 +1302,7 @@ jobs:
               printf '> This is %s It is not offered on the Stable channel; see [versioning](https://atlas.codeatlas.com.br/docs/versioning).\n\n' "$CH" >> header.md
             fi
           fi
-          bun scripts/release-contributors.ts "$V" "$TAG" > footer.md
+          bun scripts/release-contributors.ts "$V" "${COMMIT:-$TAG}" > footer.md
           cat >> footer.md <<'EOF'
 
           ## Install
@@ -1318,10 +1348,20 @@ jobs:
           EOF
           bun scripts/release-notes.ts "$V" header.md footer.md > notes.md
 
+      # Never two drafts: yesterday's unpublished candidate goes only now, when today's has been built and verified.
+      - name: Replace the unpublished draft
+        if: ${{ inputs.commit }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+        run: bun scripts/daily-release.ts replace-draft "$TAG" "$COMMIT" --json
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ env.TAG }}
+          # The daily release has no tag yet: publishing the draft creates it on this commit. Empty otherwise.
+          target_commitish: ${{ inputs.commit }}
           name: Atlas ${{ env.TAG }}
           body_path: notes.md
           files: |
@@ -1371,6 +1411,36 @@ jobs:
         with:
           subject-checksums: SHA256SUMS
 
+  # The daily release tells its owner once per version (an issue): ready to publish, or what failed.
+  tell:
+    name: Tell the owner
+    needs: [gate, publish, attest]
+    if: ${{ !cancelled() && inputs.commit != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: One issue for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OWNER: ${{ vars.RELEASE_OWNER }}
+          RESULT: ${{ needs.publish.result == 'success' && needs.attest.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bun scripts/daily-release.ts tell "$TAG" --result "$RESULT" --run "$RUN_URL" --json
+
   # #267: the rendered PKGBUILD of a published release goes to the AUR as `codeatlas-atlas-bin`, so Arch users get it from
   # their AUR helper and `pacman -Syu`. It needs the maintainer's AUR account, which is not in this repository: without the
   # `AUR_SSH_PRIVATE_KEY` secret the job says so and succeeds (setup: docs/release.md "AUR"). Runs after `publish`: the
@@ -1379,7 +1449,8 @@ jobs:
   publish-aur:
     name: Publish to the AUR
     needs: [publish]
-    if: ${{ !cancelled() && !inputs.build_only && needs.publish.result == 'success' }}
+    # Not for the daily release: its draft is not public yet, and nothing may be offered before the owner publishes it.
+    if: ${{ !cancelled() && !inputs.build_only && !inputs.commit && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container: archlinux:base-devel

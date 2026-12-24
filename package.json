@@ -63,7 +63,8 @@
     "i18n:migrate-registry": "bun run i18n:install && bun scripts/i18n/migrate-registry.ts",
     "release": "bun scripts/sh.ts scripts/release.sh",
     "release:dry": "bun scripts/sh.ts scripts/release.sh --dry-run",
-    "release:publish": "bun scripts/sh.ts scripts/release.sh --publish",
+    "release:publish": "bun scripts/daily-release.ts publish",
+    "release:yank": "bun scripts/daily-release.ts yank",
     "release:notify": "bun scripts/release-notify.ts",
     "release:test": "bun run i18n:install && bun run agui:install && bun test scripts --timeout 120000 && bun scripts/sh.ts scripts/py.sh -m unittest scripts/test_generate_manifest.py && bun scripts/sh.ts scripts/test-bootstrap-channel.sh && bun scripts/sh.ts scripts/test-labels.sh",
     "test": "bun run desktop:test && bun run release:test"

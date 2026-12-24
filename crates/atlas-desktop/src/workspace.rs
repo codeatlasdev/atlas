@@ -81,7 +81,8 @@ fn none() -> WorkspaceLoad {
     }
 }
 
-#[tauri::command]
+/// Off the main thread: the file's lock can be held by another process for up to 10 s, and the window must not freeze.
+#[tauri::command(async)]
 pub fn workspace_load() -> WorkspaceLoad {
     match path() {
         Ok(p) => load_at(HELD.lock().get_or_insert_default(), &p),
@@ -92,12 +93,18 @@ pub fn workspace_load() -> WorkspaceLoad {
     }
 }
 
-#[tauri::command]
+/// Off the main thread like [`workspace_load`]. The page sends one save at a time, which keeps them in order.
+#[tauri::command(async)]
 pub fn workspace_save(doc: Value) -> Result<(), String> {
     HELD.lock()
         .get_or_insert_default()
         .save(&path()?, &SPEC, doc)
         .map_err(|e| e.to_string())
+}
+
+/// Wait for a save in flight, so quitting does not cut it off.
+pub fn finish_save() {
+    drop(HELD.lock());
 }
 
 #[cfg(test)]

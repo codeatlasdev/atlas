@@ -44,6 +44,9 @@ export class WorkspacePersist {
 	saving = false;
 	#saveTimer: number | undefined;
 	#unlisten: UnlistenFn[] = [];
+	/** The newest snapshot not sent yet. */
+	#next: string | undefined;
+	#writing = false;
 
 	constructor(private ws: Target) {}
 
@@ -102,11 +105,25 @@ export class WorkspacePersist {
 				const snapshot = serialize(ws.doc);
 				clearTimeout(this.#saveTimer);
 				this.#saveTimer = window.setTimeout(() => {
-					invoke("workspace_save", { doc: JSON.parse(snapshot) }).catch((e) => toast.error(errText(e)));
+					void this.write(snapshot);
 				}, SAVE_DEBOUNCE_MS);
 			});
 		});
 		this.saving = true;
+	}
+
+	/** One save at a time, so they land in order (the command runs off the main thread). While one runs, only the newest
+	 * snapshot waits. */
+	async write(snapshot: string) {
+		this.#next = snapshot;
+		if (this.#writing) return;
+		this.#writing = true;
+		while (this.#next !== undefined) {
+			const doc = JSON.parse(this.#next);
+			this.#next = undefined;
+			await invoke("workspace_save", { doc }).catch((e) => toast.error(errText(e)));
+		}
+		this.#writing = false;
 	}
 
 	/** The saved document, always: Rust repairs it, sets an unusable file aside and reports it; a command that fails

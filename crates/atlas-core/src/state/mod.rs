@@ -22,6 +22,10 @@ use serde_json::{Map, Value};
 /// How long a write waits for `<file>.lock`. A holder keeps it for milliseconds; longer means it is stuck, which is an
 /// error, never a silent overwrite.
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Copies of a file from before its repairs; older ones are removed. An unreadable file's copy is never removed.
+const KEPT_REPAIRS: usize = 3;
+/// `state.log` past this size becomes `state.log.1`, replacing the one before.
+const LOG_CAP: u64 = 64 * 1024;
 
 /// What one repair changed. `code` is stable (`atlas doctor --data --json`); `id` names what it was done to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

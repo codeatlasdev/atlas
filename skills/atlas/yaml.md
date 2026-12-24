@@ -136,7 +136,7 @@ An action `key` or service `open_key` must not be one of these (nor repeat anoth
 
 `0-9 j k g G f v E M L P q r s S t m i ? : / n N W T V J z - D`
 
-Free and good for actions: lowercase letters not listed (`a b c d e h l o p u w x y`) and uppercase not listed (`A B C F H I K O Q R U X Y Z`). Keys are case-sensitive. Source of truth: `BUILTIN_KEYS` in `crates/atlas-tui/src/config/validate.rs`; after choosing, run `atlas config check`.
+Free and good for actions: lowercase letters not listed (`a b c d e h l o p u w x y`) and uppercase not listed (`A B C F H I K O Q R U X Y Z`). Keys are case-sensitive. Source of truth: `BUILTIN_KEYS` in `crates/atlas-tui/src/config/validate/mod.rs`; after choosing, run `atlas config check`.
 
 ## atlas.local.yaml
 

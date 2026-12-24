@@ -2,6 +2,8 @@
 
 Roadmap [#289](https://github.com/codeatlasdev/atlas/issues/289); round 1 is `docs/perf/linux-webkit-study.md`. Everything below was measured on one machine on 2026-11-23, against `main` at 4872b85d (debug build, bundled frontend, the same private headless sway on the real GPU, `renderD128`, as in round 1; no window was shown on the user's screen, `hyprctl clients` listed the same windows before and after). Ryzen 7 7735HS, 5.5 GB RAM **shared with other agents' builds**, WebKitGTK 2.54.1.
 
+What followed for the stack panel: [stack-panel-hidden.md](stack-panel-hidden.md).
+
 ## Answer in six lines
 
 1. **The largest memory item is not WebKit, it is the language servers**: a TypeScript server for a real project (`apps/desktop` of this repo) is **1.1-1.3 GB** (tsserver 1.09 GB, its syntax server 170 MB, `typingsInstaller` 57 MB, the language server 32 MB), one per (server, worktree root), and each one stayed alive 5 minutes after its last file closed. A 40-minute browsing soak over 3 small projects and 5 worktrees held **~1.0 GB of `node`** the whole time. Fix: `fix/lsp-idle-cap` (only the most recently idled server waits out its grace).

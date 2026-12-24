@@ -1,0 +1,178 @@
+use super::*;
+use std::os::unix::io::AsRawFd;
+use std::os::unix::process::CommandExt;
+
+pub fn pid_alive(pid: u32) -> bool {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    // SAFETY: signal 0 only checks existence.
+    let sent = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+    sent || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+fn signal(pid: u32, sig: libc::c_int) -> bool {
+    // Never 0 or a negative number: those address process groups.
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    // SAFETY: kill(2) with an exact positive pid has no memory preconditions.
+    unsafe { libc::kill(pid as libc::pid_t, sig) == 0 }
+}
+
+pub fn terminate(pid: u32) -> bool {
+    signal(pid, libc::SIGTERM)
+}
+
+pub fn force_kill(pid: u32) -> bool {
+    signal(pid, libc::SIGKILL)
+}
+
+pub fn parent_pid() -> u32 {
+    // SAFETY: getppid has no preconditions.
+    unsafe { libc::getppid() as u32 }
+}
+
+pub fn file_identity(f: &File) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = f.metadata().ok()?;
+    Some((m.dev(), m.ino()))
+}
+
+pub fn try_lock(file: &File) -> io::Result<bool> {
+    // SAFETY: the fd is open for the lifetime of `file`.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(true);
+    }
+    let e = io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+        Ok(false)
+    } else {
+        Err(e)
+    }
+}
+
+pub fn random_bytes(buf: &mut [u8]) -> io::Result<()> {
+    use std::io::Read;
+    File::open("/dev/urandom")?.read_exact(buf)
+}
+
+pub fn hostname() -> Option<String> {
+    let mut buf = [0u8; 256];
+    // SAFETY: buf is valid for buf.len() bytes; gethostname NUL-terminates on success.
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+    if rc != 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    Some(String::from_utf8_lossy(&buf[..end]).into_owned())
+}
+
+pub fn load_avg() -> Option<(f64, f64, f64)> {
+    let mut l = [0f64; 3];
+    // SAFETY: `l` holds the 3 doubles getloadavg writes.
+    (unsafe { libc::getloadavg(l.as_mut_ptr(), 3) } == 3).then_some((l[0], l[1], l[2]))
+}
+
+/// `sysctlbyname` of a fixed-size integer (`u32` or `u64`), `None` when the name is unknown.
+#[cfg(target_os = "macos")]
+fn sysctl_int<T: Default>(name: &std::ffi::CStr) -> Option<T> {
+    let mut v = T::default();
+    let mut len = std::mem::size_of::<T>();
+    // SAFETY: `v` is `len` writable bytes; `name` is NUL-terminated; no new value is set.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut v as *mut T).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (rc == 0 && len == std::mem::size_of::<T>()).then_some(v)
+}
+
+pub fn mem_available_pct() -> Option<u8> {
+    #[cfg(target_os = "macos")]
+    {
+        sysctl_int::<u32>(c"kern.memorystatus_level").map(|p| p.min(100) as u8)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let (avail, total) = parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
+        Some((avail.saturating_mul(100) / total).min(100) as u8)
+    }
+}
+
+pub fn mem_total_bytes() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        sysctl_int::<u64>(c"hw.memsize").filter(|t| *t > 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let (_, total_kb) = parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
+        Some(total_kb.saturating_mul(1024))
+    }
+}
+
+pub fn exe_path(pid: u32) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: buf is valid for buf.len() bytes.
+        let n =
+            unsafe { libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        (n > 0).then(|| PathBuf::from(String::from_utf8_lossy(&buf[..n as usize]).as_ref()))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+    }
+}
+
+pub fn command_line(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "command=", "-p"])
+        .arg(pid.to_string())
+        .output()
+        .ok()?;
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+pub fn detach(cmd: &mut std::process::Command) {
+    // SAFETY: setsid is async-signal-safe and touches no parent state.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+}
+
+pub fn detach_tokio(cmd: &mut tokio::process::Command) {
+    // SAFETY: as in `detach`.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+}
+
+pub fn shell(script: &str) -> std::process::Command {
+    let mut c = std::process::Command::new("sh");
+    c.arg("-c").arg(script);
+    c
+}
+
+pub fn shell_tokio(script: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("sh");
+    c.arg("-c").arg(script);
+    c
+}
+
+pub fn replace_file(from: &Path, to: &Path, _budget: super::RetryBudget) -> io::Result<()> {
+    std::fs::rename(from, to)
+}

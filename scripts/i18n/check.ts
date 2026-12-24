@@ -1,10 +1,11 @@
-// bun run i18n:check [--json] [--surface <name>] [--status] [--info] [--root <dir>]
+// bun run i18n:check [--json] [--surface <name>] [--status] [--warnings] [--info] [--root <dir>]
 // The one i18n gate: loads every scripts/i18n/checks/*.ts (a checker is `export default { name, run(ctx), status?(ctx) }`),
 // runs them offline, prints one `file:line rule key message` line per finding and exits 1 on any error.
 //   --json      machine-readable result for agents: { ok, errors, warnings, info, findings: [...] }
 //   --surface   only one surface (desktop, site, rust, docs, ...)
 //   --status    per-locale, per-area freshness table instead of findings
-//   --info      also print the informational lines (e.g. docs without a translation yet)
+//   --warnings  print every warning, not only those of the files changed since the base (and of their translations)
+//   --info      also print every warning and the informational lines (e.g. docs without a translation yet)
 import { join } from "node:path";
 import { type Checker, type Ctx, type Finding, type StatusRow, formatFinding, loadCtx } from "./types.ts";
 import { cmp } from "./util.ts";
@@ -53,6 +54,16 @@ export function formatStatus(rows: StatusRow[]): string {
 	return [line(head), ...body.map(line)].join("\n");
 }
 
+/** A file and its translation: a change to either makes the other's warnings the change's. */
+const pairKey = (file: string) => file.replace("/pt-BR/", "/").replace(/\/(en|pt-BR)\.json$/, "");
+
+/** The warnings about what changed since the base; all of them when there is no base to tell. */
+function ofChange(warnings: Finding[], base: Ctx["base"]): Finding[] {
+	if (!base) return warnings;
+	const changed = new Set([...base.changed.keys()].map(pairKey));
+	return warnings.filter((f) => changed.has(pairKey(f.file)));
+}
+
 async function main() {
 	const args = process.argv.slice(2);
 	const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -74,11 +85,15 @@ async function main() {
 	if (args.includes("--json")) {
 		console.log(JSON.stringify({ ok: errors === 0, errors, warnings, info, ratchets: ctx.base ? { mode: ctx.base.mode, base: ctx.base.ref, mergeBase: ctx.base.mb, changedFiles: ctx.base.changed.size } : "committed baseline", findings }, null, 2));
 	} else {
-		const show = args.includes("--info") ? findings : findings.filter((f) => f.severity !== "info");
+		const all = args.includes("--warnings") || args.includes("--info");
+		const printed = new Set(all ? [] : ofChange(findings.filter((f) => f.severity === "warn"), ctx.base));
+		const show = findings.filter((f) => f.severity === "error" || (f.severity === "warn" ? all || printed.has(f) : args.includes("--info")));
+		const quiet = all ? 0 : warnings - printed.size;
 		for (const f of show) console.log(`${f.severity === "error" ? "error" : f.severity === "warn" ? "warn " : "info "} ${formatFinding(f)}`);
 		console.error(mode);
 		const hidden = info > 0 && !args.includes("--info") ? `, ${info} info hidden (--info)` : "";
-		console.log(errors || warnings ? `i18n: ${errors} error(s), ${warnings} warning(s)${hidden}` : `i18n: ok${hidden}`);
+		const unchanged = quiet > 0 ? `, ${quiet} in unchanged files hidden (--warnings)` : "";
+		console.log(errors || warnings ? `i18n: ${errors} error(s), ${warnings} warning(s)${unchanged}${hidden}` : `i18n: ok${hidden}`);
 	}
 	if (errors > 0) process.exit(1);
 }

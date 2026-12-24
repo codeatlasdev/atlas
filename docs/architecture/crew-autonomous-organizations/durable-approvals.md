@@ -265,7 +265,7 @@ R16 ([engine-wrapper.md](engine-wrapper.md) on its branch, #713) makes codex's a
 - **Keep the task `running` with only `waiting_on: approval`.** It is what the live hold shows, and it is a lie once there is no process: `recover` would resume it as an interruption and count a restart, `crew_run` would say `running`, and nothing says the slot is free.
 - **Let the agent decide to stop** (an `ATLAS_ACTION` card the model writes). Not enforcement: the call the owner must see is the one the model made, not the one it chose to describe.
 - **Deny and let the agent go on** (what a timeout does today). It is the failure this item fixes.
-- **Durable interrupts with the engine's native mechanism** (the Claude Agent SDK's `canUseTool` with a pending request, AG-UI interrupts, `research/study-ag-ui.md` §2.7 and §10.3). These are the same idea inside one SDK process; hostd's engines are CLIs it spawns per turn, so the portable form is "end the turn, resume the session" (E1 to E5). R9's inbound AG-UI engine maps an AG-UI interrupt to this same card.
+- **Durable interrupts with the engine's native mechanism** (the Claude Agent SDK's `canUseTool` with a pending request, AG-UI interrupts, [`research/study-ag-ui.md`](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/study-ag-ui.md) §2.7 and §10.3). These are the same idea inside one SDK process; hostd's engines are CLIs it spawns per turn, so the portable form is "end the turn, resume the session" (E1 to E5). R9's inbound AG-UI engine maps an AG-UI interrupt to this same card.
 
 ## Risks
 

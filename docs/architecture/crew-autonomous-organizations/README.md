@@ -13,10 +13,10 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 
 | Document | What it answers |
 |---|---|
-| [current-state.md](current-state.md) | What exists today, layer by layer, with file and test evidence, defects found, and the compatibility constraints any change must respect |
-| [capability-matrix.md](capability-matrix.md) | Every RFC capability with its status (Implemented and verified, Implemented incomplete, Prototype, Planned, Missing, Unknown) and the RFC acceptance scenarios A to H |
-| [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
-| [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
+| [current-state.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/current-state.md) | What exists today, layer by layer, with file and test evidence, defects found, and the compatibility constraints any change must respect |
+| [capability-matrix.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/capability-matrix.md) | Every RFC capability with its status (Implemented and verified, Implemented incomplete, Prototype, Planned, Missing, Unknown) and the RFC acceptance scenarios A to H |
+| [architecture-gap-analysis.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
+| [dependency-graph.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
 | [routing.md](routing.md) | Routing by role, team or capability, the least-loaded pick, the join and fan-out limits, and the coordinator crewmate pattern (#702) |
 | [crew-access.md](crew-access.md) | Who and what reaches a crew: one Access screen per server (version and update, devices, people), another computer approved from a device you trust, people as relay devices with roles that bundle the phone scopes, never SSH |
@@ -36,7 +36,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [streaming-sync.md](streaming-sync.md) | R12 (#709): the reply as it is written (claude partial messages, measured at 12 characters per delta), one revision counter and `crew_sync` so a phone back after an hour reads a delta, told backpressure, old clients, and how R10's AG-UI stream is a projection of the same events |
 
 | [agui.md](agui.md) | AG-UI both ways (R9 #706, R10 #707): an AG-UI agent as a crewmate and crewmate runs as an AG-UI stream, one event model; who executes a tool call and so what hostd can enforce, auth, scopes, redaction and rate limits of the stream, pinned 1.0 schema, measured against the official client (Q85 to Q89) |
-| [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
+| [implementation-sequence.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |
 | [architect.md](architect.md) | The organization architect (R6, #703): a crew proposed from a description or a repository, as a plan the owner reviews, rehearses and applies; what it may propose, what it can never apply |
 | [digests.md](digests.md) | R4: digests and value reports from measured data: what is recorded today, what a digest may claim, cadence, delivery through the notification policy, scopes (R1 team through one resolver), the `--json` report (#701) |
@@ -47,14 +47,14 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 
 | Report | Scope |
 |---|---|
-| [research/audit-runtime-authority.md](research/audit-runtime-authority.md) | Host authority, security, durable execution, agent runtime (about 24 filtered test runs) |
-| [research/audit-organization-work.md](research/audit-organization-work.md) | Organization model, delegation, triggers, goals, memory, reporting (about 330 tests run) |
-| [research/audit-surfaces-ax.md](research/audit-surfaces-ax.md) | Desktop, mobile, agent experience, MCP, wire protocol, observability (413 Rust and 833 desktop tests run) |
-| [research/dogfood-targets.md](research/dogfood-targets.md) | atlas, ac, zelvo and wi: stack, gate, deploy, secrets, risks and readiness for a crew |
-| [research/study-ag-ui.md](research/study-ag-ui.md) | The AG-UI 1.0 protocol and how Atlas Crew maps onto it |
-| [research/study-monocode.md](research/study-monocode.md) | Monocode's integrations, UI and UX, and the lessons for Crew |
+| [research/audit-runtime-authority.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/audit-runtime-authority.md) | Host authority, security, durable execution, agent runtime (about 24 filtered test runs) |
+| [research/audit-organization-work.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/audit-organization-work.md) | Organization model, delegation, triggers, goals, memory, reporting (about 330 tests run) |
+| [research/audit-surfaces-ax.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/audit-surfaces-ax.md) | Desktop, mobile, agent experience, MCP, wire protocol, observability (413 Rust and 833 desktop tests run) |
+| [research/dogfood-targets.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/dogfood-targets.md) | atlas, ac, zelvo and wi: stack, gate, deploy, secrets, risks and readiness for a crew |
+| [research/study-ag-ui.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/study-ag-ui.md) | The AG-UI 1.0 protocol and how Atlas Crew maps onto it |
+| [research/study-monocode.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/study-monocode.md) | Monocode's integrations, UI and UX, and the lessons for Crew |
 
-Related: the earlier product study of OpenBot, n8n Nod and agentes.chat (PR #669, `docs/studies/crew-agent-platforms/`).
+Related: the earlier product study of OpenBot, n8n Nod and agentes.chat (PR #669, [`docs/studies/crew-agent-platforms/`](https://github.com/codeatlasdev/atlas/tree/76c4ef610278815ff0c54143a44ef05271ef291c/docs/studies/crew-agent-platforms)).
 
 ## How to use this folder
 

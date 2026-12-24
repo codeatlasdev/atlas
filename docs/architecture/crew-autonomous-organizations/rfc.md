@@ -6,7 +6,7 @@
 **Target:** Next major evolution of Atlas Crew  
 **Date:** 2026-11-20  
 **Owners:** Atlas / CodeAtlas Crew  
-**Related study:** `docs/studies/crew-agent-platforms/`  
+**Related study:** [`docs/studies/crew-agent-platforms/`](https://github.com/codeatlasdev/atlas/tree/76c4ef610278815ff0c54143a44ef05271ef291c/docs/studies/crew-agent-platforms)  
 **Related work:** Crew runtime, hostd, crewmates, task execution, approvals, integrations, scheduling, memory, desktop/mobile surfaces
 
 ---
@@ -135,7 +135,7 @@ Expected system behavior:
 
 ## 4. Current-State Assessment
 
-The current competitive study under `docs/studies/crew-agent-platforms/` provides the baseline. Agents must validate all statements against the current repository before making architectural assumptions.
+The current competitive study under [`docs/studies/crew-agent-platforms/`](https://github.com/codeatlasdev/atlas/tree/76c4ef610278815ff0c54143a44ef05271ef291c/docs/studies/crew-agent-platforms) provides the baseline. Agents must validate all statements against the current repository before making architectural assumptions.
 
 ### 4.1 Existing foundations to preserve
 
@@ -179,7 +179,7 @@ Verification should include code references, tests, and runtime behavior where p
 
 Create or update:
 
-`docs/architecture/crew-autonomous-organizations/current-state.md`
+[`docs/architecture/crew-autonomous-organizations/current-state.md`](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/current-state.md)
 
 Include:
 

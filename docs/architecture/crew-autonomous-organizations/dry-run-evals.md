@@ -45,12 +45,12 @@ What those numbers say: replay is cheap and fast enough that the whole suite is 
 - A way to try a trigger, policy or budget change against events and calls that really happened, before it is saved.
 - A recording side: hostd keeps the journal's hash and a digest of each result, not the call's input and output (`journal/mod.rs:88` `Call`), and the `tool_call` audit line keeps the input and a digest of the result; neither can be replayed. A recorded real task needs the raw stream.
 - A versioned replay format, a corpus beyond five files and a real codex recording (#946).
-- Scenarios A to H as runnable checks: they exist as prose (RFC §29) and as a coverage table ([capability-matrix.md](capability-matrix.md) "Scenario coverage", a person following the steps), not as code.
+- Scenarios A to H as runnable checks: they exist as prose (RFC §29) and as a coverage table ([capability-matrix.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/capability-matrix.md) "Scenario coverage", a person following the steps), not as code.
 - A scheduled run that reports per scenario.
 
 ## Why
 
-RFC §29 says "a milestone should not be considered complete merely because APIs exist", and OB14 ([capability-matrix.md](capability-matrix.md)) is the capability that makes a policy or an automation something an owner can try instead of something they believe. Without it, the next five roadmap items (R1 teams and charters, R5 routing, R6 the architect, R7 the capability grants, R15 durable approvals) each ship a configuration surface whose only check is a live crew spending tokens on a repository. The cost of that is the point of the issue: **a trigger or policy change can be dry-run without spending tokens or touching repositories**. The suite is what keeps A to H from regressing as those items land, and what makes "scenario G is 2 of 5 today" a number a roadmap review can read.
+RFC §29 says "a milestone should not be considered complete merely because APIs exist", and OB14 ([capability-matrix.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/capability-matrix.md)) is the capability that makes a policy or an automation something an owner can try instead of something they believe. Without it, the next five roadmap items (R1 teams and charters, R5 routing, R6 the architect, R7 the capability grants, R15 durable approvals) each ship a configuration surface whose only check is a live crew spending tokens on a repository. The cost of that is the point of the issue: **a trigger or policy change can be dry-run without spending tokens or touching repositories**. The suite is what keeps A to H from regressing as those items land, and what makes "scenario G is 2 of 5 today" a number a roadmap review can read.
 
 ## What a dry run touches
 

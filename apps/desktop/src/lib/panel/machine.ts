@@ -9,6 +9,8 @@ import { human, type HeavyStatus } from "./heavy.ts";
  */
 
 export interface MachineService {
+	/** The registry entry: two folders may share a name, never an id. */
+	project_id: string;
 	project: string;
 	name: string;
 	state: string;

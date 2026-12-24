@@ -119,6 +119,7 @@
 			"memory_trend_mb_min": 360.0,
 			"name": "api",
 			"project": "atlas",
+      "project_id": "a1",
 			"state": "degraded"
 		},
 		{
@@ -130,6 +131,7 @@
 			"memory_trend_mb_min": null,
 			"name": "docs",
 			"project": "ui",
+      "project_id": "u1",
 			"state": "running"
 		},
 		{
@@ -141,6 +143,7 @@
 			"memory_trend_mb_min": 0.0,
 			"name": "web",
 			"project": "atlas",
+      "project_id": "a1",
 			"state": "running"
 		}
 	],

@@ -299,3 +299,39 @@ test("the panel reads fresh data each time it comes on screen", async () => {
 	await settle();
 	expect(calls.filter((c) => c.cmd === "agent_sessions").length).toBeGreaterThan(before);
 });
+
+test("the Ports tab does not say 'no ports' while it is still looking, and says why it could not look", async () => {
+	const held = Promise.withResolvers();
+	answers.host_pty_list = [{ pty: "p1", cwd: "/repo", argv: [], scope: { worktree_id: "w1" }, pid: 7 }];
+	answers.listening_ports = () => held.promise;
+	render();
+	await settle();
+	button(/^Ports$/).click();
+	await settle();
+	expect(text()).not.toContain(m.sidebar_right_no_ports_title());
+	expect(target.querySelector('[aria-busy="true"]')).not.toBeNull();
+	held.resolve([{ port: 5173, pid: 7, command: "node" }]);
+	await settle();
+	expect(text()).toContain(":5173");
+	answers.listening_ports = () => Promise.reject("lsof is not available");
+	button(/^Refresh$/).click();
+	await settle();
+	expect(text()).toContain("Could not read the ports: lsof is not available");
+	expect(text()).toContain(":5173");
+});
+
+test("a session list that cannot be read is an error, not an empty history, and the old list stays", async () => {
+	answers.agent_sessions = [session()];
+	render();
+	await settle();
+	const held = Promise.withResolvers();
+	answers.agent_sessions = () => held.promise;
+	button(/^Refresh$/).click();
+	await settle();
+	expect(text()).toContain("Fix the flaky panel"); // still there while it reloads
+	held.reject("database is locked");
+	await settle();
+	expect(text()).toContain("Could not read the sessions: database is locked");
+	expect(text()).toContain("Fix the flaky panel");
+	expect(text()).not.toContain(m.sidebar_right_empty_title());
+});

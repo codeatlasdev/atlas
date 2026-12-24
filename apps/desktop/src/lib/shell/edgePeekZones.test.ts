@@ -50,6 +50,7 @@ const run = async (ms: number) => {
 let cmp: ReturnType<typeof mount> | undefined;
 let regs: { destroy(): void }[] = [];
 beforeEach(() => {
+	stopNativeSwipe(); // the answer is kept per page: a file before this one may have asked outside Tauri
 	jest.useFakeTimers();
 	pushes.length = 0;
 	// `initNativeSwipe` only turns native on inside Tauri; rAF runs on the fake clock (16 ms frames).
@@ -132,6 +133,7 @@ test("the right dock peek re-pushes too", async () => {
 	const panel = await app("right");
 	const before = pushes.length;
 	await hover(1199);
+	await run(200); // the right edge dwells longer (peek.ts)
 	expect(panel.dataset.state).toBe("open");
 	await run(200);
 	expect(pushes.length).toBeGreaterThan(before);

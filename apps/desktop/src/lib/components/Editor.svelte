@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount, tick } from "svelte";
+	import { flushSync, onMount, tick } from "svelte";
 	import { kbd, primaryKey, revealLabel } from "#lib/keys.ts";
-	import { EditorView } from "@codemirror/view";
+	import { EditorView, type ViewUpdate } from "@codemirror/view";
 	import { toast } from "@codeatlasdev/ui";
 	import {
 		WrapText,
@@ -12,7 +12,6 @@
 		FolderSearch,
 		ExternalLink,
 		Globe,
-		Undo2,
 	} from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
 	import { errText } from "#lib/api.ts";
@@ -35,7 +34,10 @@
 	import { readOnlyExtension } from "#lib/lsp/navigationCm.ts";
 	import { navigator as nav } from "#lib/lsp/history.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
-	import { EditorSession } from "#lib/editor/EditorSession.svelte.ts";
+	import { EditorSession, isGone } from "#lib/editor/EditorSession.svelte.ts";
+	import { claimSession, holdSession, releaseSession } from "#lib/editor/sessionCache.svelte.ts";
+	import { requestClose } from "#lib/shell/closeTab.ts";
+	import { openLintPanel } from "@codemirror/lint";
 	import { registerSession } from "#lib/editor/registry.ts";
 	import { editorPrefs } from "#lib/editor/settings.ts";
 	import { runStatusAction } from "#lib/editor/statusActions.ts";
@@ -63,7 +65,8 @@
 		worktreeId,
 		path,
 		focused = false,
-	}: { worktreeId: string; path: string; focused?: boolean } = $props();
+		tabId,
+	}: { worktreeId: string; path: string; focused?: boolean; tabId?: string } = $props();
 
 	let el: HTMLDivElement | undefined = $state();
 	let view: EditorView | undefined = $state.raw();
@@ -84,7 +87,9 @@
 	let file = $derived(fileOfTab(root, path));
 	let abs = $derived(file.abs);
 	/** Dependency and external sources (node_modules, Rust std, cargo registry): view, never write. */
-	let readOnly = $derived(file.external || readOnlyPaths.has(editorKey(worktreeId, path)));
+	let readOnly = $derived(
+		file.external || /(^|\/)node_modules\//.test(path) || readOnlyPaths.has(editorKey(worktreeId, path)),
+	);
 	let kind = $derived(viewerKind(path));
 	let ft = $derived(fileType(path));
 	let isMd = $derived(kind === "markdown");
@@ -93,13 +98,19 @@
 	let richKind = $derived(kind === "text" ? ft.view : undefined);
 	let hasRich = $derived(isMd || !!richKind);
 
-	// svelte-ignore state_referenced_locally
-	const session = new EditorSession(abs, path, root, {
+	const hooks = {
 		// Dependency and external sources: browsable, never writable (see `navigation.ts`).
 		extensions: () => (readOnly ? readOnlyExtension() : []),
-		onChange: (u) => lspDoc?.change(u.startState.doc, u.changes),
+		onChange: (u: ViewUpdate) => lspDoc?.change(u.startState.doc, u.changes),
 		onConflict: () => {},
-	});
+	};
+	/** The session outlives this component: the same tab gets it back (`sessionCache.svelte.ts`). */
+	// svelte-ignore state_referenced_locally
+	const key = tabId ?? `${worktreeId}:${path}`;
+	const owner = {};
+	// svelte-ignore state_referenced_locally
+	const session = claimSession(key, owner, () => new EditorSession(abs, path, root, hooks));
+	session.hooks = hooks;
 	let phase = $derived(own ?? session.phase);
 	let text = $derived(session.text);
 	let fileSize = $derived(session.fileSize);
@@ -116,6 +127,8 @@
 		session.save(async () => {
 			if (view && lspDoc?.open) await formatBeforeSave(view);
 		});
+	/** ⌘S and Save all: a deleted file comes back only when there are edits to put in it. */
+	const saveNow = () => (session.deleted && session.dirty ? session.recreate() : save());
 
 	/** Start (or stop) the language server session for this document per the settings. */
 	function syncLsp() {
@@ -165,7 +178,36 @@
 		});
 	}
 
+	/** A jump (search hit, terminal link) lands in the source, never behind a rendered view. */
+	function showSource() {
+		changes = false;
+		rich = false;
+		rendered = false;
+		flushSync();
+	}
+
+	/** The view is in place: register it and start what belongs to this component. */
+	function show(v: EditorView) {
+		view = v;
+		registerEditor(`${worktreeId}:${path}`, v, saveNow, { path, root }, showSource);
+		registerSession(v, session);
+		syncLsp();
+	}
+
+	/** The file is not there (a restored or renamed tab). */
+	let missing = $state(false);
+
+	function retry() {
+		missing = false;
+		own = null;
+		open();
+	}
+
 	async function load() {
+		if (session.view) {
+			rich = wantsRich(ft);
+			return show(session.attach(el!));
+		}
 		const st = await host.fsStat(abs);
 		const max = MAX_BYTES[kind];
 		if (st.size > max) {
@@ -186,10 +228,8 @@
 		session.phase = "text";
 		await Promise.resolve();
 		const v = session.mount(el!, plan);
-		view = v;
-		registerEditor(`${worktreeId}:${path}`, v, () => save(), { path, root });
-		registerSession(v, session);
-		syncLsp();
+		holdSession(key, session);
+		show(v);
 	}
 
 	/** Cancels the retry of a load the silent host failed. */
@@ -198,6 +238,7 @@
 		load().catch((e) => {
 			if (e?.name === "AbortError") return;
 			error = errText(e);
+			missing = isGone(e);
 			own = "error";
 			// Not the file's fault: the load is tried again when the host answers.
 			if (e?.code !== "hostd.unanswered") return;
@@ -217,11 +258,14 @@
 			waiting?.();
 			abort.abort();
 			const v = view;
-			void session
-				.dispose(() => {
-					if (v) unregisterEditor(`${worktreeId}:${path}`, v);
-				})
-				.finally(() => lspDoc?.close());
+			releaseSession(key, session, owner, () => {
+				if (!v) return;
+				unregisterEditor(`${worktreeId}:${path}`, v);
+				// The language server belongs to the component; the view goes on without it.
+				v.dispatch({ effects: session.lspC.reconfigure([]) });
+				session.hooks = { ...hooks, onChange: () => {} };
+			});
+			lspDoc?.close();
 			if (media?.url) URL.revokeObjectURL(media.url);
 		};
 	});
@@ -287,9 +331,10 @@
 		}
 	}
 
-	let status = $derived(
-		session.status({ id: languageId }, { errors: problems.error, warnings: problems.warning }),
-	);
+	let status = $derived({
+		...session.status({ id: languageId }, { errors: problems.error, warnings: problems.warning }),
+		readOnly,
+	});
 
 	function statusAction(id: string) {
 		const v = view;
@@ -304,7 +349,9 @@
 				v.focus();
 				gotoLine(v);
 			},
-			showProblems: () => v.focus(),
+			showProblems: () => {
+				openLintPanel(v);
+			},
 		});
 	}
 </script>
@@ -324,13 +371,6 @@
 						<button {...props} class:on={!rendered} onclick={() => (rendered = !rendered)}>
 							{#if rendered}<Code size={13} />{:else}<ImageIcon size={13} />{/if}
 						</button>
-					{/snippet}
-				</Tip>
-			{/if}
-			{#if session.dirty}
-				<Tip label={m.workbench_editor_cmd_revert_file()} side="bottom">
-					{#snippet child(props)}
-						<button {...props} onclick={() => void session.revert()}><Undo2 size={13} /></button>
 					{/snippet}
 				</Tip>
 			{/if}
@@ -413,7 +453,7 @@
 	{:else if session.deleted}
 		<div class="banner" role="alert">
 			<span>{m.workbench_loose_editor_this_file_was_deleted_on()}</span>
-			<button onclick={() => void save()}>{m.common_action_save()}</button>
+			<button onclick={() => void session.recreate()}>{m.common_action_save()}</button>
 		</div>
 	{/if}
 	{#if phase === "loading"}
@@ -423,6 +463,14 @@
 		</div>
 	{:else if phase === "large" || phase === "binary"}
 		<FallbackViewer reason={phase} size={fileSize} {head} onopen={openExternal} onreveal={reveal} />
+	{:else if phase === "error" && missing}
+		<div class="msg" role="alert">
+			<span>{m.workbench_editor_file_not_found()}</span>
+			<button onclick={retry}>{m.common_action_retry()}</button>
+			{#if tabId}
+				<button onclick={() => void requestClose([tabId!])}>{m.common_action_close()}</button>
+			{/if}
+		</div>
 	{:else if phase === "error"}
 		<p class="msg">{error}</p>
 	{:else if phase === "media" && media}
@@ -466,12 +514,22 @@
 		align-items: center;
 		gap: 4px;
 		padding: 2px 10px;
+		/* One height whatever it holds: the text under it never moves while the file loads. */
+		box-sizing: border-box;
+		height: 26px;
+		flex: none;
 	}
 	.grow {
 		margin-right: auto;
 	}
 	.pathbar {
-		padding: 0 10px 4px;
+		/* The breadcrumbs' height, so swapping one for the other moves nothing. */
+		box-sizing: border-box;
+		height: 22px;
+		flex: none;
+		display: flex;
+		align-items: center;
+		padding: 0 10px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 	.path {
@@ -515,6 +573,14 @@
 	}
 	.cm.hidden {
 		display: none;
+	}
+	.msg button {
+		border: 0.5px solid var(--ca-outline-default);
+		border-radius: 5px;
+		background: var(--ca-action-hover);
+		color: var(--ca-text-primary);
+		padding: 1px 8px;
+		font: inherit;
 	}
 	.msg {
 		display: flex;

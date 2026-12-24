@@ -142,7 +142,7 @@ describe("save precondition: the file on disk is what we last read or wrote", ()
 		s.deleted = true; // the banner state: the file vanished, then another tool recreated it
 		touch("recreated elsewhere\n");
 
-		await s.save(); // the banner's Save button: the one way a clean buffer reaches a write
+		await s.recreate(); // the banner's Save button: the one way a clean buffer reaches a write
 
 		expect(writes).toEqual([]);
 		expect(disk.text).toBe("recreated elsewhere\n");

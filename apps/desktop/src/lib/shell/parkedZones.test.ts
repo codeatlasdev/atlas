@@ -39,6 +39,7 @@ const ids = () => pushes.at(-1)?.zones.map((z) => z.id) ?? [];
 
 let regs: { destroy(): void }[] = [];
 beforeEach(() => {
+	stopNativeSwipe(); // the answer is kept per page: a file before this one may have asked outside Tauri
 	jest.useFakeTimers();
 	pushes.length = 0;
 	window.__TAURI_INTERNALS__ = {};

@@ -96,6 +96,26 @@ test("dispose while term_open is in flight closes the view after the open, never
 	expect(calls.indexOf("term_close")).toBeGreaterThan(calls.indexOf("term_open"));
 });
 
+// Incident (the terminal blinking empty): splitting a pane or moving a tab to another group remounts its terminal, and
+// the old pane closed the native view, so the new one built surface, font and scrollback replay again over an empty slot.
+test("a pane that goes away while its tab stays leaves the view for the pane that takes it over", async () => {
+	calls.length = 0;
+	// not a static import: it would load before the mocks above are in place
+	const { ws } = await import("../../stores/workspace.svelte.ts");
+	const before = ws.doc.tabs;
+	ws.doc.tabs = [{ id: "moved", worktreeId: "w", groupId: "g", kind: "terminal", label: "t", pty: "p" }];
+	const v = new NativeView(
+		() => ({ tab: "moved", pty: "p" }),
+		slot,
+		() => true,
+		call,
+		() => ({}),
+	);
+	await v.dispose();
+	expect(calls).not.toContain("term_close");
+	ws.doc.tabs = before;
+});
+
 test("after dispose no sync opens or shows the view again", async () => {
 	calls.length = 0;
 	const area = slot();

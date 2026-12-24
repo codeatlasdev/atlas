@@ -208,8 +208,8 @@ describe("keyAction matrix", () => {
 	// [key, phase, expected]
 	const rows = [
 		["Escape", "countdown", "cancel"],
-		["Escape", "recording", "cancel"],
-		["Escape", "paused", "cancel"],
+		["Escape", "recording", "stop"],
+		["Escape", "paused", "stop"],
 		["Escape", "saving", null],
 		["Escape", "idle", null],
 		["Escape", "done", "close"],

@@ -41,6 +41,9 @@ export const editors = new Map<string, EditorView>();
 /** Each live editor's save (writes the document if it changed), by the same key. */
 export const savers = new Map<string, () => Promise<void>>();
 
+/** Bring each live editor's text on screen (leave a rendered view or the changes) before a jump. */
+const revealers = new Map<string, () => void>();
+
 /** Worktree-relative path and absolute worktree root of each live editor, by the same key (used by Format). */
 export const editorFiles = new WeakMap<EditorView, { path: string; root: string }>();
 
@@ -82,8 +85,10 @@ function gotoLine(view: EditorView, line: number, col?: number, endLine?: number
 /** Jump to a line of an editor: now if it is open, otherwise as soon as it registers. */
 export function requestGoto(key: string, line: number, col?: number, endLine?: number, endCol?: number) {
 	const view = editors.get(key);
-	if (view) gotoLine(view, line, col, endLine, endCol);
-	else pendingGoto.set(key, { line, col, endLine, endCol });
+	if (view) {
+		revealers.get(key)?.();
+		gotoLine(view, line, col, endLine, endCol);
+	} else pendingGoto.set(key, { line, col, endLine, endCol });
 }
 
 /** Called by Editor.svelte right after it registers `view`. */
@@ -92,13 +97,18 @@ export function registerEditor(
 	view: EditorView,
 	save?: () => Promise<void>,
 	file?: { path: string; root: string },
+	show?: () => void,
 ) {
+	// A renamed file keeps its view: the key it had goes.
+	for (const [k, v] of editors) if (v === view && k !== key) unregisterEditor(k, v);
 	editors.set(key, view);
+	if (show) revealers.set(key, show);
 	if (file) editorFiles.set(view, file);
 	if (save) savers.set(key, save);
 	const want = pendingGoto.get(key);
 	if (want) {
 		pendingGoto.delete(key);
+		show?.();
 		gotoLine(view, want.line, want.col, want.endLine, want.endCol);
 	}
 }
@@ -108,4 +118,5 @@ export function unregisterEditor(key: string, view: EditorView) {
 	if (editors.get(key) !== view) return;
 	editors.delete(key);
 	savers.delete(key);
+	revealers.delete(key);
 }

@@ -51,7 +51,6 @@
 		try {
 			entries = parseAudit(await hostCall("crew_audit", { host: hostKey, limit: 200 }));
 		} catch (e) {
-			entries = [];
 			error = errText(e);
 		} finally {
 			loading = false;
@@ -139,37 +138,40 @@
 			{/if}
 			{#if loading && entries.length === 0}
 				<p class="note"><Spinner size={12} /> {m.common_state_loading()}</p>
-			{:else if error}
-				<p class="note bad" role="alert">
-					{m.crew_settings_audit_section_could_not_read_the_audit({ auditError: error })}
-				</p>
-			{:else if shown.length === 0}
-				<p class="note">
-					{entries.length
-						? m.crew_settings_audit_section_nothing_of_this_kind()
-						: m.crew_settings_audit_section_nothing_recorded_yet()}
-				</p>
 			{:else}
-				<ul class="entries">
-					{#each shown as e (e.seq)}
-						<li class="entry">
-							<span class="when">{when(e.ts)}</span>
-							<span class="what">{auditKindLabel(e.kind)}</span>
-							<span class="summary" title={auditSummary(e)}>
-								{#if crewmateName(e)}<b>{crewmateName(e)}</b>{" "}{/if}{auditSummary(e)}
-							</span>
-							<Button
-								size="sm"
-								variant="ghost"
-								aria-label={m.crew_settings_audit_section_copy_this_entry()}
-								title={m.crew_settings_audit_section_copy_this_entry()}
-								onclick={() => copy(auditCopyText(e))}
-							>
-								<Copy size={13} />
-							</Button>
-						</li>
-					{/each}
-				</ul>
+				{#if error}
+					<p class="note bad" role="alert">
+						{m.crew_settings_audit_section_could_not_read_the_audit({ auditError: error })}
+					</p>
+				{/if}
+				{#if shown.length}
+					<ul class="entries">
+						{#each shown as e (e.seq)}
+							<li class="entry">
+								<span class="when">{when(e.ts)}</span>
+								<span class="what">{auditKindLabel(e.kind)}</span>
+								<span class="summary" title={auditSummary(e)}>
+									{#if crewmateName(e)}<b>{crewmateName(e)}</b>{" "}{/if}{auditSummary(e)}
+								</span>
+								<Button
+									size="sm"
+									variant="ghost"
+									aria-label={m.crew_settings_audit_section_copy_this_entry()}
+									title={m.crew_settings_audit_section_copy_this_entry()}
+									onclick={() => copy(auditCopyText(e))}
+								>
+									<Copy size={13} />
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{:else if !error}
+					<p class="note">
+						{entries.length
+							? m.crew_settings_audit_section_nothing_of_this_kind()
+							: m.crew_settings_audit_section_nothing_recorded_yet()}
+					</p>
+				{/if}
 			{/if}
 		{/snippet}
 	</Row>

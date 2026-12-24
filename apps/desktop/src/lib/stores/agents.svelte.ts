@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { m } from "#lib/i18n/m.ts";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "@codeatlasdev/ui";
@@ -49,6 +50,9 @@ interface Inbox {
 	worktreeId: string;
 	tabId: string;
 	title: string;
+	/** An agent's notice: the words are picked when shown, in the language of then. */
+	state?: "done" | "needs_you";
+	/** The agent's or terminal's own words; empty when `state` says it all. */
 	body: string;
 	read: boolean;
 }
@@ -238,14 +242,27 @@ class Agents {
 		const cue = agentSound(st.state);
 		if (cue) sound.play(cue);
 		const title = `${w?.name ?? "worktree"} · ${st.agent}`;
-		const body =
-			st.state === "done" ? (st.last_message ?? "Done").replace(/\s+/g, " ").slice(0, 120) : "Needs you";
-		this.inbox = [
-			{ id: uid(), ts: Date.now(), worktreeId, tabId: pane, title, body, read: false },
-			...this.inbox,
-		].slice(0, INBOX_MAX);
+		const state = st.state === "done" ? ("done" as const) : ("needs_you" as const);
+		const said = state === "done" ? (st.last_message ?? "").replace(/\s+/g, " ").slice(0, 120) : "";
+		const entry = {
+			id: uid(),
+			ts: Date.now(),
+			worktreeId,
+			tabId: pane,
+			title,
+			state,
+			body: said,
+			read: false,
+		};
+		const body = this.inboxBody(entry);
+		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+	}
+
+	inboxBody(n: Pick<Inbox, "state" | "body">): string {
+		if (n.state === "needs_you") return m.crew_chat_header_needs_you();
+		return n.body || (n.state === "done" ? m.crew_chat_task_reply_done() : "");
 	}
 
 	/** Re-read the agent list (after custom agents change in Settings). */
@@ -323,8 +340,9 @@ class Agents {
 	 */
 	async send(tabId: string, text: string) {
 		const t = ws.tab(tabId);
-		if (!t?.pty) return;
+		if (!t?.pty) return false;
 		await invoke("agent_send", { pty: t.pty, text });
+		return true;
 	}
 
 	/** Agent tabs of a worktree, most recently active first. */

@@ -108,7 +108,14 @@ export interface GoneWorktree {
 	recentTabs?: string[];
 	closed?: ClosedTab[];
 	diffComments?: DiffComment[];
+	commitDrafts?: CommitDraft;
 	urlHistory?: string[];
+}
+
+/** What a person typed into Source Control and has not committed yet. */
+export interface CommitDraft {
+	message: string;
+	instruction: string;
 }
 
 export interface Doc {
@@ -122,6 +129,7 @@ export interface Doc {
 	recentTabs: Record<string, string[]>;
 	recentWorktrees: string[];
 	diffComments: Record<string, DiffComment[]>;
+	commitDrafts: Record<string, CommitDraft>;
 	feed: FeedEntry[];
 	urlHistory: Record<string, string[]>;
 	/** Per worktree: the tab group shown in the bottom dock (outside the split tree). */
@@ -144,6 +152,7 @@ export function emptyDoc(): Doc {
 		recentTabs: {},
 		recentWorktrees: [],
 		diffComments: {},
+		commitDrafts: {},
 		feed: [],
 		urlHistory: {},
 		bottomGroup: {},
@@ -165,6 +174,7 @@ const RECORDS_OF = {
 	bottomGroup: "string",
 	recentTabs: "list",
 	diffComments: "list",
+	commitDrafts: "object",
 	urlHistory: "list",
 	closed: "list",
 	gone: "object",

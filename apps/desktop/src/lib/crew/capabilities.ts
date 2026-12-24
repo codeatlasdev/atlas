@@ -8,6 +8,7 @@
  * writes and removes entries of the crewmate's file only. The most restrictive entry wins, so a tool that a wider scope
  * denies cannot be switched back on here ({@link ToolView.locked}).
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 
 /** `info.caps` has `crew_capabilities`: the commands below exist on this server. */
 export const CAPABILITIES_CAP = "crew_capabilities";
@@ -141,14 +142,14 @@ function parseServerDef(raw: unknown): ServerDef {
 		secrets: arr(o.secrets).filter((n): n is string => typeof n === "string"),
 		tools,
 		trustedOutput: o.trusted_output === true,
-		warnings: arr(o.warnings).filter((w): w is string => typeof w === "string"),
+		warnings: dedupeBy(arr(o.warnings).filter((w): w is string => typeof w === "string")),
 		error: str(o.error) || undefined,
 	};
 }
 
 function parseEffective(raw: unknown, ownScope: Scope = "crewmate"): Effective {
 	const o = obj(raw);
-	const tools: ToolView[] = arr(o.tools).map((t) => {
+	const tools: ToolView[] = dedupeBy(arr(o.tools), (t) => str(obj(t).name)).map((t) => {
 		const x = obj(t);
 		const scope = scopeOf(x.scope);
 		const core = x.core === true;
@@ -164,7 +165,7 @@ function parseEffective(raw: unknown, ownScope: Scope = "crewmate"): Effective {
 			locked: core || (!granted && scope !== undefined && scope !== ownScope) || x.code === "unreadable",
 		};
 	});
-	const servers: ServerView[] = arr(o.servers).map((s) => {
+	const servers: ServerView[] = dedupeBy(arr(o.servers), (s) => str(obj(s).name)).map((s) => {
 		const x = obj(s);
 		const scope = scopeOf(x.scope);
 		const granted = x.granted === true;
@@ -177,7 +178,7 @@ function parseEffective(raw: unknown, ownScope: Scope = "crewmate"): Effective {
 			scope,
 			locked: (!granted && scope !== undefined && scope !== ownScope) || x.code === "unreadable",
 			secrets: arr(x.secrets).map((n) => ({ name: str(obj(n).name), available: obj(n).available === true })),
-			tools: arr(x.tools).map((t) => {
+			tools: dedupeBy(arr(x.tools), (t) => str(obj(t).name)).map((t) => {
 				const y = obj(t);
 				return {
 					name: str(y.name),
@@ -206,7 +207,7 @@ export function parseCapabilities(raw: unknown): CapabilityList {
 	);
 	const effective = o.effective === undefined ? undefined : parseEffective(withCore(o.effective, core));
 	return {
-		servers: arr(o.servers).map(parseServerDef),
+		servers: dedupeBy(arr(o.servers).map(parseServerDef), (s) => s.name),
 		grants: arr(o.grants).flatMap((g): GrantFile[] => {
 			const x = obj(g);
 			const scope = scopeOf(x.scope);

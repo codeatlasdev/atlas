@@ -341,7 +341,8 @@ impl TextLayout {
     /// Shape `self.run` (one `cells` slice, one style) and place the glyphs. Calt
     /// ligatures keep one glyph per source char, the first drawn wide over the next
     /// cells (whose own glyphs become empty spacers); true ligatures yield one glyph
-    /// for the whole cluster, drawn from its first cell.
+    /// for the whole cluster, drawn from its first cell. A true ligature narrower than the
+    /// cells it replaces (Menlo's "fi") is not used: its letters are drawn one per cell.
     fn shape_run(&mut self, style: u8, out: &mut RowInsts) {
         let [cw, _] = self.font.cell;
         let base = self.font.baseline;
@@ -383,7 +384,17 @@ impl TextLayout {
                 .features(&feats)
                 .build();
             shaper.add_str(&self.run);
+            let run = &self.run;
+            let charmap = fr.font.charmap();
             shaper.shape_with(|cl| {
+                let cells = cl.components.len();
+                if cells > 1 && cl.advance() < (cells as f32 - 0.5) * cw {
+                    let from = cl.source.start as usize;
+                    for (b, ch) in run[from..cl.source.end as usize].char_indices() {
+                        shaped.push(((from + b) as u32, charmap.map(ch), 0.0));
+                    }
+                    return;
+                }
                 let mut pen = 0.0f32;
                 for g in cl.glyphs {
                     shaped.push((cl.source.start, g.id, pen + g.x));

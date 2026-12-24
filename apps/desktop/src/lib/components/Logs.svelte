@@ -46,7 +46,7 @@
 	const AI_LINES = 300;
 
 	// ───────── controls ─────────
-	let only = $state<string | null>(store.focusedService);
+	let only = $state<string | null>(null);
 	let minLevel = $state<Level>("info");
 	let query = $state("");
 	let useRegex = $state(false);
@@ -65,8 +65,7 @@
 	let serviceDir = $derived(
 		Object.fromEntries((store.configs[project.id]?.services ?? []).map((s) => [s.name, s.dir])),
 	);
-	// The focused service comes from whichever project was open before: drop it when
-	// this project has no such service (it would hide every line).
+	// A service that is gone from this project would hide every line.
 	$effect(() => {
 		if (only && names.length && !names.includes(only)) only = null;
 	});
@@ -145,15 +144,21 @@
 		untrack(() => vp.followTail());
 	});
 
-	// "Open logs at that moment" from the Activity drawer: clear a time range that would hide the
-	// moment (with a toast), narrow to the service, then center the first line at/after the time once
-	// the (time-sliced) rebuild has caught up.
+	// "Show the logs of X" (a service card, the tray) and "open logs at that moment" (the Activity drawer, with `ts`):
+	// narrow to the service; with a moment, also clear a time range that would hide it (with a toast) and center the
+	// first line at/after it once the (time-sliced) rebuild has caught up.
 	$effect(() => {
 		const s = activity.seek;
 		if (!s || s.project !== project.id) return;
+		if (s.ts === undefined) {
+			only = s.service;
+			activity.seek = null;
+			return;
+		}
+		const ts = s.ts;
 		void eng.rev;
 		untrack(() => {
-			if (range.kind !== "all" && windowHides(win, eng.ring, s.ts, Date.now())) {
+			if (range.kind !== "all" && windowHides(win, eng.ring, ts, Date.now())) {
 				toast.info(m.logs_range_cleared({ range: rangeText }));
 				range = ALL_TIME;
 				return;
@@ -164,7 +169,7 @@
 			}
 			if (eng.refilter || !vp.el) return;
 			activity.seek = null;
-			const r = rowAtTime(eng.view, eng.ring, s.ts);
+			const r = rowAtTime(eng.view, eng.ring, ts);
 			if (r >= 0) vp.scrollToRow(r);
 		});
 	});

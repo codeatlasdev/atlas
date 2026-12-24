@@ -5,11 +5,13 @@
 	 * the per-kind fields are `AutomationFields`.
 	 */
 	import { Dialog, Button } from "@codeatlasdev/ui";
+	import { discardGuard } from "#lib/discardGuard.ts";
 	import type { Trigger, TriggerKind } from "#lib/crew.ts";
 	import { AutomationForm } from "#lib/crew/automation/automationForm.svelte.ts";
 	import AutomationFields from "#lib/crew/automation/AutomationFields.svelte";
 	import { TRIGGER_ICONS } from "#lib/crew/settings/triggerIcons.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { untrack } from "svelte";
 
 	interface Props {
 		open?: boolean;
@@ -54,12 +56,20 @@
 	let saving = $state(false);
 	const canSave = $derived(!saving && form.valid);
 
+	const typed = () => JSON.stringify([form.prompt, form.toKind(), form.toLimits(), form.toSession()]);
+	let loaded = "";
+	const dismiss = discardGuard(
+		() => typed() !== loaded,
+		(v) => (open = v),
+	);
+
 	// Each open starts from the trigger being edited, or blank.
 	let prevOpen = false;
 	$effect(() => {
 		if (open && !prevOpen) {
 			form.load(trigger);
 			form.useCrewmates(crewmates);
+			untrack(() => (loaded = typed()));
 		}
 		prevOpen = open;
 	});
@@ -115,7 +125,7 @@
 </script>
 
 <Dialog
-	bind:open
+	bind:open={() => open, dismiss.set}
 	title={isEdit ? m.crew_automation_dialog_title_edit() : m.crew_automation_dialog_title_add()}
 	size="lg"
 >

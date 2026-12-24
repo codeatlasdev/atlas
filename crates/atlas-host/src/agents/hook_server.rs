@@ -1985,7 +1985,9 @@ async fn handle_ask(
     if ask_id.is_empty() || question.is_empty() {
         return ("400 Bad Request", String::new());
     }
-    let options: Vec<AskOption> = serde_json::from_value(v["options"].clone()).unwrap_or_default();
+    let options = crate::crew::store::unique_options(
+        serde_json::from_value::<Vec<AskOption>>(v["options"].clone()).unwrap_or_default(),
+    );
     let allow_text = v["allow_text"].as_bool().unwrap_or(false);
     let pane_key = v["pane_key"].as_str().unwrap_or("").to_string();
 

@@ -69,6 +69,13 @@ class Errors {
 		return withContext(r, ctx);
 	}
 
+	/** A failure in the breadcrumbs, the console and the app log: installed builds have no devtools. */
+	log(where: string, message: string, e?: unknown) {
+		crumbs.add(`error: ${where}: ${message.split("\n")[0]}`);
+		console.error(`[atlas] ${where}: ${message}`, e instanceof Error ? e : "");
+		invoke("diag_frontend_error", { place: where, message }).catch(() => {});
+	}
+
 	async capture(e: unknown, where: string, origin: ErrorOrigin = "error") {
 		const message = messageOf(e);
 		if (isBenign(e, message)) return;
@@ -76,8 +83,6 @@ class Errors {
 		const r = await withFingerprint(
 			await this.enrich({ ...report(e, { where, origin }), version: await this.version() }),
 		);
-		crumbs.add(`error: ${r.message.split("\n")[0]}`);
-		console.error(`[atlas] ${where}: ${r.message}`, e instanceof Error ? e : "");
 		// The key falls back to the message when the fingerprint chunk could not load.
 		const fp = r.fingerprint ?? r.message;
 		const now = Date.now();
@@ -89,8 +94,7 @@ class Errors {
 			return;
 		}
 		if (this.#seen.size >= MAX_SEEN) this.#seen.delete(this.#seen.keys().next().value as string);
-		// Installed builds have no devtools: the app log is the only place a page error survives.
-		invoke("diag_frontend_error", { place: where, message: r.message }).catch(() => {});
+		this.log(where, r.message, e);
 		const id = this.#next++;
 		this.#seen.set(fp, { at: now, id });
 		this.toasts.push({ id, report: r, repeats: 0 });

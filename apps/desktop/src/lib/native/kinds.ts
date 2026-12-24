@@ -9,6 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { gpu } from "#lib/stores/gpu.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
+import { forgetView } from "./handover.ts";
 import { reconcileSoon, registerNativeKind } from "./surface.ts";
 
 // A terminal view nobody owns is closed (its pty lives on in hostd), unless its tab is only between panes: then it is
@@ -29,7 +30,10 @@ registerNativeKind({
  */
 export function releaseTerminal(tab: string, call: typeof invoke): Promise<unknown> {
 	// (`gpu.failed`: the pane is xterm.js from now on, nobody takes the view over.)
-	if (!ws.tab(tab) || gpu.failed) return call("term_close", { tab });
+	if (!ws.tab(tab) || gpu.failed) {
+		forgetView(`terminal\u0000${tab}`);
+		return call("term_close", { tab });
+	}
 	reconcileSoon({ ready: ws.loaded });
 	return Promise.resolve();
 }

@@ -22,6 +22,7 @@
  *    when each call RUNS, never a stale rect; nothing opens or shows after `dispose`;
  *  - the hole (`ground.ts`): the page's grounds are carved at the view's box, in the same task as every sync, closed
  *    at once when the view is hidden or parked, and opened only once the view has been placed shown;
+ *  - with `handover`, the old picture until the new one is there (`handover.ts`);
  *  - the registry the reconciler (`reconcileNatives`) walks, so a view nobody owns is taken off the screen;
  *  - the loading strip: `surface.loading.start()/progress()/finish()/fail()` (`loading.ts`) draw ONE 2 px indicator
  *    above the view (`indicator.ts`); the native rect always starts `STRIP` px below the slot's top so the bar can
@@ -33,6 +34,17 @@
 
 import { nativeRect } from "#lib/zoom.ts";
 import { dropHole, setHole } from "./ground.ts";
+import {
+	arrive,
+	clearToLeave,
+	contains,
+	covered,
+	forgetView,
+	landedAt,
+	stopArriving,
+	viewAt,
+	viewClearToLeave,
+} from "./handover.ts";
 import { createIndicator, type Indicator, STRIP } from "./indicator.ts";
 import { createLoading, type Loading, type Timers } from "./loading.ts";
 
@@ -53,6 +65,9 @@ export interface NativeAdapter {
 	slot: () => HTMLElement | undefined;
 	/** Does the owner want the view on screen (active tab, current space)? A swipe is the core's business. */
 	visible: () => boolean;
+	/** Its view takes over from others, and is taken over from, without an empty frame (`handover.ts`). The native side
+	 *  must raise a view as it moves it onto its slot. */
+	handover?: boolean;
 	/** Also hidden while true (a failed page draws its own screen instead). */
 	extraHidden?: () => boolean;
 	/** The view's box inside the slot in CSS px (a terminal's padding); the slot's own box when omitted. */
@@ -103,7 +118,9 @@ export interface SurfaceOptions {
 }
 
 const key = (kind: string, id: string) => `${kind}\u0000${id}`;
-const surfaces = new Map<string, NativeSurface & { kind: string; id: string }>();
+const surfaces = new Map<string, NativeSurface & { kind: string; id: string; handover: boolean }>();
+/** Is there another surface a view could hand over to? */
+const crowded = () => [...surfaces.values()].filter((s) => s.handover).length > 1;
 
 /** Every mounted surface, by kind and id. */
 export const nativeSurfaces = {
@@ -137,6 +154,8 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 	let opened = false;
 	/** The native view has been placed SHOWN and nothing has hidden it since: only then is the page see-through over it. */
 	let landed = false;
+	/** The bound of a hand-over passed without this view: its hole stays closed until it lands. */
+	let late = false;
 
 	/** Created with the first measure that finds a slot, and moved if the slot element is replaced. */
 	let bar: Indicator | undefined;
@@ -174,9 +193,26 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		};
 	}
 
-	/** Carve (or restore) the page under the slot for what is true now: see-through only over a view that has landed. */
+	/** Carve (or restore) the page under the slot for what is true now: see-through only over a view that has landed, or
+	 *  over the ones it takes over from. */
 	function carve(m: NonNullable<ReturnType<typeof measure>>) {
-		setHole(m.slot, landed && m.show ? m.box : null);
+		const open = landed || (a.handover && !late && covered(m.box));
+		setHole(m.slot, open && m.show ? m.box : null);
+	}
+
+	/** Tell the other views whether this one is on its way (new, shown again or growing). */
+	function announce(m: NonNullable<ReturnType<typeof measure>>) {
+		const at = viewAt(key(a.kind, a.id));
+		if (m.show && (!at || (contains(m.box, at) && !contains(at, m.box))))
+			arrive(self, m.box, () => {
+				late = true;
+				const now = measure();
+				if (now) carve(now);
+			});
+		else {
+			late = false;
+			stopArriving(self);
+		}
 	}
 
 	async function openIt(m: NonNullable<ReturnType<typeof measure>>) {
@@ -193,6 +229,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 	}
 
 	function fail(e: unknown) {
+		stopArriving(self);
 		if (a.onError) {
 			if (a.onError(e) === "stop") stopped = true;
 		} else console.error(`[native] ${a.kind} ${a.id}:`, e);
@@ -205,7 +242,22 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 			let m = measure();
 			if (!m) return;
 			if (!opened) {
-				if (!(a.canOpen?.(m.show) ?? m.show)) return;
+				if (!(a.canOpen?.(m.show) ?? m.show)) {
+					stopArriving(self);
+					// Its view is on screen all the same, left by the surface before it (a tab merged into the
+					// background): nobody else knows it is there to park it.
+					if (a.handover && viewAt(key(a.kind, a.id))) {
+						await leave(m);
+						if (disposed || measure()?.show) return;
+						await a.place(m.rect, false);
+						forgetView(key(a.kind, a.id));
+					}
+					return;
+				}
+				// Taking over a view that is on screen moves it (`term_open`): the same wait as any move.
+				await leave(m);
+				if (disposed) return;
+				m = measure() ?? m;
 				await openIt(m);
 				// Layout may have moved while the open was in flight: place with what is true now.
 				if (disposed) return;
@@ -218,6 +270,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 				// The native view is gone (its render thread ended): the page paints its slot until the new one lands.
 				opened = false;
 				landed = false;
+				forgetView(key(a.kind, a.id));
 				const gone = measure();
 				if (gone) carve(gone);
 				if (!m.show) return;
@@ -229,15 +282,29 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		}
 	}
 
+	/** Leaving part of what the view covers (parked, shrunk, moved): not before what replaces it there has landed. */
+	async function leave(m: NonNullable<ReturnType<typeof measure>>) {
+		const at = a.handover ? viewAt(key(a.kind, a.id)) : undefined;
+		if (at && (!m.show || (!contains(m.box, at) && crowded()))) await clearToLeave(self, at);
+	}
+
 	/** Place the view; once it has landed shown, open the hole with what is true NOW. */
 	async function place(m: NonNullable<ReturnType<typeof measure>>) {
+		await leave(m);
+		if (disposed) return;
+		m = measure() ?? m; // shown again meanwhile: the view stays
 		if (!m.show) {
 			landed = false;
 			carve(m);
 		}
 		await a.place(m.rect, m.show);
+		if (a.handover) {
+			if (m.show) landedAt(self, key(a.kind, a.id), m.box);
+			else forgetView(key(a.kind, a.id));
+		}
 		if (disposed) return;
 		landed = m.show;
+		late = false;
 		const now = measure();
 		if (now) carve(now);
 	}
@@ -250,6 +317,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 			const m = measure();
 			if (m) {
 				if (!m.show) landed = false;
+				if (a.handover) announce(m);
 				carve(m);
 			}
 		} catch (e) {
@@ -268,10 +336,15 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		disposed = true;
 		if (surfaces.get(key(a.kind, a.id)) === self) surfaces.delete(key(a.kind, a.id));
 		loading.dispose();
+		stopArriving(self);
 		const slot = a.slot();
 		if (slot) dropHole(slot);
 		// After whatever is queued (an in-flight open included): a release outside the chain landed before the open.
 		chain = chain
+			.then(() => {
+				const at = viewAt(key(a.kind, a.id));
+				return at && clearToLeave(self, at);
+			})
 			.then(() => a.release())
 			.then(
 				() => {},
@@ -281,7 +354,8 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		return chain;
 	}
 
-	const self: NativeSurface & { kind: string; id: string } = {
+	const self: NativeSurface & { kind: string; id: string; handover: boolean } = {
+		handover: !!a.handover,
 		slot: a.slot,
 		focus: () => a.focus?.(),
 		kind: a.kind,
@@ -345,7 +419,13 @@ export async function reconcileNatives(o: { ready?: boolean } = {}): Promise<Rec
 			const orphans = live.filter((id) => !owned.has(id));
 			if (!orphans.length) return;
 			handled[k.kind] = orphans;
-			await Promise.all(orphans.map((id) => k.orphan(id).catch(() => {})));
+			await Promise.all(
+				orphans.map(async (id) => {
+					await viewClearToLeave(k, key(k.kind, id));
+					await k.orphan(id).catch(() => {});
+					forgetView(key(k.kind, id));
+				}),
+			);
 		}),
 	);
 	for (const s of surfaces.values()) void s.sync();

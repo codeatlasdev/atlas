@@ -41,7 +41,6 @@ import {
 	covered,
 	forgetView,
 	landedAt,
-	leftScreen,
 	stopArriving,
 	viewAt,
 	viewClearToLeave,
@@ -203,7 +202,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 
 	/** Tell the other views whether this one is on its way (new, shown again or growing). */
 	function announce(m: NonNullable<ReturnType<typeof measure>>) {
-		const at = viewAt(self);
+		const at = viewAt(key(a.kind, a.id));
 		if (m.show && (!at || (contains(m.box, at) && !contains(at, m.box))))
 			arrive(self, m.box, () => {
 				late = true;
@@ -243,7 +242,22 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 			let m = measure();
 			if (!m) return;
 			if (!opened) {
-				if (!(a.canOpen?.(m.show) ?? m.show)) return stopArriving(self);
+				if (!(a.canOpen?.(m.show) ?? m.show)) {
+					stopArriving(self);
+					// Its view is on screen all the same, left by the surface before it (a tab merged into the
+					// background): nobody else knows it is there to park it.
+					if (a.handover && viewAt(key(a.kind, a.id))) {
+						await leave(m);
+						if (disposed || measure()?.show) return;
+						await a.place(m.rect, false);
+						forgetView(key(a.kind, a.id));
+					}
+					return;
+				}
+				// Taking over a view that is on screen moves it (`term_open`): the same wait as any move.
+				await leave(m);
+				if (disposed) return;
+				m = measure() ?? m;
 				await openIt(m);
 				// Layout may have moved while the open was in flight: place with what is true now.
 				if (disposed) return;
@@ -256,7 +270,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 				// The native view is gone (its render thread ended): the page paints its slot until the new one lands.
 				opened = false;
 				landed = false;
-				leftScreen(self);
+				forgetView(key(a.kind, a.id));
 				const gone = measure();
 				if (gone) carve(gone);
 				if (!m.show) return;
@@ -268,15 +282,17 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		}
 	}
 
+	/** Leaving part of what the view covers (parked, shrunk, moved): not before what replaces it there has landed. */
+	async function leave(m: NonNullable<ReturnType<typeof measure>>) {
+		const at = a.handover ? viewAt(key(a.kind, a.id)) : undefined;
+		if (at && (!m.show || (!contains(m.box, at) && crowded()))) await clearToLeave(self, at);
+	}
+
 	/** Place the view; once it has landed shown, open the hole with what is true NOW. */
 	async function place(m: NonNullable<ReturnType<typeof measure>>) {
-		// Leaving part of what it covers (parked, shrunk, moved): not before what replaces it there has landed.
-		const at = a.handover ? viewAt(self) : undefined;
-		if (at && (!m.show || (!contains(m.box, at) && crowded()))) {
-			await clearToLeave(self, at);
-			if (disposed) return;
-			m = measure() ?? m; // shown again meanwhile: the view stays
-		}
+		await leave(m);
+		if (disposed) return;
+		m = measure() ?? m; // shown again meanwhile: the view stays
 		if (!m.show) {
 			landed = false;
 			carve(m);
@@ -284,7 +300,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		await a.place(m.rect, m.show);
 		if (a.handover) {
 			if (m.show) landedAt(self, key(a.kind, a.id), m.box);
-			else leftScreen(self);
+			else forgetView(key(a.kind, a.id));
 		}
 		if (disposed) return;
 		landed = m.show;
@@ -326,7 +342,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		// After whatever is queued (an in-flight open included): a release outside the chain landed before the open.
 		chain = chain
 			.then(() => {
-				const at = viewAt(self);
+				const at = viewAt(key(a.kind, a.id));
 				return at && clearToLeave(self, at);
 			})
 			.then(() => a.release())
@@ -405,7 +421,7 @@ export async function reconcileNatives(o: { ready?: boolean } = {}): Promise<Rec
 			handled[k.kind] = orphans;
 			await Promise.all(
 				orphans.map(async (id) => {
-					await viewClearToLeave(key(k.kind, id));
+					await viewClearToLeave(k, key(k.kind, id));
 					await k.orphan(id).catch(() => {});
 					forgetView(key(k.kind, id));
 				}),

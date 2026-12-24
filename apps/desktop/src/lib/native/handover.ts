@@ -52,8 +52,8 @@ interface Arrival {
 	/** The old views were let go without it: close the hole it borrowed. */
 	late: () => void;
 }
-/** Views on screen: by their surface, which may be gone while its view stays for a successor. */
-const onScreen = new Map<object, { key: string; box: Box }>();
+/** Views on screen, by kind and id: a view may outlive its surface and be taken over by the next one of its id. */
+const onScreen = new Map<string, Box>();
 const arriving = new Map<object, Arrival>();
 
 /** Tests: a clean slate and a clock driven by hand. */
@@ -73,10 +73,14 @@ export const contains = (outer: Box, inner: Box) =>
 	outer.right >= inner.right - 1 &&
 	outer.bottom >= inner.bottom - 1;
 
-/** Is every part of `target` under some view on screen? */
+/** What may show between two views and still count as covered: a split's divider, the paddings, a second tab strip.
+ *  The underlay (the card colour) shows there for the frame or two until the arriving view lands. */
+const GAP = 64;
+
+/** Is `target` under views on screen, gaps aside? */
 export function covered(target: Box): boolean {
 	let rest = [target];
-	for (const { box } of onScreen.values()) {
+	for (const box of onScreen.values()) {
 		rest = rest.flatMap((r) => {
 			if (!overlaps(r, box)) return [r];
 			const top = Math.max(r.top, box.top);
@@ -89,11 +93,15 @@ export function covered(target: Box): boolean {
 			].filter((p) => p.right - p.left > 1 && p.bottom - p.top > 1);
 		});
 	}
-	return rest.length === 0;
+	return (
+		onScreen.size > 0 &&
+		rest.every((r) => r.right - r.left <= GAP || r.bottom - r.top <= GAP) &&
+		[...onScreen.values()].some((box) => overlaps(box, target))
+	);
 }
 
-/** Where `who`'s view is on screen. */
-export const viewAt = (who: object): Box | undefined => onScreen.get(who)?.box;
+/** Where the view `key` is on screen. */
+export const viewAt = (key: string): Box | undefined => onScreen.get(key);
 
 export function arrive(who: object, box: Box, late: () => void) {
 	const a = arriving.get(who);
@@ -107,20 +115,14 @@ export function stopArriving(who: object) {
 	arriving.delete(who);
 }
 
-/** `who`'s view (`key`: its kind and id) is on screen at `box`. */
+/** The view `key` is on screen at `box`, placed by `who`. */
 export function landedAt(who: object, key: string, box: Box) {
-	forgetView(key);
-	onScreen.set(who, { key, box });
+	onScreen.set(key, box);
 	stopArriving(who);
 }
 
-/** `who`'s view left the screen. */
-export const leftScreen = (who: object) => void onScreen.delete(who);
-
-/** The view `key` is closed or parked, whoever put it there. */
-export function forgetView(key: string) {
-	for (const [who, view] of onScreen) if (view.key === key) onScreen.delete(who);
-}
+/** The view `key` left the screen: parked or closed. */
+export const forgetView = (key: string) => void onScreen.delete(key);
 
 /** Resolves once nothing is still on its way over `box`, or after {@link BOUND_MS}. */
 export async function clearToLeave(who: object, box: Box): Promise<void> {
@@ -136,6 +138,7 @@ export async function clearToLeave(who: object, box: Box): Promise<void> {
 }
 
 /** `clearToLeave` for the view `key`, whose surface is gone (the reconciler parks or closes it). */
-export async function viewClearToLeave(key: string): Promise<void> {
-	for (const [who, view] of onScreen) if (view.key === key) await clearToLeave(who, view.box);
+export async function viewClearToLeave(who: object, key: string): Promise<void> {
+	const box = onScreen.get(key);
+	if (box) await clearToLeave(who, box);
 }

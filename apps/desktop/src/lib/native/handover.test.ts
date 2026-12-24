@@ -249,3 +249,38 @@ test("an arriving view somewhere else opens no hole before it has landed", async
 	await b.surface.settled();
 	expect(b.open()).toBe(true);
 });
+
+// A merge remounts both groups: new surfaces for tabs whose views are on screen, with a divider's width between them.
+async function merged() {
+	const a = pane("a", { x: 0, y: 0, w: 396, h: 600 });
+	await shown(a);
+	const b = pane("b", { x: 404, y: 0, w: 396, h: 600 });
+	await shown(b);
+	const gone = [a.surface.dispose(), b.surface.dispose()];
+	const a2 = pane("a");
+	const b2 = pane("b");
+	a2.state.hold = true;
+	a2.set({ visible: true });
+	b2.set({ visible: false });
+	return { a2, b2, gone };
+}
+
+test("a merged pane is see-through at once over the views it takes over, divider and all", async () => {
+	const { a2, gone } = await merged();
+	expect(a2.open()).toBe(true);
+	await time.frame();
+	gates.a();
+	await a2.surface.settled();
+	await Promise.all(gone);
+});
+
+test("the view of a tab merged into the background is parked, once the front one has landed", async () => {
+	const { a2, b2, gone } = await merged();
+	await time.frame();
+	expect(log).not.toContain("park b");
+	gates.a();
+	await a2.surface.settled();
+	await b2.surface.settled();
+	await Promise.all(gone);
+	expect(log.indexOf("park b")).toBeGreaterThan(log.indexOf("landed a"));
+});

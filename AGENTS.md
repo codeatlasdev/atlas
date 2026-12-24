@@ -34,7 +34,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 - `bun run desktop:check` frontend; `bun run mobile:check` Flutter; `bun run release:test` repo scripts (`bun test scripts`, includes the AGENTS.md and skills tests); `bun run lint:workflows` workflows; `bun run dup` duplication, keep it at or below 1.5%.
 - Heavy commands (cargo build/test, benches) go through `atlas run --heavy -- <cmd>`: the machine-wide queue protects every worktree and agent. The gate queues itself, and so does `bun run test <files>` in `apps/desktop` (not up to 10 named files); never a bare `bun test --parallel` (12 workers, ~14 GB).
 - A script that starts Chromium uses `scripts/headless-chrome.ts` (never the login keychain).
-- `CHANGELOG.md`: a line under `## [Unreleased]`, then `bun scripts/changelog-lint.ts` (merges can duplicate entries).
+- Changelog: never edit `CHANGELOG.md`; a change people notice gets `bun run change:new` (one file in `changes/`).
 - Toolchain is pinned in `rust-toolchain.toml`; workspace lints apply to every crate: fix warnings, no global `allow`. `scripts/setup.sh` is the one idempotent preflight.
 
 ## Where things live

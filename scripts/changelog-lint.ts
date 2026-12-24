@@ -1,81 +1,79 @@
-// CHANGELOG.md problems the eye misses and a merge creates.
+// Changelog notes (`changes/<slug>.md`, see changes.ts) and CHANGELOG.md.
 //
-// `CHANGELOG.md merge=union` (.gitattributes) keeps both sides of every hunk, so when two branches edit the
-// same entry the file ends up with two (or three) versions of it, and a heading can be repeated. The release
-// notes are cut from these sections verbatim. Incident (1.5.0-alpha.26 notes, 2026-11-16): `## [Unreleased]`
-// held the "per-crewmate isolation" entry three times, at three stages of its text, and "Linux: one title
-// row" twice; one copy also linked `[#437](…/issues/443)`.
+//   bun scripts/changelog-lint.ts [path/to/CHANGELOG.md] [--json]
+//
+// Exit 1: an entry written under [Unreleased] (the release writes CHANGELOG.md; a change has its own file), a note that
+// cannot be read, a bad `Try:` line, or a `#N` link that points elsewhere. A change to product code with no note is said
+// and does not fail: a refactor has nothing to tell.
 
-import { AREAS, readAreas } from "./changelog-areas.ts";
+import { dirname, join } from "node:path";
+import { joinNotes, NOTES_DIR, readNotes } from "./changes.ts";
 import { newsProblems } from "./crew-news-data.ts";
+import { resolveBase } from "./lib/base.ts";
 
 export type Problem = { line: number; message: string };
 
-/**
- * - an entry title or a `###` heading twice in one `## [version]` section (a union merge kept both sides); an
- *   entry without a bold title is keyed by its first sentence (up to the first `. `), since the copies a merge
- *   keeps differ after it;
- * - an entry of `[Unreleased]` whose first line does not end in `<!-- areas: a, b -->` with known areas (the
- *   Crew's What's new reads them; see `changelog-areas.ts`). Released sections predate the marker;
- * - a link whose label is `#N` while its URL points to another issue or pull request number.
- *
- * Run as a script it also judges the `Try:` lines under Crew headlines (`crew-news.ts`, "What's new in the Crew").
- */
-export function changelogProblems(text: string): Problem[] {
-  const problems: Problem[] = [];
-  let section = "";
-  let seen = new Map<string, number>();
-  text.split("\n").forEach((line, i) => {
-    const n = i + 1;
-    if (line.startsWith("## ")) {
-      section = line.slice(3).trim();
-      seen = new Map();
-      return;
-    }
-    // A heading starts a new subsection, but a repeated one in the same version is a merge leftover; an entry
-    // is keyed by its bold lead (`- **Title.** body`), else by its first sentence (`- Crew: audit lines name
-    // the task. body`; a period inside a name like `crew.rs` does not end it).
-    const key = line.startsWith("### ")
-      ? line.trim()
-      : (/^- \*\*(.+?)\*\*/.exec(line)?.[1] ?? /^- (.+?)(?:\. |\.$)/.exec(line)?.[1] ?? null);
-    if (key !== null && section) {
-      const first = seen.get(key);
-      if (first !== undefined) {
-        problems.push({ line: n, message: `${section}: "${key.slice(0, 80)}" again (first at line ${first})` });
-      } else {
-        seen.set(key, n);
-      }
-    }
-    if (/^unreleased$/i.test(section.replace(/^\[|\]$/g, "")) && line.startsWith("- ")) {
-      const why = areasProblem(line);
-      if (why) problems.push({ line: n, message: `${section}: ${why}: "${line.slice(0, 80)}"` });
-    }
-    for (const m of line.matchAll(/\[#(\d+)\]\(https:\/\/github\.com\/[^)\s]+\/(?:issues|pull)\/(\d+)\)/g)) {
-      if (m[1] !== m[2]) {
-        problems.push({ line: n, message: `link labelled #${m[1]} points to #${m[2]}` });
-      }
-    }
-  });
-  return problems;
+export const NO_HAND_EDITS =
+	"CHANGELOG.md is written by the release: put the entry in its own file (`bun run change:new --section … --areas … --text …`). A branch that already edited it: `git merge origin/main; bun run change:import`";
+
+/** Links whose label is `#N` while the URL points to another number. */
+function linkProblems(text: string): Problem[] {
+	return text.split("\n").flatMap((line, i) =>
+		[...line.matchAll(/\[#(\d+)\]\(https:\/\/github\.com\/[^)\s]+\/(?:issues|pull)\/(\d+)\)/g)]
+			.filter((m) => m[1] !== m[2])
+			.map((m) => ({ line: i + 1, message: `link labelled #${m[1]} points to #${m[2]}` })),
+	);
 }
 
-const VALID = `end its first line with <!-- areas: crew, desktop --> using only ${AREAS.join(", ")}`;
+/** What is wrong with CHANGELOG.md itself: anything but comments under [Unreleased], and wrong links. */
+export function changelogProblems(text: string): Problem[] {
+	const problems: Problem[] = [];
+	let unreleased = false;
+	text.split("\n").forEach((line, i) => {
+		if (line.startsWith("## ")) unreleased = /^## \[unreleased\]/i.test(line);
+		else if (unreleased && line.trim() && !line.startsWith("<!--")) {
+			problems.push({ line: i + 1, message: NO_HAND_EDITS });
+			unreleased = false; // said once
+		}
+	});
+	return [...problems, ...linkProblems(text)];
+}
 
-/** What is wrong with the areas marker of an entry's first line, or null. */
-function areasProblem(line: string): string | null {
-  const found = readAreas(line);
-  if (!found) return `entry has no areas (${VALID})`;
-  if (found.unknown.length) return `unknown area ${found.unknown.join(", ")} (${VALID})`;
-  if (found.areas.length === 0) return `the areas marker is empty (${VALID})`;
-  if (!/<!--\s*areas:[^>]*-->\s*$/.test(line)) return `the areas marker is not at the end of the line (${VALID})`;
-  return null;
+/** Code a person runs or reads: the crates, the apps and the shipped skills, without their tests and fixtures. */
+const PRODUCT = /^(crates\/[^/]+\/(src|data)\/|apps\/desktop\/src\/|apps\/mobile\/lib\/|skills\/)/;
+const NOT_PRODUCT = /(^|\/)(tests?|testdata|__fixtures__|mocks?)(\/|\.rs$)|\.test\.[jt]s$|_test\.dart$|AGENTS\.md$/;
+
+/** What to say when `touched` (the paths a change touches) has product code and no note. */
+export function missingNote(touched: string[]): string | null {
+	const code = touched.filter((f) => PRODUCT.test(f) && !NOT_PRODUCT.test(f));
+	if (!code.length || touched.some((f) => f.startsWith(`${NOTES_DIR}/`) || f === "CHANGELOG.md")) return null;
+	return `${code.length} file${code.length === 1 ? "" : "s"} of the product changed (${code.slice(0, 3).join(", ")}) and no note in ${NOTES_DIR}/. If a person notices the change: bun run change:new`;
 }
 
 if (import.meta.main) {
-  const path = process.argv[2] ?? "CHANGELOG.md";
-  const text = await Bun.file(path).text();
-  // The Try lines under a Crew headline (the syntax, everywhere; a release also needs every headline to have one: crew-news.ts check).
-  const problems = [...changelogProblems(text), ...newsProblems(text)];
-  for (const p of problems) console.error(`${path}:${p.line}: ${p.message}`);
-  process.exit(problems.length ? 1 : 0);
+	const args = process.argv.slice(2);
+	const json = args.includes("--json");
+	const path = args.find((a) => !a.startsWith("--")) ?? "CHANGELOG.md";
+	const root = dirname(path);
+	const text = await Bun.file(path).text();
+	const { notes, problems: unreadable } = readNotes(root);
+	const joined = joinNotes(text, notes, "Unreleased");
+	const found = [
+		...changelogProblems(text).map((p) => ({ file: path, ...p })),
+		...unreadable.map((p) => ({ file: join(root, p.file), line: 1, message: p.message })),
+		// The Try lines under Crew headlines, in the released sections and in the notes.
+		...newsProblems(joined.text).map((p) => {
+			const note = joined.sources.get(p.line);
+			return { file: note ? join(root, note) : path, line: note ? 1 : p.line, message: p.message };
+		}),
+		...notes.flatMap((n) => linkProblems(n.body).map((p) => ({ file: join(root, n.file), line: p.line + 4, message: p.message }))),
+	];
+	const base = resolveBase(root);
+	const warning = base ? missingNote(base.touched) : null;
+	if (json) console.log(JSON.stringify({ problems: found, warnings: warning ? [warning] : [] }));
+	else {
+		for (const p of found) console.error(`${p.file}:${p.line}: ${p.message}`);
+		if (warning) console.error(process.env.GITHUB_ACTIONS === "true" ? `::warning::${warning}` : `warning: ${warning}`);
+	}
+	process.exit(found.length ? 1 : 0);
 }

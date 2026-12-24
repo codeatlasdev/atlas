@@ -98,12 +98,12 @@ export function generateMessages(pseudo = pseudoEnabled()): void {
 	writeCrewNews(pseudo);
 }
 
-/** "What's new in the Crew" as data: the Crew headlines of CHANGELOG.md with their Try lines, in both languages. Generated, gitignored. */
+/** "What's new in the Crew" as data: the Crew headlines of CHANGELOG.md (and changes/) with their Try lines, in both languages. Generated, gitignored. */
 const CREW_NEWS = join(root, "src/lib/crew/news.gen.json");
 
 /**
  * Write `src/lib/crew/news.gen.json` (`scripts/crew-news.ts build`): what the app ships so the page and its dot work with no
- * network. A development build also gets the next release's page (the changelog's [Unreleased] section), so a headline's
+ * network. A development build also gets the next release's page (the notes in changes/), so a headline's
  * Try line can be read in the app before the release; a release build only has released versions.
  */
 export function writeCrewNews(pseudo: boolean): void {
@@ -236,6 +236,9 @@ export function isStale(pseudo = pseudoEnabled(), dirs = { app: root, repo }): b
 			newestDeep(join(dirs.repo, "i18n/messages")),
 			surfaces,
 			mtime(join(dirs.repo, "CHANGELOG.md")),
+			// The notes of changes/ are a development build's next-release page; the directory's own time sees a deleted one.
+			mtime(join(dirs.repo, "changes")),
+			newest(join(dirs.repo, "changes")),
 			newest(join(dirs.app, ".i18n")),
 			newest(join(dirs.app, "project.inlang")),
 		) > built

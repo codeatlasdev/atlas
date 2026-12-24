@@ -9,6 +9,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bash } from "./sh.ts";
 import { englishOf, resolveSourceSha } from "./land-decide.ts";
+import { NO_HAND_EDITS } from "./changelog-lint.ts";
 
 /** What to run after merging `files`, in order. */
 export function regenerations(files: string[]): { why: string; cmd: string }[] {
@@ -138,6 +139,7 @@ async function main(args: string[]): Promise<number> {
 			console.log(`${r.status === "merged" || r.status === "already" ? "✓" : "✗"} ${r.branch}: ${dry && r.status === "merged" ? "would merge" : r.status}${note}`);
 		}
 		for (const r of regenerate) console.log(`${dry ? "would run" : "ran"} (${r.why}): ${r.cmd}`);
+		if (results.some((r) => r.conflicts?.includes("CHANGELOG.md"))) console.log(NO_HAND_EDITS);
 		for (const f of failed) console.log(`✗ failed, fix and commit: ${f}`);
 		if (!dry) console.log("next: bun run check, then push and open the one pull request");
 	}

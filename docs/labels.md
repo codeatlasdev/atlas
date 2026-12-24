@@ -25,7 +25,7 @@ Labels without a family:
 | `good first issue` | Small, well described, no hidden context. GitHub lists these for new contributors, so the issue says where to look and what done means. |
 | `help wanted` | A maintainer would welcome a pull request; it may need more experience than a first issue. |
 | `breaking change` | The change affects `atlas.yaml`, the CLI, MCP tools or settings files. It needs a **Changed** or **Removed** changelog entry that says what to do instead, and follows the [deprecation policy](deprecation.md). |
-| `skip-changelog` | A pull request with no user-visible change, so no `CHANGELOG.md` line is expected. |
+| `skip-changelog` | A pull request with no user-visible change, so no note in `changes/` is expected. |
 | `dependencies` | Dependency updates, applied by Dependabot. |
 | `ci: rerun-after-stall` | Set by `ci-rerun-lost.yml` when CI reran a job after a lost or stalled runner. A rerun that passes could hide a real hang: read the comment (job, kind, tests running at the last sample) and #520, which collects one line per occurrence, before trusting the green. |
 | `ci: macos` | Run the macOS jobs on this pull request even though the merge queue will run them: for platform code. Read at run time, so push or rerun after adding it. |

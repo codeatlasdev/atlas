@@ -102,7 +102,7 @@ pub enum CrewCommands {
     Pair(pair::PairArgs),
     /// Give a crewmate its own containers (rootless Docker in its own network), or take them away
     Containers(ContainersArgs),
-    /// Install or check the browsers behind the crewmates' `capture` tool (Playwright chromium + webkit)
+    /// Install or check the browser behind the crewmates' `capture` tool
     Browsers(browsers::BrowsersArgs),
     /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
     Resources(Box<resources::ResourcesArgs>),

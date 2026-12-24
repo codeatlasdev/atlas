@@ -35,19 +35,20 @@ pub use results::{Outcome, Source, TaskResults, Verdict};
 pub use scenario::{Scenario, Why};
 pub use tree::Tree;
 
+use super::capture::spec::Engine;
 use super::capture::{self, Captured, Spec};
 use super::store::{CrewStore, Crewmate};
 
-/// Something that captures a scenario: the real one runs the Playwright runner, a test counts calls.
+/// Something that captures a scenario: the real one runs the capture runner, a test counts calls.
 #[allow(async_fn_in_trait)]
 pub trait Capturer {
     async fn capture(&self, spec: &Spec, out_dir: &Path) -> Result<Captured, String>;
 }
 
 /// The real capturer: `crew::capture::run` on this crew server.
-pub struct Playwright<'a>(pub &'a Path, pub Option<capture::Reach>);
+pub struct Browsers<'a>(pub &'a Path, pub Option<capture::Reach>);
 
-impl Capturer for Playwright<'_> {
+impl Capturer for Browsers<'_> {
     async fn capture(&self, spec: &Spec, out_dir: &Path) -> Result<Captured, String> {
         // Whatever scenario a project file names, the page is the asking crewmate's to reach, not the server's.
         let mut spec = spec.clone();
@@ -359,15 +360,22 @@ impl Action {
 /// capturer and a temp cache.
 pub async fn dispatch<C: Capturer>(ctx: &Ctx<'_, C>, action: Action) -> Result<Value, String> {
     match action {
-        Action::AddRegression { scenario, note } => {
+        Action::AddRegression { mut scenario, note } => {
+            // What is saved is what is captured.
+            let spec = scenario.spec(false)?;
+            let retired = spec.retired_engine;
+            scenario.engines = spec.engines;
             let id = scenario.id()?;
             let all = regressions::add(ctx.tree, ctx.root, scenario, &note)?;
-            Ok(json!({
-                "added": id,
-                "file": regressions::FILE,
-                "regressions": all.len(),
-                "hint": "commit this file with your fix: it is how every other worktree replays it",
-            }))
+            Ok(noted(
+                json!({
+                    "added": id,
+                    "file": regressions::FILE,
+                    "regressions": all.len(),
+                    "hint": "commit this file with your fix: it is how every other worktree replays it",
+                }),
+                retired,
+            ))
         }
         Action::Run {
             base_url,
@@ -402,10 +410,13 @@ pub async fn dispatch<C: Capturer>(ctx: &Ctx<'_, C>, action: Action) -> Result<V
                 ..ctx.reborrow()
             };
             let ran: Vec<String> = planned.iter().map(|p| p.id.clone()).collect();
+            let retired = planned
+                .iter()
+                .any(|p| p.scenario.engines.contains(&Engine::Webkit));
             // A new plan replaces the task's record: it is what this change needs now.
             let mut results = TaskResults::default();
             execute(&ctx, planned, &mut results).await?;
-            Ok(report(&results, &ran))
+            Ok(noted(report(&results, &ran), retired))
         }
         Action::RerunFailed => {
             let mut results = TaskResults::load(ctx.task_dir)?;
@@ -432,6 +443,14 @@ pub async fn dispatch<C: Capturer>(ctx: &Ctx<'_, C>, action: Action) -> Result<V
             Ok(report(&results, &failed))
         }
     }
+}
+
+/// `answer`, saying that an engine the request or the registry named was not captured.
+fn noted(mut answer: Value, retired: bool) -> Value {
+    if retired {
+        answer["note"] = json!(capture::spec::RETIRED_NOTE);
+    }
+    answer
 }
 
 impl<C: Capturer> Ctx<'_, C> {
@@ -530,7 +549,7 @@ pub(crate) async fn handle_with(
     let _cleanup = RemoveOnDrop(scratch.clone());
     let cache = cache();
     let checks = check::registered();
-    let capturer = Playwright(
+    let capturer = Browsers(
         hostd_dir,
         capture::Reach::of(store, crewmate_id)?.map(|r| r.audited(audit)),
     );

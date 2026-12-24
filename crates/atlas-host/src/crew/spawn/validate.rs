@@ -478,6 +478,7 @@ fn check_runner_env(s: &SpawnReq, capture: &str) -> Result<(), Refused> {
     if !is_capture_runner(&s.argv, capture) {
         return Ok(());
     }
+    // Only the runner of a runtime from before `browser/` asks for it (`capture::old_runtime_env`).
     let browsers = format!("{capture}/browsers");
     for (k, v) in &s.env {
         if k != "PLAYWRIGHT_BROWSERS_PATH" || *v != browsers {

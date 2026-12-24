@@ -60,7 +60,7 @@
 			<span class="state"><Spinner size={12} /> {m.crew_settings_browsers_row_asking_the_server()}</span>
 		{:else if view?.phase === "ready"}
 			<span class="state ok" role="status">
-				{m.crew_settings_browsers_row_installed_chromium_and_webkit_are()}
+				{m.crew_settings_browsers_row_installed()}
 			</span>
 		{:else if view?.phase === "missing"}
 			<ul class="problems" aria-label={m.crew_settings_browsers_row_missing_pieces()}>

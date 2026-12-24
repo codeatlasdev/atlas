@@ -6,7 +6,7 @@
 //! - **`ask_user`**  — post a question to the mobile/desktop UI and block until
 //!   answered (up to 30 min).
 //! - **`set_profile`**   — update this crewmate's name or role.
-//! - **`capture`**   — screenshots of a URL in real browsers (chromium + webkit, widths, themes),
+//! - **`capture`**   — screenshots of a URL in real browsers (engines, widths, themes),
 //!   attached to the task; an incomplete matrix is an error (`crew::capture`).
 //! - **`locate`**    — which route, component and selector draw a region of a screenshot
 //!   (`crew::locate`); asks for `ask_user` when two candidates are equally likely.
@@ -698,21 +698,21 @@ fn crew_tools() -> Value {
         },
         {
             "name": "capture",
-            "description": "Open a URL in real browsers and attach screenshots to this task: one per engine x width x theme (default chromium + webkit, 390 + 1440 px, light + dark, full page). The answer lists every screenshot with its `path` in your working directory: open it with your file-reading tool, never search for it. Fails, naming them, when any combination is missing, so a capture that returns is complete. localhost URLs of a server you started work; where each crewmate runs as its own user, another crewmate's server and private or metadata addresses are refused. Use it to look at a UI change before and after you make it.",
+            "description": "Open a URL in real browsers and attach screenshots to this task: one per engine x width x theme (default every engine, 390 + 1440 px, light + dark, full page). The answer lists every screenshot with its `path` in your working directory: open it with your file-reading tool, never search for it. Fails, naming them, when any combination is missing, so a capture that returns is complete. localhost URLs of a server you started work; where each crewmate runs as its own user, another crewmate's server and private or metadata addresses are refused. Use it to look at a UI change before and after you make it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "url": { "type": "string", "description": "http:// or https:// only." },
                     "widths": { "type": "array", "items": { "type": "integer" }, "description": "Viewport widths in px (200-4000). Default [390, 1440]." },
                     "themes": { "type": "array", "items": { "type": "string", "enum": ["light", "dark"] } },
-                    "engines": { "type": "array", "items": { "type": "string", "enum": ["chromium", "webkit"] } },
+                    "engines": { "type": "array", "items": { "type": "string", "enum": crate::crew::capture::spec::ENGINES } },
                     "slow_network": { "type": "boolean", "description": "Delay every request (a poor connection)." },
                     "full_page": { "type": "boolean", "description": "Scroll to the end and shoot the whole page. Default true." },
                     "dom": { "type": "boolean", "description": "Also write each cell's element boxes (tag, role, name, text, data-testid, selector, x/y/w/h in CSS px) as <name>.dom.json next to the PNG; each shot then lists it as `dom`. Default false. The `locate` tool does this for you." },
                     "checks": { "type": "boolean", "description": "Also run the UI detectors (empty band, gutter, sibling overlap, raw text, action hierarchy, layout shift, focus after activation) and write each cell's findings as <name>.findings.json. Default false. The `ui_gate` tool does this for you." },
                     "steps": {
                         "type": "array",
-                        "description": "Before the screenshot, at most 20: {do:'click'|'fill'|'press'|'wait_for'|'wait_ms', selector?, text?, key?, ms?}.",
+                        "description": "Before the screenshot, at most 20: {do:'click'|'fill'|'press'|'wait_for'|'wait_ms', selector?, text?, key?, ms?}. `selector` is a CSS selector; `key` is a KeyboardEvent.key name, with modifiers (Alt, Control, Meta, Shift) joined to it by a plus sign.",
                         "items": { "type": "object" }
                     }
                 },
@@ -735,7 +735,7 @@ fn crew_tools() -> Value {
         },
         {
             "name": "ui_gate",
-            "description": "The fast UI gate. `run {base_url}` plans from your change: the routes the diff touches (atlas.yaml `affected:` rules) plus every registered regression, captures each scenario (chromium + webkit, 390 + 1440 px, light + dark) and answers pass/fail per scenario with the capture names. A scenario that already passed over the same project bytes is a cache hit and is not captured again. `rerun_failed` captures only the scenarios that failed last time. `add_regression {url, note}` registers a UI bug you just fixed in `.atlas/ui-regressions.json`: commit that file with your fix, and every later run replays it. Run it before you finish a UI task.",
+            "description": "The fast UI gate. `run {base_url}` plans from your change: the routes the diff touches (atlas.yaml `affected:` rules) plus every registered regression, captures each scenario (every engine, 390 + 1440 px, light + dark) and answers pass/fail per scenario with the capture names. A scenario that already passed over the same project bytes is a cache hit and is not captured again. `rerun_failed` captures only the scenarios that failed last time. `add_regression {url, note}` registers a UI bug you just fixed in `.atlas/ui-regressions.json`: commit that file with your fix, and every later run replays it. Run it before you finish a UI task.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -748,7 +748,7 @@ fn crew_tools() -> Value {
                     "note": { "type": "string", "description": "add_regression: what was wrong." },
                     "widths": { "type": "array", "items": { "type": "integer" }, "description": "add_regression: widths of the scenario (default 390, 1440)." },
                     "themes": { "type": "array", "items": { "type": "string", "enum": ["light", "dark"] } },
-                    "engines": { "type": "array", "items": { "type": "string", "enum": ["chromium", "webkit"] } }
+                    "engines": { "type": "array", "items": { "type": "string", "enum": crate::crew::capture::spec::ENGINES } }
                 },
                 "required": ["action"]
             }

@@ -1,13 +1,6 @@
 {
   "pt-BR": {
     "cmd_crew_add_key_failed": "e72df41294fd",
-    "cmd_crew_apt_empty": "c32c08747a8a",
-    "cmd_crew_apt_extra": "991ff8f0bf58",
-    "cmd_crew_apt_implausible": "357dec5b573d",
-    "cmd_crew_apt_mismatch": "2a5f84cae7c0",
-    "cmd_crew_apt_not_package": "752602b05d9b",
-    "cmd_crew_apt_package_count": "5afe555ee9e3",
-    "cmd_crew_apt_unreadable": "e6bc438c9805",
     "cmd_crew_ask_export": "389392c890c0",
     "cmd_crew_ask_secrets": "9b58f640b851",
     "cmd_crew_asset_no_binary": "c6fcdd5420a4",

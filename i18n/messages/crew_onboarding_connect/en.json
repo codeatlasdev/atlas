@@ -42,7 +42,7 @@
 	"crew_onboarding_connect_step_action_use_password": "Sign in with the password",
 	"crew_onboarding_connect_step_browsers_failed_body": "Your crew server is installed and working; only the screenshot tool lacks them. Continue, then install them from Settings > Crew > Screenshots for UI work (Check, then Install), or run atlas crew browsers install on your computer.",
 	"crew_onboarding_connect_step_browsers_failed_title": "The browsers for screenshots could not be installed",
-	"crew_onboarding_connect_step_browsers_option": "Screenshots for UI work (Chromium + WebKit)",
+	"crew_onboarding_connect_step_browsers_option": "Screenshots for UI work",
 	"crew_onboarding_connect_step_choose_a_file": "Choose a file",
 	"crew_onboarding_connect_step_choose_another": "Choose another…",
 	"crew_onboarding_connect_step_copy_command": "Copy command",

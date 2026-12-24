@@ -455,7 +455,7 @@ async fn the_proxy_never_connects_to_another_crewmates_port_or_to_the_metadata_s
 }
 
 // Incident (review 4, C1, last step): the URL is allowed, the page is the asker's own, and its server answers with a
-// redirect to another crewmate's port. Playwright's `route` is not called for the hop, the browser follows it itself:
+// redirect to another crewmate's port. request interception is not called for the hop, the browser follows it itself:
 // the hop reaches the proxy as one more request and is decided like the first.
 #[tokio::test]
 async fn a_redirect_from_the_askers_server_to_another_crewmates_port_is_refused_at_the_hop() {

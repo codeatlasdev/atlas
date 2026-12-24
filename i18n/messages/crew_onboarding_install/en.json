@@ -1,5 +1,5 @@
 {
-	"crew_onboarding_install_browsers_detail": "Chromium and WebKit, for screenshots of UI work.",
+	"crew_onboarding_install_browsers_detail": "A real browser, for screenshots of UI work.",
 	"crew_onboarding_install_browsers_label": "Installing screenshot browsers",
 	"crew_onboarding_install_check_detail": "Looks at the system, systemd and sudo. Changes nothing.",
 	"crew_onboarding_install_check_label": "Checking the server",

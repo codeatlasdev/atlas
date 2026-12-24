@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 // happy-dom has no layout, so this recomputes the one thing the baseline depends on from the REAL compiled CSS of the
 // bar and of its item primitive, with the real rendered DOM: which rules reach each item (by `matches`, in source
 // order, specificity ignored: the rules here are single-class), the `font` shorthand reset, and `inherit`. The numbers
-// were also read off real layout in WebKit (Playwright): before, the span's text top sat 3px above the buttons' (3.25 on
+// were also read off real layout in a real WebKit: before, the span's text top sat 3px above the buttons' (3.25 on
 // the 11.5px font); after, 0.
 const { flushSync, mount, unmount } = await import("svelte");
 const { compile } = await import("svelte/compiler");

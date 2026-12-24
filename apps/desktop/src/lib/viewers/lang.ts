@@ -15,7 +15,6 @@ import { xml } from "@codemirror/lang-xml";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { extOf } from "#lib/viewers/kind.ts";
-import { fileType } from "#lib/viewers/fileType.ts";
 import {
 	envMode,
 	gitignoreMode,
@@ -143,12 +142,6 @@ export function loadLanguage(lang: string | null): Promise<Extension> {
 	cache.set(lang, p);
 	return p;
 }
-
-/** Eager extension for a path (extension only): kept for synchronous callers. */
-export const langForPath = (path: string) => langSupport(extOf(path));
-
-/** Source-mode language id of a path (`fileType(path).lang`). */
-export const langIdForPath = (path: string) => fileType(path).lang;
 
 /** The parser behind a LanguageSupport extension (or StreamLanguage), if any. */
 export function languageOf(nameOrExt: string): Language | null {

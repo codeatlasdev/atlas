@@ -12,7 +12,6 @@ import { hostGate, postponeHost, restartHost } from "#lib/lsp/hostGate.ts";
 import { openLog } from "#lib/lsp/log.ts";
 import { hostRestartPrompt } from "#lib/lsp/hostPrompt.ts";
 import type { ActionId } from "#lib/lsp/status.ts";
-import { uiStateOf } from "#lib/lsp/uiState.svelte.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 import { setPref } from "#lib/stores/prefs.svelte.ts";
 import { updates } from "#lib/stores/updates.svelte.ts";
@@ -73,9 +72,3 @@ export async function runAction(id: ActionId, path: string, payload?: string): P
 			return;
 	}
 }
-
-/** Current state of `path`'s document, for callers that only have the path. */
-export const stateOfPath = (path: string) => {
-	const doc = docOf(path);
-	return doc ? uiStateOf(doc) : undefined;
-};

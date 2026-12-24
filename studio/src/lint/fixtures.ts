@@ -2,8 +2,6 @@
 // lights, drop shadow) placed at an exact rect. They reproduce the real defect (a window whose top was cropped by the
 // frame) without needing the 2560x1640 recordings, which are not in git.
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type { Image } from "./pixels.ts";
 
 export interface WindowSpec {
@@ -123,18 +121,4 @@ export function plate(img: Image, x: number, y: number, w: number, h: number, bg
 			img.data[i + 1] = c[1];
 			img.data[i + 2] = c[2];
 		}
-}
-
-/** Write an Image as a binary PPM (P6) and let ffmpeg convert it; tests call this to get real files for the CLI paths. */
-export function ppm(img: Image): Uint8Array {
-	const head = new TextEncoder().encode(`P6\n${img.w} ${img.h}\n255\n`);
-	const out = new Uint8Array(head.length + img.data.length);
-	out.set(head);
-	out.set(img.data, head.length);
-	return out;
-}
-
-export function writePpm(path: string, img: Image): void {
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, ppm(img));
 }

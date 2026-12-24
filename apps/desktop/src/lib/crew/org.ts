@@ -20,8 +20,6 @@ export function hasOrg(info: unknown): boolean {
 /** The longest text hostd keeps (a mission), and the other bounds its commands enforce: the editors stop typing there. */
 export const MAX_MISSION = 500;
 export const MAX_ESCALATION = 1000;
-export const MAX_OWNS = 20;
-export const MAX_OWN = 200;
 export const MAX_TEAM_NAME = 40;
 
 /** What a crewmate is for, written by the owner. Rendered into its prompt; never a permission. */

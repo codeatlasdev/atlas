@@ -99,6 +99,3 @@ export function presenceLabel(p: Presence, step?: string): string {
 			return m.crew_workspace_status_idle();
 	}
 }
-
-/** Whether a surface that has little room (a row's tag, a card) has anything to say beyond the dot. */
-export const isQuiet = (p: Presence): boolean => p.kind === "idle" || p.kind === "working";

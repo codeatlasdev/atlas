@@ -144,16 +144,6 @@ export function writeAreaFile(root: string, area: string, a: AreaFile) {
 	writeFileSync(join(root, MESSAGES_DIR, area, AREA_FILE), canonicalJson({ ...a }));
 }
 
-/** surfaces.json in the layout it is kept in: one line per surface. */
-export function renderSurfaces(c: SurfacesConfig): string {
-	const surfaces = Object.keys(c.surfaces).sort(cmp).map((name) => {
-		const d = c.surfaces[name];
-		const output = OUTPUTS.filter((k) => d[k] !== undefined).map((k) => `${JSON.stringify(k)}: ${JSON.stringify(d[k])}`);
-		return `\t\t${JSON.stringify(name)}: { ${output.join(", ")} }`;
-	});
-	return `{\n\t"budget": { "keys": ${c.budget.keys}, "bytes": ${c.budget.bytes} },\n\t"surfaces": {\n${surfaces.join(",\n")}\n\t}\n}\n`;
-}
-
 /** The areas a surface consumes: the common ones, then its own, without duplicates. */
 export const consumedAreas = (config: SurfacesConfig, surface: string): string[] => [...new Set([...COMMON_AREAS, ...(config.surfaces[surface]?.areas ?? [])])];
 

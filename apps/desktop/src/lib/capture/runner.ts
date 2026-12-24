@@ -6,7 +6,7 @@
  * paths are tested without Tauri or a window; `env.ts` builds the real one.
  */
 
-import { easeInOutCubic, rectCenter, type Point } from "./motion.ts";
+import { rectCenter, type Point } from "./motion.ts";
 import type { Script, Step } from "./script.ts";
 import { type Rect, type Timeline, TimelineBuilder, shift } from "./timeline.ts";
 
@@ -278,7 +278,3 @@ async function waitFor(s: Extract<Step, { do: "wait" }>, env: RunEnv): Promise<v
 		await env.sleep(POLL_MS);
 	}
 }
-
-/** Duration of a glide in `steps` frames at `fps`, used by the overlay; exported for the env's tween loop. */
-export const glideSteps = (ms: number, fps = 60) => Math.max(1, Math.round((ms / 1000) * fps));
-export { easeInOutCubic };

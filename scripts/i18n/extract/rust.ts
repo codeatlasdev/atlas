@@ -8,8 +8,7 @@
 // mechanical ones writes the suggested key, English and call; an agent applies them by hand.
 //
 // Machine output stays untouched: `println!("{}", json)` is not a site (the ratchet skips it), JSON written as a
-// format string is classified `machine`, and the surfaces crates/atlas-cli/tests/machine_output.rs pins are listed in
-// MACHINE_SURFACES so the batch notes can name them.
+// format string is classified `machine`; crates/atlas-cli/tests/machine_output.rs pins those surfaces.
 import { withoutTestTail } from "../hardcoded/rust.ts";
 import { lineOf } from "../util.ts";
 
@@ -42,9 +41,6 @@ export interface RustItem {
 	english?: string;
 	call?: string;
 }
-
-/** The commands whose output a program reads (crates/atlas-cli/tests/machine_output.rs): never translated. */
-export const MACHINE_SURFACES = ["atlas config schema", "atlas heavy status --json", "atlas mcp (JSON-RPC)"];
 
 const MACRO = /\b(println|eprintln|print|eprint|bail|anyhow)!\s*\(\s*/g;
 const LETTERS = /\p{L}/u;

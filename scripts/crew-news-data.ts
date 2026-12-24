@@ -42,8 +42,6 @@ export const SHOW = {
   "server-settings": ["desktop"],
 } as const satisfies Record<string, readonly ("desktop" | "mobile")[]>;
 
-export type ShowId = keyof typeof SHOW;
-
 export interface NewsEntry {
   /** Line of the entry in the file (1-based). */
   line: number;

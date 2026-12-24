@@ -7,8 +7,6 @@
 import { crewView, type CrewView } from "#lib/crew/crewView.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 
-export const CREW_VIEWS: readonly CrewView[] = ["chat", "board", "attention", "organization"];
-
 /** Show `view`, closing the panel (profile, recruit) that covers whichever view was up. */
 export function showView(view: CrewView): void {
 	crewNav.closePanel();

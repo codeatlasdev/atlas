@@ -197,9 +197,6 @@ export function describeConnectError(err: ConnectError, ctx: ConnectContext): Co
 	}
 }
 
-/** The ssh failure kinds that a different key or the password can fix. */
-export const KEY_PROBLEMS: ConnectErrorKind[] = ["key_refused", "key_unusable", "no_key"];
-
 /**
  * A private key path from what the file picker returned: someone who picks `id_ed25519.pub` means the key next to it,
  * and ssh's `-i` wants the private file (it finds the `.pub` itself).

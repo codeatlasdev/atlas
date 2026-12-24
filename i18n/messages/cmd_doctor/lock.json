@@ -1,0 +1,27 @@
+{
+  "pt-BR": {
+    "cmd_doctor_data_copy": "4a61448aa3cc",
+    "cmd_doctor_data_error": "65a2bedc6a36",
+    "cmd_doctor_data_fix_active_tab": "6b8a951b3bf9",
+    "cmd_doctor_data_fix_bad_field": "bfffde017c4b",
+    "cmd_doctor_data_fix_bad_project": "3aa6277f83af",
+    "cmd_doctor_data_fix_duplicate_entry": "dd1ff6e23fa5",
+    "cmd_doctor_data_fix_duplicate_group": "6963f0415fa5",
+    "cmd_doctor_data_fix_duplicate_project": "d318cff82e47",
+    "cmd_doctor_data_fix_duplicate_tab": "fd981a93ff95",
+    "cmd_doctor_data_fix_duplicate_worktree": "86abfeea8642",
+    "cmd_doctor_data_fix_layout": "aef267185462",
+    "cmd_doctor_data_fix_order": "72bd2653ae9d",
+    "cmd_doctor_data_fix_orphan_tab": "25d31519ec93",
+    "cmd_doctor_data_fix_renamed_tab": "87fbdebd26f9",
+    "cmd_doctor_data_missing": "7b5fbc791720",
+    "cmd_doctor_data_newer": "55ecae48bc60",
+    "cmd_doctor_data_ok": "b83c1a72a206",
+    "cmd_doctor_data_old_copy": "f0b4142d2a7f",
+    "cmd_doctor_data_repairable": "ff552987d976",
+    "cmd_doctor_data_repaired": "4d344e08e4be",
+    "cmd_doctor_data_run_fix": "aca7639a4e7d",
+    "cmd_doctor_data_set_aside": "3bcaee090237",
+    "cmd_doctor_data_unreadable": "aa8b31a36cf3"
+  }
+}

@@ -7,7 +7,7 @@ import { errText } from "#lib/api.ts";
 import { errors } from "#lib/errors/errors.svelte.ts";
 import { hostTextLoaded, parseWire } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
-import { docShapeError, emptyDoc, type Doc } from "#lib/stores/workspaceTypes.ts";
+import { emptyDoc, type Doc } from "#lib/stores/workspaceTypes.ts";
 import { docSerializer } from "#lib/stores/workspaceSnapshot.ts";
 
 const SAVE_DEBOUNCE_MS = 300;
@@ -15,11 +15,12 @@ const SAVE_DEBOUNCE_MS = 300;
 const NOTICE_MS = 15_000;
 
 /** `workspace::Recovered` (crates/atlas-desktop/src/workspace.rs): a workspace.json that could not be used. `kept` is
- * where its bytes are now; null means it is still at `path` and must not be saved over. */
+ * where its bytes are now; null means it is still at `path` and must not be saved over (`newer`: a newer Atlas wrote it). */
 interface Recovered {
 	path: string;
 	kept: string | null;
 	error: string | null;
+	newer?: boolean;
 }
 
 /** `workspace::WorkspaceLoad`. */
@@ -81,15 +82,15 @@ export class WorkspacePersist {
 				}),
 			),
 		]);
-		// Loaded with a saved document, not in the startup chunks (bundle budget).
-		const doc = { ...emptyDoc(), ...(raw ?? {}) };
-		ws.doc = raw ? (await import("#lib/stores/workspaceRepair.ts")).repairDoc(doc) : doc;
+		ws.doc = { ...emptyDoc(), ...(raw ?? {}) };
 		ws.loaded = true;
 		if (recovered)
 			toast.error(
 				recovered.kept
 					? m.shell_toasts_workspace_recovered({ path: recovered.kept })
-					: m.shell_toasts_workspace_unreadable({ reason: recovered.error ?? "", path: recovered.path }),
+					: recovered.newer
+						? m.shell_toasts_workspace_newer({ path: recovered.path })
+						: m.shell_toasts_workspace_unreadable({ reason: recovered.error ?? "", path: recovered.path }),
 				NOTICE_MS,
 			);
 		await ws.syncPtys();
@@ -108,22 +109,13 @@ export class WorkspacePersist {
 		this.saving = true;
 	}
 
-	/** The saved document, always: a file that cannot be used (not JSON, not a workspace, not readable) opens an empty
-	 * workspace and is reported, never a rejected load, which left `ws.loaded` false and the ready gate shut for good. */
-	async #read(): Promise<{ doc: Doc | null; recovered: Recovered | null }> {
-		let res: WorkspaceLoad;
+	/** The saved document, always: Rust repairs it, sets an unusable file aside and reports it; a command that fails
+	 * still opens an empty workspace, never a rejected load, which left `ws.loaded` false and the ready gate shut. */
+	async #read(): Promise<WorkspaceLoad> {
 		try {
-			res = await invoke<WorkspaceLoad>("workspace_load");
+			return await invoke<WorkspaceLoad>("workspace_load");
 		} catch (e) {
 			return { doc: null, recovered: { path: "workspace.json", kept: null, error: errText(e) } };
-		}
-		const why = res.recovered ? null : docShapeError(res.doc);
-		if (!why) return res;
-		// Valid JSON, not a workspace: the schema is ours, so the move aside is asked for here.
-		try {
-			return { doc: null, recovered: await invoke<Recovered>("workspace_set_aside") };
-		} catch (e) {
-			return { doc: null, recovered: { path: "workspace.json", kept: null, error: `${why}; ${errText(e)}` } };
 		}
 	}
 

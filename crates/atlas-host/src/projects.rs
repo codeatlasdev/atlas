@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use atlas_core::state;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -24,13 +25,10 @@ pub(crate) struct Entry {
 
 pub(crate) fn entries(dir: &Path) -> Result<Vec<Entry>, String> {
     let p = dir.join("desktop").join("projects.json");
-    match std::fs::read_to_string(&p) {
-        Ok(t) => serde_json::from_str::<Vec<Entry>>(&t)
-            .map(|v| v.into_iter().filter(|e| e.host.is_none()).collect())
-            .map_err(|e| format!("{}: {e}", p.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("{}: {e}", p.display())),
-    }
+    let read = state::read(&p, &state::projects::SPEC).map_err(|e| e.to_string())?;
+    serde_json::from_value::<Vec<Entry>>(read.doc)
+        .map(|v| v.into_iter().filter(|e| e.host.is_none()).collect())
+        .map_err(|e| format!("{}: {e}", p.display()))
 }
 
 pub(crate) fn root_of(dir: &Path, id: &str) -> Result<PathBuf, String> {
@@ -660,5 +658,27 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// The owner's sidebar incident (2026-12-23): one checkout listed twice.
+    #[test]
+    fn a_repeated_row_reaches_the_phone_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("desktop")).unwrap();
+        std::fs::write(
+            tmp.path().join("desktop/projects.json"),
+            r#"[{"id":"b7b5","root":"/atlas","branch":"feat/atlas-bot"},{"id":"b7b5","root":"/atlas"}]"#,
+        )
+        .unwrap();
+        let ids: Vec<String> = entries(tmp.path())
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(
+            ids,
+            ["b7b5"],
+            "a repeated row reached the phone's project list"
+        );
     }
 }

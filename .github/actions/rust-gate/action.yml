@@ -1,6 +1,6 @@
 name: Rust gate
 description: >-
-  The Rust half of `bun run check` (fmt, clippy, nextest, doctests), shared by the macOS and Linux CI jobs so
+  The compiled Rust half of `bun run check` (clippy, nextest, doctests; ci.yml's gate job does fmt), shared by the macOS and Linux CI jobs so
   they cannot drift apart. Expects the repository checked out.
 
 inputs:
@@ -16,7 +16,7 @@ inputs:
     default: "false"
   shard:
     description: >-
-      Which of `shards` jobs this is. The tests are split by nextest's hash partition; fmt and clippy run in the first
+      Which of `shards` jobs this is. The tests are split by nextest's hash partition; clippy runs in the first
       shard and the doctests in the last, so each runs once and every test runs in exactly one shard.
     default: "1"
   shards:
@@ -52,11 +52,6 @@ runs:
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         save-if: ${{ inputs.shard == '1' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
-
-    - name: Format
-      if: ${{ inputs.tests == 'true' && inputs.shard == '1' }}
-      shell: bash
-      run: cargo fmt --all -- --check
 
     - name: Clippy
       if: ${{ inputs.shard == '1' }}

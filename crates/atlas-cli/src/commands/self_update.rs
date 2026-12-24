@@ -554,6 +554,14 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
             t!("cmd_update_dev_build", path = judged.display().to_string())
         );
     }
+    // The CLI inside the desktop app: replacing it would break the app's signature (macOS) or cannot
+    // be done (a mounted AppImage).
+    if !req.check_only && atlas_core::paths::in_app_bundle(&judged) {
+        bail!(
+            "{}",
+            t!("cmd_update_inside_app", path = judged.display().to_string())
+        );
+    }
     // `atlas link` made ~/.atlas/bin/atlas a symlink to target/debug/atlas: replacing
     // "the binary" would overwrite the dev build, not install a release.
     if !req.check_only

@@ -113,9 +113,12 @@
 	"cmd_install_uninstall_title": "Desinstalador do Atlas",
 	"cmd_install_upgrade_absent": "O atlas não está instalado em {path}. Rode `atlas install` antes.",
 	"cmd_install_upgrade_current": "O atlas {version} em {path} já está atualizado",
+	"cmd_install_upgrade_elsewhere": "Já existe outro atlas no PATH; nada foi gravado em {path}",
 	"cmd_install_upgrade_linked": "{path} aponta para um build de desenvolvimento; nada foi alterado",
 	"cmd_install_upgrade_replaced": "atlas {old} → {new} em {path}",
 	"cmd_install_upgrade_self": "O atlas {version} em {path} é este mesmo binário; nada a copiar",
+	"cmd_install_upgrade_would_install": "Simulação: instalaria em {path}",
+	"cmd_install_upgrade_would_replace": "Simulação: substituiria {path} ({old} por {new})",
 	"cmd_install_version": "Versão:   v{version}",
 	"cmd_install_version_unreadable": "(versão desconhecida)",
 	"cmd_install_write_failed": "Não foi possível gravar em {path}"

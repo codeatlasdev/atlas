@@ -46,6 +46,7 @@ beforeAll(() => {
 afterAll(() => Object.assign(host, real));
 
 const { flushSync, mount, unmount } = await import("svelte");
+const { m } = await import("#lib/i18n/m.ts");
 const { ws, leaves } = await import("#lib/stores/workspace.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
@@ -244,8 +245,52 @@ test("a terminal the host will not describe is asked about, never killed in sile
 		x(t);
 		await until(() => ask.current, "a question");
 		expect(ids()).toContain(t.id);
+		// Nothing was read, so nothing is claimed to be running.
+		expect(ask.current.title).toBe(m.shell_commands_cannot_tell({ name: "mute" }));
 		ask.current.resolve(false);
 	} finally {
 		host.ptyInfo = described;
+	}
+});
+
+// After a reboot or a hostd restart every restored tab names a pty the host no longer has.
+test("a tab whose terminal is gone closes with no question", async () => {
+	const t = terminal("lost", "");
+	await settle();
+	const { ptys, ptysKnown } = ws;
+	const described = host.ptyInfo;
+	ws.ptys = {};
+	ws.ptysKnown = true;
+	host.ptyInfo = async () => {
+		throw new Error("unknown pty lost");
+	};
+	try {
+		x(t);
+		await until(() => !ids().includes(t.id), "the tab closed");
+		expect(ask.current).toBeNull();
+	} finally {
+		host.ptyInfo = described;
+		Object.assign(ws, { ptys, ptysKnown });
+	}
+});
+
+test("a live terminal the host refuses to describe is asked about", async () => {
+	const t = terminal("live", "vim");
+	await settle();
+	const { ptys, ptysKnown } = ws;
+	const described = host.ptyInfo;
+	ws.ptys = { live: {} };
+	ws.ptysKnown = true;
+	host.ptyInfo = async () => {
+		throw new Error("not allowed");
+	};
+	try {
+		x(t);
+		await until(() => ask.current, "a question");
+		expect(ids()).toContain(t.id);
+		ask.current.resolve(false);
+	} finally {
+		host.ptyInfo = described;
+		Object.assign(ws, { ptys, ptysKnown });
 	}
 });

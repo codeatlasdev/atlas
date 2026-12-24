@@ -12,18 +12,24 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
-/** What closing tab `t` would end, by name; `null` for an idle shell, an agent that is done, or a dead terminal. */
-async function runningIn(t: Tab): Promise<string | null> {
+interface Running {
+	name: string;
+	/** The host said what runs there; false when it would not. */
+	known: boolean;
+}
+
+/** What closing tab `t` would end; `null` for an idle shell, an agent that is done, or a dead or gone terminal. */
+async function runningIn(t: Tab): Promise<Running | null> {
 	if (!t.pty || t.watch || t.pty in ws.exited) return null;
 	const status = agents.status[t.id];
 	const agent = status?.agent ?? t.agent;
 	const busy = status && ["working", "waiting", "blocked"].includes(status.state);
 	const info = await host.ptyInfo(t.pty).catch(() => null);
-	// A host that will not say what runs there is not a host saying nothing does.
-	if (!info) return t.label;
+	// A host that will not say what runs there is not a host saying nothing does, unless it no longer has the terminal.
+	if (!info) return ws.ended(t) === "gone" ? null : { name: t.label, known: false };
 	const fg = info.fg?.name.replace(/^-/, "");
 	// A busy agent counts whatever its process is called (it is often the tab's own argv[0]).
-	if (busy) return agent ?? fg ?? null;
+	if (busy) return agent || fg ? { name: (agent ?? fg)!, known: true } : null;
 	const shell = (t.argv?.length ? t.argv[0] : info.argv[0])?.split("/").pop();
 	// An agent that is done or idle, whatever its process is called.
 	if (!fg || (status && (fg === agent || (t.argv?.length && fg === shell)))) return null;
@@ -33,7 +39,7 @@ async function runningIn(t: Tab): Promise<string | null> {
 		(!t.argv?.length || /^(ba|z|fi|da|k|tc|c)?sh$|^(nu|pwsh|powershell|cmd)(\.exe)?$/.test(fg))
 	)
 		return null;
-	return fg;
+	return { name: fg, known: true };
 }
 
 let asking = false;
@@ -74,13 +80,16 @@ function askUnsaved(names: string[]): Promise<"keep" | "discard" | "cancel"> {
 /** Close `ids` (pinned tabs already left out), asking once about what runs in them and once about unsaved edits. */
 export async function closeAsking(ids: string[]) {
 	const tabs = ids.map((id) => ws.tab(id)).filter((t): t is Tab => !!t);
-	const running = (await Promise.all(tabs.map(runningIn))).filter((n): n is string => !!n);
+	const running = (await Promise.all(tabs.map(runningIn))).filter((r): r is Running => !!r);
 	if (running.length) {
 		const one = running.length === 1;
+		const [{ name, known }] = running;
 		const ok = await confirmDialog(
-			one
-				? m.shell_commands_still_running({ name: running[0] })
-				: m.shell_commands_still_running_many({ names: list(running) }),
+			!one
+				? m.shell_commands_still_running_many({ names: list(running.map((r) => r.name)) })
+				: known
+					? m.shell_commands_still_running({ name })
+					: m.shell_commands_cannot_tell({ name }),
 			{
 				description: one ? m.shell_commands_closing_ends_it() : m.shell_commands_closing_ends_them(),
 				confirmLabel: ids.length === 1 ? m.shell_commands_close_tab() : m.shell_commands_close_tabs(),

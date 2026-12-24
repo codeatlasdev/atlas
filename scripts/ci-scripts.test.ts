@@ -38,18 +38,18 @@ describe("check-pr-title.sh", () => {
 	])("rejects %p", (t) => expect(title(t)).toBe(1));
 });
 
+// A fake `gh api` answering from a table keyed by the URL path; anything else fails like an API error.
+function fakeGh(answers: Record<string, string>) {
+	const dir = mkdtempSync(join(tmpdir(), "ci-gh-"));
+	const gh = join(dir, "gh");
+	const cases = Object.entries(answers)
+		.map(([path, out]) => `  ${JSON.stringify(path)}) printf '%s\\n' ${JSON.stringify(out)} ;;`)
+		.join("\n");
+	writeFileSync(gh, `#!/usr/bin/env bash\ncase "$2" in\n${cases}\n  *) exit 1 ;;\nesac\n`);
+	chmodSync(gh, 0o755);
+	return gh;
+}
 describe("ci-tested.sh", () => {
-	// A fake `gh api` answering from a table keyed by the URL path; anything else fails like an API error.
-	function fakeGh(answers: Record<string, string>) {
-		const dir = mkdtempSync(join(tmpdir(), "ci-tested-"));
-		const gh = join(dir, "gh");
-		const cases = Object.entries(answers)
-			.map(([path, out]) => `  ${JSON.stringify(path)}) printf '%s\\n' ${JSON.stringify(out)} ;;`)
-			.join("\n");
-		writeFileSync(gh, `#!/usr/bin/env bash\ncase "$2" in\n${cases}\n  *) exit 1 ;;\nesac\n`);
-		chmodSync(gh, 0o755);
-		return gh;
-	}
 	const R = "o/r";
 	const base = {
 		[`repos/${R}/rules/branches/main`]: "0",
@@ -102,14 +102,7 @@ describe("ci-tested.sh", () => {
 
 describe("ci-mac.sh", () => {
 	function mac(answers: Record<string, string>, event: string) {
-		const dir = mkdtempSync(join(tmpdir(), "ci-mac-"));
-		const gh = join(dir, "gh");
-		const cases = Object.entries(answers)
-			.map(([path, out]) => `  ${JSON.stringify(path)}) printf '%s\\n' ${JSON.stringify(out)} ;;`)
-			.join("\n");
-		writeFileSync(gh, `#!/usr/bin/env bash\ncase "$2" in\n${cases}\n  *) exit 1 ;;\nesac\n`);
-		chmodSync(gh, 0o755);
-		return run(["scripts/ci-mac.sh", "o/r", event, "main", "7"], { GH: gh }).out;
+		return run(["scripts/ci-mac.sh", "o/r", event, "main", "7"], { GH: fakeGh(answers) }).out;
 	}
 	const queue = { "repos/o/r/rules/branches/main": "1", "repos/o/r/issues/7": "0" };
 

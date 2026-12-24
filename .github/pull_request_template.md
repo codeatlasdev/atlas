@@ -28,10 +28,10 @@ The flow is in [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md#pull-request-flow-
 - [ ] `bun run check` passes
 - [ ] **Tests first:** for a bug fix, the regression test was written and seen failing before the fix (see [AGENTS.md](../blob/main/AGENTS.md))
 - [ ] Tests cover the behavior (boundaries, failures, state transitions)
-- [ ] `CHANGELOG.md` has a line under `## [Unreleased]` for user-visible changes
+- [ ] A change a person notices has its note in `changes/` (`bun run change:new`; never edit `CHANGELOG.md`)
 - [ ] Docs updated in `docs/` when a flag, key, config field or behavior changed
 - [ ] Screenshots or a recording are attached for UI changes
-- [ ] **Breaking change?** (`atlas.yaml`, CLI flags or exit codes, MCP tool names or arguments, settings files): the changelog entry is under **Changed** or **Removed** and says what to do instead, and the [deprecation policy](../blob/main/docs/deprecation.md) is followed
+- [ ] **Breaking change?** (`atlas.yaml`, CLI flags or exit codes, MCP tool names or arguments, settings files): the changelog note is under **Changed** or **Removed** and says what to do instead, and the [deprecation policy](../blob/main/docs/deprecation.md) is followed
 - [ ] No secrets, private URLs or personal data in the diff
 - [ ] I understand every line of this change; AI assistance, if any, is disclosed above
 - [ ] External contributors: I will not merge my own PR; it needs 2 approvals from people other than me, and a maintainer merges it (maintainers may merge their own, see the flow)

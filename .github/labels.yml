@@ -139,7 +139,7 @@
   description: Changes atlas.yaml, the CLI, MCP tools or settings; needs a changelog Changed or Removed entry
 - name: skip-changelog
   color: ededed
-  description: A pull request that needs no CHANGELOG.md entry
+  description: A pull request that needs no changelog note
 - name: dependencies
   color: 0366d6
   description: Dependency updates (applied by Dependabot)

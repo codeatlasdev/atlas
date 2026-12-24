@@ -45,6 +45,7 @@ jobs:
     outputs:
       tested: ${{ steps.tested.outputs.tested }}
       rust: ${{ steps.paths.outputs.rust }}
+      app: ${{ steps.paths.outputs.app }}
       desktop: ${{ steps.paths.outputs.desktop }}
       i18n: ${{ steps.paths.outputs.i18n }}
       skills: ${{ steps.paths.outputs.skills }}
@@ -86,13 +87,80 @@ jobs:
           SHA: ${{ github.sha }}
         run: echo "tested=$(scripts/ci-tested.sh "$REPO" "$SHA")" | tee -a "$GITHUB_OUTPUT"
 
+  # Everything that is cheap to know: format, lockfile, prettier, catalogs, change log, workflows and the path map.
+  # Every other job needs it, so a red static check costs about two minutes and not a matrix. Each step runs only when
+  # its area changed (scripts/checks/map.ts). On a push whose tree was tested in its pull request only i18n runs: two
+  # pull requests that each pass alone can break the baseline together (merge skew), and only the merged tree shows it.
+  gate:
+    name: Gate
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Path map and workflow tests
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        run: bun test scripts/checks scripts/workflow-bun-pin.test.ts
+
+      - name: Change log
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        run: bun scripts/changelog-lint.ts
+
+      # rust-toolchain.toml pins the version; rustup installs it (with rustfmt) on first use.
+      - name: Rust format and lockfile
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Prettier
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
+        working-directory: apps/desktop
+        run: |
+          bun install --frozen-lockfile
+          bun run lint
+
+      # Catalogs, locks, glossary, translated docs, the writing lint and the hardcoded-text ratchets (scripts/i18n).
+      - name: i18n (catalogs, writing, ratchets)
+        if: ${{ github.event_name == 'push' || (needs.plan.outputs.tested != 'true' && needs.plan.outputs.i18n == 'true') }}
+        run: bun run i18n:check
+
+      # actionlint (syntax, expressions, shellcheck of run: blocks) and zizmor (security audit) over every workflow and
+      # action. Config: .github/zizmor.yml. Same commands as `bun run check`.
+      - name: Install zizmor
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.workflows == 'true' }}
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: zizmor
+
+      # install-action has no actionlint; Go (preinstalled on the runner) verifies the module against
+      # sum.golang.org. Keep the version in step with scripts/setup.sh.
+      - name: Workflow lint
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.workflows == 'true' }}
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          PATH="$PATH:$(go env GOPATH)/bin" scripts/lint-workflows.sh
+
   rust-macos:
     name: Rust (macOS)
-    needs: plan
+    needs: [plan, gate]
     # One job, not shards: macOS runners are the scarce thing (both shards of a split once waited 20 min for one and were
     # cancelled). Almost all of it is macOS-only work: clippy, the test build and the tests.
     if: ${{ needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
-    runs-on: macos-latest
+    # A paid or larger runner is switched on with the repository variable, no code change. Unset (and in a fork's pull
+    # request, which gets no variables) it is the free one.
+    runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
     # hostd's git test runs a real git under a pt_BR.UTF-8 parent: the runner must have the locale, or that
     # assertion would pass without running (crates/atlas-host/src/exec.rs). macOS ships pt_BR.UTF-8.
@@ -122,7 +190,7 @@ jobs:
   # The whole workspace, Atlas Desktop included (Linux build: WebKitGTK, xterm.js terminals).
   rust-linux:
     name: Rust (Linux ${{ matrix.shard }}/2)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.rust == 'true' }}
     # Two shards (nextest hash partitions): the one-job gate took 17-21 min. On a tree already tested in its pull
     # request only the first shard runs, to keep the cache warm.
@@ -191,15 +259,21 @@ jobs:
   # script's log steps can read `atlas desktop debug logs` instead.
   desktop-linux:
     name: Desktop opens (Linux, ${{ matrix.part }})
-    needs: plan
-    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
+    needs: [plan, gate]
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Two halves side by side, each with its own build: one after the other they were the longest job of the run.
+    # Side by side, each with its own build. The menu sweep was the slowest job of the pipeline (24 to 29 min), so it is
+    # split (`--shard i/n`), one instance per runner: two instances on one llvmpipe runner would time out.
     strategy:
       fail-fast: false
       matrix:
-        part: [launch, menus]
+        include:
+          - part: launch
+          - part: menus 1/2
+            shard: 1/2
+          - part: menus 2/2
+            shard: 2/2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,11 +295,13 @@ jobs:
           bun-version-file: .bun-version
           no-cache: true
 
-      # Caches are saved only from main and release branches (same rule as the rust-gate action).
+      # Restores the Linux gate's cache (same profile and dependencies, only tauri differs) and saves none: a second
+      # entry of 1 GB for the same crates pushed others out of the repository's 10 GB.
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') }}
+          shared-key: rust-linux
+          save-if: false
 
       # tauri/custom-protocol is what `cargo tauri build` adds: the app serves the bundled frontend (the CSP and
       # IPC a user gets) instead of waiting for the dev server.
@@ -277,17 +353,18 @@ jobs:
       # Every menu, select, popover and button, used: opens, is painted where its control is, closes, raises no error.
       # A real webview is the only thing that sees paint and layout (#1438).
       - name: Menus and buttons work
-        if: ${{ matrix.part == 'menus' }}
+        if: ${{ matrix.shard }}
         env:
+          SHARD: ${{ matrix.shard }}
           ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
-        run: bun scripts/desktop-menu-sweep.ts --start --out menu-sweep-out
+        run: bun scripts/desktop-menu-sweep.ts --start --out menu-sweep-out --shard "$SHARD"
 
       - name: Menu sweep report
-        if: ${{ !cancelled() && matrix.part == 'menus' }}
+        if: ${{ !cancelled() && matrix.shard }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-linux-menu-sweep
+          name: desktop-linux-menu-sweep-${{ strategy.job-index }}
           path: menu-sweep-out/
           if-no-files-found: ignore
           retention-days: 7
@@ -318,7 +395,7 @@ jobs:
   # release. Not on pull requests: the native arm64 runner is the slow, scarce one.
   rust-linux-arm64:
     name: Rust (Linux aarch64 CLI)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ github.event_name != 'pull_request' && needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 60
@@ -347,7 +424,7 @@ jobs:
   # and the Windows end-to-end hostd test (named pipe, ConPTY, cmd.exe). No Unix tools assumed.
   rust-windows:
     name: Rust (Windows, full workspace)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
     runs-on: windows-latest
     # A normal run takes 5-12 min (Test step 3-6, Doctests under 1). A runner that froze mid-step never runs a step timeout
@@ -439,7 +516,7 @@ jobs:
   # tests are `#[ignore]`d in every other job (docs/contributing.md, "Tests that need root").
   rust-linux-root:
     name: Rust (Linux, root tests)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -479,19 +556,13 @@ jobs:
             echo "::warning title=io cap not exercised::${line}"
           fi
 
-  # The parallel suite, svelte-check, prettier and the bundle budget. The three one-process modes of the same suite are the
-  # matrix jobs below, at the same time, not after it (#1422: serially they were 7 of the 19 minutes, and a slow runner
-  # ended the job at its limit). Measured on the last 50 green jobs of the old single job (2026-12-21): checks 54 s p50 /
-  # 71 s p99, parallel suite 478 / 568 s, bundle 34 / 43 s, one-process x3 401 / 461 s; so this job is about 9.6 min p50 and
-  # 11.5 min p99 on a normal runner. A slow runner doubles the suite (1128 s on run 50563703743, 788 s on this change's own
-  # run): the p99 of the jobs that ended is a survivor's p99, so the limit is 1.5 x the slowest suite seen (1128 s) plus the
-  # steps around it, 25 min, with the suite's step at 23. Re-measure on main after a week and tighten (the PR says how).
+  # svelte-check, prettier and the bundle budget. The suite itself runs in the `frontend-one-process` jobs below.
   frontend:
     name: Desktop frontend + skills
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && (needs.plan.outputs.desktop == 'true' || needs.plan.outputs.skills == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -509,20 +580,21 @@ jobs:
 
       # A step limit below the job's: a slow runner ends THIS step, and the job's annotation names it, instead of a bare
       # "exceeded the maximum execution time" with the log cut off.
-      - name: svelte-check, prettier, bun test (parallel), bundle budget
-        timeout-minutes: 23
+      - name: svelte-check, prettier, bundle budget
+        timeout-minutes: 10
         env:
-          ATLAS_TEST_ONE_PROCESS: "0" # the `frontend-one-process` jobs run it
+          ATLAS_TEST_SUITE: elsewhere # the `frontend-one-process` jobs run it
         run: bun run desktop:check
 
-  # The desktop suite in ONE bun process, in a fixed order, sorted / reversed / the explicit leak cases (#1186, #1190,
-  # apps/desktop/scripts/test-one-process.ts): the two orders together catch state a file leaves for the next. One job per
-  # mode, so they run beside the parallel suite. What the tests read is generated (icons, paraglide, svelte-kit sync): a
-  # few seconds, so it is redone here rather than carried between jobs. A mode takes 3.5 min of tests on a normal runner
-  # (all three serially 7.9 min at the slowest of 50) and about 5 with setup; doubled for a slow runner and +20 %: 12 min.
+  # The desktop suite, every file in ONE bun process per job: sorted, reversed, and the explicit leak cases
+  # (apps/desktop/scripts/test-one-process.ts). The two orders together catch state one file leaves for another, in either
+  # direction, and each runs every file, so there is no third, parallel run (it was 10 min of the desktop job). Not split
+  # into shards: a pair of files in different shards would never meet. What the tests read is generated (icons, paraglide,
+  # svelte-kit sync) in a few seconds. A failed job's log ends with each failing test and its reason.
+  # A mode takes 3.5 min of tests on a normal runner and about 5 with setup; doubled for a slow runner and +20 %: 12 min.
   frontend-one-process:
     name: Desktop one-process (${{ matrix.mode }})
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -561,38 +633,11 @@ jobs:
           # shellcheck disable=SC2086 # no flag for the sorted mode: an empty word must vanish, not become an argument
           bun run test:one-process-job $MODE_FLAG
 
-  # Catalogs, locks, glossary, translated docs, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline
-  # and bun only, so a Rust-only or docs-only change that can break a catalog or add a println! still reaches it. The
-  # ratchets judge every file against the baseline (and the files a change touches against the diff base of
-  # scripts/lib/base.ts, so the history is fetched). It runs on every push to main and release branches even when the
-  # commit's tree was tested in its pull request: two pull requests that each pass alone can break the baseline together
-  # (merge skew), and only a run on the merged tree sees it. It takes about a second.
-  i18n:
-    name: i18n (catalogs, writing, ratchets)
-    needs: plan
-    if: ${{ github.event_name == 'push' || (needs.plan.outputs.tested != 'true' && needs.plan.outputs.i18n == 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-
-      - name: i18n
-        run: bun run i18n:check
-
   # The repo's own scripts (setup, heavy queue, CI gates, release helpers) and their tests, on Linux and on Windows
   # through Git Bash (`scripts/sh.ts`), so a contributor's `bun run check` keeps working on both (#260).
   scripts:
     name: Repo scripts (${{ matrix.os }})
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.scripts == 'true' }}
     strategy:
       fail-fast: false
@@ -620,7 +665,7 @@ jobs:
           packages: ffmpeg
 
       # The flicker-sweep fixture tests run the real `atlas config check` and `atlas down` (target/debug/atlas) on Linux and
-      # Windows too (#260). Same cache as the Rust jobs, saved from main only.
+      # Windows too (#260). Restores the Rust job's cache of the same OS and saves none of its own.
       - name: Rust toolchain
         shell: bash
         run: rustup show active-toolchain || rustup toolchain install
@@ -628,7 +673,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') }}
+          shared-key: ${{ runner.os == 'Windows' && 'rust-windows' || 'rust-linux' }}
+          save-if: false
 
       - name: Build the CLI
         shell: bash
@@ -651,7 +697,7 @@ jobs:
   # stock Windows has) and PowerShell 7, against a local server that plays GitHub (scripts/install-ps1.test.ts).
   install-ps1:
     name: Installer (Windows PowerShell 5.1 and 7)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.installer == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 15
@@ -671,7 +717,7 @@ jobs:
 
   mobile:
     name: Mobile app
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.mobile == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -723,7 +769,7 @@ jobs:
 
   push-relay:
     name: Push relay (Go)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.relay == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -743,7 +789,7 @@ jobs:
 
   site:
     name: Site build
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.site == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -774,7 +820,7 @@ jobs:
 
   duplication:
     name: Duplication (jscpd, <= 1.5%)
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.dup == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -795,7 +841,7 @@ jobs:
 
   deny:
     name: cargo-deny
-    needs: plan
+    needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -815,40 +861,67 @@ jobs:
       - name: cargo deny check
         run: cargo deny check
 
-  # actionlint (syntax, expressions, shellcheck of run: blocks) and zizmor (security audit) over every
-  # workflow and action. Config: .github/zizmor.yml. Same commands as `bun run check`.
-  workflows:
-    name: Workflow lint
-    needs: plan
-    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.workflows == 'true' }}
+  # The one required check. A skipped job counts as passed only when `plan` passed and said the tree was
+  # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
+  # plus this explicit check is what keeps a broken run from going green.
+  # Every screen with a scene in apps/desktop/gallery, in headless WebKit, against the same rules in every state.
+  # Reporting only at first: the step may fail, the job does not.
+  ui-gallery:
+    name: UI gallery
+    needs: [plan, gate]
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install zizmor
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          tool: zizmor
+          bun-version-file: .bun-version
+          no-cache: true
 
-      # install-action has no actionlint; Go (preinstalled on the runner) verifies the module against
-      # sum.golang.org. Keep the version in step with scripts/setup.sh.
-      - name: Install actionlint
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
 
-      - name: Lint
-        run: scripts/lint-workflows.sh
+      - name: Restore WebKit
+        id: webkit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-webkit-${{ runner.os }}-${{ hashFiles('apps/desktop/bun.lock') }}
 
-  # The one required check. A skipped job counts as passed only when `plan` passed and said the tree was
-  # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
-  # plus this explicit check is what keeps a broken run from going green.
+      - name: Install WebKit
+        working-directory: apps/desktop
+        run: bunx playwright-core install --with-deps webkit
+
+      - name: Save WebKit
+        if: ${{ github.ref == 'refs/heads/main' && steps.webkit.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-webkit-${{ runner.os }}-${{ hashFiles('apps/desktop/bun.lock') }}
+
+      - name: ui:check (reporting only)
+        continue-on-error: true
+        working-directory: apps/desktop
+        run: bun run ui:check
+
+      - name: Keep the report and pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-gallery
+          path: apps/desktop/ui-out
+          if-no-files-found: ignore
+          retention-days: 7
+
   ci:
     name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
-    needs: [plan, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
+    needs: [plan, gate, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, ui-gallery, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

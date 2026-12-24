@@ -7,7 +7,8 @@
  *   ATLAS_DEBUG_SOCK=<agent instance> bun scripts/desktop-menu-sweep.ts [--out DIR] [--only REGEX] [--shard I/N]
  *   ATLAS_BIN=target/debug/atlas bun scripts/desktop-menu-sweep.ts --start      # its own agent instance (CI, Linux)
  *
- * It only ever talks to an agent instance. `report.md` in --out has one row per control. `--shard 1/3`, `2/3` and `3/3`
+ * It only ever talks to an agent instance. `report.md` in --out has one row per control, each failed one with its picture
+ * (`fail-<row>.png`, the window as it was when the row failed). `--shard 1/3`, `2/3` and `3/3`
  * sweep disjoint thirds of the controls, so three runs, each with its own instance, can go side by side.
  */
 import { $ } from "bun";
@@ -450,10 +451,16 @@ const SCREENS: [string, string, number?][] = [
 	]),
 ];
 
+/** The link to row `i`'s picture (`row()` names it after the row), or why there is none. */
+function picture(i: number) {
+	const file = `fail-${i + 1}.png`;
+	return existsSync(join(out, file)) ? `![](${file})` : "no picture: the window could not be captured";
+}
+
 function report() {
 	writeFileSync(
 		join(out, "report.md"),
-		`| screen | control | expected | got |\n|---|---|---|---|\n${rows.map((r) => `| ${r.screen} | ${r.control.replaceAll("|", "\\|")} | ${r.expected} | ${r.ok ? "" : "**"}${r.got.replaceAll("|", "\\|")}${r.ok ? "" : "**"} |`).join("\n")}\n`,
+		`| screen | control | expected | got | picture |\n|---|---|---|---|---|\n${rows.map((r, i) => `| ${r.screen} | ${r.control.replaceAll("|", "\\|")} | ${r.expected} | ${r.ok ? "" : "**"}${r.got.replaceAll("|", "\\|")}${r.ok ? "" : "**"} | ${r.ok ? "" : picture(i)} |`).join("\n")}\n`,
 	);
 }
 
@@ -532,6 +539,8 @@ async function stalled(): Promise<never> {
 		got: "no answer: see stall.txt",
 		ok: false,
 	});
+	const still = join(out, "stall.png");
+	if (existsSync(still)) copyFileSync(still, join(out, `fail-${rows.length}.png`));
 	report();
 	process.exit(1);
 }
@@ -827,8 +836,9 @@ await page(`const i = window.__TAURI_INTERNALS__.invoke;
 rmSync(shots, { recursive: true, force: true });
 for (const root of [project, other])
 	rmSync(root, { recursive: true, force: true });
-const failed = rows.filter((r) => !r.ok).length;
+// The failed rows again, last: the log of a failed job ends with what failed.
+const failed = rows.flatMap((r, i) => (r.ok ? [] : [`FAIL ${r.screen} · ${r.control}: ${r.got} (fail-${i + 1}.png)`]));
 console.log(
-	`${rows.length} checks, ${failed} failed; ${join(out, "report.md")}`,
+	[`${rows.length} checks, ${failed.length} failed; ${join(out, "report.md")}`, ...failed].join("\n"),
 );
-process.exit(failed ? 1 : 0);
+process.exit(failed.length ? 1 : 0);

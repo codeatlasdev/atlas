@@ -4,39 +4,51 @@
 // To teach the planner a path: add a glob to the area it affects. A path no area claims runs EVERYTHING (an unknown
 // path never skips a check); scripts/checks/map.test.ts fails when CI and this file disagree.
 
+// What the Rust build and its tests read. Of the page only the files a Rust source names: a fixture it writes or compares,
+// a page it looks at. plan.test.ts fails when a crate names a path of the page that this misses.
+const RUST = [
+	"crates/**",
+	// The published atlas.yaml schema: a Rust test keeps it equal to the build's.
+	"site/public/schema/**",
+	"Cargo.toml",
+	"Cargo.lock",
+	"rust-toolchain.toml",
+	"deny.toml",
+	".cargo/**",
+	".config/nextest.toml",
+	"apps/desktop/src/**/__fixtures__/**",
+	"apps/desktop/src/lib/native/hit.contract.json",
+	"apps/desktop/src/lib/themes/atlas.json",
+	"apps/desktop/src/routes/shots/**",
+	"skills/**", // the CLI embeds them
+	"scripts/term-parser-gate.ts",
+	"scripts/term-parser-judge.ts",
+	"scripts/term-corpus-gen.ts",
+	"scripts/term-agent-gen.ts",
+	"scripts/term-agent-judge.ts",
+	"docs/perf/terminal-linux-baseline.json",
+	"atlas.yaml", // crates/atlas-tui/src/config/tests.rs validates the repo's own config (include_str!)
+	"testdata/crew/**", // the crew contract fixtures: atlas-host and atlas-desktop write and compare them
+];
+
 /** Area -> globs of the files that can affect it (matched against forward-slash paths relative to the repo root). */
 export const AREAS: Record<string, string[]> = {
-	// The desktop shell embeds the frontend build and the CLI embeds the skills, so those rebuild crates too.
-	rust: [
-		"crates/**",
-		// The published atlas.yaml schema: a Rust test keeps it equal to the build's.
-		"site/public/schema/**",
-		"Cargo.toml",
-		"Cargo.lock",
-		"rust-toolchain.toml",
-		"deny.toml",
-		".cargo/**",
-		".config/nextest.toml",
+	rust: RUST,
+	// The built Linux app, opened: the shell embeds the frontend build, so any file of the page changes it.
+	app: [
+		...RUST,
 		"apps/desktop/**",
-		"skills/**",
 		"scripts/linux-launch-check.sh",
 		"scripts/linux-startup-bench.ts",
 		"scripts/linux-idle-gate.sh",
 		"scripts/linux-idle-bench.ts",
+		"scripts/desktop-menu-sweep.ts",
 		"docs/perf/linux-startup.json",
-		"scripts/term-parser-gate.ts",
-		"scripts/term-parser-judge.ts",
-		"scripts/term-corpus-gen.ts",
-		"scripts/term-agent-gen.ts",
-		"scripts/term-agent-judge.ts",
-		"docs/perf/terminal-linux-baseline.json",
-		"atlas.yaml", // crates/atlas-tui/src/config/tests.rs validates the repo's own config (include_str!)
-		"testdata/crew/**", // the crew contract fixtures: atlas-host and atlas-desktop write and compare them
 	],
 	// The built-in agent list (crates/atlas-core/data/agents.json) is imported by the desktop frontend and generated into
 	// Atlas Mobile's Dart; the scripts area runs the staleness test of that copy.
 	// The crew contract fixtures (testdata/crew/, written by the Rust tests) are read by the desktop and the mobile tests.
-	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json", "testdata/crew/**"],
+	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json", "testdata/crew/**", "i18n/messages/**"],
 	// Catalogs, locks, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline and bun only. Any user-facing
 	// source can add a hardcoded string, and the catalogs are read by the desktop, the site and the Rust crates.
 	i18n: [
@@ -50,6 +62,7 @@ export const AREAS: Record<string, string[]> = {
 		"skills/**",
 		"README.md",
 		"CHANGELOG.md",
+		"changes/**",
 		"crates/{atlas-cli,atlas-tui,atlas-desktop,atlas-host}/src/**",
 		"crates/atlas-core/src/lang.rs",
 		"crates/atlas-desktop/Info.plist",
@@ -66,7 +79,8 @@ export const AREAS: Record<string, string[]> = {
 		".codex/**",
 		".omp/**",
 		"CHANGELOG.md",
-		"i18n/messages/crew_news/**", // scripts/crew-news.test.ts keeps the Crew headlines' catalog equal to CHANGELOG.md
+		"changes/**", // one note per change, with the Crew's Try lines
+		"i18n/messages/crew_news/**", // scripts/crew-news.test.ts keeps the Crew headlines' catalog equal to the notes
 		"testdata/**",
 		"packaging/**",
 		".github/workflows/**",
@@ -153,7 +167,9 @@ export interface Check {
 
 /** Every check, in the order `check` runs them. */
 export const CHECKS: Check[] = [
-	{ id: "fmt", area: "rust", cmd: "cargo fmt --all -- --check", ci: ["rust-macos", "rust-linux", "rust-windows"] },
+	{ id: "fmt", area: "rust", cmd: "cargo fmt --all -- --check", ci: ["gate"] },
+	{ id: "lockfile", area: "rust", cmd: "cargo metadata --locked --format-version 1 > /dev/null", only: ["**/Cargo.toml", "Cargo.lock"], ci: ["gate"] },
+	{ id: "changelog", area: "scripts", cmd: "bun scripts/changelog-lint.ts", ci: ["gate"] },
 	{
 		id: "clippy",
 		area: "rust",
@@ -178,28 +194,28 @@ export const CHECKS: Check[] = [
 	},
 	{
 		id: "desktop-opens",
-		area: "rust",
+		area: "app",
 		ci: ["desktop-linux"],
 		ciRun: "scripts/linux-launch-check.sh",
 		why: "opens the Linux build on a headless sway (WebKitGTK, Mesa llvmpipe); run scripts/linux-launch-check.sh on a Linux machine with sway",
 	},
 	{
 		id: "desktop-menu-sweep",
-		area: "rust",
+		area: "app",
 		ci: ["desktop-linux"],
 		ciRun: "scripts/desktop-menu-sweep.ts",
 		why: "uses every menu and button of the built app in a real webview; needs a debug bundle: run `bun scripts/desktop-menu-sweep.ts --start` after building one",
 	},
 	{
 		id: "desktop-startup-baseline",
-		area: "rust",
+		area: "app",
 		ci: ["desktop-linux"],
 		ciRun: "scripts/linux-startup-bench.ts",
 		why: "starts the Linux build on a headless sway and gates start time, memory per process and idle CPU (docs/perf/linux-startup.json); run scripts/linux-startup-bench.ts on a Linux machine with sway",
 	},
 	{
 		id: "desktop-idle-gate",
-		area: "rust",
+		area: "app",
 		ci: ["desktop-linux"],
 		ciRun: "scripts/linux-idle-gate.sh",
 		why: "puts the Linux build in its idle states on a headless sway (llvmpipe) and fails over the CPU budgets of GATE_BUDGET in scripts/linux-idle-bench.ts; run scripts/linux-idle-gate.sh on a Linux machine with sway and wtype",
@@ -240,16 +256,37 @@ export const CHECKS: Check[] = [
 		why: "builds on a native Linux arm64 runner",
 	},
 	{ id: "skills", area: "skills", cmd: "bun scripts/sh.ts scripts/check-skills.sh", ci: ["frontend"], ciRun: "scripts/check-skills.sh" },
-	{ id: "workflows", area: "workflows", cmd: "bun scripts/sh.ts scripts/lint-workflows.sh", ci: ["workflows"], ciRun: "scripts/lint-workflows.sh" },
+	{ id: "workflows", area: "workflows", cmd: "bun scripts/sh.ts scripts/lint-workflows.sh", ci: ["gate"], ciRun: "scripts/lint-workflows.sh" },
+	{
+		id: "desktop-format",
+		area: "desktop",
+		ci: ["gate"],
+		ciRun: "bun run lint",
+		why: "prettier early in CI; a dev machine runs it inside desktop:check",
+	},
+	{
+		id: "ci-map",
+		area: "scripts",
+		ci: ["gate"],
+		ciRun: "bun test scripts/checks scripts/workflow-bun-pin.test.ts",
+		why: "the gate runs the map's and the workflows' tests on every change; a dev machine runs them inside release:test",
+	},
 	{ id: "desktop", tree: true, area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
+	{
+		id: "ui-gallery",
+		area: "desktop",
+		ci: ["ui-gallery"],
+		ciRun: "bun run ui:check",
+		why: "every gallery scene in headless WebKit; reporting only, and it needs a WebKit download a dev machine may not have",
+	},
 	{
 		id: "desktop-one-process",
 		area: "desktop",
 		ci: ["frontend-one-process"],
 		ciRun: "bun run test:one-process-job",
-		why: "the three one-process modes of the desktop suite run as matrix jobs in CI; a dev machine runs them inside desktop:check (bun run test)",
+		why: "the desktop suite (sorted, reversed, leak cases) runs as matrix jobs in CI; a dev machine runs them inside desktop:check (bun run test)",
 	},
-	{ id: "i18n", tree: true, area: "i18n", cmd: "bun run i18n:check", ci: ["i18n"] },
+	{ id: "i18n", tree: true, area: "i18n", cmd: "bun run i18n:check", ci: ["gate"] },
 	{ id: "mobile", tree: true, area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
 	{ id: "scripts", tree: true, area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },

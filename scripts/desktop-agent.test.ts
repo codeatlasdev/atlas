@@ -4,7 +4,7 @@
 // the wrapper must reach the app only through that command, never launch the bundle itself. Debug builds make the app
 // only: a DMG makes Tauri's bundle_dmg.sh open Finder on the user's screen (see no-dmg.test.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -31,7 +31,8 @@ function checkout(tools: Record<string, string>) {
 			const p = Bun.spawnSync([process.execPath, join(root, "scripts", script), ...args], {
 				env: { ...process.env, PATH: `${root}/bin:/usr/bin:/bin` },
 			});
-			return { code: p.exitCode, log: readFileSync(join(root, "log"), "utf8").trim().split("\n") };
+			const log = existsSync(join(root, "log")) ? readFileSync(join(root, "log"), "utf8").trim().split("\n") : [];
+			return { code: p.exitCode, log };
 		},
 	};
 }
@@ -57,6 +58,12 @@ describe.skipIf(process.platform === "win32")("desktop:agent and desktop:lab", (
 		const { code, log } = r.run("desktop-lab.ts", "--name", "n");
 		expect(code).toBe(6);
 		expect(log.at(-1)).toBe("atlas desktop --agent --stop --name n");
+	});
+
+	test.each(["--name", "--port"])("`desktop:lab %s` without a value stops instead of starting a nameless instance", (flag) => {
+		const r = checkout({ "target/debug/atlas": "", "bin/bun": "" }).run("desktop-lab.ts", flag);
+		expect(r.code).toBe(2);
+		expect(r.log).toEqual([]);
 	});
 
 	test("the CLI start takes the lock before it creates a display (source guard)", () => {

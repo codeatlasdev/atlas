@@ -95,7 +95,7 @@ describe("the sharded Rust gate runs the whole suite", () => {
 });
 
 // A dispatch may leave macOS out for a topic branch. Such a run must say so in its name, never produce the required
-// `CI` check, and be recognisable to pr:merge and ci-passed.sh.
+// `CI` check, and be recognisable to pr:merge and ci-passed.ts.
 describe("a run that leaves macOS out cannot pass for a full one", () => {
 	const off = "github.event_name == 'workflow_dispatch' && !inputs.macos";
 	const raw = yaml<{ "run-name": string; on: { workflow_dispatch: { inputs: { macos: { default: boolean } } } } }>(".github/workflows/ci.yml");
@@ -106,7 +106,7 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 		for (const j of jobNames.filter((x) => x !== "rust-macos")) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
 	});
 
-	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.sh read", () => {
+	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.ts read", () => {
 		expect(raw["run-name"]).toContain(off);
 		expect(raw["run-name"]).toContain(MACOS_LEFT_OUT);
 		expect((jobs.ci as Job & { name: string }).name).toBe(`\${{ ${off} && 'CI (macOS left out)' || 'CI' }}`);

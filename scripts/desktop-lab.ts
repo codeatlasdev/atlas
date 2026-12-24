@@ -11,8 +11,13 @@ let port = "1421";
 let stop = false;
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === "--name") name = args[++i] ?? "";
-  else if (args[i] === "--port") port = args[++i] ?? "";
+  const flag = args[i];
+  if ((flag === "--name" || flag === "--port") && !args[i + 1]) {
+    console.error(`${flag} needs a value`);
+    process.exit(2);
+  }
+  if (flag === "--name") name = args[++i]!;
+  else if (flag === "--port") port = args[++i]!;
   else if (args[i] === "--stop") stop = true;
   else {
     console.error(`unknown option ${args[i]}`);

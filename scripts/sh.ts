@@ -1,4 +1,4 @@
-// sh.ts — runs a repo shell script with the right bash on every OS: `bun scripts/sh.ts scripts/x.sh [args…]`.
+// sh.ts — runs a repo shell script with the right bash on every OS: `bun scripts/sh.ts <script.sh> [args…]`.
 //
 // Windows: Bun's script runner cannot execute a `.sh` by path, and the `bash` first on PATH is often WSL's
 // (`WindowsApps\bash.exe`), which runs the script inside Linux where the Windows Rust and Bun do not exist.

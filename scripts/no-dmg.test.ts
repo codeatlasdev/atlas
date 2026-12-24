@@ -23,6 +23,10 @@ describe("local, debug and agent builds never build the DMG", () => {
 		expect(cmd).not.toMatch(/dmg/);
 	});
 
+	test("`desktop:build:debug`, what Linux agent instances run, bundles nothing", () => {
+		expect(pkg.scripts["desktop:build:debug"]).toMatch(/cargo build -p atlas-desktop\b/);
+		expect(pkg.scripts["desktop:build:debug"]).not.toMatch(/tauri build|dmg/);
+	});
 
 	test("every hint that tells a human or an agent how to build the debug bundle names the app-only command", () => {
 		for (const f of ["studio/src/capture/app.ts", "crates/atlas-cli/src/commands/desktop_agent.rs"]) {

@@ -32,7 +32,7 @@ const executable = (path: string) => {
 if (!args.includes("--stop")) {
   if (!executable(atlas)) {
     must(["cargo", "build", "-q", "-p", "atlas-cli"]);
-    status(["codesign", "-f", "-s", "-", atlas], { quiet: true }); // macOS only; elsewhere there is nothing to sign with
+    if (process.platform === "darwin") status(["codesign", "-f", "-s", "-", atlas], { quiet: true });
   }
   const built = modified(app);
   if (built === undefined || built > (modified(stamp) ?? 0)) {

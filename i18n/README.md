@@ -55,7 +55,7 @@ same line (this is why every batch PR used to conflict on one `"areas": [...]` l
 common areas plus the areas whose `area.json` names it, explicitly (no prefix convention). An area with no `area.json`,
 a malformed one, or one naming a surface `surfaces.json` does not define is an error (`area-surface`), and so is a
 surfaces.json that still lists areas (the message names `area.json`, where they belong). `bun run i18n:add --new-area
---surface <s>`, `i18n:mv --new-area` and `i18n:extract` write the file. A key's usage is searched only in the sources of the surfaces that consume its
+--surface <s>` and `i18n:mv --new-area` write the file. A key's usage is searched only in the sources of the surfaces that consume its
 area (`unused`: a key none of them references; `undefined-key`: a `m.x(` or `t!("x")` that names no key). The budget is
 per area file: over 150 keys or 24 KB fails `budget` and the message names the sub-areas to split into, by key prefix.
 `"generated"` marks an area whose English is written by a test (the clap help; the test writes its `area.json` too): checks
@@ -91,7 +91,6 @@ selector; an earlier selector decides ties, a literal beats `*`. Anything else i
 bun run i18n:check [-- --json --surface x --status --info]   the gate: offline, seconds; in bun run check and check:changed
 bun run i18n:find <text|key> [--json]          does it exist? where, in which languages, who uses it
 bun run i18n:add <key> "English" --desc "..." [--pt-BR "..."] [--surface s] [--new-area] [--distinct "why"]
-bun run i18n:extract <path-or-glob> [--area x] [--dry-run] [--json] [--plan]   move hardcoded Svelte text into the catalog (MIGRATION.md)
 bun run i18n:mv <old> <new> [--new-area --surface s]   rename or move, with locks, references and call sites
 bun run i18n:mv <dup> <existing> --into [--take pt-BR=dup]   fold a duplicate with the same English and the same role (dup-value)
 bun run i18n:translate [--locale pt-BR] [--area x] [--surface y] [--dry-run]
@@ -222,7 +221,7 @@ The price is a heuristic: it misses a user-facing string that reaches the user t
 ## The pseudo-locale (en-XA)
 
 `en-XA` is the English catalog accented (`Save` becomes `⟦Sávé ~~⟧`), padded by 35% and wrapped in `⟦ ⟧`: the layout pass
-of `MIGRATION.md` step 6 reads it. It is a language of **development builds only**:
+below reads it. It is a language of **development builds only**:
 
 | Where | How it is enabled | Selected with |
 |---|---|---|
@@ -241,6 +240,46 @@ Nothing is committed and nothing goes stale: the dev build runs `i18n:pseudo --s
 messages, and the Rust side derives en-XA from the English catalog in memory (`crates/atlas-i18n/src/pseudo.rs`).
 `i18n/pseudo-cases.json` holds the same texts for both implementations (`scripts/i18n/pseudo.ts` and `pseudo.rs` are each
 tested against it). A debug app built before this existed has no en-XA: rebuild it.
+
+## The layout pass
+
+Portuguese is 20 to 30% longer than English: overflow, clipping and wrapping that breaks a row are
+**bugs of the change that added the text**. The pseudo-locale `en-XA` is how you see them in English: every message accented, padded by 35%
+and wrapped in `⟦ ⟧`, so a missing closing bracket is a truncation, plain text is something not extracted, and brackets
+in the middle of a sentence are a sentence glued from pieces. It exists in **development builds only** (the dev server,
+Atlas Lab, the debug app and agent instances; the CLI and TUI of a debug build); a release build and the site never list
+it and read `ATLAS_LANG=en-XA` as English. It is generated on every dev build from the English catalog, so it is never
+stale and nothing is committed. Exact steps, never a window on the user's screen (`.agents/skills/desktop-debug/SKILL.md`):
+
+```bash
+bun run desktop:agent -- --name <you>            # debug build: the first run builds it; a build from before en-XA existed needs `bun run desktop:build:app` again
+export ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-<you>/debug.sock
+atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("locale_set", { tag: "en-XA" })'   # or Settings > General > Display language > "Pseudo (en-XA)"
+atlas desktop debug click '<selector of the screen>' ; atlas desktop debug shot /tmp/<screen>-xa.png      # every changed screen
+atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("locale_set", { tag: null })'    # back to the saved language (Follow system)
+```
+
+Do the same with `pt-BR` (`tag: "pt-BR"`). Read the shots: a screen shows `⟦...⟧` everywhere, a screen that
+still has plain text in en-XA is hardcoded text (the `i18n:check` ratchet counts it too), and anything
+cut off, wrapped badly or overlapping is fixed in CSS (not by shorter text, unless the text is the problem). With
+Atlas Lab (`bun run desktop:lab`) the same switch works in the browser; the Lab and `vite dev` regenerate en-XA when a
+message changes. Rust: run the command with `ATLAS_LANG=en-XA` from a debug build (`target/debug/atlas ...`) in a
+terminal 80 columns wide, and again with `ATLAS_LANG=pt-BR`; `atlas config lang` shows what decided the language.
+Screenshots of the worst screens go in the PR.
+
+## Tests that assert English text
+
+Tests run in the base language: the desktop test setup starts in `en`, so `expect(text).toBe("Save")` stays true after a
+component uses the catalog. Rules:
+
+- **Never assert pt-BR text** outside the catalog tests (`apps/desktop/src/lib/i18n/*.test.ts`, `test/locale.ts`'s
+  `inLocale("pt-BR", ...)`, the Rust `cli_i18n` and `atlas-i18n` tests). A feature test that needs another language
+  renders inside `inLocale` and asserts the catalog's own value (`m.key()`), never a typed Portuguese sentence.
+- A test that breaks because text moved asserts the **key's value** (`m.settings_general_scan()`) rather than being
+  changed to a looser match. If it asserted a literal that is now computed, fix the test to read it from the catalog.
+- Rust tests that read English output set the language explicitly (`ATLAS_LANG=en`, or `atlas_i18n` with the tag),
+  never the machine's.
+- A new `t!`/`m.*()` key without its pt-BR fails `i18n:check`; the test for it is the gate.
 
 ## The writing lint
 

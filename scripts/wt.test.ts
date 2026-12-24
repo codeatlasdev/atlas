@@ -1,0 +1,141 @@
+// `bun run wt:new` and `wt:done` against real git clones. 2026-12-21 a cleanup removed 29 worktrees in use (#1413):
+// every way work can be lost has a refusal here.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { processCwds } from "./lib/worktrees.ts";
+import { create, done } from "./wt.ts";
+import { type Fixture, fixture } from "./wt-fixture.ts";
+
+const repos: Fixture[] = [];
+afterAll(() => repos.forEach((r) => r.remove()));
+const repo = () => repos[repos.push(fixture()) - 1]!;
+const as = (session: string) => ({ HOME: process.env.HOME, OMPCODE: "1", PI_SESSION_ID: session });
+const me = as("s-mine");
+const SLOW = 60_000;
+
+/** A worktree of this session on `branch` with one commit of its own. */
+async function worked(branch: string) {
+	const r = repo();
+	const { dir, ready } = await create(r.main, branch, { env: me });
+	expect(ready).toBe(true);
+	r.commit(dir, "b.txt", "work\n");
+	return { ...r, dir };
+}
+
+describe("wt:new", () => {
+	test("locks the new worktree for the session, and a second run changes nothing", async () => {
+		const r = repo();
+		const first = await create(r.main, "feat/x", { env: me });
+		expect(first.dir).toBe(`${r.main}-wt-feat-x`);
+		expect(r.git(r.main, "worktree", "list", "--porcelain")).toContain("locked owner=session:s-mine wt:new");
+		const again = await create(r.main, "feat/x", { env: me });
+		expect(again.ready).toBe(true);
+		expect(again.steps[0]!.status).toBe("skipped");
+		// A push of the new branch must not go to main.
+		expect(r.git(first.dir, "for-each-ref", "--format=%(upstream)", "refs/heads/feat/x")).toBe("");
+	}, SLOW);
+
+	test("--dry-run writes nothing", async () => {
+		const r = repo();
+		const plan = await create(r.main, "feat/x", { env: me, dry: true });
+		expect(plan.steps.map((s) => s.status)).toEqual(["planned", "planned", "planned", "planned"]);
+		expect(existsSync(plan.dir)).toBe(false);
+		expect(r.git(r.main, "branch", "--list", "feat/x")).toBe("");
+	}, SLOW);
+
+	test("another session's worktree is not set up over", async () => {
+		const r = repo();
+		await create(r.main, "feat/x", { env: me });
+		const other = await create(r.main, "feat/x", { env: as("s-other") });
+		expect(other.ready).toBe(false);
+		expect(other.steps[0]!.detail).toContain("s-mine");
+	}, SLOW);
+
+	// APFS only: elsewhere the clone depends on the filesystem.
+	test.skipIf(process.platform !== "darwin")("seeds target/ from a built worktree, but not from one cargo is building", async () => {
+		const r = repo();
+		mkdirSync(join(r.main, "target", "debug"), { recursive: true });
+		writeFileSync(join(r.main, "target", "debug", "artifact"), "built");
+		writeFileSync(join(r.main, "target", "debug", ".cargo-lock"), "");
+		const holder = Bun.spawn(["sh", "-c", `exec 3<"${join(r.main, "target", "debug", ".cargo-lock")}"; echo held; exec sleep 30`], { stdout: "pipe" });
+		await holder.stdout.getReader().read();
+		try {
+			const busy = await create(r.main, "feat/busy", { env: me });
+			expect(existsSync(join(busy.dir, "target"))).toBe(false);
+		} finally {
+			holder.kill();
+			await holder.exited;
+		}
+		const free = await create(r.main, "feat/free", { env: me });
+		expect(existsSync(join(free.dir, "target", "debug", "artifact"))).toBe(true);
+	}, SLOW);
+});
+
+// The process list is lsof or /proc; Windows has neither, so there wt:done always refuses.
+describe.skipIf(process.platform === "win32")("wt:done", () => {
+	test("keeps a worktree with work that exists only there, and says which", async () => {
+		const r = await worked("feat/x");
+		expect((await done(r.main, "feat/x", { env: me })).reasons.join()).toContain("1 commit(s) neither pushed nor on main");
+		r.git(r.dir, "push", "-q", "origin", "feat/x");
+		writeFileSync(join(r.dir, "new.txt"), "untracked\n");
+		expect((await done(r.main, "feat/x", { env: me })).reasons.join()).toContain("uncommitted or untracked");
+		rmSync(join(r.dir, "new.txt"));
+		writeFileSync(join(r.dir, ".env"), "SECRET=1\n");
+		mkdirSync(join(r.dir, "node_modules"));
+		writeFileSync(join(r.dir, "node_modules", "dep.js"), "");
+		const kept = await done(r.main, "feat/x", { env: me });
+		expect(kept.reasons).toEqual([expect.stringContaining(".env")]);
+		expect(kept.reasons[0]).not.toContain("node_modules");
+		expect(existsSync(r.dir)).toBe(true);
+	}, SLOW);
+
+	test("keeps a worktree a process is in", async () => {
+		const r = await worked("feat/x");
+		r.git(r.dir, "push", "-q", "origin", "feat/x");
+		// Somebody else's process: its parent has exited, so it is not one of this command's own.
+		const inside = Number(Bun.spawnSync(["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"], { cwd: r.dir }).stdout.toString());
+		try {
+			expect((await done(r.main, "feat/x", { env: me })).reasons.join()).toContain(`pid ${inside}`);
+		} finally {
+			process.kill(inside);
+		}
+	}, SLOW);
+
+	// The first run on a real clone kept a worktree for "1 process inside": the `git -C` this command had just started.
+	test("the command's own child processes are not holders", async () => {
+		const r = await worked("feat/x");
+		const child = Bun.spawn(["sleep", "30"], { cwd: r.dir });
+		try {
+			const listed = await processCwds();
+			expect(typeof listed).not.toBe("string");
+			expect((listed as { pid: number }[]).map((p) => p.pid)).not.toContain(child.pid);
+		} finally {
+			child.kill();
+			await child.exited;
+		}
+	}, SLOW);
+
+	test("the agent guard decides: another session cannot remove it, and it stays locked", async () => {
+		const r = await worked("feat/x");
+		r.git(r.dir, "push", "-q", "origin", "feat/x");
+		const other = await done(r.main, "feat/x", { env: as("s-other") });
+		expect(other.removed).toBe(false);
+		expect(other.reasons.join()).toContain("owned by session:s-mine");
+		expect(r.git(r.main, "worktree", "list", "--porcelain")).toContain("locked owner=session:s-mine");
+	}, SLOW);
+
+	test("removes it once squash-merged and the remote branch is gone, and keeps the branch", async () => {
+		const r = await worked("feat/x");
+		r.commit(r.main, "b.txt", "work\n"); // the squash of feat/x
+		r.commit(r.main, "c.txt", "later\n");
+		r.git(r.main, "push", "-q", "origin", "main");
+		const dry = await done(r.main, "feat/x", { env: me, dry: true });
+		expect([dry.removed, dry.reasons, existsSync(r.dir)]).toEqual([false, [], true]);
+		const out = await done(r.main, "feat/x", { env: me });
+		expect(out.reasons).toEqual([]);
+		expect(out.removed).toBe(true);
+		expect(existsSync(r.dir)).toBe(false);
+		expect(r.git(r.main, "branch", "--list", "feat/x")).toContain("feat/x");
+	}, SLOW);
+});

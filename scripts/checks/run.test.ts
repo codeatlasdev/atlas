@@ -3,12 +3,12 @@
 // Incident: `cargo test -p <bin-only crate> --doc` fails with "no library targets found", and the planner emitted it for
 // every change confined to atlas-desktop or atlas-cli.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS } from "./map.ts";
 import { type Planned, plan } from "./plan.ts";
-import { argvOf, readState, run, workspaceMeta } from "./run.ts";
+import { argvOf, readProofs, readState, run, workspaceMeta } from "./run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "checks-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -162,13 +162,38 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		await r.gate(cmds, { resume: true });
 		expect([r.runs("stable"), r.runs("advisories")]).toEqual([1, 2]);
 
-		// Age the recorded passes by 25 h.
-		const file = join(r.cwd, ".git", "atlas-checks.json");
-		const state = readState(r.cwd);
-		for (const k of Object.keys(state.passed)) state.passed[k] = new Date(Date.now() - 25 * 3600_000).toISOString();
-		writeFileSync(file, JSON.stringify(state));
+		// Age the recorded proofs by 25 h.
+		for (const p of readProofs(r.cwd)) writeFileSync(p.file, JSON.stringify({ ...p, at: new Date(Date.now() - 25 * 3600_000).toISOString() }));
 		await r.gate(cmds, { resume: true });
 		expect(r.runs("stable")).toBe(2);
+	});
+
+	// 2026-12-23: 12 worktrees, and a check proved in one ran again in the next with the same bytes.
+	test("a pass proved in one worktree is resumed in another with the same bytes, saying who proved it and when; other bytes run", async () => {
+		const r = repo();
+		const other = join(r.cwd, "..", "other");
+		expect(Bun.spawnSync(["git", "worktree", "add", "-q", "-b", "two", other], { cwd: r.cwd }).exitCode).toBe(0);
+		const cmds = [r.check("good")];
+		const first = await r.gate(cmds);
+		const there = await run(cmds, { cwd: other, gate: "bun run check", resume: true });
+		expect(r.runs("good")).toBe(1);
+		expect(there.results[0]).toMatchObject({ status: "resumed", provedBy: { by: realpathSync(r.cwd) } });
+		expect(Date.parse(there.results[0]!.provedBy!.at)).toBeGreaterThan(Date.now() - 60_000);
+		expect(first.results[0]!.status).toBe("passed");
+		// The other worktree's own report is its own: it did not take over the first one's.
+		expect(readState(r.cwd).last!.results[0]!.status).toBe("passed");
+
+		writeFileSync(join(other, "tracked.txt"), "two\n");
+		await run(cmds, { cwd: other, gate: "bun run check", resume: true });
+		expect(r.runs("good")).toBe(2);
+	});
+
+	test("a GitHub Actions runner never resumes a proof, whatever it was asked", async () => {
+		const r = repo();
+		const cmds = [r.check("good")];
+		await r.gate(cmds);
+		await run(cmds, { cwd: r.cwd, gate: "bun run check", resume: true, env: { ...process.env, GITHUB_ACTIONS: "true" } });
+		expect(r.runs("good")).toBe(2);
 	});
 
 	test("the volatile checks of the map are the ones that read the network", () => {

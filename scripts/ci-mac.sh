@@ -13,7 +13,7 @@ queued_later() {
   [[ $event == pull_request && -n $pr ]] || return 1
   queue="$("$gh" api "repos/$repo/rules/branches/$base" --jq '[.[] | select(.type == "merge_queue")] | length')" || return 1
   [[ $queue =~ ^[1-9] ]] || return 1
-  labelled="$("$gh" api "repos/$repo/issues/$pr" --jq '[.labels[] | select(.name == "ci: macos")] | length')" || return 1
+  labelled="$("$gh" api "repos/$repo/pulls/$pr" --jq '[.labels[] | select(.name == "ci: macos")] | length')" || return 1
   [[ $labelled == 0 ]]
 }
 

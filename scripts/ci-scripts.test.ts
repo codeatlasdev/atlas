@@ -104,13 +104,13 @@ describe("ci-mac.sh", () => {
 	function mac(answers: Record<string, string>, event: string) {
 		return run(["scripts/ci-mac.sh", "o/r", event, "main", "7"], { GH: fakeGh(answers) }).out;
 	}
-	const queue = { "repos/o/r/rules/branches/main": "1", "repos/o/r/issues/7": "0" };
+	const queue = { "repos/o/r/rules/branches/main": "1", "repos/o/r/pulls/7": "0" };
 
 	test("a pull request of a branch with a queue leaves macOS to the queue", () => {
 		expect(mac(queue, "pull_request")).toBe("false");
 	});
 	test("the label asks for it on the pull request", () => {
-		expect(mac({ ...queue, "repos/o/r/issues/7": "1" }, "pull_request")).toBe("true");
+		expect(mac({ ...queue, "repos/o/r/pulls/7": "1" }, "pull_request")).toBe("true");
 	});
 	test("without a queue, and in the queue, a push or a dispatch, macOS runs", () => {
 		expect(mac({ ...queue, "repos/o/r/rules/branches/main": "0" }, "pull_request")).toBe("true");

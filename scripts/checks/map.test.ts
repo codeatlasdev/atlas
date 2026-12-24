@@ -27,6 +27,10 @@ const yaml = <T>(f: string) => Bun.YAML.parse(read(f)) as T;
 const ci = yaml<{ jobs: Record<string, Job> }>(".github/workflows/ci.yml");
 const jobs = ci.jobs;
 const INFRA = new Set(["plan", "ci"]);
+/** The cheap first job: it runs on every change and gates its checks step by step. */
+const GATE = "gate";
+/** The gate's checks that run whatever changed. */
+const ALWAYS = new Set(["ci-map", "changelog"]);
 const jobNames = Object.keys(jobs).filter((j) => !INFRA.has(j));
 const pkg = JSON.parse(read("package.json"));
 
@@ -149,19 +153,35 @@ describe("a newer run cancels the one it supersedes, and only that one", () => {
 });
 
 describe("areas and the plan job", () => {
-	const used = (job: string) => [...new Set([...String(jobs[job]!.if ?? "").matchAll(/needs\.plan\.outputs\.(\w+)/g)].map((m) => m[1]!))].filter((a) => a !== "tested").sort();
+	// Outputs of the plan job that are not areas: the tree was tested, and whether this run takes macOS (scripts/ci-mac.sh).
+	const DECISIONS = ["tested", "mac"];
+	const used = (job: string) => [...new Set([...String(jobs[job]!.if ?? "").matchAll(/needs\.plan\.outputs\.(\w+)/g)].map((m) => m[1]!))].filter((a) => !DECISIONS.includes(a)).sort();
 
-	test("the plan job outputs exactly the areas of the map (and `tested`)", () => {
+	test("the plan job outputs exactly the areas of the map (and its two decisions)", () => {
 		const outputs = jobs.plan!.outputs!;
-		expect(Object.keys(outputs).sort()).toEqual(["tested", ...Object.keys(AREAS)].sort());
-		for (const [k, v] of Object.entries(outputs)) if (k !== "tested") expect(v).toBe(`\${{ steps.paths.outputs.${k} }}`);
+		expect(Object.keys(outputs).sort()).toEqual([...DECISIONS, ...Object.keys(AREAS)].sort());
+		for (const [k, v] of Object.entries(outputs)) if (!DECISIONS.includes(k)) expect(v).toBe(`\${{ steps.paths.outputs.${k} }}`);
 	});
 
 	test("a job runs when the areas of its checks changed, no more and no fewer", () => {
-		for (const j of jobNames) {
+		for (const j of jobNames.filter((x) => x !== GATE)) {
 			const areas = [...new Set(checksOf(j).map((k) => k.area))].sort();
 			expect(used(j), `ci.yml job \`${j}\`: its \`if\` must test needs.plan.outputs.<area> for ${areas.join(", ")} (the areas of its checks in scripts/checks/map.ts)`).toEqual(areas);
 		}
+	});
+
+	test("the gate always runs, and each of its checks only when its area changed", () => {
+		expect(jobs[GATE]!.if).toBeUndefined();
+		for (const k of checksOf(GATE)) {
+			const step = jobs[GATE]!.steps!.find((s) => String(s.run ?? "").includes(needle(k))) as Step & { if?: string };
+			expect(step, `gate runs no step with \`${needle(k)}\``).toBeDefined();
+			if (!ALWAYS.has(k.id)) expect(step.if, k.id).toContain(`needs.plan.outputs.${k.area} == 'true'`);
+		}
+	});
+
+	// A heavy job that does not wait for the gate spends its runner on a change a two-minute check already refused.
+	test("every other job waits for the gate", () => {
+		for (const j of jobNames.filter((x) => x !== GATE)) expect([jobs[j]!.needs].flat(), j).toContain(GATE);
 	});
 
 	test("every area gates a job", () => {

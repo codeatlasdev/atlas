@@ -62,6 +62,29 @@ fn labels(v: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A job that is killed and reaped when the test ends, also by a failed assertion: one a gate holds waits for ever.
+struct Kid(Child);
+
+impl Drop for Kid {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl std::ops::Deref for Kid {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Kid {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
 struct Fixture {
     _tmp: tempfile::TempDir,
     dir: PathBuf,
@@ -249,22 +272,23 @@ fn the_job_environment_caps_build_parallelism_unless_the_user_set_it() {
 fn the_memory_gate_never_starts_a_job_while_memory_is_short() {
     let f = fixture();
     let marker = f.dir.parent().unwrap().join("ran");
-    let mut held = run(&f.dir, 1, "x", &format!("touch {}", marker.display()))
+    let mut held = Kid(run(&f.dir, 1, "x", &format!("touch {}", marker.display()))
         // 101 clamps to 100: "all memory free", which a running machine never has.
         .env("ATLAS_HEAVY_MINMEM", "101")
         .env("ATLAS_HEAVY_WAIT", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
+        .unwrap());
     // Past two of the gate's 5 s polls: the old gate ran it on its second look (about 5 s in, the 1 s wait over).
     std::thread::sleep(Duration::from_secs(12));
     assert!(held.try_wait().unwrap().is_none(), "still waiting");
     assert!(!marker.exists(), "never started while memory was short");
     // SAFETY: an exact positive pid of a child we spawned.
     assert_eq!(unsafe { libc_kill(held.id() as i32, 2) }, 0);
-    let out = held.wait_with_output().unwrap();
-    let err = String::from_utf8_lossy(&out.stderr);
+    held.wait().unwrap();
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut held.stderr.take().unwrap(), &mut err).unwrap();
     assert!(err.contains("of memory free"), "says why it waits: {err}");
     assert!(
         err.contains("never starts while memory is short"),
@@ -289,20 +313,17 @@ fn the_memory_gate_never_starts_a_job_while_memory_is_short() {
 #[test]
 fn a_job_is_not_held_for_load_while_nothing_of_the_queue_runs() {
     let f = fixture();
-    let mut job = run(&f.dir, 1, "alone", "true")
+    let mut job = Kid(run(&f.dir, 1, "alone", "true")
         .env("ATLAS_HEAVY_MAXLOAD", "0.001")
         .env("ATLAS_HEAVY_WAIT", "3600")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .unwrap();
+        .unwrap());
     let ran = (0..600).any(|_| {
         std::thread::sleep(Duration::from_millis(100));
         job.try_wait().unwrap().is_some()
     });
-    if !ran {
-        job.kill().unwrap();
-    }
     assert!(ran, "waited for load the queue did not start");
     assert!(job.wait().unwrap().success());
 }
@@ -313,10 +334,11 @@ fn a_job_the_gates_hold_waits_in_the_queue_without_a_slot_and_keeps_its_turn() {
     let release = f.dir.parent().unwrap().join("release-first");
     let ran = f.dir.parent().unwrap().join("behind-ran");
     let spawn = |mut c: Command| {
-        c.stdout(Stdio::null())
+        Kid(c
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap()
+            .unwrap())
     };
     let mut first = spawn(run(
         &f.dir,

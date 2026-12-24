@@ -95,6 +95,9 @@ describe("a heavy check waits its turn in the machine-wide heavy queue", () => {
 // Incident (2026-12-21): four full gates in a row were thrown away at their first flaky test, and a gate ran its 15
 // checks one after another for 42 minutes. The commands here are real shell commands in a real throwaway git repo.
 describe("the gate runs every check, at once where it can, and resumes on the same tree", () => {
+	// A dev machine also when these tests run in CI, where --resume is off. ATLAS_HEAVY_JOB: already inside a heavy job, so a
+	// test's heavy check does not wait in the machine's queue.
+	const DEV = { ...process.env, ATLAS_HEAVY_JOB: "1", GITHUB_ACTIONS: undefined };
 	/** A git repo with one commit, plus a directory outside it where the checks record that they ran. */
 	const repo = () => {
 		const root = mkdtempSync(join(dir, "gate-"));
@@ -109,8 +112,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		/** A check that records one line per run and then does `then`. */
 		const check = (id: string, then = "true", heavy = false): Planned => ({ id, area: "scripts", cmd: `echo . >> "${out}/${id}"; ${then}`, why: [], ...(heavy ? { heavy } : {}) });
 		const runs = (id: string) => (existsSync(join(out, id)) ? readFileSync(join(out, id), "utf8").trim().split("\n").length : 0);
-		// ATLAS_HEAVY_JOB: already inside a heavy job, so a test's heavy check does not wait in the machine's queue.
-		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: { ...process.env, ATLAS_HEAVY_JOB: "1" }, ...o });
+		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: DEV, ...o });
 		return { cwd, out, check, runs, gate };
 	};
 
@@ -175,7 +177,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		expect(Bun.spawnSync(["git", "worktree", "add", "-q", "-b", "two", other], { cwd: r.cwd }).exitCode).toBe(0);
 		const cmds = [r.check("good")];
 		const first = await r.gate(cmds);
-		const there = await run(cmds, { cwd: other, gate: "bun run check", resume: true });
+		const there = await run(cmds, { cwd: other, gate: "bun run check", resume: true, env: DEV });
 		expect(r.runs("good")).toBe(1);
 		expect(there.results[0]).toMatchObject({ status: "resumed", provedBy: { by: realpathSync(r.cwd) } });
 		expect(Date.parse(there.results[0]!.provedBy!.at)).toBeGreaterThan(Date.now() - 60_000);
@@ -184,7 +186,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		expect(readState(r.cwd).last!.results[0]!.status).toBe("passed");
 
 		writeFileSync(join(other, "tracked.txt"), "two\n");
-		await run(cmds, { cwd: other, gate: "bun run check", resume: true });
+		await run(cmds, { cwd: other, gate: "bun run check", resume: true, env: DEV });
 		expect(r.runs("good")).toBe(2);
 	});
 
@@ -192,7 +194,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		const r = repo();
 		const cmds = [r.check("good")];
 		await r.gate(cmds);
-		await run(cmds, { cwd: r.cwd, gate: "bun run check", resume: true, env: { ...process.env, GITHUB_ACTIONS: "true" } });
+		await run(cmds, { cwd: r.cwd, gate: "bun run check", resume: true, env: { ...DEV, GITHUB_ACTIONS: "true" } });
 		expect(r.runs("good")).toBe(2);
 	});
 

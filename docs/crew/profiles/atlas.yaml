@@ -7,7 +7,7 @@ gate: bun run check
 checks_changed: atlas run --heavy -- bun run check:changed
 done:
   - bun run check exits 0, run alone, and its exit code is what you report
-  - a line under "## [Unreleased]" in CHANGELOG.md for a change people see, then bun scripts/changelog-lint.ts
+  - a change people see gets its note with `bun run change:new` (never edit CHANGELOG.md), then bun scripts/changelog-lint.ts
   - for a bug, a test that failed before the fix and fails for the reported reason
   - a pull request whose commits all carry a Signed-off-by (git commit -s); never merged by you
 # No service is needed for the gate. The desktop app and the lab are a person's screen: never start them.
@@ -18,7 +18,7 @@ toolchain:
   - cargo --version
   - gh --version
 branch_prefix: [feat/, fix/, docs/, chore/, refactor/, test/]
-changelog: CHANGELOG.md
+changelog: changes/
 language: en
 deny:
   - id: repo.no-merge

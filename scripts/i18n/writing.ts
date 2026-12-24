@@ -165,7 +165,7 @@ export const uiProse = (text: string) => text.replace(/\{[^{}]*\}/g, " ").replac
 export const hitMessage = (h: { rule: Rule; text: string }) => `"${h.text}"${h.rule.suggest ? `: ${h.rule.suggest}` : ""}`;
 
 /** Markdown files that carry prose, repo-relative, split into the new-by-policy ones (`strict`: every translation
- * under docs/<locale>/) and the existing ones (`existing`: English docs, README, skills, site content, CHANGELOG),
+ * under docs/<locale>/) and the existing ones (`existing`: English docs, README, skills, site content, CHANGELOG, the change notes in changes/),
  * which are ratcheted against a baseline instead. */
 export function docFiles(root: string, nonDefaultLocales: string[]): { strict: { file: string; lang: string }[]; existing: string[] } {
 	const strict: { file: string; lang: string }[] = [];
@@ -177,7 +177,7 @@ export function docFiles(root: string, nonDefaultLocales: string[]): { strict: {
 		else existing.push(file);
 	}
 	for (const f of ["README.md", "CHANGELOG.md"]) if (existsSync(join(root, f))) existing.push(f);
-	for (const dir of ["skills", "site/src/content"]) {
+	for (const dir of ["skills", "site/src/content", "changes"]) {
 		for (const path of walk(join(root, dir), (p) => /\.mdx?$/.test(p))) existing.push(rel(root, path));
 	}
 	return { strict, existing };

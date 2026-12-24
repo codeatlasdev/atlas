@@ -1,0 +1,5 @@
+---
+section: Fixed
+areas: crew, mobile
+---
+**Crew: a card an end user answers through an app is theirs, and only theirs to answer.** The audit line `card_answered` named the owner with the app token's device, both linked Telegram chats read "Answered by Matheus", and the owner was put among the people who steered the task, so a pull request from an end user's task got a `Co-authored-by` for the owner. Now the audit `actor` is `{kind: "end_user", id, name, via}`, Telegram says "Answered by Eduardo · 14:02", and an end user (who has no GitHub identity) never steers a task. A `choose` or `input` card of an end user's task is a question to that person: Desktop, the phone and Telegram show members "Waiting for Eduardo (via Koatla)" with nothing to tap, a member's answer is refused with `crew.card.end_user_only` (a voice note in Telegram too, in the server's language), the team can cancel the task (the person reads that the team ended it), and a task whose token was revoked or expired, or whose endpoint was turned off, is closed with the reason in the audit instead of waiting for good. On the phone, a Needs you row keeps the crewmate's name at the largest text size.

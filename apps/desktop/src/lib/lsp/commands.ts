@@ -7,7 +7,7 @@ import { m } from "#lib/i18n/m.ts";
 import type { EditorView } from "@codemirror/view";
 
 /**
- * The actions pull in the whole editor stack (CodeMirror, language grammars, prettier), which the
+ * The actions pull in the whole editor stack (CodeMirror, language grammars), which the
  * shell must not load at startup: they are fetched when a command first runs, by which time an
  * editor (and its chunk) exists anyway.
  */

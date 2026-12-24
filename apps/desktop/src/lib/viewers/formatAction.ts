@@ -1,4 +1,4 @@
-/** "Format document": the language server when it can, else the built-in formatter (JSON, Prettier for web formats). */
+/** "Format document": the language server when it can, else the built-in formatter. */
 import { toast } from "@codeatlasdev/ui";
 import { indentUnit } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
@@ -53,9 +53,10 @@ export async function formatActive(view: EditorView): Promise<boolean> {
 		const out = await formatText(text, lang, {
 			indent: editorConfigIndent(ec) ?? (unit.startsWith("\t") ? "\t" : unit),
 			finalNewline: ec.insert_final_newline ?? true,
+			width: ec.max_line_length,
 		});
 		if (out === null) return false;
-		// The buffer may have changed while Prettier loaded: never overwrite newer edits.
+		// The buffer may have changed while the formatter ran: never overwrite newer edits.
 		if (view.state.doc.toString() !== text) return false;
 		if (out !== text)
 			view.dispatch({ changes: { from: 0, to: text.length, insert: out }, userEvent: "input.format" });
@@ -64,7 +65,7 @@ export async function formatActive(view: EditorView): Promise<boolean> {
 	} catch (e) {
 		toast.error(
 			m.viewers_files_format_action_cannot_format({
-				reason: e instanceof Error ? e.message.split("\n")[0] : String(e),
+				reason: (e instanceof Error ? e.message : String(e)).split("\n")[0],
 			}),
 		);
 		return false;

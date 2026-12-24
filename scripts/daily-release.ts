@@ -12,12 +12,13 @@
 //   stamp <version>           write a version into the checkout (release.sh and `prepare` share it)
 //
 // Every command takes --json and --root; those that write or send take --dry-run. Exit 0 done or nothing to do,
-// 1 refused, 2 usage. GH overrides the gh binary (tests).
+// 1 refused, 2 usage. `GH` replaces the gh binary (scripts/gh.ts).
 
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { joinNotes, parseNote, readNotes } from "./changes.ts";
+import { ghCommand } from "./gh.ts";
 import { sectionOf } from "./release-notes.ts";
 import { channelOfTag, nextVersion, readState } from "./release-version.ts";
 
@@ -50,7 +51,7 @@ function must(cmd: string[], cwd = root): string {
 }
 const git = (...args: string[]) => must(["git", ...args]);
 const gitOk = (...args: string[]) => exec(["git", ...args]).ok;
-const gh = (...args: string[]) => must([process.env.GH || "gh", ...args]);
+const gh = (...args: string[]) => must([...ghCommand(), ...args]);
 const api = <T>(path: string): T => JSON.parse(gh("api", `repos/${REPO}/${path}`));
 
 const bare = (v: string) => v.replace(/^v/, "");
@@ -329,7 +330,7 @@ function checkDraft(release: Release, commit: string, tagged: boolean): { checks
 	const check = (id: string, problem: string | undefined, fine: string) => checks.push({ id, ok: !problem, detail: problem || fine });
 	const dir = mkdtempSync(join(tmpdir(), "atlas-draft-"));
 	const download = (name: string) => {
-		const r = exec([process.env.GH || "gh", "release", "download", tag, "--repo", REPO, "-p", name, "-D", dir]);
+		const r = exec([...ghCommand(), "release", "download", tag, "--repo", REPO, "-p", name, "-D", dir]);
 		return r.ok ? readFileSync(join(dir, name), "utf8") : "";
 	};
 
@@ -350,7 +351,7 @@ function checkDraft(release: Release, commit: string, tagged: boolean): { checks
 	check("assets", !sums.size ? "no SHA256SUMS in the draft" : wrong.length ? `not what SHA256SUMS lists: ${wrong.join(", ")}` : undefined, `${listed.length} file(s) match SHA256SUMS`);
 
 	// One attestation of the release workflow lists every file of SHA256SUMS. A daily draft was built by a run of main.
-	const attest = exec([process.env.GH || "gh", "attestation", "verify", join(dir, "manifest.json"), "--repo", REPO, "--signer-workflow", `${REPO}/.github/workflows/release.yml`, ...(tagged ? [] : ["--source-ref", "refs/heads/main"]), "--format", "json"]);
+	const attest = exec([...ghCommand(), "attestation", "verify", join(dir, "manifest.json"), "--repo", REPO, "--signer-workflow", `${REPO}/.github/workflows/release.yml`, ...(tagged ? [] : ["--source-ref", "refs/heads/main"]), "--format", "json"]);
 	const attested = new Set<string>();
 	if (manifest && attest.ok) {
 		const found = JSON.parse(attest.out) as { verificationResult: { statement: { subject: { name: string; digest: { sha256: string } }[] } } }[];

@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 setDefaultTimeout(60_000);
 const script = join(import.meta.dir, "daily-release.ts");
@@ -90,6 +90,8 @@ interface Result {
 let bin = "";
 beforeAll(() => {
 	bin = mkdtempSync(join(tmpdir(), "daily-gh-"));
+	writeFileSync(join(bin, "gh.ts"), FAKE_GH);
+	// release-sign.sh calls `gh` from PATH.
 	writeFileSync(join(bin, "gh"), FAKE_GH);
 	chmodSync(join(bin, "gh"), 0o755);
 });
@@ -101,8 +103,8 @@ function world() {
 	const statePath = join(dir, "state.json");
 	const env: Record<string, string> = {
 		...(process.env as Record<string, string>),
-		PATH: `${bin}:${process.env.PATH}`,
-		GH: join(bin, "gh"),
+		PATH: `${bin}${delimiter}${process.env.PATH}`,
+		GH: join(bin, "gh.ts"),
 		FAKE_STATE: statePath,
 		GIT_CONFIG_GLOBAL: join(dir, "gitconfig"),
 		CLOUDFLARE_API_TOKEN: "",
@@ -303,7 +305,8 @@ describe("publish", () => {
 		expect(w.state().releases[0]!.draft).toBe(true);
 	});
 
-	test("tags the commit, closes the notice, proposes the sync and is idempotent; the next release repeats nothing", () => {
+	// Publishing signs with release-sign.sh, which needs the fake `gh` on PATH: the owner publishes from macOS or Linux.
+	test.skipIf(process.platform === "win32")("tags the commit, closes the notice, proposes the sync and is idempotent; the next release repeats nothing", () => {
 		const { w, c } = waiting();
 		w.draft(c.version, c.commit);
 		w.set((s) => s.issues.push({ number: 7, title: `Daily release v${c.version}`, body: "", state: "OPEN", comments: 0 }));

@@ -166,8 +166,8 @@ pub fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The `atlas` CLI this machine uses (`$ATLAS_BIN`, `~/.atlas/bin/atlas`, the bundled one,
-/// `PATH`); a bare `atlas` when none is found, so the shell says "not found" at the point of use
+/// The `atlas` CLI this machine uses (`$ATLAS_BIN`, `~/.atlas/bin/atlas`, `PATH`, the bundled
+/// one); a bare `atlas` when none is found, so the shell says "not found" at the point of use
 /// rather than the action silently skipping the queue or the cache.
 pub fn atlas_cli_word() -> String {
     crate::paths::resolve_atlas_cli(

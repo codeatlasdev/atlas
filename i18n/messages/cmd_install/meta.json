@@ -83,9 +83,12 @@
 	"cmd_install_uninstall_title": "Heading of `atlas uninstall`.",
 	"cmd_install_upgrade_absent": "The one line of `atlas install --upgrade` when no CLI is installed yet. {path} is where the CLI would be.",
 	"cmd_install_upgrade_current": "The one line of `atlas install --upgrade` when the installed CLI is the same or newer. {version} is the installed version.",
+	"cmd_install_upgrade_elsewhere": "Output of atlas install --upgrade --seed when atlas is already installed somewhere else. {path} is ~/.atlas/bin/atlas.",
 	"cmd_install_upgrade_linked": "The one line of `atlas install --upgrade` when the installed CLI is a symlink made by `atlas link`. {path} is the symlink.",
 	"cmd_install_upgrade_replaced": "The one line of `atlas install --upgrade` after replacing the CLI. {old} is the previous version or the unreadable-version marker, {new} the version now installed.",
 	"cmd_install_upgrade_self": "The one line of `atlas install --upgrade` when it runs from the installed copy itself. {version} is the installed version, or the unreadable-version marker.",
+	"cmd_install_upgrade_would_install": "Output of atlas install --upgrade --seed --dry-run. {path} is a file path.",
+	"cmd_install_upgrade_would_replace": "Output of atlas install --upgrade --dry-run. {old} and {new} are versions, {path} a file path.",
 	"cmd_install_version": "First detail line of `atlas install`, aligned with the Target line; {version} is this binary's version.",
 	"cmd_install_version_unreadable": "Stands in for the installed version in the `atlas install --upgrade` line when the installed CLI did not report a version; shown inside a sentence.",
 	"cmd_install_write_failed": "Cause line of an install or uninstall error: writing a file failed (a shell startup file, a PATH file). {path} is the file."

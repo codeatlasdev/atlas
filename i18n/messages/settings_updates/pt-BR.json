@@ -1,4 +1,5 @@
 {
+	"settings_updates_add_to_path": "Adicionar atlas ao terminal",
 	"settings_updates_ahead_note": "Você usa um build mais novo do que o canal {channel} oferece ({version}), então nenhuma atualização é oferecida. Escolha um canal com builds mais novos ou instale a versão {version} explicitamente com o botão no fim da página. Configurações gravadas pelo build mais novo podem não ser legíveis.",
 	"settings_updates_auto_aria": "Verificar atualizações automaticamente",
 	"settings_updates_auto_hint": "Ao iniciar, ao voltar para o app e a cada 6 horas",
@@ -33,6 +34,8 @@
 	"settings_updates_managed_by_package": "O Atlas é gerenciado pelo seu gerenciador de pacotes",
 	"settings_updates_managed_run": "Rode isto em um terminal para atualizar:",
 	"settings_updates_notify_body": "Abra o Atlas para ver as novidades e atualizar.",
+	"settings_updates_path_added": "Pronto. Abra um novo terminal para usar o atlas.",
+	"settings_updates_path_missing": "Um terminal novo ainda não encontra o comando atlas.",
 	"settings_updates_reinstall_app": "Reinstalar app",
 	"settings_updates_release_on_github": "Versão no GitHub",
 	"settings_updates_restart_atlas": "Reiniciar o Atlas",

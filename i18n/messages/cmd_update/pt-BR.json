@@ -61,6 +61,7 @@
   "cmd_update_hint_linked": "O atlas v{version} está disponível (rodando um build vinculado/de desenvolvimento; `atlas update` ignorado)",
   "cmd_update_host_check_error": "A verificação do host de terminais falhou: {reason}. Rode `atlas hostd --check`.",
   "cmd_update_host_check_failed": "A verificação do host de terminais falhou ({status}). Rode `atlas hostd --check`.",
+  "cmd_update_inside_app": "Este atlas faz parte do app Atlas em {path} e é atualizado junto com ele. Rode `{path} install` e depois `atlas update`.",
   "cmd_update_install_ask": "Instalar a v{version} agora? [s/N]",
   "cmd_update_installed_by": "Instalado pelo {manager}: o `atlas update` baixa, verifica e instala o pacote.",
   "cmd_update_installing": "Instalando...",

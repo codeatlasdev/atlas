@@ -312,6 +312,67 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The first screen of someone new, on the built package: a debug AppImage carrying the CLI, opened with an empty HOME
+  # and no `atlas` anywhere, has to end as a client of a terminal host (scripts/first-run-check.ts).
+  first-run-linux:
+    name: First run (Linux)
+    needs: plan
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: System libraries (Tauri/WebKitGTK) and the headless display
+        timeout-minutes: 10
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev sway grim dbus libgl1-mesa-dri libegl1 libgles2 xwayland fonts-dejavu-core
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-linux
+          save-if: false
+
+      - name: Build the app and package it as an AppImage with the CLI
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          (cd apps/desktop && bun install --frozen-lockfile && bun run build)
+          cargo build --locked -p atlas-cli
+          cargo build --locked -p atlas-desktop --features tauri/custom-protocol
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(scripts/setup.sh --tauri-version)" --locked
+          cd crates/atlas-desktop
+          cargo tauri bundle --debug --ci --bundles appimage \
+            --config '{"bundle":{"linux":{"appimage":{"bundleMediaFramework":false,"files":{"/usr/bin/atlas":"../../target/debug/atlas"}}}}}'
+
+      - name: First run
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+        run: |
+          bun scripts/first-run-check.ts "$(ls target/debug/bundle/appimage/*.AppImage)" --out first-run-out --json
+
+      - name: First run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-run-linux
+          path: first-run-out/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The release's Linux aarch64 CLI (crew servers on Graviton, Oracle A1, Hetzner CAX) is built on
   # `ubuntu-22.04-arm`, and `publish` waits for it. Building it here on every push to main means a
   # break on that target (a dependency, the runner image) shows on main, not in the middle of a
@@ -848,7 +909,7 @@ jobs:
   # plus this explicit check is what keeps a broken run from going green.
   ci:
     name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
-    needs: [plan, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
+    needs: [plan, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

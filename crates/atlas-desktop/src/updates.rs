@@ -126,6 +126,8 @@ pub struct CliInfo {
     /// `atlas link`: `~/.atlas/bin/atlas` → the repo's `target/debug/atlas`.
     linked_to: Option<String>,
     error: Option<String>,
+    /// Installed at `~/.atlas/bin`, but the login shell's `PATH` has no `atlas`: offer `cli_add_to_path`.
+    needs_path: bool,
 }
 
 #[derive(Serialize)]
@@ -300,10 +302,21 @@ pub async fn system_info() -> Result<SystemInfo, String> {
             version: None,
             linked_to: None,
             error: Some(e),
+            needs_path: false,
         },
         Ok(bin) => {
             let version = cli_version(&bin).await;
+            // Windows: the installer's hook already added it, and this process cannot see a new registry PATH.
+            let needs_path = !cfg!(windows)
+                && bin.starts_with(atlas_core::paths::atlas_home())
+                && tauri::async_runtime::spawn_blocking(|| {
+                    let path = atlas_core::login_env::path_var();
+                    atlas_core::paths::installed_cli_in(&path).is_none()
+                })
+                .await
+                .unwrap_or(false);
             CliInfo {
+                needs_path,
                 linked_to: link_target(&bin),
                 path: Some(bin.to_string_lossy().into_owned()),
                 error: version
@@ -323,6 +336,17 @@ pub async fn system_info() -> Result<SystemInfo, String> {
             .and_then(link_target),
     };
     Ok(SystemInfo { app, cli })
+}
+
+/// The person asked for `atlas` in their own terminals: `atlas install` with the installed CLI (PATH lines
+/// and skills, as install.sh does), then probe the login shell again so `system_info` sees the new `PATH`.
+#[tauri::command]
+pub async fn cli_add_to_path(app: AppHandle) -> Result<(), String> {
+    stream(&app, &["install"]).await?;
+    tauri::async_runtime::spawn_blocking(atlas_core::login_env::reprobe)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Latest published release (public GitHub Releases API).

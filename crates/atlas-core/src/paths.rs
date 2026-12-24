@@ -125,23 +125,44 @@ pub fn is_executable(p: &Path) -> bool {
     }
 }
 
-/// Windows: the `atlas.exe` the desktop installer puts next to `atlas-desktop.exe`, so the app
-/// finds a CLI (to start hostd) before `install.ps1` ever ran. `None` elsewhere, or when absent.
+/// The `atlas` the running desktop app carries: every desktop artifact ships the CLI of the same build next to the
+/// app binary (`Atlas.app/Contents/MacOS/atlas`, `usr/bin/atlas` in the AppImage and the distro packages,
+/// `atlas.exe` in the Windows install). `None` outside such a package: a `target/` build has an `atlas` beside
+/// `atlas-desktop` that must never be taken for a shipped one.
 pub fn bundled_cli() -> Option<PathBuf> {
-    if !cfg!(windows) {
-        return None;
-    }
     let exe = std::env::current_exe().ok()?;
     let cli = exe.parent()?.join(self::exe("atlas"));
-    (cli != exe && cli.is_file()).then_some(cli)
+    let packaged = cfg!(windows) || exe.starts_with("/usr/bin") || in_app_bundle(&exe);
+    (packaged && cli != exe && cli.is_file()).then_some(cli)
+}
+
+/// Whether `p` is inside a self-contained app: a macOS `.app` or the mounted AppImage this process runs from
+/// (`$APPDIR`). What lives there is replaced only by replacing the whole app.
+pub fn in_app_bundle(p: &Path) -> bool {
+    in_bundle(p, std::env::var_os("APPDIR").as_deref().map(Path::new))
+}
+
+fn in_bundle(p: &Path, appdir: Option<&Path>) -> bool {
+    (cfg!(target_os = "macos") && p.parent().is_some_and(|d| d.ends_with("Contents/MacOS")))
+        || appdir.is_some_and(|a| a.is_absolute() && p.starts_with(a))
+}
+
+/// The `atlas` on `path` that someone installed: what an app carries inside itself (the AppImage puts its own
+/// `usr/bin` on `PATH`) does not count.
+pub fn installed_cli_in(path: &OsStr) -> Option<PathBuf> {
+    let appdir = std::env::var_os("APPDIR");
+    std::env::split_paths(path)
+        .filter_map(|d| which_in("atlas", d.as_os_str()))
+        .find(|p| !in_bundle(p, appdir.as_deref().map(Path::new)))
 }
 
 /// The `atlas` CLI the desktop app runs (stacks, hostd, updates), as the first runnable file among, in order:
-/// `$ATLAS_BIN`, `~/.atlas/bin/atlas`, the installer-bundled one (Windows), then `atlas` on the login shell's `PATH`
-/// and on the process `PATH`. A candidate that is not an executable file (an empty override, a directory, a
-/// half-written install) is skipped, never returned. The login-shell `PATH` comes before the process one: an app
-/// started from Finder or the Dock has a minimal `PATH` that misses `/opt/homebrew/bin` and friends. Pure: every
-/// input is an argument.
+/// `$ATLAS_BIN`, `~/.atlas/bin/atlas`, `atlas` on the login shell's `PATH` and on the process `PATH`, then the one
+/// inside the app. The app's own comes last so it never beats a newer installed one; the app copies it to
+/// `~/.atlas/bin` when nothing is installed (`atlas install --upgrade --seed`). A candidate that is not an executable
+/// file (an empty override, a directory, a half-written install) is skipped, never returned. The login-shell `PATH`
+/// comes before the process one: an app started from Finder or the Dock has a minimal `PATH` that misses
+/// `/opt/homebrew/bin` and friends.
 pub fn resolve_atlas_cli(
     env_override: Option<&OsStr>,
     home: Option<&Path>,
@@ -154,18 +175,15 @@ pub fn resolve_atlas_cli(
         .map(PathBuf::from)
         .into_iter()
         .chain(home.map(|h| h.join(".atlas/bin").join(exe("atlas"))))
-        .chain(bundled)
         .find(|p| is_executable(p))
         .or_else(|| {
-            login_path
+            [login_path, process_path]
+                .into_iter()
+                .flatten()
                 .filter(|p| !p.is_empty())
-                .and_then(|p| which_in("atlas", p))
+                .find_map(installed_cli_in)
         })
-        .or_else(|| {
-            process_path
-                .filter(|p| !p.is_empty())
-                .and_then(|p| which_in("atlas", p))
-        })
+        .or_else(|| bundled.filter(|p| is_executable(p)))
 }
 
 /// `name` as an executable file name on this OS: `atlas` on Unix, `atlas.exe` on Windows.
@@ -461,20 +479,34 @@ mod tests {
         assert_eq!(r, None);
     }
 
+    // A .dmg app must not run its own, older CLI while a newer one is installed (Homebrew, cargo, a package).
     #[test]
-    fn the_bundled_cli_comes_after_the_installed_one() {
+    fn the_bundled_cli_comes_after_every_installed_one() {
         let t = tempfile::tempdir().unwrap();
         let bundled = fake_cli(&t.path().join("app"));
         let r = resolve_atlas_cli(None, Some(t.path()), Some(bundled.clone()), None, None);
-        assert_eq!(r, Some(bundled));
+        assert_eq!(r, Some(bundled.clone()));
+        let on_path = fake_cli(&t.path().join("brew"));
+        let lp = std::env::join_paths([t.path().join("brew")]).unwrap();
+        let r = resolve_atlas_cli(None, Some(t.path()), Some(bundled.clone()), Some(&lp), None);
+        assert_eq!(r, Some(on_path));
         let installed = fake_cli(&t.path().join(".atlas/bin"));
-        let r = resolve_atlas_cli(
-            None,
-            Some(t.path()),
-            Some(t.path().join("app").join(exe("atlas"))),
-            None,
-            None,
-        );
+        let r = resolve_atlas_cli(None, Some(t.path()), Some(bundled), Some(&lp), None);
         assert_eq!(r, Some(installed));
+    }
+
+    #[test]
+    fn what_an_app_carries_is_not_an_installed_cli() {
+        let appdir = Path::new("/tmp/.mount_AtlasX");
+        assert!(in_bundle(&appdir.join("usr/bin/atlas"), Some(appdir)));
+        assert!(!in_bundle(Path::new("/usr/bin/atlas"), Some(appdir)));
+        assert!(!in_bundle(Path::new("/w/target/debug/atlas"), None));
+        assert_eq!(
+            in_bundle(
+                Path::new("/Applications/Atlas.app/Contents/MacOS/atlas"),
+                None
+            ),
+            cfg!(target_os = "macos")
+        );
     }
 }

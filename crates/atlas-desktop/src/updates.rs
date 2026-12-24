@@ -849,7 +849,7 @@ mod tests {
         );
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/desktop/src/lib/__fixtures__/managed-progress.json");
-        // Same convention as git_review's fixture: tab-indented (the frontend's prettier style), compared
+        // Same convention as git_review's fixture: tab-indented (the frontend's style), compared
         // with the committed file, rewritten only with UPDATE_FIXTURES=1.
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
@@ -1011,7 +1011,7 @@ mod tests {
     fn channel_views_fixture_is_the_real_serialization() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/desktop/src/lib/__fixtures__/channel-views.json");
-        // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
+        // Tab-indented, as `bun fmt --check src` (useTabs) wants the committed file.
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
             &mut buf,

@@ -56,7 +56,7 @@ mod tests {
         };
         let fresh = serde_json::to_value(&real).unwrap();
         if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
+            // Tab-indented, as `bun fmt --check src` (useTabs) wants the committed file.
             let mut buf = Vec::new();
             let mut ser = serde_json::Serializer::with_formatter(
                 &mut buf,

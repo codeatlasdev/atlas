@@ -262,7 +262,7 @@ export const CHECKS: Check[] = [
 		area: "desktop",
 		ci: ["gate"],
 		ciRun: "bun run lint",
-		why: "prettier early in CI; a dev machine runs it inside desktop:check",
+		why: "the frontend's format early in CI; a dev machine runs it inside desktop:check",
 	},
 	{
 		id: "ci-map",

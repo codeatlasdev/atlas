@@ -168,6 +168,14 @@ describe("areas and the plan job", () => {
 		}
 	});
 
+	// Only a push to main saves a cache, and a main push whose tree its pull request tested skips what `tested` guards.
+	// The Windows job was guarded: its cache stayed on an old Cargo.lock and every run compiled for 9 to 12 minutes.
+	test("a job that saves the cargo cache also runs on a push that is already tested", () => {
+		const saves = jobNames.filter((j) => jobs[j]!.steps?.some((s) => (s as { uses?: string }).uses === "./.github/actions/rust-gate"));
+		expect(saves).toEqual(["rust-macos", "rust-linux", "rust-windows"]);
+		for (const j of saves) expect(String(jobs[j]!.if), `ci.yml job \`${j}\``).not.toContain("outputs.tested");
+	});
+
 	test("the gate always runs, and each of its checks only when its area changed", () => {
 		expect(jobs[GATE]!.if).toBeUndefined();
 		for (const k of checksOf(GATE)) {

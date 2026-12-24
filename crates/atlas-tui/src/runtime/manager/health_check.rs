@@ -131,6 +131,15 @@ impl ServiceManager {
             {
                 continue;
             }
+            // Compose started the container without its port: whatever answers there is not this checkout's.
+            if svc
+                .sched
+                .fail_reason
+                .as_ref()
+                .is_some_and(|n| n.code == "docker.port_unpublished")
+            {
+                continue;
+            }
             let child_alive = svc.child.is_some();
             // A service with a command we spawned must have a live child. If it
             // died, the port may still answer (an orphan or another tool holds

@@ -13,6 +13,7 @@
     "tui_engine_docker_not_found": "345a323f66b4",
     "tui_engine_docker_permission": "949c8bcf692c",
     "tui_engine_docker_permission_run": "27dd2ce629c2",
+    "tui_engine_docker_port_unpublished": "f288ba066c7b",
     "tui_engine_docker_recovered": "d825ec110b33",
     "tui_engine_docker_run_failed": "244b7f8c58c6",
     "tui_engine_docker_unreachable": "88e0267d1270",

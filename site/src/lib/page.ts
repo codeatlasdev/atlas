@@ -112,13 +112,6 @@ if (!calm) {
 		});
 	});
 
-	// The idea: the four stations come in along the route, left to right, the way the voyage reads. Once, when the route enters.
-	$$<HTMLElement>("[data-route]").forEach((route) => {
-		const tl = gsap.timeline({ scrollTrigger: once(route, "top 80%") });
-		tl.from(route.querySelector(".sea"), { opacity: 0, duration: 0.5 });
-		tl.from(route.querySelectorAll(".st"), { opacity: 0, y: 18, duration: 0.5, stagger: 0.18, ease: "power2.out" }, 0.1);
-	});
-
 	// The night: each step lights up in time order, and the question that waits for you settles last.
 	$$<HTMLElement>("[data-night]").forEach((fig) => {
 		const steps = fig.querySelectorAll(".nt");

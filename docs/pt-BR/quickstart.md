@@ -1,7 +1,7 @@
 ---
 title: "Quickstart"
 source: quickstart.md
-source_sha: "0da0e978c6945a1e232af30cd202e01766814c87"
+source_sha: "390ebbf109ff14a86638f520457e1ccf5209153d"
 translation: machine
 ---
 
@@ -91,6 +91,10 @@ atlas desktop
 ```
 
 Adicione o projeto, aperte **Iniciar** e abra um terminal com ⌘T. Uma git worktree por tarefa, um agente em cada uma e a sua stack rodando ao lado do checkout principal: veja o [App desktop](desktop.md).
+
+## 6. Um segundo agente, uma segunda stack
+
+Crie uma git worktree, inicie um agente nela e peça para subir a stack. Com `port: auto` ela ganha portas próprias. Veja [Um ambiente por worktree](worktree-environments.md) para o banco de dados e outros arquivos ignorados.
 
 ## Em seguida
 

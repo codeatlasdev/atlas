@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "cd6fc03e2a0ec2da854514bee864df1084d72972"
+source_sha: "785123c1f93c7cd32dc446038ea92a02d6f56507"
 translation: machine
 ---
 
@@ -299,7 +299,7 @@ Um serviço encontra outro sem nenhum número de porta escrito. No `env:` e no `
 | `${api.port}` | a porta (também uma [automática](#portas-automáticas)) |
 | `${api.host}` | o hostname, `api.shop.localhost` |
 
-`${self.port}` se refere ao serviço dono do texto. Os valores são preenchidos quando o processo inicia, então uma worktree, um reload ou o proxy os mudam sem edição; `${HOME}` e outras variáveis do shell ficam para o shell (uma referência sempre tem ponto). Todo serviço também recebe `ATLAS_URL_<SERVICE>` e `ATLAS_INTERNAL_URL_<SERVICE>` para cada serviço com porta (`api-gateway` gera `ATLAS_URL_API_GATEWAY`), e o próprio como `ATLAS_URL`; um valor definido em `env_files` ou `env:` prevalece. `atlas config check` falha numa referência a um serviço desconhecido (com sugestão), a um campo desconhecido ou a um serviço sem porta. Dois serviços cujos nomes diferem só na pontuação (`api_v1`, `api-v1`) dividiriam a mesma variável, então nenhum a recebe e o check avisa; `${api_v1.url}` ainda alcança cada um.
+`${self.port}` se refere ao serviço dono do texto. Elas valem também em `health:` e `open_url:`. Os valores são preenchidos quando o processo inicia, então uma worktree, um reload ou o proxy os mudam sem edição; `${HOME}` e outras variáveis do shell ficam para o shell (uma referência sempre tem ponto). Todo serviço também recebe `ATLAS_URL_<SERVICE>` e `ATLAS_INTERNAL_URL_<SERVICE>` para cada serviço com porta (`api-gateway` gera `ATLAS_URL_API_GATEWAY`), e o próprio como `ATLAS_URL`; um valor definido em `env_files` ou `env:` prevalece. `atlas config check` falha numa referência a um serviço desconhecido (com sugestão), a um campo desconhecido ou a um serviço sem porta. Dois serviços cujos nomes diferem só na pontuação (`api_v1`, `api-v1`) dividiriam a mesma variável, então nenhum a recebe e o check avisa; `${api_v1.url}` ainda alcança cada um.
 
 ```yaml
 services:
@@ -587,7 +587,7 @@ Ou desligue o `globalStore` no projeto (`[install]` `globalStore = false` no `bu
 
 ### Offset de porta
 
-Cada worktree recebe um offset de porta (100, 200, …). Quando `ATLAS_PORT_OFFSET=N` está definido, o atlas soma `N` à `port` de todo serviço, a `tunnel.local_port`, a todo valor de `env` de serviço igual à porta de algum serviço e ao `:<port>` em `open_url`/`health`. Serviços com `port: auto` mantêm a própria reserva e não são deslocados. Experimente: `ATLAS_PORT_OFFSET=100 atlas config check`. O título da TUI mostra `ports +N`. Duas worktrees sem offset compartilham uma porta fixa e o segundo servidor não consegue usá-la; um servidor crew dá a cada tarefa cujo perfil lista serviços um offset próprio ([O ambiente de desenvolvimento de um crewmate e a revisão da tarefa](crew.md#o-ambiente-de-desenvolvimento-de-um-crewmate-e-a-revisão-da-tarefa)).
+Cada worktree criada pelo Atlas recebe um offset de porta (100, 200, …), guardado em `~/.atlas/desktop/projects.json`; qualquer comando `atlas` naquele checkout o aplica, e `ATLAS_PORT_OFFSET` tem prioridade. Com um offset `N`, o atlas soma `N` à `port` de todo serviço, a `tunnel.local_port`, a todo valor de `env` de serviço igual à porta de algum serviço e ao `:<port>` em `open_url`/`health`. Serviços com `port: auto` mantêm a própria reserva e não são deslocados. Experimente: `ATLAS_PORT_OFFSET=100 atlas config check`. O título da TUI mostra `ports +N`. Duas worktrees sem offset compartilham uma porta fixa e o segundo servidor não consegue usá-la; um servidor crew dá a cada tarefa cujo perfil lista serviços um offset próprio ([O ambiente de desenvolvimento de um crewmate e a revisão da tarefa](crew.md#o-ambiente-de-desenvolvimento-de-um-crewmate-e-a-revisão-da-tarefa)).
 
 ## affected
 

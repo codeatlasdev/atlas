@@ -90,6 +90,10 @@ atlas desktop
 
 Add your project, press **Start**, and open a terminal with ⌘T. A git worktree per task, an agent in each, and your stack running next to the main checkout: see the [Desktop app](desktop.md).
 
+## 6. A second agent, a second stack
+
+Make a git worktree, start an agent there and ask it to start the stack. With `port: auto` it gets its own ports. See [One environment per worktree](worktree-environments.md) for the database and other ignored files.
+
 ## Next
 
 - [Concepts](concepts.md): the vocabulary in one page.

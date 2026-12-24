@@ -7,11 +7,15 @@ description: "Short answers to the questions people ask first."
 
 ## What is Atlas, in one sentence?
 
-A dev-environment orchestrator: one `atlas.yaml` starts your infra and services in dependency order, supervises them, and exposes them to a TUI, a desktop app and AI agents.
+A tool that starts your project's services once per git worktree, so each coding agent has its own running app, with ports, start order, health, logs and restart over MCP ([how](worktree-environments.md)).
+
+## How is it different from Conductor, Paseo or an agent's own worktree mode?
+
+They give each agent a worktree; some also give it a port or run its dev server. The [comparison](comparison.md) says which does what, with links.
 
 ## How is it different from `docker compose`, `foreman` or `process-compose`?
 
-`docker compose` runs containers; Atlas runs your *processes* (and calls `docker compose up -d` for the infrastructure). Compared with Procfile runners it adds dependency conditions (`healthy`, `completed_successfully`, `log_ready`), restart backoff, health probes, log search, config validation, an MCP server and a desktop app. It does not do file-watch restarts or replica scaling.
+`docker compose` runs containers; Atlas runs your *processes* (and calls `docker compose up -d` for the infrastructure), once per worktree. Compared with other process runners it does not do file-watch restarts or replica scaling ([table](comparison.md#process-runners)).
 
 ## Does it run on Linux or Windows?
 
@@ -39,7 +43,7 @@ Yes: `atlas dev --detach` starts a background runner. `atlas dev` attaches a TUI
 
 ## Can two worktrees run the same stack?
 
-Yes, in Atlas Desktop. Each worktree gets a port offset (`ATLAS_PORT_OFFSET`, 100, 200, …) that is added to every service port, tunnel port and matching URL. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`.
+Yes. With `port: auto` each checkout gets ports of its own, however the worktree was made. Fixed ports are shifted only in worktrees made by Atlas Desktop or the phone app. A database is not copied by itself: see [One environment per worktree](worktree-environments.md#a-database-per-worktree).
 
 ## Which agents are supported?
 

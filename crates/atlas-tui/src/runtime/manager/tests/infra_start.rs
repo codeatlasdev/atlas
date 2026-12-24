@@ -275,3 +275,37 @@ async fn a_successful_respawn_clears_the_previous_failure_reason() {
     );
     mgr.stop_service("svc").await;
 }
+
+/// Two checkouts of one compose file: the second one's container runs without its port, and the port answers
+/// because the first one's does. The health probe must not turn that into a green database.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_port_answered_by_another_checkout_never_turns_an_unpublished_database_green() {
+    let pg = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let redis = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = |l: &std::net::TcpListener| l.local_addr().unwrap().port();
+    let dir_bin = tempfile::TempDir::new().unwrap();
+    let bin = fake_docker(
+        dir_bin.path(),
+        &format!(
+            r#"case "$*" in
+*inspect*) echo '[{{"Name":"/infra-db-1","State":{{"Running":true}},"HostConfig":{{"PortBindings":{{"5432/tcp":[{{"HostPort":"{}"}}]}}}},"NetworkSettings":{{"Ports":{{}}}}}}]' ;;
+*" ps -q"*) echo abc ;;
+esac
+exit 0"#,
+            port(&pg)
+        ),
+    );
+    let _env = seed_docker_path(&bin);
+    let (dir, cfg) = infra_project(port(&pg), port(&redis));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+
+    mgr.start_all().await;
+    run_until_infra_ready(&mut mgr, &mut rx).await;
+    mgr.check_health().await;
+
+    assert_eq!(mgr.get_state("postgres"), Some(ServiceState::Failed));
+    let note = mgr.service_note("postgres").unwrap_or_default();
+    assert!(note.contains("without its published port"), "{note}");
+}

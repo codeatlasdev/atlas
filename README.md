@@ -5,9 +5,10 @@
 <h1 align="center">Atlas</h1>
 
 <p align="center">
-  <strong>Put AI agents to work. Keep the final say.</strong><br>
-  <sub>each agent gets its own worktree. a crew keeps working on your own server. anything important waits for your OK.</sub>
+  <strong>Every coding agent gets its own running environment.</strong>
 </p>
+
+Atlas starts your project's services once per git worktree, so each agent tests against its own running app: its own ports, services started in order, health checks, and logs and restart that the agent reaches over MCP. It is for developers whose repository has more than one service and who run two or more coding agents at once.
 
 > [!WARNING]
 > **Atlas is in alpha.** It works and we use it every day, but expect bugs and breaking changes between releases. Please [open an issue](https://github.com/codeatlasdev/atlas/issues/new) when something breaks. Releases come in Stable, Beta and Alpha channels: see [docs/versioning.md](docs/versioning.md).
@@ -27,30 +28,59 @@
   <a href="CONTRIBUTING.md">contributing</a>
 </p>
 
-<p align="center">
-  <a href="https://atlas.codeatlas.com.br">
-    <img src="site/public/media/film-poster.jpg" alt="The Atlas film: one atlas.yaml, a native desktop workspace, agents in parallel worktrees (watch on the website)" width="100%">
-  </a>
-</p>
+## two worktrees, both running
 
-<p align="center"><sub>↑ the 78-second film, real footage of the real app. <a href="https://atlas.codeatlas.com.br">watch it on the website</a>.</sub></p>
+```text
+$ atlas dev --status        # in myapp/                 $ atlas dev --status        # in myapp-fix/
+SERVICE   STATE     PORT                                SERVICE   STATE     PORT
+db        running   20622                               db        running   20449
+api       running   22532                               api       running   29693
+web       running   20410                               web       running   24583
+```
 
-## what it is
+Status columns from a run of two worktrees of a three-service sample (`db` is a stand-in listener, not a database), 2026-12-23. <!-- recording slot: the 60-second take in docs/demo-front-door.md -->
 
-Atlas is a **developer platform** that doesn't need a platform team. The thing big companies build with a dozen tools and a quarter of work (a paved road from `git clone` to a running, observable stack) is one file in your repo and one binary on your machine.
+## from nothing to two agents
 
-- **Stack orchestration.** `atlas.yaml` describes infra, services, dependency order, health checks, restarts and actions. `atlas dev` boots it and keeps it honest.
-- **A desktop workspace.** Atlas Desktop is a native app (macOS, Linux and Windows): a project per space, a git worktree per task, a GPU terminal, diff review, PRs and an embedded browser.
-- **Agents in the loop.** omp, Claude Code and Codex run in parallel worktrees, with live "working / needs you / done" status.
-- **MCP for your agents.** `atlas mcp` lets an agent read status and logs, restart a service and wait until it is healthy while you keep coding.
+```bash
+curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh   # macOS and Linux; open a new shell after it
+atlas setup claude-code --apply                              # once per machine; also: codex, omp
 
-Same live state behind all of it: the TUI, the desktop app and the MCP server never disagree.
+cd your-repo
+atlas init                                                   # writes atlas.yaml from what it finds
+git add atlas.yaml && git commit -m "Add atlas.yaml"         # a worktree only has committed files
 
-<p align="center">
-  <img src="https://atlas.codeatlas.com.br/media/demo.gif" alt="atlas dev: services boot in order, ]e error jumps, focusable URL and path:line links, find with a hit counter, compact JSON logs, level and time-range filters, and a confirm action that pauses a service" width="100%">
-</p>
+git worktree add ../your-repo-fix -b fix
+cd ../your-repo-fix && claude                                # ask: "start the stack and give me the URLs"
+```
 
-<p align="center"><sub>↑ real recording, not a mockup. regenerate with <code>vhs demo/demo.tape</code> · demo stack in <a href="demo/atlas.yaml"><code>demo/atlas.yaml</code></a></sub></p>
+The agent calls `atlas_up`, gets the state and address of every service, reads logs with `atlas_logs` and restarts one with `atlas_restart_service`. Open a second agent in the main checkout or another worktree: it gets a second stack.
+
+`atlas init` writes `port: auto` for workspace packages whose script names no port, and Atlas leases each checkout its own number. It does not guess start order or health, so add them:
+
+```yaml
+services:
+  api:
+    command: bun run dev
+    port: auto
+    health: http://localhost:${self.port}/health   # ready means this answers 2xx or 3xx
+    restart: on_failure                            # without it a crash stays down
+  web:
+    command: bun run dev
+    port: auto
+    env: { API_URL: "${api.url}" }                 # this checkout's api, never another's
+    depends_on: { api: healthy }
+```
+
+## limits
+
+- **A database is not copied for you.** A compose file under `infra:` publishes the same port from every checkout (the second one is marked failed), and compose names the project after the file's folder, so a compose file in a subfolder is one shared database for all worktrees. A database of its own per worktree takes a few lines: run it as a service with `port: auto` ([how](docs/worktree-environments.md#a-database-per-worktree)).
+- **Fixed ports collide** between worktrees you make with `git worktree add`. Use `port: auto`. Worktrees made by Atlas Desktop or the phone app get a port offset instead. A number written inside a command does not move either way: write `${self.port}`.
+- **Untracked files are not in a new worktree** (`.env`, local config). Atlas-made worktrees can link them (`worktree.shared`); with plain git, copy them.
+- **A worktree is not a sandbox.** Every stack runs on your machine, with your user, network and containers.
+- **Alpha.** Expect bugs and breaking changes.
+
+Everything behind these lines: [one environment per worktree](docs/worktree-environments.md). Other tools that run agents in worktrees, and what each does about services: [comparison](docs/comparison.md).
 
 ## install
 
@@ -69,48 +99,9 @@ On Windows, in PowerShell: `irm https://atlas.codeatlas.com.br/install.ps1 | iex
 
 Atlas is for everyone; it ships platform by platform. Available now: macOS on Apple silicon, Linux x86_64, with [.deb, .rpm, Arch (`pacman -U`) and AppImage packages](docs/installation.md#linux-packages) on every release, and Windows 10/11 on x64. Coming soon: Intel Macs and Linux on ARM (see the [download page](https://atlas.codeatlas.com.br/download/)). Details in the [FAQ](docs/faq.md).
 
-## 60-second quickstart
+## everything else
 
-```bash
-atlas init      # scaffold atlas.yaml
-atlas dev       # send it  (? = keys, q = quit)
-```
-
-You `cd` into a monorepo and run **`atlas dev`**. Postgres + Redis come up in Docker, migrations run first, the API waits until it's actually ready, the web app waits for the API, crashy stuff restarts with backoff, every log lands in a searchable TUI *and* on disk. That's the whole paved road.
-
-```yaml
-# yaml-language-server: $schema=./.atlas.schema.json   ← `atlas config schema > .atlas.schema.json`
-name: myapp
-env_files: [.env]
-
-infra:
-  compose_file: docker-compose.yml
-
-services:
-  migrate:
-    command: bun run db:migrate
-    oneshot: true
-  api:
-    command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
-    depends_on: { migrate: completed_successfully }
-    restart: on_failure
-    open_key: a
-  web:
-    command: bun run dev:web
-    port: 3001
-    depends_on: { api: healthy }
-
-actions:
-  - key: u
-    label: Reset local DB
-    command: bun run db:reset
-    confirm: "Wipes your local DB. Sure?"
-    pause_services: [api]
-```
-
-Other modes:
+### run modes
 
 | command | what it does |
 |---|---|
@@ -122,12 +113,16 @@ Other modes:
 | `atlas down` | stop the running atlas gracefully (runner or TUI) |
 | `atlas config check` | validate config, show every error at once |
 
-## features
+<p align="center">
+  <img src="https://atlas.codeatlas.com.br/media/demo.gif" alt="atlas dev: services boot in order, ]e error jumps, focusable URL and path:line links, find with a hit counter, compact JSON logs, level and time-range filters, and a confirm action that pauses a service" width="100%">
+</p>
+
+<p align="center"><sub>↑ real recording, regenerate with <code>vhs demo/demo.tape</code>. Desktop app, agents, crew and more: <a href="https://atlas.codeatlas.com.br">the website and its film</a>.</sub></p>
 
 ### stack orchestration (CLI + TUI)
 
 - **knows your dependency graph.** `depends_on: { migrate: completed_successfully, api: healthy }`, plus `started` and `log_ready` (regex on a log line). No more `sleep 10 && bun dev`.
-- **self-healing.** `restart: on_failure`, exponential backoff 1s → 30s, gives up loudly after `max_restarts`. Crash loops never show a fake green dot.
+- **restarts.** `restart: on_failure`, exponential backoff 1s → 30s, stops after `max_restarts` and says so.
 - **typo-proof config.** `services.web.helth: unknown field (did you mean 'health'?)` before your terminal goes raw. JSON Schema for editor autocomplete.
 - **mouse that works everywhere.** tabs, sidebar rows, `⋯` menus, footer hints, modal buttons, palette items, scrollbar drag, all from one render-time click map, so it never drifts.
 - **mobile dev built in.** device picker for iOS sims / Android devices, build phase tracking, LAN-vs-loopback dev host injected for Tauri.
@@ -189,34 +184,6 @@ Cursor and other MCP clients → manual entry in [docs/mcp.md](docs/mcp.md); det
 
 Full list → [docs/tui.md](docs/tui.md).
 
-## vs the competition
-
-Honest table. ✓ = built in · partial = partial or via something else · ✗ = no. Based on each project's own docs, checked Oct 2026.
-
-| | **Atlas** | [process-compose](https://github.com/F1bonacc1/process-compose) | [mprocs / dekit](https://github.com/pvolok/mprocs) | [Overmind](https://github.com/DarthSim/overmind) | [Tilt](https://tilt.dev) | [Turborepo TUI](https://turborepo.com) |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Single YAML for the whole stack | ✓ | ✓ | ✓ | partial (Procfile) | partial (Starlark) | partial (tasks) |
-| Docker compose infra in the same run | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ |
-| Dependency conditions (healthy / completed / log ready) | ✓ | ✓ | partial (ready log) | ✗ | ✓ | partial (task graph) |
-| Restart policy + backoff | ✓ | ✓ | ✓ | partial (`-r`) | ✗ | ✗ |
-| Log find with highlight + `n/N` | ✓ | ✓ | ✗ | ✗ | partial (web) | ✗ |
-| JSON log pretty-print | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ |
-| Per-tab activity + error badges | ✓ | partial (activity) | ✗ | ✗ | ✓ (web) | ✗ |
-| Full mouse support | ✓ | partial | partial | ✗ | ✓ (web) | partial |
-| Logs persisted to disk w/ rotation | ✓ | ✓ | ✗ | ✗ | ✗ | partial (`--log-file`) |
-| MCP server for AI agents | ✓ | ✓ | ✗ | ✗ | ✗ | partial (AGENTS.md) |
-| Config validation w/ "did you mean" | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Mobile device picker (iOS/Android) | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Managed SSH tunnel | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Actions with confirm + pause services | ✓ | ✗ | ✗ | ✗ | partial (buttons) | ✗ |
-| Detach + reattach later | ✓ (`--detach`) | ✓ | ✓ (dekit) | ✓ (tmux) | ✓ | ✗ |
-| Native desktop app | ✓ (macOS, Linux, Windows) | ✗ | ✗ | ✗ | ✗ | ✗ |
-| File-watch restart | ✗ | ✓ | ✗ | ✗ | ✓ | ✓ (`watch`) |
-| Replica scaling | ✗ | ✓ | ✗ | ✓ | ✗ | ✗ |
-| Windows | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ |
-
-**no cap:** process-compose is the closest all-rounder and still wins on replicas. Tilt owns the k8s world. Atlas goes deepest on a bun/TS monorepo with Docker infra, mobile targets and AI agents in the loop, and is growing from there.
-
 ## docs
 
 Also published at [atlas.codeatlas.com.br/docs](https://atlas.codeatlas.com.br/docs/).
@@ -224,6 +191,8 @@ Also published at [atlas.codeatlas.com.br/docs](https://atlas.codeatlas.com.br/d
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | install, first `atlas.yaml`, first run |
+| [One environment per worktree](docs/worktree-environments.md) | ports, start order, database, what an agent can call |
+| [Comparison](docs/comparison.md) | agent worktree tools and process runners |
 | [Installation](docs/installation.md) | release, update, build from source, uninstall |
 | [Concepts](docs/concepts.md) | projects, spaces, worktrees, services, actions, runner, hostd |
 | [Configuration](docs/configuration.md) | every field, `atlas.local.yaml`, validation, JSON Schema |

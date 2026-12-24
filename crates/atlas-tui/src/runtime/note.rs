@@ -78,6 +78,7 @@ pub const CODES: &[&str] = &[
     "docker.daemon_down",
     "docker.compose_missing",
     "docker.compose_failed",
+    "docker.port_unpublished",
     "docker.exit_code",
     "docker.exit_signal",
     "docker.no_output",
@@ -411,6 +412,12 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
             "tui_engine_docker_compose_failed",
             exit = a.s("exit")?,
             detail = a.s("detail")?
+        ),
+        "docker.port_unpublished" => t_in!(
+            tag,
+            "tui_engine_docker_port_unpublished",
+            container = a.s("container")?,
+            port = a.n("port")?
         ),
         "docker.exit_code" => t_in!(tag, "tui_engine_docker_exit_code", code = a.n("code")?),
         "docker.exit_signal" => t_in!(tag, "tui_engine_docker_exit_signal"),

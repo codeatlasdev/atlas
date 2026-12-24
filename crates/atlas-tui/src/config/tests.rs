@@ -1124,6 +1124,37 @@ services:
     assert_eq!(cfg.port_offset, 100);
 }
 
+// With `port: auto` the number is not in the file: an HTTP health check can only name it by reference.
+#[test]
+fn health_and_open_url_follow_port_references() {
+    let dir = TempDir::new().unwrap();
+    write_config(
+        &dir,
+        "atlas.yaml",
+        r#"
+name: p
+services:
+  api:
+    command: run
+    port: 3000
+    health: http://localhost:${self.port}/health
+  web:
+    command: run
+    port: 5173
+    open_url: ${api.internal_url}/docs
+"#,
+    );
+    let cfg = load(dir.path()).unwrap();
+    assert_eq!(
+        cfg.services["api"].health.as_deref(),
+        Some("http://localhost:3000/health")
+    );
+    assert_eq!(
+        cfg.services["web"].open_url.as_deref(),
+        Some("http://127.0.0.1:3000/docs")
+    );
+}
+
 // #135: a `remote:` service runs no local copy; atlas forwards its local port over SSH.
 #[test]
 fn a_remote_service_runs_an_ssh_forward_of_its_final_port_and_restarts_on_drop() {

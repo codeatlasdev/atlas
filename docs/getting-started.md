@@ -61,6 +61,10 @@ A tab per service, merged logs on **All**, service states in the sidebar. `?` sh
 
 To leave the stack running in the background: `atlas dev --detach`, then `atlas dev` to attach and `atlas down` to stop.
 
+## Then one per agent
+
+Add a git worktree and start an agent in it: with `port: auto` instead of the fixed numbers above, it runs its own copy of the stack. See [One environment per worktree](worktree-environments.md).
+
 ## What next
 
 | I want to… | Read |

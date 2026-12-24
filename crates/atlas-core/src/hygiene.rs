@@ -1146,6 +1146,28 @@ pub fn projects_in(base: &Path) -> Vec<Project> {
         .collect()
 }
 
+/// The port offset the registry under `base` holds for the checkout at `root`; 0 when it holds none.
+pub fn port_offset_in(base: &Path, root: &Path) -> u16 {
+    #[derive(Deserialize)]
+    struct Entry {
+        root: PathBuf,
+        #[serde(default)]
+        port_offset: u16,
+        #[serde(default)]
+        host: Option<String>,
+    }
+    let Ok(text) = std::fs::read_to_string(base.join("desktop").join("projects.json")) else {
+        return 0;
+    };
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let root = canon(root);
+    serde_json::from_str::<Vec<Entry>>(&text)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|e| e.host.is_none() && canon(&e.root) == root)
+        .map_or(0, |e| e.port_offset)
+}
+
 /// Disk use of one registered directory.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct DirUse {

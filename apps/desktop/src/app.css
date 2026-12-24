@@ -148,28 +148,14 @@ html.custom-chrome.tiling-wm {
 	background: var(--ca-surface-base);
 }
 
-/* The pinned sidebar takes its width from the flex row; hiding animates it to 0 so the
-   content glides to full width. The panel inside keeps its width and slides (transform),
-   so its text never reflows mid-animation. */
+/* The pinned sidebar's column. It snaps (no width transition: that lays the content out on every frame, and native
+   terminals follow each step); the sidebar itself is the left `.peek-panel.pinned`, which only slides. */
 .sidebar-slot {
 	flex: none;
 	width: var(--sidebar-w);
-	overflow: hidden;
-	transition: width var(--dur-slow) var(--ease);
 }
 .sidebar-slot.hidden {
 	width: 0;
-}
-.sidebar-slot > .sidebar-panel {
-	width: var(--sidebar-w);
-	height: 100%;
-	transition:
-		transform var(--dur-slow) var(--ease),
-		opacity var(--dur) var(--ease);
-}
-.sidebar-slot.hidden > .sidebar-panel {
-	transform: translateX(-100%);
-	opacity: 0;
 }
 
 /* Peek: the hidden sidebar floats over the content as a translucent panel.
@@ -192,7 +178,11 @@ html.custom-chrome.tiling-wm {
 	transition:
 		transform 220ms var(--ease),
 		opacity 160ms var(--ease),
-		visibility 0s linear 220ms;
+		visibility 0s linear 220ms,
+		/* Unpinned, it takes the peek's place only once it has slid out (no geometry change for a closing peek). */
+		top 0s linear 220ms,
+		bottom 0s linear 220ms,
+		left 0s linear 220ms;
 	will-change: transform, opacity;
 	backface-visibility: hidden;
 	opacity: 0;
@@ -237,6 +227,28 @@ html.custom-chrome.tiling-wm {
 		opacity 160ms var(--ease),
 		visibility 0s;
 }
+/* The same panel pinned as the column beside the content: flush, unframed, and under whatever the page floats. */
+.peek-panel.left.pinned {
+	top: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 1;
+	border-radius: 0;
+	box-shadow: none;
+	transform: none;
+	opacity: 1;
+	visibility: visible;
+	pointer-events: auto;
+	/* `will-change` would make the column the containing block of fixed descendants. */
+	will-change: auto;
+	transition:
+		transform var(--dur-slow) var(--ease),
+		opacity var(--dur) var(--ease),
+		visibility 0s;
+}
+.peek-panel.pinned > .peek-glass {
+	display: none;
+}
 /* Invisible strip along the window edge that triggers the peek. */
 .edge-zone {
 	position: absolute;
@@ -266,7 +278,6 @@ html.custom-chrome.tiling-wm {
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
-	transition: margin var(--dur-slow) var(--ease);
 }
 /* The card's own paint lives in each layer's `.ground` once the engine is on (a hole must travel with its layer). */
 html.ground-holes .content {
@@ -443,13 +454,14 @@ html.ground-holes .space-wash {
    going on): one running animation holds WebKitGTK's web -> UI -> compositor pipeline at 60 fps, 16-30 % of a core for a
    chat tab whose agent is slow to start, about 100 times what the same tab costs without it (atlas#815). The kit sets
    these in an `@layer`, so an unlayered rule decides; only the count is ours, the kit still owns the motion. The counts
-   are about 8 s of motion each (0.8 s spinner turns, 1.4 s skeleton sweeps). */
-.ca-spinner {
+   are about 8 s of motion each (0.8 s spinner turns, 1.4 s skeleton sweeps). Linux only (`html.linux`, app.html): elsewhere a
+   spinner that stops reads as a hang. */
+html.linux .ca-spinner {
 	animation-iteration-count: 10;
 }
-.ca-skeleton,
-.ca-skeleton::after,
-.ca-progress__indicator--indeterminate {
+html.linux .ca-skeleton,
+html.linux .ca-skeleton::after,
+html.linux .ca-progress__indicator--indeterminate {
 	animation-iteration-count: 6;
 }
 

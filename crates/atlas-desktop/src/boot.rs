@@ -7,7 +7,8 @@
 //!
 //! - injects it as an initialization script, so `<html>` carries the user's variables, `.dark` and
 //!   `color-scheme` before the first style computation: no default-theme frame, ever;
-//! - pins the native window appearance (vibrancy material) to the cached scheme at creation.
+//! - pins the native window appearance (vibrancy material) to the cached theme at creation, unless the scheme is
+//!   `system`.
 //!
 //! The window is created hidden and shown by `app_ready` (the frontend, after its first real
 //! frame) or by a hard timeout, whichever comes first.
@@ -151,10 +152,11 @@ pub fn init_script(cache: Option<&ThemeCache>) -> String {
     js
 }
 
-/// Window appearance (and so the native material) for the cached theme: the applied theme's own, whatever the
-/// scheme preference says. `None` (follow macOS) only without a cache.
+/// Window appearance (and so the native material) for the cached theme: under a fixed scheme, the applied theme's
+/// own. `None` (follow macOS) without a cache and under `system`: the pin is app-wide and `prefers-color-scheme`
+/// reads it, so a pinned `system` window would resolve yesterday's appearance for good.
 pub fn window_theme(cache: Option<&ThemeCache>) -> Option<tauri::Theme> {
-    cache.map(|c| {
+    cache.filter(|c| c.scheme != "system").map(|c| {
         if c.dark {
             tauri::Theme::Dark
         } else {
@@ -303,9 +305,9 @@ mod tests {
     }
 
     #[test]
-    fn a_light_cache_boots_a_light_window_even_when_the_scheme_is_system() {
+    fn a_light_cache_under_the_system_scheme_paints_light_and_leaves_the_window_to_macos() {
         let (theme, js) = window_boot(Some(&cache("system", false)));
-        assert_eq!(theme, Some(tauri::Theme::Light));
+        assert_eq!(theme, None);
         assert!(js.contains("classList.toggle('dark',false)"));
     }
 
@@ -356,20 +358,18 @@ mod tests {
         );
     }
 
-    // Incident (user, Atlas Dark, 2026-10-13): `scheme: system` (the default) left the window on "follow macOS", so the
-    // native material could be light under a dark theme. The window follows the theme that was APPLIED (`dark`).
+    // UX audit row 2: a window pinned under `scheme: system` answers `prefers-color-scheme` with its own pin, so a
+    // macOS switch between light and dark never reached the page, also after a relaunch.
     #[test]
-    fn window_theme_follows_the_applied_theme_even_in_system_mode() {
-        assert_eq!(
-            window_theme(Some(&cache("system", true))),
-            Some(tauri::Theme::Dark)
-        );
-        assert_eq!(
-            window_theme(Some(&cache("system", false))),
-            Some(tauri::Theme::Light)
-        );
-        // a pinned scheme and a theme of the other appearance (a light theme chosen under `dark`) cannot happen
-        // through the UI, but the cache is a file: the applied theme still wins, it is what the page paints
+    fn window_theme_is_left_to_macos_in_system_mode() {
+        assert_eq!(window_theme(Some(&cache("system", true))), None);
+        assert_eq!(window_theme(Some(&cache("system", false))), None);
+    }
+
+    #[test]
+    fn under_a_fixed_scheme_the_applied_theme_wins() {
+        // A theme of the other appearance cannot happen through the UI, but the cache is a file: the applied theme
+        // is what the page paints.
         assert_eq!(
             window_theme(Some(&cache("dark", false))),
             Some(tauri::Theme::Light)

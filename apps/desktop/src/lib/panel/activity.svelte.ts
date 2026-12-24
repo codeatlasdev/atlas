@@ -9,7 +9,7 @@ class ActivityState {
 	filter = $state<Filter>("all");
 	seen = $state<Record<string, number>>({});
 	/** A service's logs were requested at a moment (Logs consumes it once). */
-	seek = $state<{ project: string; service: string | null; ts: number } | null>(null);
+	seek = $state<{ project: string; service: string | null; ts?: number } | null>(null);
 
 	show() {
 		this.open = true;

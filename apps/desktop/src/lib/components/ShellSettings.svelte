@@ -64,7 +64,7 @@
 					options={[
 						{
 							value: "auto",
-							label: `Automatic (recommended)${
+							label: `${m.settings_terminal_shell_automatic()}${
 								info.probe && !info.configured ? ` — ${info.probe.shell.split("/").pop()}` : ""
 							}`,
 						},

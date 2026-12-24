@@ -15,6 +15,7 @@ import { createNativeSurface, type NativeRect, type NativeSurface } from "#lib/n
 import { fontCandidates, insetRect } from "./fonts.ts";
 import { isViewDropped } from "./viewDropped.ts";
 import { openFailure } from "./openFailure.ts";
+import { releaseTerminal } from "#lib/native/kinds.ts";
 import { IS_MAC } from "#lib/keys.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -136,11 +137,7 @@ export class NativeView {
 			},
 			open,
 			place: (rect, shown) => this.call("term_bounds", { tab: this.ids().tab, ...rect, visible: shown }),
-			release: () =>
-				this.call("term_close", { tab: this.ids().tab }).then(
-					() => {},
-					() => {},
-				),
+			release: () => releaseTerminal(this.ids().tab, this.call),
 			// The native view is gone (its render thread ended): the core opens it again over the same pty, which hostd
 			// kept alive with its scrollback (it replays into the new view).
 			gone: isViewDropped,

@@ -170,3 +170,38 @@ describe("a crewmate whose running task already ended is not shown as working", 
 		expect(out.state).toBe("needs_you");
 	});
 });
+
+// Regression: a crewmate that asks with two equal options, or two equal keys, killed the crew chat (`each_key_duplicate`).
+test("a task's ask and action lists are unique on arrival", () => {
+	const t = normalizeTask({
+		id: "t",
+		ts: 1,
+		source: "desktop",
+		prompt: "p",
+		state: "waiting_action",
+		ask: {
+			id: "q",
+			question: "?",
+			options: [
+				{ key: "a", title: "Yes" },
+				{ key: "a", title: "Yes" },
+				{ key: "a", title: "Later" },
+				{ key: "b", title: "No" },
+			],
+		},
+		action: { kind: "choose", question: "?", options: ["x", "x", "y"] },
+	} as never);
+	// One button per key (the answer is sent by key), showing every title it was given.
+	expect(t.ask!.options.map((o) => [o.key, o.title])).toEqual([
+		["a", "Yes / Later"],
+		["b", "No"],
+	]);
+	expect(t.action).toMatchObject({ options: ["x", "y"] });
+	const refused = normalizeTask({
+		id: "t",
+		ts: 1,
+		state: "waiting_action",
+		action: { kind: "refused", reasons: ["r", "r"] },
+	} as never);
+	expect(refused.action).toMatchObject({ reasons: ["r"] });
+});

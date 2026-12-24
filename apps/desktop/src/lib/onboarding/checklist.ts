@@ -108,14 +108,40 @@ export function complete(state: OnboardingState, id: ChecklistId): OnboardingSta
 	return { ...state, checklist: { ...state.checklist, done: [...state.checklist.done, id] } };
 }
 
-export function progress(state: OnboardingState): { done: number; total: number; all: boolean } {
-	const done = CHECKLIST.filter((c) => state.checklist.done.includes(c.id)).length;
-	return { done, total: CHECKLIST.length, all: done === CHECKLIST.length };
+/** What the steps depend on: the projects Atlas knows, the selected one and the selected worktree. */
+export interface ChecklistContext {
+	projects: readonly { kind: string }[];
+	current?: { kind: string; running?: boolean } | null;
+	worktree: boolean;
+}
+
+/** The steps of this setup: with only plain folders there is no stack to start, so that step is not one. */
+export function checklistItems(projects: ChecklistContext["projects"]): ChecklistItem[] {
+	const stack = !projects.length || projects.some((p) => p.kind !== "folder");
+	return stack ? CHECKLIST : CHECKLIST.filter((c) => c.id !== "stack");
+}
+
+/** Why a step's command would do nothing now, in the display language; nothing when it works. */
+export function blocked(id: ChecklistId, at: ChecklistContext): string | undefined {
+	if (id === "project" || id === "palette") return;
+	if (!at.projects.length) return m.onboarding_checklist_needs_project();
+	if (id !== "stack") return at.worktree ? undefined : m.onboarding_checklist_needs_open_project();
+	if (!at.current) return m.onboarding_checklist_needs_open_project();
+	if (at.current.kind === "folder") return m.onboarding_checklist_folder_no_stack();
+	if (at.current.running) return m.onboarding_checklist_stack_running();
+}
+
+export function progress(
+	state: OnboardingState,
+	items = CHECKLIST,
+): { done: number; total: number; all: boolean } {
+	const done = items.filter((c) => state.checklist.done.includes(c.id)).length;
+	return { done, total: items.length, all: done === items.length };
 }
 
 /** The first item still to do, to highlight as "next". */
-export function nextItem(state: OnboardingState): ChecklistItem | undefined {
-	return CHECKLIST.find((c) => !state.checklist.done.includes(c.id));
+export function nextItem(state: OnboardingState, items = CHECKLIST): ChecklistItem | undefined {
+	return items.find((c) => !state.checklist.done.includes(c.id));
 }
 
 /** Command ids whose run completes a checklist item (palette and key presses). */

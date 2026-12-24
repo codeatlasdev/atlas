@@ -2,13 +2,17 @@
 	/** SidebarHeader — the sidebar's title band (window drag region, search and new-crewmate buttons beside the macOS traffic lights) and the compact view switcher below it. */
 	import { Plus, Search } from "@lucide/svelte";
 	import { Tooltip } from "@codeatlasdev/ui";
-	import { kbd } from "#lib/keys.ts";
+	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import BackToProjects from "#lib/crew/workspace/BackToProjects.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	const search = $derived(m.crew_workspace_sidebar_header_search({ key: kbd("cmd-k") }));
+	const search = $derived.by(() => {
+		const key = shortcutFor("atlas::Jump");
+		return key ? m.crew_workspace_sidebar_header_search({ key }) : m.common_action_search();
+	});
 	// While the recruit panel is open the button stays on the tab order and says why it does nothing (`aria-disabled`,
 	// not `disabled`, which drops it from the tooltip and the focus).
 	const recruitLabel = $derived(
@@ -48,6 +52,7 @@
 		</Tooltip>
 	</div>
 	<div class="views"><ViewSwitcher compact /></div>
+	<div class="back"><BackToProjects /></div>
 </div>
 
 <style>
@@ -70,6 +75,10 @@
 	}
 	.views {
 		padding: 0 var(--side-gutter) 4px;
+	}
+	.back {
+		flex: 1 0 100%;
+		padding: 0 calc(var(--side-gutter) - 6px) 4px;
 	}
 	/* Windows and Linux: no traffic lights, so no band: one compact row, the views first and the buttons right. */
 	:global(html.opaque-window) .head {

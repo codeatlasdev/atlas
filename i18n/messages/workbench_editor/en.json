@@ -1,6 +1,6 @@
 {
 	"workbench_editor_breadcrumbs": "Breadcrumbs",
-	"workbench_editor_changes_vs_head": "Changes vs HEAD",
+	"workbench_editor_changes_vs_head": "Diff against HEAD",
 	"workbench_editor_cm_close": "close",
 	"workbench_editor_cm_completions": "Completions",
 	"workbench_editor_cm_control_character": "Control character",
@@ -53,6 +53,7 @@
 			}
 		}
 	],
+	"workbench_editor_file_not_found": "File not found",
 	"workbench_editor_find_all": "All",
 	"workbench_editor_find_and_replace": "Find and replace",
 	"workbench_editor_find_found": [
@@ -103,6 +104,8 @@
 	"workbench_editor_notice_huge": "Huge file: syntax highlighting and language features are off so the editor stays fast.",
 	"workbench_editor_notice_large": "Large file: word wrap, language features and other heavy extras are off so the editor stays fast.",
 	"workbench_editor_open_preview_key": "Open preview ({key})",
+	"workbench_editor_read_only": "Read-only",
+	"workbench_editor_read_only_title": "Dependencies and external sources cannot be edited",
 	"workbench_editor_rich_view_key": "Rich view ({key})",
 	"workbench_editor_save_failed": "Couldn't save {path}: {error}",
 	"workbench_editor_select_encoding": "Select encoding",

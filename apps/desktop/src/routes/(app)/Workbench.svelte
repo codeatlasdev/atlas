@@ -13,6 +13,7 @@
 	import { leaves, ws } from "#lib/stores/workspace.svelte.ts";
 	import { untrack } from "svelte";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
+	import LeftPanelTabs from "#lib/shell/LeftPanelTabs.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	const space = useSpace();
@@ -39,12 +40,14 @@
 {#snippet dockPanel(id: string, edge: "left" | "right")}
 	{#if edge === "right"}<DockResizer side="left" {edge} />{/if}
 	<div class="dock" style:width="{docks.leftSize}px">
+		<LeftPanelTabs />
 		<Contain
 			where={docks.leftPanel === "explorer"
 				? "Explorer"
 				: docks.leftPanel === "search"
 					? "Search"
 					: "Source control"}
+			identity={`${id}\0${docks.leftPanel}`}
 			title={m.shell_workbench_this_panel_hit_an_error()}
 			hint={m.shell_contain_default_hint()}
 		>
@@ -136,6 +139,7 @@
 	.dock {
 		flex: none;
 		display: flex;
+		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
 	}

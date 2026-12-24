@@ -10,7 +10,10 @@
 	import { host } from "#lib/host.ts";
 	import { looseIo } from "#lib/looseIo.ts";
 	import { errText } from "#lib/api.ts";
-	import { primaryKey } from "#lib/keys.ts";
+	import { claimSession, holdSession, releaseSession } from "#lib/editor/sessionCache.svelte.ts";
+	import { registerSession } from "#lib/editor/registry.ts";
+	import { registerEditor, unregisterEditor } from "#lib/symbols.ts";
+	import "#lib/outline.ts";
 	import { baseName, dirOf } from "#lib/openPath.ts";
 	import { EditorSession } from "#lib/editor/EditorSession.svelte.ts";
 	import { editorPrefs } from "#lib/editor/settings.ts";
@@ -40,12 +43,19 @@
 	let preview = $state(false);
 	const abort = new AbortController();
 
-	const session = new EditorSession(
-		abs,
-		name,
-		root,
-		{ extensions: () => [], onChange: () => {}, onConflict: () => {} },
-		looseIo,
+	const key = `loose:${abs}`;
+	const owner = {};
+	const session = claimSession(
+		key,
+		owner,
+		() =>
+			new EditorSession(
+				abs,
+				name,
+				root,
+				{ extensions: () => [], onChange: () => {}, onConflict: () => {} },
+				looseIo,
+			),
 	);
 	let phase = $derived(error ? "error" : session.phase);
 	let showCm = $derived(phase === "text" && !preview);
@@ -54,7 +64,24 @@
 	/** Time to first paint of the file, readable with `performance.getEntriesByName("loose:first-paint")`. */
 	const opened = performance.now();
 
+	/** The view is in place: register it (⌘S goes by this key) and land where asked. */
+	function show(v: EditorView) {
+		view = v;
+		registerEditor(key, v, () => session.save(), { path: name, root });
+		registerSession(v, session);
+		const line = loose.takeLine(abs);
+		if (line) {
+			const l = v.state.doc.line(Math.min(Math.max(line, 1), v.state.doc.lines));
+			v.dispatch({
+				selection: { anchor: l.from },
+				effects: EditorView.scrollIntoView(l.from, { y: "center" }),
+			});
+		}
+		v.focus();
+	}
+
 	async function load() {
+		if (session.view) return show(session.attach(el!));
 		const st = await looseIo.fsStat(abs);
 		const max = MAX_BYTES[kind];
 		if (st.size > max) {
@@ -67,16 +94,8 @@
 		session.phase = "text";
 		await Promise.resolve();
 		const v = session.mount(el!, plan);
-		view = v;
-		const line = loose.takeLine(abs);
-		if (line) {
-			const l = v.state.doc.line(Math.min(Math.max(line, 1), v.state.doc.lines));
-			v.dispatch({
-				selection: { anchor: l.from },
-				effects: EditorView.scrollIntoView(l.from, { y: "center" }),
-			});
-		}
-		v.focus();
+		holdSession(key, session);
+		show(v);
 		requestAnimationFrame(() =>
 			requestAnimationFrame(() =>
 				performance.measure("loose:first-paint", { start: opened, detail: { path: abs, size: st.size } }),
@@ -90,7 +109,8 @@
 		});
 		return () => {
 			abort.abort();
-			void session.dispose();
+			const v = view;
+			releaseSession(key, session, owner, () => v && unregisterEditor(key, v));
 		};
 	});
 
@@ -114,17 +134,7 @@
 
 	const reveal = () => host.exec(root, ["open", "-R", abs]).catch((e) => toast.error(errText(e)));
 	const openExternal = () => host.exec(root, ["open", abs]).catch((e) => toast.error(errText(e)));
-
-	/** ⌘S saves now instead of waiting for the idle autosave. */
-	function onkeydown(e: KeyboardEvent) {
-		if (primaryKey(e) && !e.shiftKey && e.key.toLowerCase() === "s" && phase === "text") {
-			e.preventDefault();
-			void session.save();
-		}
-	}
 </script>
-
-<svelte:window {onkeydown} />
 
 <div class="loose">
 	{#if isMd && phase === "text"}
@@ -146,7 +156,7 @@
 	{:else if session.deleted}
 		<div class="banner" role="alert">
 			<span>{m.workbench_loose_editor_this_file_was_deleted_on()}</span>
-			<button onclick={() => void session.save()}>{m.common_action_save()}</button>
+			<button onclick={() => void session.recreate()}>{m.common_action_save()}</button>
 		</div>
 	{/if}
 	{#if phase === "loading"}

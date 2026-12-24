@@ -185,3 +185,28 @@ test("coalesce leaves a line it cannot classify, and anything not a delta, untou
 	expect(coalesce([delta("a"), toolStart("t"), delta("b")])).toEqual([toolStart("t"), delta("b")]);
 	expect(coalesce([])).toEqual([]);
 });
+
+// Regression: `each_key_duplicate` in the agent chat when a model sends the same option, tool id or dialog twice.
+test("lists an agent writes are unique in the chat state", () => {
+	let s = emptyChat();
+	const request = {
+		type: "extension_ui_request",
+		id: "d1",
+		method: "select",
+		title: "Pick",
+		options: ["a", "a", "b"],
+	};
+	s = apply(s, JSON.stringify(request));
+	s = apply(s, JSON.stringify({ ...request, title: "Pick again" }));
+	expect(s.ui.map((u) => [u.id, u.title, u.options])).toEqual([["d1", "Pick again", ["a", "b"]]]);
+	const call = { type: "toolCall", id: "t1", name: "read" };
+	s = apply(
+		s,
+		JSON.stringify({
+			type: "message_end",
+			messageId: "m",
+			message: { role: "assistant", content: [call, call] },
+		}),
+	);
+	expect(s.items.map((i) => i.kind === "assistant" && i.tools)).toEqual([["t1"]]);
+});

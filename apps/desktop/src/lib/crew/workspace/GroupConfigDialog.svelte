@@ -9,6 +9,7 @@
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
+	import { discardGuard } from "#lib/discardGuard.ts";
 	import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
 	import type { CrewGroup, GroupDefaults } from "#lib/crew/groups.ts";
 	import {
@@ -61,12 +62,25 @@
 	const authorsOk = $derived(authorList.every((a) => (GROUP_AUTHORS as readonly string[]).includes(a)));
 	const nameOk = $derived(isSecretName(newName.trim()));
 
+	const defaultsNow = () => JSON.stringify([mode, engineKind, model, authors]);
+	let savedDefaults = "";
+
 	function fromDefaults(d: GroupDefaults) {
 		mode = d.mode ?? "";
 		engineKind = d.engine?.kind ?? "";
 		model = d.engine?.model ?? "";
 		authors = (d.authors ?? []).join(", ");
+		savedDefaults = defaultsNow();
 	}
+
+	const dismiss = discardGuard(
+		() =>
+			instructions !== savedInstructions ||
+			reposChanged ||
+			!!(newRepo.trim() || newName.trim() || newValue) ||
+			defaultsNow() !== savedDefaults,
+		(v) => (open = v),
+	);
 
 	async function load() {
 		try {
@@ -151,10 +165,15 @@
 			if (engineKind) d.engine = { kind: engineKind, ...(model.trim() ? { model: model.trim() } : {}) };
 			if (authorList.length) d.authors = authorList;
 			await setGroupDefaults(hostKey, group.id, d);
+			savedDefaults = defaultsNow();
 		});
 </script>
 
-<Dialog bind:open title={m.crew_group_config_title({ name: group.name })} class="group-config">
+<Dialog
+	bind:open={() => open, dismiss.set}
+	title={m.crew_group_config_title({ name: group.name })}
+	class="group-config"
+>
 	<div class="body">
 		<section>
 			<h4>{m.crew_group_config_instructions()}</h4>

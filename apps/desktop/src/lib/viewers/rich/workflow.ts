@@ -2,6 +2,7 @@
 import { asRecord, asString, asStringArray, isRecord } from "#lib/viewers/rich/data.ts";
 import { topoOrder } from "#lib/viewers/rich/compose.ts";
 import { m } from "#lib/i18n/m.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 
 export interface Step {
 	name: string;
@@ -40,7 +41,7 @@ const str = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 
 function triggers(on: unknown): Workflow["triggers"] {
 	if (typeof on === "string") return [{ event: on, detail: "" }];
-	if (Array.isArray(on)) return on.map((e) => ({ event: String(e), detail: "" }));
+	if (Array.isArray(on)) return dedupeBy(on.map(String)).map((event) => ({ event, detail: "" }));
 	return Object.entries(asRecord(on)).map(([event, cfg]) => {
 		const c = asRecord(cfg);
 		const bits = [
@@ -66,7 +67,7 @@ export function workflowModel(value: unknown): Workflow {
 		const j = asRecord(raw);
 		const matrix = asRecord(asRecord(asRecord(j.strategy).matrix));
 		const ro = j["runs-on"];
-		const needs = typeof j.needs === "string" ? [j.needs] : asStringArray(j.needs);
+		const needs = typeof j.needs === "string" ? [j.needs] : dedupeBy(asStringArray(j.needs));
 		return {
 			id,
 			name: asString(j.name) ?? id,

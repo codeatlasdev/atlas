@@ -119,8 +119,6 @@
 	"panel_summary_starting": "{count} starting",
 	"panel_summary_stopped": "Stopped",
 	"panel_summary_up_of": "{up} of {total} up",
-	"panel_tab_config": "Config",
-	"panel_tab_logs": "Logs",
 	"panel_the_atlas_yaml_in_this": "The atlas.yaml in this folder declares no active service. Add one and Atlas starts, watches and charts it.",
 	"panel_uptime_starting": "Starting…",
 	"panel_uptime_up": "Up {time}"

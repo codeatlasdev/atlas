@@ -8,6 +8,7 @@ import {
 	type Parsed,
 } from "#lib/viewers/rich/data.ts";
 import { m } from "#lib/i18n/m.ts";
+import { dedupeBy, joinDistinct } from "#lib/dedupe.ts";
 
 export interface Dep {
 	name: string;
@@ -61,6 +62,38 @@ const deps = (v: unknown): Dep[] =>
 		return { name, range: asString(o.version) ?? (o.workspace ? "workspace" : o.path ? "local" : "*"), note };
 	});
 
+/** A dependency listed twice (two markers, two versions) is one row with every range and note. */
+const oneRowPerDep = (list: Dep[]) =>
+	dedupeBy(
+		list,
+		(d) => d.name,
+		(a, b) => ({
+			name: a.name,
+			range: joinDistinct(a.range, b.range),
+			note: joinDistinct(a.note, b.note, " · "),
+		}),
+	);
+
+/**
+ * The view keys facts by label, links by URL, deps and workspaces by name: every manifest leaves the parser unique.
+ * Same label: the values are joined (`replace` lines). Same URL: one link with both labels.
+ */
+const uniqueManifest = (model: Manifest): Manifest => ({
+	...model,
+	facts: dedupeBy(
+		model.facts,
+		(f) => f.label,
+		(a, b) => ({ label: a.label, value: joinDistinct(a.value, b.value, "; ") }),
+	),
+	links: dedupeBy(
+		model.links,
+		(l) => l.url,
+		(a, b) => ({ label: joinDistinct(a.label, b.label, " · "), url: a.url }),
+	),
+	groups: model.groups.map((g) => ({ ...g, deps: oneRowPerDep(g.deps) })),
+	workspaces: dedupeBy(model.workspaces),
+});
+
 const group = (title: string, v: unknown): DepGroup[] => {
 	const d = deps(v);
 	return d.length ? [{ title, deps: d }] : [];
@@ -93,7 +126,7 @@ export function npmManifest(v: unknown): Manifest {
 		: asStringArray(asRecord(r.workspaces).packages);
 	const engines = Object.entries(asRecord(r.engines)).map(([k, x]) => `${k} ${String(x)}`);
 	const repo = isRecord(r.repository) ? asString(r.repository.url) : asString(r.repository);
-	return {
+	return uniqueManifest({
 		...model,
 		name: asString(r.name) ?? "",
 		version: asString(r.version) ?? "",
@@ -131,12 +164,12 @@ export function npmManifest(v: unknown): Manifest {
 			...group("optionalDependencies", r.optionalDependencies),
 		],
 		workspaces: ws,
-	};
+	});
 }
 
 export function composerManifest(v: unknown): Manifest {
 	const r = asRecord(v);
-	return {
+	return uniqueManifest({
 		...base("composer", "https://packagist.org/packages/"),
 		name: asString(r.name) ?? "",
 		version: asString(r.version) ?? "",
@@ -151,7 +184,7 @@ export function composerManifest(v: unknown): Manifest {
 			command: Array.isArray(c) ? c.join(" && ") : String(c),
 		})),
 		groups: [...group("require", r.require), ...group("require-dev", r["require-dev"])],
-	};
+	});
 }
 
 export function cargoManifest(v: unknown): Manifest {
@@ -162,7 +195,7 @@ export function cargoManifest(v: unknown): Manifest {
 	const target = Object.entries(asRecord(r.target)).flatMap(([t, c]) =>
 		group(`target ${t}`, asRecord(c).dependencies),
 	);
-	return {
+	return uniqueManifest({
 		...base("cargo", "https://crates.io/crates/"),
 		name: asString(p.name) ?? "",
 		version: typeof p.version === "string" ? p.version : isRecord(p.version) ? "workspace" : "",
@@ -189,7 +222,7 @@ export function cargoManifest(v: unknown): Manifest {
 			name: f,
 			command: asStringArray(asRecord(r.features)[f]).join(", "),
 		})),
-	};
+	});
 }
 
 /** PEP 508 requirement `name[extra]>=1.0; marker` → dependency row. */
@@ -229,7 +262,7 @@ export function pyprojectManifest(v: unknown): Manifest {
 			deps: poetryDeps(asRecord(poetry.group && asRecord(poetry.group).dev).dependencies),
 		},
 	].filter((g) => g.deps.length);
-	return {
+	return uniqueManifest({
 		...base("python", "https://pypi.org/project/"),
 		name: asString(proj.name) ?? asString(poetry.name) ?? "",
 		version: asString(proj.version) ?? asString(poetry.version) ?? "",
@@ -243,7 +276,7 @@ export function pyprojectManifest(v: unknown): Manifest {
 			([name, command]) => ({ name, command: String(command) }),
 		),
 		groups,
-	};
+	});
 }
 
 /** go.mod is not TOML/JSON: parse the directive blocks. */
@@ -278,7 +311,7 @@ export function goMod(text: string): Manifest {
 		else if (d[1] === "toolchain") facts.push({ label: "Toolchain", value: d[2] });
 		else addGo(d[1], d[2], groups, facts);
 	}
-	return { ...model, facts, groups: groups.filter((g) => g.deps.length) };
+	return uniqueManifest({ ...model, facts, groups: groups.filter((g) => g.deps.length) });
 }
 
 function addGo(kind: string, l: string, groups: DepGroup[], facts: Manifest["facts"]) {

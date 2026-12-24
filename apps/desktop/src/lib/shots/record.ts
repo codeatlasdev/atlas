@@ -149,7 +149,7 @@ export function view(s: HudState): RecordView {
 }
 
 /**
- * What a key does. Esc discards (countdown, recording, paused), Enter stops (recording, paused), `p` toggles pause.
+ * What a key does. Esc cancels a countdown, stops a recording into the trim step (recording, paused), Enter stops (recording, paused), `p` toggles pause.
  * After the end, Esc closes and Enter opens (or closes on an error). In the trim step Enter saves and Esc does
  * nothing (a finished clip is never thrown away by a stray Esc: Discard is a button). Saving ignores every key
  * except Esc while a GIF is being encoded (`encoding`), which stops the encode. Chords are not ours.
@@ -165,7 +165,9 @@ export function keyAction(
 	if (phase === "trim") return key === "Enter" ? "save" : null;
 	if (phase === "saving") return key === "Escape" && ctx.encoding ? "cancel" : null;
 	if (key === "Escape") {
-		if (live || phase === "countdown") return "cancel";
+		// A stray Esc must not throw a recording away: it stops into the trim step, where Discard is a button.
+		if (live) return "stop";
+		if (phase === "countdown") return "cancel";
 		return phase === "done" || phase === "error" ? "close" : null;
 	}
 	if (key === "Enter") {

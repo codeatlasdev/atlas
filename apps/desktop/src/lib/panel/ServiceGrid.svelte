@@ -5,7 +5,7 @@
 	import { api, type ServiceDef } from "#lib/api.ts";
 	import { openService } from "#lib/actions.svelte.ts";
 	import { openPort, openServiceAddress } from "#lib/openPort.ts";
-	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { confirmRestart } from "./confirmRestart.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import ServiceCard from "./ServiceCard.svelte";
@@ -41,13 +41,7 @@
 
 	/** Restarting a running service interrupts it: ask first, the way R does from the keyboard. */
 	async function act(cmd: Cmd, name: string, viaKey: boolean) {
-		if (cmd === "restart_service" && viaKey) {
-			const ok = await confirmDialog(m.panel_service_grid_restart_title({ name }), {
-				description: m.panel_service_grid_restart_description(),
-				confirmLabel: m.panel_service_grid_restart(),
-			});
-			if (!ok) return;
-		}
+		if (cmd === "restart_service" && viaKey && !(await confirmRestart(name))) return;
 		store.run(`svc:${projectId}:${name}`, () => api.service(projectId, cmd, name));
 	}
 

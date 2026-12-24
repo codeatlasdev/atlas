@@ -31,15 +31,6 @@ pub(super) enum SystemEvent {
     ScreensChanged,
 }
 
-impl SystemEvent {
-    fn why(self) -> Why {
-        match self {
-            SystemEvent::Wake => Why::Wake,
-            SystemEvent::ScreensChanged => Why::Screens,
-        }
-    }
-}
-
 /// Events seen but not yet acted on. Trailing-edge debounce: every event pushes the deadline out
 /// to `SETTLE` after itself, so the action runs once the burst has gone quiet.
 #[derive(Debug, Default)]
@@ -75,14 +66,20 @@ impl Coalescer {
     }
 }
 
-/// Ask every terminal's render thread to rebuild its surface. Returns how many were asked. Only
-/// sets a flag and wakes each thread: the rebuild itself runs there, so a terminal whose renderer
-/// is stuck delays only its own recovery.
-pub(super) fn on_system_event(ev: SystemEvent, terms: &[Arc<Shared>]) -> usize {
-    for sh in terms {
-        sh.rebuild(ev.why());
-    }
-    terms.len()
+/// Tell every terminal's render thread. Returns how many rebuild their surface: all after a wake, only those whose
+/// scale changed after a display change (`Shared::screens_changed`). Only sets flags and wakes each thread: the work
+/// runs there, so a terminal whose renderer is stuck delays only its own recovery.
+pub(super) fn on_system_event(ev: SystemEvent, terms: &[Arc<Shared>], scale: Option<f64>) -> usize {
+    terms
+        .iter()
+        .filter(|sh| match ev {
+            SystemEvent::Wake => {
+                sh.rebuild(Why::Wake);
+                true
+            }
+            SystemEvent::ScreensChanged => sh.screens_changed(scale),
+        })
+        .count()
 }
 
 /// Observe wake and display changes for the life of the process (macOS; main thread at setup).
@@ -118,10 +115,11 @@ pub fn install() {
                         drop(burst);
                         // The registry lock is held only to clone the `Arc`s, never across the asks.
                         let terms = super::all_shared();
-                        let n = on_system_event(ev, &terms);
+                        let scale = super::APP.get().and_then(|a| super::native::scale(a).ok());
+                        let n = on_system_event(ev, &terms, scale);
                         crate::diag::incident(
                             "terminal-system-event",
-                            &format!("{ev:?}: rebuilding {n} terminal(s)"),
+                            &format!("{ev:?}: rebuilding {n} of {} terminal(s)", terms.len()),
                         );
                         burst = BURST.lock();
                     }
@@ -261,13 +259,28 @@ mod tests {
         assert_eq!(c.deadline(), None, "taken once");
     }
 
-    // The settled event asks every terminal exactly once, however many were registered.
+    // Incident: a display added or removed (dock, lid, AirPlay, Sidecar) rebuilt every terminal, whose pane was
+    // blank until the new surface drew. A terminal at the same scale draws again instead.
     #[test]
-    fn a_settled_event_asks_each_terminal_once() {
+    fn a_display_change_rebuilds_only_a_terminal_whose_scale_changed() {
         let terms = [Shared::for_test(10, 2), Shared::for_test(10, 2)];
-        assert_eq!(on_system_event(SystemEvent::ScreensChanged, &terms), 2);
+        terms[1].state.lock().scale = 1.0;
+        assert_eq!(
+            on_system_event(SystemEvent::ScreensChanged, &terms, Some(2.0)),
+            1
+        );
+        let same = terms[0].state.lock();
+        assert_eq!((same.rebuild, same.dirty), (None, true));
+        let other = terms[1].state.lock();
+        assert_eq!((other.rebuild, other.scale), (Some(Why::Screens), 2.0));
+    }
+
+    #[test]
+    fn a_wake_rebuilds_each_terminal() {
+        let terms = [Shared::for_test(10, 2), Shared::for_test(10, 2)];
+        assert_eq!(on_system_event(SystemEvent::Wake, &terms, Some(2.0)), 2);
         for t in &terms {
-            assert_eq!(t.state.lock().rebuild, Some(Why::Screens));
+            assert_eq!(t.state.lock().rebuild, Some(Why::Wake));
         }
     }
 }

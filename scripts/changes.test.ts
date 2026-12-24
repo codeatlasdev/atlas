@@ -166,6 +166,27 @@ describe("import", () => {
 			expect(JSON.parse(run(root, "import", "--base", "main", "--json").out).notes).toEqual([]);
 		});
 	}
+
+	// Main itself got a hand-written entry (#1454) before the notes landed: it is the base that carries it.
+	test("an entry the base still carries in CHANGELOG.md becomes a note, and [Unreleased] stays empty", () => {
+		const root = checkout({ "CHANGELOG.md": old });
+		git(root, "init", "-q", "-b", "main");
+		commit(root, "init");
+		git(root, "switch", "-q", "-c", "notes");
+		writeFileSync(join(root, "CHANGELOG.md"), EMPTY);
+		mkdirSync(join(root, "changes"), { recursive: true });
+		writeFileSync(join(root, "changes/0001-kept.md"), note("Fixed", "cli", "**Kept.** k"));
+		commit(root, "chore: notes");
+		git(root, "switch", "-q", "main");
+		writeFileSync(join(root, "CHANGELOG.md"), old.replace("### Fixed\n\n", "### Fixed\n\n- **Theirs.** t <!-- areas: desktop -->\n").replace("- Old.", "- Old, corrected."));
+		commit(root, "fix: theirs");
+		git(root, "switch", "-q", "notes");
+		git(root, "merge", "--no-edit", "main");
+		const r = run(root, "import", "--base", "main", "--json");
+		expect(r.code, r.err).toBe(0);
+		expect(JSON.parse(r.out).notes).toEqual([{ file: "changes/theirs.md", status: "written" }]);
+		expect(read(root)).toBe(EMPTY.replace("- Old.", "- Old, corrected."));
+	});
 });
 
 describe("lint", () => {

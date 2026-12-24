@@ -5,11 +5,12 @@
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { updates } from "#lib/stores/updates.svelte.ts";
-	import { progress } from "./checklist.ts";
+	import { checklistItems, progress } from "./checklist.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
 	import { onboarding } from "./state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let p = $derived(progress(onboarding.state));
+	let p = $derived(progress(onboarding.state, checklistItems(store.projects)));
 
 	/** Settings is a dialog over the app: close it first so the tour can spotlight the UI. */
 	function run(fn: () => void) {
@@ -26,7 +27,7 @@
 	>
 		{#snippet lead()}<Compass size={16} />{/snippet}
 		<Button variant="glass" size="sm" onclick={() => run(() => onboarding.startTour())}>
-			{m.onboarding_welcome_take_the_tour()}
+			{m.shell_commands_take_the_tour()}
 		</Button>
 	</Row>
 	<Row

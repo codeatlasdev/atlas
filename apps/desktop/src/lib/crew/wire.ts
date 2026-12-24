@@ -2,8 +2,9 @@
  * The boundary between hostd's wire shapes and the UI's: hostd sends unix seconds, every timestamp the UI holds is
  * milliseconds. The store calls these once per response so no component ever sees seconds.
  */
+import { dedupeBy, joinDistinct } from "#lib/dedupe.ts";
 import { parseOrg } from "#lib/crew/org.ts";
-import type { Crewmate, CrewmateTask, TaskAction } from "#lib/crew.ts";
+import type { Crewmate, CrewmateTask, TaskAction, AskOption } from "#lib/crew.ts";
 
 const toMs = (secs: number | undefined) => (secs != null ? secs * 1000 : secs);
 
@@ -37,7 +38,35 @@ const ACTION_KINDS = new Set([
 const knownState = <S extends string>(known: Set<string>, state: S): S | "unknown" =>
 	known.has(state) ? state : "unknown";
 
-const knownAction = (a: TaskAction): TaskAction => (ACTION_KINDS.has(a.kind) ? a : { kind: "unknown" });
+/** The action with its lists unique: the cards key them by their text or id, and an agent writes some of them. */
+function knownAction(a: TaskAction): TaskAction {
+	if (!ACTION_KINDS.has(a.kind)) return { kind: "unknown" };
+	switch (a.kind) {
+		case "choose":
+			return { ...a, options: dedupeBy(a.options) };
+		case "refused":
+			return { ...a, reasons: dedupeBy(a.reasons) };
+		default:
+			return a;
+	}
+}
+
+/**
+ * One button per key: the answer is sent by key, so two options sharing one answer the same thing and become one
+ * that shows every title and subtitle it was given. hostd renames such keys itself; this covers an older server.
+ */
+const askOptions = (options: AskOption[]): AskOption[] =>
+	dedupeBy(
+		options,
+		(o) => o.key,
+		(a, b) => ({
+			key: a.key,
+			title: joinDistinct(a.title, b.title, " / "),
+			...(a.subtitle || b.subtitle
+				? { subtitle: joinDistinct(a.subtitle ?? "", b.subtitle ?? "", " / ") }
+				: {}),
+		}),
+	);
 
 /** A task with `ts`, `started_at`, `finished_at` and every step's `ts` in milliseconds. */
 export function normalizeTask(t: CrewmateTask): CrewmateTask {
@@ -45,6 +74,7 @@ export function normalizeTask(t: CrewmateTask): CrewmateTask {
 		...t,
 		state: knownState(TASK_STATES, t.state),
 		...(t.action ? { action: knownAction(t.action) } : {}),
+		...(t.ask ? { ask: { ...t.ask, options: askOptions(t.ask.options) } } : {}),
 		ts: t.ts * 1000,
 		started_at: toMs(t.started_at),
 		finished_at: toMs(t.finished_at),

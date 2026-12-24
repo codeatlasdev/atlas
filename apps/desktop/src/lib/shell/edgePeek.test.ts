@@ -6,7 +6,13 @@ import EdgePeek from "./EdgePeek.svelte";
 import Harness from "../../../test/EdgePeekDockHarness.svelte";
 import { docks, peek, toggleDock } from "#lib/stores/docks.svelte.ts";
 import { shortcutFor } from "#lib/keymap.svelte.ts";
-import { CLOSE_DELAY, FLICK_SPEED, HOT_ZONE, OPEN_DELAY } from "./peek.ts";
+import {
+	CLOSE_DELAY,
+	FLICK_SPEED,
+	HOT_ZONE,
+	OPEN_DELAY as LEFT_OPEN_DELAY,
+	RIGHT_OPEN_DELAY as OPEN_DELAY,
+} from "./peek.ts";
 
 // Incident #503 (1.5.0-alpha.26): the right panel opened "sometimes". The real EdgePeek, the real timers (faked), the
 // pointer events a window delivers. The window is 1200 wide, the panel 340.
@@ -33,10 +39,10 @@ const panel = () => document.querySelector<HTMLElement>(".peek-panel")!;
 const isOpen = () => panel().dataset.state === "open";
 const leaveWindow = () => document.documentElement.dispatchEvent(new Event("pointerleave"));
 
-function mountPeek(active = true) {
+function mountPeek(active = true, edge: "left" | "right" = "right") {
 	cmp = mount(EdgePeek, {
 		target: document.body,
-		props: { edge: "right", size: SIZE, label: "R", active, children },
+		props: { edge, size: SIZE, label: "R", active, children },
 	});
 	flushSync();
 }
@@ -69,14 +75,36 @@ test("a dwell at the edge opens after the open delay, not before", () => {
 	expect(peek.right).toBe(true);
 });
 
-test("a flick into the edge opens at once", () => {
+test("a flick into the left edge opens at once", () => {
+	mountPeek(true, "left");
+	move(400);
+	// 399 px in 20 ms, far above FLICK_SPEED.
+	run(20);
+	move(1);
+	expect(FLICK_SPEED).toBeLessThan(19);
+	expect(isOpen()).toBe(true);
+});
+
+// UX audit row 6: the right edge is where the last pane's scrollbar is. The content ends 8 px from the window edge
+// (`--window-pad`): reaching for the scrollbar brought the hidden sidebar over it.
+test("reaching fast for a scrollbar at the right edge does not open the panel over it", () => {
 	mountPeek();
 	move(W - 400);
-	// 400 px in 20 ms = 20 px/ms, far above FLICK_SPEED.
 	run(20);
-	move(W - 1);
-	expect(FLICK_SPEED).toBeLessThan(20);
-	expect(isOpen()).toBe(true);
+	move(W - 1); // a flick that overshoots into the padding
+	expect(isOpen()).toBe(false);
+	run(LEFT_OPEN_DELAY + 20);
+	expect(isOpen()).toBe(false);
+	move(W - 14); // and comes back to the scrollbar
+	run(500);
+	expect(isOpen()).toBe(false);
+});
+
+test("resting over the content's last pixels on the right never opens it", () => {
+	mountPeek();
+	approach(W - 8);
+	run(1000);
+	expect(isOpen()).toBe(false);
 });
 
 // The pointer at the window's last pixels is over the OS resize border, which the page does not own: WebKit reports it as
@@ -128,18 +156,18 @@ test("leaving the window from the panel's far side closes it after the grace", (
 });
 
 // The 6 px strip is mostly the 8 px window padding plus an OS resize band: a few pixels to hit. A pointer that comes to
-// rest 10 px from the edge is "at the edge" for a person.
-test("the hot zone is wide enough to hit: 10 px opens it, 24 px does not", () => {
+// rest 10 px from the left edge is "at the edge" for a person.
+test("the left hot zone is wide enough to hit: 10 px opens it, 24 px does not", () => {
 	expect(HOT_ZONE).toBeGreaterThanOrEqual(10);
-	mountPeek();
-	approach(W - 10);
-	run(OPEN_DELAY + 40);
+	mountPeek(true, "left");
+	approach(10);
+	run(LEFT_OPEN_DELAY + 40);
 	expect(isOpen()).toBe(true);
-	move(300);
+	move(600);
 	run(CLOSE_DELAY + 50);
 	expect(isOpen()).toBe(false);
-	approach(W - 24);
-	run(OPEN_DELAY + 100);
+	approach(24);
+	run(LEFT_OPEN_DELAY + 100);
 	expect(isOpen()).toBe(false);
 });
 

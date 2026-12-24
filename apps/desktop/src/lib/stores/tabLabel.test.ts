@@ -10,10 +10,13 @@ import { inLocale } from "../../../test/locale.ts";
 test("a built-in tab name is drawn in the app's language, a name the person chose never is", async () => {
 	const stored = { kind: "diff", label: "Changes" };
 	const english = tabLabel(stored);
-	expect(english).toBe(m.workbench_tab_changes());
+	expect(english).toBe(m.workbench_tab_diff());
+	const panel = { kind: "services", label: "Panel" };
+	const englishPanel = tabLabel(panel);
 	await inLocale("pt-BR", () => {
-		expect(tabLabel(stored)).toBe(m.workbench_tab_changes());
-		expect(tabLabel(stored)).not.toBe(english);
+		expect(tabLabel(stored)).toBe(m.workbench_tab_diff());
+		expect(tabLabel(panel)).toBe(m.workbench_tab_panel());
+		expect(tabLabel(panel)).not.toBe(englishPanel);
 	});
 	expect(tabLabel({ ...stored, customLabel: true, label: "Changes" })).toBe("Changes");
 	expect(tabLabel({ kind: "editor", label: "main.rs" })).toBe("main.rs");

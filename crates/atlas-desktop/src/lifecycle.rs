@@ -14,6 +14,9 @@
 //! * [`tray_menu`]: which items the tray menu has. Linux delivers no tray click events (only the
 //!   menu works: tray-icon docs, "Platform-specific"), so the menu is the entire tray UI there.
 
+use parking_lot::Mutex;
+use tauri::Emitter;
+
 /// What a close request on the main window does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Close {
@@ -50,15 +53,86 @@ pub fn exit(code: Option<i32>, tray_reachable: bool) -> Exit {
     }
 }
 
-/// The one way the user quits Atlas: the tray's Quit item and Ctrl+Q (Windows/Linux, `shell::Quit`) both end here.
-/// An explicit code, so [`exit`] never blocks it. Stacks keep running in their runners; there is no confirm.
-pub fn quit(app: &tauri::AppHandle) {
-    crate::app_exit::exit(app, 0);
+/// The question about editor buffers that are not on disk, asked by the page before Atlas leaves. It never makes the
+/// app impossible to quit: the page acknowledges a request as soon as it gets it, and after a held request that was
+/// not acknowledged (a hung page) the next one goes through.
+#[derive(Debug, Default)]
+pub struct Hold {
+    /// The page says it holds edits that are not on disk.
+    unsaved: bool,
+    /// The last held request has not been acknowledged.
+    unacknowledged: bool,
+}
+
+impl Hold {
+    pub const fn new() -> Self {
+        Self {
+            unsaved: false,
+            unacknowledged: false,
+        }
+    }
+
+    /// Whether a request to quit or relaunch waits for the page. `answered`: it comes from the page, after the person
+    /// chose Keep or Discard, so it goes whatever the page last said it holds.
+    pub fn request(&mut self, answered: bool) -> bool {
+        let held = self.unsaved && !answered && !self.unacknowledged;
+        self.unacknowledged = held;
+        held
+    }
+
+    /// The page got the request and is asking: another one is held again, and the question stays.
+    pub fn acknowledge(&mut self) {
+        self.unacknowledged = false;
+    }
+
+    pub fn set_unsaved(&mut self, unsaved: bool) {
+        self.unsaved = unsaved;
+    }
+}
+
+static HOLD: Mutex<Hold> = Mutex::new(Hold::new());
+
+#[tauri::command]
+pub fn app_unsaved(unsaved: bool) {
+    HOLD.lock().set_unsaved(unsaved);
 }
 
 #[tauri::command]
-pub fn app_quit(app: tauri::AppHandle) {
-    quit(&app);
+pub fn app_quit_seen() {
+    HOLD.lock().acknowledge();
+}
+
+/// A page loading anew holds no edits and owes no acknowledgement.
+pub fn page_loaded() {
+    *HOLD.lock() = Hold::new();
+}
+
+/// Hand a quit (`"quit"`) or a restart into an update (`"relaunch"`) to the page when it has something to ask about.
+pub fn held_for_unsaved(app: &tauri::AppHandle, then: &str, answered: bool) -> bool {
+    let held = HOLD.lock().request(answered);
+    if held {
+        crate::show_main(app);
+        let _ = app.emit("app://quit-requested", then);
+    }
+    held
+}
+
+/// The one way the user quits Atlas: the menu bar's and the tray's Quit and Ctrl+Q (Windows/Linux, `shell::Quit`) all
+/// end here. An explicit code, so [`exit`] never blocks it. Stacks keep running in their runners. The one question is
+/// about unsaved editor buffers ([`Hold`]).
+pub fn quit(app: &tauri::AppHandle) {
+    leave(app, false);
+}
+
+fn leave(app: &tauri::AppHandle, answered: bool) {
+    if !held_for_unsaved(app, "quit", answered) {
+        crate::app_exit::exit(app, 0);
+    }
+}
+
+#[tauri::command]
+pub fn app_quit(app: tauri::AppHandle, answered: Option<bool>) {
+    leave(&app, answered == Some(true));
 }
 
 /// One entry of the tray's native menu.
@@ -101,6 +175,44 @@ pub fn tray_menu(linux: bool) -> &'static [TrayItem] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn unsaved() -> Hold {
+        let mut h = Hold::new();
+        h.set_unsaved(true);
+        h
+    }
+
+    #[test]
+    fn a_clean_page_never_holds_a_quit() {
+        assert!(!Hold::new().request(false));
+    }
+
+    #[test]
+    fn unsaved_edits_hold_a_quit_until_the_answer() {
+        let mut h = unsaved();
+        assert!(h.request(false));
+        h.acknowledge();
+        // Keep or Discard: it goes even before the page's "nothing unsaved" has arrived, so it cannot loop.
+        assert!(!h.request(true));
+    }
+
+    // A hung page with unsaved edits must never make Atlas impossible to quit.
+    #[test]
+    fn a_second_quit_goes_through_when_the_first_was_not_acknowledged() {
+        let mut h = unsaved();
+        assert!(h.request(false));
+        assert!(!h.request(false));
+    }
+
+    #[test]
+    fn a_page_that_is_asking_keeps_its_question_on_a_second_quit() {
+        let mut h = unsaved();
+        assert!(h.request(false));
+        h.acknowledge();
+        assert!(h.request(false));
+        h.acknowledge();
+        assert!(h.request(false));
+    }
 
     // Incident: on Linux the tray's Quit did nothing. It was `PredefinedMenuItem::quit`, which muda's
     // GTK backend renders as a disabled item (only Separator/Copy/Cut/Paste/SelectAll/About are

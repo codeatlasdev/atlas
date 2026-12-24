@@ -3,7 +3,9 @@
 //! live switch re-labels the real items from the same model (`menu::relabel`), and `menu_dump` prints it for the
 //! debug bridge.
 //!
-//! The catalog areas are `native_menu` (menu bar, capture entries) and `native_tray` (tray, dock). A message's `os`
+//! The catalog areas are `native_menu` (menu bar, capture entries) and `native_tray` (tray, dock); an item that runs a
+//! frontend command shows that command's own name (`shell_commands`, one message with the palette), except the
+//! system's Settings item, which keeps each OS's own word. A message's `os`
 //! select (Quit / Exit, Settings / Preferences) is added by atlas-i18n for the OS the process runs on.
 
 use atlas_i18n::t_in;
@@ -20,6 +22,8 @@ pub const ID_OPEN: &str = "open";
 pub const ID_TOGGLE: &str = "toggle";
 pub const ID_DOCK: &str = "dock";
 pub const ID_QUIT: &str = "quit";
+/// The menu bar's Quit: its own id so it carries ⌘Q and reaches [`crate::lifecycle::quit`].
+pub const ID_APP_QUIT: &str = "app:quit";
 
 /// A system-provided menu item: AppKit acts on it, Atlas only gives it its text (AppKit does not translate the
 /// text of a menu item it did not name itself).
@@ -30,7 +34,6 @@ pub enum Predefined {
     Services,
     Hide,
     HideOthers,
-    Quit,
     Cut,
     Copy,
     Paste,
@@ -97,42 +100,39 @@ fn file(tag: &str) -> Entry {
         rows(vec![
             Some((
                 "atlas::NewWorktree",
-                t_in!(tag, "native_menu_file_new_worktree"),
+                t_in!(tag, "shell_commands_new_worktree"),
             )),
             Some((
                 "workspace::NewTerminal",
-                t_in!(tag, "native_menu_file_new_terminal"),
+                t_in!(tag, "shell_commands_new_terminal"),
             )),
             Some((
                 "atlas::NewAgentSession",
-                t_in!(tag, "native_menu_file_new_agent_session"),
+                t_in!(tag, "shell_commands_new_agent_session"),
             )),
             Some((
                 "atlas::NewBrowserTab",
-                t_in!(tag, "native_menu_file_new_browser_tab"),
+                t_in!(tag, "shell_commands_new_browser_tab"),
             )),
             None,
             Some(("workspace::Save", t_in!(tag, "common_action_save"))),
-            Some((
-                "workspace::SaveAll",
-                t_in!(tag, "native_menu_file_save_all"),
-            )),
+            Some(("workspace::SaveAll", t_in!(tag, "shell_commands_save_all"))),
             None,
             Some((
                 "pane::CloseActiveItem",
-                t_in!(tag, "native_menu_file_close_tab"),
+                t_in!(tag, "shell_commands_close_tab"),
             )),
             Some((
                 "pane::CloseOtherItems",
-                t_in!(tag, "native_menu_file_close_other_tabs"),
+                t_in!(tag, "shell_commands_close_other_tabs"),
             )),
             Some((
                 "pane::CloseAllItems",
-                t_in!(tag, "native_menu_file_close_all_tabs"),
+                t_in!(tag, "shell_commands_close_all_tabs"),
             )),
             Some((
                 "pane::ReopenClosedItem",
-                t_in!(tag, "native_menu_file_reopen_tab"),
+                t_in!(tag, "shell_commands_reopen_closed_tab"),
             )),
         ]),
     )
@@ -142,30 +142,36 @@ fn go(tag: &str) -> Entry {
     Entry::submenu(
         t_in!(tag, "native_menu_title_go"),
         rows(vec![
-            Some(("atlas::Jump", t_in!(tag, "native_menu_go_jump"))),
-            Some(("file_finder::Toggle", t_in!(tag, "native_menu_go_file"))),
-            Some(("search::Toggle", t_in!(tag, "native_menu_go_search"))),
+            Some(("atlas::Jump", t_in!(tag, "shell_commands_jump"))),
+            Some((
+                "file_finder::Toggle",
+                t_in!(tag, "shell_commands_go_to_file"),
+            )),
+            Some((
+                "search::Toggle",
+                t_in!(tag, "shell_commands_search_in_project"),
+            )),
             Some((
                 "command_palette::Toggle",
-                t_in!(tag, "native_menu_go_palette"),
+                t_in!(tag, "shell_commands_command_palette"),
             )),
             None,
             Some((
                 "pane::ActivateNextItem",
-                t_in!(tag, "native_menu_go_next_tab"),
+                t_in!(tag, "shell_commands_next_tab"),
             )),
             Some((
                 "pane::ActivatePreviousItem",
-                t_in!(tag, "native_menu_go_previous_tab"),
+                t_in!(tag, "shell_commands_previous_tab"),
             )),
             None,
-            Some(("atlas::Logs", t_in!(tag, "native_menu_go_logs"))),
-            Some(("atlas::Config", t_in!(tag, "native_menu_go_config"))),
-            Some(("git::Diff", t_in!(tag, "native_menu_go_changes"))),
-            Some(("git::Branch", t_in!(tag, "native_menu_go_switch_branch"))),
+            Some(("atlas::Logs", t_in!(tag, "shell_commands_logs"))),
+            Some(("atlas::Config", t_in!(tag, "shell_commands_config"))),
+            Some(("git::Diff", t_in!(tag, "shell_commands_open_diff"))),
+            Some(("git::Branch", t_in!(tag, "shell_commands_switch_branch"))),
             Some((
                 "atlas::RestartService",
-                t_in!(tag, "native_menu_go_restart_service"),
+                t_in!(tag, "shell_commands_restart_service"),
             )),
         ]),
     )
@@ -175,37 +181,31 @@ fn view(tag: &str) -> Entry {
     let mut items = rows(vec![
         Some((
             "shell::ToggleSidebar",
-            t_in!(tag, "native_menu_view_toggle_sidebar"),
+            t_in!(tag, "shell_commands_toggle_sidebar"),
         )),
         Some((
             "workspace::ToggleLeftDock",
-            t_in!(tag, "native_menu_view_toggle_left_dock"),
+            t_in!(tag, "shell_commands_toggle_left_dock"),
         )),
         Some((
             "workspace::ToggleRightDock",
-            t_in!(tag, "native_menu_view_toggle_right_dock"),
+            t_in!(tag, "shell_commands_toggle_right_sidebar"),
         )),
         Some((
             "workspace::ToggleBottomDock",
-            t_in!(tag, "native_menu_view_toggle_bottom_dock"),
+            t_in!(tag, "shell_commands_toggle_bottom_dock"),
         )),
         Some((
             "workspace::ToggleZoom",
-            t_in!(tag, "native_menu_view_zoom_pane"),
+            t_in!(tag, "shell_commands_toggle_pane_zoom"),
         )),
         None,
-        Some(("shell::ZoomIn", t_in!(tag, "native_menu_view_zoom_in"))),
-        Some(("shell::ZoomOut", t_in!(tag, "native_menu_view_zoom_out"))),
-        Some((
-            "shell::ZoomReset",
-            t_in!(tag, "native_menu_view_actual_size"),
-        )),
+        Some(("shell::ZoomIn", t_in!(tag, "shell_commands_zoom_in"))),
+        Some(("shell::ZoomOut", t_in!(tag, "shell_commands_zoom_out"))),
+        Some(("shell::ZoomReset", t_in!(tag, "shell_commands_zoom_reset"))),
         None,
-        Some((
-            "pane::SplitRight",
-            t_in!(tag, "native_menu_view_split_right"),
-        )),
-        Some(("pane::SplitDown", t_in!(tag, "native_menu_view_split_down"))),
+        Some(("pane::SplitRight", t_in!(tag, "shell_commands_split_right"))),
+        Some(("pane::SplitDown", t_in!(tag, "shell_commands_split_down"))),
     ]);
     items.push(Entry::Separator);
     items.push(Entry::predefined(
@@ -221,6 +221,7 @@ fn app(tag: &str) -> Entry {
         vec![
             Entry::predefined(Predefined::About, t_in!(tag, "native_menu_app_about")),
             Entry::Separator,
+            // The system's own item: every macOS app calls it this, with the ellipsis ("Ajustes…" in pt-BR).
             cmd("zed::OpenSettings", t_in!(tag, "native_menu_app_settings")),
             Entry::Separator,
             Entry::predefined(Predefined::Services, t_in!(tag, "native_menu_app_services")),
@@ -231,7 +232,8 @@ fn app(tag: &str) -> Entry {
                 t_in!(tag, "native_menu_app_hide_others"),
             ),
             Entry::Separator,
-            Entry::predefined(Predefined::Quit, t_in!(tag, "native_menu_app_quit")),
+            // Not the system's Quit item: that one ends the process without asking the app (unsaved edits).
+            Entry::command(ID_APP_QUIT, t_in!(tag, "native_menu_app_quit")),
         ],
     )
 }
@@ -267,7 +269,22 @@ fn window(tag: &str) -> Entry {
 fn help(tag: &str) -> Entry {
     Entry::submenu(
         t_in!(tag, "native_menu_title_help"),
-        vec![cmd("atlas::Help", t_in!(tag, "native_menu_help_shortcuts"))],
+        rows(vec![
+            Some(("atlas::Help", t_in!(tag, "shell_commands_help"))),
+            Some((
+                "atlas::TakeTour",
+                t_in!(tag, "shell_commands_take_the_tour"),
+            )),
+            Some((
+                "atlas::ShowChecklist",
+                t_in!(tag, "shell_commands_show_checklist"),
+            )),
+            None,
+            Some((
+                "atlas::CheckForUpdates",
+                t_in!(tag, "shell_commands_check_for_updates"),
+            )),
+        ]),
     )
 }
 
@@ -448,6 +465,29 @@ mod tests {
         assert!(texts(&bar("pt-BR")).contains(&"Salvar".to_owned()));
     }
 
+    // One name for one action: what the palette calls a command is what the menu calls it.
+    #[test]
+    fn a_command_item_shows_the_name_of_its_command() {
+        let all: Vec<String> = ["en", "pt-BR"]
+            .iter()
+            .flat_map(|tag| texts(&bar(tag)))
+            .collect();
+        for name in [
+            "Zoom pane",
+            "Ampliar divisão",
+            "Open Diff",
+            "Abrir Diff",
+            "Take the tour",
+            "Fazer o tour",
+            "Show getting started checklist",
+            "Check for updates",
+        ] {
+            assert!(all.iter().any(|t| t == name), "{name}");
+        }
+        let shape = shape(&bar("en")).join("\n");
+        assert!(shape.contains(ID_APP_QUIT) && !shape.contains("predefined Quit"));
+    }
+
     #[test]
     fn frontend_commands_keep_their_ids_in_every_language() {
         // `shape` holds every id: equal shapes are equal ids. The ids the frontend and the click handler rely on:
@@ -462,7 +502,7 @@ mod tests {
         }
     }
 
-    // The native menu says each OS's own words: Settings / Preferences, Quit / Exit; pt-BR follows the system's own
+    // The native menu says each OS's own words: Quit / Exit; pt-BR follows the system's own
     // menus ("Ajustes" on macOS). `os` is a select of the message, so the three platforms are checked from here
     // whatever the machine running the test.
     #[test]
@@ -476,14 +516,19 @@ mod tests {
             assert_eq!(on("en", os, "native_tray_quit"), en, "{os}");
             assert_eq!(on("pt-BR", os, "native_tray_quit"), pt, "{os}");
         }
-        for (os, en, pt) in [
-            ("mac", "Settings…", "Ajustes…"),
-            ("windows", "Settings…", "Configurações…"),
-            ("linux", "Preferences…", "Preferências…"),
-        ] {
-            assert_eq!(on("en", os, "native_menu_app_settings"), en, "{os}");
-            assert_eq!(on("pt-BR", os, "native_menu_app_settings"), pt, "{os}");
-        }
+    }
+
+    // Standard system item: macOS apps all say "Settings…" ("Ajustes…"), Linux says "Preferences…".
+    #[test]
+    fn the_settings_item_keeps_the_name_of_its_system() {
+        let settings = |tag, os| lookup_on(tag, "native_menu_app_settings", None, os).unwrap();
+        assert_eq!(settings("en", "mac"), "Settings…");
+        assert_eq!(settings("pt-BR", "mac"), "Ajustes…");
+        assert_eq!(settings("en", "linux"), "Preferences…");
+        assert_eq!(settings("pt-BR", "linux"), "Preferências…");
+        // The item itself carries that message, not the in-app command's name.
+        let label = settings("pt-BR", atlas_i18n::os());
+        assert!(texts(&bar("pt-BR")).contains(&label));
     }
 
     // Native menus keep the casing of their own system, because AppKit, Windows and GTK put their own items next to
@@ -506,33 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn title_case_keeps_articles_and_prepositions_lowercase_in_both_languages() {
-        assert_eq!(
-            on("pt-BR", "mac", "native_menu_view_split_right"),
-            "Dividir à Direita"
-        );
-        assert_eq!(
-            on("pt-BR", "mac", "native_menu_go_file"),
-            "Ir para Arquivo…"
-        );
-        assert_eq!(
-            on("pt-BR", "mac", "native_menu_file_close_all_tabs"),
-            "Fechar Todas as Abas"
-        );
-        assert_eq!(
-            on("pt-BR", "mac", "native_menu_go_palette"),
-            "Paleta de Comandos…"
-        );
-        assert_eq!(on("en", "mac", "native_menu_go_file"), "Go to File…");
-        assert_eq!(
-            on("en", "mac", "native_menu_go_search"),
-            "Search in Project"
-        );
-    }
-
-    #[test]
     fn a_phrasal_verb_particle_and_a_hyphenated_compound_are_capitalized_in_title_case() {
-        assert_eq!(on("en", "mac", "native_menu_view_zoom_in"), "Zoom In");
         assert_eq!(
             on("en", "mac", "native_menu_capture_all_in_one"),
             "All-in-One Capture"
@@ -546,14 +565,6 @@ mod tests {
     #[test]
     fn product_and_glossary_words_keep_their_case_in_sentence_case() {
         assert_eq!(on("en", "windows", "native_menu_capture_gif"), "Record GIF");
-        assert_eq!(
-            on("pt-BR", "windows", "native_menu_file_new_worktree"),
-            "Nova worktree…"
-        );
-        assert_eq!(
-            on("pt-BR", "mac", "native_menu_file_new_worktree"),
-            "Nova Worktree…"
-        );
         assert_eq!(on("en", "windows", "native_menu_app_hide"), "Hide Atlas");
     }
 

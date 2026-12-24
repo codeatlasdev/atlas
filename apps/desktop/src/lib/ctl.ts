@@ -10,6 +10,7 @@ import { realEnv } from "#lib/capture/env.ts";
 import { runScript } from "#lib/capture/runner.ts";
 import { parseScript } from "#lib/capture/script.ts";
 import { dirOf, relativeTo, routeOpen } from "#lib/openPath.ts";
+import { requestCloseLoose } from "#lib/shell/closeTab.ts";
 import { loose } from "#lib/stores/loose.svelte.ts";
 
 // These getters resolve through window.__atlasCtlStores (set by shell/session.svelte.ts)
@@ -160,7 +161,7 @@ export async function openLooseInFolder(path: string, asProject: boolean) {
 		await live().store.refresh();
 		void live().store.loadConfig(proj.id);
 	}
-	loose.close(path);
+	await requestCloseLoose([path]);
 	const rel = relativeTo(proj.root, path);
 	if (rel) openFile(proj.id, rel);
 	return proj;

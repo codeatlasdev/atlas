@@ -130,6 +130,8 @@ export class NativeView {
 			slot: area,
 			visible,
 			focus: () => this.focusInput(),
+			// macOS raises a terminal's view as it lands (`term_bounds`), so one can take over from another.
+			handover: mac,
 			// The native view is the slot inset by the terminal's padding; the slot behind it paints the background.
 			rect: (r) => {
 				const { padding_x: px, padding_y: py } = prefs.value.terminal;

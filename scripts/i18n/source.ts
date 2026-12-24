@@ -81,10 +81,10 @@ export function loadSurfacesConfig(root: string): { config: SurfacesConfig; prob
 		if (typeof b.keys === "number" && typeof b.bytes === "number") config.budget = { keys: b.keys, bytes: b.bytes };
 		else bad("budget needs numbers `keys` and `bytes`");
 	}
-	if ("generatedAreas" in j) bad(`"generatedAreas" moved into the area.json of each generated area ({ "surface": "...", "generated": "<command>" }): run bun run i18n:migrate-registry`);
+	if ("generatedAreas" in j) bad(`"generatedAreas" moved into the area.json of each generated area ({ "surface": "...", "generated": "<command>" })`);
 	for (const [name, def] of Object.entries(j.surfaces)) {
 		const d: Record<string, unknown> = typeof def === "object" && def !== null ? Object.fromEntries(Object.entries(def)) : {};
-		if ("areas" in d) bad(`surface "${name}" lists areas: the area names moved into i18n/messages/<area>/area.json ({ "surface": "${name}" }); run bun run i18n:migrate-registry`);
+		if ("areas" in d) bad(`surface "${name}" lists areas: the area names moved into i18n/messages/<area>/area.json ({ "surface": "${name}" })`);
 		const outputs = OUTPUTS.filter((k) => typeof d[k] === "string");
 		if (outputs.length !== 1) bad(`surface "${name}" needs exactly one of paraglide, arb, rust (a directory)`);
 		const surface: SurfaceDef = { areas: [] };

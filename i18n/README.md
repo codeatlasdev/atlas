@@ -54,7 +54,7 @@ An area declares its own surface in its own folder, so no file lists areas: two 
 same line (this is why every batch PR used to conflict on one `"areas": [...]` line). A surface consumes the three
 common areas plus the areas whose `area.json` names it, explicitly (no prefix convention). An area with no `area.json`,
 a malformed one, or one naming a surface `surfaces.json` does not define is an error (`area-surface`), and so is a
-surfaces.json that still lists areas (it points at `bun run i18n:migrate-registry`). `bun run i18n:add --new-area
+surfaces.json that still lists areas (the message names `area.json`, where they belong). `bun run i18n:add --new-area
 --surface <s>`, `i18n:mv --new-area` and `i18n:extract` write the file. A key's usage is searched only in the sources of the surfaces that consume its
 area (`unused`: a key none of them references; `undefined-key`: a `m.x(` or `t!("x")` that names no key). The budget is
 per area file: over 150 keys or 24 KB fails `budget` and the message names the sub-areas to split into, by key prefix.

@@ -13,6 +13,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { switcher } from "#lib/shell/switcher.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { tabLabel } from "#lib/stores/tabLabel.ts";
 
 	const ICONS = {
 		terminal: SquareTerminal,
@@ -29,12 +30,7 @@
 		(switcher.s?.ids ?? []).flatMap((id) => {
 			const t = ws.tab(id);
 			if (!t) return [];
-			const title =
-				t.kind === "services"
-					? m.shell_chrome_tab_switcher_panel()
-					: t.customLabel
-						? t.label
-						: (t.pty && ws.titles[t.pty]) || t.label;
+			const title = tabLabel(t, t.pty ? ws.titles[t.pty] : "");
 			return [{ id, title, agent: t.agent, Icon: ICONS[t.kind as keyof typeof ICONS] ?? SquareTerminal }];
 		}),
 	);

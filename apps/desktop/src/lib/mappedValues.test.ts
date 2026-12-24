@@ -40,6 +40,8 @@ const EXPECT = {
 		deleted: () => m.git_diff_view_status_deleted(),
 		renamed: () => m.git_diff_view_status_renamed(),
 		untracked: () => m.git_diff_view_status_untracked(),
+		typechange: () => m.git_diff_view_status_typechange(),
+		conflict: () => m.git_diff_view_status_conflict(),
 	},
 	kind: {
 		terminal: () => m.settings_general_hygiene_kind_terminal(),

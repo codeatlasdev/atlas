@@ -14,6 +14,8 @@
 	} from "@lucide/svelte";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { pinned } from "#lib/stores/tabs.ts";
+	import { docs } from "#lib/editor/docs.svelte.ts";
+	import { requestClose } from "#lib/shell/closeTab.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
@@ -161,7 +163,7 @@
 						ondragstart={(e) => e.dataTransfer?.setData("atlas/tab", t.id)}
 						onclick={() => ws.activate(t.id)}
 						onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), ws.activate(t.id))}
-						onauxclick={(e) => e.button === 1 && ws.closeTab(t.id)}
+						onauxclick={(e) => e.button === 1 && void requestClose([t.id])}
 						ondblclick={() => !pinned(t) && (renaming = t.id)}
 					>
 						{#if t.agent}<AgentLogo agent={t.agent} size={13} /><AgentGlyph
@@ -189,13 +191,15 @@
 							/>
 						{:else if !pinned(t)}
 							<span class="label">{label(t)}</span>
+							{@const mark = docs.get(t.id)?.mark}
+							{#if mark}<span class="mark" role="img" aria-label={mark} title={mark}></span>{/if}
 						{/if}
 						{#if !pinned(t)}
 							<button
 								class="x"
 								aria-label={m.workbench_tab_close()}
 								title={closeKey ? m.workbench_tab_close_key({ key: closeKey }) : m.workbench_tab_close()}
-								onclick={(e) => (e.stopPropagation(), ws.closeTab(t.id))}
+								onclick={(e) => (e.stopPropagation(), void requestClose([t.id]))}
 							>
 								<X size={12} />
 							</button>
@@ -223,7 +227,7 @@
 							file={t.path?.split("/").pop()}
 							title={m.workbench_tab_error_title({ label: label(t) })}
 							hint={m.workbench_tab_error_hint()}
-							close={pinned(t) ? undefined : () => ws.closeTab(t.id)}
+							close={pinned(t) ? undefined : () => void requestClose([t.id])}
 						>
 							<CrashProbe id={t.id} />
 							{#if t.agent}
@@ -243,14 +247,18 @@
 									props={{ t, pty: t.pty, active: t.id === g.activeTab && space.live, focused }}
 								/>
 							{:else if t.kind === "editor" && t.path}
-								<Lazy
-									load={() => import("#lib/components/Editor.svelte")}
-									props={{
-										worktreeId: t.worktreeId,
-										path: t.path,
-										focused: focused && t.id === g.activeTab,
-									}}
-								/>
+								<!-- A renamed file is a new component over the same session (`sessionCache.svelte.ts`). -->
+								{#key t.path}
+									<Lazy
+										load={() => import("#lib/components/Editor.svelte")}
+										props={{
+											tabId: t.id,
+											worktreeId: t.worktreeId,
+											path: t.path,
+											focused: focused && t.id === g.activeTab,
+										}}
+									/>
+								{/key}
 							{:else if t.kind === "diff"}
 								<Lazy
 									load={() => import("#lib/components/DiffView.svelte")}
@@ -277,7 +285,7 @@
 									props={{ project, worktreeId: t.worktreeId }}
 								/>
 							{:else if project && t.kind === "config"}
-								<Lazy load={() => import("#lib/components/Config.svelte")} props={{ project }} />
+								<Lazy load={() => import("#lib/components/Config.svelte")} props={{ project, tabId: t.id }} />
 							{:else}
 								<PaneNotice>{m.workbench_nothing_to_show()}</PaneNotice>
 							{/if}
@@ -291,6 +299,13 @@
 {/if}
 
 <style>
+	.mark {
+		width: 7px;
+		height: 7px;
+		flex: none;
+		border-radius: 50%;
+		background: var(--ca-semantic-warning);
+	}
 	.group {
 		flex: 1;
 		display: flex;

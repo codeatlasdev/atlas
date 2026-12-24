@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dedupeBy } from "#lib/dedupe.ts";
 	import {
 		Play,
 		RotateCw,
@@ -57,7 +58,7 @@
 				.configValidate(p.id, t)
 				.catch((e): Problem[] => [{ path: "", message: errText(e) }]);
 			if (live) {
-				problems = r;
+				problems = dedupeBy(r, (p) => `${p.path}\0${p.message}`);
 				validating = false;
 			}
 		}, 300);
@@ -170,7 +171,7 @@
 				</section>
 			{/if}
 
-			{#each model.unknownDeps as u (u.service + u.dep)}
+			{#each model.unknownDeps as u (`${u.service}\0${u.dep}`)}
 				<div class="rv-banner warn">
 					<TriangleAlert size={14} />
 					{isLocal
@@ -288,7 +289,7 @@
 				<section class="rv-sec">
 					<h2>{m.viewers_devops_atlas_view_actions()} <span class="n">{model.actions.length}</span></h2>
 					<div class="rv-list">
-						{#each model.actions as a (a.key + a.label)}
+						{#each model.actions as a (a.id)}
 							<div class="rv-row">
 								<kbd>{a.key}</kbd>
 								<span class="rv-k">{a.label}</span>

@@ -5,66 +5,74 @@
 	import { errorToast } from "#lib/gitToast.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { host } from "#lib/host.ts";
-	import { pr } from "#lib/stores/pr.svelte.ts";
+	import { pr, type PrDraft } from "#lib/stores/pr.svelte.ts";
+	import { pending } from "#lib/stores/pending.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let title = $state("");
-	let body = $state("");
-	let base = $state("");
-	let draft = $state(false);
-	let busy = $state<"ai" | "create" | null>(null);
+	const EMPTY: PrDraft = { title: "", body: "", draft: false };
 
 	let open = $derived(!!pr.createFor);
 	let id = $derived(pr.createFor ?? "");
+	/** Kept per worktree until the PR exists: closing the dialog or a failure loses nothing typed. */
+	let form = $derived(pr.drafts[id] ?? EMPTY);
+	let key = $derived(`prCreate:${id}`);
+	let busy = $derived(pending.label(key));
+
+	function write(wid: string, patch: Partial<PrDraft>) {
+		if (wid) pr.drafts[wid] = { ...(pr.drafts[wid] ?? EMPTY), ...patch };
+	}
 
 	$effect(() => {
-		if (!pr.createFor) return;
 		const wid = pr.createFor;
-		title = body = "";
-		draft = false;
-		git
-			.status(wid)
-			.then(
-				(s) => (base = s.base.replace(/^origin\//, "") === "HEAD" ? "" : s.base.replace(/^origin\//, "")),
-			);
+		if (!wid) return;
+		void git.status(wid).then((s) => {
+			const base = s.base.replace(/^origin\//, "");
+			if (pr.drafts[wid]?.base === undefined) write(wid, { base: base === "HEAD" ? "" : base });
+		});
 		void pr.checkAuth(wid);
 	});
 
-	async function generate() {
-		busy = "ai";
-		try {
-			const b = base ? `origin/${base}` : "HEAD~1";
-			const log = await git.run(id, ["log", "--oneline", `${b}..HEAD`]);
-			const diff = await git.run(id, ["diff", "--no-color", `${b}...HEAD`]);
-			const r = await host.exec(
-				ws.worktree(id)!.path,
-				[
-					"omp",
-					"-p",
-					"--no-session",
-					// i18n-ignore: the prompt an agent reads
-					`Write a GitHub pull request for these commits. First line: the title. Then a blank line, then a markdown body.\n\nCommits:\n${log.stdout}\n\nDiff:\n${diff.stdout.slice(0, 60_000)}`,
-				],
-				{ timeout_ms: 90_000 },
-			);
-			if (r.code !== 0) throw r.stderr || "omp failed";
-			const [t, ...rest] = r.stdout.trim().split("\n");
-			title = t.replace(/^#+\s*/, "");
-			body = rest.join("\n").trim();
-		} catch (e) {
-			errorToast(m.git_create_pr_dialog_generate_failed(), errText(e));
-		} finally {
-			busy = null;
-		}
+	function generate() {
+		const wid = id;
+		const before = form;
+		return pending.run(key, "ai", async () => {
+			try {
+				const b = before.base ? `origin/${before.base}` : "HEAD~1";
+				const log = await git.run(wid, ["log", "--oneline", `${b}..HEAD`]);
+				const diff = await git.run(wid, ["diff", "--no-color", `${b}...HEAD`]);
+				const r = await host.exec(
+					ws.worktree(wid)!.path,
+					[
+						"omp",
+						"-p",
+						"--no-session",
+						// i18n-ignore: the prompt an agent reads
+						`Write a GitHub pull request for these commits. First line: the title. Then a blank line, then a markdown body.\n\nCommits:\n${log.stdout}\n\nDiff:\n${diff.stdout.slice(0, 60_000)}`,
+					],
+					{ timeout_ms: 90_000 },
+				);
+				if (r.code !== 0) throw r.stderr || "omp failed";
+				const [t, ...rest] = r.stdout.trim().split("\n");
+				// A field typed into while the agent was writing keeps what was typed.
+				const now = pr.drafts[wid] ?? EMPTY;
+				if (now.title === before.title) write(wid, { title: t.replace(/^#+\s*/, "") });
+				if (now.body === before.body) write(wid, { body: rest.join("\n").trim() });
+			} catch (e) {
+				errorToast(m.git_create_pr_dialog_generate_failed(), errText(e));
+			}
+		});
 	}
 
-	async function create() {
+	function create() {
+		const wid = id;
+		const { title, body, base = "", draft } = form;
 		if (!title.trim()) return;
-		busy = "create";
-		await pr.create(id, { title, body, base, draft });
-		busy = null;
-		pr.createFor = null;
+		return pending.run(key, "create", async () => {
+			if (!(await pr.create(wid, { title, body, base, draft }))) return;
+			delete pr.drafts[wid];
+			if (pr.createFor === wid) pr.createFor = null;
+		});
 	}
 
 	function signIn() {
@@ -91,14 +99,24 @@
 		{/if}
 	{:else}
 		<div class="form">
-			<TextField label={m.git_create_pr_dialog_title()} bind:value={title} />
-			<TextArea label={m.git_create_pr_dialog_description()} bind:value={body} rows={10} />
+			<TextField
+				label={m.git_create_pr_dialog_title()}
+				bind:value={() => form.title, (title) => write(id, { title })}
+			/>
+			<TextArea
+				label={m.git_create_pr_dialog_description()}
+				bind:value={() => form.body, (body) => write(id, { body })}
+				rows={10}
+			/>
 			<TextField
 				label={m.git_create_pr_dialog_base_branch()}
-				bind:value={base}
+				bind:value={() => form.base ?? "", (base) => write(id, { base })}
 				placeholder={m.git_create_pr_dialog_repository_default()}
 			/>
-			<Checkbox bind:checked={draft} label={m.git_create_pr_dialog_draft()} />
+			<Checkbox
+				bind:checked={() => form.draft, (draft) => write(id, { draft })}
+				label={m.git_create_pr_dialog_draft()}
+			/>
 		</div>
 	{/if}
 	{#snippet actions()}
@@ -107,7 +125,7 @@
 			{m.git_create_pr_dialog_generate_with_ai()}
 		</Button>
 		<Button variant="ghost" onclick={() => (pr.createFor = null)}>{m.common_action_cancel()}</Button>
-		<Button disabled={!title.trim() || !!busy || pr.ghUnusable} onclick={create}>
+		<Button disabled={!form.title.trim() || !!busy || pr.ghUnusable} onclick={create}>
 			{#snippet leading()}{#if busy === "create"}<Spinner size={12} />{/if}{/snippet}
 			{m.git_create_pr_dialog_create()}
 		</Button>

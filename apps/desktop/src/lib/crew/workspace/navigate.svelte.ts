@@ -3,6 +3,7 @@
  * entry point (sidebar row, first-mate hero, palette, board, Needs you, menus, notifications) goes through these, so
  * "click a crewmate" always shows that crewmate's chat whatever view was on screen.
  */
+import type { RecruitFlow } from "#lib/crew/recruit/recruit.svelte.ts";
 import type { SectionId } from "#lib/crew/settings/dialogSections.ts";
 import { crewView } from "#lib/crew/crewView.svelte.ts";
 import { serverSection, type ServerSection } from "#lib/crew/settings/serverPage/sections.ts";
@@ -24,6 +25,8 @@ export type CrewPanel =
 class CrewNav {
 	/** A panel over the current view, or `null` for the view itself (chat, board, Needs you, organization). */
 	panel = $state<CrewPanel>(null);
+	/** A recruit conversation left half way: the panel takes it up again, until Recruit or a confirmed Cancel. */
+	recruiting: RecruitFlow | null = null;
 
 	/** Show `crewmateId`'s chat (and `taskId` in it, when given), whatever view was on screen. */
 	async openChat(hostKey: string, crewmateId: string, taskId?: string): Promise<void> {

@@ -8,11 +8,12 @@
 		expose,
 	}: {
 		worktreeId: string;
-		expose: (set: { focused(v: boolean): void }) => void;
+		expose: (set: { focused(v: boolean): void; mode(v: "working" | "staged" | "base"): void }) => void;
 	} = $props();
 
 	let focused = $state(false);
-	expose({ focused: (v) => (focused = v) });
+	let mode = $state<"working" | "staged" | "base">("base");
+	expose({ focused: (v) => (focused = v), mode: (v) => (mode = v) });
 </script>
 
-<Lazy load={() => import("#lib/components/DiffView.svelte")} props={{ worktreeId, focused }} />
+<Lazy load={() => import("#lib/components/DiffView.svelte")} props={{ worktreeId, focused, mode }} />

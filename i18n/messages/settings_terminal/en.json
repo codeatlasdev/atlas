@@ -2,6 +2,7 @@
 	"settings_terminal_font_rows_preview": "Preview",
 	"settings_terminal_shell_atlas_could_not_read_your": "Atlas could not read your shell",
 	"settings_terminal_shell_atlas_runs_this_to_learn": "Atlas runs this to learn your PATH.",
+	"settings_terminal_shell_automatic": "Automatic (recommended)",
 	"settings_terminal_shell_could_not_start_toast": "Atlas could not start {shell}",
 	"settings_terminal_shell_found_of_length_found_on": "{found} of {length} found on PATH",
 	"settings_terminal_shell_full_path_to_a_shell": "Full path to a shell not listed.",

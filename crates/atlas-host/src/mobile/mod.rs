@@ -278,8 +278,13 @@ impl Mobile {
     /// carry; the addresses are the endpoint's as of now (empty until it is bound).
     pub fn reach(&self) -> Value {
         let addr = self.endpoint.lock().as_ref().map(|e| e.addr());
-        let direct: Vec<std::net::SocketAddr> =
-            addr.iter().flat_map(|a| a.ip_addrs().copied()).collect();
+        // A loopback-only gateway is reached on this machine alone: any other address the endpoint
+        // learns would replace the loopback ones in `publishable` and leave nothing that answers.
+        let direct: Vec<std::net::SocketAddr> = addr
+            .iter()
+            .flat_map(|a| a.ip_addrs().copied())
+            .filter(|a| !self.loopback || a.ip().is_loopback())
+            .collect();
         let published: Vec<String> = addrs::publishable(&direct, &addrs::local_interfaces())
             .iter()
             .map(|a| a.to_string())
@@ -924,10 +929,13 @@ fn accept_phones(ep: Endpoint, hub: std::sync::Weak<Hub>) {
 
 /// `builder` listening on loopback (IPv4 and IPv6) only. iroh's default binds `0.0.0.0` and `[::]`,
 /// which the macOS application firewall asks about; a phone on the same machine needs nothing more.
+/// The port mapper (UPnP, PCP, NAT-PMP) is off: it would ask the router to open a public port for a
+/// socket nothing outside can reach.
 pub(crate) fn loopback_only(
     builder: iroh::endpoint::Builder,
 ) -> Result<iroh::endpoint::Builder, String> {
     builder
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .bind_addr("127.0.0.1:0")
         .and_then(|b| b.bind_addr("[::1]:0"))
         .map_err(|e| format!("mobile gateway: {e}"))

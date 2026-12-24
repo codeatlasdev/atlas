@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import {
 		Button,
 		Checkbox,
@@ -16,6 +17,7 @@
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { host } from "#lib/host.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { discardGuard } from "#lib/discardGuard.ts";
 
 	const ADD = "__add__";
 	const PR_URL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/;
@@ -37,13 +39,35 @@
 		{ value: "blank", label: m.git_new_worktree_dialog_blank_terminal() },
 	]);
 
+	/** What was submitted and failed to become a worktree: the next open shows it again. */
+	const failed: ReturnType<typeof fields>[] = [];
+	const fields = () => ({ repoId, name, agent, prompt, branch, base, runSetup });
+	/** Counts the opens: a create of an earlier one, still reading its issue, is void. */
+	let opened = 0;
+
+	// Only opening resets: a project refresh while somebody types must not.
 	$effect(() => {
 		if (!worktrees.newDialog.open) return;
-		repoId = worktrees.newDialog.repoId ?? store.current?.parent ?? store.current?.id ?? repos[0]?.id ?? "";
-		name = prompt = branch = base = "";
-		runSetup = true;
-		agent = agents.defaultAgent;
+		untrack(() => {
+			opened++;
+			busy = false;
+			({ repoId, name, agent, prompt, branch, base, runSetup } = failed.pop() ?? {
+				repoId:
+					worktrees.newDialog.repoId ?? store.current?.parent ?? store.current?.id ?? repos[0]?.id ?? "",
+				name: "",
+				agent: agents.defaultAgent,
+				prompt: "",
+				branch: "",
+				base: "",
+				runSetup: true,
+			});
+		});
 	});
+
+	const dismiss = discardGuard(
+		() => !!(name.trim() || prompt.trim() || branch.trim() || base.trim()),
+		(v) => (worktrees.newDialog.open = v),
+	);
 
 	$effect(() => {
 		const id = repoId;
@@ -74,6 +98,8 @@
 	async function create() {
 		if (!repoId || repoId === ADD || busy) return;
 		busy = true;
+		const mine = opened;
+		const typed = fields();
 		let pr: number | undefined;
 		let n = name.trim();
 		let p = prompt.trim();
@@ -93,9 +119,12 @@
 				if (!p) p = `Work on GitHub issue #${ism[1]}: ${issue.title}\n\n${issue.body}`;
 			} else n = `issue-${ism[1]}`;
 		}
+		// Cancelled (or discarded) while the issue was being read: nothing is created.
+		await dismiss.answered();
+		if (!worktrees.newDialog.open || mine !== opened) return;
 		worktrees.newDialog.open = false;
 		busy = false;
-		await worktrees.create({
+		const id = await worktrees.create({
 			repoId,
 			name: n,
 			pr,
@@ -105,10 +134,18 @@
 			agent,
 			prompt: p || undefined,
 		});
+		if (id) return;
+		failed.push(typed);
+		// A dialog opened since keeps its own words; this one comes back at the next open.
+		worktrees.newDialog.open = true;
 	}
 </script>
 
-<Dialog bind:open={worktrees.newDialog.open} title={m.git_new_worktree_dialog_new_worktree()} size="md">
+<Dialog
+	bind:open={() => worktrees.newDialog.open, dismiss.set}
+	title={m.git_new_worktree_dialog_new_worktree()}
+	size="md"
+>
 	<form
 		class="form"
 		onsubmit={(e) => {

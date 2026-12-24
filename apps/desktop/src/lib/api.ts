@@ -117,6 +117,11 @@ export interface WorktreeProgress {
 	seed?: SeedReport | null;
 }
 
+export interface WorktreeRisk {
+	kept: "locked" | "dirty" | "secrets" | "unpushed" | null;
+	owner?: string;
+}
+
 export interface WorktreeStats {
 	kb: number | null;
 	dirty: boolean | null;
@@ -303,6 +308,8 @@ export const api = {
 	/** Rejects with a `HostError` (code `worktree.locked`) when somebody else holds the worktree's lock. */
 	worktreeRemove: (id: string, force: boolean) =>
 		invoke<{ preserved_branch: string | null }>("worktree_remove", { id, force }).catch(coded),
+	/** What deleting worktree `id` would destroy, or who else holds it. */
+	worktreeRisk: (id: string) => invoke<WorktreeRisk>("worktree_risk", { id }),
 	gitRefs: (id: string) => invoke<string[]>("git_refs", { id }),
 	worktreesImport: (repoId: string) => invoke<number>("worktrees_import", { repoId }),
 	worktreeStats: (id: string) => invoke<WorktreeStats>("worktree_stats", { id }),
@@ -346,7 +353,7 @@ export interface DiffHunk {
 export interface FileDiff {
 	path: string;
 	old_path?: string;
-	status: "modified" | "added" | "deleted" | "renamed" | "untracked";
+	status: "modified" | "added" | "deleted" | "renamed" | "untracked" | "typechange" | "conflict";
 	staged: boolean;
 	binary: boolean;
 	hunks: DiffHunk[];

@@ -6,16 +6,7 @@ import { registerFact } from "#lib/errors/facts.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 import { host, type PtySummary } from "#lib/host.ts";
-import {
-	closable,
-	firstMovable,
-	mruNext,
-	pinned,
-	pinnedFirst,
-	pushClosed,
-	snapshot,
-	tabAt,
-} from "#lib/stores/tabs.ts";
+import { firstMovable, mruNext, pinned, pinnedFirst, pushClosed, snapshot, tabAt } from "#lib/stores/tabs.ts";
 import { clampRatio, leaves, removeLeaf, splitAt, splitLeaf } from "#lib/stores/layout.ts";
 import { rightNeighbor } from "#lib/stores/preview.ts";
 import { ptyRequest } from "#lib/stores/ptySpawn.ts";
@@ -45,6 +36,11 @@ class Workspace {
 	loaded = $state(false);
 	/** Live pty ids reported by hostd (session restore). */
 	ptys = $state<Record<string, PtySummary>>({});
+	/**
+	 * The host has listed its terminals since the app started or last reconnected to it. While false, a pty missing
+	 * from `ptys` is unknown, not gone: "gone" offers a Restart, which kills the pty it replaces.
+	 */
+	ptysKnown = $state(false);
 	/** Live titles per pty. */
 	titles = $state<Record<string, string>>({});
 	exited = $state<Record<string, number | null>>({});
@@ -124,6 +120,7 @@ class Workspace {
 				this.titles[p.pty] = tabTitle(p.title);
 				if (p.exited) this.exited[p.pty] = p.exited.code;
 			}
+			this.ptysKnown = true;
 			this.hostError = null;
 			this.hostDown = false;
 			errors.hostReachable();
@@ -136,10 +133,10 @@ class Workspace {
 		}
 	}
 
-	/** Tab whose pty is gone from hostd, or cold (restored after a hostd restart). */
+	/** Tab whose pty is gone from hostd, or cold (restored after a hostd restart). Null while unknown (`ptysKnown`). */
 	ended(t: Tab): "gone" | "exited" | null {
 		if (!t.pty) return null;
-		if (!this.ptys[t.pty]) return "gone";
+		if (!this.ptys[t.pty]) return this.ptysKnown ? "gone" : null;
 		if (t.pty in this.exited) return "exited";
 		return null;
 	}
@@ -164,6 +161,7 @@ class Workspace {
 		delete this.doc.recentTabs[id];
 		delete this.doc.closed[id];
 		delete this.doc.diffComments[id];
+		delete this.doc.commitDrafts[id];
 		this.doc.worktrees = this.doc.worktrees.filter((w) => w.id !== id);
 		this.doc.recentWorktrees = this.doc.recentWorktrees.filter((x) => x !== id);
 		if (this.doc.selected === id) this.doc.selected = this.doc.worktrees[0]?.id ?? null;
@@ -418,13 +416,6 @@ class Workspace {
 		if (r) this.doc.recentTabs[t.worktreeId] = r.filter((x) => x !== tabId);
 		if (g) this.dropGroupIfEmpty(g.id);
 		return true;
-	}
-
-	/** Close every tab of `groupId` except `keep` and pinned ones; returns the closed ids. */
-	closeMany(groupId: string, keep?: string): string[] {
-		const ids = closable(this.group(groupId)?.order ?? [], (id) => this.tab(id), keep);
-		for (const id of ids) this.closeTab(id);
-		return ids;
 	}
 
 	/** Reopen the most recently closed tab of the worktree. Terminals restart in their cwd. */

@@ -50,6 +50,8 @@ pub struct GateView {
 /// One service of one project, with what the runner says about its memory (#131).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ServiceUse {
+    /// The registry entry: two folders may share a name, never an id.
+    pub project_id: String,
     pub project: String,
     pub name: String,
     pub state: String,
@@ -154,8 +156,8 @@ pub struct Inputs {
     pub gates: Gates,
     pub heavy: Status,
     pub runs: Vec<LabelRuns>,
-    /// `(project name, rows)` of every project with a live runner.
-    pub projects: Vec<(String, Vec<ServiceRow>)>,
+    /// `(registry id, project name, rows)` of every project with a live runner.
+    pub projects: Vec<(String, String, Vec<ServiceRow>)>,
     pub terminals: Vec<TermUse>,
     pub cache: taskcache::Status,
 }
@@ -173,9 +175,9 @@ pub fn aggregate(i: Inputs) -> Report {
     let mut services: Vec<ServiceUse> = i
         .projects
         .into_iter()
-        .flat_map(|(project, rows)| {
+        .flat_map(|(id, project, rows)| {
             rows.into_iter()
-                .filter_map(move |r| service_use(&project, r))
+                .filter_map(move |r| service_use(&id, &project, r))
         })
         .collect();
     // Heaviest first; a tie keeps the project/service order the runner reported (stable sort).
@@ -258,9 +260,10 @@ pub async fn cache_clear() -> Result<Freed, String> {
 }
 
 /// A row worth listing: one that is running (a stopped service uses nothing).
-fn service_use(project: &str, r: ServiceRow) -> Option<ServiceUse> {
+fn service_use(id: &str, project: &str, r: ServiceRow) -> Option<ServiceUse> {
     let rss = r.memory.rss.or(r.mem_mb.map(|m| m << 20))?;
     Some(ServiceUse {
+        project_id: id.to_string(),
         project: project.to_string(),
         name: r.name,
         state: r.state,
@@ -357,13 +360,13 @@ pub async fn machine_report(hub: tauri::State<'_, Arc<HostHub>>) -> Result<Repor
 
 fn gather(terminals: &[TermUse]) -> Report {
     let dir = Dir::default_dir();
-    let projects: Vec<(String, Vec<ServiceRow>)> = crate::registry::load()
+    let projects: Vec<(String, String, Vec<ServiceRow>)> = crate::registry::load()
         .unwrap_or_default()
         .iter()
         .filter(|e| !e.is_remote())
         .filter_map(|e| {
             let snap = status::live_snapshot(std::path::Path::new(&e.root)).ok()?;
-            Some((project_name(e), snap.services))
+            Some((e.id.clone(), project_name(e), snap.services))
         })
         .collect();
     aggregate(Inputs {
@@ -501,6 +504,7 @@ mod tests {
             }],
             projects: vec![
                 (
+                    "a1".into(),
                     "atlas".into(),
                     vec![
                         row("web", "running", Some(315), "ok", Some(("flat", 0.0))),
@@ -515,6 +519,7 @@ mod tests {
                     ],
                 ),
                 (
+                    "u1".into(),
                     "ui".into(),
                     vec![row("docs", "running", Some(600), "ok", None)],
                 ),
@@ -555,6 +560,20 @@ mod tests {
         }
     }
 
+    // Regression: two registered folders with one name, each running `web`, gave the Machine drawer one key twice.
+    #[test]
+    fn services_of_two_folders_with_one_name_are_told_apart() {
+        let mut i = inputs();
+        let web = || vec![row("web", "running", Some(10), "ok", None)];
+        i.projects = vec![
+            ("e1".into(), "app".into(), web()),
+            ("e2".into(), "app".into(), web()),
+        ];
+        let r = aggregate(i);
+        let ids: Vec<_> = r.services.iter().map(|s| s.project_id.as_str()).collect();
+        assert_eq!(ids, ["e1", "e2"]);
+    }
+
     #[test]
     fn services_are_ranked_by_memory_and_a_stopped_one_is_left_out() {
         let r = aggregate(inputs());
@@ -579,7 +598,7 @@ mod tests {
         let many: Vec<ServiceRow> = (0..20)
             .map(|n| row(&format!("s{n}"), "running", Some(100 + n), "ok", None))
             .collect();
-        i.projects = vec![("big".into(), many)];
+        i.projects = vec![("b1".into(), "big".into(), many)];
         let r = aggregate(i);
         assert_eq!(r.services.len(), TOP_SERVICES);
         assert_eq!(r.services[0].name, "s19", "heaviest first");

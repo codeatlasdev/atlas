@@ -24,7 +24,6 @@
     "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "material-icon-theme": "^5.41.0",
-    "playwright-core": "1.66.1",
     "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.61.1",
     "svelte-check": "^4.8.1",

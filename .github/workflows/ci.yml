@@ -887,23 +887,9 @@ jobs:
         working-directory: apps/desktop
         run: bun install --frozen-lockfile
 
-      - name: Restore WebKit
-        id: webkit
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-webkit-${{ runner.os }}-${{ hashFiles('apps/desktop/bun.lock') }}
-
-      - name: Install WebKit
-        working-directory: apps/desktop
-        run: bunx playwright-core install --with-deps webkit
-
-      - name: Save WebKit
-        if: ${{ github.ref == 'refs/heads/main' && steps.webkit.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-webkit-${{ runner.os }}-${{ hashFiles('apps/desktop/bun.lock') }}
+      # The runner image ships Chrome, which `gallery/browser.ts` drives on Linux.
+      - name: Chrome of the runner
+        run: google-chrome --version
 
       - name: ui:check (reporting only)
         continue-on-error: true

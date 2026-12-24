@@ -7,8 +7,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { webkit, type Browser, type Page } from "playwright-core";
 import { build, preview } from "vite";
+import { launch, type Browser, type Tab } from "./browser.ts";
 import { changedScenes } from "./changed.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
@@ -35,9 +35,9 @@ const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
 
-async function open(page: Page, url: string) {
+async function open(page: Tab, url: string) {
 	await page.goto(url);
-	await page.waitForFunction(() => !!window.__gallery, undefined, { timeout: 20_000 });
+	await page.waitForGlobal("__gallery", 20_000);
 	await page.evaluate(() => window.__gallery.settle());
 }
 
@@ -49,26 +49,14 @@ class Run {
 	private reported = new Set<string>();
 
 	constructor(
-		private page: Page,
+		private page: Tab,
 		private base: string,
 		private scene: string,
 		private state: State,
 		/** Controls another state already pressed with nothing to say. */
 		private pressed: Set<string>,
 	) {
-		// An Error object's own text is empty in WebKit: ask the page for it.
-		page.on("console", (m) => {
-			if (m.type() !== "error") return;
-			const args = m
-				.args()
-				.map((a) =>
-					a
-						.evaluate((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v)))
-						.catch(() => m.text()),
-				);
-			this.logging.push(Promise.all(args).then((t) => void this.errors.push(t.join(" ") || m.text())));
-		});
-		page.on("pageerror", (e) => this.errors.push(e.stack ?? e.message));
+		page.onError((text) => this.logging.push(text.then((t) => void this.errors.push(t))));
 	}
 
 	private url = () => `${this.base}?scene=${this.scene}&state=${this.state}`;
@@ -78,7 +66,7 @@ class Run {
 		if (this.reported.has(key)) return;
 		this.reported.add(key);
 		const picture = `${this.scene}/${this.state}.${this.findings.length + 1}-${rule}.png`;
-		await this.page.screenshot({ path: join(out, picture) });
+		await this.page.screenshot(join(out, picture));
 		const file =
 			source && !source.startsWith("apps/") ? `apps/desktop/${source.replace(/^\.\.\//, "")}` : source;
 		this.findings.push({
@@ -119,13 +107,11 @@ class Run {
 	}
 
 	private press = async (i: number, list: "controls" | "fields") =>
-		(
-			await this.page.evaluateHandle(([i, list]) => window.__gallery[list]()[i], [i, list] as const)
-		).asElement()!;
+		(await this.page.element(([i, list]) => window.__gallery[list]()[i], [i, list] as const))!;
 
 	async run() {
 		await this.fresh();
-		await this.page.screenshot({ path: join(out, this.scene, `${this.state}.png`) });
+		await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
 		// One shift moves everything under it: the first of each kind speaks for all.
 		const jumps = judgeFrames(await this.page.evaluate(() => window.__gallery.frames));
 		for (const rule of ["empty", "moved"] as const) {
@@ -159,7 +145,7 @@ class Run {
 			return;
 		}
 		if (!dialogs) return;
-		await this.page.keyboard.press("Escape");
+		await this.page.press("Escape");
 		await this.page.evaluate(() => window.__gallery.settle());
 		if ((await this.page.evaluate(() => window.__gallery.dialogs())) === dialogs)
 			await this.add("way-out", "dialog", "", "Escape neither closes it nor asks");
@@ -197,15 +183,15 @@ class Run {
 				if (!sent) return;
 			} else if (overlay) {
 				const dialogs = await this.page.evaluate(() => window.__gallery.dialogs());
-				await this.page.keyboard.press("Escape");
+				await this.page.press("Escape");
 				await this.page.evaluate(() => window.__gallery.settle());
 				// A question before leaving is the words surviving: answer "no" and they must still be there.
 				if ((await this.page.evaluate(() => window.__gallery.dialogs())) > dialogs) {
-					await this.page.keyboard.press("Escape");
+					await this.page.press("Escape");
 					await this.page.evaluate(() => window.__gallery.settle());
 				}
 			} else {
-				await this.page.keyboard.press("Tab");
+				await this.page.press("Tab");
 				await this.page.evaluate(() => window.__gallery.settle());
 				await this.page.evaluate(() => window.__gallery.remount());
 				await this.page.evaluate(() => window.__gallery.settle());
@@ -248,7 +234,7 @@ class Run {
 					}),
 				);
 				if (!boxes.length) continue;
-				for (const b of boxes) await (await this.press(b, "controls")).click({ timeout: 2000 });
+				for (const b of boxes) await (await this.press(b, "controls")).click(2000);
 				await this.page.evaluate(() => window.__gallery.settle());
 				dirty = true;
 				element = await this.press(i, "controls");
@@ -262,7 +248,7 @@ class Run {
 				toast: window.__gallery.toasts(),
 			}));
 			try {
-				await element.click({ timeout: 2000 });
+				await element.click(2000);
 			} catch (e) {
 				await this.add(
 					"dead-control",
@@ -274,17 +260,26 @@ class Run {
 				continue;
 			}
 			await this.page.evaluate(() => window.__gallery.settle());
-			const after = await this.page.evaluate((from) => {
-				const g = window.__gallery;
-				const toast = g.toasts();
-				return {
-					page: g.signature(),
-					calls: g.fake.calls.slice(from),
-					dialogs: g.dialogs(),
-					undo: /\b(Undo|Desfazer)\b/.test(toast),
-					toast,
-				};
-			}, before.calls);
+			const read = () =>
+				this.page.evaluate((from) => {
+					const g = window.__gallery;
+					const toast = g.toasts();
+					return {
+						page: g.signature(),
+						calls: g.fake.calls.slice(from),
+						dialogs: g.dialogs(),
+						undo: /\b(Undo|Desfazer)\b/.test(toast),
+						toast,
+					};
+				}, before.calls);
+			const still = (now: Awaited<ReturnType<typeof read>>) =>
+				!now.calls.length && now.page === before.page && now.toast === before.toast;
+			let after = await read();
+			// A lazy part may be on its way on a busy machine: nothing is called dead before a second of quiet.
+			if (still(after)) {
+				await this.page.evaluate(() => window.__gallery.settle(1000));
+				after = await read();
+			}
 			if (!after.undo && after.dialogs <= before.dialogs)
 				for (const call of after.calls)
 					if (destructive(call.cmd, call.args))
@@ -294,7 +289,7 @@ class Run {
 							target.source,
 							`${call.cmd} ran on one press, with no question and no Undo`,
 						);
-			if (!after.calls.length && after.page === before.page && after.toast === before.toast)
+			if (still(after))
 				await this.add(
 					"dead-control",
 					target.selector,
@@ -348,11 +343,8 @@ async function runScene(
 	const failed: string[] = [];
 	const one = (state: State) =>
 		page(async () => {
-			const context = await browser.newContext({
-				viewport: state === "narrow" ? NARROW : WIDE,
-				colorScheme: "dark",
-			});
-			const run = new Run(await context.newPage(), base, scene, state, pressed);
+			const tab = await browser.open(state === "narrow" ? NARROW : WIDE);
+			const run = new Run(tab, base, scene, state, pressed);
 			const at = Date.now();
 			try {
 				await run.run();
@@ -362,7 +354,7 @@ async function runScene(
 			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
 			findings.push(...run.findings);
 			for (const c of run.unmocked) unmocked.add(c);
-			await context.close();
+			await tab.close();
 		});
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");
@@ -419,7 +411,7 @@ async function main() {
 		await build({ configFile, mode: "development" });
 		const server = await preview({ configFile, mode: "development", preview: { port: 0 } });
 		const base = `${server.resolvedUrls!.local[0]}gallery/`;
-		const browser = await webkit.launch();
+		const browser = await launch();
 		try {
 			const page = limiter(PARALLEL);
 			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {

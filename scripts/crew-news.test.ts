@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildNews, catalogProblems, idOf, newsProblems, parseNews, plainHeadline, SHOW, tryKey, titleKey, withTry } from "./crew-news-data.ts";
 import { readCatalog } from "./crew-news.ts";
+import { joinNotes, readNotes } from "./changes.ts";
 
 const FIXTURE = [
   "# Changelog",
@@ -174,16 +175,17 @@ describe("the catalog", () => {
 describe("this repository", () => {
   const root = `${import.meta.dir}/..`;
 
-  test("the Try lines of CHANGELOG.md are well formed", async () => {
-    const text = await Bun.file(`${root}/CHANGELOG.md`).text();
-    expect(newsProblems(text).map((p) => `CHANGELOG.md:${p.line}: ${p.message}`)).toEqual([]);
+  // The released sections and what the notes (changes/) will add to the next one.
+  const written = async () => joinNotes(await Bun.file(`${root}/CHANGELOG.md`).text(), readNotes(root).notes, "Unreleased").text;
+
+  test("the Try lines of CHANGELOG.md and the notes are well formed", async () => {
+    expect(newsProblems(await written()).map((p) => `${p.line}: ${p.message}`)).toEqual([]);
   });
 
   test("every Try line and headline is a message of i18n/messages/crew_news with the same English, and pt-BR has it too", async () => {
-    const text = await Bun.file(`${root}/CHANGELOG.md`).text();
     const catalog = await readCatalog(root);
-    const entries = withTry(parseNews(text));
-    expect(catalogProblems(entries, catalog.en).map((p) => `CHANGELOG.md:${p.line}: ${p.message}`)).toEqual([]);
+    const entries = withTry(parseNews(await written()));
+    expect(catalogProblems(entries, catalog.en).map((p) => p.message)).toEqual([]);
     const missing = entries.flatMap((e) => [titleKey(e.id), tryKey(e.id)]).filter((k) => catalog["pt-BR"][k] === undefined);
     expect(missing).toEqual([]);
   });
@@ -222,5 +224,15 @@ describe("crew-news.ts check", () => {
     expect(r.exitCode).toBe(1);
     expect(r.stderr.toString()).toContain("bun run i18n:add crew_news_a_thing_title");
     expect(run(checkout(text, {}), "2.0.0").stderr.toString()).toContain('no "## [2.0.0]" section');
+  });
+
+  test("notes not yet joined are judged as the version's section, naming the note's file", () => {
+    const root = checkout("# Changelog\n\n## [Unreleased]\n", {});
+    mkdirSync(join(root, "changes"));
+    writeFileSync(join(root, "changes/a.md"), "---\nsection: Added\nareas: crew\n---\n**Crew: a thing.** b\n");
+    const r = run(root, "1.0.0");
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr.toString()).toContain("changes/a.md: 1.0.0:");
+    expect(r.stderr.toString()).toContain("has no Try line");
   });
 });

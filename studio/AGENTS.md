@@ -35,7 +35,7 @@ studio/
 | `bun studio lint <film\|file\|dir> [--profile p] [--json] [--ref f] [--fast] [--strict]` | The video LSP. Exit 1 on any error. `--json` prints diagnostics for agents. A file with a `<name>.camera.json` beside it (a social cut) also gets the camera and caption rules. |
 | `bun studio fix <film> [--apply] [--cut out\|--aspect a] [--max N]` | lint -> apply the camera fixes the diagnostics suggest (writes `films/<id>/camera.json`) -> re-render -> lint, at most N rounds (default 4), then a report. Without `--apply` it only prints what it would change. See "Social cuts". |
 | `bun studio loops [--only loop-panel,shot-agents]` | The site's loops and screenshots from the `recipes/site-media.ts` captures (+ the vhs take for `loop-tui`): cut, encode under 600 KB, lint, then replace `site/public/media/loop-*`, `shot-*` and their manifest entries. Nothing is replaced when any file has a lint error. |
-| `bun studio release <version\|unreleased> [--as 1.1] [--voice] [--aspect …] [--draft]` | "What's new" video (16:9 + 9:16) from the CHANGELOG.md section. |
+| `bun studio release <version\|unreleased> [--as 1.1] [--voice] [--aspect …] [--draft]` | "What's new" video (16:9 + 9:16) from the CHANGELOG.md section (`unreleased`: the notes in `changes/`). |
 
 ## Add a scene to a film
 

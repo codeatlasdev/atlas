@@ -15,6 +15,7 @@ export default scene({
 					{ name: "README.md", kind: "file", size: 1200, mtime: 1_760_000_000 },
 				],
 			},
+			fs_read: { data: "", truncated: false },
 			fs_watch: null,
 			fs_unwatch: null,
 		}),

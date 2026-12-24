@@ -31,7 +31,6 @@ function open() {
 	};
 }
 
-// Found by `bun run ui:check`: rows that arrived late pushed everything below them down.
 test("a page stays out of sight until what it loads has answered, and a refusal shows it too", async () => {
 	for (const how of ["resolve", "reject"]) {
 		const g = open();

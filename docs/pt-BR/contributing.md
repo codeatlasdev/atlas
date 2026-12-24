@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "0894e5c1e5dae6d18a59cfb6df5ce4af42921cef"
+source_sha: "1a6270cfdcfbaeb264e4a9f871dcf0f4a1de4a9f"
 translation: machine
 ---
 
@@ -254,7 +254,7 @@ Limites: os streams de `Channel` (terminais, gestos) e os assets de `convertFile
 
 ### A galeria de UI: toda tela em todos os estados, verificada
 
-`bun run ui:check [cena...|--changed] [--json] [--dry-run]` em `apps/desktop` monta componentes reais no WebKit sem janela (Playwright; rode `bunx playwright-core install webkit` uma vez) sobre um backend Tauri falso. Sem instância e sem janela. Cada cena roda em nove estados (caminho feliz, vazio, nunca responde, responde tarde, recusa, linhas duplicadas, texto muito longo, pt-BR, estreito) contra as mesmas regras: nenhum cartão de erro e nenhum erro no console; há uma saída; o texto digitado sobrevive a sair, voltar e a um envio recusado; nada destrutivo com um só toque, sem pergunta ou Desfazer; todo controle muda algo, chama o backend ou está desativado; nenhuma tela vazia ou âncora que se mexe depois da primeira pintura. Saída 0 limpo, 1 achados, 2 não conseguiu rodar. `ui-out/report.json` lista cena, estado, regra, controle, `arquivo:linha` de origem e uma imagem para cada achado. No CI, o job "UI gallery" informa e não bloqueia.
+`bun run ui:check [cena...|--changed] [--json] [--dry-run]` em `apps/desktop` monta componentes reais no WebKit sem janela (Playwright; rode `bunx playwright-core install webkit` uma vez) sobre um backend Tauri falso. Sem instância e sem janela. Cada cena roda em nove estados (caminho feliz, vazio, nunca responde, responde tarde, recusa, linhas duplicadas, texto muito longo, pt-BR, estreito) contra as mesmas regras: nenhum cartão de erro e nenhum erro no console; há uma saída; o texto digitado sobrevive a sair, voltar e a um envio recusado; nada destrutivo com um só toque, sem pergunta ou Desfazer; todo controle muda algo, chama o backend ou está desativado; nenhuma tela vazia ou âncora que se mexe depois da primeira pintura; um botão não fica desativado até você sair do campo que o preenche; uma pergunta sobre linhas marcadas as nomeia, e o botão de uma linha mantém as outras marcadas; a página em pt-BR não mostra frase em inglês. Saída 0 limpo, 1 achados, 2 não conseguiu rodar. `ui-out/report.json` lista cena, estado, regra, controle, `arquivo:linha` de origem e uma imagem para cada achado. No CI, o job "UI gallery" informa e não bloqueia.
 
 **Adicione uma cena** com um arquivo, `gallery/scenes/<nome>.ts`: o componente, suas props e o que cada comando responde no caminho feliz. Não escreva asserções nem outros estados; o executor os deriva.
 
@@ -268,6 +268,7 @@ export default scene({
 ```
 
 - As respostas vêm das fixtures de protocolo que os testes em Rust escrevem (`src/lib/__fixtures__`), então o falso não se afasta do real. Dados escritos na cena só para o que não tem fixture.
+- `props` pode ser uma função de `derive`: `derive.text(arquivo)` e `derive.data(valor)` deixam os estados mudarem também um arquivo ou a pergunta de um agente. Passe pelo parser do próprio app.
 - `setup` carrega o que o app já teria carregado antes de a tela abrir. `open` é para sobreposições. `registerCommands()` (`scenes/common.ts`) registra os comandos do app quando a tela tem botões ligados a eles.
 - Um comando que a cena não responde faz a execução falhar (saída 2) e é nomeado.
 - Um achado que não é defeito vai para `gallery/waivers.ts` com o motivo. Uma exceção que não casa com nada faz a execução falhar, então a lista só diminui. `--no-waivers` mostra tudo.

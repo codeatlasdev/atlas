@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import { destructive, judgeFrames, transform } from "./states.ts";
+import { destructive, judgeFrames, lines, transform } from "./states.ts";
 
 const reply = { base: "main", files: [{ path: "a.ts", status: "modified", hunks: [] }], refs: ["main"] };
 
@@ -36,4 +36,14 @@ test("a frame run fails on a blank after content and on an anchor that moves", (
 	expect(judgeFrames([blank, at(0), at(1)])).toEqual([]);
 	expect(judgeFrames([at(0), blank]).map((f) => f.rule)).toEqual(["empty"]);
 	expect(judgeFrames([at(0), at(40), at(40)]).map((f) => f.rule)).toEqual(["moved"]);
+});
+
+// A file's repeats live inside its text: a second `replace` line, port or action is legal and keys a row twice.
+test("duplicate repeats the lines of a file that may repeat, empty empties it, the rest leave it alone", () => {
+	const file = 'module x\nreplace a => ./a\nservices:\n  - "80:80"\n';
+	expect(lines("duplicate", file)).toBe(
+		'module x\nreplace a => ./a\nreplace a => ./a\nservices:\n  - "80:80"\n  - "80:80"\n',
+	);
+	expect(lines("empty", file)).toBe("");
+	expect(lines("happy", file)).toBe(file);
 });

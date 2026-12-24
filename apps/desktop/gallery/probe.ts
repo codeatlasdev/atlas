@@ -34,7 +34,7 @@ export const toasts = () =>
 		.map((e) => e.innerText)
 		.join("\n");
 
-export const controls = () => all(CONTROLS).filter((e) => !e.parentElement?.closest(CONTROLS));
+export const controls = () => all(CONTROLS).filter((e) => !e.parentElement?.closest("button, a[href]"));
 export const fields = () => all(FIELDS).filter((e) => !(e as HTMLInputElement).readOnly);
 export const dialogs = () => all(DIALOGS).length;
 
@@ -69,6 +69,7 @@ export function source(el: Element | null): string {
 
 export interface Target {
 	selector: string;
+	name: string;
 	source: string;
 	disabled: boolean;
 	chosen: boolean;
@@ -79,6 +80,7 @@ export function describe(el: Element): Target {
 	const role = el.getAttribute("role");
 	return {
 		selector: `${el.tagName.toLowerCase()}${role ? `[role=${role}]` : ""} "${nameOf(el)}"`,
+		name: nameOf(el),
 		source: source(el),
 		disabled: el.matches(":disabled, [aria-disabled='true']"),
 		/** Pressing the chosen one of a group again rightly does nothing. */
@@ -87,6 +89,36 @@ export function describe(el: Element): Target {
 			el.matches('[role="radio"][aria-checked="true"], [aria-current]:not([aria-current="false"])'),
 		check: el.matches('input[type="checkbox"], [role="checkbox"]'),
 	};
+}
+
+/** The words of two or more that a person reads on screen. */
+export function phrases(): string[] {
+	const out = new Set<string>();
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+		if (/\p{L}{2,}\s+\P{L}*\p{L}{2,}/u.test(text) && node.parentElement && visible(node.parentElement))
+			out.add(text);
+	}
+	return [...out];
+}
+
+/** The texts of the questions and dialogs showing. */
+export const dialogText = () =>
+	all(DIALOGS)
+		.map((d) => d.innerText)
+		.join("\n");
+
+/** Is this control one row's own, in a list whose rows are ticked? Returns how many boxes that list has. */
+export function rowAction(el: Element): boolean {
+	const boxes = 'input[type="checkbox"], [role="checkbox"]';
+	const dialog = el.closest(DIALOGS);
+	if (!dialog || el.matches(boxes)) return false;
+	for (let row = el.parentElement; row && row !== dialog; row = row.parentElement) {
+		const own = row.querySelectorAll(boxes).length;
+		if (own) return own === 1 && dialog.querySelectorAll(boxes).length > 1;
+	}
+	return false;
 }
 
 /** All that a person could see change. */

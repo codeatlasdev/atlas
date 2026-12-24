@@ -1,5 +1,5 @@
 /**
- * `bun run ui:check [scene...|--changed] [--json] [--dry-run]`: every scene in every state, in headless WebKit, against
+ * `bun run ui:check [scene...|--changed] [--shard i/n] [--json] [--dry-run]`: every scene in every state, in headless WebKit, against
  * the same rules. Writes `ui-out/report.json` and a picture per state and per finding.
  * Exit 0 clean, 1 findings, 2 could not run.
  */
@@ -7,8 +7,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { webkit, type Browser, type Page } from "playwright-core";
 import { build, preview } from "vite";
+import { launch, type Browser, type Tab } from "./browser.ts";
 import { changedScenes } from "./changed.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
@@ -18,7 +18,19 @@ import { WAIVERS, type Waiver } from "./waivers.ts";
 export interface Finding {
 	scene: string;
 	state: State;
-	rule: "crash" | "console" | "way-out" | "text-lost" | "destructive" | "dead-control" | "empty" | "moved";
+	rule:
+		| "crash"
+		| "console"
+		| "way-out"
+		| "text-lost"
+		| "needs-blur"
+		| "unnamed"
+		| "ticks-lost"
+		| "untranslated"
+		| "destructive"
+		| "dead-control"
+		| "empty"
+		| "moved";
 	selector: string;
 	/** `apps/desktop/…:line`, or empty when no element is to blame. */
 	source: string;
@@ -35,9 +47,9 @@ const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
 
-async function open(page: Page, url: string) {
+async function open(page: Tab, url: string) {
 	await page.goto(url);
-	await page.waitForFunction(() => !!window.__gallery, undefined, { timeout: 20_000 });
+	await page.waitForGlobal("__gallery", 20_000);
 	await page.evaluate(() => window.__gallery.settle());
 }
 
@@ -49,26 +61,16 @@ class Run {
 	private reported = new Set<string>();
 
 	constructor(
-		private page: Page,
+		private page: Tab,
 		private base: string,
 		private scene: string,
 		private state: State,
 		/** Controls another state already pressed with nothing to say. */
 		private pressed: Set<string>,
+		/** What the `happy` page of this scene read, in English. */
+		private english: Set<string>,
 	) {
-		// An Error object's own text is empty in WebKit: ask the page for it.
-		page.on("console", (m) => {
-			if (m.type() !== "error") return;
-			const args = m
-				.args()
-				.map((a) =>
-					a
-						.evaluate((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v)))
-						.catch(() => m.text()),
-				);
-			this.logging.push(Promise.all(args).then((t) => void this.errors.push(t.join(" ") || m.text())));
-		});
-		page.on("pageerror", (e) => this.errors.push(e.stack ?? e.message));
+		page.onError((text) => this.logging.push(text.then((t) => void this.errors.push(t))));
 	}
 
 	private url = () => `${this.base}?scene=${this.scene}&state=${this.state}`;
@@ -78,7 +80,7 @@ class Run {
 		if (this.reported.has(key)) return;
 		this.reported.add(key);
 		const picture = `${this.scene}/${this.state}.${this.findings.length + 1}-${rule}.png`;
-		await this.page.screenshot({ path: join(out, picture) });
+		await this.page.screenshot(join(out, picture));
 		const file =
 			source && !source.startsWith("apps/") ? `apps/desktop/${source.replace(/^\.\.\//, "")}` : source;
 		this.findings.push({
@@ -119,13 +121,11 @@ class Run {
 	}
 
 	private press = async (i: number, list: "controls" | "fields") =>
-		(
-			await this.page.evaluateHandle(([i, list]) => window.__gallery[list]()[i], [i, list] as const)
-		).asElement()!;
+		(await this.page.element(([i, list]) => window.__gallery[list]()[i], [i, list] as const))!;
 
 	async run() {
 		await this.fresh();
-		await this.page.screenshot({ path: join(out, this.scene, `${this.state}.png`) });
+		await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
 		// One shift moves everything under it: the first of each kind speaks for all.
 		const jumps = judgeFrames(await this.page.evaluate(() => window.__gallery.frames));
 		for (const rule of ["empty", "moved"] as const) {
@@ -138,12 +138,26 @@ class Run {
 			await this.add(rule, selector, source, f.detail + more);
 		}
 		if (!(await this.healthy("on load"))) return;
+		await this.translated();
 		await this.wayOut();
 		if (this.state === "never") return;
 		if (this.state === "happy") await this.typed();
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
 		// timing change none of that.
 		if (["happy", "empty", "reject", "narrow"].includes(this.state)) await this.controls();
+	}
+
+	/** A sentence the English page shows too, that no data put there, was never translated. */
+	private async translated() {
+		if (this.state !== "happy" && this.state !== "pt-BR") return;
+		const { phrases, given } = await this.page.evaluate(() => ({
+			phrases: window.__gallery.phrases(),
+			given: window.__gallery.given(),
+		}));
+		for (const text of phrases)
+			if (this.state === "happy") this.english.add(text);
+			else if (this.english.has(text) && text.match(/\p{L}{2,}/gu)!.some((word) => !given.includes(word)))
+				await this.add("untranslated", text, "", "the pt-BR page shows the English words");
 	}
 
 	/** Rule 2: an overlay closes, or asks; a refused screen still has something to press. */
@@ -159,7 +173,7 @@ class Run {
 			return;
 		}
 		if (!dialogs) return;
-		await this.page.keyboard.press("Escape");
+		await this.page.press("Escape");
 		await this.page.evaluate(() => window.__gallery.settle());
 		if ((await this.page.evaluate(() => window.__gallery.dialogs())) === dialogs)
 			await this.add("way-out", "dialog", "", "Escape neither closes it nor asks");
@@ -169,7 +183,7 @@ class Run {
 
 	/** Rule 3: typed words survive leaving, coming back and a refused submit. */
 	private async typed() {
-		for (const after of ["leaving and coming back", "a refused submit"]) {
+		for (const after of ["leaving and coming back", "a project refresh", "a refused submit"]) {
 			await this.fresh();
 			const count = await this.page.evaluate(() => window.__gallery.fields().length);
 			if (!count) return;
@@ -180,12 +194,32 @@ class Run {
 				// A field that holds a number rightly refuses words: type another number.
 				const current = await field.evaluate((e) => (e as HTMLInputElement).value);
 				const text = /^\d+$/.test(current) ? String(Number(current) + 1) : MARKER + i;
+				const off = () =>
+					this.page.evaluate(() =>
+						window.__gallery
+							.controls()
+							.map((e) => window.__gallery.describe(e))
+							.filter((d) => d.disabled),
+					);
 				await field.fill(text);
+				await this.page.evaluate(() => window.__gallery.settle());
+				const inside = after === "leaving and coming back" ? await off() : [];
+				if (inside.length) {
+					await field.evaluate((e) => (e as HTMLElement).blur());
+					await this.page.evaluate(() => window.__gallery.settle());
+					const still = new Set((await off()).map((d) => d.selector));
+					for (const d of inside)
+						if (!still.has(d.selector))
+							await this.add("needs-blur", d.selector, d.source, `stays off until "${target.name}" is left`);
+				}
 				typed.push({ text, target });
 			}
 			await this.page.evaluate(() => window.__gallery.settle());
 			const overlay = await this.page.evaluate(() => window.__gallery.overlay);
-			if (after === "a refused submit") {
+			if (after === "a project refresh") {
+				if (!(await this.page.evaluate(() => window.__gallery.refresh()))) continue;
+				await this.page.evaluate(() => window.__gallery.settle());
+			} else if (after === "a refused submit") {
 				const before = await this.page.evaluate(() => {
 					window.__gallery.fake.state = "reject";
 					return window.__gallery.fake.calls.length;
@@ -197,15 +231,15 @@ class Run {
 				if (!sent) return;
 			} else if (overlay) {
 				const dialogs = await this.page.evaluate(() => window.__gallery.dialogs());
-				await this.page.keyboard.press("Escape");
+				await this.page.press("Escape");
 				await this.page.evaluate(() => window.__gallery.settle());
 				// A question before leaving is the words surviving: answer "no" and they must still be there.
 				if ((await this.page.evaluate(() => window.__gallery.dialogs())) > dialogs) {
-					await this.page.keyboard.press("Escape");
+					await this.page.press("Escape");
 					await this.page.evaluate(() => window.__gallery.settle());
 				}
 			} else {
-				await this.page.keyboard.press("Tab");
+				await this.page.press("Tab");
 				await this.page.evaluate(() => window.__gallery.settle());
 				await this.page.evaluate(() => window.__gallery.remount());
 				await this.page.evaluate(() => window.__gallery.settle());
@@ -237,8 +271,11 @@ class Run {
 			let target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 			const key = `${target.selector}|${target.source}`;
 			if (target.chosen || (this.state === "narrow" && this.pressed.has(key))) continue;
-			// What acts on a selection is off until something is ticked: tick everything and look again.
-			if (target.disabled) {
+			// What acts on a selection is off until something is ticked, and one row's button must not throw the
+			// others' ticks away: tick everything and look again.
+			const row = await element.evaluate((e) => window.__gallery.rowAction(e as Element));
+			let ticked: string[] = [];
+			if (target.disabled || row) {
 				const boxes = await this.page.evaluate(() =>
 					window.__gallery.controls().flatMap((e, i) => {
 						const d = window.__gallery.describe(e);
@@ -247,8 +284,12 @@ class Run {
 							: [];
 					}),
 				);
-				if (!boxes.length) continue;
-				for (const b of boxes) await (await this.press(b, "controls")).click({ timeout: 2000 });
+				if (!boxes.length && !row) continue;
+				for (const b of boxes) {
+					const box = await this.press(b, "controls");
+					ticked.push((await box.evaluate((e) => window.__gallery.describe(e as Element))).name);
+					await box.click(2000);
+				}
 				await this.page.evaluate(() => window.__gallery.settle());
 				dirty = true;
 				element = await this.press(i, "controls");
@@ -262,7 +303,7 @@ class Run {
 				toast: window.__gallery.toasts(),
 			}));
 			try {
-				await element.click({ timeout: 2000 });
+				await element.click(2000);
 			} catch (e) {
 				await this.add(
 					"dead-control",
@@ -285,9 +326,27 @@ class Run {
 					toast,
 				};
 			}, before.calls);
+			if (ticked.length && after.dialogs > before.dialogs) {
+				const asked = await this.page.evaluate(() => window.__gallery.dialogText());
+				const missing = ticked.filter((n) => n && !asked.includes(n));
+				if (missing.length)
+					await this.add(
+						"unnamed",
+						target.selector,
+						target.source,
+						`it asks without naming what was ticked: ${missing.join(", ")}`,
+					);
+			}
+			if (row && ticked.length && after.dialogs < before.dialogs)
+				await this.add(
+					"ticks-lost",
+					target.selector,
+					target.source,
+					"one row's button closed the ticked list",
+				);
 			if (!after.undo && after.dialogs <= before.dialogs)
 				for (const call of after.calls)
-					if (destructive(call.cmd, call.args))
+					if (call.destroys || destructive(call.cmd, call.args))
 						await this.add(
 							"destructive",
 							target.selector,
@@ -343,16 +402,14 @@ async function runScene(
 ): Promise<SceneResult> {
 	mkdirSync(join(out, scene), { recursive: true });
 	const pressed = new Set<string>();
+	const english = new Set<string>();
 	const findings: Finding[] = [];
 	const unmocked = new Set<string>();
 	const failed: string[] = [];
 	const one = (state: State) =>
 		page(async () => {
-			const context = await browser.newContext({
-				viewport: state === "narrow" ? NARROW : WIDE,
-				colorScheme: "dark",
-			});
-			const run = new Run(await context.newPage(), base, scene, state, pressed);
+			const tab = await browser.open(state === "narrow" ? NARROW : WIDE);
+			const run = new Run(tab, base, scene, state, pressed, english);
 			const at = Date.now();
 			try {
 				await run.run();
@@ -362,7 +419,7 @@ async function runScene(
 			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
 			findings.push(...run.findings);
 			for (const c of run.unmocked) unmocked.add(c);
-			await context.close();
+			await tab.close();
 		});
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");
@@ -381,6 +438,7 @@ async function main() {
 			json: { type: "boolean" },
 			"dry-run": { type: "boolean" },
 			"no-waivers": { type: "boolean" },
+			shard: { type: "string" },
 		},
 		allowPositionals: true,
 	});
@@ -399,6 +457,11 @@ async function main() {
 		const [from] = git("merge-base", "HEAD", "origin/main");
 		const files = [...git("diff", "--name-only", from), ...git("ls-files", "--others", "--exclude-standard")];
 		scenes = changedScenes(app, repo, scenes, files);
+	}
+	if (values.shard) {
+		const [i, n] = values.shard.split("/").map(Number);
+		if (!(i >= 1 && i <= n)) throw new Error(`--shard wants i/n, like 1/3, not ${values.shard}`);
+		scenes = scenes.filter((_, at) => at % n === i - 1);
 	}
 	if (values["dry-run"]) {
 		console.log(
@@ -419,7 +482,7 @@ async function main() {
 		await build({ configFile, mode: "development" });
 		const server = await preview({ configFile, mode: "development", preview: { port: 0 } });
 		const base = `${server.resolvedUrls!.local[0]}gallery/`;
-		const browser = await webkit.launch();
+		const browser = await launch();
 		try {
 			const page = limiter(PARALLEL);
 			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {

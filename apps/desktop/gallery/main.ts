@@ -4,7 +4,7 @@ import { setLocale as setKitLocale } from "@codeatlasdev/ui";
 import { installBackend, type Fake } from "./backend.ts";
 import * as probe from "./probe.ts";
 import type { Scene } from "./scene.ts";
-import { STATES, type State } from "./states.ts";
+import { lines, STATES, transform, type State } from "./states.ts";
 
 const scenes = import.meta.glob<{ default: Scene }>("./scenes/*.ts");
 
@@ -27,6 +27,14 @@ if (!load) {
 	const fake = installBackend(handlers, state, state === "pt-BR" ? "pt-BR" : "en");
 	const { default: scene } = await load();
 	Object.assign(handlers, scene.backend);
+
+	const given =
+		typeof scene.props === "function"
+			? scene.props({
+					text: (file) => lines(state, file),
+					data: <T>(value: T) => transform(state, value) as T,
+				})
+			: (scene.props ?? {});
 
 	const [{ bootLocale, followLocale }, { isBenign }, { default: Host }, { default: view }] =
 		await Promise.all([
@@ -52,7 +60,7 @@ if (!load) {
 			view,
 			// A callback is the other way out of a component: a press that only calls one did something.
 			props: Object.fromEntries(
-				Object.entries(scene.props ?? {}).map(([k, v]) => [
+				Object.entries(given).map(([k, v]) => [
 					k,
 					k.startsWith("on") && typeof v === "function"
 						? (...args: unknown[]) => (fake.calls.push({ cmd: `prop:${k}`, args: {} }), v(...args))
@@ -62,7 +70,7 @@ if (!load) {
 			// WebKit's stack does not carry the message; the development build marks a component with its file.
 			oncrash: (e: unknown) => {
 				// A frame around a page (`PageGate`) is not to blame for what the page throws.
-				const blamed = (scene.props?.page ?? view) as object;
+				const blamed = (given.page ?? view) as object;
 				const mark = Object.getOwnPropertySymbols(blamed).find((s) => s.description === "filename");
 				const file = mark ? String((blamed as Record<symbol, unknown>)[mark]) : "";
 				crashes.push(`${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n${file}:1`);
@@ -75,6 +83,15 @@ if (!load) {
 		...probe,
 		fake,
 		crashes,
+		/** Words the scene itself put there: they are not the app's to translate. */
+		given: () => fake.answers + JSON.stringify([scene.backend, given]),
+		/** The project list is read again, as when an agent or the CLI adds a worktree. */
+		async refresh() {
+			if (!("projects_list" in scene.backend)) return false;
+			const { store } = await import("#lib/stores/projects.svelte.ts");
+			await store.refresh();
+			return true;
+		},
 		benign: isBenign,
 		overlay: !!scene.open,
 		settle: () => probe.settle(() => fake.pending),
@@ -93,6 +110,8 @@ declare global {
 			fake: Fake;
 			crashes: string[];
 			benign(text: string): boolean;
+			given(): string;
+			refresh(): Promise<boolean>;
 			overlay: boolean;
 			settle(): Promise<void>;
 			remount(): void;

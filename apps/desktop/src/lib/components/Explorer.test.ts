@@ -191,7 +191,6 @@ test("renaming from the tree retargets the open tabs, also those under a renamed
 	}
 });
 
-// Found by `bun run ui:check files`: the name field is a row of the tree, and an empty folder drew no tree.
 test("an empty folder can still get its first file and folder", async () => {
 	for (const label of ["New file", "New folder"]) {
 		const t = await open({ "": [] });

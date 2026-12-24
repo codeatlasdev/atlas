@@ -232,3 +232,20 @@ test("a held relaunch is acknowledged before the question, and Keep relaunches w
 	expect(args.relaunch).toEqual({ answered: true });
 	expect(disk).toBe("mine one\n");
 });
+
+test("a terminal the host will not describe is asked about, never killed in silence", async () => {
+	const t = terminal("mute", "vim");
+	await settle();
+	const described = host.ptyInfo;
+	host.ptyInfo = async () => {
+		throw new Error("host busy");
+	};
+	try {
+		x(t);
+		await until(() => ask.current, "a question");
+		expect(ids()).toContain(t.id);
+		ask.current.resolve(false);
+	} finally {
+		host.ptyInfo = described;
+	}
+});

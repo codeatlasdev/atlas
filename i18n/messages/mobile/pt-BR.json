@@ -95,7 +95,7 @@
 	"mobile_pair_card_step_get_how": "Como obter o app",
 	"mobile_pair_card_step_get_testing": "Ainda em testes, fora das lojas por enquanto.",
 	"mobile_pair_card_step_open": "Abrir o app",
-	"mobile_pair_card_step_open_hint": "Toque em {#em}Scan pairing code{/em} ou, nas configurações do app, em {#em}Pair another computer{/em}.",
+	"mobile_pair_card_step_open_hint": "Toque em {#em}Ler código de pareamento{/em} ou, nas configurações do app, em {#em}Parear outro computador{/em}.",
 	"mobile_pair_card_step_scan": "Escanear o código",
 	"mobile_pair_card_step_scan_hint": "O celular aparece em {#em}Celulares pareados{/em}, logo abaixo, assim que se conecta.",
 	"mobile_pair_card_time_left": "Tempo restante deste código",

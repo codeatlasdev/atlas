@@ -20,13 +20,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "`git_diff` answers one entry per path (`git_review::merge_by_path` and its tests)",
 	},
 	{
-		scene: "sidebar",
-		rule: "console",
-		file: "",
-		reason:
-			"a native panel that refuses: the window's `unhandledrejection` handler shows the toast and logs it",
-	},
-	{
 		scene: "settings-agents",
 		rule: "crash",
 		file: "AgentSettings.svelte",
@@ -58,18 +51,29 @@ export const WAIVERS: Waiver[] = [
 		reason: "`shell_info` lists a fixed set of tools (`shell_env::info`), so none repeats",
 	},
 	{
-		scene: "settings-shell",
-		rule: "console",
-		file: "",
-		selector: "System browser",
-		reason: "a refused save: the window's `unhandledrejection` handler shows the toast and logs it",
-	},
-	{
 		scene: "settings-capture",
 		rule: "way-out",
 		file: "",
 		reason:
 			"the page alone says why it is empty; the Settings dialog around it has the navigation and the close button",
+	},
+	{
+		scene: "discover",
+		rule: "text-lost",
+		file: "DiscoverDialog.svelte",
+		reason: "a search filter is not work to keep: reopening starts a new scan",
+	},
+	{
+		scene: "file-go",
+		rule: "text-lost",
+		file: "PackageView.svelte",
+		reason: "a search filter is not work to keep",
+	},
+	{
+		scene: "file-compose",
+		rule: "dead-control",
+		file: "ComposeView.svelte",
+		reason: "the empty state also empties the project list, so there is no worktree to run compose in",
 	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];

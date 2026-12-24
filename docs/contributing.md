@@ -252,7 +252,7 @@ Limits: `Channel` streams (terminals, gestures) and `convertFileSrc` assets are 
 
 ### The UI gallery: every screen in every state, checked
 
-`bun run ui:check [scene...|--changed] [--json] [--dry-run]` in `apps/desktop` mounts real components in headless WebKit (Playwright; `bunx playwright-core install webkit` once) over a fake Tauri backend. No instance, no window. Each scene runs in nine states (happy, empty, never answers, answers late, rejects, duplicated rows, very long text, pt-BR, narrow) against the same rules: no error card and no console error; a way out; typed text survives leaving, coming back and a refused submit; nothing destructive on one press without a question or an Undo; every control changes something, calls the backend or is disabled; no empty screen or moving anchor after the first paint. Exit 0 clean, 1 findings, 2 could not run. `ui-out/report.json` lists scene, state, rule, control, source `file:line` and a picture for each finding. In CI the job "UI gallery" reports and does not block.
+`bun run ui:check [scene...|--changed] [--json] [--dry-run]` in `apps/desktop` mounts real components in headless WebKit (Playwright; `bunx playwright-core install webkit` once) over a fake Tauri backend. No instance, no window. Each scene runs in nine states (happy, empty, never answers, answers late, rejects, duplicated rows, very long text, pt-BR, narrow) against the same rules: no error card and no console error; a way out; typed text survives leaving, coming back and a refused submit; nothing destructive on one press without a question or an Undo; every control changes something, calls the backend or is disabled; no empty screen or moving anchor after the first paint; a button is not off until you leave the field that fills it; a question about ticked rows names them, and one row's button keeps the others ticked; the pt-BR page shows no English sentence. Exit 0 clean, 1 findings, 2 could not run. `ui-out/report.json` lists scene, state, rule, control, source `file:line` and a picture for each finding. In CI the job "UI gallery" reports and does not block.
 
 **Add a scene** with one file, `gallery/scenes/<name>.ts`: the component, its props and what each command answers in the happy case. Write no assertion and no other state; the runner derives them.
 
@@ -266,6 +266,7 @@ export default scene({
 ```
 
 - Answers come from the wire fixtures the Rust tests write (`src/lib/__fixtures__`), so the fake cannot drift. Inline data only for what has no fixture.
+- `props` may be a function of `derive`: `derive.text(file)` and `derive.data(value)` let the states change a file or an agent's question too. Pass it through the app's own parser.
 - `setup` loads what the app would have loaded before the screen opens. `open` is for overlays. `registerCommands()` (`scenes/common.ts`) registers the app's commands when the screen has buttons bound to them.
 - A command the scene does not answer fails the run (exit 2) and is named.
 - A finding that is not a defect goes to `gallery/waivers.ts` with its reason. A waiver that matches nothing fails the run, so the list only shrinks. `--no-waivers` shows everything.

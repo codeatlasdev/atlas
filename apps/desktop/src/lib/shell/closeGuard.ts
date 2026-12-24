@@ -19,10 +19,12 @@ async function runningIn(t: Tab): Promise<string | null> {
 	const agent = status?.agent ?? t.agent;
 	const busy = status && ["working", "waiting", "blocked"].includes(status.state);
 	const info = await host.ptyInfo(t.pty).catch(() => null);
-	const fg = info?.fg?.name.replace(/^-/, "");
+	// A host that will not say what runs there is not a host saying nothing does.
+	if (!info) return t.label;
+	const fg = info.fg?.name.replace(/^-/, "");
 	// A busy agent counts whatever its process is called (it is often the tab's own argv[0]).
 	if (busy) return agent ?? fg ?? null;
-	const shell = (t.argv?.length ? t.argv[0] : info?.argv[0])?.split("/").pop();
+	const shell = (t.argv?.length ? t.argv[0] : info.argv[0])?.split("/").pop();
 	// An agent that is done or idle, whatever its process is called.
 	if (!fg || (status && (fg === agent || (t.argv?.length && fg === shell)))) return null;
 	// The tab's own command counts too, unless it is a shell sitting at its prompt.

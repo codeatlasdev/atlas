@@ -130,3 +130,13 @@ export function judgeFrames(frames: Frame[]): FrameFinding[] {
 	}
 	return out;
 }
+
+/** A line of a file that may legally be there twice: a list item, or a directive of `go.mod`. */
+const REPEATABLE = /^\s*(- |replace\s|require\s|exclude\s)/;
+
+/** `transform` for the content of a file. */
+export function lines(state: State, text: string): string {
+	if (state === "empty") return "";
+	if (state !== "duplicate") return text;
+	return text.replace(/^.*\n/gm, (line) => (REPEATABLE.test(line) ? line + line : line));
+}

@@ -45,5 +45,31 @@ export const WAIVERS: Waiver[] = [
 		selector: "Add a project",
 		reason: '"Add a project" runs a command the sidebar registers, and this scene does not mount it',
 	},
+	{
+		scene: "settings-mobile",
+		rule: "crash",
+		file: "MobileSettings.svelte",
+		reason: "`mobile_devices` answers one row per node id, the key of hostd's device table",
+	},
+	{
+		scene: "settings-shell",
+		rule: "crash",
+		file: "ShellLinks.svelte",
+		reason: "`shell_info` lists a fixed set of tools (`shell_env::info`), so none repeats",
+	},
+	{
+		scene: "settings-shell",
+		rule: "console",
+		file: "",
+		selector: "System browser",
+		reason: "a refused save: the window's `unhandledrejection` handler shows the toast and logs it",
+	},
+	{
+		scene: "settings-capture",
+		rule: "way-out",
+		file: "",
+		reason:
+			"the page alone says why it is empty; the Settings dialog around it has the navigation and the close button",
+	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];

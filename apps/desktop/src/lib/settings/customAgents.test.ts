@@ -61,14 +61,12 @@ test("the saved entry matches the fixture Rust reads", async () => {
 });
 
 // settings.json has no schema and Settings reads it raw: a hand-edited entry must not take the view down.
-test("a stored list is read the way Rust reads it: missing lists are empty, the first of equal ids stays", () => {
+test("a stored list without its lists or with a repeated id can be shown, and nothing else is added to it", () => {
 	const stored = [
 		{ id: "a", label: "A", command: "a" },
 		{ id: "a", label: "Again", command: "b", args: [] },
 		null,
 	];
-	expect(readCustomAgents(stored)).toEqual([
-		{ id: "a", label: "A", command: "a", args: [], resume: [], env: {} },
-	]);
+	expect(readCustomAgents(stored)).toEqual([{ id: "a", label: "A", command: "a", args: [] }]);
 	expect(readCustomAgents("nope")).toEqual([]);
 });

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Select, toast } from "@codeatlasdev/ui";
 	import { onMount } from "svelte";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { BUILTIN_AGENTS, canWriteCommits } from "#lib/agentRegistry.ts";
@@ -25,14 +26,16 @@
 
 	let loadError = $state<string | null>(null);
 
-	onMount(async () => {
+	const hold = useHold();
+	async function load() {
 		try {
 			const s = await api.settings();
 			choice = (s.gitCommitAgent as string) ?? "auto";
 		} catch (e) {
 			loadError = errText(e);
 		}
-	});
+	}
+	onMount(() => hold(load()));
 
 	async function save(v: string) {
 		choice = v;

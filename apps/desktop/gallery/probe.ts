@@ -128,7 +128,14 @@ export async function settle(pending: () => number, quiet = 150, max = 4000) {
 
 export const frames: Frame[] = [];
 export function recordFrames(root: HTMLElement, max = 600) {
-	const tick = () => {
+	// Read after the paint: a frame callback runs before layout and resize observers, and would report what they are
+	// about to put right (a dialog footer drawn stacked that nobody ever sees).
+	const painted = new MessageChannel();
+	const next = () =>
+		requestAnimationFrame(() => {
+			painted.port2.postMessage(null);
+		});
+	painted.port1.onmessage = () => {
 		const anchors: Frame["anchors"] = {};
 		const seen = new Set<string>();
 		// What is still animating in (a dialog scaling up) is not where it is going to be: it is not read yet.
@@ -149,7 +156,7 @@ export function recordFrames(root: HTMLElement, max = 600) {
 		}
 		const content = !!root.innerText.trim() || !!root.querySelector("input, button, svg, img, canvas");
 		frames.push({ content: content || dialogs() > 0, anchors });
-		if (frames.length < max) requestAnimationFrame(tick);
+		if (frames.length < max) next();
 	};
-	requestAnimationFrame(tick);
+	next();
 }

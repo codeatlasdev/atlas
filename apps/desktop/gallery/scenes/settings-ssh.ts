@@ -2,9 +2,12 @@ import hosts from "#lib/__fixtures__/ssh-hosts.json";
 import status from "#lib/__fixtures__/ssh-status.json";
 import { scene } from "../scene.ts";
 import { backend, loadProjects } from "./common.ts";
+import SshSettings from "#lib/components/SshSettings.svelte";
 
 export default scene({
-	component: () => import("#lib/components/SshSettings.svelte"),
+	// As the Settings dialog shows it.
+	component: () => import("#lib/settings/PageGate.svelte"),
+	props: { page: SshSettings },
 	backend: {
 		...backend,
 		settings_get: { sshHosts: [{ alias: "prod" }] },

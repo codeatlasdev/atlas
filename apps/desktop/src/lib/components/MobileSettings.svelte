@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from "svelte";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import { EmptyState, toast } from "@codeatlasdev/ui";
 	import { Smartphone } from "@lucide/svelte";
@@ -45,6 +47,9 @@
 			loaded = true;
 		}
 	}
+
+	const hold = useHold();
+	onMount(() => hold(load()));
 
 	// A live code: look every second, so the phone appears the moment it connects. Always: every few seconds, so
 	// "connected now" and "last seen" stay true while the pane is open.

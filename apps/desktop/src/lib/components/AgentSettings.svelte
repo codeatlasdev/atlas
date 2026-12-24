@@ -16,6 +16,7 @@
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { quick } from "#lib/stores/quick.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
@@ -76,7 +77,8 @@
 
 	let loadError = $state<string | null>(null);
 
-	onMount(async () => {
+	const hold = useHold();
+	async function load() {
 		try {
 			const s = await api.settings();
 			permissions = (s.agentPermissions as string) ?? "manual";
@@ -85,7 +87,8 @@
 		} catch (e) {
 			loadError = errText(e);
 		}
-	});
+	}
+	onMount(() => hold(load()));
 
 	const save = (patch: Record<string, unknown>) =>
 		api.settingsPatch(patch).catch((e) => toast.error(errText(e)));

@@ -27,15 +27,9 @@ export interface CustomAgentEntry {
 /** `customAgents` as it is on disk: settings.json has no schema and may have been edited by hand. */
 export function readCustomAgents(stored: unknown): CustomAgentEntry[] {
 	if (!Array.isArray(stored)) return [];
-	const entries = stored.filter((c): c is Partial<CustomAgentEntry> & { id: string } => !!c?.id);
-	return dedupeBy(entries, (c) => c.id).map((c) => ({
-		id: c.id,
-		label: c.label ?? "",
-		command: c.command ?? "",
-		args: c.args ?? [],
-		resume: c.resume ?? [],
-		env: c.env ?? {},
-	}));
+	const entries = stored.filter((c): c is CustomAgentEntry => !!c?.id);
+	// Only `args` is filled in, the list the page prints: what else is absent is saved back absent.
+	return dedupeBy(entries, (c) => c.id).map((c) => (c.args ? c : { ...c, args: [] }));
 }
 
 type Result = { ok: true; entry: CustomAgentEntry } | { ok: false; error: string };

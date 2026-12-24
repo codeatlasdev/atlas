@@ -8,12 +8,14 @@
 	import { FileImage, Film, Image } from "@lucide/svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { onMount } from "svelte";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { errText } from "#lib/api.ts";
 	import type { DockPrefs } from "#lib/dock.ts";
 	import { tilde } from "#lib/format.ts";
 	import { IS_MAC, kbd, revealLabel } from "#lib/keys.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import NumInput from "#lib/settings/NumInput.svelte";
+	import LoadError from "#lib/settings/LoadError.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import * as history from "#lib/shots/history.ts";
 	import {
@@ -69,12 +71,13 @@
 	const clash = $derived(prefs ? clashes(prefs.keys, dockKeys) : null);
 	const groups = $derived(historyGroups(entries, Date.now()));
 
-	onMount(() => {
-		void load();
-	});
+	const hold = useHold();
+	/** Why the capture settings could not be read. */
+	let loadError = $state<string | null>(null);
+	onMount(() => hold(load()));
 
 	async function load() {
-		void invoke<{ granted: boolean }>("shots_permission").then(
+		const permission = invoke<{ granted: boolean }>("shots_permission").then(
 			(p) => (granted = p.granted),
 			(e) => toast.error(errText(e)),
 		);
@@ -82,7 +85,7 @@
 			(d) => (dockKeys = [d.summon, d.toggle]),
 			() => {},
 		);
-		void invoke<RecordCapabilities>("shots_record_capabilities").then(
+		const capabilities = invoke<RecordCapabilities>("shots_record_capabilities").then(
 			(c) => (caps = c),
 			(e) => toast.error(errText(e)),
 		);
@@ -94,8 +97,9 @@
 			]);
 			void checkAll(prefs.keys);
 		} catch (e) {
-			toast.error(errText(e));
+			loadError = errText(e);
 		}
+		await Promise.all([permission, capabilities]);
 	}
 
 	async function refreshHistory() {
@@ -222,6 +226,10 @@
 		</p>
 	{/if}
 {/snippet}
+
+{#if loadError}
+	<LoadError what="capture" error={loadError} />
+{/if}
 
 <Group title={m.capture_quick_page_capture()} description={m.settings_capture_group_capture_description()}>
 	{#if prefs}

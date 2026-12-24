@@ -54,15 +54,17 @@ if (!load) {
 			props: Object.fromEntries(
 				Object.entries(scene.props ?? {}).map(([k, v]) => [
 					k,
-					typeof v === "function"
+					k.startsWith("on") && typeof v === "function"
 						? (...args: unknown[]) => (fake.calls.push({ cmd: `prop:${k}`, args: {} }), v(...args))
 						: v,
 				]),
 			),
 			// WebKit's stack does not carry the message; the development build marks a component with its file.
 			oncrash: (e: unknown) => {
-				const mark = Object.getOwnPropertySymbols(view).find((s) => s.description === "filename");
-				const file = mark ? String((view as unknown as Record<symbol, unknown>)[mark]) : "";
+				// A frame around a page (`PageGate`) is not to blame for what the page throws.
+				const blamed = (scene.props?.page ?? view) as object;
+				const mark = Object.getOwnPropertySymbols(blamed).find((s) => s.description === "filename");
+				const file = mark ? String((blamed as Record<symbol, unknown>)[mark]) : "";
 				crashes.push(`${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n${file}:1`);
 			},
 		},

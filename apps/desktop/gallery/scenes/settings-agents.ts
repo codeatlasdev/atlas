@@ -3,6 +3,7 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { quick } from "#lib/stores/quick.svelte.ts";
 import { scene } from "../scene.ts";
 import { backend, loadProjects } from "./common.ts";
+import AgentSettings from "#lib/components/AgentSettings.svelte";
 
 const settings: Record<string, unknown> = {
 	customAgents: custom.customAgents,
@@ -10,7 +11,9 @@ const settings: Record<string, unknown> = {
 };
 
 export default scene({
-	component: () => import("#lib/components/AgentSettings.svelte"),
+	// As the Settings dialog shows it.
+	component: () => import("#lib/settings/PageGate.svelte"),
+	props: { page: AgentSettings },
 	backend: {
 		...backend,
 		settings_get: () => settings,

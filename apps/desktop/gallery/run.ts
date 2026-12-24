@@ -177,8 +177,11 @@ class Run {
 			for (let i = 0; i < count; i++) {
 				const field = await this.press(i, "fields");
 				const target = await field.evaluate((e) => window.__gallery.describe(e as Element));
-				await field.fill(MARKER + i);
-				typed.push({ text: MARKER + i, target });
+				// A field that holds a number rightly refuses words: type another number.
+				const current = await field.evaluate((e) => (e as HTMLInputElement).value);
+				const text = /^\d+$/.test(current) ? String(Number(current) + 1) : MARKER + i;
+				await field.fill(text);
+				typed.push({ text, target });
 			}
 			await this.page.evaluate(() => window.__gallery.settle());
 			const overlay = await this.page.evaluate(() => window.__gallery.overlay);

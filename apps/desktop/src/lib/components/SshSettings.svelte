@@ -12,6 +12,7 @@
 	import { dedupeBy } from "#lib/dedupe.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { useHold } from "#lib/settings/hold.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import Row from "#lib/settings/Row.svelte";
@@ -45,8 +46,9 @@
 		}
 	}
 
+	const hold = useHold();
 	onMount(() => {
-		void load();
+		hold(load());
 		const off = listen<{ alias: string; status: string }>(
 			"remote://status",
 			(e) => (status[e.payload.alias] = e.payload.status),

@@ -14,6 +14,7 @@
 		type SettingEntry,
 		type SettingsTab,
 	} from "#lib/settings/index.ts";
+	import PageGate from "#lib/settings/PageGate.svelte";
 	import PageHead from "#lib/settings/PageHead.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
@@ -92,7 +93,7 @@
 						<p class="tabdesc">{tab?.description}</p>
 					{/if}
 					{#key `${u.section}/${tab?.id ?? ""}`}
-						<Page />
+						<PageGate page={Page} />
 					{/key}
 				{/if}
 			</div>

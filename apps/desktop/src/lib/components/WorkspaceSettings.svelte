@@ -11,6 +11,7 @@
 		type CleanupPrefs,
 	} from "#lib/stores/autoCleanup.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
@@ -35,7 +36,8 @@
 
 	let loadError = $state<string | null>(null);
 
-	onMount(async () => {
+	const hold = useHold();
+	async function load() {
 		try {
 			const s = await api.settings();
 			workspaceDir = (s.workspaceDir as string) ?? "";
@@ -47,7 +49,8 @@
 		} catch (e) {
 			loadError = errText(e);
 		}
-	});
+	}
+	onMount(() => hold(load()));
 
 	async function restore(c: Cleaned) {
 		// Drop the entry only once the worktree exists again: a failed create keeps the branch reachable from here.

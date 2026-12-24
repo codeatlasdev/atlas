@@ -225,6 +225,7 @@ function onOwnDisplay(o: Options): number {
 	const script = [
 		'. "$1"; lib=$1; shift',
 		"headless_prepare 1280x800",
+		"export work",
 		`headless_session bash -c '. "$1"; shift; headless_up || exit 3; "$@"; rc=$?; headless_down; exit $rc' - "$lib" "$@"`,
 	].join("\n");
 	const argv = [process.execPath, import.meta.path, o.artifact, "--inside", "--timeout", String(o.timeout)];

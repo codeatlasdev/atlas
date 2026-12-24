@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn what_an_app_carries_is_not_an_installed_cli() {
-        let appdir = Path::new("/tmp/.mount_AtlasX");
+        let appdir = &std::env::temp_dir().join(".mount_AtlasX");
         assert!(in_bundle(&appdir.join("usr/bin/atlas"), Some(appdir)));
         assert!(!in_bundle(Path::new("/usr/bin/atlas"), Some(appdir)));
         assert!(!in_bundle(Path::new("/w/target/debug/atlas"), None));

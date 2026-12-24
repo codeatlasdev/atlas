@@ -111,6 +111,10 @@ Também vêm de fábrica: indentação inteligente, fechamento automático de co
 
 O autosave roda 0,5 s depois da última edição (⌘S salva na hora). Ao salvar, o Atlas remove os espaços no fim das linhas e garante uma quebra de linha final (`editor.trim_trailing_whitespace_on_save`, `editor.insert_final_newline_on_save`) e grava o arquivo com o fim de linha dele. O [`.editorconfig`](https://editorconfig.org) é respeitado (`indent_style`, `indent_size`, `tab_width`, `end_of_line`, `trim_trailing_whitespace`, `insert_final_newline`) e vale mais que as preferências. A indentação de um arquivo é detectada pelo conteúdo quando não há `.editorconfig`. O histórico de desfazer de um arquivo dura enquanto a aba dele estiver aberta.
 
+### Formatar o documento
+
+⇧⌥F formata o arquivo com o language server dele. Um arquivo que nenhum servidor formata usa o formatador embutido, sem rede: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX e GraphQL. A indentação, a linha final e o `max_line_length` (80 sem ele) vêm do `.editorconfig`. Um erro de sintaxe é mostrado e o texto fica como estava.
+
 ### Mudanças feitas fora do editor
 
 O Atlas observa o arquivo aberto. Se ele muda no disco e você não tem edições não salvas, o editor recarrega (`editor.auto_reload`), mantendo o cursor. Com edições não salvas, ele pergunta: **Recarregar do disco** ou **Manter minha versão** (que grava a sua por cima); o autosave pausa nesse meio-tempo para nunca sobrescrever a outra mudança em silêncio. Um arquivo excluído é informado, e salvar o grava de novo. Todo salvamento também confere o arquivo com o que o editor leu ou gravou por último: se alguém o mudou antes, nada é gravado (fechar a aba então mostra o toast "Não salvo: `<file>` mudou no disco"), enquanto o mesmo texto com um horário de modificação mais novo (`touch`, git, um formatador) não conta como mudança.

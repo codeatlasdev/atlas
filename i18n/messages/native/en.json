@@ -1,0 +1,4 @@
+{
+	"native_format_crashed": "The formatter crashed on this file",
+	"native_format_too_big": "This file is too large or too deeply nested to format"
+}

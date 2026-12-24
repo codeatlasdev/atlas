@@ -1,0 +1,4 @@
+{
+	"native_format_crashed": "Error shown after 'Cannot format:' when the built-in formatter failed internally",
+	"native_format_too_big": "Error shown after 'Cannot format:' for input the built-in formatter refuses"
+}

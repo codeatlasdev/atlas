@@ -104,13 +104,13 @@ export const PLATFORM_SNIFFING: RatchetDef = {
 	scanText: (_ctx, file, text) => lineViolations(file, text, NON_RUST_EXTS, PLATFORM),
 };
 
-/** Existing prose (English docs, README, skills, site content, CHANGELOG): error-level hits are counted, not failed. */
+/** Existing prose (English docs, README, skills, site content, CHANGELOG, change notes): error-level hits are counted, not failed. */
 export const WRITING: RatchetDef = {
 	lang: "writing",
 	rule: "writing",
 	noun: "flagged writing",
 	hint: "rewrite it (i18n/style/README.md), or add `<!-- writing-lint: allow RULE_ID: reason -->` above it",
-	scopes: [{ surface: "writing", dirs: ["docs", "skills", "site/src/content", "README.md", "CHANGELOG.md"] }],
+	scopes: [{ surface: "writing", dirs: ["docs", "skills", "site/src/content", "README.md", "CHANGELOG.md", "changes"] }],
 	scan(ctx) {
 		const found: Found = new Map();
 		const { existing } = docFiles(ctx.root, Object.keys(ctx.locales.locales).filter((l) => l !== ctx.locales.default));

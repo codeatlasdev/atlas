@@ -145,14 +145,17 @@ else
 fi
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "tag $tag already exists"
 git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 && die "tag $tag already exists on origin"
-if ! grep -q "^## \[$next\]" CHANGELOG.md; then
-  msg="CHANGELOG.md has no '## [$next]' section (the release notes come from it)"
+# The release notes: the `## [$next]` section of CHANGELOG.md, the notes in changes/ (joined into it below), or both.
+has_notes=0
+if compgen -G "changes/*.md" >/dev/null; then has_notes=1; fi
+if ! grep -q "^## \[$next\]" CHANGELOG.md && [[ $has_notes == 0 ]]; then
+  msg="CHANGELOG.md has no '## [$next]' section and changes/ has no note (the release notes come from them)"
   if [[ $dry == 1 ]]; then echo "⚠ $msg (a real run stops here)"; else die "$msg"; fi
 fi
 
 # A Crew headline a person can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog:
 # the Crew's "What's new" page is built from them (scripts/crew-news.ts; the release workflow checks the tagged commit again).
-if grep -q "^## \[$next\]" CHANGELOG.md && ! news="$(bun scripts/crew-news.ts check "$next" 2>&1)"; then
+if { grep -q "^## \[$next\]" CHANGELOG.md || [[ $has_notes == 1 ]]; } && ! news="$(bun scripts/crew-news.ts check "$next" 2>&1)"; then
   msg="the Crew headlines of '## [$next]' are not ready for What's new in the Crew:"$'\n'"$news"
   if [[ $dry == 1 ]]; then echo "⚠ $msg"$'\n'"(a real run stops here)"; else die "$msg"; fi
 fi
@@ -190,6 +193,9 @@ if [[ -n "$create_branch" ]]; then
   run git switch -c "$create_branch"
 fi
 
+# Each change's note joins the version's section of CHANGELOG.md and its file goes.
+if [[ $has_notes == 1 ]]; then run bun scripts/changes.ts join "$next"; fi
+
 # A forced soak is written into the release notes (CHANGELOG section) before the commit, so it ships with the tag.
 if [[ -n "$notes" ]]; then
   echo "+ add to the '## [$next]' section of CHANGELOG.md: $notes"
@@ -214,6 +220,7 @@ done
 run cargo update --workspace --offline --quiet
 
 run git add Cargo.lock CHANGELOG.md "${crates[@]}"
+if [[ $has_notes == 1 ]]; then run git add -u -- changes; fi
 # Signed off like every commit (DCO): the release commit goes to the branch through the maintainer bypass, so the
 # Signed-off-by check never sees it; 1.5.0-alpha.24 to alpha.26 shipped without one.
 run git commit -s -m "chore(release): $tag"

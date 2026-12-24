@@ -1,0 +1,6 @@
+---
+section: Added
+areas: crew, desktop, mobile, cli
+---
+**Crew: people outside the crew talk to a crewmate through an app, each under their own identity.** An AG-UI token made **For end users** (Desktop's token editor, `atlas crew agui <ssh-target> create <name> --act --end-users`, `crew_agui_token_create {end_users: true}`, owner only) serves an app such as Koatla: every request names the person (`forwardedProps["dev.atlas"].end_user = {id, name}`, else 422), each person has a conversation of their own on each crewmate (`threadId` `crewmate:<id>:end_user:<id>`), limits of their own inside the token's (2 streams, 10 runs an hour; the 429 says whose limit it is), and answers only the cards of the tasks they started (403 for another person's). Their runs are always a stranger's and read-only whatever `trusted` says, the team reads "Eduardo (via Koatla)" on the task, and the audit names the person and the token. An app on another host reaches it through a TLS front (documented and tested end to end with the official `@ag-ui/client`); the bind refusal stays.
+Try: In Crew settings, turn the AG-UI endpoint on and create a token with **For end users**; call it twice with two different `end_user` ids: each person gets a thread of their own, and the team sees "<name> (via <token name>)" on the task.

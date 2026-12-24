@@ -2,6 +2,7 @@
 	"settings_terminal_font_rows_preview": "Pré-visualização",
 	"settings_terminal_shell_atlas_could_not_read_your": "O Atlas não conseguiu ler o seu shell",
 	"settings_terminal_shell_atlas_runs_this_to_learn": "O Atlas executa isto para descobrir o seu PATH.",
+	"settings_terminal_shell_automatic": "Automático (recomendado)",
 	"settings_terminal_shell_could_not_start_toast": "O Atlas não conseguiu iniciar {shell}",
 	"settings_terminal_shell_found_of_length_found_on": "{found} de {length} encontrados no PATH",
 	"settings_terminal_shell_full_path_to_a_shell": "Caminho completo de um shell que não está na lista.",

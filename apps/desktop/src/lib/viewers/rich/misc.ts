@@ -1,5 +1,6 @@
 /** Small line-oriented dev formats: ignore files, CODEOWNERS, .editorconfig, Procfile, LICENSE. */
 import { m } from "#lib/i18n/m.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 
 export interface Line {
 	text: string;
@@ -91,8 +92,9 @@ export function parseCodeowners(text: string): { rules: Owner[]; owners: Map<str
 	for (const { rule, line } of ruleLines(text)) {
 		const parts = rule.replace(/\s+#.*$/, "").split(/\s+/);
 		const pattern = parts.shift() ?? "";
-		rules.push({ pattern, owners: parts, line });
-		for (const o of parts) owners.set(o, (owners.get(o) ?? 0) + 1);
+		const named = dedupeBy(parts);
+		rules.push({ pattern, owners: named, line });
+		for (const o of named) owners.set(o, (owners.get(o) ?? 0) + 1);
 	}
 	return { rules, owners };
 }
@@ -125,7 +127,15 @@ export function parseEditorconfig(text: string): { root: boolean; sections: Edit
 			}
 			sections[sections.length - 1].props.push({ key, value: kv[2], line: i + 1 });
 		});
-	return { root, sections };
+	// A glob written twice is one section: editorconfig applies both, later lines winning, and they stay in that order.
+	return {
+		root,
+		sections: dedupeBy(
+			sections,
+			(s) => s.glob,
+			(a, b) => ({ glob: a.glob, props: [...a.props, ...b.props] }),
+		),
+	};
 }
 
 /** Plain-language meaning of an editorconfig key, in the display language; empty for a key Atlas has no words for. */

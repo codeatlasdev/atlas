@@ -4,6 +4,7 @@
  * derived from the CLI's output, and the persisted state. `stores/updates.svelte.ts` wires it up.
  */
 
+import { dedupeBy } from "#lib/dedupe.ts";
 import { formatNumber } from "#lib/i18n/fmt.ts";
 import { plainText } from "#lib/plainText.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
@@ -550,7 +551,12 @@ export function parseNotes(markdown: string): ParsedNotes {
 	return {
 		summary: paras.filter((p) => !ALPHA.test(p)).join(" "),
 		alpha: paras.find((p) => ALPHA.test(p)) ?? "",
-		groups: groups.filter((g) => g.items.length > 0),
+		// A heading written twice (a merged CHANGELOG) is one group: the sheet keys groups by heading.
+		groups: dedupeBy(
+			groups.filter((g) => g.items.length > 0),
+			(g) => g.heading,
+			(a, b) => ({ ...a, items: [...a.items, ...b.items] }),
+		),
 	};
 }
 

@@ -3,6 +3,7 @@
  * `crew_digest_list`, cap `crew_value`, #701). The report says what hostd recorded and nothing else: a figure the
  * records do not hold is absent from the reply, and `figures` leaves it out of the screen too (never "0").
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 
 export type DigestScope =
@@ -303,7 +304,12 @@ export function figures(r: ValueReport): Figure[] {
 
 /** The sections whose source lost its oldest lines: which file and the first moment it still covers. */
 export function partials(r: ValueReport): { source: string; from: number }[] {
-	return Object.values(r.basis)
-		.filter((b) => b.partial && typeof b.covered_from === "number")
-		.map((b) => ({ source: b.source, from: b.covered_from as number }));
+	// Several figures share a source: one note each, from the latest start (the least it covers).
+	return dedupeBy(
+		Object.values(r.basis)
+			.filter((b) => b.partial && typeof b.covered_from === "number")
+			.map((b) => ({ source: b.source, from: b.covered_from as number })),
+		(n) => n.source,
+		(a, b) => (b.from > a.from ? b : a),
+	);
 }

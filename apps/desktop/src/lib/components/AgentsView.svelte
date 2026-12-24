@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useNow } from "#lib/clock.svelte.ts";
 	import { EmptyState, Card, Select } from "@codeatlasdev/ui";
 	import { Bot, LayoutDashboard } from "@lucide/svelte";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
@@ -7,6 +8,7 @@
 	import { agents, type AgentState } from "#lib/stores/agents.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { agentStateLabel } from "#lib/agentState.ts";
@@ -61,8 +63,9 @@
 		if (t) ws.activate(t.id);
 	}
 
+	const clock = useNow(15_000);
 	const age = (ts: number) => {
-		const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+		const s = Math.max(0, Math.floor((clock.now - ts) / 1000));
 		return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
 	};
 	/** Project, worktree and branch; `branch` is where the agent was last seen, when it says more than the list. */
@@ -77,6 +80,7 @@
 </script>
 
 <header data-tauri-drag-region>
+	<ShowSidebar />
 	<h1>{mode === "agents" ? m.workbench_agents_title_agents() : m.workbench_agents_title_dashboard()}</h1>
 	{#if panes.length}
 		<span class="sub">{m.workbench_agents_summary({ working: running.length, total: panes.length })}</span>
@@ -194,7 +198,8 @@
 				<span class="dim">{p.st?.prompt ?? ""}</span>
 			</button>
 		{/each}
-		{#each feed as e, i (i + ":" + e.ts)}
+		<!-- Keyed by the entry itself: new ones are prepended, and a row that stays keeps its hover, focus and selection. -->
+		{#each feed as e (e)}
 			<button class="line" onclick={() => focus(e.tabId, e.worktreeId)}>
 				<AgentGlyph state={e.state as AgentState} />
 				<span class="time">{dateTime(e.ts, { timeStyle: "medium" })}</span>

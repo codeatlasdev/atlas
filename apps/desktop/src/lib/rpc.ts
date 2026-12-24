@@ -2,6 +2,7 @@
  * omp `--mode rpc-ui` client state: one JSON object per stdout line in, a
  * transcript out. Pure (no IO) so a replay of the whole stdout rebuilds it.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 
 interface ToolCall {
 	id: string;
@@ -74,7 +75,7 @@ function textOf(content: unknown, type: "text" | "thinking" = "text"): string {
 
 function toolIds(content: unknown): string[] {
 	return Array.isArray(content)
-		? content.filter((c): c is Obj => isObj(c) && c.type === "toolCall").map((c) => asStr(c.id))
+		? dedupeBy(content.filter((c): c is Obj => isObj(c) && c.type === "toolCall").map((c) => asStr(c.id)))
 		: [];
 }
 
@@ -145,7 +146,7 @@ export function apply(s: ChatState, line: string): ChatState {
 					streaming: e.type === "message_update",
 				});
 				if (m.stopReason === "error" && m.errorMessage)
-					s.items.push({ kind: "error", id: `${id}-err`, text: asStr(m.errorMessage) });
+					upsert(s, { kind: "error", id: `${id}-err`, text: asStr(m.errorMessage) });
 			} else if (m.role === "custom" && m.display) {
 				upsert(s, { kind: "note", id, text: textOf(m.content) });
 			}
@@ -171,15 +172,18 @@ export function apply(s: ChatState, line: string): ChatState {
 		case "extension_ui_request": {
 			const method = asStr(e.method);
 			if (method === "setStatus") s.status = asStr(e.statusText ?? e.text);
-			else if (method === "select" || method === "confirm" || method === "input" || method === "editor")
+			else if (method === "select" || method === "confirm" || method === "input" || method === "editor") {
+				// The same dialog asked again (a replay): the newest wording is the one to answer.
+				s.ui = s.ui.filter((u) => u.id !== asStr(e.id));
 				s.ui.push({
 					id: asStr(e.id),
 					method,
 					title: asStr(e.title),
 					message: asStr(e.message) || undefined,
-					options: Array.isArray(e.options) ? e.options.map(String) : undefined,
+					options: Array.isArray(e.options) ? dedupeBy(e.options.map(String)) : undefined,
 					placeholder: asStr(e.placeholder) || undefined,
 				});
+			}
 			break;
 		}
 		case "response":

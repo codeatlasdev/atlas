@@ -475,14 +475,13 @@ impl Renderer {
         }
     }
 
-    /// Draw a snapshot (blocks on vsync when the swapchain is full). `true`: a frame was presented; `false`:
-    /// the surface had no texture to draw into (lost or outdated, reconfigured for the next call).
-    pub fn render(&mut self, f: &Frame) -> Result<bool, String> {
+    /// Draw a snapshot (blocks on vsync when the swapchain is full).
+    pub fn render(&mut self, f: &Frame) -> Result<Drawn, String> {
         let g = gpu()?;
         self.reconfigure(g);
         if self.reconfig.pending() {
             // Not configured (yet): nothing to draw into. Still owed; the watchdog draws again.
-            return Ok(false);
+            return Ok(Drawn::NoTexture);
         }
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
@@ -490,9 +489,10 @@ impl Renderer {
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.reconfig.request();
                 self.reconfigure(g);
-                return Ok(false);
+                return Ok(Drawn::NoTexture);
             }
-            _ => return Ok(false),
+            wgpu::CurrentSurfaceTexture::Occluded => return Ok(Drawn::Occluded),
+            _ => return Ok(Drawn::NoTexture),
         };
         let t0 = Instant::now();
         self.text.layout(f);
@@ -577,8 +577,20 @@ impl Renderer {
         g.queue.submit([enc.finish()]);
         g.queue.present(frame);
         self.timing.record(t0);
-        Ok(true)
+        Ok(Drawn::Presented)
     }
+}
+
+/// What `Renderer::render` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawn {
+    /// A frame is on the layer.
+    Presented,
+    /// The surface had no texture to draw into (lost or outdated: reconfigured for the next call).
+    NoTexture,
+    /// The window is not visible (covered, minimised, another Space, screen locked): nothing can be presented, and
+    /// nothing is wrong with the surface.
+    Occluded,
 }
 
 /// Where the grid's top edge is, in pixels from the view's top: the `over` overscan rows above the viewport are

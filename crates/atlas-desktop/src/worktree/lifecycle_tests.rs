@@ -12,7 +12,7 @@ use atlas_host::server::ServeOpts;
 use serde_json::json;
 
 use super::create::create;
-use super::manage::remove;
+use super::manage::{remove, risk};
 use crate::host::{HostFail, HostHub};
 use crate::registry::{self, Entry};
 use atlas_host::HostClient;
@@ -136,9 +136,10 @@ async fn run() {
     assert!(!registered(&clean.id) && !listed(&clean.root));
     assert!(!Path::new(&clean.root).exists());
 
-    // Uncommitted work: refused without force, nothing lost.
+    // Uncommitted work: said before anybody is asked to confirm, refused without force, nothing lost.
     let dirty = make("dirty").await;
     std::fs::write(Path::new(&dirty.root).join("work.txt"), "mine").unwrap();
+    assert_eq!(risk(&hub, &dirty.id).await.unwrap()["kept"], "dirty");
     assert!(remove(&hub, &dirty.id, false, false).await.is_err());
     assert!(registered(&dirty.id) && listed(&dirty.root));
     assert!(Path::new(&dirty.root).join("work.txt").is_file());
@@ -155,6 +156,11 @@ async fn run() {
             "owner=session:x",
             &held.root,
         ],
+    );
+    let said = risk(&hub, &held.id).await.unwrap();
+    assert_eq!(
+        (&said["kept"], &said["owner"]),
+        (&json!("locked"), &json!("session:x"))
     );
     match remove(&hub, &held.id, true, false).await {
         Err(HostFail::Coded(c)) => assert_eq!(c.code, "worktree.locked"),

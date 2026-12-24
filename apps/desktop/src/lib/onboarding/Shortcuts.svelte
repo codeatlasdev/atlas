@@ -1,14 +1,20 @@
 <script lang="ts">
 	import { Dialog, Kbd } from "@codeatlasdev/ui";
 	import { Search } from "@lucide/svelte";
-	import { allCommands, bindingLabels } from "#lib/keymap.svelte.ts";
+	import { bindingLabels, registeredCommands } from "#lib/keymap.svelte.ts";
 	import { onboarding } from "./state.svelte.ts";
 	import { buildSheet } from "./shortcuts.ts";
+	import { surfaceSheet } from "./surfaceKeys.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let query = $state("");
 	let input = $state<HTMLInputElement>();
-	let groups = $derived(onboarding.helpOpen ? buildSheet(allCommands(), bindingLabels, query) : []);
+	// Every bound command, the ones that need a focus or a browser tab included: the sheet lists keys, it runs nothing.
+	let groups = $derived(
+		onboarding.helpOpen
+			? [...buildSheet(registeredCommands(), bindingLabels, query), ...surfaceSheet(query)]
+			: [],
+	);
 
 	$effect(() => {
 		if (onboarding.helpOpen) {

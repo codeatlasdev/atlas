@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { kbd, modClick } from "#lib/keys.ts";
+	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { Kbd, Spinner } from "@codeatlasdev/ui";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -46,9 +47,11 @@
 		<Kbd>{kbd("cmd-f")}</Kbd>
 		{m.logs_status_hint_find()} · <Kbd>{kbd("e")}</Kbd>
 		<Kbd>{kbd("w")}</Kbd>
-		{m.logs_status_hint_jump()} · {m.logs_status_hint_links({ key: modClick() })} ·
-		<Kbd>{kbd("cmd-l")}</Kbd>
-		{m.logs_status_hint_logs()}
+		{m.logs_status_hint_jump()} · {m.logs_status_hint_links({ key: modClick() })}
+		{#if shortcutFor("atlas::Logs")}
+			· <Kbd>{shortcutFor("atlas::Logs")}</Kbd>
+			{m.logs_status_hint_logs()}
+		{/if}
 	</span>
 </div>
 

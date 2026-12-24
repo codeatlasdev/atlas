@@ -4,8 +4,7 @@
 	import { Plus, Search, Settings, Sparkles, TerminalSquare } from "@lucide/svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { chipFor } from "#lib/hostStatus.ts";
-	import { kbd } from "#lib/keys.ts";
-	import { shortcutFor } from "#lib/keymap.svelte.ts";
+	import { liveShortcut } from "#lib/keymap.svelte.ts";
 	import SpaceDots from "#lib/shell/SpaceDots.svelte";
 	import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
@@ -74,7 +73,7 @@
 				</IconButton>
 			{/snippet}
 		</Tip>
-		<Kbd>{shortcutFor("atlas::Jump") ?? kbd("cmd-k")}</Kbd>
+		{#if liveShortcut("atlas::Jump")}<Kbd>{liveShortcut("atlas::Jump")}</Kbd>{/if}
 	</div>
 </footer>
 

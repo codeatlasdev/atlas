@@ -31,15 +31,10 @@ class SidebarState {
 	repoMatches = (r: ProjectView) => [r, ...this.kids(r.id)].some((p) => this.matches(p, ws.worktree(p.id)));
 
 	askDelete(ids: string[]) {
-		this.deleteIds = ids.filter((id) => store.projects.find((p) => p.id === id)?.parent);
+		this.deleteIds = ids.filter(
+			(id) => !worktrees.removing[id] && store.projects.find((p) => p.id === id)?.parent,
+		);
 		this.deleteForce = false;
-	}
-
-	async confirmDelete() {
-		const ids = this.deleteIds;
-		this.deleteIds = [];
-		this.multi = {};
-		for (const id of ids) await worktrees.remove(id, this.deleteForce);
 	}
 }
 

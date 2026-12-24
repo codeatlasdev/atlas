@@ -5,6 +5,9 @@
 	"onboarding_checklist_dismiss_checklist": {
 		"description": "Accessible name of the X button that closes the getting started checklist for good."
 	},
+	"onboarding_checklist_folder_no_stack": {
+		"description": "Why the start the stack step is disabled: the selected project is a plain folder."
+	},
 	"onboarding_checklist_getting_started": {
 		"description": "Title of the getting started checklist card in the corner of the app, and its accessible name."
 	},
@@ -26,11 +29,14 @@
 	"onboarding_checklist_item_terminal": {
 		"description": "Checklist step: open a terminal."
 	},
-	"onboarding_commands_help": {
-		"description": "Command palette command that opens the keyboard shortcuts sheet."
+	"onboarding_checklist_needs_open_project": {
+		"description": "Why a getting started step is disabled: no project is selected."
 	},
-	"onboarding_commands_show_checklist": {
-		"description": "Command palette command that shows the getting started checklist card."
+	"onboarding_checklist_needs_project": {
+		"description": "Why a getting started step is disabled: there is no project."
+	},
+	"onboarding_checklist_stack_running": {
+		"description": "Why the start the stack step is disabled."
 	},
 	"onboarding_deck_agents_body": {
 		"description": "Text under the title of the third slide of the first-run deck."
@@ -321,6 +327,7 @@
 	"onboarding_shortcuts_no_match": {
 		"description": "Empty state of the shortcuts sheet when the search matches nothing."
 	},
+	"onboarding_shortcuts_project_range": "Shortcut list row for the nine keys that select a project by position.",
 	"onboarding_shortcuts_recent_worktree": {
 		"description": "Row of the shortcuts sheet that stands for the six commands that open a recent worktree."
 	},
@@ -333,11 +340,23 @@
 	"onboarding_state_settings_unreadable": {
 		"description": "Error toast at startup when settings.json could not be read."
 	},
-	"onboarding_tour_breadcrumb_body": {
-		"description": "Text of the guided tour step about the breadcrumb."
+	"onboarding_tour_back_body": {
+		"description": "Tour step about hiding the sidebar and leaving zoom; zoom is a key or a command name."
 	},
-	"onboarding_tour_breadcrumb_title": {
-		"description": "Title of the guided tour step about the breadcrumb."
+	"onboarding_tour_back_title": {
+		"description": "Tour step title: the sidebar and zoom."
+	},
+	"onboarding_tour_left_body": {
+		"description": "Tour step about the Files, Search and Changes tabs."
+	},
+	"onboarding_tour_left_title": {
+		"description": "Tour step title: the three tabs of the left side."
+	},
+	"onboarding_tour_new_tab_body": {
+		"description": "Tour step about the new tab button."
+	},
+	"onboarding_tour_new_tab_title": {
+		"description": "Tour step title about the new tab button."
 	},
 	"onboarding_tour_next": {
 		"description": "Button of the guided tour card: go to the next step."
@@ -348,26 +367,8 @@
 	"onboarding_tour_palette_title": {
 		"description": "Title of the last guided tour step (the palette)."
 	},
-	"onboarding_tour_panel_kpis_body": {
-		"description": "Text of the guided tour step about the project panel numbers."
-	},
-	"onboarding_tour_panel_kpis_title": {
-		"description": "Title of the guided tour step about the project panel numbers."
-	},
 	"onboarding_tour_press_palette": {
 		"description": "Hint of the last tour step. key is the shortcut of the jump palette (shown as a key cap)."
-	},
-	"onboarding_tour_right_toggle_body": {
-		"description": "Text of the guided tour step about the right sidebar."
-	},
-	"onboarding_tour_right_toggle_title": {
-		"description": "Title of the guided tour step about the right sidebar."
-	},
-	"onboarding_tour_service_card_body": {
-		"description": "Text of the guided tour step about service cards."
-	},
-	"onboarding_tour_service_card_title": {
-		"description": "Title of the guided tour step about service cards."
 	},
 	"onboarding_tour_sidebar_body": {
 		"description": "Text of the first step of the guided tour (the sidebar)."
@@ -381,14 +382,11 @@
 	"onboarding_tour_skip_tour": {
 		"description": "Accessible name of the dimmed area behind the guided tour card (clicking it leaves the tour)."
 	},
-	"onboarding_tour_spaces_body": {
-		"description": "Text of the guided tour step about spaces."
-	},
-	"onboarding_tour_spaces_title": {
-		"description": "Title of the guided tour step about spaces."
-	},
 	"onboarding_tour_step_of": {
 		"description": "Counter on top of the guided tour card."
+	},
+	"onboarding_tour_terminal_jump": {
+		"description": "Last tour step: which key jumps while a terminal has the keyboard."
 	},
 	"onboarding_welcome_add_folder_title": {
 		"description": "Title of the system folder picker opened by Add a folder."
@@ -423,9 +421,6 @@
 	},
 	"onboarding_welcome_start_agent_hint_default": {
 		"description": "Hint of the Start an agent card when the default agent is not known yet."
-	},
-	"onboarding_welcome_take_the_tour": {
-		"description": "Link and button that start the guided tour (empty editor area, Help settings), and the command palette command."
 	},
 	"onboarding_welcome_to_atlas": {
 		"description": "Title of the first slide of the first-run deck, and the accessible name of the first-run dialog."

@@ -60,13 +60,20 @@ export function buildSheet(
 	for (const c of commands) {
 		const keys = keysOf(c.id);
 		if (!keys.length) continue;
-		if (/^atlas::RecentWorktree[2-9]$/.test(c.id) || /^pane::ActivateItem[2-8]$/.test(c.id)) continue;
+		if (
+			/^atlas::RecentWorktree[2-9]$/.test(c.id) ||
+			/^pane::ActivateItem[2-8]$/.test(c.id) ||
+			/^shell::Space[2-9]$/.test(c.id)
+		)
+			continue;
 		const label =
 			c.id === "atlas::RecentWorktree1"
 				? m.onboarding_shortcuts_recent_worktree()
-				: c.id === "pane::ActivateItem1"
-					? m.onboarding_shortcuts_tab_range({ key: kbd("cmd-9") })
-					: c.label;
+				: c.id === "shell::Space1"
+					? m.onboarding_shortcuts_project_range()
+					: c.id === "pane::ActivateItem1"
+						? m.onboarding_shortcuts_tab_range({ key: kbd("cmd-9") })
+						: c.label;
 		if (q && !label.toLowerCase().includes(q) && !keys.some((k) => k.toLowerCase().includes(q))) continue;
 		const group = GROUPS.find((g) => g.match(c.id)) ?? OTHER;
 		const rows = out.get(group.id) ?? [];

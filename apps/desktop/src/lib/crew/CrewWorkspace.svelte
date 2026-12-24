@@ -13,6 +13,7 @@
 	import { crewOnboarding, SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import Contain from "#lib/errors/Contain.svelte";
 	import CrewPalette from "#lib/crew/CrewPalette.svelte";
 	import CrewViewBar from "#lib/crew/CrewViewBar.svelte";
 	import CrewBoard from "#lib/crew/CrewBoard.svelte";
@@ -248,89 +249,125 @@
 		<rect width="100%" height="100%" fill="url(#crew-grid)" />
 	</svg>
 
-	<CrewSidebar
-		hidden={crewView.value === "board"}
-		onintegrations={openCatalog}
-		onsettings={(hostKey) => crewNav.openSettings({ hostKey })}
-		onhelp={() => (crewOnboarding.open = true)}
-	/>
+	<Contain where="Crew sidebar" file="crew list" titlebar>
+		<CrewSidebar
+			hidden={crewView.value === "board"}
+			onintegrations={openCatalog}
+			onsettings={(hostKey) => crewNav.openSettings({ hostKey })}
+			onhelp={() => (crewOnboarding.open = true)}
+		/>
+	</Contain>
 
 	<!-- Top-edge view switcher (board ↔ chat): only in Crew mode -->
 	<CrewViewBar />
 
 	<!-- Right panel -->
 	<div class="col-right">
-		<PauseBanner />
-		<Lazy load={() => import("#lib/crew/run/WorkingStrip.svelte")} props={{}} />
-		{#if crewNav.panel?.kind === "profile"}
-			<!-- A crewmate's profile, over whatever view is up; closing returns to it. -->
-			<Lazy
-				load={() => import("#lib/crew/profile/CrewmateProfile.svelte")}
-				props={{
-					hostKey: crewNav.panel.hostKey,
-					crewmateId: crewNav.panel.crewmateId,
-					focus: crewNav.panel.focus,
-					onclose: () => crewNav.closePanel(),
-				}}
-			/>
-		{:else if crewNav.panel?.kind === "recruit"}
-			<Lazy
-				load={() => import("#lib/crew/recruit/RecruitPanel.svelte")}
-				props={{ seed: crewNav.panel, onclose: () => crewNav.closePanel() }}
-			/>
-		{:else if crewNav.panel?.kind === "settings"}
-			<!-- One crew server's settings, a page of the workspace (the footer menu, the palette and Settings search open it). -->
-			<Lazy
-				load={() => import("#lib/crew/settings/serverPage/ServerSettingsPage.svelte")}
-				props={{ panel: crewNav.panel }}
-			/>
-		{:else if crewView.value === "board"}
-			<CrewBoard />
-		{:else if crewView.value === "attention"}
-			<Lazy load={() => import("#lib/crew/run/AttentionView.svelte")} props={{}} />
-		{:else if crewView.value === "organization"}
-			<Lazy load={() => import("#lib/crew/org/OrgView.svelte")} props={{}} />
-		{:else if crew.selectedCrewmate}
-			<CrewmateView />
-		{:else}
-			<WorkspaceEmpty />
-		{/if}
+		<Contain
+			where="Crew view"
+			file={crewNav.panel?.kind ?? crewView.value}
+			identity={`${crewNav.panel?.kind ?? crewView.value}\0${crew.selected?.hostKey}\0${crew.selected?.crewmateId}`}
+			close={() => {
+				crewNav.closePanel();
+				showView("board");
+			}}
+			closeLabel={m.crew_workspace_view_bar_board_view()}
+		>
+			<PauseBanner />
+			<Lazy load={() => import("#lib/crew/run/WorkingStrip.svelte")} props={{}} />
+			{#if crewNav.panel?.kind === "profile"}
+				<!-- A crewmate's profile, over whatever view is up; closing returns to it. -->
+				<Lazy
+					load={() => import("#lib/crew/profile/CrewmateProfile.svelte")}
+					props={{
+						hostKey: crewNav.panel.hostKey,
+						crewmateId: crewNav.panel.crewmateId,
+						focus: crewNav.panel.focus,
+						onclose: () => crewNav.closePanel(),
+					}}
+				/>
+			{:else if crewNav.panel?.kind === "recruit"}
+				<Lazy
+					load={() => import("#lib/crew/recruit/RecruitPanel.svelte")}
+					props={{ seed: crewNav.panel, onclose: () => crewNav.closePanel() }}
+				/>
+			{:else if crewNav.panel?.kind === "settings"}
+				<!-- One crew server's settings, a page of the workspace (the footer menu, the palette and Settings search open it). -->
+				<Lazy
+					load={() => import("#lib/crew/settings/serverPage/ServerSettingsPage.svelte")}
+					props={{ panel: crewNav.panel }}
+				/>
+			{:else if crewView.value === "board"}
+				<CrewBoard />
+			{:else if crewView.value === "attention"}
+				<Lazy load={() => import("#lib/crew/run/AttentionView.svelte")} props={{}} />
+			{:else if crewView.value === "organization"}
+				<Lazy load={() => import("#lib/crew/org/OrgView.svelte")} props={{}} />
+			{:else if crew.selectedCrewmate}
+				<CrewmateView />
+			{:else}
+				<WorkspaceEmpty />
+			{/if}
+		</Contain>
 	</div>
 
 	{#if catalogSeen}
-		<Lazy
-			load={() => import("#lib/crew/IntegrationsCatalog.svelte")}
-			props={{
-				open: catalogOpen,
-				detail: catalogDetail,
-				onclose: () => {
-					catalogOpen = false;
-					catalogDetail = null;
-				},
-				ondetail: (id: string | null) => (catalogDetail = id),
-			}}
-		/>
+		<Contain
+			where="Integrations"
+			variant="overlay"
+			identity={catalogOpen}
+			close={() => (catalogOpen = false)}
+		>
+			<Lazy
+				load={() => import("#lib/crew/IntegrationsCatalog.svelte")}
+				props={{
+					open: catalogOpen,
+					detail: catalogDetail,
+					onclose: () => {
+						catalogOpen = false;
+						catalogDetail = null;
+					},
+					ondetail: (id: string | null) => (catalogDetail = id),
+				}}
+			/>
+		</Contain>
 	{/if}
 	{#if crewOnboarding.open}
-		<!-- Shown once (or on a replay): its screens and messages load when it opens, not at startup. -->
-		<Lazy
-			load={() => import("#lib/crew/onboarding/CrewOnboarding.svelte")}
-			props={{ ondone: () => (crewOnboarding.open = false) }}
-		/>
+		<Contain
+			where="Crew tour"
+			variant="overlay"
+			identity={crewOnboarding.open}
+			close={() => (crewOnboarding.open = false)}
+		>
+			<!-- Shown once (or on a replay): its screens and messages load when it opens, not at startup. -->
+			<Lazy
+				load={() => import("#lib/crew/onboarding/CrewOnboarding.svelte")}
+				props={{ ondone: () => (crewOnboarding.open = false) }}
+			/>
+		</Contain>
 	{/if}
 	{#if newTaskSeen}
-		<Lazy
-			load={() => import("#lib/crew/NewTaskDialog.svelte")}
-			props={{ open: newTaskOpen, onclose: () => (newTaskOpen = false) }}
-		/>
+		<Contain where="New task" variant="overlay" identity={newTaskOpen} close={() => (newTaskOpen = false)}>
+			<Lazy
+				load={() => import("#lib/crew/NewTaskDialog.svelte")}
+				props={{ open: newTaskOpen, onclose: () => (newTaskOpen = false) }}
+			/>
+		</Contain>
 	{/if}
-	<CrewPalette
-		bind:open={palettes.crew}
-		crewmates={paletteCrewmates}
-		commands={paletteCommands}
-		onclose={() => (palettes.crew = false)}
-		onSelectCrewmate={(hk, id) => void crewNav.openChat(hk, id)}
-	/>
+	<Contain
+		where="Crew palette"
+		variant="overlay"
+		identity={palettes.crew}
+		close={() => (palettes.crew = false)}
+	>
+		<CrewPalette
+			bind:open={palettes.crew}
+			crewmates={paletteCrewmates}
+			commands={paletteCommands}
+			onclose={() => (palettes.crew = false)}
+			onSelectCrewmate={(hk, id) => void crewNav.openChat(hk, id)}
+		/>
+	</Contain>
 </div>
 
 <style>

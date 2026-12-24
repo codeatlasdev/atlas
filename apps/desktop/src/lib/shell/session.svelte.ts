@@ -62,8 +62,8 @@ function exposeStores() {
 
 /** Reactive syncs between the workspace, the project registry and the OS. */
 function syncEffects() {
-	// The native window material follows the window appearance, not CSS: pin it to the RESOLVED theme's appearance
-	// (theme/ground.ts), so a dark theme is never drawn over a light material. null = follow macOS (no theme yet).
+	// The native window material follows the window appearance, not CSS: a fixed mode pins it to the theme's
+	// appearance, system mode leaves it to macOS (theme/ground.ts).
 	$effect(() => {
 		getCurrentWindow()
 			.setTheme(nativeAppearance(colorScheme.preference, themes.current?.appearance))

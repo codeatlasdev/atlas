@@ -325,6 +325,36 @@ pub async fn system_info() -> Result<SystemInfo, String> {
     Ok(SystemInfo { app, cli })
 }
 
+type Newest = (
+    atlas_core::github::ReleaseInfo,
+    Option<atlas_core::yanked::Yank>,
+);
+
+/// Debug only (`ATLAS_DEBUG_FIXED_UPDATES`, set by the menu sweep for its instance): the update check answers "this
+/// version is the newest" from here, so what is on Settings ▸ General never depends on GitHub (slow, or refusing a
+/// runner, it left "Release on GitHub" out and "Check now" disabled).
+fn fixed_updates() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("ATLAS_DEBUG_FIXED_UPDATES").is_some()
+}
+
+/// The newest release and whether this app's was withdrawn: what `github` answers, or `app` itself when `fixed`.
+fn newest(
+    fixed: bool,
+    app: &str,
+    github: impl FnOnce() -> Result<Newest, GithubError>,
+) -> Result<Newest, GithubError> {
+    if !fixed {
+        return github();
+    }
+    let info = atlas_core::github::ReleaseInfo {
+        tag_name: format!("v{app}"),
+        url: format!("https://github.com/{REPO}/releases/tag/v{app}"),
+        published_at: String::new(),
+        body: String::new(),
+    };
+    Ok((info, None))
+}
+
 /// Latest published release (public GitHub Releases API).
 #[tauri::command]
 pub async fn latest_release() -> Result<Release, String> {
@@ -332,8 +362,10 @@ pub async fn latest_release() -> Result<Release, String> {
     let (info, yanked) = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         move || {
-            let info = atlas_core::github::latest_release(REPO, channel::current())?;
-            Ok::<_, GithubError>((info, atlas_core::github::yank_of(REPO, &app)))
+            newest(fixed_updates(), &app, || {
+                let info = atlas_core::github::latest_release(REPO, channel::current())?;
+                Ok((info, atlas_core::github::yank_of(REPO, &app)))
+            })
         }
     })
     .await
@@ -395,6 +427,9 @@ pub struct ReleaseNotes {
 #[tauri::command]
 pub async fn releases_between(from: String, to: String) -> Result<Vec<ReleaseNotes>, String> {
     const MAX: usize = 10;
+    if fixed_updates() {
+        return Ok(Vec::new());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let all = atlas_core::github::releases_up_to(REPO, channel::current(), &to)
             .map_err(|e| atlas_i18n::github_error(&e))?;
@@ -481,6 +516,9 @@ fn bundle_stamp() -> Option<std::time::SystemTime> {
 /// check still returns the three cards, with empty offers).
 #[tauri::command]
 pub async fn update_channels() -> Result<Vec<channel::ChannelView>, String> {
+    if fixed_updates() {
+        return Ok(update_channels_offline());
+    }
     let installed = semver::Version::parse(&app_version()).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         atlas_core::github::channel_views(REPO, &installed, channel::current())
@@ -692,6 +730,32 @@ pub fn relaunch(app: AppHandle, answered: Option<bool>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{GithubError, newest};
+
+    /// The menu sweep lost "Release on GitHub" and "Check now" when GitHub was slow or refused its runner: what is on
+    /// Settings ▸ General must not depend on an answer from the network in a sweep's instance.
+    #[test]
+    fn with_fixed_updates_the_answer_is_the_same_whatever_github_says() {
+        let other = || {
+            Ok((
+                atlas_core::github::ReleaseInfo {
+                    tag_name: "v9.9.9".into(),
+                    url: "https://example.invalid".into(),
+                    published_at: String::new(),
+                    body: String::new(),
+                },
+                None,
+            ))
+        };
+        let refused = || Err(GithubError::Failed("HTTP 403".into()));
+        let answered = newest(true, "1.2.3", other).map(|(i, _)| (i.tag_name, i.url));
+        let failed = newest(true, "1.2.3", refused).map(|(i, _)| (i.tag_name, i.url));
+        assert_eq!(answered.as_ref().ok(), failed.as_ref().ok());
+        assert_eq!(answered.unwrap().0, "v1.2.3");
+        // Anyone else gets what GitHub says, in both answers.
+        assert_eq!(newest(false, "1.2.3", other).unwrap().0.tag_name, "v9.9.9");
+        assert!(newest(false, "1.2.3", refused).is_err());
+    }
     use super::{InstallGuard, Progress, parse_progress};
 
     #[test]

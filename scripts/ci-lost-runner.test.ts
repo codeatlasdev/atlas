@@ -35,7 +35,8 @@ describe("decideRerun", () => {
     ["only 'not acquired' (the job ended cancelled) -> rerun", { jobs: [mac(), green, aggregate] }, true, /no runner was available: Rust \(macOS\)/],
     ["'not acquired' on a job that ended failure -> rerun", { jobs: [mac({ conclusion: "failure" }), aggregate] }, true, /no runner was available/],
     ["lost + not acquired -> rerun, both named", { jobs: [win(), mac(), aggregate] }, true, /runner lost and no runner was available: Rust \(Windows.*Rust \(macOS\)/],
-    ["not acquired + a real failure -> none", { jobs: [mac(), win({ name: "Rust (Linux)", failures: ["Process completed with exit code 1."] }), aggregate] }, false, /real failure.*Rust \(Linux\)/],
+    ["not acquired + a real failure -> rerun only the job that never started", { jobs: [mac({ id: 15 }), win({ name: "Rust (Linux)", failures: ["Process completed with exit code 1."] }), aggregate] }, true, /no runner was available: Rust \(macOS\); .*stay red: Rust \(Linux\)/],
+    ["not acquired + a job cancelled by hand -> none", { jobs: [mac({ id: 15 }), { name: "Site build", conclusion: "cancelled", failures: [] }, realFailure, aggregate] }, false, /real failure/],
     ["lost + a real failure -> none", { jobs: [win(), realFailure, aggregate] }, false, /real failure.*Rust \(macOS\)/],
     ["a real failure only -> none", { jobs: [realFailure, aggregate] }, false, /real failure/],
     ["attempt 3 -> none", { attempt: 3 }, false, /attempt 3 of 3/],
@@ -159,10 +160,11 @@ describe("ci-rerun-lost.ts", () => {
     expect(r.calls).toEqual(["api --method POST repos/codeatlasdev/atlas/actions/runs/4242/rerun-failed-jobs"]);
   });
 
-  test("'not acquired' next to a real failure: no POST", () => {
+  // 2026-12-23: a red Linux test and a macOS job no runner took left the pull request with no macOS verdict at all.
+  test("'not acquired' next to a real failure: reruns that one job, never the failed ones", () => {
     const r = cli({ jobs: jobs(15, 14, 13) });
-    expect(r.out).toMatch(/no rerun: a real failure, not infrastructure: Rust \(macOS\)/);
-    expect(r.calls).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(r.calls).toEqual(["api --method POST repos/codeatlasdev/atlas/actions/jobs/15/rerun"]);
   });
 
   test("--dry-run says so and POSTs nothing", () => {

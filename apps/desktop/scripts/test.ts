@@ -12,19 +12,36 @@
  *   and the memory that share holds, whichever is less; without the queue (a CI runner) the cores and 40 % of the memory;
  * - `ATLAS_TEST_WORKERS=N` sets the count by hand.
  *
- * `bun run test` runs `src` in parallel and then `test:one-process` (the two orders that catch leaks between files);
- * `ATLAS_TEST_ONE_PROCESS=0` leaves that second part out (CI runs its three modes as jobs of their own, in parallel);
- * `bun run test <files or dirs>` runs only those, in parallel. The test environment (TZ, locale, browser conditions) is
- * always the suite's own.
+ * `bun run test` is the whole suite as CI runs it (scripts/test-one-process.ts): sorted and reversed, at the same time
+ * when the share has two workers, then the leak cases; `ATLAS_TEST_SUITE=elsewhere` leaves it out (CI's `desktop:check`,
+ * whose suite is in jobs of its own). `bun run test <files or dirs>` runs only those, in parallel. The test environment
+ * (TZ, locale, browser conditions) is always the suite's own.
  */
 import { existsSync, statSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { join } from "node:path";
-import { preflightProblem, queueWith, SMALL_WORKERS, smallRun, workers } from "./testWorkers.ts";
+import { ONE_PROCESS_MODES, preflightProblem, queueWith, SMALL_WORKERS, smallRun, workers } from "./testWorkers.ts";
 
 async function run(argv: string[], env?: Record<string, string>): Promise<number> {
 	const p = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...env } });
 	return await p.exited;
+}
+
+/** The two orders side by side (the second one's output held back, so they do not interleave), then the cases. */
+async function suite(together: boolean): Promise<number> {
+	const script = join(import.meta.dir, "test-one-process.ts");
+	const [sorted, reversed, cases] = ONE_PROCESS_MODES.map((m) => [process.execPath, script, ...(m ? [m] : [])]);
+	let code = 0;
+	if (together) {
+		const second = Bun.spawn(reversed!, { stdio: ["ignore", "pipe", "pipe"] });
+		const held = Promise.all([new Response(second.stdout).text(), new Response(second.stderr).text()]);
+		code = await run(sorted!);
+		const [out, err] = await held;
+		process.stdout.write(out);
+		process.stderr.write(err);
+		code ||= await second.exited;
+	} else code = (await run(sorted!)) || (await run(reversed!));
+	return code || (await run(cases!));
 }
 
 if (import.meta.main) {
@@ -45,13 +62,16 @@ if (import.meta.main) {
 	const share = workers(process.env, availableParallelism(), Math.floor(totalmem() / 2 ** 20));
 	const n = small && !process.env.ATLAS_TEST_WORKERS ? Math.min(SMALL_WORKERS, share) : share;
 	const why = atlas && small ? `, ${args.length} named file(s): not queued` : "";
-	console.error(`desktop tests: ${n} worker(s)${why} (ATLAS_TEST_WORKERS overrides)`);
+	if (args.length > 0) console.error(`desktop tests: ${n} worker(s)${why} (ATLAS_TEST_WORKERS overrides)`);
+	if (args.length === 0) {
+		if (process.env.ATLAS_TEST_SUITE === "elsewhere") process.exit(0);
+		console.error(`desktop tests: the whole suite, sorted and reversed${n > 1 ? " at once" : ""}`);
+		process.exit(await suite(n > 1));
+	}
 	const env = { TZ: "UTC", LC_ALL: "en_US.UTF-8" };
-	const files = args.length > 0 ? args : ["src"];
-	let code = await run(
-		["bun", "test", "--conditions", "browser", `--parallel=${n}`, "--timeout", "60000", ...files],
+	const code = await run(
+		["bun", "test", "--conditions", "browser", `--parallel=${n}`, "--timeout", "60000", ...args],
 		env,
 	);
-	if (code === 0 && args.length === 0 && process.env.ATLAS_TEST_ONE_PROCESS !== "0") code = await run(["bun", "run", "test:one-process"], env);
 	process.exit(code);
 }

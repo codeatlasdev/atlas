@@ -1,9 +1,12 @@
 // The planner decides which checks an edit skips, locally and in CI. Skipping a crate that depends on the changed one
 // ships an untested break; classifying a source change as docs ships untested code. So: only known docs-only paths
 // skip anything, and an unknown path runs everything. (Moved here from check-changed.test.ts and ci-paths.test.ts.)
+import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { AREAS } from "./map.ts";
-import { type Graph, classify, ciOnly, dependents, plan } from "./plan.ts";
+import { type Graph, classify, ciOnly, dependents, matches, plan } from "./plan.ts";
 
 const graph: Graph = {
 	"atlas-core": [],
@@ -45,16 +48,16 @@ describe("areas (what CI's plan job outputs)", () => {
 		expect(on(["docs/contributing.md"])).toEqual(["i18n", "site"]);
 	});
 
-	test("a crate runs Rust (and duplication for its sources); the desktop frontend also rebuilds the shell that embeds it", () => {
-		expect(on(["crates/atlas-host/src/lib.rs"])).toEqual(["rust", "i18n", "dup"]);
-		expect(on(["apps/desktop/src/App.svelte"])).toEqual(["rust", "desktop", "i18n", "dup"]);
-		expect(on(["Cargo.lock"])).toEqual(["rust"]);
+	test("a crate runs Rust (and duplication for its sources); the page builds the app that embeds it, not the Rust gate", () => {
+		expect(on(["crates/atlas-host/src/lib.rs"])).toEqual(["rust", "app", "i18n", "dup"]);
+		expect(on(["apps/desktop/src/App.svelte"])).toEqual(["app", "desktop", "i18n", "dup"]);
+		expect(on(["Cargo.lock"])).toEqual(["rust", "app"]);
 	});
 
 	// The crew contract fixtures are written by atlas-host's tests and read by the desktop's and the phone's.
 	test("a crew fixture runs the Rust tests of its writers, the desktop tests and the phone's, not the whole workspace", () => {
 		const f = ["testdata/crew/crew_groups.json"];
-		expect(on(f)).toEqual(["rust", "desktop", "scripts", "mobile"]);
+		expect(on(f)).toEqual(["rust", "app", "desktop", "scripts", "mobile"]);
 		const p = plan(f, graph);
 		expect(p.workspace).toBe(false);
 		expect(p.crates).toEqual(["atlas-cli", "atlas-desktop", "atlas-host"]);
@@ -62,7 +65,7 @@ describe("areas (what CI's plan job outputs)", () => {
 	});
 
 	test("markdown that is source is not skipped: skills are embedded and checked", () => {
-		expect(on(["skills/atlas/yaml.md"])).toEqual(["rust", "i18n", "skills"]);
+		expect(on(["skills/atlas/yaml.md"])).toEqual(["rust", "app", "i18n", "skills"]);
 	});
 
 	test("the Windows installer runs its own job, and only the changes that can affect it do", () => {
@@ -86,11 +89,11 @@ describe("areas (what CI's plan job outputs)", () => {
 	// Incident class: the agent list lives in crates/ but the desktop imports it and Atlas Mobile's Dart copy is
 	// generated from it (checked by the scripts tests); a Rust-only classification lets a stale copy through.
 	test("the shared agent list runs the frontend, mobile and scripts checks, not Rust alone", () => {
-		expect(on(["crates/atlas-core/data/agents.json"])).toEqual(["rust", "desktop", "scripts", "mobile"]);
+		expect(on(["crates/atlas-core/data/agents.json"])).toEqual(["rust", "app", "desktop", "scripts", "mobile"]);
 		expect(ids(["crates/atlas-core/data/agents.json"])).toEqual(
 			expect.arrayContaining(["desktop", "mobile", "scripts"]),
 		);
-		expect(on(["crates/atlas-core/data/channels.json"])).toEqual(["rust"]);
+		expect(on(["crates/atlas-core/data/channels.json"])).toEqual(["rust", "app"]);
 	});
 
 	test("a changed workflow or action reruns every job in CI, and only its own lint locally", () => {
@@ -110,7 +113,7 @@ describe("areas (what CI's plan job outputs)", () => {
 
 	// Only atlas-tui's config test reads the repo's own atlas.yaml (#868); an edit to it validates it, nothing more.
 	test("the repo's atlas.yaml runs the rust checks of atlas-tui", () => {
-		expect(on(["atlas.yaml"])).toEqual(["rust"]);
+		expect(on(["atlas.yaml"])).toEqual(["rust", "app"]);
 		expect(classify(["atlas.yaml"]).everything).toBeNull();
 	});
 
@@ -122,6 +125,7 @@ describe("areas (what CI's plan job outputs)", () => {
 	test("every area has a way to turn it on: a probe path per area", () => {
 		const probe: Record<string, string> = {
 			rust: "crates/atlas-core/src/lib.rs",
+			app: "apps/desktop/src/x.ts",
 			desktop: "apps/desktop/src/x.ts",
 			i18n: "i18n/glossary.yaml",
 			skills: "skills/atlas/SKILL.md",
@@ -160,10 +164,11 @@ describe("Rust scope", () => {
 		}
 	});
 
-	test("the frontend also rebuilds the desktop shell; skills also the crate that embeds them", () => {
-		const p = plan(["apps/desktop/src/lib/crew/board.ts"], graph);
-		expect(p.crates).toEqual(["atlas-desktop"]);
-		expect(p.commands.map((c) => c.cmd)).toContain("bun run desktop:check");
+	test("a change of the page alone runs no cargo; a fixture Rust compares does; skills rebuild the crate that embeds them", () => {
+		const page = plan(["apps/desktop/src/lib/crew/board.ts"], graph);
+		expect(page.crates).toEqual([]);
+		expect(page.commands.map((c) => c.id)).toEqual(["desktop", "i18n", "dup"]);
+		expect(plan(["apps/desktop/src/lib/__fixtures__/git-status.json"], graph).crates).toEqual(["atlas-desktop"]);
 		expect(plan(["skills/atlas/yaml.md"], graph).crates).toEqual(["atlas-cli", "atlas-skills"]);
 	});
 
@@ -207,20 +212,20 @@ describe("commands", () => {
 		expect(cmds(["apps/mobile/pubspec.yaml"])).toEqual(["bun scripts/sh.ts scripts/mobile-check.sh"]);
 		expect(cmds(["services/push-relay/main.go"])).toEqual(["bun scripts/sh.ts scripts/push-relay-check.sh"]);
 		expect(cmds([".github/zizmor.yml"])).toEqual(["bun scripts/sh.ts scripts/lint-workflows.sh"]);
-		expect(cmds(["scripts/ci-plan.ts"])).toEqual(["bun run release:test", "bun run dup"]);
+		expect(cmds(["scripts/ci-plan.ts"])).toEqual(["bun scripts/changelog-lint.ts", "bun run release:test", "bun run dup"]);
 	});
 
 	test("unknown paths run every check, the whole workspace, in the order `bun run check` uses", () => {
 		const p = plan(undefined, graph);
 		expect(p.commands.map((c) => c.id)).toEqual([
-			"fmt", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "site-check", "site-build",
+			"fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "site-check", "site-build",
 		]);
-		expect(p.commands[1]!.cmd).toBe("cargo clippy --workspace --all-targets --locked -- -D warnings");
+		expect(p.commands.find((c) => c.id === "clippy")!.cmd).toBe("cargo clippy --workspace --all-targets --locked -- -D warnings");
 		expect(p.commands.every((c) => c.why[0]!.includes("no changed-file list"))).toBe(true);
 	});
 
 	test("the checks only CI can run are listed with the reason, per touched area", () => {
-		expect(ciOnly().map((k) => k.id)).toEqual(["desktop-opens", "desktop-first-run", "desktop-menu-sweep", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests-hooks", "root-tests", "arm64-build", "desktop-one-process", "installer"]);
+		expect(ciOnly().map((k) => k.id)).toEqual(["desktop-opens", "desktop-first-run", "desktop-menu-sweep", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests-hooks", "root-tests", "arm64-build", "desktop-format", "ci-map", "desktop-one-process", "installer"]);
 		expect(ciOnly(plan(["services/push-relay/main.go"], graph))).toEqual([]);
 		expect(ciOnly(plan(["crates/atlas-core/src/lib.rs"], graph)).map((k) => k.id)).toEqual(["desktop-opens", "desktop-first-run", "desktop-menu-sweep", "desktop-startup-baseline", "desktop-idle-gate", "term-parser-gate", "agui-client", "root-tests-hooks", "root-tests", "arm64-build"]);
 		expect(ciOnly().every((k) => k.why.length > 20)).toBe(true);
@@ -270,5 +275,34 @@ describe("windows lane", () => {
 
 	test("nothing Rust changed: no Windows lint either", () => {
 		expect(cmds(["docs/cli.md"], { windows: true }).some((c) => c.includes("xwin"))).toBe(false);
+	});
+});
+
+// The Rust jobs no longer run for every change of the page, so a crate that starts reading a new page file must put it
+// in the map, or a change of that file alone ships untested. This reads the crates' sources for the paths they name.
+describe("the page files the crates name are in the rust area", () => {
+	// Named in code, never read by a test in CI: each with why.
+	const NOT_READ = new Set([
+		"apps/desktop/build", // the frontend's build output (build.rs creates it); not in git
+		"apps/desktop/package.json", // `atlas desktop --link` asks whether a checkout has the app
+		"apps/desktop/src/lib/host.ts", // an #[ignore]d language server test (lsp-real.yml)
+		"apps/desktop/src/routes", // joined with a Surface's route, all under routes/shots/
+	]);
+	const root = join(import.meta.dir, "..", "..");
+	const rust = AREAS.rust!;
+	const claimed = (path: string) => rust.some((g) => matches(g, path) || matches(g, `${path}/x`));
+
+	test("every apps/desktop path in a string of a crate is one the map runs Rust for, or is listed as not read", () => {
+		const missed: string[] = [];
+		for (const file of new Glob("crates/**/*.rs").scanSync(root)) {
+			for (const line of readFileSync(join(root, file), "utf8").split("\n")) {
+				if (/^\s*\/\//.test(line)) continue;
+				for (const [, literal] of line.matchAll(/"([^"]*apps\/desktop[^"]*)"/g)) {
+					const path = /apps\/desktop(?:\/[\w.+-]*[\w+-])+/.exec(literal!)?.[0];
+					if (path && !NOT_READ.has(path) && !claimed(path)) missed.push(`${file}: ${path}`);
+				}
+			}
+		}
+		expect(missed, "add the file to RUST in scripts/checks/map.ts").toEqual([]);
 	});
 });

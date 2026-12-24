@@ -16,12 +16,11 @@ class Layer {
 	};
 }
 
-let host, layers, committed, moving, active, go;
+let host, layers, committed, moving, active;
 beforeEach(() => {
 	layers = { a: new Layer(), b: new Layer(), c: new Layer(), z: new Layer() };
 	committed = [];
 	moving = [];
-	go = [];
 	active = "a";
 	host = {
 		layer: (id) => layers[id],
@@ -34,8 +33,6 @@ beforeEach(() => {
 		},
 		moving: (on, keep) => moving.push([on, keep]),
 		flush: () => Promise.resolve(),
-		// The engine's own programmatic switch (swipe_go): resolves to whether it took it.
-		engineGo: async (dir) => (go.push(dir), true),
 	};
 	spacePager.attach(host)();
 	spacePager.attach(host);
@@ -59,13 +56,6 @@ test("place: the origin sits at -amount·W, the neighbour in the direction of tr
 	]);
 	// At rest nothing but the origin: no neighbour is positioned.
 	expect(place("a", 0, ids, 1000)).toEqual([{ id: "a", x: -0 }]);
-});
-
-test("place: an explicit target (a jump to a non-adjacent space) is the incoming layer", () => {
-	expect(place("a", 0.5, ["a", "b", "c", "z"], 1000, "c")).toEqual([
-		{ id: "a", x: -500 },
-		{ id: "c", x: 500 },
-	]);
 });
 
 // ---- engine frames drive the layers ----
@@ -147,40 +137,17 @@ test("frames of an older generation never move layers once a newer one began", (
 	expect(layers.a.style.transform).toBe("translate3d(-300px,0,0)");
 });
 
-// ---- programmatic switches ----
-
-test("go() selects now (keyboard consumers see it at once) and asks the engine for the animation", async () => {
-	expect(spacePager.go("b")).toBe(true);
-	expect(committed).toEqual(["b"]);
-	await settle();
-	expect(go).toEqual([1]);
-});
-
-test("go() frames animate the target layer, whatever its distance, and the engine's commit is not applied twice", async () => {
-	spacePager.go("z");
-	await settle();
-	// seq 1: origin a, target z (jump), engine commit arrives after the self-commit.
-	f(1, 0.4, "settle");
-	expect(layers.a.style.transform).toBe("translate3d(-400px,0,0)");
-	expect(layers.z.style.transform).toBe("translate3d(600px,0,0)");
+test("a switch by click over a settling swipe drops the pose and ignores the rest of that gesture", async () => {
+	f(1, 0.6);
 	c(1, 1);
-	expect(committed).toEqual(["z"]);
-});
-
-test("go() to the active space or while the engine refuses does nothing visible", async () => {
-	expect(spacePager.go("a")).toBe(false);
-	host.engineGo = async () => false;
-	expect(spacePager.go("b")).toBe(true); // the selection still moves (instantly)
-	expect(committed).toEqual(["b"]);
+	spacePager.drop();
+	expect(layers.a.style.transform).toBe("");
+	expect(layers.b.style.transform).toBe("");
+	expect(moving.at(-1)).toEqual([false, undefined]);
+	f(1, 0.85, "settle");
 	await settle();
+	expect(layers.a.style.transform).toBe("");
 	expect(spacePager.active).toBe(false);
-});
-
-test("go(id, origin) animates without committing (the selection already moved)", async () => {
-	expect(spacePager.go("b", "a")).toBe(true);
-	expect(committed).toEqual([]);
-	await settle();
-	expect(go).toEqual([1]);
 });
 
 // Incident (bench, every commit trace): the worst frame of a gesture came with a 10-19 ms main-thread stall right

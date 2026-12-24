@@ -17,6 +17,10 @@ export function smallRun(args: string[], isFile: (path: string) => boolean): boo
 	return args.length > 0 && args.length <= SMALL_FILES && args.every((a) => /\.test(\.svelte)?\.ts$/.test(a) && isFile(a));
 }
 
+/** The flags of `scripts/test-one-process.ts`, one per run of the whole suite: the two orders, then the leak cases.
+ * CI has one matrix job for each (ci.yml `frontend-one-process`). */
+export const ONE_PROCESS_MODES = ["", "--reverse", "--cases"] as const;
+
 /** How many `bun test` workers to run. Pure, for tests. */
 export function workers(env: Record<string, string | undefined>, cores: number, memMb: number): number {
 	const forced = Number(env.ATLAS_TEST_WORKERS);

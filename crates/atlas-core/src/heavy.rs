@@ -12,8 +12,8 @@
 //!   guessing, pids get recycled) and is ignored and swept.
 //! * `history.json` (`history-<user>.json` per user in a shared queue): the last run times per label, the ETA source.
 //!
-//! Fairness is FIFO: a waiter may take a free slot only when it is among the first `free slots`
-//! live queued jobs ordered by id (`<queued_at_ms>-<pid>`). Jobs never skip ahead of an older one.
+//! Fairness is FIFO: only the oldest live queued job (ids are `<queued_at_ms>-<pid>`) may take a free slot, after it
+//! passed the gates ([`Gates`]). A job the gates hold stays queued, without a slot, and nobody skips ahead of it.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -29,12 +29,12 @@ use crate::sys;
 pub const ENV_SLOTS: &str = "ATLAS_HEAVY_SLOTS";
 /// Queue directory override (tests, sandboxes).
 pub const ENV_DIR: &str = "ATLAS_HEAVY_DIR";
-/// Load gate override: a job starts only while the load ([`gate_load`]) is below this, plus the share of each heavy job
-/// already running ([`Gates::beside`]). `0` turns the gate off. Default `0.75 * cores`: a machine at its core count is
+/// Load gate override: a job starts beside other heavy jobs only while the load ([`gate_load`]) is below this, plus the
+/// share of each of them ([`Gates::beside`]). `0` turns the gate off. Default `0.75 * cores`: a machine at its core count is
 /// already saturated by something the queue does not run.
 pub const ENV_MAXLOAD: &str = "ATLAS_HEAVY_MAXLOAD";
-/// Seconds a job waits for the load gate before it runs anyway (default 120: it holds a slot nobody else can use
-/// meanwhile, and a busy CPU only slows it). The memory gate never gives up: a job
+/// Seconds the next job in line waits for the load gate before it runs anyway (default 120: everyone behind it waits
+/// too, and a busy CPU only slows it). The memory gate never gives up: a job
 /// started while memory is short is what froze a 24 GB laptop (two desktop test suites at 14 GB each).
 pub const ENV_LOAD_WAIT: &str = "ATLAS_HEAVY_WAIT";
 /// Set in a heavy job's environment: a heavy job started inside one (a script that queues itself, run by a gate that
@@ -264,6 +264,17 @@ fn config_min_mem(path: &Path) -> Option<u8> {
         .map(|n| n.min(100) as u8)
 }
 
+/// What [`Ticket::try_start`] found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Start {
+    /// The job has its slot and its record says it runs.
+    Started,
+    /// Every slot is taken, or an older job goes first.
+    Queued,
+    /// Next in line with a free slot, kept back by a gate.
+    Held(Hold),
+}
+
 /// What holds a job back before it starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hold {
@@ -331,12 +342,13 @@ impl Gates {
         matches!(hold, Hold::Load { .. }) && waited_s >= self.wait_s
     }
 
-    /// These gates for a job that starts beside `running` others: each may use its share of the cores, load this queue
-    /// has already accounted for. Counted against the threshold it held the last slot for as long as the others ran.
+    /// These gates for a job that starts beside `running` others. The load gate only staggers heavy jobs: with none of
+    /// them running it is off, since waiting does not take away load the queue did not start. Each running job may use
+    /// its share of the cores, load this queue has already accounted for.
     pub fn beside(self, running: usize, slots: usize, cores: usize) -> Self {
         let theirs = (running * share(slots, cores)) as f64;
         Self {
-            max_load: self.max_load.map(|m| m + theirs),
+            max_load: self.max_load.filter(|_| running > 0).map(|m| m + theirs),
             ..self
         }
     }
@@ -512,7 +524,7 @@ impl Dir {
     }
 
     /// Join the queue: write the record (state `queued`) and take the job's life lock. The caller
-    /// then loops [`Ticket::try_start`] until it returns `true`.
+    /// then loops [`Ticket::try_start`] until it returns [`Start::Started`].
     pub fn enqueue(
         &self,
         label: &str,
@@ -758,22 +770,24 @@ impl Ticket {
         )
     }
 
-    /// One attempt to get a slot. `true` once this job runs (its record says so), `false` while it
-    /// must keep waiting: all slots are held, or older queued jobs go first.
-    pub fn try_start(&mut self, slots: usize) -> io::Result<bool> {
+    /// One attempt to get a slot. Only the oldest queued job may take one; when a slot is free for it, `hold` is asked
+    /// with the number of jobs running whether the gates keep it back, and then it stays queued without the slot.
+    pub fn try_start(
+        &mut self,
+        slots: usize,
+        hold: impl FnOnce(usize) -> Option<Hold>,
+    ) -> io::Result<Start> {
         if self.slot_lock.is_some() {
-            return Ok(true);
+            return Ok(Start::Started);
         }
         let live = self.dir.jobs_live();
-        let held = live.iter().filter(|j| j.state == State::Running).count();
-        let free = slots.saturating_sub(held);
-        let ahead = live
-            .iter()
-            .filter(|j| j.state == State::Queued && j.id < self.job.id)
-            .count();
-        // Only the first `free` queued jobs may start: nobody overtakes an older one.
-        if ahead >= free {
-            return Ok(false);
+        let running = live.iter().filter(|j| j.state == State::Running).count();
+        let older = |j: &Job| j.state == State::Queued && j.id < self.job.id;
+        if running >= slots || live.iter().any(older) {
+            return Ok(Start::Queued);
+        }
+        if let Some(hold) = hold(running) {
+            return Ok(Start::Held(hold));
         }
         for i in 0..slots {
             let f = self
@@ -785,10 +799,10 @@ impl Ticket {
                 self.job.slot = Some(i);
                 self.slot_lock = Some(f);
                 self.write()?;
-                return Ok(true);
+                return Ok(Start::Started);
             }
         }
-        Ok(false)
+        Ok(Start::Queued)
     }
 
     /// End the job after a run of `secs` seconds that was worth remembering (`Some`) or not.
@@ -1041,22 +1055,43 @@ mod tests {
 
     // On 2026-12-23 three slot holders sat idle (1-minute load 7.8, 5-minute 14.3) and every job lost its full wait.
     #[test]
-    fn a_job_is_not_held_by_a_past_build_or_by_the_heavy_jobs_beside_it() {
+    fn a_job_is_held_for_load_only_beside_heavy_jobs_and_beyond_what_they_explain() {
         let gates = Gates::from_inputs(None, None, None, None, 12); // load < 9.0
         let free = Some(60);
         let held = |running, load| {
             let g = gates.beside(running, 3, 12);
             g.hold(Some(gate_load(load)), free).is_some()
         };
-        assert!(!held(0, (7.8, 14.3, 24.9)), "the build before it is over");
-        assert!(!held(0, (14.0, 5.0, 4.0)), "a spike of seconds");
+        assert!(!held(1, (13.8, 20.0, 24.9)), "the build before it is over");
+        assert!(!held(1, (30.0, 8.0, 4.0)), "a spike of seconds");
         // Two jobs of 4 workers each beside it: their load is not a reason to leave the third slot idle.
         assert!(!held(2, (12.0, 13.0, 13.0)));
-        assert!(held(0, (12.0, 13.0, 13.0)), "with nothing of ours running");
+        assert!(!held(0, (90.0, 90.0, 90.0)), "with nothing of ours running");
         assert!(held(2, (30.0, 28.0, 20.0)), "more than the queue explains");
         let off = Gates::from_inputs(Some("0"), None, None, None, 12);
         assert_eq!(off.beside(2, 3, 12).max_load, None, "off stays off");
         assert_eq!(gates.beside(2, 3, 12).min_mem_pct, gates.min_mem_pct);
+    }
+
+    // Two jobs of the queue arriving together on a machine something else keeps busy: the first runs, the second is
+    // staggered behind it by the load gate, without a slot, and starts once the first is done.
+    #[test]
+    fn two_heavy_jobs_on_a_loaded_machine_start_one_after_the_other() {
+        let (_t, d) = dir();
+        let gates = Gates::from_inputs(None, None, None, None, 12);
+        let hold = |running| gates.beside(running, 2, 12).hold(Some(40.0), Some(60));
+        let (mut first, mut second) = (job(&d, "first"), job(&d, "second"));
+        assert_eq!(second.try_start(2, hold).unwrap(), Start::Queued);
+        assert_eq!(first.try_start(2, hold).unwrap(), Start::Started);
+        assert_eq!(
+            second.try_start(2, hold).unwrap(),
+            Start::Held(Hold::Load {
+                load: 40.0,
+                max: 15.0
+            })
+        );
+        first.finish(None);
+        assert_eq!(second.try_start(2, hold).unwrap(), Start::Started);
     }
 
     // Two desktop suites at 14 GB each froze a 24 GB laptop: a job held for memory must never start on its own,
@@ -1114,7 +1149,10 @@ mod tests {
     fn at_most_n_jobs_run_and_the_rest_wait_in_arrival_order() {
         let (_t, d) = dir();
         let mut jobs: Vec<Ticket> = (0..5).map(|i| job(&d, &format!("j{i}"))).collect();
-        let started: Vec<bool> = jobs.iter_mut().map(|j| j.try_start(2).unwrap()).collect();
+        let started: Vec<bool> = jobs
+            .iter_mut()
+            .map(|j| j.try_start(2, |_| None).unwrap() == Start::Started)
+            .collect();
         assert_eq!(
             started,
             [true, true, false, false, false],
@@ -1134,12 +1172,21 @@ mod tests {
         let first = jobs.remove(0);
         first.finish(None);
         assert!(
-            !jobs[3].try_start(2).unwrap(),
+            jobs[3].try_start(2, |_| None).unwrap() == Start::Queued,
             "j4 must not overtake j2 and j3"
         );
-        assert!(!jobs[2].try_start(2).unwrap(), "j3 must not overtake j2");
-        assert!(jobs[1].try_start(2).unwrap(), "j2 is next");
-        assert!(!jobs[2].try_start(2).unwrap(), "no slot left for j3");
+        assert!(
+            jobs[2].try_start(2, |_| None).unwrap() == Start::Queued,
+            "j3 must not overtake j2"
+        );
+        assert!(
+            jobs[1].try_start(2, |_| None).unwrap() == Start::Started,
+            "j2 is next"
+        );
+        assert!(
+            jobs[2].try_start(2, |_| None).unwrap() == Start::Queued,
+            "no slot left for j3"
+        );
     }
 
     #[test]
@@ -1148,9 +1195,12 @@ mod tests {
         // cleanup: the files stay behind exactly as after a SIGKILL, only the locks are released.
         let (_t, d) = dir();
         let mut a = job(&d, "a");
-        assert!(a.try_start(1).unwrap());
+        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
         let mut b = job(&d, "b");
-        assert!(!b.try_start(1).unwrap(), "the only slot is taken");
+        assert!(
+            b.try_start(1, |_| None).unwrap() == Start::Queued,
+            "the only slot is taken"
+        );
         let dead = a.job.clone();
         a.killed = true;
         drop(a);
@@ -1158,7 +1208,10 @@ mod tests {
             d.jobs().join(format!("{}.json", dead.id)).exists(),
             "record left behind"
         );
-        assert!(b.try_start(1).unwrap(), "b gets the slot immediately");
+        assert!(
+            b.try_start(1, |_| None).unwrap() == Start::Started,
+            "b gets the slot immediately"
+        );
         let live = d.jobs_live();
         assert_eq!(live.len(), 1, "the dead record was swept: {live:?}");
         assert_eq!(live[0].label, "b");
@@ -1170,7 +1223,7 @@ mod tests {
         let (_t, d) = dir();
         let mut front = job(&d, "front");
         let mut behind = job(&d, "behind");
-        assert!(front.try_start(1).unwrap());
+        assert!(front.try_start(1, |_| None).unwrap() == Start::Started);
         // `queued_dead` is older than `behind` and never starts: it dies waiting.
         let queued_dead = job(&d, "queued-dead");
         let id = queued_dead.job.id.clone();
@@ -1179,7 +1232,7 @@ mod tests {
         drop(queued_dead);
         front.finish(None);
         assert!(
-            behind.try_start(1).unwrap(),
+            behind.try_start(1, |_| None).unwrap() == Start::Started,
             "{id} is dead and must not hold the line"
         );
     }
@@ -1211,12 +1264,12 @@ mod tests {
     fn dropping_a_ticket_removes_its_record_and_frees_the_slot() {
         let (_t, d) = dir();
         let mut a = job(&d, "a");
-        assert!(a.try_start(1).unwrap());
+        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
         assert_eq!(d.jobs_live().len(), 1);
         drop(a);
         assert!(d.jobs_live().is_empty());
         let mut b = job(&d, "b");
-        assert!(b.try_start(1).unwrap());
+        assert!(b.try_start(1, |_| None).unwrap() == Start::Started);
     }
 
     #[test]
@@ -1226,8 +1279,8 @@ mod tests {
             .enqueue("gate", "bun run check", Path::new("/work/x"), "atlas")
             .unwrap();
         let mut b = job(&d, "other");
-        assert!(a.try_start(1).unwrap());
-        assert!(!b.try_start(1).unwrap());
+        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(b.try_start(1, |_| None).unwrap() == Start::Queued);
         let v = serde_json::to_value(d.status(1)).unwrap();
         let r = &v["running"][0];
         assert_eq!(r["label"], "gate");
@@ -1255,7 +1308,7 @@ mod tests {
         // 3 s between the two calls, and a fixed "198..=200" read that as a wrong ETA.
         let t0 = std::time::Instant::now();
         let mut a = job(&d, "gate");
-        assert!(a.try_start(1).unwrap());
+        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
         let _b = job(&d, "gate");
         let _c = job(&d, "gate");
         let _unknown = job(&d, "never-seen");
@@ -1345,10 +1398,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = Dir::new(sticky_dir(&t, "shared"));
         let mut a = job(&d, "a");
-        assert!(a.try_start(1).unwrap());
+        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
         a.finish(Some(3));
         let mut b = job(&d, "b");
-        assert!(b.try_start(1).unwrap());
+        assert!(b.try_start(1, |_| None).unwrap() == Start::Started);
         assert_eq!(
             mode(&d.jobs()),
             0o1777,

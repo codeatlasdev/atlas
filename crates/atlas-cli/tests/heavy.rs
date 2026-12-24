@@ -284,6 +284,82 @@ fn the_memory_gate_never_starts_a_job_while_memory_is_short() {
     );
 }
 
+// Other programs' load is not the queue's to wait out: with nothing of its own running, a job held for it would
+// hold the machine's next heavy job back for the whole load wait while no slot does anything.
+#[test]
+fn a_job_is_not_held_for_load_while_nothing_of_the_queue_runs() {
+    let f = fixture();
+    let mut job = run(&f.dir, 1, "alone", "true")
+        .env("ATLAS_HEAVY_MAXLOAD", "0.001")
+        .env("ATLAS_HEAVY_WAIT", "3600")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let ran = (0..600).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        job.try_wait().unwrap().is_some()
+    });
+    if !ran {
+        job.kill().unwrap();
+    }
+    assert!(ran, "waited for load the queue did not start");
+    assert!(job.wait().unwrap().success());
+}
+
+#[test]
+fn a_job_the_gates_hold_waits_in_the_queue_without_a_slot_and_keeps_its_turn() {
+    let f = fixture();
+    let release = f.dir.parent().unwrap().join("release-first");
+    let ran = f.dir.parent().unwrap().join("behind-ran");
+    let spawn = |mut c: Command| {
+        c.stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut first = spawn(run(
+        &f.dir,
+        3,
+        "first",
+        &held_script(&f.log, "first", &release),
+    ));
+    wait_for("first to run", HANG, || {
+        (labels(&status(&f.dir, 3)["running"]) == ["first"]).then_some(())
+    });
+    let mut held = run(&f.dir, 3, "held", "true");
+    held.env("ATLAS_HEAVY_MINMEM", "101");
+    let mut held = spawn(held);
+    wait_for("held to join", HANG, || {
+        (status(&f.dir, 3).to_string().contains("\"held\"")).then_some(())
+    });
+    let mut behind = spawn(run(
+        &f.dir,
+        3,
+        "behind",
+        &format!("touch {}", ran.display()),
+    ));
+    wait_for("behind to join", HANG, || {
+        (status(&f.dir, 3).to_string().contains("\"behind\"")).then_some(())
+    });
+    // Longer than any poll: a job that was going to start has started.
+    std::thread::sleep(Duration::from_secs(2));
+    let v = status(&f.dir, 3);
+    assert_eq!(labels(&v["running"]), ["first"], "a held job takes no slot");
+    assert_eq!(labels(&v["queued"]), ["held", "behind"]);
+    assert!(!ran.exists(), "nobody overtakes the job the gate holds");
+    // SAFETY: an exact positive pid of a child we spawned.
+    assert_eq!(unsafe { libc_kill(held.id() as i32, 2) }, 0);
+    held.wait().unwrap();
+    assert!(behind.wait().unwrap().success());
+    assert!(
+        ran.exists(),
+        "the next in line starts once the held one is gone"
+    );
+    std::fs::write(&release, b"").unwrap();
+    assert!(first.wait().unwrap().success());
+}
+
 // A script that queues itself (the desktop test suite) run by a gate that already holds a slot: the inner
 // `atlas run --heavy` runs in the parent's slot. With one slot, queueing again would wait for ever on its own parent.
 #[test]

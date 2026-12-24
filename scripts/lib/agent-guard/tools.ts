@@ -5,7 +5,7 @@
 /** omp tools `fromOmp` turns into a `Call`. */
 export const OMP_DECIDED = ["bash", "write", "edit", "ast_edit", "lsp", "notebook", "eval", "debug", "github"] as const;
 
-/** omp tools the guard has no opinion on, and why. `mcp__*` tools run in their own server, outside the guard. */
+/** omp tools the guard has no opinion on, and why. `mcp__*` tools run in their own server: the guard judges only the ones that merge a pull request. */
 export const OMP_CLASSIFIED: Record<string, string> = {
 	ask: "asks the user a question",
 	ast_grep: "read-only search",

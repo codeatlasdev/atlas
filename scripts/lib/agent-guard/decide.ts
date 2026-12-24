@@ -22,10 +22,21 @@ export type Call =
 	| { kind: "write"; paths: string[]; cwd?: string }
 	| { kind: "bash"; command: string; cwd?: string }
 	| { kind: "eval"; language: "py" | "js"; code: string; cwd?: string }
+	/** An MCP tool that merges, or queues, a pull request. */
+	| { kind: "merge"; cwd?: string }
 	/** A tool call that changes files the guard cannot tell from its input. */
 	| { kind: "unreadable"; tool: string; cwd?: string };
 
-const MERGE_REFUSED = "refused: agents never merge a pull request (no `gh pr merge`, no `bun run pr:merge`, no API merge, no auto-merge). Leave it open and tell the maintainer it is ready; a maintainer merges it. `bun run pr:merge <N> --dry-run` is fine: it only prints what it would do.";
+// The REST merge endpoint and the GraphQL mutations that merge: at once, by auto-merge, or through the merge queue
+// (taking a pull request out of the queue undoes a maintainer's merge, so it is refused too).
+const MERGE_API = /pulls\/\d+\/merge\b|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|dequeuePullRequest/;
+const MERGE_TOOL = /(?:merge|enqueue|dequeue)[_-]?pull[_-]?request|auto[_-]?merge/i;
+const MERGE_MUTATION = /\bmutation\b[\s\S]*?\b(?:merge|enqueue|dequeue)PullRequest\b|\bmutation\b[\s\S]*?\benablePullRequestAutoMerge\b/;
+
+/** Does a call to the tool `name` with this input (JSON or command line text) merge or queue a pull request? */
+export const mergingTool = (name: string, input: string): boolean => MERGE_TOOL.test(name) || (/github|graphql/i.test(name) && MERGE_MUTATION.test(input));
+
+const MERGE_REFUSED = "refused: agents never merge a pull request (no `gh pr merge`, no `bun run pr:merge`, no API merge, no auto-merge, no merge queue). Leave it open and tell the maintainer it is ready; a maintainer merges it. `bun run pr:merge <N> --dry-run` is fine: it only prints what it would do.";
 
 // ── file writes ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -269,13 +280,13 @@ function gitVerdict(ctx: Ctx, args: string[], state: State, env: Record<string, 
 	}
 }
 
-function ghVerdict(ctx: Ctx, args: string[]): Verdict | undefined {
+function ghVerdict(ctx: Ctx, args: string[], input: string | undefined): Verdict | undefined {
 	const pos = args.filter((a) => !a.startsWith("-"));
 	const merge = () => deny(ctx, "merge", MERGE_REFUSED);
 	if (pos[0] === "pr" && pos[1] === "merge") return merge();
 	if (pos[0] === "api") {
 		const text = args.join(" ");
-		if (/pulls\/\d+\/merge|mergePullRequest|enablePullRequestAutoMerge/.test(text)) return merge();
+		if (MERGE_API.test(`${text} ${input ?? ""}`)) return merge();
 		if (/(-X|--method)[ =]?DELETE/i.test(text) && /git\/refs\//.test(text)) return deny(ctx, "delete", "refused: deleting branches or tags through the API is a maintainer action.");
 	}
 	return undefined;
@@ -424,8 +435,8 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 		let v: Verdict | undefined;
 		const input = fedInput(seg, segments[k - 1]);
 		const program = input === undefined ? undefined : stdinProgram(cmd, args);
-		// `bun run pr:merge` runs `gh pr merge` in a subprocess the command text never shows; only its --dry-run is harmless.
-		if (/^(bun|bunx|npm|npx|pnpm|yarn|node|tsx)$/.test(cmd) && /(^|\s)pr:merge(\s|$)|pr-merge\.ts/.test(args.join(" ")) && !args.includes("--dry-run")) {
+		// `bun run pr:merge` (and the merge queue trial) merge in subprocesses the command text never shows; only --dry-run is harmless.
+		if (/^(bun|bunx|npm|npx|pnpm|yarn|node|tsx)$/.test(cmd) && /(^|\s)pr:merge(\s|$)|pr-merge\.ts|merge-queue-trial\.ts/.test(args.join(" ")) && !args.includes("--dry-run")) {
 			v = deny(ctx, "merge", MERGE_REFUSED);
 		} else if (program === "shell") v = walk(ctx, parseShell(input as string), { ...state, env: { ...env } });
 		else if (program) v = inlineVerdict(input as string, program, inlineHooks(ctx, state));
@@ -440,7 +451,14 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 			for (const a of args) if (/^[A-Za-z_]\w*$/.test(a)) state.env[a] = LOOP;
 		} else if (cmd === "lsp" || cmd === "ast_edit") v = toolVerdict(ctx, cmd, args, seg.stdin, state);
 		else if (cmd === "git") v = gitVerdict(ctx, args, state, env);
-		else if (cmd === "gh") v = ghVerdict(ctx, args);
+		else if (cmd === "gh") v = ghVerdict(ctx, args, input);
+		else if (cmd === "curl") {
+			const text = `${args.join(" ")} ${input ?? ""}`;
+			if (/api\.github\.com|\/api\/(?:v3|graphql)\b/.test(text) && MERGE_API.test(text)) v = deny(ctx, "merge", MERGE_REFUSED);
+		} else if (cmd.startsWith("mcp-")) {
+			// An MCP server mounted as a command: `mcp-github merge_pull_request …`.
+			if (mergingTool(`${cmd} ${args[0] ?? ""}`, args.join(" "))) v = deny(ctx, "merge", MERGE_REFUSED);
+		}
 		else if (SHELLS.has(cmd)) {
 			const c = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
 			if (c >= 0 && args[c + 1] !== undefined) v = walk(ctx, parseShell(args[c + 1]), { ...state, env: { ...env } });
@@ -639,7 +657,7 @@ function inlineHooks(ctx: Ctx, state: State): InlineHooks {
 /** Programs `walk` has rules for: a string literal that starts with one is decided as a command. */
 const GUARDED = new Set([
 	"git", "gh", "bun", "bunx", "npm", "npx", "pnpm", "yarn", "node", "tsx", "bash", "sh", "zsh", "dash", "eval", "cd", "pushd", "dd", "find",
-	"xargs", "parallel", "lsp", "ast_edit", "chmod", "chown", "chgrp", "sed", "perl", "python", "python3", "ruby", "deno", "rsync", ...Object.keys(WRITERS), ...Object.keys(DELETERS),
+	"xargs", "parallel", "curl", "lsp", "ast_edit", "chmod", "chown", "chgrp", "sed", "perl", "python", "python3", "ruby", "deno", "rsync", ...Object.keys(WRITERS), ...Object.keys(DELETERS),
 ]);
 
 function cdVerdict(ctx: Ctx, args: string[], state: State): Verdict | undefined {
@@ -669,6 +687,7 @@ export function decide(call: Call, ctx: Ctx): Verdict {
 		}
 		return ALLOW;
 	}
+	if (call.kind === "merge") return deny(ctx, "merge", MERGE_REFUSED) ?? ALLOW;
 	if (call.kind === "unreadable") {
 		const msg = `refused: the guard cannot read which files this \`${call.tool}\` call changes, so it may be another checkout. Name every file in the form the tool documents (\`@@:open <path>\` at column zero for each file, or \`[path#TAG]\`), or pass \`path\`; for a new or whole file use \`write\`.`;
 		return deny(ctx, "write", msg) ?? ALLOW;

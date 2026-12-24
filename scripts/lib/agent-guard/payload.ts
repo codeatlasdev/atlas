@@ -1,7 +1,7 @@
 // Each harness describes a tool call in its own JSON; these turn them into the guard's `Call`, or `undefined` for a tool
-// the guard has no opinion on (reads, searches, MCP…).
+// the guard has no opinion on (reads, searches, MCP tools that do not merge…).
 import { fileURLToPath } from "node:url";
-import type { Call } from "./decide";
+import { type Call, mergingTool } from "./decide";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 const shellWord = (w: string) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
@@ -81,6 +81,10 @@ const writes = (paths: string[]): Call | undefined => {
 	return paths.length ? { kind: "write", paths: files } : undefined;
 };
 
+/** MCP tools run in their own server: the guard only judges the ones that merge a pull request. */
+const mcpMerge = (tool: unknown, input: unknown): Call | undefined =>
+	typeof tool === "string" && tool.startsWith("mcp__") && mergingTool(tool, JSON.stringify(input ?? {})) ? { kind: "merge" } : undefined;
+
 /**
  * PreToolUse payload of Claude Code (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`, `PowerShell`, `Monitor`) and Codex
  * (`Bash`, `apply_patch`): `{ session_id, tool_name, tool_input, cwd }` on stdin (https://code.claude.com/docs/en/hooks,
@@ -109,7 +113,7 @@ export function fromHook(payload: unknown): Call | undefined {
 			return command ? { kind: "bash", command } : undefined;
 		}
 		default:
-			return undefined;
+			return mcpMerge(p.tool_name, input);
 	}
 }
 
@@ -167,6 +171,6 @@ export function fromOmp(event: unknown): Call | undefined {
 			return { kind: "bash", command: `git push${force} origin ${shellWord(str(input.branch) ?? "HEAD")}` };
 		}
 		default:
-			return undefined;
+			return mcpMerge(e.toolName, input);
 	}
 }

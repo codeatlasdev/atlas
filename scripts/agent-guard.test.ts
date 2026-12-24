@@ -156,6 +156,20 @@ const denied: [string, string][] = [
 	["gh pr merge --auto --squash", "merge"],
 	["gh api -X PUT repos/codeatlasdev/atlas/pulls/5/merge", "merge"],
 	["gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", "merge"],
+	// the merge queue: putting a pull request in it merges it, taking one out stops a maintainer's merge
+	["gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", "merge"],
+	["gh api graphql -f query='mutation { dequeuePullRequest(input: {id: \"x\"}) { clientMutationId } }'", "merge"],
+	["gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'", "merge"],
+	["Q='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'; gh api graphql -f query=\"$Q\"", "merge"],
+	["gh api graphql --input - <<'EOF'\n{\"query\": \"mutation { enqueuePullRequest(input: {}) { clientMutationId } }\"}\nEOF", "merge"],
+	[`curl -s -H "Authorization: bearer $T" https://api.github.com/graphql -d '{"query":"mutation { enqueuePullRequest(input: {}) { clientMutationId } }"}'`, "merge"],
+	[`echo '{"query":"mutation { mergePullRequest(input: {}) { clientMutationId } }"}' | curl https://api.github.com/graphql -d @-`, "merge"],
+	["curl -X PUT https://api.github.com/repos/codeatlasdev/atlas/pulls/5/merge", "merge"],
+	["mcp-github merge_pull_request --pull-number 5", "merge"],
+	["mcp-github enqueue_pull_request -j '{\"number\":5}'", "merge"],
+	["mcp-github graphql -j '{\"query\":\"mutation { enqueuePullRequest(input: {}) { clientMutationId } }\"}'", "merge"],
+	// the trial script enqueues and merges in its scratch repository: the owner runs it, not an agent
+	["bun scripts/merge-queue-trial.ts", "merge"],
 	// stash
 	["git stash", "stash"],
 	["git stash pop", "stash"],
@@ -251,6 +265,12 @@ const allowed = [
 	"bun run check",
 	"bun run pr:merge 5 --dry-run",
 	"bun scripts/pr-merge.ts 5 --dry-run",
+	"bun scripts/merge-queue-trial.ts --dry-run --json",
+	"bun test scripts/merge-queue-trial.test.ts",
+	"gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { mergeQueue { entries(first: 5) { nodes { state } } } } }'",
+	"curl -s https://api.github.com/repos/codeatlasdev/atlas/pulls/5",
+	"grep -rn enqueuePullRequest scripts",
+	"mcp-github get_pull_request --pull-number 5",
 	"cargo build 2>&1 | tail -5",
 	"echo hi > out.txt",
 	"echo hi >> sub/out.txt",
@@ -282,6 +302,30 @@ const allowed = [
 	"rsync -a host:/srv/x ./x",
 	"scp file host:/srv/x",
 ];
+
+describe("MCP tools that merge", () => {
+	const calls = (tool: string, input: unknown) => [fromHook({ tool_name: tool, tool_input: input }), fromOmp({ toolName: tool, input })];
+	const merging: [string, unknown][] = [
+		["mcp__github__merge_pull_request", { pullNumber: 5 }],
+		["mcp__github__enqueue_pull_request", { pullNumber: 5 }],
+		["mcp__github__dequeue_pull_request", { pullNumber: 5 }],
+		["mcp__github__enable_pull_request_auto_merge", { pullNumber: 5 }],
+		["mcp__github__graphql", { query: "mutation { enqueuePullRequest(input: {}) { clientMutationId } }" }],
+	];
+	for (const [tool, input] of merging) {
+		test(`${tool} is refused for every harness`, () => {
+			for (const call of calls(tool, input)) {
+				const v = call && decide(call, ctxA());
+				expect(v && !v.allow && v.action).toBe("merge");
+			}
+		});
+	}
+	test("an MCP tool that does not merge is left alone", () => {
+		for (const call of [...calls("mcp__github__get_pull_request", { pullNumber: 5 }), ...calls("mcp__ai_memory__memory_query", { query: "why does enqueuePullRequest need a maintainer" })]) {
+			expect(call).toBeUndefined();
+		}
+	});
+});
 
 describe("shell commands", () => {
 	for (const [command, action] of denied) {

@@ -1,0 +1,6 @@
+---
+section: Added
+areas: crew, desktop, mobile
+---
+**Crew: read-only runs, enforced by hostd.** A task can be started read-only (Desktop's and the phone's **Read-only** chip or `/readonly`, Telegram `/readonly`, `read_only: true` on an automation, `delegate {read_only: true}`, `crewmate_task {read_only: true}`) and hostd then refuses, in every permission mode including Full bypass, any call that writes or reaches outside the work tree (`git push`, `gh pr comment`, `curl -X POST`, an edit, `rm`, a deploy, an MCP tool you did not mark `read`), with the reason `this run is read-only: <class> calls are not allowed`, audited as `read_only_refused`. Reads, `git log`, `gh pr list`, `grep`, the reply and a note in the crewmate's memory still run; a rule file cannot lower it; a read-only task's delegations are read-only; and a task refused something ends with a **Run again with changes allowed** card (a new task, never a silent upgrade). `crew_dry_run {read_only: true}` lists what it would refuse.
+Try: In a crewmate's chat press the Read-only chip under the message box and ask it to push a branch: it reads, says what it would have changed, and the card offers Run again with changes allowed.

@@ -35,7 +35,7 @@ bun run check             # the only gate (what it runs: docs/contributing.md#th
 ```
 
 1. Branch from `main` (see [the flow](#pull-request-flow-and-who-merges)).
-2. Change the code, add or update tests, and update the docs and `CHANGELOG.md` (`## [Unreleased]`) in the same pull request. **Tests come first**: for a bug fix, write the regression test, watch it fail for the right reason, then fix it (see [AGENTS.md](AGENTS.md)). A change to `atlas.yaml`, the CLI, the MCP tools or the settings files needs a **Changed** or **Removed** changelog entry that says what to do instead, and follows the [deprecation policy](docs/deprecation.md).
+2. Change the code, add or update tests, and update the docs and add a changelog note (`bun run change:new`) in the same pull request. **Tests come first**: for a bug fix, write the regression test, watch it fail for the right reason, then fix it (see [AGENTS.md](AGENTS.md)). A change to `atlas.yaml`, the CLI, the MCP tools or the settings files needs a **Changed** or **Removed** changelog entry that says what to do instead, and follows the [deprecation policy](docs/deprecation.md).
 3. Run `bun run check` on its own and read its exit code.
 4. Open a pull request (a draft until it is ready) and fill in the template.
 

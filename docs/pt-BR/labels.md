@@ -1,7 +1,7 @@
 ---
 title: "Labels e triagem"
 source: labels.md
-source_sha: "c8e317f7dc6d1a21fe151a7235d9a6dbcbea15f6"
+source_sha: "8a5b48a2b49dbcf3ce9982e2f33f31280eee22bd"
 translation: machine
 ---
 
@@ -27,7 +27,7 @@ Labels sem família:
 | `good first issue` | Pequena, bem descrita, sem contexto escondido. O GitHub lista essas issues para quem está começando a contribuir, então a issue diz onde olhar e o que significa estar pronto. |
 | `help wanted` | Um mantenedor aceitaria um pull request; pode exigir mais experiência que uma primeira issue. |
 | `breaking change` | A mudança afeta o `atlas.yaml`, a CLI, as ferramentas MCP ou os arquivos de configurações. Precisa de uma entrada **Changed** ou **Removed** no changelog dizendo o que fazer no lugar, e segue a [política de depreciação](deprecation.md). |
-| `skip-changelog` | Um pull request sem mudança visível para o usuário, então nenhuma linha no `CHANGELOG.md` é esperada. |
+| `skip-changelog` | Um pull request sem mudança visível para o usuário, então nenhuma nota em `changes/` é esperada. |
 | `dependencies` | Atualizações de dependências, aplicada pelo Dependabot. |
 | `ci: rerun-after-stall` | Colocada pelo `ci-rerun-lost.yml` quando o CI rodou de novo um job depois de um runner perdido ou travado. Uma nova execução que passa pode esconder um travamento real: leia o comentário (job, tipo, testes em execução na última amostra) e a #520, que junta uma linha por ocorrência, antes de confiar no verde. |
 

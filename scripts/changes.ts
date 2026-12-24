@@ -228,7 +228,7 @@ class Refused extends Error {
 }
 
 /**
- * Turn what this branch wrote under [Unreleased] into notes and take the base's CHANGELOG.md. Works before the merge
+ * Turn what this branch (or a base from before changes/) wrote under [Unreleased] into notes and take the base's CHANGELOG.md. Works before the merge
  * commit (the branch's HEAD is read) and after it.
  */
 export function importEntries(root: string, base: string, dry: boolean): { notes: Written[]; warnings: string[] } {
@@ -241,8 +241,8 @@ export function importEntries(root: string, base: string, dry: boolean): { notes
 	const ours = merging ? git(root, "show", "HEAD:CHANGELOG.md")! : working;
 	const before = git(root, "show", `${fork}:CHANGELOG.md`) ?? "";
 
-	// What is already written somewhere, as entries: nothing of it is this branch's new work.
-	const known = new Set([...unreleasedEntries(before), ...unreleasedEntries(theirs)].map(renderEntry));
+	// What is already written somewhere, as entries: nothing of it is new.
+	const known = new Set(unreleasedEntries(before).map(renderEntry));
 	const byLead = new Map<string, string>();
 	const addNote = (file: string, n: Note | string) => {
 		if (typeof n === "string") return;
@@ -256,8 +256,10 @@ export function importEntries(root: string, base: string, dry: boolean): { notes
 	const notes: Written[] = [];
 	const warnings: string[] = [];
 	const taken = new Set<string>();
-	for (const e of unreleasedEntries(ours)) {
+	// The base carries entries too while it has not taken changes/ itself.
+	for (const e of [...unreleasedEntries(ours), ...unreleasedEntries(theirs)]) {
 		if (known.has(renderEntry(e)) || before.includes(renderEntry(e))) continue;
+		known.add(renderEntry(e));
 		let file = byLead.get(leadOf(e.body));
 		if (!file) {
 			const slug = slugOf(e.body);
@@ -271,7 +273,17 @@ export function importEntries(root: string, base: string, dry: boolean): { notes
 	const released = (text: string) => text.slice(Math.max(0, text.search(/^## \[\d/m)));
 	if (released(ours) !== released(before) && released(ours) !== released(theirs))
 		warnings.push(`this branch also edited released sections of CHANGELOG.md; redo that edit: git diff ${fork} HEAD -- CHANGELOG.md`);
-	if (!dry) writeFileSync(join(root, "CHANGELOG.md"), theirs);
+	// The base's file; if it still has entries under [Unreleased], this side's empty section goes in their place.
+	let result = theirs;
+	if (unreleasedEntries(theirs).length) {
+		const lines = theirs.split("\n");
+		const mine = ours.split("\n");
+		const to = sectionRange(lines, "Unreleased")!;
+		const from = unreleasedEntries(ours).length ? null : sectionRange(mine, "Unreleased");
+		lines.splice(to[0], to[1] - to[0], ...(from ? mine.slice(...from) : ["## [Unreleased]", ""]));
+		result = lines.join("\n");
+	}
+	if (!dry) writeFileSync(join(root, "CHANGELOG.md"), result);
 	return { notes, warnings };
 }
 

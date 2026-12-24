@@ -26,7 +26,9 @@
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import InboxBell from "#lib/shell/InboxBell.svelte";
+	import LayoutChip from "#lib/shell/LayoutChip.svelte";
 	import RightToggle from "#lib/shell/RightToggle.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
@@ -40,6 +42,8 @@
 	let live = $derived(store.live[p.id]);
 	let busy = $derived(!!store.busy[`stack:${p.id}`]);
 	let cfg = $derived(store.configs[p.id]);
+	/** The config is read and names no service: there is nothing to start. */
+	let empty = $derived(cfg?.services.length === 0);
 	let health = $derived(
 		summarize(
 			(p.running && live?.services.length ? live.services : (cfg?.services ?? [])).map((s) =>
@@ -52,13 +56,13 @@
 	const DOCKS = [
 		{
 			side: "left",
-			label: () => m.shell_project_header_toggle_left_dock(),
+			label: () => m.shell_commands_toggle_left_dock(),
 			command: "workspace::ToggleLeftDock",
 			icon: PanelLeft,
 		},
 		{
 			side: "bottom",
-			label: () => m.shell_project_header_toggle_bottom_dock(),
+			label: () => m.shell_commands_toggle_bottom_dock(),
 			command: "workspace::ToggleBottomDock",
 			icon: PanelBottom,
 		},
@@ -96,6 +100,7 @@
 </script>
 
 <header data-tauri-drag-region class:inset={!docks.sidebar}>
+	<ShowSidebar />
 	<Crumbs />
 	{#if folder}
 		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}>
@@ -127,35 +132,41 @@
 			items={agents.inbox.map((n) => ({
 				id: n.id,
 				title: n.title,
-				body: n.body,
+				body: agents.inboxBody(n),
 				read: n.read,
 				time: new Date(n.ts).toLocaleTimeString(),
-				variant: n.body === "Needs you" ? "warning" : "success",
+				variant: n.state === "needs_you" ? "warning" : "success",
 			}))}
 			onRead={openInbox}
 			onReadAll={() => agents.inbox.forEach((n) => (n.read = true))}
 			onClear={() => (agents.inbox = [])}
 			onSettings={() => updates.show("notifications")}
 		/>
-		<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
-			{#each DOCKS as d (d.side)}
-				<Tip label={d.label()} command={d.command}>
-					{#snippet child(props)}
-						<button
-							{...props}
-							class="dock-btn"
-							class:on={docks[d.side]}
-							aria-label={d.label()}
-							aria-pressed={docks[d.side]}
-							onclick={() => toggleDock(d.side)}
-						>
-							<d.icon size={15} />
-						</button>
-					{/snippet}
-				</Tip>
-			{/each}
-			<RightToggle />
-		</div>
+		{#if docks.zoomed}
+			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
+			<LayoutChip />
+		{:else}
+			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
+				{#each DOCKS as d (d.side)}
+					<Tip label={d.label()} command={d.command} hint={m.shell_project_header_dock_hint()}>
+						{#snippet child(props)}
+							<button
+								{...props}
+								class="dock-btn"
+								class:on={docks[d.side]}
+								aria-label={d.label()}
+								aria-pressed={docks[d.side]}
+								onclick={() => toggleDock(d.side)}
+							>
+								<d.icon size={15} />
+							</button>
+						{/snippet}
+					</Tip>
+				{/each}
+				<LayoutChip />
+				<RightToggle />
+			</div>
+		{/if}
 		{#if !folder}
 			<div class="ops" role="group" aria-label={m.shell_project_header_activity_and_actions()}>
 				<PanelOps project={p} />
@@ -210,7 +221,8 @@
 			<div class="split" class:has-menu={p.profiles.length > 0}>
 				<Button
 					size="sm"
-					disabled={busy || !!p.error}
+					title={empty ? m.panel_no_services_yet() : m.shell_project_header_stack_hint()}
+					disabled={busy || !!p.error || empty}
 					onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id))}
 				>
 					{#snippet leading()}{#if busy}<Spinner size={13} />{:else}<Play
@@ -282,9 +294,9 @@
 	.config-hint {
 		display: contents;
 	}
-	/* The actions never shrink, so a narrow header (a 900 px window) keeps the location and leaves saving the detected
-	   config to the project menu. */
-	@container title-row (max-width: 760px) {
+	/* The actions never shrink, so the hints about the config go first: at a 1200 px window they took all the room and
+	   the location was 0 px wide. The project menu still saves the detected config. */
+	@container title-row (max-width: 1080px) {
 		.config-hint {
 			display: none;
 		}

@@ -1,5 +1,6 @@
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { gitToast, ghToast } from "#lib/gitToast.ts";
 import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -62,11 +63,22 @@ export function rollup(p: Pick<PrView, "statusCheckRollup">): "failed" | "pendin
 	return "ok";
 }
 
+export interface PrDraft {
+	title: string;
+	body: string;
+	/** Undefined until the repository's own base is known or one is typed. */
+	base?: string;
+	draft: boolean;
+}
+
 class Prs {
 	/** Last fetched PR per worktree (sidebar chip). */
 	views = $state<Record<string, PrView>>({});
 	createFor = $state<string | null>(null);
 	auth = $state<GhAuth>("unknown");
+	/** Typed and not sent: comments by `worktree#number`, the "Create pull request" form by worktree. */
+	replies = $state<Record<string, string>>({});
+	drafts = $state<Record<string, PrDraft>>({});
 
 	private dir(worktreeId: string) {
 		return ws.worktree(worktreeId)?.path ?? "/";
@@ -107,6 +119,8 @@ class Prs {
 			l = { kind: "error", message: errText(e) };
 		}
 		if (l.kind === "pr") {
+			// Your own unsubmitted review is in the list, with no date and not yet said to anyone.
+			l.pr.reviews = (l.pr.reviews ?? []).filter((r) => r.state !== "PENDING");
 			this.views[worktreeId] = l.pr;
 			const w = ws.worktree(worktreeId);
 			if (w && w.linkedPr !== l.pr.number) w.linkedPr = l.pr.number;
@@ -142,6 +156,7 @@ class Prs {
 		void ws.newTerminal(worktreeId, { argv: ["gh", "auth", "login"], label: "gh auth" });
 	}
 
+	/** Throws what gh said when it could not tell: that is not "no checks". */
 	async checks(worktreeId: string, n: number): Promise<Check[]> {
 		const r = await this.gh(worktreeId, [
 			"pr",
@@ -149,8 +164,17 @@ class Prs {
 			String(n),
 			"--json",
 			"name,state,link,workflow,description",
-		]).catch(() => null);
-		return r?.stdout.trim() ? (JSON.parse(r.stdout) as Check[]) : [];
+		]);
+		// gh exits non-zero for failing or pending checks too: the JSON is the answer whenever there is one.
+		// A workflow run twice lists a check twice: one row, and a failure among them is what it says.
+		if (r.stdout.trim())
+			return dedupeBy(
+				JSON.parse(r.stdout) as Check[],
+				(c) => `${c.workflow}\0${c.name}\0${c.link}`,
+				(a, b) => (b.state === "FAILURE" ? b : a),
+			);
+		if (r.code === 0 || /no checks reported/i.test(r.stderr)) return [];
+		throw new Error(r.stderr.trim() || "gh pr checks failed");
 	}
 
 	/** `--log-failed` of the run behind a check link (…/runs/<id>/…). */
@@ -166,39 +190,54 @@ class Prs {
 		this.createFor = worktreeId;
 	}
 
-	async create(worktreeId: string, a: { title: string; body: string; base: string; draft: boolean }) {
-		const push = await host.exec(this.dir(worktreeId), ["git", "push"], { timeout_ms: 120_000 });
-		if (push.code !== 0) {
-			gitToast(push.stderr);
-			return;
+	/** Pushes, then creates. False when either failed (already said in a toast). */
+	async create(
+		worktreeId: string,
+		a: { title: string; body: string; base: string; draft: boolean },
+	): Promise<boolean> {
+		try {
+			const push = await host.exec(this.dir(worktreeId), ["git", "push"], { timeout_ms: 120_000 });
+			if (push.code !== 0) {
+				gitToast(push.stderr);
+				return false;
+			}
+			const args = ["pr", "create", "--title", a.title, "--body", a.body];
+			if (a.base) args.push("--base", a.base);
+			if (a.draft) args.push("--draft");
+			const r = await this.gh(worktreeId, args, 120_000);
+			if (r.code !== 0) {
+				ghToast(r.stderr || r.stdout, m.git_github_create_failed());
+				return false;
+			}
+			const n = Number(r.stdout.trim().match(/\/pull\/(\d+)/)?.[1]);
+			const w = ws.worktree(worktreeId);
+			if (w && n) w.linkedPr = n;
+			toast.success(m.git_github_created({ number: n }));
+			this.openTab(worktreeId);
+			return true;
+		} catch (e) {
+			ghToast(errText(e), m.git_github_create_failed());
+			return false;
 		}
-		const args = ["pr", "create", "--title", a.title, "--body", a.body];
-		if (a.base) args.push("--base", a.base);
-		if (a.draft) args.push("--draft");
-		const r = await this.gh(worktreeId, args, 120_000);
-		if (r.code !== 0) {
-			ghToast(r.stderr || r.stdout, m.git_github_create_failed());
-			return;
-		}
-		const n = Number(r.stdout.trim().match(/\/pull\/(\d+)/)?.[1]);
-		const w = ws.worktree(worktreeId);
-		if (w && n) w.linkedPr = n;
-		toast.success(m.git_github_created({ number: n }));
-		this.openTab(worktreeId);
 	}
 
 	openTab(worktreeId: string) {
 		ws.reveal(worktreeId, (t) => t.kind === "pr", { kind: "pr", label: "Pull request" });
 	}
 
-	async run(worktreeId: string, args: string[], ok: string) {
+	/** A `gh` command that changes the PR. False when it failed (already said in a toast). */
+	async run(worktreeId: string, args: string[], ok: string): Promise<boolean> {
 		try {
 			const r = await this.gh(worktreeId, args, 120_000);
-			if (r.code !== 0) return ghToast(r.stderr || r.stdout);
+			if (r.code !== 0) {
+				ghToast(r.stderr || r.stdout);
+				return false;
+			}
 			toast.success(ok);
-			await this.lookup(worktreeId);
+			return true;
 		} catch (e) {
 			ghToast(errText(e));
+			return false;
 		}
 	}
 }

@@ -52,6 +52,7 @@ afterAll(() => {
 });
 
 const { ws } = await import("./workspace.svelte.ts");
+const { resetLayout } = await import("./workspaceRepair.ts");
 const { errors } = await import("#lib/errors/errors.svelte.ts");
 
 errors.hostGraceMs = 0;
@@ -82,10 +83,10 @@ test("the Panel cannot be closed, even through close-all / close-others", () => 
 	ws.openTab(W, { kind: "editor", label: "a", path: "a.ts" });
 	ws.openTab(W, { kind: "logs", label: "Logs" });
 	expect(ws.closeTab(panel.id)).toBe(false);
-	ws.closeMany(ws.focusedGroup(W).id);
+	for (const id of [...ws.focusedGroup(W).order]) ws.closeTab(id);
 	expect(order()).toEqual(["services"]);
 	ws.openTab(W, { kind: "editor", label: "b", path: "b.ts" });
-	ws.closeMany(ws.focusedGroup(W).id, ws.focusedGroup(W).activeTab);
+	for (const id of [...ws.focusedGroup(W).order]) if (id !== ws.focusedGroup(W).activeTab) ws.closeTab(id);
 	expect(order()).toEqual(["services", "editor"]);
 });
 
@@ -443,4 +444,73 @@ test("asking what is focused in a worktree with no layout changes nothing", () =
 	ws.cycle("unopened", 1);
 	expect([ws.doc.groups.length, Object.keys(ws.doc.layouts).length]).toEqual(before);
 	ws.doc.worktrees = ws.doc.worktrees.filter((w) => w.id !== "unopened");
+});
+
+// The Workbench card's way out for a layout that cannot be drawn: every tab in one pane, none lost.
+test("resetting a worktree's layout puts all its tabs in one pane", () => {
+	const tab = (id, groupId, worktreeId = W) => ({
+		id,
+		groupId,
+		worktreeId,
+		kind: "editor",
+		label: id,
+		createdAt: 0,
+	});
+	ws.doc.tabs = [tab("a", "g1"), tab("b", "g2"), tab("c", "g3"), tab("other", "o1", "w2")];
+	ws.doc.groups = [
+		{ id: "g1", worktreeId: W, order: ["a"], activeTab: "a" },
+		{ id: "g2", worktreeId: W, order: ["b"], activeTab: "b" },
+		{ id: "g3", worktreeId: W, order: ["c"], activeTab: "c" },
+		{ id: "o1", worktreeId: "w2", order: ["other"], activeTab: "other" },
+	];
+	ws.doc.layouts = { [W]: {}, w2: { type: "leaf", group: "o1" } };
+	ws.doc.bottomGroup = { [W]: "g3" };
+	resetLayout(ws.doc, W);
+	const g = ws.focusedGroup(W);
+	expect([g.order, g.activeTab]).toEqual([["a", "b", "c"], "a"]);
+	expect(ws.doc.layouts[W]).toEqual({ type: "leaf", group: g.id });
+	expect(ws.tabsOf(W).every((t) => t.groupId === g.id)).toBe(true);
+	expect(ws.doc.bottomGroup[W]).toBeUndefined();
+	expect(ws.group("o1").order).toEqual(["other"]);
+});
+
+// UX audit row 1: at launch `ptys` is empty until the host's first list, so every restored terminal read "gone" and its
+// banner offered a Restart that killed the live process.
+test("a restored terminal is not 'gone' before the host has listed its terminals", async () => {
+	fresh();
+	ws.ptysKnown = false;
+	ws.ptys = {};
+	const t = ws.openTab(W, { kind: "terminal", label: "zsh" });
+	t.pty = "alive";
+	expect(ws.ended(t)).toBeNull();
+	ptyList = async () => {
+		throw "Terminal host not reachable.";
+	};
+	await ws.syncPtys();
+	expect(ws.ended(t)).toBeNull();
+	ptyList = async () => [];
+	await ws.syncPtys();
+	expect(ws.ended(t)).toBe("gone");
+});
+
+// Same row, on reconnect: what was not listed before says nothing until the new list is in; a known exit stays one.
+test("after a host reconnect an unlisted terminal is unknown until the new list", async () => {
+	fresh();
+	ptyList = async () => [{ pty: "done", title: "zsh", exited: { code: 1 } }];
+	await ws.init();
+	const lost = ws.openTab(W, { kind: "terminal", label: "zsh" });
+	lost.pty = "later";
+	const done = ws.openTab(W, { kind: "terminal", label: "zsh" });
+	done.pty = "done";
+	expect(ws.ended(lost)).toBe("gone");
+
+	let answer;
+	ptyList = () => new Promise((r) => (answer = r));
+	listeners["host://reconnected"]({ payload: { host: "local" } });
+	expect(ws.ended(lost)).toBeNull();
+	expect(ws.ended(done)).toBe("exited");
+	answer([{ pty: "later", title: "zsh", exited: null }]);
+	await Bun.sleep(0);
+	expect(ws.ended(lost)).toBeNull();
+	ws.dispose();
 });

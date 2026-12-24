@@ -2,6 +2,7 @@
 import "../../../test/setup.ts";
 import { afterEach, expect, test } from "bun:test";
 import { m } from "#lib/i18n/m.ts";
+import { until } from "../../../test/until.ts";
 
 // Incident (#506): the notifications popover of an empty inbox said only "No notifications". A first user learns
 // nothing from it (what lands here? where is it set?). Real kit Popover and Badge, the real component.
@@ -68,12 +69,20 @@ test("with entries it lists them, counts the unread ones, and keeps the settings
 	expect(text()).toContain("w · claude");
 	expect(text()).toContain("w · omp");
 	expect(button("Notification settings")).toBeUndefined();
-	// Reading a read entry does nothing; an unread one is marked.
-	document.body.querySelectorAll(".item")[1].click();
-	document.body.querySelectorAll(".item")[0].click();
 	button("Mark all read").click();
 	button("Clear").click();
-	expect(calls).toEqual([["read", "a"], ["all"], ["clear"]]);
+	expect(calls).toEqual([["all"], ["clear"]]);
+});
+
+// Flow audit, row 3: a read entry did nothing at all, and an unread one navigated behind the open popover.
+test.each([0, 1])("clicking entry %i (unread, read) goes to it and closes the popover", async (i) => {
+	await open([
+		{ id: "a", title: "w · claude", read: false },
+		{ id: "b", title: "w · omp", read: true },
+	]);
+	document.body.querySelectorAll(".item")[i].click();
+	expect(calls).toEqual([["read", ["a", "b"][i]]]);
+	await until(() => (flushSync(), !document.body.querySelector(".item")), "the popover closed");
 });
 
 test("an all-read inbox has no Mark all read, and the bell is named without a count", async () => {

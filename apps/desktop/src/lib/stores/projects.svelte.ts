@@ -1,4 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { toast } from "@codeatlasdev/ui";
 import { api, errText, type ProjectConfig, type ProjectView } from "#lib/api.ts";
 import { announceTidy } from "#lib/stores/tidy.ts";
@@ -130,8 +131,9 @@ const ALERT_EVERY_MS = 60_000;
 /** Window focus re-checks projects on disk at most this often. */
 const FOCUS_EVERY_MS = 5_000;
 const MAX_EVENTS = 200;
-/** How long the first list waits for the registry to catch up with git (an SSH host may be slow). */
-const FIRST_TIDY_MS = 1_500;
+/** How long the first list waits for the registry to catch up with git (an SSH host may be slow). Well under the 1 s
+ * after which Rust shows the window anyway (`boot.rs` SHOW_DEADLINE), page load included. */
+const FIRST_TIDY_MS = 300;
 let seq = 0;
 
 function emptyLive(): Live {
@@ -353,7 +355,10 @@ class Store {
 
 	async loadConfig(id: string) {
 		try {
-			this.configs[id] = await api.projectConfig(id);
+			const config = await api.projectConfig(id);
+			// `depends_on: [db, db]` is a valid atlas.yaml, and the service card keys a chip by name.
+			for (const s of config?.services ?? []) s.depends_on = dedupeBy(s.depends_on ?? []);
+			this.configs[id] = config;
 			delete this.configFailed[id];
 		} catch {
 			// Invalid config: the project's `error` field already says why. With no error and no config the panel

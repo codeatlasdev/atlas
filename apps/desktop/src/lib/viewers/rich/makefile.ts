@@ -1,4 +1,5 @@
 /** Makefile and Justfile parsers: targets with their recipes and `##` / `#` descriptions. */
+import { dedupeBy } from "#lib/dedupe.ts";
 
 export interface Target {
 	name: string;
@@ -83,7 +84,7 @@ export function parseMakefile(text: string): MakeDoc {
 		}
 		const t = /^([^\s:#=][^:=#]*?)\s*::?(?!=)\s*([^#]*?)\s*(?:##\s*(.*))?(?:#.*)?$/.exec(l);
 		if (!t) continue;
-		const names = t[1].trim().split(/\s+/);
+		const names = dedupeBy(t[1].trim().split(/\s+/));
 		const deps = t[2]
 			.split(/\s*\|\s*/)
 			.join(" ")
@@ -110,7 +111,7 @@ export function parseMakefile(text: string): MakeDoc {
 	}
 	for (const t of targets) t.phony = phony.has(t.name);
 	const first = targets.find((t) => t.runnable);
-	return { targets, variables, includes, defaultTarget: first?.name ?? null };
+	return { targets, variables, includes: dedupeBy(includes), defaultTarget: first?.name ?? null };
 }
 
 export function parseJustfile(text: string): MakeDoc {
@@ -162,11 +163,11 @@ export function parseJustfile(text: string): MakeDoc {
 			doc: docLines.join(" "),
 			phony: false,
 			line,
-			params: r[3].trim().split(/\s+/).filter(Boolean),
+			params: dedupeBy(r[3].trim().split(/\s+/).filter(Boolean)),
 			runnable: true,
 		};
 		targets.push(cur);
 		docLines = [];
 	}
-	return { targets, variables, includes, defaultTarget: targets[0]?.name ?? null };
+	return { targets, variables, includes: dedupeBy(includes), defaultTarget: targets[0]?.name ?? null };
 }

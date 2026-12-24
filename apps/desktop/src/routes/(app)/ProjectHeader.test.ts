@@ -78,6 +78,24 @@ test("a project without atlas.yaml still shows the detected config, Save and Sta
 	expect(t.querySelector('[data-stub="panel-ops"]')).not.toBeNull();
 });
 
+test("with no service in the config, Start is off and says why; unread or with one, it works", () => {
+	const saved = store.configs;
+	const start = (t) => [...t.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start");
+	const at = (services) => {
+		done?.();
+		store.configs = services ? { [views.detected.id]: { services } } : {};
+		return start(header(views.detected));
+	};
+	try {
+		expect(at([]).disabled).toBe(true);
+		expect(start(document.body).title).toBe("No services yet");
+		expect(at([{ name: "web" }]).disabled).toBe(false);
+		expect(at(undefined).disabled).toBe(false);
+	} finally {
+		store.configs = saved;
+	}
+});
+
 test("Use as project promotes the folder through the backend, nothing else", async () => {
 	const calls = [];
 	const real = { promote: api.promote, saveConfig: api.saveConfig, start: api.start };

@@ -34,6 +34,8 @@ export const hooks: {
 
 class Worktrees {
 	creations = $state<Record<string, Creation>>({});
+	/** Being deleted: the stack goes down and the archive hook runs (up to 120 s) while the row is still there. */
+	removing = $state<Record<string, boolean>>({});
 	newDialog = $state<{ open: boolean; repoId: string | null }>({ open: false, repoId: null });
 
 	/** Mirror registry entries into the workspace model. */
@@ -163,6 +165,7 @@ class Worktrees {
 	}
 
 	async remove(id: string, force = false) {
+		this.removing[id] = true;
 		try {
 			const r = await api.worktreeRemove(id, force);
 			ws.removeWorktree(id);
@@ -172,6 +175,8 @@ class Worktrees {
 			else toast.success(m.shell_toasts_worktree_deleted());
 		} catch (e) {
 			toast.error(errText(e));
+		} finally {
+			delete this.removing[id];
 		}
 	}
 }

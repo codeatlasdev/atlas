@@ -124,10 +124,13 @@ function loadAreaFiles(root: string, config: SurfacesConfig): Finding[] {
 			out.push(problem("area-surface", file, `"${area}" is consumed by every surface already; delete this file`));
 			continue;
 		}
-		const surface = o.surface;
-		if (typeof surface !== "string") out.push(problem("area-surface", file, `area "${area}" needs a string "surface": ${fixHint(area)}`));
-		else if (!config.surfaces[surface]) out.push(problem("area-surface", file, `area "${area}" names surface "${surface}", which i18n/surfaces.json does not define (${names}): ${fixHint(area)}`));
-		else config.surfaces[surface].areas.push(area);
+		// One name, or a list for messages two surfaces show (the desktop's command names are also the native menu's).
+		const surfaces = [o.surface].flat();
+		if (!surfaces.length || !surfaces.every((s) => typeof s === "string")) out.push(problem("area-surface", file, `area "${area}" needs a string "surface" (or a list of them): ${fixHint(area)}`));
+		else
+			for (const surface of surfaces as string[])
+				if (!config.surfaces[surface]) out.push(problem("area-surface", file, `area "${area}" names surface "${surface}", which i18n/surfaces.json does not define (${names}): ${fixHint(area)}`));
+				else config.surfaces[surface].areas.push(area);
 		if (o.generated !== undefined) {
 			if (typeof o.generated === "string" && o.generated.trim()) config.generatedAreas[area] = o.generated;
 			else out.push(problem("area-surface", file, '"generated" is the command that regenerates the English of this area'));

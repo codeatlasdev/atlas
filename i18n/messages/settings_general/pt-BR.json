@@ -93,6 +93,8 @@
 	"settings_general_shell_links_services_start_with_the_path": "Os serviços iniciam com o PATH e as variáveis deste shell, como no seu terminal. Escolha outro shell se ferramentas como bun ou node não forem encontradas.",
 	"settings_general_shell_links_shell_for_your_projects": "Shell dos seus projetos",
 	"settings_general_shortcut_add": "Adicionar atalho",
+	"settings_general_shortcut_also_used": "{key} também faz \"{action}\" em: {where}.",
+	"settings_general_shortcut_changed": "Atalhos alterados",
 	"settings_general_shortcut_click_then_press_the_new": "Clique e depois pressione o novo atalho",
 	"settings_general_shortcut_displaced": "{key} agora executa este comando. \"{command}\" perdeu o atalho.",
 	"settings_general_shortcut_if_you_pick_a_shortcut": "Se você escolher um atalho que outro comando já usa, esse comando o perde.",

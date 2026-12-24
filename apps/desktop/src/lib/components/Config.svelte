@@ -1,3 +1,38 @@
+<script module lang="ts">
+	import { api as hostApi } from "#lib/api.ts";
+	import { docs, type OpenDoc } from "#lib/editor/docs.svelte.ts";
+	import { startQuitGuard } from "#lib/editor/quitGuard.svelte.ts";
+	import { store as projects } from "#lib/stores/projects.svelte.ts";
+
+	startQuitGuard();
+
+	/** The atlas.yaml buffer of one tab: it outlives the component, so unsaved edits survive and can be asked about. */
+	class ConfigDoc implements OpenDoc {
+		readonly name = "atlas.yaml";
+		disk = $state("");
+		text = $state("");
+		readonly projectId: string;
+		constructor(projectId: string) {
+			this.projectId = projectId;
+		}
+		get dirty() {
+			return this.text !== this.disk;
+		}
+		async flush() {}
+		async keep() {
+			const text = this.text;
+			const ok = await projects.run("save", () => hostApi.configWrite(this.projectId, text).then(() => true));
+			if (!ok) return false;
+			this.disk = text;
+			projects.loadConfig(this.projectId);
+			return true;
+		}
+		discard() {
+			this.text = this.disk;
+		}
+	}
+</script>
+
 <script lang="ts">
 	import { kbd } from "#lib/keys.ts";
 	import { Button, Alert, Dialog, Spinner, toast, Kbd } from "@codeatlasdev/ui";
@@ -16,12 +51,15 @@
 	import { tilde } from "#lib/format.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { project }: { project: ProjectView } = $props();
+	let { project, tabId }: { project: ProjectView; tabId: string } = $props();
+
+	// svelte-ignore state_referenced_locally
+	const doc = (docs.get(tabId) as ConfigDoc | undefined) ?? new ConfigDoc(project.id);
+	// svelte-ignore state_referenced_locally
+	docs.set(tabId, doc);
 
 	let host: HTMLDivElement | undefined = $state();
 	let view: EditorView | undefined;
-	let disk = $state("");
-	let text = $state("");
 	let path = $state("");
 	let problems = $state<Problem[]>([]);
 	let validating = $state(false);
@@ -31,18 +69,18 @@
 	let externalChange = $state(false);
 	let savedOnce = $state(false);
 
-	let dirty = $derived(text !== disk);
+	let dirty = $derived(doc.dirty);
 	let configChanged = $derived(store.live[project.id]?.configChanged ?? 0);
 
 	function setDoc(t: string) {
 		view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: t } });
-		text = t;
+		doc.text = t;
 	}
 
 	async function load() {
 		const r = await store.run("cfg", () => api.configRead(project.id));
 		if (!r) return;
-		disk = r.text;
+		doc.disk = r.text;
 		path = r.path;
 		setDoc(r.text);
 		externalChange = false;
@@ -54,19 +92,20 @@
 			toast.error(errText(e));
 			return { text: "", path: "" };
 		});
-		disk = r.text;
-		text = r.text;
+		// Edits left from the last visit stay; a file that changed meanwhile says so.
+		if (!doc.dirty) doc.disk = doc.text = r.text;
+		else if (r.text !== doc.disk) externalChange = true;
 		path = r.path;
 		view = new EditorView({
 			parent: host,
 			state: EditorState.create({
-				doc: r.text,
+				doc: doc.text,
 				extensions: [
 					basicSetup,
 					yamlSchema(schema),
 					keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (review(), true) }]),
 					EditorView.updateListener.of((u) => {
-						if (u.docChanged) text = u.state.doc.toString();
+						if (u.docChanged) doc.text = u.state.doc.toString();
 					}),
 					atlasTheme,
 				],
@@ -83,12 +122,13 @@
 	onDestroy(() => {
 		clearTimeout(timer);
 		view?.destroy();
+		if (!doc.dirty) docs.delete(tabId);
 	});
 
 	// Live validation through the same loader the CLI uses (300ms debounce).
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
-		const t = text;
+		const t = doc.text;
 		if (!path) return;
 		clearTimeout(timer);
 		validating = true;
@@ -110,10 +150,10 @@
 		seenChange = n;
 		if (saving) return;
 		api.configRead(project.id).then((r) => {
-			if (r.text === disk) return;
+			if (r.text === doc.disk) return;
 			if (dirty) externalChange = true;
 			else {
-				disk = r.text;
+				doc.disk = r.text;
 				setDoc(r.text);
 			}
 		});
@@ -124,8 +164,8 @@
 		// Find the last path segment as a YAML key and select it.
 		const key = p.path.split(".").pop()!;
 		const m =
-			new RegExp(`^\\s*-?\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:`, "m").exec(text) ??
-			new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).exec(text);
+			new RegExp(`^\\s*-?\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:`, "m").exec(doc.text) ??
+			new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).exec(doc.text);
 		if (!m) return;
 		const from = m.index + m[0].indexOf(key);
 		view.dispatch({ selection: { anchor: from, head: from + key.length }, scrollIntoView: true });
@@ -134,7 +174,7 @@
 
 	async function review() {
 		if (!dirty || problems.length || validating) return;
-		const rows = diff(disk, text).split("\n");
+		const rows = diff(doc.disk, doc.text).split("\n");
 		const html = await highlightLines(rows.map((r) => r.slice(2)).join("\n"), "yaml");
 		diffRows = rows.map((r, i) => ({
 			kind: r[0] === "+" ? "add" : r[0] === "-" ? "del" : "ctx",
@@ -146,10 +186,10 @@
 	async function save() {
 		diffOpen = false;
 		saving = true;
-		const ok = await store.run("save", () => api.configWrite(project.id, text).then(() => true));
+		const ok = await store.run("save", () => api.configWrite(project.id, doc.text).then(() => true));
 		saving = false;
 		if (!ok) return;
-		disk = text;
+		doc.disk = doc.text;
 		externalChange = false;
 		savedOnce = true;
 		toast.success(m.settings_general_config_saved());
@@ -178,7 +218,7 @@
 			<CircleCheck size={14} class="good" /> {m.settings_general_config_valid()}
 		{/if}
 	</div>
-	<Button variant="ghost" size="sm" disabled={!dirty} onclick={() => setDoc(disk)}>
+	<Button variant="ghost" size="sm" disabled={!dirty} onclick={() => setDoc(doc.disk)}>
 		{#snippet leading()}<RotateCcw size={13} />{/snippet}
 		{m.settings_general_config_revert()}
 	</Button>

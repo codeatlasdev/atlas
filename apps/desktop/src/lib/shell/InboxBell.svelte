@@ -81,7 +81,13 @@
 				<ul>
 					{#each items as n (n.id)}
 						<li class:unread={!n.read}>
-							<button class="item" onclick={() => !n.read && onRead(n.id)}>
+							<button
+								class="item"
+								onclick={() => {
+									onRead(n.id);
+									close();
+								}}
+							>
 								<span class="dot {n.variant ?? ''}" aria-hidden="true"></span>
 								<span class="text">
 									<span class="title">{n.title}</span>

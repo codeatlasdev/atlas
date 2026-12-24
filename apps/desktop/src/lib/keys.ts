@@ -32,6 +32,8 @@ export const DEFAULT_KEYMAP: Record<string, string> = {
 	// Go anywhere
 	"cmd-shift-p": "command_palette::Toggle",
 	"cmd-k": "atlas::Jump",
+	// The jump key of a focused terminal, where ⌘K is Ghostty's clear (Ctrl+K is the shell's off macOS).
+	"cmd-shift-k": "atlas::Jump",
 	"cmd-p": "file_finder::Toggle",
 	"cmd-shift-o": "outline::Toggle",
 	"cmd-shift-f": "search::Toggle",

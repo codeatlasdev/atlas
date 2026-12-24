@@ -19,6 +19,7 @@
 
 <script lang="ts">
 	import PathText from "./PathText.svelte";
+	import Contain from "#lib/errors/Contain.svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import { tick } from "svelte";
 	import { fuzzy, highlight } from "#lib/fuzzy.ts";
@@ -102,46 +103,48 @@
 	}
 </script>
 
-{#if open}
-	<div class="backdrop" data-native-cover role="presentation" onclick={() => (open = false)}></div>
-	<div class="palette" data-native-cover role="dialog" aria-label={hint}>
-		<input bind:this={input} bind:value={query} placeholder={hint} {onkeydown} oninput={() => (sel = 0)} />
-		<div class="list" bind:this={list}>
-			{#each results as it, i (it.group + it.id)}
-				{#if i === 0 || results[i - 1].group !== it.group}
-					<div class="group">{it.group}</div>
-				{/if}
-				<button
-					class="row"
-					class:sel={i === sel}
-					onmouseenter={() => (sel = i)}
-					onclick={(e) => run(i, e.shiftKey)}
-				>
-					{#if it.project}<span class="ico">
-							<ProjectIcon id={it.project} size={18} />
-						</span>{:else if it.icon}<span class="ico">{@html it.icon}</span>{/if}
-					<span class="label">
-						{#each highlight(q, it.label) as r, k (k)}{#if r.hit}<mark>
-									{r.text}
-								</mark>{:else}{r.text}{/if}{/each}
-					</span>
-					{#if it.description}<span class="desc"><PathText path={it.description} /></span>{/if}
-					{#if it.shortcut}<Kbd>{it.shortcut}</Kbd>{/if}
-				</button>
-			{:else}
-				<div class="empty">
-					{q ? m.workbench_palette_no_match({ query: q }) : m.workbench_nothing_to_show()}
-				</div>
-			{/each}
+<Contain where="Palette" file={placeholder} variant="overlay" identity={open} close={() => (open = false)}>
+	{#if open}
+		<div class="backdrop" data-native-cover role="presentation" onclick={() => (open = false)}></div>
+		<div class="palette" data-native-cover role="dialog" aria-label={hint}>
+			<input bind:this={input} bind:value={query} placeholder={hint} {onkeydown} oninput={() => (sel = 0)} />
+			<div class="list" bind:this={list}>
+				{#each results as it, i (it.group + it.id)}
+					{#if i === 0 || results[i - 1].group !== it.group}
+						<div class="group">{it.group}</div>
+					{/if}
+					<button
+						class="row"
+						class:sel={i === sel}
+						onmouseenter={() => (sel = i)}
+						onclick={(e) => run(i, e.shiftKey)}
+					>
+						{#if it.project}<span class="ico">
+								<ProjectIcon id={it.project} size={18} />
+							</span>{:else if it.icon}<span class="ico">{@html it.icon}</span>{/if}
+						<span class="label">
+							{#each highlight(q, it.label) as r, k (k)}{#if r.hit}<mark>
+										{r.text}
+									</mark>{:else}{r.text}{/if}{/each}
+						</span>
+						{#if it.description}<span class="desc"><PathText path={it.description} /></span>{/if}
+						{#if it.shortcut}<Kbd>{it.shortcut}</Kbd>{/if}
+					</button>
+				{:else}
+					<div class="empty">
+						{q ? m.workbench_palette_no_match({ query: q }) : m.workbench_nothing_to_show()}
+					</div>
+				{/each}
+			</div>
+			<div class="foot">
+				<span><ArrowUpDown size={11} /> {m.workbench_palette_navigate()}</span>
+				<span><CornerDownLeft size={11} /> {m.workbench_palette_select()}</span>
+				<span><Kbd>{kbd("shift-enter")}</Kbd> {m.workbench_palette_open_beside()}</span>
+				<span class="end"><Kbd>{kbd("escape")}</Kbd> {m.workbench_palette_close()}</span>
+			</div>
 		</div>
-		<div class="foot">
-			<span><ArrowUpDown size={11} /> {m.workbench_palette_navigate()}</span>
-			<span><CornerDownLeft size={11} /> {m.workbench_palette_select()}</span>
-			<span><Kbd>{kbd("shift-enter")}</Kbd> {m.workbench_palette_open_beside()}</span>
-			<span class="end"><Kbd>{kbd("escape")}</Kbd> {m.workbench_palette_close()}</span>
-		</div>
-	</div>
-{/if}
+	{/if}
+</Contain>
 
 <style>
 	.backdrop {

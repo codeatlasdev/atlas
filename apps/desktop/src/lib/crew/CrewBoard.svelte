@@ -12,6 +12,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { attentionOf, boardColumns, entryFor } from "#lib/crew/board.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
+	import BackToProjects from "#lib/crew/workspace/BackToProjects.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
@@ -68,7 +69,9 @@
 <!-- Full window now (no crewmate list beside it): the shared header keeps the window movable, holds the view switcher
      (the way back to the chat) centred, and leaves its left end, where the traffic lights sit, empty. -->
 <div class="board-wrap">
-	<ViewHeader />
+	<ViewHeader>
+		{#snippet start()}<span class="back"><BackToProjects /></span>{/snippet}
+	</ViewHeader>
 
 	<BoardToolbar {filters} />
 
@@ -153,6 +156,13 @@
 </div>
 
 <style>
+	/* Beside the traffic lights: the header pads the hidden list's width in, which left this button afloat. */
+	.back {
+		margin-left: calc(78px - var(--view-head-inset, 24px) - var(--crew-sidebar-w, 270px));
+	}
+	:global(html.opaque-window) .back {
+		margin-left: calc(12px - var(--view-head-inset, 24px) - var(--crew-sidebar-w, 270px));
+	}
 	.board-wrap {
 		flex: 1;
 		min-height: 0;

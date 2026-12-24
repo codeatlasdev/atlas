@@ -1,5 +1,6 @@
 {
   "pt-BR": {
+    "settings_updates_add_to_path": "95de4c695c0c",
     "settings_updates_ahead_note": "4e91e13b035a",
     "settings_updates_auto_aria": "978612089448",
     "settings_updates_auto_hint": "2cff05955a87",
@@ -34,6 +35,8 @@
     "settings_updates_managed_by_package": "111ffdcf4f53",
     "settings_updates_managed_run": "dfec6d9726bc",
     "settings_updates_notify_body": "81afad1d02be",
+    "settings_updates_path_added": "2228b882749b",
+    "settings_updates_path_missing": "711e66d212f8",
     "settings_updates_reinstall_app": "f266b4569415",
     "settings_updates_release_on_github": "317068135ea1",
     "settings_updates_restart_atlas": "d28752c70781",

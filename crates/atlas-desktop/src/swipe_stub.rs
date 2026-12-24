@@ -20,8 +20,3 @@ pub fn swipe_zones_now() -> serde_json::Value {
 pub async fn swipe_native() -> bool {
     false
 }
-
-#[tauri::command]
-pub async fn swipe_go(_zone: String, _id: Option<String>, _dir: i8) -> bool {
-    false
-}

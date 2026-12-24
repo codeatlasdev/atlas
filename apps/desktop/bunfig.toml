@@ -2,3 +2,15 @@
 # preflight.ts first: a checkout without `bun install` fails with the command to run, not with a missing module.
 # One DOM for every test file: bun runs them in a single process, so the DOM must not depend on which file imports test/setup.ts first.
 preload = ["./test/preflight.ts", "./test/setup.ts"]
+
+[fmt]
+useTabs = true
+printWidth = 110
+ignorePatterns = [
+  "src/lib/shell/__fixtures__/traces",
+  "src/__fixtures__",
+  # Written by Rust tests from the real serializer (`UPDATE_FIXTURES=1`, `UPDATE_FINGERPRINTS=1`): their format is the
+  # writer's, and formatting them would only make a regenerated file fail the gate.
+  "src/lib/__fixtures__/*.json",
+  "src/lib/errors/__fixtures__/fingerprints.json",
+]

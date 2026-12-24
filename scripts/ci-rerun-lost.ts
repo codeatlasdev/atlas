@@ -1,8 +1,8 @@
 // bun scripts/ci-rerun-lost.ts [--dry-run]
 // Run by .github/workflows/ci-rerun-lost.yml after a CI run failed (issue #520): reruns the failed jobs, once per
 // attempt, when every job that failed in the run ended by GitHub's infrastructure ("The hosted runner lost communication
-// with the server", or "The job was not acquired by Runner of type hosted even after multiple attempts"); does nothing
-// otherwise, so a real test failure is never retried into green. The rules are
+// with the server", or "The job was not acquired by Runner of type hosted even after multiple attempts"). Next to a real
+// failure only a job no runner ever took runs again; nothing else, so a real test failure is never retried into green. The rules are
 // decideRerun in ci-lost-runner.ts. Input comes from the environment (never from the command line of a shell):
 // GH_REPO, RUN_ID, RUN_ATTEMPT, RUN_CONCLUSION, HEAD_REPO, HEAD_BRANCH, HEAD_SHA. HEAD_BRANCH is a name a fork's
 // author chose: it is validated and only ever passed as one argument to gh, never to a shell. After a rerun of a lost,
@@ -46,8 +46,9 @@ const verdict = decideRerun({ conclusion, attempt, headIsTip: conclusion === "fa
 console.log(`run ${runId} attempt ${attempt}: ${verdict.rerun ? "rerun" : "no rerun"}: ${verdict.why}`);
 if (verdict.rerun && !dry) {
   try {
-    await ghOut("api", "--method", "POST", `repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`);
-    console.log(`rerun-failed-jobs requested for run ${runId} (attempt ${attempt + 1} follows)`);
+    const path = verdict.job === undefined ? `actions/runs/${runId}/rerun-failed-jobs` : `actions/jobs/${verdict.job}/rerun`;
+    await ghOut("api", "--method", "POST", `repos/${repo}/${path}`);
+    console.log(`${path} requested for run ${runId} (attempt ${attempt + 1} follows)`);
   } catch (e) {
     // GitHub refuses with 403 "This workflow is already running" when someone (the author, a land queue) reran it first: the
     // run is then past this attempt or running again, which is what this wanted. Anything else is the error (#1424).
@@ -72,7 +73,7 @@ if (macs.length) {
 
 // A rerun must not hide a hang (issue #520): say which job, which kind and what was running, on the pull request and in
 // the tracking issue. The rerun is already requested; a failure here is reported at the end, never a reason to skip it.
-if (verdict.rerun) {
+if (verdict.rerun && verdict.job === undefined) {
   const hits = jobs.flatMap((j) => {
     const kind = infraKinds(j).find((k) => k !== "unavailable");
     return kind && j.id !== undefined && j.name !== AGGREGATE && (j.conclusion === "cancelled" || failed(j.conclusion)) ? [{ id: j.id, name: j.name, kind }] : [];

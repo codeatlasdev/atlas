@@ -95,12 +95,19 @@ export type RerunFacts = {
   jobs: Job[];
 };
 
-export function decideRerun(f: RerunFacts): { rerun: boolean; why: string } {
+/** `job`: rerun that one job (and what needs it) instead of every failed job of the run. */
+export function decideRerun(f: RerunFacts): { rerun: boolean; why: string; job?: number } {
   if (f.conclusion !== "failure") return { rerun: false, why: `the run concluded ${f.conclusion}, not failure` };
   if (f.attempt >= MAX_ATTEMPTS) return { rerun: false, why: `attempt ${f.attempt} of ${MAX_ATTEMPTS}: no more reruns` };
   if (!f.headIsTip) return { rerun: false, why: "the head is no longer the tip of its branch: a newer run supersedes this one" };
   const c = classify(f.jobs);
-  if (c.real.length) return { rerun: false, why: `a real failure, not infrastructure: ${c.real.join(", ")}` };
+  if (c.real.length) {
+    // A job no runner ever took has no verdict to overwrite: it alone runs again, the failures stay red. One per
+    // attempt (a second POST is refused while the run runs); the next completed attempt picks up the next one.
+    const never = c.cancelled.length ? undefined : f.jobs.find((j) => infraKinds(j).join() === "unavailable" && j.id !== undefined);
+    if (never) return { rerun: true, job: never.id, why: `${infraWords(["unavailable"])}: ${never.name}; the real failures stay red: ${c.real.join(", ")}` };
+    return { rerun: false, why: `a real failure, not infrastructure: ${c.real.join(", ")}` };
+  }
   if (c.cancelled.length) return { rerun: false, why: `cancelled: ${c.cancelled.join(", ")}` };
   if (!c.infra.length) return { rerun: false, why: "no job ended by infrastructure (a lost or unavailable runner)" };
   return { rerun: true, why: `${infraWords(c.kinds)}: ${c.infra.join(", ")}` };
@@ -124,22 +131,20 @@ export async function listJobs(repo: string, runId: number, attempt: number): Pr
     .map((l) => JSON.parse(l));
 }
 
+/** The messages of a job's failure-level annotations. */
+export async function failureMessages(repo: string, jobId: number): Promise<string[]> {
+  return JSON.parse(
+    await ghOut("api", `repos/${repo}/check-runs/${jobId}/annotations?per_page=100`, "--jq", '[.[] | select(.annotation_level == "failure") | .message]'),
+  );
+}
+
 /** The jobs of one attempt of a run, with the failure annotations of those that failed or were cancelled. */
 export async function fetchJobs(repo: string, runId: number, attempt: number): Promise<Job[]> {
   const jobs = await listJobs(repo, runId, attempt);
   return Promise.all(
     jobs.map(async (j) => {
       const readable = j.name !== AGGREGATE && (j.conclusion === "cancelled" || failed(j.conclusion));
-      const failures: string[] = readable
-        ? JSON.parse(
-            await ghOut(
-              "api",
-              `repos/${repo}/check-runs/${j.id}/annotations?per_page=100`,
-              "--jq",
-              '[.[] | select(.annotation_level == "failure") | .message]',
-            ),
-          )
-        : [];
+      const failures = readable ? await failureMessages(repo, j.id) : [];
       return { id: j.id, name: j.name, conclusion: j.conclusion, failures };
     }),
   );

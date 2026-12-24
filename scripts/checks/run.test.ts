@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS } from "./map.ts";
 import { type Planned, plan } from "./plan.ts";
-import { argvOf, readState, run, workspaceMeta } from "./run.ts";
+import { argvOf, readProofs, readState, run, workspaceMeta } from "./run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "checks-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -95,6 +95,9 @@ describe("a heavy check waits its turn in the machine-wide heavy queue", () => {
 // Incident (2026-12-21): four full gates in a row were thrown away at their first flaky test, and a gate ran its 15
 // checks one after another for 42 minutes. The commands here are real shell commands in a real throwaway git repo.
 describe("the gate runs every check, at once where it can, and resumes on the same tree", () => {
+	// A dev machine also when these tests run in CI, where --resume is off. ATLAS_HEAVY_JOB: already inside a heavy job, so a
+	// test's heavy check does not wait in the machine's queue.
+	const DEV = { ...process.env, ATLAS_HEAVY_JOB: "1", GITHUB_ACTIONS: undefined };
 	/** A git repo with one commit, plus a directory outside it where the checks record that they ran. */
 	const repo = () => {
 		const root = mkdtempSync(join(dir, "gate-"));
@@ -109,8 +112,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		/** A check that records one line per run and then does `then`. */
 		const check = (id: string, then = "true", heavy = false): Planned => ({ id, area: "scripts", cmd: `echo . >> "${out}/${id}"; ${then}`, why: [], ...(heavy ? { heavy } : {}) });
 		const runs = (id: string) => (existsSync(join(out, id)) ? readFileSync(join(out, id), "utf8").trim().split("\n").length : 0);
-		// ATLAS_HEAVY_JOB: already inside a heavy job, so a test's heavy check does not wait in the machine's queue.
-		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: { ...process.env, ATLAS_HEAVY_JOB: "1" }, ...o });
+		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: DEV, ...o });
 		return { cwd, out, check, runs, gate };
 	};
 
@@ -153,7 +155,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		// Another command under the same id is another check.
 		await r.gate([{ ...cmds[0]!, cmd: `${cmds[0]!.cmd}; true` }], { resume: true });
 		expect(r.runs("good")).toBe(4);
-	});
+	}, 30_000);
 
 	test("a check that reads the network or the clock is never resumed, and any pass expires after 24 h", async () => {
 		const r = repo();
@@ -162,13 +164,40 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		await r.gate(cmds, { resume: true });
 		expect([r.runs("stable"), r.runs("advisories")]).toEqual([1, 2]);
 
-		// Age the recorded passes by 25 h.
-		const file = join(r.cwd, ".git", "atlas-checks.json");
-		const state = readState(r.cwd);
-		for (const k of Object.keys(state.passed)) state.passed[k] = new Date(Date.now() - 25 * 3600_000).toISOString();
-		writeFileSync(file, JSON.stringify(state));
+		// Age the recorded proofs by 25 h.
+		for (const p of readProofs(r.cwd)) writeFileSync(p.file, JSON.stringify({ ...p, at: new Date(Date.now() - 25 * 3600_000).toISOString() }));
 		await r.gate(cmds, { resume: true });
 		expect(r.runs("stable")).toBe(2);
+	});
+
+	// 2026-12-23: 12 worktrees, and a check proved in one ran again in the next with the same bytes.
+	test("a pass proved in one worktree is resumed in another with the same bytes, saying who proved it and when; other bytes run", async () => {
+		const r = repo();
+		const other = join(r.cwd, "..", "other");
+		expect(Bun.spawnSync(["git", "worktree", "add", "-q", "-b", "two", other], { cwd: r.cwd }).exitCode).toBe(0);
+		const cmds = [r.check("good")];
+		const first = await r.gate(cmds);
+		const there = await run(cmds, { cwd: other, gate: "bun run check", resume: true, env: DEV });
+		expect(r.runs("good")).toBe(1);
+		// As git names it: on Windows the temp directory comes with a short name (RUNNER~1) that git spells out.
+		const top = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], { cwd: r.cwd }).stdout.toString().trim();
+		expect(there.results[0]).toMatchObject({ status: "resumed", provedBy: { by: top } });
+		expect(Date.parse(there.results[0]!.provedBy!.at)).toBeGreaterThan(Date.now() - 60_000);
+		expect(first.results[0]!.status).toBe("passed");
+		// The other worktree's own report is its own: it did not take over the first one's.
+		expect(readState(r.cwd).last!.results[0]!.status).toBe("passed");
+
+		writeFileSync(join(other, "tracked.txt"), "two\n");
+		await run(cmds, { cwd: other, gate: "bun run check", resume: true, env: DEV });
+		expect(r.runs("good")).toBe(2);
+	});
+
+	test("a GitHub Actions runner never resumes a proof, whatever it was asked", async () => {
+		const r = repo();
+		const cmds = [r.check("good")];
+		await r.gate(cmds);
+		await run(cmds, { cwd: r.cwd, gate: "bun run check", resume: true, env: { ...DEV, GITHUB_ACTIONS: "true" } });
+		expect(r.runs("good")).toBe(2);
 	});
 
 	test("the volatile checks of the map are the ones that read the network", () => {
@@ -202,8 +231,8 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		await expect(r.gate(cmds, { only: ["nope"] })).rejects.toThrow("nope");
 	});
 
-	test("no check was dropped: the full gate is these 15, and the runner runs each of them", async () => {
-		const all = ["fmt", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "site-check", "site-build"];
+	test("no check was dropped: the full gate is these 17, and the runner runs each of them", async () => {
+		const all = ["fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "site-check", "site-build"];
 		expect(CHECKS.filter((k) => k.cmd).map((k) => k.id)).toEqual(all);
 		const r = repo();
 		const planned = plan(undefined).commands;

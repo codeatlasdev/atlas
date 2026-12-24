@@ -1,10 +1,11 @@
-// The desktop suite is split over CI jobs (#1422): the parallel suite is `frontend`, the three `test-one-process` modes
-// (sorted, reversed, explicit cases) are one matrix job each, running at the same time. This keeps the split honest: a mode
-// the package script runs must have its job (a dropped one would pass CI and leak state between files unseen), the parallel
-// job must not run the modes again, and every long step has its own limit so a cancelled job names the step it was in.
+// The desktop suite is the `test-one-process` modes (sorted, reversed, explicit cases), one matrix job each, running at
+// the same time beside `frontend` (svelte-check, format, bundle). This keeps the split honest: a mode `bun run test`
+// runs must have its job (a dropped one would pass CI and leak state between files unseen), `frontend` must not run the
+// suite again, and every long step has its own limit so a cancelled job names the step it was in.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ONE_PROCESS_MODES } from "../apps/desktop/scripts/testWorkers.ts";
 
 const root = join(import.meta.dir, "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
@@ -20,15 +21,14 @@ const frontend = jobs.frontend!;
 const modes = jobs["frontend-one-process"]!;
 const pkg = JSON.parse(read("apps/desktop/package.json")).scripts as Record<string, string>;
 
-test("one matrix entry per mode of `test:one-process`, none dropped and none added", () => {
-	const flags = [...pkg["test:one-process"]!.matchAll(/test-one-process\.ts((?: --[\w-]+)?)/g)].map((m) => m[1]!.trim());
-	expect(modes.strategy!.matrix.include.map((m) => m.flag).sort()).toEqual([...flags].sort());
+test("one matrix entry per mode of `bun run test`, none dropped and none added", () => {
+	expect(modes.strategy!.matrix.include.map((m) => m.flag).sort()).toEqual([...ONE_PROCESS_MODES].sort());
 	expect(modes.strategy!["fail-fast"]).toBe(false); // one leaking mode must not hide what the others find
 });
 
-test("the parallel job does not run the one-process modes again", () => {
+test("the `desktop:check` job does not run the suite again", () => {
 	const test = frontend.steps.find((s) => s.run?.includes("desktop:check"))!;
-	expect(test.env?.ATLAS_TEST_ONE_PROCESS).toBe("0");
+	expect(test.env?.ATLAS_TEST_SUITE).toBe("elsewhere");
 });
 
 test("the mode job runs the package script that prepares what the tests read, with the matrix flag", () => {

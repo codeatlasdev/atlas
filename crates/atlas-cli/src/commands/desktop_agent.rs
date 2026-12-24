@@ -139,7 +139,7 @@ pub fn app_env(s: &Session, atlas_bin: &Path) -> Vec<(String, String)> {
 
 /// The caller's variables an instance inherits despite the cleared environment: what terminals inside it need, and
 /// the display scale knob. Everything else (tokens, the user's `ATLAS_*` paths, `HOME`) stays out.
-pub const FORWARDED: [&str; 8] = [
+pub const FORWARDED: [&str; 9] = [
     "PATH",
     "SHELL",
     "LANG",
@@ -147,6 +147,7 @@ pub const FORWARDED: [&str; 8] = [
     "ATLAS_AGENT_SCALE",
     "ATLAS_AGENT_DRYRUN",
     "ATLAS_MIGRATE_E2E_FROM", // scripts/migration-e2e.sh (debug builds only)
+    "ATLAS_DEBUG_FIXED_UPDATES", // the menu sweep: no network answer decides what is on the page (debug builds only)
     // A CI runner's AppArmor denies the user namespaces WebKitGTK's sandbox needs: without it no page starts.
     "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS",
 ];
@@ -1021,6 +1022,14 @@ mod tests {
         let os = |s: &str| std::ffi::OsString::from(s);
         let got = forwarded_env([(os("ATLAS_AGENT_DRYRUN"), os("1"))]);
         assert_eq!(got, [(os("ATLAS_AGENT_DRYRUN"), os("1"))]);
+    }
+
+    /// The menu sweep asks for an update check that does not go to the network: it must reach the app.
+    #[test]
+    fn the_fixed_updates_switch_reaches_the_instance() {
+        let os = |s: &str| std::ffi::OsString::from(s);
+        let got = forwarded_env([(os("ATLAS_DEBUG_FIXED_UPDATES"), os("1"))]);
+        assert_eq!(got, [(os("ATLAS_DEBUG_FIXED_UPDATES"), os("1"))]);
     }
 
     /// Incident (window left on the user's display): the start lock was released as soon as the bridge answered, but

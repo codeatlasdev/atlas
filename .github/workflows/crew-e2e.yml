@@ -48,11 +48,12 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
 
       # The CLI under test, uploaded to the server with `atlas crew install --binary`. A debug build: the
-      # release profile is not what this checks. Caches are saved from main only (the nightly run), like CI.
+      # release profile is not what this checks. It restores CI's Linux cache and saves none.
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: rust-linux # CI's Linux cache, restored; a 400 MB entry of its own crowded out others
+          save-if: false
 
       - name: Build the CLI
         run: cargo build --locked -p atlas-cli

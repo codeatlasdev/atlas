@@ -1,10 +1,10 @@
 // The formatting of the files a push sends, judged before it leaves (scripts/git-hooks/pre-push): a CI round lost to
-// prettier costs half an hour, this costs a second. Refs on stdin, one `<local ref> <local sha> <remote ref>
+// formatting costs half an hour, this costs a second. Refs on stdin, one `<local ref> <local sha> <remote ref>
 // <remote sha>` per line (githooks(5)). Exit 1 with the command that fixes it. The pushed commit is read, not the
 // working tree, so a fix left uncommitted does not pass here and fail in CI.
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { parsePushLines } from "./lib/agent-guard/prepush";
 
 const DESKTOP = resolve(import.meta.dir, "../apps/desktop");
@@ -45,25 +45,25 @@ function pushed(stdin: string): Map<string, string> {
 	return files;
 }
 
-async function prettierProblems(files: [string, string][]): Promise<string[]> {
+/** The files of apps/desktop, relative to it, that `bun fmt` would change: one run over a copy beside the desktop's config. */
+function webProblems(files: [string, string][]): string[] {
 	if (!files.length) return [];
-	if (!existsSync(join(DESKTOP, "node_modules/prettier"))) {
-		console.error("format: apps/desktop has no node_modules, prettier not checked (cd apps/desktop && bun install)");
-		return [];
+	const dir = mkdtempSync(join(tmpdir(), "format-pushed-"));
+	try {
+		copyFileSync(join(DESKTOP, "bunfig.toml"), join(dir, "bunfig.toml"));
+		for (const [path, text] of files) {
+			const to = join(dir, path.slice("apps/desktop/".length));
+			mkdirSync(dirname(to), { recursive: true });
+			writeFileSync(to, text);
+		}
+		const r = Bun.spawnSync([process.execPath, "fmt", "--no-script", "--list-different", "src"], { cwd: dir, stderr: "pipe" });
+		// Exit 2 also means a file that does not parse: the type check reports it, with a better message.
+		const bad = r.stdout.toString().split("\n").filter((l) => l.startsWith("src/"));
+		if (r.exitCode === 1 && !bad.length) throw new Error(`bun fmt said nothing it would change: ${r.stderr}`);
+		return bad;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
-	const prettier: typeof import("prettier") = createRequire(join(DESKTOP, "package.json"))("prettier");
-	process.chdir(DESKTOP); // prettier finds the plugins its config names from the working directory
-	const bad: string[] = [];
-	for (const [path, text] of files) {
-		const filepath = join(DESKTOP, path.slice("apps/desktop/".length));
-		const info = await prettier.getFileInfo(filepath, { ignorePath: join(DESKTOP, ".prettierignore") });
-		if (info.ignored || !info.inferredParser) continue;
-		const options = await prettier.resolveConfig(filepath, { editorconfig: true });
-		// A file prettier cannot parse is for the type check to report, with a better message.
-		const ok = await prettier.check(text, { ...options, filepath }).catch(() => true);
-		if (!ok) bad.push(path.slice("apps/desktop/".length));
-	}
-	return bad;
 }
 
 async function rustProblems(files: [string, string][]): Promise<string[]> {
@@ -82,10 +82,8 @@ async function rustProblems(files: [string, string][]): Promise<string[]> {
 }
 
 const files = [...pushed(await Bun.stdin.text())];
-const [web, rust] = await Promise.all([
-	prettierProblems(files.filter(([p]) => p.startsWith("apps/desktop/src/"))),
-	rustProblems(files.filter(([p]) => p.endsWith(".rs"))),
-]);
-if (web.length) console.error(`refused: ${web.length} file(s) in this push are not formatted, and CI would fail on them. Fix, commit, push again:\n  cd apps/desktop && bunx prettier --write ${web.join(" ")}`);
+const web = webProblems(files.filter(([p]) => p.startsWith("apps/desktop/src/")));
+const rust = await rustProblems(files.filter(([p]) => p.endsWith(".rs")));
+if (web.length) console.error(`refused: ${web.length} file(s) in this push are not formatted, and CI would fail on them. Fix, commit, push again:\n  cd apps/desktop && bun fmt ${web.join(" ")}`);
 if (rust.length) console.error(`refused: ${rust.length} Rust file(s) in this push are not formatted (${rust.join(", ")}), and CI would fail on them. Fix, commit, push again:\n  cargo fmt --all`);
 process.exit(web.length + rust.length ? 1 : 0);

@@ -16,7 +16,7 @@
     "lint:workflows": "bun scripts/sh.ts scripts/lint-workflows.sh",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
     "dup": "bunx jscpd@5.4.3",
-    "rules": "bun install --frozen-lockfile && bun scripts/rules/run.ts",
+    "rules": "bun install --frozen-lockfile && bun run i18n:install && bun scripts/rules/run.ts",
     "rules:test": "bun install --frozen-lockfile && ast-grep test --skip-snapshot-tests",
     "deps:outdated": "bun scripts/sh.ts scripts/deps.sh outdated",
     "deps:update": "bun scripts/sh.ts scripts/deps.sh update",

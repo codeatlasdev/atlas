@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { type DiffBase, resolveBase, showAt } from "../lib/base.ts";
 import { tokenize } from "../i18n/hardcoded/dart.ts";
 import { agentLists, functions } from "./dart.ts";
+import { asTypeScript } from "./svelte.ts";
 
 type Lang = "rust" | "ts" | "svelte" | "dart" | "script";
 interface Limits {
@@ -54,16 +55,56 @@ function langOf(file: string): Lang | undefined {
 	return ({ rs: "rust", ts: "ts", js: "ts", mjs: "ts", svelte: "svelte", dart: "dart" } as Record<string, Lang>)[ext];
 }
 
+/** Runs `use` on a scratch tree holding `files` (path to text) and the rules of `root`, so the same path globs apply. */
+function inScratch<T>(root: string, files: Map<string, string>, use: (dir: string) => T): T {
+	const dir = mkdtempSync(join(tmpdir(), "atlas-rules-"));
+	try {
+		copyFileSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
+		cpSync(join(root, "scripts/rules"), join(dir, "scripts/rules"), { recursive: true });
+		for (const [file, text] of files) {
+			mkdirSync(dirname(join(dir, file)), { recursive: true });
+			writeFileSync(join(dir, file), text);
+		}
+		return use(dir);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+/** ast-grep's findings on `paths` of `dir`: rule hits, and function spans from the fn-span rules. */
+function scan(dir: string, paths: string[], astGrep: string, out: Measure) {
+	// In slices: a command line has a length limit on Windows.
+	for (let i = 0; i < paths.length; i += 200) {
+		const argv = [astGrep, "scan", "--json=stream", "--error=unused-suppression", ...FN_RULES.map((r) => `--hint=${r}`), ...paths.slice(i, i + 200)];
+		const r = Bun.spawnSync(argv, { cwd: dir, stdout: "pipe", stderr: "pipe" });
+		// 0: nothing found, 1: error-level findings. Anything else is ast-grep failing, not the code.
+		if (r.exitCode > 1) throw new Error(`ast-grep exited ${r.exitCode}: ${r.stderr.toString()}`);
+		for (const line of r.stdout.toString().split("\n")) {
+			if (!line) continue;
+			const m = JSON.parse(line);
+			// A component is scanned as `<name>.svelte.ts` (see ./svelte.ts).
+			const scanned: string = m.file.replaceAll("\\", "/");
+			const file = scanned.endsWith(".svelte.ts") && !out.files.has(scanned) ? scanned.slice(0, -3) : scanned;
+			const at: number = m.range.start.line + 1;
+			if (!FN_RULES.includes(m.ruleId)) out.hits.push({ rule: m.ruleId, file, line: at, text: m.lines.trim(), message: m.message });
+			else if (!TEST.test(file))
+				out.functions.push({ lang: langOf(file)!, file, name: m.metaVariables.single.NAME.text, line: at, lines: m.range.end.line - m.range.start.line + 1 });
+		}
+	}
+}
+
 /** Hits, function spans and line counts of `files` (relative to `dir`, which holds an sgconfig.yml). */
 function measure(dir: string, files: string[], astGrep: string): Measure {
 	const out: Measure = { hits: [], functions: [], files: new Map() };
 	const source: string[] = [];
+	const components = new Map<string, string>();
 	for (const file of files) {
 		const lang = langOf(file);
 		if (!lang) continue;
 		const text = readFileSync(join(dir, file), "utf8");
 		out.files.set(file, text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
-		if (lang !== "dart") source.push(file);
+		if (lang === "svelte") components.set(`${file}.ts`, asTypeScript(text));
+		else if (lang !== "dart") source.push(file);
 		else {
 			const toks = tokenize(text);
 			if (file.startsWith("apps/mobile/lib/"))
@@ -72,46 +113,22 @@ function measure(dir: string, files: string[], astGrep: string): Measure {
 			if (!TEST.test(file)) for (const f of functions(text, toks)) out.functions.push({ lang, file, ...f });
 		}
 	}
-	// In slices: a command line has a length limit on Windows.
-	for (let i = 0; i < source.length; i += 200) {
-		const argv = [astGrep, "scan", "--json=stream", "--error=unused-suppression", ...FN_RULES.map((r) => `--hint=${r}`), ...source.slice(i, i + 200)];
-		const r = Bun.spawnSync(argv, { cwd: dir, stdout: "pipe", stderr: "pipe" });
-		// 0: nothing found, 1: error-level findings. Anything else is ast-grep failing, not the code.
-		if (r.exitCode > 1) throw new Error(`ast-grep exited ${r.exitCode}: ${r.stderr.toString()}`);
-		for (const line of r.stdout.toString().split("\n")) {
-			if (!line) continue;
-			const m = JSON.parse(line);
-			const file: string = m.file.replaceAll("\\", "/");
-			const at: number = m.range.start.line + 1;
-			if (!FN_RULES.includes(m.ruleId)) out.hits.push({ rule: m.ruleId, file, line: at, text: m.lines.trim(), message: m.message });
-			else if (!TEST.test(file))
-				out.functions.push({ lang: langOf(file)!, file, name: m.metaVariables.single.NAME.text, line: at, lines: m.range.end.line - m.range.start.line + 1 });
-		}
-	}
+	scan(dir, source, astGrep, out);
+	if (components.size > 0) inScratch(dir, components, (scratch) => scan(scratch, [...components.keys()], astGrep, out));
 	return out;
 }
 
 /** The changed files as they were at the merge base, written at their path of today into a scratch tree with today's
  * rules, so both sides are judged by the same rules and the same path globs. Deleted files keep their old path. */
 function measureBase(root: string, base: DiffBase, astGrep: string): Measure {
-	const dir = mkdtempSync(join(tmpdir(), "atlas-rules-"));
-	try {
-		copyFileSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
-		cpSync(join(root, "scripts/rules"), join(dir, "scripts/rules"), { recursive: true });
-		const renamed = new Set([...base.changed].filter(([now, was]) => was !== now).map(([, was]) => was));
-		const deleted = base.touched.filter((f) => !base.changed.has(f) && !renamed.has(f));
-		const files: string[] = [];
-		for (const [now, was] of [...base.changed, ...deleted.map((f) => [f, f] as const)]) {
-			const text = was === undefined || !langOf(now) ? undefined : showAt(root, base.mb, was);
-			if (text === undefined) continue;
-			mkdirSync(dirname(join(dir, now)), { recursive: true });
-			writeFileSync(join(dir, now), text);
-			files.push(now);
-		}
-		return measure(dir, files, astGrep);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
+	const renamed = new Set([...base.changed].filter(([now, was]) => was !== now).map(([, was]) => was));
+	const deleted = base.touched.filter((f) => !base.changed.has(f) && !renamed.has(f));
+	const files = new Map<string, string>();
+	for (const [now, was] of [...base.changed, ...deleted.map((f) => [f, f] as const)]) {
+		const text = was === undefined || !langOf(now) ? undefined : showAt(root, base.mb, was);
+		if (text !== undefined) files.set(now, text);
 	}
+	return inScratch(root, files, (dir) => measure(dir, [...files.keys()], astGrep));
 }
 
 const tally = <T>(items: T[], key: (t: T) => string) => Map.groupBy(items, key);

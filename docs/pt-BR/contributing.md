@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "383a78fd9fdd495b7839dfecc05cd89e7f65da35"
+source_sha: "dadb4c966029fe5c9100815cea4a822253434ed1"
 translation: machine
 ---
 
@@ -101,7 +101,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run sweep` | libera `target/build` (artefatos intermediários; o próximo build os recria), veja [Desempenho de build](build-perf.md) |
 | `bun run fmt` | `cargo fmt`, e `bun fmt` para o frontend do desktop (opções em `apps/desktop/bunfig.toml`) |
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`; a versão do jscpd é fixada no script `dup`, porque uma versão nova conta de outro jeito: a 5.4.4 deixou um `main` sem mudança em 1,54%) |
-| `bun run rules` | regras estruturais (ast-grep, `scripts/rules/rules`) e limites de tamanho (`scripts/rules/limits.json`) nos arquivos alterados: o que já existia no merge base é permitido, mais do que isso não; `bun run rules --all` lista todas as ocorrências já existentes na árvore; `bun run rules:test` roda os casos de cada regra. Uma linha que precisa ficar diz o motivo e depois `// ast-grep-ignore: <regra>` |
+| `bun run rules` | regras estruturais (ast-grep, `scripts/rules/rules`) e limites de tamanho (`scripts/rules/limits.json`) nos arquivos alterados: o que já existia no merge base é permitido, mais do que isso não; `bun run rules --all` lista todas as ocorrências já existentes na árvore; `bun run rules:test` roda os casos de cada regra. Uma linha que precisa ficar diz o motivo e depois `// ast-grep-ignore: <regra>`. Limite conhecido: um segundo comando numa função que já chama `no_window` não é visto |
 | `bun run lint:workflows` | actionlint e zizmor sobre `.github/` (também parte do `bun run check`) |
 | `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, com título errado ou com qualquer check do head pendente, vermelho ou ausente, escreve `Closes #N` a partir das issues vinculadas ao PR (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
 | `bun run land add <pr…>` / `list` / `run [--dry-run]` | a fila de land, para agentes e mantenedores: um PR por vez, faz merge da base num branch desatualizado (resolvendo só um conflito de `source_sha:` de página pt-BR), roda de novo jobs que perderam o runner, espera todos os checks e marca o PR como `ready` com a linha `bun run pr:merge <pr>` para um mantenedor. Nunca faz merge; `add` num PR bloqueado tenta de novo. Estado em `~/.atlas/work/`, então `run` retoma depois de um reboot |

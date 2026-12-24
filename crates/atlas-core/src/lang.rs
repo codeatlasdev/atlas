@@ -10,7 +10,7 @@
 //! 5. English.
 //!
 //! The catalogs ship `en` and `pt-BR`. A DEBUG build (`cfg!(debug_assertions)`: the desktop debug app, agent
-//! instances, `cargo build`) also offers the pseudo-locale [`PSEUDO`] (`en-XA`, `i18n/MIGRATION.md` step 6): a
+//! instances, `cargo build`) also offers the pseudo-locale [`PSEUDO`] (`en-XA`, `i18n/README.md`, "The layout pass"): a
 //! release build never lists it, never reads it from `ATLAS_LANG` or `~/.atlas/language`, and falls back to English.
 //! A tag negotiates by language: `pt`, `pt-PT` and `pt_BR.UTF-8`
 //! all select `pt-BR` until a `pt-PT` catalog exists. A language we have no catalog for (`fr`)

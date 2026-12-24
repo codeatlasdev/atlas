@@ -71,8 +71,8 @@
 											<pre class="rv-code ca-selectable">{strip(o.text)}</pre>
 										{:else if o.kind === "error"}
 											<pre class="rv-code ca-selectable err">{#if o.trace.includes(o.name)}{o.trace}{:else}<b
-														>{o.name}</b
-													>: {o.value}{o.trace ? "\n" + o.trace : ""}{/if}</pre>
+													>{o.name}</b
+												>: {o.value}{o.trace ? "\n" + o.trace : ""}{/if}</pre>
 										{:else}
 											<pre class="rv-code ca-selectable" class:err={o.stream === "stderr"}>{o.text}</pre>
 										{/if}

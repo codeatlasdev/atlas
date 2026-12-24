@@ -158,8 +158,7 @@ jobs:
     # One job, not shards: macOS runners are the scarce thing (both shards of a split once waited 20 min for one and were
     # cancelled). Almost all of it is macOS-only work: clippy, the test build and the tests.
     if: ${{ needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
-    # A paid or larger runner is switched on with the repository variable, no code change. Unset (and in a fork's pull
-    # request, which gets no variables) it is the free one.
+    # A paid or larger runner is switched on with the repository variable, no code change. Unset, it is the free one.
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
     # hostd's git test runs a real git under a pt_BR.UTF-8 parent: the runner must have the locale, or that

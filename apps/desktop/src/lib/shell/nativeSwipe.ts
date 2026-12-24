@@ -290,12 +290,6 @@ export function registerZone(
 	};
 }
 
-/** The engine's own programmatic page change (`swipe_go`): its spring and clock. False = refused or not native. */
-export function engineGo(zone: SwipeZone, dir: 1 | -1, id?: string): Promise<boolean> {
-	if (!native) return Promise.resolve(false);
-	return invoke<boolean>("swipe_go", { zone, id: id ?? null, dir });
-}
-
 /** What the page has registered, for the gesture bench and `debug eval`: native on, entries, last pushed key. */
 export function swipeDebug() {
 	return {

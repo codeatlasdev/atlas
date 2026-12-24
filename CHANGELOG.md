@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- **Desktop: switching project or tab, splitting and closing a pane show the terminal at once.** Only a two-finger swipe slides; a click or shortcut switches instantly, and the old terminal stays until the new one is drawn. <!-- areas: desktop, terminal -->
 - **Desktop: the terminal no longer blinks empty.** An agent's full repaint is shown whole; plugging or unplugging a display, switching tabs, splitting a pane, coming back to a covered window and an update of the terminal host keep the text on screen. <!-- areas: desktop, terminal -->
 - **Desktop: the screens say what is wrong.** A terminal host that does not answer is said in your language (Source control says it where the branch goes) and the file loads as soon as the host answers; a file deleted with unsaved edits says it was deleted; the Getting started card folds on a missing project's screen in a narrow window; the project squares under the sidebar have their names. <!-- areas: desktop -->
 - **Crew: Profile, Rename and Customize look work on a crewmate whose chat is not open.** The panel closed as soon as it opened. <!-- areas: desktop, crew -->

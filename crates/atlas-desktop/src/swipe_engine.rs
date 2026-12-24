@@ -524,41 +524,6 @@ impl Engine {
         }
     }
 
-    /// Programmatic page change (keyboard, click, history): the same spring, clock, generation and commit as a
-    /// release, from where the page is now. `None` while the fingers are on the pad (they win).
-    pub fn go(&mut self, dir: i8, now: f64) -> Option<Step> {
-        if dir == 0 || self.tracking() {
-            return None;
-        }
-        // Where the page is now, relative to the page it was heading to (see `feed`'s preempt).
-        let base = match &self.state {
-            State::Settling(st) => {
-                spring(st.from, st.v0, st.to, ((now - st.t0) / 1000.0).max(0.0)).0 - st.to
-            }
-            _ => 0.0,
-        };
-        self.seq += 1;
-        self.tail = Tail::None;
-        self.amount = base;
-        self.state = State::Settling(Settle {
-            from: base,
-            v0: 0.0,
-            to: f64::from(dir),
-            t0: now,
-        });
-        Some(Step {
-            swallow: false,
-            commit: Some(Commit { seq: self.seq, dir }),
-            frame: Some(Frame {
-                seq: self.seq,
-                amount: base,
-                stage: Stage::Settle,
-            }),
-            threshold: None,
-            content: false,
-        })
-    }
-
     /// The gesture ends from outside (the window lost focus, the pager was torn down): fingers that are still
     /// down are treated as a cancel, so the page settles back on the page it was on instead of staying where the
     /// fingers were. Nothing in flight: nothing to do.
@@ -901,64 +866,6 @@ mod tests {
         assert!((250.0..=350.0).contains(&d), "settle took {d:.0} ms");
         // A flick released at 0.2 with real speed is not slower.
         assert!(spring_duration(0.2, 2.0, 1.0) * 1000.0 <= d);
-    }
-
-    #[test]
-    fn go_commits_at_once_and_settles_from_rest_with_a_new_generation() {
-        let mut e = Engine::new();
-        let st = e
-            .go(1, 1000.0)
-            .expect("idle engine accepts a programmatic switch");
-        assert_eq!(st.commit, Some(Commit { seq: 1, dir: 1 }));
-        assert_eq!(st.frame.unwrap().amount, 0.0);
-        // The spring runs to the page and ends at rest, once.
-        let mut rest = 0;
-        let mut last = 0.0;
-        for i in 1..200 {
-            let f = e.tick(1000.0 + f64::from(i) * 8.33).frame;
-            if let Some(f) = f {
-                assert!(f.amount >= last - 1e-9, "monotone toward the target");
-                last = f.amount;
-                if f.stage == Stage::Rest {
-                    rest += 1;
-                    assert_eq!(f.amount, 1.0);
-                }
-            }
-        }
-        assert_eq!(rest, 1);
-        assert!(!e.busy());
-    }
-
-    #[test]
-    fn go_is_refused_while_the_fingers_are_on_the_pad() {
-        let mut e = Engine::new();
-        let mut v = vec![s(0.0, Phase::Began, 0.0, 0.0)];
-        for i in 1..=4 {
-            v.push(s(f64::from(i) * 8.0, Phase::Changed, -20.0, 0.0));
-        }
-        run(&mut e, &v, BOTH);
-        assert!(e.tracking());
-        assert!(
-            e.go(1, 100.0).is_none(),
-            "keyboard must not fight the fingers"
-        );
-        assert!(e.tracking());
-    }
-
-    #[test]
-    fn go_during_a_settle_continues_from_where_the_page_is() {
-        let mut e = Engine::new();
-        e.go(1, 0.0).unwrap();
-        let mid = e.tick(100.0).frame.unwrap().amount; // somewhere between 0 and 1
-        assert!(mid > 0.05 && mid < 0.95);
-        let st = e.go(1, 100.0).unwrap();
-        // The new switch is relative to the page we were heading to: -(1 - mid).
-        assert!(
-            (st.frame.unwrap().amount - (mid - 1.0)).abs() < 1e-9,
-            "{:?}",
-            st.frame
-        );
-        assert_eq!(st.commit.unwrap().seq, 2);
     }
 
     /// Incident (live bench): after a committed swipe finished settling, the next gesture started from the PREVIOUS

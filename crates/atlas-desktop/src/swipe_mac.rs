@@ -528,53 +528,6 @@ pub async fn replay(app: &AppHandle, events: Vec<Sample>) -> ReplayReport {
     report
 }
 
-/// Programmatic page change (keyboard, click, history): the engine's own spring, clock and decision, so it
-/// looks and commits exactly like a swipe. Returns whether the engine took it (not while fingers are on the pad).
-#[tauri::command]
-pub async fn swipe_go(app: AppHandle, zone: String, id: Option<String>, dir: i8) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let a = app.clone();
-    if app
-        .run_on_main_thread(move || {
-            let mut g = ADAPTER.lock();
-            let Some(ad) = g.as_mut() else {
-                let _ = tx.send(false);
-                return;
-            };
-            let was_busy = ad.engine.busy();
-            let Some(step) = ad.engine.go(dir, crate::swipe_clock::now_ms()) else {
-                let _ = tx.send(false);
-                return;
-            };
-            let z = Zone {
-                zone,
-                id,
-                rect: Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 0.0,
-                    h: 0.0,
-                },
-                prev: true,
-                next: true,
-                pinned: false,
-            };
-            ad.zone = Some(z.clone());
-            note(ad, &step);
-            drop(g);
-            publish(&a, Some(&z), &step);
-            if !was_busy {
-                crate::swipe_clock::start(&a);
-            }
-            let _ = tx.send(true);
-        })
-        .is_err()
-    {
-        return false;
-    }
-    rx.recv().unwrap_or(false)
-}
-
 /// Frontend → native: the swipe zones of the current layout (CSS px in the main webview).
 #[tauri::command]
 pub fn swipe_zones(zones: Vec<Zone>, scrollers: Option<Vec<Scroller>>) {

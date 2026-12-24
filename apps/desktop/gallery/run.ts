@@ -1,0 +1,473 @@
+/**
+ * `bun run ui:check [scene...|--changed] [--json] [--dry-run]`: every scene in every state, in headless WebKit, against
+ * the same rules. Writes `ui-out/report.json` and a picture per state and per finding.
+ * Exit 0 clean, 1 findings, 2 could not run.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { webkit, type Browser, type Page } from "playwright-core";
+import { build, preview } from "vite";
+import { changedScenes } from "./changed.ts";
+import type {} from "./main.ts";
+import type { Target } from "./probe.ts";
+import { destructive, judgeFrames, STATES, type State } from "./states.ts";
+import { WAIVERS, type Waiver } from "./waivers.ts";
+
+export interface Finding {
+	scene: string;
+	state: State;
+	rule: "crash" | "console" | "way-out" | "text-lost" | "destructive" | "dead-control" | "empty" | "moved";
+	selector: string;
+	/** `apps/desktop/…:line`, or empty when no element is to blame. */
+	source: string;
+	detail: string;
+	picture: string;
+}
+
+const app = join(import.meta.dirname, "..");
+const repo = join(app, "../..");
+const out = join(app, "ui-out");
+/** Pages at once, over all scenes. */
+const PARALLEL = 4;
+const WIDE = { width: 1280, height: 800 };
+const NARROW = { width: 700, height: 620 };
+const MARKER = "gallery-marker-";
+
+async function open(page: Page, url: string) {
+	await page.goto(url);
+	await page.waitForFunction(() => !!window.__gallery, undefined, { timeout: 20_000 });
+	await page.evaluate(() => window.__gallery.settle());
+}
+
+class Run {
+	findings: Finding[] = [];
+	unmocked = new Set<string>();
+	errors: string[] = [];
+	private logging: Promise<void>[] = [];
+	private reported = new Set<string>();
+
+	constructor(
+		private page: Page,
+		private base: string,
+		private scene: string,
+		private state: State,
+		/** Controls another state already pressed with nothing to say. */
+		private pressed: Set<string>,
+	) {
+		// An Error object's own text is empty in WebKit: ask the page for it.
+		page.on("console", (m) => {
+			if (m.type() !== "error") return;
+			const args = m
+				.args()
+				.map((a) =>
+					a
+						.evaluate((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v)))
+						.catch(() => m.text()),
+				);
+			this.logging.push(Promise.all(args).then((t) => void this.errors.push(t.join(" ") || m.text())));
+		});
+		page.on("pageerror", (e) => this.errors.push(e.stack ?? e.message));
+	}
+
+	private url = () => `${this.base}?scene=${this.scene}&state=${this.state}`;
+
+	async add(rule: Finding["rule"], selector: string, source: string, detail: string) {
+		const key = `${rule}|${selector}|${source}|${rule === "text-lost" ? detail : ""}`;
+		if (this.reported.has(key)) return;
+		this.reported.add(key);
+		const picture = `${this.scene}/${this.state}.${this.findings.length + 1}-${rule}.png`;
+		await this.page.screenshot({ path: join(out, picture) });
+		const file =
+			source && !source.startsWith("apps/") ? `apps/desktop/${source.replace(/^\.\.\//, "")}` : source;
+		this.findings.push({
+			scene: this.scene,
+			state: this.state,
+			rule,
+			selector,
+			source: file,
+			detail,
+			picture,
+		});
+	}
+
+	/** Rule 1: no error card, no console error. */
+	async healthy(after: string) {
+		const crashes = await this.page.evaluate(() => window.__gallery.crashes.splice(0));
+		await Promise.all(this.logging.splice(0));
+		// The app's own list of notices that are not errors; WebKit echoes an uncaught one with no text at all.
+		const errors = await this.page.evaluate(
+			(all) => all.filter((t) => t.trim() && !window.__gallery.benign(t)),
+			this.errors.splice(0),
+		);
+		for (const [rule, list] of [
+			["crash", crashes],
+			["console", errors],
+		] as const)
+			for (const text of list) {
+				const at = text.match(/(src\/[\w./()-]+\.(?:svelte|ts))(?:\?[^:]*)?:(\d+)/);
+				const message = rule === "crash" ? text.split("\n")[0] : text.trim().slice(0, 300);
+				await this.add(rule, after, at ? `${at[1]}:${at[2]}` : "", message);
+			}
+		return !crashes.length;
+	}
+
+	private async fresh() {
+		await open(this.page, this.url());
+		for (const c of await this.page.evaluate(() => window.__gallery.fake.unmocked)) this.unmocked.add(c);
+	}
+
+	private press = async (i: number, list: "controls" | "fields") =>
+		(
+			await this.page.evaluateHandle(([i, list]) => window.__gallery[list]()[i], [i, list] as const)
+		).asElement()!;
+
+	async run() {
+		await this.fresh();
+		await this.page.screenshot({ path: join(out, this.scene, `${this.state}.png`) });
+		// One shift moves everything under it: the first of each kind speaks for all.
+		const jumps = judgeFrames(await this.page.evaluate(() => window.__gallery.frames));
+		for (const rule of ["empty", "moved"] as const) {
+			const all = jumps.filter((f) => f.rule === rule);
+			if (!all.length) continue;
+			const [f] = all;
+			const source = f.anchor?.match(/ (\S+:\d+)$/)?.[1] ?? "";
+			const selector = f.anchor?.slice(0, f.anchor.length - source.length).trim() ?? "scene";
+			const more = all.length > 1 ? ` (and ${all.length - 1} more)` : "";
+			await this.add(rule, selector, source, f.detail + more);
+		}
+		if (!(await this.healthy("on load"))) return;
+		await this.wayOut();
+		if (this.state === "never") return;
+		if (this.state === "happy") await this.typed();
+		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
+		// timing change none of that.
+		if (["happy", "empty", "reject", "narrow"].includes(this.state)) await this.controls();
+	}
+
+	/** Rule 2: an overlay closes, or asks; a refused screen still has something to press. */
+	private async wayOut() {
+		const { dialogs, overlay, usable } = await this.page.evaluate(() => ({
+			dialogs: window.__gallery.dialogs(),
+			overlay: window.__gallery.overlay,
+			usable: window.__gallery.controls().some((e) => !window.__gallery.describe(e).disabled),
+		}));
+		if (!overlay) {
+			if (this.state === "reject" && !usable)
+				await this.add("way-out", "scene", "", "nothing to retry or leave with after a refused answer");
+			return;
+		}
+		if (!dialogs) return;
+		await this.page.keyboard.press("Escape");
+		await this.page.evaluate(() => window.__gallery.settle());
+		if ((await this.page.evaluate(() => window.__gallery.dialogs())) === dialogs)
+			await this.add("way-out", "dialog", "", "Escape neither closes it nor asks");
+		await this.healthy("after Escape");
+		await this.fresh();
+	}
+
+	/** Rule 3: typed words survive leaving, coming back and a refused submit. */
+	private async typed() {
+		for (const after of ["leaving and coming back", "a refused submit"]) {
+			await this.fresh();
+			const count = await this.page.evaluate(() => window.__gallery.fields().length);
+			if (!count) return;
+			const typed: { text: string; target: Target }[] = [];
+			for (let i = 0; i < count; i++) {
+				const field = await this.press(i, "fields");
+				const target = await field.evaluate((e) => window.__gallery.describe(e as Element));
+				await field.fill(MARKER + i);
+				typed.push({ text: MARKER + i, target });
+			}
+			await this.page.evaluate(() => window.__gallery.settle());
+			const overlay = await this.page.evaluate(() => window.__gallery.overlay);
+			if (after === "a refused submit") {
+				const before = await this.page.evaluate(() => {
+					window.__gallery.fake.state = "reject";
+					return window.__gallery.fake.calls.length;
+				});
+				await (await this.press(0, "fields")).press("Enter");
+				await this.page.evaluate(() => window.__gallery.settle());
+				const sent = await this.page.evaluate((n) => window.__gallery.fake.calls.length > n, before);
+				// Not a form: nothing was submitted, so there is nothing to refuse.
+				if (!sent) return;
+			} else if (overlay) {
+				const dialogs = await this.page.evaluate(() => window.__gallery.dialogs());
+				await this.page.keyboard.press("Escape");
+				await this.page.evaluate(() => window.__gallery.settle());
+				// A question before leaving is the words surviving: answer "no" and they must still be there.
+				if ((await this.page.evaluate(() => window.__gallery.dialogs())) > dialogs) {
+					await this.page.keyboard.press("Escape");
+					await this.page.evaluate(() => window.__gallery.settle());
+				}
+			} else {
+				await this.page.keyboard.press("Tab");
+				await this.page.evaluate(() => window.__gallery.settle());
+				await this.page.evaluate(() => window.__gallery.remount());
+				await this.page.evaluate(() => window.__gallery.settle());
+			}
+			if (overlay && !(await this.page.evaluate(() => window.__gallery.dialogs()))) {
+				await this.page.evaluate(() => window.__gallery.open());
+				await this.page.evaluate(() => window.__gallery.settle());
+			}
+			const values = await this.page.evaluate(() =>
+				window.__gallery.fields().map((e) => (e as HTMLInputElement).value),
+			);
+			for (const { text, target } of typed)
+				if (!values.includes(text))
+					await this.add("text-lost", target.selector, target.source, `typed text is gone after ${after}`);
+			await this.healthy(`after ${after}`);
+		}
+	}
+
+	/** Rules 4 and 5: every control does something, and none destroys without a question or an Undo. */
+	private async controls() {
+		await this.fresh();
+		const count = await this.page.evaluate(() => window.__gallery.controls().length);
+		let dirty = false;
+		for (let i = 0; i < count; i++) {
+			if (dirty) await this.fresh();
+			dirty = false;
+			let element = await this.press(i, "controls");
+			if (!element) continue;
+			let target = await element.evaluate((e) => window.__gallery.describe(e as Element));
+			const key = `${target.selector}|${target.source}`;
+			if (target.chosen || (this.state === "narrow" && this.pressed.has(key))) continue;
+			// What acts on a selection is off until something is ticked: tick everything and look again.
+			if (target.disabled) {
+				const boxes = await this.page.evaluate(() =>
+					window.__gallery.controls().flatMap((e, i) => {
+						const d = window.__gallery.describe(e);
+						return d.check && !d.disabled && !(e as HTMLInputElement).checked && e.ariaChecked !== "true"
+							? [i]
+							: [];
+					}),
+				);
+				if (!boxes.length) continue;
+				for (const b of boxes) await (await this.press(b, "controls")).click({ timeout: 2000 });
+				await this.page.evaluate(() => window.__gallery.settle());
+				dirty = true;
+				element = await this.press(i, "controls");
+				target = await element.evaluate((e) => window.__gallery.describe(e as Element));
+				if (target.disabled) continue;
+			}
+			const before = await this.page.evaluate(() => ({
+				page: window.__gallery.signature(),
+				calls: window.__gallery.fake.calls.length,
+				dialogs: window.__gallery.dialogs(),
+				toast: window.__gallery.toasts(),
+			}));
+			try {
+				await element.click({ timeout: 2000 });
+			} catch (e) {
+				await this.add(
+					"dead-control",
+					target.selector,
+					target.source,
+					`cannot be pressed: ${String(e).split("\n")[0]}`,
+				);
+				dirty = true;
+				continue;
+			}
+			await this.page.evaluate(() => window.__gallery.settle());
+			const after = await this.page.evaluate((from) => {
+				const g = window.__gallery;
+				const toast = g.toasts();
+				return {
+					page: g.signature(),
+					calls: g.fake.calls.slice(from),
+					dialogs: g.dialogs(),
+					undo: /\b(Undo|Desfazer)\b/.test(toast),
+					toast,
+				};
+			}, before.calls);
+			if (!after.undo && after.dialogs <= before.dialogs)
+				for (const call of after.calls)
+					if (destructive(call.cmd, call.args))
+						await this.add(
+							"destructive",
+							target.selector,
+							target.source,
+							`${call.cmd} ran on one press, with no question and no Undo`,
+						);
+			if (!after.calls.length && after.page === before.page && after.toast === before.toast)
+				await this.add(
+					"dead-control",
+					target.selector,
+					target.source,
+					"pressing it changes nothing and calls nothing",
+				);
+			else {
+				dirty = true;
+				this.pressed.add(key);
+			}
+			await this.healthy(target.selector);
+		}
+	}
+}
+
+function limiter(size: number) {
+	let free = size;
+	const waiting: (() => void)[] = [];
+	return async <T>(job: () => Promise<T>): Promise<T> => {
+		if (free) free--;
+		else {
+			const turn = Promise.withResolvers<void>();
+			waiting.push(turn.resolve);
+			await turn.promise;
+		}
+		try {
+			return await job();
+		} finally {
+			const next = waiting.shift();
+			if (next) next();
+			else free++;
+		}
+	};
+}
+
+interface SceneResult {
+	findings: Finding[];
+	failed: string[];
+}
+
+async function runScene(
+	browser: Browser,
+	base: string,
+	scene: string,
+	page: ReturnType<typeof limiter>,
+): Promise<SceneResult> {
+	mkdirSync(join(out, scene), { recursive: true });
+	const pressed = new Set<string>();
+	const findings: Finding[] = [];
+	const unmocked = new Set<string>();
+	const failed: string[] = [];
+	const one = (state: State) =>
+		page(async () => {
+			const context = await browser.newContext({
+				viewport: state === "narrow" ? NARROW : WIDE,
+				colorScheme: "dark",
+			});
+			const run = new Run(await context.newPage(), base, scene, state, pressed);
+			const at = Date.now();
+			try {
+				await run.run();
+			} catch (e) {
+				failed.push(`${scene} · ${state}: ${String(e).split("\n")[0]} ${run.errors.join(" ").slice(0, 300)}`);
+			}
+			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
+			findings.push(...run.findings);
+			for (const c of run.unmocked) unmocked.add(c);
+			await context.close();
+		});
+	// `happy` first: the other states skip what it already pressed.
+	await one("happy");
+	await Promise.all(STATES.filter((s) => s !== "happy").map(one));
+	findings.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
+	for (const c of unmocked)
+		failed.push(`${scene}: no answer for the command ${c}; add it to the scene's backend`);
+	return { findings, failed };
+}
+
+async function main() {
+	const { values, positionals } = parseArgs({
+		args: process.argv.slice(2),
+		options: {
+			changed: { type: "boolean" },
+			json: { type: "boolean" },
+			"dry-run": { type: "boolean" },
+			"no-waivers": { type: "boolean" },
+		},
+		allowPositionals: true,
+	});
+	const all = readdirSync(join(import.meta.dirname, "scenes"))
+		.filter((f) => f !== "common.ts" && f.endsWith(".ts"))
+		.map((f) => f.slice(0, -3))
+		.sort();
+	const unknown = positionals.filter((p) => !all.includes(p));
+	if (unknown.length) throw new Error(`no such scene: ${unknown.join(", ")} (there are: ${all.join(", ")})`);
+	let scenes = positionals.length ? positionals : all;
+	if (values.changed) {
+		const git = (...args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" })
+				.split("\n")
+				.filter(Boolean);
+		const [from] = git("merge-base", "HEAD", "origin/main");
+		const files = [...git("diff", "--name-only", from), ...git("ls-files", "--others", "--exclude-standard")];
+		scenes = changedScenes(app, repo, scenes, files);
+	}
+	if (values["dry-run"]) {
+		console.log(
+			values.json ? JSON.stringify({ scenes, states: STATES }) : scenes.join("\n") || "no scene to run",
+		);
+		return 0;
+	}
+
+	rmSync(out, { recursive: true, force: true });
+	mkdirSync(out, { recursive: true });
+	const findings: Finding[] = [];
+	const failed: string[] = [];
+	const started = Date.now();
+	if (scenes.length) {
+		const configFile = join(import.meta.dirname, "vite.config.ts");
+		// Svelte's runtime picks its checks (and the source line of every element) from the build's environment.
+		process.env.NODE_ENV = "development";
+		await build({ configFile, mode: "development" });
+		const server = await preview({ configFile, mode: "development", preview: { port: 0 } });
+		const base = `${server.resolvedUrls!.local[0]}gallery/`;
+		const browser = await webkit.launch();
+		try {
+			const page = limiter(PARALLEL);
+			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {
+				findings.push(...r.findings);
+				failed.push(...r.failed);
+			}
+		} finally {
+			await browser.close();
+			await server.close();
+		}
+	}
+	const waived: (Finding & { reason: string })[] = [];
+	const used = new Set<Waiver>();
+	const open = findings.filter((f) => {
+		const w =
+			!values["no-waivers"] &&
+			WAIVERS.find(
+				(w) =>
+					w.scene === f.scene &&
+					w.rule === f.rule &&
+					f.source.includes(w.file) &&
+					f.selector.includes(w.selector ?? ""),
+			);
+		if (!w) return true;
+		used.add(w);
+		waived.push({ ...f, reason: w.reason });
+		return false;
+	});
+	if (!values["no-waivers"])
+		for (const w of WAIVERS)
+			if (scenes.includes(w.scene) && !used.has(w))
+				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
+	const status = failed.length ? 2 : open.length ? 1 : 0;
+	const seconds = Math.round((Date.now() - started) / 1000);
+	const report = { status, seconds, scenes, findings: open, waived, failed };
+	writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, "\t")}\n`);
+	if (values.json) console.log(JSON.stringify(report));
+	else {
+		for (const f of open)
+			console.log(`${f.scene} · ${f.state} · ${f.rule}  ${f.selector}  ${f.source}\n    ${f.detail}`);
+		for (const f of failed) console.log(`could not run: ${f}`);
+		console.log(
+			`${open.length} finding(s), ${waived.length} waived; report and pictures in apps/desktop/ui-out`,
+		);
+	}
+	return status;
+}
+
+process.exit(
+	await main().catch((e) => {
+		console.error(`ui:check could not run: ${e instanceof Error ? e.message : e}`);
+		return 2;
+	}),
+);

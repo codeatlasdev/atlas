@@ -1,4 +1,5 @@
 /** Settings → Agents → Add agent (#56): the form, validated into a `customAgents` entry of settings.json. */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { m } from "#lib/i18n/m.ts";
 import { parseArgs } from "./args.ts";
 
@@ -21,6 +22,20 @@ export interface CustomAgentEntry {
 	args: string[];
 	resume: string[];
 	env: Record<string, string>;
+}
+
+/** `customAgents` as it is on disk: settings.json has no schema and may have been edited by hand. */
+export function readCustomAgents(stored: unknown): CustomAgentEntry[] {
+	if (!Array.isArray(stored)) return [];
+	const entries = stored.filter((c): c is Partial<CustomAgentEntry> & { id: string } => !!c?.id);
+	return dedupeBy(entries, (c) => c.id).map((c) => ({
+		id: c.id,
+		label: c.label ?? "",
+		command: c.command ?? "",
+		args: c.args ?? [],
+		resume: c.resume ?? [],
+		env: c.env ?? {},
+	}));
 }
 
 type Result = { ok: true; entry: CustomAgentEntry } | { ok: false; error: string };

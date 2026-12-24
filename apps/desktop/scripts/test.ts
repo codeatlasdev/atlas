@@ -12,7 +12,7 @@
  *   and the memory that share holds, whichever is less; without the queue (a CI runner) the cores and 40 % of the memory;
  * - `ATLAS_TEST_WORKERS=N` sets the count by hand.
  *
- * `bun run test` runs `src` in parallel and then `test:one-process` (the two orders that catch leaks between files);
+ * `bun run test` runs `src` and `gallery` in parallel and then `test:one-process` (the two orders that catch leaks between files);
  * `ATLAS_TEST_ONE_PROCESS=0` leaves that second part out (CI runs its three modes as jobs of their own, in parallel);
  * `bun run test <files or dirs>` runs only those, in parallel. The test environment (TZ, locale, browser conditions) is
  * always the suite's own.
@@ -47,11 +47,12 @@ if (import.meta.main) {
 	const why = atlas && small ? `, ${args.length} named file(s): not queued` : "";
 	console.error(`desktop tests: ${n} worker(s)${why} (ATLAS_TEST_WORKERS overrides)`);
 	const env = { TZ: "UTC", LC_ALL: "en_US.UTF-8" };
-	const files = args.length > 0 ? args : ["src"];
+	const files = args.length > 0 ? args : ["src", "gallery"];
 	let code = await run(
 		["bun", "test", "--conditions", "browser", `--parallel=${n}`, "--timeout", "60000", ...files],
 		env,
 	);
-	if (code === 0 && args.length === 0 && process.env.ATLAS_TEST_ONE_PROCESS !== "0") code = await run(["bun", "run", "test:one-process"], env);
+	if (code === 0 && args.length === 0 && process.env.ATLAS_TEST_ONE_PROCESS !== "0")
+		code = await run(["bun", "run", "test:one-process"], env);
 	process.exit(code);
 }

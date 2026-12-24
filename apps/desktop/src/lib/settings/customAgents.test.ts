@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { customAgentEntry } from "./customAgents.ts";
+import { customAgentEntry, readCustomAgents } from "./customAgents.ts";
 
 const base = { name: "OpenCode", command: "opencode", args: "", resume: "", env: "" };
 
@@ -58,4 +58,17 @@ test("the saved entry matches the fixture Rust reads", async () => {
 	const saved = { customAgents: [r.entry] };
 	if (process.env.UPDATE_FIXTURES) await Bun.write(path, JSON.stringify(saved, null, 2) + "\n");
 	expect(await Bun.file(path).json()).toEqual(saved);
+});
+
+// settings.json has no schema and Settings reads it raw: a hand-edited entry must not take the view down.
+test("a stored list is read the way Rust reads it: missing lists are empty, the first of equal ids stays", () => {
+	const stored = [
+		{ id: "a", label: "A", command: "a" },
+		{ id: "a", label: "Again", command: "b", args: [] },
+		null,
+	];
+	expect(readCustomAgents(stored)).toEqual([
+		{ id: "a", label: "A", command: "a", args: [], resume: [], env: {} },
+	]);
+	expect(readCustomAgents("nope")).toEqual([]);
 });

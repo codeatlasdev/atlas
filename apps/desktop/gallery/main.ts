@@ -1,0 +1,100 @@
+/** One page is one scene in one state: `?scene=changes&state=duplicate`. */
+import { flushSync, mount } from "svelte";
+import { setLocale as setKitLocale } from "@codeatlasdev/ui";
+import { installBackend, type Fake } from "./backend.ts";
+import * as probe from "./probe.ts";
+import type { Scene } from "./scene.ts";
+import { STATES, type State } from "./states.ts";
+
+const scenes = import.meta.glob<{ default: Scene }>("./scenes/*.ts");
+
+const query = new URLSearchParams(location.search);
+const state = (query.get("state") ?? "happy") as State;
+const name = query.get("scene") ?? "";
+const load = scenes[`./scenes/${name}.ts`];
+
+if (!load) {
+	document.body.innerHTML = Object.keys(scenes)
+		.map((f) => f.slice("./scenes/".length, -".ts".length))
+		.flatMap((s) =>
+			STATES.map((t) => `<a style="display:block" href="?scene=${s}&state=${t}">${s} · ${t}</a>`),
+		)
+		.join("");
+} else {
+	localStorage.clear();
+	// The fake answers the module graph's first calls too, so it is there before any app module loads.
+	const handlers: Record<string, unknown> = {};
+	const fake = installBackend(handlers, state, state === "pt-BR" ? "pt-BR" : "en");
+	const { default: scene } = await load();
+	Object.assign(handlers, scene.backend);
+
+	const [{ bootLocale, followLocale }, { isBenign }, { default: Host }, { default: view }] =
+		await Promise.all([
+			import("#lib/i18n/locale.svelte.ts"),
+			import("#lib/errors/report.ts"),
+			import("./Host.svelte"),
+			scene.component(),
+		]);
+	followLocale(setKitLocale);
+	await bootLocale();
+	// What the app had loaded before this screen could be opened answers, whatever the screen's own calls then do.
+	const own = state === "never" || state === "late" || state === "reject";
+	if (own) fake.state = "happy";
+	await scene.setup?.();
+	fake.state = state;
+	fake.calls.length = 0;
+
+	const crashes: string[] = [];
+	probe.recordFrames(document.body);
+	const host = mount(Host, {
+		target: document.body,
+		props: {
+			view,
+			// A callback is the other way out of a component: a press that only calls one did something.
+			props: Object.fromEntries(
+				Object.entries(scene.props ?? {}).map(([k, v]) => [
+					k,
+					typeof v === "function"
+						? (...args: unknown[]) => (fake.calls.push({ cmd: `prop:${k}`, args: {} }), v(...args))
+						: v,
+				]),
+			),
+			// WebKit's stack does not carry the message; the development build marks a component with its file.
+			oncrash: (e: unknown) => {
+				const mark = Object.getOwnPropertySymbols(view).find((s) => s.description === "filename");
+				const file = mark ? String((view as unknown as Record<symbol, unknown>)[mark]) : "";
+				crashes.push(`${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n${file}:1`);
+			},
+		},
+	});
+	scene.open?.();
+
+	window.__gallery = {
+		...probe,
+		fake,
+		crashes,
+		benign: isBenign,
+		overlay: !!scene.open,
+		settle: () => probe.settle(() => fake.pending),
+		/** Leaving a screen that is not an overlay and coming back to it. */
+		remount() {
+			flushSync(() => host.show(false));
+			flushSync(() => host.show(true));
+		},
+		open: () => scene.open?.(),
+	};
+}
+
+declare global {
+	interface Window {
+		__gallery: typeof probe & {
+			fake: Fake;
+			crashes: string[];
+			benign(text: string): boolean;
+			overlay: boolean;
+			settle(): Promise<void>;
+			remount(): void;
+			open(): void;
+		};
+	}
+}

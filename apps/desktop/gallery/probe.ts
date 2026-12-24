@@ -1,0 +1,155 @@
+/** What the runner asks the page: which controls and fields there are, where they come from, and what each frame held. */
+import type { Frame } from "./states.ts";
+
+const CONTROLS =
+	'button, a[href], summary, input[type="checkbox"], input[type="radio"], [role="button"], [role="switch"], [role="checkbox"], [role="tab"], [role="radio"]';
+const FIELDS =
+	'input:not([type]):not([role="combobox"]), input[type="text"]:not([role="combobox"]), textarea';
+const ANCHORS = 'h1, h2, h3, h4, button, label, [role="tab"], nav, [role="toolbar"]';
+const DIALOGS = '[role="dialog"], [role="alertdialog"]';
+/** Hover and focus marks: they change without the control doing anything. */
+const NOISE = / (data-(ca-focus|highlighted|hovered|pressed|focus-visible|focused))="[^"]*"/g;
+
+const visible = (el: Element) => {
+	const r = el.getBoundingClientRect();
+	if (r.width < 2 || r.height < 2) return false;
+	return el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true });
+};
+/** Toasts are the window's, not the scene's. */
+const all = (selector: string) =>
+	[...document.querySelectorAll<HTMLElement>(selector)].filter(
+		(e) => !e.closest('#atlas-corner [role="status"], #atlas-corner [role="alert"]') && visible(e),
+	);
+
+/** Nobody sees a move inside something still fading in. */
+const faded = (el: Element | null) => {
+	let opacity = 1;
+	for (; el && opacity >= 0.5; el = el.parentElement) opacity *= Number(getComputedStyle(el).opacity);
+	return opacity < 0.5;
+};
+
+/** What the toasts say (the corner also holds cards, which are not one). */
+export const toasts = () =>
+	[...document.querySelectorAll<HTMLElement>('#atlas-corner [role="status"], #atlas-corner [role="alert"]')]
+		.map((e) => e.innerText)
+		.join("\n");
+
+export const controls = () => all(CONTROLS).filter((e) => !e.parentElement?.closest(CONTROLS));
+export const fields = () => all(FIELDS).filter((e) => !(e as HTMLInputElement).readOnly);
+export const dialogs = () => all(DIALOGS).length;
+
+const nameOf = (el: Element): string => {
+	const h = el as HTMLInputElement;
+	const label = el.getAttribute("aria-label") ?? h.labels?.[0]?.textContent ?? el.getAttribute("title");
+	return (label || el.textContent || el.getAttribute("placeholder") || "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 60);
+};
+
+interface Loc {
+	file?: string;
+	line?: number;
+	parent?: Loc | null;
+}
+
+/**
+ * The line of this repository that put the element there, from what Svelte's development build remembers: the element
+ * itself, or for one drawn inside the kit, the `<Button>` or `<Checkbox>` that asked for it.
+ */
+export function source(el: Element | null): string {
+	for (; el; el = el.parentElement) {
+		const meta = (el as Element & { __svelte_meta?: { loc: Loc; parent?: Loc | null } }).__svelte_meta;
+		for (let at: Loc | null | undefined = meta && { ...meta.loc, parent: meta.parent }; at; at = at.parent)
+			if (at.file && !at.file.includes("node_modules") && !at.file.includes("gallery/"))
+				return `${at.file}:${at.line}`;
+	}
+	return "";
+}
+
+export interface Target {
+	selector: string;
+	source: string;
+	disabled: boolean;
+	chosen: boolean;
+	check: boolean;
+}
+
+export function describe(el: Element): Target {
+	const role = el.getAttribute("role");
+	return {
+		selector: `${el.tagName.toLowerCase()}${role ? `[role=${role}]` : ""} "${nameOf(el)}"`,
+		source: source(el),
+		disabled: el.matches(":disabled, [aria-disabled='true']"),
+		/** Pressing the chosen one of a group again rightly does nothing. */
+		chosen:
+			el.matches('[aria-selected="true"], [aria-pressed="true"], input[type="radio"]:checked') ||
+			el.matches('[role="radio"][aria-checked="true"], [aria-current]:not([aria-current="false"])'),
+		check: el.matches('input[type="checkbox"], [role="checkbox"]'),
+	};
+}
+
+/** All that a person could see change. */
+export function signature() {
+	const values = [...document.querySelectorAll<HTMLInputElement>("input, textarea, select")].map(
+		(e) => `${e.value}|${e.checked}`,
+	);
+	const scrolls = [...document.querySelectorAll("*")]
+		.filter((e) => e.scrollTop || e.scrollLeft)
+		.map((e) => e.scrollTop);
+	const field = document.activeElement?.matches("input, textarea") ? nameOf(document.activeElement) : "";
+	return document.body.innerHTML.replace(NOISE, "") + values.join() + scrolls.join() + field;
+}
+
+let mutated = performance.now();
+new MutationObserver(() => (mutated = performance.now())).observe(document, {
+	subtree: true,
+	childList: true,
+	attributes: true,
+	characterData: true,
+});
+
+/** Resolves once the page has been still for `quiet` ms with no answer due, or after `max` ms. */
+export async function settle(pending: () => number, quiet = 150, max = 4000) {
+	const start = performance.now();
+	mutated = start;
+	for (;;) {
+		const tick = Promise.withResolvers<void>();
+		setTimeout(tick.resolve, 30);
+		await tick.promise;
+		const now = performance.now();
+		// A fade changes nothing in the DOM. Only a short one is a change of screen: a spinner or a pulse is not waited for.
+		const fading = document
+			.getAnimations()
+			.some((a) => a.playState === "running" && Number(a.effect?.getComputedTiming().endTime) <= 1000);
+		if ((now - mutated >= quiet && !pending() && !fading) || now - start >= max) return;
+	}
+}
+
+export const frames: Frame[] = [];
+export function recordFrames(root: HTMLElement, max = 600) {
+	const tick = () => {
+		const anchors: Frame["anchors"] = {};
+		const seen = new Set<string>();
+		// What is still animating in (a dialog scaling up) is not where it is going to be: it is not read yet.
+		const animating = document
+			.getAnimations()
+			.filter((a) => a.playState !== "finished")
+			.map((a) => (a.effect as KeyframeEffect | null)?.target);
+		for (const el of all(ANCHORS)) {
+			if (animating.some((t) => t?.contains(el)) || faded(el)) continue;
+			const key = `${el.tagName.toLowerCase()} "${nameOf(el)}" ${source(el)}`;
+			// Two of a kind cannot be told apart from one frame to the next.
+			if (seen.has(key)) delete anchors[key];
+			else {
+				seen.add(key);
+				const r = el.getBoundingClientRect();
+				anchors[key] = [Math.round(r.x), Math.round(r.y)];
+			}
+		}
+		const content = !!root.innerText.trim() || !!root.querySelector("input, button, svg, img, canvas");
+		frames.push({ content: content || dialogs() > 0, anchors });
+		if (frames.length < max) requestAnimationFrame(tick);
+	};
+	requestAnimationFrame(tick);
+}

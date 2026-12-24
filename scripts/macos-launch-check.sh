@@ -13,12 +13,12 @@
 #   dmg-*        the .dmg mounts, holds Atlas.app, whose code signature verifies (`codesign --verify --deep --strict`)
 #   app-tar      the .app.tar.gz (what `atlas desktop` installs) unpacks to an Atlas.app with the same bundle version
 #   app-*        the app copied out of the .dmg opens a window on screen, stays up, and writes nothing to
-#                ~/.atlas/desktop/app.log (every line there is an incident, except a screen change that rebuilt no terminal)
+#                ~/.atlas/desktop/app.log (every line there is an incident)
 #
 # `--negative` runs the same launch check on a program that exits at once and EXPECTS it to fail: the check can fail.
 # The app runs from a copy under a temporary directory; the user's /Applications is never touched. HOME stays the
-# runner's (the app has no private-HOME mode in a release build) and ~/.atlas/bin/atlas is overwritten with the CLI
-# under test, so this is for CI machines, not a developer's Mac.
+# runner's and the app installs its CLI there when none is, so this is for CI machines, not a developer's Mac.
+# The first run of someone new (empty HOME) is scripts/first-run-check.ts.
 set -o pipefail
 
 out=launch-check-out version="" window_s=90 settle_s=8 negative=0
@@ -95,10 +95,8 @@ check_launch() {
   [ -n "$(windows_of "$pid")" ] || fail "$tag-window-gone" "the window closed during the ${settle_s}s settle"
   # Best effort: a runner without screen-recording permission gives a blank capture, so it is evidence, not a verdict.
   screencapture -x "$out/$tag.png" 2>/dev/null || true
-  # Not incidents: the runner's virtual display settles after launch, and the app notes a screen change that rebuilt
-  # no terminal ("1794930585 terminal-system-event: ScreensChanged: rebuilding 0 terminal(s)", seen on the first run).
   local bad
-  bad="$(grep -Ev '^[0-9]+ terminal-system-event: [A-Za-z]+: rebuilding 0 terminal\(s\)$' "$app_log" 2>/dev/null)"
+  bad="$(cat "$app_log" 2>/dev/null)"
   if [ -n "$bad" ]; then
     cp "$app_log" "$out/$tag-app.log"
     fail "$tag-app-log" "$(head -5 <<<"$bad" | cut -c1-240 | paste -sd'|' -)"
@@ -133,11 +131,6 @@ ver="$("$work/cli/atlas" --version 2>&1)"; rc=$?
 echo "$ver"
 if [ $rc -ne 0 ]; then fail cli-version "atlas --version exited $rc: $ver"
 elif [ -n "$version" ] && ! grep -qF "$version" <<<"$ver"; then fail cli-version "atlas says '$ver', expected $version"; fi
-
-# The app starts hostd with the CLI it finds at ~/.atlas/bin/atlas (what install.sh puts there): without it the first
-# window says "Terminal host not reachable". Installed here the way a user has it, from the tarball under test.
-mkdir -p "$HOME/.atlas/bin"
-cp "$work/cli/atlas" "$HOME/.atlas/bin/atlas"
 
 step "the .dmg"
 mount="$work/dmg"

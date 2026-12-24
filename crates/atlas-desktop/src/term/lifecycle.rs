@@ -359,6 +359,8 @@ fn spawn_render(
                             let _ = on_main(&first_app, move || {
                                 if let Some((x, y, w, h)) = frame {
                                     native::set_frame(view, x, y, w, h);
+                                    #[cfg(target_os = "macos")]
+                                    native::raise(view);
                                 }
                                 if retired != 0 {
                                     native::destroy(retired);
@@ -549,6 +551,11 @@ pub async fn term_bounds(
     let retired = shared.retired.load(Ordering::Acquire);
     on_main(&app, move || {
         native::set_frame(view, vx, vy, w, h);
+        // Over the view it takes over from, if any: the page parks that one once this has landed.
+        #[cfg(target_os = "macos")]
+        if vx != OFFSCREEN {
+            native::raise(view);
+        }
         if retired != 0 {
             let (x, y) = if visible {
                 (x, y)

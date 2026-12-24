@@ -28,6 +28,7 @@ Labels without a family:
 | `skip-changelog` | A pull request with no user-visible change, so no `CHANGELOG.md` line is expected. |
 | `dependencies` | Dependency updates, applied by Dependabot. |
 | `ci: rerun-after-stall` | Set by `ci-rerun-lost.yml` when CI reran a job after a lost or stalled runner. A rerun that passes could hide a real hang: read the comment (job, kind, tests running at the last sample) and #520, which collects one line per occurrence, before trusting the green. |
+| `ci: macos` | Run the macOS jobs on this pull request even though the merge queue will run them: for platform code. Read at run time, so push or rerun after adding it. |
 
 ### Priorities
 

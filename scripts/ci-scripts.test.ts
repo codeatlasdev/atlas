@@ -52,16 +52,33 @@ describe("ci-tested.sh", () => {
 	}
 	const R = "o/r";
 	const base = {
+		[`repos/${R}/rules/branches/main`]: "0",
 		[`repos/${R}/git/commits/squash`]: "TREE",
 		[`repos/${R}/commits/squash/pulls`]: "head",
 		[`repos/${R}/git/commits/head`]: "TREE",
 		[`repos/${R}/actions/workflows/ci.yml/runs?head_sha=head&event=pull_request&status=success`]: "1",
 	};
 	const tested = (answers: Record<string, string>) =>
-		run(["scripts/ci-tested.sh", R, "squash"], { GH: fakeGh(answers) });
+		run(["scripts/ci-tested.sh", R, "squash"], { GH: fakeGh(answers), GITHUB_REF_NAME: "main" });
+	const queueRule = { [`repos/${R}/rules/branches/main`]: "1" };
+	const queueRun = { [`repos/${R}/actions/workflows/ci.yml/runs?head_sha=squash&event=merge_group&status=success`]: "1" };
 
 	test("same tree as a PR head with a green run: tested", () => {
 		expect(tested(base)).toEqual({ code: 0, out: "true", err: "" });
+	});
+
+	test("a green merge queue run of the commit itself: tested", () => {
+		expect(tested({ ...queueRule, ...queueRun }).out).toBe("true");
+	});
+
+	// With a queue the pull request run leaves macOS out, so it must not stand in for a commit the queue did not test.
+	test("a queue on the branch and no queue run of the commit (bypass merge): full run", () => {
+		expect(tested({ ...base, ...queueRule }).out).toBe("false");
+	});
+
+	test("the branch rules cannot be read: full run", () => {
+		const { [`repos/${R}/rules/branches/main`]: _, ...unknown } = base;
+		expect(tested(unknown).out).toBe("false");
 	});
 
 	test("tree differs (merged while behind main): full run", () => {
@@ -80,6 +97,35 @@ describe("ci-tested.sh", () => {
 	test("an API error: full run, and the job does not fail", () => {
 		const { [`repos/${R}/git/commits/head`]: _, ...broken } = base;
 		expect(tested(broken)).toMatchObject({ code: 0, out: "false" });
+	});
+});
+
+describe("ci-mac.sh", () => {
+	function mac(answers: Record<string, string>, event: string) {
+		const dir = mkdtempSync(join(tmpdir(), "ci-mac-"));
+		const gh = join(dir, "gh");
+		const cases = Object.entries(answers)
+			.map(([path, out]) => `  ${JSON.stringify(path)}) printf '%s\\n' ${JSON.stringify(out)} ;;`)
+			.join("\n");
+		writeFileSync(gh, `#!/usr/bin/env bash\ncase "$2" in\n${cases}\n  *) exit 1 ;;\nesac\n`);
+		chmodSync(gh, 0o755);
+		return run(["scripts/ci-mac.sh", "o/r", event, "main", "7"], { GH: gh }).out;
+	}
+	const queue = { "repos/o/r/rules/branches/main": "1", "repos/o/r/issues/7": "0" };
+
+	test("a pull request of a branch with a queue leaves macOS to the queue", () => {
+		expect(mac(queue, "pull_request")).toBe("false");
+	});
+	test("the label asks for it on the pull request", () => {
+		expect(mac({ ...queue, "repos/o/r/issues/7": "1" }, "pull_request")).toBe("true");
+	});
+	test("without a queue, and in the queue, a push or a dispatch, macOS runs", () => {
+		expect(mac({ ...queue, "repos/o/r/rules/branches/main": "0" }, "pull_request")).toBe("true");
+		for (const event of ["merge_group", "push", "workflow_dispatch"]) expect(mac(queue, event)).toBe("true");
+	});
+	test("an API error runs macOS rather than skip it", () => {
+		expect(mac({}, "pull_request")).toBe("true");
+		expect(mac({ "repos/o/r/rules/branches/main": "1" }, "pull_request")).toBe("true");
 	});
 });
 

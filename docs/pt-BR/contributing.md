@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "b639d210394926dfc92ea647d5cbf4c02963b327"
+source_sha: "b1111fed14d9177a28f5b10b15eaa03aed67f2ab"
 translation: machine
 ---
 
@@ -100,7 +100,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run fmt` | `cargo fmt` e prettier para o frontend do desktop |
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`; a versão do jscpd é fixada no script `dup`, porque uma versão nova conta de outro jeito: a 5.4.4 deixou um `main` sem mudança em 1,54%) |
 | `bun run lint:workflows` | actionlint e zizmor sobre `.github/` (também parte do `bun run check`) |
-| `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, com título errado ou com qualquer check do head pendente, vermelho ou ausente, escreve `Closes #N` a partir das issues vinculadas ao PR (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
+| `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, com título errado ou com qualquer check do head pendente, vermelho ou ausente, escreve `Closes #N` a partir das issues vinculadas ao PR; num branch base com fila de merge ele enfileira em vez de fazer o merge (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
 | `bun run land add <pr…>` / `list` / `run [--dry-run]` | a fila de land, para agentes e mantenedores: um PR por vez, faz merge da base num branch desatualizado (resolvendo só um conflito de `source_sha:` de página pt-BR), roda de novo jobs que perderam o runner, espera todos os checks e marca o PR como `ready` com a linha `bun run pr:merge <pr>` para um mantenedor. Nunca faz merge; `add` num PR bloqueado tenta de novo. Estado em `~/.atlas/work/`, então `run` retoma depois de um reboot |
 | `bun run desktop:dev` / `desktop:build` / `desktop:build:app` / `desktop:check` / `desktop:test` / `desktop:link` | roda o app com hot reload, gera o bundle, gera só um `.app` de debug, verifica o frontend, roda os testes do frontend (instala antes), liga o bundle de debug |
 | `bun run mobile:check` | `scripts/mobile-check.sh`: Flutter analyze e test para `apps/mobile` (também parte do `bun run check`; ignorado quando o Flutter não existe) |
@@ -379,6 +379,8 @@ Antes de abrir: faça a alteração com os testes e as atualizações de documen
 
 Um branch de trabalho pode rodar o CI sem o job de macOS, cujos runners são escassos: `gh workflow run CI --ref <branch> -f macos=false`. A execução se chama `[macOS left out]`, produz `CI (macOS left out)` em vez do check obrigatório `CI`, e o `pr:merge` e o gate de release a ignoram. A capacidade de runners é compartilhada por todas as execuções (cerca de três ao mesmo tempo já enfileiram jobs): dispare uma vez por head terminado, e o lote passa antes de um branch de trabalho.
 
+**Com uma fila de merge na `main`**, as execuções do próprio pull request deixam o macOS de fora e a fila o roda no commit que vai entrar. Coloque a label `ci: macos` num pull request que muda código de plataforma e depois faça push ou rode de novo, para ter o macOS antes de enfileirar.
+
 O padrão para trabalho de agentes espalhado em vários branches: um pull request e um gate completo. Um branch precisa estar atualizado para entrar, então dez pull requests custam dez rodadas de CI em série.
 
 1. Cada agente trabalha em um branch próprio, sem pull request, faz push depois de cada passo que funciona e entrega depois do `bun run check:changed`.
@@ -403,7 +405,7 @@ O que é recusado (cada mensagem nomeia a correção):
 - **Escritas fora da sua worktree.** Uma ferramenta de arquivo ou um redirecionamento de shell (`>`, `>>`, `tee`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `dd of=`, `cd <main checkout>`, `git -C <main> commit`…) cujo alvo realmente cai (symlinks e `..` resolvidos) fora da worktree git do cwd da sessão. Diretórios temporários e o estado próprio dos agentes (`~/.claude`, `~/.codex`, `~/.omp`, `~/.atlas`, `~/.agents`) são permitidos; o checkout principal, as worktrees de outros agentes e os dados do próprio git (`.git/`) não são. Uma sessão que começa no **checkout principal** pode escrever ali, a menos que um mantenedor tenha optado uma vez por `git config atlas.agentWrites deny` (aí o checkout principal fica fechado para agentes, e o `git worktree add` é a saída).
 - **`git push` para `main`, `master` ou `release/*`**, `--all`, `--mirror`, `--no-verify`, `-c core.hooksPath=`; um `git push` sem argumentos enquanto estiver no main.
 - **Force push** (`-f`, `--force`, `--force-with-lease`, `+refspec`).
-- **Merge** (`gh pr merge`, a API de merge ou auto-merge, `bun run pr:merge` exceto com `--dry-run`).
+- **Merge** (`gh pr merge`; as chamadas de merge, auto-merge e fila de merge por `gh api`, `curl` ou uma ferramenta MCP; `bun run pr:merge` e `scripts/merge-queue-trial.ts` exceto com `--dry-run`).
 - **`git stash`** (tudo menos `list` e `show`): todas as worktrees de um clone compartilham um único `refs/stash`.
 - **Excluir** branches e tags (`git branch -d/-D`, `git tag -d/-f`, `git push --delete`, `git push origin :ref`, `git update-ref -d`), e mudar `core.hooksPath`, `atlas.agentWrites` ou `atlas.agentGuard`.
 - **Worktrees que não são suas** (2026-12-21: uma sessão de limpeza removeu 29 worktrees em uso com `git worktree remove --force`, #1413). Uma worktree é criada travada, com o dono no motivo: `git worktree add --lock --reason "owner=session:<id da sua sessão> <nome curto>" -b <tipo/descricao-curta> <dir> origin/main` (a recusa imprime o comando com o seu id preenchido; uma worktree sob um diretório temporário é rascunho e não precisa de trava). `git worktree remove|move|unlock <dir>` é permitido para um diretório de rascunho e para uma worktree travada pela *sua* sessão; uma worktree travada por outra pessoa (outra sessão, `owner=app:atlas` ou uma trava humana sem `owner=`) é recusada com o motivo da trava (`delete`). Uma worktree destravada não nomeia dono, então também é recusada, com ou sem `--force`; para remover uma sua, use `git worktree unlock <dir> && git worktree remove <dir>` em um único comando. As worktrees do próprio Atlas (crew, desktop, a árvore de merge do `bun run land`) são travadas com `owner=app:atlas`.

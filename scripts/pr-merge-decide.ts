@@ -53,9 +53,20 @@ export type Facts = {
   login: string; // gh api user
   maintainer: boolean; // active member of atlas-maintainers
   subject?: string; // --subject
+  queue?: Queue | null; // set when the base branch's rules include a merge queue
 };
 
-export type Decision = { decision: "merge" | "refuse"; reasons: string[]; subject: string; body: string };
+export type Queue = {
+  /** The repository's squash commit title and message settings, "PR_TITLE PR_BODY" when the queue can write ours. */
+  squash: string;
+  mergeable: string; // MERGEABLE | CONFLICTING | UNKNOWN
+  entry: { position: number } | null; // already queued
+};
+
+/** The only settings under which the queue's commit is the pull request's title and body (GraphQL takes no message). */
+export const QUEUE_SQUASH = "PR_TITLE PR_BODY";
+
+export type Decision = { decision: "merge" | "enqueue" | "queued" | "refuse"; reasons: string[]; subject: string; body: string };
 
 // The same grammar as scripts/check-pr-title.sh (the test runs both over one table so they cannot drift).
 const TYPES = "feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style";
@@ -84,8 +95,8 @@ const PASSING = new Set(["success", "skipped", "neutral"]);
  * rerun is judged by the rerun. A required context that no check reported is a refusal too: "no run" is not "green".
  * ci.yml's jobs are judged by the ci.yml run itself (infrastructure reruns, issue #520), so they are not listed twice.
  *
- * `mergeable` is deliberately not read (issue #1024): a CONFLICTING pull request is always behind its base, and
- * `decide()` refuses `behindBy > 0` with `git merge origin/<base>`.
+ * `mergeable` is not a check (issue #1024): a CONFLICTING pull request is always behind its base, and `decide()`
+ * refuses `behindBy > 0` with `git merge origin/<base>`; only with a merge queue does it read `mergeable` itself.
  */
 export function checkReasons(checks: Check[], required: string[], short: string): string[] {
   const newest = new Map<string, Check>();
@@ -130,7 +141,17 @@ export function decide(f: Facts): Decision {
   if (f.state !== "OPEN") reasons.push(`#${f.number} is ${f.state}, not OPEN: nothing to merge`);
   if (f.isDraft) reasons.push(`#${f.number} is a draft: finish it, then \`gh pr ready ${f.number}\``);
 
-  if (f.behindBy > 0) {
+  // With a queue, being behind is its business: it tests the pull request on top of the base. A conflict is not.
+  if (f.queue) {
+    if (f.queue.mergeable === "CONFLICTING") {
+      reasons.push(`branch conflicts with ${f.baseRef}: \`git merge origin/${f.baseRef}\`, resolve, push, and wait for CI on the new head`);
+    }
+    if (f.queue.squash !== QUEUE_SQUASH) {
+      reasons.push(
+        `the repository's squash settings are ${f.queue.squash}, so the queue would write another message: apply the settings of .github/merge-queue.json (${QUEUE_SQUASH})`,
+      );
+    }
+  } else if (f.behindBy > 0) {
     reasons.push(
       `branch is ${f.behindBy} commit(s) behind ${f.baseRef}: merge ${f.baseRef} into it (\`git merge origin/${f.baseRef}\`), push, and wait for CI on the new head`,
     );
@@ -201,9 +222,11 @@ export function decide(f: Facts): Decision {
     reasons.push(`--subject is not a conventional commit subject: "${subject}"`);
   }
 
+  const ready = f.queue ? (f.queue.entry ? "queued" : "enqueue") : "merge";
   return {
-    decision: reasons.length ? "refuse" : "merge",
-    reasons,
+    // A queued entry is GitHub's to judge now: report it whatever changed since.
+    decision: ready === "queued" ? ready : reasons.length ? "refuse" : ready,
+    reasons: ready === "queued" ? [] : reasons,
     subject,
     body: squashBody(f.linked, f.repo, signoff),
   };

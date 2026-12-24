@@ -1,7 +1,7 @@
 ---
 title: "Labels e triagem"
 source: labels.md
-source_sha: "c8e317f7dc6d1a21fe151a7235d9a6dbcbea15f6"
+source_sha: "b4f3007c53d3e88256403c98bfafc43138b56117"
 translation: machine
 ---
 
@@ -30,6 +30,7 @@ Labels sem família:
 | `skip-changelog` | Um pull request sem mudança visível para o usuário, então nenhuma linha no `CHANGELOG.md` é esperada. |
 | `dependencies` | Atualizações de dependências, aplicada pelo Dependabot. |
 | `ci: rerun-after-stall` | Colocada pelo `ci-rerun-lost.yml` quando o CI rodou de novo um job depois de um runner perdido ou travado. Uma nova execução que passa pode esconder um travamento real: leia o comentário (job, tipo, testes em execução na última amostra) e a #520, que junta uma linha por ocorrência, antes de confiar no verde. |
+| `ci: macos` | Roda os jobs de macOS neste pull request mesmo que a fila de merge vá rodá-los: para código de plataforma. A label é lida na hora da execução: faça push ou rode de novo depois de colocá-la. |
 
 ### Prioridades
 

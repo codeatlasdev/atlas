@@ -11,12 +11,23 @@ const script = join(import.meta.dir, "pr-merge.ts");
 
 // A fake `gh` every OS can run: a JS file (GH=<it> makes pr-merge.ts run it through Bun) answering from world.json.
 const FAKE_GH = `
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const w = JSON.parse(readFileSync(join(import.meta.dir, "world.json"), "utf8"));
 const a = process.argv.slice(2);
 const out = (s) => { console.log(typeof s === "string" ? s : JSON.stringify(s)); process.exit(0); };
 if (a[0] === "repo") out("codeatlasdev/atlas");
+const log = (v) => appendFileSync(join(import.meta.dir, "writes.jsonl"), JSON.stringify(v) + "\\n");
+if (a[0] === "pr" && (a[1] === "edit" || a[1] === "comment")) { log([a[1], a[3], a[4]]); process.exit(0); }
+if (a[0] === "api" && a[1] === "graphql") {
+  const query = a.find((x) => x.startsWith("query="));
+  if (query.startsWith("query=query")) out({ mergeable: "MERGEABLE", mergeQueueEntry: w.entry ?? null });
+  const counter = join(import.meta.dir, "refused");
+  const seen = existsSync(counter) ? Number(readFileSync(counter, "utf8")) : 0;
+  if (seen < (w.refusals ?? 0)) { writeFileSync(counter, String(seen + 1)); console.error("Required status check Signed-off-by is expected"); process.exit(1); }
+  log(["enqueue", ...a.filter((x) => x.startsWith("id=") || x.startsWith("oid="))]);
+  out(1);
+}
 if (a[0] === "pr" && a[1] === "view") out(a[4].startsWith("number") ? w.pr : "c".repeat(40));
 if (a[0] === "pr" && a[1] === "merge") { writeFileSync(join(import.meta.dir, "merge.json"), JSON.stringify(a)); process.exit(0); }
 if (a[0] === "api") {
@@ -32,8 +43,9 @@ if (a[0] === "api") {
   if (/\\/actions\\/runs\\?head_sha=/.test(path)) pages(w.workflowRunPages);
   if (/\\/rules\\/branches\\/main$/.test(path)) {
     if (w.rulesFail) { console.error("Not Found (HTTP 404)"); process.exit(1); }
-    out(w.required.map((c) => JSON.stringify(c)).join("\\n"));
+    out([{ type: "required_status_checks", contexts: w.required }, ...(w.queue ? [{ type: "merge_queue", contexts: [] }] : [])].map((r) => JSON.stringify(r)).join("\\n"));
   }
+  if (path === "repos/codeatlasdev/atlas") out("PR_TITLE PR_BODY");
   if (path.endsWith("/jobs")) out(w.jobs.map((j) => JSON.stringify({ id: j.id, name: j.name, conclusion: j.conclusion })).join("\\n"));
   const m = path.match(/check-runs\\/(\\d+)\\/annotations/);
   if (m) out(w.jobs.find((j) => String(j.id) === m[1]).failures);
@@ -47,12 +59,14 @@ console.error("unexpected gh " + a.join(" ")); process.exit(1);
 
 type Job = { id: number; name: string; conclusion: string; failures: string[] };
 type Check = { id: number; name: string; status: string; conclusion: string | null; suite: number; url: string };
-type World = { checkPages?: Check[][]; statusPages?: { context: string; state: string; url: string }[][]; workflowRunPages?: { id: number; path: string; suite: number }[][]; required?: string[]; rulesFail?: boolean; behind?: number; tip?: string; runs?: object[]; maintainer?: boolean; linked?: number[]; title?: string; jobs?: Job[] };
+type World = { checkPages?: Check[][]; statusPages?: { context: string; state: string; url: string }[][]; workflowRunPages?: { id: number; path: string; suite: number }[][]; required?: string[]; rulesFail?: boolean; behind?: number; tip?: string; runs?: object[]; maintainer?: boolean; linked?: number[]; title?: string; jobs?: Job[]; queue?: boolean; entry?: { position: number }; body?: string; refusals?: number };
 
 function cli(w: World, args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "pr-merge-"));
   const pr = {
     number: 7,
+    id: "PR_7",
+    body: w.body ?? "What the author wrote.",
     title: w.title ?? "fix(desktop): the click is delivered",
     state: "OPEN",
     isDraft: false,
@@ -68,17 +82,19 @@ function cli(w: World, args: string[]) {
   writeFileSync(
     join(dir, "world.json"),
     JSON.stringify({ pr: JSON.stringify(pr), behind: w.behind ?? 0, tip: w.tip ?? SHA, runs: JSON.stringify(runs), maintainer: w.maintainer !== false, jobs: w.jobs ?? [],
-      checkPages: w.checkPages ?? [[]], statusPages: w.statusPages ?? [[]], workflowRunPages: w.workflowRunPages ?? [[]], required: w.required ?? [], rulesFail: w.rulesFail === true }),
+      checkPages: w.checkPages ?? [[]], statusPages: w.statusPages ?? [[]], workflowRunPages: w.workflowRunPages ?? [[]], required: w.required ?? [], rulesFail: w.rulesFail === true, queue: w.queue === true, entry: w.entry, refusals: w.refusals }),
   );
   const gitconfig = join(dir, "gitconfig");
   writeFileSync(gitconfig, "[user]\n\tname = Matheus\n\temail = matheus@codeatlas.com.br\n");
   const p = Bun.spawnSync([process.execPath, script, "7", "--json", ...args], {
     cwd: dir,
-    env: { ...process.env, GH: join(dir, "gh.mjs"), GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: "/dev/null" },
+    env: { ...process.env, PR_MERGE_POLL_MS: "1", GH: join(dir, "gh.mjs"), GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: "/dev/null" },
   });
   const log = join(dir, "merge.json");
   const merged: string[] | null = existsSync(log) ? JSON.parse(readFileSync(log, "utf8")) : null;
-  return { code: p.exitCode, out: JSON.parse(p.stdout.toString() || "{}"), err: p.stderr.toString(), merged };
+  const writesLog = join(dir, "writes.jsonl");
+  const writes: string[][] = existsSync(writesLog) ? readFileSync(writesLog, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  return { writes, code: p.exitCode, out: JSON.parse(p.stdout.toString() || "{}"), err: p.stderr.toString(), merged };
 }
 
 const body = "Closes #501\nCloses #504\n\nSigned-off-by: Matheus <matheus@codeatlas.com.br>";
@@ -196,4 +212,43 @@ test("a gh that cannot be spawned is a JSON refusal on stdout, not silence", () 
   expect(p.exitCode).toBe(1);
   expect(out.decision).toBe("refuse");
   expect(out.reasons[0]).toContain("cannot run");
+});
+
+// A base branch whose rules include a merge queue: pr:merge puts the pull request in it instead of merging.
+test("queue: --dry-run says enqueue, behind main included, and writes nothing", () => {
+  const r = cli({ queue: true, behind: 3 }, ["--dry-run"]);
+  expect(r.out).toMatchObject({ decision: "enqueue", reasons: [], body });
+  expect(r.code).toBe(0);
+  expect([r.writes, r.merged]).toEqual([[], null]);
+});
+
+test("queue: the squash body goes into the pull request (the description kept in a comment), then it is queued at that head", () => {
+  const r = cli({ queue: true }, []);
+  expect(r.code).toBe(0);
+  expect(r.writes.map((w) => w[0])).toEqual(["comment", "edit", "enqueue"]);
+  expect(r.writes[0]).toEqual(["comment", "--body", expect.stringContaining("What the author wrote.")]);
+  expect(r.writes[1]).toEqual(["edit", "--body", body]);
+  expect(r.writes[2]).toEqual(["enqueue", "id=PR_7", `oid=${SHA}`]);
+  expect(r.merged).toBeNull();
+});
+
+test("queue: a body already written is not written again, and the refusal of a check still running is retried", () => {
+  const same = cli({ queue: true, body }, []);
+  expect(same.writes.map((w) => w[0])).toEqual(["enqueue"]);
+  const edited = cli({ queue: true, refusals: 2 }, []);
+  expect(edited.out.decision).toBe("enqueue");
+  expect(edited.writes.at(-1)?.[0]).toBe("enqueue");
+});
+
+test("queue: what GitHub still refuses is a refusal with its words", () => {
+  const r = cli({ queue: true, body, refusals: 1 }, []);
+  expect(r.code).toBe(1);
+  expect(r.out.reasons.join()).toContain("Required status check Signed-off-by is expected");
+});
+
+test("queue: an entry already there is left alone", () => {
+  const r = cli({ queue: true, entry: { position: 1 } }, []);
+  expect(r.out.decision).toBe("queued");
+  expect(r.code).toBe(0);
+  expect(r.writes).toEqual([]);
 });

@@ -235,3 +235,24 @@ describe("placeholder() agrees with scripts/check-dco.sh", () => {
     expect(placeholder({ name, email })).toBe(r.exitCode !== 0);
   });
 });
+
+describe("decide: a base branch with a merge queue", () => {
+  const queue = { squash: "PR_TITLE PR_BODY", mergeable: "MERGEABLE", entry: null };
+
+  test("behind main is not a refusal: the queue tests the pull request on top of it", () => {
+    expect(decide({ ...good, behindBy: 3, queue })).toMatchObject({ decision: "enqueue", reasons: [] });
+  });
+  test("an entry already in the queue is reported, not queued again", () => {
+    expect(decide({ ...good, queue: { ...queue, entry: { position: 2 } } })).toMatchObject({ decision: "queued", reasons: [] });
+  });
+  test.each<[string, Partial<Facts>, RegExp]>([
+    ["a conflict, which being behind used to catch", { queue: { ...queue, mergeable: "CONFLICTING" } }, /conflicts with main.*git merge origin\/main/],
+    ["repository settings that would write another message", { queue: { ...queue, squash: "COMMIT_OR_PR_TITLE COMMIT_MESSAGES" } }, /squash settings are COMMIT_OR_PR_TITLE COMMIT_MESSAGES.*merge-queue\.json/],
+    ["red CI", { queue, runs: [run({ conclusion: "failure" })] }, /concluded failure/],
+    ["not a maintainer", { queue, maintainer: false }, /not an active member/],
+  ])("still refuses %s", (_name, patch, reason) => {
+    const d = decide({ ...good, ...patch });
+    expect(d.decision).toBe("refuse");
+    expect(d.reasons.join("\n")).toMatch(reason);
+  });
+});

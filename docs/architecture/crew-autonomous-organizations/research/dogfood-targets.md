@@ -18,7 +18,7 @@ Paths: `atlas` is the main checkout; `ac`, `zelvo` and `wi` are its siblings (`.
 
 **atlas.yaml (services, ports, docker, pre_command).** `atlas.yaml`:
 - No `pre_command` (`""`, the setup script is called by the commands that need it).
-- Services: `lab` (port 13450, `scripts/desktop-lab.sh`, `autostart: false`, open key `l`), `desktop` (port 1420, `bun run desktop:dev`, real window on the user's screen, `autostart: false`), `site` (port 13451, Astro, `autostart: false`).
+- Services: `lab` (port 13450, `bun scripts/desktop-lab.ts`, `autostart: false`, open key `l`), `desktop` (port 1420, `bun run desktop:dev`, real window on the user's screen, `autostart: false`), `site` (port 13451, Astro, `autostart: false`).
 - No docker, no database, no infra block.
 - Actions: gate `c` = `scripts/heavy.sh bun run check`; `u` changed-checks; `F` format; `d` desktop tests; `b` debug app build; `A` agent instance; benches `x`, `B`, `H`, `Z`, `K`, `S`; `O` mobile lab; `I` icons; `Y` release dry run.
 - Ports block 13450-13459 (`atlas.yaml`, header comments).
@@ -42,7 +42,7 @@ Paths: `atlas` is the main checkout; `ac`, `zelvo` and `wi` are its siblings (`.
 **Risk areas.** Release channel (alpha is "Latest"; the release line is a maintainer decision). Orphan-process killing (never `lsof` port-kill; see `AGENTS.md` hard rules). Container runtime restart (forbidden). Crew servers execute agents with shell access (approval modes, guards and protected paths in `docs/crew.md`, "Permission modes"). No production data store of its own.
 
 **Readiness for an autonomous crew: HIGH for branch/PR/test work, BLOCKED for merge/release by design.**
-- What the crew needs: a Mac or Linux box with Rust (pinned toolchain), bun, `atlas run --heavy` queue, `scripts/setup.sh` run once, a desktop agent instance for UI proof (macOS or Linux only; Windows has none).
+- What the crew needs: a Mac or Linux box with Rust (pinned toolchain), bun, `atlas run --heavy` queue, `scripts/setup.ts` run once, a desktop agent instance for UI proof (macOS or Linux only; Windows has none).
 - Services to boot: none required for the gate. `lab` only for UI work, through `atlas start_service lab` (MCP) or `bun run desktop:lab`, never the user's `desktop`.
 - Data and seeds: none.
 - Credentials: GitHub token with PR scope; DCO and signing config (`commit.gpgsign`); no maintainer bypass.

@@ -3,7 +3,7 @@ run-name: ${{ inputs.build_only && 'Build only' || 'Release' }} ${{ inputs.tag |
 
 # Runs on GitHub-hosted runners when a v* tag is pushed (`bun run release` pushes it), or by hand for an
 # existing tag (`bun run release --publish vX.Y.Z`, which dispatches this workflow from main with `tag`).
-# Publishes only after the CI run of the tagged commit passed (scripts/ci-passed.sh) and after every Linux
+# Publishes only after the CI run of the tagged commit passed (scripts/ci-passed.ts) and after every Linux
 # package and the AppImage were installed and opened in Arch, Fedora, Ubuntu and Debian containers (verify-linux).
 #
 # Build only (`gh workflow run release.yml --ref <branch> -f build_only=true`, docs/release.md): builds and verifies
@@ -59,12 +59,19 @@ jobs:
           echo "::error::dispatch with tag=vX.Y.Z to publish, or build_only=true to build without publishing"
           exit 1
 
+      - name: Install Bun
+        if: ${{ !inputs.build_only }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: CI passed on the tagged commit
         if: ${{ !inputs.build_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: scripts/ci-passed.sh "$REPO" "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+        run: bun scripts/ci-passed.ts "$REPO" "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
 
       # The Crew's "What's new" page is built from the Crew headlines of this version's CHANGELOG.md section: each one a person
       # can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog. `bun run release` checks the
@@ -77,13 +84,6 @@ jobs:
           ref: ${{ env.REF }}
           path: tagged
           persist-credentials: false
-
-      - name: Install Bun
-        if: ${{ !inputs.build_only }}
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
 
       - name: Every Crew headline has a Try line
         if: ${{ !inputs.build_only }}
@@ -192,7 +192,7 @@ jobs:
 
       - name: Build desktop app
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(scripts/setup.sh --tauri-version)" --locked
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
           (cd apps/desktop && bun install --frozen-lockfile)
           export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
           (cd crates/atlas-desktop && cargo tauri build --target aarch64-apple-darwin --no-bundle --ci)
@@ -387,7 +387,7 @@ jobs:
       # compiles nothing).
       - name: Build desktop app
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(scripts/setup.sh --tauri-version)" --locked
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
           (cd apps/desktop && bun install --frozen-lockfile)
           (cd crates/atlas-desktop && cargo tauri build --ci --no-bundle)
 
@@ -545,7 +545,7 @@ jobs:
       # Only the app binary here (--no-bundle): the NSIS installer is packed later, from the signed files.
       - name: Build desktop app
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(scripts/setup.sh --tauri-version)" --locked
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
           (cd apps/desktop && bun install --frozen-lockfile)
           (cd crates/atlas-desktop && cargo tauri build --ci --runner cargo-xwin \
             --target x86_64-pc-windows-msvc --no-bundle)
@@ -652,13 +652,19 @@ jobs:
           apt: nsis libayatana-appindicator3-dev
           targets: x86_64-pc-windows-msvc
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.sign-binaries.result == 'success' && 'windows-binaries-signed' || 'windows-binaries' }}
           path: target/x86_64-pc-windows-msvc/release/
 
-      # tauri-cli 2.12 (the pin in scripts/setup.sh) includes "Win\RestartManager.nsh" in its NSIS template; that
+      # tauri-cli 2.12 (the pin in scripts/setup.ts) includes "Win\RestartManager.nsh" in its NSIS template; that
       # header ships with NSIS 3.10, and Ubuntu 22.04's nsis is 3.08, so makensis stopped at line 27 of
       # installer.nsi (1.5.0-alpha.28's first release run). The header is fetched from NSIS's own repository at the
       # v3.10 tag and pinned by sha256, from this workflow and not the checkout: a re-publish of an existing tag
@@ -681,7 +687,7 @@ jobs:
       # --config adds the CLI next to the app only here, so a plain `cargo build` never needs it.
       - name: Bundle installer
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(scripts/setup.sh --tauri-version)" --locked
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
           (cd crates/atlas-desktop && cargo tauri bundle --ci \
             --target x86_64-pc-windows-msvc --bundles nsis \
             --config '{"bundle":{"resources":{"../../target/x86_64-pc-windows-msvc/release/atlas.exe":"atlas.exe"}}}')

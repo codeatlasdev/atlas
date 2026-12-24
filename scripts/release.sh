@@ -185,7 +185,7 @@ echo "▶ release $current → $next ($tag, channel: $channel) on $target$([[ $d
 [[ -z "$notes" ]] || echo "  note for the release notes: ${notes//$'\n'/; }"
 
 if [[ $checks == 1 ]]; then
-  run scripts/ci-passed.sh codeatlasdev/atlas "$(git rev-parse HEAD)"
+  run bun scripts/ci-passed.ts codeatlasdev/atlas "$(git rev-parse HEAD)"
 fi
 
 if [[ -n "$create_branch" ]]; then

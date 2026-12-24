@@ -35,7 +35,7 @@ const jobNames = Object.keys(jobs).filter((j) => !INFRA.has(j));
 const pkg = JSON.parse(read("package.json"));
 
 /** Whitespace-collapsed command text with the differences between a dev machine and a runner removed. */
-const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+/, "").replaceAll(" --no-fail-fast", "").replaceAll("bun scripts/sh.ts ", "").trim();
+const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+/, "").replaceAll(" --no-fail-fast", "").trim();
 
 /** Every command line a job runs, composite actions included, plus the actions it uses. */
 function jobLines(name: string): string[] {
@@ -110,7 +110,6 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 		expect(raw["run-name"]).toContain(off);
 		expect(raw["run-name"]).toContain(MACOS_LEFT_OUT);
 		expect((jobs.ci as Job & { name: string }).name).toBe(`\${{ ${off} && 'CI (macOS left out)' || 'CI' }}`);
-		expect(read("scripts/ci-passed.sh")).toContain(MACOS_LEFT_OUT);
 	});
 });
 

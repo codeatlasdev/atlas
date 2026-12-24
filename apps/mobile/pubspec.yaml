@@ -20,7 +20,7 @@ version: 1.0.0+1
 
 environment:
   sdk: ^3.14.0
-  # The one Flutter pin: CI reads it (flutter-version-file), scripts/mobile-check.sh
+  # The one Flutter pin: CI reads it (flutter-version-file), scripts/mobile-check.ts
   # refuses an older local SDK. Bump to the newest stable when one ships (see AGENTS.md).
   flutter: 3.50.1
 
@@ -87,7 +87,7 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
 
-  # The localizations class (lib/l10n) comes from the ARB files `scripts/mobile-check.sh` writes from the
+  # The localizations class (lib/l10n) comes from the ARB files `scripts/mobile-check.ts` writes from the
   # one catalog in i18n/messages (docs/mobile.md, "Translations"); `flutter pub get` runs gen-l10n.
   generate: true
 

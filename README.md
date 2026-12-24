@@ -242,7 +242,7 @@ Also published at [atlas.codeatlas.com.br/docs](https://atlas.codeatlas.com.br/d
 ## hacking on Atlas
 
 ```bash
-scripts/setup.sh           # rustup, bun, frontend deps, cargo-tauri, cargo-deny
+bun scripts/setup.ts           # rustup, bun, frontend deps, cargo-tauri, cargo-deny
 cargo build -p atlas-cli   # the real binary (atlas-tui alone is just a lib)
 bun run check              # fmt + clippy -D warnings + tests + deny + skills + desktop + mobile — same as CI
 atlas link                 # point your installed atlas at the debug build

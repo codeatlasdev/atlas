@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// scripts/check-dco.sh is the required "Signed-off-by" check. Driven against a real repository exactly as pr.yml passes
+// scripts/check-dco.ts is the required "Signed-off-by" check. Driven against a real repository exactly as pr.yml passes
 // base..head. One repository per file: every case chains its commits on the same base with `git commit-tree`, so a case
 // costs one git spawn per commit plus the script (a repository per case was ~10 spawns each, and on a loaded Windows runner
 // that is what ran into bun's 5 s test timeout, #550).
-const script = join(import.meta.dir, "check-dco.sh");
+const script = join(import.meta.dir, "check-dco.ts");
 
 const dir = mkdtempSync(join(tmpdir(), "dco-"));
 afterAll(() => {
@@ -35,11 +35,15 @@ git(["init", "-q", "-b", "main"]);
 const tree = Bun.spawnSync(["git", "mktree"], { cwd: dir, stdin: new Blob([""]) }).stdout.toString().trim(); // the empty tree
 const base = git(["commit-tree", tree, "-m", "base"], as("Base", "base@codeatlas.com.br"));
 
+const check = (...range: string[]) => {
+  const r = Bun.spawnSync([process.execPath, script, ...range], { cwd: dir });
+  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
+};
+
 function repo(commits: { name: string; email: string; message: string }[]) {
   let head = base;
   for (const c of commits) head = git(["commit-tree", tree, "-p", head, "-m", c.message], as(c.name, c.email));
-  const r = Bun.spawnSync(["bash", script, base, head], { cwd: dir });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
+  return check(base, head);
 }
 
 const signed = (name: string, email: string) => `fix: x\n\nSigned-off-by: ${name} <${email}>`;
@@ -71,6 +75,13 @@ for (const [name, email] of [
     expect(r.out).toContain("placeholder identity");
   });
 }
+
+// The shell version read the commits through a process substitution, so a range git could not list passed.
+test("a range git cannot list fails: nothing was checked", () => {
+  const r = check("0000000000000000000000000000000000000001", base);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("no commit was checked");
+});
 
 test("dependabot stays exempt", () => {
   const r = repo([

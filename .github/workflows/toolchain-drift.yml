@@ -1,8 +1,8 @@
 name: Toolchain drift
 
 # Dependabot never moves the pinned toolchains: Rust (rust-toolchain.toml), Go (services/push-relay/go.mod and its
-# Dockerfile), Flutter (apps/mobile/pubspec.yaml) and tauri-cli (scripts/setup.sh). Once a week this compares them with
-# their latest stable release (scripts/toolchain-drift.ts, the `toolchains` part of scripts/deps.sh) and keeps ONE open
+# Dockerfile), Flutter (apps/mobile/pubspec.yaml) and tauri-cli (scripts/setup.ts). Once a week this compares them with
+# their latest stable release (scripts/toolchain-drift.ts, the `toolchains` part of scripts/deps.ts) and keeps ONE open
 # issue labelled `dependencies` that lists each one behind, with the release date; a release younger than 7 days is
 # marked as still in cooldown, like Dependabot's. The issue is edited in place and closed when nothing is behind. The
 # decision logic is tested in scripts/toolchain-drift.test.ts. Not part of the required `CI` check.
@@ -48,4 +48,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: scripts/deps.sh toolchains --sync-issue
+        run: bun scripts/deps.ts toolchains --sync-issue

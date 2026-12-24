@@ -29,7 +29,7 @@ The relay Atlas Crew servers and Macs notify through (`push.codeatlas.com.br`): 
 ## Develop
 
 ```bash
-scripts/push-relay-check.sh    # gofmt, go vet, go test
+bun scripts/push-relay-check.ts    # gofmt, go vet, go test
 ```
 
 Point crew servers at a self-hosted relay with `ATLAS_PUSH_RELAY=<url>` in their unit, and build the phone app with `--dart-define=ATLAS_PUSH_RELAY=<url>`.

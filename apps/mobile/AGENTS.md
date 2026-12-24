@@ -6,7 +6,7 @@ Flutter app (iOS and Android); the transport is the Rust crate `native/`, bound 
 
 The app tracks the newest **stable** Flutter and Dart, and the newest dependencies.
 
-- **One pin:** `environment.flutter` in `pubspec.yaml`. CI (`ci.yml`, `mobile-beta.yml`) reads it through `flutter-version-file`; `scripts/mobile-check.sh` (part of `bun run check`) fails fast with `flutter upgrade` when your local SDK is older. Never hard-code a Flutter version anywhere else.
+- **One pin:** `environment.flutter` in `pubspec.yaml`. CI (`ci.yml`, `mobile-beta.yml`) reads it through `flutter-version-file`; `scripts/mobile-check.ts` (part of `bun run check`) fails fast with `flutter upgrade` when your local SDK is older. Never hard-code a Flutter version anywhere else.
 - **Your machine:** `flutter upgrade` (brings Dart with it), then `flutter --version`. Do it whenever the gate says so; nothing in the repo downgrades for an old SDK.
 - **Bumping (when a new stable ships):**
   1. `flutter upgrade`

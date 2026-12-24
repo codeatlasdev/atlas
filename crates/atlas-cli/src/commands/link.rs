@@ -204,8 +204,9 @@ fn link_desktop(workspace: &Path, build: bool) -> Result<()> {
         bail!("{}", t!("cmd_link_desktop_needs_macos"));
     }
     if build {
-        let setup = workspace.join("scripts/setup.sh");
-        let st = std::process::Command::new(&setup)
+        let setup = workspace.join("scripts/setup.ts");
+        let st = std::process::Command::new("bun")
+            .arg(&setup)
             .arg("--quiet")
             .current_dir(workspace)
             .status()

@@ -14,7 +14,7 @@ Roadmap [#289](https://github.com/codeatlasdev/atlas/issues/289) (Atlas Desktop 
 
 Machine: Ryzen 7 7735HS, 16 cores, 5.5 GB RAM shared with other agents' builds (load1 is recorded per row; swapped-out PSS is reported separately and a row with swap > 0 under-reports PSS), AMD Radeon 680M (radeonsi/RADV, `/dev/dri/renderD128`), Mesa 26.2.5, WebKitGTK 2.54.1, GTK 3.24.52, sway 1.12, Arch/Omarchy, Linux 7.2.15.
 
-**Two renderers, both private and invisible.** `scripts/linux-headless.sh`, `scripts/desktop-agent.sh` and the CI job run sway with `WLR_BACKENDS=headless WLR_RENDERER=pixman`. That is what **CI uses** ("Desktop opens (Linux)": a GitHub runner has no GPU, so everything is llvmpipe) and also what `bun run desktop:agent` gives by default. I added a second display with `WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128` (`docs/perf/linux-webkit-study-tools/up.sh`). Verified with `webkit://gpu` loaded in a WebKitGTK window on each display:
+**Two renderers, both private and invisible.** `scripts/linux-headless.sh`, `scripts/desktop-agent.ts` and the CI job run sway with `WLR_BACKENDS=headless WLR_RENDERER=pixman`. That is what **CI uses** ("Desktop opens (Linux)": a GitHub runner has no GPU, so everything is llvmpipe) and also what `bun run desktop:agent` gives by default. I added a second display with `WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128` (`docs/perf/linux-webkit-study-tools/up.sh`). Verified with `webkit://gpu` loaded in a WebKitGTK window on each display:
 
 | | sway `pixman` (CI path) | sway `gles2` + renderD128 (real GPU) |
 |---|---|---|

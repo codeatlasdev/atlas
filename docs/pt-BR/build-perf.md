@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "74784e299409e6f474b9100e20e9912e99339105"
+source_sha: "9aa0678683830efca7b483c0b684c14181b95eac"
 translation: machine
 ---
 
@@ -100,7 +100,7 @@ macOS: rode `sudo spctl developer-mode enable-terminal` e adicione o seu termina
 
 ## Higiene do target/
 
-O Cargo não tem GC para o `target/` ([cargo#5026](https://github.com/rust-lang/cargo/issues/5026)). O `bun run sweep` apaga `target/build` e `target/rust-analyzer`; o `scripts/setup.sh` avisa quando passa de 20 GiB. Um `target/` de antes deste layout contém um `target/debug/deps` morto: rode `rm -rf target` uma vez.
+O Cargo não tem GC para o `target/` ([cargo#5026](https://github.com/rust-lang/cargo/issues/5026)). O `bun run sweep` apaga `target/build` e `target/rust-analyzer`; o `scripts/setup.ts` avisa quando passa de 20 GiB. Um `target/` de antes deste layout contém um `target/debug/deps` morto: rode `rm -rf target` uma vez.
 
 ## Lista de observação (nightly ou não lançado)
 

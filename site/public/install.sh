@@ -3,12 +3,14 @@
 #   curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh
 #   curl -fsSL https://atlas.codeatlas.com.br/install.sh | ATLAS_CHANNEL=stable sh   # stable, beta or alpha
 #
-# Downloads the newest Stable GitHub Release (no prerelease label) of codeatlasdev/atlas that has a
-# build for this platform (else, on the alpha channel, the newest build of the default channel),
+# Downloads a GitHub Release of codeatlasdev/atlas that has a build for this platform (on alpha the newest
+# build of the default channel, else the newest Stable, the release without a prerelease label),
 # verifies its sha256 and runs the binary's own `atlas install`, which puts `atlas` in ~/.atlas/bin,
 # adds it to PATH for fish/zsh/bash and installs the bundled agent skills. Then the installed
 # atlas moves to the channel you follow: the default (alpha while Atlas is in alpha, so the
 # newest build from main) or the one in ATLAS_CHANNEL, which is remembered.
+# On the alpha channel the newest build is downloaded directly instead. In a terminal it then offers to
+# wire up each coding agent it finds (omp, Claude Code, Codex); nothing is applied without a yes.
 # No sudo. Prebuilt binaries: macOS on Apple silicon and Linux x86_64 (glibc 2.35+: Arch, Fedora,
 # Debian 12, Ubuntu 22.04 and newer). Linux packages (.deb, .rpm, Arch, AppImage) are on the release page.
 set -eu
@@ -20,7 +22,7 @@ DEFAULT_CHANNEL=alpha
 # What to do after the install for an ATLAS_CHANNEL value. Prints `default` (no value: the
 # installed atlas follows its own default channel; nothing is saved, so changing the default
 # later still applies), the channel name (an explicit choice: saved with `--channel`), or
-# `invalid`. Pure: sourced by scripts/test-bootstrap-channel.sh.
+# `invalid`. Pure: sourced by scripts/install-sh.test.ts.
 channel_step() {
   case "${1:-}" in
     "") echo default ;;
@@ -33,8 +35,8 @@ channel_step() {
 #   The newest Stable among the feed tags on stdin and LATEST (the /releases/latest redirect, may be
 #   empty): releases only (X.Y.Z, no prerelease label), highest SemVer precedence. Pre-GA the
 #   redirect is the newest alpha (the default channel's builds are normal releases), so it is a
-#   candidate, never "the stable". Prints nothing when none exists. Pure: sourced by
-#   scripts/test-bootstrap-channel.sh, which pins it to bootstrap.sh's `stable_from`.
+#   candidate, never "the stable". Prints nothing when none exists. Same rule as
+#   atlas_core::github::stable_from. Pure: sourced by scripts/install-sh.test.ts.
 install_stable_tag() {
   { cat; printf '%s\n' "${1:-}"; } | tr -d '\r' | awk '
     { t = $0; v = t; sub(/^v/, "", v); sub(/\+.*/, "", v) }
@@ -48,21 +50,22 @@ install_stable_tag() {
 }
 
 # bootstrap_candidates STEP STABLE LATEST
-#   The tags to bootstrap from, best first, one per line: STABLE (the newest Stable, may be empty),
-#   then LATEST (the /releases/latest redirect: the default channel's newest build, may be empty)
-#   when the channel being installed is alpha, which accepts any build. STEP is channel_step's
-#   output. Stable and beta never get an alpha. Pure: sourced by scripts/test-bootstrap-channel.sh.
+#   The tags to bootstrap from, best first, one per line. On the alpha channel LATEST (the
+#   /releases/latest redirect: the default channel's newest build, may be empty) comes before STABLE
+#   (the newest Stable, may be empty): one download, and a failed update leaves the newest build.
+#   Stable and beta only ever start from STABLE, never an alpha. STEP is channel_step's output.
+#   Pure: sourced by scripts/install-sh.test.ts.
 bootstrap_candidates() {
   channel="$1"
   [ "$channel" = default ] && channel="$DEFAULT_CHANNEL"
-  [ -z "$2" ] || printf '%s\n' "$2"
-  [ "$channel" != alpha ] || [ -z "$3" ] || [ "$3" = "$2" ] || printf '%s\n' "$3"
+  [ "$channel" != alpha ] || [ -z "$3" ] || printf '%s\n' "$3"
+  [ -z "$2" ] || { [ "$channel" = alpha ] && [ "$2" = "$3" ]; } || printf '%s\n' "$2"
 }
 
 # first_with_asset TARGET < tags
 #   The first well-formed tag whose release has atlas-<version>-TARGET.tar.gz (`has_asset TAG
 #   ASSET`). A Stable can predate a platform: 1.4.0 has no Linux build (#91). Prints nothing when
-#   none has it. Sourced by scripts/test-bootstrap-channel.sh with `has_asset` stubbed.
+#   none has it. Sourced by scripts/install-sh.test.ts with `has_asset` stubbed.
 first_with_asset() {
   while IFS= read -r t; do
     v="${t#v}"
@@ -116,8 +119,7 @@ esac
 # Newest Stable tag. /releases/latest (no API call, so no 60 requests/hour limit) is the newest build of
 # the default channel, an alpha pre-GA, so it is only a hint for Stable: the feed (10 newest published
 # releases, older pages with ?after=, bounded) and the redirect together give the newest tag without a
-# prerelease label. On the alpha channel the redirect is also the fallback when that Stable has no build
-# for this platform.
+# prerelease label. On the alpha channel the redirect goes first (bootstrap_candidates).
 atom_tags() { sed -n 's|.*href="[^"]*/releases/tag/\([^"]*\)".*|\1|p' | sed 's/%2B/+/g; s/%2b/+/g'; }
 latest="$(curl -fsSI --proto '=https' --tlsv1.2 "https://github.com/$REPO/releases/latest" 2>/dev/null \
   | tr -d '\r' | sed -n 's|^[Ll]ocation:.*/releases/tag/\(.*\)$|\1|p' | head -n 1)" || latest=""
@@ -146,7 +148,6 @@ if [ -z "$tag" ]; then
   esac
 fi
 version="${tag#v}"
-[ "$tag" = "$stable" ] || say "no Stable build for $target yet (newest Stable: ${stable:-none}); starting from $tag"
 
 asset="atlas-$version-$target.tar.gz"
 base="https://github.com/$REPO/releases/download/$tag"
@@ -168,8 +169,7 @@ chmod +x "$tmp/atlas"
 
 "$tmp/atlas" install
 
-# This script installs a bootstrap binary (the latest stable, or the default channel's newest build
-# when that stable has no build for this platform), then the freshly installed atlas moves to the
+# This script installs a bootstrap binary (see bootstrap_candidates), then the freshly installed atlas moves to the
 # channel it follows (same verified download, one resolver: `atlas update`). Without ATLAS_CHANNEL
 # that is the default channel, passed as ATLAS_UPDATE_CHANNEL (not saved): the stable binary just
 # installed may predate the default and would otherwise stay on its own (1.4.0 follows stable). With
@@ -209,6 +209,23 @@ if [ "$os" = Linux ] && [ -z "${ATLAS_NO_DESKTOP:-}" ] && { [ -n "${WAYLAND_DISP
   [ -n "$desktop_done" ] || say "could not install Atlas Desktop now; run later: atlas desktop"
 fi
 
+# Offer to wire up each coding agent found here. The question goes to /dev/tty: under `curl | sh` stdin is this
+# script. No terminal, or any answer but yes, applies nothing (the hint below says how to do it later).
+# <name `atlas setup` takes>:<executable on PATH>
+AGENTS="omp:omp claude-code:claude codex:codex"
+names=""
+for pair in $AGENTS; do
+  agent="${pair%%:*}"
+  names="${names:+$names | }$agent"
+  command -v "${pair##*:}" >/dev/null 2>&1 || continue
+  { [ -t 1 ] && (: </dev/tty) 2>/dev/null; } || continue
+  printf '  %s found. Run "atlas setup %s --apply" now (MCP server, skills, hooks)? [y/N] ' "$agent" "$agent"
+  read -r reply </dev/tty || reply=""
+  case "$reply" in
+    [yY] | [yY][eE][sS]) "$HOME/.atlas/bin/atlas" setup "$agent" --apply </dev/tty || say "atlas setup $agent failed; run it again later" ;;
+  esac
+done
+
 say ""
 say "Next:"
 say "  open a new shell, then:  atlas version"
@@ -217,5 +234,5 @@ if [ -n "$desktop_done" ]; then
 else
   say "  atlas desktop            install the desktop app"
 fi
-say "  atlas setup omp          wire an agent: omp | claude-code | codex (add --apply to write)"
+say "  atlas setup <agent>      wire an agent: $names (add --apply to write)"
 say "  docs: https://atlas.codeatlas.com.br/docs/getting-started/"

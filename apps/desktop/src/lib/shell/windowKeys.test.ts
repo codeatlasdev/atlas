@@ -83,3 +83,27 @@ test("a key that is not bound runs nothing and is left alone", () => {
 	expect(e.defaultPrevented).toBe(false);
 	expect(ran).toEqual([]);
 });
+
+// Audit of 2026-12-23: ⌥⌘W in the find bar ("Whole word") closed every other tab.
+test("the find bar's own ⌥⌘ toggles are left to it", () => {
+	focus(`<div class="cm-editor"><div class="cm-find"><input id="t" /></div></div>`);
+	const e = new KeyboardEvent("keydown", {
+		code: "KeyW",
+		key: "∑",
+		metaKey: true,
+		altKey: true,
+		cancelable: true,
+	});
+	document.getElementById("t").dispatchEvent(e);
+	Object.defineProperty(e, "target", { value: document.getElementById("t") });
+	onKeydownCapture(e);
+	expect(ran).toEqual([]);
+	expect(e.defaultPrevented).toBe(false);
+});
+
+// Audit of 2026-12-23: ⌘+ ⌘− ⌘0 on an image or PDF zoomed the whole app.
+test("a focused viewer keeps the zoom chords", () => {
+	focus(`<div data-owns-zoom="true"></div><input id="t" />`);
+	const e = press("Equal", { metaKey: true, key: "=" });
+	expect(e.defaultPrevented).toBe(false);
+});

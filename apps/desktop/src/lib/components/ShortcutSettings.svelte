@@ -12,8 +12,10 @@
 		registeredCommands,
 		resetKeymap,
 		unbindKey,
+		saveKeymap,
 	} from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { surfaceSheet, surfaceUse } from "#lib/onboarding/surfaceKeys.ts";
 
 	let query = $state("");
 	/** Command id waiting for its new keystroke. */
@@ -51,6 +53,8 @@
 			return;
 		}
 		recording = null;
+		const taken = surfaceUse(stroke);
+		if (taken) toast.info(m.settings_general_shortcut_also_used({ key: label(stroke), ...taken }));
 		bindKey(id, stroke)
 			.then((r) => {
 				if (r?.displaced) {
@@ -61,8 +65,17 @@
 			.catch((err) => toast.error(errText(err)));
 	}
 
-	function clear(id: string) {
-		unbindKey(id).catch((err) => toast.error(errText(err)));
+	/** A change that drops shortcuts happens at once, with an Undo that puts them all back. */
+	function undoable(change: () => Promise<unknown>) {
+		const before = { ...keymap.user };
+		const fail = (err: unknown) => toast.error(errText(err));
+		change().then(
+			() =>
+				toast.info(m.settings_general_shortcut_changed(), {
+					action: { label: m.common_action_undo(), onClick: () => void saveKeymap(before).catch(fail) },
+				}),
+			fail,
+		);
 	}
 </script>
 
@@ -75,7 +88,7 @@
 			aria-label={m.settings_general_shortcut_search_commands()}
 			bind:value={query}
 		/>
-		<Button variant="ghost" size="sm" disabled={!customized} onclick={() => resetKeymap()}>
+		<Button variant="ghost" size="sm" disabled={!customized} onclick={() => undoable(resetKeymap)}>
 			{#snippet leading()}<Undo2 size={13} />{/snippet}
 			{m.settings_general_shortcut_reset_all_to_defaults()}
 		</Button>
@@ -113,7 +126,8 @@
 							<button
 								class="x"
 								aria-label={m.settings_general_shortcut_remove_this_shortcut()}
-								onclick={() => clear(c.id)}
+								title={m.settings_general_shortcut_remove_this_shortcut()}
+								onclick={() => undoable(() => unbindKey(c.id))}
 							>
 								<X size={12} />
 							</button>
@@ -125,6 +139,20 @@
 			<p class="empty">{m.settings_general_shortcut_no_match({ query: query.trim() })}</p>
 		{/each}
 	</div>
+	<!-- Keys of the focused terminal, editor and browser tab: listed, not remappable. -->
+	{#each surfaceSheet(query) as g (g.title)}
+		<h4>{g.title}</h4>
+		<div class="list" data-testid="surface-keys">
+			{#each g.rows as r (r.id)}
+				<div class="row">
+					<div class="what"><span class="name">{r.label}</span></div>
+					<div class="keys">
+						{#each r.keys as k (k)}<Kbd>{k}</Kbd>{/each}
+					</div>
+				</div>
+			{/each}
+		</div>
+	{/each}
 	<p class="hint">{m.settings_general_shortcut_if_you_pick_a_shortcut()}</p>
 </div>
 
@@ -172,6 +200,14 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	h4 {
+		margin: 6px 0 0;
+		font-size: 11px;
+		font-weight: 650;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--ca-text-secondary);
 	}
 	mark {
 		background: none;

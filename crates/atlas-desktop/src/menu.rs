@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
-use crate::menu_model::{Entry, PREFIX, Predefined};
+use crate::menu_model::{Entry, ID_APP_QUIT, PREFIX, Predefined};
 
 /// The command items by command id (nested items are not reachable through `Menu::get`).
 #[derive(Default)]
@@ -35,7 +35,9 @@ fn realize(app: &AppHandle, entry: &Entry) -> tauri::Result<MenuItemKind<Wry>> {
     Ok(match entry {
         Entry::Command { id, label } => {
             let command = id.strip_prefix(PREFIX);
-            let item = MenuItem::with_id(app, id, label, command.is_none(), None::<&str>)?;
+            // Command keys come from the frontend (`menu_sync`); Quit's is fixed.
+            let accelerator = (id == ID_APP_QUIT).then_some("CmdOrCtrl+Q");
+            let item = MenuItem::with_id(app, id, label, command.is_none(), accelerator)?;
             if let Some(command) = command {
                 app.state::<Items>()
                     .0
@@ -51,7 +53,6 @@ fn realize(app: &AppHandle, entry: &Entry) -> tauri::Result<MenuItemKind<Wry>> {
                 Predefined::Services => PredefinedMenuItem::services(app, label)?,
                 Predefined::Hide => PredefinedMenuItem::hide(app, label)?,
                 Predefined::HideOthers => PredefinedMenuItem::hide_others(app, label)?,
-                Predefined::Quit => PredefinedMenuItem::quit(app, label)?,
                 Predefined::Cut => PredefinedMenuItem::cut(app, label)?,
                 Predefined::Copy => PredefinedMenuItem::copy(app, label)?,
                 Predefined::Paste => PredefinedMenuItem::paste(app, label)?,
@@ -179,7 +180,9 @@ pub fn live_json(items: &[MenuItemKind<Wry>]) -> Vec<Value> {
 /// Menu click or key equivalent: hand the command id to the frontend. `dock:*` ids belong to the agent dock's
 /// native right-click menu (`dock::dock_menu`), `capture:*` ids to the capture submenu (same path as the hotkey).
 pub fn on_event(app: &AppHandle, id: &str) {
-    if id.starts_with("dock:") {
+    if id == ID_APP_QUIT {
+        crate::lifecycle::quit(app);
+    } else if id.starts_with("dock:") {
         crate::dock::on_menu(app, id);
     } else if let Some(h) = crate::shots::prefs::hotkey_of_menu_id(id) {
         crate::shots::feed(app, crate::shots::session::Event::Hotkey(h));

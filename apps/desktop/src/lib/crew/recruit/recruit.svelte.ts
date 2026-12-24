@@ -179,6 +179,8 @@ export class RecruitFlow {
 	/** What the answer being taken gave besides what was asked: the reaction is about the news. */
 	private gave = { name: false, project: false };
 	private disposed = false;
+	/** A panel shows this conversation: a crewmate born while nobody looks does not take the person to its chat. */
+	shown = true;
 
 	constructor(
 		seed: RecruitSeed = {},
@@ -255,7 +257,12 @@ export class RecruitFlow {
 		return this.preview ?? this.draft.look;
 	}
 
-	/** Stop waiting: a panel that closed or restarted must not go on to open a chat. */
+	/** Answered, not yet a crewmate and not thrown away: leaving the panel must keep it. */
+	get resumable(): boolean {
+		return !this.disposed && !this.hello && this.messages.some((x) => x.kind === "user");
+	}
+
+	/** Stop waiting: a thrown-away conversation must not go on to open a chat. */
 	dispose() {
 		this.disposed = true;
 	}
@@ -832,7 +839,7 @@ export class RecruitFlow {
 			this.cheer++;
 			this.hello = true;
 			await this.wait(this.timing.helloMs);
-			if (!this.disposed) await crewNav.openChat(this.hostKey, id);
+			if (this.shown && !this.disposed) await crewNav.openChat(this.hostKey, id);
 		} catch (e) {
 			this.hello = false;
 			this.error = m.crew_recruit_error_create({ reason: errText(e) });

@@ -19,14 +19,15 @@ export const sidebarWash = (): string => GROUND_VAR;
 export type NativeAppearance = "dark" | "light" | null;
 
 /**
- * The appearance to pin the native window (and so its material) to: the RESOLVED theme's, so a dark theme is never
- * drawn over a light material (or the reverse) whatever the preference says. Without a theme yet, the preference
- * decides; `null` = follow macOS.
+ * The appearance to pin the native window (and so its material) to; `null` = follow macOS. The pin is app-wide and is
+ * also what `prefers-color-scheme` reads, so system mode never pins: it would resolve through its own pin and stop
+ * following macOS, and there the theme takes macOS's appearance anyway. A fixed mode pins the RESOLVED theme's, so a
+ * dark theme is never drawn over a light material (or the reverse); without a theme yet, the preference decides.
  */
 export function nativeAppearance(
 	preference: "system" | "dark" | "light",
 	resolved: "dark" | "light" | undefined,
 ): NativeAppearance {
-	if (resolved) return resolved;
-	return preference === "system" ? null : preference;
+	if (preference === "system") return null;
+	return resolved ?? preference;
 }

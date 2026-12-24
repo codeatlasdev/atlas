@@ -6,6 +6,6 @@
 	"settings_registry_help_help_keys_description": "Every key, searchable.",
 	"settings_registry_help_help_keys_label": "Shortcut cheat sheet",
 	"settings_registry_help_label": "Help & onboarding",
-	"settings_registry_help_tour_description": "A short walk through spaces, the header, the panel and search.",
+	"settings_registry_help_tour_description": "A short walk through projects, files, terminals, agents and how to get back.",
 	"settings_registry_help_tour_label": "Guided tour"
 }

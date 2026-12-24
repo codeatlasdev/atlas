@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { discardGuard } from "#lib/discardGuard.ts";
 	/**
 	 * NewGroupDialog: a name for the new crew group and, because this computer has several crew servers, which of them
 	 * keeps it. Mounted by `newGroup` only when there is a server to choose, and gone once closed; `onclose` gets the
@@ -28,10 +29,14 @@
 		open = false;
 		onclose(answer);
 	}
+	const dismiss = discardGuard(
+		() => !!name.trim(),
+		(v) => !v && close(null),
+	);
 	const create = () => name.trim() && close({ hostKey, name: name.trim() });
 </script>
 
-<Dialog bind:open onOpenChange={(o) => !o && close(null)} title={m.crew_org_group_new_title()} size="sm">
+<Dialog bind:open={() => open, dismiss.set} title={m.crew_org_group_new_title()} size="sm">
 	<div class="form">
 		<Select
 			label={m.crew_org_group_new_server()}

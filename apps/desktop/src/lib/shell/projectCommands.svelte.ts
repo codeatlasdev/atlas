@@ -4,6 +4,7 @@ import { api } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
 import { activity } from "#lib/panel/activity.svelte.ts";
 import { machine } from "#lib/panel/machine.svelte.ts";
+import { confirmRestart } from "#lib/panel/confirmRestart.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { updates } from "#lib/stores/updates.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -48,10 +49,15 @@ export function projectCommands(): Command[] {
 			run: () => openKind("services"),
 			when: hasProject,
 		},
-		{ id: "atlas::Logs", label: () => m.panel_tab_logs(), run: () => openKind("logs"), when: hasProject },
+		{
+			id: "atlas::Logs",
+			label: () => m.shell_commands_logs(),
+			run: () => openKind("logs"),
+			when: hasProject,
+		},
 		{
 			id: "atlas::Config",
-			label: () => m.panel_tab_config(),
+			label: () => m.shell_commands_config(),
 			run: () => openKind("config"),
 			when: hasProject,
 		},
@@ -85,7 +91,10 @@ export function projectCommands(): Command[] {
 			run: () => {
 				const id = store.current!.id;
 				const svc = store.focusedService!;
-				store.run(`svc:${id}:${svc}`, () => api.service(id, "restart_service", svc));
+				// The key works with no card on screen: say which service it is and ask.
+				void confirmRestart(svc).then((ok) => {
+					if (ok) void store.run(`svc:${id}:${svc}`, () => api.service(id, "restart_service", svc));
+				});
 			},
 			when: () => running() && !!store.focusedService,
 		},

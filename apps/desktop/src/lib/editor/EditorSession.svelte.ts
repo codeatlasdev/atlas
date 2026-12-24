@@ -7,7 +7,14 @@
  * Plain disk text (`lastSaved`, the watcher's reads) always means the on-disk representation: line
  * endings as written, save policy applied. The view holds `\n` text only (`session.ts`).
  */
-import { Compartment, EditorSelection, EditorState, type Extension, type Text } from "@codemirror/state";
+import {
+	Compartment,
+	EditorState,
+	Transaction,
+	type Extension,
+	type StateEffect,
+	type Text,
+} from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { toast } from "@codeatlasdev/ui";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -15,6 +22,7 @@ import { atlasTheme } from "#lib/cm.ts";
 import { errText } from "#lib/api.ts";
 import { b64bytes } from "#lib/b64.ts";
 import { host } from "#lib/host.ts";
+import { reloadChanges } from "#lib/editor/reloadChanges.ts";
 import { editorConfigDirs } from "#lib/editor/editorconfig.ts";
 import { detectEol } from "#lib/editor/detect.ts";
 import {
@@ -26,6 +34,7 @@ import {
 import { editorExtensions, reconfigure, type EditorCompartments, type Features } from "#lib/editor/setup.ts";
 import { planOpen, planSave, toViewText, type OpenPlan } from "#lib/editor/session.ts";
 import { editorPrefs, type EditorPrefs } from "#lib/editor/settings.ts";
+import type { OpenDoc } from "#lib/editor/docs.svelte.ts";
 import type { StatusInput } from "#lib/editor/statusbar.ts";
 import { languageLabel } from "#lib/editor/statusbar.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -45,6 +54,14 @@ export interface Hooks {
 	onConflict: () => void;
 }
 
+/** A stat that failed because there is no such file (hostd's code, or the app's own OS error for a loose file). */
+function isGone(e: unknown): boolean {
+	return (
+		(e as { code?: string })?.code === "fs.not_found" ||
+		/not_found|No such file|os error 2\b/.test(errText(e))
+	);
+}
+
 /** `Features` allowed by a large-file tier and the user's preferences. */
 export function featuresFor(plan: OpenPlan, prefs: EditorPrefs): Features {
 	const d = plan.large.disable;
@@ -59,7 +76,9 @@ export function featuresFor(plan: OpenPlan, prefs: EditorPrefs): Features {
 	};
 }
 
-export class EditorSession {
+export { isGone };
+
+export class EditorSession implements OpenDoc {
 	view: EditorView | undefined;
 	compartments: EditorCompartments | undefined;
 	readonly langC = new Compartment();
@@ -79,6 +98,16 @@ export class EditorSession {
 	/** Why external changes are not followed live (the watcher failed): the error, shown with `workbench_editor_watch_failed`; empty when they are. */
 	watchError = $state("");
 	cursor = $state({ line: 1, col: 1, count: 1, chars: 0, lines: 1 });
+
+	/** The component showing this session now (`sessionCache.ts`). */
+	owner: object | undefined;
+	#discarded = false;
+	/** Where the view was last scrolled to: given back after it was detached or hidden. */
+	#scroll: StateEffect<unknown> | undefined;
+	#resize: ResizeObserver | undefined;
+	/** The indentation is the file's own (or picked in the status bar), not the preference. */
+	#ownIndent = false;
+	#prefWrap = false;
 
 	/** What is on disk, as bytes written (see file header). */
 	lastSaved = "";
@@ -112,10 +141,10 @@ export class EditorSession {
 	#base: { doc: Text; eol: OpenPlan["eol"]; clean: boolean } | undefined;
 
 	constructor(
-		readonly abs: string,
-		readonly relPath: string,
+		public abs: string,
+		public relPath: string,
 		readonly root: string,
-		private readonly hooks: Hooks,
+		public hooks: Hooks,
 		/** Where the file is read and written: hostd for a project's editor, the app itself for the light editor. */
 		private readonly io: FileIo = host,
 	) {}
@@ -140,6 +169,7 @@ export class EditorSession {
 		const files = await this.#editorConfigs();
 		const plan = planOpen({ raw, bytes: bytes.length, path: this.abs, files, prefs: editorPrefs() });
 		this.plan = plan;
+		this.#ownIndent = plan.indent.detected || !!plan.config.indent_style;
 		this.#loaded = plan.text;
 		this.lastSaved = raw;
 		this.#ext = { ...this.#ext, bufferText: raw, lastSaved: raw, mtime: st.mtime, dirty: false };
@@ -167,9 +197,11 @@ export class EditorSession {
 	/** Create the view over `parent`. Call after `read` returned a plan. */
 	mount(parent: HTMLElement, plan: OpenPlan): EditorView {
 		const prefs = editorPrefs();
-		const setup = editorExtensions({ prefs, features: featuresFor(plan, prefs) });
+		const features = featuresFor(plan, prefs);
+		const setup = editorExtensions({ prefs: this.#indented(prefs), features });
 		this.compartments = setup.compartments;
-		this.wrap = featuresFor(plan, prefs).wrap;
+		this.wrap = features.wrap;
+		this.#prefWrap = prefs.word_wrap;
 		const view = new EditorView({
 			parent,
 			state: EditorState.create({
@@ -182,6 +214,10 @@ export class EditorSession {
 					...this.hooks.extensions(),
 					EditorView.updateListener.of((u) => {
 						if (u.selectionSet || u.docChanged) this.#cursor(u.state);
+						if (u.docChanged) this.#scroll = this.#scroll?.map(u.changes);
+						// A jump while there is no box (a hidden workspace): land there, not where it was scrolled before.
+						if (u.selectionSet && !u.view.scrollDOM.clientHeight)
+							this.#scroll = EditorView.scrollIntoView(u.state.selection.main.head, { y: "center" });
 						if (!u.docChanged) return;
 						this.#rev++;
 						if (!this.#applying) this.#edited(u.state);
@@ -194,7 +230,53 @@ export class EditorSession {
 		this.#base = { doc: view.state.doc, eol: plan.eol, clean: planSave(plan.text, plan) === this.lastSaved };
 		this.#cursor(view.state);
 		this.#watch();
+		this.#followScroll(view);
 		return view;
+	}
+
+	/** `display: none` and re-parenting reset the scroll offset: remember it, give it back when there is a box again. */
+	#followScroll(view: EditorView) {
+		const el = view.scrollDOM;
+		el.addEventListener("scroll", () => {
+			if (el.clientHeight) this.#scroll = view.scrollSnapshot();
+		});
+		let hidden = false;
+		this.#resize = new ResizeObserver(() => {
+			if (!el.clientHeight) hidden = true;
+			else if (hidden) {
+				hidden = false;
+				this.#restoreScroll();
+			}
+		});
+		this.#resize.observe(el);
+	}
+
+	#restoreScroll() {
+		if (this.view && this.#scroll) this.view.dispatch({ effects: this.#scroll });
+	}
+
+	/** Show the live view in another component: history, selection, folds, unsaved text and the conflict come along. */
+	attach(parent: HTMLElement): EditorView {
+		const view = this.view!;
+		parent.appendChild(view.dom);
+		view.requestMeasure();
+		this.#restoreScroll();
+		// Whatever happened while nobody looked and no watcher said (a loose file has none).
+		void this.#checkDisk();
+		return view;
+	}
+
+	async #checkDisk() {
+		const st = await this.io.fsStat(this.abs).catch(() => null);
+		const known = this.#disk;
+		if (!st || !known || st.mtime !== known.mtime || st.size !== known.size) await this.#diskChanged();
+	}
+
+	/** The indentation the view uses: the file's (status bar) over the preference. */
+	#indented(prefs: EditorPrefs): EditorPrefs {
+		const indent = this.plan?.indent;
+		if (!indent || !this.#ownIndent) return prefs;
+		return { ...prefs, tab_size: indent.size, insert_spaces: indent.style === "space" };
 	}
 
 	#cursor(state: EditorState) {
@@ -223,7 +305,20 @@ export class EditorSession {
 		const prefs = editorPrefs();
 		const features = featuresFor(plan, prefs);
 		// A user toggle (⌥Z) stays until the preference itself changes.
-		reconfigure(v, this.compartments, { prefs, features: { ...features, wrap: this.wrap || features.wrap } });
+		if (prefs.word_wrap !== this.#prefWrap) {
+			this.#prefWrap = prefs.word_wrap;
+			this.wrap = features.wrap;
+		}
+		if (!this.#ownIndent) {
+			const { indent } = plan;
+			const style = prefs.insert_spaces ? "space" : "tab";
+			if (indent.size !== prefs.tab_size || indent.style !== style)
+				this.plan = { ...plan, indent: { style, size: prefs.tab_size, detected: false } };
+		}
+		reconfigure(v, this.compartments, {
+			prefs: this.#indented(prefs),
+			features: { ...features, wrap: this.wrap },
+		});
 		this.#ext.autoReload = prefs.auto_reload;
 	}
 
@@ -278,15 +373,24 @@ export class EditorSession {
 		return this.#saving;
 	}
 
-	async #save(beforeWrite?: () => Promise<void>, force = false) {
+	/** The banner's Save on a deleted file: create it again, unless someone else already did. */
+	recreate(): Promise<void> {
+		this.#saving = this.#saving.then(() => this.#save(undefined, false, true));
+		return this.#saving;
+	}
+
+	async #save(beforeWrite?: () => Promise<void>, force = false, recreate = false) {
 		clearTimeout(this.#saveTimer);
+		if (this.#discarded) return;
 		if (this.conflict && !force) return this.#notSaved();
+		// A file that is gone comes back only when the user says so.
+		if (this.deleted && !force && !recreate) return;
 		if (beforeWrite && !this.#closing) await beforeWrite();
 		const snap = this.#snapshot();
-		if (!snap || (snap.out === this.lastSaved && !this.deleted)) return;
+		if (!snap || (snap.out === this.lastSaved && !recreate)) return;
 		const out = snap.out;
 		try {
-			if (!force && (await this.#blockedByDisk())) return;
+			if (!force && (await this.#blockedByDisk(recreate))) return;
 			await this.io.fsWrite(this.abs, out);
 			const st = await this.io.fsStat(this.abs).catch(() => null);
 			this.#disk = st ? { mtime: st.mtime, size: st.size } : null;
@@ -308,11 +412,19 @@ export class EditorSession {
 	 * the caller whether writing would lose the other change. Only a real conflict blocks (the disk text
 	 * differs from the buffer's baseline: a dirty buffer asks, a clean one reloads) or a file that
 	 * cannot be read to compare; the same text with a newer mtime (`touch`, git, a formatter) is just
-	 * re-baselined, and the write goes ahead. A file that is gone is not a change: saving recreates it.
+	 * re-baselined, and the write goes ahead. A file that is gone is not written, unless `recreate`.
 	 */
-	async #blockedByDisk(): Promise<boolean> {
+	async #blockedByDisk(recreate: boolean): Promise<boolean> {
 		const known = this.#disk;
-		const st = await this.io.fsStat(this.abs).catch(() => null);
+		let gone = false;
+		const st = await this.io.fsStat(this.abs).catch((e) => {
+			gone = isGone(e);
+			return null;
+		});
+		if (gone && !recreate) {
+			this.#feed({ kind: "disk-deleted" });
+			return true;
+		}
 		if (!known || !st || (st.mtime === known.mtime && st.size === known.size)) return false;
 		const effect = await this.#diskChanged();
 		if (effect === "unreadable") {
@@ -330,10 +442,52 @@ export class EditorSession {
 			toast.error(m.workbench_editor_not_saved_changed({ path: this.relPath }));
 	}
 
-	/** Discard the buffer and show what is on disk (Revert file). */
+	/** Discard the buffer and show what is on disk (Revert file); ⌘Z brings it back. */
 	async revert() {
 		const text = await this.#readDisk();
-		if (text !== null) this.#replaceBuffer(text);
+		if (text !== null) this.#replaceBuffer(text, true);
+	}
+
+	// ---- closing ------------------------------------------------------------------------------
+
+	get name(): string {
+		return this.relPath.slice(this.relPath.lastIndexOf("/") + 1);
+	}
+
+	get mark(): string | null {
+		if (this.conflict) return m.workbench_loose_editor_this_file_changed_on_disk();
+		return this.deleted ? m.workbench_loose_editor_this_file_was_deleted_on() : null;
+	}
+
+	flush(): Promise<void> {
+		return this.save();
+	}
+
+	async keep(): Promise<boolean> {
+		await this.save(undefined, true);
+		if (this.dirty) return false;
+		this.conflict = null;
+		return true;
+	}
+
+	discard() {
+		this.#discarded = true;
+		clearTimeout(this.#saveTimer);
+		this.dirty = false;
+	}
+
+	/** Follow a rename: the buffer, its history and a pending conflict stay; only the path changes. */
+	retarget(abs: string, relPath: string) {
+		this.abs = abs;
+		this.relPath = relPath;
+		this.deleted = false;
+		this.#unwatch();
+		if (this.view) {
+			this.#watch();
+			void this.#checkDisk().then(() => {
+				if (this.dirty) void this.save();
+			});
+		}
 	}
 
 	// ---- external changes ---------------------------------------------------------------------
@@ -350,8 +504,11 @@ export class EditorSession {
 		}
 	}
 
-	/** Replace the document with disk text, keeping the caret near where it was. */
-	#replaceBuffer(disk: string) {
+	/**
+	 * Replace the document with disk text: only what differs changes, and someone else's edit stays out of the undo
+	 * history, so ⌘Z undoes the user's typing and never the other change.
+	 */
+	#replaceBuffer(disk: string, undoable = false) {
 		const v = this.view;
 		if (!v) return;
 		const next = toViewText(disk);
@@ -359,12 +516,11 @@ export class EditorSession {
 		if (this.plan) this.plan = { ...this.plan, eol: eol === "mixed" ? "lf" : eol, mixedEol: eol === "mixed" };
 		const cur = v.state.doc.toString();
 		if (cur !== next) {
-			const head = Math.min(v.state.selection.main.head, next.length);
 			this.#applying = true;
 			try {
 				v.dispatch({
-					changes: { from: 0, to: v.state.doc.length, insert: next },
-					selection: EditorSelection.cursor(head),
+					changes: reloadChanges(cur, next),
+					annotations: Transaction.addToHistory.of(undoable),
 					userEvent: "reload",
 				});
 			} finally {
@@ -442,9 +598,11 @@ export class EditorSession {
 		let st: { mtime: number; size: number };
 		try {
 			st = await this.io.fsStat(this.abs);
-		} catch {
-			return this.#feed({ kind: "disk-deleted" });
+		} catch (e) {
+			// A silent host is not a deleted file.
+			return isGone(e) ? this.#feed({ kind: "disk-deleted" }) : "unreadable";
 		}
+		const back = this.deleted;
 		const text = await this.#readDisk();
 		if (text === null) return "unreadable";
 		this.#disk = { mtime: st.mtime, size: st.size };
@@ -453,7 +611,15 @@ export class EditorSession {
 		// copy, so make it now (not for our own write coming back: that one matches `lastSaved`).
 		const buffer = text === this.#ext.lastSaved ? undefined : this.#snapshot();
 		if (buffer) this.#ext.bufferText = buffer.out;
-		return this.#feed({ kind: "disk-changed", text, mtime: st.mtime }, text);
+		const effect = this.#feed({ kind: "disk-changed", text, mtime: st.mtime }, text);
+		// It is back and there are edits waiting: the autosave that stood still goes on.
+		if (back && this.dirty && !this.conflict && !this.#closing) void this.save();
+		return effect;
+	}
+
+	#unwatch() {
+		if (this.#watchId) void this.io.fsUnwatch(this.#watchId).catch(() => {});
+		void this.#off?.then((u) => u());
 	}
 
 	#feed(ev: ExternalEvent, diskText?: string): ExternalEffect {
@@ -488,13 +654,14 @@ export class EditorSession {
 	setIndent(style: "space" | "tab", size: number) {
 		if (!this.plan) return;
 		this.plan = { ...this.plan, indent: { style, size, detected: false } };
+		this.#ownIndent = true;
 		const v = this.view;
 		const c = this.compartments;
 		if (v && c) {
 			const prefs = editorPrefs();
 			reconfigure(v, c, {
-				prefs: { ...prefs, tab_size: size, insert_spaces: style === "space" },
-				features: featuresFor(this.plan, prefs),
+				prefs: this.#indented(prefs),
+				features: { ...featuresFor(this.plan, prefs), wrap: this.wrap },
 			});
 		}
 	}
@@ -511,8 +678,8 @@ export class EditorSession {
 		this.#closing = true;
 		clearTimeout(this.#saveTimer);
 		beforeClose?.();
-		if (this.#watchId) void this.io.fsUnwatch(this.#watchId).catch(() => {});
-		void this.#off?.then((u) => u());
+		this.#unwatch();
+		this.#resize?.disconnect();
 		await this.save();
 		this.view?.destroy();
 	}

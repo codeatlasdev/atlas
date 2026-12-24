@@ -13,22 +13,25 @@ import {
 } from "#lib/commitMessage.ts";
 import { updates } from "#lib/stores/updates.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
+import type { CommitDraft } from "#lib/stores/workspaceTypes.ts";
 
-/** Per-worktree run of "generate the commit message"; the commit box binds `message` to `run.text` while one is live. */
+/** Per worktree: the commit box's draft (in the workspace file) and the run of "generate the commit message". */
 class CommitMessages {
 	runs = $state<Record<string, CommitRun>>({});
 	provider = $state<ProviderState>({ state: "ready" });
-	/** Called with the streamed text so the owner of the box can write it into its textarea. */
-	private sinks = new Map<string, (text: string) => void>();
 
 	run(worktreeId: string): CommitRun {
 		return this.runs[worktreeId] ?? idle();
 	}
 
-	/** The commit box of `worktreeId` receives every update of the message while it is mounted. */
-	attach(worktreeId: string, sink: (text: string) => void) {
-		this.sinks.set(worktreeId, sink);
-		return () => this.sinks.delete(worktreeId);
+	draft(worktreeId: string): CommitDraft {
+		return ws.doc.commitDrafts[worktreeId] ?? { message: "", instruction: "" };
+	}
+
+	write(worktreeId: string, patch: Partial<CommitDraft>) {
+		const next = { ...this.draft(worktreeId), ...patch };
+		if (next.message || next.instruction) ws.doc.commitDrafts[worktreeId] = next;
+		else delete ws.doc.commitDrafts[worktreeId];
 	}
 
 	async loadProvider() {
@@ -67,7 +70,7 @@ class CommitMessages {
 			}
 			const next = applyEvent(this.run(worktreeId), ev, request);
 			this.runs[worktreeId] = next;
-			if (ev.kind === "chunk" || ev.kind === "done") this.sinks.get(worktreeId)?.(next.text);
+			if (ev.kind === "chunk" || ev.kind === "done") this.write(worktreeId, { message: next.text });
 			if (ev.kind === "error") toast.error(commitErrorText(ev.message));
 			if (next.phase === "idle") off();
 		});

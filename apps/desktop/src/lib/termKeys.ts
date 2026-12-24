@@ -98,6 +98,17 @@ export function terminalKeeps(e: KeyLike): boolean {
 	);
 }
 
+/**
+ * Does a focused terminal keep `stroke` (canonical spelling, keys.ts `normalize`) from the app, so a hint that shows it
+ * would be wrong there? macOS: the chords of `terminalKeeps`. Elsewhere: the plain Ctrl chords a shell needs
+ * (keys.ts `shellKeepsCtrl`).
+ */
+export function terminalTakes(stroke: string, mac: boolean): boolean {
+	if (!mac) return /^cmd-([a-pr-z]|\[)$/.test(stroke);
+	const hit = /^(shift-)?cmd-(.+)$/.exec(stroke);
+	return !!hit && KEPT[`${hit[1] ?? ""}${hit[2]}`] === true;
+}
+
 type OptionAsAlt = "both" | "left" | "right" | "none";
 
 /**

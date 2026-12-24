@@ -2,11 +2,12 @@
 //! reader task that feeds the `Vt` from hostd.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use atlas_term::colors::{Palette, Rgb as TermRgb, parse_hex};
-use atlas_term::{Renderer, Stats, Vt, VtEvent};
+use atlas_term::{Renderer, Replay, Stats, Vt, VtEvent};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
@@ -111,10 +112,27 @@ pub async fn term_open(
 ) -> Result<(), String> {
     // A terminal whose render thread died (a panic in wgpu, say) keeps its registry entry but
     // never draws again: drop it and open a fresh one (the pty and its output live in hostd).
-    if dropped(&tab) {
+    // So does one of the tab's previous pty (a restarted terminal): the view shows the old program.
+    let stale = TERMS.lock().get(&tab).is_some_and(|t| t.pty != pty);
+    if stale || dropped(&tab) {
         let _ = term_close(app.clone(), tab.clone()).await;
     }
     if TERMS.lock().contains_key(&tab) {
+        // Taken over by another pane (a split, a moved tab): its theme and prefs may have changed meanwhile.
+        super::settings::term_recolor(
+            Some(tab.clone()),
+            fg,
+            bg,
+            ansi16,
+            min_contrast,
+            cursor,
+            cursor_text,
+            selection_bg,
+            selection_fg,
+        )?;
+        if let Some(prefs) = prefs {
+            super::settings::term_set_prefs(Some(tab.clone()), prefs)?;
+        }
         return term_bounds(app, tab, x, y, w, h, true).await;
     }
     let _ = APP.set(app.clone());
@@ -217,6 +235,7 @@ pub async fn term_open(
             wake: Condvar::new(),
             placement: Mutex::new(Placement::default()),
             view: std::sync::atomic::AtomicUsize::new(0),
+            retired: std::sync::atomic::AtomicUsize::new(0),
             writer: writer_tx,
             wheel: Mutex::default(),
             ended: Default::default(),
@@ -334,12 +353,20 @@ fn spawn_render(
                     on_first_frame: Box::new(move || {
                         let view = first_sh.view();
                         let frame = first_sh.placement.lock().drawn();
-                        if let Some((x, y, w, h)) = frame {
+                        let retired = first_sh.retired.swap(0, Ordering::AcqRel);
+                        if frame.is_some() || retired != 0 {
+                            // In one main-thread turn: the old view goes as the new one arrives.
                             let _ = on_main(&first_app, move || {
-                                native::set_frame(view, x, y, w, h);
+                                if let Some((x, y, w, h)) = frame {
+                                    native::set_frame(view, x, y, w, h);
+                                }
+                                if retired != 0 {
+                                    native::destroy(retired);
+                                }
                                 Ok(())
                             });
                         }
+                        first_sh.placement.lock().landed();
                     }),
                     rebuild: Box::new(move |old: Renderer, pixels, _why| {
                         rebuild_surface(
@@ -458,12 +485,19 @@ fn rebuild_surface(
     let old_view = sh.set_view(view);
     // The registry follows the tab to the new view.
     crate::natives::register("terminal", tab, view, false);
-    // The old surface must be gone before its view is released.
+    // The old surface goes now; its view keeps the last picture on screen until the new one has drawn
+    // (`on_first_frame`). A view replaced before it ever drew has no picture to keep.
     drop(old);
-    let _ = on_main(app, move || {
-        native::destroy(old_view);
-        Ok(())
-    });
+    if sh
+        .retired
+        .compare_exchange(0, old_view, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        let _ = on_main(app, move || {
+            native::destroy(old_view);
+            Ok(())
+        });
+    }
     Ok(renderer)
 }
 
@@ -479,7 +513,11 @@ fn dropped(tab: &str) -> bool {
         .is_some_and(|t| t.render.as_ref().is_some_and(|r| r.is_finished()))
 }
 
-/// Move/resize over the pane; `visible: false` parks it offscreen. Errors with [`VIEW_DROPPED`]
+/// The most `term_bounds` waits for a view to be drawn and moved over its pane: a renderer that cannot present (a
+/// covered window, a wedged layer) must not hold the page's sync chain.
+const LANDING_WAIT: Duration = Duration::from_secs(1);
+
+/// Move/resize over the pane, answering once the view is there; `visible: false` parks it offscreen. Errors with [`VIEW_DROPPED`]
 /// when the view is gone, so the frontend opens it again.
 #[tauri::command]
 pub async fn term_bounds(
@@ -507,8 +545,18 @@ pub async fn term_bounds(
     // Read after the placement is recorded: a rebuild swaps the view, and one that lands between
     // here and the move still shows at the right place (`Placement` is what its first frame uses).
     let view = shared.view();
+    // A view still waiting to be replaced moves, or is parked, with the pane too.
+    let retired = shared.retired.load(Ordering::Acquire);
     on_main(&app, move || {
         native::set_frame(view, vx, vy, w, h);
+        if retired != 0 {
+            let (x, y) = if visible {
+                (x, y)
+            } else {
+                (OFFSCREEN, OFFSCREEN)
+            };
+            native::set_frame(retired, x, y, w, h);
+        }
         Ok(())
     })?;
     if !visible {
@@ -526,6 +574,10 @@ pub async fn term_bounds(
             }
             s.size = Some(size);
         });
+        let landing = shared.placement.lock().landing();
+        if let Some(landing) = landing {
+            let _ = tokio::time::timeout(LANDING_WAIT, landing).await;
+        }
     }
     Ok(())
 }
@@ -578,8 +630,12 @@ pub async fn term_close(app: AppHandle, tab: String) -> Result<(), String> {
         let _ = r.join();
     }
     let view = t.shared.view();
+    let retired = t.shared.retired.swap(0, Ordering::AcqRel);
     crate::natives::unregister("terminal", &tab);
     on_main(&app, move || {
+        if retired != 0 {
+            native::destroy(retired);
+        }
         native::destroy(view);
         Ok(())
     })?;
@@ -598,6 +654,7 @@ pub(super) fn spawn_reader(
         // the write half here, which hostd reads as a hang-up.
         let mut raw = raw;
         let mut buf = vec![0u8; 64 * 1024];
+        let mut replay = Replay::new(raw.info["replay"].as_u64().map(|n| n as usize));
         sh.ended.store(false, std::sync::atomic::Ordering::Relaxed);
         loop {
             let read = raw.reader.read(&mut buf);
@@ -613,8 +670,9 @@ pub(super) fn spawn_reader(
                 None => read.await,
             };
             let Ok(n @ 1..) = n else { break };
-            sh.vt.feed(&buf[..n]);
-            sh.redraw();
+            if replay.feed(&sh.vt, &buf[..n]) {
+                sh.redraw();
+            }
         }
         sh.ended.store(true, std::sync::atomic::Ordering::Relaxed);
     })

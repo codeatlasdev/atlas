@@ -15,6 +15,7 @@
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { dismissedKey, promptFor } from "#lib/stores/agentIntegration.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	const space = useSpace();
@@ -34,8 +35,14 @@
 {#if p?.missing}
 	<MissingProject {p} />
 {:else if p}
-	<ProjectHeader {p} />
-	{#if space.current && p.kind !== "folder"}<ActivityDrawer projectId={p.id} /><MachineDrawer />{/if}
+	<Contain where="Project header" file={p.name} identity={p.id} variant="bar">
+		<ProjectHeader {p} />
+	</Contain>
+	{#if space.current && p.kind !== "folder"}
+		<Contain where="Drawers" identity={p.id} variant="overlay">
+			<ActivityDrawer projectId={p.id} /><MachineDrawer />
+		</Contain>
+	{/if}
 
 	{#if p.error}
 		<div class="banner">
@@ -70,7 +77,20 @@
 		/>
 	{/if}
 
-	<Contain where="Workbench" title={m.shell_space_view_title()} hint={m.shell_space_view_hint()}>
+	<Contain
+		where="Workbench"
+		file="workspace.json"
+		identity={space.worktree?.id}
+		title={m.shell_space_view_title()}
+		hint={m.shell_space_view_hint()}
+		recover={space.worktree && {
+			layout: true,
+			run: async () => {
+				const { resetLayout } = await import("#lib/stores/workspaceRepair.ts");
+				resetLayout(ws.doc, space.worktree!.id);
+			},
+		}}
+	>
 		<Workbench />
 	</Contain>
 {/if}

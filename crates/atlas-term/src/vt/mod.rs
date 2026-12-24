@@ -62,6 +62,43 @@ pub struct WheelState {
     pub alt_scroll: bool,
 }
 
+/// The start of an attached stream: `len` bytes of history (hostd's `replay`), then live output. The history is
+/// collected and applied at once, so the screen there was stays up until the new one is whole (fed as it arrived,
+/// the terminal went empty and scrolled its history past again).
+pub struct Replay {
+    left: usize,
+    held: Vec<u8>,
+}
+
+impl Replay {
+    /// `len`: `None` when the host does not say (then everything is live output).
+    pub fn new(len: Option<usize>) -> Self {
+        Self {
+            left: len.unwrap_or(0),
+            held: Vec::new(),
+        }
+    }
+
+    /// Bytes of the stream, in order. `true`: the screen changed.
+    pub fn feed(&mut self, vt: &Vt, bytes: &[u8]) -> bool {
+        if self.left == 0 {
+            vt.feed(bytes);
+            return true;
+        }
+        let n = self.left.min(bytes.len());
+        self.held.extend_from_slice(&bytes[..n]);
+        self.left -= n;
+        if self.left > 0 {
+            return false;
+        }
+        vt.replay(&std::mem::take(&mut self.held));
+        if n < bytes.len() {
+            vt.feed(&bytes[n..]);
+        }
+        true
+    }
+}
+
 /// What the terminal asks of its host.
 pub enum VtEvent {
     /// Reply bytes for the pty (DA, DSR, OSC color queries…).
@@ -152,6 +189,8 @@ pub struct Vt {
     on_event: OnEvent,
     win: SizeCell,
     pal: PalCell,
+    /// The screen is being rebuilt from a replay: not to be drawn until it is whole.
+    replaying: AtomicBool,
 }
 
 /// Default scrollback line cap.
@@ -221,6 +260,7 @@ impl Vt {
             on_event,
             win,
             pal,
+            replaying: AtomicBool::new(false),
         }
     }
 
@@ -259,14 +299,19 @@ impl Vt {
         for (end, seq) in sh.scan.scan(bytes) {
             self.advance(&mut p, &mut t, &bytes[at..end]);
             at = end;
-            // Marks and images need the grid as of their stream position: end a pending
-            // synchronized update first. Other OSCs (7 on every prompt) keep it atomic.
+            // Marks and images need the grid as of their stream position: apply what a pending
+            // synchronized update holds first, and reopen it for what follows. Other OSCs (7 on
+            // every prompt) need no position.
             let positional = match &seq {
                 Seq::Osc(o) => o.starts_with(b"133;A"),
                 Seq::Kitty(_) | Seq::Sixel(_) => true,
             };
-            if positional && p.sync_timeout().sync_timeout().is_some() {
+            let held = positional
+                .then(|| p.sync_timeout().sync_timeout())
+                .flatten();
+            if let Some(until) = held {
                 keeping_view(&mut t, |t| p.stop_sync(t));
+                sh.torn.get_or_insert(until);
             }
             self.track_alt(&t, &mut sh);
             match seq {
@@ -286,8 +331,19 @@ impl Vt {
                     }
                 }
             }
+            if held.is_some() {
+                self.advance(&mut p, &mut t, b"\x1b[?2026h");
+            }
         }
-        self.advance(&mut p, &mut t, &bytes[at..]);
+        // The torn update ended: in this read, perhaps with the next one already open behind it.
+        let rest = &bytes[at..];
+        self.advance(&mut p, &mut t, rest);
+        if sh.torn.is_some()
+            && (p.sync_timeout().sync_timeout().is_none()
+                || rest.windows(8).any(|w| w == b"\x1b[?2026l"))
+        {
+            sh.torn = None;
+        }
         self.track_alt(&t, &mut sh);
         // ED3 / RIS emptied the history: free the rows alacritty keeps as spare.
         if had_history && t.grid().history_size() == 0 {
@@ -370,6 +426,15 @@ impl Vt {
         *self.shell.lock() = Shell::default();
     }
 
+    /// Rebuild from a reattached pty's history: the reset and the whole of it, with no frame drawn in between.
+    fn replay(&self, history: &[u8]) {
+        self.replaying.store(true, Ordering::Release);
+        self.reset();
+        self.feed(history);
+        self.flush_sync();
+        self.replaying.store(false, Ordering::Release);
+    }
+
     /// User settings: scrollback lines and the cursor used until the app sets one
     /// (`shape`: `block` | `bar` | `underline` | `hollow`).
     pub fn set_options(&self, scrollback: usize, shape: &str, blinking: bool) {
@@ -401,7 +466,9 @@ impl Vt {
     pub fn flush_sync(&self) {
         let mut p = self.parser.lock();
         if p.sync_timeout().sync_timeout().is_some() {
-            keeping_view(&mut self.term.lock(), |t| p.stop_sync(t));
+            let mut t = self.term.lock();
+            keeping_view(&mut t, |t| p.stop_sync(t));
+            self.shell.lock().torn = None;
         }
     }
 
@@ -419,6 +486,7 @@ impl Vt {
         if p.sync_timeout().sync_timeout().is_some() {
             keeping_view(&mut t, |t| p.stop_sync(t));
         }
+        self.shell.lock().torn = None;
         drop(p);
         t.resize(Size {
             cols: cols as usize,

@@ -34,6 +34,7 @@ interface Target {
 	loaded: boolean;
 	ptyEvent(e: { ev: string; pty?: string; title?: string; code?: number | null }): void;
 	hostError: string | null;
+	ptysKnown: boolean;
 	syncPtys(): Promise<void>;
 }
 
@@ -73,13 +74,16 @@ export class WorkspacePersist {
 			track(
 				listen("host://reconnected", () => {
 					reconnects++;
+					ws.ptysKnown = false;
 					ws.hostError = null;
 					errors.hostReachable();
 					void ws.syncPtys();
 				}),
 			),
 		]);
-		ws.doc = { ...emptyDoc(), ...(raw ?? {}) };
+		// Loaded with a saved document, not in the startup chunks (bundle budget).
+		const doc = { ...emptyDoc(), ...(raw ?? {}) };
+		ws.doc = raw ? (await import("#lib/stores/workspaceRepair.ts")).repairDoc(doc) : doc;
 		ws.loaded = true;
 		if (recovered)
 			toast.error(

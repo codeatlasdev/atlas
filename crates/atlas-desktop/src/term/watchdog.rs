@@ -78,6 +78,14 @@ impl Watchdog {
         self.last_redraw = None;
     }
 
+    /// The frame is held back (the window is occluded, or the program is in the middle of an update): it stays owed
+    /// and is tried again, but its age says nothing about the surface, so it never counts towards a rebuild.
+    pub(super) fn held(&mut self, now: Instant) {
+        if let Some(since) = self.owed_since.as_mut() {
+            *since = now;
+        }
+    }
+
     /// `render` presented a frame.
     pub(super) fn presented(&mut self, now: Instant) {
         self.owed_since = None;
@@ -221,6 +229,26 @@ mod tests {
         assert_eq!(w.poll(ms(t0, 3_999)), Action::Redraw);
         assert_ne!(w.poll(ms(t0, 3_999)), Action::Rebuild);
         assert_eq!(w.poll(ms(t0, 4_000)), Action::Rebuild);
+    }
+
+    // His log: "stalled: last frame 1752998 ms ago", a new view and surface every 2.4 s for half an hour, while the
+    // window could not be presented into. Coming back to it then showed an empty terminal.
+    #[test]
+    fn an_occluded_window_is_retried_but_never_rebuilds_the_surface() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.owe(t0);
+        let mut redraws = 0;
+        for i in 0..100 {
+            let now = ms(t0, i * 250);
+            match w.poll(now) {
+                Action::Rebuild => panic!("rebuilt after {} ms occluded", i * 250),
+                Action::Redraw => redraws += 1,
+                Action::None => {}
+            }
+            w.held(now);
+        }
+        assert_eq!(redraws, 100, "still drawn as soon as the window is back");
     }
 
     #[test]

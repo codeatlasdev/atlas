@@ -82,7 +82,18 @@ pub(crate) fn parse_atlas_action_for(
         ) {
             return None;
         }
-        return Some(action);
+        return Some(match action {
+            // An agent writes the list: the card keys each option by its text.
+            TaskAction::Choose {
+                question,
+                mut options,
+            } => {
+                let mut seen = std::collections::HashSet::new();
+                options.retain(|o| seen.insert(o.clone()));
+                TaskAction::Choose { question, options }
+            }
+            other => other,
+        });
     }
     // Unknown kind → fall back to Input
     let label = raw["label"]
@@ -391,6 +402,16 @@ pub(super) async fn resolve_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Regression: a crewmate offering one option twice killed the crew chat (`each_key_duplicate`).
+    #[test]
+    fn a_choice_offers_each_option_once() {
+        let text = "ATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"q\",\"options\":[\"A\",\"B\",\"A\"]}";
+        let Some(TaskAction::Choose { options, .. }) = parse_atlas_action_for(text, None) else {
+            panic!("a choice");
+        };
+        assert_eq!(options, ["A", "B"]);
+    }
 
     // Incident: carlos offered "DANFE / Pix / …" as a choice, the user picked DANFE, and carlos asked the very same
     // question again. The terminal runner re-ran the ORIGINAL prompt after the answer, so the agent never saw it.

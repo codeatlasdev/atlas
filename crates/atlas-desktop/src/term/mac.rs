@@ -109,9 +109,9 @@ pub fn scale(app: &tauri::AppHandle) -> Result<f64, String> {
     win.scale_factor().map_err(|e| e.to_string())
 }
 
-/// A terminal keeps the scale it was opened at (a display change rebuilds the surface, not the font).
-pub fn scale_changed(_old: f64, _new: f64) -> bool {
-    false
+/// The window moved to a display of another scale: the surface and its font are made again at it.
+pub fn scale_changed(old: f64, new: f64) -> bool {
+    (old - new).abs() > 1e-3
 }
 
 /// The swapchain size, in physical pixels, of a slot of `w` x `h` points.

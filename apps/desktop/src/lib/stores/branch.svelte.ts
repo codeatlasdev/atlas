@@ -4,6 +4,7 @@ import { gitToast } from "#lib/gitToast.ts";
 import { branchRows, createRow, type BranchRow, type Branches } from "#lib/branches.ts";
 import { goWorktree } from "#lib/shell/navigate.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+import { pending } from "#lib/stores/pending.svelte.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -71,12 +72,14 @@ async function pick(r: BranchRow) {
 		return void toast.error(m.shell_toasts_unknown_worktree({ name: r.name, path: r.jump }));
 	}
 	if (r.current) return;
-	await run(id, r.name, { create: r.kind === "create" });
+	await pending.run(`branch:${id}`, "switch", () => run(id, r.name, { create: r.kind === "create" }));
 }
 
 async function run(id: string, branch: string, opts: { create?: boolean; stash?: boolean }) {
 	try {
-		const out = await git.switch(id, branch, opts);
+		// The palette is already closed: this is the only sign that something is happening.
+		const note = toast.show(m.shell_toasts_switching({ branch }), { sticky: true, dismissible: false });
+		const out = await git.switch(id, branch, opts).finally(() => toast.remove(note));
 		if (out.status === "ok") {
 			toast.success(
 				out.stashed

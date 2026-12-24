@@ -1,7 +1,7 @@
 ---
 title: "Terminal GPU"
 source: terminal.md
-source_sha: "d06aeb59316414b26eab87a91ae72339a34adffa"
+source_sha: "b579cd596c6dd9df3f90e0c5e1b0046b6d3ee15a"
 translation: machine
 ---
 
@@ -77,7 +77,7 @@ Modelado nos padrões do Ghostty no macOS (`ghostty +list-keybinds --default`) e
 | ⌘G / ⌘⇧G | próxima / anterior ocorrência da barra de pesquisa aberta (abre a barra quando está fechada) | `navigate_search` |
 | ⌘⇧Y | seleciona (e copia) a saída do último comando, de novo = a do anterior | nenhuma (Atlas) |
 
-⌘K e ⌘⇧D seguem o Ghostty só enquanto um terminal tem o foco do teclado: em qualquer outro lugar ⌘K é a paleta Ir para worktree ou terminal (também acessível por ⌘⇧P e pelo menu Ir) e ⌘⇧D é Alterações. O menu nativo e o handler de teclas da janela (`terminalKeeps`) passam a tecla ao terminal enquanto um está em foco; antes da 1.5.0 o handler de teclas ainda enviava ⌘K à paleta Ir para worktree ou terminal.
+⌘K e ⌘⇧D seguem o Ghostty só enquanto um terminal tem o foco do teclado: em qualquer outro lugar ⌘K é a paleta Ir para worktree ou terminal e ⌘⇧D abre a aba Diff. Num terminal, ⇧⌘K faz o salto. O menu nativo e o handler de teclas da janela (`terminalKeeps`) passam a tecla ao terminal enquanto um está em foco; antes da 1.5.0 o handler de teclas ainda enviava ⌘K à paleta Ir para worktree ou terminal.
 
 **Configurações** (`settings.json`, Configurações → Terminal): `terminal.copy_on_select` (padrão true, Ghostty `copy-on-select`), `terminal.click_to_move` (true, `cursor-click-to-move`), `terminal.option_as_alt` (`both` | `left` | `right` | `none`, padrão `both`, `macos-option-as-alt`). Com ⌥ como Alt, ⌥B envia `ESC b`; com `none` digita o caractere do macOS (∫). ⌥ com setas, ⌫ e `Delete` é sempre Alt: essas teclas não têm caractere no macOS.
 

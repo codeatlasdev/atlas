@@ -19,7 +19,7 @@ import {
 	setSearchQuery,
 } from "@codemirror/search";
 import type { EditorState, Extension, Text } from "@codemirror/state";
-import { EditorView, runScopeHandlers, type Panel, type ViewUpdate } from "@codemirror/view";
+import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } from "@codemirror/view";
 import { formatNumber } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { kbd } from "#lib/keys.ts";
@@ -489,6 +489,11 @@ export const findTheme = EditorView.theme({
 
 /** `search()` with the themed panel; include once per editor (replaces `searchKeymap`'s default panel). */
 export const findPanel: Extension = [
+	// Also from inside the panel's fields (`search-panel`): Esc closes it, ⌘G and ⇧⌘G walk the matches.
+	keymap.of([
+		{ key: "Escape", run: closeSearchPanel, scope: "editor search-panel" },
+		{ key: "Mod-g", run: findNext, shift: findPrevious, scope: "editor search-panel", preventDefault: true },
+	]),
 	search({ top: true, createPanel: (view) => new FindPanel(view) }),
 	findTheme,
 ];

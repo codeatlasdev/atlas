@@ -4,7 +4,6 @@
 	import type { IconComponent } from "@codeatlasdev/ui";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
-	import { kbd } from "#lib/keys.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -52,9 +51,9 @@
 	<div class="inner">
 		{#if plain}
 			<h2>{m.onboarding_welcome_pick_a_file()}</h2>
-			<p>
-				{m.onboarding_welcome_find_file_hint({ key: shortcutFor("file_finder::Toggle") ?? kbd("cmd-p") })}
-			</p>
+			{#if shortcutFor("file_finder::Toggle")}
+				<p>{m.onboarding_welcome_find_file_hint({ key: shortcutFor("file_finder::Toggle") ?? "" })}</p>
+			{/if}
 		{:else}
 			<h2>{m.onboarding_welcome_nothing_open_here()}</h2>
 			<p>{m.onboarding_welcome_pick_up_where_you_left()}</p>
@@ -72,16 +71,16 @@
 			{/each}
 		</div>
 		<p class="foot">
-			{m.onboarding_welcome_palette_hint({
-				key: shortcutFor("command_palette::Toggle") ?? kbd("cmd-shift-p"),
-			})}
-			<span aria-hidden="true">·</span>
+			{#if shortcutFor("command_palette::Toggle")}
+				{m.onboarding_welcome_palette_hint({ key: shortcutFor("command_palette::Toggle") ?? "" })}
+				<span aria-hidden="true">·</span>
+			{/if}
 			<button class="link" onclick={() => runCommand("atlas::Help")}>
 				{m.onboarding_welcome_shortcuts()}
 			</button>
 			<span aria-hidden="true">·</span>
 			<button class="link" onclick={() => runCommand("atlas::TakeTour")}>
-				{m.onboarding_welcome_take_the_tour()}
+				{m.shell_commands_take_the_tour()}
 			</button>
 		</p>
 	</div>

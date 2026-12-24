@@ -51,6 +51,7 @@ beforeEach(() => {
 	calls = [];
 	offline = false;
 	opened = [];
+	crewNav.recruiting = null;
 	crew.servers = [{ key: HOST, name: "box", ok: true, crewmates: [] }];
 	spyOn(crewNav, "openChat").mockImplementation(async (...a) => void opened.push(a));
 });
@@ -58,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
 	mock.restore();
 	done?.();
+	crewNav.recruiting = null;
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 });
 
@@ -145,7 +147,11 @@ test("Cancel on the offer card closes the panel and creates nothing", async () =
 		(b) => b.textContent.trim() === "Cancel",
 	);
 	cancel.click();
-	expect(closed).toHaveLength(1);
+	// Answers would be thrown away: it asks first.
+	const { ask } = await import("#lib/stores/ask.svelte.ts");
+	ask.current.resolve(true);
+	ask.current = null;
+	await until_(() => closed.length === 1, "closed");
 	expect(calls).not.toContain("crewmate_create");
 }, 20_000);
 
@@ -254,3 +260,43 @@ test("the offer says nothing is created until Recruit, under the button", async 
 	const offer = target.querySelector("[data-testid=offer-card]");
 	expect(offer.textContent).toContain("Nothing is created until you recruit me.");
 }, 20_000);
+
+// Flow audit, row 17: the conversation was disposed with the panel, so a click on another crewmate (or Cancel) lost
+// every answer.
+test("leaving in the middle of the conversation and coming back finds the answers", async () => {
+	const first = open();
+	await until_(
+		() => button(first.target, "Code reviewer") ?? first.target.querySelector("textarea"),
+		"the role",
+	);
+	type(first.target, "a release manager");
+	first.target
+		.querySelector("textarea")
+		.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+	await until_(() => button(first.target, "No project yet"), "the next question");
+	done();
+	const second = open();
+	await until_(() => button(second.target, "No project yet"), "the same question again");
+	expect(second.target.textContent).toContain("a release manager");
+});
+
+test("Cancel asks before it throws the answers away", async () => {
+	const { ask } = await import("#lib/stores/ask.svelte.ts");
+	const { target, closed } = open();
+	await until_(() => target.querySelector("textarea"), "the role");
+	type(target, "a release manager");
+	target
+		.querySelector("textarea")
+		.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+	await until_(() => button(target, "No project yet"), "the next question");
+	button(target, "Cancel").click();
+	flushSync();
+	expect(closed).toEqual([]);
+	ask.current.resolve(true);
+	ask.current = null;
+	await until_(() => closed.length === 1, "closed");
+	done();
+	const again = open();
+	await until_(() => again.target.querySelector("textarea"), "a fresh conversation");
+	expect(again.target.textContent).not.toContain("a release manager");
+});

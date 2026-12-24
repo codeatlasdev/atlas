@@ -34,6 +34,8 @@ The covers and the slide were pictures of the whole pager rect, which is why eve
 
 Native views (GPU terminals, browser tabs) are still parked during a gesture (`data-swiping`), as before.
 
+One exception to "the screen only ever shows the current DOM", bounded: a terminal that a switch, split or close replaces stays on screen until its successor has drawn, at most 500 ms (`lib/native/handover.ts`, unit-tested), so no pane blinks empty.
+
 ## Per OS
 
 - **macOS**: verified by the flicker sweep in an agent instance (see `docs/desktop.md`, "Flicker sweep").

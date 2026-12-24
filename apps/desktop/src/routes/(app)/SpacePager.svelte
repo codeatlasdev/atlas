@@ -8,7 +8,7 @@
 	 */
 	import { onMount, tick } from "svelte";
 	import { spacePager } from "#lib/shell/pager.ts";
-	import { engineGo, nativeActive, initNativeSwipe, pushZones } from "#lib/shell/nativeSwipe.ts";
+	import { nativeActive, initNativeSwipe, pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { guardFocus } from "#lib/shell/parkedLayer.ts";
 	import { offendingLayers } from "#lib/shell/layerInvariant.ts";
 	import { reconcileSoon } from "#lib/native/surface.ts";
@@ -80,7 +80,6 @@
 				if (!on) checkLayers();
 			},
 			flush: () => tick(),
-			engineGo: (dir) => engineGo("space", dir),
 		});
 		const unguard = root ? guardFocus(root) : () => {};
 		void initNativeSwipe();
@@ -88,6 +87,12 @@
 			unguard();
 			detach();
 		};
+	});
+
+	// A switch that did not go through the pager (click, keyboard, history) is reconciled and checked like one that did.
+	$effect(() => {
+		void shell.activeId;
+		if (!spacePager.active) checkLayers();
 	});
 
 	// Which neighbours exist depends on the active space (no wrap): the sidebar's zone must say so.

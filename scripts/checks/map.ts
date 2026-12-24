@@ -231,7 +231,7 @@ export const CHECKS: Check[] = [
 		id: "agui-client",
 		area: "rust",
 		ci: ["rust-linux"],
-		ciRun: "bun run agui:test",
+		ciRun: "test(the_official_)",
 		why: "runs the official @ag-ui/client (pinned in scripts/agui) against a real hostd endpoint: the run, its interrupt, the answer, a watch and a reconnect; needs bun, run bun run agui:test",
 	},
 	{

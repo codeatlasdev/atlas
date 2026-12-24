@@ -244,10 +244,13 @@ jobs:
         run: bun scripts/term-parser-gate.ts
 
       # The official AG-UI client (scripts/agui, pinned) against hostd's own endpoint: the run, its interrupt, the answer, a
-      # watch and a reconnect, end to end (#707). The Rust gate above ran every other test of the crate.
+      # watch and a reconnect, end to end (#707). The Rust gate above ran every other test of the crate, and `--workspace`
+      # reuses its build: `cargo test -p atlas-host` picks other features and compiles the crate again.
       - name: Official AG-UI client against hostd
         if: ${{ needs.plan.outputs.tested != 'true' && matrix.shard == 2 }}
-        run: bun run agui:test
+        run: |
+          bun install --frozen-lockfile --cwd scripts/agui
+          cargo nextest run --workspace --locked --profile ci --run-ignored only -E 'package(atlas-host) & test(the_official_)'
 
   # The Linux app, opened: the debug build with the frontend bundled runs on a private headless sway (Mesa
   # llvmpipe, no GPU) and fails on a crash, a window that never maps, a blank page or an error in the app's log
@@ -423,7 +426,8 @@ jobs:
   rust-windows:
     name: Rust (Windows, full workspace)
     needs: [plan, gate]
-    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
+    # Also on a push that is already tested, which then only builds: a push to main is what saves the cache.
+    if: ${{ needs.plan.outputs.rust == 'true' }}
     runs-on: windows-latest
     # A normal run takes 5-12 min (Test step 3-6, Doctests under 1). A runner that froze mid-step never runs a step timeout
     # (#520) and GitHub only notices ~45-50 min later. The job's own limit is kept by the service (a frozen job "runs to the

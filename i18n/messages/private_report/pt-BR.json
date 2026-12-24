@@ -1,0 +1,18 @@
+{
+	"private_report_already": "Este erro já foi relatado por este computador: número {number}.",
+	"private_report_button": "Enviar em particular",
+	"private_report_description": "Vai para a CodeAtlas, não para o GitHub. O que você vê abaixo é tudo o que é enviado, junto de um código aleatório para este computador poder apagá-lo. Fica salvo por 90 dias.",
+	"private_report_note": "O que você estava fazendo? (opcional)",
+	"private_report_offline": "Não enviado: não foi possível falar com o servidor. O relato foi salvo em {file}.",
+	"private_report_part_activity": "Últimas coisas que o aplicativo fez",
+	"private_report_part_app_log": "Log do aplicativo (últimas linhas)",
+	"private_report_part_environment": "Sobre este computador e o Atlas",
+	"private_report_part_error": "Mensagem de erro",
+	"private_report_part_host_log": "Log do host de terminais (últimas linhas)",
+	"private_report_part_stack": "Em que ponto do código",
+	"private_report_part_stderr_log": "Mensagens do sistema (últimas linhas)",
+	"private_report_refused": "Não enviado: o servidor recusou. O relato foi salvo em {file}.",
+	"private_report_send": "Enviar",
+	"private_report_sent": "Enviado. Seu relato é o número {number}. Para apagar: atlas report delete {number}",
+	"private_report_title": "Enviar um relato particular"
+}

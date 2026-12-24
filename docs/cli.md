@@ -228,6 +228,21 @@ It lists:
 
 `--json` prints `{"report": …, "fixed": …|null}`, the same value the desktop panel and the MCP tool `atlas_hygiene` read.
 
+### `atlas report` and `atlas telemetry`
+
+```text
+atlas report [--note TEXT] [--without PART,…] [--dry-run] [--yes] [--json]
+atlas report delete <number> [--dry-run] [--json]
+atlas telemetry status|show [--json]
+atlas telemetry on|off [--dry-run] [--json]
+```
+
+`atlas report` sends CodeAtlas a private report, no GitHub account needed: the crash of the last week if there is one, facts about the machine and the last lines of Atlas's logs. It prints exactly what would be sent and asks before sending; `--dry-run` stops after printing, `--without app_log,host_log` leaves parts out, and without a terminal (or with `--json`) it sends only with `--yes`. Without a recent crash, `--note` is required. The same error is sent once per machine. Exit 0: sent, already sent or cancelled; 1: not sent, and the report is kept in `~/.atlas/reports/`; 2: usage.
+
+`atlas telemetry` is the optional weekly usage signal, off until you turn it on. `show` prints the whole message. `off` also deletes what was sent; exit 1 means the server has not confirmed yet, and Atlas tries again.
+
+**Sending is not switched on in any release yet**: `atlas report` keeps the report as a file and nothing leaves the machine. See [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).
+
 ### `atlas doctor --bundle`
 
 Prints the diagnostics bundle for a bug report, for when the app does not open at all. It is the report behind **Copy details** in Atlas Desktop: both call one probe (`atlas_host::bundle`) and a test keeps the two texts line for line the same; only the head differs (`Where: atlas doctor --bundle`). Everything is best effort and bounded, so a missing tool or a dead hostd is a line in the report, never a failure. It does not combine with `--hygiene`.

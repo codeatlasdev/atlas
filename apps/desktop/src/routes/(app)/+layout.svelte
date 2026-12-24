@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invoke } from "@tauri-apps/api/core";
 	import "@codeatlasdev/ui/styles/global.css";
 	import "@codeatlasdev/ui/styles/materials.css";
 	import "../../app.css";
@@ -68,6 +69,8 @@
 
 	// The crash card only exists on the launch after a crash: its store, text and view load only when Rust says there is one.
 	let crashPending = $state(false);
+	// Rust offers the usage signal at most once ever, and not in the first days (`usage_ask`).
+	let usageAsk = $state(false);
 
 	onMount(() => {
 		bootMark("layout:mounted");
@@ -75,6 +78,9 @@
 			await crashCards.load();
 			crashPending = !!crashCards.card;
 		});
+		void invoke<boolean>("usage_ask")
+			.then((ask) => (usageAsk = ask === true))
+			.catch(() => {});
 		const stopGate = startReadyGate();
 		const stopSession = startSession();
 		return () => {
@@ -162,4 +168,5 @@
 <CornerStack />
 <ErrorToasts />
 <LazyOpen when={crashPending} load={() => import("#lib/errors/CrashCard.svelte")} />
+<LazyOpen when={usageAsk} load={() => import("#lib/shell/UsageAsk.svelte")} />
 {#if captionButtons}<WindowControls />{/if}

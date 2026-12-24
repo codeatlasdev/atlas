@@ -1,0 +1,14 @@
+# Cron for the retention of reports and usage messages (Pages Functions have no schedule).
+# Deploy from site/: bunx wrangler deploy --config retention/wrangler.toml
+name = "atlas-site-retention"
+main = "worker.ts"
+compatibility_date = "2025-09-01"
+workers_dev = false
+
+[triggers]
+crons = ["17 4 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "atlas-waitlist"
+database_id = "675ed091-f8fd-44c2-9dcb-cbea2d46b5ee"

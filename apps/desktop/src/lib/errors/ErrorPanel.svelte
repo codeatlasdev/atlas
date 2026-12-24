@@ -232,6 +232,7 @@
 					{#snippet leading()}<Bug size={13} />{/snippet}
 					{searching ? m.errors_panel_searching() : m.errors_panel_report_issue()}
 				</Button>
+				<Lazy load={() => import("./PrivateReport.svelte")} props={{ report: filed }} />
 			</div>
 
 			{#if existing}

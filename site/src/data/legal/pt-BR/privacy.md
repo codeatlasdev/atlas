@@ -19,6 +19,15 @@ Eles consultam o GitHub para ver se há atualizações (uma requisição simples
 
 Um site estático no Cloudflare Pages, sem scripts, fontes, anúncios nem conteúdo incorporado de terceiros. A Cloudflare mantém os logs de servidor padrão. Se você se inscrever para receber as notas de versão, guardamos o seu endereço de e-mail, o idioma da página e a data para avisar você por e-mail sobre as versões, e apagamos tudo isso quando você pedir.
 
+<h2 id="reports">Relatos e sinal de uso (minuta, sem efeito)</h2>
+
+**Nenhuma versão publicada do Atlas envia o que está descrito nesta seção.** É o texto proposto para quando o envio for ligado. A CodeAtlas LTDA receberia os dados e decidiria o que fazer com eles (controladora, nos termos da LGPD); a Cloudflare os armazenaria para nós e pode mantê-los fora do Brasil.
+
+- **Relato particular, quando você aperta Enviar.** Você vê exatamente o que será enviado, pode remover partes e acrescentar uma frase. Ele traz o erro, informações sobre o seu computador e a instalação, as últimas linhas dos logs do Atlas e as últimas coisas que o aplicativo fez. Tokens, senhas e o seu nome de usuário nos caminhos são removidos, mas nomes de pastas ou projetos e linhas que os seus programas imprimiram podem continuar ali: leia antes de enviar. Finalidade: corrigir o problema. Um mantenedor pode copiar o erro para uma issue pública no GitHub depois de lê-lo. Apagado depois de 90 dias (o histórico de recuperação do banco na Cloudflare dura até 30 dias a mais).
+- **Sinal de uso semanal, só se você ligar.** Um id aleatório criado só para isso, a versão, o sistema e se um projeto foi adicionado, se os serviços subiram e se um agente começou. Nunca nomes, caminhos, repositórios, prompts, logs, código, endereços ou identificadores do hardware. Finalidade: saber se as pessoas continuam usando o Atlas e onde os primeiros passos param. Base legal: o seu consentimento. Cada mensagem é apagada depois de 90 dias.
+- **Como apagar.** `atlas report delete <número>` remove um relato. `atlas telemetry off`, ou a chave nas Configurações, para o sinal e apaga o que foi enviado. Você também pode escrever para [luan@codeatlas.com.br](mailto:luan@codeatlas.com.br), com o número do relato ou o id que `atlas telemetry show` mostra.
+- **O seu endereço.** O servidor recebe o seu endereço IP, como em qualquer requisição. Não o armazenamos; um hash com sal, que muda a cada dia, é mantido por no máximo um dia para limitar abusos.
+
 <h2 id="rights">Seus dados, seus pedidos</h2>
 
 Quase tudo fica nos seus próprios dispositivos, onde você pode apagar. Para qualquer coisa que guardamos (um endereço de e-mail para as notas de versão, as contagens do relay), ou para qualquer dúvida, escreva para [luan@codeatlas.com.br](mailto:luan@codeatlas.com.br). Crianças: o Atlas é uma ferramenta para desenvolvedores e não é voltado a crianças menores de 13 anos.

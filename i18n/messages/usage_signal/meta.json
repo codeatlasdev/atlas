@@ -1,0 +1,11 @@
+{
+	"usage_signal_ask_body": "Body of the one-time offer card.",
+	"usage_signal_ask_title": "Title of the one-time offer card.",
+	"usage_signal_delete_pending": "Under the switch after turning off while offline.",
+	"usage_signal_description": "Under the switch label.",
+	"usage_signal_label": "Switch label in Settings > General.",
+	"usage_signal_no": "Button of the offer card.",
+	"usage_signal_see": "Opens the exact JSON of the weekly message.",
+	"usage_signal_title": "Settings group title.",
+	"usage_signal_turn_on": "Button of the offer card."
+}

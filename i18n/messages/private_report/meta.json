@@ -1,0 +1,18 @@
+{
+	"private_report_already": "Same error sent before.",
+	"private_report_button": "Button on the error screen, next to Report issue: opens the private report preview.",
+	"private_report_description": "Text under the dialog title.",
+	"private_report_note": "Label of the sentence the person may add.",
+	"private_report_offline": "Send failed, offline.",
+	"private_report_part_activity": "Checkbox naming one part of the report.",
+	"private_report_part_app_log": "Checkbox naming one part of the report.",
+	"private_report_part_environment": "Checkbox naming one part of the report.",
+	"private_report_part_error": "Checkbox naming one part of the report.",
+	"private_report_part_host_log": "Checkbox naming one part of the report.",
+	"private_report_part_stack": "Checkbox naming one part of the report.",
+	"private_report_part_stderr_log": "Checkbox naming one part of the report.",
+	"private_report_refused": "Send failed, refused.",
+	"private_report_send": "Primary button of the private report dialog.",
+	"private_report_sent": "After a successful send.",
+	"private_report_title": "Title of the private report dialog."
+}

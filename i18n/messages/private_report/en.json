@@ -1,0 +1,18 @@
+{
+	"private_report_already": "This error was already reported from this computer: number {number}.",
+	"private_report_button": "Send privately",
+	"private_report_description": "Goes to CodeAtlas, not to GitHub. What you see below is all that is sent, with a random code so this computer can delete it. Kept 90 days.",
+	"private_report_note": "What were you doing? (optional)",
+	"private_report_offline": "Not sent: the server could not be reached. The report is kept in {file}.",
+	"private_report_part_activity": "Last things the app did",
+	"private_report_part_app_log": "App log (last lines)",
+	"private_report_part_environment": "About this computer and Atlas",
+	"private_report_part_error": "Error message",
+	"private_report_part_host_log": "Terminal host log (last lines)",
+	"private_report_part_stack": "Where in the code",
+	"private_report_part_stderr_log": "System messages (last lines)",
+	"private_report_refused": "Not sent: the server refused it. The report is kept in {file}.",
+	"private_report_send": "Send",
+	"private_report_sent": "Sent. Your report is number {number}. To delete it: atlas report delete {number}",
+	"private_report_title": "Send a private report"
+}

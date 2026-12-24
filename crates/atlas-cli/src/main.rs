@@ -127,6 +127,12 @@ enum Commands {
     /// Open files and diffs in Atlas Desktop
     File(commands::wt::FileArgs),
 
+    /// Send CodeAtlas a private report: shows exactly what leaves this machine first
+    Report(commands::report::ReportArgs),
+
+    /// The optional weekly usage signal: off until you turn it on
+    Telemetry(commands::telemetry::TelemetryArgs),
+
     /// Run the MCP server (stdio) so AI agents can read logs/status and control services
     Mcp(commands::mcp::McpArgs),
 
@@ -330,6 +336,8 @@ async fn run() -> Result<()> {
         Commands::Install(args) => args.run().await?,
         Commands::Uninstall(args) => args.run().await?,
         Commands::Setup(args) => args.run().await?,
+        Commands::Report(args) => args.run().await?,
+        Commands::Telemetry(args) => args.run().await?,
         Commands::Mcp(args) => args.run().await?,
         Commands::Hook(args) => args.run().await?,
         Commands::Hostd(args) => (*args).run().await?,

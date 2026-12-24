@@ -1,0 +1,27 @@
+{
+  "pt-BR": {
+    "cmd_report_already": "84136807f859",
+    "cmd_report_ask": "ce787d9763cd",
+    "cmd_report_cancelled": "a6e686927a4d",
+    "cmd_report_delete_failed": "0ce3b0ca14a0",
+    "cmd_report_delete_unknown": "c30d148f310e",
+    "cmd_report_delete_would": "ab9a011cfab9",
+    "cmd_report_deleted": "155e3705b61c",
+    "cmd_report_not_sent": "e03f8b46c154",
+    "cmd_report_note_needed": "0bff41bd0c1d",
+    "cmd_report_preview_head": "99e5c7fd5c12",
+    "cmd_report_preview_key": "0caea0e08cdf",
+    "cmd_report_sent": "cccd3d050393",
+    "cmd_report_usage_delete_pending": "ca1e36df978d",
+    "cmd_report_usage_off": "9715abbb1c61",
+    "cmd_report_usage_on": "e556de10b420",
+    "cmd_report_usage_show_head": "a8a55d22643c",
+    "cmd_report_usage_unavailable": "7d8a40e5db09",
+    "cmd_report_usage_would_off": "0f4fef2d2952",
+    "cmd_report_usage_would_on": "029bf04be2c8",
+    "cmd_report_why_disabled": "6912b8ef139d",
+    "cmd_report_why_offline": "cb274afebe80",
+    "cmd_report_why_refused": "c14f3dde5104",
+    "cmd_report_yes_needed": "9307794cd407"
+  }
+}

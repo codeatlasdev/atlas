@@ -59,6 +59,7 @@ impl AtlasCommand for DevArgs {
                 }
             }
         }
+        crate::commands::telemetry::send_in_background();
         let select = atlas_tui::SelectionRequest {
             services: self.services,
             profiles: self.profiles,

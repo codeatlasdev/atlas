@@ -1,0 +1,11 @@
+{
+	"usage_signal_ask_body": "Desligado até você ligar. No máximo uma mensagem pequena por semana, sem nomes, caminhos, código ou prompts. Você não verá esta pergunta de novo; mude nas Configurações.",
+	"usage_signal_ask_title": "Ajudar o Atlas com um sinal semanal?",
+	"usage_signal_delete_pending": "Desligado. O servidor ainda não confirmou a exclusão; o Atlas tenta de novo sozinho.",
+	"usage_signal_description": "No máximo uma mensagem por semana: um id aleatório, a versão, o sistema e se um projeto foi adicionado, se os serviços subiram e se um agente começou. Nunca nomes, caminhos, código ou prompts. Desligar apaga o que foi enviado.",
+	"usage_signal_label": "Enviar um pequeno sinal semanal",
+	"usage_signal_no": "Não, obrigado",
+	"usage_signal_see": "Ver exatamente o que é enviado",
+	"usage_signal_title": "Sinal de uso",
+	"usage_signal_turn_on": "Ligar"
+}

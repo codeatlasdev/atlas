@@ -619,8 +619,27 @@ impl ServiceManager {
 pub(super) const MEM_RESTARTS: u32 = 3;
 
 impl ServiceManager {
+    /// The usage signal's "a stack came up" (nothing is written while the signal is off, `atlas_core::usage`).
+    #[cfg(not(test))]
+    fn note_stack_healthy(&self) {
+        let mut wanted = self
+            .services
+            .values()
+            .map(|s| &s.status.state)
+            .filter(|s| !matches!(s, ServiceState::Disabled | ServiceState::Suspended))
+            .peekable();
+        if wanted.peek().is_some() && wanted.all(|s| *s == ServiceState::Running) {
+            atlas_core::usage::mark(
+                &atlas_core::paths::atlas_home(),
+                atlas_core::usage::Milestone::StackHealthy,
+            );
+        }
+    }
+
     /// Write .logs/.tui-status.json with current service states.
     pub(crate) fn write_status_file(&self) {
+        #[cfg(not(test))]
+        self.note_stack_healthy();
         // An attached client mirrors the runner; the status file is the runner's.
         if self.mirror.is_some() {
             return;

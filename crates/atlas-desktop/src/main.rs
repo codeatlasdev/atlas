@@ -48,6 +48,7 @@ mod github_app;
 mod github_auth;
 mod host;
 mod hotkeys;
+mod intake;
 mod issue_search;
 mod lifecycle;
 #[cfg(any(target_os = "linux", test))]
@@ -222,6 +223,12 @@ macro_rules! handlers {
             crash_card::crash_card_pending,
             crash_card::crash_card_dismiss,
             issue_search::issue_search,
+            intake::report_available,
+            intake::report_preview,
+            intake::report_send,
+            intake::usage_ask,
+            intake::usage_status,
+            intake::usage_set,
             cmds::open_in_editor,
             cmds::open_url,
             cmds::reveal,
@@ -759,6 +766,7 @@ fn main() {
             let handle = app.handle().clone();
             app.manage(menu::Items::default());
             app.manage(crash_card::CrashCard::new());
+            intake::start();
             // Only macOS has a native menu bar (at the top of the screen). Windows and Linux have no native frame
             // (tauri.{windows,linux}.conf.json): the page draws one title row, owns every key there (lib/menu.ts
             // gives no accelerators off macOS) and the palette lists every command (#269).

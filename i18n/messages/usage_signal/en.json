@@ -1,0 +1,11 @@
+{
+	"usage_signal_ask_body": "Off unless you turn it on. At most one small message a week, with no names, paths, code or prompts. You will not be asked again; change it in Settings.",
+	"usage_signal_ask_title": "Help Atlas with a weekly signal?",
+	"usage_signal_delete_pending": "Off. The server has not confirmed the deletion yet; Atlas tries again on its own.",
+	"usage_signal_description": "At most one message a week: a random id, the version, the system, and whether a project was added, its services ran and an agent started. Never names, paths, code or prompts. Turning it off deletes what was sent.",
+	"usage_signal_label": "Send a small weekly signal",
+	"usage_signal_no": "No thanks",
+	"usage_signal_see": "See exactly what is sent",
+	"usage_signal_title": "Usage signal",
+	"usage_signal_turn_on": "Turn on"
+}

@@ -1,0 +1,20 @@
+{
+  "pt-BR": {
+    "private_report_already": "4d088a591cfd",
+    "private_report_button": "1eaec4efc4f6",
+    "private_report_description": "a3876f48dbdb",
+    "private_report_note": "1f8b7a3a11da",
+    "private_report_offline": "8dfe67273231",
+    "private_report_part_activity": "e9173c01c688",
+    "private_report_part_app_log": "0da6b102f8fe",
+    "private_report_part_environment": "9e8ef986eae7",
+    "private_report_part_error": "d2ead0f1d0d4",
+    "private_report_part_host_log": "99e3db80ae71",
+    "private_report_part_stack": "2a211cc54f95",
+    "private_report_part_stderr_log": "faa002e369ca",
+    "private_report_refused": "1b535ed6b813",
+    "private_report_send": "31d32c960114",
+    "private_report_sent": "95deb1788162",
+    "private_report_title": "96166fd2f082"
+  }
+}

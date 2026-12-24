@@ -1351,6 +1351,13 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
         return ("404 Not Found", String::new());
     }
     if !decision {
+        #[cfg(not(test))]
+        if v["payload"]["event"] == "session_start" || v["event"] == "session_start" {
+            atlas_core::usage::mark(
+                &crate::paths::base(),
+                atlas_core::usage::Milestone::AgentSession,
+            );
+        }
         hub.apply(agent, v);
         return ("204 No Content", String::new());
     }

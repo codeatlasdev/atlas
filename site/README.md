@@ -59,3 +59,16 @@ Share images are generated at build time, one per page and language (`/og/<en|pt
 ## Constraints
 
 The Content-Security-Policy in `public/_headers` allows only same-origin resources: no external fonts, scripts, analytics or embeds. Keep everything self-hosted. There is no generated art on the site by design.
+
+## Private reports and the usage signal
+
+`functions/api/report.ts` and `functions/api/usage.ts` receive what `atlas report` and `atlas telemetry` send, in the waitlist's D1 (`functions/schema.sql`). They refuse to work without the `RATE_SALT` secret. `retention/` is a small Worker with a daily cron that deletes what is past 90 days (Pages has no schedule; the endpoints also delete on every write). Maintainers read them with `bun run reports list|show|issue|delete` (`scripts/reports.ts`).
+
+Locally, from `site/` after `bun run build`:
+
+```bash
+bunx wrangler d1 execute atlas-waitlist --local --file functions/schema.sql
+bunx wrangler pages dev dist --binding RATE_SALT=local --port 8788
+# in another shell; only a loopback address is accepted here
+ATLAS_REPORT_ENDPOINT=http://127.0.0.1:8788/api atlas report --note "test" --dry-run
+```

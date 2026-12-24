@@ -19,6 +19,15 @@ They check GitHub for updates (a plain request for the latest public release; At
 
 A static site on Cloudflare Pages with no third-party scripts, fonts, ads or embeds. Cloudflare keeps standard server logs. If you sign up for release notes, we store your email address, the page language and the date to email you about releases, and remove it when you ask.
 
+<h2 id="reports">Reports and usage signal (draft, not in effect)</h2>
+
+**No released version of Atlas sends anything described in this section.** It is the text proposed for when sending is switched on. CodeAtlas LTDA would receive the data and decide what is done with it (the controller under the LGPD); Cloudflare would store it for us and may hold it outside Brazil.
+
+- **Private report, when you press Send.** You see exactly what will be sent, can remove parts and add a sentence. It holds the error, facts about your computer and install, the last lines of Atlas's logs and the last things the app did. Tokens, passwords and your user name in paths are removed, but folder or project names and lines your programs printed can remain: read it before sending. Purpose: to fix the problem. A maintainer may copy the error into a public GitHub issue after reading it. Deleted after 90 days (Cloudflare's database recovery history lasts up to 30 more).
+- **Weekly usage signal, only if you turn it on.** A random id made for this, the version, the system, and whether a project was added, a stack came up and an agent started. Never names, paths, repositories, prompts, logs, code, addresses or hardware ids. Purpose: to know whether people keep using Atlas and where the first steps stop. Legal basis: your consent. Each message is deleted after 90 days.
+- **Deleting.** `atlas report delete <number>` removes a report. `atlas telemetry off`, or the switch in Settings, stops the signal and deletes what was sent. You can also write to [luan@codeatlas.com.br](mailto:luan@codeatlas.com.br), with the report number or the id `atlas telemetry show` prints.
+- **Your address.** The server receives your IP address, as with any request. We do not store it; a salted hash that changes daily is kept for at most a day to limit abuse.
+
 <h2 id="rights">Your data, your requests</h2>
 
 Almost everything lives on your own devices, where you can delete it. For anything we hold (a release-notes email address, the relay's counts), or for any question, write to [luan@codeatlas.com.br](mailto:luan@codeatlas.com.br). Children: Atlas is a developer tool and is not directed to children under 13.

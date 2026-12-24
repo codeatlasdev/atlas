@@ -38,6 +38,38 @@ The camera is used only to scan the pairing code; nothing is recorded. Face ID /
 
 The site has a **release-notes form** ("Get release notes by email"). If you submit it, Atlas stores your email address, the page language and a timestamp in a database (Cloudflare D1) to email you about new releases. The form rejects cross-origin posts, ignores a honeypot field and rate-limits by a salted hash of your IP address; the raw IP is never stored or logged, and the function does not log request data. To have your address removed, email the maintainers or open an issue naming only a way to contact you, never the address itself in public.
 
+## Reports and usage signal (DRAFT, not in effect)
+
+**No released version of Atlas sends anything described here.** The code exists with sending switched off (`SEND_ENABLED` in `crates/atlas-core/src/outbound.rs`). This is the text proposed for when it is switched on.
+
+**Who receives it.** CodeAtlas LTDA, which decides what is done with it (the controller under the LGPD). It is stored in a database at Cloudflare (D1), which processes it for CodeAtlas and may hold it outside Brazil. Contact: [luan@codeatlas.com.br](mailto:luan@codeatlas.com.br).
+
+### A private report, when you press Send
+
+| | |
+|---|---|
+| Why | To find and fix the problem you saw. |
+| What is sent | What the preview shows: the kind of problem, a fingerprint that names the same error across reports, the Atlas version and channel, your system and processor type, your sentence, and the parts you did not remove (error message, facts about the computer and the install, where in the code, the last lines of Atlas's logs, the last things the app did). Plus a random code that lets your computer delete the report. |
+| What to check | Atlas removes tokens, passwords and your user name from paths before showing the text. It cannot know what else is private: folder, project and branch names, or lines your own programs printed, can be in the text. Read it, and remove what you do not want to send. |
+| Who reads it | Maintainers of Atlas. A report can become a public GitHub issue after a maintainer reads it: by default only the error message and the place in the code are copied, never your logs or your sentence unless the maintainer chooses them. |
+| How long | 90 days, then it is deleted. Cloudflare keeps its own recovery history of the database for up to 30 more days. |
+| How to delete | `atlas report delete <number>` on the computer that sent it, or write to us with the number. A public issue made from it is removed separately: ask us. |
+
+### A weekly usage signal, only if you turn it on
+
+| | |
+|---|---|
+| Why | To know whether people keep using Atlas, on which versions and systems, and where the first steps stop. |
+| What is sent | At most one message a week: a random id made only for this, the Atlas version and channel, your system and processor type, and whether a project was added, a stack came up healthy and an agent session started. `atlas telemetry show` prints it exactly. |
+| Never | Names, paths, repositories, prompts, logs, code, addresses or anything that identifies your hardware. |
+| Legal basis | Your consent. It is off until you turn it on, and the app asks at most once. |
+| How long | 90 days per message, then it is deleted. |
+| How to stop and delete | `atlas telemetry off`, or the switch in Settings. It stops, forgets the id and asks the server to delete everything sent with it; without a connection it tries again later. |
+
+As with any web request, the server receives your IP address. Atlas does not store it: to limit abuse the server keeps, for at most a day, a salted hash that changes every day. Cloudflare keeps its own standard server logs.
+
+Your rights under the LGPD (confirmation, access, correction, deletion, withdrawal of consent, complaint to the ANPD): write to the address above. A report or a signal carries no name, so tell us the report number, or the id `atlas telemetry show` prints.
+
 ## Changes
 
 If Atlas ever adds telemetry it will be opt-in, documented here first, and called out in the changelog. Questions: see [SUPPORT.md](SUPPORT.md). Security issues: [SECURITY.md](SECURITY.md).

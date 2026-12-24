@@ -26,6 +26,7 @@ pub mod hygiene;
 pub mod ipc;
 pub mod lang;
 pub mod login_env;
+pub mod outbound;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod own_process;
 pub mod paths;
@@ -40,6 +41,7 @@ pub mod project_root;
 pub mod proxy;
 pub mod redact;
 pub mod release_verify;
+pub mod report;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod scaling;
 pub mod seed;
@@ -55,6 +57,7 @@ mod sys_unix;
 pub mod taskcache;
 pub mod time;
 pub mod update_cache;
+pub mod usage;
 pub mod util;
 pub mod worktree_lock;
 pub mod yanked;

@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
+source_sha: "99119c7010f3d181f9a0fe76cd9f92628477b074"
 translation: machine
 ---
 
@@ -229,6 +229,21 @@ O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid 
 | o `--fix` deixou um processo rodando após o SIGKILL | `1` |
 
 O `--json` imprime `{"report": …, "fixed": …|null}`, o mesmo valor que o painel do desktop e a ferramenta `atlas_hygiene` do MCP leem.
+
+### `atlas report` e `atlas telemetry`
+
+```text
+atlas report [--note TEXT] [--without PART,…] [--dry-run] [--yes] [--json]
+atlas report delete <number> [--dry-run] [--json]
+atlas telemetry status|show [--json]
+atlas telemetry on|off [--dry-run] [--json]
+```
+
+`atlas report` envia à CodeAtlas um relato particular, sem precisar de conta no GitHub: a falha da última semana, se houver, informações sobre o computador e as últimas linhas dos logs do Atlas. Ele imprime exatamente o que seria enviado e pergunta antes de enviar; `--dry-run` para depois de imprimir, `--without app_log,host_log` deixa partes de fora e, sem um terminal (ou com `--json`), só envia com `--yes`. Sem uma falha recente, `--note` é obrigatório. O mesmo erro é enviado uma vez por computador. Saída 0: enviado, já enviado ou cancelado; 1: não enviado, e o relato fica salvo em `~/.atlas/reports/`; 2: erro de uso.
+
+`atlas telemetry` é o sinal de uso semanal, opcional e desligado até você ligar. `show` imprime a mensagem inteira. `off` também apaga o que foi enviado; saída 1 significa que o servidor ainda não confirmou, e o Atlas tenta de novo.
+
+**Nenhuma versão publicada envia nada ainda**: `atlas report` salva o relato em um arquivo e nada sai do computador. Veja [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).
 
 ### `atlas doctor --bundle`
 

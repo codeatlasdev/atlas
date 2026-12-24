@@ -71,3 +71,27 @@ test("the gate script exits 0 on the run the baseline came from and 1 when one c
 	expect(bad.exitCode).toBe(1);
 	expect(bad.stderr.toString()).toMatch(/FAIL ascii:/);
 });
+
+// CI run 51489609096: ascii measured 45 MB/s in all five passes (ratio 0.0090; 34 other runs 0.0161-0.0230, five of them on
+// the same parser) and reddened a pull request that touched no terminal code. A second process measured at once decides.
+test("one slow measurement is measured again; only a corpus slow in both fails", () => {
+	const root = join(import.meta.dir, "..");
+	const good = JSON.parse(readFileSync(join(root, "docs/perf/terminal-linux-parser.jsonl"), "utf8").trim().split("\n")[2]!) as BenchReport;
+	const halved = (...names: string[]): BenchReport => ({ ...good, corpora: good.corpora.map((x) => (names.includes(x.corpus) ? { ...x, best_mbps: x.best_mbps / 2, ratio: x.ratio / 2 } : x)) });
+	const dir = mkdtempSync(join(tmpdir(), "gate-"));
+	const gate = (first: BenchReport, second: BenchReport) => {
+		writeFileSync(join(dir, "1.json"), JSON.stringify(first));
+		writeFileSync(join(dir, "2.json"), JSON.stringify(second));
+		const r = Bun.spawnSync(["bun", join(root, "scripts/term-parser-gate.ts"), "--report", join(dir, "1.json"), "--again", join(dir, "2.json")], { stderr: "pipe" });
+		return { code: r.exitCode, err: r.stderr.toString() };
+	};
+	const luck = gate(halved("ascii"), good);
+	expect(luck.code, luck.err).toBe(0);
+	expect(luck.err).toMatch(/FAIL ascii:/); // the slow first measurement stays in the log
+	// Another corpus slow by chance the second time does not hide or cause a failure.
+	expect(gate(halved("ascii"), halved("seq")).code).toBe(0);
+	const real = gate(halved("ascii"), halved("ascii", "seq"));
+	expect(real.code, real.err).toBe(1);
+	expect(real.err.slice(real.err.indexOf("measuring again"))).toMatch(/FAIL ascii:/);
+	expect(real.err).not.toMatch(/FAIL seq:/);
+});

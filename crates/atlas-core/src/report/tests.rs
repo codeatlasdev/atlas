@@ -143,12 +143,15 @@ fn the_same_error_is_sent_once_and_can_be_deleted() {
 
     let (line, body) = got.recv().unwrap();
     assert!(line.starts_with("POST /api/report "), "{line}");
-    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let key = body["key"].as_str().unwrap().to_string();
+    let sent: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let key = sent["key"].as_str().unwrap().to_string();
     assert!(is_hex(&key, 32));
-    let mut shown = serde_json::to_value(&report).unwrap();
-    shown["key"] = key.clone().into();
-    assert_eq!(body, shown, "the preview plus the key is the whole message");
+    let shown = serde_json::to_string(&report).unwrap();
+    assert_eq!(
+        body,
+        format!(r#"{},"key":"{key}"}}"#, shown.strip_suffix('}').unwrap()),
+        "the bytes of the preview plus the key are the whole message"
+    );
     let (line, body) = got.recv().unwrap();
     assert!(line.starts_with("DELETE /api/report "), "{line}");
     assert!(body.contains(&key));
@@ -206,12 +209,16 @@ fn the_report_fixture_is_what_the_client_sends() {
     report.os = "macos".into();
     report.arch = "aarch64".into();
     report.channel = "alpha".into();
-    let mut body = serde_json::to_value(&report).unwrap();
-    body["key"] = "0123456789abcdef0123456789abcdef".into();
-    check_fixture("report.json", &body);
+    check_fixture(
+        "report.json",
+        &Wire {
+            report: &report,
+            key: "0123456789abcdef0123456789abcdef",
+        },
+    );
 }
 
-pub(crate) fn check_fixture(name: &str, value: &serde_json::Value) {
+pub(crate) fn check_fixture(name: &str, value: &impl Serialize) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/report")
         .join(name);

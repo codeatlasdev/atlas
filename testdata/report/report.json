@@ -1,11 +1,12 @@
 {
+  "schema": 1,
+  "kind": "error",
+  "fingerprint": "db7b313e6550ef78",
+  "version": "1.5.0-alpha.32",
+  "os": "macos",
   "arch": "aarch64",
   "channel": "alpha",
-  "fingerprint": "db7b313e6550ef78",
-  "key": "0123456789abcdef0123456789abcdef",
-  "kind": "error",
   "note": "I clicked Start",
-  "os": "macos",
   "parts": [
     {
       "id": "error",
@@ -16,6 +17,5 @@
       "text": "started\ntoken=[redacted]"
     }
   ],
-  "schema": 1,
-  "version": "1.5.0-alpha.32"
+  "key": "0123456789abcdef0123456789abcdef"
 }

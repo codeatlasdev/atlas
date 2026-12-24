@@ -105,5 +105,5 @@ fn the_usage_fixture_is_what_the_client_sends() {
     sample.os = "macos".into();
     sample.arch = "aarch64".into();
     sample.channel = "alpha".into();
-    check_fixture("usage.json", &serde_json::to_value(&sample).unwrap());
+    check_fixture("usage.json", &sample);
 }

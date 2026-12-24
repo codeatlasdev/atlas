@@ -18,8 +18,7 @@
 	}
 
 	async function see() {
-		const s = await invoke<{ message: unknown }>("usage_status");
-		message = JSON.stringify(s.message, null, 2);
+		message = (await invoke<{ message: string }>("usage_status")).message;
 	}
 </script>
 
@@ -31,7 +30,7 @@
 	{/snippet}
 	<CornerNotice
 		id="usage-ask"
-		kind="alert"
+		kind="suggestion"
 		tone="info"
 		title={m.usage_signal_ask_title()}
 		actions={act}

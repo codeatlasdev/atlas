@@ -1,12 +1,12 @@
 {
+  "schema": 1,
+  "id": "0123456789abcdef0123456789abcdef",
+  "version": "1.5.0-alpha.32",
+  "os": "macos",
   "arch": "aarch64",
   "channel": "alpha",
-  "id": "0123456789abcdef0123456789abcdef",
   "milestones": [
     "project_added",
     "stack_healthy"
-  ],
-  "os": "macos",
-  "schema": 1,
-  "version": "1.5.0-alpha.32"
+  ]
 }

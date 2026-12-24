@@ -58,6 +58,15 @@ pub struct Report {
     pub parts: Vec<Part>,
 }
 
+/// The request body. A struct, never a `serde_json::Value`: a map's key order depends on whether some crate of the
+/// build turns on `preserve_order`, and the bytes sent are the bytes shown, then the key.
+#[derive(Serialize)]
+pub(crate) struct Wire<'a> {
+    #[serde(flatten)]
+    pub report: &'a Report,
+    pub key: &'a str,
+}
+
 impl From<Report> for Draft {
     fn from(r: Report) -> Self {
         Draft {
@@ -234,16 +243,13 @@ pub fn send(home: &Path, out: &Outbound, report: &Report, now: u64) -> io::Resul
         all.insert(report.fingerprint.clone(), entry);
         // Before the request: if the answer is lost, the retry carries the same key.
         save_ledger(home, &all)?;
-        let mut body = serde_json::to_value(report)?;
-        body["key"] = key.into();
-        let answer = out
-            .send("POST", "report", &body.to_string())
-            .and_then(|answer| {
-                serde_json::from_str::<serde_json::Value>(&answer)
-                    .ok()
-                    .and_then(|v| v["number"].as_u64())
-                    .ok_or(Refusal::Offline)
-            });
+        let body = serde_json::to_string(&Wire { report, key: &key })?;
+        let answer = out.send("POST", "report", &body).and_then(|answer| {
+            serde_json::from_str::<serde_json::Value>(&answer)
+                .ok()
+                .and_then(|v| v["number"].as_u64())
+                .ok_or(Refusal::Offline)
+        });
         match answer {
             Ok(number) => {
                 if let Some(s) = all.get_mut(&report.fingerprint) {

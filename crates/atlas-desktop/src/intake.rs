@@ -86,7 +86,9 @@ pub async fn usage_status() -> Result<Value, String> {
             "enabled": state.enabled,
             "available": Outbound::current().available(),
             "deletionPending": state.pending_delete.is_some(),
-            "message": usage::signal(&home, &state),
+            // Text, not a value: the page shows the fields in the order they are sent in.
+            "message": serde_json::to_string_pretty(&usage::signal(&home, &state))
+                .map_err(|e| e.to_string())?,
         }))
     })
     .await

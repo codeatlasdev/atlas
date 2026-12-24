@@ -86,10 +86,13 @@ impl AtlasCommand for TelemetryArgs {
             }
             TelemetryCommand::Show { json } => {
                 let signal = usage::signal(&home, &usage::load(&home));
-                if !json {
+                if json {
+                    // Byte for byte the message `send_if_due` sends.
+                    println!("{}", serde_json::to_string(&signal)?);
+                } else {
                     println!("{}", t!("cmd_report_usage_show_head"));
+                    println!("{}", serde_json::to_string_pretty(&signal)?);
                 }
-                println!("{}", serde_json::to_string_pretty(&signal)?);
             }
             TelemetryCommand::On(switch) => set(&home, &out, true, switch)?,
             TelemetryCommand::Off(switch) => set(&home, &out, false, switch)?,

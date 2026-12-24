@@ -15,7 +15,7 @@
 		enabled: boolean;
 		available: boolean;
 		deletionPending: boolean;
-		message: unknown;
+		message: string;
 	}
 
 	let status = $state.raw<Status | null>(null);
@@ -46,7 +46,7 @@
 			{#snippet below()}
 				<details>
 					<summary>{m.usage_signal_see()}</summary>
-					<pre class="ca-selectable">{JSON.stringify(status?.message, null, 2)}</pre>
+					<pre class="ca-selectable">{status?.message}</pre>
 				</details>
 			{/snippet}
 		</Row>

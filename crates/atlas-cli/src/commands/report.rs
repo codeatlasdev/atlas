@@ -53,6 +53,15 @@ enum ReportCommand {
     },
 }
 
+/// `--dry-run --json`. A struct, so the report keeps the field order it is sent in.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DryRun<'a> {
+    dry_run: bool,
+    available: bool,
+    report: &'a Report,
+}
+
 /// The last crash of this machine when it is recent, the environment and the log tails.
 fn gather(home: &Path) -> Draft {
     let d = atlas_host::bundle::gather(
@@ -196,7 +205,11 @@ impl AtlasCommand for ReportArgs {
         let out = Outbound::current();
         if self.dry_run {
             if self.json {
-                let v = json!({ "dryRun": true, "available": out.available(), "report": report });
+                let v = DryRun {
+                    dry_run: true,
+                    available: out.available(),
+                    report: &report,
+                };
                 println!("{}", serde_json::to_string_pretty(&v)?);
             } else {
                 println!("{}", preview(&report));

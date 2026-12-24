@@ -8,7 +8,16 @@
 	import { useHold } from "#lib/settings/hold.ts";
 
 	const hold = useHold();
-	onMount(() => hold(next.load));
+	let loaded = $state(false);
+	onMount(() =>
+		hold(
+			next.load.then(
+				() => (loaded = true),
+				() => {},
+			),
+		),
+	);
 </script>
 
 <p>the page</p>
+{#if loaded}<div data-setting="late-row">a row</div>{/if}

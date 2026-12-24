@@ -45,6 +45,7 @@ import {
 	resolveSourceSha,
 } from "./land-decide";
 import { parseWorktreeList } from "./lib/agent-guard/locks";
+import { NO_HAND_EDITS } from "./changelog-lint.ts";
 
 const POLL_MS = Number(process.env.ATLAS_LAND_POLL_MS ?? 60_000);
 const ROOT = resolve(import.meta.dir, "..");
@@ -279,7 +280,8 @@ export async function update(v: View, root = ROOT): Promise<string | null> {
 		}
 		if (left.length) {
 			await git(wt, "merge", "--abort");
-			return `conflicts to resolve by hand: ${left.join(", ")}`;
+			const notes = left.includes("CHANGELOG.md") ? ` (${NO_HAND_EDITS})` : "";
+			return `conflicts to resolve by hand: ${left.join(", ")}${notes}`;
 		}
 		await gitOk(wt, "commit", "--no-edit", "--signoff");
 	}

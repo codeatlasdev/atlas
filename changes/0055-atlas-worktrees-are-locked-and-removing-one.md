@@ -1,0 +1,5 @@
+---
+section: Fixed
+areas: desktop, cli
+---
+**Atlas worktrees are locked, and removing one locked by someone else says who holds it.** Desktop, the phone (hostd) and `atlas wt create` make every worktree with `git worktree lock --reason "owner=app:atlas <name>"`, so a stray `git worktree remove --force` (a cleanup session removed 29 worktrees in use) is refused by git. Atlas's own Delete, auto clean-up and `atlas wt rm` release Atlas's lock themselves; a worktree locked by an agent session or a person is never removed, `--force` or not: the error names the holder and the reason (`worktree.locked`, in the app's language on the desktop, untranslated in `--json`), and auto clean-up skips it. Worktrees made before this change have no lock and keep working. The user-level omp, Claude Code and Codex hooks `atlas setup` installs now also ask a repository's agent guard about calls that would change it from a session started outside it, only for a repository you trust (`git config atlas.agentGuard true`, or `core.hooksPath=scripts/git-hooks`).

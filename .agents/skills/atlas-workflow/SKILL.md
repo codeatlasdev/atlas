@@ -51,7 +51,7 @@ A topic branch checks itself on CI without taking a macOS runner: `gh workflow r
 - Land through a pull request squash-merged on GitHub (GitHub signs the squash commit), never a direct push to `main`. Check `git log --show-signature -1` before pushing.
 - Identity: `git config user.email` must be the maintainer's real identity and `commit.gpgsign` must be `true`. A test or harness that needs another identity uses `git -c user.name=… -c user.email=…` or `env -u XDG_CONFIG_HOME GIT_CONFIG_GLOBAL=<tmpfile>`, never `git config --global` (with `XDG_CONFIG_HOME` exported, `HOME=/tmp/x git config --global` still writes the real `~/.config/git/config`: this put "First User" on two commits of `main` on 2026-11-15).
 - Stage paths, not `git add -A`; check `git diff --cached --stat` for files you did not touch (other agents and the user work in the same tree).
-- User-visible changes get a line under `## [Unreleased]` in `CHANGELOG.md` in the same commit.
+- A change a person notices gets its note in the same commit: `bun run change:new --section fixed --areas desktop --text "**Title.** body"` (a file in `changes/`; format and Crew `--try` in `scripts/changes.ts`). Never edit `CHANGELOG.md`: the release writes it. A branch that already did: `git merge origin/main; bun run change:import`.
 
 ## Releases
 

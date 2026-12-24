@@ -9,6 +9,7 @@ import { parseArgs, pickCuts } from "./lib/films.ts";
 import { REPO, STUDIO, StudioError } from "./lib/paths.ts";
 import type { AppClipScene, AspectId, Cut, Film, NarrationLine, Scene, TitleScene } from "./lib/types.ts";
 import { renderCut } from "./render.ts";
+import { joinNotes, readNotes } from "../../scripts/changes.ts";
 
 export interface Highlight {
 	/** short headline (bold lead of the bullet, or the text before the first colon, or the first clause) */
@@ -197,7 +198,9 @@ export async function main(argv: string[]): Promise<void> {
 	const { pos, flags } = parseArgs(argv);
 	const version = pos[0];
 	if (!version) throw new StudioError("version required", "bun studio release <1.1.0|unreleased> [--voice] [--aspect 16:9|9:16] [--draft]");
-	const md = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
+	const changelog = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
+	// "unreleased" is what the notes in changes/ will add.
+	const md = joinNotes(changelog, readNotes(REPO).notes, "Unreleased").text;
 	const { heading, body } = changelogSection(md, version);
 	const hs = highlights(body, typeof flags.max === "string" ? Number(flags.max) : 4);
 	if (hs.length === 0) throw new StudioError(`${heading.trim()} has no bullets under Highlights/Added/Changed`);

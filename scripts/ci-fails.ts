@@ -96,7 +96,7 @@ interface Run {
 	title: string;
 }
 
-async function jobLog(repo: string, id: number): Promise<string> {
+export async function jobLog(repo: string, id: number): Promise<string> {
 	const path = `repos/${repo}/actions/jobs/${id}/logs`;
 	// gh refuses (saying so on stderr, with nothing on stdout) to print a log with colours to a pipe without this flag;
 	// a gh too old to know the flag prints it anyway.

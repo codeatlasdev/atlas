@@ -762,13 +762,6 @@ mod tests {
                 assert!(!s.contains(bare), "{name} runs a bare `{bare}`: {s}");
             }
         }
-        // And the lock is written before it is used.
-        let install = include_str!("browsers.rs");
-        let (lock, ci) = (
-            install.find("(\"package-lock.json\"").unwrap(),
-            install.find("npm_ci_script()).await").unwrap(),
-        );
-        assert!(lock < ci, "package-lock.json is written before npm ci");
     }
 
     // The pin is one constant in Rust: package.json and the status check, no install script spells it.

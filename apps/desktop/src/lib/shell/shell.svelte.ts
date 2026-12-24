@@ -1,7 +1,8 @@
 /**
  * Shell state that is not a dock: spaces (one per repo) and back/forward history over
- * (worktree, tab) visits. Space switches animate through `spacePager` (pager.ts).
+ * (worktree, tab) visits. Space switches by click, keyboard or history are instant.
  */
+import { spacePager } from "#lib/shell/pager.ts";
 import { colorScheme } from "@codeatlasdev/ui";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { themes } from "#lib/stores/theme.svelte.ts";
@@ -16,7 +17,6 @@ import {
 	spreadHues,
 	tintOf,
 } from "#lib/shell/space.ts";
-import { spacePager } from "#lib/shell/pager.ts";
 import { hueFor } from "#lib/shell/identity.ts";
 import { emptyHistory, step, visit, type History, type Visit } from "#lib/shell/history.ts";
 
@@ -96,13 +96,14 @@ class Shell {
 		return last ?? spaceId;
 	}
 
-	/** Switch to a space: the selection moves now, the pager animates the layers into place. */
+	/** Switch to a space, instantly (only a swipe slides: `pager.ts`). */
 	switchTo(spaceId: string) {
 		if (spaceId === this.activeId) {
 			ws.view = "worktree";
 			return;
 		}
-		if (!spacePager.go(spaceId)) this.commitSpace(spaceId);
+		spacePager.drop();
+		this.commitSpace(spaceId);
 	}
 
 	/** The state half of a space switch (what the pager calls once it has decided): enter the space. */
@@ -158,12 +159,7 @@ class Shell {
 		const tabNow = ws.selected ? (ws.focusedGroup(ws.selected.id)?.activeTab ?? null) : null;
 		const unchanged = ws.selected?.id === r.to.worktreeId && (!r.to.tabId || r.to.tabId === tabNow);
 		this.#arriving = unchanged ? null : r.to;
-		const fromSpace = this.activeId;
-		const w = ws.worktree(r.to.worktreeId);
-		// Across spaces: the pager slides the layers; the exact (worktree, tab) target is selected below.
-		const slide = w && w.repoId !== fromSpace ? w.repoId : null;
 		this.select(r.to.worktreeId);
-		if (slide && fromSpace) spacePager.go(slide, fromSpace);
 		if (r.to.tabId && ws.tab(r.to.tabId)) ws.activate(r.to.tabId);
 	}
 }

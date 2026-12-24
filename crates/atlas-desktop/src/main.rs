@@ -356,7 +356,6 @@ macro_rules! handlers {
             swipe_mac::swipe_scrollers_now,
             swipe_mac::swipe_abandon,
             swipe_mac::swipe_native,
-            swipe_mac::swipe_go,
             term::term_key,
             term::term_paste,
             term::term_paste_clipboard,

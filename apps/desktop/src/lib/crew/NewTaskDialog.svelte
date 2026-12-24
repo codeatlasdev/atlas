@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { discardGuard } from "#lib/discardGuard.ts";
 	/**
 	 * NewTaskDialog: a task for a crewmate, started from the palette with nobody chosen. The recipient defaults to the first
 	 * mate (the one that takes what names no crewmate) and is shown; it can be changed. Mounted by the workspace while open.
@@ -34,6 +35,15 @@
 		})),
 	);
 
+	const dismiss = discardGuard(
+		() => !!prompt.trim(),
+		(v) => {
+			if (v) return;
+			prompt = "";
+			onclose();
+		},
+	);
+
 	async function send() {
 		const text = prompt.trim();
 		if (!to || !text || busy) return;
@@ -52,7 +62,7 @@
 	}
 </script>
 
-<Dialog {open} onOpenChange={(o) => !o && onclose()} title={m.crew_first_mate_new_task_title()} size="md">
+<Dialog bind:open={() => open, dismiss.set} title={m.crew_first_mate_new_task_title()} size="md">
 	<div class="form">
 		<Select
 			label={m.crew_first_mate_new_task_to()}

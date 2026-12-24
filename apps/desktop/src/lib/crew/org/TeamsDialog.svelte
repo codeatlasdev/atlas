@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { discardGuard } from "#lib/discardGuard.ts";
 	/**
 	 * The teams of one crew group and what the group is for (#698): add, rename, delete a team, give it a mission, set
 	 * its policy. A team's policy is the same rules and budget as the crew's (docs/crew.md, "Policy"), applied to every
@@ -67,6 +68,22 @@
 		}
 	}
 
+	const dismiss = discardGuard(
+		() =>
+			mission !== (group.mission ?? "") ||
+			!!(newName.trim() || newMission.trim()) ||
+			group.teams.some((t) => {
+				const d = drafts[t.id];
+				return (
+					!!d &&
+					(d.name !== t.name ||
+						d.mission !== (t.mission ?? "") ||
+						(!!d.loaded && (d.rules !== d.loaded.rules || d.budget !== d.loaded.budget)))
+				);
+			}),
+		(v) => (open = v),
+	);
+
 	// Every open starts from what hostd has now; a team added later is loaded when it shows up.
 	let wasOpen = false;
 	$effect(() => {
@@ -110,6 +127,7 @@
 			}
 			if (Object.keys(plan.change).length) await org.updateTeam(hostKey, t.id, plan.change);
 			if (plan.policy) await org.setTeamPolicy(hostKey, t.id, plan.policy.rules, plan.policy.budget);
+			if (plan.policy) d.loaded = { rules: d.rules, budget: d.budget };
 			toast.success(m.crew_org_teams_saved({ name: d.name.trim() }));
 		});
 
@@ -135,7 +153,11 @@
 		});
 </script>
 
-<Dialog bind:open title={m.crew_org_teams_title({ name: group.name })} class="org-teams">
+<Dialog
+	bind:open={() => open, dismiss.set}
+	title={m.crew_org_teams_title({ name: group.name })}
+	class="org-teams"
+>
 	<div class="body">
 		<section>
 			<h4>{m.crew_org_teams_mission()}</h4>

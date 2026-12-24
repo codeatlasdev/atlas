@@ -1,10 +1,12 @@
 /** Window-level key handling of the main window: keymap dispatch, atlas.yaml bare keys and the ⌃Tab switcher. */
 import { configKey } from "#lib/actions.svelte.ts";
 import { editorOwnsKey } from "#lib/editor/ownedKeys.ts";
-import { primaryKey, shellKeepsCtrl } from "#lib/keys.ts";
+import { IS_MAC, primaryKey, shellKeepsCtrl } from "#lib/keys.ts";
 import { dispatch } from "#lib/keymap.svelte.ts";
 import { cancelSwitcher, commitSwitcher, switcher } from "#lib/shell/switcher.svelte.ts";
+import { ws } from "#lib/stores/workspace.svelte.ts";
 import { zoomKey } from "#lib/stores/zoom.svelte.ts";
+import { zoomAction } from "#lib/zoom.ts";
 import { terminalKeeps } from "#lib/termKeys.ts";
 
 /** Bare keys declared in atlas.yaml (`open_key`, action `key`). */
@@ -27,6 +29,9 @@ export function onKeydownCapture(e: KeyboardEvent) {
 	// A focused text editor keeps its editing chords (⌘/ comment, ⌘[ ⌘] indent, …); see editor/ownedKeys.ts.
 	const owned = sink ? terminalKeeps : editorOwnsKey;
 	if (e.isComposing) return;
+	// An image or PDF in the focused pane zooms itself with these chords (`data-owns-zoom`).
+	if (ws.view === "worktree" && !sink && zoomAction(e, IS_MAC) && document.querySelector("[data-owns-zoom]"))
+		return;
 	// Layout zoom: ⌘ on macOS, Ctrl elsewhere (so it wins over ⌃- "go back" there); a focused GPU terminal keeps ⌘= ⌘- ⌘0 for its font.
 	if (!(sink && terminalKeeps(e)) && zoomKey(e)) {
 		e.preventDefault();

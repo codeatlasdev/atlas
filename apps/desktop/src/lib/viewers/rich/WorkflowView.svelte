@@ -50,7 +50,7 @@
 				</div>
 			</header>
 
-			{#each w.unknownNeeds as u (u.job + u.need)}
+			{#each w.unknownNeeds as u (`${u.job}\0${u.need}`)}
 				<div class="rv-banner bad">
 					<TriangleAlert size={14} />
 					{m.viewers_devops_workflow_view_unknown_need({ job: u.job, need: u.need })}

@@ -100,7 +100,7 @@
 		<button
 			class="hover-btn"
 			aria-label={m.sidebar_project_head_new_worktree()}
-			title={m.sidebar_project_head_new_worktree()}
+			title="{m.sidebar_project_head_new_worktree()} · {m.sidebar_project_head_worktree_hint()}"
 			onclick={(e) => {
 				e.stopPropagation();
 				worktrees.newDialog = { open: true, repoId: r.id };

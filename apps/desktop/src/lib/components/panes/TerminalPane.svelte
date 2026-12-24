@@ -56,6 +56,7 @@
 			size="sm"
 			variant="ghost"
 			aria-label={m.workbench_term_pane_restart_host()}
+			title={m.workbench_term_pane_restart_host()}
 			onclick={() => errors.restartHost()}
 		>
 			<RotateCw size={13} />
@@ -71,14 +72,21 @@
 		</span>
 		<!-- A watched terminal is a task's: it ends with the task, there is nothing to start again from here. -->
 		{#if !t.watch}
-			<IconButton size="sm" variant="ghost" aria-label={m.settings_host_action_restart()} onclick={restart}>
+			<IconButton
+				size="sm"
+				variant="ghost"
+				aria-label={m.settings_host_action_restart()}
+				title={m.settings_host_action_restart()}
+				onclick={restart}
+			>
 				<RotateCw size={13} />
 			</IconButton>
 			<span class="hint">{m.settings_host_action_restart()}</span>
 		{/if}
 	</PaneNotice>
 {/if}
-{#if ended !== "gone"}
+<!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
+{#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}
 	{#key pty}
 		{#if useNativeTerminal(gpu, !!ws.worktree(t.worktreeId)?.hostId || (!!t.watch && t.watch.host !== "local"))}
 			<GpuTerminal

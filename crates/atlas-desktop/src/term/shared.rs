@@ -71,6 +71,8 @@ pub(super) struct Shared {
     /// `Term`, so the render thread can swap it when it rebuilds the surface without ever
     /// taking the `TERMS` registry lock (see `render_loop`).
     pub(super) view: AtomicUsize,
+    /// The view a rebuild replaced, kept on screen with its last picture until the new one has drawn. 0: none.
+    pub(super) retired: AtomicUsize,
     /// Bytes for the pty, sent in order by one drain task (`super::drain`).
     pub(super) writer: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     /// Wheel accumulator and sub-row offset (`atlas_term::wheel`).
@@ -105,6 +107,28 @@ impl Shared {
         self.update(|s| {
             s.rebuild.get_or_insert(why);
         });
+    }
+
+    /// A display was added, removed or reconfigured. A terminal whose window is still at its scale keeps its surface
+    /// (a new one was a blank pane for a few frames, on every dock, lid and AirPlay change) and just draws again; a
+    /// surface that did get lost fails that draw and the watchdog rebuilds it. Only a new scale needs a new surface
+    /// and font. `scale`: the window's now, `None` when it cannot be read.
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn screens_changed(&self, scale: Option<f64>) -> bool {
+        let mut rebuilt = false;
+        self.update(|s| match scale {
+            Some(now) if (now - s.scale).abs() > 1e-3 => {
+                s.scale = now;
+                let placement = self.placement.lock();
+                if let Some((x, y, w, h)) = placement.rect().filter(|_| placement.is_shown()) {
+                    s.size = Some(super::native::pixel_size(x, y, w, h, now));
+                }
+                s.rebuild.get_or_insert(Why::Screens);
+                rebuilt = true;
+            }
+            _ => s.dirty = true,
+        });
+        rebuilt
     }
 
     /// Wake the render thread for a change it reads outside `State` (the `placement`: a view hidden or shown). The
@@ -160,6 +184,10 @@ pub(super) struct Placement {
     rect: Option<(f64, f64, f64, f64)>,
     shown: bool,
     drawn: bool,
+    /// The drawn view has been moved over the pane.
+    landed: bool,
+    /// Dropped (which resolves their receivers) once it has, or once the view is not wanted any more.
+    waiters: Vec<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl Placement {
@@ -174,6 +202,10 @@ impl Placement {
         // screen until a fresh frame is on it (`drawn`). Showing it at once flashed the stale picture.
         if show && !self.shown {
             self.drawn = false;
+            self.landed = false;
+        }
+        if !show {
+            self.waiters.clear();
         }
         self.rect = Some(rect);
         self.shown = show;
@@ -194,6 +226,26 @@ impl Placement {
     /// A new view replaced the old one: it is empty until its first frame, so it is parked again.
     pub(super) fn parked(&mut self) {
         self.drawn = false;
+        self.landed = false;
+    }
+
+    /// Resolves when the view is over the pane; `None` when it already is, or is not wanted there. The page opens its
+    /// hole on the answer: opened before, it showed nothing where the terminal goes.
+    pub(super) fn landing(&mut self) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        (self.shown && !self.landed).then(|| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            self.waiters.push(tx);
+            rx
+        })
+    }
+
+    /// The frame `drawn` returned has been applied to the view.
+    pub(super) fn landed(&mut self) {
+        // Not when it was parked and shown again meanwhile: that show waits for its own frame.
+        if self.drawn {
+            self.landed = true;
+            self.waiters.clear();
+        }
     }
 
     /// The first frame is on the layer. Returns the frame to apply now (`None`: still parked).
@@ -207,7 +259,6 @@ impl Placement {
     }
 
     /// The rect the page last asked for, shown or not (a scale change re-fits the swapchain to it).
-    #[cfg(target_os = "linux")]
     pub(super) fn rect(&self) -> Option<(f64, f64, f64, f64)> {
         self.rect
     }
@@ -261,6 +312,7 @@ impl Shared {
             wake: Condvar::new(),
             placement: Mutex::new(Placement::default()),
             view: AtomicUsize::new(0),
+            retired: AtomicUsize::new(0),
             writer,
             wheel: Mutex::default(),
             last_wheel: Mutex::new(None),
@@ -286,6 +338,31 @@ mod tests {
         assert_eq!(sh.state.lock().rebuild.take(), Some(Why::Wake));
         sh.rebuild(Why::Manual);
         assert_eq!(sh.state.lock().rebuild, Some(Why::Manual));
+    }
+
+    // Incident (the terminal blinking empty on a tab switch): the command answered before the view had a frame, so the
+    // page opened its hole over nothing.
+    #[test]
+    fn the_answer_waits_until_the_drawn_view_is_over_the_pane() {
+        use tokio::sync::oneshot::error::TryRecvError;
+        let mut p = Placement::default();
+        p.request(R, true);
+        let mut rx = p.landing().expect("not there yet");
+        p.drawn();
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty), "drawn, not moved");
+        p.landed();
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Closed));
+        assert!(
+            p.landing().is_none(),
+            "already there: a move answers at once"
+        );
+        // Parked and shown again it waits for the fresh frame; parked while waiting, it is let go.
+        p.request(R, false);
+        assert!(p.landing().is_none());
+        p.request(R, true);
+        let mut rx = p.landing().expect("waiting for a fresh frame");
+        p.request(R, false);
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Closed));
     }
 
     #[test]

@@ -10,6 +10,7 @@
 	import SplitTable from "./diff/SplitTable.svelte";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
 	import { savePref } from "#lib/settings/savePref.ts";
+	import { pending } from "#lib/stores/pending.svelte.ts";
 	import PathText from "./PathText.svelte";
 	import NotRepoState from "./NotRepoState.svelte";
 	import { classifyGitError } from "#lib/gitErrors.ts";
@@ -39,6 +40,10 @@
 	let baseRef = $state("");
 	let curMode = $state<"working" | "staged" | "base">("base");
 	let loading = $state(true);
+	/** Why the last load failed. */
+	let error = $state("");
+	/** The `source` the shown files were loaded for. */
+	let shownSource = $state("");
 	/** The folder is not a git repository: there is no diff, only `git init` (#505). */
 	let notRepo = $state(false);
 	let selected = $state<string | null>(null);
@@ -68,28 +73,40 @@
 		void list?.scrollToIndex(fileRowIndex(rows, path), "start");
 	}
 
+	// What a load depends on, as ONE string: `$derived` compares by value, so a parent that re-spreads its props (a
+	// space switch flips `focused` and rebuilds the `<Lazy props>` object) cannot re-run the load. Each reload is a
+	// `git diff`, a reset of every highlighted row and a rewrite of the whole table.
+	let source = $derived(JSON.stringify([worktreeId, curMode, baseRef]));
+
+	/** A newer load wins over a slower older one. */
+	let asked = 0;
+
 	async function load() {
+		const mine = ++asked;
+		const from = source;
 		loading = true;
 		try {
 			const r = await git.diff(worktreeId, curMode, baseRef || undefined);
+			if (mine !== asked) return;
 			notRepo = false;
+			error = "";
+			shownSource = from;
 			files = r.files;
 			base = r.base;
 			tokens = {};
 			for (const f of r.files) void highlightFile(f, tokens);
 		} catch (e) {
-			notRepo = classifyGitError(errText(e)).kind === "not-repo";
-			if (notRepo) files = [];
-			else gitToast(errText(e));
+			if (mine !== asked) return;
+			const problem = classifyGitError(errText(e));
+			notRepo = problem.kind === "not-repo";
+			error = notRepo ? "" : problem.message;
+			// The same comparison keeps what it showed; another one's files must not sit under this one's name.
+			if (notRepo || shownSource !== from) files = [];
 		} finally {
-			loading = false;
+			if (mine === asked) loading = false;
 		}
 	}
 
-	// What a load depends on, as ONE string: `$derived` compares by value, so a parent that re-spreads its props (a
-	// space switch flips `focused` and rebuilds the `<Lazy props>` object) cannot re-run the load. Each reload is a
-	// `git diff`, a reset of every highlighted row and a rewrite of the whole table.
-	let source = $derived(JSON.stringify([worktreeId, curMode, baseRef]));
 	$effect(() => {
 		void source;
 		void untrack(load);
@@ -103,15 +120,35 @@
 			git.run(id, ["log", "--oneline", "-50"]).then((r) => (commits = r.stdout.split("\n").filter(Boolean)));
 	});
 
-	async function stage(f: FileDiff, h?: DiffHunk) {
+	let gitKey = $derived(`git:${worktreeId}`);
+	/** A patch is for the files on screen: not while git is busy, and not while they belong to another comparison. */
+	let staging = $derived(!!pending.label(gitKey) || shownSource !== source);
+
+	/** No patch of one hunk applies to these: an untracked file, a change of kind, a combined (conflict) diff. */
+	const wholeFile = (f: FileDiff) => ["untracked", "typechange", "conflict"].includes(f.status);
+
+	function stage(f: FileDiff, h?: DiffHunk) {
 		const unstage = curMode === "staged";
-		let r;
-		if (!h || f.status === "untracked")
-			r = await git.run(worktreeId, unstage ? ["restore", "--staged", "--", f.path] : ["add", "--", f.path]);
-		else
-			r = await git.run(worktreeId, ["apply", "--cached", ...(unstage ? ["-R"] : []), "-"], hunkPatch(f, h));
-		if (r.code !== 0) gitToast(r.stderr || r.stdout);
-		await load();
+		return pending.run(gitKey, "stage", async () => {
+			try {
+				const r =
+					!h || wholeFile(f)
+						? await git.run(
+								worktreeId,
+								unstage ? ["restore", "--staged", "--", f.path] : ["add", "--", f.path],
+							)
+						: await git.run(
+								worktreeId,
+								["apply", "--cached", ...(unstage ? ["-R"] : []), "-"],
+								hunkPatch(f, h),
+							);
+				if (r.code !== 0) gitToast(r.stderr || r.stdout);
+			} catch (e) {
+				gitToast(errText(e));
+			}
+			// Before the lock opens: the next patch must be cut from the new diff.
+			await load();
+		});
 	}
 
 	function addComment() {
@@ -238,6 +275,9 @@
 				{/if}
 			</div>
 		{/if}
+		{#if error}
+			<p class="failed" role="alert">{m.git_diff_view_could_not_load({ error })}</p>
+		{/if}
 		<div class="split">
 			{#if !only}
 				<nav class="tree">
@@ -248,7 +288,11 @@
 							{#if comments.some((c) => c.path === f.path && !c.resolved)}<span class="dot"></span>{/if}
 						</button>
 					{:else}
-						<p class="empty">{loading ? m.common_state_loading() : m.git_diff_view_no_changes()}</p>
+						{#if loading}
+							<p class="empty">{m.common_state_loading()}</p>
+						{:else if !error}
+							<p class="empty">{m.git_diff_view_no_changes()}</p>
+						{/if}
 					{/each}
 				</nav>
 			{/if}
@@ -274,7 +318,7 @@
 							<header>
 								<span class="mono">{r.f.old_path ? `${r.f.old_path} → ` : ""}{r.f.path}</span>
 								<span class="dim">{statusText(r.f.status)}</span>
-								<button class="act" onclick={() => stage(r.f)}>
+								<button class="act" disabled={staging} onclick={() => stage(r.f)}>
 									{curMode === "staged" ? m.git_diff_view_unstage_file() : m.git_diff_view_stage_file()}
 								</button>
 							</header>
@@ -287,9 +331,10 @@
 						{:else if r.kind === "hunk"}
 							<div class="hunk-head">
 								<span class="mono">{r.hunk.header}</span>
-								{#if r.f.status !== "untracked"}
+								{#if !wholeFile(r.f)}
 									<button
 										class="act"
+										disabled={staging}
 										onclick={() => stage(r.f, r.hunk)}
 										title={curMode === "staged"
 											? m.git_diff_view_unstage_hunk()
@@ -322,7 +367,7 @@
 						{/if}
 					{/snippet}
 				</VirtualList>
-			{:else if only}
+			{:else if only && (loading || !error)}
 				<p class="empty">{loading ? m.common_state_loading() : m.git_diff_view_no_changes_in_file()}</p>
 			{/if}
 		</div>
@@ -337,10 +382,12 @@
 		min-height: 0;
 		min-width: 0;
 		font-size: 12px;
+		container-type: inline-size;
 	}
 	.toolbar {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 8px;
 		padding: 6px 10px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
@@ -402,12 +449,14 @@
 	.untracked .st {
 		color: var(--atlas-vcs-added, var(--ca-semantic-success));
 	}
+	.typechange .st,
 	.modified .st {
 		color: var(--atlas-vcs-modified, var(--ca-semantic-warning));
 	}
 	.renamed .st {
 		color: var(--atlas-vcs-renamed, var(--ca-semantic-info));
 	}
+	.conflict .st,
 	.deleted .st {
 		color: var(--atlas-vcs-deleted, var(--ca-semantic-error));
 	}
@@ -475,6 +524,21 @@
 	}
 	.pad {
 		padding: 10px;
+	}
+	.act:disabled {
+		opacity: 0.4;
+	}
+	.failed {
+		margin: 0;
+		padding: 6px 10px;
+		color: var(--ca-semantic-error);
+		overflow-wrap: anywhere;
+	}
+	/* A narrow split: the diff takes the whole width, F7 still steps through the files. */
+	@container (max-width: 600px) {
+		.tree {
+			display: none;
+		}
 	}
 	.empty {
 		padding: 16px;

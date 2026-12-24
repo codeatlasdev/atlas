@@ -10,13 +10,27 @@
 	/** Longer than the stock toast (4 s): there is something to read and act on. */
 	const LIFETIME_MS = 12_000;
 
-	// Reading `repeats` re-arms the timers when the same error fires again, so a live problem stays visible.
+	/** Cards under the pointer or holding focus: their time does not run. */
+	let held = $state<Record<number, boolean>>({});
+	/** One timer per card, so another card arriving does not restart it. */
+	const timers = new Map<number, { repeats: number; timer: number }>();
+	const stop = (id: number) => (clearTimeout(timers.get(id)?.timer), timers.delete(id));
+
 	$effect(() => {
-		const timers = errors.toasts.map(
-			(t) => (t.repeats, window.setTimeout(() => errors.dismiss(t.id), LIFETIME_MS)),
-		);
-		return () => timers.forEach(clearTimeout);
+		const live = new Set<number>();
+		for (const t of errors.toasts) {
+			live.add(t.id);
+			if (held[t.id]) stop(t.id);
+			// The same error firing again starts its card's time over, so a live problem stays visible.
+			else if (timers.get(t.id)?.repeats !== t.repeats) {
+				stop(t.id);
+				const timer = window.setTimeout(() => errors.dismiss(t.id), LIFETIME_MS);
+				timers.set(t.id, { repeats: t.repeats, timer });
+			}
+		}
+		for (const id of timers.keys()) if (!live.has(id)) stop(id);
 	});
+	$effect(() => () => [...timers.keys()].forEach(stop));
 </script>
 
 {#each errors.toasts as t (t.id)}
@@ -41,6 +55,8 @@
 		count={t.repeats + 1}
 		actions={act}
 		ondismiss={() => errors.dismiss(t.id)}
+		onpause={() => (held[t.id] = true)}
+		onresume={() => (held[t.id] = false)}
 	/>
 {/each}
 

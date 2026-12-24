@@ -13,6 +13,7 @@
 	"shell_project_header_a_plain_folder_atlas_shows": "Uma pasta simples: o Atlas mostra os arquivos dela e mais nada. Use como projeto para executar serviços e ver alterações.",
 	"shell_project_header_activity_and_actions": "Atividade e ações",
 	"shell_project_header_auto_detected": "Detectado automaticamente",
+	"shell_project_header_dock_hint": "Um dock é uma área lateral ou inferior que você mostra e oculta.",
 	"shell_project_header_docks": "Docks",
 	"shell_project_header_folder": "Pasta",
 	"shell_project_header_no_atlas_yaml_in_this": "Sem atlas.yaml nesta pasta: o Atlas detectou como executá-la. Nada foi gravado no disco.",
@@ -22,11 +23,10 @@
 	"shell_project_header_remove_from_atlas": "Remover do Atlas…",
 	"shell_project_header_save_as_atlas_yaml": "Salvar como atlas.yaml",
 	"shell_project_header_saved_atlas_yaml": "atlas.yaml salvo",
+	"shell_project_header_stack_hint": "Uma stack é o conjunto de serviços que este projeto executa juntos.",
 	"shell_project_header_start": "Iniciar",
 	"shell_project_header_start_with_profile": "Iniciar com perfil",
 	"shell_project_header_stop": "Parar",
-	"shell_project_header_toggle_bottom_dock": "Alternar dock inferior",
-	"shell_project_header_toggle_left_dock": "Alternar dock esquerdo",
 	"shell_project_header_unpin": "Desafixar",
 	"shell_project_header_use_as_project": "Usar como projeto",
 	"shell_space_view_config_problems": "O atlas.yaml tem problemas",
@@ -36,7 +36,8 @@
 	"shell_space_view_integration_not_now": "Agora não",
 	"shell_space_view_integration_title": "Ativar a integração com {label}",
 	"shell_space_view_title": "O espaço de trabalho teve um erro",
+	"shell_workbench_left_panel_aria": "O que a barra esquerda mostra",
 	"shell_workbench_not_a_git_repository": "Não é um repositório git",
 	"shell_workbench_this_folder_has_no_version": "Esta pasta não tem controle de versão, então não há alterações nem pull requests para mostrar.",
-	"shell_workbench_this_panel_hit_an_error": "Erro neste painel"
+	"shell_workbench_this_panel_hit_an_error": "Erro nesta aba"
 }

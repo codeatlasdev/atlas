@@ -138,7 +138,7 @@
 
 			<section aria-label={m.panel_machine_drawer_services_by_memory()}>
 				<div class="gl">{m.panel_machine_drawer_services_by_memory()}</div>
-				{#each r.services as s (s.project + "/" + s.name)}
+				{#each r.services as s (`${s.project_id}/${s.name}`)}
 					{@const note = serviceNote(s)}
 					<DrawerRow tone={BUDGET_TONE[s.budget_state] ?? "ok"} disabled title={note?.text}>
 						<span class="title">{s.name}</span>

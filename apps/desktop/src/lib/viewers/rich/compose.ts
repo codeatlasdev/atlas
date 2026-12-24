@@ -1,5 +1,6 @@
 /** docker-compose model: services with image/build, ports, volumes, env and the `depends_on` graph. */
 import { asRecord, asString, isRecord, listOrMap } from "#lib/viewers/rich/data.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 
 export interface ComposeService {
 	name: string;
@@ -30,7 +31,7 @@ export interface ComposeDoc {
 
 const portStr = (p: unknown): string => {
 	if (!isRecord(p)) return String(p);
-	const pub = p.published ? `${p.published}:` : "";
+	const pub = p.published ? `${p.host_ip ? `${p.host_ip}:` : ""}${p.published}:` : "";
 	return `${pub}${p.target ?? ""}${p.protocol && p.protocol !== "tcp" ? `/${p.protocol}` : ""}`;
 };
 
@@ -49,23 +50,27 @@ export function composeModel(value: unknown): ComposeDoc {
 			name,
 			image: asString(s.image) ?? null,
 			build: typeof build === "string" ? build : isRecord(build) ? (asString(build.context) ?? ".") : null,
-			ports: (Array.isArray(s.ports) ? s.ports : []).map(portStr),
-			volumes: (Array.isArray(s.volumes) ? s.volumes : []).map(volStr),
-			env: listOrMap(s.environment),
-			envFiles: listOrMap(s.env_file).map((e) =>
-				e.startsWith("{") ? ((JSON.parse(e) as { path?: string }).path ?? e) : e,
+			ports: dedupeBy((Array.isArray(s.ports) ? s.ports : []).map(portStr)),
+			volumes: dedupeBy((Array.isArray(s.volumes) ? s.volumes : []).map(volStr)),
+			env: dedupeBy(listOrMap(s.environment)),
+			envFiles: dedupeBy(
+				listOrMap(s.env_file).map((e) =>
+					e.startsWith("{") ? ((JSON.parse(e) as { path?: string }).path ?? e) : e,
+				),
 			),
 			dependsOn: Array.isArray(dep)
-				? dep.map((d) => ({ name: String(d), condition: null }))
+				? dedupeBy(dep.map(String)).map((d) => ({ name: d, condition: null }))
 				: Object.entries(asRecord(dep)).map(([n, c]) => ({
 						name: n,
 						condition: asString(asRecord(c).condition) ?? null,
 					})),
 			command: Array.isArray(s.command) ? s.command.join(" ") : (asString(s.command) ?? null),
-			profiles: listOrMap(s.profiles),
+			profiles: dedupeBy(listOrMap(s.profiles)),
 			healthcheck: isRecord(s.healthcheck),
 			restart: asString(s.restart) ?? null,
-			networks: Array.isArray(s.networks) ? s.networks.map(String) : Object.keys(asRecord(s.networks)),
+			networks: Array.isArray(s.networks)
+				? dedupeBy(s.networks.map(String))
+				: Object.keys(asRecord(s.networks)),
 		};
 	});
 	const names = new Set(services.map((s) => s.name));

@@ -6,7 +6,7 @@
 	import {
 		CLOSE_DELAY,
 		inHotZone,
-		OPEN_DELAY,
+		openDelay,
 		peekAction,
 		regionOf,
 		sameRegion,
@@ -23,13 +23,15 @@
 	 * hot-zone state in plain variables and touches reactive state only when the pointer crosses
 	 * a region boundary (enter / leave), never per move.
 	 *
-	 * `active` is true while the sidebar is hidden (the peek is armed); `size` is the panel width.
+	 * `active` is true while the sidebar is hidden (the peek is armed); `size` is the panel width. `pinned` shows the
+	 * same panel, with the same content, as the column beside the page (the left sidebar mounts once, here).
 	 */
 	let {
 		edge,
 		size,
 		label,
 		active = true,
+		pinned = false,
 		accent,
 		children,
 	}: {
@@ -37,6 +39,7 @@
 		size: number;
 		label: string;
 		active?: boolean;
+		pinned?: boolean;
 		/** The panel glass is tinted with it; it is set on the glass, never inherited (#452). */
 		accent?: string;
 		children: Snippet;
@@ -59,19 +62,24 @@
 
 	const clear = () => (clearTimeout(timer), (timer = 0));
 
+	/** What the panel is on screen. */
+	function paint() {
+		if (!panel) return;
+		panel.classList.toggle("shown", open);
+		panel.classList.toggle("pinned", pinned);
+		panel.toggleAttribute("inert", !open && !pinned);
+		panel.setAttribute("aria-hidden", String(!open && !pinned));
+		// Native views (browser, terminal) sit below the page: the peek is ordinary DOM above them, and this flip is how the hit map (`native/hit.ts`) learns the panel now owns the pointer. Pinned, it covers none of them.
+		panel.dataset.state = pinned ? "pinned" : open ? "open" : "closed";
+	}
+
 	/** The single write that crosses into reactivity and the DOM. */
 	function set(on: boolean) {
-		if (on && modal) return;
+		if (on && (modal || pinned)) return;
 		if (open === on) return;
 		open = on;
 		peek[edge] = on;
-		if (panel) {
-			panel.classList.toggle("shown", on);
-			panel.toggleAttribute("inert", !on);
-			panel.setAttribute("aria-hidden", String(!on));
-			// Native views (browser, terminal) sit below the page: the peek is ordinary DOM above them, and this flip is how the hit map (`native/hit.ts`) learns the panel now owns the pointer.
-			panel.dataset.state = on ? "open" : "closed";
-		}
+		paint();
 		// The sidebar inside this panel is a swipe zone only while the panel is open (`rectOf` skips `[inert]`), and a
 		// transform flip fires no resize: tell the engine now (inert flipped) and again once the slide has settled
 		// (`ontransitionend`, below), when the panel is at its resting rect. Trailing, once per open/close, never per move.
@@ -90,7 +98,7 @@
 	function act(a: PeekAction) {
 		if (a.do === "none") return;
 		clear();
-		if (a.do === "schedule-open") timer = window.setTimeout(() => set(true), OPEN_DELAY);
+		if (a.do === "schedule-open") timer = window.setTimeout(() => set(true), openDelay(edge));
 		else if (a.do === "open-now") set(true);
 		else if (a.do === "schedule-close") timer = window.setTimeout(closeSoon, CLOSE_DELAY);
 		else if (a.do === "close-now") set(false);
@@ -104,7 +112,8 @@
 		if (sameRegion(next, region)) return; // same region: nothing to decide, nothing to write
 		region = next;
 		// Speed toward the edge, px/ms (left edge: moving left is approaching).
-		const toward = edge === "left" ? -speed : speed;
+		// Only the left edge opens on a flick (peek.ts).
+		const toward = edge === "left" ? -speed : 0;
 		act(peekAction({ open }, { t: "move", hot: next.hot, over: next.over, speed: toward }));
 	}
 
@@ -155,6 +164,13 @@
 		}),
 	);
 
+	// Pinning or hiding changes what the panel is without opening or closing it.
+	$effect(() => {
+		void pinned;
+		paint();
+		pushZones(true);
+	});
+
 	// Something else dropped the peek (toggleDock / toggleSidebar): resync the plain flag and the DOM.
 	$effect(() => {
 		if (!peek[edge] && open) set(false);
@@ -172,6 +188,7 @@
 <div
 	bind:this={panel}
 	class="peek-panel {edge}"
+	class:pinned
 	style:--sidebar-w="{size}px"
 	role="complementary"
 	aria-label={label}
@@ -181,6 +198,6 @@
 >
 	<div class="peek-glass" aria-hidden="true" style:--space-accent={accent}></div>
 	<div class="peek-body">
-		{#if active}{@render children()}{/if}
+		{#if active || pinned}{@render children()}{/if}
 	</div>
 </div>

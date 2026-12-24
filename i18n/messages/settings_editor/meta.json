@@ -37,6 +37,7 @@
 	"settings_editor_custom_settings": "Label of the JSON box with the settings sent to the server.",
 	"settings_editor_custom_settings_aria": "Accessible name of the settings box. {language} is the language name.",
 	"settings_editor_custom_settings_help": "Help under the settings box.",
+	"settings_editor_custom_was_reset": "Toast after resetting a custom language server, with an Undo. {name} is the language.",
 	"settings_editor_edit_settings_json": "Button label in a <button> element, in EditorSettings (apps/desktop/src/lib/components/EditorSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_editor_json_not_object": "Error under a JSON box when the text is JSON but not an object. {example} is a sample object, not translated.",
 	"settings_editor_json_not_valid": "Error under a JSON box of the custom language server form. {message} is the parser's own message, shown as is.",

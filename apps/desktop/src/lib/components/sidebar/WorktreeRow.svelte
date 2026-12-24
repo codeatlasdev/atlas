@@ -14,6 +14,8 @@
 	import { hasNamedUrls } from "#lib/panel/overview.ts";
 	import { prChip, strongest, branchHint } from "./model.ts";
 	import { sidebar } from "./state.svelte.ts";
+	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
+	import { Spinner } from "@codeatlasdev/ui";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -67,7 +69,15 @@
 		onkeydown={(e) =>
 			e.key === "Enter" && !fromMenu(e) && e.target === e.currentTarget && (store.selected = p.id)}
 	>
-		{#if glyph}<AgentGlyph state={glyph} />{:else}<span class="glyph"><GitBranch size={11} /></span>{/if}
+		{#if worktrees.removing[p.id]}<span
+				class="glyph"
+				role="status"
+				aria-label={m.sidebar_worktree_row_deleting()}
+			>
+				<Spinner size={11} />
+			</span>{:else if glyph}<AgentGlyph state={glyph} />{:else}<span class="glyph">
+				<GitBranch size={11} />
+			</span>{/if}
 		<span class="name">
 			{label}
 			{#if branch}<small class="branch">{branch}</small>{/if}

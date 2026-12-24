@@ -2,6 +2,7 @@
  * What the right panel (Agents / Ports) shows, as pure functions of the stores' data: the agents running in the
  * worktree, and its ports joined with the services of its atlas.yaml. No IPC, no DOM.
  */
+import { dedupeBy, joinDistinct } from "#lib/dedupe.ts";
 import type { ServiceDef } from "#lib/api.ts";
 import type { AgentState } from "#lib/stores/agents.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -102,11 +103,16 @@ export function portRows(
 ): PortRow[] {
 	const owner = new Map<number, string>();
 	for (const d of defs) if (d.port && (d.enabled || !owner.has(d.port))) owner.set(d.port, d.name);
-	const rows: PortRow[] = listening.map((p) => ({
-		port: p.port,
-		service: owner.get(p.port) ?? null,
-		process: p.command ? `${p.command} (${p.pid})` : null,
-	}));
+	// Two processes on one port (IPv4 and IPv6) are one row that names both.
+	const rows: PortRow[] = dedupeBy<PortRow>(
+		listening.map((p) => ({
+			port: p.port,
+			service: owner.get(p.port) ?? null,
+			process: p.command ? `${p.command} (${p.pid})` : null,
+		})),
+		(r) => r.port,
+		(a, b) => ({ ...a, process: joinDistinct(a.process ?? "", b.process ?? "") || null }),
+	);
 	const seen = new Set(rows.map((r) => r.port));
 	const up = new Set(running.filter((s) => UP.has(s.state)).map((s) => s.name));
 	for (const d of defs)

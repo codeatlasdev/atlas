@@ -381,6 +381,27 @@ pub enum AskAnswer {
     Text { value: String },
 }
 
+/// An agent's options with one key each, which is what an answer names and what the card keys. An exact repeat is one
+/// option; a different option under a taken key gets `key-2`, `key-3`, …
+pub(crate) fn unique_options(options: Vec<AskOption>) -> Vec<AskOption> {
+    let mut out: Vec<AskOption> = Vec::with_capacity(options.len());
+    for mut o in options {
+        let same = |k: &AskOption| k.title == o.title && k.subtitle == o.subtitle;
+        if out.iter().any(|k| k.key == o.key && same(k)) {
+            continue;
+        }
+        let mut key = o.key.clone();
+        let mut n = 1;
+        while out.iter().any(|k| k.key == key) {
+            n += 1;
+            key = format!("{}-{n}", o.key);
+        }
+        o.key = key;
+        out.push(o);
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AskRequest {
     pub id: String,

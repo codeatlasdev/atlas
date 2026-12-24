@@ -3,6 +3,7 @@
  * projects pin that it lacks. Read defensively: a field an older hostd does not send reads as its default, an unknown
  * field is ignored. The shape is `testdata/crew/crew_toolchain.json`, written by hostd's serializer.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 
 /** What a project's pin lacks in the shared home. */
 export interface Missing {
@@ -60,9 +61,12 @@ export function parseToolchainStatus(raw: unknown): ToolchainStatus | null {
 		toolchains: (Array.isArray(raw.toolchains) ? raw.toolchains : [])
 			.map((t) => (isObject(t) && typeof t.name === "string" ? t.name : ""))
 			.filter(Boolean),
-		projects: (Array.isArray(raw.projects) ? raw.projects : [])
-			.map(parsePin)
-			.filter((p): p is Pin => p !== null),
+		// Two projects with one pin are one row, unmet when either is.
+		projects: dedupeBy(
+			(Array.isArray(raw.projects) ? raw.projects : []).map(parsePin).filter((p): p is Pin => p !== null),
+			(p) => `${p.channel}\0${p.components.join()}\0${p.targets.join()}`,
+			(a, b) => (a.met ? b : a),
+		),
 	};
 }
 

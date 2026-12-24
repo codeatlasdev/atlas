@@ -4,6 +4,7 @@
 	import { listen } from "@tauri-apps/api/event";
 	import { Button, Select, Spinner, StatusChip, TextField, toast } from "@codeatlasdev/ui";
 	import { api, errText } from "#lib/api.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
@@ -67,6 +68,15 @@
 	}
 
 	async function remove(alias: string) {
+		const names = store.projects.filter((p) => p.host === alias).map((p) => p.name);
+		const ok = await confirmDialog(m.settings_agents_ssh_remove_title({ host: alias }), {
+			description: names.length
+				? m.settings_agents_ssh_remove_body({ names: names.join(", ") })
+				: m.settings_agents_ssh_remove_body_empty(),
+			confirmLabel: m.common_action_remove(),
+			destructive: true,
+		});
+		if (!ok) return;
 		await invoke("ssh_remove", { alias }).catch((e) => toast.error(errText(e)));
 		await load();
 	}
@@ -163,6 +173,7 @@
 				label={m.settings_agents_ssh_project_folder()}
 				placeholder="/home/you/project"
 				value={addPath}
+				oninput={(v) => (addPath = v)}
 				onchange={(v) => (addPath = v)}
 			/>
 		</Row>

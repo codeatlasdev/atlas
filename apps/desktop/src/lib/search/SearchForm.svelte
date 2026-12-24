@@ -120,9 +120,11 @@
 </div>
 
 <div class="status" aria-live="polite">
-	{#if s.phase === "running"}
-		<Spinner size="small" /> {m.search_form_searching()}
-	{:else if s.phase === "done"}
+	{#if s.phase === "running"}<Spinner size={11} />{/if}
+	{#if s.phase === "running" && !s.files.length}
+		{m.search_form_searching()}
+	{:else if s.phase === "running" || s.phase === "done"}
+		<!-- The last count stays while the next one is made: a line that changed at every key blinked. -->
 		<span class="count">
 			{m.search_form_status({
 				matches: s.matches,
@@ -131,7 +133,9 @@
 				filesLabel: formatNumber(s.files.length) + more,
 			})}
 		</span>
-		{#if s.matches}<span class="took">{m.search_form_took({ ms: s.tookMs, tool: s.tool })}</span>{/if}
+		{#if s.matches && s.phase === "done"}<span class="took">
+				{m.search_form_took({ ms: s.tookMs, tool: s.tool })}
+			</span>{/if}
 	{:else if s.phase === "error"}
 		<span class="err">{s.error}</span>
 	{/if}

@@ -7,6 +7,7 @@
 	import type { Component } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { ArrowLeft, ArrowRight } from "@lucide/svelte";
+	import { docsPage } from "#lib/crew/onboarding/docsLinks.ts";
 	import { ACTIONS } from "../flow.ts";
 	import Phases from "../Phases.svelte";
 	import { welcome as w } from "../welcome.svelte.ts";
@@ -34,6 +35,8 @@
 		readonly body: string;
 		/** Two sky colours (top-left, bottom-right) behind the slide. */
 		sky: [string, string];
+		/** The docs page that explains the slide. */
+		docs: string;
 		scene?: Component;
 	}
 	const SLIDES: Slide[] = [
@@ -45,6 +48,7 @@
 				return m.onboarding_deck_intro_body();
 			},
 			sky: ["#c9d2ff", "#f3c9e8"],
+			docs: "introduction",
 		},
 		{
 			get title() {
@@ -54,6 +58,7 @@
 				return m.onboarding_deck_stack_body();
 			},
 			sky: ["#bfe6d8", "#cfe3ff"],
+			docs: "configuration",
 			scene: SceneStack,
 		},
 		{
@@ -64,6 +69,7 @@
 				return m.onboarding_deck_agents_body();
 			},
 			sky: ["#ffe0b3", "#ffd0c2"],
+			docs: "agents",
 			scene: SceneAgents,
 		},
 		{
@@ -74,6 +80,7 @@
 				return m.onboarding_deck_worktrees_body();
 			},
 			sky: ["#c6dcff", "#d9ccff"],
+			docs: "worktree-environments",
 			scene: SceneWorktrees,
 		},
 	];
@@ -117,6 +124,7 @@
 				</div>
 				<h1>{s.title}</h1>
 				<p class="lead">{s.body}</p>
+				<a class="docs" href={docsPage(s.docs)} target="_blank" rel="noreferrer">{m.crew_onboarding_docs()}</a>
 			{:else}
 				<div class="phases" class:pinned={w.phase === "welcome"}>
 					{#if w.phase === "welcome"}<SceneScan />{/if}
@@ -263,6 +271,10 @@
 		line-height: 1.5;
 		color: var(--ca-text-secondary);
 		text-wrap: pretty;
+	}
+	.docs {
+		font-size: 12px;
+		color: var(--ca-text-secondary);
 	}
 	.next {
 		position: absolute;

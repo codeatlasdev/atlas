@@ -2,6 +2,7 @@
 	import { Kbd } from "@codeatlasdev/ui";
 	import { Check, ChevronDown, X } from "@lucide/svelte";
 	import { slide } from "svelte/transition";
+	import { docsPage } from "#lib/crew/onboarding/docsLinks.ts";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import CornerCard from "#lib/shell/CornerCard.svelte";
 	import { corner } from "#lib/shell/corner.svelte.ts";
@@ -89,6 +90,9 @@
 						</li>
 					{/each}
 				</ul>
+				<a class="docs" href={docsPage("getting-started")} target="_blank" rel="noreferrer">
+					{m.crew_onboarding_docs()}
+				</a>
 			{/if}
 		</div>
 	</CornerCard>
@@ -216,6 +220,12 @@
 	.item.done .box {
 		background: var(--space-accent, var(--ca-brand-main));
 		box-shadow: none;
+	}
+	.docs {
+		display: block;
+		padding: 2px 8px 6px 32px;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.head :global(.chev),

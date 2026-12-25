@@ -344,7 +344,7 @@ pub struct Readings {
     pub level: Option<PressureLevel>,
     /// Bytes of swap gained per minute.
     pub swap_growth: Option<u64>,
-    /// The next job's expected peak and what is left for it; `None` when nothing runs beside it.
+    /// The next job's expected peak and what is left for it; `None` where jobs cannot be measured.
     pub room: Option<Room>,
 }
 
@@ -355,13 +355,10 @@ pub struct Room {
     pub free_bytes: u64,
 }
 
-/// [`Room`] for a job expected to peak at `need` bytes beside `running`, on a machine of `total` bytes with `free_pct`
-/// percent available.
+/// [`Room`] for a job expected to peak at `need` bytes (`None`: never measured, one slot's memory) beside `running`, on
+/// a machine of `total` bytes with `free_pct` percent available. A job that would run alone is never asked for more than
+/// half of the machine (a third when never measured): more than it can ever free would keep it waiting for ever.
 pub fn room(need: Option<u64>, running: &[Job], total: u64, free_pct: u8) -> Option<Room> {
-    // With nothing running, waiting frees nothing the queue knows of.
-    if running.is_empty() {
-        return None;
-    }
     let unknown = GB_PER_SLOT << 30;
     let reserved: u64 = running
         .iter()
@@ -370,8 +367,13 @@ pub fn room(need: Option<u64>, running: &[Job], total: u64, free_pct: u8) -> Opt
             peak.saturating_sub(j.mem_bytes.unwrap_or(0))
         })
         .sum();
+    let need_bytes = match need {
+        _ if !running.is_empty() => need.unwrap_or(unknown),
+        Some(measured) => measured.min(total / 2),
+        None => unknown.min(total / 3),
+    };
     Some(Room {
-        need_bytes: need.unwrap_or(unknown),
+        need_bytes,
         free_bytes: (total.saturating_mul(u64::from(free_pct)) / 100).saturating_sub(reserved),
     })
 }
@@ -701,7 +703,7 @@ impl Dir {
             queued_at,
             started_at: None,
             slot: None,
-            peak_bytes: Some(self.expected_peak(label)),
+            peak_bytes: self.expected_peak(label),
             mem_bytes: None,
             hold: None,
             held_since: None,
@@ -922,13 +924,9 @@ impl Dir {
         }
     }
 
-    /// The peak a job of `label` is expected to reach: the largest of its recent runs, else one slot's memory.
-    fn expected_peak(&self, label: &str) -> u64 {
-        self.history()
-            .peaks
-            .get(label)
-            .and_then(|p| p.iter().max().copied())
-            .unwrap_or(GB_PER_SLOT << 30)
+    /// The peak a job of `label` is expected to reach: the largest of its recent runs.
+    fn expected_peak(&self, label: &str) -> Option<u64> {
+        self.history().peaks.get(label)?.iter().max().copied()
     }
 
     /// The last swap reading any job of the queue took.
@@ -1886,15 +1884,32 @@ mod tests {
         assert_eq!(second.try_start(3, hold).unwrap(), Start::Started);
     }
 
+    // 2026-12-25: agents' own bun and browser processes, outside the queue, took the Mac's memory. A job that starts
+    // alone must still fit in what is left.
     #[test]
-    fn a_label_with_no_history_counts_as_one_slot_of_memory_and_a_lone_job_always_fits() {
+    fn a_job_that_would_run_alone_waits_until_its_peak_fits_in_what_is_available() {
         let (_t, d) = dir();
-        let new = job(&d, "never-ran");
-        assert_eq!(new.job().peak_bytes, Some(GB_PER_SLOT * GB));
-        assert_eq!(
-            room(new.job().peak_bytes, &[], 8 * GB, 30),
-            None,
-            "waiting would free nothing"
-        );
+        d.record_peak("big", 10 * GB);
+        d.record_peak("huge", 20 * GB);
+        let gates = Gates::from_inputs(None, None, None, None, 12);
+        let held = |label: &str, total: u64, free_pct: u8| {
+            let j = job(&d, label);
+            let hold = gates.hold(&Readings {
+                free_pct: Some(free_pct),
+                room: room(j.job().peak_bytes, &[], total, free_pct),
+                ..Readings::default()
+            });
+            matches!(hold, Some(Hold::Peak { .. }))
+        };
+        assert!(held("big", 24 * GB, 30), "10 GB do not fit in 7.2");
+        assert!(!held("big", 24 * GB, 50));
+        // Never more than half the machine alone, or a job bigger than it ever frees would wait for ever.
+        assert!(!held("huge", 24 * GB, 55));
+        assert!(held("huge", 24 * GB, 45));
+        // No history: one slot's memory, a third of a small machine at most.
+        assert!(held("new", 24 * GB, 30));
+        assert!(!held("new", 24 * GB, 40));
+        assert!(!held("new", 8 * GB, 40));
+        assert_eq!(job(&d, "new").job().peak_bytes, None, "not measured yet");
     }
 }

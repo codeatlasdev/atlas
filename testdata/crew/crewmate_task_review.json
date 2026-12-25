@@ -9,11 +9,11 @@
       "source": "agent"
     },
     {
-      "bytes_len": 23,
+      "bytes_len": 26,
       "mime": "image/png",
-      "name": "webkit-390-dark.png",
-      "path": ".atlas/attachments/task-review-1/webkit-390-dark.png",
-      "sha256": "6c59c0df928c7e4c5b41041ec30ae82057bd3981dfc09619fbfbea8714f4b80e",
+      "name": "chromium-1440-dark.png",
+      "path": ".atlas/attachments/task-review-1/chromium-1440-dark.png",
+      "sha256": "2d28d595c2c2734be0d9aedf578fcfda9e37b030a12c2fb1023b2f1b9db8ef4a",
       "source": "agent"
     }
   ],
@@ -33,8 +33,8 @@
       },
       {
         "mime": "image/png",
-        "name": "webkit-390-dark.png",
-        "path": ".atlas/attachments/task-review-1/webkit-390-dark.png"
+        "name": "chromium-1440-dark.png",
+        "path": ".atlas/attachments/task-review-1/chromium-1440-dark.png"
       }
     ],
     "deletions": 1,

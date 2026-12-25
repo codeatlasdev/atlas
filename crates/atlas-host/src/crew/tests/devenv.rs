@@ -522,7 +522,7 @@ async fn a_finished_task_has_a_review_with_the_gate_exit_code_the_pr_url_and_a_c
         .shell(&post("gate", "\\\"args\\\":{}"))
         .shell(&post(
             "capture",
-            "\\\"args\\\":{\\\"url\\\":\\\"http://localhost:3000/\\\",\\\"widths\\\":[390],\\\"themes\\\":[\\\"dark\\\"]}",
+            "\\\"args\\\":{\\\"url\\\":\\\"http://localhost:3000/\\\",\\\"widths\\\":[390,1440],\\\"themes\\\":[\\\"dark\\\"]}",
         ))
         .post(json!({"event": "pre_tool_use", "tool_name": "Bash", "tool_input": {"command": gh}}))
         .post(json!({"event": "post_tool_use", "tool_name": "Bash", "tool_input": {"command": gh},
@@ -588,7 +588,7 @@ async fn a_finished_task_has_a_review_with_the_gate_exit_code_the_pr_url_and_a_c
         review["profile"],
         json!({"status": "changed", "fields": ["gate"]})
     );
-    // The captures the agent took (the fake runner makes every cell; the task asked for 390 px, dark).
+    // The captures the agent took (the fake runner makes every cell; the task asked for two widths, dark).
     let captures = review["captures"].as_array().unwrap();
     assert_eq!(captures.len(), 2, "{review}");
     assert!(captures.iter().all(|c| c["mime"] == "image/png"));

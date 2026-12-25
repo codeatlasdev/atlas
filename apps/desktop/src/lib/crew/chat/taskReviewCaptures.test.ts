@@ -107,7 +107,10 @@ describe("the captures of a finished task, in its review card", () => {
 		const buttons = [...target.querySelectorAll("li.capture [aria-label]")].map((e) =>
 			e.getAttribute("aria-label"),
 		);
-		expect(buttons).toEqual(["Loading Chromium, 390 px, dark theme", "Loading WebKit, 390 px, dark theme"]);
+		expect(buttons).toEqual([
+			"Loading Chromium, 390 px, dark theme",
+			"Loading Chromium, 1440 px, dark theme",
+		]);
 
 		scrollIntoView(thumbs(target)[1]);
 		await settle();
@@ -116,11 +119,11 @@ describe("the captures of a finished task, in its review card", () => {
 		expect(calls[0].args).toMatchObject({
 			id: "crewmate-review",
 			task: task.id,
-			name: "webkit-390-dark.png",
+			name: "chromium-1440-dark.png",
 			host: "ssh:crew@box",
 		});
 		const img = target.querySelector("img");
-		expect(img.alt).toBe("WebKit, 390 px, dark theme");
+		expect(img.alt).toBe("Chromium, 1440 px, dark theme");
 		expect(img.src).toContain("blob:test/");
 	});
 
@@ -141,7 +144,7 @@ describe("the captures of a finished task, in its review card", () => {
 
 		key("ArrowRight");
 		await settle();
-		expect(viewer().querySelector("img").alt).toBe("WebKit, 390 px, dark theme");
+		expect(viewer().querySelector("img").alt).toBe("Chromium, 1440 px, dark theme");
 		expect(viewer().textContent).toContain("2 of 2");
 		// The last one has nothing after it.
 		key("ArrowRight");
@@ -187,8 +190,8 @@ describe("the captures of a finished task, in its review card", () => {
 		// The next one is not in view yet: the viewer fetches it when it is shown.
 		key("ArrowRight");
 		await settle();
-		expect(calls.filter((c) => c.args.name === "webkit-390-dark.png")).toHaveLength(1);
-		expect(viewer().querySelector("img").alt).toBe("WebKit, 390 px, dark theme");
+		expect(calls.filter((c) => c.args.name === "chromium-1440-dark.png")).toHaveLength(1);
+		expect(viewer().querySelector("img").alt).toBe("Chromium, 1440 px, dark theme");
 	});
 
 	test("a capture that cannot be fetched says so on that one, the others still show", async () => {

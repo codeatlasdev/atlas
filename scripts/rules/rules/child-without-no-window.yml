@@ -1,9 +1,9 @@
 # AGENTS.md "Platform code": every child of the GUI app or hostd needs no_window(), else a console window flashes on
-# Windows. Programs that only exist on macOS or Linux, and Unix paths, are not reported.
+# Windows. Programs that only exist on macOS or Linux, Unix paths and functions built only there are not reported.
 id: child-without-no-window
 language: rust
 severity: error
-message: "a child of the app or hostd without no_window(): call .no_window() on the Command (atlas_core::sys::NoWindow) or start it with atlas_core::sys::spawn_detached"
+message: "a child of the app or hostd without no_window(): call .no_window() on the Command (atlas_core::sys::CommandExt) or start it with atlas_core::sys::spawn_detached; one that runs in a console that already exists says why, then // ast-grep-ignore: child-without-no-window"
 files: ["crates/atlas-host/src/**", "crates/atlas-desktop/src/**"]
 ignores:
   - "crates/atlas-host/src/crew/spawn/**"
@@ -22,4 +22,13 @@ rule:
           kind: function_item
           has: {stopBy: end, any: [{kind: field_identifier}, {kind: identifier}], regex: "^(no_window|spawn_detached)$"}
       - has: {field: arguments, regex: "^\\(\"(/|(sh|ps|lsof|afplay|screencapture|sips|mdfind|defaults|xattr|swaymsg|grim)\")"}
+      - inside:
+          stopBy: end
+          kind: function_item
+          follows:
+            kind: attribute_item
+            regex: "^#\\[cfg\\((unix|target_os = \"(linux|macos)\")\\)\\]"
+            stopBy:
+              not:
+                any: [{kind: attribute_item}, {kind: line_comment}]
       - matches: in-rust-test

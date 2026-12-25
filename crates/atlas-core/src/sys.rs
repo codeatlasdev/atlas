@@ -354,9 +354,9 @@ pub fn spawn_detached(cmd: &mut std::process::Command) -> io::Result<std::proces
 
 /// Spawn options that only mean something on one OS, for std and tokio commands alike.
 pub trait CommandExt {
-    /// Windows: start the child without a console window (`CREATE_NO_WINDOW`). Atlas Desktop and
-    /// hostd have no console, so every console program they run (git, a service, a shell) would
-    /// otherwise flash one up. No-op elsewhere.
+    /// Windows: no console window (`CREATE_NO_WINDOW`), which a child of the console-less app would flash.
+    /// hostd's hidden console (see `DETACHED`) depends on how it was started, so its children set this too.
+    /// Replaces the creation flags: not for a command also [`detach`]ed. No-op elsewhere.
     fn no_window(&mut self) -> &mut Self;
     /// [`detach`] as a builder method.
     fn detached(&mut self) -> &mut Self;

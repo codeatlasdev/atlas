@@ -121,7 +121,8 @@ fn serve(
     }
     #[cfg(unix)]
     SIGNALS.spawning.store(true, Ordering::SeqCst);
-    // tree-access: starts the engine's own wrapper (`atlas crew secret exec`) as the crewmate, by the owner's definition
+    // tree-access: starts the engine's own wrapper (`atlas crew secret exec`) as the crewmate, by the owner's definition. No window of its own: it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
     let spawned = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())

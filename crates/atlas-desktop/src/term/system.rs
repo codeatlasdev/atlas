@@ -82,6 +82,12 @@ pub(super) fn on_system_event(ev: SystemEvent, terms: &[Arc<Shared>], scale: Opt
         .count()
 }
 
+/// The line for the app's log of incidents. `None` with no terminal open: nothing happened to anything, and a first
+/// launch on a display that is still settling must leave that log empty (`scripts/macos-launch-check.sh`).
+fn incident(ev: SystemEvent, rebuilt: usize, terminals: usize) -> Option<String> {
+    (terminals > 0).then(|| format!("{ev:?}: rebuilding {rebuilt} of {terminals} terminal(s)"))
+}
+
 /// Observe wake and display changes for the life of the process (macOS; main thread at setup).
 #[cfg(target_os = "macos")]
 pub fn install() {
@@ -117,10 +123,9 @@ pub fn install() {
                         let terms = super::all_shared();
                         let scale = super::APP.get().and_then(|a| super::native::scale(a).ok());
                         let n = on_system_event(ev, &terms, scale);
-                        crate::diag::incident(
-                            "terminal-system-event",
-                            &format!("{ev:?}: rebuilding {n} of {} terminal(s)", terms.len()),
-                        );
+                        if let Some(line) = incident(ev, n, terms.len()) {
+                            crate::diag::incident("terminal-system-event", &line);
+                        }
                         burst = BURST.lock();
                     }
                 }
@@ -273,6 +278,15 @@ mod tests {
         assert_eq!((same.rebuild, same.dirty), (None, true));
         let other = terms[1].state.lock();
         assert_eq!((other.rebuild, other.scale), (Some(Why::Screens), 2.0));
+    }
+
+    // Every line of app.log is an incident, and the release check opens the downloaded app and fails on any: a display
+    // that settled after launch, before any terminal existed, failed it (run 51488871378).
+    #[test]
+    fn an_event_with_no_terminal_open_is_not_an_incident() {
+        assert_eq!(incident(SystemEvent::ScreensChanged, 0, 0), None);
+        assert_eq!(incident(SystemEvent::Wake, 0, 0), None);
+        assert!(incident(SystemEvent::ScreensChanged, 0, 2).is_some());
     }
 
     #[test]

@@ -37,7 +37,10 @@
         }
       },
       "appimage": {
-        "bundleMediaFramework": true
+        "bundleMediaFramework": true,
+        "files": {
+          "/usr/bin/atlas": "../../target/release/atlas"
+        }
       }
     }
   }

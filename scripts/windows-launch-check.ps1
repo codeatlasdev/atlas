@@ -142,7 +142,15 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $installDir
 $p = Start-Process -FilePath $setup -ArgumentList '--silent', '--no-launch' -Wait -PassThru
 if ($p.ExitCode -ne 0) { Fail 'setup-install' "Atlas-Setup.exe --silent exited $($p.ExitCode)" }
 Check-Installed 'setup'
-if (Test-Path (Join-Path $installDir 'atlas-desktop.exe')) { Check-Launch 'app-setup' (Join-Path $installDir 'atlas-desktop.exe') }
+if (Test-Path (Join-Path $installDir 'atlas-desktop.exe')) {
+  Check-Launch 'app-setup' (Join-Path $installDir 'atlas-desktop.exe')
+  # The app has to reach a terminal host of its own version, not only paint.
+  $check = @((Join-Path $PSScriptRoot 'first-run-check.ts'), (Join-Path $installDir 'atlas-desktop.exe'), '--out', (Join-Path $Out 'first-run'), '--json')
+  if ($v) { $check += @('--version', $v) }
+  & bun @check
+  if ($LASTEXITCODE -ne 0) { Fail 'first-run' "first-run-check.ts exited $LASTEXITCODE" }
+  Stop-Atlas
+}
 
 Step 'Atlas-Setup.exe --uninstall'
 $uninstaller = Join-Path $installDir 'Atlas Uninstall.exe'

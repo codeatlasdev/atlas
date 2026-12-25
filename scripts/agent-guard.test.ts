@@ -1026,9 +1026,33 @@ describe("lock reasons, tool classification, override names", () => {
 			expect(realCtx(r.a, env).override).toEqual(new Set(["merge"]));
 			realCtx(r.a, env);
 			const said = spy.mock.calls.map((c) => String(c[0])).filter((s) => s.includes("bogus-action-x"));
-			expect(said).toEqual(["ATLAS_MAINTAINER_OK: unknown action 'bogus-action-x' ignored; valid: write, push, force-push, merge, stash, delete, config, all"]);
+			expect(said).toEqual(["ATLAS_MAINTAINER_OK: unknown action 'bogus-action-x' ignored; valid: write, push, force-push, merge, stash, delete, config, heavy, all"]);
 		} finally {
 			spy.mockRestore();
 		}
+	});
+});
+
+// #1460: what atlas.yaml declares heavy goes through the machine queue. The cases are the ones `atlas hook` answers.
+describe("heavy commands", () => {
+	const table = JSON.parse(readFileSync(join(import.meta.dir, "..", "testdata", "heavy-command-cases.json"), "utf8")) as {
+		config: string;
+		cases: { name: string; command: string; queued: string | null; dir?: string; env?: Record<string, string> }[];
+	};
+	const project = mkdtempSync(join(tmpdir(), "heavy-guard-"));
+	writeFileSync(join(project, "atlas.yaml"), table.config);
+	mkdirSync(join(project, "sub"));
+
+	for (const c of table.cases) {
+		test(c.name, () => {
+			const v = decide({ kind: "bash", command: c.command }, realCtx(join(project, c.dir ?? ""), c.env ?? {}));
+			if (c.queued === null) return expect(v).toEqual({ allow: true });
+			expect(v.allow).toBe(false);
+			if (!v.allow) expect(v.message.split("\n")[1]).toBe(`  ${c.queued}`);
+		});
+	}
+
+	test("a project with no atlas.yaml is left alone", () => {
+		expect(bash("bun run check").allow).toBe(true);
 	});
 });

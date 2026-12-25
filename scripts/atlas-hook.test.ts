@@ -12,10 +12,10 @@ import atlasHook from "../crates/atlas-cli/src/commands/setup/atlas_hook.ts";
 const ROOT = join(import.meta.dir, "..");
 
 type Handler = (event: unknown, ctx: unknown) => Promise<{ block: true; reason: string } | { message: unknown } | undefined>;
-function handlers(): Record<string, Handler> {
+function handlers(exec: () => Promise<{ code: number; stdout?: string }> = async () => ({ code: 1 })): Record<string, Handler> {
 	const h: Record<string, Handler> = {};
 	atlasHook({
-		exec: async () => ({ code: 1 }),
+		exec,
 		on: (name: string, fn: Handler) => {
 			h[name] = fn;
 		},
@@ -314,4 +314,17 @@ describe("the real guard modules", () => {
 			rmSync(work, { recursive: true, force: true });
 		}
 	});
+});
+
+// #1460: in a repo with no guard of its own, what atlas.yaml declares heavy is answered by `atlas heavy check`.
+test("a heavy command of an Atlas project is refused with the queued form atlas gives, and only then", async () => {
+	const project = mkdtempSync(join(tmpdir(), "atlas-hook-heavy-"));
+	writeFileSync(join(project, "atlas.yaml"), "name: demo\n");
+	const call = { toolName: "bash", input: { command: "bun run check" } };
+	const queued = "atlas run --heavy --label check -- bun run check";
+	const refuses = handlers(async () => ({ code: 1, stdout: JSON.stringify({ queued }) })).tool_call!;
+	expect(await refuses(call, { cwd: project })).toMatchObject({ block: true, reason: expect.stringContaining(queued) });
+	const passes = handlers(async () => ({ code: 0, stdout: '{"queued":null}' })).tool_call!;
+	expect(await passes(call, { cwd: project })).toBeUndefined();
+	rmSync(project, { recursive: true, force: true });
 });

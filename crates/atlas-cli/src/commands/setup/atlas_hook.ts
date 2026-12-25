@@ -3,7 +3,8 @@
 // OMP hook for Atlas projects (a directory tree containing atlas.yaml), installed by
 // `atlas setup omp` as part of the ~/.atlas/omp-plugin plugin:
 //   1. first agent turn of a session: inject `atlas dev --status` (once per session)
-//   2. tool_call guard: block commands (bash, or hub `start`) that would start the interactive `atlas dev` TUI
+//   2. tool_call guard: block commands (bash, or hub `start`) that would start the interactive `atlas dev` TUI, and a
+//      command atlas.yaml declares heavy that is run outside the machine queue (`atlas heavy check`)
 //   3. tool_call agent guard for sessions OUTSIDE a guarded repo: a session started in /tmp (or anywhere the project
 //      extension does not load from) can still remove or delete another repo's worktrees. The guarded repos the call
 //      touches decide it with their own guard (`scripts/lib/agent-guard`, loaded from the repo's primary checkout). Only
@@ -82,6 +83,14 @@ function blockReason(command: string, cwd: string): string | undefined {
 	return undefined;
 }
 
+/** The refusal of a command the project declares heavy; `atlas heavy check` exits 1 with its queued form. */
+async function heavyReason(pi: HookApi, command: string, cwd: string): Promise<string | undefined> {
+	if (!findRoot(cwd)) return undefined;
+	const r = await pi.exec("atlas", ["heavy", "check", "--json", "--", command], { cwd, timeout: EXEC_TIMEOUT_MS });
+	if (r.code !== 1) return undefined;
+	const { queued } = JSON.parse(r.stdout ?? "{}") as { queued?: string };
+	return queued ? `refused: this is a heavy command of the project (heavy: true in atlas.yaml). Run it through the machine queue:\n  ${queued}` : undefined;
+}
 
 // ---------- agent guard for sessions outside a guarded repo ----------
 //
@@ -475,7 +484,8 @@ export default function atlasHook(pi: HookApi): void {
 			}
 			if (!command) return;
 			const base = String(ctx.cwd ?? process.cwd());
-			const reason = blockReason(command, e.input?.cwd ? resolve(base, String(e.input.cwd)) : base);
+			const cwd = e.input?.cwd ? resolve(base, String(e.input.cwd)) : base;
+			const reason = blockReason(command, cwd) ?? (await heavyReason(pi, command, cwd));
 			if (reason) return { block: true, reason };
 		} catch {
 			return;

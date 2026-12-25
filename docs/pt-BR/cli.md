@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
+source_sha: b308994660934bcd8479cd1ee67d1b4d8f5676b3
 translation: machine
 ---
 
@@ -302,6 +302,7 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 ```text
 atlas run --heavy [--label <NAME>] [--no-nice] -- <cmd...>
 atlas heavy status [--json]
+atlas heavy check [--json] -- '<command line>'
 ```
 
 Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fila de toda a máquina**: todo projeto, worktree, agente e shell da máquina a compartilha, então cinco agentes iniciando suas suítes ao mesmo tempo nunca levam a carga ou a memória além do limite. No máximo N jobs rodam ao mesmo tempo (padrão `min(cores / 2, GB of memory / 8)`, no mínimo 1); os demais esperam por ordem de chegada (ninguém fura a fila) e começam no instante em que um slot libera. O comando roda como filho, com o seu stdin/stdout/stderr, sob `nice -n 10` no Unix (`--no-nice` mantém a prioridade dele), e o código de saída dele é o do `atlas run` (`128 + signal` quando um sinal o encerrou). Ctrl-C/SIGTERM enquanto está na fila tira o job da fila (saída `130`, o comando nunca roda); enquanto roda, o sinal é repassado ao comando. Uma única palavra é uma linha de comando de shell (`atlas run --heavy -- "bun run check && bun test"`), várias formam um argv.
@@ -316,6 +317,7 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 - `--label` dá nome ao job na fila e no histórico de ETA dele (padrão: o nome do programa). O Atlas guarda os últimos 8 tempos de execuções bem-sucedidas por label e mostra um ETA a partir da média deles.
 - `atlas heavy status` lista quem ocupa os slots e quem espera, com idades e ETAs (`--json` é o que a ferramenta [`atlas_heavy_status`](mcp.md#atlas_heavy_status) do MCP retorna).
 - No `atlas.yaml`, `heavy: true` (esta versão em diante) em uma [ação](configuration.md#actions) (e `deploy.build_heavy: true` para o [`deploy.build`](deploy.md)) a faz passar pela fila. O `scripts/heavy.sh <cmd>` neste repositório é um wrapper do `atlas run --heavy`.
+- **Um agente que roda um comando pesado direto recebe a forma com fila.** Um comando de shell que é (ou começa com, ou contém) o `command` de uma ação marcada com `heavy: true` é recusado pelo hook que o `atlas setup` instala (Claude Code, Codex e omp), com o `atlas run --heavy --label <label> -- …` exato para rodar no lugar. Dentro de um job que tem uma vaga (`ATLAS_HEAVY_JOB`) nada muda. `atlas heavy check -- '<linha>'` faz a mesma pergunta: sai com `0` quando a linha pode rodar como está e com `1` quando deve entrar na fila (a forma com fila no stdout; `--json`: `{"queued": "…" | null}`).
 
 ## Cache de tarefas (`atlas run --cache`, `atlas cache`)
 

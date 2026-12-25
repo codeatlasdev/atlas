@@ -305,15 +305,7 @@ impl ServiceManager {
                     .services
                     .get(name)
                     .is_some_and(|s| s.sched.port_conflict.is_some());
-                let holder = PortCheck {
-                    name: name.to_string(),
-                    root: self.root_dir.clone(),
-                    log_dir: self.log_dir.clone(),
-                    roots: Arc::clone(&self.roots),
-                    held: Arc::clone(&self.services[name].sched.held),
-                    foreign: foreign_holder,
-                    tx: self.event_tx.clone(),
-                };
+                let holder = self.port_check(name, foreign_holder);
                 tokio::spawn(async move {
                     let mut interval = WATCH_STARTUP_INTERVAL;
                     let mut last: Option<ServiceState> = None;
@@ -398,6 +390,19 @@ impl ServiceManager {
                     ),
                 );
             }
+        }
+    }
+
+    /// The port check of the watcher of `name`; `foreign`: a stranger held the port when it started.
+    fn port_check(&self, name: &str, foreign: bool) -> PortCheck {
+        PortCheck {
+            name: name.to_string(),
+            root: self.root_dir.clone(),
+            log_dir: self.log_dir.clone(),
+            roots: Arc::clone(&self.roots),
+            held: Arc::clone(&self.services[name].sched.held),
+            foreign,
+            tx: self.event_tx.clone(),
         }
     }
 

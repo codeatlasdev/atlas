@@ -167,7 +167,7 @@ describe("Rust scope", () => {
 	test("a change of the page alone runs no cargo; a fixture Rust compares does; skills rebuild the crate that embeds them", () => {
 		const page = plan(["apps/desktop/src/lib/crew/board.ts"], graph);
 		expect(page.crates).toEqual([]);
-		expect(page.commands.map((c) => c.id)).toEqual(["desktop", "i18n", "dup"]);
+		expect(page.commands.map((c) => c.id)).toEqual(["desktop", "i18n", "dup", "unused"]);
 		expect(plan(["apps/desktop/src/lib/__fixtures__/git-status.json"], graph).crates).toEqual(["atlas-desktop"]);
 		expect(plan(["skills/atlas/yaml.md"], graph).crates).toEqual(["atlas-cli", "atlas-skills"]);
 	});
@@ -193,6 +193,7 @@ describe("commands", () => {
 			`cargo nextest run ${pk} --locked --no-fail-fast`,
 			`cargo test ${pk} --locked --doc --no-fail-fast`,
 			"bun run dup",
+			"bun scripts/unused.ts --changed",
 		]);
 	});
 
@@ -212,13 +213,13 @@ describe("commands", () => {
 		expect(cmds(["apps/mobile/pubspec.yaml"])).toEqual(["bun scripts/sh.ts scripts/mobile-check.sh"]);
 		expect(cmds(["services/push-relay/main.go"])).toEqual(["bun scripts/sh.ts scripts/push-relay-check.sh"]);
 		expect(cmds([".github/zizmor.yml"])).toEqual(["bun scripts/sh.ts scripts/lint-workflows.sh"]);
-		expect(cmds(["scripts/ci-plan.ts"])).toEqual(["bun scripts/changelog-lint.ts", "bun run release:test", "bun run dup"]);
+		expect(cmds(["scripts/ci-plan.ts"])).toEqual(["bun scripts/changelog-lint.ts", "bun run release:test", "bun run dup", "bun scripts/unused.ts --changed"]);
 	});
 
 	test("unknown paths run every check, the whole workspace, in the order `bun run check` uses", () => {
 		const p = plan(undefined, graph);
 		expect(p.commands.map((c) => c.id)).toEqual([
-			"fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "site-check", "site-build",
+			"fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "dup", "unused", "site-check", "site-build",
 		]);
 		expect(p.commands.find((c) => c.id === "clippy")!.cmd).toBe("cargo clippy --workspace --all-targets --locked -- -D warnings");
 		expect(p.commands.every((c) => c.why[0]!.includes("no changed-file list"))).toBe(true);
@@ -241,7 +242,7 @@ describe("doctests only for packages with a library", () => {
 
 	test("a change confined to a bin-only crate has no doctests step, and the other steps keep their scope", () => {
 		const p = plan(["crates/atlas-desktop/src/workspace.rs"], graph, { libs });
-		expect(p.commands.map((c) => c.id)).toEqual(["fmt", "clippy", "nextest", "i18n", "dup"]);
+		expect(p.commands.map((c) => c.id)).toEqual(["fmt", "clippy", "nextest", "i18n", "dup", "unused"]);
 		expect(p.commands.find((c) => c.id === "nextest")!.cmd).toBe("cargo nextest run -p atlas-desktop --locked --no-fail-fast");
 	});
 

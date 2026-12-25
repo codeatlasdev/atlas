@@ -43,7 +43,6 @@ tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 dirs = { workspace = true }
-sha1_smol = "1"
 notify = { workspace = true }
 parking_lot = { workspace = true }
 libc = { workspace = true }

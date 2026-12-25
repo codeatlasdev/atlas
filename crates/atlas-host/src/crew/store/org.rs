@@ -328,15 +328,6 @@ impl OrgSnapshot {
         self.orgs.get(id).cloned().unwrap_or_default()
     }
 
-    /// `Some` only for a crewmate with something in its place.
-    pub fn org_if_any(&self, id: &str) -> Option<&Org> {
-        self.orgs.get(id).filter(|o| !o.is_empty())
-    }
-
-    pub fn teams_of_group(&self, group: &str) -> &[Team] {
-        self.teams.get(group).map_or(&[], Vec::as_slice)
-    }
-
     /// Members of a team, sorted.
     pub fn team_members(&self, team: &str) -> Vec<String> {
         let mut v: Vec<String> = self

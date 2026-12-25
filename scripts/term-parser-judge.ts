@@ -47,8 +47,6 @@ export interface Verdict {
 
 /** Loads at or over this make a measurement unfit as evidence (recorded, not judged: the gate still compares). */
 export const NOISY_LOAD = 2;
-export const DISCARD_LOAD = 4;
-
 export function judge(baseline: Baseline, report: BenchReport, opts: { absolute?: boolean } = {}): Verdict {
 	const lines: string[] = [];
 	let ok = true;

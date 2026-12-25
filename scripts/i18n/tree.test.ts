@@ -228,13 +228,13 @@ describe("areas and surfaces", () => {
 		expect(all(await check(root), "area-surface").some((f) => f.message.includes("consumed by every surface"))).toBe(true);
 	});
 
-	test("an old surfaces.json that still lists areas (or generatedAreas) says to run i18n:migrate-registry", async () => {
+	test("an old surfaces.json that still lists areas (or generatedAreas) names area.json as their new home", async () => {
 		const root = await makeRepo();
 		surfaces(root, (j) => void (j.surfaces.desktop.areas = ["app"]));
-		expect(all(await check(root), "config").some((f) => f.message.includes("i18n:migrate-registry"))).toBe(true);
+		expect(all(await check(root), "config").some((f) => f.message.includes("area.json"))).toBe(true);
 		const other = await makeRepo();
 		surfaces(other, (j) => void Object.assign(j, { generatedAreas: {} }));
-		expect(all(await check(other), "config").some((f) => f.message.includes("i18n:migrate-registry"))).toBe(true);
+		expect(all(await check(other), "config").some((f) => f.message.includes("area.json"))).toBe(true);
 	});
 
 	test("surfaces.json that is not JSON, or a surface with two outputs, is a config error, not a crash", async () => {

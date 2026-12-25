@@ -900,6 +900,14 @@ jobs:
       - name: jscpd
         run: bun run dup
 
+      - name: Install cargo-machete
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-machete@0.9.2
+
+      - name: Unused code and dependencies
+        run: bun scripts/unused.ts
+
   deny:
     name: cargo-deny
     needs: [plan, gate]

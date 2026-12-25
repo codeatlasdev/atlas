@@ -4,7 +4,7 @@
 
 ## Context
 
-AG-UI 1.0 (frozen 2026-09-17) is an event protocol between agent backends and user interfaces (research/study-ag-ui.md). hostd speaks its own NDJSON protocol (`PROTO = 2`) to the desktop and, through the relay, to phones.
+AG-UI 1.0 (frozen 2026-09-17) is an event protocol between agent backends and user interfaces ([research/study-ag-ui.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/study-ag-ui.md)). hostd speaks its own NDJSON protocol (`PROTO = 2`) to the desktop and, through the relay, to phones.
 
 ## Problem
 

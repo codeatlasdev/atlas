@@ -141,10 +141,6 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn is_unbounded(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// Does a line at `(seq, ts)` pass, given the sliding cutoff `cutoff_ms`?
     pub fn allows(&self, seq: u64, ts: u64, cutoff_ms: u64) -> bool {
         seq >= self.min_seq

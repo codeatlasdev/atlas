@@ -537,7 +537,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
- "sha1_smol",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

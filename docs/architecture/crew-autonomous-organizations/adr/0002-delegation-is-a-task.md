@@ -19,7 +19,7 @@ What is the smallest primitive that lets a crewmate hand work to another, wait f
 ## Considered options
 
 1. A message bus with mailboxes and addressing.
-2. Orchestration in the client, as Monocode does (runs stop when the window closes, research/study-monocode.md §11.3).
+2. Orchestration in the client, as Monocode does (runs stop when the window closes, [research/study-monocode.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/study-monocode.md) §11.3).
 3. A delegation creates a normal task for the recipient, with `run.parent`, depth, inherited taint and a carved budget; the parent may park until the child finishes and then resumes with the child's reply.
 
 ## Decision

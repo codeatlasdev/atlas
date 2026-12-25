@@ -20,9 +20,6 @@ use crate::crew::engine::dry::{Body, Replay};
 /// The newest format this hostd reads.
 pub const VERSION: u64 = 1;
 
-/// Where a recording came from.
-pub const ORIGINS: [&str; 3] = ["recorded", "vendor", "authored"];
-
 pub const NEWER: &str = "crew.replay.newer";
 
 /// A replay file read.

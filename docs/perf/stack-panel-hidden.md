@@ -15,7 +15,7 @@ Red before the change, for the stated reason: with the panel behind another tab,
 
 ## Bench (`scripts/linux-idle-bench.ts`, debug build, GPU display, `stack-running` and two new states)
 
-New scenarios (not gated): `stack-running-behind-tab` (a terminal tab in front of the Panel) and `stack-running-unfocused` (a second window takes the keyboard). An agent instance counts as focused, so for the unfocused rows the flag was removed in the page first (`delete window.__ATLAS_AGENT__`, the `-noagent` rows). 60 s windows, % of one core, whole instance; `before` is `main` (ccfcd42b) built the same way, `after` is the visibility gate only, `after2` adds the `CardSpark` changes. Raw rows (with the 1-minute load before and during every window) are in `stack-panel-hidden-bench.jsonl`.
+New scenarios (not gated): `stack-running-behind-tab` (a terminal tab in front of the Panel) and `stack-running-unfocused` (a second window takes the keyboard). An agent instance counts as focused, so for the unfocused rows the flag was removed in the page first (`delete window.__ATLAS_AGENT__`, the `-noagent` rows). 60 s windows, % of one core, whole instance; `before` is `main` (ccfcd42b) built the same way, `after` is the visibility gate only, `after2` adds the `CardSpark` changes. Raw rows (with the 1-minute load before and during every window) are in [`stack-panel-hidden-bench.jsonl`](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/perf/stack-panel-hidden-bench.jsonl).
 
 | State | before: total (web) | after / after2: total (web) | loads (before → during) |
 |---|---|---|---|
@@ -26,7 +26,7 @@ New scenarios (not gated): `stack-running-behind-tab` (a terminal tab in front o
 
 What is left of a hidden or unfocused stack is the stack itself: hostd 0.5, the `atlas` runner 0.7, the two fixture `python3` servers 0.2, the app 0.2-0.3 (1.6-1.7 % in every row), plus the web process at 0.3-0.5. The visible, focused state is unchanged in kind: it still draws every 3 s, by decision, and costs 1.2 % of web once settled (1.7 before). **The "≤ 1 % steady" target is met by the web process in the hidden states (0.3-0.5 %) and not by the total, whose floor on this fixture is the stack's own 1.7 %, nor by the visible state.**
 
-JSC sampler, visible and focused, after2, 30 s (`stack-panel-hidden-profile.txt`): 135 of 150 samples are still under `flush`, most of them in the line chart's `update`. In the first two minutes of a stack the sparklines are painted every sample (the 40-point window is still filling with zeros, so its numbers move); counted with a `clearRect` hook over 30 s at 40-70 s after Start: 10 repaints each for the five canvases, one per 3 s sample.
+JSC sampler, visible and focused, after2, 30 s ([`stack-panel-hidden-profile.txt`](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/perf/stack-panel-hidden-profile.txt)): 135 of 150 samples are still under `flush`, most of them in the line chart's `update`. In the first two minutes of a stack the sparklines are painted every sample (the 40-point window is still filling with zeros, so its numbers move); counted with a `clearRect` hook over 30 s at 40-70 s after Start: 10 repaints each for the five canvases, one per 3 s sample.
 
 ## Not done
 

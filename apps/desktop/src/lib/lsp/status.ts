@@ -89,8 +89,6 @@ export type LspUiState = Base &
 		| { kind: "missing"; server: string }
 	);
 
-export type UiKind = LspUiState["kind"];
-
 // The three actions many states offer: read when a state is built, so they follow the app's language.
 const settings = (): Action => ({ id: "open-settings-languages", label: m.workbench_lsp_action_settings() });
 const log = (): Action => ({ id: "open-log", label: m.workbench_lsp_action_log() });

@@ -238,12 +238,8 @@ pub fn is_task_label(t: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// The rules for one spawn request (also what [`check`] runs for `Request::Spawn`).
-pub fn check_spawn(s: &SpawnReq) -> Result<(), Refused> {
-    check_spawn_in(CM_ROOT, super::layout::CAPTURE_DIR, s)
-}
-
-/// [`check_spawn`] with the crewmates' parent directory and the capture runtime's given.
+/// The rules for one spawn request (also what [`check`] runs for `Request::Spawn`), with the crewmates' parent
+/// directory and the capture runtime's given.
 pub fn check_spawn_in(root: &str, capture: &str, s: &SpawnReq) -> Result<(), Refused> {
     let dir = dir_in(root, &s.user)?;
     check_argv(&s.argv, capture, &dir)?;

@@ -1,6 +1,6 @@
 # A loading indicator rests after a few seconds
 
-[#815](https://github.com/codeatlasdev/atlas/issues/815): a chat tab whose agent has not said `ready` cost 16 % of a core on Linux (24 % in the first report) from its loading spinner; the same tab without it costs 0.3 %. Release build, private headless sway on the GPU, 30 s windows, `docs/perf/loading-spinner-tools/`.
+[#815](https://github.com/codeatlasdev/atlas/issues/815): a chat tab whose agent has not said `ready` cost 16 % of a core on Linux (24 % in the first report) from its loading spinner; the same tab without it costs 0.3 %. Release build, private headless sway on the GPU, 30 s windows, [`docs/perf/loading-spinner-tools/`](https://github.com/codeatlasdev/atlas/tree/76c4ef610278815ff0c54143a44ef05271ef291c/docs/perf/loading-spinner-tools). Each window starts once the 1-minute load is under 2, 12 s after the tab opens, and reads CPU time per thread from `/proc/<pid>/task/*/schedstat` for every process of the instance.
 
 ## Cause
 
@@ -29,7 +29,7 @@ Total CPU of the app, the web process and hostd, % of a core, 30 s windows alter
 
 Loads above 2 at the start of a window are in the table, not hidden: they were other agents starting work during the run (the gate checks only before the instance boots); the animation is the same 15.6 % at load 1.4 and at load 2.9.
 
-A waiting chat now costs what a ready one costs: 0.3 % with nothing focused, 1.45 % with the composer focused (its caret blinks; that is the #814 finding about the composer, left as it is). The service row's remaining 2.6-3.1 % is the Panel's five charts redrawn per sample with a running stack ([linux-webkit-round2.md](linux-webkit-round2.md)), not an animation: `getAnimations()` is empty. Raw windows: [loading-spinner.jsonl](loading-spinner.jsonl).
+A waiting chat now costs what a ready one costs: 0.3 % with nothing focused, 1.45 % with the composer focused (its caret blinks; that is the #814 finding about the composer, left as it is). The service row's remaining 2.6-3.1 % is the Panel's five charts redrawn per sample with a running stack ([linux-webkit-round2.md](linux-webkit-round2.md)), not an animation: `getAnimations()` is empty. Raw windows: [loading-spinner.jsonl](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/perf/loading-spinner.jsonl).
 
 Not measured on their own: diff loading and worktree creating (they show the same kit `<Spinner>` for less than a second; the state cannot be held) and the rest of the list above (the PR tab is the same spinner in another tab), which share the mechanism and are covered by `loadingMotion.test.ts`.
 

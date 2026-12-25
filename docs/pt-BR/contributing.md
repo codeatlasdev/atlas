@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "30296b5f8728088c1c3977e0b251a42b72a8c5fd"
+source_sha: "45fcead4157de8d52f64886bdcd1c951dc25daa1"
 translation: machine
 ---
 
@@ -115,7 +115,6 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run site:dev` / `site:build` / `site:check` / `site:deploy` | o site: servidor de desenvolvimento, build estático, `astro check` mais verificações de tipos de scripts e funções, deploy na Cloudflare |
 | `bun run studio` / `studio:check` | a CLI do estúdio de filmes e as suas verificações (o `studio/` não faz parte do `bun run check`) |
 | `bun run icons` / `icons:check` | regenera os ícones do app a partir de `assets/*.svg`; falha quando algo derivado está desatualizado |
-| `bun run i18n:extract <path-or-glob>` | move o texto fixo dos componentes Svelte para o catálogo (`--dry-run`, `--json`, `--area`; `--plan` imprime os lotes de migração do [`i18n/MIGRATION.md`](https://github.com/codeatlasdev/atlas/blob/main/i18n/MIGRATION.md); um caminho `.rs` imprime uma lista de trabalho e nunca escreve) |
 | `bun run i18n:check` / `i18n:translate` / `i18n:fix` / `i18n:add-locale` | traduções: verifica todos os catálogos (também parte do `bun run check`), rascunha com um modelo as chaves ausentes ou desatualizadas, ordena e refaz o lock, adiciona um idioma (veja [Traduzir o Atlas](#traduzir-o-atlas)) |
 | `bun run deps:outdated` / `deps:update` | o que está atrás da versão mais nova em Cargo, bun, Go, Dart e Ruby / leva tudo para a mais nova (veja [Atualizar dependências](#atualizar-dependências)) |
 | `bun run release <alpha\|beta\|rc\|stable\|patch>` / `release:dry` / `release:publish vX.Y.Z` / `release:test` | só para mantenedores: publica uma versão, ensaia a publicação, (re)publica uma tag existente, roda os testes das ferramentas de release (veja [Publicar uma versão](release.md)) |
@@ -365,8 +364,6 @@ Onde o texto vive: **uma árvore para a CLI, a TUI, o app desktop e o site**, `i
 **Corrigir ou traduzir um texto.** Edite o arquivo do seu idioma na pasta da área, mantenha cada `{placeholder}` exatamente como no inglês e rode `bun run i18n:check`. Ele é offline e leva segundos; cada achado nomeia o arquivo, a linha e a chave. Se uma mensagem estiver marcada como desatualizada, o inglês mudou depois da tradução: leia o inglês, atualize a sua, rode `bun run i18n:fix` para atualizar o arquivo de lock da área. Use `bun run i18n:find <text>` para ver se uma palavra já existe em `common`. O tom e os termos que ficam em inglês estão em `i18n/style/` e em `i18n/glossary.yaml`. Plurais pedem cuidado: em pt-BR o zero soa como singular, então dê a "nenhum" uma variante própria onde "0 arquivo" soaria errado.
 
 **Rascunhar com um modelo.** O `bun run i18n:translate` traduz só as chaves ausentes ou desatualizadas, com o glossário e a descrição de cada chave no prompt, usando a sua própria `ANTHROPIC_API_KEY` ou qualquer endpoint compatível com a OpenAI (`I18N_BASE_URL`, o Ollama funciona). Uma pessoa nativa ainda revisa o resultado no pull request.
-
-**Mover texto fixo existente.** O `bun run i18n:extract <path-or-glob> --dry-run --json` mostra o que seria movido; sem `--dry-run`, ele escreve as chaves em inglês (com uma descrição derivada do componente), troca o texto por `m.<key>()`, reaproveita mensagens `common*` quando o inglês é o mesmo e deixa o pt-BR para o `i18n:translate`. Ele nunca toca no que não consegue mover com segurança (plurais, texto unido a uma expressão ou dividido por marcação inline, atalhos, módulos `.ts`, strings de `<script>`): o relatório lista cada um com `file:line` e o motivo, e você os migra à mão. Uma segunda execução não muda nada. Arquivos Rust recebem uma lista de trabalho, não uma reescrita. Os lotes, a ordem deles e o ciclo de qualidade estão em [`i18n/MIGRATION.md`](https://github.com/codeatlasdev/atlas/blob/main/i18n/MIGRATION.md).
 
 **Adicionar um idioma, em um pull request** (um idioma por pull request):
 

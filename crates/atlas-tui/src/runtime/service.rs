@@ -50,11 +50,6 @@ impl ServiceState {
             Self::Degraded => t!("tui_runtime_state_degraded"),
         }
     }
-
-    /// Up, so dependents may use it: `Running`, or `Degraded` (it answers, just not well).
-    pub fn is_up(&self) -> bool {
-        matches!(self, Self::Running | Self::Degraded)
-    }
 }
 
 impl std::str::FromStr for ServiceState {

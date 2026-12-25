@@ -68,11 +68,6 @@ export interface CameraLimits {
 	minMove: number;
 }
 
-/** Spring easing as Apple/Motion parameterise it: `duration` to settle, `bounce` 0 (critical) ... 1. */
-export interface SpringSpec {
-	bounce: number;
-}
-
 /** What a scene's camera is: the planner's output (keys) and the intent that produced it (focuses). */
 export interface Camera {
 	keys: CameraKey[];

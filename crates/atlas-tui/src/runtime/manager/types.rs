@@ -99,14 +99,6 @@ impl MobileBuildPhase {
             Self::Failed(_) => t!("tui_runtime_widgets_phase_failed"),
         }
     }
-
-    /// True while a long build task is in progress — drives spinner.
-    pub fn is_building(&self) -> bool {
-        matches!(
-            self,
-            Self::CompilingRust | Self::GradleBuild | Self::XcodeBuild | Self::Installing
-        )
-    }
 }
 
 #[derive(Debug, Clone)]

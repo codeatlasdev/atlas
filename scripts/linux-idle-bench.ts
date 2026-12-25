@@ -70,12 +70,6 @@ export function cpuWindow(label: string, seconds: number, before: Sample[], afte
 	return { label, seconds, cpuPct, totalCpuPct: sum(processes.map((p) => p.cpuPct)), rssMb: sum(processes.map((p) => p.rssMb)), pssMb: sum(processes.map((p) => p.pssMb)), swapMb: sum(processes.map((p) => p.swapMb)), processes: processes.sort((a, b) => b.pssMb - a.pssMb) };
 }
 
-/** Commits per second a Wayland client made, from `WAYLAND_DEBUG=client` lines (`[<ms>] -> wl_surface@N.commit()`) between two byte offsets of the log. */
-export function commitsPerSecond(log: string, seconds: number): number {
-	const n = (log.match(/ -> wl_surface@\d+\.commit\(\)/g) ?? []).length;
-	return round1(n / seconds);
-}
-
 /**
  * Waits until the 1-minute load is under `max` (polling every `pollMs`), so a measurement never starts on a machine other agents
  * are building on: rows measured at load 5-13 made the compositing matrix unreadable. Resolves with the load that let it start;

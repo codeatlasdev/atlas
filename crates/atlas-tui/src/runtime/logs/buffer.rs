@@ -330,13 +330,6 @@ impl LogBuffer {
             .unwrap_or_default()
     }
 
-    pub fn filter_level(&self, min_level: LogLevel) -> Vec<&LogEntry> {
-        self.merged(|_| true)
-            .into_iter()
-            .filter(|e| e.level.rank() >= min_level.rank())
-            .collect()
-    }
-
     pub fn errors(&self) -> Vec<&LogEntry> {
         self.merged(|_| true)
             .into_iter()

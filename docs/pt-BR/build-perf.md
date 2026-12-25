@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "74784e299409e6f474b9100e20e9912e99339105"
+source_sha: "5306bba996b6c6eae383a5654e9757c01b731d22"
 translation: machine
 ---
 
@@ -79,7 +79,7 @@ Meça com nada mais compilando (um `cargo install` simultâneo transformou 49 s 
 
 ## Um worktree novo: semeie o `target/` (macOS)
 
-Um worktree novo compila do zero. Antes, clone o `target/` de uma árvore já compilada: o APFS compartilha os blocos, então leva segundos e quase nenhum disco.
+Um worktree novo compila do zero. O `bun run wt:new <branch>` clona um `target/` já compilado para você (o APFS compartilha os blocos, então leva segundos e quase nenhum disco). À mão, para um worktree criado de outro jeito:
 
 ```bash
 warm=../atlas-wt-other   # qualquer worktree com um build terminado

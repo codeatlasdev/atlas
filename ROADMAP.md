@@ -10,7 +10,7 @@ A short, honest list. It is a direction, not a promise; dates are not committed.
 
 ## Next
 
-- **Linux**: the CLI, TUI, runner and MCP server build on Linux and run in CI; prebuilt Linux binaries and a tested install path are not there yet. Atlas Desktop stays macOS-only for now.
+- **More platforms**: releases ship the CLI and Atlas Desktop for macOS on Apple silicon, Linux x86_64 and Windows x64. Intel Macs and Atlas Desktop on Linux ARM are not there yet (the Linux ARM release has the CLI only).
 - **Homebrew** formula and cask next to the install script.
 - **Changelog automation** from conventional commits.
 

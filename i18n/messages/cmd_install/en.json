@@ -113,9 +113,12 @@
 	"cmd_install_uninstall_title": "Atlas uninstaller",
 	"cmd_install_upgrade_absent": "atlas is not installed in {path}. Run `atlas install` first.",
 	"cmd_install_upgrade_current": "atlas {version} in {path} is current",
+	"cmd_install_upgrade_elsewhere": "Another atlas is on PATH; nothing written to {path}",
 	"cmd_install_upgrade_linked": "{path} is linked to a dev build; left alone",
 	"cmd_install_upgrade_replaced": "atlas {old} → {new} in {path}",
 	"cmd_install_upgrade_self": "atlas {version} in {path} is this binary; nothing to copy",
+	"cmd_install_upgrade_would_install": "Dry run: would install to {path}",
+	"cmd_install_upgrade_would_replace": "Dry run: would replace {path} ({old} with {new})",
 	"cmd_install_version": "Version:  v{version}",
 	"cmd_install_version_unreadable": "(unreadable)",
 	"cmd_install_write_failed": "Couldn't write {path}"

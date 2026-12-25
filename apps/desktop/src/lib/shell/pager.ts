@@ -1,8 +1,10 @@
 /**
- * Space pager: places the space layers for the frames of the native swipe engine (`swipe_engine.rs`).
+ * Space pager: places the space layers for the frames of the native swipe engine (`swipe_engine.rs`). Only a swipe
+ * slides, the finger driving it: a switch by click, keyboard or history is instant (`shell.svelte.ts`), since a native
+ * view cannot follow a layer in flight and left the terminal empty for the whole slide.
  *
  * The engine is the only source of truth for motion and decisions (claim, 1:1 tracking, rubber band, release
- * decision, critically damped settle, programmatic `go`). It stamps every frame and decision with a generation
+ * decision, critically damped settle). It stamps every frame and decision with a generation
  * (`seq`, one per gesture) and this module only
  *
  *  - writes `transform` on the mounted layers for each frame (no Svelte state, no animations, no timers),
@@ -46,8 +48,6 @@ export interface PagerHost {
 	moving(on: boolean, keep?: string[]): void;
 	/** Resolves once Svelte has applied the pending state (after `commit`). */
 	flush(): Promise<void>;
-	/** The engine's own programmatic switch (`swipe_go`): its spring and clock. False = refused (fingers down). */
-	engineGo(dir: Dir): Promise<boolean>;
 }
 
 export interface Placement {
@@ -63,22 +63,15 @@ function around(ids: string[], id: string, dir: Dir): string | null {
 }
 
 /**
- * Where each layer goes for an engine `amount` relative to `origin`: the origin at `-amount·W`, the incoming
- * layer (`target`, else the neighbour in the direction of `amount`) at `(dir - amount)·W`. At rest only the
- * origin. Pure.
+ * Where each layer goes for an engine `amount` relative to `origin`: the origin at `-amount·W`, the neighbour in the
+ * direction of `amount` at `(dir - amount)·W`. At rest only the origin. Pure.
  */
-export function place(
-	origin: string,
-	amount: number,
-	ids: string[],
-	w: number,
-	target?: string,
-): Placement[] {
+export function place(origin: string, amount: number, ids: string[], w: number): Placement[] {
 	const out: Placement[] = [{ id: origin, x: -amount * w }];
 	if (amount === 0) return out;
 	const dir: Dir = amount > 0 ? 1 : -1;
-	const inc = target ?? around(ids, origin, dir);
-	if (inc && inc !== origin) out.push({ id: inc, x: (dir - amount) * w });
+	const inc = around(ids, origin, dir);
+	if (inc) out.push({ id: inc, x: (dir - amount) * w });
 	return out;
 }
 
@@ -94,18 +87,12 @@ class Pager {
 	/** Generation being drawn, and the layers it moved (to release the ones a heading flip leaves). */
 	#seq = 0;
 	#origin: string | null = null;
-	/** An explicit incoming layer: a jump to a non-adjacent space (⌘3, click, history). */
-	#target: string | null = null;
 	#moved = new Set<string>();
 	#active = false;
 	/** What the host was last told it must keep mounted (`moving(true, …)`): told again only when it changes. */
 	#told = "";
 	/** Highest generation whose decision was applied. */
 	#applied = 0;
-	/** The state change was already made by the caller (`go` selects first). */
-	#selfCommitted = false;
-	/** A programmatic switch waiting for its generation: its target and origin. */
-	#pending: { target: string; origin: string; selfCommitted: boolean } | null = null;
 	#watchdog: ReturnType<typeof setTimeout> | undefined;
 
 	get active() {
@@ -136,7 +123,7 @@ class Pager {
 		if (!this.#origin) return;
 		if (m.stage === "rest") return void this.#rest(m.seq);
 		const ids = h.ids();
-		const next = place(this.#origin, m.amount, ids, h.width(), this.#target ?? undefined);
+		const next = place(this.#origin, m.amount, ids, h.width());
 		const keep = new Set(next.map((p) => p.id));
 		for (const id of this.#moved) if (!keep.has(id)) this.#release(id);
 		for (const p of next) {
@@ -161,29 +148,14 @@ class Pager {
 		if (!h || m.seq <= this.#applied) return;
 		this.#applied = m.seq;
 		if (m.dir === 0 || !this.#origin || m.seq !== this.#seq) return;
-		const to = this.#target ?? around(h.ids(), this.#origin, m.dir > 0 ? 1 : -1);
-		if (to && !this.#selfCommitted) h.commit(to);
+		const to = around(h.ids(), this.#origin, m.dir > 0 ? 1 : -1);
+		if (to) h.commit(to);
 	}
 
-	/**
-	 * Keyboard / click / history / ctl: switch to `id`. The selection moves now (keyboard consumers see it at
-	 * once) and the engine animates it with its own spring. With `origin` the selection already moved (history
-	 * picks its own worktree): only animate. Returns whether a switch happened.
-	 */
-	go(id: string, origin?: string) {
-		const h = this.#host;
-		const from = origin ?? h?.active();
-		if (!h || !from || from === id) return false;
-		const ids = h.ids();
-		if (ids.indexOf(id) < 0 || ids.indexOf(from) < 0) return false;
-		const dir: Dir = ids.indexOf(id) >= ids.indexOf(from) ? 1 : -1;
-		this.#pending = { target: id, origin: from, selfCommitted: !origin };
-		if (!origin) h.commit(id);
-		void h.engineGo(dir).then((took) => {
-			// The engine refused (fingers on the pad): nothing animates, the selection already moved.
-			if (!took && this.#pending?.target === id) this.#pending = null;
-		});
-		return true;
+	/** A switch by click or keyboard over a pose still in flight (a swipe settling): let go of it at once, and ignore
+	 *  what that gesture still sends. */
+	drop() {
+		if (this.#active) this.#abort();
 	}
 
 	/** No frame for `PAGER_WATCHDOG_MS` while a pose is held: settle on the page the selection is on. */
@@ -198,11 +170,7 @@ class Pager {
 		// A new generation while one still holds its end pose: its transforms are replaced below, so just
 		// forget them (Svelte applied the commit when the new origin was selected).
 		this.#seq = seq;
-		const p = this.#pending;
-		this.#pending = null;
-		this.#target = p?.target ?? null;
-		this.#origin = p?.origin ?? h.active();
-		this.#selfCommitted = p?.selfCommitted ?? false;
+		this.#origin = h.active();
 		for (const id of this.#moved) this.#release(id);
 		this.#moved.clear();
 	}
@@ -227,14 +195,14 @@ class Pager {
 		h.moving(false);
 	}
 
-	/** Abort without animation (detach). */
+	/** Abort without animation (detach, `drop`). */
 	#abort() {
 		for (const id of [...this.#moved]) this.#release(id);
 		if (this.#active) this.#host?.moving(false);
 		this.#active = false;
 		clearTimeout(this.#watchdog);
 		this.#told = "";
-		this.#origin = this.#target = this.#pending = null;
+		this.#origin = null;
 	}
 }
 

@@ -12,6 +12,8 @@
  * No Tauri import: `invoke` is injected, so this is unit-testable.
  */
 
+import { overlayRects, onOverlays } from "./native/hit.ts";
+import { nativeRect } from "./zoom.ts";
 import { createNativeSurface, type NativeSurface, type SurfaceOptions } from "./native/surface.ts";
 
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -47,15 +49,31 @@ export interface BrowserSurfaceOptions {
 	stallMs?: number;
 }
 
+/**
+ * Windows and Linux draw the child webview ABOVE the page, so it is parked while a dialog, a menu, a list or the side
+ * peek overlaps its pane. Tooltips are left out: parking the page for each hover would blink it.
+ */
+const aboveThePage = () => document.documentElement.classList.contains("opaque-window");
+
+function overlaid(slot: HTMLElement | undefined): boolean {
+	if (!slot) return false;
+	const r = slot.getBoundingClientRect();
+	const a = nativeRect({ x: r.left, y: r.top, w: r.width, h: r.height });
+	return overlayRects("[role=tooltip]").some(
+		(o) => o.x < a.x + a.w && a.x < o.x + o.w && o.y < a.y + a.h && a.y < o.y + o.h,
+	);
+}
+
 export function browserSurface(o: BrowserSurfaceOptions, opts?: SurfaceOptions): NativeSurface {
 	let url = "";
-	return createNativeSurface(
+	const covered = () => aboveThePage() && overlaid(o.slot());
+	const surface = createNativeSurface(
 		{
 			kind: "browser",
 			id: o.tab,
 			slot: o.slot,
 			visible: o.shown,
-			extraHidden: o.failed,
+			extraHidden: () => !!o.failed?.() || covered(),
 			// Created parked (a restored background tab never flashes over the UI), but only once there is a page to load.
 			canOpen: () => {
 				url = o.url() ?? "";
@@ -74,4 +92,14 @@ export function browserSurface(o: BrowserSurfaceOptions, opts?: SurfaceOptions):
 		},
 		opts,
 	);
+	// macOS has the view under the page: nothing to follow there.
+	let was = false;
+	const unfollow = aboveThePage()
+		? onOverlays(() => {
+				if (was === covered()) return;
+				was = !was;
+				void surface.sync();
+			})
+		: () => {};
+	return { ...surface, dispose: () => (unfollow(), surface.dispose()) };
 }

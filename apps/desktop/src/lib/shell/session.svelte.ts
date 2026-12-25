@@ -181,9 +181,10 @@ export function startSession(): () => void {
 	const stopGround = mac
 		? startGround((rgba) => void invoke("natives_ground", { rgba }).catch(() => {}))
 		: () => {};
-	const stopHitMap = mac
-		? startHitMap((cmd, args) => invoke(cmd, args as Record<string, unknown>))
-		: () => {};
+	// Off macOS nothing routes input, but the browser's child webview follows the overlays (`browserSync.ts`).
+	const stopHitMap = startHitMap((cmd, args) =>
+		mac ? invoke(cmd, args as Record<string, unknown>) : Promise.resolve(),
+	);
 	// Linux: the native terminal is a Wayland subsurface BELOW the page, and the page is transparent over its slot like on
 	// macOS. Only where Rust says it is in use (a Wayland session, the setting on at launch, so the window is see-through),
 	// known after one round trip (the capability code loads lazily, off the startup bundle). Rust routes no input: the

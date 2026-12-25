@@ -21,6 +21,8 @@ Unknown keys are errors at every depth (with a "did you mean" hint), so a typo n
 | a workspace (`package.json` `workspaces`, `pnpm-workspace.yaml`; turbo, nx and the like run on top of these) | one service per package with a `dev` (else `start`) script, named after the package without its scope (`@shop/web` → `web`), run from its folder (`dir: apps/web`, `<package manager> run dev`) with `port: auto` unless the script names a port; the package's own `dev` at the root (`turbo dev`) is not a service. The frontend app (Next, Astro, Vite + React/Vue/Svelte…; `web`, `app`, `site` first) is the [`primary`](#hostnames). A package's `.env.example` key that points at another service, by its port (`http://localhost:4000`) or its name (`API_URL`, `VITE_API_URL`, `NEXT_PUBLIC_API_URL`), becomes `${api.url}` in its `env:` |
 | `go.work` | one `go run .` service per used module that holds a `package main`, run from its folder |
 | a compose file at the root | offered as `infra.compose_file`, commented out: starting containers is your call |
+| a workspace package whose `dev` script is `docker compose [-f <file>] up` | not a service: its file is `infra.compose_file`, and each compose service that publishes a port is a service without a command |
+| env examples in a workspace | fixed ports: a package's `PORT`; the root's `<SERVICE>_URL` on localhost, `APP_URL` for the primary, and `PORT` when exactly one app is not a frontend |
 | `pyproject.toml` / `requirements.txt`, `Cargo.toml`, `go.mod` | the language's usual run command, when one is detected |
 | nothing | no services: the stack starts empty, and `atlas -- <cmd>` adds [ad-hoc services](cli.md#atlas----cmd) to it |
 

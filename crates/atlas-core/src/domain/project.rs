@@ -27,7 +27,18 @@ pub struct ProjectDetection {
     /// A compose file at the root, offered (commented out) as `infra.compose_file`.
     #[serde(default)]
     pub compose_file: Option<String>,
+    /// The compose file a workspace package brings up as its dev script: written as `infra.compose_file`.
+    #[serde(default)]
+    pub infra_compose: Option<String>,
 }
+
+/// The names a compose file is looked for under, in order.
+pub(super) const COMPOSE_NAMES: [&str; 4] = [
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+];
 
 impl Default for ProjectDetection {
     fn default() -> Self {
@@ -41,6 +52,7 @@ impl Default for ProjectDetection {
             monorepo: false,
             primary: None,
             compose_file: None,
+            infra_compose: None,
         }
     }
 }
@@ -147,20 +159,16 @@ pub fn detect_project(path: &Path) -> ProjectDetection {
                 .package_manager
                 .clone()
                 .unwrap_or_else(|| "npm".into());
+            let packages = super::infra::split(path, packages, &mut detection);
             frontends = workspace_services(&pm, &packages, &mut detection);
         }
     }
 
     detect_cargo_service(path, &mut detection);
-    detection.compose_file = [
-        "compose.yaml",
-        "compose.yml",
-        "docker-compose.yml",
-        "docker-compose.yaml",
-    ]
-    .into_iter()
-    .find(|f| path.join(f).is_file())
-    .map(str::to_string);
+    detection.compose_file = COMPOSE_NAMES
+        .into_iter()
+        .find(|f| path.join(f).is_file())
+        .map(str::to_string);
 
     // Python project
     if path.join("pyproject.toml").exists() || path.join("requirements.txt").exists() {
@@ -213,6 +221,7 @@ pub fn detect_project(path: &Path) -> ProjectDetection {
     if detection.services.iter().any(|s| s.dir.is_some()) {
         wire_workspace(path, &frontends, &mut detection);
     }
+    super::infra::add_services(path, &mut detection);
 
     // Monorepo detection
     if path.join("turbo.json").exists()
@@ -334,6 +343,7 @@ fn wire_workspace(root: &Path, frontends: &[String], detection: &mut ProjectDete
         .find(|n| frontends.iter().any(|f| f == *n))
         .map(|n| (*n).to_string())
         .or_else(|| frontends.first().cloned());
+    super::infra::fixed_ports(root, frontends, primary.as_deref(), detection);
     if detection.services.len() > 1 {
         detection.primary = primary;
     }
@@ -344,23 +354,9 @@ fn wire_workspace(root: &Path, frontends: &[String], detection: &mut ProjectDete
         .collect();
     for svc in &mut detection.services {
         let Some(dir) = &svc.dir else { continue };
-        let text = [".env.example", ".env.sample"]
-            .iter()
-            .find_map(|f| std::fs::read_to_string(root.join(dir).join(f)).ok())
-            .unwrap_or_default();
-        for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let (key, value) = (
-                key.trim().trim_start_matches("export ").trim(),
-                value.trim(),
-            );
-            if key.is_empty() || key.starts_with('#') {
-                continue;
-            }
-            if let Some(peer) = wired_peer(key, value, &svc.name, &peers) {
-                svc.env.insert(key.to_string(), format!("${{{peer}.url}}"));
+        for (key, value) in super::infra::env_example(&root.join(dir)) {
+            if let Some(peer) = wired_peer(&key, &value, &svc.name, &peers) {
+                svc.env.insert(key, format!("${{{peer}.url}}"));
             }
         }
     }
@@ -757,7 +753,12 @@ pub fn initial_config(root: &Path) -> (String, ProjectDetection) {
     if let Some(primary) = &detection.primary {
         yaml.push_str(&format!("primary: {}\n", yaml_scalar(primary)));
     }
-    if let Some(compose) = &detection.compose_file {
+    if let Some(compose) = &detection.infra_compose {
+        yaml.push_str(&format!(
+            "\ninfra:\n  compose_file: {}\n",
+            yaml_scalar(compose)
+        ));
+    } else if let Some(compose) = &detection.compose_file {
         // Commented out: a compose file is often for deployment, and starting containers is the user's call.
         yaml.push_str(&format!(
             "\n# Uncomment to have atlas dev start these containers first:\n# infra:\n#   compose_file: {}\n",
@@ -775,7 +776,10 @@ pub fn initial_config(root: &Path) -> (String, ProjectDetection) {
             if let Some(dir) = &svc.dir {
                 yaml.push_str(&format!("    dir: {}\n", yaml_scalar(dir)));
             }
-            yaml.push_str(&format!("    command: {}\n", yaml_scalar(&svc.command)));
+            // Infra has no command: compose runs it and atlas waits on the port.
+            if !svc.command.is_empty() {
+                yaml.push_str(&format!("    command: {}\n", yaml_scalar(&svc.command)));
+            }
             // A port the command names is the one it listens on; otherwise Atlas leases one (`port: auto`) and hands
             // it over as `PORT` or as flags.
             match svc.port {
@@ -800,7 +804,8 @@ mod tests {
     // #879: what `atlas init` writes for real monorepo layouts, byte for byte (`testdata/init/<case>/`, golden
     // `testdata/init/<case>.yaml`; `UPDATE_FIXTURES=1` rewrites them). One service per runnable package from its own
     // folder, `port: auto` unless a script names one, the frontend app as primary, peers from `.env.example` as
-    // `${service.url}`, `go.work` modules with a `package main`, a compose file offered commented out.
+    // `${service.url}`, `go.work` modules with a `package main`, a compose file offered commented out; a package that only
+    // brings up compose is the `infra`, and the ports the env examples name are fixed.
     #[test]
     fn monorepo_fixtures_give_their_golden_atlas_yaml() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/init");
@@ -811,7 +816,7 @@ mod tests {
             .filter(|p| p.is_dir())
             .collect();
         cases.sort();
-        assert_eq!(cases.len(), 3, "{cases:?}");
+        assert_eq!(cases.len(), 4, "{cases:?}");
         for case in cases {
             let (yaml, _) = initial_config(&case);
             let golden = case.with_extension("yaml");

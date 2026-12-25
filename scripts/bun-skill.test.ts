@@ -116,3 +116,54 @@ describe("isolation modes", () => {
 		expect(saw, claim("test.md", `| ${row} |`)).toEqual(says);
 	});
 });
+
+// A registry on this machine, with one version published now: no network, and every age rule refuses it.
+test.skipIf(process.platform === "win32")("bunx does not apply the project's minimumReleaseAge", async () => {
+	const pkg = mkdtempSync(join(dir, "pkg-"));
+	mkdirSync(join(pkg, "package"));
+	writeFileSync(join(pkg, "package/package.json"), JSON.stringify({ name: "just-out", version: "1.0.0", bin: { "just-out": "cli.js" } }));
+	writeFileSync(join(pkg, "package/cli.js"), `#!/usr/bin/env node\nconsole.log("ran");\n`, { mode: 0o755 });
+	Bun.spawnSync(["tar", "-czf", "just-out.tgz", "package"], { cwd: pkg });
+	using registry = Bun.serve({
+		port: 0,
+		fetch(req) {
+			if (req.url.endsWith(".tgz")) return new Response(Bun.file(join(pkg, "just-out.tgz")));
+			const now = new Date().toISOString();
+			const version = { name: "just-out", version: "1.0.0", bin: { "just-out": "cli.js" }, dist: { tarball: `${registry.url}just-out.tgz` } };
+			return Response.json({ name: "just-out", "dist-tags": { latest: "1.0.0" }, versions: { "1.0.0": version }, time: { "1.0.0": now } });
+		},
+	});
+	const root = mkdtempSync(join(dir, "p-"));
+	writeFileSync(join(root, "package.json"), "{}");
+	writeFileSync(join(root, "bunfig.toml"), `[install]\nminimumReleaseAge = "3d"\n`);
+	// The registry above answers in this process, so the child must not block it.
+	const bun = async (...args: string[]) => {
+		const env = { ...process.env, HOME: join(root, "home"), XDG_CONFIG_HOME: "", TMPDIR: mkdtempSync(join(root, "tmp-")), BUN_INSTALL_CACHE_DIR: join(root, "cache"), BUN_CONFIG_REGISTRY: registry.url.href };
+		const p = Bun.spawn([process.execPath, ...args], { cwd: root, env, stdout: "pipe", stderr: "pipe" });
+		return { code: await p.exited, out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text() };
+	};
+	const says = claim("install.md", "`bunx` does not apply the project's setting");
+	const add = await bun("add", "just-out");
+	expect(add.err, says).toContain("minimum-release-age");
+	const x = await bun("x", "just-out@1.0.0");
+	expect(x.out, `${says}: ${x.err}`).toContain("ran");
+});
+
+test("`--changed` does not see what a .svelte file imports", () => {
+	const plugin = `import { plugin } from "bun";\nplugin({ name: "s", setup(b) { b.onLoad({ filter: /\\.svelte$/ }, () => ({ contents: "", loader: "js" })); } });\n`;
+	const bun = project({
+		"leaf.ts": "export const v = 1;\n",
+		"child.svelte": `<script lang="ts">\n  import { v } from "./leaf";\n</script>\n{v}\n`,
+		"a.test.ts": `import "./child.svelte";\nimport { test } from "bun:test";\ntest("x", () => {});\n`,
+		"preload.ts": plugin,
+		"package.json": "{}",
+	});
+	const root = bun("-e", "console.log(process.cwd())").out.trim();
+	const git = (...a: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root });
+	git("init", "-q");
+	git("add", "-A");
+	git("commit", "-qm", "base");
+	writeFileSync(join(root, "leaf.ts"), "export const v = 2;\n");
+	const r = bun("test", "--preload", "./preload.ts", "--changed");
+	expect(r.out + r.err, claim("test.md", "It does not read the imports inside a `.svelte` file")).toContain("no test files are affected");
+});

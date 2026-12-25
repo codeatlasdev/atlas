@@ -33,6 +33,7 @@
 	"tui_runtime_app_toast_action_running": "{label} já está em execução",
 	"tui_runtime_app_toast_ai_copied": "Prompt de IA copiado",
 	"tui_runtime_app_toast_copied": "{text} copiado",
+	"tui_runtime_app_toast_copy_failed": "Não foi possível copiar para a área de transferência: {reason}",
 	"tui_runtime_app_toast_critical": "Crítico: {service}: {message}",
 	"tui_runtime_app_toast_deps_failed": "O `pre_command` falhou: {reason}",
 	"tui_runtime_app_toast_deps_installed": "Dependências instaladas",
@@ -56,6 +57,7 @@
 			}
 		}
 	],
+	"tui_runtime_app_toast_lines_copied": "Copiadas as {count} linhas exibidas",
 	"tui_runtime_app_toast_logs_cleared": "Logs limpos",
 	"tui_runtime_app_toast_logs_copied": "Logs copiados (3 min)",
 	"tui_runtime_app_toast_mouse_off": "Captura do mouse desligada: selecione o texto livremente",
@@ -67,6 +69,7 @@
 	"tui_runtime_app_toast_no_errors": "Nenhum erro encontrado",
 	"tui_runtime_app_toast_no_links": "Nenhum link visível",
 	"tui_runtime_app_toast_no_problem_lines": "Nenhuma linha de aviso ou erro",
+	"tui_runtime_app_toast_nothing_to_copy": "Nada para copiar: nenhuma linha para mostrar",
 	"tui_runtime_app_toast_nothing_to_restart": "Nada para reiniciar",
 	"tui_runtime_app_toast_opening": "Abrindo {name}",
 	"tui_runtime_app_toast_opening_path": "Abrindo {path}:{line}",

@@ -118,6 +118,9 @@ impl App {
                 }
             }
             ManagerEvent::Quit => self.should_quit = true,
+            ManagerEvent::Copied { success, error } => {
+                self.update(Message::ClipboardResult { success, error });
+            }
             ManagerEvent::Offloop(finished) => {
                 self.effects.push_back(Effect::Settle(Box::new(finished)));
             }

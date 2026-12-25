@@ -49,8 +49,15 @@ impl App {
                 }
                 Effect::CheckHealth => self.manager.check_health().await,
                 Effect::CopyToClipboard { text, success } => {
-                    let ok = logs::copy_to_clipboard(&text).await.is_ok();
-                    self.update(Message::ClipboardResult { success, ok });
+                    // A clipboard tool waiting on a stuck display must not hold the loop.
+                    let tx = self.manager_sender();
+                    tokio::spawn(async move {
+                        let error = logs::copy_to_clipboard(&text)
+                            .await
+                            .err()
+                            .map(|e| e.to_string());
+                        let _ = tx.send(ManagerEvent::Copied { success, error });
+                    });
                 }
                 Effect::OpenUrl(url) => {
                     if !crate::runtime::opener::open_url(&url) {

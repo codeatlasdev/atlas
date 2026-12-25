@@ -33,6 +33,7 @@
 	"tui_runtime_app_toast_action_running": "{label} already running",
 	"tui_runtime_app_toast_ai_copied": "AI prompt copied",
 	"tui_runtime_app_toast_copied": "Copied {text}",
+	"tui_runtime_app_toast_copy_failed": "Could not copy to the clipboard: {reason}",
 	"tui_runtime_app_toast_critical": "Critical: {service}: {message}",
 	"tui_runtime_app_toast_deps_failed": "`pre_command` failed: {reason}",
 	"tui_runtime_app_toast_deps_installed": "Dependencies installed",
@@ -56,6 +57,7 @@
 			}
 		}
 	],
+	"tui_runtime_app_toast_lines_copied": "Copied the {count} lines shown",
 	"tui_runtime_app_toast_logs_cleared": "Logs cleared",
 	"tui_runtime_app_toast_logs_copied": "Logs copied (3 min)",
 	"tui_runtime_app_toast_mouse_off": "Mouse capture off: select text freely",
@@ -67,6 +69,7 @@
 	"tui_runtime_app_toast_no_errors": "No errors found",
 	"tui_runtime_app_toast_no_links": "No links in view",
 	"tui_runtime_app_toast_no_problem_lines": "No warning or error lines",
+	"tui_runtime_app_toast_nothing_to_copy": "Nothing to copy: no line to show",
 	"tui_runtime_app_toast_nothing_to_restart": "Nothing to restart",
 	"tui_runtime_app_toast_opening": "Opening {name}",
 	"tui_runtime_app_toast_opening_path": "Opening {path}:{line}",

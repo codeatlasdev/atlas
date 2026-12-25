@@ -88,6 +88,41 @@ fn r_on_a_tab_atlas_does_not_run_claims_no_restart() {
     );
 }
 
+#[test]
+fn shift_l_copies_what_the_filters_show() {
+    let (_dir, mut app) = app_of(STACK);
+    log(&mut app, "web", "GET /health 200");
+    log(&mut app, "web", "ERROR payment failed");
+    app.logs.search_mode = SearchMode::Filter;
+    app.logs.log_search_input = "payment".into();
+    app.update(Message::CopyLogs);
+    let text = copied(&mut app).unwrap();
+    assert!(
+        text.contains("payment failed") && !text.contains("/health"),
+        "{text}"
+    );
+
+    app.logs.log_search_input.clear();
+    app.logs.level_filter = LevelFilter::Error;
+    app.update(Message::CopyLogs);
+    let text = copied(&mut app).unwrap();
+    assert!(
+        text.contains("payment failed") && !text.contains("/health"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_failed_copy_does_not_say_it_copied() {
+    let (_dir, mut app) = app_of(STACK);
+    let success = atlas_i18n::t!("tui_runtime_app_toast_logs_copied");
+    app.update(Message::ClipboardResult {
+        success: success.clone(),
+        error: Some("xclip: not found".into()),
+    });
+    assert_ne!(app.toast.unwrap().0, success);
+}
+
 #[tokio::test]
 async fn a_service_being_restarted_says_so() {
     let (_dir, mut app) = app_of(STACK);

@@ -25,6 +25,7 @@ pub mod heavy;
 pub mod hygiene;
 pub mod ipc;
 pub mod lang;
+pub mod launch_services;
 pub mod login_env;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod own_process;

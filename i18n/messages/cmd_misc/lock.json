@@ -61,6 +61,8 @@
     "cmd_misc_doctor_indexed_heading": "ba9148e04b8c",
     "cmd_misc_doctor_no_projects": "ed7627604495",
     "cmd_misc_doctor_orphans": "867ba4da1df2",
+    "cmd_misc_doctor_stale_apps_heading": "dc2a28189787",
+    "cmd_misc_doctor_stale_apps_removed": "52e02cdb5fc5",
     "cmd_misc_doctor_survivors": "10817d363dc8",
     "cmd_misc_down_not_running": "fb24c2b122bd",
     "cmd_misc_down_stopped": "1932a1090e04",

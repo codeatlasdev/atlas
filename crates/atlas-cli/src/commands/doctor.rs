@@ -6,8 +6,11 @@
 //! Atlas created (registered temp dirs and caches over their caps, rotated logs). Never removes
 //! `target/`, `node_modules`, worktrees or any file Atlas did not create.
 
+use std::path::PathBuf;
+
 use anyhow::Result;
 use atlas_core::hygiene::{self, Fixed, Registry, Report};
+use atlas_core::launch_services;
 use atlas_core::state::{FileReport, Status};
 use atlas_i18n::t_in;
 use clap::Args;
@@ -84,20 +87,42 @@ impl AtlasCommand for DoctorArgs {
         let base = atlas_core::paths::atlas_home();
         // The scan reads every process's environment and sizes directory trees: not on the runtime.
         let fix = self.fix;
-        let (report, fixed) = tokio::task::spawn_blocking(move || {
+        let (report, fixed, stale_apps, unregistered) = tokio::task::spawn_blocking(move || {
             let report = hygiene::report(&registry, &base);
             let fixed = fix.then(|| hygiene::fix(&registry, &base));
-            (report, fixed)
+            // Here, not in `hygiene::fix`: its tests run it, and they must not reach the system's Launch Services.
+            let stale = if cfg!(target_os = "macos") {
+                launch_services::missing_atlas_apps(&launch_services::dump(), |p| {
+                    // Only "not there" is gone: a path that cannot be asked about stays registered.
+                    !matches!(p.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                })
+            } else {
+                Vec::new()
+            };
+            let (removed, stale) = stale
+                .into_iter()
+                .partition::<Vec<_>, _>(|p| fix && launch_services::unregister(p));
+            (report, fixed, stale, removed)
         })
         .await?;
         if self.json {
-            let v = serde_json::json!({ "report": report, "fixed": fixed });
+            let v = serde_json::json!({
+                "report": report,
+                "fixed": fixed,
+                "staleApps": stale_apps,
+                "unregistered": unregistered,
+            });
             println!("{}", serde_json::to_string_pretty(&v)?);
         } else {
             print!("{}", render(atlas_i18n::lang(), &report, fixed.as_ref()));
+            print!(
+                "{}",
+                render_apps(atlas_i18n::lang(), &stale_apps, &unregistered)
+            );
         }
         // A fix that could not end every orphan is an error the caller can script on.
-        if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) {
+        if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) || fix && !stale_apps.is_empty()
+        {
             std::process::exit(1);
         }
         Ok(())
@@ -173,6 +198,22 @@ fn render_data(tag: &str, reports: &[FileReport], fix: bool) -> String {
     {
         o.push_str(&t_in!(tag, "cmd_doctor_data_run_fix"));
         o.push('\n');
+    }
+    o
+}
+
+fn render_apps(tag: &str, stale: &[PathBuf], removed: &[PathBuf]) -> String {
+    let mut o = String::new();
+    for (heading, apps) in [
+        (t_in!(tag, "cmd_misc_doctor_stale_apps_removed"), removed),
+        (t_in!(tag, "cmd_misc_doctor_stale_apps_heading"), stale),
+    ] {
+        if !apps.is_empty() {
+            o.push_str(&format!("{heading}\n"));
+            for app in apps {
+                o.push_str(&format!("  {}\n", app.display()));
+            }
+        }
     }
     o
 }

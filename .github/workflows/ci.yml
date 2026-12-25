@@ -180,9 +180,19 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/atlas-playwright-$version"
           npx --yes "playwright@$version" install chromium-headless-shell webkit
 
+      # A test must not change the machine it runs on: an install test once registered a fake Atlas.app per run (#1462).
+      - name: Count registered Atlas.app
+        run: echo "ATLAS_APPS_BEFORE=$(/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -c '^path:.*/Atlas\.app (' || true)" >> "$GITHUB_ENV"
+
       - uses: ./.github/actions/rust-gate
         with:
           tests: ${{ needs.plan.outputs.tested != 'true' }}
+
+      - name: The tests registered no Atlas.app
+        run: |
+          after=$(/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -c '^path:.*/Atlas\.app (' || true)
+          echo "Atlas.app registrations: $ATLAS_APPS_BEFORE before, $after after"
+          test "$after" = "$ATLAS_APPS_BEFORE"
 
   # The whole workspace, Atlas Desktop included (Linux build: WebKitGTK, xterm.js terminals).
   rust-linux:

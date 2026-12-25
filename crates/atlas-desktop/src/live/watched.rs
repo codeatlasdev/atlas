@@ -7,16 +7,36 @@ use std::sync::Arc;
 use notify::{RecursiveMode, Watcher};
 use parking_lot::Mutex;
 
-/// Lock order, kept here: `watcher`, then `ids`. On macOS `watch()` and `unwatch()` stop and join the watcher's
-/// thread, and that thread's callback takes `ids`: so `ids` is never held across them, and the callback holds no
-/// lock while `on_event` runs.
-pub(super) struct WatchedRoots {
-    /// Root → id, for routing file-watch events.
-    ids: Arc<Mutex<HashMap<PathBuf, String>>>,
-    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+/// Where `remove` stands between two of its steps, for a test to start an `ensure` right there.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Step {
+    TaskTaken,
+    RootTaken,
 }
 
-impl WatchedRoots {
+#[cfg(test)]
+type Hook = Box<dyn Fn(Step) + Send + Sync>;
+
+/// The watcher and what runs for each project, changed together under one lock.
+struct Projects<T> {
+    watcher: Option<notify::RecommendedWatcher>,
+    running: HashMap<String, T>,
+}
+
+/// Lock order, kept here: `projects`, then `ids`. On macOS `watch()` and `unwatch()` stop and join the watcher's
+/// thread, and that thread's callback takes `ids`: so `ids` is never held across them, and the callback holds no
+/// lock while `on_event` runs. `projects` is held for the whole of `ensure` and `remove`, so an `ensure` that starts
+/// during a `remove` runs after it and its watch is the one left.
+pub(super) struct WatchedRoots<T> {
+    /// Root → id, for routing file-watch events.
+    ids: Arc<Mutex<HashMap<PathBuf, String>>>,
+    projects: Mutex<Projects<T>>,
+    #[cfg(test)]
+    hook: Mutex<Option<Hook>>,
+}
+
+impl<T> WatchedRoots<T> {
     /// `on_event` runs on the watcher's thread with the changed paths and a lookup of the id watched at a root.
     /// `also` is a folder watched from the start.
     pub(super) fn new(
@@ -41,14 +61,23 @@ impl WatchedRoots {
         });
         Self {
             ids,
-            watcher: Mutex::new(watcher),
+            projects: Mutex::new(Projects {
+                watcher,
+                running: HashMap::new(),
+            }),
+            #[cfg(test)]
+            hook: Mutex::default(),
         }
     }
 
-    pub(super) fn add(&self, id: &str, root: &Path) {
-        let mut watcher = self.watcher.lock();
+    /// Watch `root` for `id` and keep what `start` returns until `remove`; nothing when `id` is already there.
+    pub(super) fn ensure(&self, id: &str, root: &Path, start: impl FnOnce() -> T) {
+        let mut projects = self.projects.lock();
+        if projects.running.contains_key(id) {
+            return;
+        }
         self.ids.lock().insert(root.to_path_buf(), id.to_string());
-        if let Some(w) = watcher.as_mut() {
+        if let Some(w) = projects.watcher.as_mut() {
             let _ = w.watch(root, RecursiveMode::NonRecursive);
             // Only a main checkout has this, and only once it has had a linked worktree.
             let trees = root.join(".git").join("worktrees");
@@ -56,10 +85,15 @@ impl WatchedRoots {
                 let _ = w.watch(&trees, RecursiveMode::NonRecursive);
             }
         }
+        projects.running.insert(id.to_string(), start());
     }
 
-    pub(super) fn remove(&self, id: &str) {
-        let mut watcher = self.watcher.lock();
+    /// Stop watching `id`; what its `ensure` started comes back to be stopped.
+    pub(super) fn remove(&self, id: &str) -> Option<T> {
+        let mut projects = self.projects.lock();
+        let task = projects.running.remove(id);
+        #[cfg(test)]
+        self.step(Step::TaskTaken);
         let root = {
             let mut ids = self.ids.lock();
             let root = ids.iter().find(|(_, v)| *v == id).map(|(k, _)| k.clone());
@@ -67,9 +101,19 @@ impl WatchedRoots {
                 ids.remove(root);
             })
         };
-        if let (Some(root), Some(w)) = (root, watcher.as_mut()) {
+        #[cfg(test)]
+        self.step(Step::RootTaken);
+        if let (Some(root), Some(w)) = (root, projects.watcher.as_mut()) {
             let _ = w.unwatch(&root);
             let _ = w.unwatch(&root.join(".git").join("worktrees"));
+        }
+        task
+    }
+
+    #[cfg(test)]
+    fn step(&self, step: Step) {
+        if let Some(hook) = self.hook.lock().as_ref() {
+            hook(step);
         }
     }
 }
@@ -87,7 +131,7 @@ mod tests {
         _dir: tempfile::TempDir,
         busy: PathBuf,
         other: PathBuf,
-        watched: Arc<WatchedRoots>,
+        watched: Arc<WatchedRoots<()>>,
         /// Events the callback routed to a watched id.
         routed: Arc<AtomicUsize>,
         stop: Arc<AtomicBool>,
@@ -110,7 +154,7 @@ mod tests {
                 }
             }
         }));
-        watched.add("busy", &busy);
+        watched.ensure("busy", &busy, || ());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopped, file) = (stop.clone(), busy.join("atlas.yaml"));
         std::thread::spawn(move || {
@@ -176,40 +220,63 @@ mod tests {
             vec![Box::new(move || {
                 for _ in 0..50 {
                     // `projects_remove`
-                    hub.add("other", &other);
+                    hub.ensure("other", &other, || ());
                     next_event(&routed);
                     hub.remove("other");
                     // `live_resync`
                     next_event(&routed);
                     hub.remove("busy");
-                    hub.add("busy", &busy);
+                    hub.ensure("busy", &busy, || ());
                 }
             })],
         );
         r.stop.store(true, Ordering::SeqCst);
     }
 
-    // A reload that starts while the same project's unwatch is still running: the new watch has to be the one left.
-    #[test]
-    fn a_project_added_while_it_is_being_removed_stays_watched() {
+    /// A reload's `ensure` starts when the `remove` before it stands at `at`: it has to be what is left.
+    fn reload_lands_at(at: Step) {
         let r = rig();
-        let reload = |hub: Arc<WatchedRoots>, busy: PathBuf| {
-            Box::new(move || {
-                for _ in 0..25 {
-                    hub.remove("busy");
-                    hub.add("busy", &busy);
-                }
-            }) as Box<dyn FnOnce() + Send>
-        };
-        ends(
-            &r,
-            vec![
-                reload(r.watched.clone(), r.busy.clone()),
-                reload(r.watched.clone(), r.busy.clone()),
-            ],
+        next_event(&r.routed);
+        let (hub, busy) = (r.watched.clone(), r.busy.clone());
+        let (done, ensured) = mpsc::channel();
+        let ensured = Arc::new(Mutex::new(ensured));
+        let landed = ensured.clone();
+        *r.watched.hook.lock() = Some(Box::new(move |step| {
+            if step != at {
+                return;
+            }
+            let (hub, busy, done) = (hub.clone(), busy.clone(), done.clone());
+            std::thread::spawn(move || {
+                hub.ensure("busy", &busy, || ());
+                let _ = done.send(());
+            });
+            // Long enough for an `ensure` that can get in to finish; one kept out by the lock finishes after `remove`.
+            let _ = landed.lock().recv_timeout(Duration::from_secs(2));
+        }));
+        r.watched.remove("busy");
+        // Already taken by the hook when the `ensure` got in; otherwise it ends now that `remove` has.
+        let _ = ensured.lock().recv_timeout(Duration::from_secs(2));
+        let (before, deadline) = (
+            r.routed.load(Ordering::SeqCst),
+            std::time::Instant::now() + HANG,
         );
-        let routed = r.routed.clone();
-        ends(&r, vec![Box::new(move || next_event(&routed))]);
+        while r.routed.load(Ordering::SeqCst) == before && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         r.stop.store(true, Ordering::SeqCst);
+        assert!(
+            r.routed.load(Ordering::SeqCst) > before,
+            "an ensure that started while remove stood at {at:?} was undone by it: the project is not watched"
+        );
+    }
+
+    #[test]
+    fn a_reload_starting_once_the_task_is_dropped_stays_watched() {
+        reload_lands_at(Step::TaskTaken);
+    }
+
+    #[test]
+    fn a_reload_starting_once_the_root_is_forgotten_stays_watched() {
+        reload_lands_at(Step::RootTaken);
     }
 }

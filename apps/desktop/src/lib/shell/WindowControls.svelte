@@ -89,7 +89,7 @@
 		right: 0;
 		z-index: 2000;
 		display: flex;
-		height: calc(var(--window-pad) + var(--title-row));
+		height: calc(var(--title-pad) + var(--title-row));
 		width: var(--caption-controls);
 	}
 	button {

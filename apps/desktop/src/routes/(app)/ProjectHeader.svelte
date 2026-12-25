@@ -273,7 +273,7 @@
 	}
 	/* Sidebar hidden: the content reaches the window's left edge, so keep clear of the traffic lights. */
 	header.inset {
-		padding-left: 70px;
+		padding-left: var(--lights-inset);
 	}
 	/* Windows and Linux: no traffic lights to clear on the left. */
 	:global(html.opaque-window) header.inset {

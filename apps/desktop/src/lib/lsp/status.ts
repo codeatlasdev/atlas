@@ -110,38 +110,41 @@ function progressText(srv: ServerStatus | undefined): string {
 		: m.workbench_lsp_progress_installing({ what });
 }
 
+function missingToolchain(server: string, reason: Reason, detail: string | undefined): LspUiState {
+	const actions: Action[] = [];
+	// No package manager the daemon knows: it sends the tool's download page instead of a command.
+	const url = typeof reason.args?.url === "string" ? reason.args.url : undefined;
+	if (reason.command)
+		actions.push({ id: "copy-command", label: m.viewers_devops_copy_command(), payload: reason.command });
+	else if (url)
+		actions.push({
+			id: "open-url",
+			label: m.workbench_lsp_action_download_page(),
+			payload: url,
+			primary: true,
+		});
+	actions.push(
+		{ id: "retry", label: m.crew_onboarding_check_again(), primary: !reason.command && !url },
+		settings(),
+	);
+	return {
+		kind: "missing-toolchain",
+		server,
+		command: reason.command,
+		label: m.workbench_lsp_needs_tool({ tool: reason.code === "no_go" ? "Go" : "curl" }),
+		tone: "warn",
+		summary: reason.message,
+		detail,
+		actions,
+	};
+}
+
 function fromReason(server: string, label: string, reason: Reason): LspUiState {
 	const detail = reason.hint;
 	switch (reason.code) {
 		case "no_go":
-		case "no_curl": {
-			const actions: Action[] = [];
-			// No package manager the daemon knows: it sends the tool's download page instead of a command.
-			const url = typeof reason.args?.url === "string" ? reason.args.url : undefined;
-			if (reason.command)
-				actions.push({ id: "copy-command", label: m.viewers_devops_copy_command(), payload: reason.command });
-			else if (url)
-				actions.push({
-					id: "open-url",
-					label: m.workbench_lsp_action_download_page(),
-					payload: url,
-					primary: true,
-				});
-			actions.push(
-				{ id: "retry", label: m.crew_onboarding_check_again(), primary: !reason.command && !url },
-				settings(),
-			);
-			return {
-				kind: "missing-toolchain",
-				server,
-				command: reason.command,
-				label: m.workbench_lsp_needs_tool({ tool: reason.code === "no_go" ? "Go" : "curl" }),
-				tone: "warn",
-				summary: reason.message,
-				detail,
-				actions,
-			};
-		}
+		case "no_curl":
+			return missingToolchain(server, reason, detail);
 		case "offline":
 			return {
 				kind: "offline",

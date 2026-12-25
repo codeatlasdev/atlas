@@ -22,6 +22,33 @@ pub fn interrupted() -> bool {
     INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Unix: empty `file` (which must stay open) when SIGTERM, SIGINT or SIGHUP ends the process, then end as the signal
+/// would. A disposition someone else set for a signal is left alone.
+#[cfg(unix)]
+pub fn truncate_on_stop_signal(file: &std::fs::File) {
+    use std::os::fd::AsRawFd;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    static FD: AtomicI32 = AtomicI32::new(-1);
+    extern "C" fn on_signal(signal: libc::c_int) {
+        // SAFETY: `ftruncate`, `signal` and `raise` are async-signal-safe.
+        unsafe {
+            libc::ftruncate(FD.load(Ordering::Relaxed), 0);
+            libc::signal(signal, libc::SIG_DFL);
+            libc::raise(signal);
+        }
+    }
+    FD.store(file.as_raw_fd(), Ordering::Relaxed);
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        // SAFETY: the handler is async-signal-safe; a disposition someone else set is put back.
+        unsafe {
+            let before = libc::signal(signal, on_signal as *const () as libc::sighandler_t);
+            if before != libc::SIG_DFL {
+                libc::signal(signal, before);
+            }
+        }
+    }
+}
+
 /// A signal that asks a long-running atlas to stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopSignal {

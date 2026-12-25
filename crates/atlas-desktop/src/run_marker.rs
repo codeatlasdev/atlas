@@ -53,22 +53,7 @@ fn boot_id() -> String {
 
 #[cfg(target_os = "macos")]
 fn boot_id() -> String {
-    let mut buf = [0u8; 64];
-    let mut len = buf.len();
-    // SAFETY: a NUL-terminated name, a buffer of `len` bytes and its length.
-    let ok = unsafe {
-        libc::sysctlbyname(
-            c"kern.bootsessionuuid".as_ptr(),
-            buf.as_mut_ptr().cast(),
-            &mut len,
-            std::ptr::null_mut(),
-            0,
-        )
-    } == 0;
-    let text = if ok { &buf[..len.min(buf.len())] } else { &[] };
-    String::from_utf8_lossy(text)
-        .trim_end_matches('\0')
-        .to_string()
+    atlas_core::sys::boot_session_uuid()
 }
 
 #[cfg(windows)]
@@ -138,16 +123,24 @@ static HELD: Mutex<Option<Held>> = Mutex::new(None);
 
 /// At startup, before the window: claim the marker and, when the last run was killed and left no crash report, write
 /// the incident the crash card shows (`crash_card.rs`).
-pub fn start(base: &Path, crash_dir: &Path) {
+pub fn start() {
+    // Agent instances are killed by their owners and take no part.
+    if crate::agent_mode::Mode::current() == crate::agent_mode::Mode::User {
+        start_in(&atlas_host::paths::base(), &atlas_core::crash::crash_dir());
+    }
+}
+
+fn start_in(base: &Path, crash_dir: &Path) {
     let (held, killed) = claim(base, &Session::current());
     if let Some(started) = killed
         && !atlas_core::probe::crash_entries(crash_dir).any(|c| c.at_ms >= started)
     {
         crate::diag::log_in(base, "app-killed: Atlas stopped without closing");
     }
+    // A logout, a shutdown or a plain `kill` asks with a signal: not a run that was killed.
     #[cfg(unix)]
     if let Some(held) = &held {
-        clear_on_signal(&held.0);
+        atlas_core::sys::truncate_on_stop_signal(&held.0);
     }
     *HELD.lock() = held;
 }
@@ -159,38 +152,10 @@ pub fn finish() {
     }
 }
 
-#[cfg(unix)]
-static MARKER_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-
-/// A logout, a shutdown or a plain `kill` asks with a signal: empty the marker, then end as the signal would.
-#[cfg(unix)]
-fn clear_on_signal(file: &File) {
-    use std::os::fd::AsRawFd;
-    extern "C" fn on_signal(signal: libc::c_int) {
-        let fd = MARKER_FD.load(std::sync::atomic::Ordering::Relaxed);
-        // SAFETY: `ftruncate`, `signal` and `raise` are async-signal-safe; `fd` stays open while the app runs.
-        unsafe {
-            libc::ftruncate(fd, 0);
-            libc::signal(signal, libc::SIG_DFL);
-            libc::raise(signal);
-        }
-    }
-    MARKER_FD.store(file.as_raw_fd(), std::sync::atomic::Ordering::Relaxed);
-    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-        // SAFETY: the handler is async-signal-safe; a disposition someone else set is put back.
-        unsafe {
-            let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-            let before = libc::signal(signal, handler);
-            if before != libc::SIG_DFL {
-                libc::signal(signal, before);
-            }
-        }
-    }
-}
-
 /// Windows tells the windows, not the process, that the user is logging off or shutting down.
 #[cfg(windows)]
-pub fn watch_session_end(win: &tauri::WebviewWindow) {
+pub fn watch_session_end(app: &tauri::App) {
+    use tauri::Manager;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::WM_ENDSESSION;
@@ -210,7 +175,10 @@ pub fn watch_session_end(win: &tauri::WebviewWindow) {
         unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
     }
 
-    if let Ok(hwnd) = win.hwnd() {
+    if crate::agent_mode::Mode::current() != crate::agent_mode::Mode::User {
+        return;
+    }
+    if let Some(Ok(hwnd)) = app.get_webview_window("main").map(|w| w.hwnd()) {
         // SAFETY: the main window, subclassed on its own (main) thread; `proc` lives as long as the process.
         let _ = unsafe { SetWindowSubclass(hwnd, Some(proc), 0x4154_4c53, 0) };
     }
@@ -286,7 +254,7 @@ mod tests {
     fn a_run_ended_by_sigterm_is_not_reported() {
         const HOME: &str = "ATLAS_TEST_MARKER_HOME";
         if let Some(base) = std::env::var_os(HOME) {
-            start(Path::new(&base), Path::new(&base));
+            start_in(Path::new(&base), Path::new(&base));
             // SAFETY: ends this child process through the handler under test.
             unsafe { libc::raise(libc::SIGTERM) };
             unreachable!("SIGTERM ends the process");

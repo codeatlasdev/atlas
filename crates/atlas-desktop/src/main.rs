@@ -687,10 +687,7 @@ fn main() {
     // First, so GTK/WebKit messages printed while starting (and by every web process) are kept.
     stderr_log::install();
     diag::install_panic_hook();
-    // Agent instances are killed by their owners and take no part.
-    if agent_mode::Mode::current() == agent_mode::Mode::User {
-        run_marker::start(&atlas_host::paths::base(), &atlas_core::crash::crash_dir());
-    }
+    run_marker::start();
     // Linux agent instance: before anything touches a display, the environment must point at its own private one.
     #[cfg(target_os = "linux")]
     if agent_mode::Mode::current() == agent_mode::Mode::Agent
@@ -765,11 +762,7 @@ fn main() {
             // reach managed state before `setup` returns (the page's scripts need the event loop).
             create_main_window(app)?;
             #[cfg(windows)]
-            if agent_mode::Mode::current() == agent_mode::Mode::User
-                && let Some(main) = app.get_webview_window("main")
-            {
-                run_marker::watch_session_end(&main);
-            }
+            run_marker::watch_session_end(app);
             // Before the page can die: a dead web process must reload or say so, never a blank window.
             webview_guard::install(app);
             let handle = app.handle().clone();

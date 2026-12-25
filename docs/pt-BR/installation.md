@@ -1,7 +1,7 @@
 ---
 title: "Instalação"
 source: installation.md
-source_sha: "90a152f6bb19a6bcea2d0949e3a2ff83f19b1508"
+source_sha: "1d3c3f46cee3c4550840245b9beba536f4c36c9b"
 translation: machine
 ---
 
@@ -31,7 +31,9 @@ No Windows, no PowerShell (veja [Windows](#windows)):
 irm https://atlas.codeatlas.com.br/install.ps1 | iex
 ```
 
-O `scripts/bootstrap.sh`, no repositório, vai além: ele também roda o `atlas install` (entradas no PATH e skills do pacote) e oferece configurar qualquer agente que encontrar (omp, Claude Code, Codex). Ele também precisa só do `curl`, sem `gh`:
+Em um terminal, o script depois roda `atlas setup --offer`, que pergunta sobre cada agente de código encontrado e não grava nada sem um `y` (versões anteriores a esse comando mostram uma dica).
+
+O `scripts/bootstrap.sh`, no repositório, faz o mesmo a partir do GitHub: ele roda o `atlas install` (entradas no PATH e skills do pacote) e oferece configurar qualquer agente que encontrar. Ele precisa só do `curl`, sem `gh`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/codeatlasdev/atlas/main/scripts/bootstrap.sh | bash
@@ -46,7 +48,7 @@ curl -fsSL https://atlas.codeatlas.com.br/install.sh | ATLAS_CHANNEL=stable sh  
 curl -fsSL https://raw.githubusercontent.com/codeatlasdev/atlas/main/scripts/bootstrap.sh | ATLAS_CHANNEL=beta bash
 ```
 
-O `install.sh` instala o último Stable (ou, quando ele não tem build para a sua plataforma e você segue o Alpha, o build mais novo do canal padrão) e depois roda `atlas update` (canal padrão, nada salvo) ou `atlas update --channel <name>` (escolha explícita, salva), então o build mais novo chega pelo mesmo caminho de atualização verificado. O `bootstrap.sh` escolhe a versão certa sozinho.
+No Alpha, o `install.sh` baixa o build mais novo do canal padrão (o último Stable se esse build não existir para a sua plataforma); no Stable e no Beta, baixa o último Stable. Depois roda `atlas update` (canal padrão, nada salvo) ou `atlas update --channel <nome>` (escolha explícita, salva) pelo caminho de atualização verificado da CLI. O `bootstrap.sh` escolhe a versão certa sozinho.
 
 O Beta instala o beta ou release candidate mais novo, o Alpha instala o alpha, beta ou release candidate mais novo; os dois voltam para o último Stable quando ele é mais novo (ou quando não há mais nada publicado), e o Stable instala só versões finais. O instalador lê apenas o feed público `releases.atom` (páginas antigas com `?after=` quando preciso) e o redirecionamento `releases/latest` (sem API do GitHub, então sem limite de requisições) e escolhe a maior precedência SemVer. Stable é a versão mais nova sem rótulo de pré-lançamento, nunca só o redirecionamento: enquanto o Alpha é o padrão, o "Latest" do GitHub é o alpha mais novo. Um `ATLAS_CHANNEL` explícito é salvo em `~/.atlas/update-channel`, então o `atlas update` continua seguindo esse canal; sem ele, nada é salvo e o `atlas update` segue o padrão. O que cada canal promete: [Versionamento e canais de versão](versioning.md).
 

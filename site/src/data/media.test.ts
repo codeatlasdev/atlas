@@ -39,13 +39,15 @@ test("every media file the manifest lists gets a version; a file it does not lis
 });
 
 
-// Same class of bug: loops (Clip.astro) were never versioned and not in the manifest, so a re-recorded
-// loop stayed stale for 30 days. Every heavy file kept out of git (scripts/fetch-media.ts) must be listed.
-test("every media file kept out of git is in the manifest", () => {
-	const script = readFileSync(join(import.meta.dir, "../../../scripts/fetch-media.ts"), "utf8");
-	const list = script.match(/files=\(([\s\S]*?)\)/)?.[1].split(/\s+/).filter(Boolean) ?? [];
-	expect(list.length).toBeGreaterThan(5);
-	for (const f of list) expect([f, f in real.files]).toEqual([f, true]);
+// Same class of bug: loops (Clip.astro) were never versioned and not in the manifest, so a re-recorded loop stayed stale
+// for 30 days. The manifest is also what fetch-media downloads and what a deploy verifies.
+test("every media file the pages name is in the manifest", () => {
+	const src = join(import.meta.dir, "..");
+	const named = [...new Bun.Glob("**/*.{astro,svelte,ts}").scanSync(src)]
+		.filter((f) => !f.endsWith(".test.ts"))
+		.flatMap((f) => [...readFileSync(join(src, f), "utf8").matchAll(/mediaUrl\("([^"]+)"\)/g)].map((m) => m[1]));
+	expect(named.length).toBeGreaterThan(5);
+	for (const f of named) expect([f, f in real.files]).toEqual([f, true]);
 });
 
 // Regression (2026-10-13): index.astro used `src="/media/shot-workspace.jpg"` directly, so the re-captured screenshot

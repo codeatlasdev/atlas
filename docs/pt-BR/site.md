@@ -1,7 +1,7 @@
 ---
 title: "O site"
 source: site.md
-source_sha: "98f8c6a72711f0a25698b767c5c2e3b6aab606a2"
+source_sha: "e3f359215841cddd38611092002be999c695e3db"
 translation: machine
 ---
 
@@ -19,9 +19,9 @@ bun run build                          # site estático em site/dist
 
 ## A mídia não está no git
 
-O filme, os loops e as imagens estáticas maiores (`site/public/media/*.mp4`, `*.webm` e `demo.gif`) somam cerca de 28 MB e existem só no site publicado. O `scripts/fetch-media.ts` baixa do site no ar o que estiver faltando para `site/public/media/`; ele é idempotente e pula os arquivos que você já tem. Os pôsteres e as imagens estáticas ficam no git (todos com cerca de 330 KB ou menos). A mídia é gerada a partir de código pelo studio em `studio/` (`bun studio render` / `publish`; veja [Contribuir](contributing.md#fazer-vídeos)).
+O filme, os loops e as imagens estáticas maiores (`site/public/media/*.mp4`, `*.webm` e `demo.gif`) somam cerca de 40 MB e não estão no git. O `site/public/media/manifest.json` lista cada arquivo de mídia com o hash, e o `bun scripts/fetch-media.ts` busca os que faltam ou estão diferentes: em `MEDIA_BASE_URL` quando definida, no site no ar e depois em um deploy fixo do Pages que tem todos. Nada que não confira com o manifesto é gravado. Os pôsteres e as imagens estáticas ficam no git (todos com cerca de 330 KB ou menos). A mídia é gerada a partir de código pelo studio em `studio/` (`bun studio render` / `publish`; veja [Contribuir](contributing.md#fazer-vídeos)).
 
-Rode o `scripts/fetch-media.ts` antes de `bun run build` ou `bun run site:deploy` em qualquer máquina que nunca tenha compilado o site, senão o site publicado iria sem o filme.
+Rode-o antes de `bun run build` em qualquer máquina que não tenha os arquivos. O deploy se recusa a continuar sem eles.
 
 ## Idiomas
 
@@ -54,10 +54,11 @@ O site é um projeto do Cloudflare Pages. Os deploys rodam localmente, como as v
 export CLOUDFLARE_API_TOKEN=…     # permissões de edição do Pages e do D1
 export CLOUDFLARE_ACCOUNT_ID=…
 bun run site:deploy                # build + wrangler pages deploy site/dist
-scripts/deploy-site.sh --branch x  # deploy de preview
+bun scripts/deploy-site.ts --dry-run   # compila e confere, não publica nada
+bun scripts/deploy-site.ts --branch x  # deploy de preview
 ```
 
-O `site:deploy` envia o `site/dist`, que é gerado a partir de `site/public/`, então a mídia precisa estar presente localmente (rode antes o `scripts/fetch-media.ts`).
+O `site:deploy` (`scripts/deploy-site.ts`) compila o site e só publica se cada arquivo do manifesto de mídia estiver em `site/dist` com o hash certo; senão, lista os que faltam e para. Depois de um deploy de produção, baixa do site no ar cada arquivo de mídia, o `install.sh` e o `install.ps1`, e falha quando algum não responde com o conteúdo publicado. `--json` imprime o resultado em um objeto.
 
 ### Cadastro para notas de versão (`/api/waitlist`)
 

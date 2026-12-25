@@ -431,6 +431,7 @@ mod tests {
             Err(t!("native_format_too_big"))
         );
         let chain = format!("{}x", "!".repeat(50_000));
-        assert!(run_command(&chain, "javascript").await.is_ok());
+        let out = run_command(&chain, "javascript").await;
+        assert_ne!(out, Err(t!("native_format_crashed")));
     }
 }

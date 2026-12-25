@@ -121,9 +121,13 @@ impl AtlasCommand for HeavyCommands {
                 let dir = std::env::current_dir()?;
                 let queued = super::hook::heavy::queued_form(&command, &dir, in_job);
                 if json {
-                    println!("{}", serde_json::json!({ "queued": queued }));
+                    let v = serde_json::json!({
+                        "queued": queued.as_ref().map(|q| &q.command),
+                        "refusal": queued.as_ref().map(|q| &q.refusal),
+                    });
+                    println!("{v}");
                 } else if let Some(q) = &queued {
-                    println!("{q}");
+                    println!("{}", q.command);
                 }
                 if queued.is_some() {
                     std::process::exit(1);

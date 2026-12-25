@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: b308994660934bcd8479cd1ee67d1b4d8f5676b3
+source_sha: fe223e5ebdc870b4a00d5b62e68459efcd362346
 translation: machine
 ---
 
@@ -317,7 +317,7 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 - `--label` dá nome ao job na fila e no histórico de ETA dele (padrão: o nome do programa). O Atlas guarda os últimos 8 tempos de execuções bem-sucedidas por label e mostra um ETA a partir da média deles.
 - `atlas heavy status` lista quem ocupa os slots e quem espera, com idades e ETAs (`--json` é o que a ferramenta [`atlas_heavy_status`](mcp.md#atlas_heavy_status) do MCP retorna).
 - No `atlas.yaml`, `heavy: true` (esta versão em diante) em uma [ação](configuration.md#actions) (e `deploy.build_heavy: true` para o [`deploy.build`](deploy.md)) a faz passar pela fila. O `scripts/heavy.sh <cmd>` neste repositório é um wrapper do `atlas run --heavy`.
-- **Um agente que roda um comando pesado direto recebe a forma com fila.** Um comando de shell que é (ou começa com, ou contém) o `command` de uma ação marcada com `heavy: true` é recusado pelo hook que o `atlas setup` instala (Claude Code, Codex e omp), com o `atlas run --heavy --label <label> -- …` exato para rodar no lugar. Dentro de um job que tem uma vaga (`ATLAS_HEAVY_JOB`) nada muda. `atlas heavy check -- '<linha>'` faz a mesma pergunta: sai com `0` quando a linha pode rodar como está e com `1` quando deve entrar na fila (a forma com fila no stdout; `--json`: `{"queued": "…" | null}`).
+- **Um agente que roda um comando pesado direto recebe a forma com fila.** Um comando de shell que roda o `command` de uma ação marcada com `heavy: true` é recusado pelo hook que o `atlas setup` instala (Claude Code, Codex e omp), com o `atlas run --heavy --label <label> -- …` exato para rodar no lugar. Dentro de um job que tem uma vaga (`ATLAS_HEAVY_JOB`) nada muda. A comparação é palavra por palavra (as aspas não importam): uma execução com mais argumentos é mais restrita e passa, exceto pelas flags que só mudam a saída: `--json`, `--quiet`, `--verbose`, `--no-color`. Um comando que define `ATLAS_HEAVY_JOB` por conta própria é recusado: só um job que tem uma vaga a tem. `atlas heavy check -- '<linha>'` faz a mesma pergunta: sai com `0` quando a linha pode rodar como está e com `1` quando deve entrar na fila (a forma com fila no stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
 
 ## Cache de tarefas (`atlas run --cache`, `atlas cache`)
 

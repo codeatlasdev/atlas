@@ -6,30 +6,68 @@ use std::path::Path;
 
 use super::changes::segments;
 
-/// The command through the queue for `command` run in `dir`, or `None` when nothing in it is declared heavy.
-/// `in_job`: the caller already holds a slot (`ATLAS_HEAVY_JOB`), so there is nothing more to queue.
-pub(crate) fn queued_form(command: &str, dir: &Path, in_job: bool) -> Option<String> {
+/// A slot's marker (`atlas run --heavy` sets it). Only this process's own environment says there is a slot: a command
+/// that sets it is refused, or it would be the way around the queue.
+const MARKER: &str = atlas_core::heavy::ENV_JOB;
+/// Flags that only change what a run prints: a declared command with these after it is still that command.
+const OUTPUT_FLAGS: &[&str] = &["--json", "--quiet", "--verbose", "--no-color"];
+
+/// Why a command line goes through the queue first.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Queued {
+    /// The line to run instead.
+    pub command: String,
+    /// What the hooks tell the agent.
+    pub refusal: String,
+}
+
+/// The answer for `command` run in `dir`, or `None` when it may run as it is. `in_job`: the caller already holds a slot
+/// (`ATLAS_HEAVY_JOB` of this process), so there is nothing more to queue.
+pub(crate) fn queued_form(command: &str, dir: &Path, in_job: bool) -> Option<Queued> {
     if in_job {
         return None;
     }
-    let line = commands(command)
-        .into_iter()
-        .map(bare)
-        .collect::<Option<Vec<_>>>()?;
+    let marked = marks(command, 0);
+    let line = if marked {
+        unmarked(command)
+    } else {
+        command.trim().to_string()
+    };
+    let label = heavy_label(&line, dir);
+    if !marked && label.is_none() {
+        return None;
+    }
+    let why = if marked {
+        format!("the command sets {MARKER}, which only a job that holds a slot has")
+    } else {
+        "this is a heavy command of the project (heavy: true in atlas.yaml)".to_string()
+    };
+    let named = label.map_or_else(String::new, |l| format!(" --label {}", quote(&l)));
+    let what = if line.is_empty() {
+        "<command>".to_string()
+    } else {
+        argument(&line)
+    };
+    let queued = format!("atlas run --heavy{named} -- {what}");
+    Some(Queued {
+        refusal: format!("refused: {why}. Run it through the machine queue:\n  {queued}"),
+        command: queued,
+    })
+}
+
+/// The label of the declared command `command` runs from `dir`, if it runs one.
+fn heavy_label(command: &str, dir: &Path) -> Option<String> {
+    let simple = |text: &str| -> Vec<Vec<String>> {
+        commands(text).into_iter().map(|w| bare(w).0).collect()
+    };
+    let line = simple(command);
     let mut at = dir.to_path_buf();
     for (i, words) in line.iter().enumerate() {
-        if let Some(label) = declared(&at).into_iter().find_map(|(label, command)| {
-            let run = commands(&command)
-                .into_iter()
-                .map(bare)
-                .collect::<Option<Vec<_>>>()?;
-            runs_at(&line, i, &run).then_some(label)
-        }) {
-            return Some(format!(
-                "atlas run --heavy --label {} -- {}",
-                quote(&label),
-                argument(command.trim())
-            ));
+        let found = declared(&at)
+            .into_iter()
+            .find_map(|(label, command)| runs_at(&line, i, &simple(&command)).then_some(label));
+        if found.is_some() {
+            return found;
         }
         if let [cd, to, ..] = words.as_slice()
             && cd == "cd"
@@ -40,11 +78,56 @@ pub(crate) fn queued_form(command: &str, dir: &Path, in_job: bool) -> Option<Str
     None
 }
 
-/// What a refusal says, `queued` being [`queued_form`]'s answer.
-pub(super) fn refusal(queued: &str) -> String {
-    format!(
-        "refused: this is a heavy command of the project (heavy: true in atlas.yaml). Run it through the machine queue:\n  {queued}"
-    )
+/// Does the shell line give any command the slot marker, strings handed to another shell included?
+fn marks(command: &str, depth: usize) -> bool {
+    commands(command).into_iter().any(|words| {
+        let (words, marked) = bare(words);
+        if marked {
+            return true;
+        }
+        let script = match words.first().map(|w| w.rsplit('/').next().unwrap_or(w)) {
+            Some("eval") => Some(words[1..].join(" ")),
+            Some("sh" | "bash" | "zsh" | "dash") => words
+                .iter()
+                .position(|w| w.starts_with('-') && w.ends_with('c'))
+                .and_then(|i| words.get(i + 1).cloned()),
+            _ => None,
+        };
+        depth < 3 && script.is_some_and(|s| marks(&s, depth + 1))
+    })
+}
+
+/// `command` without its marker assignments, the `export`/`env` in front of them and the separator after them.
+fn unmarked(command: &str) -> String {
+    let mut out = String::new();
+    let mut rest = command;
+    while let Some(at) = rest.find(MARKER) {
+        let mut before = &rest[..at];
+        for word in ["export", "env", "declare -x", "typeset -x"] {
+            if let Some(cut) = before.trim_end().strip_suffix(word) {
+                before = cut;
+                break;
+            }
+        }
+        out.push_str(before);
+        rest = &rest[at + MARKER.len()..];
+        if let Some(value) = rest.strip_prefix('=') {
+            rest = match value.chars().next() {
+                Some(q @ ('"' | '\'')) => value[1..].split_once(q).map_or("", |(_, r)| r),
+                _ => {
+                    value.trim_start_matches(|c: char| !(c.is_whitespace() || ";&|'\"".contains(c)))
+                }
+            };
+        }
+        rest = rest.trim_start_matches([' ', '\t']);
+        rest = rest
+            .strip_prefix("&&")
+            .or_else(|| rest.strip_prefix([';', '\n']))
+            .unwrap_or(rest)
+            .trim_start_matches([' ', '\t']);
+    }
+    out.push_str(rest);
+    out.trim().to_string()
 }
 
 /// The heavy actions, as (label, command), of the project `dir` is in. A config that cannot be read declares nothing.
@@ -97,9 +180,10 @@ fn commands(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// A simple command without what only runs it; `None` when it already names its slot.
-fn bare(words: Vec<String>) -> Option<Vec<String>> {
+/// A simple command without what only runs it, and whether that gave it the slot marker.
+fn bare(words: Vec<String>) -> (Vec<String>, bool) {
     let mut i = 0;
+    let mut marked = false;
     let skip_flags = |i: &mut usize, with_value: &[&str]| {
         while let Some(f) = words.get(*i).filter(|w| w.starts_with('-')) {
             *i += if with_value.contains(&f.as_str()) {
@@ -109,10 +193,8 @@ fn bare(words: Vec<String>) -> Option<Vec<String>> {
             };
         }
     };
+    let assigns_marker = |w: &str| w.split_once('=').is_some_and(|(name, _)| name == MARKER);
     while let Some(w) = words.get(i).map(String::as_str) {
-        if w.starts_with("ATLAS_HEAVY_JOB=") {
-            return None;
-        }
         let assignment = w.split_once('=').is_some_and(|(name, _)| {
             !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         });
@@ -131,23 +213,32 @@ fn bare(words: Vec<String>) -> Option<Vec<String>> {
                 skip_flags(&mut i, &["-s", "-k"]);
                 i += 1; // the duration
             }
-            _ if assignment => i += 1,
+            _ if assignment => {
+                marked |= assigns_marker(w);
+                i += 1;
+            }
             _ => break,
         }
     }
-    Some(words.into_iter().skip(i).collect())
+    let rest: Vec<String> = words.iter().skip(i).cloned().collect();
+    marked |= rest
+        .first()
+        .is_some_and(|c| ["export", "declare", "typeset", "readonly"].contains(&c.as_str()))
+        && rest.iter().any(|w| w == MARKER || assigns_marker(w));
+    (rest, marked)
 }
 
-/// `run`'s commands appear one after the other from `at`, the last one possibly with more arguments.
+/// `run`'s commands, word for word, one after the other from `at`; only output flags may follow the last one.
 fn runs_at(line: &[Vec<String>], at: usize, run: &[Vec<String>]) -> bool {
     let Some((last, before)) = run.split_last() else {
         return false;
     };
     !last.is_empty()
         && line.get(at..at + before.len()) == Some(before)
-        && line
-            .get(at + before.len())
-            .is_some_and(|got| got.starts_with(last))
+        && line.get(at + before.len()).is_some_and(|got| {
+            got.strip_prefix(last.as_slice())
+                .is_some_and(|extra| extra.iter().all(|w| OUTPUT_FLAGS.contains(&w.as_str())))
+        })
 }
 
 fn plain(c: char) -> bool {
@@ -203,7 +294,7 @@ mod tests {
                 &dir,
                 c["env"]["ATLAS_HEAVY_JOB"].is_string(),
             );
-            if got.as_deref() != c["queued"].as_str() {
+            if got.as_ref().map(|q| q.command.as_str()) != c["queued"].as_str() {
                 wrong.push(format!("{}: {got:?}", c["name"]));
             }
         }

@@ -88,8 +88,7 @@ async function heavyReason(pi: HookApi, command: string, cwd: string): Promise<s
 	if (!findRoot(cwd)) return undefined;
 	const r = await pi.exec("atlas", ["heavy", "check", "--json", "--", command], { cwd, timeout: EXEC_TIMEOUT_MS });
 	if (r.code !== 1) return undefined;
-	const { queued } = JSON.parse(r.stdout ?? "{}") as { queued?: string };
-	return queued ? `refused: this is a heavy command of the project (heavy: true in atlas.yaml). Run it through the machine queue:\n  ${queued}` : undefined;
+	return (JSON.parse(r.stdout ?? "{}") as { refusal?: string }).refusal;
 }
 
 // ---------- agent guard for sessions outside a guarded repo ----------

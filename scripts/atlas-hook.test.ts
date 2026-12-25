@@ -322,7 +322,7 @@ test("a heavy command of an Atlas project is refused with the queued form atlas 
 	writeFileSync(join(project, "atlas.yaml"), "name: demo\n");
 	const call = { toolName: "bash", input: { command: "bun run check" } };
 	const queued = "atlas run --heavy --label check -- bun run check";
-	const refuses = handlers(async () => ({ code: 1, stdout: JSON.stringify({ queued }) })).tool_call!;
+	const refuses = handlers(async () => ({ code: 1, stdout: JSON.stringify({ queued, refusal: `refused:\n  ${queued}` }) })).tool_call!;
 	expect(await refuses(call, { cwd: project })).toMatchObject({ block: true, reason: expect.stringContaining(queued) });
 	const passes = handlers(async () => ({ code: 0, stdout: '{"queued":null}' })).tool_call!;
 	expect(await passes(call, { cwd: project })).toBeUndefined();

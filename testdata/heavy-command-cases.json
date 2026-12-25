@@ -8,9 +8,14 @@
       "queued": "atlas run --heavy --label check -- bun run check"
     },
     {
-      "name": "with more arguments",
+      "name": "a narrower run with more arguments",
       "command": "bun run check --only fmt",
-      "queued": "atlas run --heavy --label check -- bun run check --only fmt"
+      "queued": null
+    },
+    {
+      "name": "flags that only change the output",
+      "command": "bun run check --json --quiet",
+      "queued": "atlas run --heavy --label check -- bun run check --json --quiet"
     },
     {
       "name": "from a folder below the project",
@@ -54,9 +59,29 @@
       "queued": "atlas run --heavy --label check -- 'echo \"it'\\''s\" && bun run check'"
     },
     {
-      "name": "a declared compound command",
+      "name": "a narrower run of a declared compound command",
       "command": "cd apps/desktop && bun test --parallel src",
-      "queued": "atlas run --heavy --label 'desktop tests' -- 'cd apps/desktop && bun test --parallel src'"
+      "queued": null
+    },
+    {
+      "name": "the same words quoted differently",
+      "command": "bun 'run' \"check\"",
+      "queued": "atlas run --heavy --label check -- 'bun '\\''run'\\'' \"check\"'"
+    },
+    {
+      "name": "a declared compound command",
+      "command": "cd apps/desktop && bun test --parallel",
+      "queued": "atlas run --heavy --label 'desktop tests' -- 'cd apps/desktop && bun test --parallel'"
+    },
+    {
+      "name": "a flag that selects what runs",
+      "command": "bun run check --only=fmt",
+      "queued": null
+    },
+    {
+      "name": "one test file is not the suite",
+      "command": "bun run check scripts/a.test.ts",
+      "queued": null
     },
     {
       "name": "only part of a declared compound command",
@@ -92,9 +117,47 @@
       }
     },
     {
-      "name": "the slot named on the command line",
+      "name": "the slot marker as a prefix is no way around",
       "command": "ATLAS_HEAVY_JOB=1 bun run check",
+      "queued": "atlas run --heavy --label check -- bun run check"
+    },
+    {
+      "name": "the slot marker through env",
+      "command": "env ATLAS_HEAVY_JOB=1 bun run check",
+      "queued": "atlas run --heavy --label check -- bun run check"
+    },
+    {
+      "name": "the slot marker exported first",
+      "command": "export ATLAS_HEAVY_JOB=1; bun run check",
+      "queued": "atlas run --heavy --label check -- bun run check"
+    },
+    {
+      "name": "the slot marker inside a shell string",
+      "command": "bash -c 'ATLAS_HEAVY_JOB=1 bun run check'",
+      "queued": "atlas run --heavy -- 'bash -c '\\''bun run check'\\'''"
+    },
+    {
+      "name": "the slot marker on a command nothing declares",
+      "command": "ATLAS_HEAVY_JOB=1 cargo test",
+      "queued": "atlas run --heavy -- cargo test"
+    },
+    {
+      "name": "reading or unsetting the marker is fine",
+      "command": "echo $ATLAS_HEAVY_JOB && env -u ATLAS_HEAVY_JOB ls",
       "queued": null
+    },
+    {
+      "name": "naming the marker is not setting it",
+      "command": "echo ATLAS_HEAVY_JOB=1",
+      "queued": null
+    },
+    {
+      "name": "a job that holds a slot may set it",
+      "command": "ATLAS_HEAVY_JOB=1 bun run check",
+      "queued": null,
+      "env": {
+        "ATLAS_HEAVY_JOB": "7"
+      }
     },
     {
       "name": "the words as heredoc data",

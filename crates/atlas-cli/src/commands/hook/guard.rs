@@ -54,7 +54,7 @@ pub(super) fn pre_tool_use_denial(input: &Value, cwd: &Path) -> Option<String> {
         .map_or_else(|| cwd.to_path_buf(), PathBuf::from);
     block_reason(command, &run_dir).or_else(|| {
         let in_job = std::env::var_os(atlas_core::heavy::ENV_JOB).is_some();
-        heavy::queued_form(command, &run_dir, in_job).map(|q| heavy::refusal(&q))
+        heavy::queued_form(command, &run_dir, in_job).map(|q| q.refusal)
     })
 }
 

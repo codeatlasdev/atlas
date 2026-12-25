@@ -7,7 +7,7 @@
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { type Ctx, OVERRIDE_ENV } from "./context";
 import { checkoutOfGitDirectory, deleteVerdict, foreignCheckout } from "./checkouts";
-import { queuedForm } from "./heavy";
+import { heavyRefusal } from "./heavy";
 import { astEditWrites, lspWrites } from "./payload";
 import { type InlineHooks, inlineVerdict, type Lang } from "./inline";
 import { inside } from "./paths";
@@ -682,7 +682,6 @@ export function decide(call: Call, ctx: Ctx): Verdict {
 	if (call.kind === "eval") return inlineVerdict(call.code, call.language, inlineHooks(ctx, state)) ?? ALLOW;
 	const refused = walk(ctx, parseShell(call.command), state);
 	if (refused) return refused;
-	const queued = ctx.heavyJob ? undefined : queuedForm(call.command, base);
-	if (!queued) return ALLOW;
-	return deny(ctx, "heavy", `refused: this is a heavy command of the project (heavy: true in atlas.yaml). Run it through the machine queue:\n  ${queued}`) ?? ALLOW;
+	const heavy = ctx.heavyJob ? undefined : heavyRefusal(call.command, base);
+	return (heavy ? deny(ctx, "heavy", heavy) : undefined) ?? ALLOW;
 }

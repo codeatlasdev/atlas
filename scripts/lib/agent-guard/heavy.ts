@@ -26,17 +26,26 @@ function declared(dir: string): Heavy[] {
 	}
 }
 
-/** The words of a simple command without what only runs it; `undefined` when it already names its slot. */
-function bare(words: readonly string[]): string[] | undefined {
+/** A slot's marker (`atlas run --heavy` sets it). Only the guard's own environment says there is a slot: a command that
+ * sets it is refused, or it would be the way around the queue. */
+const MARKER = "ATLAS_HEAVY_JOB";
+/** Flags that only change what a run prints: a declared command with these after it is still that command. */
+const OUTPUT_FLAGS = new Set(["--json", "--quiet", "--verbose", "--no-color"]);
+
+/** A simple command without what only runs it, and whether that gave it the slot marker. */
+function bare(words: readonly string[]): { words: string[]; marked: boolean } {
 	let i = 0;
+	let marked = false;
 	const skipFlags = (withValue: RegExp) => {
 		while (words[i]?.startsWith("-")) i += withValue.test(words[i]!) ? 2 : 1;
 	};
 	for (;;) {
 		const w = words[i];
 		if (w === undefined) break;
-		if (w.startsWith("ATLAS_HEAVY_JOB=")) return undefined;
-		if (/^[A-Za-z_]\w*=/.test(w) || ["nohup", "time", "command", "exec", "then", "do", "else", "!", "{"].includes(w)) i++;
+		if (/^[A-Za-z_]\w*=/.test(w)) {
+			marked ||= w.startsWith(`${MARKER}=`);
+			i++;
+		} else if (["nohup", "time", "command", "exec", "then", "do", "else", "!", "{"].includes(w)) i++;
 		else if (w === "env") {
 			i++;
 			skipFlags(/^-u$/);
@@ -49,16 +58,29 @@ function bare(words: readonly string[]): string[] | undefined {
 			i++; // the duration
 		} else break;
 	}
-	return words.slice(i);
+	const rest = words.slice(i);
+	marked ||= ["export", "declare", "typeset", "readonly"].includes(rest[0] ?? "") && rest.some((w) => w === MARKER || w.startsWith(`${MARKER}=`));
+	return { words: rest, marked };
+}
+
+/** Does the shell line give any command the slot marker, strings handed to another shell included? */
+function marks(command: string, depth = 0): boolean {
+	return parseShell(command).some((s) => {
+		const { words, marked } = bare(s.words);
+		if (marked) return true;
+		const script = words[0] === "eval" ? words.slice(1).join(" ") : /(?:^|\/)(?:ba|z|da)?sh$/.test(words[0] ?? "") ? words[words.findIndex((w) => /^-[a-z]*c$/.test(w)) + 1] : undefined;
+		return script !== undefined && depth < 3 && marks(script, depth + 1);
+	});
 }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
 
-/** `run`'s commands appear one after the other from `at`, the last one possibly with more arguments. */
+/** `run`'s commands, word for word, one after the other from `at`; only output flags may follow the last one. */
 function runsAt(line: readonly string[][], at: number, run: readonly string[][]): boolean {
 	return run.every((want, j) => {
 		const got = line[at + j];
-		return !!got && same(j === run.length - 1 ? got.slice(0, want.length) : got, want);
+		if (!got || j < run.length - 1) return !!got && same(got, want);
+		return same(got.slice(0, want.length), want) && got.slice(want.length).every((w) => OUTPUT_FLAGS.has(w));
 	});
 }
 
@@ -70,18 +92,30 @@ function argument(command: string): string {
 	return words ? command : quote(command);
 }
 
-/** The command through the queue for `command` run in `dir`, or `undefined` when nothing in it is declared heavy. */
-export function queuedForm(command: string, dir: string): string | undefined {
-	const line = parseShell(command).map((s) => bare(s.words));
-	if (line.includes(undefined)) return undefined;
-	const words = line as string[][];
+/** The label of the declared command `command` runs from `dir`, if it runs one. */
+function heavyLabel(command: string, dir: string): string | undefined {
+	const line = parseShell(command).map((s) => bare(s.words).words);
 	let at = dir;
-	for (let i = 0; i < words.length; i++) {
+	for (let i = 0; i < line.length; i++) {
 		for (const h of declared(at)) {
-			const run = parseShell(h.command).map((s) => bare(s.words) ?? []);
-			if (run.length && run.every((s) => s.length) && runsAt(words, i, run)) return `atlas run --heavy --label ${quote(h.label)} -- ${argument(command.trim())}`;
+			const run = parseShell(h.command).map((s) => bare(s.words).words);
+			if (run.length && run.every((s) => s.length) && runsAt(line, i, run)) return h.label;
 		}
-		if (words[i]![0] === "cd" && words[i]![1]) at = resolve(at, words[i]![1]!);
+		if (line[i]![0] === "cd" && line[i]![1]) at = resolve(at, line[i]![1]!);
 	}
 	return undefined;
+}
+
+/** A marker assignment as typed, with the `export`/`env` in front of it and the separator after it. */
+const ASSIGNED = new RegExp(`(?:\\b(?:export|env|declare -x|typeset -x)\\s+)?\\b${MARKER}(?:=(?:"[^"]*"|'[^']*'|[^\\s;&|'"]*))?(?:[ \\t]*(?:;|&&|\\n))?[ \\t]*`, "g");
+
+/** Why `command`, run in `dir` outside a job that holds a slot, goes through the queue first. */
+export function heavyRefusal(command: string, dir: string): string | undefined {
+	const marked = marks(command);
+	const line = marked ? command.replace(ASSIGNED, "").trim() : command.trim();
+	const label = heavyLabel(line, dir);
+	if (!marked && label === undefined) return undefined;
+	const why = marked ? `the command sets ${MARKER}, which only a job that holds a slot has` : "this is a heavy command of the project (heavy: true in atlas.yaml)";
+	const named = label === undefined ? "" : ` --label ${quote(label)}`;
+	return `refused: ${why}. Run it through the machine queue:\n  atlas run --heavy${named} -- ${line ? argument(line) : "<command>"}`;
 }

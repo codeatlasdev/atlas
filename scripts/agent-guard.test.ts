@@ -1055,4 +1055,13 @@ describe("heavy commands", () => {
 	test("a project with no atlas.yaml is left alone", () => {
 		expect(bash("bun run check").allow).toBe(true);
 	});
+
+	for (const lifted of ["heavy", "all"] as const) {
+		test(`the maintainer's override of ${lifted} lets the direct run through`, () => {
+			const call: Call = { kind: "bash", command: "bun run check" };
+			const ctx = realCtx(project, {});
+			expect(decide(call, ctx)).toMatchObject({ allow: false, action: "heavy" });
+			expect(decide(call, { ...ctx, override: new Set([lifted]) })).toEqual({ allow: true });
+		});
+	}
 });

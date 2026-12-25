@@ -23,7 +23,8 @@ const themeInit: Plugin = {
 		);
 		if (!script) throw new Error("src/app.html has no ca-theme-init script");
 		// Dark, whatever the machine prefers, so a picture means the same everywhere.
-		const dark = `localStorage.setItem("ca-scheme", '"dark"');`;
+		// `?scheme=light` is for looking at a screen in the light theme while writing it.
+		const dark = `localStorage.setItem("ca-scheme", /[?&]scheme=light/.test(location.search) ? '"light"' : '"dark"');`;
 		return [{ tag: "script", children: dark + script[1], injectTo: "head-prepend" }];
 	},
 };

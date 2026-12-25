@@ -15,7 +15,9 @@
 		view,
 		props,
 		oncrash,
+		frame = "",
 	}: {
+		frame?: string;
 		view: Component<any>;
 		props: Record<string, unknown>;
 		oncrash: (e: unknown) => void;
@@ -28,7 +30,7 @@
 	}
 </script>
 
-<main id="scene">
+<main id="scene" class={frame}>
 	{#if shown}
 		<svelte:boundary onerror={oncrash}>
 			<View {...props} />
@@ -48,5 +50,9 @@
 		flex-direction: column;
 		min-height: 0;
 		overflow: auto;
+	}
+	/* A column of the workspace (the sidebar) is as tall as the window only inside a row, as in the app. */
+	main.frame-row {
+		flex-direction: row;
 	}
 </style>

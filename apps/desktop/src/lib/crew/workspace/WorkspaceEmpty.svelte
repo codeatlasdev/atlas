@@ -95,6 +95,10 @@
 	.panel-empty.crewed {
 		justify-content: safe center;
 	}
+	/* A full panel scrolls; nothing in it is squeezed to make room. */
+	.panel-empty > :global(*) {
+		flex-shrink: 0;
+	}
 	.btn-primary-pill {
 		margin-top: 8px;
 		height: 48px;

@@ -81,6 +81,16 @@ pub fn term_paste_primary(tab: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The pointer is on (or left) the scrollbar's edge: its thumb shows meanwhile.
+#[tauri::command]
+pub fn term_thumb(tab: String, held: bool) -> Result<(), String> {
+    with_term(&tab)?.update(|s| {
+        s.thumb_held = held;
+        s.dirty = true;
+    });
+    Ok(())
+}
+
 /// Where `term_scroll_to` goes (⌘Home / ⌘End / ⌘PgUp / ⌘PgDn, Ghostty's scroll_* actions).
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

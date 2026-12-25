@@ -386,6 +386,7 @@ macro_rules! handlers {
             term::term_preedit,
             term::term_jump_prompt,
             term::term_scroll_to,
+            term::term_thumb,
             term::term_select_all,
             term::term_clear,
             term::term_click_move,

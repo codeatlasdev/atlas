@@ -14,6 +14,8 @@ use super::with_term;
 
 /// Silence after the last wheel event (fingers up and momentum over) before the offset snaps to a row.
 pub(super) const SETTLE: Duration = Duration::from_millis(110);
+/// How long the scrollbar thumb stays after the last wheel event (macOS overlay scrollbars).
+const THUMB: Duration = Duration::from_millis(1000);
 
 /// What the page sends for one `wheel` event. `rows` is the delta in rows of the page's own cell height (the page
 /// knows its CSS cell size, the renderer its physical one): positive = up. `precise` = a trackpad (pixel deltas).
@@ -124,7 +126,11 @@ fn apply(sh: Arc<Shared>, e: &WheelArgs, touching: bool) {
     let stamp = Instant::now();
     sh.last_wheel.lock().replace(stamp);
     super::probe::wheel();
-    sh.state.lock().fast_until = Some(stamp + SETTLE);
+    {
+        let mut s = sh.state.lock();
+        s.fast_until = Some(stamp + SETTLE);
+        s.thumb_until = Some(stamp + THUMB);
+    }
     if sh.wheel_event(e) && !touching {
         schedule_settle(sh, stamp);
     }

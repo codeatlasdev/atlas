@@ -224,6 +224,8 @@ pub async fn term_open(
                 cell: [0.0; 2],
                 focused: false,
                 bell_until: None,
+                thumb_until: None,
+                thumb_held: false,
                 scroll_frac: 0.0,
                 fast_until: None,
                 refresh: super::render_loop::FRAME_INTERVAL,

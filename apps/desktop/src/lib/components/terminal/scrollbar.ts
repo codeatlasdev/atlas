@@ -41,3 +41,6 @@ export function keyScroll(key: string, offset: number, max: number) {
 			return null;
 	}
 }
+
+/** Is the pointer at `x` on the strip at the right edge of a terminal ending at `right`, where its thumb lives? */
+export const nearEdge = (x: number, right: number) => x >= right - 14 && x <= right;

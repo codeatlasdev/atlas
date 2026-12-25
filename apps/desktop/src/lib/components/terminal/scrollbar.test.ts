@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { dragOffset, keyScroll, trackClick } from "./scrollbar.ts";
+import { dragOffset, keyScroll, trackClick, nearEdge } from "./scrollbar.ts";
 
 describe("terminal scrollbar", () => {
 	// 400 px hold 200 lines (40 on screen, 160 of history).
@@ -26,4 +26,9 @@ describe("terminal scrollbar", () => {
 		expect(keyScroll("End", 5, 160)).toBe("bottom");
 		expect(keyScroll("a", 5, 160)).toBeNull();
 	});
+});
+
+// #1441: the thumb has to be reachable from the live bottom.
+test("the pointer near the right edge is on the scrollbar", () => {
+	expect([790, 800, 785, 801].map((x) => nearEdge(x, 800))).toEqual([true, true, false, false]);
 });

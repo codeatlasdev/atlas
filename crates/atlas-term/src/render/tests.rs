@@ -378,3 +378,21 @@ fn the_format_is_non_srgb_bgra_when_listed_else_the_first_the_surface_offers() {
         Fmt::Rgba8UnormSrgb
     );
 }
+
+// #1441: the thumb shows while a scroll is under way or the pointer is on it, not only up in the history.
+#[test]
+fn the_thumb_shows_at_the_bottom_only_when_the_host_asks() {
+    let at = |total_lines, display_offset, thumb| {
+        thumb_shown(&crate::vt::Frame {
+            rows: 24,
+            total_lines,
+            display_offset,
+            thumb,
+            ..Default::default()
+        })
+    };
+    assert!(!at(100, 0, false));
+    assert!(at(100, 0, true));
+    assert!(at(100, 5, false));
+    assert!(!at(24, 0, true), "nothing to scroll, no thumb");
+}

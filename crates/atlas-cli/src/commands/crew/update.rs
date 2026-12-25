@@ -261,7 +261,23 @@ impl AtlasCommand for UpdateArgs {
             Plan::Install { .. } => p.exec(&script).await?,
         };
         outcome(o.code, &o.stderr, &self.ssh_target)?;
-        print!("{}", o.stdout);
+        for line in o.stdout.lines() {
+            match line.strip_prefix(browsers::RESTORED).map(str::trim) {
+                Some("") => println!(
+                    "{}",
+                    t!("cmd_crew_update_capture_restored_old", host = host)
+                ),
+                Some(version) => println!(
+                    "{}",
+                    t!(
+                        "cmd_crew_update_capture_restored",
+                        host = host,
+                        version = version
+                    )
+                ),
+                None => println!("{line}"),
+            }
+        }
         let expected = match &plan {
             Plan::Install { version } => version.as_deref(),
             Plan::Rollback => None,
@@ -289,7 +305,7 @@ impl AtlasCommand for UpdateArgs {
             );
         }
         // The capture runtime moves with the binary: its pinned Node and browser, then the runner (a new hostd asks it for
-        // things an old one does not do). A rollback keeps the runtime it has.
+        // things an old one does not do). A rollback puts back the runtime the swap kept (`restore_runtime_shell`).
         if matches!(plan, Plan::Install { .. })
             && let Some(done) = browsers::refresh(&p, &self.ssh_target).await?
         {
@@ -314,6 +330,12 @@ impl AtlasCommand for UpdateArgs {
                         target = self.ssh_target.as_str(),
                         reason = format!("{e:#}")
                     )
+                );
+            }
+            if let Some(mb) = done.kept_mb {
+                eprintln!(
+                    "\x1b[36m▸\x1b[0m {}",
+                    t!("cmd_crew_update_capture_kept", host = host, mb = mb)
                 );
             }
         }

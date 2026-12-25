@@ -1,6 +1,9 @@
 {
 	"cmd_crew_update_announced": "Os clientes conectados mostram \"Atualizando {server}\" até ele voltar.",
 	"cmd_crew_update_capture_failed": "{host} foi atualizado, mas o navegador de captura dele não: {reason}. As capturas seguem usando o que já havia até você rodar: atlas crew browsers install {target}",
+	"cmd_crew_update_capture_kept": "O runtime de captura anterior ficou salvo em {host} para o --rollback ({mb} MB de disco; a próxima atualização o substitui)",
+	"cmd_crew_update_capture_restored": "O runtime de captura anterior foi restaurado em {host} (Chromium {version})",
+	"cmd_crew_update_capture_restored_old": "O runtime de captura anterior foi restaurado em {host} (o runner e os navegadores da versão anterior)",
 	"cmd_crew_update_done": "O atlas em {host} foi atualizado; o binário anterior foi mantido (`atlas crew update {target} --rollback`).",
 	"cmd_crew_update_down": "O hostd está parado em {target}: a atualização falhou e o rollback também não o trouxe de volta. Veja os logs: `atlas crew logs {target}`",
 	"cmd_crew_update_failed": "Não foi possível atualizar {target}: {reason}",

@@ -256,10 +256,53 @@ pub fn capture_root_script() -> String {
     )
 }
 
+/// Everything a release puts in the capture dir: what [`keep_runtime_shell`] keeps and [`restore_runtime_shell`] puts back.
+const RUNTIME: &str = "runner.mjs browser.mjs detectors.mjs browser node node_modules browsers package.json package-lock.json";
+
+/// Shell of the swap that keeps the previous binary (`$u` is the crew user): the runtime that binary captured with is
+/// kept beside the new one, in `previous/`, replacing what an earlier update kept. Hard links, so only what the update
+/// goes on to replace costs disk: every writer moves a new file into place and never writes into one.
+pub(super) fn keep_runtime_shell() -> String {
+    format!(
+        "d={CAPTURE_DIR}; if [ -f \"$d/runner.mjs\" ]; then \
+         sudo -u \"$u\" sh -c 'cd \"$1\" && rm -rf previous.new && mkdir previous.new && \
+         for f in {RUNTIME}; do [ ! -e \"$f\" ] || cp -al \"$f\" previous.new/ || exit 1; done && \
+         rm -rf previous && mv previous.new previous' _ \"$d\" \
+         || {{ echo \"cannot keep the capture runtime for a rollback in $d\" >&2; exit 2; }}; fi"
+    )
+}
+
+/// What [`restore_runtime_shell`] prints, followed by the pinned browser's version when the restored runtime has one.
+pub(super) const RESTORED: &str = "capture: restored";
+
+/// Shell of the rollback (`$u` is the crew user): the runtime kept in `previous/` and the current one change places,
+/// like the two binaries, so a second rollback goes forward again. A failure never stops the rollback of the binary.
+pub(super) fn restore_runtime_shell() -> String {
+    format!(
+        "d={CAPTURE_DIR}; if [ -d \"$d/previous\" ]; then \
+         sudo -u \"$u\" sh -c 'cd \"$1\" && mkdir previous.new && \
+         for f in {RUNTIME}; do [ ! -e \"$f\" ] || mv \"$f\" previous.new/ || exit 1; done && \
+         for f in {RUNTIME}; do [ ! -e \"previous/$f\" ] || mv \"previous/$f\" . || exit 1; done && \
+         rmdir previous && mv previous.new previous && echo \"{RESTORED} $(cat browser/version 2>/dev/null)\"' _ \"$d\" \
+         || echo \"warning: the capture runtime was not restored, run atlas crew browsers install\" >&2; fi"
+    )
+}
+
+/// As the crew user: the MB that `previous/` costs beyond what it shares with the current runtime.
+fn kept_size_script() -> String {
+    format!(
+        "{}as sh -c 'cd \"$1\" && [ -d previous ] && du -sk $(ls -A | grep -vx previous) previous | tail -n 1 | cut -f1' _ \"$d\"",
+        prelude()
+    )
+}
+
 /// As the crew user: write `file` of the capture dir from stdin (the caller pipes the text; a
 /// rewrite of the same text is harmless). `file` is one of our constants, never user input.
 pub fn write_file_script(file: &str) -> String {
-    format!("{}as sh -c 'cat > \"$1\"' _ \"$d/{file}\"", prelude())
+    format!(
+        "{}as sh -c 'cat > \"$1.new\" && mv -f \"$1.new\" \"$1\"' _ \"$d/{file}\"",
+        prelude()
+    )
 }
 
 /// Every file of the capture dir that atlas writes, as `(name, text)`, the runner after what it imports.
@@ -285,6 +328,8 @@ pub struct Refreshed {
     /// Why the runtime was not moved to this atlas's browser and runner: what was there is untouched and keeps serving
     /// until `atlas crew browsers install` is run. The update itself is done, so this is a warning, not a failure of it.
     pub failed: Option<anyhow::Error>,
+    /// The disk the runtime kept for a rollback costs, in MB; `None` when none is kept.
+    pub kept_mb: Option<u64>,
 }
 
 /// Bring a server that has the capture dir up to this atlas: the pinned Node.js and browser first, the runner and what
@@ -319,6 +364,13 @@ pub async fn refresh(r: &Priv<'_>, target: &str) -> Result<Option<Refreshed>> {
     if done.failed.is_none() {
         finish(r, target).await?;
     }
+    let size = r.exec(&kept_size_script()).await?;
+    done.kept_mb = size
+        .stdout
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|kb| kb.div_ceil(1024));
     Ok(Some(done))
 }
 

@@ -1,6 +1,9 @@
 {
 	"cmd_crew_update_announced": "Connected clients show \"Updating {server}\" until it is back.",
 	"cmd_crew_update_capture_failed": "{host} was updated, but its capture browser was not: {reason}. Captures keep using what was there until you run: atlas crew browsers install {target}",
+	"cmd_crew_update_capture_kept": "Kept the previous capture runtime on {host} for --rollback ({mb} MB of disk; the next update replaces it)",
+	"cmd_crew_update_capture_restored": "Restored the previous capture runtime on {host} (Chromium {version})",
+	"cmd_crew_update_capture_restored_old": "Restored the previous capture runtime on {host} (the runner and browsers of the earlier release)",
 	"cmd_crew_update_done": "atlas on {host} updated; the previous binary is kept (`atlas crew update {target} --rollback`).",
 	"cmd_crew_update_down": "hostd is down on {target}: the update failed and the rollback did not bring it back either. See the logs: `atlas crew logs {target}`",
 	"cmd_crew_update_failed": "Update failed on {target}: {reason}",

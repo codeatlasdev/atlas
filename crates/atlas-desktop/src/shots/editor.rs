@@ -48,18 +48,18 @@ impl SaveMode {
 pub fn decode_payload(b64: &str) -> Result<(Vec<u8>, (u32, u32)), String> {
     // base64 is 4/3 of the data: refuse an absurd string before allocating for it
     if b64.len() > MAX_PNG_BYTES / 3 * 4 + 8 {
-        return Err("The edited image is too large.".into());
+        return Err(atlas_i18n::t!("native_capture_too_large"));
     }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
-        .map_err(|_| "The edited image is not valid base64.".to_string())?;
+        .map_err(|_| atlas_i18n::t!("native_capture_not_base64"))?;
     if bytes.len() < PNG_SIGNATURE.len() || bytes[..8] != PNG_SIGNATURE {
-        return Err("The edited image is not a PNG.".into());
+        return Err(atlas_i18n::t!("native_capture_not_png"));
     }
     let img =
-        pixels::decode_png(&bytes).map_err(|e| format!("The edited image cannot be read: {e}"))?;
+        pixels::decode_png(&bytes).map_err(|e| atlas_i18n::t!("native_capture_unreadable", error = e.to_string()))?;
     if img.size.0 == 0 || img.size.1 == 0 {
-        return Err("The edited image is empty.".into());
+        return Err(atlas_i18n::t!("native_capture_empty_image"));
     }
     Ok((bytes, img.size))
 }
@@ -125,7 +125,7 @@ pub fn shots_editor_load(state: State<'_, Shots>, path: String) -> Result<Editor
     let path = PathBuf::from(path);
     let e = super::quick::known(&state, &path)?;
     if e.kind != Kind::Screenshot {
-        return Err("Only screenshots can be annotated.".into());
+        return Err(atlas_i18n::t!("native_capture_annotate_only_screenshots"));
     }
     load(&path)
 }
@@ -141,7 +141,7 @@ pub fn shots_editor_save(
     let original = PathBuf::from(path);
     let orig = super::quick::known(&state, &original)?;
     if orig.kind != Kind::Screenshot {
-        return Err("Only screenshots can be annotated.".into());
+        return Err(atlas_i18n::t!("native_capture_annotate_only_screenshots"));
     }
     let (bytes, size) = decode_payload(&png)?;
     let prefs = state.prefs.lock().clone();

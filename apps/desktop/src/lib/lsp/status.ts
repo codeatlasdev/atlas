@@ -95,8 +95,20 @@ const settings = (): Action => ({ id: "open-settings-languages", label: m.workbe
 const log = (): Action => ({ id: "open-log", label: m.workbench_lsp_action_log() });
 const docs = (): Action => ({ id: "docs", label: m.workbench_lsp_action_docs() });
 
-/** Install progress: the server sends free text (`Downloading… 42%`); keep it as is, trimmed. */
-const progressText = (srv: ServerStatus | undefined) => (srv?.progress || srv?.message || "").trim();
+/**
+ * Install progress. The daemon's own lines (`atlas-lsp` install.rs: `Downloading <what>`, `Installing <what>`) are said
+ * in the app's language; anything else (a language server's own progress) is its text, trimmed.
+ */
+function progressText(srv: ServerStatus | undefined): string {
+	const text = (srv?.progress || srv?.message || "").trim();
+	if (text === "Installing") return m.workbench_lsp_progress_installing_now();
+	const own = /^(Downloading|Installing) (\S+ \S+)$/.exec(text);
+	if (!own) return text;
+	const what = own[2]!;
+	return own[1] === "Downloading"
+		? m.workbench_lsp_progress_downloading({ what })
+		: m.workbench_lsp_progress_installing({ what });
+}
 
 function fromReason(server: string, label: string, reason: Reason): LspUiState {
 	const detail = reason.hint;

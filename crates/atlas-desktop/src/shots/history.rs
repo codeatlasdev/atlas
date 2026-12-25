@@ -76,13 +76,13 @@ impl History {
             .entries
             .iter()
             .find(|e| e.path == path)
-            .ok_or("That file is not one of Atlas's captures.")?;
+            .ok_or_else(|| atlas_i18n::t!("native_capture_not_ours"))?;
         let name = path.file_name().filter(|_| path.is_absolute());
         let ext_ok = path
             .extension()
             .is_some_and(|x| x.eq_ignore_ascii_case(entry.kind.extension()));
         let (Some(name), true) = (name, ext_ok) else {
-            return Err("That is not a capture file.".into());
+            return Err(atlas_i18n::t!("native_capture_not_capture_file"));
         };
         let gone = |e: std::io::Error| format!("{}: {e}", path.display());
         let resolved = std::fs::canonicalize(path).map_err(gone)?;
@@ -95,7 +95,7 @@ impl History {
         if stays && resolved.is_file() {
             Ok(resolved)
         } else {
-            Err("That capture is not a plain file in its folder.".into())
+            Err(atlas_i18n::t!("native_capture_not_plain_file"))
         }
     }
 }
@@ -103,6 +103,17 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The capture errors reached people in English whatever the app spoke. (nextest runs each test in its own
+    /// process, so the language set here is this test's.)
+    #[test]
+    fn a_refused_capture_file_is_said_in_the_apps_language() {
+        atlas_i18n::set_lang("pt-BR");
+        let refused = History::default()
+            .launchable(Path::new("/nowhere/x.png"))
+            .unwrap_err();
+        assert_eq!(refused, "Esse arquivo não é uma captura do Atlas.");
+    }
 
     fn e(name: &str, at: u64) -> Entry {
         Entry {

@@ -292,7 +292,7 @@ pub fn known(state: &Shots, path: &Path) -> Result<super::history::Entry, String
         .iter()
         .find(|e| e.path == path)
         .cloned()
-        .ok_or_else(|| "That file is not one of Atlas's captures.".to_string())
+        .ok_or_else(|| atlas_i18n::t!("native_capture_not_ours"))
 }
 
 #[tauri::command]
@@ -347,7 +347,7 @@ pub async fn shots_quick_action(
         }
         Action::Annotate => {
             if entry.kind != Kind::Screenshot {
-                return Err("Only screenshots can be annotated.".into());
+                return Err(atlas_i18n::t!("native_capture_annotate_only_screenshots"));
             }
             super::editor::open(&app, &path)?;
             remove(&app, &id);
@@ -355,7 +355,7 @@ pub async fn shots_quick_action(
         Action::Pin => super::pin::open(&app, &state, &path)?,
         Action::Ocr => {
             if entry.kind != Kind::Screenshot {
-                return Err("Only screenshots can be read for text.".into());
+                return Err(atlas_i18n::t!("native_capture_ocr_only_screenshots"));
             }
             #[cfg(target_os = "macos")]
             {
@@ -392,10 +392,10 @@ pub fn shots_quick_text(app: AppHandle, action: TextAction, id: String) -> Resul
     }
     let card = match STACK.lock().get(&id) {
         Some(Card::Text(t)) => t.clone(),
-        _ => return Err("That text card is gone.".into()),
+        _ => return Err(atlas_i18n::t!("native_capture_text_card_gone")),
     };
     if card.empty {
-        return Err("There is no text to use.".into());
+        return Err(atlas_i18n::t!("native_capture_no_text"));
     }
     match action {
         TextAction::Close => {}
@@ -443,7 +443,7 @@ fn send_text_to_agent(app: &AppHandle, card: &TextCard) -> Result<(), String> {
 fn attach(app: &AppHandle, path: String, kind: String) -> Result<(), String> {
     // The window itself may not exist (a hidden pill is built on demand, #286): the dock has started when its state does.
     if app.try_state::<crate::dock::DockState>().is_none() {
-        return Err("The agent dock is not available.".into());
+        return Err(atlas_i18n::t!("native_capture_dock_unavailable"));
     }
     crate::dock::attach(app, crate::dock::Attachment { path, kind });
     Ok(())

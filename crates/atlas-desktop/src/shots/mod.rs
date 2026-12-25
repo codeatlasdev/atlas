@@ -49,7 +49,7 @@ use session::{Commit, Event, Pick};
 /// Why a capture command did nothing on this platform.
 #[cfg(not(target_os = "macos"))]
 pub fn unavailable<T>() -> Result<T, String> {
-    Err("Screen capture is not available on this platform yet (macOS only for now).".into())
+    Err(atlas_i18n::t!("native_capture_unavailable_platform"))
 }
 
 /// What the capture module keeps between calls.
@@ -785,7 +785,7 @@ pub fn remember_area(last: &mut Option<(Rect, u32)>, c: &Commit) {
 /// The event for "capture previous area", or the sentence to show when there is none yet.
 pub fn previous_event(last: &Option<(Rect, u32)>) -> Result<Event, String> {
     last.map(|(rect, display)| Event::Previous { rect, display })
-        .ok_or_else(|| "No previous area yet: capture a region first.".to_string())
+        .ok_or_else(|| atlas_i18n::t!("native_capture_no_previous"))
 }
 
 // Async on purpose: Tauri runs a plain `fn` command on the MAIN thread, and these are the busiest calls of the
@@ -1055,7 +1055,7 @@ mod tests {
         let mut last = None;
         assert_eq!(
             previous_event(&last).unwrap_err(),
-            "No previous area yet: capture a region first."
+            atlas_i18n::t!("native_capture_no_previous")
         );
         remember_area(
             &mut last,

@@ -81,14 +81,14 @@ fn display_under_pointer() -> Result<(Rect, f64), String> {
         .find(|d| d.frame.contains(cur.x, cur.y))
         .or(content.displays.first())
         .map(|d| (d.frame, d.scale.max(1.0)))
-        .ok_or_else(|| "No display found.".to_string())
+        .ok_or_else(|| atlas_i18n::t!("native_capture_no_display"))
 }
 
 /// Open a pin of the screenshot at `path` (a capture of the history).
 pub fn open(app: &AppHandle, state: &Shots, path: &Path) -> Result<(), String> {
     let entry = known(state, path)?;
     if entry.kind != Kind::Screenshot {
-        return Err("Only screenshots can be pinned.".into());
+        return Err(atlas_i18n::t!("native_capture_pin_only_screenshots"));
     }
     // Placement first: a display lookup that fails must not leave a hidden window behind.
     #[cfg(target_os = "macos")]
@@ -172,7 +172,7 @@ pub fn shots_pin_resize(
                 f64::from(s.height) / k,
             )
         }
-        _ => return Err("The pin is not on a display.".into()),
+        _ => return Err(atlas_i18n::t!("native_capture_pin_off_display")),
     };
     let new = clamp_size((width, height), display);
     let (x, y) = recentre(at, old, new, display);

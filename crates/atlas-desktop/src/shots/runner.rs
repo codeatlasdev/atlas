@@ -544,7 +544,7 @@ fn live_still(
             // Clip to the display and take display-relative points (ScreenCaptureKit's source rect), so a region
             // that runs off the edge, or sits on a second display, is cropped instead of failing the capture.
             let (px, py, pw, ph) = geom::to_pixels(*rect, d.frame, d.scale)
-                .ok_or("That region is outside the display.")?;
+                .ok_or_else(|| atlas_i18n::t!("native_capture_region_outside"))?;
             let local = Rect::new(
                 f64::from(px) / d.scale,
                 f64::from(py) / d.scale,

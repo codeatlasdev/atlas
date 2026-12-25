@@ -351,3 +351,15 @@ test("a missing toolchain without a command offers the download page", () => {
 	});
 	expect(ids(s)).not.toContain("copy-command");
 });
+
+// The daemon's own progress lines are English ("Downloading gopls v0.1"): the app says them in its language. A
+// language server's own progress (rust-analyzer "Indexing") is its text and stays.
+test("install progress of the daemon is said in the app's language", async () => {
+	await inLocale("pt-BR", () => {
+		const at = (progress) => lspUiState(base({ srv: srv({ state: "downloading", progress }) })).detail;
+		expect(at("Downloading gopls v0.16.2")).toBe("Baixando gopls v0.16.2");
+		expect(at("Installing bash-language-server 5.4.0")).toBe("Instalando bash-language-server 5.4.0");
+		expect(at("Installing")).toBe("Instalando");
+		expect(at("Indexing 3/10")).toBe("Indexing 3/10");
+	});
+});

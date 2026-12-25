@@ -89,7 +89,7 @@ pub fn copy_png_bytes_to(pb: &NSPasteboard, bytes: &[u8], path: &Path) -> Result
         pb.clearContents();
         let ok = pb.setData_forType(Some(&NSData::with_bytes(bytes)), NSPasteboardTypePNG);
         if !ok {
-            return Err("the clipboard did not accept the image".into());
+            return Err(atlas_i18n::t!("native_capture_clipboard_image"));
         }
         if let Some(url) =
             NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy())).absoluteString()
@@ -119,7 +119,7 @@ pub fn copy_file_to(pb: &NSPasteboard, path: &Path) -> Result<(), String> {
             .absoluteString()
             .ok_or("the file has no URL")?;
         if !pb.setString_forType(&url, NSPasteboardTypeFileURL) {
-            return Err("the clipboard did not accept the file".into());
+            return Err(atlas_i18n::t!("native_capture_clipboard_file"));
         }
     }
     Ok(())
@@ -135,7 +135,7 @@ pub fn copy_text(text: &str) -> Result<(), String> {
             &NSString::from_str(text),
             objc2_app_kit::NSPasteboardTypeString,
         ) {
-            return Err("the clipboard did not accept the text".into());
+            return Err(atlas_i18n::t!("native_capture_clipboard_text"));
         }
     }
     Ok(())
@@ -255,7 +255,7 @@ pub unsafe fn drag_file(view: *mut AnyObjectRaw, path: &Path) -> Result<(), Stri
         let app: *mut AnyObject = msg_send![objc2::class!(NSApplication), sharedApplication];
         let event: *mut AnyObject = msg_send![app, currentEvent];
         if event.is_null() {
-            return Err("There is no mouse press to start a drag from.".into());
+            return Err(atlas_i18n::t!("native_capture_no_mouse_press"));
         }
         let nspath = objc2_foundation::NSString::from_str(&path.to_string_lossy());
         let url = objc2_foundation::NSURL::fileURLWithPath(&nspath);

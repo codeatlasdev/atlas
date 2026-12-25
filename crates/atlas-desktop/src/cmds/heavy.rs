@@ -30,10 +30,17 @@ mod tests {
                 queued_at: 1_763_040_000_000,
                 started_at: slot.map(|_| 1_763_040_004_000),
                 slot,
+                peak_bytes: None,
+                mem_bytes: None,
+                hold: None,
+                held_since: None,
+                owner_pid: None,
+                owner_start: None,
             },
             age_s: 61,
             avg_s: Some(240),
             eta_s: eta,
+            owner_alive: None,
         }
     }
 
@@ -53,6 +60,7 @@ mod tests {
             ],
             load: Some(3.5),
             mem_available_pct: Some(42),
+            pressure: Default::default(),
         };
         let fresh = serde_json::to_value(&real).unwrap();
         if std::env::var_os("UPDATE_FIXTURES").is_some() {

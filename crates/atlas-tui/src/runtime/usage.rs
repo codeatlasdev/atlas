@@ -93,7 +93,7 @@ pub async fn sample(roots: &[(String, u32)]) -> HashMap<String, Usage> {
             let mut stack = vec![*root];
             while let Some(pid) = stack.pop() {
                 let Some(p) = procs.get(&pid) else { continue };
-                u.mem += footprint(pid).unwrap_or(p.rss_kb * 1024);
+                u.mem += atlas_core::sys::mem_footprint(pid).unwrap_or(p.rss_kb * 1024);
                 u.cpu += p.cpu;
                 if let Some(kids) = children.get(&pid) {
                     stack.extend(kids);
@@ -116,26 +116,6 @@ fn parse_ps(text: &str) -> HashMap<u32, Proc> {
             Some((pid, Proc { ppid, rss_kb, cpu }))
         })
         .collect()
-}
-
-#[cfg(target_os = "macos")]
-fn footprint(pid: u32) -> Option<u64> {
-    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
-    // SAFETY: the buffer is a rusage_info_v2, matching the RUSAGE_INFO_V2 flavor.
-    let rc = unsafe {
-        libc::proc_pid_rusage(
-            pid as libc::c_int,
-            libc::RUSAGE_INFO_V2,
-            info.as_mut_ptr().cast(),
-        )
-    };
-    // SAFETY: rc == 0 means the kernel filled the struct.
-    (rc == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn footprint(_pid: u32) -> Option<u64> {
-    None
 }
 
 /// `512M`, `3G`, `1.5GB`, `800mb`, or plain bytes.
@@ -200,7 +180,7 @@ mod tests {
         ));
         let kids = ps.values().filter(|p| p.ppid == pid).count();
         assert_eq!(kids, 2, "two sleeps under sh");
-        let own = footprint(pid).unwrap_or(ps[&pid].rss_kb * 1024);
+        let own = atlas_core::sys::mem_footprint(pid).unwrap_or(ps[&pid].rss_kb * 1024);
         assert!(
             only_sh > own,
             "tree total {only_sh} must exceed the root alone {own}"

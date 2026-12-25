@@ -15,6 +15,8 @@ use super::AtlasCommand;
 
 /// How often a waiting job re-checks the queue (a slot frees at the speed of a process exit).
 const POLL: Duration = Duration::from_millis(200);
+/// How often a running job's process tree is measured.
+const SAMPLE: Duration = Duration::from_secs(2);
 /// How often a job behind the load or memory gate re-reads them.
 /// How long a job has to end after SIGTERM before it is killed.
 const GRACE: Duration = Duration::from_secs(10);
@@ -171,7 +173,7 @@ pub(super) async fn run_job(
     let slots = heavy::slots();
     let mut interrupt = Interrupt::new()?;
     let bounds = Bounds::from_env();
-    let mut ticket = None;
+    let mut ticket = None::<Ticket>;
     if queue.is_some() && bounds.over(now_unix()) {
         eprintln!(
             "{}",
@@ -210,6 +212,7 @@ pub(super) async fn run_job(
         &mut interrupt,
         capture,
         allowance.map(|(d, why)| (d, why, label.as_str())),
+        ticket.as_mut(),
     )
     .await?;
     // Only a command that ran to its end teaches the ETA: a killed or failing-fast run would drag
@@ -239,8 +242,8 @@ async fn wait_for_turn(
     let (mut said_queued, mut said_hold) = (false, None::<&str>);
     let mut gave_up = None;
     loop {
-        let start = t.try_start(slots, |running| {
-            let hold = gates.hold_now(running, slots)?;
+        let start = t.try_start(slots, |job, running| {
+            let hold = gates.hold_now(dir, job, running, slots)?;
             if gates.gives_up(
                 &hold,
                 asked.get_or_insert_with(Instant::now).elapsed().as_secs(),
@@ -263,7 +266,10 @@ async fn wait_for_turn(
                 said_hold = Some(kind(&hold));
                 let why = describe_hold(atlas_i18n::lang(), &hold);
                 let line = match hold {
-                    heavy::Hold::Memory { .. } => {
+                    heavy::Hold::Memory { .. }
+                    | heavy::Hold::Pressure { .. }
+                    | heavy::Hold::Swap { .. }
+                    | heavy::Hold::Peak { .. } => {
                         t!(
                             "cmd_misc_heavy_hold_waiting_memory",
                             why = &why,
@@ -327,6 +333,9 @@ fn kind(h: &heavy::Hold) -> &'static str {
     match h {
         heavy::Hold::Load { .. } => "load",
         heavy::Hold::Memory { .. } => "memory",
+        heavy::Hold::Pressure { .. } => "pressure",
+        heavy::Hold::Swap { .. } => "swap",
+        heavy::Hold::Peak { .. } => "peak",
     }
 }
 
@@ -338,6 +347,24 @@ fn describe_hold(tag: &str, h: &heavy::Hold) -> String {
             "cmd_misc_heavy_hold_load",
             load = fixed(tag, *load, 1),
             max = fixed(tag, *max, 1)
+        ),
+        heavy::Hold::Pressure { level } => match level {
+            atlas_core::sys::PressureLevel::Critical => {
+                t_in!(tag, "cmd_misc_heavy_hold_pressure_critical")
+            }
+            _ => t_in!(tag, "cmd_misc_heavy_hold_pressure_warn"),
+        },
+        heavy::Hold::Swap { per_min_bytes } => {
+            t_in!(tag, "cmd_misc_heavy_hold_swap", mb = per_min_bytes >> 20)
+        }
+        heavy::Hold::Peak {
+            need_bytes,
+            free_bytes,
+        } => t_in!(
+            tag,
+            "cmd_misc_heavy_hold_peak",
+            need = fixed(tag, *need_bytes as f64 / (1u64 << 30) as f64, 1),
+            free = fixed(tag, *free_bytes as f64 / (1u64 << 30) as f64, 1)
         ),
         heavy::Hold::Memory { free_pct, min_pct } => t_in!(
             tag,
@@ -359,6 +386,7 @@ async fn spawn_and_wait(
     interrupt: &mut Interrupt,
     capture: Option<&mut Vec<Chunk>>,
     limit: Option<(Duration, Why, &str)>,
+    mut ticket: Option<&mut Ticket>,
 ) -> Result<i32> {
     let mut cmd = job_command(command, no_nice);
     // `slots` jobs share the machine: cap each one's build parallelism unless the user did.
@@ -387,8 +415,15 @@ async fn spawn_and_wait(
     let mut stop_at = limit.map(|(d, _, _)| tokio::time::Instant::now() + d);
     let mut kill_at: Option<tokio::time::Instant> = None;
     let mut stopped = false;
+    let mut sample = tokio::time::interval(SAMPLE);
     let code = loop {
         tokio::select! {
+            _ = sample.tick(), if ticket.is_some() => {
+                if let (Some(t), Some(mem)) = (ticket.as_deref_mut(), pid.and_then(atlas_core::procs::tree_footprint)) {
+                    // A record that cannot be written costs the listing one reading, not the job.
+                    let _ = t.sample(mem);
+                }
+            }
             status = child.wait() => break exit_code(&status?),
             () = interrupt.wait() => {
                 if let Some(pid) = pid {
@@ -665,8 +700,31 @@ pub fn render(tag: &str, st: &Status) -> String {
         } else {
             format!("{} · ", e.job.user)
         };
+        let mut held = String::new();
+        if let Some(hold) = e.job.hold.filter(|_| e.job.state == State::Queued) {
+            let since = e
+                .job
+                .held_since
+                .map_or(0, |s| heavy::now_ms().saturating_sub(s) / 1000);
+            let why = describe_hold(tag, &hold);
+            held = format!(
+                "    {}\n",
+                t_in!(
+                    tag,
+                    "cmd_misc_heavy_row_held",
+                    age = human(since),
+                    why = why
+                )
+            );
+        }
+        if e.owner_alive == Some(false) {
+            held.push_str(&format!(
+                "    {}\n",
+                t_in!(tag, "cmd_misc_heavy_row_owner_gone")
+            ));
+        }
         format!(
-            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n",
+            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n{held}",
             e.job.label, e.job.project, e.job.pid, what, e.job.cwd
         )
     };
@@ -702,6 +760,7 @@ mod tests {
             queued: vec![],
             load,
             mem_available_pct: mem,
+            pressure: heavy::Pressure::default(),
         };
         assert_eq!(
             render("en", &st(Some(2.5), Some(42))),

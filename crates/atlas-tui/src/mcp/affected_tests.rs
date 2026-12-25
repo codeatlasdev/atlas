@@ -378,7 +378,7 @@ fn estimate_reports_the_heavy_queue_load_it_sees() {
         .enqueue("gate", "bun run check", &e.root, "demo")
         .unwrap();
     assert_eq!(
-        ticket.try_start(2, |_| None).unwrap(),
+        ticket.try_start(2, |_, _| None).unwrap(),
         atlas_core::heavy::Start::Started
     );
     e.heavy.record_run("gate", 100);

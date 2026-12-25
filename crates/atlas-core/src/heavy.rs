@@ -23,7 +23,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::sys;
+use crate::sys::{self, PressureLevel};
 
 /// Slot count override (a positive integer).
 pub const ENV_SLOTS: &str = "ATLAS_HEAVY_SLOTS";
@@ -63,6 +63,13 @@ const LOAD_WAIT_S: u64 = 120;
 const DEFAULT_MIN_MEM_PCT: u8 = 20;
 /// Memory one default slot is allowed to claim: a cold build of this workspace peaks around it.
 const GB_PER_SLOT: u64 = 8;
+/// Swap gaining more than this per minute means something is being pushed out of memory now.
+const SWAP_GROWTH_PER_MIN: u64 = 256 << 20;
+/// Two swap readings closer than this say nothing about a rate; further apart than [`SWAP_SAMPLE_MAX_MS`], neither.
+const SWAP_SAMPLE_MIN_MS: u64 = 10_000;
+const SWAP_SAMPLE_MAX_MS: u64 = 300_000;
+/// How often a held job rewrites the numbers of its hold.
+const HOLD_REFRESH_MS: u64 = 5_000;
 
 /// Past runs kept per label for the ETA.
 const HISTORY_KEEP: usize = 8;
@@ -97,6 +104,23 @@ pub struct Job {
     pub started_at: Option<u64>,
     /// The slot a running job holds.
     pub slot: Option<usize>,
+    /// Bytes its process tree is expected to take at its peak, from its label's past runs.
+    #[serde(default)]
+    pub peak_bytes: Option<u64>,
+    /// Bytes its process tree takes now, sampled while it runs.
+    #[serde(default)]
+    pub mem_bytes: Option<u64>,
+    /// The gate that keeps it, next in line, from starting.
+    #[serde(default)]
+    pub hold: Option<Hold>,
+    /// Unix milliseconds since the gates have been keeping it.
+    #[serde(default)]
+    pub held_since: Option<u64>,
+    /// The process that submitted it, and that process's start time (a pid alone is reused).
+    #[serde(default)]
+    pub owner_pid: Option<u32>,
+    #[serde(default)]
+    pub owner_start: Option<u64>,
 }
 
 /// Queue state for `atlas heavy status` and the `atlas_heavy_status` MCP tool.
@@ -111,6 +135,16 @@ pub struct Status {
     pub load: Option<f64>,
     /// Percent of memory free (see [`sys::mem_available_pct`]), `None` when unreadable.
     pub mem_available_pct: Option<u8>,
+    #[serde(default)]
+    pub pressure: Pressure,
+}
+
+/// The memory pressure signals of [`Status`], each `null` where the OS has none or it cannot be read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Pressure {
+    pub level: Option<PressureLevel>,
+    pub swap_used_bytes: Option<u64>,
+    pub swap_growth_bytes_per_min: Option<u64>,
 }
 
 /// A job plus the numbers a listing needs.
@@ -125,10 +159,16 @@ pub struct Entry {
     /// Seconds until a running job should finish, or until a queued job should start (from the
     /// history of the jobs ahead of it). `None` when history cannot tell.
     pub eta_s: Option<u64>,
+    /// Whether the process that submitted the job still runs; `None` when the OS cannot tell.
+    #[serde(default)]
+    pub owner_alive: Option<bool>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct History {
+    /// Label to the peak bytes of its last runs, newest last.
+    #[serde(default)]
+    peaks: BTreeMap<String, Vec<u64>>,
     /// Label to the seconds of its last runs, newest last.
     runs: BTreeMap<String, Vec<u64>>,
 }
@@ -155,6 +195,10 @@ pub struct Ticket {
     // Held for the job's life: its release is what makes the record (and the slot) free.
     _life: File,
     slot_lock: Option<File>,
+    /// When the record of a held job was last written.
+    held_written: u64,
+    /// The most its process tree was seen to take.
+    observed_peak: Option<u64>,
     /// Test only: end like a killed process (locks close, files stay).
     #[cfg(test)]
     killed: bool,
@@ -276,12 +320,87 @@ pub enum Start {
 }
 
 /// What holds a job back before it starts.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "lowercase")]
 pub enum Hold {
     /// The load is at or above the threshold.
     Load { load: f64, max: f64 },
     /// Less memory is free than the threshold asks for.
     Memory { free_pct: u8, min_pct: u8 },
+    /// The OS says memory is under pressure.
+    Pressure { level: PressureLevel },
+    /// Swap grows: something is being pushed out of memory right now.
+    Swap { per_min_bytes: u64 },
+    /// The job's expected peak does not fit beside the running jobs.
+    Peak { need_bytes: u64, free_bytes: u64 },
+}
+
+/// What the gates read. A signal the OS does not have is `None` and holds nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Readings {
+    /// [`gate_load`] of the load averages.
+    pub load: Option<f64>,
+    pub free_pct: Option<u8>,
+    pub level: Option<PressureLevel>,
+    /// Bytes of swap gained per minute.
+    pub swap_growth: Option<u64>,
+    /// The next job's expected peak and what is left for it; `None` when nothing runs beside it.
+    pub room: Option<Room>,
+}
+
+/// An expected peak against the memory left for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    pub need_bytes: u64,
+    pub free_bytes: u64,
+}
+
+/// [`Room`] for a job expected to peak at `need` bytes beside `running`, on a machine of `total` bytes with `free_pct`
+/// percent available.
+pub fn room(need: Option<u64>, running: &[Job], total: u64, free_pct: u8) -> Option<Room> {
+    // With nothing running, waiting frees nothing the queue knows of.
+    if running.is_empty() {
+        return None;
+    }
+    let unknown = GB_PER_SLOT << 30;
+    let reserved: u64 = running
+        .iter()
+        .map(|j| {
+            let peak = j.peak_bytes.unwrap_or(unknown);
+            peak.saturating_sub(j.mem_bytes.unwrap_or(0))
+        })
+        .sum();
+    Some(Room {
+        need_bytes: need.unwrap_or(unknown),
+        free_bytes: (total.saturating_mul(u64::from(free_pct)) / 100).saturating_sub(reserved),
+    })
+}
+
+/// The swap figure of one moment, kept in the queue directory so any waiting job can tell whether swap grows.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SwapSample {
+    pub at_ms: u64,
+    pub used_bytes: u64,
+    pub per_min_bytes: Option<u64>,
+}
+
+/// The sample that follows `prev` when swap holds `used` bytes at `now_ms`.
+pub fn swap_sample(prev: Option<SwapSample>, now_ms: u64, used: u64) -> SwapSample {
+    let age = prev.map(|p| now_ms.saturating_sub(p.at_ms));
+    if let (Some(p), Some(age)) = (prev, age)
+        && age < SWAP_SAMPLE_MIN_MS
+    {
+        return p;
+    }
+    let per_min_bytes = prev
+        .zip(age)
+        .filter(|(_, age)| *age <= SWAP_SAMPLE_MAX_MS)
+        .map(|(p, age)| used.saturating_sub(p.used_bytes).saturating_mul(60_000) / age);
+    SwapSample {
+        at_ms: now_ms,
+        used_bytes: used,
+        per_min_bytes,
+    }
 }
 
 /// The load and memory gates every job passes before it starts.
@@ -357,11 +476,24 @@ impl Gates {
     /// `free_pct` the free memory, each `None` when the OS cannot tell (that gate then stays open:
     /// never block on a reading that does not exist). Memory is reported first: it freezes a
     /// machine, a busy CPU only slows it.
-    pub fn hold(&self, load: Option<f64>, free_pct: Option<u8>) -> Option<Hold> {
-        if let (Some(min_pct), Some(free_pct)) = (self.min_mem_pct, free_pct)
-            && free_pct < min_pct
-        {
-            return Some(Hold::Memory { free_pct, min_pct });
+    pub fn hold(&self, r: &Readings) -> Option<Hold> {
+        let (load, free_pct) = (r.load, r.free_pct);
+        if let Some(min_pct) = self.min_mem_pct {
+            if let Some(free_pct) = free_pct.filter(|f| *f < min_pct) {
+                return Some(Hold::Memory { free_pct, min_pct });
+            }
+            if let Some(level) = r.level.filter(|l| *l != PressureLevel::Ok) {
+                return Some(Hold::Pressure { level });
+            }
+            if let Some(per_min_bytes) = r.swap_growth.filter(|g| *g > SWAP_GROWTH_PER_MIN) {
+                return Some(Hold::Swap { per_min_bytes });
+            }
+            if let Some(room) = r.room.filter(|room| room.need_bytes > room.free_bytes) {
+                return Some(Hold::Peak {
+                    need_bytes: room.need_bytes,
+                    free_bytes: room.free_bytes,
+                });
+            }
         }
         if let (Some(max), Some(load)) = (self.max_load, load)
             && load >= max
@@ -371,10 +503,20 @@ impl Gates {
         None
     }
 
-    /// [`Gates::hold`] with the live readings, for a job that starts beside `running` others.
-    pub fn hold_now(&self, running: usize, slots: usize) -> Option<Hold> {
-        self.beside(running, slots, cores())
-            .hold(sys::load_avg().map(gate_load), sys::mem_available_pct())
+    /// [`Gates::hold`] with the live readings, for `job` starting beside `running`.
+    pub fn hold_now(&self, dir: &Dir, job: &Job, running: &[Job], slots: usize) -> Option<Hold> {
+        let free_pct = sys::mem_available_pct();
+        // Without a reading of what jobs take there is no peak to fit, only a guess.
+        let room = sys::mem_footprint(job.pid)
+            .zip(sys::mem_total_bytes().zip(free_pct))
+            .and_then(|(_, (total, free))| room(job.peak_bytes, running, total, free));
+        self.beside(running.len(), slots, cores()).hold(&Readings {
+            load: sys::load_avg().map(gate_load),
+            free_pct,
+            level: sys::mem_level(),
+            swap_growth: dir.swap_growth(),
+            room,
+        })
     }
 }
 
@@ -559,12 +701,20 @@ impl Dir {
             queued_at,
             started_at: None,
             slot: None,
+            peak_bytes: Some(self.expected_peak(label)),
+            mem_bytes: None,
+            hold: None,
+            held_since: None,
+            owner_pid: Some(sys::parent_pid()),
+            owner_start: crate::procs::start_time(sys::parent_pid()),
         };
         let t = Ticket {
             dir: self.clone(),
             job,
             _life: life,
             slot_lock: None,
+            held_written: 0,
+            observed_peak: None,
             #[cfg(test)]
             killed: false,
         };
@@ -649,6 +799,7 @@ impl Dir {
                 age_s: secs(j.started_at.unwrap_or(j.queued_at)),
                 avg_s: avg(&j.label),
                 eta_s: *f,
+                owner_alive: owner_alive(j),
                 job: j.clone(),
             })
             .collect();
@@ -666,6 +817,7 @@ impl Dir {
                 age_s: secs(j.queued_at),
                 avg_s: a,
                 eta_s: start,
+                owner_alive: owner_alive(&j),
                 job: j,
             });
         }
@@ -675,6 +827,14 @@ impl Dir {
             queued: queued_e,
             load: sys::load_avg().map(|l| l.1),
             mem_available_pct: sys::mem_available_pct(),
+            pressure: Pressure {
+                level: sys::mem_level(),
+                swap_used_bytes: sys::swap_used_bytes(),
+                swap_growth_bytes_per_min: self
+                    .swap_last()
+                    .filter(|p| now.saturating_sub(p.at_ms) <= SWAP_SAMPLE_MAX_MS)
+                    .and_then(|p| p.per_min_bytes),
+            },
         }
     }
 
@@ -694,7 +854,14 @@ impl Dir {
         names.sort();
         let mut all = History::default();
         for p in names {
-            for (label, secs) in Self::history_in(&p).runs {
+            let one = Self::history_in(&p);
+            for (label, bytes) in one.peaks {
+                let peaks = all.peaks.entry(label).or_default();
+                peaks.extend(bytes);
+                let excess = peaks.len().saturating_sub(HISTORY_KEEP);
+                peaks.drain(..excess);
+            }
+            for (label, secs) in one.runs {
                 let runs = all.runs.entry(label).or_default();
                 runs.extend(secs);
                 let excess = runs.len().saturating_sub(HISTORY_KEEP);
@@ -721,24 +888,72 @@ impl Dir {
             .collect()
     }
 
-    /// Remember that a run of `label` took `secs`. Racing writers may lose a sample, never
-    /// corrupt the file (write to a temp name, then rename).
+    /// Remember that a run of `label` took `bytes` of memory at its peak.
+    pub fn record_peak(&self, label: &str, bytes: u64) {
+        self.record(|h| h.peaks.entry(label.to_string()).or_default().push(bytes));
+    }
+
+    /// Remember that a run of `label` took `secs`.
     pub fn record_run(&self, label: &str, secs: u64) {
+        self.record(|h| h.runs.entry(label.to_string()).or_default().push(secs));
+    }
+
+    /// Change this user's history file. Racing writers may lose a sample, never corrupt the file (write to a temp
+    /// name, then rename).
+    fn record(&self, change: impl FnOnce(&mut History)) {
         let path = self.history_path();
         let mut h = Self::history_in(&path);
-        let runs = h.runs.entry(label.to_string()).or_default();
-        runs.push(secs);
-        let excess = runs.len().saturating_sub(HISTORY_KEEP);
-        runs.drain(..excess);
-        if let Ok(b) = serde_json::to_vec(&h) {
+        change(&mut h);
+        for runs in h.runs.values_mut().chain(h.peaks.values_mut()) {
+            let excess = runs.len().saturating_sub(HISTORY_KEEP);
+            runs.drain(..excess);
+        }
+        self.write_shared(&path, &h);
+    }
+
+    fn write_shared(&self, path: &Path, value: &impl Serialize) {
+        if let Ok(b) = serde_json::to_vec(value) {
             let mode = if self.shared() {
                 crate::fs::Mode::Exact(0o644)
             } else {
                 crate::fs::Mode::Default
             };
-            let _ = crate::fs::write_atomic(&path, &b, mode);
+            let _ = crate::fs::write_atomic(path, &b, mode);
         }
     }
+
+    /// The peak a job of `label` is expected to reach: the largest of its recent runs, else one slot's memory.
+    fn expected_peak(&self, label: &str) -> u64 {
+        self.history()
+            .peaks
+            .get(label)
+            .and_then(|p| p.iter().max().copied())
+            .unwrap_or(GB_PER_SLOT << 30)
+    }
+
+    /// The last swap reading any job of the queue took.
+    fn swap_last(&self) -> Option<SwapSample> {
+        serde_json::from_slice(&fs::read(self.root.join("swap.json")).ok()?).ok()
+    }
+
+    /// Bytes of swap gained per minute, from a fresh reading against the last one; `None` until there are two.
+    fn swap_growth(&self) -> Option<u64> {
+        let prev = self.swap_last();
+        let next = swap_sample(prev, now_ms(), sys::swap_used_bytes()?);
+        if prev != Some(next) {
+            self.write_shared(&self.root.join("swap.json"), &next);
+        }
+        next.per_min_bytes
+    }
+}
+
+/// Whether the process that submitted `job` still runs. Re-parented to init before it could be read counts as gone.
+fn owner_alive(job: &Job) -> Option<bool> {
+    let pid = job.owner_pid?;
+    if pid <= 1 {
+        return Some(false);
+    }
+    Some(crate::procs::start_time(pid) == Some(job.owner_start?))
 }
 
 fn average(runs: &[u64]) -> Option<u64> {
@@ -775,18 +990,32 @@ impl Ticket {
     pub fn try_start(
         &mut self,
         slots: usize,
-        hold: impl FnOnce(usize) -> Option<Hold>,
+        hold: impl FnOnce(&Job, &[Job]) -> Option<Hold>,
     ) -> io::Result<Start> {
         if self.slot_lock.is_some() {
             return Ok(Start::Started);
         }
         let live = self.dir.jobs_live();
-        let running = live.iter().filter(|j| j.state == State::Running).count();
+        let running: Vec<Job> = live
+            .iter()
+            .filter(|j| j.state == State::Running)
+            .cloned()
+            .collect();
         let older = |j: &Job| j.state == State::Queued && j.id < self.job.id;
-        if running >= slots || live.iter().any(older) {
+        if running.len() >= slots || live.iter().any(older) {
+            self.released()?;
             return Ok(Start::Queued);
         }
-        if let Some(hold) = hold(running) {
+        if let Some(hold) = hold(&self.job, &running) {
+            let now = now_ms();
+            let changed = self.job.hold.map(|h| std::mem::discriminant(&h))
+                != Some(std::mem::discriminant(&hold));
+            if changed || now.saturating_sub(self.held_written) >= HOLD_REFRESH_MS {
+                self.job.hold = Some(hold);
+                self.job.held_since.get_or_insert(now);
+                self.held_written = now;
+                self.write()?;
+            }
             return Ok(Start::Held(hold));
         }
         for i in 0..slots {
@@ -797,6 +1026,8 @@ impl Ticket {
                 self.job.state = State::Running;
                 self.job.started_at = Some(now_ms());
                 self.job.slot = Some(i);
+                self.job.hold = None;
+                self.job.held_since = None;
                 self.slot_lock = Some(f);
                 self.write()?;
                 return Ok(Start::Started);
@@ -805,8 +1036,29 @@ impl Ticket {
         Ok(Start::Queued)
     }
 
+    /// Forget the hold of a job no gate keeps any more.
+    fn released(&mut self) -> io::Result<()> {
+        if self.job.hold.take().is_some() {
+            self.job.held_since = None;
+            self.write()?;
+        }
+        Ok(())
+    }
+
+    /// Record what the job's process tree takes now.
+    pub fn sample(&mut self, mem_bytes: u64) -> io::Result<()> {
+        self.job.mem_bytes = Some(mem_bytes);
+        self.observed_peak = self.observed_peak.max(Some(mem_bytes));
+        // Keeps the swap reading fresh while anything of the queue runs.
+        self.dir.swap_growth();
+        self.write()
+    }
+
     /// End the job after a run of `secs` seconds that was worth remembering (`Some`) or not.
     pub fn finish(self, ran_secs: Option<u64>) {
+        if let Some(bytes) = self.observed_peak {
+            self.dir.record_peak(&self.job.label, bytes);
+        }
         if let Some(s) = ran_secs {
             self.dir.record_run(&self.job.label, s);
         }
@@ -829,6 +1081,14 @@ impl Drop for Ticket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(load: Option<f64>, free_pct: Option<u8>) -> Readings {
+        Readings {
+            load,
+            free_pct,
+            ..Readings::default()
+        }
+    }
 
     fn dir() -> (tempfile::TempDir, Dir) {
         let t = tempfile::tempdir().unwrap();
@@ -964,10 +1224,14 @@ mod tests {
     #[test]
     fn a_job_is_held_by_memory_pressure_or_load_and_only_by_readings_that_exist() {
         let g = Gates::from_inputs(None, None, None, None, 12); // load < 9.0, memory >= 20%
-        assert_eq!(g.hold(Some(2.0), Some(60)), None, "all clear");
-        assert_eq!(g.hold(Some(8.99), Some(20)), None, "both exactly inside");
+        assert_eq!(g.hold(&at(Some(2.0), Some(60))), None, "all clear");
         assert_eq!(
-            g.hold(Some(2.0), Some(19)),
+            g.hold(&at(Some(8.99), Some(20))),
+            None,
+            "both exactly inside"
+        );
+        assert_eq!(
+            g.hold(&at(Some(2.0), Some(19))),
             Some(Hold::Memory {
                 free_pct: 19,
                 min_pct: 20
@@ -975,7 +1239,7 @@ mod tests {
             "the freeze: memory low, CPU idle"
         );
         assert_eq!(
-            g.hold(Some(9.0), Some(60)),
+            g.hold(&at(Some(9.0), Some(60))),
             Some(Hold::Load {
                 load: 9.0,
                 max: 9.0
@@ -983,7 +1247,7 @@ mod tests {
             "load at the threshold holds"
         );
         assert_eq!(
-            g.hold(Some(20.0), Some(5)),
+            g.hold(&at(Some(20.0), Some(5))),
             Some(Hold::Memory {
                 free_pct: 5,
                 min_pct: 20
@@ -991,16 +1255,16 @@ mod tests {
             "memory is reported before load"
         );
         // No reading, no gate: Windows has no load average, an odd kernel may hide memory.
-        assert_eq!(g.hold(None, Some(60)), None);
-        assert_eq!(g.hold(Some(2.0), None), None);
-        assert_eq!(g.hold(None, None), None);
+        assert_eq!(g.hold(&at(None, Some(60))), None);
+        assert_eq!(g.hold(&at(Some(2.0), None)), None);
+        assert_eq!(g.hold(&at(None, None)), None);
         // Gates that are off never hold.
         let off = Gates::from_inputs(Some("0"), Some("0"), None, None, 12);
-        assert_eq!(off.hold(Some(100.0), Some(0)), None);
+        assert_eq!(off.hold(&at(Some(100.0), Some(0))), None);
         let mem_off = Gates::from_inputs(None, Some("0"), None, None, 12);
-        assert_eq!(mem_off.hold(Some(2.0), Some(0)), None);
+        assert_eq!(mem_off.hold(&at(Some(2.0), Some(0))), None);
         assert!(matches!(
-            mem_off.hold(Some(50.0), Some(0)),
+            mem_off.hold(&at(Some(50.0), Some(0))),
             Some(Hold::Load { .. })
         ));
     }
@@ -1060,7 +1324,12 @@ mod tests {
         let free = Some(60);
         let held = |running, load| {
             let g = gates.beside(running, 3, 12);
-            g.hold(Some(gate_load(load)), free).is_some()
+            g.hold(&Readings {
+                load: Some(gate_load(load)),
+                free_pct: free,
+                ..Readings::default()
+            })
+            .is_some()
         };
         assert!(!held(1, (12.8, 20.0, 24.9)), "the build before it is over");
         assert!(!held(1, (30.0, 8.0, 4.0)), "a spike of seconds");
@@ -1079,7 +1348,13 @@ mod tests {
     fn two_heavy_jobs_on_a_loaded_machine_start_one_after_the_other() {
         let (_t, d) = dir();
         let gates = Gates::from_inputs(None, None, None, None, 12);
-        let hold = |running| gates.beside(running, 2, 12).hold(Some(40.0), Some(60));
+        let hold = |_: &Job, running: &[Job]| {
+            gates.beside(running.len(), 2, 12).hold(&Readings {
+                load: Some(40.0),
+                free_pct: Some(60),
+                ..Readings::default()
+            })
+        };
         let (mut first, mut second) = (job(&d, "first"), job(&d, "second"));
         assert_eq!(second.try_start(2, hold).unwrap(), Start::Queued);
         assert_eq!(first.try_start(2, hold).unwrap(), Start::Started);
@@ -1151,7 +1426,7 @@ mod tests {
         let mut jobs: Vec<Ticket> = (0..5).map(|i| job(&d, &format!("j{i}"))).collect();
         let started: Vec<bool> = jobs
             .iter_mut()
-            .map(|j| j.try_start(2, |_| None).unwrap() == Start::Started)
+            .map(|j| j.try_start(2, |_, _| None).unwrap() == Start::Started)
             .collect();
         assert_eq!(
             started,
@@ -1172,19 +1447,19 @@ mod tests {
         let first = jobs.remove(0);
         first.finish(None);
         assert!(
-            jobs[3].try_start(2, |_| None).unwrap() == Start::Queued,
+            jobs[3].try_start(2, |_, _| None).unwrap() == Start::Queued,
             "j4 must not overtake j2 and j3"
         );
         assert!(
-            jobs[2].try_start(2, |_| None).unwrap() == Start::Queued,
+            jobs[2].try_start(2, |_, _| None).unwrap() == Start::Queued,
             "j3 must not overtake j2"
         );
         assert!(
-            jobs[1].try_start(2, |_| None).unwrap() == Start::Started,
+            jobs[1].try_start(2, |_, _| None).unwrap() == Start::Started,
             "j2 is next"
         );
         assert!(
-            jobs[2].try_start(2, |_| None).unwrap() == Start::Queued,
+            jobs[2].try_start(2, |_, _| None).unwrap() == Start::Queued,
             "no slot left for j3"
         );
     }
@@ -1195,10 +1470,10 @@ mod tests {
         // cleanup: the files stay behind exactly as after a SIGKILL, only the locks are released.
         let (_t, d) = dir();
         let mut a = job(&d, "a");
-        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(a.try_start(1, |_, _| None).unwrap() == Start::Started);
         let mut b = job(&d, "b");
         assert!(
-            b.try_start(1, |_| None).unwrap() == Start::Queued,
+            b.try_start(1, |_, _| None).unwrap() == Start::Queued,
             "the only slot is taken"
         );
         let dead = a.job.clone();
@@ -1209,7 +1484,7 @@ mod tests {
             "record left behind"
         );
         assert!(
-            b.try_start(1, |_| None).unwrap() == Start::Started,
+            b.try_start(1, |_, _| None).unwrap() == Start::Started,
             "b gets the slot immediately"
         );
         let live = d.jobs_live();
@@ -1223,7 +1498,7 @@ mod tests {
         let (_t, d) = dir();
         let mut front = job(&d, "front");
         let mut behind = job(&d, "behind");
-        assert!(front.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(front.try_start(1, |_, _| None).unwrap() == Start::Started);
         // `queued_dead` is older than `behind` and never starts: it dies waiting.
         let queued_dead = job(&d, "queued-dead");
         let id = queued_dead.job.id.clone();
@@ -1232,7 +1507,7 @@ mod tests {
         drop(queued_dead);
         front.finish(None);
         assert!(
-            behind.try_start(1, |_| None).unwrap() == Start::Started,
+            behind.try_start(1, |_, _| None).unwrap() == Start::Started,
             "{id} is dead and must not hold the line"
         );
     }
@@ -1264,12 +1539,12 @@ mod tests {
     fn dropping_a_ticket_removes_its_record_and_frees_the_slot() {
         let (_t, d) = dir();
         let mut a = job(&d, "a");
-        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(a.try_start(1, |_, _| None).unwrap() == Start::Started);
         assert_eq!(d.jobs_live().len(), 1);
         drop(a);
         assert!(d.jobs_live().is_empty());
         let mut b = job(&d, "b");
-        assert!(b.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(b.try_start(1, |_, _| None).unwrap() == Start::Started);
     }
 
     #[test]
@@ -1279,8 +1554,8 @@ mod tests {
             .enqueue("gate", "bun run check", Path::new("/work/x"), "atlas")
             .unwrap();
         let mut b = job(&d, "other");
-        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
-        assert!(b.try_start(1, |_| None).unwrap() == Start::Queued);
+        assert!(a.try_start(1, |_, _| None).unwrap() == Start::Started);
+        assert!(b.try_start(1, |_, _| None).unwrap() == Start::Queued);
         let v = serde_json::to_value(d.status(1)).unwrap();
         let r = &v["running"][0];
         assert_eq!(r["label"], "gate");
@@ -1308,7 +1583,7 @@ mod tests {
         // 3 s between the two calls, and a fixed "198..=200" read that as a wrong ETA.
         let t0 = std::time::Instant::now();
         let mut a = job(&d, "gate");
-        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(a.try_start(1, |_, _| None).unwrap() == Start::Started);
         let _b = job(&d, "gate");
         let _c = job(&d, "gate");
         let _unknown = job(&d, "never-seen");
@@ -1398,10 +1673,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = Dir::new(sticky_dir(&t, "shared"));
         let mut a = job(&d, "a");
-        assert!(a.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(a.try_start(1, |_, _| None).unwrap() == Start::Started);
         a.finish(Some(3));
         let mut b = job(&d, "b");
-        assert!(b.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(b.try_start(1, |_, _| None).unwrap() == Start::Started);
         assert_eq!(
             mode(&d.jobs()),
             0o1777,
@@ -1415,7 +1690,7 @@ mod tests {
         // Not shared: what it always was, for its owner alone.
         let (_t2, p) = dir();
         let mut c = job(&p, "c");
-        assert!(c.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(c.try_start(1, |_, _| None).unwrap() == Start::Started);
         assert_eq!(mode(&p.root().join("slot-0.lock")), 0o600);
         assert_eq!(mode(&p.jobs().join(format!("{}.lock", c.job().id))), 0o600);
     }
@@ -1468,15 +1743,15 @@ mod tests {
             Dir::new(dir_for(None, &shared, &t.path().join("b/.atlas"))),
         );
         let mut first = job(&a, "first");
-        assert!(first.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(first.try_start(1, |_, _| None).unwrap() == Start::Started);
         let mut second = job(&b, "second");
         assert!(
-            second.try_start(1, |_| None).unwrap() == Start::Queued,
+            second.try_start(1, |_, _| None).unwrap() == Start::Queued,
             "the other crewmate waits"
         );
         assert_eq!(b.status(1).running.len(), 1);
         drop(first);
-        assert!(second.try_start(1, |_| None).unwrap() == Start::Started);
+        assert!(second.try_start(1, |_, _| None).unwrap() == Start::Started);
     }
 
     #[test]
@@ -1507,6 +1782,119 @@ mod tests {
                     secs: vec![240, 300]
                 },
             ]
+        );
+    }
+
+    const GB: u64 = 1 << 30;
+
+    // 2026-12-23: 41 to 50% "available" with swap climbing from 3 to 6.4 GB, and the 20% gate open the whole time.
+    #[test]
+    fn a_job_is_held_while_swap_grows_and_not_for_swap_that_stays() {
+        let gates = Gates::from_inputs(None, None, None, None, 12);
+        let at = |used, growth_from: u64| {
+            let before = swap_sample(None, 0, growth_from);
+            let now = swap_sample(Some(before), 60_000, used);
+            gates.hold(&Readings {
+                free_pct: Some(45),
+                swap_growth: now.per_min_bytes,
+                ..Readings::default()
+            })
+        };
+        assert_eq!(
+            at(5 * GB, 3 * GB),
+            Some(Hold::Swap {
+                per_min_bytes: 2 * GB
+            })
+        );
+        assert_eq!(at(5 * GB, 5 * GB), None, "old swap holds nobody");
+        assert_eq!(at(3 * GB, 5 * GB), None, "swap draining");
+    }
+
+    #[test]
+    fn two_readings_close_together_do_not_replace_the_growth_already_measured() {
+        let first = swap_sample(None, 0, GB);
+        assert_eq!(first.per_min_bytes, None, "one reading says nothing");
+        let second = swap_sample(Some(first), 60_000, 2 * GB);
+        assert_eq!(second.per_min_bytes, Some(GB));
+        assert_eq!(swap_sample(Some(second), 61_000, 2 * GB), second);
+        let stale = swap_sample(Some(second), 60_000 + 3_600_000, 8 * GB);
+        assert_eq!(
+            stale.per_min_bytes, None,
+            "an hour-old reading says nothing"
+        );
+    }
+
+    #[test]
+    fn a_job_is_held_while_the_os_reports_pressure_and_an_unreadable_signal_holds_nothing() {
+        let gates = Gates::from_inputs(None, None, None, None, 12);
+        let at = |level| {
+            gates.hold(&Readings {
+                free_pct: Some(45),
+                level,
+                ..Readings::default()
+            })
+        };
+        assert_eq!(
+            at(Some(PressureLevel::Warn)),
+            Some(Hold::Pressure {
+                level: PressureLevel::Warn
+            })
+        );
+        assert!(at(Some(PressureLevel::Critical)).is_some());
+        assert_eq!(at(Some(PressureLevel::Ok)), None);
+        assert_eq!(at(None), None);
+        let off = Gates::from_inputs(None, Some("0"), None, None, 12);
+        assert_eq!(
+            off.hold(&Readings {
+                level: Some(PressureLevel::Critical),
+                swap_growth: Some(GB),
+                ..Readings::default()
+            }),
+            None,
+            "the memory gate off is all of it off"
+        );
+    }
+
+    // 2026-12-20: three rustc held 14.1 GB of a 24 GB machine; the queue counted slots, not what a job takes.
+    #[test]
+    fn a_job_whose_known_peak_does_not_fit_waits_and_starts_when_the_running_one_ends() {
+        let (_t, d) = dir();
+        d.record_peak("big", 10 * GB);
+        d.record_peak("small", 2 * GB);
+        let gates = Gates::from_inputs(None, None, None, None, 12);
+        let hold = |job: &Job, running: &[Job]| {
+            gates.hold(&Readings {
+                free_pct: Some(50),
+                room: room(job.peak_bytes, running, 24 * GB, 50),
+                ..Readings::default()
+            })
+        };
+        let mut first = job(&d, "big");
+        assert_eq!(first.try_start(3, hold).unwrap(), Start::Started);
+        first.sample(3 * GB).unwrap();
+        // 12 GB available, 7 of them still the first job's to take: 5 left for a job of 10.
+        let mut second = job(&d, "big");
+        let held = Start::Held(Hold::Peak {
+            need_bytes: 10 * GB,
+            free_bytes: 5 * GB,
+        });
+        assert_eq!(second.try_start(3, hold).unwrap(), held);
+        let v = serde_json::to_value(d.status(3)).unwrap();
+        assert_eq!(v["queued"][0]["hold"]["reason"], "peak");
+        assert_eq!(v["queued"][0]["hold"]["free_bytes"], 5 * GB);
+        first.finish(None);
+        assert_eq!(second.try_start(3, hold).unwrap(), Start::Started);
+    }
+
+    #[test]
+    fn a_label_with_no_history_counts_as_one_slot_of_memory_and_a_lone_job_always_fits() {
+        let (_t, d) = dir();
+        let new = job(&d, "never-ran");
+        assert_eq!(new.job().peak_bytes, Some(GB_PER_SLOT * GB));
+        assert_eq!(
+            room(new.job().peak_bytes, &[], 8 * GB, 30),
+            None,
+            "waiting would free nothing"
         );
     }
 }

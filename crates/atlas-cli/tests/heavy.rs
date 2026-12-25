@@ -382,6 +382,62 @@ fn a_job_the_gates_hold_waits_in_the_queue_without_a_slot_and_keeps_its_turn() {
     assert!(first.wait().unwrap().success());
 }
 
+// The peak is the whole tree's: the allocation is in a child of the job's shell.
+#[test]
+fn the_peak_recorded_for_a_job_includes_its_children() {
+    require_python!();
+    let f = fixture();
+    let out = run(
+        &f.dir,
+        1,
+        "alloc",
+        "python3 -c 'import time; x = b\"x\" * (300 << 20); time.sleep(6)'; true",
+    )
+    .output()
+    .unwrap();
+    assert!(out.status.success());
+    let history: Value =
+        serde_json::from_slice(&std::fs::read(f.dir.join("history.json")).unwrap()).unwrap();
+    let peak = history["peaks"]["alloc"][0].as_u64();
+    assert!(peak >= Some(300 << 20), "{history}");
+}
+
+// A job held by memory waits for ever, also after whoever asked for it is gone: the listing must say so.
+#[test]
+fn a_held_job_says_which_gate_since_when_and_whether_its_submitter_still_runs() {
+    let f = fixture();
+    let shell = format!("{BIN} run --heavy --label orphan -- true >/dev/null 2>&1 & echo $!");
+    let mut c = Command::new("sh");
+    c.args(["-c", &shell]);
+    for (k, v) in heavy(&f.dir, 1).get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let out = c.env("ATLAS_HEAVY_MINMEM", "101").output().unwrap();
+    let pid: i32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+    struct End(i32);
+    impl Drop for End {
+        fn drop(&mut self) {
+            // SAFETY: the exact positive pid the shell printed for the job it started.
+            unsafe { libc_kill(self.0, 9) };
+        }
+    }
+    let _end = End(pid);
+    let job = wait_for("the job to be held", HANG, || {
+        let job = status(&f.dir, 1)["queued"][0].clone();
+        job["hold"].is_object().then_some(job)
+    });
+    assert_eq!(job["hold"]["reason"], "memory", "{job}");
+    assert!(job["hold"]["free_pct"].is_u64(), "{job}");
+    assert!(
+        job["held_since"].as_u64() >= job["queued_at"].as_u64(),
+        "{job}"
+    );
+    assert_eq!(job["owner_alive"], false, "{job}");
+}
+
 // A script that queues itself (the desktop test suite) run by a gate that already holds a slot: the inner
 // `atlas run --heavy` runs in the parent's slot. With one slot, queueing again would wait for ever on its own parent.
 #[test]

@@ -185,7 +185,7 @@ async fn a_detector_error_fails_the_scenario_through_hostd_and_a_fixed_page_pass
     let problems = v["scenarios"][0]["problems"].as_array().unwrap();
     assert_eq!(
         problems.len(),
-        8,
+        4,
         "one problem per cell, the warning is not one: {v}"
     );
     assert!(

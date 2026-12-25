@@ -61,6 +61,8 @@ beforeEach(() => {
 	Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
 });
 afterEach(() => {
+	// A modal left announced keeps modalEscape.ts listening, ahead of the next kit dialog of the process.
+	layers();
 	for (const r of regs) r.destroy();
 	regs = [];
 	if (cmp) unmount(cmp);

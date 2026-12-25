@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
+source_sha: db7899f9275423fba7d3fadb68b89ba5ed1bfc0b
 translation: machine
 ---
 
@@ -221,7 +221,7 @@ Ele lista:
 - **Pastas temporárias e de cache do Atlas** em relação aos limites deles;
 - **Pastas indexadas pelo Spotlight**, no macOS (`target/` e `node_modules` de um projeto ou de suas worktrees sem um `.metadata_never_index` neles ou acima).
 
-O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid reciclado), exclui os diretórios registrados de sessões mortas e reduz os outros até os limites, descarta os `*.prev.log` rotacionados quando o `.logs` de um projeto passa de 200 MiB (o `<service>.log` ativo fica) e adiciona o marcador `.metadata_never_index` aos diretórios pesados indexados (só um arquivo marcador). **`target/`, `node_modules`, worktrees e qualquer arquivo que o Atlas não criou nunca são removidos**: eles são reportados para você decidir.
+O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid reciclado), exclui os diretórios registrados de sessões mortas e reduz os outros até os limites, descarta os `*.prev.log` rotacionados quando o `.logs` de um projeto passa de 200 MiB (o `<service>.log` ativo fica) e adiciona o marcador `.metadata_never_index` aos diretórios pesados indexados (só um arquivo marcador). No macOS ele também remove os registros no Launch Services de um `Atlas.app` que não está mais no disco (de nenhum outro app); sem `--fix` eles só são listados (`staleApps` e `unregistered` no `--json`). **`target/`, `node_modules`, worktrees e qualquer arquivo que o Atlas não criou nunca são removidos**: eles são reportados para você decidir.
 
 | Saída | Código |
 |---|---|

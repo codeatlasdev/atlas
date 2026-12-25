@@ -219,7 +219,7 @@ It lists:
 - **Atlas temp and cache dirs** against their caps;
 - **On macOS, heavy dirs Spotlight indexes** (`target/` and `node_modules` of a project or its worktrees with no `.metadata_never_index` in them or above).
 
-`--fix` ends the orphans (SIGTERM, 3 s, SIGKILL, exact pids, a recycled pid never), deletes registered dirs of dead sessions and trims the others to their caps, drops rotated `*.prev.log` when a project's `.logs` is over 200 MiB (the live `<service>.log` stays), and adds the `.metadata_never_index` marker to the indexed heavy dirs (a marker file only). **`target/`, `node_modules`, worktrees and any file Atlas did not create are never removed**: they are reported so you decide.
+`--fix` ends the orphans (SIGTERM, 3 s, SIGKILL, exact pids, a recycled pid never), deletes registered dirs of dead sessions and trims the others to their caps, drops rotated `*.prev.log` when a project's `.logs` is over 200 MiB (the live `<service>.log` stays), and adds the `.metadata_never_index` marker to the indexed heavy dirs (a marker file only). On macOS it also removes the Launch Services registrations of an `Atlas.app` that is no longer on disk (no other app's); without `--fix` they are listed (`staleApps` and `unregistered` in `--json`). **`target/`, `node_modules`, worktrees and any file Atlas did not create are never removed**: they are reported so you decide.
 
 | Output | Exit |
 |---|---|

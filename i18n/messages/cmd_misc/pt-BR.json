@@ -162,6 +162,8 @@
 			}
 		}
 	],
+	"cmd_misc_doctor_stale_apps_heading": "Registros de um Atlas.app que não existe mais (--fix remove):",
+	"cmd_misc_doctor_stale_apps_removed": "Removidos do Launch Services:",
 	"cmd_misc_doctor_survivors": "Ainda rodando após o SIGKILL: {pids} (presos no kernel; terminam quando ele os soltar).",
 	"cmd_misc_down_not_running": "o atlas não está rodando",
 	"cmd_misc_down_stopped": "atlas parado (pid {pid})",

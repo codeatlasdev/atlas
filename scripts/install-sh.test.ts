@@ -272,7 +272,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 	});
 
 	// Alpha is the main channel: an old Stable first meant a failed `atlas update` left the machine on it.
-	test.each([{}, { ATLAS_CHANNEL: "alpha" }])("on alpha %p the newest build is installed even when the update step fails", async (env) => {
+	test.each<Record<string, string>>([{}, { ATLAS_CHANNEL: "alpha" }])("on alpha %p the newest build is installed even when the update step fails", async (env) => {
 		const r = await install({ stable: TAG, updateExit: 1, env });
 		expect(r.code).toBe(0);
 		expect(r.version).toBe("v10.0.0-alpha.1");

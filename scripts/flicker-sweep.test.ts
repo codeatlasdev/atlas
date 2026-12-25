@@ -1,6 +1,7 @@
 // Incident: the site videos showed flicker the app's own checks never saw. The sweep is the guard; these tests run the
 // REAL script as a process (no app needed) and check what a release relies on: that a flickering recording exits 1 with a
 // timestamp, that a clean one exits 0, and that the list of surfaces stays complete. Recordings are real ffmpeg output.
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

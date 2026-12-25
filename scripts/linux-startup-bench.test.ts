@@ -15,7 +15,7 @@ describe("a cold start over budget is measured once more", () => {
 	/** `coldStart` over fake launches whose `app_ready` is the given values, one per attempt. */
 	const measure = async (...ready: (number | null)[]) => {
 		const stopped: number[] = [];
-		const r = await coldStart(async (attempt) => ({ run: { readyMs: ready[attempt]! }, stop: async () => void stopped.push(attempt) }), 5000);
+		const r = await coldStart(async (attempt) => ({ run: { readyMs: ready[attempt] ?? null }, stop: async () => void stopped.push(attempt) }), 5000);
 		return { ready: r.l.run.readyMs, first: r.first?.readyMs, stopped };
 	};
 	test("inside the budget: one launch", async () => expect(await measure(1800)).toEqual({ ready: 1800, first: undefined, stopped: [] }));

@@ -144,11 +144,7 @@ function runOne(t: Trace, hz: number): Measured {
 		? aim(
 				t.events,
 				t.expect.aim,
-				zonesNow(
-					{ sidebar: "space", strip: "tab", history: "history", outside: "" }[
-						t.expect.aim
-					],
-				),
+				zonesNow(),
 			)
 		: t.events;
 	if (!aimed)

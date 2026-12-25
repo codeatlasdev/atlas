@@ -193,7 +193,7 @@ describe("buildTree: nested selects", () => {
 		for (let count = 0; count <= 25; count++) {
 			const category = new Intl.PluralRules("en").select(count);
 			const want = pick(m, { countExact: count === 0 ? "0" : "*", countPlural: category === "one" ? "one" : "*" })?.text;
-			expect(evalVars(t, { count }), `count ${count}`).toBe(want);
+			expect(evalVars(t, { count }), `count ${count}`).toBe<string | undefined>(want);
 		}
 	});
 

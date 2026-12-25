@@ -17,7 +17,7 @@ export function git(cwd: string, ...args: string[]): string {
  * under load (#1366) looks the same as a guard that let a call through. Here it throws, naming the signal and what the
  * child printed.
  */
-export function runChild(cmd: string[], opts: Bun.SpawnOptions.OptionsObject<"pipe" | undefined, "pipe" | undefined, "pipe" | undefined>): Bun.SyncSubprocess<"pipe", "pipe"> {
+export function runChild(cmd: string[], opts: Bun.SpawnOptions.OptionsObject<Bun.SpawnOptions.Writable, "pipe" | undefined, "pipe" | undefined>): Bun.SyncSubprocess<"pipe", "pipe"> {
 	const p = Bun.spawnSync(cmd, opts);
 	// Typed `number`, `null` at run time when a signal ended it.
 	if (typeof p.exitCode === "number") return p;

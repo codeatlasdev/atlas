@@ -27,7 +27,7 @@ const good: Facts = {
   maintainer: true,
 };
 const run = (o: Partial<Facts["runs"][number]>) => ({ ...good.runs[0], ...o });
-const check = (o: Partial<Check>): Check => ({
+const check = (o: Partial<Check> = {}): Check => ({
   id: 100, name: "Signed-off-by", workflow: "pr.yml", runId: 7, status: "completed", conclusion: "success", url: "https://x/job/100", ...o,
 });
 

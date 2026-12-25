@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use atlas_core::ipc;
-use atlas_core::machine::recorder::{self, Flight};
+use atlas_core::machine::recorder::Flight;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use notify::{RecursiveMode, Watcher};
@@ -687,6 +687,8 @@ pub struct ServeOpts {
     pub atlas_exe: Option<PathBuf>,
     /// The quiet period before an idle daemon exits; `None`: `ATLAS_HOSTD_IDLE_SECS`, else the default.
     pub idle: Option<std::time::Duration>,
+    /// The machine recorder's beat and what it reads ([`atlas_core::machine::recorder::Probe`]); tests stand one in.
+    pub probe: atlas_core::machine::recorder::Probe,
     /// Time for the idle exit (`atlas_core::clock`); tests drive it by hand. Real by default.
     pub clock: atlas_core::clock::Clock,
     /// How long a connection gets to send its hello; `None`: [`HELLO_TIMEOUT`] (tests shorten it).
@@ -736,18 +738,25 @@ pub async fn serve(dir: &Path) -> Result<()> {
 /// tests record nothing. Two daemons of one user take turns through its lock.
 fn flight_recorder(opts: &ServeOpts) -> Option<Arc<std::sync::Mutex<Flight>>> {
     let home = opts.registry.as_deref()?;
-    Some(Arc::new(std::sync::Mutex::new(Flight::new(home))))
+    let flight = Flight::probing(home, opts.probe.clone());
+    Some(Arc::new(std::sync::Mutex::new(flight)))
 }
 
 /// One look of the recorder, off the accept loop; a slow look is not doubled up by the next beat.
-fn record_beat(flight: Option<Arc<std::sync::Mutex<Flight>>>, terminals: bool) {
+fn record_beat(flight: Option<Arc<std::sync::Mutex<Flight>>>, hub: Arc<Hub>) {
+    let terminals = hub.activity().0 > 0;
     tokio::task::spawn_blocking(move || {
         if let Some(flight) = flight
             && let Ok(mut flight) = flight.try_lock()
-            && let Err(e) = flight.beat(terminals)
         {
-            // i18n-ignore: log
-            eprintln!("atlas hostd: machine recorder: {e}");
+            let (event, failed) = flight.beat(terminals);
+            if let Some(event) = event {
+                hub.broadcast(event.line());
+            }
+            if let Some(e) = failed {
+                // i18n-ignore: log
+                eprintln!("atlas hostd: machine recorder: {e}");
+            }
         }
     });
 }
@@ -1081,7 +1090,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         &paths::scrollback_dir(dir),
     ));
     let flight = flight_recorder(&opts);
-    let mut beat = tokio::time::interval(recorder::BEAT);
+    let mut beat = tokio::time::interval(opts.probe.every);
     let mut sweeper = tokio::time::interval(OWNER_CHECK_EVERY);
     let mut sweeps = 0u32;
     let sweeping = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1104,7 +1113,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             _ = hub.stop.notified() => break,
             _ = term.recv() => break,
             _ = beat.tick(), if flight.is_some() && hub.lab.is_none() => {
-                record_beat(flight.clone(), hub.activity().0 > 0);
+                record_beat(flight.clone(), hub.clone());
             }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);

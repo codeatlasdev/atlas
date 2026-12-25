@@ -1,0 +1,58 @@
+{
+	"known": true,
+	"owners": [
+		{
+			"cpu": 50.0,
+			"mem": 3221225472,
+			"name": "omp",
+			"outside": false,
+			"project": "shop",
+			"stop": {
+				"kind": "terminal",
+				"pty": "pty-1"
+			},
+			"suspected": false
+		},
+		{
+			"cpu": 50.0,
+			"mem": 3221225472,
+			"name": "web",
+			"outside": false,
+			"project": "shop",
+			"stop": {
+				"kind": "service",
+				"project_id": "p1",
+				"service": "web"
+			},
+			"suspected": false
+		},
+		{
+			"cpu": 50.0,
+			"mem": 3221225472,
+			"name": "chrome",
+			"outside": false,
+			"project": "shop",
+			"stop": null,
+			"suspected": false
+		},
+		{
+			"cpu": 50.0,
+			"mem": 3221225472,
+			"name": "guessed",
+			"outside": false,
+			"project": "shop",
+			"stop": null,
+			"suspected": true
+		},
+		{
+			"cpu": 50.0,
+			"mem": 3221225472,
+			"name": "Xcode",
+			"outside": true,
+			"project": "shop",
+			"stop": null,
+			"suspected": false
+		}
+	],
+	"short": "memory"
+}

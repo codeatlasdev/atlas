@@ -6,10 +6,12 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::episode::{Cause, Change, Current, Episode, Event};
 use super::incidents::Watch;
 use super::sample::Quiet;
 use super::why::{self, Group};
@@ -188,6 +190,10 @@ impl Recorder {
         write_atomic(&path, &data, Mode::OwnerOnly)
     }
 
+    fn holds(&self) -> bool {
+        self.lock.is_some()
+    }
+
     fn own(&mut self) -> io::Result<bool> {
         if self.lock.is_none() {
             std::fs::create_dir_all(&self.dir)?;
@@ -233,12 +239,41 @@ pub fn dir(atlas_home: &Path) -> PathBuf {
     atlas_home.join("machine")
 }
 
+/// How often a beat comes and what it reads of time and pressure. `atlas hostd` uses [`Flight::new`]'s; a test hands
+/// in its own, to see an episode without waiting minutes or running the computer out of memory.
+#[derive(Clone)]
+pub struct Probe {
+    pub every: Duration,
+    pub read: Arc<dyn Fn() -> (u64, Option<PressureLevel>) + Send + Sync>,
+}
+
+impl std::fmt::Debug for Probe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Probe").field("every", &self.every).finish()
+    }
+}
+
+impl Default for Probe {
+    fn default() -> Self {
+        Self {
+            every: BEAT,
+            read: Arc::new(|| (heavy::now_ms(), sys::mem_level())),
+        }
+    }
+}
+
 /// The recorder wired to this machine: what `atlas hostd` ticks.
 pub struct Flight {
+    probe: Probe,
     home: PathBuf,
     recorder: Recorder,
     sampler: Quiet,
     reports: Watch,
+    episode: Episode,
+    /// The episode that is on, as written for other processes.
+    current: Option<Current>,
+    /// A write of this episode already failed and was reported: a full disk fails every beat.
+    complained: bool,
 }
 
 /// How often to call [`Flight::beat`]; it samples this often only under pressure.
@@ -246,34 +281,156 @@ pub const BEAT: Duration = Duration::from_millis(PRESSED_MS);
 
 impl Flight {
     pub fn new(atlas_home: &Path) -> Self {
+        Self::probing(atlas_home, Probe::default())
+    }
+
+    pub fn probing(atlas_home: &Path, probe: Probe) -> Self {
         Self {
+            probe,
             home: atlas_home.to_path_buf(),
             recorder: Recorder::new(&dir(atlas_home)),
             sampler: Quiet::default(),
             reports: Watch::default(),
+            episode: Episode::default(),
+            current: None,
+            complained: false,
         }
     }
 
-    /// `terminals`: this daemon has live ones. With none and no other session alive, nothing is read.
-    pub fn beat(&mut self, terminals: bool) -> io::Result<()> {
+    /// `terminals`: this daemon has live ones. With none, no other session alive and no pressure or episode, no
+    /// process is read. Returns what to tell the clients, whatever became of the files, and the first write of an
+    /// episode that failed.
+    pub fn beat(&mut self, terminals: bool) -> (Option<Event>, Option<io::Error>) {
+        let (at, level) = (self.probe.read)();
+        self.beat_at(at, level, terminals)
+    }
+
+    fn beat_at(
+        &mut self,
+        at: u64,
+        level: Option<PressureLevel>,
+        terminals: bool,
+    ) -> (Option<Event>, Option<io::Error>) {
+        let mut failed = None;
+        let event = self.look(at, level, terminals, &mut failed);
+        if self.complained {
+            failed = None;
+        }
+        self.complained |= failed.is_some();
+        (event, failed)
+    }
+
+    fn look(
+        &mut self,
+        at: u64,
+        level: Option<PressureLevel>,
+        terminals: bool,
+        failed: &mut Option<io::Error>,
+    ) -> Option<Event> {
         let registry = Registry::in_existing(&self.home);
         let roots = registry.roots();
-        if !terminals && !roots.iter().any(Root::alive) {
-            return Ok(());
+        let busy = terminals || roots.iter().any(Root::alive);
+        let pressed = matches!(level, Some(PressureLevel::Warn | PressureLevel::Critical));
+        if !self.own(at, busy || pressed, failed) {
+            return None;
         }
+        let change = self.episode.observe(at, level);
+        if change == Some(Change::Started) {
+            self.complained = false;
+        }
+        if !busy && change.is_none() && !self.episode.on() {
+            return None;
+        }
+        // The cause and the recorder's frame of this moment are one snapshot.
+        let snapshot =
+            (change == Some(Change::Started)).then(|| owners(&mut self.sampler, &roots, &registry));
+        let event = self.tell(at, change, snapshot.as_deref(), failed);
         let now = Now {
-            at: heavy::now_ms(),
-            level: sys::mem_level(),
-            busy: true,
+            at,
+            level,
+            busy,
             report: self.reports.look(),
         };
         let sampler = &mut self.sampler;
-        self.recorder.tick(now, || {
-            let samples = sampler.samples();
-            let (_, groups) = why::groups(&samples, &roots, &registry.members(), &registry.dirs());
-            consumers(groups)
-        })
+        let ticked = self.recorder.tick(now, || {
+            consumers(snapshot.unwrap_or_else(|| owners(sampler, &roots, &registry)))
+        });
+        *failed = failed.take().or(ticked.err());
+        event
     }
+
+    /// Whether this daemon is the one of the user that records and warns. Only that one keeps an episode, so none
+    /// says "over" for a start it never told; taking the lock takes over the episode the last one left on. A folder
+    /// that cannot even be locked is warned about all the same.
+    fn own(&mut self, at: u64, needed: bool, failed: &mut Option<io::Error>) -> bool {
+        if self.recorder.holds() {
+            return true;
+        }
+        let left = Current::read(&dir(&self.home), at);
+        if !needed && !self.episode.on() && left.is_none() {
+            return false;
+        }
+        match self.recorder.own() {
+            Ok(false) => false,
+            Ok(true) => {
+                if left.is_some() && !self.episode.on() {
+                    self.episode = Episode::resumed();
+                    self.current = left;
+                }
+                true
+            }
+            Err(e) => {
+                *failed = Some(e);
+                true
+            }
+        }
+    }
+
+    /// Keep what other processes read about the episode, and say what changed.
+    fn tell(
+        &mut self,
+        at: u64,
+        change: Option<Change>,
+        groups: Option<&[Group]>,
+        failed: &mut Option<io::Error>,
+    ) -> Option<Event> {
+        let dir = dir(&self.home);
+        let (event, written) = match change {
+            Some(Change::Started) => {
+                let cause = groups.and_then(Cause::of);
+                self.current = Some(Current {
+                    since: at,
+                    beat: at,
+                    cause: cause.clone(),
+                });
+                let written = self.write_current(&dir, at);
+                (Some(Event::Started { cause }), written)
+            }
+            Some(Change::Over) => {
+                self.current = None;
+                (Some(Event::Over), Current::clear(&dir))
+            }
+            None => (None, self.write_current(&dir, at)),
+        };
+        *failed = failed.take().or(written.err());
+        event
+    }
+
+    fn write_current(&mut self, dir: &Path, at: u64) -> io::Result<()> {
+        match &mut self.current {
+            Some(current) => {
+                current.beat = at;
+                current.write(dir)
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// Who is running what right now.
+fn owners(sampler: &mut Quiet, roots: &[Root], registry: &Registry) -> Vec<Group> {
+    let samples = sampler.samples();
+    why::groups(&samples, roots, &registry.members(), &registry.dirs()).1
 }
 
 /// The incidents recorded in `dir`, oldest first.
@@ -460,13 +617,93 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let file = dir(home.path()).join("rolling.json");
         let mut flight = Flight::new(home.path());
-        flight.beat(false).unwrap();
+        flight.beat_at(T, Some(PressureLevel::Ok), false);
         assert!(!file.exists(), "no session: nothing read, nothing written");
-        flight.beat(true).unwrap();
+        assert!(flight.beat(true).1.is_none());
         let rolling: serde_json::Value =
             serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let owners = rolling["frames"][0]["consumers"].as_array().unwrap();
         assert!(!owners.is_empty() && owners.len() <= TOP_OWNERS);
+    }
+
+    // Pressure with no session alive is still told, and a restarted daemon does not tell it twice.
+    #[test]
+    fn the_wired_recorder_tells_one_start_and_one_over_across_a_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let now = heavy::now_ms();
+        let mut flight = Flight::new(home.path());
+        let told = flight.beat_at(now, Some(PressureLevel::Critical), false).0;
+        let Some(Event::Started { cause: Some(cause) }) = told else {
+            panic!("{told:?}")
+        };
+        let current = Current::read(&dir(home.path()), now).unwrap();
+        assert_eq!(current.cause, Some(cause));
+        drop(flight);
+        let mut flight = Flight::new(home.path());
+        let mut told = Vec::new();
+        for i in 1..=14 {
+            let level = match i {
+                1 => PressureLevel::Critical,
+                _ => PressureLevel::Ok,
+            };
+            told.extend(flight.beat_at(now + i * 10_000, Some(level), false).0);
+        }
+        assert_eq!(told, [Event::Over]);
+        assert_eq!(Current::read(&dir(home.path()), now + 140_000), None);
+    }
+
+    fn told(flight: &mut Flight, at: u64, level: PressureLevel) -> Option<Event> {
+        flight.beat_at(at, Some(level), false).0
+    }
+
+    // Incident: the Mac had 0 bytes free while it swapped. The warning must not depend on a write.
+    #[cfg(unix)]
+    #[test]
+    fn a_machine_folder_that_cannot_be_written_still_warns_and_complains_once() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let home = tempfile::tempdir().unwrap();
+        let folder = dir(home.path());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let now = heavy::now_ms();
+        let mut flight = Flight::new(home.path());
+        let mut events = Vec::new();
+        let mut errors = 0;
+        for i in 0..16 {
+            let level = if i < 2 {
+                PressureLevel::Critical
+            } else {
+                PressureLevel::Ok
+            };
+            let (event, failed) = flight.beat_at(now + i * 10_000, Some(level), true);
+            events.extend(event);
+            errors += usize::from(failed.is_some());
+        }
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            matches!(
+                &events[..],
+                [Event::Started { cause: Some(_) }, Event::Over]
+            ),
+            "{events:?}"
+        );
+        assert_eq!(errors, 1);
+    }
+
+    // A daemon that does not hold the recorder must not come to say "over" for a start it never told.
+    #[test]
+    fn a_second_daemon_keeps_no_episode_of_its_own() {
+        let home = tempfile::tempdir().unwrap();
+        let now = heavy::now_ms();
+        let mut owner = Flight::new(home.path());
+        assert_eq!(told(&mut owner, now, PressureLevel::Ok), None);
+        owner.beat_at(now, Some(PressureLevel::Ok), true);
+        let mut second = Flight::new(home.path());
+        assert_eq!(told(&mut second, now, PressureLevel::Critical), None);
+        drop(owner);
+        for i in 1..=14 {
+            assert_eq!(told(&mut second, now + i * 10_000, PressureLevel::Ok), None);
+        }
     }
 
     #[test]

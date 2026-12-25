@@ -42,4 +42,15 @@
 			onchange={() => agents.saveNotify()}
 		/>
 	</Row>
+	<Row
+		id="notify-pressure"
+		label={m.settings_general_notification_warn_before_freeze()}
+		description={m.settings_general_notification_one_notification_when_memory()}
+	>
+		<Switch
+			aria-label={m.settings_general_notification_warn_before_freeze()}
+			bind:checked={agents.notify.pressure}
+			onchange={() => agents.saveNotify()}
+		/>
+	</Row>
 </Group>

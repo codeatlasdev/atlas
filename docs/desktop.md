@@ -334,6 +334,10 @@ Settings has thirteen sections in three groups (twelve off macOS, where **Captur
 
 With the app open, `atlas wt`, `atlas term`, `atlas browser` and `atlas file` drive it through `~/.atlas/desktop.sock` ([CLI](cli.md#atlas-wt)); the `atlas-desktop` skill teaches agents to use them.
 
+## Memory pressure
+
+When the system says memory is short for a minute (or critically short at once), `atlas hostd` tells the app, and Atlas shows **one** notification naming who is using the most, and a quiet one after two calm minutes. It follows Settings → Notifications & sounds, where **Warn me before the computer freezes** (on by default) turns it off. The **Machine** drawer opens with that answer (`atlas machine why`): a sentence, then the heaviest owners. **Stop** is offered only for a terminal or service Atlas started, and asks first.
+
 ## Tray icon
 
 Clicking the menu-bar icon (macOS) or the notification-area icon (Windows) opens a small popover next to it (a borderless, always-on-top window with rounded corners), the way a system utility would. It is painted on the active theme's ground and surface ladder (Atlas Dark's blue, Atlas Light's paper, any imported theme), never on the wallpaper's brightness. It closes on ⎋, when you click elsewhere, or when you click the icon again. Right-click the icon for a menu: **Open Atlas**, **Show Agent Dock** / **Hide Agent Dock**, a **Capture** submenu (each capture action with its key) and **Quit Atlas** (**Exit** on Windows).

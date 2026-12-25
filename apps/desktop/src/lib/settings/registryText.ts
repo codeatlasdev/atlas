@@ -332,6 +332,11 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		description: m.settings_registry_notifications_notify_description,
 		keywords: "sound alert bell focus notificação notificações aviso alerta som",
 	},
+	"notify-pressure": {
+		label: m.settings_general_notification_warn_before_freeze,
+		description: m.settings_general_notification_one_notification_when_memory,
+		keywords: "memory freeze pressure ram memória travar travamento pressão aviso",
+	},
 	sounds: {
 		label: m.settings_general_sound_sounds,
 		description: m.settings_registry_notifications_sounds_description,

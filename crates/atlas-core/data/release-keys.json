@@ -1,4 +1,11 @@
 {
   "signed_since": null,
-  "keys": []
+  "keys": [
+    {
+      "name": "mvilacad",
+      "pubkey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEJG50LMtNmCrTJvp4hKbiqtoNpe7l/ZVJy3YfUycqvB atlas-release mvilacad",
+      "valid_after": "2026-12-24",
+      "valid_before": "2028-12-01"
+    }
+  ]
 }

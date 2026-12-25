@@ -268,6 +268,10 @@ pub(crate) struct Sched {
     /// The foreign process that held this service's port when it was last started (or
     /// re-checked while the conflict stood): `atlas_status` `port_conflict`, the sidebar note.
     pub(crate) port_conflict: Option<crate::runtime::port_conflict::PortConflict>,
+    /// `Some` for a service with a web address (`open_url` on `http(s)`, or `open_key`) and no `health:`: it is
+    /// Running only once its port answered a request. The flag says the port accepted a connection and has not
+    /// answered yet, which `start_timeout` does not fail.
+    pub(crate) unanswered: Option<Arc<AtomicBool>>,
     /// `start_timeout` in seconds: how long Starting may last before the service is `failed`.
     pub(crate) start_timeout: u64,
     /// When the current spawn entered Starting (waiting note + timeout clock).
@@ -429,6 +433,7 @@ impl Sched {
             gave_up: false,
             fail_reason: None,
             port_conflict: None,
+            unanswered: web_address(def).then(Arc::default),
             start_timeout: def.start_timeout_secs(),
             starting_since: None,
             spawned_at: None,
@@ -440,6 +445,24 @@ impl Sched {
                 .filter(|_| def.starts_on_request())
                 .map(std::time::Duration::from_secs),
         }
+    }
+}
+
+/// A service whose port is opened in a browser and has nothing better to be judged by.
+fn web_address(def: &crate::config::ServiceDef) -> bool {
+    def.health.as_deref().is_none_or(str::is_empty)
+        && match def.open_url.as_deref() {
+            Some(url) => url.starts_with("http://") || url.starts_with("https://"),
+            None => def.open_key.is_some(),
+        }
+}
+
+impl Sched {
+    /// The port accepted a connection and no answer came yet.
+    pub(crate) fn waits_for_an_answer(&self) -> bool {
+        self.unanswered
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::Acquire))
     }
 }
 

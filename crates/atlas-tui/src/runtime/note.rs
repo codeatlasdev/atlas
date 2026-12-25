@@ -51,6 +51,7 @@ pub const CODES: &[&str] = &[
     "sched.exited",
     "sched.exited_error",
     "sched.waiting_port",
+    "sched.waiting_answer",
     "sched.waiting_log",
     "sched.start_timeout_port",
     "sched.start_timeout_log",
@@ -290,6 +291,12 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
         "sched.waiting_port" => t_in!(
             tag,
             "tui_engine_sched_waiting_port",
+            port = a.n("port")?,
+            secs = a.n("secs")?
+        ),
+        "sched.waiting_answer" => t_in!(
+            tag,
+            "tui_engine_sched_waiting_answer",
             port = a.n("port")?,
             secs = a.n("secs")?
         ),

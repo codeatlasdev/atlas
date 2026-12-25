@@ -57,6 +57,7 @@
 	"tui_engine_sched_start_timeout_health": "Failure note of a service with only a health URL (no port, no ready_log) that did not answer within start_timeout. {url} is the health URL as written in atlas.yaml.",
 	"tui_engine_sched_start_timeout_log": "Failure note of a service that did not log its ready_log line within start_timeout: why it failed and what to check.",
 	"tui_engine_sched_start_timeout_port": "Failure note of a service whose port did not open (on 127.0.0.1 or ::1) within start_timeout: why it failed and what to check.",
+	"tui_engine_sched_waiting_answer": "Sidebar note of a starting web service whose port is open but silent, e.g. during a first compile.",
 	"tui_engine_sched_waiting_dep": "Event-log and sidebar text of a service held back by a dependency. {condition} is the depends_on condition as written in atlas.yaml.",
 	"tui_engine_sched_waiting_log": "Sidebar note of a starting service that waits for its ready_log line.",
 	"tui_engine_sched_waiting_port": "Sidebar note of a starting service that waits for its port to open.",

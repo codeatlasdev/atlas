@@ -97,6 +97,31 @@ pub async fn probe(health_url: Option<&str>, port: Option<u16>, timeout: Duratio
     }
 }
 
+/// How long a web server has to say something before the connection counts as unanswered. Longer than a liveness
+/// probe: a dev server compiles its first page while the request waits.
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether the server on `port` answers a request: `None` when nothing listens, `Some(false)` when it accepts the
+/// connection and stays silent. Any bytes count, and so does the server closing: a `404`, a `500`, a TLS alert from an
+/// HTTPS-only server or a database hanging up on a request it cannot read are all a server that is serving.
+pub async fn answers(port: u16, connect: Duration, silent: impl FnOnce()) -> Option<bool> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ip = loopback_listener(port, connect).await?;
+    let mut stream = TcpStream::connect(SocketAddr::new(ip, port)).await.ok()?;
+    silent();
+    let request = format!("GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n");
+    Some(
+        tokio::time::timeout(ANSWER_WAIT, async {
+            // A write or read error is the server ending the connection: it answered.
+            if stream.write_all(request.as_bytes()).await.is_ok() {
+                let _ = stream.read(&mut [0u8; 1]).await;
+            }
+        })
+        .await
+        .is_ok(),
+    )
+}
+
 /// Poll `host:port` every 500 ms until it accepts a connection or `timeout` expires.
 /// Use this instead of `check_port` when a service may need time to start (e.g. postgres).
 pub async fn wait_for_port(host: &str, port: u16, timeout: Duration) -> bool {

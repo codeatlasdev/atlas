@@ -62,6 +62,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
             json!({"port": 3000, "secs": 12}),
             "waiting for :3000 (12s)",
         ),
+        s(
+            "sched.waiting_answer",
+            json!({"port": 3000, "secs": 12}),
+            "accepted the connection on :3000 but has not answered (12s)",
+        ),
         s("sched.waiting_log", json!({"secs": 12}), "waiting for ready_log (12s)"),
         s(
             "sched.start_timeout_port",

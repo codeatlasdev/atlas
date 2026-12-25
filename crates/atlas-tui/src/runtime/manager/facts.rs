@@ -43,6 +43,9 @@ impl ServiceManager {
         }
         if let Some((port, secs)) = self.start_wait(name) {
             let wait = match port {
+                Some(p) if s.sched.waits_for_an_answer() => {
+                    Note::new("sched.waiting_answer", json!({"port": p, "secs": secs}))
+                }
                 Some(p) => Note::new("sched.waiting_port", json!({"port": p, "secs": secs})),
                 None => Note::new("sched.waiting_log", json!({"secs": secs})),
             };

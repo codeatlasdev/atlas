@@ -96,7 +96,13 @@
 	const hostBg = $derived(themes.xterm.background ?? "var(--ca-surface-base)");
 
 	$effect(() => {
-		if (focused && term) term.focus();
+		if (focused && visible && term) term.focus();
+	});
+
+	// A terminal that left the screen holds no keyboard, whether or not another one takes it (`GpuTerminal.svelte`).
+	$effect.pre(() => {
+		const held = document.activeElement;
+		if (!visible && el && held instanceof HTMLElement && el.contains(held)) held.blur();
 	});
 
 	/**

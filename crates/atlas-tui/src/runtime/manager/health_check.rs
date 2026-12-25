@@ -755,7 +755,7 @@ impl ServiceManager {
                         .last_log
                         .lock()
                         .ok()
-                        .map(|g| g.clone())
+                        .map(|g| crate::runtime::text::strip_ansi(&g))
                         .unwrap_or_default();
                     Some((name.clone(), snippet))
                 } else {

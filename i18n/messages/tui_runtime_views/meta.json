@@ -4,6 +4,7 @@
 	"tui_runtime_views_dash_hint_clear": "Hint in the TUI search bar while a filter is active. {esc} is a key name.",
 	"tui_runtime_views_dash_hint_find": "Hint in the TUI search bar while a find is active. n/N and ]e are keys; {esc} is a key name.",
 	"tui_runtime_views_dash_hint_searching": "Hint in the TUI search bar while typing a search. The placeholders are key names.",
+	"tui_runtime_views_dash_installing": "Shown while pre_command or the dependency install runs",
 	"tui_runtime_views_dash_json": "Toggle chip of the TUI search bar: JSON log lines are pretty-printed.",
 	"tui_runtime_views_dash_level": "Chip of the TUI search bar while a level filter is on. {label} is a level label.",
 	"tui_runtime_views_dash_linked": {

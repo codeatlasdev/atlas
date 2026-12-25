@@ -123,6 +123,50 @@ fn a_failed_copy_does_not_say_it_copied() {
     assert_ne!(app.toast.unwrap().0, success);
 }
 
+#[test]
+fn issues_show_the_line_without_color_codes() {
+    let (_dir, mut app) = app_of(STACK);
+    if let Ok(mut last) = app.manager.services["db"].last_log.lock() {
+        *last = "\x1b[31mconnection refused\x1b[0m".into();
+    }
+    app.manager.update_state("db", ServiceState::Failed);
+    let shown = screen(&app, 160, 40);
+    assert!(
+        shown.contains("connection refused") && !shown.contains("[31m"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn the_screen_says_dependencies_are_installing() {
+    let (_dir, mut app) = app_of(STACK);
+    app.deps_pending = true;
+    let shown = screen(&app, 140, 40);
+    assert!(shown.contains(".logs/setup.log"), "{shown}");
+}
+
+#[test]
+fn the_splash_fits_a_narrow_terminal() {
+    let (_dir, mut app) = app_of(STACK);
+    app.splash_done = false;
+    let shown = screen(&app, 60, 20);
+    assert!(shown.contains("codeatlas"), "{shown}");
+}
+
+#[test]
+fn a_long_toast_is_wrapped_not_cut() {
+    let (_dir, mut app) = app_of(STACK);
+    app.toast = Some((
+        "the tunnel could not be opened because the key was refused by the server".into(),
+        ToastVariant::Error,
+        std::time::Instant::now() - Duration::from_secs(1),
+    ));
+    let shown = screen(&app, 100, 30);
+    for word in ["tunnel", "because", "refused", "server"] {
+        assert!(shown.contains(word), "{word}: {shown}");
+    }
+}
+
 #[tokio::test]
 async fn a_service_being_restarted_says_so() {
     let (_dir, mut app) = app_of(STACK);

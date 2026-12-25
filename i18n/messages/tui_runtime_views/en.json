@@ -4,6 +4,7 @@
 	"tui_runtime_views_dash_hint_clear": "{esc} clear",
 	"tui_runtime_views_dash_hint_find": "n/N next/prev · ]e error · {esc} clear",
 	"tui_runtime_views_dash_hint_searching": "{tab} find/filter · {regex} regex · {enter} keep · {esc} clear",
+	"tui_runtime_views_dash_installing": "Installing dependencies before the services start (.logs/setup.log)",
 	"tui_runtime_views_dash_json": "json",
 	"tui_runtime_views_dash_level": "level: {label}",
 	"tui_runtime_views_dash_linked": "linked",

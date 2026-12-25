@@ -401,6 +401,7 @@ impl App {
                 || !self.splash_done
                 || self.operation.is_some()
                 || sliding
+                || self.deps_pending
                 || self.manager.any_service_transitioning();
             if animated {
                 self.dirty = true;
@@ -588,6 +589,18 @@ impl App {
 
         if let Some(left) = self.quitting {
             views::quit::render_stopping(frame, left, self.tick_count as usize);
+        }
+
+        // Services wait for the install: say so, for as long as it takes.
+        if self.deps_pending && self.toast.is_none() && self.quitting.is_none() {
+            widgets::toast::render(
+                frame,
+                &atlas_i18n::t!("tui_runtime_views_dash_installing"),
+                &ToastVariant::Progress,
+                self.tick_count as usize,
+                u64::MAX,
+                &self.clicks,
+            );
         }
 
         // Toast

@@ -15,7 +15,7 @@ All footage is real: recorded from the Atlas Desktop debug build (window capture
 | File | Spec |
 |---|---|
 | `film.mp4` / `film.webm` / `film-poster.jpg` / `film.vtt` | 1920x1080, 30fps, 77.9s, H.264+AAC / VP9+Opus, English voiceover over music; `film.vtt` captions are the narration text |
-| `film-poster.jpg` | also the hero image of the repository README. Re-render only it with `bun studio still atlas-1-0`, publish with `bun studio publish atlas-1-0 --stills` (both lint it first: the window must be whole, with its titlebar, corners and headroom). Before 2026-10-12 it was cropped at the window's top (`crop y:40`) |
+| `film-poster.jpg` | the film's poster on the site (the repository README shows `assets/app-icon.svg` and `demo.gif`). Re-render only it with `bun studio still atlas-1-0`, publish with `bun studio publish atlas-1-0 --stills` (both lint it first: the window must be whole, with its titlebar, corners and headroom). Before 2026-10-12 it was cropped at the window's top (`crop y:40`) |
 | `film-thumbs.jpg` / `film-thumbs.vtt` | scrub preview sprite (rendered by the studio) |
 | `film-chapters.json` / `manifest.json` | chapter list for the player (written by `bun studio publish`); content hashes of the published files |
 | `film-vertical.mp4` / `film-vertical-poster.jpg` | 1080x1920, 30s, social cut with a shorter voiceover; a keyframe at least every 2 s |

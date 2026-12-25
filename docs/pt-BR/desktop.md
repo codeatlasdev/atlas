@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "0d348627db54e6523711608ba9fa343f72fadcf9"
+source_sha: "7731ffc121c5c8976529166f80a7d6f63c34f545"
 translation: machine
 ---
 
@@ -503,7 +503,7 @@ bun run desktop:agent -- --restart --name a1   # encerra e reabre: mesmo HOME, h
 bun run desktop:agent -- --stop --name a1      # ou --stop para parar todas
 ```
 
-Cada instância tem o próprio `HOME`, `ATLAS_HOSTD_DIR` e socket da ponte em `/tmp/atlas-agent-<name>/`, então os agentes rodam lado a lado e nunca tocam no seu app, no hostd nem no `~/.atlas`. O `--scratch` copia só os arquivos de `~/.atlas/desktop` (configurações, tema, layout) para o `HOME` dela, nunca o seu registro de projetos, tokens ou sockets. A instância não tem ícone no Dock nem bandeja, nunca toma o foco, e a janela dela fica numa `CGVirtualDisplay` 2x privada, que não é um dos seus monitores; a página ali roda a 60 rAF/s completos porque a tela nunca fica oclusa. A tela é retina (DPR 2); `ATLAS_AGENT_SCALE=1 bun run desktop:agent` dá uma tela padrão 1x, para conferir o que um usuário sem retina vê. Antes de mostrar a janela, o app lê de volta o quadro real dela no AppKit e se recusa a mostrar se ele não estiver inteiramente nessa tela.
+Cada instância tem o próprio `HOME`, `ATLAS_HOSTD_DIR` e socket da ponte em `/tmp/atlas-agent-<name>/`, então os agentes rodam lado a lado e nunca tocam no seu app, no hostd nem no `~/.atlas`. O `--scratch` copia só as suas configurações de aparência (tema, terminal, dock, sons) para o `HOME` dela, nunca servidores, hosts, projetos, tokens ou sockets, e a instância não faz ssh para nenhuma máquina que você não tenha citado em `ATLAS_AGENT_SSH_ALLOW`. A instância não tem ícone no Dock nem bandeja, nunca toma o foco, e a janela dela fica numa `CGVirtualDisplay` 2x privada, que não é um dos seus monitores; a página ali roda a 60 rAF/s completos porque a tela nunca fica oclusa. A tela é retina (DPR 2); `ATLAS_AGENT_SCALE=1 bun run desktop:agent` dá uma tela padrão 1x, para conferir o que um usuário sem retina vê. Antes de mostrar a janela, o app lê de volta o quadro real dela no AppKit e se recusa a mostrar se ele não estiver inteiramente nessa tela.
 
 ```bash
 atlas desktop debug info                          # pid, URL, visível, id da janela, agente, socket

@@ -62,7 +62,7 @@ pub struct DesktopArgs {
     #[arg(long, value_name = "NAME", requires = "agent")]
     pub name: Option<String>,
 
-    /// With --agent: seed the instance's HOME with your desktop settings (never projects, tokens or sockets)
+    /// With --agent: seed the instance's HOME with your display settings only (no servers, hosts, projects or tokens)
     #[arg(long, requires = "agent")]
     pub scratch: bool,
 

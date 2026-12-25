@@ -25,6 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { inflateSync } from "node:zlib";
+import { foreignRemotes } from "./lib/remotes.ts";
 
 const arg = (name: string) => {
 	const i = process.argv.indexOf(name);
@@ -739,6 +740,16 @@ async function inspect(e: Effect, evidence: string): Promise<string[]> {
 }
 
 await fresh();
+// Before the first click: the sweep presses everything, Archive on a crewmate included, so never beside a real server.
+const foreign = foreignRemotes(
+	await page(`const i = window.__TAURI_INTERNALS__.invoke;
+		return { servers: await i("crew_servers_list"), projects: await i("projects_list"), sshHosts: (await i("settings_get")).sshHosts }`),
+	process.env.ATLAS_AGENT_SSH_ALLOW,
+);
+if (foreign.length)
+	throw new Error(
+		`the menu sweep will not run: this instance knows ${foreign.join(", ")}. It clicks every menu, so use an instance with no remote machine (--start, not --scratch of your own config), or name a fixture in ATLAS_AGENT_SSH_ALLOW.`,
+	);
 // The explorer once, so what the app records by itself (the checklist's first steps) is in the snapshot.
 await page(`${SCREENS[0][1]} return true`);
 await Bun.sleep(SETTLE_MS);

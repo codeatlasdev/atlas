@@ -89,10 +89,13 @@ void main() {
 
   test('a locked worktree is refused in the phone language', () {
     // Real hostd wire (atlas-host protocol::tests::reply_errors_json_contract).
-    final wire = jsonDecode(
-      File('../desktop/src/lib/__fixtures__/hostd-reply-errors.json')
-          .readAsStringSync(),
-    ) as Map<String, dynamic>;
+    final wire =
+        jsonDecode(
+              File(
+                '../desktop/src/lib/__fixtures__/hostd-reply-errors.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
     final said = [
       for (final e in wire['errors'] as List)
         worktreeRefusal(_l, (e as Map).cast<String, dynamic>()),

@@ -324,16 +324,7 @@ class RunState {
 
 /// What kind of thing waits for a person: `approval` (a held call), `question` (`ask_user`), `card` (a parked task),
 /// `budget` (a budget stop), `failed`; `unknown` for a kind a newer crew server has.
-enum AttentionKind {
-  approval,
-  question,
-  card,
-  budget,
-  failed,
-  needs,
-  mergeReady,
-  unknown,
-}
+enum AttentionKind { approval, question, card, budget, failed, needs, mergeReady, unknown }
 
 /// What answering takes: the command (`via`) and the values it accepts, or a free `input` (`text`, `secret`).
 class AttentionAnswer {
@@ -416,8 +407,7 @@ class AttentionEntry {
     id: j['id'] as String? ?? '',
     kind: AttentionKind.values.firstWhere(
       (k) =>
-          (k == AttentionKind.mergeReady ? 'merge_ready' : k.name) ==
-              j['kind'] &&
+          (k == AttentionKind.mergeReady ? 'merge_ready' : k.name) == j['kind'] &&
           k != AttentionKind.unknown,
       orElse: () => AttentionKind.unknown,
     ),

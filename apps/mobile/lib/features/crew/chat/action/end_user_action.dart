@@ -27,8 +27,9 @@ class EndUserAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    final muted = Theme.of(context).textTheme.bodySmall!
-        .copyWith(color: c.muted);
+    final muted = Theme.of(context).textTheme.bodySmall!.copyWith(
+      color: c.muted,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

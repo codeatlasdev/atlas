@@ -1,0 +1,8 @@
+{
+	"name": "atlas-scripts",
+	"description": "The Bun types `typecheck:scripts` needs. Here and not at the root, where apps/desktop would pick them up over the DOM's.",
+	"private": true,
+	"devDependencies": {
+		"@types/bun": "1.5.0"
+	}
+}

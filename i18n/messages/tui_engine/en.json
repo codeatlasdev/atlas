@@ -46,6 +46,7 @@
 	"tui_engine_note_pair": "{first} · {second}",
 	"tui_engine_port_held": "port {port} held by PID {pid} ({cmd}): stop it yourself ({stop}) or change the service port",
 	"tui_engine_port_held_cwd": "port {port} held by PID {pid} ({cmd}, cwd {cwd}): stop it yourself ({stop}) or change the service port",
+	"tui_engine_port_held_sibling": "port {port} is held by service `{service}` of this project (PID {pid}), not by this one: free the port `{service}` is set to, or give the two different ports, then restart both",
 	"tui_engine_probe_ready_failed": "ready probe failed: {error}",
 	"tui_engine_probe_repeating": "repeating error: {line}",
 	"tui_engine_sched_completed": "completed successfully",

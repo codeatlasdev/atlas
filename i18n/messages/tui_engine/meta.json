@@ -36,6 +36,7 @@
 	"tui_engine_note_pair": "Two engine sentences on one line, joined by a middle dot (a wait and who holds the port; a reason and a suspected leak).",
 	"tui_engine_port_held": "Why a service cannot start: another process holds its port. {stop} is the shell command that ends it, {cmd} the process name.",
 	"tui_engine_port_held_cwd": "Same as the port-held text, when the holder's working directory is known: {cwd}.",
+	"tui_engine_port_held_sibling": "Why a service is not running: another service of the same project listens on its port. {service} is that service's name.",
 	"tui_engine_probe_ready_failed": "Why a service is degraded: its ready probe failed. {error} is the probe's own error text.",
 	"tui_engine_probe_repeating": "Why a service is degraded: the same error keeps appearing in its output. {line} is a sample line, as printed.",
 	"tui_engine_sched_completed": "Event-log text when a one-shot service finished successfully.",

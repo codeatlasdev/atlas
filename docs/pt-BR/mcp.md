@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "ac36d4305b38a49bd401d1eca28301e64b52cb2f"
+source_sha: "0085eb4f7f42d046527b77beaec338a14faa0c9f"
 translation: machine
 ---
 
@@ -144,7 +144,7 @@ O `atlas dev` está rodando neste projeto, e qual é o estado de cada serviço? 
 
 Por serviço: `exit_code` é o último código de saída do processo (`null` enquanto roda, se nunca saiu ou se morreu por sinal); `restarts` são as tentativas de reinício da sequência atual; `uptime_s` são os segundos em `running` (`null` nos outros estados); `started_at` é o unix time, em segundos, do último spawn; `note` é a anotação da barra lateral (`waiting for :3001 (12s)`, `waiting for ready_log (12s)`, `start timeout: still waiting for :3001 (75s)`, `restarting in 4s (2/5)`, `dependency db failed`, …).
 
-`port_conflict` é `{pid, cmd, cwd}` do processo **de fora** que ocupava a porta do serviço no último início (um dev server iniciado fora do atlas), e `null` nos outros casos; `cwd` é `null` onde o sistema operacional não informa (Windows). É um campo próprio, nunca embutido em `note`, e é limpo quando o processo que ocupava a porta sai. Não cabe ao agente encerrar esse processo: avise o usuário, que pode pará-lo ou trocar a porta do serviço (de propósito, não existe ferramenta para encerrá-lo).
+`port_conflict` é `{pid, cmd, cwd}` do processo **de fora** que ocupava a porta do serviço no último início (um dev server iniciado fora do atlas), e `null` nos outros casos; `cwd` é `null` onde o sistema operacional não informa (Windows). Quando quem ouve na porta é outro serviço deste projeto, o objeto traz também `service` com o nome dele. É um campo próprio, nunca embutido em `note`, e é limpo quando o processo que ocupava a porta sai. Não cabe ao agente encerrar esse processo: avise o usuário, que pode pará-lo ou trocar a porta do serviço (de propósito, não existe ferramenta para encerrá-lo).
 
 Campos de saúde (veja [Saúde e prontidão](configuration.md#saúde-e-prontidão)), presentes em todas as linhas:
 

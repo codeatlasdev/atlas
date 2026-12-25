@@ -250,6 +250,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
             "port 3000 held by PID 4182 (node, cwd /work/app): stop it yourself (kill 4182) or change the service port".into(),
         ),
         s(
+            "port.held_sibling",
+            json!({"port": 3000, "pid": 4182, "service": "web"}),
+            "port 3000 is held by service `web` of this project (PID 4182), not by this one: free the port `web` is set to, or give the two different ports, then restart both",
+        ),
+        s(
             "tunnel.failed",
             json!({"host": "box", "reason": "Permission denied (publickey)."}),
             "SSH tunnel to box failed: Permission denied (publickey).",

@@ -132,6 +132,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut m = ServiceManager::new(std::env::temp_dir().join("atlas-wire-fixture"), &cfg, tx);
         let conflict = PortConflict {
+            service: None,
             pid: 12345,
             cmd: "node".into(),
             cwd: Some("/work/app".into()),

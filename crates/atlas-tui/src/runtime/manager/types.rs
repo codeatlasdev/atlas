@@ -268,6 +268,9 @@ pub(crate) struct Sched {
     /// The foreign process that held this service's port when it was last started (or
     /// re-checked while the conflict stood): `atlas_status` `port_conflict`, the sidebar note.
     pub(crate) port_conflict: Option<crate::runtime::port_conflict::PortConflict>,
+    /// The sibling service that this spawn's watcher found listening on the port.
+    pub(crate) held:
+        std::sync::Arc<std::sync::Mutex<Option<crate::runtime::port_conflict::PortConflict>>>,
     /// `Some` for a service with a web address (`open_url` on `http(s)`, or `open_key`) and no `health:`: it is
     /// Running only once its port answered a request. The flag says the port accepted a connection and has not
     /// answered yet, which `start_timeout` does not fail.
@@ -433,6 +436,7 @@ impl Sched {
             gave_up: false,
             fail_reason: None,
             port_conflict: None,
+            held: Default::default(),
             unanswered: web_address(def).then(Arc::default),
             start_timeout: def.start_timeout_secs(),
             starting_since: None,
@@ -458,6 +462,20 @@ fn web_address(def: &crate::config::ServiceDef) -> bool {
 }
 
 impl Sched {
+    /// Who else has this service's port: a sibling found by the watcher, or a stranger found at the start.
+    pub(crate) fn conflict(&self) -> Option<crate::runtime::port_conflict::PortConflict> {
+        self.held().or_else(|| self.port_conflict.clone())
+    }
+
+    fn held(&self) -> Option<crate::runtime::port_conflict::PortConflict> {
+        self.held.lock().ok().and_then(|h| h.clone())
+    }
+
+    /// A sibling service is what answers on the port.
+    pub(crate) fn held_by_sibling(&self) -> bool {
+        self.held().is_some()
+    }
+
     /// The port accepted a connection and no answer came yet.
     pub(crate) fn waits_for_an_answer(&self) -> bool {
         self.unanswered

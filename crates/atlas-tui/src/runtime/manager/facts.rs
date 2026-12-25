@@ -49,19 +49,14 @@ impl ServiceManager {
                 Some(p) => Note::new("sched.waiting_port", json!({"port": p, "secs": secs})),
                 None => Note::new("sched.waiting_log", json!({"secs": secs})),
             };
-            let held = s
-                .sched
-                .port_conflict
-                .as_ref()
-                .zip(port)
-                .map(|(c, p)| c.note(p));
+            let held = s.sched.conflict().zip(port).map(|(c, p)| c.note(p));
             return Some(match held {
                 Some(h) => Note::pair(wait, h),
                 None => wait,
             });
         }
         let base = match s.status.state {
-            ServiceState::Failed => match (&s.sched.port_conflict, s.status.port) {
+            ServiceState::Failed => match (s.sched.conflict(), s.status.port) {
                 (Some(c), Some(p)) => Some(c.note(p)),
                 _ => s.sched.fail_reason.clone(),
             },
@@ -180,7 +175,7 @@ impl ServiceManager {
         if self.mirror.is_some() {
             return self.mirror_facts(name)?.port_conflict.clone();
         }
-        self.services.get(name)?.sched.port_conflict.clone()
+        self.services.get(name)?.sched.conflict()
     }
 
     /// True if the service finished successfully (one-shot done).

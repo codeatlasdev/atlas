@@ -186,11 +186,7 @@ impl App {
                         .into_iter()
                         .find(|(k, _, _)| *k == key)
                     {
-                        ServiceManager::open_url(&self.service_open_url(&name, port));
-                        self.set_toast(
-                            t!("tui_runtime_app_toast_opening", name = name.as_str()),
-                            ToastVariant::Progress,
-                        );
+                        self.open_service(&name, port);
                     }
                 }
             }

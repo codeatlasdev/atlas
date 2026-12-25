@@ -168,6 +168,24 @@ impl App {
         self.update_announced = Some(version);
     }
 
+    /// Open the service's URL. Not while a sibling service holds its port: that would open the sibling's app.
+    pub(in crate::tui::app) fn open_service(&mut self, name: &str, port: Option<u16>) {
+        let held = self
+            .manager
+            .port_conflict(name)
+            .filter(|c| c.service.is_some())
+            .zip(port);
+        if let Some((conflict, port)) = held {
+            self.set_toast(conflict.note(port).render(), ToastVariant::Error);
+            return;
+        }
+        crate::runtime::manager::ServiceManager::open_url(&self.service_open_url(name, port));
+        self.set_toast(
+            t!("tui_runtime_app_toast_opening", name = name),
+            ToastVariant::Progress,
+        );
+    }
+
     /// URL for an `open_key` service: `open_url` from atlas.yaml wins, otherwise the service's address
     /// (`ProjectConfig::address`), with the runtime's `port` (an `ATLAS_PORT_OFFSET` or a live port beats the file).
     pub(in crate::tui::app) fn service_open_url(&self, name: &str, port: Option<u16>) -> String {

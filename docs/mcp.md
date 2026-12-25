@@ -142,7 +142,7 @@ Is `atlas dev` running for this project, and what is each service's state? Call 
 
 Per service: `exit_code` is the last exit status of the process (`null` while it runs, never exited, or died on a signal); `restarts` the restart attempts in the current streak; `uptime_s` seconds `running` (`null` otherwise); `started_at` unix seconds of the last spawn; `note` the sidebar annotation (`waiting for :3001 (12s)`, `waiting for ready_log (12s)`, `start timeout: still waiting for :3001 (75s)`, `restarting in 4s (2/5)`, `dependency db failed`, …).
 
-`port_conflict` is `{pid, cmd, cwd}` of the **foreign** process that held the service's port at its last start (a dev server started outside atlas), `null` otherwise; `cwd` is `null` where the OS will not say (Windows). It is its own field, never folded into `note`, and it clears when the holder exits. It is not yours to kill: report it to the user, who can stop it themselves or change the service port (there is deliberately no tool for ending it).
+`port_conflict` is `{pid, cmd, cwd}` of the **foreign** process that held the service's port at its last start (a dev server started outside atlas), `null` otherwise; `cwd` is `null` where the OS will not say (Windows). When another service of this project listens on the port, the object also has `service` with its name. It is its own field, never folded into `note`, and it clears when the holder exits. It is not yours to kill: report it to the user, who can stop it themselves or change the service port (there is deliberately no tool for ending it).
 
 Health fields (see [Health and readiness](configuration.md#health-and-readiness)), present on every row:
 

@@ -1,4 +1,4 @@
-# zizmor (https://docs.zizmor.sh) configuration: run by scripts/lint-workflows.sh. Every ignore names
+# zizmor (https://docs.zizmor.sh) configuration: run by scripts/lint-workflows.ts. Every ignore names
 # its reason; fix a finding instead of adding a line here whenever the fix is possible.
 rules:
   # `uses: ./.github/actions/...` is GitHub's documented local-action syntax; keep it.

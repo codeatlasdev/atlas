@@ -72,7 +72,7 @@ function makeRepo(dir: string, guard: Record<string, string> | undefined) {
 		for (const [name, text] of Object.entries(guard)) writeFileSync(join(dir, "scripts/lib/agent-guard", name), text);
 		mkdirSync(join(dir, ".omp/extensions"), { recursive: true });
 		writeFileSync(join(dir, ".omp/extensions/agent-guard.ts"), "export default function () {}\n");
-		// What `scripts/setup.sh` does in a checkout: the trust the loader asks for before it runs the repo's code.
+		// What `scripts/setup.ts` does in a checkout: the trust the loader asks for before it runs the repo's code.
 		sh(dir, "git", "config", "core.hooksPath", "scripts/git-hooks");
 	}
 	sh(dir, "git", "add", ".");

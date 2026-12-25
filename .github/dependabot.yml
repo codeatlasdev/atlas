@@ -4,7 +4,7 @@ version: 2
 # one PR per major (a major usually needs code changes and its own review).
 # cooldown: a new version waits 7 days before a PR, so a compromised or yanked release is usually caught
 # upstream before it reaches us (zizmor dependabot-cooldown).
-# Holds: the `ignore` lists below are the same holds as `CARGO_HOLDS` in scripts/deps.sh and `reject` in .ncurc.json;
+# Holds: the `ignore` lists below are the same holds as `CARGO_HOLDS` in scripts/deps.ts and `reject` in .ncurc.json;
 # change them together. labels: only `dependencies` (without it Dependabot adds a label per language: rust, javascript…).
 updates:
   # The workspace and the phone app's native crate (its own cargo workspace, apps/mobile/native).

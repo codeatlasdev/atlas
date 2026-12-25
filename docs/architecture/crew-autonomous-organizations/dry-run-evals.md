@@ -36,7 +36,7 @@ What those numbers say: replay is cheap and fast enough that the whole suite is 
 - **The event gate with an injected clock**: `triggers::gate::gate` (`triggers/gate.rs:210`), `Verdict`, `Reason`, `Event`, `Kind`; the scheduler passes `now_s` (`triggers/mod.rs:282`). Cooldown, rate and budget read the task log.
 - **A scratch hostd per test**: `fixture::daemon(dir)` starts a real hostd on a directory in the test's runtime; 1982 tests of `atlas-host` (34 + 1948 skipped by the filter above) run this way in one process.
 - **The end-to-end job** `.github/workflows/crew-e2e.yml` (nightly `23 4 * * *`, on pull requests that touch the crew): real systemd, `atlas crew install`, a fake `claude`, one task. It proves isolation and install, not agent behaviour: one script, one result, no score.
-- **Workflow lint**: `bun run lint:workflows` (`scripts/lint-workflows.sh`: actionlint, then zizmor `--offline`), the CI job "Workflow lint", and the scheduled-issue pattern of `.github/workflows/toolchain-drift.yml`.
+- **Workflow lint**: `bun run lint:workflows` (`scripts/lint-workflows.ts`: actionlint, then zizmor `--offline`), the CI job "Workflow lint", and the scheduled-issue pattern of `.github/workflows/toolchain-drift.yml`.
 
 ## Missing
 

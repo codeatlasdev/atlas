@@ -21,7 +21,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 - **Tests first.** For every bug: write a test that reproduces it, watch it fail for the reported reason, then fix. Real behavior or contract, never filler; cross-boundary contracts use the real producer's output. Full guide: `.agents/skills/real-tests/SKILL.md`.
 - **User-visible text** is never hardcoded: English plus pt-BR in `i18n/messages/<area>/`, shared words used once from `common*` (`bun run i18n:find`, `i18n:add`; `bun run i18n:check` blocks). Machine output (`--json`, MCP, logs, `--progress json`) is never translated and no program parses human text. Procedure: `.agents/skills/i18n/SKILL.md`.
 - **Commits** need a DCO sign-off (`git commit -s`) and a cryptographic signature (`commit.gpgsign=true`; the ruleset requires signed commits, CONTRIBUTING.md "Signed commits"); `git config user.email` must be the maintainer's real identity, never changed with `git config --global`. The AI policy is in `CONTRIBUTING.md`. Stage explicit paths.
-- Guards are enforced, not advisory: `.claude/settings.json`, `.codex/hooks.json`, `.omp/extensions/agent-guard.ts` and the `pre-push` hook (`scripts/setup.sh` installs it) refuse writes outside your worktree, pushes to `main`/`release/*`, force-push, merges (incl. `bun run pr:merge`), `git stash`
+- Guards are enforced, not advisory: `.claude/settings.json`, `.codex/hooks.json`, `.omp/extensions/agent-guard.ts` and the `pre-push` hook (`scripts/setup.ts` installs it) refuse writes outside your worktree, pushes to `main`/`release/*`, force-push, merges (incl. `bun run pr:merge`), `git stash`
   and branch/tag deletes; a refusal names the fix, only a maintainer lifts it (`ATLAS_MAINTAINER_OK`, docs/contributing.md "Agent guards"). Use absolute paths under your worktree.
   Create your worktree locked: `git worktree add --lock --reason "owner=session:<your session id> <short>" -b <type/short> <dir> origin/main`; never remove, move or unlock a worktree you did not create, nor `rm` one.
 - Merging is `bun run pr:merge <pr>` only (maintainer-run; use `--dry-run --json` first); never type `gh pr merge`, `--admin` or a `Closes #N` yourself. See CONTRIBUTING.md#pull-request-flow-and-who-merges.
@@ -35,7 +35,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 - Heavy commands (cargo build/test, benches) go through `atlas run --heavy -- <cmd>`: the machine-wide queue protects every worktree and agent. The gate queues itself, and so does `bun run test <files>` in `apps/desktop` (not up to 10 named files); never a bare `bun test --parallel` (12 workers, ~14 GB).
 - A script that starts Chromium uses `scripts/headless-chrome.ts` (never the login keychain).
 - Changelog: never edit `CHANGELOG.md`; a change people notice gets `bun run change:new` (one file in `changes/`).
-- Toolchain is pinned in `rust-toolchain.toml`; workspace lints apply to every crate: fix warnings, no global `allow`. `scripts/setup.sh` is the one idempotent preflight.
+- Toolchain is pinned in `rust-toolchain.toml`; workspace lints apply to every crate: fix warnings, no global `allow`. `scripts/setup.ts` is the one idempotent preflight.
 
 ## Where things live
 
@@ -64,5 +64,5 @@ The crates and how the processes talk to each other: [docs/architecture.md](docs
 | touch pids, kills, sockets, paths, Windows or Linux code | `crates/atlas-core/AGENTS.md` |
 | change the phone app | `apps/mobile/AGENTS.md` |
 | change the film studio | `studio/AGENTS.md` |
-| add or change a user-facing skill | `skills/` and `scripts/check-skills.sh` |
+| add or change a user-facing skill | `skills/` and `scripts/check-skills.ts` |
 | set up, run commands, build profiles, CI design | [docs/contributing.md](docs/contributing.md), [docs/build-perf.md](docs/build-perf.md) |

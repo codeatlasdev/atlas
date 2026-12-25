@@ -12,16 +12,16 @@ NEW=br.com.codeatlas.atlas.e2enew
 WK="$HOME/Library/WebKit"
 ATLAS=target/debug/atlas
 cleanup() {
-	scripts/desktop-agent.sh --stop --name mige2e >/dev/null 2>&1 || true
+	bun scripts/desktop-agent.ts --stop --name mige2e >/dev/null 2>&1 || true
 	rm -rf "${WK:?}/$OLD" "${WK:?}/$NEW"
 }
 trap cleanup EXIT INT TERM
 build() { # $1 = bundle id
-	scripts/heavy.sh sh -c "scripts/setup.sh --quiet && cd crates/atlas-desktop && cargo tauri build --debug --bundles app --ci --config tauri.dev.conf.json --config '{\"identifier\":\"$1\"}'" >/tmp/migration-e2e-build.log 2>&1 ||
+	scripts/heavy.sh sh -c "bun scripts/setup.ts --quiet && cd crates/atlas-desktop && cargo tauri build --debug --bundles app --ci --config tauri.dev.conf.json --config '{\"identifier\":\"$1\"}'" >/tmp/migration-e2e-build.log 2>&1 ||
 		{ echo "build as $1 failed: /tmp/migration-e2e-build.log" >&2; exit 1; }
 }
 start() { # $1 = value for ATLAS_MIGRATE_E2E_FROM
-	line=$(ATLAS_MIGRATE_E2E_FROM=$1 scripts/desktop-agent.sh --name mige2e 2>&1 | grep '^atlas-agent ready') ||
+	line=$(ATLAS_MIGRATE_E2E_FROM=$1 bun scripts/desktop-agent.ts --name mige2e 2>&1 | grep '^atlas-agent ready') ||
 		{ echo "agent instance did not start" >&2; exit 1; }
 	ATLAS_DEBUG_SOCK=${line##*ATLAS_DEBUG_SOCK=}
 	export ATLAS_DEBUG_SOCK
@@ -33,7 +33,7 @@ echo "1/3 old app ($OLD) writes its preferences"
 build "$OLD"
 start "br.com.codeatlas.atlas.e2e-nothing" # forces the default store; nothing to migrate from
 "$ATLAS" desktop debug eval "localStorage.setItem('ca-e2e-probe', '$token'); return localStorage.getItem('ca-e2e-probe')" >/dev/null
-scripts/desktop-agent.sh --stop --name mige2e >/dev/null
+bun scripts/desktop-agent.ts --stop --name mige2e >/dev/null
 [ -d "$WK/$OLD" ] || { echo "FAIL: the old app left no store in $WK/$OLD" >&2; exit 1; }
 
 echo "2/3 new app ($NEW) starts and migrates"
@@ -41,7 +41,7 @@ build "$NEW"
 [ ! -e "$WK/$NEW" ] || { echo "FAIL: $WK/$NEW existed before the first start" >&2; exit 1; }
 start "$OLD"
 got=$("$ATLAS" desktop debug eval "return localStorage.getItem('ca-e2e-probe')")
-scripts/desktop-agent.sh --stop --name mige2e >/dev/null
+bun scripts/desktop-agent.ts --stop --name mige2e >/dev/null
 
 echo "3/3 restore the normal dev app"
 scripts/heavy.sh bun run desktop:build:app >/tmp/migration-e2e-build.log 2>&1

@@ -75,7 +75,7 @@ point at that command rather than at hand editing.
   There is no second format and nothing to regenerate.
 - **The mobile surface writes ARB.** `"mobile": { "arb": "apps/mobile/lib/l10n" }` makes `i18n:generate` write ICU
   plural/select `.arb` files with `@key.description`, one per language (`app_en.arb`, `app_pt.arb`: gen_l10n wants a base
-  file for a regional locale, and the one Portuguese is Brazilian). `scripts/mobile-check.sh` generates them, then
+  file for a regional locale, and the one Portuguese is Brazilian). `scripts/mobile-check.ts` generates them, then
   `flutter pub get` runs gen-l10n; nothing is committed. A mobile area's `area.json` says `"surface": "mobile"`.
 
 ## Message values

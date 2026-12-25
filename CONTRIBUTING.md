@@ -30,7 +30,7 @@ For anything bigger than a small fix, open an issue first so we can agree on the
 ```bash
 git clone https://github.com/codeatlasdev/atlas.git
 cd atlas
-scripts/setup.sh          # idempotent preflight: tools, frontend deps and the cargo/lint tools (docs/contributing.md#set-up)
+bun scripts/setup.ts          # idempotent preflight: tools, frontend deps and the cargo/lint tools (docs/contributing.md#set-up)
 bun run check             # the only gate (what it runs: docs/contributing.md#the-gate)
 ```
 
@@ -44,7 +44,7 @@ Rules of thumb:
 - Prefer behavior tests (boundaries, failures, state transitions) over getters.
 - Fix warnings; do not add global `allow`s. Workspace lints apply to every crate.
 - Keep duplication at or below 1.5% (`bun run dup`).
-- Commit subjects are short and imperative with a conventional prefix (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `test:`, `build:`, `ci:`, `chore:`, `revert:`, `style:`), scoped when useful (`fix(desktop): ...`), `!` for a breaking change (`feat!: ...`). The pull request **title** must have this form: it becomes the commit subject on squash, and the `Conventional title` check (`scripts/check-pr-title.sh`) fails otherwise.
+- Commit subjects are short and imperative with a conventional prefix (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `test:`, `build:`, `ci:`, `chore:`, `revert:`, `style:`), scoped when useful (`fix(desktop): ...`), `!` for a breaking change (`feat!: ...`). The pull request **title** must have this form: it becomes the commit subject on squash, and the `Conventional title` check (`scripts/check-pr-title.ts`) fails otherwise.
 - Do not add a dependency without saying why; `cargo deny check` must pass.
 - Respect the runtime safety rules in [AGENTS.md](AGENTS.md) (exact-PID orphan cleanup, never `docker compose down`, and so on). They come from real incidents.
 

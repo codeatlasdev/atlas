@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
 
-# scripts/pr-merge-decide.ts and scripts/ci-passed.sh ignore a run with this marker. Empty: GitHub's own title.
+# scripts/pr-merge-decide.ts and scripts/ci-passed.ts ignore a run with this marker. Empty: GitHub's own title.
 run-name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && format('CI [macOS left out] {0}', github.ref_name) || '' }}
 
 permissions:
@@ -33,7 +33,7 @@ env:
 
 jobs:
   # On a push, `tested` is true when the commit has exactly the tree its pull request passed CI with
-  # (scripts/ci-tested.sh). Then the push only rebuilds what keeps the cache warm and skips the rest.
+  # (scripts/ci-tested.ts). Then the push only rebuilds what keeps the cache warm and skips the rest.
   plan:
     name: Plan
     runs-on: ubuntu-latest
@@ -85,7 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: echo "tested=$(scripts/ci-tested.sh "$REPO" "$SHA")" | tee -a "$GITHUB_OUTPUT"
+        run: echo "tested=$(bun scripts/ci-tested.ts "$REPO" "$SHA")" | tee -a "$GITHUB_OUTPUT"
 
   # Everything that is cheap to know: format, lockfile, catalogs, change log, workflows and the path map.
   # Every other job needs it, so a red static check costs about two minutes and not a matrix. Each step runs only when
@@ -147,12 +147,12 @@ jobs:
           tool: zizmor
 
       # install-action has no actionlint; Go (preinstalled on the runner) verifies the module against
-      # sum.golang.org. Keep the version in step with scripts/setup.sh.
+      # sum.golang.org. Keep the version in step with scripts/setup.ts.
       - name: Workflow lint
         if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.workflows == 'true' }}
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          PATH="$PATH:$(go env GOPATH)/bin" scripts/lint-workflows.sh
+          PATH="$PATH:$(go env GOPATH)/bin" bun scripts/lint-workflows.ts
 
   rust-macos:
     name: Rust (macOS)
@@ -446,7 +446,7 @@ jobs:
           (cd apps/desktop && bun install --frozen-lockfile && bun run build)
           cargo build --locked -p atlas-cli
           cargo build --locked -p atlas-desktop --features tauri/custom-protocol
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(scripts/setup.sh --tauri-version)" --locked
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
           cd crates/atlas-desktop
           cargo tauri bundle --debug --ci --bundles appimage \
             --config '{"bundle":{"linux":{"appimage":{"bundleMediaFramework":false,"files":{"/usr/bin/atlas":"../../target/debug/atlas"}}}}}'
@@ -654,7 +654,7 @@ jobs:
 
       - name: Skills
         timeout-minutes: 2
-        run: scripts/check-skills.sh
+        run: bun scripts/check-skills.ts
 
       # A step limit below the job's: a slow runner ends THIS step, and the job's annotation names it, instead of a bare
       # "exceeded the maximum execution time" with the log cut off.
@@ -759,10 +759,6 @@ jobs:
         shell: bash
         run: cargo build --locked -p atlas-cli
 
-      - name: PyYAML (scripts/test-labels.sh)
-        shell: bash
-        run: bash scripts/py.sh -c "import yaml" 2>/dev/null || bash scripts/py.sh -m pip install --quiet pyyaml
-
       # scripts/pager-restyle-probe.ts compiles a component with the desktop's own Svelte.
       - name: Install the desktop dependencies
         timeout-minutes: 3
@@ -811,7 +807,7 @@ jobs:
           flutter-version-file: apps/mobile/pubspec.yaml
           channel: stable
 
-      # scripts/mobile-check.sh writes the translations (ARB) from the catalog with bun.
+      # scripts/mobile-check.ts writes the translations (ARB) from the catalog with bun.
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -821,7 +817,7 @@ jobs:
       - name: Native crate builds
         run: cargo build --locked --manifest-path apps/mobile/native/Cargo.toml
 
-      # The bindings generator at the version native/Cargo.toml pins, so mobile-check.sh can prove
+      # The bindings generator at the version native/Cargo.toml pins, so mobile-check.ts can prove
       # lib/src/rust matches api.rs (it fails in CI without it).
       - name: Bindings generator version
         id: frb
@@ -833,7 +829,7 @@ jobs:
           tool: flutter_rust_bridge_codegen@${{ steps.frb.outputs.v }}
 
       - name: analyze, flutter test
-        run: scripts/mobile-check.sh
+        run: bun scripts/mobile-check.ts
 
       # A failed golden leaves the image this runner drew (and the diff) in test/failures:
       # the goldens are recorded from these Linux images (docs/mobile.md, "Goldens").
@@ -863,8 +859,14 @@ jobs:
           go-version-file: services/push-relay/go.mod
           cache: false
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: gofmt, go vet, go test
-        run: scripts/push-relay-check.sh
+        run: bun scripts/push-relay-check.ts
 
   site:
     name: Site build

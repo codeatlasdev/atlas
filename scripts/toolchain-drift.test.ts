@@ -195,7 +195,7 @@ describe("bun", () => {
   });
 });
 
-describe("tauri-cli follows the tauri crate's minor (scripts/setup.sh)", () => {
+describe("tauri-cli follows the tauri crate's minor (scripts/setup.ts)", () => {
   test("same minor: no note; another minor: says why it waits", () => {
     expect(crateMinorNote("2.12.7", "2.12.9")).toBeUndefined();
     expect(crateMinorNote("2.12.7", "2.13.0")).toBe("waits for the tauri crate, which Cargo.lock has on 2.12.7");

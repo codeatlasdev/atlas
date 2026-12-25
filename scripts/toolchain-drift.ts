@@ -1,8 +1,8 @@
 // Toolchains that Dependabot never moves, against their latest stable release (docs/contributing.md, "Updating
 // dependencies"): Rust (rust-toolchain.toml), Go (the push relay's go.mod), Flutter (apps/mobile/pubspec.yaml),
-// tauri-cli (scripts/setup.sh) and Bun (.bun-version). Each new release waits 7 days before it is offered, like Dependabot's cooldown
+// tauri-cli (scripts/setup.ts) and Bun (.bun-version). Each new release waits 7 days before it is offered, like Dependabot's cooldown
 // (.github/dependabot.yml), so a yanked or compromised release is caught upstream first.
-//   bun scripts/toolchain-drift.ts               print the table (also `scripts/deps.sh toolchains`)
+//   bun scripts/toolchain-drift.ts               print the table (also `bun scripts/deps.ts toolchains`)
 //   bun scripts/toolchain-drift.ts --sync-issue  the same, then keep ONE open issue labelled `dependencies` in step with
 //                                                it: created when something is behind, edited in place, closed when
 //                                                nothing is (the weekly .github/workflows/toolchain-drift.yml; needs gh
@@ -122,7 +122,7 @@ export function latestCrate(json: string): { version: string; releasedAt: string
   return { version: v.num, releasedAt: v.created_at };
 }
 
-/** tauri-cli stays on the minor of the `tauri` crate (scripts/setup.sh); another minor is not offered as a bump. */
+/** tauri-cli stays on the minor of the `tauri` crate (scripts/setup.ts); another minor is not offered as a bump. */
 export function crateMinorNote(tauriCrate: string, cliLatest: string): string | undefined {
   const minor = (v: string) => v.split(".").slice(0, 2).join(".");
   return minor(tauriCrate) === minor(cliLatest) ? undefined : `waits for the tauri crate, which Cargo.lock has on ${tauriCrate}`;
@@ -136,7 +136,7 @@ export function pinned(root: string): Record<Toolchain, string> {
     rust: file(root, "rust-toolchain.toml").match(/^channel = "([^"]+)"/m)![1],
     go: file(root, "services/push-relay/go.mod").match(/^go (\S+)/m)![1],
     flutter: file(root, "apps/mobile/pubspec.yaml").match(/^ {2}flutter: *(\S+)/m)![1],
-    "tauri-cli": file(root, "scripts/setup.sh").match(/^TAURI_CLI_VERSION=(\S+)/m)![1],
+    "tauri-cli": file(root, "scripts/setup.ts").match(/^export const TAURI_CLI_VERSION = "([^"]+)"/m)![1],
     bun: file(root, ".bun-version").trim(),
   };
 }
@@ -177,7 +177,7 @@ const WHERE: Record<Toolchain, string> = {
   rust: "rust-toolchain.toml",
   go: "services/push-relay/go.mod",
   flutter: "apps/mobile/pubspec.yaml",
-  "tauri-cli": "scripts/setup.sh",
+  "tauri-cli": "scripts/setup.ts",
   bun: ".bun-version",
 };
 

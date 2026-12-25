@@ -1,6 +1,6 @@
 # The label set of codeatlasdev/atlas. Source of truth: edit here, then run
-#   scripts/sync-labels.sh --dry-run   (prints the gh commands)
-#   scripts/sync-labels.sh             (creates or updates; never deletes)
+#   bun scripts/sync-labels.ts --dry-run   (prints the gh commands)
+#   bun scripts/sync-labels.ts             (creates or updates; never deletes)
 # Explained in docs/labels.md. Format: a flat list of {name, color, description}.
 # color: 6 hex digits without '#'. description: at most 100 characters (GitHub's limit).
 
@@ -90,10 +90,10 @@
   color: 0e8a16
   description: Reproduced by a maintainer
 - name: "status: blocked"
-  color: 5319e7
+  color: "5319e7"
   description: Waiting on something else (another issue, a decision, a release)
 - name: "status: upstream"
-  color: 5319e7
+  color: "5319e7"
   description: The cause is in a third-party dependency or tool
 - name: "status: stale"
   color: cfd3d7
@@ -132,7 +132,7 @@
   color: 7057ff
   description: Small and well described; a good first contribution
 - name: help wanted
-  color: 008672
+  color: "008672"
   description: A maintainer would welcome a pull request for this
 - name: breaking change
   color: b60205

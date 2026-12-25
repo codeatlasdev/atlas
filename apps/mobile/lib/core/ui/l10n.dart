@@ -1,5 +1,5 @@
 /// The app's translated text: `context.l10n.some_key`, from the one catalog in `i18n/messages` (the `mobile`
-/// surface; `scripts/mobile-check.sh` writes the ARB files and `flutter pub get` the class). English and
+/// surface; `scripts/mobile-check.ts` writes the ARB files and `flutter pub get` the class). English and
 /// Brazilian Portuguese; the phone's language picks.
 library;
 

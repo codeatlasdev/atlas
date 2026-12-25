@@ -285,7 +285,7 @@ function guardedPrimary(dir: string): string | undefined {
 
 /**
  * Trusted: the LOCAL git config of the primary checkout, which no clone carries, already runs the repo's own code
- * (`core.hooksPath` = scripts/git-hooks, as `scripts/setup.sh` sets it) or says so (`atlas.agentGuard` = true). Read
+ * (`core.hooksPath` = scripts/git-hooks, as `scripts/setup.ts` sets it) or says so (`atlas.agentGuard` = true). Read
  * from that one file (`--file`, `--no-includes`): a global or included value does not count, and no other git command
  * runs in the repo before this answer (`status` and friends run `core.fsmonitor`).
  */

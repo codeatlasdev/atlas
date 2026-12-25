@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "bf55bf26e55fe2b489ecd63027276339c5c26046"
+source_sha: "af8500e35f9134b9f85766f1424bacae8173ca49"
 translation: machine
 ---
 
@@ -325,9 +325,9 @@ Em `~/.atlas/mobile/` (`$ATLAS_HOSTD_DIR/mobile/`): `key` (a identidade iroh do 
 
 ## Compilar o app
 
-Precisa da versão do Flutter fixada em `apps/mobile/pubspec.yaml` (`environment.flutter`, sempre a stable mais nova; o gate falha com `flutter upgrade` quando a sua é mais antiga, veja `apps/mobile/AGENTS.md`) e de uma toolchain Rust (o transporte é o crate `apps/mobile/native`, ligado por flutter_rust_bridge). `scripts/mobile-check.sh` (parte do `bun run check`) escreve as traduções e depois roda `flutter analyze` e `flutter test`. Ele é pulado, com um aviso, quando o Flutter não está instalado.
+Precisa da versão do Flutter fixada em `apps/mobile/pubspec.yaml` (`environment.flutter`, sempre a stable mais nova; o gate falha com `flutter upgrade` quando a sua é mais antiga, veja `apps/mobile/AGENTS.md`) e de uma toolchain Rust (o transporte é o crate `apps/mobile/native`, ligado por flutter_rust_bridge). `scripts/mobile-check.ts` (parte do `bun run check`) escreve as traduções e depois roda `flutter analyze` e `flutter test`. Ele é pulado, com um aviso, quando o Flutter não está instalado.
 
-**Traduções.** O app fala inglês e português do Brasil, a partir do catálogo único em `i18n/messages` (áreas cujo `area.json` diz `"surface": "mobile"`; procedimento: a skill `i18n`, `.agents/skills/i18n/SKILL.md`). Nada do que é gerado entra no commit: `bun scripts/i18n/generate.ts --surface mobile` escreve `lib/l10n/app_en.arb` e `app_pt.arb` (só o idioma: o gen_l10n exige um arquivo base, e o Atlas tem um só português), e `flutter pub get` os transforma em `AppLocalizations` (`generate: true`). O `mobile-check.sh`, os scripts da lab e do e2e e os builds da loja do fastlane fazem os dois; depois de adicionar uma mensagem, rode os dois comandos uma vez. Uma tela lê `context.l10n.some_key` (`core/ui/l10n.dart`). O texto que ainda não foi para o catálogo continua em inglês no código; uma tela nova usa chaves.
+**Traduções.** O app fala inglês e português do Brasil, a partir do catálogo único em `i18n/messages` (áreas cujo `area.json` diz `"surface": "mobile"`; procedimento: a skill `i18n`, `.agents/skills/i18n/SKILL.md`). Nada do que é gerado entra no commit: `bun scripts/i18n/generate.ts --surface mobile` escreve `lib/l10n/app_en.arb` e `app_pt.arb` (só o idioma: o gen_l10n exige um arquivo base, e o Atlas tem um só português), e `flutter pub get` os transforma em `AppLocalizations` (`generate: true`). O `mobile-check.ts`, os scripts da lab e do e2e e os builds da loja do fastlane fazem os dois; depois de adicionar uma mensagem, rode os dois comandos uma vez. Uma tela lê `context.l10n.some_key` (`core/ui/l10n.dart`). O texto que ainda não foi para o catálogo continua em inglês no código; uma tela nova usa chaves.
 
 `flutter run` e `flutter build` geram o app **Atlas Dev** (veja [Apps dev e da loja](#apps-dev-e-da-loja)); um build da loja diz `--flavor prod`. Tamanhos de release e para que serve cada configuração de build: [Configurações do build](#configurações-do-build-tamanho-e-velocidade).
 
@@ -405,7 +405,7 @@ Como funciona:
 
 Um caminho, uma tag: `bun run mobile:release 1.2.0` (numa `main` atualizada, com a árvore limpa; `--dry-run` imprime o que faria) cria a tag `mobile-v1.2.0` e faz push dela. Ele recusa uma versão malformada, uma tag existente ou uma menor que o última versão mobile. A tag roda o workflow `Mobile release` (`.github/workflows/mobile-release.yml`, fastlane `apps/mobile/fastlane/Fastfile`):
 
-0. **Gate de CI:** nada é compilado até o CI (`ci.yml`) passar no commit da tag (`scripts/ci-passed.sh`, o mesmo gate da versão do desktop e da CLI). Uma tag num commit vermelho ou ainda em execução espera até 2 horas por essa execução e depois não envia nada.
+0. **Gate de CI:** nada é compilado até o CI (`ci.yml`) passar no commit da tag (`scripts/ci-passed.ts`, o mesmo gate da versão do desktop e da CLI). Uma tag num commit vermelho ou ainda em execução espera até 2 horas por essa execução e depois não envia nada.
 1. **Sem supervisão:** compila a versão `1.2.0` (da tag; só `mobile-vX.Y.Z`) com um build number para as duas lojas e a envia ao **TestFlight** e à faixa **Play internal testing**.
 2. **Depois da sua aprovação:** o job `store` espera o environment `mobile-store`. Os required reviewers dele aprovam pela execução (**Review deployments**). Ele então promove esse mesmo build, nunca um novo: `fastlane ios_release` o envia à revisão da App Store e a Apple o publica assim que aprova; `fastlane android_release` o move do internal testing para produção, para todos os usuários de uma vez. Sem aprovação em 30 dias, a execução expira e a versão fica com os testers. Uma correção é a próxima tag (`mobile-v1.2.1`).
 3. **O APK na tag, desde o primeiro build:** assim que o build Android entra no internal testing, o job `apk` baixa o APK universal que o Google Play gera dele (`fastlane android_apk`, esperando até 20 minutos enquanto o Play o gera) e cria a GitHub release da tag como **pre-release**, com `atlas-mobile-1.2.0.apk` e o `.sha256` dele, para que uma tag nunca tenha uma página de release vazia. Depois da aprovação das lojas, o job `store` transforma essa mesma release numa release normal. O `scripts/mobile-apk-release.sh` faz as duas coisas (`testing`, `store`) e sempre passa `--latest=false`: o `/releases/latest` é o que os instaladores da CLI e do desktop seguem, e todo cliente que lê a lista de releases ignora tags `mobile-v` (não são semver). O Play assina esse APK com a chave de assinatura do app, a mesma de uma instalação pela Play Store, então um atualiza o outro; um APK compilado e assinado no CI levaria a chave de upload e o Android recusaria a atualização entre os dois. O iOS não tem equivalente: a Apple só permite a App Store e o TestFlight.

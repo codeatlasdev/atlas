@@ -1,7 +1,7 @@
 ---
 title: "Labels e triagem"
 source: labels.md
-source_sha: "8a5b48a2b49dbcf3ce9982e2f33f31280eee22bd"
+source_sha: "13474c25af7a19eeac8f7e23c78fbc70ba08b94a"
 translation: machine
 ---
 
@@ -73,10 +73,10 @@ gh issue list --label "status: needs-repro" --state open --json number,title,upd
 O `.github/labels.yml` é a fonte da verdade; as labels do repositório são ajustadas para bater com ele a partir da máquina de um mantenedor, sem gastar minutos do Actions:
 
 ```bash
-scripts/sync-labels.sh --dry-run   # imprime os comandos `gh label create`, não executa nada
-scripts/sync-labels.sh             # cria as labels que faltam, atualiza cor e descrição (gh label create --force)
-scripts/sync-labels.sh --prune     # também lista as labels do GitHub que não estão no arquivo; nunca apaga
-scripts/test-labels.sh             # verifica o arquivo: nomes únicos, cores de 6 dígitos, descrições de no máximo 100 caracteres
+bun scripts/sync-labels.ts --dry-run   # imprime os comandos `gh label create`, não executa nada
+bun scripts/sync-labels.ts             # cria as labels que faltam, atualiza cor e descrição (gh label create --force)
+bun scripts/sync-labels.ts --prune     # também lista as labels do GitHub que não estão no arquivo; nunca apaga
+bun test scripts/sync-labels.test.ts   # verifica o arquivo: nomes únicos, cores de 6 dígitos, descrições de no máximo 100 caracteres
 ```
 
 Mudar uma label significa editar o `.github/labels.yml` em um pull request; um mantenedor roda a sincronização depois do merge. Renomear uma label no arquivo cria uma nova: renomeie primeiro no GitHub (Issues → Labels → Edit) e depois mude o arquivo, para que as issues existentes a mantenham. As notas de versão são escritas à mão a partir do [`CHANGELOG.md`](https://github.com/codeatlasdev/atlas/blob/main/CHANGELOG.md), então as labels não as geram.

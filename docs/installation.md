@@ -181,7 +181,7 @@ You need:
 ```bash
 git clone https://github.com/codeatlasdev/atlas.git
 cd atlas
-scripts/setup.sh                 # checks tools, installs frontend deps, cargo-tauri and cargo-deny
+bun scripts/setup.ts                 # checks tools, installs frontend deps, cargo-tauri and cargo-deny
 ```
 
 ### The CLI

@@ -210,9 +210,9 @@ describe("commands", () => {
 	});
 
 	test("each non-Rust area contributes its own check", () => {
-		expect(cmds(["apps/mobile/pubspec.yaml"])).toEqual(["bun scripts/sh.ts scripts/mobile-check.sh"]);
-		expect(cmds(["services/push-relay/main.go"])).toEqual(["bun scripts/sh.ts scripts/push-relay-check.sh"]);
-		expect(cmds([".github/zizmor.yml"])).toEqual(["bun scripts/sh.ts scripts/lint-workflows.sh"]);
+		expect(cmds(["apps/mobile/pubspec.yaml"])).toEqual(["bun scripts/mobile-check.ts"]);
+		expect(cmds(["services/push-relay/main.go"])).toEqual(["bun scripts/push-relay-check.ts"]);
+		expect(cmds([".github/zizmor.yml"])).toEqual(["bun scripts/lint-workflows.ts"]);
 		expect(cmds(["scripts/ci-plan.ts"])).toEqual(["bun scripts/changelog-lint.ts", "bun run release:test", "bun run typecheck:scripts", "bun run dup", "bun scripts/unused.ts --changed"]);
 	});
 

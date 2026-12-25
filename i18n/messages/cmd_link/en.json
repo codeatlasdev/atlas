@@ -56,7 +56,7 @@
 	"cmd_link_service_logs": "logs: {path}",
 	"cmd_link_service_port": "port: {port} (http://localhost:{port})",
 	"cmd_link_service_started": "service {service} started (not saved to atlas.yaml)",
-	"cmd_link_setup_failed": "`scripts/setup.sh` failed. Fix the errors above, then run `atlas link --desktop` again.",
+	"cmd_link_setup_failed": "`scripts/setup.ts` failed. Fix the errors above, then run `atlas link --desktop` again.",
 	"cmd_link_symlink_failed": "Couldn't create the link at {path}",
 	"cmd_link_symlink_windows": "{reason} (Windows needs Developer Mode on to create symlinks)",
 	"cmd_link_tidy_dry": "Nothing written. Run again with --apply.",

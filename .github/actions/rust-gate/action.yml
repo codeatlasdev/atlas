@@ -6,7 +6,7 @@ description: >-
 inputs:
   tests:
     description: >-
-      "true": the full gate. "false": the tree already passed CI in its pull request (scripts/ci-tested.sh), so
+      "true": the full gate. "false": the tree already passed CI in its pull request (scripts/ci-tested.ts), so
       only build what a pull request builds (clippy + test binaries) to keep the cache warm.
     default: "true"
   defer-tests:

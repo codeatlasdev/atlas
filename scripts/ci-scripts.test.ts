@@ -1,20 +1,19 @@
 // Tests for the CI gate scripts: they decide whether a push to main skips its tests and whether a pull
 // request title is accepted, so a wrong answer either ships untested code or blocks every PR.
-import { shArgv } from "./sh";
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 
-function run(cmd: string[], env: Record<string, string> = {}) {
-	const p = Bun.spawnSync(cmd[0].endsWith(".sh") ? shArgv(cmd[0], ...cmd.slice(1)) : cmd, { cwd: root, env: { ...process.env, ...env } });
+function run([script, ...args]: string[], env: Record<string, string> = {}) {
+	const p = Bun.spawnSync([process.execPath, script!, ...args], { cwd: root, env: { ...process.env, ...env } });
 	return { code: p.exitCode, out: p.stdout.toString().trim(), err: p.stderr.toString() };
 }
 
-describe("check-pr-title.sh", () => {
-	const title = (t: string) => run(["scripts/check-pr-title.sh", t]).code;
+describe("check-pr-title.ts", () => {
+	const title = (t: string) => run(["scripts/check-pr-title.ts", t]).code;
 
 	test.each([
 		"feat: add the deploy engine",
@@ -38,16 +37,12 @@ describe("check-pr-title.sh", () => {
 	])("rejects %p", (t) => expect(title(t)).toBe(1));
 });
 
-describe("ci-tested.sh", () => {
+describe("ci-tested.ts", () => {
 	// A fake `gh api` answering from a table keyed by the URL path; anything else fails like an API error.
 	function fakeGh(answers: Record<string, string>) {
 		const dir = mkdtempSync(join(tmpdir(), "ci-tested-"));
-		const gh = join(dir, "gh");
-		const cases = Object.entries(answers)
-			.map(([path, out]) => `  ${JSON.stringify(path)}) printf '%s\\n' ${JSON.stringify(out)} ;;`)
-			.join("\n");
-		writeFileSync(gh, `#!/usr/bin/env bash\ncase "$2" in\n${cases}\n  *) exit 1 ;;\nesac\n`);
-		chmodSync(gh, 0o755);
+		const gh = join(dir, "gh.ts");
+		writeFileSync(gh, `const out = (${JSON.stringify(answers)} as Record<string, string>)[process.argv[3]!];\nif (out === undefined) process.exit(1);\nconsole.log(out);\n`);
 		return gh;
 	}
 	const R = "o/r";
@@ -58,7 +53,7 @@ describe("ci-tested.sh", () => {
 		[`repos/${R}/actions/workflows/ci.yml/runs?head_sha=head&event=pull_request&status=success`]: "1",
 	};
 	const tested = (answers: Record<string, string>) =>
-		run(["scripts/ci-tested.sh", R, "squash"], { GH: fakeGh(answers) });
+		run(["scripts/ci-tested.ts", R, "squash"], { GH: fakeGh(answers) });
 
 	test("same tree as a PR head with a green run: tested", () => {
 		expect(tested(base)).toEqual({ code: 0, out: "true", err: "" });
@@ -83,24 +78,27 @@ describe("ci-tested.sh", () => {
 	});
 });
 
-describe("ci-passed.sh", () => {
+describe("ci-passed.ts", () => {
 	// A fake `gh` answering call N with answers[N] (the last one repeats); null fails like an API error.
 	function seqGh(answers: (string | null)[]) {
 		const dir = mkdtempSync(join(tmpdir(), "ci-passed-"));
-		const gh = join(dir, "gh");
-		const cases = answers
-			.map((a, i) => `  ${i}) ${a === null ? "exit 1" : `printf '%b\\n' ${JSON.stringify(a)}`} ;;`)
-			.join("\n");
+		const gh = join(dir, "gh.ts");
+		const count = JSON.stringify(join(dir, "n"));
 		writeFileSync(
 			gh,
-			`#!/usr/bin/env bash\nn=$(cat "${dir}/n" 2>/dev/null || echo 0); echo $((n + 1)) > "${dir}/n"\n` +
-				`((n > ${answers.length - 1})) && n=${answers.length - 1}\ncase "$n" in\n${cases}\nesac\n`,
+			`import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const n = existsSync(${count}) ? Number(readFileSync(${count}, "utf8")) : 0;
+writeFileSync(${count}, String(n + 1));
+const answers: (string | null)[] = ${JSON.stringify(answers)};
+const out = answers[Math.min(n, answers.length - 1)];
+if (out === null) process.exit(1);
+console.log(out);
+`,
 		);
-		chmodSync(gh, 0o755);
 		return gh;
 	}
 	const passed = (answers: (string | null)[], polls = "5") =>
-		run(["scripts/ci-passed.sh", "o/r", "abc"], {
+		run(["scripts/ci-passed.ts", "o/r", "abc"], {
 			GH: seqGh(answers),
 			CI_PASSED_POLL_SECS: "0",
 			CI_PASSED_MAX_POLLS: polls,

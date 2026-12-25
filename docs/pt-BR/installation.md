@@ -1,7 +1,7 @@
 ---
 title: "Instalação"
 source: installation.md
-source_sha: "1d3c3f46cee3c4550840245b9beba536f4c36c9b"
+source_sha: "a57a69bd80c0fe75ee0b6c3a74caa92e870ec23e"
 translation: machine
 ---
 
@@ -183,7 +183,7 @@ Você precisa de:
 ```bash
 git clone https://github.com/codeatlasdev/atlas.git
 cd atlas
-scripts/setup.sh                 # confere as ferramentas, instala as dependências do frontend, o cargo-tauri e o cargo-deny
+bun scripts/setup.ts                 # confere as ferramentas, instala as dependências do frontend, o cargo-tauri e o cargo-deny
 ```
 
 ### A CLI

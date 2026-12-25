@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "6ed9ed465793c676d97337c6c0e2f12412920612"
+source_sha: "371de01c291400c8044c433999172f3ebe61de61"
 translation: machine
 ---
 
@@ -253,6 +253,30 @@ As instâncias de agente mantêm um store do WebKit cada uma (o WKWebView ignora
 Uma instância se recusa a iniciar (saída 3) quando o ambiente dela aponta para qualquer coisa que não seja o próprio display: ela nunca usa `/run/user/<uid>`, não tem `DISPLAY` e desliga a ponte de acessibilidade. No Linux, o app é o binário de debug com o frontend empacotado: o `bun run desktop:build:debug` o gera (o `desktop:agent` o faz na primeira vez). Ele pula a proteção de instância única, então roda ao lado do seu Atlas instalado e do `desktop:dev` (os builds de desenvolvimento usam o id `br.com.codeatlas.atlas.dev`; um binário de `cargo build` puro iniciado SEM `ATLAS_AGENT=1` ainda usa o id do app instalado e passaria o controle a ele: use `desktop:dev`). No Windows, use `bun run desktop:dev` (uma janela normal) e os testes de nível 0; o `check:changed`, o `heavy.sh` (o load gate fica desligado no Windows) e o `atlas.yaml` do repositório funcionam em todo lugar.
 
 Limites: os streams de `Channel` (terminais, gestos) e os assets de `convertFileSrc` não são encaminhados, e o navegador não é o WKWebView; use o nível 2 para eles e para a verificação de CSP/IPC antes de publicar. A ponte responde só à sua própria página (token por execução, mesma Origin, content type JSON) e só quando o `ATLAS_DEBUG_SOCK` é uma instância de agente; ela nunca fala com o seu próprio app.
+
+### A galeria de UI: toda tela em todos os estados, verificada
+
+`bun run ui:check [cena...|--changed] [--json] [--dry-run]` em `apps/desktop` monta componentes reais num navegador sem janela (`Bun.WebView`: o WebKit do sistema no macOS, um Chrome instalado nos outros ou com `GALLERY_BACKEND=chrome`) sobre um backend Tauri falso. Sem instância e sem janela. Cada cena roda em nove estados (caminho feliz, vazio, nunca responde, responde tarde, recusa, linhas duplicadas, texto muito longo, pt-BR, estreito) contra as mesmas regras: nenhum cartão de erro e nenhum erro no console; há uma saída; o texto digitado sobrevive a sair, voltar e a um envio recusado; nada destrutivo com um só toque, sem pergunta ou Desfazer; todo controle muda algo, chama o backend ou está desativado; nenhuma tela vazia ou âncora que se mexe depois da primeira pintura; um botão não fica desativado até você sair do campo que o preenche; uma pergunta sobre linhas marcadas as nomeia, e o botão de uma linha mantém as outras marcadas; a página em pt-BR não mostra frase em inglês. Saída 0 limpo, 1 achados, 2 não conseguiu rodar. `ui-out/report.json` lista cena, estado, regra, controle, `arquivo:linha` de origem e uma imagem para cada achado. No CI, o job "UI gallery" informa e não bloqueia.
+
+**Adicione uma cena** com um arquivo, `gallery/scenes/<nome>.ts`: o componente, suas props e o que cada comando responde no caminho feliz. Não escreva asserções nem outros estados; o executor os deriva.
+
+```ts
+export default scene({
+	component: () => import("#lib/components/DiffView.svelte"),
+	props: { worktreeId: "shop", mode: "working" },
+	backend: { ...backend, git_diff: diff },
+	setup: loadProjects,
+});
+```
+
+- As respostas vêm das fixtures de protocolo que os testes em Rust escrevem (`src/lib/__fixtures__`), então o falso não se afasta do real. Dados escritos na cena só para o que não tem fixture.
+- `props` pode ser uma função de `derive`: `derive.text(arquivo)` e `derive.data(valor)` deixam os estados mudarem também um arquivo ou a pergunta de um agente. Passe pelo parser do próprio app.
+- `setup` carrega o que o app já teria carregado antes de a tela abrir. `open` é para sobreposições. `registerCommands()` (`scenes/common.ts`) registra os comandos do app quando a tela tem botões ligados a eles.
+- Um comando que a cena não responde faz a execução falhar (saída 2) e é nomeado.
+- Um achado que não é defeito vai para `gallery/waivers.ts` com o motivo. Uma exceção que não casa com nada faz a execução falhar, então a lista só diminui. `--no-waivers` mostra tudo.
+- `bunx vite --config gallery/vite.config.ts` serve as cenas em `/gallery/` para olhar uma no navegador.
+
+Ela não substitui o app real: menus nativos, o terminal por GPU, o navegador embutido, as tabelas de teclado e o comportamento próprio do WKWebView estão fora do seu alcance, e nenhuma regra acha nada numa tela sem cena.
 
 ## Estrutura do código
 

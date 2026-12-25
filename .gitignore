@@ -73,3 +73,6 @@ __pycache__/
 
 # i18n: inlang plugin caches (absolute paths of whoever ran the build) and Paraglide inputs generated at build time
 **/project.inlang/cache/
+
+# bun run ui:check (apps/desktop/gallery)
+apps/desktop/ui-out/

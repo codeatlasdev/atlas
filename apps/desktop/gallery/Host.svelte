@@ -1,0 +1,52 @@
+<script lang="ts">
+	/**
+	 * The window around one scene: the app's styles, the dialog that asks questions, the toasts, and a boundary that
+	 * turns a crash into the card a person would see.
+	 */
+	import "@codeatlasdev/ui/styles/global.css";
+	import "@codeatlasdev/ui/styles/materials.css";
+	import "../src/app.css";
+	import type { Component } from "svelte";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import CornerStack from "#lib/shell/CornerStack.svelte";
+	import { ask } from "#lib/stores/ask.svelte.ts";
+
+	let {
+		view,
+		props,
+		oncrash,
+	}: {
+		view: Component<any>;
+		props: Record<string, unknown>;
+		oncrash: (e: unknown) => void;
+	} = $props();
+	const View = $derived(view);
+	let shown = $state(true);
+	/** Leaving the screen and coming back, without reloading the page. */
+	export function show(v: boolean) {
+		shown = v;
+	}
+</script>
+
+<main id="scene">
+	{#if shown}
+		<svelte:boundary onerror={oncrash}>
+			<View {...props} />
+			{#snippet failed(error)}
+				<p role="alert">{String(error)}</p>
+			{/snippet}
+		</svelte:boundary>
+	{/if}
+</main>
+<LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
+<CornerStack />
+
+<style>
+	main {
+		height: 100vh;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		overflow: auto;
+	}
+</style>

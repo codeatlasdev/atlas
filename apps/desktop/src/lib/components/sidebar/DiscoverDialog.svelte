@@ -307,8 +307,9 @@
 		font-size: 11px;
 		color: var(--ca-text-secondary);
 	}
+	/* Its height, not a ceiling: found rows stream in and a centred dialog would move as it grew. */
 	.results {
-		max-height: 46vh;
+		height: 46vh;
 		overflow-y: auto;
 		padding-right: 4px;
 	}

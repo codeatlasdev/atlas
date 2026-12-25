@@ -1,5 +1,6 @@
 {
 	"shell_commands_agents": "Agents",
+	"shell_commands_cannot_tell": "Atlas can't tell what is running in {name}",
 	"shell_commands_changes": "Changes",
 	"shell_commands_check_for_updates": "Check for updates",
 	"shell_commands_close_all_editors": "Close all editors",

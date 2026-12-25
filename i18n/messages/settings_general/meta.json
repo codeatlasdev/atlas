@@ -33,6 +33,7 @@
 	"settings_general_links_open_links_in": "label prop of a <Row> component, in LinksSettings (apps/desktop/src/lib/components/settings/LinksSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_links_system_browser": "Option of the Open links in control: the default browser of the system.",
 	"settings_general_load_error_agents": "Title of the error shown instead of Settings > Agents when the values did not load.",
+	"settings_general_load_error_capture": "Title of the error shown at the top of Settings > Screen capture when the values did not load.",
 	"settings_general_load_error_git": "Title of the error shown instead of Settings > Git when the values did not load.",
 	"settings_general_load_error_hygiene": "Title of the error shown in the Hygiene group of Settings > Workspaces when the report did not load.",
 	"settings_general_load_error_phones": "Title of the error shown instead of Settings > Mobile when the paired phones did not load.",

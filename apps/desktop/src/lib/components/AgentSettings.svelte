@@ -3,6 +3,10 @@
 
 	/** Shared by every mount: an Undo pressed after Settings was closed and reopened writes over the same list. */
 	let custom = $state<CustomAgentEntry[]>([]);
+
+	/** The agent being added: what was typed outlives the settings page. */
+	const empty = { name: "", command: "", args: "", resume: "", env: "" };
+	let form = $state({ ...empty });
 </script>
 
 <script lang="ts">
@@ -12,6 +16,7 @@
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { quick } from "#lib/stores/quick.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
@@ -19,13 +24,11 @@
 	import DockSettings from "./settings/DockSettings.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import TextInput from "#lib/settings/TextInput.svelte";
-	import { customAgentEntry } from "#lib/settings/customAgents.ts";
+	import { customAgentEntry, readCustomAgents } from "#lib/settings/customAgents.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let permissions = $state("manual");
 	let args = $state<Record<string, string>>({});
-	const empty = { name: "", command: "", args: "", resume: "", env: "" };
-	let form = $state({ ...empty });
 	let formError = $state("");
 
 	async function saveCustom(next: CustomAgentEntry[]) {
@@ -74,16 +77,18 @@
 
 	let loadError = $state<string | null>(null);
 
-	onMount(async () => {
+	const hold = useHold();
+	async function load() {
 		try {
 			const s = await api.settings();
 			permissions = (s.agentPermissions as string) ?? "manual";
 			args = (s.agentArgs as Record<string, string>) ?? {};
-			custom = Array.isArray(s.customAgents) ? (s.customAgents as CustomAgentEntry[]) : [];
+			custom = readCustomAgents(s.customAgents);
 		} catch (e) {
 			loadError = errText(e);
 		}
-	});
+	}
+	onMount(() => hold(load()));
 
 	const save = (patch: Record<string, unknown>) =>
 		api.settingsPatch(patch).catch((e) => toast.error(errText(e)));

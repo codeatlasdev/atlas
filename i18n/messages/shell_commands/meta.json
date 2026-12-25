@@ -1,5 +1,6 @@
 {
 	"shell_commands_agents": "Command palette and shortcut list entry that switches the main view to the list of agents, or back to the worktree.",
+	"shell_commands_cannot_tell": "Title of the question before closing a terminal tab when the terminal host would not say what runs in it. {name} is the tab's name.",
 	"shell_commands_changes": {
 		"description": "Name of the left side's tab that lists the git changes."
 	},

@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "bun run icons && vite dev",
     "build": "bun run icons && vite build",
-    "format": "bun fmt src",
-    "lint": "bun fmt --check src",
-    "check": "bun run icons && bun run i18n:compile && svelte-kit sync && bun scripts/typecheck.ts && bun fmt --check src && bun run test && bun run bundle",
+    "format": "bun fmt src gallery",
+    "lint": "bun fmt --check src gallery",
+    "check": "bun run icons && bun run i18n:compile && svelte-kit sync && bun scripts/typecheck.ts && bun fmt --check src gallery && bun run test && bun run bundle",
     "bundle": "bun ../../scripts/bundle-budget.ts",
     "test": "bun scripts/test.ts",
+    "ui:check": "bun run icons && bun gallery/run.ts",
     "test:one-process-job": "bun run icons && bun run i18n:compile && svelte-kit sync && bun scripts/test-one-process.ts",
     "icons": "bun scripts/gen-icons.ts",
     "i18n:compile": "bun scripts/paraglide.ts"

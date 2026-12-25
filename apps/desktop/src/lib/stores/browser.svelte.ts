@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { api } from "#lib/api.ts";
+import { toast } from "@codeatlasdev/ui";
+import { api, errText } from "#lib/api.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 export { toUrl } from "#lib/url.ts";
 
@@ -21,7 +22,7 @@ class BrowserPrefs {
 
 	async set(v: "atlas" | "system") {
 		this.openIn = v;
-		await api.settingsPatch({ openServicesIn: v });
+		await api.settingsPatch({ openServicesIn: v }).catch((e) => toast.error(errText(e)));
 	}
 }
 

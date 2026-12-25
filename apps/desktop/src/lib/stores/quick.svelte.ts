@@ -1,4 +1,5 @@
 import { api } from "#lib/api.ts";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { uid, ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -17,7 +18,8 @@ class Quick {
 
 	async init() {
 		const s = await api.settings();
-		if (Array.isArray(s.quickCommands)) this.list = s.quickCommands as QuickCommand[];
+		// Hand-edited ids can repeat, and the list is keyed by them.
+		if (Array.isArray(s.quickCommands)) this.list = dedupeBy(s.quickCommands as QuickCommand[], (q) => q.id);
 	}
 
 	async save() {

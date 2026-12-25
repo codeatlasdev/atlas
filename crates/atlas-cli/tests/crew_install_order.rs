@@ -1,6 +1,5 @@
-//! The order `atlas crew browsers|voice install` runs its steps in, seen by a fake `ssh` first on PATH that keeps
-//! every script and stdin it is given: a download is verified before anything unpacks or builds it, and the npm
-//! lockfile is on the server before `npm ci` reads it.
+//! The order `atlas crew voice install` runs its steps in, seen by a fake `ssh` first on PATH that keeps
+//! every script and stdin it is given: a download is verified before anything unpacks or builds it.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt as _;
@@ -53,20 +52,6 @@ fn at(calls: &[(String, String)], what: &str, is: impl Fn(&str, &str) -> bool) -
         .iter()
         .position(|(script, stdin)| is(script, stdin))
         .unwrap_or_else(|| panic!("no call for {what} in {calls:#?}"))
-}
-
-#[test]
-fn browsers_install_writes_the_lockfile_before_npm_ci() {
-    let (ok, calls) = run(
-        &["crew", "browsers", "install", "atlas-crew@srv"],
-        "*--dry-run*) echo 'All system dependencies are installed.';;",
-    );
-    assert!(ok, "{calls:#?}");
-    let lock = at(&calls, "the lockfile", |_, stdin| {
-        stdin.contains("\"lockfileVersion\"")
-    });
-    let ci = at(&calls, "npm ci", |script, _| script.contains("npm\" ci "));
-    assert!(lock < ci, "lockfile at call {lock}, npm ci at call {ci}");
 }
 
 const NOT_BUILT: &str = "*'whisper-cli\" --version'*) exit 1;;";

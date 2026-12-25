@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 // (Dialog, AlertDialog, Drawer, Sheet, Popover) and keep that behaviour from regressing.
 //
 // happy-dom has no top layer, no inertness, no hit-testing and no animation engine, so the browser half is modelled by
-// the three small stand-ins below, each written from the platform's rule and checked against WebKit (Playwright, same
+// the three small stand-ins below, each written from the platform's rule and checked against a real WebKit (same
 // scenario, 0/30/80/150 ms after the dismissal; the PR records the numbers):
 //   1. `showModal()` marks the dialog modal, `close()` and `show()` clear it (`:modal`);
 //   2. `press()` delivers a click only inside the topmost modal while one is open (HTML: "blocked by a modal dialog");

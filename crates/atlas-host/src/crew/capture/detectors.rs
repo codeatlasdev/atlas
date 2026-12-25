@@ -100,8 +100,8 @@ mod tests {
     #[test]
     fn the_findings_file_sits_next_to_the_png_and_garbage_in_it_is_an_error() {
         assert_eq!(
-            findings_path(Path::new("/o/webkit-390px-dark.png")),
-            Path::new("/o/webkit-390px-dark.findings.json")
+            findings_path(Path::new("/o/chromium-390px-dark.png")),
+            Path::new("/o/chromium-390px-dark.findings.json")
         );
         let tmp = tempfile::tempdir().unwrap();
         let p = tmp.path().join("a.findings.json");

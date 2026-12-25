@@ -7,6 +7,11 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The engines this server's runner has (`ENGINES` of `runner.mjs`): what a capture visits when none are asked for and
+/// what the tools offer. A new engine is one entry here and one there.
+pub const ENGINES: &[Engine] = &[Engine::Chromium];
+/// What the answer says when a request still named `webkit`.
+pub const RETIRED_NOTE: &str = "webkit is no longer captured (only chromium): it was left out. Defects that only Safari or WebKit shows are not caught here";
 /// Widths a capture visits when none are asked for: a phone and a desktop.
 pub const DEFAULT_WIDTHS: [u32; 2] = [390, 1440];
 /// The most combinations (engine × width × theme) one call may ask for.
@@ -20,6 +25,8 @@ const WIDTH_RANGE: std::ops::RangeInclusive<u32> = 200..=4000;
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
     Chromium,
+    /// No longer captured. Accepted so that a saved regression or an old call that names it still loads: [`Spec`]
+    /// drops it and says so ([`RETIRED_NOTE`]).
     Webkit,
 }
 
@@ -81,6 +88,9 @@ pub struct Spec {
     /// the caller from the crewmate, never read from the agent's arguments and never sent to the runner.
     #[serde(skip)]
     pub reach: Option<Reach>,
+    /// The request named an engine that is no longer captured: the answer carries [`RETIRED_NOTE`].
+    #[serde(skip)]
+    pub retired_engine: bool,
 }
 
 /// Where a crewmate that runs in its own network namespace sits (`spawn::netns`): hostd's proxy for its captures listens on the
@@ -214,21 +224,27 @@ impl Spec {
         }
         let raw: Raw = serde_json::from_value(args.clone())
             .map_err(|e| format!("capture: bad arguments: {e}"))?;
+        let mut engines = raw.engines.unwrap_or_else(|| ENGINES.to_vec());
+        let asked = engines.len();
+        engines.retain(|e| *e != Engine::Webkit);
+        let retired_engine = engines.len() != asked;
+        if retired_engine && engines.is_empty() {
+            engines = ENGINES.to_vec();
+        }
         let spec = Self {
             url: raw.url.trim().to_string(),
             widths: raw.widths.unwrap_or_else(|| DEFAULT_WIDTHS.to_vec()),
             themes: raw
                 .themes
                 .unwrap_or_else(|| vec![Theme::Light, Theme::Dark]),
-            engines: raw
-                .engines
-                .unwrap_or_else(|| vec![Engine::Chromium, Engine::Webkit]),
+            engines,
             slow_network: raw.slow_network.unwrap_or(false),
             full_page: raw.full_page.unwrap_or(true),
             steps: raw.steps.unwrap_or_default(),
             dom: raw.dom.unwrap_or(false),
             checks: raw.checks.unwrap_or(false),
             reach: None,
+            retired_engine,
         };
         spec.validate()?;
         Ok(spec)
@@ -353,7 +369,7 @@ pub struct Report {
 }
 
 /// Parse the runner's output. The runner prints one JSON document; where it ran through the spawn helper its stderr is
-/// merged into the same stream (Playwright warns there), so a report that is not the whole output is the last line that
+/// merged into the same stream, so a report that is not the whole output is the last line that
 /// is one. Anything else is an error that quotes what came out.
 pub fn parse_report(stdout: &str) -> Result<Report, String> {
     let whole = serde_json::from_str(stdout.trim());
@@ -439,13 +455,13 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_the_two_widths_both_themes_both_engines_full_page() {
+    fn defaults_are_the_two_widths_both_themes_every_engine_full_page() {
         let s = spec(json!({"url": "http://localhost:5173/"})).unwrap();
         assert_eq!(s.widths, vec![390, 1440]);
         assert_eq!(s.themes, vec![Theme::Light, Theme::Dark]);
-        assert_eq!(s.engines, vec![Engine::Chromium, Engine::Webkit]);
+        assert_eq!(s.engines, ENGINES);
         assert!(s.full_page && !s.slow_network && s.steps.is_empty());
-        assert_eq!(s.combos().len(), 8);
+        assert_eq!(s.combos().len(), 4);
     }
 
     #[test]
@@ -480,7 +496,7 @@ mod tests {
         let e = spec(json!({"url": "http://x/", "widths": [300, 390, 600, 800, 1024, 1440, 1920, 2560, 3000]}))
             .unwrap_err();
         assert!(
-            e.contains("36 combinations") && e.contains("at most 16"),
+            e.contains("18 combinations") && e.contains("at most 16"),
             "{e}"
         );
     }
@@ -489,7 +505,7 @@ mod tests {
     fn repeated_values_do_not_count_twice() {
         let s = spec(json!({"url": "http://x/", "widths": [390, 390], "themes": ["dark", "dark"]}))
             .unwrap();
-        assert_eq!(s.combos().len(), 2, "two engines × one width × one theme");
+        assert_eq!(s.combos().len(), 1, "one engine × one width × one theme");
     }
 
     #[test]
@@ -540,7 +556,8 @@ mod tests {
 
     fn full() -> Vec<Value> {
         let mut v = vec![];
-        for e in ["chromium", "webkit"] {
+        {
+            let e = "chromium";
             for w in [390, 1440] {
                 for t in ["light", "dark"] {
                     v.push(shot(e, w, t));
@@ -555,11 +572,11 @@ mod tests {
         let s = spec(json!({"url": "http://x/"})).unwrap();
         let r = parse_report(&json!({"shots": full()}).to_string()).unwrap();
         let got = check_report(&s, &r).unwrap();
-        assert_eq!(got.len(), 8);
+        assert_eq!(got.len(), 4);
         assert!(
             got.iter()
-                .any(|c| c.combo.to_string() == "webkit/390px/dark"
-                    && c.png == "/c/webkit-390-dark.png"
+                .any(|c| c.combo.to_string() == "chromium/390px/dark"
+                    && c.png == "/c/chromium-390-dark.png"
                     && c.dom.is_none())
         );
     }
@@ -578,20 +595,20 @@ mod tests {
 
     #[test]
     fn with_dom_every_cell_must_name_its_dom_file() {
-        let s = spec(json!({"url": "http://x/", "dom": true, "engines": ["webkit"], "widths": [390], "themes": ["light", "dark"]})).unwrap();
-        let mut light = shot("webkit", 390, "light");
-        light["dom"] = json!("/c/webkit-390-light.dom.json");
+        let s = spec(json!({"url": "http://x/", "dom": true, "engines": ["chromium"], "widths": [390], "themes": ["light", "dark"]})).unwrap();
+        let mut light = shot("chromium", 390, "light");
+        light["dom"] = json!("/c/chromium-390-light.dom.json");
         // dark has a PNG but no DOM report.
-        let dark = shot("webkit", 390, "dark");
+        let dark = shot("chromium", 390, "dark");
         let r = parse_report(&json!({"shots": [light.clone(), dark]}).to_string()).unwrap();
         let e = check_report(&s, &r).unwrap_err();
         assert!(
-            e.contains("webkit/390px/dark: no DOM report written"),
+            e.contains("chromium/390px/dark: no DOM report written"),
             "{e}"
         );
 
-        let mut dark = shot("webkit", 390, "dark");
-        dark["dom"] = json!("/c/webkit-390-dark.dom.json");
+        let mut dark = shot("chromium", 390, "dark");
+        dark["dom"] = json!("/c/chromium-390-dark.dom.json");
         let r = parse_report(&json!({"shots": [light, dark]}).to_string()).unwrap();
         let got = check_report(&s, &r).unwrap();
         assert_eq!(got.len(), 2);
@@ -602,14 +619,14 @@ mod tests {
     fn a_missing_combination_is_an_error_naming_it() {
         let s = spec(json!({"url": "http://x/"})).unwrap();
         let mut shots = full();
-        shots.retain(|v| !(v["engine"] == "webkit" && v["width"] == 390 && v["theme"] == "dark"));
+        shots.retain(|v| !(v["engine"] == "chromium" && v["width"] == 390 && v["theme"] == "dark"));
         shots.retain(|v| {
             !(v["engine"] == "chromium" && v["width"] == 1440 && v["theme"] == "light")
         });
         let r = parse_report(&json!({"shots": shots}).to_string()).unwrap();
         let e = check_report(&s, &r).unwrap_err();
         assert!(
-            e.contains("webkit/390px/dark") && e.contains("chromium/1440px/light"),
+            e.contains("chromium/390px/dark") && e.contains("chromium/1440px/light"),
             "{e}"
         );
         assert!(e.contains("Missing"), "{e}");
@@ -617,22 +634,23 @@ mod tests {
 
     #[test]
     fn a_failed_cell_or_one_without_a_file_is_an_error_naming_it() {
-        let s = spec(json!({"url": "http://x/", "engines": ["webkit"], "widths": [390]})).unwrap();
+        let s =
+            spec(json!({"url": "http://x/", "engines": ["chromium"], "widths": [390]})).unwrap();
         let r = parse_report(
             &json!({"shots": [
-                {"engine": "webkit", "width": 390, "theme": "light", "error": "net::ERR_CONNECTION_REFUSED"},
-                {"engine": "webkit", "width": 390, "theme": "dark"}
+                {"engine": "chromium", "width": 390, "theme": "light", "error": "net::ERR_CONNECTION_REFUSED"},
+                {"engine": "chromium", "width": 390, "theme": "dark"}
             ]})
             .to_string(),
         )
         .unwrap();
         let e = check_report(&s, &r).unwrap_err();
         assert!(
-            e.contains("webkit/390px/light: net::ERR_CONNECTION_REFUSED"),
+            e.contains("chromium/390px/light: net::ERR_CONNECTION_REFUSED"),
             "{e}"
         );
         assert!(
-            e.contains("webkit/390px/dark: no screenshot written"),
+            e.contains("chromium/390px/dark: no screenshot written"),
             "{e}"
         );
     }
@@ -642,11 +660,14 @@ mod tests {
     // not look must not pass.
     #[test]
     fn checks_asked_of_a_runner_that_predates_them_fail_and_name_the_fix() {
-        let s = spec(json!({"url": "http://x/", "engines": ["webkit"], "widths": [390], "themes": ["light"], "checks": true})).unwrap();
+        let s = spec(json!({"url": "http://x/", "engines": ["chromium"], "widths": [390], "themes": ["light"], "checks": true})).unwrap();
         let r =
-            parse_report(&json!({"shots": [shot("webkit", 390, "light")]}).to_string()).unwrap();
+            parse_report(&json!({"shots": [shot("chromium", 390, "light")]}).to_string()).unwrap();
         let e = check_report(&s, &r).unwrap_err();
-        assert!(e.contains("webkit/390px/light: no findings written"), "{e}");
+        assert!(
+            e.contains("chromium/390px/light: no findings written"),
+            "{e}"
+        );
         assert!(
             e.contains("predates the UI detectors")
                 && e.contains("atlas crew browsers install")
@@ -654,16 +675,33 @@ mod tests {
             "{e}"
         );
         // Asked for nothing, the hint is not noise.
-        let s = spec(json!({"url": "http://x/", "engines": ["webkit"], "widths": [390], "themes": ["light"]})).unwrap();
+        let s = spec(json!({"url": "http://x/", "engines": ["chromium"], "widths": [390], "themes": ["light"]})).unwrap();
         assert!(check_report(&s, &r).is_ok());
     }
 
     #[test]
     fn extra_cells_in_the_report_are_ignored_and_garbage_is_an_error() {
-        let s = spec(json!({"url": "http://x/", "engines": ["webkit"], "widths": [390], "themes": ["light"]})).unwrap();
+        let s = spec(json!({"url": "http://x/", "engines": ["chromium"], "widths": [390], "themes": ["light"]})).unwrap();
         let r = parse_report(&json!({"shots": full()}).to_string()).unwrap();
         assert_eq!(check_report(&s, &r).unwrap().len(), 1);
         let e = parse_report("Error: browserType.launch: Executable doesn't exist").unwrap_err();
         assert!(e.contains("Executable doesn't exist"), "{e}");
+    }
+
+    // Incident class: a registry or a call written when there were two engines must keep working, and say what was left
+    // out instead of claiming to have looked in Safari's engine.
+    #[test]
+    fn webkit_is_left_out_with_a_note_and_never_captured() {
+        for (asked, what) in [
+            (json!(["webkit"]), "only it"),
+            (json!(["chromium", "webkit"]), "beside chromium"),
+        ] {
+            let s = spec(json!({"url": "http://x/", "engines": asked})).unwrap();
+            assert_eq!(s.engines, [Engine::Chromium], "{what}");
+            assert!(s.retired_engine, "{what}");
+        }
+        assert!(!spec(json!({"url": "http://x/"})).unwrap().retired_engine);
+        assert!(spec(json!({"url": "http://x/", "engines": ["firefox"]})).is_err());
+        assert!(spec(json!({"url": "http://x/", "engines": []})).is_err());
     }
 }

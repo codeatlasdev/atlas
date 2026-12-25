@@ -12,14 +12,14 @@
 //
 //     type Finding = { detector: string; severity: "error" | "warn"; message: string;
 //                      rect?: DOMRectInit; selector?: string };
-//     detect(page: Playwright Page, opts?: { only?: string[], ...thresholds }): Promise<Finding[]>
+//     detect(page: { evaluate, keyboard.press } (`browser.mjs`), opts?: { only?: string[], ...thresholds }): Promise<Finding[]>
 //
 // No dependency on any component kit: every detector works on any page (Atlas runs on customers'
 // apps). Each one is a heuristic, written down next to it, and favours a missed finding over a false
 // one: a gate that cries wolf is switched off.
 //
 // How it runs: `detect` evaluates `inPage` once inside the page for the static detectors, activates
-// controls with Playwright's keyboard for `focus-after-tap`, and reads the layout shifts
+// controls with the browser's keyboard for `focus-after-tap`, and reads the layout shifts
 // `observeShifts` recorded. `observeShifts` must be registered BEFORE navigation
 // (`await page.addInitScript(observeShifts)`; the runner does) so shifts during load are seen.
 
@@ -58,20 +58,11 @@ export const DEFAULTS = {
 /**
  * Runs in the page BEFORE it loads (`page.addInitScript`). Records every layout shift with the
  * node that moved, for the `cls` detector.
- *
- * Chromium reports them itself (`layout-shift` entries, with the moved nodes). WebKit has no such
- * entry type, so there the same quantity is measured by hand, following the definition of the
- * spec: once per frame, the outermost in-flow box that moved (a block that moves takes its
- * children along, they are not counted again) scores the viewport share of its old and new place
- * times the longest distance it moved over the viewport's longer side. Boxes are compared in
- * DOCUMENT coordinates, because scrolling moves everything in the viewport and shifts nothing. The
- * moved box with the largest area is the source. Moves within 500 ms of a pointer or key input are
- * expected and are not counted, like the native ones.
  */
 export function observeShifts() {
 	const w = window;
 	if (w.__atlasShifts) return;
-	const rec = (w.__atlasShifts = { total: 0, entries: [], native: false });
+	const rec = (w.__atlasShifts = { total: 0, entries: [] });
 	const sel = (el) => {
 		if (!el || el.nodeType !== 1) return null;
 		if (el.id) return `#${CSS.escape(el.id)}`;
@@ -88,96 +79,24 @@ export function observeShifts() {
 		}
 		return parts.join(" > ");
 	};
-	if (PerformanceObserver.supportedEntryTypes && PerformanceObserver.supportedEntryTypes.includes("layout-shift")) {
-		rec.native = true;
-		new PerformanceObserver((list) => {
-			for (const e of list.getEntries()) {
-				if (e.hadRecentInput) continue;
-				rec.total += e.value;
-				const s = (e.sources || []).find((x) => x.node && x.node.nodeType === 1) || (e.sources || [])[0];
-				const r = s && s.currentRect;
-				rec.entries.push({
-					value: e.value,
-					selector: s ? sel(s.node) : null,
-					rect: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : undefined,
-				});
-			}
-		}).observe({ type: "layout-shift", buffered: true });
-		return;
-	}
-	// Fallback (WebKit): sample the boxes of what is in the viewport once per frame. The unit is the
-	// outermost box that moved (a block that moves takes its children with it: only the outermost is
-	// recorded, like the native entry names the block, not every word in it).
-	let lastInput = -1e9;
-	for (const t of ["pointerdown", "keydown", "touchstart", "mousedown"]) addEventListener(t, () => (lastInput = performance.now()), { capture: true, passive: true });
-	let prev = new Map();
-	const tick = () => {
-		const vw = innerWidth;
-		const vh = innerHeight;
-		const now = new Map();
-		const moved = [];
-		const sx = scrollX;
-		const sy = scrollY;
-		const doc = (b) => ({ top: b.top + sy, bottom: b.bottom + sy, left: b.left + sx, right: b.right + sx, width: b.width, height: b.height });
-		// In the viewport NOW, in document coordinates (a box that scrolled out is not on screen).
-		const inView = (b) => b.bottom - sy > 0 && b.top - sy < vh && b.right - sx > 0 && b.left - sx < vw;
-		const walk = (el) => {
-			for (const c of el.children) {
-				if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE|HEAD)$/.test(c.tagName)) continue;
-				const cs = getComputedStyle(c);
-				if (cs.display === "none" || cs.visibility === "hidden" || cs.position === "fixed" || cs.position === "absolute") continue;
-				const b = c.getBoundingClientRect();
-				if (b.width <= 0 || b.height <= 0) continue;
-				// Document coordinates: scrolling moves every box in the viewport's but shifts nothing.
-				const r = doc(b);
-				now.set(c, r);
-				const o = prev.get(c);
-				if (o && (o.top !== r.top || o.left !== r.left) && (inView(o) || inView(r))) {
-					moved.push({ el: c, o, r });
-					// Its children moved with it: do not count them again.
-					for (const d of c.querySelectorAll("*")) {
-						const dr = d.getBoundingClientRect();
-						if (dr.width > 0) now.set(d, doc(dr));
-					}
-					continue;
-				}
-				walk(c);
-			}
-		};
-		if (document.body) walk(document.body);
-		if (moved.length && performance.now() - lastInput >= 500) {
-			// One frame, one score: the viewport share of every moved box (old and new place) times
-			// the longest distance any of them travelled over the viewport's longer side.
-			let area = 0;
-			let dist = 0;
-			let worst = moved[0];
-			for (const m of moved) {
-				const top = Math.max(0, Math.min(m.o.top, m.r.top) - sy);
-				const bottom = Math.min(vh, Math.max(m.o.bottom, m.r.bottom) - sy);
-				const left = Math.max(0, Math.min(m.o.left, m.r.left) - sx);
-				const right = Math.min(vw, Math.max(m.o.right, m.r.right) - sx);
-				const a = Math.max(0, bottom - top) * Math.max(0, right - left);
-				area += a;
-				const d = Math.max(Math.abs(m.r.top - m.o.top), Math.abs(m.r.left - m.o.left));
-				dist = Math.max(dist, d);
-				if (a > 0 && a >= worst.area) worst = { ...m, area: a };
-				else if (worst.area === undefined) worst = { ...m, area: a };
-			}
-			const value = Math.min(1, area / (vw * vh)) * (dist / Math.max(vw, vh));
-			if (value > 0) {
-				rec.total += value;
-				rec.entries.push({ value, selector: sel(worst.el), rect: { x: worst.r.left, y: worst.r.top, width: worst.r.width, height: worst.r.height } });
-			}
+	new PerformanceObserver((list) => {
+		for (const e of list.getEntries()) {
+			if (e.hadRecentInput) continue;
+			rec.total += e.value;
+			const s = (e.sources || []).find((x) => x.node && x.node.nodeType === 1) || (e.sources || [])[0];
+			const r = s && s.currentRect;
+			rec.entries.push({
+				value: e.value,
+				selector: s ? sel(s.node) : null,
+				rect: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : undefined,
+			});
 		}
-		prev = now;
-		requestAnimationFrame(tick);
-	};
-	requestAnimationFrame(tick);
+	}).observe({ type: "layout-shift", buffered: true });
 }
 
 /**
  * The five static detectors and the list of controls `focus-after-tap` taps. Runs in the page and
- * reads only (no clicks, no network). Self-contained: Playwright serialises it, so it may not use
+ * reads only (no clicks, no network). Self-contained: it is serialised into the page, so it may not use
  * anything from outside.
  */
 export function inPage([only, o]) {
@@ -416,7 +335,7 @@ export function inPage([only, o]) {
 		}
 	}
 
-	// ── focus-after-tap: the list of what to activate (the key press is Playwright's) ─────────────
+	// ── focus-after-tap: the list of what to activate (the key press is the browser's) ─────────────
 	const taps = [];
 	if (want("focus-after-tap")) {
 		// Controls that DO something when activated; a text field has nothing to activate.
@@ -442,7 +361,7 @@ function options(opts) {
 }
 
 /**
- * Run the detectors on a Playwright page and return their findings, errors first.
+ * Run the detectors on a page (`browser.mjs`: `evaluate`, `keyboard.press`) and return their findings, errors first.
  * `opts.only` limits it to some of [`DETECTORS`](#); any threshold of [`DEFAULTS`](#) may be given.
  */
 export async function detect(page, opts) {
@@ -480,11 +399,10 @@ export async function detect(page, opts) {
 
 	if (want("focus-after-tap")) {
 		// The rule (ui#1229): the control that was activated must not lose focus to the page body.
-		// Engines differ on what a pointer press does to focus (Safari and WebKit blur the active
-		// element and never focus a button or a link), which would be the engine's doing, not the
-		// page's. So the control is focused the way keyboard and screen reader users reach it and
+		// What a pointer press does to focus is the engine's doing, not the page's, and engines differ.
+		// So the control is focused the way keyboard and screen reader users reach it and
 		// activated with the key that activates it (Enter; Space for a button-like role): what the
-		// page does on activation is then judged identically on every engine. Focus moving INTO what
+		// page does on activation is then judged identically everywhere. Focus moving INTO what
 		// the activation opened (a dialog, a field) is fine, and so is a control it removed.
 		for (const t of taps) {
 			await page.evaluate((i) => document.querySelector(`[data-atlas-tap="${i}"]`)?.focus(), t.i);

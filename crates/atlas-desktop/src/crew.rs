@@ -566,7 +566,7 @@ async fn run_streamed(
 /// `crew://install-line` to the frontend. Returns the error message on failure.
 /// When `sudo_password` is provided the install runs with `--sudo-password-stdin`;
 /// the password is piped to the child's stdin and never placed on argv. `browsers` adds
-/// `--browsers` (Playwright's chromium and webkit for the `capture` tool); `identity` is the private key file
+/// `--browsers` (the browser for the `capture` tool); `identity` is the private key file
 /// the user picked (`--identity`), absent when ssh finds the key by itself.
 #[tauri::command]
 pub async fn crew_server_install(
@@ -1423,14 +1423,14 @@ mod tests {
         let s = parse_browsers_status(Some(1), &missing, "").unwrap();
         assert!(!s.ready);
         assert!(
-            s.problems[0].starts_with("node: Node.js v"),
+            s.problems[0].starts_with("runtime: Node.js v"),
             "{:?}",
             s.problems
         );
         assert!(
             s.problems
                 .iter()
-                .any(|p| p.starts_with("browsers: webkit missing"))
+                .any(|p| p.starts_with("browser: not installed"))
         );
         assert!(
             s.problems

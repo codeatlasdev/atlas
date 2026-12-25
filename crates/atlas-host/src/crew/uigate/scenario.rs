@@ -38,7 +38,7 @@ fn default_themes() -> Vec<Theme> {
     vec![Theme::Light, Theme::Dark]
 }
 fn default_engines() -> Vec<Engine> {
-    vec![Engine::Chromium, Engine::Webkit]
+    crate::crew::capture::spec::ENGINES.to_vec()
 }
 
 impl Scenario {

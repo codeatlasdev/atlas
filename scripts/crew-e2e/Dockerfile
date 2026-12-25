@@ -2,9 +2,8 @@
 # VPS looks before `atlas crew install` (sudo, curl, tar, git, nftables, an admin user with passwordless sudo).
 # Nothing of Atlas is in it; the install puts everything there over ssh. Node: a JIT engine the agents' tools
 # (npm, vite, tsc) run on, to prove the helper's unit does not break it (MemoryDenyWriteExecute= would), and what the
-# capture runner (the stand-in, and the real one with Playwright's Chromium) runs on. It is the official tarball, not
-# Ubuntu's `nodejs`: that one is Node 18 and the pinned Playwright needs 20 or newer (`atlas crew browsers install` refuses
-# the older one, like on a real server). `iproute2`: the egress checks give the server two more addresses (`ip addr add`).
+# capture stand-in runs on. It is the official tarball, not Ubuntu's `nodejs` (Node 18). `iproute2`: the egress checks give
+# the server two more addresses (`ip addr add`).
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive container=docker
@@ -15,8 +14,6 @@ ARG NODE_SHA256_ARM64=c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b09
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus openssh-server sudo curl ca-certificates tar git gawk passwd procps nftables iproute2 \
- # The apt lists stay, like on a VPS: `playwright install-deps --dry-run` (atlas crew browsers install) runs
- # `apt-get install -s` and fails with 'Unable to locate package' without them.
  # Node from nodejs.org, checked against a hash written here, for the architecture the image is built on.
  && case "$(dpkg --print-architecture)" in \
       amd64) node_arch=x64; node_sha=$NODE_SHA256_X64 ;; \

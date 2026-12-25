@@ -1104,3 +1104,118 @@ fn install_that_cannot_unmask_says_the_command_to_run() {
     );
     assert!(!t.contains("Crew server ready"), "{t}");
 }
+
+// A server that has the capture runtime from before the pinned browser (Playwright's package and browsers): `update`
+// puts the browser and the runner in place first and only then removes the old files, only inside the capture directory;
+// with the download failing, everything that was there is left as it was.
+#[test]
+fn update_moves_an_old_capture_runtime_to_the_pinned_browser_and_keeps_it_when_the_download_fails()
+{
+    use atlas_host::crew::capture::{BROWSER, NODE_VERSION, RUNNER_MJS};
+    let w = World::new();
+    let old = w.atlas_file("1.0.0", true);
+    let o = w.atlas(
+        &["install", "me@srv", "--binary", old.to_str().unwrap()],
+        "",
+    );
+    assert!(o.status.success(), "{}", text(&o));
+
+    // The commands a download runs as the crew user are looked for in the server's `PATH`, never this machine's.
+    w.fake(
+        "sudo",
+        &FAKE_SUDO.replace(
+            "exec \"$@\"",
+            "[ \"$1\" = env ] && { shift; p=${1#PATH=}; shift; exec env \"PATH=$ROOT/bin:$p\" \"$@\"; }\nexec \"$@\"",
+        ),
+    );
+    w.link_real("tail");
+    w.link_real("unzip");
+    w.fake(
+        "uname",
+        "case \"$1\" in -s) echo Linux;; -m) echo x86_64;; *) echo 'Linux x86_64';; esac",
+    );
+    w.fake("df", "echo header; echo 'x 1 1 9000000 1% /'");
+    w.fake(
+        "sha256sum",
+        &format!("echo \"{}  $1\"", BROWSER.sha256["linux64"]),
+    );
+    w.fake(
+        "curl",
+        "[ -f \"$ROOT/curl-down\" ] && { echo 'curl: (6) Could not resolve host' >&2; exit 6; }\n\
+         while [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done; cp \"$ROOT/browser.zip\" \"$out\"",
+    );
+    let shell = "zip/chrome-headless-shell-linux64/chrome-headless-shell";
+    w.write_exec(shell, "#!/bin/sh\necho 'Google Chrome for Testing'\n");
+    assert!(
+        Command::new("zip")
+            .args(["-qr", "../browser.zip", "."])
+            .current_dir(w.root().join("zip"))
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let cap = "lib/atlas-crew/capture";
+    w.write_exec(
+        &format!("{cap}/node/bin/node"),
+        &format!("#!/bin/sh\necho v{NODE_VERSION}\n"),
+    );
+    let old_runtime = [
+        "runner.mjs",
+        "package.json",
+        "package-lock.json",
+        "node_modules/playwright/index.js",
+        "browsers/chromium-1/chrome",
+    ];
+    for f in old_runtime {
+        w.write_exec(&format!("{cap}/{f}"), "old");
+    }
+    w.write_exec(
+        "lib/atlas-crew/node_modules/keep",
+        "not the capture runtime's",
+    );
+
+    std::fs::write(w.root().join("curl-down"), "").unwrap();
+    let new = w.atlas_file("2.0.0", true);
+    let o = w.atlas(&["update", "me@srv", "--binary", new.to_str().unwrap()], "");
+    let t = text(&o);
+    assert!(
+        o.status.success(),
+        "the update of atlas itself is done: {t}"
+    );
+    assert!(t.contains("Could not resolve host"), "{t}");
+    for f in old_runtime {
+        assert_eq!(w.read(&format!("{cap}/{f}")), "old", "{f}");
+    }
+    assert!(!w.exists(&format!("{cap}/browser")));
+
+    std::fs::remove_file(w.root().join("curl-down")).unwrap();
+    let newer = w.atlas_file("3.0.0", true);
+    let o = w.atlas(
+        &["update", "me@srv", "--binary", newer.to_str().unwrap()],
+        "",
+    );
+    let t = text(&o);
+    assert!(o.status.success(), "{t}");
+    assert_eq!(
+        w.read(&format!("{cap}/browser/version")).trim(),
+        BROWSER.version
+    );
+    assert_eq!(w.read(&format!("{cap}/runner.mjs")), RUNNER_MJS);
+    assert!(w.exists(&format!("{cap}/browser.mjs")));
+    for gone in [
+        "package.json",
+        "package-lock.json",
+        "node_modules",
+        "browsers",
+    ] {
+        assert!(
+            !w.exists(&format!("{cap}/{gone}")),
+            "{gone} is still there: {t}"
+        );
+    }
+    assert!(
+        w.exists("lib/atlas-crew/node_modules/keep"),
+        "removed outside the capture dir"
+    );
+}

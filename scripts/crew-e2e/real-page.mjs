@@ -1,5 +1,5 @@
 // The page of a crewmate's own loopback server for the REAL capture of scripts/crew-e2e.sh (step 12b, #948): fake-claude.sh
-// (`E2E_CAPTURE_REAL`) runs it as the crewmate, and the capture tool opens it in Playwright's Chromium through the real
+// (`E2E_CAPTURE_REAL`) runs it as the crewmate, and the capture tool opens it in the pinned Chromium through the real
 // runner.mjs. `node real-page.mjs <port> <other crewmate's id> <its directory slug> [hold]`.
 //
 // What it serves:

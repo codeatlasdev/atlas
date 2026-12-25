@@ -21,7 +21,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		}
 		if (cmd === "crew_servers_set_admin" && saveFails) throw saveFails;
 		if (cmd === "crew_browsers_install") {
-			for (const line of ["step: browsers", "downloading chromium", "downloading webkit"]) {
+			for (const line of ["step: browsers", "downloading chromium", "unpacking chromium"]) {
 				lineHandler?.({ payload: { line, is_err: false } });
 			}
 			if (installError) throw installError;
@@ -101,7 +101,7 @@ describe("the capture browsers row on a crew server's settings", () => {
 		expect(t.textContent).toContain("Screenshots for UI work");
 		expect(t.textContent).toContain("capture, UI gate and locate");
 		expect(t.textContent).toContain("its own Node.js");
-		expect(t.textContent).toContain("2 GB");
+		expect(t.textContent).toContain("1 GB");
 		expect(calls).toEqual([]);
 		expect(button(t, "Check").disabled).toBe(true);
 	});
@@ -114,12 +114,11 @@ describe("the capture browsers row on a crew server's settings", () => {
 		// The missing pieces are listed without the CLI's "run atlas crew browsers install" tail.
 		const items = [...t.querySelectorAll(".problems li")].map((li) => li.textContent);
 		expect(items).toEqual([
-			"node: Node.js v24.24.0 is not installed in the capture runtime",
-			"runner: missing",
+			"runtime: Node.js v24.24.0 is not installed in the capture runtime",
+			"runner: runner.mjs is missing",
+			"runner: browser.mjs is missing",
 			"detectors: missing (the runner imports it)",
-			"playwright: package missing",
-			"browsers: chromium missing",
-			"browsers: webkit missing",
+			"browser: not installed",
 		]);
 	});
 
@@ -133,12 +132,12 @@ describe("the capture browsers row on a crew server's settings", () => {
 		status = fixture.ready;
 		const t = render();
 		await check(t);
-		expect(t.querySelector('[role="status"]').textContent).toContain("Chromium and WebKit are ready");
+		expect(t.querySelector('[role="status"]').textContent).toContain("capture browser is ready");
 		expect(button(t, "Install")).toBeUndefined();
 	});
 
 	test("Install runs the command, streams its lines into the log and checks again", async () => {
-		status = { ready: false, problems: ["browsers: webkit missing, run atlas crew browsers install"] };
+		status = { ready: false, problems: ["browser: not installed, run atlas crew browsers install"] };
 		const t = render();
 		await check(t);
 		const install = button(t, "Install");
@@ -154,7 +153,7 @@ describe("the capture browsers row on a crew server's settings", () => {
 		]);
 		expect(calls[2].args).toEqual({ target: "ubuntu@srv", port: null });
 		// The `step:` marker is progress plumbing, not log text.
-		expect(t.querySelector(".log").textContent).toBe("downloading chromium\ndownloading webkit");
+		expect(t.querySelector(".log").textContent).toBe("downloading chromium\nunpacking chromium");
 		expect(t.querySelector('[role="status"]').textContent).toContain("ready");
 	});
 

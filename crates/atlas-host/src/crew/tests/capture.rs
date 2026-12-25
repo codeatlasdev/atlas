@@ -1,6 +1,6 @@
 //! The `capture` tool through a real hostd, the way the agent's MCP server calls it: the hook route,
 //! the files kept under the task, the errors the agent reads. The browsers are a fake runner (a shell
-//! script printing a canned report); the real Playwright run is in `crew/capture/tests.rs`.
+//! script printing a canned report); the real browser run is in `crew/capture/tests.rs`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -67,9 +67,9 @@ async fn the_capture_tool_round_trip_through_a_real_hostd_attaches_every_shot() 
     clear_runner();
 
     assert!(status.contains("200"), "{status} {v}");
-    assert_eq!(v["visited"], 8, "{v}");
+    assert_eq!(v["visited"], 4, "{v}");
     let shots = v["shots"].as_array().unwrap();
-    assert_eq!(shots.len(), 8);
+    assert_eq!(shots.len(), 4);
     let kept = crate::crew::attachments::task_dir(
         &crate::crew::store::CrewStore::new(&dir),
         &id,
@@ -149,7 +149,7 @@ async fn through_hostd_a_missing_combination_and_a_bad_request_are_errors_the_ag
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
     use_runner(
-        &fake_runner(tmp.path(), &full_report(&["webkit-1440-dark"])),
+        &fake_runner(tmp.path(), &full_report(&["chromium-1440-dark"])),
         atlas_core::scaling::HANG,
     );
     let client = super::fixture::daemon(&dir).await;
@@ -160,7 +160,10 @@ async fn through_hostd_a_missing_combination_and_a_bad_request_are_errors_the_ag
         post_capture(&dir, &id, &pane, json!({"url": "http://localhost:3000/"})).await;
     assert!(status.contains("422"), "{status}");
     assert!(
-        v["error"].as_str().unwrap().contains("webkit/1440px/dark"),
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("chromium/1440px/dark"),
         "{v}"
     );
     assert!(
@@ -202,7 +205,7 @@ async fn the_mcp_capture_tool_returns_every_combination_visited_and_the_error_wh
     let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "task7"));
     let args = json!({"url": "http://localhost:3000/", "widths": [390], "themes": ["dark"]});
 
-    // A full report: the result text is the JSON listing the cells asked for (2 engines x 1 x 1).
+    // A full report: the result text is the JSON listing the cells asked for (1 engine x 1 x 1).
     use_runner(
         &fake_runner(tmp.path(), &full_report(&[])),
         atlas_core::scaling::HANG,
@@ -212,27 +215,27 @@ async fn the_mcp_capture_tool_returns_every_combination_visited_and_the_error_wh
         .expect("a complete capture is a tool result");
     let text = ok["content"][0]["text"].as_str().unwrap();
     let v: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(v["visited"], 2, "{v}");
+    assert_eq!(v["visited"], 1, "{v}");
     let names: Vec<&str> = v["shots"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| s["name"].as_str().unwrap())
         .collect();
-    assert!(names.contains(&"chromium-390-dark.png") && names.contains(&"webkit-390-dark.png"));
+    assert!(names.contains(&"chromium-390-dark.png"));
     let kept =
         crate::crew::attachments::task_dir(&crate::crew::store::CrewStore::new(&dir), &id, "task7");
-    assert!(kept.join("webkit-390-dark.png").is_file());
+    assert!(kept.join("chromium-390-dark.png").is_file());
 
     // A missing combination: the MCP call is an error whose message names it.
     use_runner(
-        &fake_runner(tmp.path(), &full_report(&["webkit-390-dark"])),
+        &fake_runner(tmp.path(), &full_report(&["chromium-390-dark"])),
         atlas_core::scaling::HANG,
     );
     let err = crate::crew::mcp::call_for_test(&dir, &id, &pane, "capture", args)
         .await
         .expect_err("an incomplete capture must be a tool error");
-    assert!(err.contains("webkit/390px/dark"), "{err}");
+    assert!(err.contains("chromium/390px/dark"), "{err}");
 
     // A bad request is an error the agent reads, not a transport failure.
     let err =
@@ -247,7 +250,8 @@ async fn the_mcp_capture_tool_returns_every_combination_visited_and_the_error_wh
 fn dom_report_runner(dir: &Path) -> std::path::PathBuf {
     let mut body = String::new();
     let mut entries = vec![];
-    for e in ["chromium", "webkit"] {
+    {
+        let e = "chromium";
         let key = format!("{e}-390px-dark");
         // A PNG signature: the agent's shots are kept as the task's images, checked by content.
         body.push_str(&format!(
@@ -317,7 +321,8 @@ async fn a_dom_capture_keeps_each_dom_file_next_to_its_png_and_lists_it() {
 fn findings_runner(dir: &Path, findings: &str) -> std::path::PathBuf {
     let mut body = String::new();
     let mut entries = vec![];
-    for e in ["chromium", "webkit"] {
+    {
+        let e = "chromium";
         let key = format!("{e}-390px-dark");
         body.push_str(&format!(
             "printf '\\211PNG\\r\\n\\032\\n{key}' > \"$OUT/{key}.png\"\n"

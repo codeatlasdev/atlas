@@ -373,12 +373,12 @@ async fn add_regression_persists_and_the_next_plan_includes_it() {
     );
     assert_eq!(on_disk["regressions"][0]["note"], "toggle clipped");
 
-    // A change that touches nothing still replays it, with ITS matrix (1 width x 1 theme x 2 engines).
+    // A change that touches nothing still replays it, with ITS matrix (1 width x 1 theme, every engine).
     let v = w.run(&["README.md"]).await.unwrap();
     assert_eq!(urls(&v), ["http://localhost:5173/settings"]);
     assert_eq!(
         v["scenarios"][0]["captures"].as_array().unwrap().len(),
-        2,
+        1,
         "{v}"
     );
 
@@ -588,9 +588,11 @@ async fn the_ui_detectors_fail_a_scenario_with_an_error_finding_and_name_what_an
         problems.iter().all(|p| !p.contains("layout shifted 0.04")),
         "a warning does not fail the gate: {problems:?}"
     );
-    // 8 cells each: every cell is judged on its own.
+    // Every cell is judged on its own.
     assert!(
-        problems.iter().any(|p| p.starts_with("webkit/390px/dark:")),
+        problems
+            .iter()
+            .any(|p| p.starts_with("chromium/390px/dark:")),
         "{problems:?}"
     );
 }
@@ -940,5 +942,40 @@ async fn planning_from_a_slow_git_does_not_hold_the_async_thread() {
     assert!(
         seen.exists(),
         "git held the only async thread: the ticker could not tick while it ran"
+    );
+}
+
+// A registry written when there were two engines: the gate replays it in chromium, passes, and says webkit was left out.
+#[tokio::test]
+async fn a_saved_regression_that_names_webkit_is_replayed_without_it_and_the_answer_says_so() {
+    let w = World::new();
+    std::fs::create_dir_all(w.root.join(".atlas")).unwrap();
+    std::fs::write(
+        w.root.join(".atlas/ui-regressions.json"),
+        r#"{"regressions": [{"url": "http://localhost:5173/pricing", "widths": [390, 1440], "themes": ["light", "dark"], "engines": ["chromium", "webkit"], "note": "old"},
+            {"url": "http://localhost:5173/safari", "engines": ["webkit"]}]}"#,
+    )
+    .unwrap();
+    let v = w.run(&["README.md"]).await.unwrap();
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["scenarios"].as_array().unwrap().len(), 2, "{v}");
+    assert!(
+        v["note"].as_str().is_some_and(|n| n.contains("webkit")),
+        "{v}"
+    );
+    assert!(!v["scenarios"].to_string().contains("webkit/"), "{v}");
+
+    let added = w
+        .call(json!({"action": "add_regression", "url": "http://localhost:5173/new", "engines": ["webkit"]}))
+        .await
+        .unwrap();
+    assert!(
+        added["note"].as_str().is_some_and(|n| n.contains("webkit")),
+        "{added}"
+    );
+    let saved = regressions::load(&Tree::Own, &w.root).unwrap();
+    assert_eq!(
+        saved.last().unwrap().scenario.engines,
+        [crate::crew::capture::spec::Engine::Chromium]
     );
 }

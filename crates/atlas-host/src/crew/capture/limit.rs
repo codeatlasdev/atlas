@@ -1,6 +1,6 @@
 //! How many captures one crewmate runs at once (#693).
 //!
-//! Each capture is a browser (Chromium, WebKit) with its pages: hundreds of MB and a few CPU seconds a cell. They run as the
+//! Each capture is a browser (Chromium) with its pages: hundreds of MB and a few CPU seconds a cell. They run as the
 //! crewmate, in its memory cgroup, so a runaway browser is the crewmate's to pay for, but an agent that asks for several at
 //! once (parallel tool calls, a `ui_gate` over many scenarios beside its own `capture`) still queues up work its cgroup
 //! has to kill itself over. A capture past the limit **waits** for one of the others to end: the agent's call takes longer,

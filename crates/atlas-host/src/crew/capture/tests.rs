@@ -1,6 +1,6 @@
 //! The capture contract with a fake runner (a shell script that prints a canned report, so no
-//! browser is needed), the MCP tool round trip through a real hostd, and one real Playwright run
-//! that skips, saying why, where node or the browsers are absent.
+//! browser is needed), the MCP tool round trip through a real hostd, and real runs of the pinned browser
+//! that skip, saying why, where node or the browser is absent.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -43,7 +43,8 @@ pub(crate) fn full_report_with_findings(skip: &[&str], findings: &str) -> String
 fn report(skip: &[&str], findings: Option<&str>) -> String {
     let mut sh = String::new();
     let mut entries = vec![];
-    for e in ["chromium", "webkit"] {
+    {
+        let e = "chromium";
         for w in [390, 1440] {
             for t in ["light", "dark"] {
                 let key = format!("{e}-{w}-{t}");
@@ -96,10 +97,10 @@ async fn a_full_report_lists_every_combination_as_a_file_on_disk() {
     clear_runner();
     let got = got.unwrap();
 
-    assert_eq!(got.files.len(), 8);
+    assert_eq!(got.files.len(), 4);
     let mut seen: Vec<String> = got.files.iter().map(|(c, _)| c.to_string()).collect();
     seen.sort();
-    assert!(seen.contains(&"webkit/390px/dark".to_string()));
+    assert!(seen.contains(&"chromium/390px/dark".to_string()));
     assert!(seen.contains(&"chromium/1440px/light".to_string()));
     for (c, p) in &got.files {
         assert!(p.is_file(), "{c}: {} missing", p.display());
@@ -112,30 +113,33 @@ async fn a_missing_combination_is_an_error_naming_it() {
     let _g = TEST_LOCK.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     use_runner(
-        &fake_runner(tmp.path(), &full_report(&["webkit-390-dark"])),
+        &fake_runner(tmp.path(), &full_report(&["chromium-390-dark"])),
         Duration::from_secs(20),
     );
     let got = run(tmp.path(), &spec(), &tmp.path().join("out")).await;
     clear_runner();
     let e = got.unwrap_err();
-    assert!(e.contains("Missing combinations: webkit/390px/dark"), "{e}");
+    assert!(
+        e.contains("Missing combinations: chromium/390px/dark"),
+        "{e}"
+    );
 }
 
 #[tokio::test]
 async fn a_report_pointing_at_a_file_that_was_never_written_is_an_error() {
     let _g = TEST_LOCK.lock().await;
     let tmp = tempfile::tempdir().unwrap();
-    let body = "printf '{\"shots\":[{\"engine\":\"webkit\",\"width\":390,\"theme\":\"light\",\"path\":\"/nonexistent/x.png\"}]}'";
+    let body = "printf '{\"shots\":[{\"engine\":\"chromium\",\"width\":390,\"theme\":\"light\",\"path\":\"/nonexistent/x.png\"}]}'";
     use_runner(&fake_runner(tmp.path(), body), Duration::from_secs(20));
     let s = Spec::from_args(
-        &json!({"url": "http://x/", "engines": ["webkit"], "widths": [390], "themes": ["light"]}),
+        &json!({"url": "http://x/", "engines": ["chromium"], "widths": [390], "themes": ["light"]}),
     )
     .unwrap();
     let got = run(tmp.path(), &s, &tmp.path().join("out")).await;
     clear_runner();
     let e = got.unwrap_err();
     assert!(
-        e.contains("webkit/390px/light") && e.contains("does not exist"),
+        e.contains("chromium/390px/light") && e.contains("does not exist"),
         "{e}"
     );
 }
@@ -144,7 +148,7 @@ async fn a_report_pointing_at_a_file_that_was_never_written_is_an_error() {
 async fn a_runner_crash_says_why() {
     let _g = TEST_LOCK.lock().await;
     let tmp = tempfile::tempdir().unwrap();
-    let body = "echo \"browserType.launch: Executable doesn't exist at /x/webkit\" >&2\nexit 3";
+    let body = "echo \"browser did not start: Executable doesn't exist\" >&2\nexit 3";
     use_runner(&fake_runner(tmp.path(), body), Duration::from_secs(20));
     let got = run(tmp.path(), &spec(), &tmp.path().join("out")).await;
     clear_runner();
@@ -266,106 +270,48 @@ fn attach_captures_refuses_a_file_that_is_not_an_image() {
     assert!(store.read_tasks("c1", 10)[0].attachments.is_empty());
 }
 
-#[test]
-fn the_package_pins_playwright_exactly() {
-    let v: Value = serde_json::from_str(&package_json()).unwrap();
-    assert_eq!(v["dependencies"]["playwright"], PLAYWRIGHT_VERSION);
-    assert_eq!(v["type"], "module");
+// A runtime from before `browser/` (an update whose download failed) finds its browsers only through the variable: it
+// keeps getting it until it is replaced.
+#[tokio::test]
+async fn a_runtime_from_before_the_pinned_browser_still_gets_its_browsers_path() {
+    let _g = TEST_LOCK.lock().await;
+    let tmp = tempfile::tempdir().unwrap();
+    use_runner(
+        &fake_runner(
+            tmp.path(),
+            "echo \"env=$PLAYWRIGHT_BROWSERS_PATH.\" >&2; exit 1",
+        ),
+        Duration::from_secs(20),
+    );
+    let new = run(tmp.path(), &spec(), &tmp.path().join("out"))
+        .await
+        .unwrap_err();
+    assert!(new.contains("env=."), "{new}");
+    let browsers = capture_dir(tmp.path()).join("browsers");
+    std::fs::create_dir_all(&browsers).unwrap();
+    let old = run(tmp.path(), &spec(), &tmp.path().join("out"))
+        .await
+        .unwrap_err();
+    clear_runner();
     assert!(
-        PLAYWRIGHT_VERSION
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == '.'),
-        "an exact version, not a range"
+        old.contains(&format!("env={}.", browsers.display())),
+        "{old}"
     );
 }
 
-// `npm ci` refuses a lock that disagrees with package.json, and trusts a lock without hashes: the
-// crew server would then fail to install, or install whatever the registry serves. Both ends of that
-// are checked here, so moving the pin without regenerating the lock fails in CI, not on a server.
-#[test]
-fn the_lock_matches_the_package_and_hashes_every_tarball() {
-    let pkg: Value = serde_json::from_str(&package_json()).unwrap();
-    let lock: Value = serde_json::from_str(PACKAGE_LOCK).unwrap();
-    assert_eq!(lock["lockfileVersion"], 3);
-    assert_eq!(lock["name"], pkg["name"]);
-    let root = &lock["packages"][""];
-    assert_eq!(
-        root["dependencies"], pkg["dependencies"],
-        "root deps = package.json"
-    );
-    let packages = lock["packages"].as_object().unwrap();
-    for name in ["playwright", "playwright-core"] {
-        let p = &packages[&format!("node_modules/{name}")];
-        assert_eq!(p["version"], PLAYWRIGHT_VERSION, "{name} is at the pin");
-        let url = p["resolved"].as_str().unwrap();
-        assert!(
-            url.starts_with("https://registry.npmjs.org/"),
-            "{name} comes from the npm registry: {url}"
-        );
-        assert!(
-            p["integrity"].as_str().unwrap().starts_with("sha512-"),
-            "{name} has an integrity hash"
-        );
-    }
-    for (path, p) in packages.iter().filter(|(k, _)| !k.is_empty()) {
-        assert!(p["integrity"].is_string(), "{path} has no integrity hash");
-        assert!(
-            p["resolved"]
-                .as_str()
-                .is_some_and(|u| u.starts_with("https://")),
-            "{path} is not fetched over https"
-        );
-    }
-    assert_eq!(
-        packages.len(),
-        3,
-        "the root and the two playwright packages, nothing else"
-    );
+// ── The real thing: node + the pinned browser ──────────────────────────────────────────────────
+
+pub(super) fn have_node() -> bool {
+    std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok()
 }
 
-// ── The real thing: node + Playwright + browsers ────────────────────────────────────────────────
-
-/// Where Playwright's browsers are, if any: `PLAYWRIGHT_BROWSERS_PATH`, else a cache of the pinned version alone
-/// ([`install_hint`]), else the per-user cache, where another project's Playwright deletes the builds it does not use.
-fn browsers_cache() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
-        return Some(PathBuf::from(p));
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    [
-        home.join(format!(".cache/atlas-playwright-{PLAYWRIGHT_VERSION}")),
-        home.join("Library/Caches/ms-playwright"),
-        home.join(".cache/ms-playwright"),
-    ]
-    .into_iter()
-    .find(|p| p.is_dir())
-}
-
-/// Whether the cache holds the build of `browser` that the package installed in `dir` launches: any other build of it
-/// is not found by Playwright.
-fn has_pinned(dir: &Path, browser: &str) -> bool {
-    let list = std::fs::read(dir.join("node_modules/playwright-core/browsers.json")).unwrap();
-    let list: Value = serde_json::from_slice(&list).unwrap();
-    let revision = list["browsers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["name"] == browser)
-        .and_then(|b| b["revision"].as_str())
-        .unwrap_or_else(|| panic!("no {browser} in browsers.json"));
-    let folder = format!("{}-{revision}", browser.replace('-', "_"));
-    browsers_cache().is_some_and(|c| c.join(folder).is_dir())
-}
-
-fn install_hint() -> String {
-    format!(
-        "PLAYWRIGHT_BROWSERS_PATH=~/.cache/atlas-playwright-{PLAYWRIGHT_VERSION} npx playwright@{PLAYWRIGHT_VERSION} install chromium-headless-shell webkit"
-    )
-}
-
-/// A real-browser test that cannot run here says so and passes, except where the browsers are a promise: CI's macOS job
-/// installs them and sets `ATLAS_REQUIRE_BROWSERS`, so a missing one is a broken runner and not a silent pass.
-fn skip(who: &str, why: impl std::fmt::Display) {
+/// The pinned browser where `bun scripts/browser.ts` puts it, or why a real run cannot happen here.
+/// A real-browser test that cannot run here says so and passes, except where the browser is a promise: CI's macOS job
+/// downloads it and sets `ATLAS_REQUIRE_BROWSERS`, so a missing one is a broken runner and not a silent pass.
+pub(super) fn skip(who: &str, why: impl std::fmt::Display) {
     assert!(
         std::env::var_os("ATLAS_REQUIRE_BROWSERS").is_none(),
         "{who} did not run and ATLAS_REQUIRE_BROWSERS is set: {why}"
@@ -373,48 +319,18 @@ fn skip(who: &str, why: impl std::fmt::Display) {
     eprintln!("SKIP {who}: {why}");
 }
 
-/// Why the real run cannot happen here, or `None` when it can.
-fn real_run_blocker() -> Option<String> {
-    if std::process::Command::new("node")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        return Some("node is not installed".into());
+pub(super) fn browser_dir() -> Result<PathBuf, String> {
+    if !have_node() {
+        return Err("node is not installed".into());
     }
-    browsers_cache()
-        .is_none()
-        .then(|| format!("no Playwright browsers: {}", install_hint()))
-}
-
-/// Install the pinned package where `runner.mjs` can `require("playwright")`, from the lock like the
-/// real install (`npm ci`), without downloading browsers (they come from the cache found above).
-/// `Err` with the reason when that cannot be done, or when the cache lacks the Chromium this version launches.
-fn install_runner_package(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("package.json"), package_json()).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("package-lock.json"), PACKAGE_LOCK).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("runner.mjs"), RUNNER_MJS).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("detectors.mjs"), DETECTORS_MJS).map_err(|e| e.to_string())?;
-    let out = std::process::Command::new("npm")
-        .args(["ci", "--no-audit", "--no-fund", "--silent"])
-        .env("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")
-        .current_dir(dir)
-        .output()
-        .map_err(|e| format!("npm: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "npm ci failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
-    if !has_pinned(dir, "chromium-headless-shell") {
-        return Err(format!(
-            "the Chromium of Playwright {PLAYWRIGHT_VERSION} is not installed: {}",
-            install_hint()
-        ));
-    }
-    Ok(())
+    let home = std::env::var_os("HOME").ok_or("no HOME")?;
+    let dir = Path::new(&home)
+        .join(".cache/atlas-browser")
+        .join(&BROWSER.version)
+        .join("browser");
+    dir.is_dir()
+        .then_some(dir)
+        .ok_or_else(|| "the pinned browser is not here: bun scripts/browser.ts".into())
 }
 
 /// A page that is different at 390 and 1440 px and in the dark theme, so a screenshot that ignored
@@ -427,21 +343,14 @@ const PAGE: &str = "<!doctype html><meta name=viewport content='width=device-wid
 <div style=\"height:2000px\"></div>";
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_real_playwright_run_captures_the_matrix() {
-    if let Some(why) = real_run_blocker() {
-        skip("a_real_playwright_run_captures_the_matrix", why);
-        return;
-    }
+async fn a_real_browser_run_captures_the_matrix() {
     let _g = TEST_LOCK.lock().await;
     clear_runner();
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("hostd");
-    let cap = capture_dir(&dir);
-    if let Err(why) = install_runner_package(&cap) {
-        skip("a_real_playwright_run_captures_the_matrix", why);
-        return;
-    }
-    std::os::unix::fs::symlink(browsers_cache().unwrap(), cap.join("browsers")).unwrap();
+    let dir = match real_runner(tmp.path()) {
+        Ok(d) => d,
+        Err(why) => return skip("a_real_browser_run_captures_the_matrix", why),
+    };
 
     let page = tmp.path().join("page.html");
     std::fs::write(&page, PAGE).unwrap();
@@ -461,15 +370,8 @@ async fn a_real_playwright_run_captures_the_matrix() {
         }
     });
 
-    let engines = if has_pinned(&cap, "webkit") {
-        json!(["chromium", "webkit"])
-    } else {
-        json!(["chromium"])
-    };
-    let s = Spec::from_args(
-        &json!({"url": format!("http://127.0.0.1:{port}/"), "engines": engines, "dom": true}),
-    )
-    .unwrap();
+    let s =
+        Spec::from_args(&json!({"url": format!("http://127.0.0.1:{port}/"), "dom": true})).unwrap();
     let out = tmp.path().join("out");
     match run(&dir, &s, &out).await {
         Ok(got) => {
@@ -540,7 +442,7 @@ async fn a_real_playwright_run_captures_the_matrix() {
     }
 }
 
-// ── The UI detectors (TEMPORARY, #215): every fixture, failing and fixed, in both engines ───────
+// ── The UI detectors (TEMPORARY, #215): every fixture, failing and fixed, in every engine ───────
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/crew/capture/fixtures");
 
@@ -644,74 +546,21 @@ fn serve_one(mut s: std::net::TcpStream, load: &str, painted: &Painted) {
     };
 }
 
-/// A runner installed under a temp dir with the browsers cache linked in, or why not.
-pub(crate) fn real_runner(tmp: &Path, who: &str) -> Result<PathBuf, String> {
-    if let Some(why) = real_run_blocker() {
-        return Err(why);
-    }
+/// A runtime installed under a temp hostd dir with the pinned browser linked in, or why not.
+pub(crate) fn real_runner(tmp: &Path) -> Result<PathBuf, String> {
+    let browser = browser_dir()?;
     let dir = tmp.join("hostd");
-    install_runner_package(&capture_dir(&dir))?;
-    std::os::unix::fs::symlink(
-        browsers_cache().unwrap(),
-        capture_dir(&dir).join("browsers"),
-    )
-    .map_err(|e| format!("{who}: {e}"))?;
+    let cap = capture_dir(&dir);
+    std::fs::create_dir_all(&cap).unwrap();
+    for (name, text) in [
+        ("runner.mjs", RUNNER_MJS),
+        ("browser.mjs", BROWSER_MJS),
+        ("detectors.mjs", DETECTORS_MJS),
+    ] {
+        std::fs::write(cap.join(name), text).unwrap();
+    }
+    std::os::unix::fs::symlink(browser, cap.join("browser")).unwrap();
     Ok(dir)
-}
-
-/// WebKit has no `layout-shift` entries: the observer notes a shift in the frame after it. Read right after `load`, the
-/// shift that the last image caused was missing in about one load in four, and a page that jumps passed: hence twenty.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_shift_that_ends_the_load_is_read_in_webkit() {
-    const T: &str = "a_shift_that_ends_the_load_is_read_in_webkit";
-    const READ: &str = r#"
-        import { webkit } from "playwright";
-        import { detect, observeShifts } from "./detectors.mjs";
-        const browser = await webkit.launch();
-        let jumped = 0;
-        for (let i = 0; i < 20; i++) {
-            const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-            await page.addInitScript(observeShifts);
-            await page.goto(process.env.PAGE, { waitUntil: "load" });
-            if ((await detect(page, { only: ["cls"] })).length) jumped++;
-            await page.close();
-        }
-        console.log(jumped);
-        await browser.close();
-    "#;
-    let _g = TEST_LOCK.lock().await;
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = match real_runner(tmp.path(), T) {
-        Ok(d) => capture_dir(&d),
-        Err(why) => return skip(T, why),
-    };
-    if !has_pinned(&dir, "webkit") {
-        return skip(T, format!("no webkit: {}", install_hint()));
-    }
-    std::fs::write(dir.join("read.mjs"), READ).unwrap();
-    let port = serve_fixtures();
-    for (file, jumps) in [("cls.fail.html", "20"), ("cls.fixed.html", "0")] {
-        let out = tokio::process::Command::new("node")
-            .arg("read.mjs")
-            .current_dir(&dir)
-            .env("PLAYWRIGHT_BROWSERS_PATH", dir.join("browsers"))
-            .env("PAGE", format!("http://127.0.0.1:{port}/{file}"))
-            .kill_on_drop(true)
-            .output()
-            .await
-            .unwrap();
-        let said = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            out.status.success(),
-            "{file}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(
-            said.trim(),
-            jumps,
-            "{file}: loads out of 20 with a shift found"
-        );
-    }
 }
 
 /// Capture `file` with the detectors in `engines` at `width` and return each engine's findings.
@@ -740,20 +589,16 @@ async fn findings_of(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_webkit() {
-    const T: &str = "every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_webkit";
+async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_every_engine() {
+    const T: &str = "every_detector_fixture_fails_and_its_fixed_twin_passes_in_every_engine";
     let _g = TEST_LOCK.lock().await;
     clear_runner();
     let tmp = tempfile::tempdir().unwrap();
-    let dir = match real_runner(tmp.path(), T) {
+    let dir = match real_runner(tmp.path()) {
         Ok(d) => d,
         Err(why) => return skip(T, why),
     };
-    if !has_pinned(&capture_dir(&dir), "webkit") {
-        // The acceptance is both engines: half of it is not a pass.
-        return skip(T, format!("no webkit: {}", install_hint()));
-    }
-    let engines = json!(["chromium", "webkit"]);
+    let engines = json!(spec::ENGINES);
     let port = serve_fixtures();
     let out = tmp.path().join("out");
 
@@ -766,7 +611,11 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_
                 Ok(f) => f,
                 Err(e) => panic!("{file}: {e}"),
             };
-            assert_eq!(per_engine.len(), 2, "{file}: both engines ran");
+            assert_eq!(
+                per_engine.len(),
+                spec::ENGINES.len(),
+                "{file}: every engine ran"
+            );
             for (cell, found) in per_engine {
                 let errors: Vec<_> = found
                     .iter()
@@ -814,19 +663,16 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_chromium_and_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_clean_page_has_no_finding_at_phone_and_desktop_widths_in_both_engines() {
-    const T: &str = "a_clean_page_has_no_finding_at_phone_and_desktop_widths_in_both_engines";
+async fn a_clean_page_has_no_finding_at_phone_and_desktop_widths() {
+    const T: &str = "a_clean_page_has_no_finding_at_phone_and_desktop_widths";
     let _g = TEST_LOCK.lock().await;
     clear_runner();
     let tmp = tempfile::tempdir().unwrap();
-    let dir = match real_runner(tmp.path(), T) {
+    let dir = match real_runner(tmp.path()) {
         Ok(d) => d,
         Err(why) => return skip(T, why),
     };
-    if !has_pinned(&capture_dir(&dir), "webkit") {
-        return skip(T, format!("no webkit: {}", install_hint()));
-    }
-    let engines = json!(["chromium", "webkit"]);
+    let engines = json!(spec::ENGINES);
     let port = serve_fixtures();
     let out = tmp.path().join("out");
     // A detector that cries wolf on an ordinary page (nav, hero with one primary, cards, a form with
@@ -928,7 +774,7 @@ async fn a_real_browser_behind_the_guard_loads_the_askers_page_and_never_reaches
     let _g = TEST_LOCK.lock().await;
     clear_runner();
     let tmp = tempfile::tempdir().unwrap();
-    let dir = match real_runner(tmp.path(), T) {
+    let dir = match real_runner(tmp.path()) {
         Ok(d) => d,
         Err(why) => return skip(T, why),
     };
@@ -1005,115 +851,98 @@ async fn a_real_browser_behind_the_guard_loads_the_askers_page_and_never_reaches
     assert!(metadata.unwrap_err().contains("metadata"));
 }
 
-/// The real `runner.mjs` against a stand-in `playwright` whose Chromium cannot start in its own sandbox (Ubuntu 24.04's
-/// restricted user namespaces): what it launches, and what its report says. Needs `node`, not a browser.
-fn run_runner_without_a_sandbox(required: bool) -> (Value, Vec<Value>) {
+// A tunnel is the part of the guard a page can reach that request interception never sees: HTTPS, both WebSocket
+// schemes and the hops of a redirect all leave through CONNECT or a new request. B counts TCP connections, so a browser
+// that went around the proxy for any of them fails this, whatever it then showed.
+#[tokio::test(flavor = "multi_thread")]
+async fn https_websockets_and_redirects_of_a_page_are_judged_by_the_guard() {
+    use std::sync::atomic::Ordering;
+    const T: &str = "https_websockets_and_redirects_of_a_page_are_judged_by_the_guard";
+    let _g = TEST_LOCK.lock().await;
+    clear_runner();
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    std::fs::write(
-        dir.join("package.json"),
-        r#"{"name":"stub","private":true,"type":"module"}"#,
-    )
-    .unwrap();
-    std::fs::write(dir.join("runner.mjs"), RUNNER_MJS).unwrap();
-    std::fs::write(dir.join("detectors.mjs"), DETECTORS_MJS).unwrap();
-    let pw = dir.join("node_modules/playwright");
-    std::fs::create_dir_all(&pw).unwrap();
-    std::fs::write(
-        pw.join("package.json"),
-        r#"{"name":"playwright","main":"index.js"}"#,
-    )
-    .unwrap();
-    let log = dir.join("launches.log");
-    std::fs::write(
-        pw.join("index.js"),
-        format!(
-            r#"const fs = require("node:fs");
-module.exports = {{ chromium: {{ launch: async (o) => {{
-  fs.appendFileSync({log:?}, JSON.stringify({{ chromiumSandbox: o.chromiumSandbox }}) + "\n");
-  if (o.chromiumSandbox) throw new Error("browserType.launch: Target page, context or browser has been closed.\n  Chromium sandboxing failed!");
-  throw new Error("stub: no browser behind the fallback");
-}} }} }};
-"#
+    let dir = match real_runner(tmp.path()) {
+        Ok(d) => d,
+        Err(why) => return skip(T, why),
+    };
+    let (b_port, b) = count_server();
+    // A's own HTTPS and WebSocket servers: what arrives there came through a tunnel the guard opened.
+    let (tls_port, tls) = count_server();
+    let (ws_port, ws) = count_server();
+    let script = format!(
+        "const b = '127.0.0.1:{b_port}';\
+         const socket = (u) => new Promise((done) => {{ const s = new WebSocket(u); s.onopen = s.onerror = s.onclose = done; }});\
+         const get = (u) => fetch(u, {{ mode: 'no-cors' }}).catch(() => {{}});\
+         Promise.all([\
+           get('https://' + b + '/tls'), get('https://127.0.0.1:{tls_port}/own'),\
+           get('/to-b'), get('/to-b-tls'),\
+           socket('ws://' + b), socket('wss://' + b), socket('ws://localhost:{b_port}'), socket('ws://[::1]:{b_port}'),\
+           socket('ws://127.0.0.1:{ws_port}'),\
+         ]).then(() => document.body.dataset.done = 1);"
+    );
+    let (a_port, _) = route_server(vec![
+        (
+            "/",
+            "200 OK",
+            String::new(),
+            format!("<body><script>{script}</script>"),
         ),
-    )
+        (
+            "/to-b",
+            "302 Found",
+            format!("Location: http://127.0.0.1:{b_port}/secret\r\n"),
+            String::new(),
+        ),
+        (
+            "/to-b-tls",
+            "302 Found",
+            format!("Location: https://127.0.0.1:{b_port}/secret\r\n"),
+            String::new(),
+        ),
+    ]);
+    const A: u32 = 4242;
+    *guard::TEST_TABLES.lock() = Some(guard::tests::tcp(&[
+        ("127.0.0.1", a_port, A),
+        ("127.0.0.1", tls_port, A),
+        ("127.0.0.1", ws_port, A),
+        ("127.0.0.1", b_port, 4243),
+    ]));
+    let mut s = Spec::from_args(&json!({
+        "url": format!("http://127.0.0.1:{a_port}/"), "widths": [390], "themes": ["light"], "full_page": false,
+        "steps": [{"do": "wait_for", "selector": "body[data-done]"}],
+    }))
     .unwrap();
-    let spec = json!({
-        "url": "http://127.0.0.1:1/", "widths": [390], "themes": ["light"], "engines": ["chromium"],
-        "slow_network": false, "full_page": false, "steps": [],
-        "sandbox": true, "sandbox_required": required,
-        "out_dir": dir.join("out"),
-    });
-    let mut child = std::process::Command::new("node")
-        .arg(dir.join("runner.mjs"))
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    {
-        use std::io::Write;
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(spec.to_string().as_bytes())
-            .unwrap();
-    }
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "the runner exits 0 with a report");
-    let report: Value = serde_json::from_str(
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .rev()
-            .find(|l| l.starts_with('{'))
-            .unwrap(),
-    )
-    .unwrap();
-    let launches = std::fs::read_to_string(&log)
-        .unwrap()
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect();
-    (report, launches)
+    s.reach = Some(Reach::of_uid(A));
+    let got = run(&dir, &s, &tmp.path().join("out")).await;
+    *guard::TEST_TABLES.lock() = None;
+    assert_eq!(
+        b.load(Ordering::SeqCst),
+        0,
+        "B's port was connected to: {got:?}"
+    );
+    got.unwrap_or_else(|e| panic!("A's page did not finish behind the guard: {e}"));
+    assert!(
+        tls.load(Ordering::SeqCst) >= 1,
+        "no HTTPS tunnel reached A's own server"
+    );
+    assert!(
+        ws.load(Ordering::SeqCst) >= 1,
+        "no WebSocket reached A's own server"
+    );
 }
 
-// `capture_sandbox: required`: the runner does not start Chromium without its sandbox (one launch, with it), and its report
-// still says the sandbox is off and why, which is what hostd turns into the audit line and the policy's message. Preferred
-// (the default): the second launch is without it and the report says so too.
-#[test]
-fn the_runner_reports_why_the_sandbox_is_off_and_only_falls_back_when_the_policy_allows() {
-    if std::process::Command::new("node")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        eprintln!("SKIP: no node");
-        return;
-    }
-    let (report, launches) = run_runner_without_a_sandbox(true);
-    assert_eq!(
-        launches,
-        vec![json!({"chromiumSandbox": true})],
-        "required: no launch without the sandbox"
-    );
-    assert_eq!(report["sandbox"], json!({"chromium": false}));
-    assert!(
-        report["sandbox_reason"]["chromium"]
-            .as_str()
-            .unwrap()
-            .contains("sandboxing failed"),
-        "{report}"
-    );
-    assert!(report["shots"][0]["error"].is_string(), "{report}");
-
-    let (report, launches) = run_runner_without_a_sandbox(false);
-    assert_eq!(
-        launches,
-        vec![
-            json!({"chromiumSandbox": true}),
-            json!({"chromiumSandbox": false})
-        ],
-        "preferred: the second launch is without the sandbox"
-    );
-    assert_eq!(report["sandbox"], json!({"chromium": false}));
+/// A server on 127.0.0.1 that counts the connections it gets and closes each after its first bytes.
+fn count_server() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = n.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = s.read(&mut [0u8; 512]);
+        }
+    });
+    (port, n)
 }

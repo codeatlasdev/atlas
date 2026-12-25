@@ -1,7 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
 // Incident (codeatlasdev/atlas#501): open a modal, close it by clicking outside it, click another button at once: the
 // click did nothing and a second one was needed. A kit modal stays a modal (`showModal()`, the rest of the page inert)
@@ -24,7 +23,6 @@ const { flushSync, mount, unmount, createRawSnippet } = await import("svelte");
 const { proxy } = await import("svelte/internal/client");
 const { realKitComponent } = await import("../../../test/uiKit.ts");
 const { until } = await import("../../../test/until.ts");
-const { reclaimReopenedModals } = await import("./reopenedModals.ts");
 
 const EXIT_MS = 150;
 const modals = new Set<Element>();
@@ -68,7 +66,11 @@ beforeAll(() => {
 			a = {
 				playState: "running",
 				finished,
-				effect: { getComputedTiming: () => ({ endTime: EXIT_MS }) },
+				effect: {
+					target: this,
+					getComputedTiming: () => ({ endTime: EXIT_MS }),
+					getKeyframes: () => [{}],
+				},
 				finish: end,
 				cancel: end,
 			};
@@ -89,15 +91,12 @@ afterAll(() => {
 });
 
 let host: HTMLElement;
-let stop = () => {};
 const apps: unknown[] = [];
 beforeEach(() => {
 	host = document.createElement("div");
 	document.body.append(host);
 });
 afterEach(() => {
-	stop();
-	stop = () => {};
 	while (apps.length) unmount(apps.pop());
 	modals.clear();
 	exits.clear();
@@ -234,17 +233,9 @@ test("a popover dismissed by a press outside it lets the next click through once
 	expect(clicks).toBe(1);
 });
 
-// A closing menu, popover or tooltip does not make the page inert, but its exit fade still takes presses over its own box.
-test("app.css gives a closing kit floating layer pointer-events: none (menus, popovers, tooltips)", () => {
-	const css = readFileSync(new URL("../../app.css", import.meta.url), "utf8");
-	expect(css).toMatch(/\[popover\]\[data-state="closed"\]\s*\{[^}]*pointer-events:\s*none/);
-});
-
-// codeatlasdev/ui#1789 (still open on 5.0.0): a dialog opened again during its exit keeps the node, but the kit's release
-// (close(), inert, show()) is never undone, so it stays non-modal and inert and nobody can use it. Atlas's own module
-// (`reopenedModals.ts`) makes it the modal it was; this fails without it.
+// codeatlasdev/ui#1789: a dialog opened again during its exit keeps the node, so the kit has to make it modal again;
+// left released it is non-modal and `inert`, and nobody can use it.
 test("opening the dialog again during its exit makes it the modal it was (no inert dialog)", async () => {
-	stop = reclaimReopenedModals();
 	const { props, dialog } = await openKit("Dialog");
 	pressScrim(dialog);
 	flushSync();
@@ -272,13 +263,44 @@ test("a spinner that never ends inside a closing modal does not keep it mounted"
 	const forever = {
 		playState: "running",
 		finished: new Promise(() => {}),
-		effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+		effect: { target: dialog, getComputedTiming: () => ({ endTime: Infinity }), getKeyframes: () => [{}] },
 		cancel() {},
 		finish() {},
 	};
 	const base = Element.prototype.getAnimations;
 	Element.prototype.getAnimations = function (o) {
 		return [...base.call(this, o), ...(this === dialog ? [forever] : [])];
+	};
+	try {
+		props.open = false;
+		flushSync();
+		await frames();
+		await endExit(dialog);
+		expect(document.querySelector("dialog")).toBeNull();
+	} finally {
+		Element.prototype.getAnimations = base;
+	}
+});
+
+// A finite animation that was already playing in the panel (a warning dot pulsing for 8 s) is not part of the exit: the
+// dialog leaves when its own exit ends.
+test("a long animation already playing inside a closing modal does not keep it mounted", async () => {
+	const { props, dialog } = await openKit("Dialog");
+	const pulse = {
+		animationName: "pulse",
+		playState: "running",
+		finished: new Promise(() => {}),
+		effect: {
+			target: dialog.querySelector("button.in"),
+			getComputedTiming: () => ({ endTime: 8400 }),
+			getKeyframes: () => [{}],
+		},
+		cancel() {},
+		finish() {},
+	};
+	const base = Element.prototype.getAnimations;
+	Element.prototype.getAnimations = function (o) {
+		return [...base.call(this, o), ...(this === dialog ? [pulse] : [])];
 	};
 	try {
 		props.open = false;

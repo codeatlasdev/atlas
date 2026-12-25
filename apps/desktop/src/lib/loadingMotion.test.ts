@@ -52,7 +52,13 @@ test("a skeleton and an indeterminate progress bar sweep for a few seconds, then
 	const sk = loops(await render(Skeleton, { variant: "rounded", height: 14 }, { kit: ["Skeleton"] }));
 	expect(sk.length).toBeGreaterThan(0);
 	expect(sk.every(movesThenRests), JSON.stringify(sk)).toBe(true);
-	const pr = loops(await render(Progress, { indeterminate: true, label: "x" }, { kit: ["Progress"] }));
+	const pr = loops(
+		await render(
+			Progress,
+			{ indeterminate: true, label: "x" },
+			{ kit: ["Progress", "Progress/ProgressBar"] },
+		),
+	);
 	expect(pr.length).toBeGreaterThan(0);
 	expect(pr.every(movesThenRests), JSON.stringify(pr)).toBe(true);
 });

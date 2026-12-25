@@ -5,7 +5,7 @@
     "": {
       "name": "atlas-desktop",
       "dependencies": {
-        "@codeatlasdev/ui": "^5.0.0",
+        "@codeatlasdev/ui": "^5.3.1",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-css": "^6.3.1",
@@ -86,7 +86,7 @@
 
     "@bytecodealliance/preview3-shim": ["@bytecodealliance/preview3-shim@0.6.1", "", { "dependencies": { "@bytecodealliance/jco-node-fs": "0.3.2", "@bytecodealliance/preview2-shim": "^0.25.0" } }, "sha512-61mEfjfgGmZhEMA0H3waawPKvYd3za9y0vJ7pmQz/9yvm4FR6Ef+cmqhnxDE7ezsM07MY1btP92ymmgsgFwxmg=="],
 
-    "@codeatlasdev/ui": ["@codeatlasdev/ui@5.0.0", "", { "dependencies": { "@floating-ui/dom": "1.8.0", "@internationalized/date": "3.12.4", "@lucide/svelte": "1.82.0", "clsx": "2.1.1", "esm-env": "1.2.2" }, "peerDependencies": { "@dagrejs/dagre": "^3.1.0", "@deck.gl/aggregation-layers": "~9.4.0", "@deck.gl/core": "~9.4.0", "@deck.gl/layers": "~9.4.0", "@deck.gl/mapbox": "~9.4.0", "@deck.gl/maplibre": "~9.4.0", "@lexical/history": "^0.53.0", "@lexical/rich-text": "^0.53.0", "@resvg/resvg-js": "^2.6.0", "@sveltejs/kit": "^2.12.0 || ^3.0.0", "@tanstack/svelte-table": "^9.2.4", "astro": "^5.0.0 || ^6.0.0 || ^7.0.0", "axe-core": "^4.0.0", "echarts": "^6.0.0", "elkjs": "^0.12.0", "h3-js": "^4.0.0", "html-to-image": "^1.11.0", "jspdf": "^3.0.0 || ^4.0.0", "lexical": "^0.53.0", "mapbox-gl": "^3.0.0", "maplibre-gl": "^5.0.0 || ^6.0.0", "png-to-ico": "^3.0.0", "satori": "^0.64.0", "shiki": "^4.0.0", "svelte": "^5.33.0", "typescript": ">=5.0.0", "yjs": "^13.6.0" }, "optionalPeers": ["@dagrejs/dagre", "@deck.gl/aggregation-layers", "@deck.gl/core", "@deck.gl/layers", "@deck.gl/mapbox", "@deck.gl/maplibre", "@lexical/history", "@lexical/rich-text", "@resvg/resvg-js", "@sveltejs/kit", "@tanstack/svelte-table", "astro", "axe-core", "echarts", "elkjs", "h3-js", "html-to-image", "jspdf", "lexical", "mapbox-gl", "maplibre-gl", "png-to-ico", "satori", "shiki", "typescript", "yjs"], "bin": { "ca-ui-mcp": "dist/bin/ca-ui-mcp.js", "codeatlas-ui": "dist/bin/codeatlas-ui.js" } }, "sha512-BYFdOc6Rtcl9y783nwLJowUur56pXaKSSiw/688G1d+PUWBs8+dvBM9nQOFSypyZkyLtitVYgyG7gO3xfIOTYA=="],
+    "@codeatlasdev/ui": ["@codeatlasdev/ui@5.3.1", "", { "dependencies": { "@floating-ui/dom": "1.8.1", "@internationalized/date": "3.12.4", "@lucide/svelte": "1.94.0", "clsx": "2.1.1", "esm-env": "1.2.2" }, "peerDependencies": { "@dagrejs/dagre": "^3.1.0", "@deck.gl/aggregation-layers": "~9.4.0", "@deck.gl/core": "~9.4.0", "@deck.gl/layers": "~9.4.0", "@deck.gl/mapbox": "~9.4.0", "@deck.gl/maplibre": "~9.4.0", "@happy-dom/global-registrator": ">=20", "@lexical/history": ">=0.53.0 <0.55.0", "@lexical/rich-text": ">=0.53.0 <0.55.0", "@resvg/resvg-js": "^2.6.0", "@sveltejs/kit": "^2.12.0 || ^3.0.0", "@tanstack/svelte-table": "^9.2.4", "astro": "^5.0.0 || ^6.0.0 || ^7.0.0", "axe-core": "^4.0.0", "echarts": "^6.0.0", "elkjs": "^0.12.0", "h3-js": "^4.0.0", "html-to-image": "^1.11.0", "jspdf": "^3.0.0 || ^4.0.0", "lexical": ">=0.53.0 <0.55.0", "mapbox-gl": "^3.0.0", "maplibre-gl": "^5.0.0 || ^6.0.0", "png-to-ico": "^3.0.0", "satori": ">=0.64.0 <0.68.0", "shiki": "^4.0.0", "svelte": "^5.33.0", "typescript": ">=5.0.0", "yjs": "^13.6.0" }, "optionalPeers": ["@dagrejs/dagre", "@deck.gl/aggregation-layers", "@deck.gl/core", "@deck.gl/layers", "@deck.gl/mapbox", "@deck.gl/maplibre", "@happy-dom/global-registrator", "@lexical/history", "@lexical/rich-text", "@resvg/resvg-js", "@sveltejs/kit", "@tanstack/svelte-table", "astro", "axe-core", "echarts", "elkjs", "h3-js", "html-to-image", "jspdf", "lexical", "mapbox-gl", "maplibre-gl", "png-to-ico", "satori", "shiki", "typescript", "yjs"], "bin": { "ui": "dist/bin/codeatlas-ui.js", "ca-ui-mcp": "dist/bin/ca-ui-mcp.js", "codeatlas-ui": "dist/bin/codeatlas-ui.js" } }, "sha512-Teg6X4Brm8lYo2bjKIEOoc+f9PyN0mqHXY8K4fOb5HsDLsRYlO8/kO5yO41Ero7x5CvmtHVWSJT4Nhi8wlYQCQ=="],
 
     "@codemirror/autocomplete": ["@codemirror/autocomplete@6.20.4", "", { "dependencies": { "@codemirror/language": "^6.0.0", "@codemirror/state": "^6.0.0", "@codemirror/view": "^6.17.0", "@lezer/common": "^1.0.0" } }, "sha512-yF8RhOf2SXlg00+qtupzLhrglcas61boqaONiNcbPIebHCpJocpqTBA6dyrtUrQO47hqyTdeob/3XnYilT7TaQ=="],
 
@@ -156,11 +156,11 @@
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.2", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-c95qOXkHdydNKhscBTebqEC1CVAZpyqOfVfBzQ1qgzyl3gfeldUjIggDbIZgDKsHLgnsM+igH7TJ/eAasaVuMA=="],
 
-    "@floating-ui/core": ["@floating-ui/core@1.8.0", "", { "dependencies": { "@floating-ui/utils": "^0.2.12" } }, "sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ=="],
+    "@floating-ui/core": ["@floating-ui/core@1.8.1", "", { "dependencies": { "@floating-ui/utils": "^0.2.13" } }, "sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA=="],
 
-    "@floating-ui/dom": ["@floating-ui/dom@1.8.0", "", { "dependencies": { "@floating-ui/core": "^1.8.0", "@floating-ui/utils": "^0.2.12" } }, "sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg=="],
+    "@floating-ui/dom": ["@floating-ui/dom@1.8.1", "", { "dependencies": { "@floating-ui/core": "^1.8.1", "@floating-ui/utils": "^0.2.13" } }, "sha512-KNnegGZCJPfvsRRI8EdkX2iV2VLeUgpRg2H7kN4a7YlYLHP1bT3KtN9PDMVdHRbKVSNiZTtyo+fLuVWFJ+RvxQ=="],
 
-    "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
+    "@floating-ui/utils": ["@floating-ui/utils@0.2.13", "", {}, "sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg=="],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^21.0.4" } }, "sha512-Bbr0hW9hhDhBf3Jp0EyDlkCbFgbr0z2jd3BMKYOYW+fOkPM4Nx195GMXyCtRCGEgoNn6i09FabXrSkNFm2ONzg=="],
 
@@ -688,7 +688,7 @@
 
     "@bytecodealliance/preview3-shim/@bytecodealliance/preview2-shim": ["@bytecodealliance/preview2-shim@0.25.0", "", { "dependencies": { "@bytecodealliance/jco-node-fs": "0.3.2" } }, "sha512-6ZSDRJ8hJc/febZepzd68z3KzLcOXyCOKtRm8LB2rgAU88xV7ykq6dMb5I4a+sBh1cuV2Yb1159gDzI1q8UsoQ=="],
 
-    "@codeatlasdev/ui/@lucide/svelte": ["@lucide/svelte@1.82.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-IpYZspXMi5EsdxQyad9hSg90FZOCQyQhfIyHUWFZJei8OY0uS82rnBDpIo76765lEaMa3rtjAtv/+If8tlpXaQ=="],
+    "@codeatlasdev/ui/@lucide/svelte": ["@lucide/svelte@1.94.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-mS8AiC38M0lZ25gve4k4Fyw9K5ATWZlcbTOSRoaXsxqXTcVH0Xkxek7Pdk84Kac3sl7FXQn1wK/ItvCFD4ufyg=="],
 
     "@emnapi/core/tslib": ["tslib@2.8.1", "", {}, "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w=="],
 

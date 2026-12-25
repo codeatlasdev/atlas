@@ -30,6 +30,8 @@
 					if (resolved === "dark") h.classList.add("dark");
 					h.setAttribute("data-preset", preset);
 					h.setAttribute("data-ca-scheme", scheme);
+					// Fields keep a full outline: the theme derives its control border to a contrast floor.
+					h.setAttribute("data-ca-field", "outlined");
 					// The kit's blur tiers are glass unless a style is selected. The window is see-through and the pager
 					// translates content under floating chips, so a backdrop blur re-renders every frame of a swipe:
 					// "solid" zeroes every tier (kitBlurRoles.test.ts).

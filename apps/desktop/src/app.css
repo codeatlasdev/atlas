@@ -466,7 +466,7 @@ html.linux .ca-spinner {
 }
 html.linux .ca-skeleton,
 html.linux .ca-skeleton::after,
-html.linux .ca-progress__indicator--indeterminate {
+html.linux .ca-progress * {
 	animation-iteration-count: 6;
 }
 
@@ -488,18 +488,10 @@ html[data-resting] *::after {
 /* Text in fields (#1321). The window's root font size is the UI size (13 px, `html` above), and the kit sizes its type in
    `rem`: `Select size="sm"` read 0.75rem = 9.75 px next to 13 px native controls, and under 900 px the kit's iOS zoom
    guard raised it to 16 px. A desktop window has no iOS zoom, so every field reads at the one UI size at any width.
-   Upstream: codeatlasdev/ui#1903; drop this override when the kit can take the size from the theme.
    Unlayered, so it wins over the kit's `ca.tokens` layer and its narrow-window media query. */
 :root {
 	--ca-input-font-size: var(--atlas-ui-font-size, 13px);
 	--ca-input-font-size-sm: var(--atlas-ui-font-size, 13px);
-}
-
-/* A TimeField is as tall as a Select beside it (#1321). The kit pads the segment row by 6 px above and below 24 px
-   segments, so `size="sm"` drew 38 px next to a 30 px Select and `md` 38 px next to 36 px. The shell's own
-   `min-height` already sets the height; only the padding is dropped. Upstream: codeatlasdev/ui#1903. */
-.ca-date__input {
-	padding-block: 0;
 }
 
 /* Scrollbars: thin pill thumb from the theme, transparent track (overrides the kit's). */
@@ -597,24 +589,4 @@ html {
 		width: 100%;
 		opacity: 0.5;
 	}
-}
-
-/* UI kit workaround (docs/desktop.md, "UI kit workarounds"; atlas#501): a menu, popover or tooltip stays in the page for
-   its exit fade (kit `presence.svelte.js`) and keeps taking presses over its own box, so a click on what was under it
-   right after it closed was lost. It does not make the page inert (a modal does: the kit releases those itself since 5.0),
-   so the fade can keep playing while the presses pass through.
-   @codeatlasdev/ui 5.0.0, `components/Popover/FloatingLayer.svelte` (`popover="manual"` set by `primitives/layer.js`).
-   Remove when the kit sets this itself. */
-[popover][data-state="closed"] {
-	pointer-events: none;
-}
-
-/* UI kit workaround (docs/desktop.md, "UI kit workarounds"): a closing Dialog or Drawer stays modal, the page inert,
-   until every finite animation inside it has finished, not only its own exit: a warning dot still pulsing (8.4 s) held
-   the window that long after Escape. Nothing inside a panel that is leaving needs to move.
-   @codeatlasdev/ui 5.0.0, `primitives/presence.svelte.js`. Remove when the kit waits for the exit animation only. */
-dialog.ca-overlay[data-state="closed"] *,
-dialog.ca-overlay[data-state="closed"] *::before,
-dialog.ca-overlay[data-state="closed"] *::after {
-	animation: none !important;
 }

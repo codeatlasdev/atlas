@@ -50,7 +50,7 @@
     "studio:check": "bun studio check",
     "icons": "bun scripts/icons.ts",
     "icons:check": "bun scripts/icons.ts --check",
-    "typecheck:scripts": "bun run i18n:install && bun run agui:install && bun install --frozen-lockfile --silent && bun check --no-script -p scripts",
+    "typecheck:scripts": "bun run i18n:install && bun run agui:install && bun install --frozen-lockfile --cwd scripts --silent && bun check --no-script -p scripts",
     "agui:install": "bun install --frozen-lockfile --cwd scripts/agui --silent",
     "agui:test": "bun run agui:install && cargo test -p atlas-host --lib --locked the_official_ -- --ignored",
     "i18n:install": "bun install --frozen-lockfile --cwd scripts/i18n --silent",
@@ -83,7 +83,6 @@
     "studio"
   ],
   "devDependencies": {
-    "@types/bun": "1.5.0",
     "uqr": "^0.1.3"
   }
 }

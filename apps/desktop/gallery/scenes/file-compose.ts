@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { scene } from "../scene.ts";
-import { backend, loadProjects } from "./common.ts";
+import { backend, hostd, loadProjects } from "./common.ts";
 
 const FILE = `services:
   web:
@@ -25,6 +25,7 @@ export default scene({
 			toSource: () => void invoke("gallery:toSource"),
 		},
 	}),
-	backend,
+	// "Up" and "Status" open a terminal.
+	backend: { ...backend, host_call: hostd({ pty_create: { pty: "p1" } }) },
 	setup: loadProjects,
 });

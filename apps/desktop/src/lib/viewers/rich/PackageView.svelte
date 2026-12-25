@@ -2,7 +2,8 @@
 	import { onMount } from "svelte";
 	import { Play, ExternalLink, Package, Boxes, Search, TriangleAlert } from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
-	import { api } from "#lib/api.ts";
+	import { api, errText } from "#lib/api.ts";
+	import { toast } from "@codeatlasdev/ui";
 	import { fileType } from "#lib/viewers/fileType.ts";
 	import {
 		detectPackageManager,
@@ -17,6 +18,8 @@
 	import Copy from "#lib/viewers/rich/Copy.svelte";
 	import "#lib/viewers/rich/rich.css";
 	import { m } from "#lib/i18n/m.ts";
+
+	const open = (link: string) => api.openUrl(link).catch((e) => toast.error(errText(e)));
 
 	let { ctx }: { ctx: RichCtx } = $props();
 
@@ -78,16 +81,13 @@
 						<span class="rv-chip"><b>{f.label}</b> {f.value}</span>
 					{/each}
 					{#each pkg.links as l (l.url)}
-						<button class="rv-chip acc link" onclick={() => api.openUrl(l.url)}>
+						<button class="rv-chip acc link" onclick={() => open(l.url)}>
 							<ExternalLink size={10} />
 							{l.label}
 						</button>
 					{/each}
 					{#if pkg.name && pkg.kind !== "go"}
-						<button
-							class="rv-chip acc link"
-							onclick={() => api.openUrl(url(pkg.kind, pkg.name, pkg.registry))}
-						>
+						<button class="rv-chip acc link" onclick={() => open(url(pkg.kind, pkg.name, pkg.registry))}>
 							<ExternalLink size={10} />
 							{m.viewers_files_package_view_registry()}
 						</button>
@@ -177,7 +177,7 @@
 											class="rv-btn icon"
 											title={m.viewers_files_package_view_open_on_the_registry()}
 											aria-label={m.viewers_files_package_view_open_name_on_the_registry({ name: d.name })}
-											onclick={() => api.openUrl(url(pkg.kind, d.name, pkg.registry))}
+											onclick={() => open(url(pkg.kind, d.name, pkg.registry))}
 										>
 											<ExternalLink size={12} />
 										</button>

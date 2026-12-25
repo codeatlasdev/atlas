@@ -97,6 +97,8 @@ class Run {
 	/** Rule 1: no error card, no console error. */
 	async healthy(after: string) {
 		const crashes = await this.page.evaluate(() => window.__gallery.crashes.splice(0));
+		// Said after every step: a press may be the first to call a command.
+		for (const c of await this.page.evaluate(() => window.__gallery.fake.unmocked)) this.unmocked.add(c);
 		await Promise.all(this.logging.splice(0));
 		// The app's own list of notices that are not errors; WebKit echoes an uncaught one with no text at all.
 		const errors = await this.page.evaluate(
@@ -117,7 +119,6 @@ class Run {
 
 	private async fresh() {
 		await open(this.page, this.url());
-		for (const c of await this.page.evaluate(() => window.__gallery.fake.unmocked)) this.unmocked.add(c);
 	}
 
 	private press = async (i: number, list: "controls" | "fields") =>

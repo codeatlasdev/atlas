@@ -15,7 +15,19 @@ export const projects = [
 	},
 ];
 
+const nothingTidied = { removed: [], moved: [], added: [], kept: [] };
+
 export const backend = {
+	system_info: {
+		app: { version: "1.5.0", bundle: null, linked_to: null, dev: false },
+		cli: { path: "/usr/local/bin/atlas", version: "1.5.0", linked_to: null, error: null, needs_path: false },
+	},
+	project_init: shop,
+	projects_tidy: nothingTidied,
+	projects_discover: { roots: [], dirs: 0, unreadable: 0, elapsed_ms: 1, cancelled: false },
+	worktree_risk: { kept: null },
+	update_channel_get: { channel: "alpha", stage: "", stage_note: "", env_override: false },
+	latest_release: null,
 	projects_list: projects,
 	settings_get: {},
 	settings_patch: {},
@@ -24,6 +36,7 @@ export const backend = {
 	live_resync: null,
 	// A native panel the person closed.
 	pick_path: null,
+	open_url: null,
 	swipe_native: false,
 	// The zoom commands read the level when they are registered.
 	zoom_set: null,

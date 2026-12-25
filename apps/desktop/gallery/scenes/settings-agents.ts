@@ -19,6 +19,7 @@ export default scene({
 		settings_get: () => settings,
 		settings_patch: ({ patch }: { patch: Record<string, unknown> }) => Object.assign(settings, patch),
 		dock_prefs: { enabled: false },
+		dock_prefs_set: ({ prefs }: { prefs: unknown }) => prefs,
 		agent_list: [
 			{ id: "omp", label: "omp", installed: true, path: "/usr/bin/omp", version: "1.0", custom: false },
 		],

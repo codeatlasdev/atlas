@@ -7,7 +7,6 @@ export default scene({
 	props: { id: "shop" },
 	backend: {
 		...backend,
-		system_info: { os: "linux" },
 		host_call: hostd({
 			pty_kill: null,
 			pty_attach: { cols: 80, rows: 24, title: "vim", exited: null },

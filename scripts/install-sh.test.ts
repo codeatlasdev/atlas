@@ -47,12 +47,10 @@ interface Opts {
 	env?: Record<string, string>;
 	/** The newest Stable, when /releases/latest (TAG) is a newer alpha. */
 	stable?: string;
-	/** Agent executables on PATH (omp, claude, codex). */
-	agents?: string[];
+	/** The installed atlas has `setup --offer` (releases before it do not). */
+	offer?: boolean;
 	/** Run the retired `bootstrap.sh` the way it was published; the site then serves this installer (null: unreachable). */
 	old?: { how: "substitution" | "pipe"; site: string | null };
-	/** Run it in a real terminal and type this when it asks a question. */
-	answer?: string;
 }
 
 /** Build the sandbox and run install.sh. */
@@ -79,6 +77,10 @@ async function install(opts: Opts = {}) {
 echo "atlas $* [channel=\${ATLAS_UPDATE_CHANNEL:-}]" >> '${calls}'
 if [ "$1" = install ]; then mkdir -p "$HOME/.atlas/bin" && cp "$0" "$HOME/.atlas/bin/atlas"; fi
 if [ "$1" = update ]; then exit ${opts.updateExit ?? 0}; fi
+if [ "$1 $2" = "setup --help" ]; then echo 'Options: --json ${opts.offer ? "--offer" : ""}'; exit 0; fi
+if [ "$1 $2" = "setup --offer" ]; then
+  if [ -t 0 ]; then echo "offer stdin=tty" >> '${calls}'; else echo "offer stdin=not-a-tty" >> '${calls}'; fi
+fi
 if [ "$1" = desktop ]; then
   if [ -t 0 ]; then echo "desktop stdin=tty" >> '${calls}'; else echo "desktop stdin=not-a-tty" >> '${calls}'; fi
   exit ${opts.desktopExit ?? 0}
@@ -91,7 +93,6 @@ exit 0`,
 	const digest = createHash("sha256").update(readFileSync(join(assets, asset))).digest("hex");
 	writeFileSync(join(assets, `${asset}.sha256`), (opts.checksum ?? ((d) => `${d}  ${asset}\n`))(digest));
 	}
-	for (const bin of opts.agents ?? []) script(join(stubs, bin), "exit 0");
 
 	// curl: the releases/latest redirect, the Atom feed, HEAD probes and downloads from `assets/`.
 	script(
@@ -124,7 +125,7 @@ esac`,
 		TMPDIR: root_,
 		...opts.env,
 	};
-	// `pty` / `answer`: the way people run it, `curl … | sh` in a terminal: stdin is the pipe, stdout and /dev/tty are the terminal.
+	// `pty`: the way people run it, `curl … | sh` in a terminal: stdin is the pipe, stdout and /dev/tty are the terminal.
 	let out = "";
 	let err = "";
 	let code: number;
@@ -134,16 +135,13 @@ esac`,
 		code = p.exitCode;
 		out = p.stdout.toString();
 		err = p.stderr.toString();
-	} else if (opts.pty || opts.answer !== undefined) {
-		let answered = 0;
+	} else if (opts.pty) {
 		const p = Bun.spawn(["sh", "-c", `cat '${INSTALL_SH}' | sh`], {
 			cwd: root_,
 			env,
 			terminal: {
-				data(term, chunk) {
+				data(_term, chunk) {
 					out += new TextDecoder().decode(chunk);
-					const asked = out.split("[y/N]").length - 1;
-					for (; answered < asked; answered++) term.write(`${opts.answer ?? ""}\n`);
 				},
 			},
 		});
@@ -282,27 +280,22 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 		expect(r.version).toBe(TAG);
 	});
 
-	test("in a terminal it asks before wiring each detected agent, and `y` applies it", async () => {
-		const r = await install({ agents: ["claude", "codex"], answer: "y" });
+	// Which agents exist is the binary's to know (data/agents.json); the script only hands it the terminal.
+	test.each([
+		["a terminal", true, "offer stdin=tty"],
+		["no terminal", false, "offer stdin=not-a-tty"],
+	])("with %s it lets an atlas that has `setup --offer` wire the agents", async (_name, pty, stdin) => {
+		const r = await install({ offer: true, pty });
 		expect(r.code).toBe(0);
-		expect(r.calls.filter((c) => c.startsWith("atlas setup")).map((c) => c.split(" [")[0])).toEqual([
-			"atlas setup claude-code --apply",
-			"atlas setup codex --apply",
-		]);
+		expect(r.calls).toContain("atlas setup --offer [channel=]");
+		expect(r.calls).toContain(stdin);
 	});
 
-	test.each(["", "n", "maybe"])("the answer %p applies nothing and leaves the hint", async (answer) => {
-		const r = await install({ agents: ["omp"], answer });
+	test("an installed atlas without `setup --offer` gets the hint, and nothing is applied", async () => {
+		const r = await install({ pty: true });
 		expect(r.code).toBe(0);
-		expect(r.out).toContain("[y/N]");
-		expect(r.calls.some((c) => c.startsWith("atlas setup"))).toBe(false);
-		expect(r.out).toContain("omp | claude-code | codex");
-	});
-
-	test("without a terminal it never asks and never applies", async () => {
-		const r = await install({ agents: ["omp", "claude"] });
-		expect(r.out).not.toContain("[y/N]");
-		expect(r.calls.some((c) => c.startsWith("atlas setup"))).toBe(false);
+		expect(r.calls.filter((c) => c.startsWith("atlas setup")).map((c) => c.split(" [")[0])).toEqual(["atlas setup --help"]);
+		expect(r.out).toContain("atlas setup              find your coding agents and wire them");
 	});
 
 	test("no temp directory is left behind, on success or failure", async () => {

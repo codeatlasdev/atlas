@@ -194,7 +194,7 @@ fn ask(question: &str) -> bool {
 }
 
 /// `y`/`yes` in English, `s`/`sim` in Portuguese (the hint says `[s/N]`); anything else is no.
-fn is_yes(answer: &str) -> bool {
+pub(super) fn is_yes(answer: &str) -> bool {
     matches!(
         answer.trim().to_ascii_lowercase().as_str(),
         "y" | "yes" | "s" | "sim"

@@ -1,7 +1,7 @@
 ---
 title: "Instalação"
 source: installation.md
-source_sha: "9b4864e40fdcf76b2c444248033a5646d06bd158"
+source_sha: "1c53e230cb6ea79b6ecb6172fcaad9cdcdedb422"
 translation: machine
 ---
 
@@ -31,7 +31,7 @@ No Windows, no PowerShell (veja [Windows](#windows)):
 irm https://atlas.codeatlas.com.br/install.ps1 | iex
 ```
 
-Em um terminal, o script também oferece configurar cada agente de código que encontrar (omp, Claude Code, Codex) com `atlas setup <agente> --apply`; ele não grava nada sem um `y`. O comando antigo do `scripts/bootstrap.sh` agora executa este mesmo script.
+Em um terminal, o script depois roda `atlas setup --offer`, que pergunta sobre cada agente de código encontrado e não grava nada sem um `y` (versões anteriores a esse comando mostram uma dica). O comando antigo do `scripts/bootstrap.sh` agora executa este mesmo script.
 
 ### Instalar uma versão beta ou alpha
 

@@ -29,7 +29,7 @@ On Windows, in PowerShell (see [Windows](#windows)):
 irm https://atlas.codeatlas.com.br/install.ps1 | iex
 ```
 
-In a terminal, the script also offers to set up each coding agent it finds (omp, Claude Code, Codex) with `atlas setup <agent> --apply`; it writes nothing without a `y`. The old `scripts/bootstrap.sh` command now runs this same script.
+In a terminal, the script then runs `atlas setup --offer`, which asks about each coding agent it finds and writes nothing without a `y` (releases older than that command print a hint instead). The old `scripts/bootstrap.sh` command now runs this same script.
 
 ### Install a beta or alpha
 

@@ -1242,3 +1242,55 @@ fn an_update_removes_what_atlas_shipped_earlier_and_keeps_what_the_user_touched(
     let again = out(&sb.run(&sb.proj, &["setup", "claude-code"]));
     assert!(again.contains("warp"), "{again}");
 }
+
+#[test]
+fn offer_without_a_terminal_lists_every_registry_agent_and_applies_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::new();
+    for agent in atlas_core::agents::all().iter().filter(|a| a.bin != "omp") {
+        let bin = s.fake_bin.join(&agent.bin);
+        std::fs::write(&bin, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = s.run(&s.proj, &["setup", "--offer"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for agent in atlas_core::agents::all() {
+        assert!(
+            text.contains(&format!("atlas setup {}", agent.setup)),
+            "{} is missing: {text}",
+            agent.id
+        );
+    }
+    assert!(!text.contains("[y/N]"), "asked with no terminal: {text}");
+    for dir in [&s.agent, &s.claude, &s.codex] {
+        assert_eq!(
+            std::fs::read_dir(dir).unwrap().count(),
+            0,
+            "{} was written",
+            dir.display()
+        );
+    }
+    assert!(!s.plugin().exists());
+
+    let listed: Value =
+        serde_json::from_slice(&s.run(&s.proj, &["setup", "--offer", "--json"]).stdout).unwrap();
+    let found: Vec<&str> = listed["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["found"] == true)
+        .map(|a| a["agent"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        found,
+        atlas_core::agents::all()
+            .iter()
+            .map(|a| a.setup.as_str())
+            .collect::<Vec<_>>()
+    );
+}

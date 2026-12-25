@@ -516,6 +516,7 @@ Copies the running binary to `<dir>/atlas`, configures `PATH` for fish, zsh and 
 
 ```text
 atlas setup                                   # detect agents on PATH, print status + next commands
+atlas setup --offer [--json]                  # ask per agent found and not set up; no terminal: list only
 atlas setup omp|claude-code|codex|opencode [--scope user|project] [--apply] [--force] [--uninstall] [--dry-run] [--json]
 ```
 

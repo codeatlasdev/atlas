@@ -10,7 +10,7 @@
 # atlas moves to the channel you follow: the default (alpha while Atlas is in alpha, so the
 # newest build from main) or the one in ATLAS_CHANNEL, which is remembered.
 # On the alpha channel the newest build is downloaded directly instead. In a terminal it then offers to
-# wire up each coding agent it finds (omp, Claude Code, Codex); nothing is applied without a yes.
+# wire up each coding agent it finds; nothing is applied without a yes.
 # No sudo. Prebuilt binaries: macOS on Apple silicon and Linux x86_64 (glibc 2.35+: Arch, Fedora,
 # Debian 12, Ubuntu 22.04 and newer). Linux packages (.deb, .rpm, Arch, AppImage) are on the release page.
 set -eu
@@ -209,22 +209,14 @@ if [ "$os" = Linux ] && [ -z "${ATLAS_NO_DESKTOP:-}" ] && { [ -n "${WAYLAND_DISP
   [ -n "$desktop_done" ] || say "could not install Atlas Desktop now; run later: atlas desktop"
 fi
 
-# Offer to wire up each coding agent found here. The question goes to /dev/tty: under `curl | sh` stdin is this
-# script. No terminal, or any answer but yes, applies nothing (the hint below says how to do it later).
-# <name `atlas setup` takes>:<executable on PATH>
-AGENTS="omp:omp claude-code:claude codex:codex"
-names=""
-for pair in $AGENTS; do
-  agent="${pair%%:*}"
-  names="${names:+$names | }$agent"
-  command -v "${pair##*:}" >/dev/null 2>&1 || continue
-  { [ -t 1 ] && (: </dev/tty) 2>/dev/null; } || continue
-  printf '  %s found. Run "atlas setup %s --apply" now (MCP server, skills, hooks)? [y/N] ' "$agent" "$agent"
-  read -r reply </dev/tty || reply=""
-  case "$reply" in
-    [yY] | [yY][eE][sS]) "$HOME/.atlas/bin/atlas" setup "$agent" --apply </dev/tty || say "atlas setup $agent failed; run it again later" ;;
-  esac
-done
+# Coding agents: the installed atlas knows them and asks before it wires any (`atlas setup --offer`); a release that
+# predates that gets the hint below. The question goes to /dev/tty: under `curl | sh` stdin is this script, and with no
+# terminal nothing is asked or applied.
+if "$HOME/.atlas/bin/atlas" setup --help 2>/dev/null | grep -q -- --offer; then
+  input=/dev/null
+  { [ -t 1 ] && (: </dev/tty) 2>/dev/null; } && input=/dev/tty
+  "$HOME/.atlas/bin/atlas" setup --offer <"$input" || say "could not offer the agent setup; run later: atlas setup --offer"
+fi
 
 say ""
 say "Next:"
@@ -234,5 +226,5 @@ if [ -n "$desktop_done" ]; then
 else
   say "  atlas desktop            install the desktop app"
 fi
-say "  atlas setup <agent>      wire an agent: $names (add --apply to write)"
+say "  atlas setup              find your coding agents and wire them"
 say "  docs: https://atlas.codeatlas.com.br/docs/getting-started/"

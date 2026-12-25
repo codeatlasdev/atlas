@@ -57,11 +57,25 @@ if (!process.env.ATLAS_DEBUG_SOCK)
 	throw new Error("set ATLAS_DEBUG_SOCK to an agent instance, or pass --start");
 $.env(process.env);
 
-/** Runs an async function body in the page and returns its JSON result. */
+/** The control in hand, for the report of a page that stops answering. */
+let current = "start";
+const rows: {
+	screen: string;
+	control: string;
+	expected: string;
+	got: string;
+	ok: boolean;
+}[] = [];
+
+/** Runs an async function body in the page and returns its JSON result. A page that does not answer ends the sweep. */
 async function page<T>(body: string): Promise<T> {
 	const r = await $`${atlas} desktop debug eval ${body}`.quiet().nothrow();
 	const text = r.stdout.toString().trim();
-	if (r.exitCode !== 0) throw new Error(r.stderr.toString().trim() || text);
+	if (r.exitCode !== 0) {
+		const why = r.stderr.toString().trim() || text;
+		if (why.includes("did not answer")) await stalled();
+		throw new Error(why);
+	}
 	return (text ? JSON.parse(text) : null) as T;
 }
 const call = <T>(fn: string, ...args: unknown[]) =>
@@ -469,10 +483,6 @@ function report() {
 	);
 }
 
-const unanswered = (error: unknown) => String(error).includes("did not answer");
-/** The control in hand, for the report of a page that stops answering. */
-let current = "start";
-
 /** What `ps` says of the app and everything under it, with the CPU each one used over the last two seconds. */
 async function processes(app: number) {
 	const read = async () => {
@@ -560,7 +570,7 @@ async function fresh() {
 		await Bun.sleep(SETTLE_MS);
 		const ready = await page<boolean>(
 			`return !window.__stale && !!window.__atlas?.shell?.spaces?.length`,
-		).catch((e) => (unanswered(e) ? stalled() : false));
+		).catch(() => false);
 		if (ready) break;
 		if (i > 80) throw new Error("the page did not come back from a reload");
 	}
@@ -631,13 +641,6 @@ async function open(setup: string) {
 	await Bun.sleep(SETTLE_MS);
 }
 
-const rows: {
-	screen: string;
-	control: string;
-	expected: string;
-	got: string;
-	ok: boolean;
-}[] = [];
 /** The last page log line already judged. */
 let seq = 0;
 const row = async (
@@ -746,6 +749,7 @@ saved = await page(
 const done = new Set<string>();
 for (const [screen, setup, width] of SCREENS) {
 	await $`${atlas} desktop debug resize ${width ?? 1280} 800`.quiet().nothrow();
+	current = screen;
 	await open(setup);
 	const controls = await controlsOfScreen();
 	for (const c of controls) {
@@ -825,7 +829,6 @@ for (const [screen, setup, width] of SCREENS) {
 				}
 			}
 		} catch (error) {
-			if (unanswered(error)) await stalled();
 			await row(screen, title, "answers", [
 				String(error).split("\n")[0].slice(0, 200),
 			]);
@@ -834,8 +837,9 @@ for (const [screen, setup, width] of SCREENS) {
 }
 
 report();
+current = "the end of the sweep";
 // An instance the caller keeps must not be left with a project whose folder is gone.
-await page(`const i = window.__TAURI_INTERNALS__.invoke;
+if (!own) await page(`const i = window.__TAURI_INTERNALS__.invoke;
 	for (const p of await i("projects_list")) if (${JSON.stringify([basename(project), basename(other)])}.some((n) => p.root.endsWith(n))) await i("projects_remove", { id: p.id });
 	return true`);
 rmSync(shots, { recursive: true, force: true });

@@ -10,6 +10,8 @@ import { join } from "node:path";
 import atlasHook from "../crates/atlas-cli/src/commands/setup/atlas_hook.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// This machine's own grants (`atlas.maintainerOk` in the global git config) must not decide a test.
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<{ block: true; reason: string } | { message: unknown } | undefined>;
 function handlers(exec: () => Promise<{ code: number; stdout?: string }> = async () => ({ code: 1 })): Record<string, Handler> {

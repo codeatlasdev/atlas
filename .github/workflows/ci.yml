@@ -959,9 +959,6 @@ jobs:
       - name: cargo deny check
         run: cargo deny check
 
-  # The one required check. A skipped job counts as passed only when `plan` passed and said the tree was
-  # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
-  # plus this explicit check is what keeps a broken run from going green.
   # Every screen with a scene in apps/desktop/gallery, in headless WebKit, against the same rules in every state.
   # Reporting only at first: the step may fail, the job does not.
   ui-gallery:
@@ -1003,6 +1000,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The one required check. A skipped job counts as passed only when `plan` passed and said the tree was
+  # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
+  # plus this explicit check is what keeps a broken run from going green.
   ci:
     name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
     needs: [plan, gate, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, ui-gallery, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]

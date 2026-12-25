@@ -14,8 +14,12 @@ mod browser;
 // Built only on the macOS WebKit hook (`browser_fail_mac`); kept everywhere so its test runs.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod browser_fail;
+#[cfg(target_os = "linux")]
+mod browser_fail_linux;
 #[cfg(target_os = "macos")]
 mod browser_fail_mac;
+#[cfg(windows)]
+mod browser_fail_win;
 mod id_migrate;
 // Pure decision code: macOS (AppKit monitor) drives the mac-keycode half, Windows (WebView2 accelerator hook) the
 // DOM-code half, Linux neither. Each host leaves the other half unused; all of it is built so its tests run.

@@ -60,7 +60,7 @@
 		failed: () => !!failure,
 		url: () => tab.url,
 		onError: (e) => toast.error(errText(e)),
-		// A load that neither finishes nor fails (and, off macOS, every failure: no native `fail` event there) ends as a timeout.
+		// A load that neither finishes nor fails ends as a timeout.
 		onStall: () => feed({ event: "stall", url: load.url }),
 	});
 	const sync = () => void pane.sync();

@@ -57,6 +57,45 @@ pub fn set_frame(view: usize, x: f64, y: f64, w: f64, h: f64) {
     }
 }
 
+/// The left edge of the view's frame, in the window's points.
+pub(super) fn frame_x(view: usize) -> f64 {
+    // SAFETY: retained in `create`, released only in `destroy`.
+    unsafe { &*(view as *const NSView) }.frame().origin.x
+}
+
+/// A swipe's pose on the view's layer (`ride.rs`), at once: the engine's ticks are the animation. `None` puts it back
+/// on its frame, unmasked.
+pub(super) fn set_pose(view: usize, pose: Option<super::ride::Pose>) {
+    // SAFETY: retained in `create`, released only in `destroy`.
+    let view = unsafe { &*(view as *const NSView) };
+    let Some(layer) = view.layer() else {
+        return;
+    };
+    let height = view.bounds().size.height;
+    // SAFETY: CoreAnimation class methods and setters with matching argument types; the layer retains its mask.
+    unsafe {
+        let _: () = msg_send![objc2::class!(CATransaction), begin];
+        let _: () = msg_send![objc2::class!(CATransaction), setDisableActions: true];
+        let key = objc2_foundation::NSString::from_str("transform.translation.x");
+        let dx = objc2_foundation::NSNumber::new_f64(pose.map_or(0.0, |p| p.dx));
+        let _: () = msg_send![&*layer, setValue: &*dx, forKeyPath: &*key];
+        let mask: *mut NSObject = match pose {
+            Some(p) => {
+                let mask: *mut NSObject = msg_send![objc2::class!(CALayer), layer];
+                // Any opaque colour: a mask is read by its alpha.
+                let color = objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0);
+                let _: () = msg_send![mask, setBackgroundColor: &*color];
+                let rect = NSRect::new(NSPoint::new(p.mask_x, 0.0), NSSize::new(p.mask_w, height));
+                let _: () = msg_send![mask, setFrame: rect];
+                mask
+            }
+            None => std::ptr::null_mut(),
+        };
+        let _: () = msg_send![&*layer, setMask: mask];
+        let _: () = msg_send![objc2::class!(CATransaction), commit];
+    }
+}
+
 /// Slide the view into its (already set) frame from `dx` points to the left of it, over `ms`,
 /// on the compositor: the model is at rest at once, only the presentation travels. Matches the
 /// page's CSS slide so the terminal moves with its pane instead of being hidden for it.

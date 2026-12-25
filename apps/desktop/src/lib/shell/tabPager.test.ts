@@ -12,7 +12,16 @@ beforeEach(() => {
 	activated = [];
 	active = "t2";
 	order = ["t1", "t2", "t3"];
-	const mk = () => ({ style: { transform: "", visibility: "" } });
+	// The attribute calls are the ride mark's (`native/ride.ts`).
+	const mk = () => {
+		const attrs = new Map();
+		return {
+			style: { transform: "", visibility: "" },
+			getAttribute: (n) => attrs.get(n) ?? null,
+			setAttribute: (n, v) => void attrs.set(n, v),
+			removeAttribute: (n) => void attrs.delete(n),
+		};
+	};
 	el = { t1: mk(), t2: mk(), t3: mk() };
 	strip = { style: { transform: "" } };
 	tabPager.reset();
@@ -114,6 +123,16 @@ beforeEach(() => {
 			if (name === "data-swiping") on ? (dataset.swiping = "") : delete dataset.swiping;
 		};
 	}
+});
+
+test("each pane in flight says where it is in the slide, and rest forgets it", () => {
+	const ride = (id) => JSON.parse(el[id].getAttribute("data-ride"))?.offset;
+	f(1, 0.25);
+	expect([ride("t2"), ride("t3")]).toEqual([0, 1]);
+	f(1, -0.25);
+	expect([ride("t2"), ride("t1"), el.t3.getAttribute("data-ride")]).toEqual([0, -1, null]);
+	f(1, 0, "rest");
+	expect([el.t1.getAttribute("data-ride"), el.t2.getAttribute("data-ride")]).toEqual([null, null]);
 });
 
 test("the panes in flight are marked swiping from the first frame, and only those", () => {

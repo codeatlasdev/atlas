@@ -133,7 +133,7 @@ pub async fn term_open(
         if let Some(prefs) = prefs {
             super::settings::term_set_prefs(Some(tab.clone()), prefs)?;
         }
-        return term_bounds(app, tab, x, y, w, h, true).await;
+        return term_bounds(app, tab, x, y, w, h, true, None).await;
     }
     let _ = APP.set(app.clone());
     let raw = atlas_host::client::attach_raw(&atlas_host::paths::base(), &pty, true)
@@ -327,6 +327,8 @@ fn spawn_render(
                 (a.clone(), a.clone(), a.clone(), a);
             let acquire_app = a_for_acquire;
             let (scrolled_app, scrolled_tab) = (first_app.clone(), tab.clone());
+            #[cfg(target_os = "macos")]
+            let first_tab = tab.clone();
             let (font_tab, incident_tab, rebuild_tab, acquire_tab) =
                 (tab.clone(), tab.clone(), tab.clone(), tab);
             let (first_sh, rebuild_sh, acquire_sh) = (sh.clone(), sh.clone(), sh.clone());
@@ -352,6 +354,8 @@ fn spawn_render(
                     }),
                     on_first_frame: Box::new(move || {
                         let view = first_sh.view();
+                        #[cfg(target_os = "macos")]
+                        let ride_tab = first_tab.clone();
                         let frame = first_sh.placement.lock().drawn();
                         let retired = first_sh.retired.swap(0, Ordering::AcqRel);
                         if frame.is_some() || retired != 0 {
@@ -361,6 +365,8 @@ fn spawn_render(
                                     native::set_frame(view, x, y, w, h);
                                     #[cfg(target_os = "macos")]
                                     native::raise(view);
+                                    #[cfg(target_os = "macos")]
+                                    super::ride_mac::apply(&ride_tab, view);
                                 }
                                 if retired != 0 {
                                     native::destroy(retired);
@@ -530,7 +536,10 @@ pub async fn term_bounds(
     w: f64,
     h: f64,
     visible: bool,
+    ride: Option<super::ride::Ride>,
 ) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = ride;
     if dropped(&tab) {
         crate::diag::incident(
             "terminal-dropped",
@@ -551,6 +560,12 @@ pub async fn term_bounds(
     let retired = shared.retired.load(Ordering::Acquire);
     on_main(&app, move || {
         native::set_frame(view, vx, vy, w, h);
+        // With the move, in the same turn: a view put to rest is never shown posed, nor a riding one unposed.
+        #[cfg(target_os = "macos")]
+        {
+            super::ride_mac::placed(&tab, ride);
+            super::ride_mac::apply(&tab, view);
+        }
         // Over the view it takes over from, if any: the page parks that one once this has landed.
         #[cfg(target_os = "macos")]
         if vx != OFFSCREEN {
@@ -626,6 +641,8 @@ pub fn term_list() -> Vec<String> {
 
 #[tauri::command]
 pub async fn term_close(app: AppHandle, tab: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    super::ride_mac::placed(&tab, None);
     let Some(mut t) = TERMS.lock().remove(&tab) else {
         return Ok(());
     };

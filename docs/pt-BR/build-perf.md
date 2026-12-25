@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "bb36d301c2201f12c9708cc6f1c630ced8c4f8eb"
+source_sha: "b7927a52f3abbe972085e4b9c8d57c5397282b1c"
 translation: machine
 ---
 
@@ -75,7 +75,7 @@ Meça com nada mais compilando (um `cargo install` simultâneo transformou 49 s 
 | sccache localmente | sem ganho com build incremental; talvez um experimento futuro no CI |
 | cargo-sweep | sem manutenção; o `bun run sweep` apaga o `target/build` no lugar dele |
 | `opt-level = 3` por dependência para proc-macros | sem necessidade medida; reveja se o `--timings` mostrar a expansão de macros no caminho crítico |
-| `debug = "line-tables-only"` em release | adotado (#318) para símbolos de crash: o `[profile.release]` mantém as tabelas de linhas, então um backtrace de release tem arquivo:linha e o `scripts/symbols.sh extract` consegue publicar o arquivo de debug de cada binário de release (docs/release.md, "Symbols"). No macOS, o workflow de release define `split-debuginfo=packed`, então o `.dSYM` fica em um arquivo separado. Os binários distribuídos voltam a ser stripped logo depois do build (`scripts/symbols.sh split`), então só o arquivo intermediário em `target/` fica maior; os tamanhos distribuídos estão no log do workflow de release (etapas `Symbols`) e em #470 |
+| `debug = "line-tables-only"` em release | adotado (#318) para símbolos de crash: o `[profile.release]` mantém as tabelas de linhas, então um backtrace de release tem arquivo:linha e o `scripts/symbols.ts extract` consegue publicar o arquivo de debug de cada binário de release (docs/release.md, "Symbols"). No macOS, o workflow de release define `split-debuginfo=packed`, então o `.dSYM` fica em um arquivo separado. Os binários distribuídos voltam a ser stripped logo depois do build (`scripts/symbols.ts split`), então só o arquivo intermediário em `target/` fica maior; os tamanhos distribuídos estão no log do workflow de release (etapas `Symbols`) e em #470 |
 
 ## Um worktree novo: semeie o `target/` (macOS)
 

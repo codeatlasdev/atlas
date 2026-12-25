@@ -1,7 +1,7 @@
 ---
 title: "O site"
 source: site.md
-source_sha: "a0d300e670e6a554d2a39d5b322e171732ff3f11"
+source_sha: "98f8c6a72711f0a25698b767c5c2e3b6aab606a2"
 translation: machine
 ---
 
@@ -12,16 +12,16 @@ O `site/` é um site estático em Astro 7 + Svelte 5, servido em https://atlas.c
 ```bash
 cd site
 bun install
-../scripts/fetch-media.sh               # uma vez só: o filme e os loops não estão no git (veja abaixo)
+../scripts/fetch-media.ts               # uma vez só: o filme e os loops não estão no git (veja abaixo)
 bun run dev                            # http://localhost:4321
 bun run build                          # site estático em site/dist
 ```
 
 ## A mídia não está no git
 
-O filme, os loops e as imagens estáticas maiores (`site/public/media/*.mp4`, `*.webm` e `demo.gif`) somam cerca de 28 MB e existem só no site publicado. O `scripts/fetch-media.sh` baixa do site no ar o que estiver faltando para `site/public/media/`; ele é idempotente e pula os arquivos que você já tem. Os pôsteres e as imagens estáticas ficam no git (todos com cerca de 330 KB ou menos). A mídia é gerada a partir de código pelo studio em `studio/` (`bun studio render` / `publish`; veja [Contribuir](contributing.md#fazer-vídeos)).
+O filme, os loops e as imagens estáticas maiores (`site/public/media/*.mp4`, `*.webm` e `demo.gif`) somam cerca de 28 MB e existem só no site publicado. O `scripts/fetch-media.ts` baixa do site no ar o que estiver faltando para `site/public/media/`; ele é idempotente e pula os arquivos que você já tem. Os pôsteres e as imagens estáticas ficam no git (todos com cerca de 330 KB ou menos). A mídia é gerada a partir de código pelo studio em `studio/` (`bun studio render` / `publish`; veja [Contribuir](contributing.md#fazer-vídeos)).
 
-Rode o `scripts/fetch-media.sh` antes de `bun run build` ou `bun run site:deploy` em qualquer máquina que nunca tenha compilado o site, senão o site publicado iria sem o filme.
+Rode o `scripts/fetch-media.ts` antes de `bun run build` ou `bun run site:deploy` em qualquer máquina que nunca tenha compilado o site, senão o site publicado iria sem o filme.
 
 ## Idiomas
 
@@ -57,7 +57,7 @@ bun run site:deploy                # build + wrangler pages deploy site/dist
 scripts/deploy-site.sh --branch x  # deploy de preview
 ```
 
-O `site:deploy` envia o `site/dist`, que é gerado a partir de `site/public/`, então a mídia precisa estar presente localmente (rode antes o `scripts/fetch-media.sh`).
+O `site:deploy` envia o `site/dist`, que é gerado a partir de `site/public/`, então a mídia precisa estar presente localmente (rode antes o `scripts/fetch-media.ts`).
 
 ### Cadastro para notas de versão (`/api/waitlist`)
 

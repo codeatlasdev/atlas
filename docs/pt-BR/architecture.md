@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "be07b17284983944ba3a77aefbb07a8080a18c35"
+source_sha: "224a3bb246b8fa591ca177acc379579609deb61c"
 translation: machine
 ---
 
@@ -43,7 +43,7 @@ Outros diretórios de nível superior:
 | `docs/` | estas docs; o site as renderiza diretamente |
 | `site/` | o site (Astro); veja [O site](site.md) |
 | `scripts/` | scripts de setup, release, smoke e apoio ao CI |
-| `demo/` | a stack de demonstração (`atlas.yaml`, `demo.tape`) usada pelo `scripts/smoke.sh` e pelas imagens do site |
+| `demo/` | a stack de demonstração (`atlas.yaml`, `demo.tape`) usada pelo `scripts/smoke.ts` e pelas imagens do site |
 | `assets/` | a marca: o `logo.svg` é a fonte única do símbolo, `templates/` reúne os designs de ícone do app, bandeja e animados; todo o resto aqui é gerado por `scripts/icons.ts` ([Assets da marca](contributing.md#ativos-de-marca)) |
 | `testdata/` | fixtures compartilhadas pelos testes em Rust e em TypeScript (níveis de log) |
 

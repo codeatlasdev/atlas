@@ -310,7 +310,7 @@ Every release publishes the debug info of what it ships, so a crash report from 
 
 | Platform | Archive holds | Matched by |
 |---|---|---|
-| Linux (x86_64, aarch64) | `<build-id>.debug` per binary (`atlas`, and `atlas-desktop` on x86_64), made by `scripts/symbols.sh extract` | the GNU build id (`atlas version` prints it as `build:`; every crash report has `build_id`) |
+| Linux (x86_64, aarch64) | `<build-id>.debug` per binary (`atlas`, and `atlas-desktop` on x86_64), made by `scripts/symbols.ts extract` | the GNU build id (`atlas version` prints it as `build:`; every crash report has `build_id`) |
 | macOS | the `.dSYM` bundles (`split-debuginfo=packed`) | the Mach-O UUID |
 | Windows | the `.pdb` files | the PDB signature (GUID + age) of the exe, which is the `build_id`; `load_bias` in a report is the image base |
 
@@ -318,10 +318,10 @@ A crash report (`crash-*.toml` or `crash-native-*.toml`) names `version`, `chann
 
 ```bash
 tar xzf atlas-X.Y.Z-x86_64-unknown-linux-gnu-symbols.tar.gz -C symbols/
-scripts/symbols.sh resolve crash-native-<ms>-<pid>.toml symbols/   # one line per frame: address function file:line
+bun scripts/symbols.ts resolve crash-native-<ms>-<pid>.toml symbols/   # one line per frame: address function file:line
 ```
 
-The shipped binaries, the AppImage, `.deb`, `.rpm`, `.dmg` and the NSIS installer carry **no** debug info: the workflow takes it out right after the build (`scripts/symbols.sh split` on Linux, `strip -S` after the `.dSYM` on macOS, a PDB that is already separate on Windows) and checks it (`symbols.sh verify-stripped`) before any package is made. Symbol names stay in the binary, so a plain backtrace still has function names; file and line come from the archive.
+The shipped binaries, the AppImage, `.deb`, `.rpm`, `.dmg` and the NSIS installer carry **no** debug info: the workflow takes it out right after the build (`scripts/symbols.ts split` on Linux, `strip -S` after the `.dSYM` on macOS, a PDB that is already separate on Windows) and checks it (`symbols.ts verify-stripped`) before any package is made. Symbol names stay in the binary, so a plain backtrace still has function names; file and line come from the archive.
 
 `resolve` looks the frame up as `frame - load_bias - 1` in `symbols/<build_id>.debug`, so a report from a build whose archive was not published says so instead of guessing. The reports stay on the user's machine until he attaches one; nothing is uploaded.
 
@@ -329,7 +329,7 @@ The shipped binaries, the AppImage, `.deb`, `.rpm`, `.dmg` and the NSIS installe
 
 Every crash report names the bug with a `fingerprint` of 16 hex characters, so two reports of one bug can be found by searching an issue for it (#320). A panic report has the line in the file, made from its message and location. A native report (`crash-native-*.toml`) is written in signal context, where nothing can be hashed, so its fingerprint is computed when it is read, from the frames:
 
-- **With the symbols of its build**: `atlas crash-fingerprint <crash.toml> --resolved <output of symbols.sh resolve>` keys it by the first resolved function inside Atlas and its file (no line, no directory, no hash in the name), so the same crash on two releases is one fingerprint.
+- **With the symbols of its build**: `atlas crash-fingerprint <crash.toml> --resolved <output of symbols.ts resolve>` keys it by the first resolved function inside Atlas and its file (no line, no directory, no hash in the name), so the same crash on two releases is one fingerprint.
 - **Without them** (what the app has on a user's machine, which ships no debug info; also `atlas crash-fingerprint <crash.toml>`): by `build_id` and the offset, the first frame inside the executable after the crash handler's own minus `load_bias`. ASLR does not change it, so the same crash of the same build on two machines is one fingerprint; two releases are two, since an offset means nothing outside its build.
 
 A report with no frame inside the executable has no fingerprint and never matches another. The same 16 characters are in the issue body that "Report issue" files (the `Fingerprint:` line), and "Report issue" in the app searches open issues for them before opening a new one.

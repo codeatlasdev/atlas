@@ -684,7 +684,7 @@ mod tests {
             "bun",
             "a one-word command line is split"
         );
-        assert_eq!(l(&["scripts/heavy.sh"]), "heavy");
+        assert_eq!(l(&["scripts/heavy.ts"]), "heavy");
     }
 
     #[test]

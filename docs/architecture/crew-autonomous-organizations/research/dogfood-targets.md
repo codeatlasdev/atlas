@@ -20,12 +20,12 @@ Paths: `atlas` is the main checkout; `ac`, `zelvo` and `wi` are its siblings (`.
 - No `pre_command` (`""`, the setup script is called by the commands that need it).
 - Services: `lab` (port 13450, `bun scripts/desktop-lab.ts`, `autostart: false`, open key `l`), `desktop` (port 1420, `bun run desktop:dev`, real window on the user's screen, `autostart: false`), `site` (port 13451, Astro, `autostart: false`).
 - No docker, no database, no infra block.
-- Actions: gate `c` = `scripts/heavy.sh bun run check`; `u` changed-checks; `F` format; `d` desktop tests; `b` debug app build; `A` agent instance; benches `x`, `B`, `H`, `Z`, `K`, `S`; `O` mobile lab; `I` icons; `Y` release dry run.
+- Actions: gate `c` = `scripts/heavy.ts bun run check`; `u` changed-checks; `F` format; `d` desktop tests; `b` debug app build; `A` agent instance; benches `x`, `B`, `H`, `Z`, `K`, `S`; `O` mobile lab; `I` icons; `Y` release dry run.
 - Ports block 13450-13459 (`atlas.yaml`, header comments).
 
 **Gate.** `bun run check` → `scripts/check.ts` (`package.json`). Mapped by `scripts/checks/map.ts` (`docs/contributing.md`, "The gate"). Steps listed there: `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo nextest run --workspace --locked`, doctests, `cargo deny`, skill check, workflow lint (actionlint, zizmor), desktop svelte-check and frontend tests, i18n check, mobile check (Flutter), push-relay check, `release:test`, `dup` (jscpd ≤1.5%), site check and build. `bun run check:changed` runs only what the diff touches (`docs/contributing.md`).
 
-**Heavy work.** Cargo, the gate and benches must go through `atlas run --heavy -- <cmd>`, a machine-wide queue (`AGENTS.md` hard rules; `docs/contributing.md`, `scripts/heavy.sh` load gate, max `min(cores/2, GB/8)` jobs).
+**Heavy work.** Cargo, the gate and benches must go through `atlas run --heavy -- <cmd>`, a machine-wide queue (`AGENTS.md` hard rules; `docs/contributing.md`, `scripts/heavy.ts` load gate, max `min(cores/2, GB/8)` jobs).
 
 **Tests.** Unit and integration in Rust (`cargo nextest`, `atlas-cli --test mcp` needs python3). Desktop frontend tests via `bun test --conditions browser` in `apps/desktop`. Benches are opt-in (`--ignored`). Windows is checked on CI; locally only via cargo-xwin or zig cross-clippy (`docs/contributing.md`). Duration: not measured; CI has a 60 min job cap (`.github/workflows/ci.yml`).
 
@@ -33,7 +33,7 @@ Paths: `atlas` is the main checkout; `ac`, `zelvo` and `wi` are its siblings (`.
 
 **Deploy path.** Releases: `bun run release alpha` from `main` only (`AGENTS.md`, "Releases"; `docs/release.md`). Website: `bun run site:deploy` (`scripts/deploy-site.sh`). Push relay: `bun run push:deploy`. Mobile: fastlane in `apps/mobile` (`mobile:beta`, `mobile:release`). Crew servers: `atlas crew install|update` over SSH (`docs/crew.md`).
 
-**External systems and secrets (dev).** No database. Mobile lab pairs a phone (`bun run mobile:lab`). Desktop agent instance needs macOS (ScreenCaptureKit) or Linux (`sway`, `grim`, `dbus`) per `docs/contributing.md` table. Signing identity for debug builds via `scripts/dev-signing-identity.sh`. Release and push need GitHub credentials and the maintainer identity (`AGENTS.md`, "Commits"). Atlas Crew servers need SSH keys and the agents' own sign-ins (`docs/crew.md`, "Sign agents in").
+**External systems and secrets (dev).** No database. Mobile lab pairs a phone (`bun run mobile:lab`). Desktop agent instance needs macOS (ScreenCaptureKit) or Linux (`sway`, `grim`, `dbus`) per `docs/contributing.md` table. Signing identity for debug builds via `scripts/dev-signing-identity.ts`. Release and push need GitHub credentials and the maintainer identity (`AGENTS.md`, "Commits"). Atlas Crew servers need SSH keys and the agents' own sign-ins (`docs/crew.md`, "Sign agents in").
 
 **Language.** Team docs are English with a full pt-BR mirror under `docs/pt-BR/` (directory listing). i18n is enforced: user-visible text in `i18n/messages/<area>/` for en and pt-BR (`AGENTS.md`, hard rules). Chat with the maintainer is pt-BR (memory summary).
 

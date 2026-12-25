@@ -270,7 +270,7 @@ Parser throughput (`Vt::feed`, 64 KiB chunks) is about 170 MB/s optimized and 14
 One terminal at 8 ms a frame says nothing about seven of them drawing a TUI at 30 Hz while their hooks, titles and tool output all land on one UI thread, which is how people actually use Atlas. `scripts/agents-load-bench.ts` runs that shape in an agent instance (never your app; `bun run desktop:agent` first builds the debug app):
 
 ```bash
-scripts/heavy.sh bun scripts/agents-load-bench.ts [--agents 7] [--seconds 30] [--warmup 5] [--save docs/perf/agents-7.json] [--keep]
+bun scripts/heavy.ts bun scripts/agents-load-bench.ts [--agents 7] [--seconds 30] [--warmup 5] [--save docs/perf/agents-7.json] [--keep]
 bun scripts/agents-load-bench.ts --judge docs/perf/agents-7.json      # re-judge a saved report, no app
 ```
 
@@ -295,10 +295,10 @@ What the bench exists to catch, and what keeps each from coming back:
 
 ### Agent TUI bench
 
-`scripts/term-agent-bench.ts` is the flicker and scroll gate for what agents print. A terminal that is fast at `cat` can still tear Claude Code, because the failure is how a *redraw* meets the renderer: Ink erases and rewrites the last N lines, ratatui writes diffs every 8 ms, omp rewrites boxes with CUP + EL, and any of them can pause mid-frame. The bench runs in an agent instance (never your app) through `scripts/heavy.sh`:
+`scripts/term-agent-bench.ts` is the flicker and scroll gate for what agents print. A terminal that is fast at `cat` can still tear Claude Code, because the failure is how a *redraw* meets the renderer: Ink erases and rewrites the last N lines, ratatui writes diffs every 8 ms, omp rewrites boxes with CUP + EL, and any of them can pause mid-frame. The bench runs in an agent instance (never your app) through `scripts/heavy.ts`:
 
 ```bash
-scripts/heavy.sh bun scripts/term-agent-bench.ts [--seconds 8] [--only ink-2026,slow-2026] [--hz 60] [--save docs/perf/term-agent.json] [--keep]
+bun scripts/heavy.ts bun scripts/term-agent-bench.ts [--seconds 8] [--only ink-2026,slow-2026] [--hz 60] [--save docs/perf/term-agent.json] [--keep]
 bun scripts/term-agent-bench.ts --judge docs/perf/term-agent.json      # re-judge a saved report, no app
 ```
 

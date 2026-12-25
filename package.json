@@ -27,7 +27,7 @@
     "desktop:mirror": "bun scripts/desktop-mirror.ts",
     "icons:dev": "bun scripts/dev-icons.ts",
     "desktop:build": "bun scripts/setup.ts --quiet && cd crates/atlas-desktop && cargo tauri build --ci",
-    "desktop:build:app": "bun scripts/setup.ts --quiet && export APPLE_SIGNING_IDENTITY=\"$(sh scripts/dev-signing-identity.sh)\" && cd crates/atlas-desktop && cargo tauri build --debug --bundles app --ci --config tauri.dev.conf.json",
+    "desktop:build:app": "bun scripts/setup.ts --quiet && export APPLE_SIGNING_IDENTITY=\"$(bun scripts/dev-signing-identity.ts)\" && cd crates/atlas-desktop && cargo tauri build --debug --bundles app --ci --config tauri.dev.conf.json",
     "desktop:build:debug": "bun install --frozen-lockfile --cwd apps/desktop && ATLAS_PSEUDO_LOCALE=1 bun run --cwd apps/desktop build && TAURI_CONFIG=\"$(cat crates/atlas-desktop/tauri.dev.conf.json)\" cargo build -p atlas-desktop --features tauri/custom-protocol && touch target/debug/.atlas-desktop-bundled",
     "mobile:check": "bun scripts/mobile-check.ts",
     "mobile:e2e": "bun scripts/mobile-e2e.ts",

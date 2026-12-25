@@ -285,7 +285,7 @@ It never starts the hook server (that would steal the endpoint your agents read)
 
 The lab lane installs the **Atlas Dev** app ([Dev and store apps](#dev-and-store-apps): flavor `dev`, bundle id `br.com.codeatlas.atlas.mobile.dev`, orange icon), built with `--dart-define=ATLAS_LAB=1 --dart-define=ATLAS_SHA=<git sha>` so it shows a slim `LAB · <sha>` strip on top. Secure storage is isolated by the bundle id (no keychain or app group is shared), and the app has no push (no Firebase or APNs identity), so nothing in it depends on one. The lab pairs with its own code and key; the store app and its pairings are untouched.
 
-Notes: build and install go through `scripts/heavy.sh`; the one-shot path is `flutter build` + `flutter install` (an attached `flutter run --release` hangs, so `--watch` attaches a debug run). A phone must be past its lock screen and trusted for `flutter install`. `atlas.yaml` action `M` runs it.
+Notes: build and install go through `scripts/heavy.ts`; the one-shot path is `flutter build` + `flutter install` (an attached `flutter run --release` hangs, so `--watch` attaches a debug run). A phone must be past its lock screen and trusted for `flutter install`. `atlas.yaml` action `M` runs it.
 
 ## Dev and store apps
 

@@ -11,7 +11,7 @@
 //  - `agent://status` and `host://event` events the page received (an event storm is a freeze too).
 // Exits 1 when `agents-load-judge.ts` BUDGET is exceeded, or when nothing was measured (a crashed app is not a pass).
 // The instance is stopped explicitly at the end, also on failure (`--keep` leaves it). Run it alone, wrapped in
-// `scripts/heavy.sh`: it is a heavy job (N renderers + N bun processes). Method and numbers: docs/terminal.md.
+// `scripts/heavy.ts`: it is a heavy job (N renderers + N bun processes). Method and numbers: docs/terminal.md.
 import { $ } from "bun";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

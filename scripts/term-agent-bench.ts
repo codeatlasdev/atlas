@@ -22,7 +22,7 @@
  * in order).
  *
  * Exits 1 on any budget line (`term-agent-judge.ts`), and when something was not measured: a crashed app is not a pass.
- * Heavy (a renderer, a recorder, bun producers): run it alone, through `scripts/heavy.sh`. The instance is stopped
+ * Heavy (a renderer, a recorder, bun producers): run it alone, through `scripts/heavy.ts`. The instance is stopped
  * explicitly at the end, also on failure (`--keep` leaves it). Method and numbers: docs/terminal.md.
  */
 import { $ } from "bun";

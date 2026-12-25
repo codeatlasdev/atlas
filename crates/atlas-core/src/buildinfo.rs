@@ -1,6 +1,6 @@
 //! Which binary is this: version, channel, commit and build id. `atlas version` prints it, and every crash report
 //! (`crate::crash`, `crate::crash_native`) carries it, so a report attached to an issue names the exact build and the
-//! symbols published for it (`scripts/symbols.sh`, `docs/release.md`).
+//! symbols published for it (`scripts/symbols.ts`, `docs/release.md`).
 //!
 //! The **build id** is the linker's identity of the executable: the ELF `NT_GNU_BUILD_ID` note on Linux, the Mach-O
 //! `LC_UUID` on macOS, the CodeView signature (PDB GUID + age) on Windows. The symbol archive of a release names or

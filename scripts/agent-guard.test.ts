@@ -203,6 +203,7 @@ const denied: [string, string][] = [
 	["sudo -u root git stash", "stash"],
 	["nice -n 15 git push --force", "force-push"],
 	["atlas run --heavy -- git push origin main", "push"],
+	["bun scripts/heavy.ts git push origin main", "push"],
 	["echo $(git push origin main)", "push"],
 	["echo `git stash`", "stash"],
 	["true && git push origin main", "push"],

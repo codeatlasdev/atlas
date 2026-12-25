@@ -2,7 +2,7 @@
 # Atlas, developed with Atlas. `atlas dev` starts the runner; `lab` and `site` start on demand: `atlas dev lab`,
 # `l`/`w` in the TUI, or atlas_start_service lab. Agents use the same services and
 # actions through MCP (atlas_status, atlas_run_action, atlas_logs_search) instead of remembering scripts.
-# Heavy actions go through scripts/heavy.sh: one at a time per machine, after the load drops, under nice.
+# Heavy actions go through bun scripts/heavy.ts: one at a time per machine, after the load drops, under nice.
 # Ports: block 13450-13459.
 name: atlas
 pre_command: "" # scripts/setup.ts is idempotent and runs inside the commands that need it
@@ -44,11 +44,11 @@ actions:
   - key: c
     label: Gate (bun run check)
     group: check
-    command: scripts/heavy.sh bun run check
+    command: bun scripts/heavy.ts bun run check
   - key: u
     label: Changed checks (only what your edits affect)
     group: check
-    command: scripts/heavy.sh bun run check:changed
+    command: bun scripts/heavy.ts bun run check:changed
   - key: F
     label: Format
     group: check
@@ -60,23 +60,23 @@ actions:
   - key: b
     label: Build the debug app
     group: build
-    command: scripts/heavy.sh bun run desktop:build:app
+    command: bun scripts/heavy.ts bun run desktop:build:app
   - key: A
     label: Start an agent instance
     group: build
-    command: scripts/heavy.sh bun run desktop:agent
+    command: bun scripts/heavy.ts bun run desktop:agent
   - key: x
     label: Flicker sweep
     group: bench
-    command: scripts/heavy.sh bun scripts/flicker-sweep.ts
+    command: bun scripts/heavy.ts bun scripts/flicker-sweep.ts
   - key: B
     label: Selection bench
     group: bench
-    command: scripts/heavy.sh bun scripts/selection-bench.ts
+    command: bun scripts/heavy.ts bun scripts/selection-bench.ts
   - key: H
     label: Gesture bench
     group: bench
-    command: scripts/heavy.sh bun scripts/gesture-bench.ts
+    command: bun scripts/heavy.ts bun scripts/gesture-bench.ts
   - key: O
     label: Mobile lab (build the branch, install Atlas Dev, pair)
     group: build
@@ -84,15 +84,15 @@ actions:
   - key: Z
     label: Agents load bench (7 busy agents)
     group: bench
-    command: scripts/heavy.sh bun scripts/agents-load-bench.ts
+    command: bun scripts/heavy.ts bun scripts/agents-load-bench.ts
   - key: K
     label: Terminal agent bench (6 agent TUI flood patterns, scroll, mouse reports)
     group: bench
-    command: scripts/heavy.sh bun scripts/term-agent-bench.ts
+    command: bun scripts/heavy.ts bun scripts/term-agent-bench.ts
   - key: U
     label: Linux startup and idle bench (app_ready, memory per process, idle CPU; headless sway)
     group: bench
-    command: scripts/heavy.sh bun scripts/linux-startup-bench.ts target/debug/atlas-desktop
+    command: bun scripts/heavy.ts bun scripts/linux-startup-bench.ts target/debug/atlas-desktop
   - key: I
     label: Regenerate the Atlas Dev icons
     group: build

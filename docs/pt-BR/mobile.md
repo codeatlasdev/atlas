@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "af8500e35f9134b9f85766f1424bacae8173ca49"
+source_sha: "c4f545eb19f4146a0a4f6fb39c71ea044d07a386"
 translation: machine
 ---
 
@@ -287,7 +287,7 @@ Ele nunca inicia o servidor de hooks (isso roubaria o endpoint que os seus agent
 
 A lab lane instala o app **Atlas Dev** ([Apps dev e da loja](#apps-dev-e-da-loja): flavor `dev`, bundle id `br.com.codeatlas.atlas.mobile.dev`, ícone laranja), compilado com `--dart-define=ATLAS_LAB=1 --dart-define=ATLAS_SHA=<git sha>` para mostrar uma faixa fina `LAB · <sha>` no topo. O armazenamento seguro é isolado pelo bundle id (nenhum keychain nem app group é compartilhado), e o app não tem push (sem identidade Firebase nem APNs), então nada nele depende de um. O lab pareia com código e chave próprios; o app da loja e os pareamentos dele ficam intactos.
 
-Observações: o build e a instalação passam por `scripts/heavy.sh`; o caminho de uma vez só é `flutter build` + `flutter install` (um `flutter run --release` anexado trava, então `--watch` anexa uma execução debug). Um celular precisa estar destravado e confiável para o `flutter install`. A ação `M` do `atlas.yaml` roda isso.
+Observações: o build e a instalação passam por `scripts/heavy.ts`; o caminho de uma vez só é `flutter build` + `flutter install` (um `flutter run --release` anexado trava, então `--watch` anexa uma execução debug). Um celular precisa estar destravado e confiável para o `flutter install`. A ação `M` do `atlas.yaml` roda isso.
 
 ## Apps dev e da loja
 

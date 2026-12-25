@@ -127,7 +127,7 @@ Tests for every rule: `src/camera/*.test.ts`, `src/lint/camera.test.ts`, `src/ca
 
 ## Media is not in git
 
-`studio/.cache/` (recordings, takes, stills, voice, music, proxies) and `studio/out/` are gitignored. The manifest records sha256 + source of every cached asset. A fresh clone has nothing cached: `bun studio assets` shows what is missing and each missing key's error says which command makes it (`capture app`, `capture tui`, `voice`, `bg`). The published media is fetched with `scripts/fetch-media.sh`.
+`studio/.cache/` (recordings, takes, stills, voice, music, proxies) and `studio/out/` are gitignored. The manifest records sha256 + source of every cached asset. A fresh clone has nothing cached: `bun studio assets` shows what is missing and each missing key's error says which command makes it (`capture app`, `capture tui`, `voice`, `bg`). The published media is fetched with `scripts/fetch-media.ts`.
 
 ## Secrets
 

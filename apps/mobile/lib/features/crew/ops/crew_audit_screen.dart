@@ -282,7 +282,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
 
   /// What the dialog shows is what is accepted: a change that arrives while it is open waits for the next look.
   List<ChainChange> _snapshot = const [];
-  String? _acceptError;
+  Object? _acceptError;
 
   String _statusLabel(ChainChange x) {
     final l = context.l10n;
@@ -328,7 +328,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
       await acceptAuditHistory(ref, widget.scope, changes);
       if (mounted) setState(() => _confirming = false);
     } on Object catch (e) {
-      if (mounted) setState(() => _acceptError = problemLine(context.l10n, e));
+      if (mounted) setState(() => _acceptError = e);
     }
   }
 
@@ -433,7 +433,10 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                       style: TextStyle(color: c.muted),
                     ),
                     if (_acceptError != null)
-                      Text(_acceptError!, style: TextStyle(color: c.error)),
+                      ProblemLine(
+                        _acceptError!,
+                        style: TextStyle(color: c.error),
+                      ),
                     Row(
                       children: [
                         TextButton(

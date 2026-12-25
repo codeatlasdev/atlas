@@ -211,7 +211,8 @@ void main() {
   // The user could never tell why push did not work: every failure above was a silent null/false.
   // Now the app root's provider ends in one line that says the first reason.
   group('push status line', () {
-    String? line(ProviderContainer c) => c.read(pushRegistrationProvider).value;
+    String? line(ProviderContainer c) =>
+        c.read(pushRegistrationProvider).value?.toString();
 
     test(
       'is null while there is no token (no Firebase config), nothing to say',

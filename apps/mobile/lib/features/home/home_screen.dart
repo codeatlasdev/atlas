@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/home/dashboard.dart';
 import 'package:atlas_mobile/features/home/splash.dart';
@@ -154,13 +154,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         child: splash
             ? HomeSplash(key: const ValueKey('splash'), caption: _caption)
             : devices.hasError
-            ? EmptyState(
-                title: context.l10n.mobile_home_screen_could_not_read_paired,
-                message: '${devices.error}',
-                action: OutlinedButton(
-                  onPressed: () => ref.invalidate(pairedDevicesProvider),
-                  child: Text(context.l10n.mobile_crew_run_retry),
+            ? ProblemView(
+                problem: Problem(
+                  title: context.l10n.mobile_home_screen_could_not_read_paired,
+                  message: context.l10n.mobile_problem_no_words,
+                  details: '${devices.error}',
                 ),
+                onRetry: () => ref.invalidate(pairedDevicesProvider),
               )
             : target!.device == null
             // Nothing paired: the shell shows the onboarding over this tab, which stays bare.

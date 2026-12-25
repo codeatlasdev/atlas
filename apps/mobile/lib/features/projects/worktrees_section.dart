@@ -30,7 +30,7 @@ class WorktreesSection extends ConsumerStatefulWidget {
 
 class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
   bool _busy = false;
-  String? _notice;
+  Object? _notice;
 
   ({MacDevice device, String projectId}) get _key =>
       (device: widget.device, projectId: widget.projectId);
@@ -57,11 +57,7 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
       setState(
         () => _notice =
             worktreeRefusal(context.l10n, resp) ??
-            problemLine(
-              context.l10n,
-              HostRefusal.fromReply(resp, computer: true),
-              computer: widget.device.name,
-            ),
+            HostRefusal.fromReply(resp, computer: true),
       );
       return null;
     }
@@ -153,7 +149,11 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
         if (list.hasError && rows.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: Space.md),
-            child: Text('${list.error}', style: TextStyle(color: c.error)),
+            child: ProblemLine(
+              list.error!,
+              computer: widget.device.name,
+              style: TextStyle(color: c.error),
+            ),
           )
         else if (rows.isEmpty)
           const Padding(
@@ -176,8 +176,9 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
         if (_notice != null)
           Padding(
             padding: const EdgeInsets.only(top: Space.sm),
-            child: Text(
+            child: ProblemLine(
               _notice!,
+              computer: widget.device.name,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.warning),
             ),

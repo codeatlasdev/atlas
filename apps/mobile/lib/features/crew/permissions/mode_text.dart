@@ -5,7 +5,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/explained.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -44,8 +45,8 @@ extension PermissionModeLook on PermissionMode {
 
 /// The words for a failure of `crewmate_set_approval` or `crewmate_create`: hostd's coded refusals in the app's
 /// language, a phone paired without the `approve` scope, an unreachable computer, else the server's own text.
-String modeFailureText(AppLocalizations l, Object error) {
-  if (error is! HostRefusal) return errorText(error);
+Object modeFailure(AppLocalizations l, Object error) {
+  if (error is! HostRefusal) return error;
   if (error.missingApproveScope) return l.mobile_crew_mode_error_no_access;
   return switch (error.code) {
     approvalBypassDisabled => l.mobile_crew_mode_error_bypass_disabled,
@@ -55,13 +56,13 @@ String modeFailureText(AppLocalizations l, Object error) {
       engineLabels['${error.args['engine']}'] ??
           '${error.args['engine'] ?? ''}',
     ),
-    _ => l.mobile_crew_mode_error_generic(error.text),
+    _ => explained(l, error, l.mobile_crew_mode_error_generic),
   };
 }
 
 /// The words for a failure of `agent_approve`.
-String approvalFailureText(AppLocalizations l, Object error) {
-  if (error is! HostRefusal) return errorText(error);
+Object approvalFailure(AppLocalizations l, Object error) {
+  if (error is! HostRefusal) return error;
   if (error.missingApproveScope) return l.mobile_crew_mode_error_no_access;
   if (error.code == approvalStale) return l.mobile_crew_approval_stale;
   final answered = _answeredBy(l, error);
@@ -69,15 +70,17 @@ String approvalFailureText(AppLocalizations l, Object error) {
   if (error.code == approvalInputUnseen) {
     return l.mobile_crew_approval_input_unseen;
   }
-  return l.mobile_crew_approval_failed(error.text);
+  return error;
 }
 
 /// "Already answered by Luan · 14:02" for the refusal of a second answer (`crew.card.answered`), else `null`.
-String? _answeredBy(AppLocalizations l, HostRefusal error) {
+Object? _answeredBy(AppLocalizations l, HostRefusal error) {
   if (error.code != cardAnswered) return null;
+  // Said without the name or the time: the server's words go under "Details".
+  final bare = Explained(l.mobile_problem_no_words, error.text);
   final name = error.args['name'];
   final at = error.args['at'];
-  if (name is! String || at is! int) return null;
+  if (name is! String || at is! int) return bare;
   return l.mobile_crew_approval_answered_by(name, answeredClock(at));
 }
 
@@ -101,9 +104,9 @@ String? _endUserOnly(AppLocalizations l, HostRefusal error) {
 
 /// The words for a failure of `crewmate_action_answer`: who was first when somebody was, that it is an end user's to answer when
 /// it is, else the server's own text.
-String cardFailureText(AppLocalizations l, Object error) {
+Object cardFailure(AppLocalizations l, Object error) {
   if (error is HostRefusal) {
-    return _answeredBy(l, error) ?? _endUserOnly(l, error) ?? errorText(error);
+    return _answeredBy(l, error) ?? _endUserOnly(l, error) ?? error;
   }
-  return errorText(error);
+  return error;
 }

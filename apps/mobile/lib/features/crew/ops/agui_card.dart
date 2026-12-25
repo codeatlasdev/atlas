@@ -100,7 +100,7 @@ class _TokenRow extends ConsumerWidget {
         SnackBar(content: Text(l.mobile_crew_settings_agui_revoked)),
       );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(problemLine(l, e))));
+      messenger.showSnackBar(problemSnackBar(e));
     }
   }
 

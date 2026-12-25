@@ -12,6 +12,7 @@
 	"mobile_problem_long_press_copy": "Toque e segure para copiar",
 	"mobile_problem_member_forbidden": "Seu papel neste crew é {role}. Para {ability} você precisa do papel {needs}. Peça ao dono do crew server.",
 	"mobile_problem_member_unknown": "Este dispositivo pertence a um membro que este crew não tem mais. Peça ao dono para atribuí-lo de novo.",
+	"mobile_problem_no_words": "Não funcionou. O motivo está em Detalhes.",
 	"mobile_problem_open_atlas_desktop_there": "Abra o Atlas Desktop nele ou rode `atlas hostd` em um terminal.",
 	"mobile_problem_phone_could_not_open": "O celular não conseguiu abrir uma conexão com ele.",
 	"mobile_problem_phone_isn_t_allowed": "Este celular não tem permissão para isso",

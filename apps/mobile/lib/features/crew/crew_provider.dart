@@ -18,8 +18,6 @@ import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_sync_provider.dart';
-import 'package:atlas_mobile/core/ui/problem.dart';
-import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Result of `crewmate_list`: whether the server is a crew server, its crewmates, and whether
 /// the kill switch is on (`paused`: nothing runs, queues are held).
@@ -530,7 +528,7 @@ Future<List<PendingInvite>> _invitesOf(Ref ref, MacDevice device) async {
 }
 
 /// Turn the watch of one pull request on or off (`crewmate_pr_watch`); the server's words when it refuses.
-Future<String?> setPrWatch(
+Future<Object?> setPrWatch(
   WidgetRef ref,
   MacDevice device,
   String crewmateId,
@@ -547,11 +545,11 @@ Future<String?> setPrWatch(
       'enabled': enabled,
     });
     if (resp['ok'] != true) {
-      return problemLine(phoneL10n(), HostRefusal.fromReply(resp));
+      return HostRefusal.fromReply(resp);
     }
     ref.invalidate(crewProvider(device));
     return null;
   } catch (e) {
-    return '$e';
+    return e;
   }
 }

@@ -6,11 +6,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/ask_request.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
-import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
@@ -35,7 +35,7 @@ class TaskAskCard extends ConsumerStatefulWidget {
 
 class _TaskAskCardState extends ConsumerState<TaskAskCard> {
   bool _sending = false;
-  String? _error;
+  Object? _error;
 
   Future<void> _answer({String? key, String? text}) async {
     final ask = widget.task.ask;
@@ -54,12 +54,12 @@ class _TaskAskCardState extends ConsumerState<TaskAskCard> {
         }),
       );
       if (resp['ok'] != true) {
-        throw replyError(resp);
+        throw HostRefusal.fromReply(resp);
       }
       ref.invalidate(crewmateTasksProvider((widget.device, widget.crewmateId)));
     } on Object catch (e) {
       // The card stays, with what the server said: the agent is still waiting.
-      if (mounted) setState(() => _error = errorText(e));
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _sending = false);
     }

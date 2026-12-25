@@ -6,6 +6,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart'
@@ -87,7 +88,7 @@ class _State extends ConsumerState<SecretsSection> {
       if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
       await _load();
     } on Object catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(errorText(e))));
+      messenger.showSnackBar(problemSnackBar(e));
     }
   }
 

@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -45,7 +46,7 @@ class _AddAccountState extends State<_AddAccount> {
   final _key = TextEditingController();
   bool _apiKey = false;
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   @override
   void dispose() {
@@ -95,7 +96,7 @@ class _AddAccountState extends State<_AddAccount> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = accountRefusalText(l, e);
+        _error = accountRefusal(l, e);
       });
       messenger.hideCurrentSnackBar();
     }
@@ -166,7 +167,7 @@ class _AddAccountState extends State<_AddAccount> {
             ],
             if (_error != null) ...[
               const SizedBox(height: Space.md),
-              Text(
+              ProblemLine(
                 _error!,
                 key: const Key('account-error'),
                 style: Theme.of(context).textTheme.bodyMedium!

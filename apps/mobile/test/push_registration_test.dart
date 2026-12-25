@@ -134,7 +134,7 @@ void main() {
         (_) async => throw const SocketException('offline'),
       );
       expect(r, isA<PushFail>());
-      expect((r as PushFail).reason, contains('offline'));
+      expect((r as PushFail).details, contains('offline'));
       expect(transport.sentLines, isEmpty);
     });
 

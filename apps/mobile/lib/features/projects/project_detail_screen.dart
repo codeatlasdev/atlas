@@ -118,9 +118,10 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     }
   }
 
-  void _toast(String text) {
+  void _toast(Object problem) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(problemSnackBar(problem, computer: widget.device.name));
   }
 
   /// The live connection for something the user just pressed: when there is none, says why instead of doing nothing.
@@ -146,13 +147,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     if (!mounted) return;
     setState(() => _busy.remove(tag));
     if (resp['ok'] != true) {
-      _toast(
-        problemLine(
-          context.l10n,
-          HostRefusal.fromReply(resp, computer: true),
-          computer: widget.device.name,
-        ),
-      );
+      _toast(HostRefusal.fromReply(resp, computer: true));
     }
     _refresh();
   }
@@ -188,14 +183,10 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
       'confirmed': a.confirm != null,
     });
     if (!mounted) return;
-    final text = resp['ok'] == true
+    final Object? said = resp['ok'] == true
         ? (resp['data']?['text'] as String?)
-        : problemLine(
-            context.l10n,
-            HostRefusal.fromReply(resp, computer: true),
-            computer: widget.device.name,
-          );
-    _toast(text == null || text.isEmpty ? '${a.label}: started' : text);
+        : HostRefusal.fromReply(resp, computer: true);
+    _toast(said == null || said == '' ? '${a.label}: started' : said);
   }
 
   void _openLogs({String? service}) {

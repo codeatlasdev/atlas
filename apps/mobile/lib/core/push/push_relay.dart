@@ -47,7 +47,12 @@ Future<PushResult<String>> fetchPushGrant(
   } on SocketException {
     return PushFail(phoneL10n().mobile_push_relay_push_relay_could_not);
   } catch (e) {
-    return PushFail(phoneL10n().mobile_push_relay_push_relay_could_not_2(e));
+    return PushFail(
+      phoneL10n().mobile_push_relay_push_relay_could_not_2(
+        phoneL10n().mobile_problem_no_words,
+      ),
+      '$e',
+    );
   } finally {
     http.close(force: true);
   }

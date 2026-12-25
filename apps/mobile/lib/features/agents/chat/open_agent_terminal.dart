@@ -18,8 +18,9 @@ Future<void> openAgentTerminal(
   required String paneKey,
   required String title,
 }) async {
-  void say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void say(Object problem) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(problemSnackBar(problem, computer: device.name));
   final Multiplexer mux;
   try {
     mux = await requireMuxOf(ref, device);
@@ -30,13 +31,7 @@ Future<void> openAgentTerminal(
   final resp = await mux.call('pty_list');
   if (!context.mounted) return;
   if (resp['ok'] != true) {
-    return say(
-      problemLine(
-        context.l10n,
-        HostRefusal.fromReply(resp, computer: true),
-        computer: device.name,
-      ),
-    );
+    return say(HostRefusal.fromReply(resp, computer: true));
   }
   String? pty;
   for (final p in (resp['data']?['ptys'] as List?) ?? const []) {

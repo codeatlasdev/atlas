@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart' show OutlinedButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
@@ -157,12 +158,15 @@ void main() {
       'args': wire['args'],
     });
     expect(
-      cardFailureText(en, refusal),
+      said(en, cardFailure(en, refusal)),
       'This card is a question to Eduardo (via Koatla): only they can answer it',
     );
     expect(
-      cardFailureText(pt, refusal),
+      said(pt, cardFailure(pt, refusal)),
       'Este card é uma pergunta para Eduardo (via Koatla): só essa pessoa pode respondê-lo',
     );
   });
 }
+
+String said(AppLocalizations l, Object error) =>
+    Problem.brief(l, error).message;

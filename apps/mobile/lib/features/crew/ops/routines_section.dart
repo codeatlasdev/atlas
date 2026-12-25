@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -160,7 +161,7 @@ String newRoutineId() =>
 Future<bool> showRoutineEditor(
   BuildContext context, {
   Routine? existing,
-  required Future<String?> Function(Routine) save,
+  required Future<Object?> Function(Routine) save,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -174,7 +175,7 @@ Future<bool> showRoutineEditor(
 class _RoutineSheet extends StatefulWidget {
   const _RoutineSheet({this.existing, required this.save});
   final Routine? existing;
-  final Future<String?> Function(Routine) save;
+  final Future<Object?> Function(Routine) save;
 
   @override
   State<_RoutineSheet> createState() => _RoutineSheetState();
@@ -185,7 +186,7 @@ class _RoutineSheetState extends State<_RoutineSheet> {
   late final _prompt = TextEditingController(
     text: widget.existing?.prompt ?? '',
   );
-  String? _error;
+  Object? _error;
   bool _busy = false;
 
   @override
@@ -282,7 +283,7 @@ class _RoutineSheetState extends State<_RoutineSheet> {
           ),
           if (_error != null) ...[
             const SizedBox(height: Space.sm),
-            Text(
+            ProblemLine(
               _error!,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.error),

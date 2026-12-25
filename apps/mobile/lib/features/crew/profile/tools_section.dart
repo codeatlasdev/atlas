@@ -44,9 +44,7 @@ class ToolsSection extends ConsumerWidget {
       }
     } on Object catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(l.mobile_crew_capabilities_failed(problemLine(l, e))),
-        ),
+        problemSnackBar(explained(l, e, l.mobile_crew_capabilities_failed)),
       );
     }
     ref.invalidate(

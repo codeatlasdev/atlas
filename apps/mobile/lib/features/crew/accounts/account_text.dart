@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
-import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// "Work Claude", or "Default sign-in" for the sign-in the crew user had.
 String accountName(AppLocalizations l, EngineAccount a) =>
@@ -47,7 +46,7 @@ String accountStateText(
 }
 
 /// Why an account was not added or saved: hostd's coded refusal in the app's language, else its own text.
-String accountRefusalText(AppLocalizations l, Object error) {
+Object accountRefusal(AppLocalizations l, Object error) {
   if (error is HostRefusal) {
     final engine =
         engineLabels[error.args['engine']] ??
@@ -76,5 +75,5 @@ String accountRefusalText(AppLocalizations l, Object error) {
         }
     }
   }
-  return problemLine(l, error);
+  return error;
 }

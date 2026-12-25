@@ -169,7 +169,7 @@ class _Block<T> extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(errorTitle, style: Theme.of(context).textTheme.titleSmall),
-        Text(problemLine(context.l10n, e)),
+        ProblemLine(e),
         TextButton(
           onPressed: onRetry,
           child: Text(context.l10n.mobile_crew_run_retry),

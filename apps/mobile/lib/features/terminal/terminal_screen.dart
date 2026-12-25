@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:xterm/xterm.dart';
 
+import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
@@ -143,8 +144,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     // The link was replaced meanwhile: the new attempt owns the screen now.
     if (attempt != _attempt) return;
     if (resp['ok'] != true) {
+      final refused = Problem.brief(
+        context.l10n,
+        HostRefusal.fromReply(resp, computer: true),
+        computer: widget.device.name,
+      );
       _terminal.write(
-        '\x1b[31m${problemLine(context.l10n, HostRefusal.fromReply(resp, computer: true), computer: widget.device.name)}\x1b[0m\r\n',
+        // The raw words stay in the terminal too, dimmed: it has no "Details" to open.
+        '\x1b[31m${refused.message}\x1b[0m\r\n${refused.details == null ? '' : '\x1b[2m${refused.details}\x1b[0m\r\n'}',
       );
     }
   }
@@ -216,17 +223,25 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           PermissionState.unavailable,
         );
       } else {
-        _toast(e.message);
+        _toast(e);
       }
     } on Object catch (e) {
       if (!mounted) return;
-      _toast(context.l10n.mobile_terminal_screen_could_not_check(e));
+      _toast(
+        Explained(
+          context.l10n.mobile_terminal_screen_could_not_check(
+            context.l10n.mobile_problem_no_words,
+          ),
+          '$e',
+        ),
+      );
     }
   }
 
-  void _toast(String text) {
+  void _toast(Object problem) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(problemSnackBar(problem, computer: widget.device.name));
   }
 
   Future<void> _sendRaw(String data) async {
@@ -246,11 +261,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       _toast(
         '${resp['error']}'.startsWith('forbidden')
             ? context.l10n.mobile_terminal_screen_may_not_type
-            : problemLine(
-                context.l10n,
-                HostRefusal.fromReply(resp, computer: true),
-                computer: widget.device.name,
-              ),
+            : HostRefusal.fromReply(resp, computer: true),
       );
     }
   }

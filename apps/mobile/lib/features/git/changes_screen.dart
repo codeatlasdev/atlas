@@ -69,21 +69,16 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
     final r = await mux.call(cmd, {'root': _root, ...args});
     if (!mounted) return null;
     if (r['ok'] != true) {
-      _toast(
-        problemLine(
-          context.l10n,
-          HostRefusal.fromReply(r, computer: true),
-          computer: widget.device.name,
-        ),
-      );
+      _toast(HostRefusal.fromReply(r, computer: true));
       return null;
     }
     return (r['data'] as Map?)?.cast<String, dynamic>() ?? const {};
   }
 
-  void _toast(String text) {
+  void _toast(Object problem) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(problemSnackBar(problem, computer: widget.device.name));
   }
 
   Future<void> _refresh() async {

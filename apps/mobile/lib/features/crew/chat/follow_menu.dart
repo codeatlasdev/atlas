@@ -33,11 +33,10 @@ Future<void> _toggle(
   String key,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
-  final l = context.l10n;
   try {
     await toggleFollow(ref, device, key);
   } on Object catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(problemLine(l, e))));
+    messenger.showSnackBar(problemSnackBar(e));
   }
 }
 

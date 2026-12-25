@@ -78,7 +78,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
   late final _reader = ChatReader<ChatThread>(onChanged: () => setState(() {}));
   bool _sending = false;
   bool _stopping = false;
-  String? _error;
+  Object? _error;
 
   AgentHistory _history = const AgentHistory();
   bool _loaded = false;
@@ -264,13 +264,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     final ok = resp['ok'] == true;
     setState(() {
       _sending = false;
-      if (!ok) {
-        _error = problemLine(
-          context.l10n,
-          HostRefusal.fromReply(resp, computer: true),
-          computer: widget.device.name,
-        );
-      }
+      if (!ok) _error = HostRefusal.fromReply(resp, computer: true);
     });
     if (ok) {
       HapticFeedback.lightImpact();
@@ -307,11 +301,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     setState(() {
       _stopping = false;
       if (resp['ok'] != true) {
-        _error = problemLine(
-          context.l10n,
-          HostRefusal.fromReply(resp, computer: true),
-          computer: widget.device.name,
-        );
+        _error = HostRefusal.fromReply(resp, computer: true);
       }
     });
   }
@@ -358,14 +348,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     );
     if (resp['ok'] != true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            problemLine(
-              context.l10n,
-              HostRefusal.fromReply(resp, computer: true),
-              computer: widget.device.name,
-            ),
-          ),
+        problemSnackBar(
+          HostRefusal.fromReply(resp, computer: true),
+          computer: widget.device.name,
         ),
       );
     }
@@ -540,6 +525,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
             PendingZone(
               approval: approval,
               error: _error,
+              computer: widget.device.name,
               maxHeight: body.maxHeight * .25,
               onAnswer: _approve,
               loadInput: (pane, req) =>

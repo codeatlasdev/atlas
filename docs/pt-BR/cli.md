@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "a8d0ffee0c7a41893bc880fc650f33bbafcf2dae"
+source_sha: "3218f4e1247e1544b14d99debd0bf1fbeeb1ebcc"
 translation: machine
 ---
 
@@ -336,8 +336,8 @@ atlas machine incidents [--json]
 
 Por que o computador está lento? Todos funcionam sem `atlas dev`.
 
-- `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando (pelos limites em que um job pesado espera).
-- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
+- `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando: memória (o sistema informa pressão, ou há menos de 10% livre) ou processador (carga acima do número de núcleos). A fila de jobs pesados começa a esperar antes disso.
+- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um agente de código iniciado fora do Atlas é uma linha por árvore de processos (com o pid e o que ele abriu), com o nome do projeto do diretório de trabalho. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
 
 - `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão. Windows: nenhum.
 

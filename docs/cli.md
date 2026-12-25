@@ -334,8 +334,8 @@ atlas machine incidents [--json]
 
 Why is the computer slow? All work without `atlas dev`.
 
-- `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short (by the thresholds a heavy job waits on).
-- `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Everything else is listed as `outside Atlas`, by app, so the groups add up to the whole machine; the lighter apps are summed as `other`. An owner or project read from a command line, not from a record, is marked `suspected`.
+- `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short: memory (the OS reports pressure, or under 10% is free) or processor (load above the number of cores). The heavy queue starts waiting earlier than that.
+- `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Everything else is listed as `outside Atlas`, by app, so the groups add up to the whole machine; the lighter apps are summed as `other`. A coding agent started outside Atlas is one row per process tree (with its pid and what it opened), named by the project of its working directory. An owner or project read from a command line, not from a record, is marked `suspected`.
 
 - `incidents`: the last times the computer ran out of memory, newest first. On macOS it reads the system's `JetsamEvent` reports (the programs holding memory at that moment, and how many processes were ended); on Linux, the kernel's OOM kills from the journal. Neither report names a command or a session. Windows: none.
 

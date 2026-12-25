@@ -58,6 +58,11 @@ pub fn start_time(pid: u32) -> Option<u64> {
     imp::start_time(pid)
 }
 
+/// The working directory of `pid`; `None` when it is gone or unreadable, and always on Windows.
+pub fn cwd(pid: u32) -> Option<std::path::PathBuf> {
+    imp::cwd(pid)
+}
+
 /// Whether another process's environment can be read here at all (Linux only, see the module doc):
 /// elsewhere the tag scans return nothing at once instead of failing once per process.
 pub const ENV_READABLE: bool = cfg!(target_os = "linux");
@@ -220,6 +225,35 @@ mod imp {
             start: i.pbi_start_tvsec,
             name: String::from_utf8_lossy(&name).into_owned(),
         })
+    }
+
+    pub fn cwd(pid: u32) -> Option<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        // SAFETY: zeroed plain-old-data, filled by proc_pidinfo.
+        let mut i: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+        // SAFETY: `i` is a valid, correctly sized out buffer.
+        let ret = unsafe {
+            libc::proc_pidinfo(
+                pid as libc::c_int,
+                libc::PROC_PIDVNODEPATHINFO,
+                0,
+                (&mut i as *mut libc::proc_vnodepathinfo).cast(),
+                size,
+            )
+        };
+        if ret != size {
+            return None;
+        }
+        let path: Vec<u8> = i
+            .pvi_cdir
+            .vip_path
+            .iter()
+            .flatten()
+            .take_while(|&&c| c != 0)
+            .map(|&c| c as u8)
+            .collect();
+        (!path.is_empty()).then(|| std::ffi::OsStr::from_bytes(&path).into())
     }
 
     pub fn start_time(pid: u32) -> Option<u64> {
@@ -396,6 +430,10 @@ mod imp {
         Some(*BOOT.get_or_init(|| b))
     }
 
+    pub fn cwd(pid: u32) -> Option<std::path::PathBuf> {
+        std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+    }
+
     pub fn start_time(pid: u32) -> Option<u64> {
         stat(Path::new("/proc"), pid, boot_time()?).map(|p| p.start)
     }
@@ -515,6 +553,10 @@ mod imp {
                 name: r.exe,
             })
             .collect()
+    }
+
+    pub fn cwd(_pid: u32) -> Option<std::path::PathBuf> {
+        None
     }
 
     pub fn start_time(pid: u32) -> Option<u64> {

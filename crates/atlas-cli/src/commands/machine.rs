@@ -2,9 +2,8 @@
 //! (`atlas_core::machine`).
 
 use anyhow::Result;
-use atlas_core::heavy::Hold;
 use atlas_core::machine::incidents::{self, Incidents};
-use atlas_core::machine::{self, Facts, Status, Why, why};
+use atlas_core::machine::{self, Facts, Short, Status, Why, why};
 use atlas_i18n::t;
 use clap::Subcommand;
 
@@ -82,11 +81,8 @@ fn headline(f: &Facts) -> String {
         .mem_available_pct
         .map_or_else(|| "-".into(), |p| p.to_string());
     match f.short_of() {
-        Some(Hold::Load { .. }) => {
-            t!("cmd_machine_overloaded", load = load, cores = f.cores)
-        }
-        // Little free, the OS under pressure or swap growing: all are memory.
-        Some(_) => t!("cmd_machine_short_memory", pct = pct),
+        Some(Short::Load) => t!("cmd_machine_overloaded", load = load, cores = f.cores),
+        Some(Short::Memory) => t!("cmd_machine_short_memory", pct = pct),
         None => t!("cmd_machine_fine", load = load, cores = f.cores, pct = pct),
     }
 }
@@ -116,6 +112,9 @@ fn owner(g: &why::Group) -> String {
     let mut s = g.name.clone();
     if let Some(p) = &g.project {
         s = format!("{s} · {p}");
+    }
+    if let Some(pid) = g.pid {
+        s = format!("{s} (pid {pid})");
     }
     if g.session.is_none() {
         s = format!("{s} [{}]", t!("cmd_machine_outside"));
@@ -219,6 +218,7 @@ mod tests {
         why::Group {
             session: session.map(Into::into),
             name: name.into(),
+            pid: None,
             project: Some("atlas".into()),
             suspected,
             processes: 1,
@@ -231,6 +231,37 @@ mod tests {
                 cpu: 250.0,
                 mem: 2 << 30,
             }],
+        }
+    }
+
+    // The queue starts waiting at 0.75 x cores; a person is not "overloaded" there.
+    #[test]
+    fn the_headline_says_overloaded_or_short_only_when_a_person_would() {
+        let facts = |one: f64, free: u8, pressure| Facts {
+            at: 0,
+            cores: 12,
+            load: Some(machine::Load {
+                one,
+                five: one,
+                fifteen: one,
+            }),
+            mem_available_pct: Some(free),
+            mem_total_bytes: None,
+            pressure,
+            swap_used_bytes: None,
+            disk: None,
+        };
+        use atlas_core::sys::PressureLevel::{Critical, Ok, Warn};
+        let nothing = |f| headline(&f).starts_with("Nothing is short right now");
+        assert!(nothing(facts(9.1, 40, Some(Ok))));
+        assert!(nothing(facts(12.0, 15, None)));
+        assert!(headline(&facts(12.5, 60, Some(Ok))).contains("overloaded"));
+        for f in [
+            facts(2.0, 60, Some(Warn)),
+            facts(2.0, 60, Some(Critical)),
+            facts(2.0, 9, None),
+        ] {
+            assert!(headline(&f).contains("short of memory"), "{}", headline(&f));
         }
     }
 

@@ -1,7 +1,7 @@
 {
 	"cmd_machine_disk": "Disk: {free} free of {total}.",
 	"cmd_machine_ended": "Ended:",
-	"cmd_machine_fine": "The computer has room: load {load} on {cores} cores, {pct}% of memory free.",
+	"cmd_machine_fine": "Nothing is short right now: load {load} on {cores} cores, {pct}% of memory free.",
 	"cmd_machine_held": "Memory held then:",
 	"cmd_machine_incident": "{at}: the computer ran out of memory; processes ended: {count}.",
 	"cmd_machine_most": "Most of it: {name}, {cpu}% CPU and {mem} of memory.",

@@ -293,6 +293,7 @@
 											worktreeId: t.worktreeId,
 											path: t.path,
 											focused: focused && t.id === g.activeTab,
+											visible: t.id === g.activeTab && space.live,
 										}}
 									/>
 								{/key}

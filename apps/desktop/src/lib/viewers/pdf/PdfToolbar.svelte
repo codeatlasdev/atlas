@@ -19,6 +19,8 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	/** Floating glass pill: sidebar toggle, page box, zoom, find, open/reveal. Fades with idle. */
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
+
 	let {
 		search,
 		sidebar = $bindable(),
@@ -33,6 +35,7 @@
 		onclose,
 		onopen,
 		onreveal,
+		shown = true,
 	}: {
 		search: PdfSearch;
 		sidebar: boolean;
@@ -48,6 +51,8 @@
 		onclose: () => void;
 		onopen: () => void;
 		onreveal: () => void;
+		/** The viewer is the one on screen. */
+		shown?: boolean;
 	} = $props();
 
 	let visible = $state(true);
@@ -91,6 +96,7 @@
 
 <div
 	class="bar"
+	use:keepClearOfCorner={shown}
 	class:show={visible || search.open}
 	onpointerenter={() => ((hover = true), (visible = true))}
 	onpointerleave={() => ((hover = false), show())}

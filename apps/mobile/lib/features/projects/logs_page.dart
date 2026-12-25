@@ -9,6 +9,9 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/core/ui/async_view.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 /// Logs, full screen: filter by service, search, and follow live. Lines are split into
 /// service tag, time and text; stderr and error lines stand out.
@@ -38,7 +41,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
   final _search = TextEditingController();
   late String? _service = widget.service;
   List<String> _lines = const [];
-  String? _error;
+  Object? _error;
   bool _loading = true;
   bool _live = true;
   Timer? _timer;
@@ -90,7 +93,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
               .where((l) => l.trim().isNotEmpty)
               .toList();
         } else {
-          _error = resp['error'] as String? ?? 'error';
+          _error = HostRefusal.fromReply(resp, computer: true);
         }
       });
     } finally {
@@ -180,13 +183,15 @@ class _LogsPageState extends ConsumerState<LogsPage> {
           ),
           Expanded(
             child: _loading && _lines.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const ListSkeleton()
                 : _error != null
-                ? EmptyState(
-                    title: context
+                ? AsyncView<void>(
+                    value: AsyncError(_error!, StackTrace.empty),
+                    data: (_) => const SizedBox.shrink(),
+                    errorTitle: context
                         .l10n
                         .mobile_projects_logs_page_could_not_read_logs,
-                    message: _error!,
+                    onRetry: _load,
                   )
                 : _lines.isEmpty
                 ? EmptyState(

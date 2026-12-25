@@ -122,3 +122,43 @@ class SkeletonCard extends StatelessWidget {
     );
   }
 }
+
+/// The loading shape of a screen that is a list of cards, for any screen without one of its own.
+class ListSkeleton extends StatelessWidget {
+  const ListSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Skeleton(
+    child: SingleChildScrollView(
+      physics: NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.all(Space.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _LineCard(title: 160, line: 240),
+          _LineCard(title: 120, line: 200),
+          _LineCard(title: 190, line: 260),
+          _LineCard(title: 140, line: 180),
+        ],
+      ),
+    ),
+  );
+}
+
+class _LineCard extends StatelessWidget {
+  const _LineCard({required this.title, required this.line});
+  final double title;
+  final double line;
+
+  @override
+  Widget build(BuildContext context) => SkeletonCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SkeletonBlock(width: title, height: 14),
+        const SizedBox(height: Space.sm),
+        SkeletonBlock(width: line, height: 11),
+      ],
+    ),
+  );
+}

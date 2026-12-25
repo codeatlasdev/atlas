@@ -16,9 +16,11 @@ import 'package:atlas_mobile/core/protocol/invite_link.dart';
 import 'package:atlas_mobile/core/protocol/pair_info.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// State for the pairing flow.
 enum PairStatus { idle, connecting, success, error }
@@ -69,7 +71,7 @@ class PairNotifier extends Notifier<PairState> {
           'name': await deviceLabel(),
         });
         if (resp['ok'] != true) {
-          throw Exception(resp['error'] ?? 'Pairing failed');
+          throw HostRefusal.fromReply(resp, computer: true);
         }
       } finally {
         await mux.close();
@@ -287,9 +289,10 @@ class _PairScreenState extends ConsumerState<PairScreen> {
               key: const ValueKey('err'),
               icon: Icon(Icons.link_off_rounded, size: 56, color: c.error),
               title: context.l10n.mobile_pairing_pair_screen_could_not_pair,
-              message:
-                  st.error ??
-                  context.l10n.mobile_pairing_pair_screen_unknown_error,
+              // "Copy error" keeps the raw text.
+              message: st.error == null
+                  ? context.l10n.mobile_pairing_pair_screen_unknown_error
+                  : problemLine(context.l10n, StateError(st.error!)),
               action: Column(
                 children: [
                   FilledButton(

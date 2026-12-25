@@ -105,8 +105,8 @@ export const AREAS: Record<string, string[]> = {
 	],
 	mobile: ["apps/mobile/**", "testdata/crew/**", "scripts/mobile-check.ts", "scripts/lib/proc.ts", "scripts/toolchain-drift.ts", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
 	relay: ["services/push-relay/**", "scripts/push-relay-check.ts", "scripts/lib/proc.ts"],
-	// docs/ is rendered by the site.
-	site: ["site/**", "docs/**"],
+	// docs/ is rendered by the site; the phone app links into its sections (site/scripts/check-app-links.ts).
+	site: ["site/**", "docs/**", "apps/mobile/lib/**"],
 	// The Windows installer has its own job (PowerShell 5.1 and 7).
 	installer: ["site/public/install.ps1", "scripts/install-ps1.test.ts"],
 	workflows: [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],

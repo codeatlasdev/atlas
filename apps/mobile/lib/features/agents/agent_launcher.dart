@@ -12,6 +12,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// A freshly launched agent: its pane key (and the agent id it runs).
 typedef LaunchedAgent = ({String pane, String agent});
@@ -82,9 +84,13 @@ class _LauncherState extends ConsumerState<_Launcher> {
     if (pane == null) {
       setState(() {
         _busy = false;
-        _error =
-            resp['error'] as String? ??
-            context.l10n.mobile_agents_agent_launcher_could_not_launch_agent;
+        _error = resp['ok'] == true
+            ? context.l10n.mobile_agents_agent_launcher_could_not_launch_agent
+            : problemLine(
+                context.l10n,
+                HostRefusal.fromReply(resp, computer: true),
+                computer: widget.device.name,
+              );
       });
       return;
     }

@@ -45,6 +45,7 @@ import 'package:atlas_mobile/features/crew/ops/crew_knowledge_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
 import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// A crew server with crewmates: what its pause control needs.
 typedef _Pausable = ({MacDevice device, String name, bool paused});
@@ -502,10 +503,15 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                                       value,
                                     ).catchError((Object err) {
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(content: Text('$err')),
-                                            );
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              problemLine(context.l10n, err),
+                                            ),
+                                          ),
+                                        );
                                       }
                                     }),
                                 onTap: () => _openCrewmate(context, e),

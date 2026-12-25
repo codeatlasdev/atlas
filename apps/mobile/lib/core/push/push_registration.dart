@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/push/push_result.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Whether the `info` response data says the host takes `push_register`: a crew server (`crew`, its
 /// crewmates push) or a hostd that pushes about its own agents (`push`, every hostd from this change
@@ -24,7 +26,7 @@ Future<PushResult<void>> checkCanPush(Multiplexer mux) async {
     if (resp['ok'] != true) {
       return PushFail(
         phoneL10n().mobile_push_registration_computer_refused_info(
-          '${resp['error'] ?? phoneL10n().mobile_app_unknown_reason}',
+          problemLine(phoneL10n(), HostRefusal.fromReply(resp, computer: true)),
         ),
       );
     }
@@ -69,7 +71,7 @@ Future<PushResult<void>> registerPush(
     if (resp['ok'] == true) return const PushOk(null);
     return PushFail(
       phoneL10n().mobile_push_registration_computer_refused_registration(
-        '${resp['error'] ?? phoneL10n().mobile_app_unknown_reason}',
+        problemLine(phoneL10n(), HostRefusal.fromReply(resp, computer: true)),
       ),
     );
   } catch (e) {

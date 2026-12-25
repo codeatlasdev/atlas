@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// One checkout of a project from `worktree_list`: its main checkout or a linked worktree.
 class Worktree {
@@ -119,17 +120,18 @@ String? worktreeRefusal(AppLocalizations l, Map<String, dynamic> resp) {
 
 /// The checkouts of project [projectId] on the connected computer.
 final worktreesProvider = FutureProvider.autoDispose
-    .family<WorktreeList, ({MacDevice device, String projectId})>((
-      ref,
-      key,
-    ) async {
-      final mux = await requireMux(ref, key.device);
-      final resp = await mux.call('worktree_list', {'project': key.projectId});
-      if (resp['ok'] != true) {
-        throw resp['error'] as String? ??
-            phoneL10n().mobile_projects_worktree_could_not_list_worktrees;
-      }
-      return WorktreeList.fromJson(
-        (resp['data'] as Map).cast<String, dynamic>(),
-      );
-    });
+    .family<WorktreeList, ({MacDevice device, String projectId})>(
+      retry: noRetryOnRefusal,
+      (ref, key) async {
+        final mux = await requireMux(ref, key.device);
+        final resp = await mux.call('worktree_list', {
+          'project': key.projectId,
+        });
+        if (resp['ok'] != true) {
+          throw HostRefusal.fromReply(resp, computer: true);
+        }
+        return WorktreeList.fromJson(
+          (resp['data'] as Map).cast<String, dynamic>(),
+        );
+      },
+    );

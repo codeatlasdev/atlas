@@ -149,7 +149,10 @@ void main() {
       );
       final r = await done;
       expect(r, isA<PushFail>());
-      expect((r as PushFail).reason, contains('forbidden: act'));
+      expect(
+        (r as PushFail).reason,
+        allOf(contains('does not include'), isNot(contains('forbidden'))),
+      );
     });
 
     // Contract: hostd's `HostCmd::PushRegister` parses exactly these args
@@ -216,7 +219,10 @@ void main() {
     test('a host that refuses info carries its error', () async {
       final r = await askWith({'ok': false, 'error': 'forbidden: read'});
       expect(r, isA<PushFail>());
-      expect((r as PushFail).reason, contains('forbidden: read'));
+      expect(
+        (r as PushFail).reason,
+        allOf(contains('does not include'), isNot(contains('forbidden'))),
+      );
     });
 
     test('a host that does not answer says so', () async {

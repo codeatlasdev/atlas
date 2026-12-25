@@ -1122,7 +1122,8 @@ fn update_refresh_rewrites_claude_and_codex_only_when_already_set_up() {
     );
 }
 
-/// Files as older Atlas versions shipped them (from the git history of `skills/`).
+/// Files as older Atlas versions shipped them (from the git history of `skills/`). The ones that named an internal
+/// network are stand-ins with the same front matter: their machine recognises them by the manifest ([`record`]).
 macro_rules! shipped {
     ($rel:literal) => {
         include_str!(concat!("../../atlas-skills/testdata/retired/", $rel))
@@ -1132,6 +1133,24 @@ macro_rules! shipped {
 fn put(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, content).unwrap();
+}
+
+/// What the older Atlas wrote down when it installed them: the hash of each file, which is how a retired skill
+/// outside the built-in table of hashes is told from an edited one.
+fn record(manifest: &Path, installed: &[(&str, &str, &str)]) {
+    let mut json: Value = std::fs::read_to_string(manifest).map_or_else(
+        |_| serde_json::json!({"skills": []}),
+        |s| serde_json::from_str(&s).unwrap(),
+    );
+    let skills = json["skills"].as_array_mut().unwrap();
+    for (name, rel, content) in installed {
+        skills.push(serde_json::json!({
+            "name": name, "version": "1.0.0", "description": "", "file": name,
+            "installed_at": "2026-01-01T00:00:00Z",
+            "hashes": {(*rel): atlas_skills::retired::hash(content.as_bytes())},
+        }));
+    }
+    put(manifest, &json.to_string());
 }
 
 /// A machine that was set up by an older Atlas: retired skills in all three places, the retired
@@ -1163,6 +1182,18 @@ fn older_install(sb: &Sandbox) -> [PathBuf; 3] {
         &targets[1].join("warp/SKILL.md"),
         &format!("{}\nmy note\n", shipped!("warp/SKILL.md")),
     );
+    // Still in the built-in table: recognised with no manifest entry.
+    put(
+        &targets[0].join("atlas-install.md"),
+        shipped!("atlas-install.md"),
+    );
+    let installed = [
+        ("atlas-infra", "SKILL.md", shipped!("atlas-infra/SKILL.md")),
+        ("warp", "SKILL.md", shipped!("warp/SKILL.md")),
+        ("warp-access.md", "", shipped!("warp-access.md")),
+    ];
+    record(&sb.home.join(".atlas/.atlas-skills.json"), &installed);
+    record(&sb.claude.join(".atlas-skills.json"), &installed);
     put(
         &sb.plugin().join("rules/atlas-no-dev-tui.md"),
         shipped!("atlas-no-dev-tui.md"),
@@ -1196,7 +1227,7 @@ fn an_update_removes_what_atlas_shipped_earlier_and_keeps_what_the_user_touched(
             )
         })
         .collect();
-    assert_eq!(leftovers.len(), 7, "{leftovers:?}");
+    assert_eq!(leftovers.len(), 8, "{leftovers:?}");
     assert!(leftovers.contains(&(edited.display().to_string().replace("/SKILL.md", ""), false)));
     let dry = sb.run(&sb.proj, &["setup", "omp", "--dry-run", "--json"]);
     let dry: Value = serde_json::from_slice(&dry.stdout).expect("setup --json");
@@ -1232,6 +1263,7 @@ fn an_update_removes_what_atlas_shipped_earlier_and_keeps_what_the_user_touched(
     }
     assert!(!shared.join("warp").exists() && !plugin.join("warp").exists());
     assert!(!shared.join("warp-access.md").exists());
+    assert!(!shared.join("atlas-install.md").exists());
     assert!(edited.exists(), "an edited skill is never deleted");
     assert!(!sb.plugin().join("rules/atlas-no-dev-tui.md").exists());
     let opencode =

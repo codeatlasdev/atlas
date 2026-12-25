@@ -6,6 +6,8 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Opens the agent's own terminal: the live pty whose scope is [paneKey]. Says why in a
 /// snack bar when the computer is out of reach or the agent has no open terminal.
@@ -29,7 +31,11 @@ Future<void> openAgentTerminal(
   if (!context.mounted) return;
   if (resp['ok'] != true) {
     return say(
-      '${resp['error'] ?? context.l10n.mobile_agents_chat_open_agent_terminal_could_not_list}',
+      problemLine(
+        context.l10n,
+        HostRefusal.fromReply(resp, computer: true),
+        computer: device.name,
+      ),
     );
   }
   String? pty;

@@ -7,6 +7,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart'
     show noRetryWhenUnavailable;
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Agents installed on [device] (`agent_integrations`), the ones whose hooks report to
 /// Atlas first.
@@ -22,9 +23,7 @@ final installedAgentsProvider = FutureProvider.autoDispose
       final mux = await requireMux(ref, device);
       final resp = await mux.call('agent_integrations');
       if (resp['ok'] != true) {
-        throw StateError(
-          resp['error'] as String? ?? 'Could not read the installed agents',
-        );
+        throw HostRefusal.fromReply(resp, computer: true);
       }
       final all = [
         for (final a in (resp['data']['agents'] as List?) ?? const [])

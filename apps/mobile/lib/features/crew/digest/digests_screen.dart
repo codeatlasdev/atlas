@@ -13,6 +13,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/digest/digest_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 class DigestsScreen extends ConsumerStatefulWidget {
   const DigestsScreen({super.key, required this.device});
@@ -162,12 +164,12 @@ class _Block<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => value.when(
     data: data,
-    loading: () => const Center(child: CircularProgressIndicator()),
+    loading: () => const ListSkeleton(),
     error: (e, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(errorTitle, style: Theme.of(context).textTheme.titleSmall),
-        Text('$e'),
+        Text(problemLine(context.l10n, e)),
         TextButton(
           onPressed: onRetry,
           child: Text(context.l10n.mobile_crew_run_retry),

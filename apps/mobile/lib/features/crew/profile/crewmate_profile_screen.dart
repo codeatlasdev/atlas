@@ -45,6 +45,7 @@ import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
 import 'package:atlas_mobile/features/crew/profile/tools_section.dart';
 import 'package:atlas_mobile/features/crew/profile/secrets_section.dart';
 import 'package:atlas_mobile/features/crew/widgets/github_device_login.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class CrewmateProfileScreen extends ConsumerStatefulWidget {
   const CrewmateProfileScreen({
@@ -154,10 +155,11 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       ref.invalidate(crewProvider(widget.device));
     } else {
       _toast(
-        resp['error'] as String? ??
-            context
-                .l10n
-                .mobile_crew_profile_crewmate_profile_screen_could_not_delete_crewmate,
+        problemLine(
+          context.l10n,
+          HostRefusal.fromReply(resp, computer: true),
+          computer: widget.device.name,
+        ),
       );
     }
   }
@@ -266,7 +268,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       await saveRoutines(ref, widget.device, widget.crewmateId, routines);
       return null;
     } catch (e) {
-      return e is StateError ? e.message : e.toString();
+      return mounted ? problemLine(context.l10n, e) : errorText(e);
     }
   }
 

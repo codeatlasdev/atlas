@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class ToolsSection extends ConsumerWidget {
   const ToolsSection({
@@ -43,15 +44,15 @@ class ToolsSection extends ConsumerWidget {
       }
     } on Object catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text(l.mobile_crew_capabilities_failed(_reason(e)))),
+        SnackBar(
+          content: Text(l.mobile_crew_capabilities_failed(problemLine(l, e))),
+        ),
       );
     }
     ref.invalidate(
       capabilitiesProvider((device: device, crewmateId: crewmateId)),
     );
   }
-
-  static String _reason(Object e) => e is StateError ? e.message : e.toString();
 
   /// Whose grants refuse it, in words.
   static String _refusedBy(AppLocalizations l, GrantScope? scope) =>

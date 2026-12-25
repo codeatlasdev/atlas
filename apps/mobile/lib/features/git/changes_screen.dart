@@ -13,6 +13,10 @@ import 'package:atlas_mobile/features/git/diff_panel.dart';
 import 'package:atlas_mobile/features/git/git_models.dart';
 import 'package:atlas_mobile/features/git/sheets/commit_sheet.dart';
 import 'package:atlas_mobile/features/git/sheets/pr_sheet.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/core/ui/async_view.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 /// Review and ship a project's changes from the phone: files with their status, the diff of each,
 /// stage toggles, commit (with the AI message the desktop has), push and a pull request. Every
@@ -29,7 +33,7 @@ class ChangesScreen extends ConsumerStatefulWidget {
 
 class _ChangesScreenState extends ConsumerState<ChangesScreen> {
   GitStatus? _status;
-  String? _error;
+  Object? _error;
   final Set<String> _busy = {};
 
   /// Diffs by `staged:path`, loaded when a row is opened.
@@ -65,7 +69,13 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
     final r = await mux.call(cmd, {'root': _root, ...args});
     if (!mounted) return null;
     if (r['ok'] != true) {
-      _toast(r['error'] as String? ?? context.l10n.mobile_crew_run_tool_failed);
+      _toast(
+        problemLine(
+          context.l10n,
+          HostRefusal.fromReply(r, computer: true),
+          computer: widget.device.name,
+        ),
+      );
       return null;
     }
     return (r['data'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -87,7 +97,7 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
         _error = null;
         _diffs.clear();
       } else {
-        _error = r['error'] as String? ?? 'error';
+        _error = HostRefusal.fromReply(r, computer: true);
       }
     });
     // Keep open rows open with fresh diffs.
@@ -220,17 +230,15 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
       ),
       body: s == null
           ? (_error != null
-                ? EmptyState(
-                    title: context
+                ? AsyncView<void>(
+                    value: AsyncError(_error!, StackTrace.empty),
+                    data: (_) => const SizedBox.shrink(),
+                    errorTitle: context
                         .l10n
                         .mobile_git_changes_screen_could_not_read_changes,
-                    message: _error!,
-                    action: OutlinedButton(
-                      onPressed: _refresh,
-                      child: Text(context.l10n.mobile_crew_run_retry),
-                    ),
+                    onRetry: _refresh,
                   )
-                : const Center(child: CircularProgressIndicator()))
+                : const ListSkeleton())
           : RefreshIndicator(
               color: c.accent,
               onRefresh: _refresh,

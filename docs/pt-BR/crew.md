@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "92487da8b9692c5c697e1e63005c8e04346824d8"
+source_sha: "ebccdf4d04187cfed08a286fd98dc858490b615d"
 translation: machine
 ---
 
@@ -1442,7 +1442,7 @@ Desligadas por padrão. Um botão por aparelho, no chat de um crewmate, liga a l
 
 Quando uma tarefa termina ou falha, ou um crewmate precisa de uma decisão sua, o crew server envia um push para o seu celular (quem ouve o quê é a [política de notificações](#política-de-notificações)).
 
-- **Ainda não está ativo:** o relay de push não foi publicado e o app é compilado sem Firebase, então nenhum celular recebe push hoje; o código abaixo é o que roda quando eles existirem (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
+- **Não confirmado como ativo:** nenhum push foi visto em um celular de verdade; o código abaixo é o que roda quando o relay estiver implantado e o app for compilado com o Firebase (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
 - Depois do pareamento, com um build que tem a configuração de push, o registro é automático: o app obtém do relay um **grant** para o seu token FCM (`POST /v1/register`) e registra `{token, grant}` em cada crew server (`push_register`, `push_unregister`). Isso acontece a cada abertura e conexão e sempre que o FCM renova o token.
 - O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done`, `task_failed`, `needs_you`, `budget` ou `digest`), nunca o conteúdo: sem título, sem prompt, sem resposta, sem pane. Um crewmate envia um tipo de push no máximo a cada 30 segundos. Até o relay ser atualizado para conhecer `task_failed`, `budget` e `digest`, esses pushes são recusados (ele responde 400) e nada mais muda: os celulares continuam registrados e os outros tipos continuam chegando. Celulares conectados naquele momento são ignorados.
 - O relay só notifica quem tem o grant do token, então saber um token não basta para enviar um push a um celular. O crew server descarta um token que o relay recusa (`403`) ou que o FCM não tem mais (`410`).

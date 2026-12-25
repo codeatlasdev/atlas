@@ -908,6 +908,11 @@ jobs:
         working-directory: site
         run: bun run build
 
+      # The phone app links to docs sections; the pt-BR pages must answer to the same #anchors.
+      - name: Phone app links
+        working-directory: site
+        run: bun run check:app-links
+
   duplication:
     name: Duplication (jscpd, <= 1.5%)
     needs: [plan, gate]

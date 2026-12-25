@@ -11,6 +11,7 @@ import { inSitemap, withXDefault } from "./src/lib/i18n.ts";
 import { generateMessages, paraglideOptions } from "./paraglide.options.mjs";
 import remarkDocsLinks from "./src/lib/remark-docs-links.mjs";
 import remarkDocsTitle from "./src/lib/remark-docs-title.mjs";
+import rehypeEnglishAnchors from "./src/lib/rehype-english-anchors.mjs";
 
 // Docs with a pt-BR translation (docs/pt-BR/<slug>.md). Only these pt-BR pages are real translations: the rest of /pt-br/docs/ shows the
 // English body (see src/pages/pt-br/docs/[...slug].astro) and stays out of the sitemap.
@@ -57,6 +58,7 @@ export default defineConfig({
 					rehypeAutolinkHeadings,
 					{ behavior: "append", properties: { class: "anchor", ariaLabel: "Link to this section" }, content: { type: "text", value: "#" } },
 				],
+				rehypeEnglishAnchors,
 			],
 		}),
 	},

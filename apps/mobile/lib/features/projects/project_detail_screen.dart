@@ -33,6 +33,9 @@ import 'package:atlas_mobile/features/projects/project_avatar.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 import 'package:atlas_mobile/features/terminal/new_terminal.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/core/ui/async_view.dart';
 
 /// A project's panel, like the desktop's: header, KPIs, service cards, resources and
 /// health over time. Polls `project_detail` every [_poll] while open.
@@ -57,7 +60,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
   final _history = ProjectHistory();
   final _latest = LatestOnly();
   ProjectSnapshot? _snap;
-  String? _error;
+  Object? _error;
   Timer? _timer;
   bool _cpuChart = false;
 
@@ -107,7 +110,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
           _history.add(_snap!);
           _error = null;
         } else {
-          _error = resp['error'] as String? ?? 'error';
+          _error = HostRefusal.fromReply(resp, computer: true);
         }
       });
     } finally {
@@ -144,7 +147,11 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     setState(() => _busy.remove(tag));
     if (resp['ok'] != true) {
       _toast(
-        resp['error'] as String? ?? context.l10n.mobile_crew_run_tool_failed,
+        problemLine(
+          context.l10n,
+          HostRefusal.fromReply(resp, computer: true),
+          computer: widget.device.name,
+        ),
       );
     }
     _refresh();
@@ -180,9 +187,14 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
       'key': a.key,
       'confirmed': a.confirm != null,
     });
+    if (!mounted) return;
     final text = resp['ok'] == true
         ? (resp['data']?['text'] as String?)
-        : (resp['error'] as String?);
+        : problemLine(
+            context.l10n,
+            HostRefusal.fromReply(resp, computer: true),
+            computer: widget.device.name,
+          );
     _toast(text == null || text.isEmpty ? '${a.label}: started' : text);
   }
 
@@ -259,16 +271,14 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                   ),
                   Expanded(
                     child: _error != null
-                        ? EmptyState(
-                            title: context.l10n
+                        ? AsyncView<void>(
+                            value: AsyncError(_error!, StackTrace.empty),
+                            data: (_) => const SizedBox.shrink(),
+                            errorTitle: context.l10n
                                 .mobile_projects_project_detail_screen_could_not_load(
                                   widget.project.name,
                                 ),
-                            message: _error!,
-                            action: OutlinedButton(
-                              onPressed: _refresh,
-                              child: Text(context.l10n.mobile_crew_run_retry),
-                            ),
+                            onRetry: _refresh,
                           )
                         : ProjectSkeleton(project: widget.project),
                   ),

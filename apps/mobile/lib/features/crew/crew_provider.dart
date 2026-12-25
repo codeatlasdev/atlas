@@ -18,6 +18,8 @@ import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_sync_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Result of `crewmate_list`: whether the server is a crew server, its crewmates, and whether
 /// the kill switch is on (`paused`: nothing runs, queues are held).
@@ -544,7 +546,9 @@ Future<String?> setPrWatch(
       'number': number,
       'enabled': enabled,
     });
-    if (resp['ok'] != true) return '${resp['error']}';
+    if (resp['ok'] != true) {
+      return problemLine(phoneL10n(), HostRefusal.fromReply(resp));
+    }
     ref.invalidate(crewProvider(device));
     return null;
   } catch (e) {

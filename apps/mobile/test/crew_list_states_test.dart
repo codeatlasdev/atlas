@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -223,7 +224,7 @@ void main() {
 
   // Same class as the tab: the thread read `value ?? []`, so "Say hi" showed while the tasks loaded.
   testWidgets(
-    'crewmate chat shows a loader, not "Say hi", while its tasks load',
+    'crewmate chat shows a skeleton, not "Say hi", while its tasks load',
     (t) async {
       await t.binding.setSurfaceSize(const Size(393, 852));
       final gate = Completer<List<CrewmateTask>>();
@@ -245,12 +246,12 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
 
       expect(find.textContaining('Say hi'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(ListSkeleton), findsOneWidget);
 
       gate.complete(const []);
       await t.pump();
       await t.pump(const Duration(milliseconds: 100));
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(ListSkeleton), findsNothing);
 
       await t.pumpWidget(const SizedBox());
     },
@@ -470,7 +471,7 @@ void main() {
       );
       await _settleShort(t);
       expect(find.textContaining('Say hi'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      expect(find.byType(ListSkeleton), findsWidgets);
       await t.pumpWidget(const SizedBox());
       dial.complete(_Computer((_) => null));
     });
@@ -488,7 +489,7 @@ void main() {
       );
       await _settleShort(t);
       expect(find.text('All clear'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(ListSkeleton), findsOneWidget);
 
       gate.complete(const []);
       await _settleShort(t);

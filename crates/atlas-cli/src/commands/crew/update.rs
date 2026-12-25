@@ -261,7 +261,23 @@ impl AtlasCommand for UpdateArgs {
             Plan::Install { .. } => p.exec(&script).await?,
         };
         outcome(o.code, &o.stderr, &self.ssh_target)?;
-        print!("{}", o.stdout);
+        for line in o.stdout.lines() {
+            match line.strip_prefix(browsers::RESTORED).map(str::trim) {
+                Some("") => println!(
+                    "{}",
+                    t!("cmd_crew_update_capture_restored_old", host = host)
+                ),
+                Some(version) => println!(
+                    "{}",
+                    t!(
+                        "cmd_crew_update_capture_restored",
+                        host = host,
+                        version = version
+                    )
+                ),
+                None => println!("{line}"),
+            }
+        }
         let expected = match &plan {
             Plan::Install { version } => version.as_deref(),
             Plan::Rollback => None,
@@ -288,31 +304,38 @@ impl AtlasCommand for UpdateArgs {
                 )
             );
         }
-        // A new hostd asks the runner for the UI detectors; an old runner writes no findings and would fail every
-        // scenario of the UI gate. It also starts the runtime's own pinned Node, which a runtime from before has not.
-        // A rollback keeps the runner it has.
+        // The capture runtime moves with the binary: its pinned Node and browser, then the runner (a new hostd asks it for
+        // things an old one does not do). A rollback puts back the runtime the swap kept (`restore_runtime_shell`).
         if matches!(plan, Plan::Install { .. })
             && let Some(done) = browsers::refresh(&p, &self.ssh_target).await?
         {
-            eprintln!(
-                "\x1b[36m▸\x1b[0m {}",
-                t!("cmd_crew_update_step_runner", host = host)
-            );
+            if done.failed.is_none() {
+                eprintln!(
+                    "\x1b[36m▸\x1b[0m {}",
+                    t!("cmd_crew_update_step_runner", host = host)
+                );
+            }
             if done.node_installed {
                 eprintln!(
                     "\x1b[36m▸\x1b[0m {}",
                     t!("cmd_crew_update_step_node", host = host)
                 );
             }
-            if let Some(e) = done.node_failed {
+            if let Some(e) = done.failed {
                 eprintln!(
                     "\x1b[33m◆\x1b[0m {}",
                     t!(
-                        "cmd_crew_update_node_failed",
+                        "cmd_crew_update_capture_failed",
                         host = host,
                         target = self.ssh_target.as_str(),
                         reason = format!("{e:#}")
                     )
+                );
+            }
+            if let Some(mb) = done.kept_mb {
+                eprintln!(
+                    "\x1b[36m▸\x1b[0m {}",
+                    t!("cmd_crew_update_capture_kept", host = host, mb = mb)
                 );
             }
         }

@@ -7,7 +7,7 @@
 //!
 //! - [`Reach::check_url`] refuses the URL itself before any browser starts (the clear answer an agent reads);
 //! - [`Guard`] is a forward proxy the browser is started with, so **every** connection the page makes (its
-//!   subresources, scripts, WebSockets and each hop of a redirect, which Playwright's `route` never sees) is decided
+//!   subresources, scripts, WebSockets and each hop of a redirect, which request interception never sees) is decided
 //!   again, and connects to the address that was checked: a name that resolves to a private address one moment and a
 //!   public one the next (DNS rebinding) connects to the first or to nothing.
 //!

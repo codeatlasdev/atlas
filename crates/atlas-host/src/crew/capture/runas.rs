@@ -9,7 +9,7 @@
 //!
 //! Where things are:
 //!
-//! * the runtime (`runner.mjs`, Playwright, the browsers) is `layout::CAPTURE_DIR`, owned by the crew user and readable
+//! * the runtime (`runner.mjs`, its modules, the browser) is `layout::CAPTURE_DIR`, owned by the crew user and readable
 //!   by everyone: a crewmate cannot enter the crew home, and cannot change what it runs;
 //! * the runner writes its files in `<work>/.atlas/capture/<run>/` of the crewmate: hostd cannot read the crewmate's
 //!   home, and `work/` is the one place both reach (the crew group). The crewmate controls that tree, so hostd reads each
@@ -19,8 +19,9 @@
 //!   so the report is the last line of the output (`spec::parse_report`).
 //!
 //! Chromium's own sandbox is on when the kernel lets a user start one (user namespaces, no AppArmor restriction):
-//! the spec carries `sandbox: true`, the runner launches with it and falls back to `--no-sandbox` only when the launch
-//! fails for want of one, and says which in its report (`sandbox`), which hostd hands to the agent and the audit.
+//! the runner launches with it, falls back to `--no-sandbox` only when the launch fails for want of one, and says which
+//! in its report (`sandbox`), which hostd hands to the agent and the audit. (`sandbox: true` in the spec is what the
+//! runner of an older runtime reads.)
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -105,10 +106,10 @@ pub(super) async fn run(
     input["netns"] = json!(reach.net.is_some());
     input["sandbox_required"] = json!(reach.sandbox_required);
     let mut cmd = Cmd::new(&node.to_string_lossy(), &r.home.to_string_lossy());
-    cmd.arg(&script).env(
-        "PLAYWRIGHT_BROWSERS_PATH",
-        r.runtime.join("browsers").to_string_lossy(),
-    );
+    cmd.arg(&script);
+    if let Some((name, value)) = super::old_runtime_env(&r.runtime) {
+        cmd.env(name, value.to_string_lossy());
+    }
 
     let timeout = timeout();
     let out = output_with_input(
@@ -161,7 +162,7 @@ pub(super) async fn run(
         }
         if reach.sandbox_required {
             return Err(format!(
-                "capture: Chromium could not start in its own sandbox ({reason}) and this server's policy requires it (capture_sandbox: required). On Ubuntu 24.04 allow it with `sysctl kernel.apparmor_restrict_unprivileged_userns=0` or an AppArmor profile for Playwright's Chromium (docs/crew.md, \"Where the capture runs\")"
+                "capture: Chromium could not start in its own sandbox ({reason}) and this server's policy requires it (capture_sandbox: required). On Ubuntu 24.04 allow it with `sysctl kernel.apparmor_restrict_unprivileged_userns=0` or an AppArmor profile for the capture browser (docs/crew.md, \"Where the capture runs\")"
             ));
         }
     }

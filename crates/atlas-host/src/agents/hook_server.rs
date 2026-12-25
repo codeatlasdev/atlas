@@ -1377,7 +1377,7 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 ///   `X-Atlas-Delivery` / `Idempotency-Key` header makes a retry a no-op)
 /// - `POST /crew/<id>/ask`           — ask_user call from an engine; blocks until answered
 /// - `POST /crew/<id>/set_profile`   — update crewmate name/role from within a task
-/// - `POST /crew/<id>/capture`       — the capture tool: Playwright screenshots, attached to the task
+/// - `POST /crew/<id>/capture`       — the capture tool: real-browser screenshots, attached to the task
 /// - `POST /crew/<id>/locate`        — the locate tool: route, component and selector of a screenshot region
 /// - `POST /crew/<id>/ui_gate`       — the ui_gate tool: plan per change, rerun failures, regressions
 /// - `POST /crew/<id>/set_ui`        — the agent marks its task as a UI task (needs captures to be done)

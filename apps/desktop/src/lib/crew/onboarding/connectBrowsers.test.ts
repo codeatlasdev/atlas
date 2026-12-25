@@ -108,9 +108,9 @@ describe("the browsers opt-in on the connect step", () => {
 		expect(box.checked).toBe(false);
 		expect(ob.browsers).toBe(false);
 		const text = t.textContent;
-		expect(text).toContain("Screenshots for UI work (Chromium + WebKit)");
+		expect(text).toContain("Screenshots for UI work");
 		expect(text).toContain("its own Node.js");
-		expect(text).toContain("2 GB");
+		expect(text).toContain("1 GB");
 	});
 
 	// The primary button keeps its place and size while busy; only its label says what is happening.

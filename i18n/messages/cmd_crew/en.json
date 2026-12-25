@@ -1,12 +1,5 @@
 {
 	"cmd_crew_add_key_failed": "Adding the SSH key failed: {reason}",
-	"cmd_crew_apt_empty": "`playwright install-deps --dry-run` printed nothing",
-	"cmd_crew_apt_extra": "Unexpected output after \"All system dependencies are installed.\": {text}",
-	"cmd_crew_apt_implausible": "playwright reports {count} missing system dependencies, which is not plausible; nothing was run as root",
-	"cmd_crew_apt_mismatch": "playwright announced {count} missing system dependencies but listed {listed}; nothing was run as root",
-	"cmd_crew_apt_not_package": "Atlas does not run anything as root: {text} in the dependency list is not a package name",
-	"cmd_crew_apt_package_count": "Atlas does not run anything as root: {count} packages to install is not plausible",
-	"cmd_crew_apt_unreadable": "`playwright install-deps --dry-run` said something this atlas cannot read, so nothing was run as root: {text}",
 	"cmd_crew_ask_export": "Export a copy first? [Y/n]",
 	"cmd_crew_ask_secrets": "Include secrets (API keys, webhook tokens)? [y/N]",
 	"cmd_crew_asset_no_binary": "{asset} has no `atlas` binary inside",

@@ -189,7 +189,7 @@ pub(super) async fn run_streamed(
 /// `crew://install-line` to the frontend. Returns the error message on failure.
 /// When `sudo_password` is provided the install runs with `--sudo-password-stdin`;
 /// the password is piped to the child's stdin and never placed on argv. `browsers` adds
-/// `--browsers` (Playwright's chromium and webkit for the `capture` tool); `identity` is the private key file
+/// `--browsers` (the browser for the `capture` tool); `identity` is the private key file
 /// the user picked (`--identity`), absent when ssh finds the key by itself.
 #[tauri::command]
 pub async fn crew_server_install(

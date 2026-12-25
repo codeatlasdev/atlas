@@ -1,10 +1,13 @@
 {
   "pt-BR": {
     "cmd_crew_update_announced": "e1694f01e2ba",
+    "cmd_crew_update_capture_failed": "e608d554d8cb",
+    "cmd_crew_update_capture_kept": "e03991c291ff",
+    "cmd_crew_update_capture_restored": "9f86e2ec725a",
+    "cmd_crew_update_capture_restored_old": "f321c62e0c39",
     "cmd_crew_update_done": "04454bf90a7d",
     "cmd_crew_update_down": "5093a6e25d34",
     "cmd_crew_update_failed": "c50e5313c10f",
-    "cmd_crew_update_node_failed": "7451b6915d75",
     "cmd_crew_update_rolled_back": "795558706429",
     "cmd_crew_update_step_node": "55e0c75f3cba",
     "cmd_crew_update_step_restart": "2f261f8f68d7",

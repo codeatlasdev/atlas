@@ -101,7 +101,7 @@ pub fn provision_socket_unit(a: &Account) -> String {
 /// - Every seccomp-based option here (`RestrictAddressFamilies=`, `RestrictSUIDSGID=`, `LockPersonality=`) and the
 ///   mount namespace of `ProtectSystem=` is inherited by every agent and every tool it runs. So no
 ///   `MemoryDenyWriteExecute=`: under it Node's V8 cannot make its JIT code executable and aborts at start (npm, vite,
-///   tsc and the playwright of a project are Node); checked with Node 26 and `systemd-run -p MemoryDenyWriteExecute=yes`,
+///   tsc and a project's browser tests are Node); checked with Node 26 and `systemd-run -p MemoryDenyWriteExecute=yes`,
 ///   while Bun and the native engines start. The address families are the ones an agent needs for git, npm and its API.
 pub fn service_unit() -> String {
     let cg = cgroup_path();
@@ -1587,7 +1587,7 @@ mod tests {
 
     // Security review of the crew isolation, MDWE note: `MemoryDenyWriteExecute=` is a seccomp filter, and a filter
     // is inherited by every process the helper starts and cannot be lifted: every agent and every tool it runs
-    // (npm, vite, tsc, playwright: all Node) would run under it. Node's V8 cannot make its JIT code executable
+    // (npm, vite, tsc, test runners: all Node) would run under it. Node's V8 cannot make its JIT code executable
     // under it and aborts at start ("Fatal error ... Check failed: 12 == errno", checked with Node 26 under
     // `systemd-run -p MemoryDenyWriteExecute=yes`; Bun's JavaScriptCore and the native engines start). So the helper
     // does not have it. The provisioning service runs `useradd` and `nft`, never an agent, and keeps it.

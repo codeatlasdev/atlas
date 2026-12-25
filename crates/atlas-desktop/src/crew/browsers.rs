@@ -136,14 +136,14 @@ mod tests {
         let s = parse_browsers_status(Some(1), &missing, "").unwrap();
         assert!(!s.ready);
         assert!(
-            s.problems[0].starts_with("node: Node.js v"),
+            s.problems[0].starts_with("runtime: Node.js v"),
             "{:?}",
             s.problems
         );
         assert!(
             s.problems
                 .iter()
-                .any(|p| p.starts_with("browsers: webkit missing"))
+                .any(|p| p.starts_with("browser: not installed"))
         );
         assert!(
             s.problems

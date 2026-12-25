@@ -1,12 +1,5 @@
 {
 	"cmd_crew_add_key_failed": "Error of `atlas crew install` when authorized_keys cannot be written.",
-	"cmd_crew_apt_empty": "Error of `atlas crew browsers install` when playwright's dry run prints no output.",
-	"cmd_crew_apt_extra": "Error of `atlas crew browsers install` when playwright's dry run says everything is installed and then prints more. {text} is the extra line, quoted. The quoted sentence is playwright's own English output; keep it.",
-	"cmd_crew_apt_implausible": "Error of `atlas crew browsers install` when the announced count is zero or far too large. {count} is the number.",
-	"cmd_crew_apt_mismatch": "Error of `atlas crew browsers install` when the announced count differs from the list. {count} is the announced number, {listed} the listed one.",
-	"cmd_crew_apt_not_package": "Error of `atlas crew browsers install` when a line of playwright's dependency list is not a package name. {text} is the line, quoted.",
-	"cmd_crew_apt_package_count": "Error of `atlas crew browsers install` when the package list to install is empty or far too long.",
-	"cmd_crew_apt_unreadable": "Error of `atlas crew browsers install` when playwright's dry run prints a header Atlas does not know. {text} is the line, quoted.",
 	"cmd_crew_ask_export": "Prompt of `atlas crew uninstall` (the answer is typed after it). Enter alone means yes. pt-BR answers with s (sim).",
 	"cmd_crew_ask_secrets": "Prompt of the export `atlas crew uninstall` offers (the answer is typed after it). Enter alone means no. pt-BR answers with s (sim).",
 	"cmd_crew_asset_no_binary": "Error of `atlas crew install` when the downloaded archive has no atlas executable. {asset} is the file name.",

@@ -5,7 +5,7 @@ name: Crew server E2E
 # over ssh like any VPS, and the agent is a fake `claude` (no API key). It covers what the simulated server of
 # crates/atlas-cli/tests/crew_install.rs cannot: real systemd units and sockets, real useradd and nftables,
 # the isolation helpers, cancel/pause killing a process tree, a hostd restart in the middle of a task, uninstall, and one
-# capture with a real Chromium (the browsers are installed by `atlas crew browsers install`, as on a real server).
+# capture with a real Chromium (installed by `atlas crew browsers install`, as on a real server), on x86_64 and arm64.
 #
 # Runs by hand, nightly, on pull requests that touch the crew, and as a reusable workflow: release.yml can
 # call it before `publish` (`uses: ./.github/workflows/crew-e2e.yml`, then add the job to `publish`'s needs).
@@ -23,6 +23,7 @@ on:
       - "scripts/crew-e2e/**"
       - ".github/workflows/crew-e2e.yml"
 
+
 permissions:
   contents: read
 
@@ -36,8 +37,13 @@ env:
 
 jobs:
   crew-e2e:
-    name: Crew server on real systemd
-    runs-on: ubuntu-24.04
+    name: Crew server on real systemd (${{ matrix.os }})
+    # Both CPUs a crew server may have: the browser and Node.js are downloaded per architecture.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,20 +64,10 @@ jobs:
       - name: Build the CLI
         run: cargo build --locked -p atlas-cli
 
-      # Playwright's chromium and webkit (~600 MB), downloaded by `atlas crew browsers install` inside the server container.
-      # The script puts a cached copy in place first and Playwright finds it there. The key is the pinned Playwright
-      # (the lock holds exactly one version); a run that misses saves it, so the next one skips the download.
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/crew-e2e-browsers
-          key: crew-e2e-playwright-${{ hashFiles('crates/atlas-host/src/crew/capture/package-lock.json') }}
-
       - name: Crew server end to end
         env:
           ATLAS: ${{ github.workspace }}/target/debug/atlas
           CREW_E2E_OUT: ${{ runner.temp }}/crew-e2e-out
-          CREW_E2E_BROWSERS_CACHE: ${{ runner.temp }}/crew-e2e-browsers
         run: scripts/crew-e2e.sh
 
       # The server's journal, hostd.log, process list, firewall and crewmate files, also when it failed.
@@ -79,7 +75,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crew-e2e-server-logs
+          name: crew-e2e-server-logs-${{ matrix.os }}
           path: ${{ runner.temp }}/crew-e2e-out/
           if-no-files-found: ignore
           retention-days: 14

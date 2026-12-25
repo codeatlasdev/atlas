@@ -1,5 +1,5 @@
 /**
- * The crew server's capture browsers (Playwright chromium + webkit behind the crewmates' `capture`, `ui_gate` and
+ * The crew server's capture browser (behind the crewmates' `capture`, `ui_gate` and
  * `locate` tools): what `crew_browsers_status` answers and how the screen words it. Pure, no Svelte/Tauri, so the
  * rules are bun-testable. The problem lines are the CLI's own (`atlas crew browsers status`): the Rust side strips
  * the `✗` marker, this reads what is left.
@@ -19,8 +19,7 @@ export interface BrowsersStatus {
 export const browsersCost = (): string => m.crew_workspace_browsers_cost();
 
 /** The kind of a missing piece, from the prefix the CLI's status script gives each line. */
-export type ProblemKind =
-	"node" | "npm" | "runner" | "detectors" | "playwright" | "browsers" | "deps" | "other";
+export type ProblemKind = "runtime" | "runner" | "detectors" | "browser" | "libraries" | "other";
 
 export interface Problem {
 	kind: ProblemKind;
@@ -28,7 +27,7 @@ export interface Problem {
 	text: string;
 }
 
-const KINDS: ProblemKind[] = ["node", "npm", "runner", "detectors", "playwright", "browsers", "deps"];
+const KINDS: ProblemKind[] = ["runtime", "runner", "detectors", "browser", "libraries"];
 
 /** `: run atlas crew browsers install` (or `, run …`) ends most lines; the Install button is that instruction. */
 const RUN_TAIL = /[:,]\s*run atlas crew browsers install\s*$/;

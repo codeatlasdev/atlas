@@ -1,13 +1,13 @@
-//! The `capture` tool of a crewmate: open a URL in real browsers (Playwright's chromium and webkit)
-//! at several widths and themes and hand the agent the screenshots, so a UI change is looked at
-//! instead of guessed at.
+//! The `capture` tool of a crewmate: open a URL in real browsers at several widths and themes and
+//! hand the agent the screenshots, so a UI change is looked at instead of guessed at.
 //!
 //! | file         | what it owns                                                                |
 //! |--------------|-----------------------------------------------------------------------------|
 //! | `spec.rs`    | the request, its validation, the runner's report, "every combination is in it" |
-//! | `runner.mjs` | the Playwright script (embedded; `atlas crew browsers install` writes it next to the package) |
+//! | `runner.mjs` | the capture script (embedded; `atlas crew browsers install` writes it next to the browser) |
+//! | `browser.mjs` | the pinned browser over the DevTools protocol, which the runner imports |
+//! | `browser.json` | the pinned browser: its version and the sha256 of each platform's download |
 //! | `detectors.mjs` | TEMPORARY UI detectors the runner imports (ui#1290 stand-in), with `fixtures/`; `detectors.rs` reads their findings |
-//! | `package-lock.json` | the lock `npm ci` installs the pinned Playwright from (embedded) |
 //! | `runas.rs`   | the runner as the crewmate, through the spawn helper (a server with isolation) |
 //! | `limit.rs`   | how many captures one crewmate runs at once                                    |
 //! | `guard.rs`   | the proxy the browser loads every page through                                 |
@@ -15,9 +15,9 @@
 //!
 //! Where it runs: on a server where crewmates are their own Linux users, as the crewmate (`runas`), from the runtime in
 //! `layout::CAPTURE_DIR`; anywhere else (a developer's machine) as the crew user, under `<hostd dir>/capture/`.
-//! Either way the directory holds `package.json`, `package-lock.json`, `runner.mjs`, `node_modules/playwright` and
-//! `browsers/`. Nothing here installs anything: that is `atlas crew browsers install`, which runs every npm command as
-//! the crew user and uses root only for an `apt-get install` of validated package names.
+//! Either way the directory holds `runner.mjs`, the two modules it imports and `browser/` (the unpacked
+//! `chrome-headless-shell`). Nothing here installs anything: that is `atlas crew browsers install`, which downloads as
+//! the crew user and uses root only for an `apt-get install` of a fixed list of packages.
 
 pub mod detectors;
 #[cfg(unix)]
@@ -41,16 +41,25 @@ use super::store::CrewStore;
 pub use runas::AsCrewmate;
 pub use spec::{Combo, Reach, Spec};
 
-/// The one place the Playwright version is written in Rust. The browsers it downloads match this
-/// exact release, so it moves only together with `package-lock.json` (below) and a re-run of
-/// `atlas crew browsers install`.
-pub const PLAYWRIGHT_VERSION: &str = "1.65.1";
+/// The pinned browser (`browser.json`): a `chrome-headless-shell` of Chrome for Testing. It loads arbitrary pages, so
+/// the version moves with Chrome's security releases; the digests are of downloads checked by hand, never read from
+/// the server that serves the file.
+#[derive(Debug, serde::Deserialize)]
+pub struct BrowserPin {
+    pub version: String,
+    /// By Chrome for Testing platform: `linux64`, `linux-arm64`, `mac-arm64`.
+    pub sha256: std::collections::BTreeMap<String, String>,
+}
 
-/// The one Node.js the capture runtime runs on (an LTS release, official binaries from nodejs.org), pinned like Playwright:
+pub static BROWSER: std::sync::LazyLock<BrowserPin> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("browser.json")).expect("browser.json is checked by a test")
+});
+
+/// The one Node.js the capture runtime runs on (an LTS release, official binaries from nodejs.org), pinned like the browser:
 /// `atlas crew browsers install` downloads exactly this version into `<capture dir>/node/` and checks the tarball against
 /// the digests below, which are written here and not fetched, so a changed or hijacked download is refused. hostd starts
 /// the runner as `<capture dir>/node/bin/node` and nothing else (`layout::capture_node`): the server's own `node` is never
-/// used. Playwright 1.65 needs Node >= 20; the binaries need glibc >= 2.28 (Debian 10, Ubuntu 20.04 and newer).
+/// used. The binaries need glibc >= 2.28 (Debian 10, Ubuntu 20.04 and newer).
 pub const NODE_VERSION: &str = "24.24.0";
 
 /// `sha256` of `node-v{NODE_VERSION}-linux-x64.tar.gz`, from `https://nodejs.org/dist/v{NODE_VERSION}/SHASUMS256.txt` and
@@ -62,25 +71,25 @@ pub const NODE_SHA256_X64: &str =
 pub const NODE_SHA256_ARM64: &str =
     "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8";
 
-/// The runner script, written next to the package at install.
+/// The runner script, written next to the browser at install.
 pub const RUNNER_MJS: &str = include_str!("runner.mjs");
+
+/// What drives the browser, imported by the runner (`./browser.mjs`).
+pub const BROWSER_MJS: &str = include_str!("browser.mjs");
 
 /// The UI detectors the runner imports (`./detectors.mjs`), written next to it at install.
 /// TEMPORARY: it goes when `@codeatlasdev/ui/testing/detectors` (ui#1290) ships.
 pub const DETECTORS_MJS: &str = include_str!("detectors.mjs");
 
-/// The lockfile of [`package_json`], written next to it at install and installed with `npm ci`:
-/// npm checks every downloaded tarball against the integrity hashes in it, so the crew server runs
-/// the `playwright` and `playwright-core` atlas pinned and nothing else, whatever the registry
-/// serves later. Regenerate with `npm install --package-lock-only` in a directory holding only
-/// [`package_json`] (a test fails while the two disagree).
-pub const PACKAGE_LOCK: &str = include_str!("package-lock.json");
-
-/// `package.json` of the capture dir: an ES module project that depends on the pinned Playwright.
-pub fn package_json() -> String {
-    format!(
-        "{{\"name\":\"atlas-crew-capture\",\"private\":true,\"type\":\"module\",\"dependencies\":{{\"playwright\":\"{PLAYWRIGHT_VERSION}\"}}}}\n"
-    )
+/// A runtime installed before `browser/` keeps its browsers in `browsers/`, and its runner finds them only through this
+/// variable (the spawn helper allows it with exactly this value). Until `atlas crew update` or `browsers install`
+/// replaces such a runtime, its captures keep working.
+pub(crate) fn old_runtime_env(runtime: &Path) -> Option<(&'static str, PathBuf)> {
+    let browsers = runtime.join("browsers");
+    // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
+    browsers
+        .is_dir()
+        .then_some(("PLAYWRIGHT_BROWSERS_PATH", browsers))
 }
 
 /// How long one capture may run before the runner is killed (a slow page across 16 cells).
@@ -193,8 +202,10 @@ pub async fn run(hostd_dir: &Path, spec: &Spec, out_dir: &Path) -> Result<Captur
         None => None,
     };
     let (mut cmd, timeout) = runner_command(&dir)?;
+    if let Some((name, value)) = old_runtime_env(&dir) {
+        cmd.env(name, value);
+    }
     cmd.current_dir(dir_or_cwd(&dir))
-        .env("PLAYWRIGHT_BROWSERS_PATH", dir.join("browsers"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -436,10 +447,17 @@ pub(crate) async fn handle_with(
         })
         .collect();
     let mut out = json!({"url": spec.url, "visited": shots.len(), "shots": shots});
+    let mut notes = vec![];
+    if spec.retired_engine {
+        notes.push(spec::RETIRED_NOTE);
+    }
     if !staged.is_empty() {
-        out["note"] = json!(
-            "Every screenshot is saved in your working directory at its `path` (relative to it): open them with your file-reading tool, no search is needed. They are also attached to this task, where the person sees them."
+        notes.push(
+            "Every screenshot is saved in your working directory at its `path` (relative to it): open them with your file-reading tool, no search is needed. They are also attached to this task, where the person sees them.",
         );
+    }
+    if !notes.is_empty() {
+        out["note"] = json!(notes.join(" "));
     }
     // Whether Chromium ran in its own sandbox (only a runner that ran as the crewmate says).
     if !captured.sandbox.is_empty() {
@@ -450,5 +468,7 @@ pub(crate) async fn handle_with(
 
 #[cfg(all(test, unix))]
 mod runas_tests;
+#[cfg(all(test, unix))]
+mod runner_tests;
 #[cfg(all(test, unix))]
 pub(crate) mod tests;

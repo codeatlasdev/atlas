@@ -1,29 +1,27 @@
 //! `atlas crew browsers install|status <ssh-target>`: the browsers behind a crewmate's `capture` tool.
 //!
-//! Playwright's own chromium and webkit (not the distro's), pinned to one exact version
-//! (`atlas_host::crew::capture::PLAYWRIGHT_VERSION`), live in `/usr/local/lib/atlas-crew/capture/`
+//! A `chrome-headless-shell` of Chrome for Testing (not the distro's), pinned to one version and one sha256 per CPU
+//! (`atlas_host::crew::capture::BROWSER`), lives in `/usr/local/lib/atlas-crew/capture/browser/`
 //! (`layout::CAPTURE_DIR`) next to the runner script hostd runs **as the crewmate** it captures for: a
 //! crewmate cannot enter the crew home, so the runtime is owned by the crew user and readable by everyone
 //! (#693). A server that has it in the crew home (`<crew home>/.atlas/capture/`, before #693) is moved by
 //! `install`.
 //!
-//! **Atlas owns the Node.js the runtime runs on**, like it pins Playwright: one official LTS binary release
+//! **Atlas owns the Node.js the runtime runs on**, like it pins the browser: one official LTS binary release
 //! (`NODE_VERSION`, from nodejs.org, checked against a sha256 written in the code per CPU) is unpacked into
-//! `<capture dir>/node/`, and `npm ci`, the browser download, the probe and hostd's runner all use
-//! `<capture dir>/node/bin/node` by its absolute path. Nothing depends on the server's `node` (Ubuntu 22.04 has 12, 24.04
-//! has 18, and Bun leaves a `node` shim that is not Node), on its `PATH`, or on which user runs it.
+//! `<capture dir>/node/`, and hostd's runner uses `<capture dir>/node/bin/node` by its absolute path. Nothing depends
+//! on the server's `node` (Ubuntu 22.04 has 12, 24.04 has 18, and Bun leaves a `node` shim that is not Node), on its
+//! `PATH`, or on which user runs it.
 //!
-//! **No npm code runs as root.** Everything that touches Playwright runs as the crew user: `npm ci`
-//! from an embedded lockfile (npm verifies every tarball against its integrity hash), the browser
-//! download, and `playwright install-deps --dry-run`, which only reports which system libraries are
-//! missing. Atlas reads that report ([`super::apt`]) and the single command that runs as root is an
-//! `apt-get install` that atlas builds itself from the validated package names. The scripts are pure
-//! functions, pinned by tests; `atlas crew install --browsers` runs the same [`install`].
+//! **Root runs `apt-get` and nothing downloaded.** Downloads are unpacked and run as the crew user; the packages root
+//! installs are lists written here ([`super::apt`]). The scripts are pure functions, pinned by tests;
+//! `atlas crew install --browsers` runs the same [`install`], and `atlas crew update` moves a server that has the
+//! runtime to the pinned browser ([`refresh`]).
 
 use anyhow::{Result, bail};
 use atlas_host::crew::capture::{
-    DETECTORS_MJS, NODE_SHA256_ARM64, NODE_SHA256_X64, NODE_VERSION, PACKAGE_LOCK,
-    PLAYWRIGHT_VERSION, RUNNER_MJS, package_json,
+    BROWSER, BROWSER_MJS, DETECTORS_MJS, NODE_SHA256_ARM64, NODE_SHA256_X64, NODE_VERSION,
+    RUNNER_MJS,
 };
 use atlas_host::crew::spawn::layout::CAPTURE_DIR;
 use atlas_i18n::t;
@@ -32,28 +30,29 @@ use clap::{Args, Subcommand};
 use crate::commands::AtlasCommand;
 use crate::commands::deploy::remote::{Output, Remote};
 
-use super::apt::{self, Deps};
+use super::apt;
 use super::layout::WHICH_USER;
 use super::privileged::Priv;
 
 /// Free space (MB) the Node.js download needs in the capture dir's file system: the tarball (60) and the unpacked tree (250).
 const NODE_NEED_MB: u32 = 400;
-/// Free space (MB) chromium and webkit need there, with Playwright's package.
-const BROWSERS_NEED_MB: u32 = 1800;
+/// Free space (MB) the browser download needs there: the zip (135) and the unpacked tree (300).
+const BROWSER_NEED_MB: u32 = 600;
 
-/// Exit codes of [`node_install_script`], which [`install_node`] turns into a message that names the cause and the next command.
-const NODE_ARCH: i32 = 3;
-const NODE_NO_DOWNLOADER: i32 = 4;
-const NODE_DOWNLOAD: i32 = 5;
-const NODE_CHECKSUM: i32 = 6;
-const NODE_WONT_RUN: i32 = 7;
+/// Exit codes of [`node_install_script`] and [`browser_install_script`], turned into a message that names the cause and
+/// the next command.
+const NO_BUILD: i32 = 3;
+const NO_DOWNLOADER: i32 = 4;
+const DOWNLOAD: i32 = 5;
+const CHECKSUM: i32 = 6;
+const WONT_RUN: i32 = 7;
+const NO_UNZIP: i32 = 8;
 const DISK: i32 = 9;
 
 /// Where Node.js is downloaded from, and the host a firewall must let the server reach.
 const NODE_HOST: &str = "nodejs.org";
-/// Where Playwright downloads its browsers from (1.65), and where npm gets the package.
-const BROWSERS_HOST: &str = "cdn.playwright.dev";
-const NPM_HOST: &str = "registry.npmjs.org";
+/// Where Chrome for Testing is downloaded from.
+const BROWSER_HOST: &str = "storage.googleapis.com";
 
 #[derive(Debug, Args)]
 pub struct BrowsersArgs {
@@ -63,7 +62,7 @@ pub struct BrowsersArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum BrowsersCommands {
-    /// Install Playwright's chromium and webkit (pinned) for the `capture` tool; sudo only for `apt-get install` of the libraries
+    /// Install the pinned browser for the `capture` tool; sudo only for `apt-get install` of its libraries
     Install(TargetArgs),
     /// Say what the capture tool is missing on a server: its Node.js, the runner, the browsers, their libraries
     Status(TargetArgs),
@@ -121,23 +120,36 @@ impl AtlasCommand for BrowsersArgs {
 }
 
 /// Shell prelude of every script: `u` is the crew user, `d` the capture runtime
-/// ([`CAPTURE_DIR`]), `n` the Node.js bin dir inside it, `as` runs a command as the crew user with the browsers in the
-/// capture dir (the same environment hostd gives the runner) and a `PATH` of the runtime's Node first and the system's
-/// directories after it: nothing from the ssh login's `PATH` (a Bun `node` shim, a `~/.local/bin`), and a script that runs
-/// `node` by its bare name (npm's own `#!/usr/bin/env node`, a Playwright install hook) still gets the runtime's.
+/// ([`CAPTURE_DIR`]), `n` the Node.js bin dir inside it, `as` runs a command as the crew user with a `PATH` of the
+/// runtime's Node first and the system's directories after it: nothing from the ssh login's `PATH` (a Bun `node` shim,
+/// a `~/.local/bin`).
 fn prelude() -> String {
     format!(
         "u=$({WHICH_USER}); d={CAPTURE_DIR}; n=\"$d/node/bin\"; \
-         as() {{ sudo -u \"$u\" env PATH=\"$n:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" PLAYWRIGHT_BROWSERS_PATH=\"$d/browsers\" \"$@\"; }}; "
+         as() {{ sudo -u \"$u\" env PATH=\"$n:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \"$@\"; }}; "
     )
 }
 
-/// As the crew user: exit 0 when the capture dir has the pinned Node.js (the one `NODE_VERSION` says) and its npm runs,
-/// 1 otherwise. `install` skips the download when it is there; `update` fetches it where the runtime is and it is not.
+/// As the crew user: exit 0 when the capture dir has the pinned Node.js (the one `NODE_VERSION` says), 1 otherwise.
+/// `install` skips the download when it is there; `update` fetches it where the runtime is and it is not.
 pub fn node_present_script() -> String {
     format!(
-        "{}[ \"$(as \"$n/node\" --version 2>/dev/null)\" = v{NODE_VERSION} ] && as \"$n/npm\" --version >/dev/null 2>&1",
+        "{}[ \"$(as \"$n/node\" --version 2>/dev/null)\" = v{NODE_VERSION} ]",
         prelude()
+    )
+}
+
+/// Shell that downloads `$url` to `$t/<file>` as the crew user, with what there is; `$t` is removed when it cannot.
+fn fetch(file: &str) -> String {
+    format!(
+        "if command -v curl >/dev/null 2>&1; then \
+           as curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o \"$t/{file}\" \"$url\"; \
+         elif command -v wget >/dev/null 2>&1; then \
+           as wget -q -T 30 -t 3 -O \"$t/{file}\" \"$url\"; \
+         else as rm -rf \"$t\"; exit {NO_DOWNLOADER}; fi \
+         || {{ as rm -rf \"$t\"; exit {DOWNLOAD}; }}; \
+         got=$(as sha256sum \"$t/{file}\" | cut -d' ' -f1); \
+         if [ \"$got\" != \"$sum\" ]; then as rm -rf \"$t\"; echo \"$sum $got\"; exit {CHECKSUM}; fi; "
     )
 }
 
@@ -153,41 +165,79 @@ fn disk_check(need_mb: u32) -> String {
 /// there), and a download that is killed half way leaves the old `node/` (or none) and a `.node-*` scratch folder the next
 /// run removes: the new tree is unpacked beside the old and moved in only once it **runs** and the tarball's sha256 is the
 /// one pinned in this atlas (never a checksum read from the same download). Exit codes (the text before them is the
-/// reason): [`NODE_ARCH`] a CPU or OS nodejs.org has no build for, [`NODE_NO_DOWNLOADER`] no `curl` and no `wget`,
-/// [`DISK`] too little room, [`NODE_DOWNLOAD`] curl or wget failed, [`NODE_CHECKSUM`] the file is not the pinned one
-/// (stdout: `<pinned> <got>`), [`NODE_WONT_RUN`] it unpacked and did not start (an old glibc, a `noexec` mount).
+/// reason): [`NO_BUILD`] a CPU or OS nodejs.org has no build for, [`NO_DOWNLOADER`] no `curl` and no `wget`,
+/// [`DISK`] too little room, [`DOWNLOAD`] curl or wget failed, [`CHECKSUM`] the file is not the pinned one
+/// (stdout: `<pinned> <got>`), [`WONT_RUN`] it unpacked and did not start (an old glibc, a `noexec` mount).
 pub fn node_install_script() -> String {
     format!(
         "{prelude}a=; sum=; \
          case \"$(uname -m)\" in x86_64|amd64) a=x64; sum={x64};; aarch64|arm64) a=arm64; sum={arm};; esac; \
-         if [ \"$(uname -s)\" != Linux ] || [ -z \"$a\" ]; then echo \"$(uname -s) $(uname -m)\"; exit {NODE_ARCH}; fi; \
+         if [ \"$(uname -s)\" != Linux ] || [ -z \"$a\" ]; then echo \"$(uname -s) $(uname -m)\"; exit {NO_BUILD}; fi; \
          v=v{NODE_VERSION}; \
          if {present}; then echo \"Node.js $v is already in $n\"; exit 0; fi; \
          {disk}\
          as sh -c 'rm -rf \"$1\"/.node-* \"$1\"/node.old' _ \"$d\"; \
          t=\"$d/.node-$$\"; as mkdir -p \"$t\" || exit 1; \
-         url=https://{NODE_HOST}/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-linux-$a.tar.gz;  \
-         if command -v curl >/dev/null 2>&1; then \
-           as curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o \"$t/node.tgz\" \"$url\"; \
-         elif command -v wget >/dev/null 2>&1; then \
-           as wget -q -T 30 -t 3 -O \"$t/node.tgz\" \"$url\"; \
-         else as rm -rf \"$t\"; exit {NODE_NO_DOWNLOADER}; fi \
-         || {{ as rm -rf \"$t\"; exit {NODE_DOWNLOAD}; }}; \
-         got=$(as sha256sum \"$t/node.tgz\" | cut -d' ' -f1); \
-         if [ \"$got\" != \"$sum\" ]; then as rm -rf \"$t\"; echo \"$sum $got\"; exit {NODE_CHECKSUM}; fi; \
+         url=https://{NODE_HOST}/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-linux-$a.tar.gz; \
+         {fetch}\
          as tar -xzf \"$t/node.tgz\" -C \"$t\" --no-same-owner || {{ as rm -rf \"$t\"; exit 1; }}; \
          new=\"$t/node-$v-linux-$a\"; \
          ran=$(as \"$new/bin/node\" --version 2>&1); \
-         if [ \"$ran\" != \"$v\" ]; then as rm -rf \"$t\"; echo \"$ran\"; exit {NODE_WONT_RUN}; fi; \
+         if [ \"$ran\" != \"$v\" ]; then as rm -rf \"$t\"; echo \"$ran\"; exit {WONT_RUN}; fi; \
          as chmod -R a+rX \"$new\" \
          && {{ [ ! -e \"$d/node\" ] || as mv \"$d/node\" \"$d/node.old\"; }} \
          && as mv \"$new\" \"$d/node\" \
          && as rm -rf \"$t\" \"$d/node.old\"",
         prelude = prelude(),
         disk = disk_check(NODE_NEED_MB),
-        present = "{ [ \"$(as \"$n/node\" --version 2>/dev/null)\" = \"$v\" ] && as \"$n/npm\" --version >/dev/null 2>&1; }",
+        present = "[ \"$(as \"$n/node\" --version 2>/dev/null)\" = \"$v\" ]",
+        fetch = fetch("node.tgz"),
         x64 = NODE_SHA256_X64,
         arm = NODE_SHA256_ARM64,
+    )
+}
+
+/// As the crew user: put the pinned browser into `<capture dir>/browser/`, like [`node_install_script`] does Node:
+/// unpacked beside the old one and moved in only when the zip is the pinned one and the browser **runs** (its libraries
+/// are there). `browser/version` says which one it is. Its own exit code: [`NO_UNZIP`].
+pub fn browser_install_script() -> String {
+    format!(
+        "{prelude}a=; sum=; \
+         case \"$(uname -m)\" in x86_64|amd64) a=linux64; sum={x64};; aarch64|arm64) a=linux-arm64; sum={arm};; esac; \
+         if [ \"$(uname -s)\" != Linux ] || [ -z \"$a\" ]; then echo \"$(uname -s) $(uname -m)\"; exit {NO_BUILD}; fi; \
+         v={version}; \
+         if [ \"$(cat \"$d/browser/version\" 2>/dev/null)\" = \"$v\" ] && as \"$d/browser/chrome-headless-shell\" --version >/dev/null 2>&1; then \
+           echo \"the browser is already there: $v\"; exit 0; fi; \
+         {disk}\
+         command -v unzip >/dev/null 2>&1 || exit {NO_UNZIP}; \
+         as sh -c 'rm -rf \"$1\"/.browser-* \"$1\"/browser.old' _ \"$d\"; \
+         t=\"$d/.browser-$$\"; as mkdir -p \"$t\" || exit 1; \
+         url=https://{BROWSER_HOST}/chrome-for-testing-public/$v/$a/chrome-headless-shell-$a.zip; \
+         {fetch}\
+         as unzip -q \"$t/browser.zip\" -d \"$t\" || {{ as rm -rf \"$t\"; exit 1; }}; \
+         new=\"$t/chrome-headless-shell-$a\"; \
+         ran=$(as \"$new/chrome-headless-shell\" --version 2>&1) || {{ as rm -rf \"$t\"; echo \"$ran\"; exit {WONT_RUN}; }}; \
+         as sh -c 'echo \"$2\" > \"$1/version\"' _ \"$new\" \"$v\" \
+         && as chmod -R a+rX \"$new\" \
+         && {{ [ ! -e \"$d/browser\" ] || as mv \"$d/browser\" \"$d/browser.old\"; }} \
+         && as mv \"$new\" \"$d/browser\" \
+         && as rm -rf \"$t\" \"$d/browser.old\" \
+         && echo installed",
+        prelude = prelude(),
+        version = BROWSER.version,
+        disk = disk_check(BROWSER_NEED_MB),
+        fetch = fetch("browser.zip"),
+        x64 = BROWSER.sha256["linux64"],
+        arm = BROWSER.sha256["linux-arm64"],
+    )
+}
+
+/// As the crew user: remove what a runtime from before `browser/` was made of. Only these four names, only in the
+/// capture dir, and only after the new browser and runner are in place.
+pub fn remove_old_runtime_script() -> String {
+    format!(
+        "{}as rm -rf \"$d/node_modules\" \"$d/package.json\" \"$d/package-lock.json\" \"$d/browsers\"",
+        prelude()
     )
 }
 
@@ -196,7 +246,7 @@ pub fn node_install_script() -> String {
 /// yet). On a server that has the runtime in the crew home from before #693 that tree is moved here **as the crew user**
 /// (`cp -a` and `rm -rf` are `sudo -u`): it is the crew user's own tree and the new directory is its own, so root copies and
 /// removes nothing a link in them could point elsewhere. Copied, then the old one removed; a failure between the two leaves
-/// both. No npm code runs.
+/// both.
 pub fn capture_root_script() -> String {
     format!(
         "u=$({WHICH_USER}); d={CAPTURE_DIR}; old=/var/lib/$u/.atlas/capture; \
@@ -206,36 +256,62 @@ pub fn capture_root_script() -> String {
     )
 }
 
-/// As the crew user: the capture dir and its `browsers/` exist. Idempotent.
-pub fn mkdir_script() -> String {
-    format!("{}as mkdir -p \"$d/browsers\"", prelude())
+/// Everything a release puts in the capture dir: what [`keep_runtime_shell`] keeps and [`restore_runtime_shell`] puts back.
+const RUNTIME: &str = "runner.mjs browser.mjs detectors.mjs browser node node_modules browsers package.json package-lock.json";
+
+/// Shell of the swap that keeps the previous binary (`$u` is the crew user): the runtime that binary captured with is
+/// kept beside the new one, in `previous/`, replacing what an earlier update kept. Hard links, so only what the update
+/// goes on to replace costs disk: every writer moves a new file into place and never writes into one.
+pub(super) fn keep_runtime_shell() -> String {
+    format!(
+        "d={CAPTURE_DIR}; if [ -f \"$d/runner.mjs\" ]; then \
+         sudo -u \"$u\" sh -c 'cd \"$1\" && rm -rf previous.new && mkdir previous.new && \
+         for f in {RUNTIME}; do [ ! -e \"$f\" ] || cp -al \"$f\" previous.new/ || exit 1; done && \
+         rm -rf previous && mv previous.new previous' _ \"$d\" \
+         || {{ echo \"cannot keep the capture runtime for a rollback in $d\" >&2; exit 2; }}; fi"
+    )
+}
+
+/// What [`restore_runtime_shell`] prints, followed by the pinned browser's version when the restored runtime has one.
+pub(super) const RESTORED: &str = "capture: restored";
+
+/// Shell of the rollback (`$u` is the crew user): the runtime kept in `previous/` and the current one change places,
+/// like the two binaries, so a second rollback goes forward again. A failure never stops the rollback of the binary.
+pub(super) fn restore_runtime_shell() -> String {
+    format!(
+        "d={CAPTURE_DIR}; if [ -d \"$d/previous\" ]; then \
+         sudo -u \"$u\" sh -c 'cd \"$1\" && mkdir previous.new && \
+         for f in {RUNTIME}; do [ ! -e \"$f\" ] || mv \"$f\" previous.new/ || exit 1; done && \
+         for f in {RUNTIME}; do [ ! -e \"previous/$f\" ] || mv \"previous/$f\" . || exit 1; done && \
+         rmdir previous && mv previous.new previous && echo \"{RESTORED} $(cat browser/version 2>/dev/null)\"' _ \"$d\" \
+         || echo \"warning: the capture runtime was not restored, run atlas crew browsers install\" >&2; fi"
+    )
+}
+
+/// As the crew user: the MB that `previous/` costs beyond what it shares with the current runtime.
+fn kept_size_script() -> String {
+    format!(
+        "{}as sh -c 'cd \"$1\" && [ -d previous ] && du -sk $(ls -A | grep -vx previous) previous | tail -n 1 | cut -f1' _ \"$d\"",
+        prelude()
+    )
 }
 
 /// As the crew user: write `file` of the capture dir from stdin (the caller pipes the text; a
-/// rewrite of the same text is harmless). `file` is one of our four constants, never user input.
+/// rewrite of the same text is harmless). `file` is one of our constants, never user input.
 pub fn write_file_script(file: &str) -> String {
-    format!("{}as sh -c 'cat > \"$1\"' _ \"$d/{file}\"", prelude())
+    format!(
+        "{}as sh -c 'cat > \"$1.new\" && mv -f \"$1.new\" \"$1\"' _ \"$d/{file}\"",
+        prelude()
+    )
 }
 
-/// Every file of the capture dir that atlas writes, as `(name, text)`: what `install` puts there.
-pub fn capture_files() -> [(&'static str, String); 4] {
+/// Every file of the capture dir that atlas writes, as `(name, text)`, the runner after what it imports.
+pub fn capture_files() -> [(&'static str, &'static str); 3] {
     [
-        ("package.json", package_json()),
-        ("package-lock.json", PACKAGE_LOCK.to_string()),
-        ("runner.mjs", RUNNER_MJS.to_string()),
-        ("detectors.mjs", DETECTORS_MJS.to_string()),
+        ("browser.mjs", BROWSER_MJS),
+        ("detectors.mjs", DETECTORS_MJS),
+        ("runner.mjs", RUNNER_MJS),
     ]
-}
-
-/// The files `atlas crew update` rewrites on a server that already has the capture dir: the runner
-/// and what it imports. Not the package or its lock: they only move together with `npm ci` (which
-/// `install` runs; `status` says when the pinned Playwright differs), and the runner and the
-/// detectors need no npm. Taken from [`capture_files`], so the two never disagree about the text.
-pub fn refresh_files() -> Vec<(&'static str, String)> {
-    capture_files()
-        .into_iter()
-        .filter(|(n, _)| matches!(*n, "runner.mjs" | "detectors.mjs"))
-        .collect()
 }
 
 /// As the crew user: exit 0 when the capture dir has a runner (browsers were installed here), 1
@@ -245,18 +321,21 @@ pub fn capture_present_script() -> String {
 }
 
 /// What [`refresh`] did on a server that has the capture dir.
+#[derive(Default)]
 pub struct Refreshed {
     /// The pinned Node.js was not there (a runtime from before atlas owned its Node) and was downloaded now.
     pub node_installed: bool,
-    /// Why the pinned Node.js could not be installed: the runtime has no Node hostd will start until
-    /// `atlas crew browsers install` is run. The update itself is done, so this is a warning, not a failure of it.
-    pub node_failed: Option<anyhow::Error>,
+    /// Why the runtime was not moved to this atlas's browser and runner: what was there is untouched and keeps serving
+    /// until `atlas crew browsers install` is run. The update itself is done, so this is a warning, not a failure of it.
+    pub failed: Option<anyhow::Error>,
+    /// The disk the runtime kept for a rollback costs, in MB; `None` when none is kept.
+    pub kept_mb: Option<u64>,
 }
 
-/// Bring a server that has the capture dir up to this atlas: its `runner.mjs` and `detectors.mjs`, written as the crew
-/// user with the script `install` uses, and the pinned Node.js ([`install_node`]) when the runtime has none: hostd starts
-/// `<capture dir>/node/bin/node` and nothing else, so a runtime from before that needs it. No root (but the two packages of
-/// a server with neither curl nor wget), no npm, no browser download. A server without the capture dir is left alone: `None`.
+/// Bring a server that has the capture dir up to this atlas: the pinned Node.js and browser first, the runner and what
+/// it imports only once both run, and only then the removal of what an older runtime was made of. A download that fails
+/// changes nothing. No root but the packages the download itself needs; the browser's libraries are already there on a
+/// server that had a browser. A server without the capture dir is left alone: `None`.
 pub async fn refresh(r: &Priv<'_>, target: &str) -> Result<Option<Refreshed>> {
     let o = r.exec(&capture_present_script()).await?;
     if o.code == 255 {
@@ -272,7 +351,32 @@ pub async fn refresh(r: &Priv<'_>, target: &str) -> Result<Option<Refreshed>> {
     if o.code != 0 {
         return Ok(None);
     }
-    for (file, text) in refresh_files() {
+    let mut done = Refreshed::default();
+    if r.exec(&node_present_script()).await?.code != 0 {
+        match install_node(r, target).await {
+            Ok(()) => done.node_installed = true,
+            Err(e) => done.failed = Some(e),
+        }
+    }
+    if done.failed.is_none() {
+        done.failed = install_browser(r, target).await.err();
+    }
+    if done.failed.is_none() {
+        finish(r, target).await?;
+    }
+    let size = r.exec(&kept_size_script()).await?;
+    done.kept_mb = size
+        .stdout
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|kb| kb.div_ceil(1024));
+    Ok(Some(done))
+}
+
+/// The runner's files, then the removal of an older runtime: the last step of `install` and of [`refresh`].
+async fn finish(r: &Priv<'_>, target: &str) -> Result<()> {
+    for (file, text) in capture_files() {
         let o = r
             .exec_stdin(&write_file_script(file), Some(text.as_bytes()))
             .await?;
@@ -280,85 +384,36 @@ pub async fn refresh(r: &Priv<'_>, target: &str) -> Result<Option<Refreshed>> {
             return Err(fail(Failed::WriteFile(file), target, &o));
         }
     }
-    if r.exec(&node_present_script()).await?.code == 0 {
-        return Ok(Some(Refreshed {
-            node_installed: false,
-            node_failed: None,
-        }));
+    let o = r.exec(&remove_old_runtime_script()).await?;
+    if o.code != 0 {
+        return Err(fail(Failed::CaptureDir, target, &o));
     }
-    Ok(Some(match install_node(r, target).await {
-        Ok(()) => Refreshed {
-            node_installed: true,
-            node_failed: None,
-        },
-        Err(e) => Refreshed {
-            node_installed: false,
-            node_failed: Some(e),
-        },
-    }))
-}
-
-/// As the crew user: install exactly what `package-lock.json` says. `npm ci`, never `npm install`:
-/// it refuses a lock that disagrees with `package.json`, deletes `node_modules` first, and checks
-/// every tarball against the integrity hash in the lock. No browser download here. npm is the runtime's own
-/// (`$n/npm`), by its path.
-pub fn npm_ci_script() -> String {
-    format!(
-        "{}cd \"$d\" && as env PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \"$n/npm\" ci --no-audit --no-fund --silent && as chmod -R a+rX \"$d/node_modules\"",
-        prelude()
-    )
-}
-
-/// As the crew user: download chromium and webkit into the capture dir's `browsers/` with the
-/// locally installed (locked) Playwright, `--no-install` so npx can never fetch another one.
-pub fn browsers_download_script() -> String {
-    format!(
-        "{prelude}for e in chromium webkit; do ls \"$d/browsers\" 2>/dev/null | grep -q \"^$e\" || have=no; done; \
-         [ \"${{have:-yes}}\" = yes ] || {{ {disk}}}; \
-         cd \"$d\" && as \"$n/npx\" --no-install playwright install chromium webkit && as chmod -R a+rX \"$d/browsers\"",
-        prelude = prelude(),
-        disk = disk_check(BROWSERS_NEED_MB),
-    )
-}
-
-/// As the crew user: ask the locked Playwright which system libraries are missing. It only reads
-/// (`apt-get install -s` underneath) and prints a list, whose exit code is 1 when something is
-/// missing, so the script always exits 0 and atlas reads the text ([`apt::parse_dry_run`]).
-pub fn deps_dry_run_script() -> String {
-    format!(
-        "{}cd \"$d\" && as \"$n/npx\" --no-install playwright install-deps --dry-run chromium webkit; exit 0",
-        prelude()
-    )
+    Ok(())
 }
 
 /// What `status` runs: one line per missing piece on stdout, nothing when all is there; exit 1
-/// when anything is. The last check launches each installed engine once, which is what finds a
-/// missing system library (the browser is there but cannot start).
+/// when anything is. The last check starts the browser once on an empty page.
 pub fn status_script() -> String {
     format!(
         "{prelude}miss=0; m() {{ echo \"$1\"; miss=1; }}; \
          nv=$(as \"$n/node\" --version 2>/dev/null | head -n 1); \
-         if [ -z \"$nv\" ]; then m \"node: Node.js v{node} is not installed in the capture runtime, run atlas crew browsers install\"; \
-         elif [ \"$nv\" != v{node} ]; then m \"node: the capture runtime has $nv, atlas wants v{node}, run atlas crew browsers install\"; \
-         else as \"$n/npm\" --version >/dev/null 2>&1 || m \"npm: the capture runtime's Node.js has no working npm, run atlas crew browsers install\"; fi; \
-         [ -f \"$d/runner.mjs\" ] || m 'runner: missing, run atlas crew browsers install'; \
+         if [ -z \"$nv\" ]; then m \"runtime: Node.js v{node} is not installed in the capture runtime, run atlas crew browsers install\"; \
+         elif [ \"$nv\" != v{node} ]; then m \"runtime: the capture runtime has Node.js $nv, atlas wants v{node}, run atlas crew browsers install\"; fi; \
+         for f in runner.mjs browser.mjs; do [ -f \"$d/$f\" ] || m \"runner: $f is missing, run atlas crew browsers install\"; done; \
          [ -f \"$d/detectors.mjs\" ] || m 'detectors: missing (the runner imports it), run atlas crew browsers install'; \
-         if [ ! -d \"$d/node_modules/playwright\" ]; then m 'playwright: package missing, run atlas crew browsers install'; \
-         else v=$(sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$d/node_modules/playwright/package.json\" | head -n1); \
-         [ \"$v\" = {pin} ] || m \"playwright: $v installed, atlas wants {pin}: run atlas crew browsers install\"; fi; \
-         for e in chromium webkit; do \
-           ls \"$d/browsers\" 2>/dev/null | grep -q \"^$e\" || m \"browsers: $e missing, run atlas crew browsers install\"; done; \
+         b=\"$d/browser/chrome-headless-shell\"; v=$(cat \"$d/browser/version\" 2>/dev/null); \
+         if [ ! -x \"$b\" ]; then m 'browser: not installed, run atlas crew browsers install'; \
+         else [ \"$v\" = {pin} ] || m \"browser: $v installed, atlas wants {pin}: run atlas crew browsers install\"; \
+           lib=$(ldd \"$b\" 2>/dev/null | grep 'not found' | tr -d '\\t' | cut -d' ' -f1 | tr '\\n' ' '); \
+           [ -z \"$lib\" ] || m \"libraries: missing $lib, run atlas crew browsers install\"; fi; \
          if [ $miss = 0 ]; then \
-           for e in chromium webkit; do \
-             err=$(cd \"$d\" && as \"$n/node\" -e \
-               \"require('playwright').$e.launch().then(b=>b.close()).catch(e=>{{console.error(String(e.message).split('\\n')[0]);process.exit(1)}})\" 2>&1) \
-               || m \"deps: $e does not start ($err): run atlas crew browsers install\"; \
-           done; \
+           err=$(cd \"$d\" && as \"$b\" --headless --no-sandbox --dump-dom about:blank 2>&1) \
+             || m \"browser: does not start ($(echo \"$err\" | tail -n 1)), run atlas crew browsers install\"; \
          fi; \
          exit $miss",
         prelude = prelude(),
         node = NODE_VERSION,
-        pin = PLAYWRIGHT_VERSION,
+        pin = BROWSER.version,
     )
 }
 
@@ -366,9 +421,6 @@ pub fn status_script() -> String {
 enum Failed<'a> {
     CaptureDir,
     WriteFile(&'a str),
-    NpmCi,
-    PlaywrightInstall,
-    InstallDeps,
     AptUpdate,
     AptInstall,
 }
@@ -388,23 +440,6 @@ fn fail(what: Failed, target: &str, o: &Output) -> anyhow::Error {
         Failed::WriteFile(file) => t!(
             "cmd_crew_browsers_fail_write_file",
             file = file,
-            target = target,
-            reason = reason
-        ),
-        Failed::NpmCi => t!(
-            "cmd_crew_browsers_fail_npm_ci",
-            target = target,
-            host = NPM_HOST,
-            reason = reason
-        ),
-        Failed::PlaywrightInstall => t!(
-            "cmd_crew_browsers_fail_playwright_install",
-            target = target,
-            host = BROWSERS_HOST,
-            reason = reason
-        ),
-        Failed::InstallDeps => t!(
-            "cmd_crew_browsers_fail_install_deps",
             target = target,
             reason = reason
         ),
@@ -438,38 +473,24 @@ fn apt_lock_held(reason: &str) -> bool {
 /// The message of a failed [`node_install_script`]: what happened on this server and what to run next, by its exit code.
 /// `o.stdout` carries the detail the script printed before it exited, `o.stderr` what curl, wget or the shell said.
 fn node_failure(o: &Output, target: &str) -> anyhow::Error {
-    let out = o.stdout.trim();
-    let err = if o.stderr.trim().is_empty() {
-        out
-    } else {
-        o.stderr.trim()
-    };
+    let (out, err) = said(o);
     let version = NODE_VERSION;
     let text = match o.code {
-        NODE_ARCH => t!(
+        NO_BUILD => t!(
             "cmd_crew_browsers_fail_node_arch",
             target = target,
             platform = out
         ),
-        NODE_NO_DOWNLOADER => t!("cmd_crew_browsers_fail_node_no_downloader", target = target),
-        DISK => {
-            let (free, dir) = out.split_once(' ').unwrap_or((out, ""));
-            t!(
-                "cmd_crew_browsers_fail_disk",
-                target = target,
-                free = free,
-                dir = dir,
-                need = NODE_NEED_MB
-            )
-        }
-        NODE_DOWNLOAD => t!(
+        NO_DOWNLOADER => t!("cmd_crew_browsers_fail_node_no_downloader", target = target),
+        DISK => disk_failure(out, target, NODE_NEED_MB),
+        DOWNLOAD => t!(
             "cmd_crew_browsers_fail_node_download",
             target = target,
             host = NODE_HOST,
             version = version,
             reason = err
         ),
-        NODE_CHECKSUM => {
+        CHECKSUM => {
             let (want, got) = out.split_once(' ').unwrap_or((out, ""));
             t!(
                 "cmd_crew_browsers_fail_node_checksum",
@@ -480,7 +501,7 @@ fn node_failure(o: &Output, target: &str) -> anyhow::Error {
                 got = got
             )
         }
-        NODE_WONT_RUN => t!(
+        WONT_RUN => t!(
             "cmd_crew_browsers_fail_node_wont_run",
             target = target,
             version = version,
@@ -495,21 +516,105 @@ fn node_failure(o: &Output, target: &str) -> anyhow::Error {
     anyhow::anyhow!("{text}")
 }
 
+/// [`node_failure`] for [`browser_install_script`].
+fn browser_failure(o: &Output, target: &str) -> anyhow::Error {
+    let (out, err) = said(o);
+    let version = BROWSER.version.as_str();
+    let text = match o.code {
+        NO_BUILD => t!(
+            "cmd_crew_browsers_fail_browser_arch",
+            target = target,
+            platform = out
+        ),
+        NO_DOWNLOADER | NO_UNZIP => {
+            t!("cmd_crew_browsers_fail_browser_tools", target = target)
+        }
+        DISK => disk_failure(out, target, BROWSER_NEED_MB),
+        DOWNLOAD => t!(
+            "cmd_crew_browsers_fail_browser_download",
+            target = target,
+            host = BROWSER_HOST,
+            version = version,
+            reason = err
+        ),
+        CHECKSUM => {
+            let (want, got) = out.split_once(' ').unwrap_or((out, ""));
+            t!(
+                "cmd_crew_browsers_fail_browser_checksum",
+                target = target,
+                version = version,
+                host = BROWSER_HOST,
+                want = want,
+                got = got
+            )
+        }
+        WONT_RUN => t!(
+            "cmd_crew_browsers_fail_browser_wont_run",
+            target = target,
+            version = version,
+            reason = out
+        ),
+        _ => t!(
+            "cmd_crew_browsers_fail_browser_file",
+            target = target,
+            reason = err
+        ),
+    };
+    anyhow::anyhow!("{text}")
+}
+
+/// `(stdout, what went wrong)` of a script: stderr when it said something, else stdout.
+fn said(o: &Output) -> (&str, &str) {
+    let out = o.stdout.trim();
+    let err = o.stderr.trim();
+    (out, if err.is_empty() { out } else { err })
+}
+
+/// `out` is what [`disk_check`] printed: `<free MB> <dir>`.
+fn disk_failure(out: &str, target: &str, need: u32) -> String {
+    let (free, dir) = out.split_once(' ').unwrap_or((out, ""));
+    t!(
+        "cmd_crew_browsers_fail_disk",
+        target = target,
+        free = free,
+        dir = dir,
+        need = need
+    )
+}
+
+/// The one thing root installs by name when a download cannot run: `packages`.
+async fn apt_install(r: &Priv<'_>, target: &str, packages: &[&str]) -> Result<()> {
+    let o = r.exec(&apt::root_script(packages)).await?;
+    if o.code != 0 {
+        return Err(fail(Failed::AptInstall, target, &o));
+    }
+    Ok(())
+}
+
 /// Put the pinned Node.js into the capture runtime of `target` (see [`node_install_script`]). A server with neither `curl` nor
-/// `wget` gets the two packages that make `curl https://` work first, through the one root command this module runs
-/// ([`apt::root_script`] of fixed names). Used by `install` and by `atlas crew update` on a server that has the runtime.
+/// `wget` gets the two packages that make `curl https://` work first.
 pub async fn install_node(r: &Priv<'_>, target: &str) -> Result<()> {
     let mut o = r.exec(&node_install_script()).await?;
-    if o.code == NODE_NO_DOWNLOADER {
-        let names = ["ca-certificates".to_string(), "curl".to_string()];
-        let apt = r.exec(&apt::root_script(&names)?).await?;
-        if apt.code != 0 {
-            return Err(fail(Failed::AptInstall, target, &apt));
-        }
+    if o.code == NO_DOWNLOADER {
+        apt_install(r, target, &["ca-certificates", "curl"]).await?;
         o = r.exec(&node_install_script()).await?;
     }
     if o.code != 0 {
         return Err(node_failure(&o, target));
+    }
+    Ok(())
+}
+
+/// Put the pinned browser into the capture runtime of `target` (see [`browser_install_script`]), installing `unzip` or
+/// `curl` first where a server has neither.
+async fn install_browser(r: &Priv<'_>, target: &str) -> Result<()> {
+    let mut o = r.exec(&browser_install_script()).await?;
+    if matches!(o.code, NO_DOWNLOADER | NO_UNZIP) {
+        apt_install(r, target, &["ca-certificates", "curl", "unzip"]).await?;
+        o = r.exec(&browser_install_script()).await?;
+    }
+    if o.code != 0 {
+        return Err(browser_failure(&o, target));
     }
     Ok(())
 }
@@ -524,72 +629,34 @@ pub async fn install(r: &Priv<'_>, target: &str) -> Result<()> {
     if o.code != 0 {
         return Err(fail(Failed::CaptureDir, target, &o));
     }
-    let o = r.exec(&mkdir_script()).await?;
-    if o.code != 0 {
-        return Err(fail(Failed::CaptureDir, target, &o));
-    }
-
-    step(&t!("cmd_crew_browsers_step_node", version = NODE_VERSION));
-    install_node(r, target).await?;
-
-    for (file, text) in capture_files() {
-        let o = r
-            .exec_stdin(&write_file_script(file), Some(text.as_bytes()))
-            .await?;
-        if o.code != 0 {
-            return Err(fail(Failed::WriteFile(file), target, &o));
-        }
-    }
-
-    step(&t!(
-        "cmd_crew_browsers_step_npm",
-        version = PLAYWRIGHT_VERSION
-    ));
-    let o = r.exec(&npm_ci_script()).await?;
-    if o.code != 0 {
-        return Err(fail(Failed::NpmCi, target, &o));
-    }
-
-    step(&t!("cmd_crew_browsers_step_download"));
-    let o = r.exec(&browsers_download_script()).await?;
-    if o.code == DISK {
-        let (free, dir) = o.stdout.trim().split_once(' ').unwrap_or_default();
-        bail!(
-            "{}",
-            t!(
-                "cmd_crew_browsers_fail_disk",
-                target = target,
-                free = free,
-                dir = dir,
-                need = BROWSERS_NEED_MB
-            )
-        );
-    }
-    if o.code != 0 {
-        return Err(fail(Failed::PlaywrightInstall, target, &o));
-    }
-
+    // The libraries first: the browser is only moved in once it runs.
     step(&t!("cmd_crew_browsers_step_apt_update"));
     let o = r.exec(&apt::update_script()).await?;
     if o.code != 0 {
         return Err(fail(Failed::AptUpdate, target, &o));
     }
-
-    step(&t!("cmd_crew_browsers_step_deps"));
-    let o = r.exec(&deps_dry_run_script()).await?;
-    if o.code != 0 {
-        return Err(fail(Failed::InstallDeps, target, &o));
-    }
-    match apt::parse_dry_run(&o.stdout)? {
-        Deps::Ready => step(&t!("cmd_crew_browsers_step_deps_ready")),
-        Deps::Missing(names) => {
+    let release = r.exec(apt::RELEASE_SCRIPT).await?;
+    let release = release.stdout.trim();
+    match apt::packages(release) {
+        Some(names) => {
             step(&t!("cmd_crew_browsers_step_apt", count = names.len()));
-            let o = r.exec(&apt::root_script(&names)?).await?;
-            if o.code != 0 {
-                return Err(fail(Failed::AptInstall, target, &o));
-            }
+            apt_install(r, target, &names).await?;
         }
+        None => step(&t!(
+            "cmd_crew_browsers_step_libs_unknown",
+            release = release
+        )),
     }
+
+    step(&t!("cmd_crew_browsers_step_node", version = NODE_VERSION));
+    install_node(r, target).await?;
+
+    step(&t!(
+        "cmd_crew_browsers_step_download",
+        version = BROWSER.version.as_str()
+    ));
+    install_browser(r, target).await?;
+    finish(r, target).await?;
 
     println!(
         "\x1b[32m✓\x1b[0m {}",
@@ -613,7 +680,7 @@ fn status_report(target: &str, code: Option<i32>, stdout: &str) -> Result<String
                 t!(
                     "cmd_crew_browsers_capture_ready",
                     target = target,
-                    version = PLAYWRIGHT_VERSION
+                    version = BROWSER.version.as_str()
                 )
             ));
         }
@@ -662,29 +729,23 @@ mod tests {
         hay.matches(needle).count()
     }
 
-    /// Every script `install` runs, in order, with the root one built from the real dry-run fixture.
+    /// Every script `install` and `update` run, in order.
     fn all_scripts() -> Vec<(&'static str, String)> {
-        let missing = include_str!("fixtures/playwright-1.65.1-install-deps-missing.txt");
-        let Deps::Missing(names) = apt::parse_dry_run(missing).unwrap() else {
-            panic!()
-        };
+        let names = apt::packages("ubuntu 24.04").unwrap();
         vec![
             ("node_present", node_present_script()),
             ("node_install", node_install_script()),
-            ("mkdir", mkdir_script()),
+            ("browser_install", browser_install_script()),
             ("write", write_file_script("runner.mjs")),
-            ("npm_ci", npm_ci_script()),
-            ("download", browsers_download_script()),
-            ("dry_run", deps_dry_run_script()),
-            ("root", apt::root_script(&names).unwrap()),
+            ("remove_old", remove_old_runtime_script()),
+            ("root", apt::root_script(&names)),
             ("apt_update", apt::update_script()),
             ("status", status_script()),
         ]
     }
 
-    // Playwright is npm code: nothing it runs may be root. The only script that uses sudo for
-    // anything but "become the crew user" is the apt-get one atlas builds itself; every other
-    // `sudo` is `sudo -u "$u"`, and no `npm`, `npx`, `node` or `playwright` is ever the program root runs.
+    // Nothing downloaded may run as root. The only scripts that use sudo for anything but "become the crew user" are the
+    // apt-get ones atlas builds from its own lists; every other `sudo` is `sudo -u "$u"`.
     #[test]
     fn root_runs_nothing_but_apt_get() {
         for (name, s) in all_scripts() {
@@ -700,23 +761,6 @@ mod tests {
                     ),
                     "{s}"
                 );
-                for prog in [
-                    "npm",
-                    "npx",
-                    "node",
-                    "playwright",
-                    "sh ",
-                    "bash",
-                    "env",
-                    "curl",
-                    "tee",
-                ] {
-                    assert!(
-                        !s.contains(prog),
-                        "root script mentions {prog}: {}",
-                        &s[..200]
-                    );
-                }
                 continue;
             }
             // Strip the helper that is `sudo -u "$u" env … "$@"`, then no bare sudo may be left.
@@ -725,66 +769,25 @@ mod tests {
                 count(&s, "sudo -u \"$u\" "),
                 "{name} has a sudo that is not 'sudo -u \"$u\"': {s}"
             );
-            assert!(
-                !s.contains("--with-deps"),
-                "{name}: --with-deps runs apt as root through npm"
-            );
-            assert!(
-                !s.contains("install-deps ") || s.contains("--dry-run"),
-                "{name}: install-deps without --dry-run"
-            );
         }
     }
 
-    // The package comes from the lock: `npm ci`, never `npm install` (which would resolve afresh and
-    // rewrite the lock), and `npx --no-install` so a missing package is an error, not a download of
-    // whatever the registry has under that name.
+    // The pin names a version and one sha256 per platform: a digest that is not 64 hex digits would refuse every
+    // download, or (empty) end up as an unquoted hole in the shell.
     #[test]
-    fn the_lock_is_used_npm_ci_never_install() {
-        assert!(npm_ci_script().contains("\"$n/npm\" ci "));
-        for (name, s) in all_scripts() {
-            assert!(!s.contains("npm install"), "{name}: {s}");
+    fn the_browser_pin_has_a_version_and_a_sha256_for_every_platform() {
+        assert!(
+            BROWSER.version.split('.').all(|n| n.parse::<u32>().is_ok()),
+            "{}",
+            BROWSER.version
+        );
+        for platform in ["linux64", "linux-arm64", "mac-arm64"] {
+            let sha = &BROWSER.sha256[platform];
             assert!(
-                !s.contains("npx -y"),
-                "{name}: npx -y fetches whatever it is told"
+                sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{platform}: {sha}"
             );
-            assert!(
-                !s.contains("playwright@"),
-                "{name}: no version spelled in a script"
-            );
-            // The runtime's own npm and npx, by path: a bare `npm` is whatever the server's PATH has.
-            if s.contains("npx") {
-                assert!(s.contains("\"$n/npx\" --no-install"), "{name}");
-            }
-            for bare in [
-                " npm ", " npx ", " node ", "&& node", "as npm", "as npx", "as node",
-            ] {
-                assert!(!s.contains(bare), "{name} runs a bare `{bare}`: {s}");
-            }
         }
-    }
-
-    // The pin is one constant in Rust: package.json and the status check, no install script spells it.
-    #[test]
-    fn the_pinned_version_is_in_package_json_and_status_only() {
-        assert_eq!(count(&package_json(), PLAYWRIGHT_VERSION), 1);
-        for (name, s) in all_scripts() {
-            let want = usize::from(name == "status") * 2;
-            assert_eq!(count(&s, PLAYWRIGHT_VERSION), want, "{name}");
-        }
-    }
-
-    // Browsers live inside the capture runtime, where hostd looks (`PLAYWRIGHT_BROWSERS_PATH` of the runner is
-    // `<capture dir>/browsers`), readable by other users. The `chmod` runs as the crew user, who owns the files: as the admin
-    // that ssh signed in as it is refused ("Operation not permitted") and the install fails (found by the real e2e, #948).
-    #[test]
-    fn browsers_go_to_the_capture_runtime_hostd_uses_and_are_world_readable() {
-        let dl = browsers_download_script();
-        assert!(dl.contains(&format!("d={CAPTURE_DIR};")));
-        assert!(dl.contains("PLAYWRIGHT_BROWSERS_PATH=\"$d/browsers\""));
-        assert!(dl.contains("&& as chmod -R a+rX \"$d/browsers\""));
-        // The package is read by the crewmates' browsers too.
-        assert!(npm_ci_script().contains("&& as chmod -R a+rX \"$d/node_modules\""));
     }
 
     // #693: the runner runs as the crewmate, which cannot enter the crew home: the runtime is outside it, owned by the crew
@@ -816,10 +819,6 @@ mod tests {
             sh.contains("[ ! -e \"$d/runner.mjs\" ]"),
             "never over a runtime that is there: {sh}"
         );
-        // Nothing of npm or Playwright runs as root here.
-        for prog in ["npm", "npx", "node", "playwright"] {
-            assert!(!sh.contains(prog), "{prog} in {sh}");
-        }
     }
 
     // The crew user is asked of the host (a server installed as atlas-bot keeps that user), never
@@ -834,185 +833,32 @@ mod tests {
         }
     }
 
-    // Safe to run twice: directories are `mkdir -p`, files are rewritten by `cat >`, `npm ci` starts
-    // from a clean node_modules, `playwright install` skips what is downloaded, `apt-get install` of
-    // installed packages is a no-op. Nothing appends, nothing deletes.
+    // Safe to run twice: files are rewritten by `cat >`, the downloads are skipped when what is there is the pin,
+    // `apt-get install` of installed packages is a no-op. Nothing appends, and nothing is deleted but the downloads' own
+    // scratch, the tree they replace and the four names of an older runtime.
     #[test]
-    fn install_is_idempotent_nothing_appends_or_deletes() {
+    fn install_is_idempotent_and_deletes_only_what_it_replaces() {
         let all: String = all_scripts()
             .into_iter()
             .map(|(_, s)| s)
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(mkdir_script().contains("mkdir -p"));
         assert!(!all.contains(">>"), "appends are not idempotent");
-        // The Node.js download removes its own scratch folder and the tree it replaced, nothing else.
+        let allowed = [
+            "rm -rf \"$t\"",
+            "rm -rf \"$1\"/.node-* \"$1\"/node.old",
+            "rm -rf \"$1\"/.browser-* \"$1\"/browser.old",
+            "rm -rf \"$d/node_modules\" \"$d/package.json\" \"$d/package-lock.json\" \"$d/browsers\"",
+        ];
         for (at, _) in all.match_indices("rm ") {
             let rest = &all[at..];
             assert!(
-                rest.starts_with("rm -rf \"$t\"")
-                    || rest.starts_with("rm -rf \"$1\"/.node-* \"$1\"/node.old"),
-                "install deletes something that is not its own scratch: {}",
+                allowed.iter().any(|a| rest.starts_with(a)),
+                "install deletes something else: {}",
                 &rest[..rest.len().min(80)]
             );
         }
         assert!(!all.contains("--force"));
-    }
-
-    // Status says one line per missing piece (node, npm, runner, package, version, each engine,
-    // each engine's libraries) and exits non-zero when any is missing.
-    #[test]
-    fn status_reports_each_missing_piece_on_its_own_line() {
-        let s = status_script();
-        for piece in [
-            "node: Node.js v",
-            "runner: missing",
-            "detectors: missing",
-            "playwright: package missing",
-            "browsers: $e missing",
-            "deps: $e does not start",
-        ] {
-            assert!(s.contains(piece), "status never says '{piece}'");
-        }
-        assert!(s.contains(&format!("atlas wants {PLAYWRIGHT_VERSION}")));
-        assert!(
-            s.contains(&format!("atlas wants v{NODE_VERSION}")),
-            "the pinned Node is part of status"
-        );
-        assert!(s.ends_with("exit $miss"));
-        // The launch probe only runs when everything else is there: it would only repeat the news.
-        assert!(s.contains("if [ $miss = 0 ]"));
-    }
-
-    // `atlas crew update` refreshes the capture runner of a server that already has the browsers
-    // (hostd now asks the runner for the detectors, and an old runner writes no findings). It writes
-    // exactly the two files the runner is made of, with the same script install uses, and touches
-    // neither the package, its lock, npm nor the browsers.
-    #[test]
-    fn the_refresh_rewrites_the_runner_and_the_detectors_and_nothing_else() {
-        let files = refresh_files();
-        let names: Vec<_> = files.iter().map(|(n, _)| *n).collect();
-        assert_eq!(names, ["runner.mjs", "detectors.mjs"]);
-        assert_eq!(files[0].1, RUNNER_MJS);
-        assert_eq!(files[1].1, DETECTORS_MJS);
-        // Install writes these same two, from the same list, plus the package and its lock.
-        let installed: Vec<_> = capture_files().iter().map(|(n, _)| *n).collect();
-        assert_eq!(
-            installed,
-            [
-                "package.json",
-                "package-lock.json",
-                "runner.mjs",
-                "detectors.mjs"
-            ]
-        );
-        for (n, text) in &files {
-            assert!(capture_files().iter().any(|(m, t)| m == n && t == text));
-        }
-    }
-
-    // No root, no npm, no download, no delete: the refresh is `capture_present_script` (a `test -f`)
-    // and `write_file_script` per file, which is `sudo -u "$u" … cat >`.
-    #[test]
-    fn the_refresh_scripts_run_nothing_as_root_and_install_nothing() {
-        let mut scripts = vec![("present", capture_present_script())];
-        for (n, _) in refresh_files() {
-            scripts.push(("write", write_file_script(n)));
-        }
-        for (name, s) in scripts {
-            assert!(s.starts_with(&format!("u=$({WHICH_USER});")), "{name}: {s}");
-            assert_eq!(
-                count(&s, "sudo "),
-                count(&s, "sudo -u \"$u\" "),
-                "{name}: {s}"
-            );
-            for bad in [
-                "npm",
-                "npx",
-                "playwright install",
-                "apt-get",
-                "rm ",
-                "mkdir",
-                ">>",
-            ] {
-                assert!(!s.contains(bad), "{name} contains {bad}: {s}");
-            }
-        }
-    }
-
-    // On a real shell against a temp "server": with the capture dir present an old runner is
-    // replaced by this atlas's two files; without it nothing is written, not even the directory.
-    #[cfg(unix)]
-    #[test]
-    fn the_refresh_replaces_an_old_runner_and_leaves_a_server_without_capture_alone() {
-        use std::os::unix::fs::PermissionsExt;
-        let tmp = tempfile::tempdir().unwrap();
-        let bin = tmp.path().join("bin");
-        let cap = tmp.path().join("cap");
-        std::fs::create_dir_all(&bin).unwrap();
-        for (name, body) in [
-            ("sudo", "[ \"$1\" = -u ] && shift && shift; exec \"$@\""),
-            ("id", "exit 0"),
-        ] {
-            let p = bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let path = format!(
-            "{}:{}",
-            bin.display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        let sh = |script: &str, stdin: Option<&str>| {
-            use std::io::Write;
-            let script = script.replace(CAPTURE_DIR, &cap.to_string_lossy());
-            let mut c = std::process::Command::new("/bin/sh")
-                .args(["-c", &script])
-                .env("PATH", &path)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            c.stdin
-                .take()
-                .unwrap()
-                .write_all(stdin.unwrap_or("").as_bytes())
-                .unwrap();
-            c.wait_with_output().unwrap()
-        };
-
-        // No capture dir: the probe says so and the caller writes nothing.
-        assert!(!sh(&capture_present_script(), None).status.success());
-        assert!(!cap.exists());
-
-        // An old install: a runner from before the detectors, a package, a lock, a browsers dir.
-        std::fs::create_dir_all(cap.join("browsers")).unwrap();
-        std::fs::write(cap.join("runner.mjs"), "// old runner").unwrap();
-        std::fs::write(cap.join("package.json"), "{\"old\":true}").unwrap();
-        assert!(sh(&capture_present_script(), None).status.success());
-        for (n, text) in refresh_files() {
-            let o = sh(&write_file_script(n), Some(&text));
-            assert!(
-                o.status.success(),
-                "{n}: {}",
-                String::from_utf8_lossy(&o.stderr)
-            );
-        }
-        assert_eq!(
-            std::fs::read_to_string(cap.join("runner.mjs")).unwrap(),
-            RUNNER_MJS
-        );
-        assert_eq!(
-            std::fs::read_to_string(cap.join("detectors.mjs")).unwrap(),
-            DETECTORS_MJS
-        );
-        assert_eq!(
-            std::fs::read_to_string(cap.join("package.json")).unwrap(),
-            "{\"old\":true}",
-            "the package is not the refresh's: it is moved with npm ci by install"
-        );
-        assert!(cap.join("browsers").is_dir());
     }
 
     // The scripts are real shell: `sh -n` parses them. They run on a Linux crew host, never on Windows, whose stock
@@ -1044,9 +890,9 @@ mod tests {
 
     #[cfg(unix)]
     impl NodeHost {
-        const TOOLS: [&'static str; 19] = [
+        const TOOLS: [&'static str; 20] = [
             "sh", "env", "cat", "tr", "cut", "tail", "head", "rm", "mkdir", "mv", "chmod", "tar",
-            "ls", "grep", "sed", "gzip", "dirname", "shasum", "cp",
+            "ls", "grep", "sed", "gzip", "dirname", "shasum", "cp", "unzip",
         ];
 
         fn new() -> Self {
@@ -1265,7 +1111,7 @@ mod tests {
         h.set("TARBALL", &arm.to_string_lossy());
         h.set("FAKE_SHA", NODE_SHA256_X64);
         let (code, out, _) = h.install();
-        assert_eq!(code, Some(NODE_CHECKSUM));
+        assert_eq!(code, Some(CHECKSUM));
         assert_eq!(out, format!("{NODE_SHA256_ARM64} {NODE_SHA256_X64}"));
         assert!(h.node_version().is_none());
     }
@@ -1279,7 +1125,7 @@ mod tests {
         h.put_node("echo v22.1.0");
         // No FAKE_SHA: the real digest of the test tarball, which is not the pinned one.
         let (code, out, _) = h.install();
-        assert_eq!(code, Some(NODE_CHECKSUM));
+        assert_eq!(code, Some(CHECKSUM));
         let (want, got) = out.split_once(' ').unwrap();
         assert_eq!(want, NODE_SHA256_X64);
         assert_eq!(got.len(), 64);
@@ -1296,7 +1142,7 @@ mod tests {
         let mut h = NodeHost::new();
         h.set("FAKE_ARCH", "riscv64");
         let (code, out, _) = h.install();
-        assert_eq!((code, out.as_str()), (Some(NODE_ARCH), "Linux riscv64"));
+        assert_eq!((code, out.as_str()), (Some(NO_BUILD), "Linux riscv64"));
         assert_eq!(h.downloads(), 0);
 
         // Too little room: before anything is downloaded, with the numbers.
@@ -1311,7 +1157,7 @@ mod tests {
         let mut h = NodeHost::new();
         h.set("FAKE_CURL_FAIL", "1");
         let (code, _, err) = h.install();
-        assert_eq!(code, Some(NODE_DOWNLOAD));
+        assert_eq!(code, Some(DOWNLOAD));
         assert!(err.contains("Could not resolve host: nodejs.org"), "{err}");
         assert!(h.scratch_left().is_empty());
 
@@ -1319,7 +1165,7 @@ mod tests {
         let h = NodeHost::new();
         std::fs::remove_file(h.tmp.path().join("stubs/curl")).unwrap();
         let (code, _, _) = h.install();
-        assert_eq!(code, Some(NODE_NO_DOWNLOADER));
+        assert_eq!(code, Some(NO_DOWNLOADER));
         assert!(h.scratch_left().is_empty());
 
         // The right file for a machine whose glibc is too old for it: it unpacks and does not start. The Node that was there stays.
@@ -1335,7 +1181,7 @@ mod tests {
         std::fs::create_dir_all(h.cap().join("node/bin")).unwrap();
         h.put_node("echo v18.19.1");
         let (code, out, _) = h.install();
-        assert_eq!(code, Some(NODE_WONT_RUN));
+        assert_eq!(code, Some(WONT_RUN));
         assert!(out.contains("GLIBC_2.28"), "{out}");
         assert_eq!(h.node_version().as_deref(), Some("v18.19.1"));
         assert!(h.scratch_left().is_empty());
@@ -1368,40 +1214,39 @@ mod tests {
         };
         let next = "atlas crew browsers install me@srv";
         let cases = [
-            (out(NODE_ARCH, "Linux riscv64", ""), "riscv64"),
-            (out(NODE_NO_DOWNLOADER, "", ""), "curl"),
+            (out(NO_BUILD, "Linux riscv64", ""), "riscv64"),
+            (out(NO_DOWNLOADER, "", ""), "curl"),
             (
                 out(DISK, "100 /usr/local/lib/atlas-crew/capture", ""),
                 "100",
             ),
             (
-                out(NODE_DOWNLOAD, "", "curl: (6) Could not resolve host"),
+                out(DOWNLOAD, "", "curl: (6) Could not resolve host"),
                 "Could not resolve host",
             ),
-            (out(NODE_CHECKSUM, "aaaa bbbb", ""), "bbbb"),
-            (out(NODE_WONT_RUN, "GLIBC_2.28 not found", ""), "GLIBC_2.28"),
+            (out(CHECKSUM, "aaaa bbbb", ""), "bbbb"),
+            (out(WONT_RUN, "GLIBC_2.28 not found", ""), "GLIBC_2.28"),
         ];
         let mut seen = std::collections::BTreeSet::new();
-        for (o, detail) in cases {
-            let msg = node_failure(&o, "me@srv").to_string();
-            assert!(msg.contains("me@srv"), "{msg}");
-            assert!(msg.contains(detail), "{msg}");
-            assert!(seen.insert(msg.clone()), "two failures say the same: {msg}");
-            if o.code == NODE_DOWNLOAD || o.code == NODE_CHECKSUM {
-                assert!(msg.contains(NODE_HOST), "{msg}");
-            }
-            if o.code != NODE_ARCH {
-                assert!(msg.contains(next), "no next command in: {msg}");
-            }
-        }
-        // The two downloads Playwright and npm make name their hosts too.
-        let o = out(1, "", "getaddrinfo ENOTFOUND");
-        for (what, host) in [
-            (Failed::NpmCi, NPM_HOST),
-            (Failed::PlaywrightInstall, BROWSERS_HOST),
+        for (failure, host) in [
+            (
+                node_failure as fn(&Output, &str) -> anyhow::Error,
+                NODE_HOST,
+            ),
+            (browser_failure, BROWSER_HOST),
         ] {
-            let msg = fail(what, "me@srv", &o).to_string();
-            assert!(msg.contains(host) && msg.contains(next), "{msg}");
+            for (o, detail) in &cases {
+                let msg = failure(o, "me@srv").to_string();
+                assert!(msg.contains("me@srv"), "{msg}");
+                assert!(msg.contains(detail), "{msg}");
+                assert!(seen.insert(msg.clone()), "two failures say the same: {msg}");
+                if o.code == DOWNLOAD || o.code == CHECKSUM {
+                    assert!(msg.contains(host), "{msg}");
+                }
+                if o.code != NO_BUILD {
+                    assert!(msg.contains(next), "no next command in: {msg}");
+                }
+            }
         }
         // An apt that waited for the lock for ten minutes says so, not just "failed".
         let o = out(
@@ -1443,18 +1288,17 @@ mod tests {
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.status.code(), Some(1), "{text}");
+        for line in [
+            format!("runtime: Node.js v{NODE_VERSION} is not installed in the capture runtime"),
+            "runner: runner.mjs is missing".into(),
+            "runner: browser.mjs is missing".into(),
+            "detectors: missing".into(),
+            "browser: not installed".into(),
+        ] {
+            assert!(text.contains(&line), "{line}: {text}");
+        }
         assert!(
-            text.contains(&format!(
-                "node: Node.js v{NODE_VERSION} is not installed in the capture runtime"
-            )),
-            "{text}"
-        );
-        assert!(text.contains("runner: missing"), "{text}");
-        assert!(text.contains("playwright: package missing"), "{text}");
-        assert!(text.contains("browsers: chromium missing"), "{text}");
-        assert!(text.contains("browsers: webkit missing"), "{text}");
-        assert!(
-            !text.contains("deps:"),
+            !text.contains("does not start"),
             "no launch probe while pieces are missing: {text}"
         );
         // Contract with Atlas Desktop (`parseBrowsersStatus`, `crew_browsers_status`): what the command prints for
@@ -1488,8 +1332,8 @@ mod tests {
     #[test]
     fn status_report_says_what_the_command_prints() {
         assert_eq!(
-            status_report("h", Some(1), "node: missing (x)\nrunner: missing\n").unwrap(),
-            "\x1b[31m✗\x1b[0m node: missing (x)\n\x1b[31m✗\x1b[0m runner: missing\n"
+            status_report("h", Some(1), "runtime: missing (x)\nrunner: missing\n").unwrap(),
+            "\x1b[31m✗\x1b[0m runtime: missing (x)\n\x1b[31m✗\x1b[0m runner: missing\n"
         );
         assert!(
             status_report("h", Some(0), "")
@@ -1498,212 +1342,105 @@ mod tests {
                     "en",
                     "cmd_crew_browsers_capture_ready",
                     target = "h",
-                    version = "1.65.1"
+                    version = BROWSER.version.as_str()
                 ))
         );
         assert!(status_report("h", Some(1), "").is_err());
         assert!(status_report("h", Some(255), "").is_err());
     }
 
-    /// Run the install scripts for real (node, npm, `npm ci` from the embedded lock against the
-    /// registry, the cached browsers linked in for the download) against a temp "server", with
-    /// `sudo` and `id` stubbed to run unprivileged, then ask `status`: it must say nothing is
-    /// missing, and say what is missing again once a browser is taken away. Skips, printing why,
-    /// where node, npm, the network or a Playwright browsers cache is absent.
+    /// A server with a browser to download: `zip` is what Chrome for Testing serves, a folder with a
+    /// `chrome-headless-shell` that is a shell script of `body`.
+    #[cfg(unix)]
+    impl NodeHost {
+        fn serve_browser(&mut self, platform: &str, body: &str) {
+            use std::os::unix::fs::PermissionsExt;
+            let src = self.tmp.path().join(format!("zip-{platform}"));
+            let dir = src.join(format!("chrome-headless-shell-{platform}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let shell = dir.join("chrome-headless-shell");
+            std::fs::write(&shell, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let zip = self.tmp.path().join(format!("{platform}.zip"));
+            let st = std::process::Command::new("zip")
+                .args(["-qr"])
+                .arg(&zip)
+                .arg(".")
+                .current_dir(&src)
+                .status()
+                .unwrap();
+            assert!(st.success());
+            self.set("TARBALL", &zip.to_string_lossy());
+        }
+
+        fn install_browser(&self) -> (Option<i32>, String) {
+            std::fs::create_dir_all(self.cap()).unwrap();
+            let o = self.run(&browser_install_script());
+            (
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            )
+        }
+
+        fn browser_version(&self) -> Option<String> {
+            std::fs::read_to_string(self.cap().join("browser/version"))
+                .ok()
+                .map(|v| v.trim().to_string())
+        }
+    }
+
+    // The browser is the pinned zip for the CPU, checked against the pin, moved in only once it runs; a second run
+    // downloads nothing, and a download that is not the pinned one or does not start leaves what was there.
     #[cfg(unix)]
     #[test]
-    fn the_install_scripts_leave_a_host_that_status_calls_ready() {
+    fn the_pinned_browser_is_installed_once_and_only_when_it_is_the_pin_and_runs() {
         use std::os::unix::fs::PermissionsExt;
-        let skip = |why: &str| {
-            eprintln!("SKIP the_install_scripts_leave_a_host_that_status_calls_ready: {why}")
-        };
-        let have = |t: &str| {
-            std::process::Command::new(t)
-                .arg("--version")
-                .output()
-                .is_ok_and(|o| o.status.success())
-        };
-        if !have("node") || !have("npm") {
-            return skip("node or npm is not installed");
-        }
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_default();
-        // The cache stands in for the download of BOTH browsers `status` asks for: a cache that holds only
-        // one (a machine where Playwright fetched webkit alone) would make status rightly say the other is
-        // missing, which is the machine, not the scripts.
-        let has = |dir: &std::path::Path, engine: &str| {
-            std::fs::read_dir(dir).is_ok_and(|rd| {
-                rd.flatten()
-                    .any(|e| e.file_name().to_string_lossy().starts_with(engine))
-            })
-        };
-        let Some(cache) = [
-            home.join("Library/Caches/ms-playwright"),
-            home.join(".cache/ms-playwright"),
-        ]
-        .into_iter()
-        .find(|p| has(p, "chromium") && has(p, "webkit")) else {
-            return skip(
-                "no Playwright browsers cache with both chromium and webkit to stand in for the download",
+        for (arch, platform) in [("x86_64", "linux64"), ("aarch64", "linux-arm64")] {
+            let mut h = NodeHost::new();
+            h.set("FAKE_ARCH", arch);
+            h.serve_browser(platform, "echo 'Google Chrome for Testing'");
+
+            // Not the pinned file (no FAKE_SHA: the digest of the test zip): refused, nothing moved in.
+            let (code, out) = h.install_browser();
+            assert_eq!(code, Some(CHECKSUM), "{out}");
+            assert!(out.starts_with(&BROWSER.sha256[platform]), "{out}");
+            assert_eq!(h.browser_version(), None);
+
+            h.set("FAKE_SHA", &BROWSER.sha256[platform]);
+            let (code, out) = h.install_browser();
+            assert_eq!(code, Some(0), "{out}");
+            assert_eq!(h.browser_version(), Some(BROWSER.version.clone()));
+            let url = format!(
+                "https://{BROWSER_HOST}/chrome-for-testing-public/{}/{platform}/chrome-headless-shell-{platform}.zip",
+                BROWSER.version
             );
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let bin = tmp.path().join("bin");
-        let cap = tmp.path().join("cap");
-        std::fs::create_dir_all(&bin).unwrap();
-        let stub = |name: &str, body: &str| {
-            let p = bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
-        stub("sudo", "[ \"$1\" = -u ] && shift && shift; exec \"$@\"");
-        stub("id", "exit 0");
-        let path = format!(
-            "{}:{}",
-            bin.display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        let sh = |script: &str, stdin: Option<&str>| {
-            use std::io::Write;
-            let script = script.replace(CAPTURE_DIR, &cap.to_string_lossy());
-            let mut c = std::process::Command::new("/bin/sh")
-                .args(["-c", &script])
-                .env("PATH", &path)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            if let Some(s) = stdin {
-                c.stdin.take().unwrap().write_all(s.as_bytes()).unwrap();
-            }
-            c.wait_with_output().unwrap()
-        };
-        let ok = |o: &std::process::Output, what: &str| {
-            assert!(
-                o.status.success(),
-                "{what}: {}{}",
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr)
+            let log = std::fs::read_to_string(h.tmp.path().join("log")).unwrap();
+            assert!(log.contains(&url), "{log}");
+            let mode = std::fs::metadata(h.cap().join("browser/chrome-headless-shell"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o005, 0o005, "a crewmate is not the crew user");
+            let downloads = h.downloads();
+            assert_eq!(h.install_browser().0, Some(0));
+            assert_eq!(h.downloads(), downloads, "a second run downloaded again");
+
+            // A newer pin whose browser misses a library: the one that was there stays.
+            std::fs::write(h.cap().join("browser/version"), "1.0").unwrap();
+            h.serve_browser(
+                platform,
+                "echo 'error while loading shared libraries: libnss3.so' >&2; exit 127",
             );
-        };
-
-        // The runtime's Node is a download of a Linux binary, which a test machine cannot run: this machine's node and npm
-        // stand in for it (`node --version` answers the pin), where the runtime's own are, so every script reaches them by
-        // that path or fails.
-        let which = |t: &str| {
-            let o = std::process::Command::new("sh")
-                .args(["-c", &format!("command -v {t}")])
-                .output()
-                .unwrap();
-            String::from_utf8_lossy(&o.stdout).trim().to_string()
-        };
-        let (real_node, real_npm) = (which("node"), which("npm"));
-        let major: u32 = std::process::Command::new(&real_node)
-            .arg("--version")
-            .output()
-            .ok()
-            .and_then(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .trim()
-                    .trim_start_matches('v')
-                    .split('.')
-                    .next()
-                    .and_then(|m| m.parse().ok())
-            })
-            .unwrap_or(0);
-        if major < 20 {
-            return skip("this machine's node is older than 20, which playwright needs");
+            let (code, out) = h.install_browser();
+            assert_eq!(code, Some(WONT_RUN));
+            assert!(out.contains("libnss3.so"), "{out}");
+            assert_eq!(h.browser_version().as_deref(), Some("1.0"));
+            let left: Vec<_> = std::fs::read_dir(h.cap())
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name())
+                .collect();
+            assert_eq!(left, ["browser"], "scratch left behind");
         }
-        std::fs::create_dir_all(cap.join("node/bin")).unwrap();
-        for (name, body) in [
-            (
-                "node",
-                format!(
-                    "[ \"$1\" = --version ] && {{ echo v{NODE_VERSION}; exit 0; }}\nexec {real_node} \"$@\""
-                ),
-            ),
-            ("npm", format!("exec {real_npm} \"$@\"")),
-            ("npx", format!("exec {} \"$@\"", which("npx"))),
-        ] {
-            let p = cap.join("node/bin").join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        assert!(sh(&node_present_script(), None).status.success());
-        // Twice: the second run must change nothing and still succeed.
-        for _ in 0..2 {
-            ok(&sh(&mkdir_script(), None), "mkdir");
-            for (file, text) in [
-                ("package.json", package_json()),
-                ("package-lock.json", PACKAGE_LOCK.to_string()),
-                ("runner.mjs", RUNNER_MJS.to_string()),
-                ("detectors.mjs", DETECTORS_MJS.to_string()),
-            ] {
-                ok(&sh(&write_file_script(file), Some(&text)), file);
-            }
-            let npm = sh(&npm_ci_script(), None);
-            if !npm.status.success() {
-                return skip(&format!(
-                    "npm ci failed (no network?): {}",
-                    String::from_utf8_lossy(&npm.stderr).trim()
-                ));
-            }
-        }
-        assert_eq!(
-            std::fs::read_to_string(cap.join("runner.mjs")).unwrap(),
-            RUNNER_MJS
-        );
-        assert_eq!(
-            std::fs::read_to_string(cap.join("detectors.mjs")).unwrap(),
-            DETECTORS_MJS,
-            "the runner imports it: without the file the whole capture dies at load"
-        );
-        // The lock was honoured: the installed package is exactly the pin.
-        let pkg =
-            std::fs::read_to_string(cap.join("node_modules/playwright/package.json")).unwrap();
-        assert!(
-            pkg.contains(&format!("\"version\": \"{PLAYWRIGHT_VERSION}\"")),
-            "{pkg}"
-        );
-
-        // The download is replaced by the cache.
-        for e in std::fs::read_dir(&cache).unwrap().flatten() {
-            let n = e.file_name();
-            let n = n.to_string_lossy();
-            if n.starts_with("chromium") || n.starts_with("webkit") {
-                let _ = std::os::unix::fs::symlink(e.path(), cap.join("browsers").join(&*n));
-            }
-        }
-        let st = sh(&status_script(), None);
-        let text = String::from_utf8_lossy(&st.stdout);
-        if text.contains("does not start") && text.contains("Executable doesn't exist") {
-            return skip(&format!(
-                "the cache lacks the browsers of playwright {PLAYWRIGHT_VERSION}: {text}"
-            ));
-        }
-        assert!(
-            st.status.success() && text.trim().is_empty(),
-            "status on an installed host: {text}"
-        );
-
-        // The dry run is runnable as the crew user and its output is something atlas can read
-        // (on macOS it prints nothing, which is not a shape atlas accepts: that is the point of
-        // refusing what it does not know).
-        let dry = sh(&deps_dry_run_script(), None);
-        assert!(dry.status.success(), "the dry-run script always exits 0");
-
-        // Take webkit away: status says so, in one line.
-        for e in std::fs::read_dir(cap.join("browsers")).unwrap().flatten() {
-            if e.file_name().to_string_lossy().starts_with("webkit-") {
-                std::fs::remove_file(e.path()).unwrap();
-            }
-        }
-        let st = sh(&status_script(), None);
-        let text = String::from_utf8_lossy(&st.stdout);
-        assert_eq!(st.status.code(), Some(1));
-        assert_eq!(text.trim().lines().count(), 1, "{text}");
-        assert!(text.contains("browsers: webkit missing"), "{text}");
     }
 }

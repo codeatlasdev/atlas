@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
+source_sha: "58c634a1d1ad5135e6e3c4ae0fe1219dd93985e0"
 translation: machine
 ---
 
@@ -316,6 +316,20 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 - `--label` dá nome ao job na fila e no histórico de ETA dele (padrão: o nome do programa). O Atlas guarda os últimos 8 tempos de execuções bem-sucedidas por label e mostra um ETA a partir da média deles.
 - `atlas heavy status` lista quem ocupa os slots e quem espera, com idades e ETAs (`--json` é o que a ferramenta [`atlas_heavy_status`](mcp.md#atlas_heavy_status) do MCP retorna).
 - No `atlas.yaml`, `heavy: true` (esta versão em diante) em uma [ação](configuration.md#actions) (e `deploy.build_heavy: true` para o [`deploy.build`](deploy.md)) a faz passar pela fila. O `scripts/heavy.sh <cmd>` neste repositório é um wrapper do `atlas run --heavy`.
+
+## `atlas machine`
+
+```text
+atlas machine status [--json]
+atlas machine why [--json]
+```
+
+Por que o computador está lento? Os dois funcionam sem `atlas dev`.
+
+- `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando (pelos limites em que um job pesado espera).
+- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
+
+`--json` tem chaves estáveis (`pressure` e `swap_used_bytes` são `null` por enquanto) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.
 
 ## Cache de tarefas (`atlas run --cache`, `atlas cache`)
 

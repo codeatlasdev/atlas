@@ -1,0 +1,17 @@
+{
+	"cmd_machine_disk": "Disk: {free} free of {total}.",
+	"cmd_machine_fine": "The computer has room: load {load} on {cores} cores, {pct}% of memory free.",
+	"cmd_machine_most": "Most of it: {name}, {cpu}% CPU and {mem} of memory.",
+	"cmd_machine_next": "Next: let a job finish, or run heavy commands through the queue: atlas run --heavy -- <command>",
+	"cmd_machine_outside": "outside Atlas",
+	"cmd_machine_overloaded": "The computer is overloaded: load {load} on {cores} cores.",
+	"cmd_machine_queue": "Heavy jobs: {running} running, {queued} waiting.",
+	"cmd_machine_short_memory": "The computer is short of memory: {pct}% free.",
+	"cmd_machine_suspected": "suspected",
+	"cmd_machine_what_agent": "agent",
+	"cmd_machine_what_browser": "browser",
+	"cmd_machine_what_build": "build",
+	"cmd_machine_what_dev_server": "dev server",
+	"cmd_machine_what_other": "other",
+	"cmd_machine_what_tests": "tests"
+}

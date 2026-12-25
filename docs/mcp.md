@@ -106,6 +106,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_hygiene`](#atlas_hygiene) | none | no |
 | [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | no |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | live heartbeat |
+| [`atlas_machine_why`](#atlas_machine_why) | none | no |
 | [`atlas_heavy_status`](#atlas_heavy_status) | none | no |
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | no |
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | no |
@@ -353,6 +354,17 @@ Results:
 - atlas not running: error `atlas dev is not running; start it with atlas_up`.
 
 > **Client timeouts.** MCP clients cancel a call that takes too long. OMP's default is 30 s per request, so a `timeout_s` above about 25 will be cut off by the client. Either keep `timeout_s` ≤ 25 and call again, or raise the client timeout (OMP: `"timeout": 120000` in the server entry, up to cover the 600 s maximum if you need it). Atlas itself answers every control request within 30 s.
+
+### `atlas_machine_why`
+
+Read-only and machine-wide: every process grouped by owner, the same report as [`atlas machine why --json`](cli.md#atlas-machine). An agent uses it to tell its own load from another session's. `groups[].session` is `null` for what nothing in Atlas started; `suspected` marks an owner or project read from a command line. `pressure` and `swap_used_bytes` are `null` for now.
+
+```json
+{ "cores": 12, "mem_available_pct": 9, "total": { "processes": 640, "cpu": 911.0, "mem": 21474836480 },
+  "groups": [ { "session": "pty-3", "name": "omp", "project": "atlas", "suspected": false, "processes": 14,
+                "cpu": 402.5, "mem": 6442450944,
+                "runs": [ { "what": "tests", "name": "bun", "processes": 9, "cpu": 380.0, "mem": 5368709120 } ] } ] }
+```
 
 ### `atlas_heavy_status`
 

@@ -43,6 +43,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_projects_tidy` | `apply?`, `projects?`, `undo?` | no (dry run by default; drops Atlas's records of worktrees git no longer has, never a folder or branch) |
 | `atlas_hygiene` | none | no (look-only: orphaned processes, disk per project, registered dirs; to free them the user runs `atlas doctor --hygiene --fix`) |
 | `atlas_wait_ready` | `service?`, `timeout_s?` (1-600, default 60) | yes (live heartbeat) |
+| `atlas_machine_why` | none | no (machine-wide): CPU and memory by owner session, project and what it runs; the rest is outside Atlas |
 | `atlas_heavy_status` | none | no (machine-wide): `{slots, load, mem_available_pct, running[], queued[]}` with each job's `label`, `command`, `cwd`, `project`, `pid`, `age_s`, `avg_s`, `eta_s` |
 | `atlas_affected` | `files?`, `base?` | no: `{source, base, files_from, files, tasks, tests, routes, builds}`, what a change affects (`source` = `command` plugin, declared `rules`, or `cache_inputs` fallback); starts nothing |
 | `atlas_estimate` | `action` or `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | no: `{runs, median_ms, p90_ms, would_hit, saved_ms, key, run_with, note, queue}`, expected duration from recorded runs, whether an identical run is cached right now, and the heavy-queue load; runs nothing |

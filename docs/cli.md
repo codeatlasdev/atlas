@@ -315,6 +315,20 @@ Run a heavy command (a build, a test suite, a bench) through the **machine-wide 
 - `atlas heavy status` lists who holds the slots and who waits, with ages and ETAs (`--json` is what the MCP tool [`atlas_heavy_status`](mcp.md#atlas_heavy_status) returns).
 - In `atlas.yaml`, `heavy: true` (this release and later) on an [action](configuration.md#actions) (and `deploy.build_heavy: true` for [`deploy.build`](deploy.md)) routes it through the queue. `scripts/heavy.sh <cmd>` in this repo is a wrapper over `atlas run --heavy`.
 
+## `atlas machine`
+
+```text
+atlas machine status [--json]
+atlas machine why [--json]
+```
+
+Why is the computer slow? Both work without `atlas dev`.
+
+- `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short (by the thresholds a heavy job waits on).
+- `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Everything else is listed as `outside Atlas`, by app, so the groups add up to the whole machine; the lighter apps are summed as `other`. An owner or project read from a command line, not from a record, is marked `suspected`.
+
+`--json` has stable keys (`pressure` and `swap_used_bytes` are `null` for now) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
+
 ## Task cache (`atlas run --cache`, `atlas cache`)
 
 ```text

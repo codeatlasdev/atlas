@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use atlas_core::machine::view::ServiceUse;
 use serde_json::Value;
 
 /// A status file older than this is considered stale (crashed/hung run).
@@ -49,6 +50,26 @@ pub struct ServiceRow {
     pub unhealthy_lines: Vec<String>,
     /// RSS, trend, budget standing and leak suspicion (`memory_*`, `budget_state`).
     pub memory: crate::runtime::manager::MemoryFacts,
+}
+
+impl ServiceRow {
+    /// The row as the machine report lists it; `None` while it is not running (it uses nothing).
+    pub fn service_use(self, project_id: &str, project: &str) -> Option<ServiceUse> {
+        let rss = self.memory.rss.or(self.mem_mb.map(|m| m << 20))?;
+        Some(ServiceUse {
+            project_id: project_id.to_string(),
+            project: project.to_string(),
+            name: self.name,
+            state: self.state,
+            memory_rss: Some(rss),
+            memory_trend: self.memory.trend.map(|t| t.direction.name().to_string()),
+            memory_trend_mb_min: self.memory.trend.map(|t| t.mb_per_min),
+            budget_state: self.memory.budget.name().to_string(),
+            // A person reads this in the drawer: the engine's sentence in the display language.
+            memory_leak: self.memory.leak.map(|n| n.render()),
+            cpu: self.cpu,
+        })
+    }
 }
 
 /// The SSH tunnel row from the status file (absent when no `tunnel:` is running).

@@ -3,247 +3,23 @@
 //! services using the most memory, the processes of every terminal (agents included) and the task
 //! cache (#126: hit rate, time saved, size against its cap, per project).
 //!
-//! `aggregate` is pure (every input is a parameter), so the tests pin each rule without a
-//! process table or a queue directory; `machine_report` only gathers the inputs.
+//! `atlas_core::machine::view` builds the report; `machine_report` only gathers its inputs.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use atlas_core::heavy::{self, Dir, Gates, LabelRuns, Status};
+use atlas_core::heavy::{self, Dir, Gates};
+use atlas_core::machine::view::{Inputs, Report, ServiceUse, TermUse, aggregate};
+#[cfg(test)]
+use atlas_core::machine::view::{TOP_CACHE_PROJECTS, TOP_SERVICES, cache_view};
 use atlas_core::sys;
-use atlas_core::taskcache::{self, Cache, Freed};
+use atlas_core::taskcache::{Cache, Freed};
 use atlas_tui::runtime::usage;
-use atlas_tui::status::{self, ServiceRow};
-use serde::Serialize;
+use atlas_tui::status;
 use serde_json::{Value, json};
 
 use crate::host::{HostHub, LOCAL};
 use crate::registry::Entry;
-
-/// Services listed (the heaviest first): the view is a "who is eating the machine" list, not an
-/// inventory.
-const TOP_SERVICES: usize = 8;
-/// Projects listed in the cache section (the ones that saved the most time).
-const TOP_CACHE_PROJECTS: usize = 5;
-/// Days "recently" covers in the cache section.
-const CACHE_RECENT_DAYS: u64 = 7;
-
-/// The 1, 5 and 15 minute load averages.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Load {
-    pub one: f64,
-    pub five: f64,
-    pub fifteen: f64,
-}
-
-/// The heavy gates' thresholds, so the gauges can draw the line a job waits at.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct GateView {
-    /// A job starts only while the 5-minute load is below this; `null`: gate off.
-    pub max_load: Option<f64>,
-    /// A job starts only while at least this percent of memory is free; `null`: gate off.
-    pub min_mem_pct: Option<u8>,
-    /// What holds a job back right now (`load` | `memory`), `null` when the gates are open.
-    pub holding: Option<&'static str>,
-}
-
-/// One service of one project, with what the runner says about its memory (#131).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ServiceUse {
-    /// The registry entry: two folders may share a name, never an id.
-    pub project_id: String,
-    pub project: String,
-    pub name: String,
-    pub state: String,
-    /// Bytes of the process tree, `null` while it is not running.
-    pub memory_rss: Option<u64>,
-    /// `rising` | `flat` | `falling`, `null` until the runner has enough samples.
-    pub memory_trend: Option<String>,
-    pub memory_trend_mb_min: Option<f64>,
-    /// `ok` | `warn` | `over` against the service's `memory_warn` / `max_memory`.
-    pub budget_state: String,
-    pub memory_leak: Option<String>,
-    /// Percent of one core (can exceed 100).
-    pub cpu: Option<u64>,
-}
-
-/// A terminal's process tree (a shell, an agent, whatever runs in a pane).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TermUse {
-    pub pty: String,
-    pub pid: u32,
-    pub cwd: String,
-    /// The program line (`omp --auto-approve`), the title when the terminal has no argv.
-    pub command: String,
-    pub created_at: u64,
-    /// Bytes of the tree, `null` when the process could not be sampled.
-    pub mem: Option<u64>,
-    /// Percent of one core (can exceed 100).
-    pub cpu: Option<f64>,
-}
-
-/// One heavy label's run history.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RunHistory {
-    pub label: String,
-    /// Seconds per run, oldest first.
-    pub secs: Vec<u64>,
-    pub avg_s: u64,
-    pub last_s: u64,
-    pub max_s: u64,
-}
-
-/// One project's share of the task cache.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CacheProject {
-    pub name: String,
-    pub hits: u64,
-    pub misses: u64,
-    pub saved_ms: u64,
-    /// Whole percent of runs served from the cache, `null` before the first run.
-    pub hit_rate: Option<u8>,
-}
-
-/// The task cache (`atlas_core::taskcache`): what `atlas cache status` prints.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CacheView {
-    pub entries: usize,
-    /// Bytes on disk.
-    pub bytes: u64,
-    /// The cap (`cache.max_bytes`) the store is trimmed to.
-    pub max_bytes: u64,
-    pub hits: u64,
-    pub misses: u64,
-    /// Whole percent of runs served from the cache, `null` before the first run.
-    pub hit_rate: Option<u8>,
-    /// Milliseconds hits did not have to run, since the cache was created (or cleared).
-    pub saved_ms: u64,
-    /// The same over the last [`CACHE_RECENT_DAYS`] days.
-    pub saved_7d_ms: u64,
-    /// The projects that saved the most time first, at most [`TOP_CACHE_PROJECTS`].
-    pub projects: Vec<CacheProject>,
-}
-
-/// Everything the Machine view shows; one poll, one payload.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Report {
-    /// Unix milliseconds the report was taken.
-    pub at: u64,
-    pub cores: usize,
-    /// `null` where the OS has no load average (Windows).
-    pub load: Option<Load>,
-    /// Percent of memory free, `null` when unreadable.
-    pub mem_available_pct: Option<u8>,
-    /// Installed memory in bytes, `null` when unreadable.
-    pub mem_total_bytes: Option<u64>,
-    pub gates: GateView,
-    pub heavy: Status,
-    pub history: Vec<RunHistory>,
-    /// Heaviest first, at most [`TOP_SERVICES`].
-    pub services: Vec<ServiceUse>,
-    /// Heaviest first.
-    pub terminals: Vec<TermUse>,
-    pub cache: CacheView,
-}
-
-/// What the report is built from.
-pub struct Inputs {
-    pub at: u64,
-    pub cores: usize,
-    pub load: Option<(f64, f64, f64)>,
-    pub mem_available_pct: Option<u8>,
-    pub mem_total_bytes: Option<u64>,
-    pub gates: Gates,
-    pub heavy: Status,
-    pub runs: Vec<LabelRuns>,
-    /// `(registry id, project name, rows)` of every project with a live runner.
-    pub projects: Vec<(String, String, Vec<ServiceRow>)>,
-    pub terminals: Vec<TermUse>,
-    pub cache: taskcache::Status,
-}
-
-pub fn aggregate(i: Inputs) -> Report {
-    // As the next job to get a slot meets them: beside the ones that run now.
-    let beside = i.heavy.running.len().min(i.heavy.slots.saturating_sub(1));
-    let gates = i.gates.beside(beside, i.heavy.slots, i.cores);
-    let holding = gates
-        .hold(i.load.map(heavy::gate_load), i.mem_available_pct)
-        .map(|h| match h {
-            heavy::Hold::Load { .. } => "load",
-            heavy::Hold::Memory { .. } => "memory",
-        });
-    let mut services: Vec<ServiceUse> = i
-        .projects
-        .into_iter()
-        .flat_map(|(id, project, rows)| {
-            rows.into_iter()
-                .filter_map(move |r| service_use(&id, &project, r))
-        })
-        .collect();
-    // Heaviest first; a tie keeps the project/service order the runner reported (stable sort).
-    services.sort_by_key(|s| std::cmp::Reverse(s.memory_rss));
-    services.truncate(TOP_SERVICES);
-
-    let mut terminals = i.terminals;
-    terminals.sort_by_key(|t| std::cmp::Reverse(t.mem));
-
-    Report {
-        at: i.at,
-        cores: i.cores,
-        load: i
-            .load
-            .map(|(one, five, fifteen)| Load { one, five, fifteen }),
-        mem_available_pct: i.mem_available_pct,
-        mem_total_bytes: i.mem_total_bytes,
-        gates: GateView {
-            max_load: gates.max_load,
-            min_mem_pct: gates.min_mem_pct,
-            holding,
-        },
-        heavy: i.heavy,
-        history: i.runs.into_iter().filter_map(run_history).collect(),
-        services,
-        terminals,
-        cache: cache_view(&i.cache, i.at),
-    }
-}
-
-/// Whole percent of `hits` over `hits + misses`, `None` when there was no run.
-fn rate(hits: u64, misses: u64) -> Option<u8> {
-    let n = hits + misses;
-    (n > 0).then(|| ((hits * 100 + n / 2) / n) as u8)
-}
-
-/// The cache as the drawer shows it; `now` (Unix ms) decides what "the last 7 days" is.
-fn cache_view(st: &taskcache::Status, now: u64) -> CacheView {
-    let t = &st.stats.total;
-    let mut projects: Vec<CacheProject> = st
-        .stats
-        .projects
-        .iter()
-        .map(|(name, p)| CacheProject {
-            name: name.clone(),
-            hits: p.hits,
-            misses: p.misses,
-            saved_ms: p.saved_ms,
-            hit_rate: rate(p.hits, p.misses),
-        })
-        .collect();
-    // Most time saved first; a tie keeps the (alphabetical) order of the map.
-    projects.sort_by_key(|p| std::cmp::Reverse(p.saved_ms));
-    projects.truncate(TOP_CACHE_PROJECTS);
-    CacheView {
-        entries: st.entries,
-        bytes: st.bytes,
-        max_bytes: st.max_bytes,
-        hits: t.hits,
-        misses: t.misses,
-        hit_rate: rate(t.hits, t.misses),
-        saved_ms: t.saved_ms,
-        saved_7d_ms: st.stats.saved_since(now, CACHE_RECENT_DAYS),
-        projects,
-    }
-}
 
 /// `atlas cache clear`: the same call, so the CLI and the drawer cannot disagree on what it deletes.
 fn clear(cache: &Cache) -> Freed {
@@ -257,35 +33,6 @@ pub async fn cache_clear() -> Result<Freed, String> {
     tauri::async_runtime::spawn_blocking(|| clear(&Cache::default_cache()))
         .await
         .map_err(|e| e.to_string())
-}
-
-/// A row worth listing: one that is running (a stopped service uses nothing).
-fn service_use(id: &str, project: &str, r: ServiceRow) -> Option<ServiceUse> {
-    let rss = r.memory.rss.or(r.mem_mb.map(|m| m << 20))?;
-    Some(ServiceUse {
-        project_id: id.to_string(),
-        project: project.to_string(),
-        name: r.name,
-        state: r.state,
-        memory_rss: Some(rss),
-        memory_trend: r.memory.trend.map(|t| t.direction.name().to_string()),
-        memory_trend_mb_min: r.memory.trend.map(|t| t.mb_per_min),
-        budget_state: r.memory.budget.name().to_string(),
-        // A person reads this in the drawer: the engine's sentence in the display language.
-        memory_leak: r.memory.leak.map(|n| n.render()),
-        cpu: r.cpu,
-    })
-}
-
-fn run_history(r: LabelRuns) -> Option<RunHistory> {
-    let last_s = *r.secs.last()?;
-    Some(RunHistory {
-        avg_s: r.secs.iter().sum::<u64>() / r.secs.len() as u64,
-        max_s: r.secs.iter().copied().max().unwrap_or(last_s),
-        last_s,
-        label: r.label,
-        secs: r.secs,
-    })
 }
 
 /// The program line of a `pty_list` entry: argv, else the title, else `terminal`.
@@ -360,14 +107,20 @@ pub async fn machine_report(hub: tauri::State<'_, Arc<HostHub>>) -> Result<Repor
 
 fn gather(terminals: &[TermUse]) -> Report {
     let dir = Dir::default_dir();
-    let projects: Vec<(String, String, Vec<ServiceRow>)> = crate::registry::load()
+    let services: Vec<ServiceUse> = crate::registry::load()
         .unwrap_or_default()
         .iter()
         .filter(|e| !e.is_remote())
         .filter_map(|e| {
             let snap = status::live_snapshot(std::path::Path::new(&e.root)).ok()?;
-            Some((e.id.clone(), project_name(e), snap.services))
+            let name = project_name(e);
+            Some(
+                snap.services
+                    .into_iter()
+                    .filter_map(move |r| r.service_use(&e.id, &name)),
+            )
         })
+        .flatten()
         .collect();
     aggregate(Inputs {
         at: heavy::now_ms(),
@@ -378,7 +131,7 @@ fn gather(terminals: &[TermUse]) -> Report {
         gates: Gates::from_env(),
         heavy: dir.status(heavy::slots()),
         runs: dir.runs(),
-        projects,
+        services,
         terminals: terminals.to_vec(),
         cache: Cache::default_cache().status(),
     })
@@ -387,8 +140,10 @@ fn gather(terminals: &[TermUse]) -> Report {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use atlas_core::heavy::{Entry as QueueEntry, Job, State};
+    use atlas_core::heavy::{Entry as QueueEntry, Job, LabelRuns, State, Status};
+    use atlas_core::taskcache;
     use atlas_tui::runtime::manager::MemoryFacts;
+    use atlas_tui::status::ServiceRow;
 
     const MB: u64 = 1 << 20;
 
@@ -468,6 +223,17 @@ mod tests {
         })
     }
 
+    /// Rows as `gather` hands them to the report.
+    fn services<const N: usize>(projects: [(&str, &str, Vec<ServiceRow>); N]) -> Vec<ServiceUse> {
+        projects
+            .into_iter()
+            .flat_map(|(id, name, rows)| {
+                rows.into_iter()
+                    .filter_map(move |r| r.service_use(id, name))
+            })
+            .collect()
+    }
+
     fn inputs() -> Inputs {
         let list = json!({"ptys": [
             pty("p1", 100, &["omp", "--auto-approve"], false),
@@ -502,10 +268,10 @@ mod tests {
                 label: "gate".into(),
                 secs: vec![240, 300, 270],
             }],
-            projects: vec![
+            services: services([
                 (
-                    "a1".into(),
-                    "atlas".into(),
+                    "a1",
+                    "atlas",
                     vec![
                         row("web", "running", Some(315), "ok", Some(("flat", 0.0))),
                         row(
@@ -519,11 +285,11 @@ mod tests {
                     ],
                 ),
                 (
-                    "u1".into(),
-                    "ui".into(),
+                    "u1",
+                    "ui",
                     vec![row("docs", "running", Some(600), "ok", None)],
                 ),
-            ],
+            ]),
             terminals: terminals_of(&list, &usage),
             cache: cache_status(),
         }
@@ -565,10 +331,7 @@ mod tests {
     fn services_of_two_folders_with_one_name_are_told_apart() {
         let mut i = inputs();
         let web = || vec![row("web", "running", Some(10), "ok", None)];
-        i.projects = vec![
-            ("e1".into(), "app".into(), web()),
-            ("e2".into(), "app".into(), web()),
-        ];
+        i.services = services([("e1", "app", web()), ("e2", "app", web())]);
         let r = aggregate(i);
         let ids: Vec<_> = r.services.iter().map(|s| s.project_id.as_str()).collect();
         assert_eq!(ids, ["e1", "e2"]);
@@ -598,7 +361,7 @@ mod tests {
         let many: Vec<ServiceRow> = (0..20)
             .map(|n| row(&format!("s{n}"), "running", Some(100 + n), "ok", None))
             .collect();
-        i.projects = vec![("b1".into(), "big".into(), many)];
+        i.services = services([("b1", "big", many)]);
         let r = aggregate(i);
         assert_eq!(r.services.len(), TOP_SERVICES);
         assert_eq!(r.services[0].name, "s19", "heaviest first");

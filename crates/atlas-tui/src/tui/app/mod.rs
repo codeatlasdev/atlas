@@ -7,6 +7,8 @@ mod input;
 mod layout_i18n_tests;
 mod logview;
 mod messages;
+#[cfg(test)]
+mod offloop_tests;
 mod palette;
 mod remote;
 #[cfg(test)]
@@ -79,6 +81,8 @@ pub struct App {
     /// Active session tabs and mobile build details.
     pub sessions: Sessions,
     effects: VecDeque<Effect>,
+    /// Number of the newest device listing; an older one that comes back is dropped.
+    detect_seq: u64,
     pub dirty: bool,
     pub toast: Option<(String, ToastVariant, Instant)>,
     pub should_quit: bool,
@@ -171,6 +175,7 @@ impl App {
             logs: LogPane::default(),
             sessions: Sessions::default(),
             effects: VecDeque::new(),
+            detect_seq: 0,
             dirty: true,
             toast: None,
             should_quit: false,
@@ -370,6 +375,8 @@ impl App {
         terminal.draw(|frame| self.view(frame))?;
         let mut last_draw = Instant::now();
         if self.remote.is_none() {
+            // This loop reads keys and draws: nothing slow is awaited on it.
+            self.manager.set_off_loop();
             self.manager.start_all().await;
             // start_all is now fire-and-forget: AllStarted event sets self.started
         }

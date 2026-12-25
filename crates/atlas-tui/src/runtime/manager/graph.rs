@@ -76,6 +76,12 @@ impl ServiceManager {
             usage_every: super::types::USAGE_EVERY,
             addresses: addresses_of(config),
             auto_ports: config.auto_ports.clone(),
+            off_loop: false,
+            kills: Vec::new(),
+            starting_sessions: HashMap::new(),
+            session_seq: 0,
+            sampling: false,
+            checking_holder: Default::default(),
         }
     }
 
@@ -168,6 +174,9 @@ pub(super) fn managed_service(
     requested: bool,
 ) -> ManagedService {
     ManagedService {
+        epoch: 0,
+        killing: None,
+        probing: None,
         // Services without a command are externally managed (docker-compose, etc.).
         // We track their port for health display but never spawn a child.
         command: def.run_command(),

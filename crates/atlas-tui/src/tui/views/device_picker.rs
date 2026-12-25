@@ -79,6 +79,8 @@ pub fn render(
     frame.render_widget(Paragraph::new(header), layout[0]);
 
     // ── Device list ─────────────────────────────────────────────────────
+    // More devices than rows: the window follows the selection.
+    let first = (selected + 1).saturating_sub(layout[1].height as usize);
     let items: Vec<Line> = if detecting {
         vec![Line::from("")]
     } else if devices.is_empty() {
@@ -97,6 +99,7 @@ pub fn render(
         devices
             .iter()
             .enumerate()
+            .skip(first)
             .map(|(i, (id, name))| {
                 // Show device ID in dim if it differs from the display name
                 let show_id = id != name;
@@ -135,10 +138,10 @@ pub fn render(
 
     // A row click highlights it and confirms, like moving there and pressing Enter.
     if !detecting {
-        for i in 0..devices.len() {
+        for i in first..devices.len() {
             let row = Rect::new(
                 layout[1].x + 1,
-                layout[1].y + i as u16,
+                layout[1].y + (i - first) as u16,
                 layout[1].width.saturating_sub(2),
                 1,
             )
@@ -196,4 +199,45 @@ pub fn render(
             .style(Style::default().bg(t.bg_panel)),
         layout[2],
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    /// With more devices than rows, the selected one stays on screen and a click picks what it shows.
+    #[test]
+    fn the_list_scrolls_to_the_selected_device() {
+        let devices: Vec<(String, String)> = (0..30)
+            .map(|i| (format!("id-{i:02}"), format!("phone-{i:02}")))
+            .collect();
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        let clicks = ClickMap::default();
+        terminal
+            .draw(|f| {
+                render(
+                    f,
+                    &SessionPlatform::Android,
+                    &devices,
+                    29,
+                    false,
+                    0,
+                    &clicks,
+                )
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let rows: Vec<String> = (0..20)
+            .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect())
+            .collect();
+        let y = rows
+            .iter()
+            .position(|r| r.contains("phone-29"))
+            .unwrap_or_else(|| panic!("the selected device is off screen: {rows:#?}"));
+        assert!(matches!(
+            clicks.click_at(20, y as u16),
+            Some(Message::DevicePickerPick(29))
+        ));
+    }
 }

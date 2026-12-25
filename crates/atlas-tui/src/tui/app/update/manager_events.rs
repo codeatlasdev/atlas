@@ -118,6 +118,22 @@ impl App {
                 }
             }
             ManagerEvent::Quit => self.should_quit = true,
+            ManagerEvent::Offloop(finished) => {
+                self.effects.push_back(Effect::Settle(Box::new(finished)));
+            }
+            ManagerEvent::DevicesDetected {
+                seq,
+                action_key,
+                devices,
+            } => {
+                // The listing of a picker closed since (or reopened) says nothing here.
+                if seq == self.detect_seq {
+                    self.update(Message::DevicesDetected {
+                        action_key,
+                        devices,
+                    });
+                }
+            }
             ManagerEvent::SessionStarted { label } => {
                 // Track platform for this session if it's a mobile action
                 if let Some(action) = self.config.actions.iter().find(|a| a.label == label)

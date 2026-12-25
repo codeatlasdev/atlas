@@ -371,6 +371,7 @@ impl App {
             // Sessions and the device picker never arise remotely (`RunAction` refuses them).
             Effect::StopSession(_)
             | Effect::SendSessionInput { .. }
+            | Effect::Settle(_)
             | Effect::DetectDevices { .. }
             | Effect::RunSessionWithDevice { .. } => {}
             Effect::CopyToClipboard { .. }

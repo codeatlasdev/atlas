@@ -8,11 +8,11 @@ impl ServiceManager {
     /// Xcode runs build phases with a minimal PATH that doesn't include ~/.bun/bin
     /// or ~/.cargo/bin. This runs automatically before any iOS session spawn and
     /// re-applies the patch if tauri ios init overwrote project.yml.
-    pub(super) async fn patch_ios_project_yml_path(&self) {
+    pub(super) async fn patch_ios_project_yml_path(root_dir: std::path::PathBuf) {
         // Look for project.yml in the standard Tauri gen location
         let candidates = [
-            self.root_dir.join("src-tauri/gen/apple/project.yml"),
-            self.root_dir.join("app/src-tauri/gen/apple/project.yml"),
+            root_dir.join("src-tauri/gen/apple/project.yml"),
+            root_dir.join("app/src-tauri/gen/apple/project.yml"),
         ];
 
         for project_yml in &candidates {
@@ -48,7 +48,7 @@ impl ServiceManager {
                     .arg("generate")
                     .arg("--spec")
                     .arg(project_yml)
-                    .current_dir(project_yml.parent().unwrap_or(&self.root_dir))
+                    .current_dir(project_yml.parent().unwrap_or(&root_dir))
                     .output()
                     .await;
             }

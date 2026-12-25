@@ -6,6 +6,23 @@ use super::{Finished, ServiceManager, UnhealthyReport};
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
+/// What one liveness/readiness probe needs, read from the service before it runs.
+struct CheckParams {
+    name: String,
+    epoch: u64,
+    health_url: Option<String>,
+    port: Option<u16>,
+    /// Resolves a bare-path `ready.http` even when `ready_log` drives liveness (#837).
+    ready_port: Option<u16>,
+    pid: Option<u32>,
+    child_alive: bool,
+    timeout: Duration,
+    ready: Option<crate::config::ReadyProbe>,
+    /// This tick runs the `ready` probe (see `Probes::ready_due`).
+    ready_due: bool,
+    dir: std::path::PathBuf,
+}
+
 impl ServiceManager {
     /// `idle_stop` (#877): an `autostart: on_request` service that got no request through the local proxy for that
     /// long goes back to `stopped`, so the next request starts it again. The last request is the mtime of its proxy log
@@ -77,21 +94,6 @@ impl ServiceManager {
         self.stop_idle().await;
 
         // --- 1. Snapshot check params (immutable borrow ends before mutation) ---
-        struct CheckParams {
-            name: String,
-            epoch: u64,
-            health_url: Option<String>,
-            port: Option<u16>,
-            /// Resolves a bare-path `ready.http` even when `ready_log` drives liveness (#837).
-            ready_port: Option<u16>,
-            pid: Option<u32>,
-            child_alive: bool,
-            timeout: Duration,
-            ready: Option<crate::config::ReadyProbe>,
-            /// This tick runs the `ready` probe (see `Probes::ready_due`).
-            ready_due: bool,
-            dir: std::path::PathBuf,
-        }
 
         let mut params: Vec<CheckParams> = Vec::new();
         let mut dead: Vec<String> = Vec::new();
@@ -244,6 +246,16 @@ impl ServiceManager {
             self.set_state_if_changed(&name, state);
         }
 
+        self.run_probes(params).await;
+        self.refresh_port_conflicts().await;
+        self.sample_usage().await;
+        // Heartbeat: keeps `updated_at` fresh so `atlas dev --status` can tell a
+        // live run from a stale file left by a crash.
+        self.write_status_file();
+    }
+
+    /// Probe each of `params`; off the loop the results come back as events.
+    async fn run_probes(&mut self, params: Vec<CheckParams>) {
         // --- 2. Run all checks in parallel ---
         // Liveness first; the `ready` probe only runs while liveness passes (a hung
         // service's endpoints would just time out too, and `unhealthy` already says so).
@@ -293,11 +305,6 @@ impl ServiceManager {
                 self.settle(finished).await;
             }
         }
-        self.refresh_port_conflicts().await;
-        self.sample_usage().await;
-        // Heartbeat: keeps `updated_at` fresh so `atlas dev --status` can tell a
-        // live run from a stale file left by a crash.
-        self.write_status_file();
     }
 
     /// Apply one tick's liveness (`healthy`) and readiness (`ready`, only run while liveness

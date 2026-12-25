@@ -102,6 +102,7 @@ async fn quit_waits_for_the_kill_and_nothing_starts_after_it() {
 
 // ── the orders the old loop gave for free ────────────────────────────────────────────────────────
 
+#[cfg(unix)]
 fn manager_of(
     dir: &tempfile::TempDir,
     yaml: &str,
@@ -113,6 +114,7 @@ fn manager_of(
     (m, rx)
 }
 
+#[cfg(unix)]
 const PAUSING: &str = "
 services:
   svc: { command: sleep 30 }
@@ -121,6 +123,7 @@ actions:
   - { key: s, label: live, command: sleep 30, session: true, pause_services: [svc] }
 ";
 
+#[cfg(unix)]
 /// Apply what comes back until `done`, as the dashboard does.
 async fn pump(
     m: &mut ServiceManager,

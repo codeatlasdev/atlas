@@ -122,6 +122,17 @@ impl ServiceManager {
         self.services.get(name).is_some_and(|s| s.killing.is_some())
     }
 
+    /// A start of a service still being killed off the loop: it happens once that is done.
+    pub(super) fn start_once_killed(&mut self, name: &str) -> bool {
+        match self.services.get_mut(name) {
+            Some(svc) if svc.killing.is_some() => {
+                svc.killing = Some(After::Start);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Turn on for a loop that must never wait (see the module docs).
     pub fn set_off_loop(&mut self) {
         self.off_loop = true;

@@ -252,6 +252,7 @@ async fn an_action_that_leaves_a_daemonized_process_behind_does_not_outlive_it()
         "Test",
         &tx,
         Some(owner),
+        &Default::default(),
     )
     .await;
     assert!(ok);

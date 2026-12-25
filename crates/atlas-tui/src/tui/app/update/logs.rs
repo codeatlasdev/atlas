@@ -6,6 +6,19 @@ use crate::runtime::logs;
 use atlas_i18n::t;
 
 impl App {
+    fn clipboard_result(&mut self, success: String, error: Option<String>) {
+        match error {
+            None => self.set_toast(success, ToastVariant::Success),
+            Some(reason) => self.set_toast(
+                t!(
+                    "tui_runtime_app_toast_copy_failed",
+                    reason = reason.as_str()
+                ),
+                ToastVariant::Error,
+            ),
+        }
+    }
+
     /// Handle the logs messages; anything else is handed back for the next domain.
     pub(super) fn reduce_logs(&mut self, msg: Message) -> Option<Message> {
         match msg {
@@ -46,16 +59,7 @@ impl App {
                     fallback_label: Some("errors only"),
                 },
             ),
-            Message::ClipboardResult { success, error } => match error {
-                None => self.set_toast(success, ToastVariant::Success),
-                Some(reason) => self.set_toast(
-                    t!(
-                        "tui_runtime_app_toast_copy_failed",
-                        reason = reason.as_str()
-                    ),
-                    ToastVariant::Error,
-                ),
-            },
+            Message::ClipboardResult { success, error } => self.clipboard_result(success, error),
             Message::ClearLogs => {
                 self.logs.log_buffer.clear();
                 self.reset_log_view();

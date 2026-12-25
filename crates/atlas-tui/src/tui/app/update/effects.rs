@@ -3,10 +3,46 @@
 use super::super::messages::Effect;
 use super::super::{App, Message, Operation, ToastVariant};
 use crate::runtime::logs;
-use crate::runtime::manager::{ManagerEvent, ServiceManager};
+use crate::runtime::manager::{Finished, ManagerEvent, ServiceManager};
 use atlas_i18n::t;
 
 impl App {
+    async fn settle(&mut self, finished: Finished) {
+        let settled = self.manager.settle(finished).await;
+        for name in settled.stopped {
+            self.toast_stopped(&name);
+        }
+        if settled.restarted > 1 {
+            self.toast_restarted(settled.restarted);
+        }
+        self.dirty = true;
+    }
+
+    /// A clipboard tool waiting on a stuck display must not hold the loop.
+    fn spawn_copy(&self, text: String, success: String) {
+        let tx = self.manager_sender();
+        tokio::spawn(async move {
+            let error = logs::copy_to_clipboard(&text)
+                .await
+                .err()
+                .map(|e| e.to_string());
+            let _ = tx.send(ManagerEvent::Copied { success, error });
+        });
+    }
+
+    fn spawn_device_listing(&mut self, action_key: char, platform: crate::config::SessionPlatform) {
+        self.detect_seq += 1;
+        let (seq, tx) = (self.detect_seq, self.manager_sender());
+        tokio::spawn(async move {
+            let devices = ServiceManager::detect_devices(&platform).await;
+            let _ = tx.send(ManagerEvent::DevicesDetected {
+                seq,
+                action_key,
+                devices,
+            });
+        });
+    }
+
     fn toast_stopped(&mut self, name: &str) {
         self.set_toast(
             t!("tui_runtime_app_toast_stopped", name = name),
@@ -37,28 +73,9 @@ impl App {
                         self.toast_restarted(names.len());
                     }
                 }
-                Effect::Settle(finished) => {
-                    let settled = self.manager.settle(*finished).await;
-                    for name in settled.stopped {
-                        self.toast_stopped(&name);
-                    }
-                    if settled.restarted > 1 {
-                        self.toast_restarted(settled.restarted);
-                    }
-                    self.dirty = true;
-                }
+                Effect::Settle(finished) => self.settle(*finished).await,
                 Effect::CheckHealth => self.manager.check_health().await,
-                Effect::CopyToClipboard { text, success } => {
-                    // A clipboard tool waiting on a stuck display must not hold the loop.
-                    let tx = self.manager_sender();
-                    tokio::spawn(async move {
-                        let error = logs::copy_to_clipboard(&text)
-                            .await
-                            .err()
-                            .map(|e| e.to_string());
-                        let _ = tx.send(ManagerEvent::Copied { success, error });
-                    });
-                }
+                Effect::CopyToClipboard { text, success } => self.spawn_copy(text, success),
                 Effect::OpenUrl(url) => {
                     if !crate::runtime::opener::open_url(&url) {
                         self.set_toast(t!("tui_runtime_app_toast_no_browser"), ToastVariant::Error);
@@ -155,18 +172,7 @@ impl App {
                 Effect::DetectDevices {
                     action_key,
                     platform,
-                } => {
-                    self.detect_seq += 1;
-                    let (seq, tx) = (self.detect_seq, self.manager_sender());
-                    tokio::spawn(async move {
-                        let devices = ServiceManager::detect_devices(&platform).await;
-                        let _ = tx.send(ManagerEvent::DevicesDetected {
-                            seq,
-                            action_key,
-                            devices,
-                        });
-                    });
-                }
+                } => self.spawn_device_listing(action_key, platform),
                 Effect::RunSessionWithDevice { key, device_id } => {
                     if let Some(label) = self.manager.run_session_with_device(key, device_id).await
                         && (self.manager.session_starting(&label)

@@ -166,7 +166,7 @@ impl ServiceManager {
 
 /// The processes of the running actions, by label, and whether quit has begun.
 #[derive(Default)]
-pub(super) struct ActionProcs {
+pub(crate) struct ActionProcs {
     pub(super) pids: std::collections::HashMap<String, u32>,
     pub(super) quitting: bool,
 }
@@ -207,6 +207,23 @@ impl ServiceManager {
             super::offloop::reap(tags, registry).await;
         });
     }
+}
+
+/// Spawn under the lock quit takes: either quit sees the pid, or nothing starts.
+fn spawn_action(
+    cmd: &mut tokio::process::Command,
+    procs: &Mutex<ActionProcs>,
+    label: &str,
+) -> Option<tokio::process::Child> {
+    let mut running = procs.lock().ok()?;
+    if running.quitting {
+        return None;
+    }
+    let child = cmd.spawn().ok()?;
+    if let Some(pid) = child.id() {
+        running.pids.insert(label.to_string(), pid);
+    }
+    Some(child)
 }
 
 /// Release `label` from the in-flight set.
@@ -295,21 +312,7 @@ pub(super) async fn run_action_streaming(
         // Last, so an `env:` entry can never retag the tree into another session.
         cmd.envs(o.registry.tag_env(&o.session));
     }
-    // Spawned under the lock quit takes: either quit sees the pid, or nothing starts.
-    let spawned = {
-        let Ok(mut running) = procs.lock() else {
-            return false;
-        };
-        if running.quitting {
-            return false;
-        }
-        cmd.spawn().inspect(|child| {
-            if let Some(pid) = child.id() {
-                running.pids.insert(label.to_string(), pid);
-            }
-        })
-    };
-    let Ok(mut child) = spawned else {
+    let Some(mut child) = spawn_action(&mut cmd, procs, label) else {
         let msg = format!("failed to spawn: {command}");
         if let Some(mut w) = log_out {
             w.write_line(LogStream::Stderr, &msg);

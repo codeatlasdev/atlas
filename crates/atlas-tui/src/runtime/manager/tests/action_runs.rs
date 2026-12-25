@@ -133,6 +133,7 @@ async fn test_action_streaming_returns_with_background_pipe_holder() {
             "bg",
             &tx,
             None,
+            &Default::default(),
         ),
     )
     .await;
@@ -171,6 +172,7 @@ async fn action_output_is_persisted_and_streamed_as_log_lines() {
             "Run checks",
             &tx,
             None,
+            &Default::default(),
         )
         .await;
         assert!(!ok, "exit 3 is a failure");

@@ -91,19 +91,22 @@ fn the_event_lines_are_what_the_desktop_reads() {
     };
     let lines = [Event::Started { cause: Some(cause) }, Event::Over]
         .map(|e| serde_json::from_str::<serde_json::Value>(&e.line()).unwrap());
-    let mut buf = Vec::new();
-    let tabs = serde_json::ser::PrettyFormatter::with_indent(b"\t");
-    let mut ser = serde_json::Serializer::with_formatter(&mut buf, tabs);
-    serde::Serialize::serialize(&lines, &mut ser).unwrap();
-    let text = String::from_utf8(buf).unwrap() + "\n";
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../apps/desktop/src/lib/__fixtures__/machine_pressure.json"
     );
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(path, &text).unwrap();
+        // Tab-indented, as `bun fmt --check src` wants the committed file.
+        let mut buf = Vec::new();
+        let tabs = serde_json::ser::PrettyFormatter::with_indent(b"\t");
+        let mut ser = serde_json::Serializer::with_formatter(&mut buf, tabs);
+        serde::Serialize::serialize(&lines, &mut ser).unwrap();
+        std::fs::write(path, String::from_utf8(buf).unwrap() + "\n").unwrap();
     }
-    assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+    // As values: the order of the keys depends on which crates are built together (serde_json's `preserve_order`).
+    let committed: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(committed, lines, "stale fixture: UPDATE_FIXTURES=1");
 }
 
 #[test]

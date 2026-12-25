@@ -537,7 +537,8 @@ async fn captures_land_as_agent_attachments_the_thread_can_fetch() {
     assert!(status.contains("200"), "{status} {v}");
     let t = task_of(&client, &id, &task).await;
     let atts = t["attachments"].as_array().unwrap();
-    assert_eq!(atts.len(), 8, "{t}");
+    // Two widths, two themes, one engine.
+    assert_eq!(atts.len(), 4, "{t}");
     assert!(
         atts.iter()
             .all(|a| a["source"] == "agent" && a["mime"] == "image/png")

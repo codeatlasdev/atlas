@@ -279,10 +279,7 @@ export const api = {
 		}),
 	projectConfig: (id: string) => invoke<ProjectConfig>("project_config", { id }),
 	setupStatus: (id: string) => invoke<SetupStatus>("setup_status", { id }),
-	setupRun: (id: string) =>
-		invoke<{ ok: boolean; reason?: string; skipped?: boolean }>("setup_run", {
-			id,
-		}),
+	setupRun: (id: string) => invoke<{ ok: boolean; reason?: string; skipped?: boolean }>("setup_run", { id }),
 	configRead: (id: string) => invoke<{ text: string; path: string }>("config_read", { id }),
 	configSchema: () => invoke<string>("config_schema"),
 	configValidate: (id: string, text: string) => invoke<Problem[]>("config_validate", { id, text }),
@@ -310,10 +307,7 @@ export const api = {
 	}) => invoke<{ creation_id: string }>("worktree_create", { args }),
 	/** Rejects with a `HostError` (code `worktree.locked`) when somebody else holds the worktree's lock. */
 	worktreeRemove: (id: string, force: boolean) =>
-		invoke<{ preserved_branch: string | null }>("worktree_remove", {
-			id,
-			force,
-		}).catch(coded),
+		invoke<{ preserved_branch: string | null }>("worktree_remove", { id, force }).catch(coded),
 	/** What deleting worktree `id` would destroy, or who else holds it. */
 	worktreeRisk: (id: string) => invoke<WorktreeRisk>("worktree_risk", { id }),
 	gitRefs: (id: string) => invoke<string[]>("git_refs", { id }),
@@ -388,11 +382,7 @@ interface RunResult {
 
 export const git = {
 	diff: (id: string, mode: "working" | "staged" | "base", base?: string) =>
-		invoke<{ files: FileDiff[]; base: string | null }>("git_diff", {
-			id,
-			mode,
-			base: base ?? null,
-		}),
+		invoke<{ files: FileDiff[]; base: string | null }>("git_diff", { id, mode, base: base ?? null }),
 	status: (id: string) => invoke<GitStatus>("git_status", { id }),
 	run: (id: string, args: string[], stdin?: string) =>
 		invoke<RunResult>("git_run", { id, args, stdin: stdin ?? null }),
@@ -402,10 +392,7 @@ export const git = {
 	commitMsgProvider: () => invoke<ProviderState>("commit_msg_provider"),
 	/** Starts a run; progress arrives as `commit-msg://<request>` events. Rejects with `no_provider` when none is set up. */
 	commitMsgGenerate: (id: string, instruction?: string) =>
-		invoke<string>("commit_msg_generate", {
-			id,
-			instruction: instruction ?? null,
-		}),
+		invoke<string>("commit_msg_generate", { id, instruction: instruction ?? null }),
 	commitMsgCancel: (request: string) => invoke<void>("commit_msg_cancel", { request }),
 	branches: async (id: string): Promise<Branches> => parseBranches(await invoke("git_branches", { id })),
 	/** `create`: new branch from HEAD; `stash`: stash (incl. untracked) first. */
@@ -415,9 +402,6 @@ export const git = {
 		opts: { create?: boolean; stash?: boolean } = {},
 	): Promise<Switched> =>
 		parseSwitched(
-			await invoke("git_switch", {
-				id,
-				req: { branch, create: !!opts.create, stash: !!opts.stash },
-			}),
+			await invoke("git_switch", { id, req: { branch, create: !!opts.create, stash: !!opts.stash } }),
 		),
 };

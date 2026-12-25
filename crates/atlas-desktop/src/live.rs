@@ -72,8 +72,8 @@ fn now_ms() -> u64 {
 }
 
 pub struct LiveHub {
-    tasks: Mutex<HashMap<String, JoinHandle<()>>>,
-    watched: WatchedRoots,
+    /// Each project's folder and the task that follows its runner.
+    watched: WatchedRoots<JoinHandle<()>>,
     /// Last native notification per (project root, message), for rate limiting.
     notified: Mutex<HashMap<(PathBuf, String), Instant>>,
 }
@@ -118,7 +118,6 @@ impl LiveHub {
             },
         );
         Self {
-            tasks: Mutex::default(),
             watched,
             notified: Mutex::default(),
         }
@@ -126,23 +125,15 @@ impl LiveHub {
 
     /// Start watching a project (no-op when already watched).
     pub fn ensure(&self, app: &AppHandle, id: &str, root: &Path) {
-        let mut tasks = self.tasks.lock();
-        if tasks.contains_key(id) {
-            return;
-        }
-        self.watched.add(id, root);
-        let task =
-            tauri::async_runtime::spawn(run(app.clone(), id.to_string(), root.to_path_buf()));
-        tasks.insert(id.to_string(), task);
+        self.watched.ensure(id, root, || {
+            tauri::async_runtime::spawn(run(app.clone(), id.to_string(), root.to_path_buf()))
+        });
     }
 
     pub fn remove(&self, id: &str) {
-        // Held to the end, so a concurrent `ensure` of this id cannot land between the two steps.
-        let mut tasks = self.tasks.lock();
-        if let Some(t) = tasks.remove(id) {
+        if let Some(t) = self.watched.remove(id) {
             t.abort();
         }
-        self.watched.remove(id);
     }
 }
 

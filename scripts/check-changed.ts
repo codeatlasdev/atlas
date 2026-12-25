@@ -4,7 +4,7 @@
 // Changed = committed since the merge base (scripts/lib/base.ts: --base, default origin/main), plus staged, unstaged and
 // untracked. No usable base, or a path no area claims, means everything runs (the reason is printed).
 //
-//   Every planned check runs, also after one failed, with --resume skipping what passed on this tree
+//   Every planned check runs, also after one failed, with --resume skipping what any worktree proved on these bytes
 //   (scripts/checks/run.ts; --only runs the named ones).
 //
 //   --dry-run   print the commands and why each runs; run nothing
@@ -14,7 +14,7 @@
 import { dirname } from "node:path";
 import { type DiffBase, resolveBase } from "./lib/base.ts";
 import { ciOnly, classify, plan } from "./checks/plan.ts";
-import { heavyQueue, onlyOf, readState, run, workspaceMeta } from "./checks/run.ts";
+import { heavyQueue, onlyOf, readProofs, readState, run, workspaceMeta } from "./checks/run.ts";
 
 const root = dirname(import.meta.dir);
 const args = process.argv.slice(2);
@@ -56,6 +56,8 @@ if (flag("--json")) {
 				commands: p.commands,
 				ciOnly: ciOnly(p),
 				last: readState(root).last ?? null,
+				// Passes any worktree of this clone recorded (--resume takes the matching ones).
+				proofs: readProofs(root),
 				// Who holds and who waits in the heavy queue now (null without atlas).
 				queue: heavyQueue(),
 				// The atlas_affected contract.

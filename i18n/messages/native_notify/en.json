@@ -4,6 +4,7 @@
 	"native_notify_alert_details": "Details are in:\n  {stderr}\n  {app}\n\nInclude them when you report it: {url}",
 	"native_notify_alert_ended": "The page's web process ended twice in a row, so Atlas has nothing to show.",
 	"native_notify_alert_not_ready": "The page did not start within {secs} seconds, so Atlas has nothing to show.",
+	"native_notify_alert_open_logs": "Open logs",
 	"native_notify_alert_out_of_memory": "The page's web process ran out of memory twice in a row, so Atlas has nothing to show.",
 	"native_notify_alert_quit": [
 		{

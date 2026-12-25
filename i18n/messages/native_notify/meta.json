@@ -4,6 +4,7 @@
 	"native_notify_alert_details": "Rest of the native error dialog: the two log files and the page to report it on. {stderr} and {app} are file paths, {url} the issue page.",
 	"native_notify_alert_ended": "First paragraph of the native error dialog (Linux) when the web process ended for another reason twice within a short time.",
 	"native_notify_alert_not_ready": "First paragraph of the native error dialog when the page never reported it was ready. {secs} is the wait.",
+	"native_notify_alert_open_logs": "Button of the native error dialog that shows the log files in the file manager.",
 	"native_notify_alert_out_of_memory": "First paragraph of the native error dialog (Linux) when the web process ran out of memory twice within a short time.",
 	"native_notify_alert_quit": "Button of the native error dialog that quits Atlas.",
 	"native_notify_alert_reopen": "Button of the native error dialog that reloads the window.",

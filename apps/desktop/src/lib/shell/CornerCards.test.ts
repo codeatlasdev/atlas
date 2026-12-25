@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Harness } = await import("../../../test/CornerHarness.svelte");
 const { corner } = await import("./corner.svelte.ts");
-const { cornerFlow } = await import("./cornerMotion.ts");
+const { cornerFlow, requestFlip } = await import("./cornerMotion.ts");
 
 let done;
 let h;
@@ -146,6 +146,39 @@ test("with reduce motion the card is removed at once, no leave animation", async
 	h.set([]);
 	flushSync();
 	expect(cards()).toHaveLength(0);
+});
+
+// Cards leave in the frame a swipe commits (a suggestion of the project left behind): one layout read there, after
+// the DOM changed, lays out the whole window in the middle of the gesture (the bench's `layout-thrash`, 3 per swipe).
+test("a leaving card holds its place without reading layout", async () => {
+	document.querySelectorAll("#atlas-corner").forEach((el) => el.remove());
+	const host = document.createElement("div");
+	host.id = "atlas-corner";
+	const slot = document.createElement("div");
+	slot.dataset.cornerCard = "leaving-without-reads";
+	const card = document.createElement("div");
+	slot.append(card);
+	host.append(slot);
+	document.body.append(host);
+	// The column is 300 high and the card is 100 high from 150 down: it rests 50 above the corner.
+	for (const [el, name, value] of [
+		[host, "offsetHeight", 300],
+		[slot, "offsetTop", 150],
+		[slot, "offsetHeight", 100],
+	])
+		Object.defineProperty(el, name, { value, configurable: true });
+	requestFlip();
+	await Promise.resolve();
+	const reads = [];
+	for (const name of ["offsetTop", "offsetLeft", "offsetWidth", "offsetHeight"])
+		for (const el of [host, slot, card])
+			Object.defineProperty(el, name, { get: () => (reads.push(name), 0), configurable: true });
+	slot.getBoundingClientRect = () => (reads.push("getBoundingClientRect"), new DOMRect());
+	cornerFlow(card, { out: true });
+	expect(reads).toEqual([]);
+	expect(slot.style.position).toBe("absolute");
+	expect(slot.style.bottom).toBe("50px");
+	host.remove();
 });
 
 test("reduce motion turns every transition off; otherwise enter and leave have a duration", () => {

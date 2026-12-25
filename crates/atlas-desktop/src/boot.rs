@@ -259,6 +259,12 @@ pub async fn app_ready(app: AppHandle) {
     show_now(&app, "ready");
 }
 
+/// The page runs but is not ready yet: the "page did not start" alert waits.
+#[tauri::command]
+pub async fn app_loading() {
+    crate::webview_guard::note_alive();
+}
+
 /// Arm the hard deadline for the hidden main window.
 pub fn arm_deadline(app: &AppHandle) {
     let app = app.clone();

@@ -385,7 +385,7 @@
 			<input
 				class="edit"
 				bind:this={editInput}
-				bind:value={editing!.value}
+				bind:value={() => editing?.value ?? "", (v) => editing && (editing.value = v)}
 				onkeydown={onEditKey}
 				onblur={commitEdit}
 				placeholder={m.workbench_explorer_new_file_placeholder()}
@@ -435,7 +435,7 @@
 				<input
 					class="edit"
 					bind:this={editInput}
-					bind:value={editing.value}
+					bind:value={() => editing?.value ?? "", (v) => editing && (editing.value = v)}
 					onkeydown={onEditKey}
 					onblur={commitEdit}
 					onclick={(ev) => ev.stopPropagation()}

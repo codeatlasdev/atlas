@@ -202,3 +202,29 @@ test("an empty folder can still get its first file and folder", async () => {
 		done = undefined;
 	}
 });
+
+// Enter on a typed name threw `null is not an object` out of Svelte's flush: the input's binding read the row being
+// edited after it had been committed.
+test("naming a new file and pressing Enter creates it without an error", async () => {
+	const written = [];
+	const errors = [];
+	const onError = (e) => errors.push(e.message);
+	window.addEventListener("error", onError);
+	host.fsWrite = async (path) => void written.push(path);
+	try {
+		const t = await open({ "": [] });
+		t.querySelector('button[aria-label="New file"]').click();
+		flushSync();
+		for (let i = 0; i < 4; i++) await tick();
+		const input = t.querySelector('[role="tree"] input');
+		input.value = "a.ts";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		for (let i = 0; i < 8; i++) await tick();
+		expect(written).toEqual(["/a.ts"]);
+		expect(errors).toEqual([]);
+	} finally {
+		window.removeEventListener("error", onError);
+		delete host.fsWrite;
+	}
+});

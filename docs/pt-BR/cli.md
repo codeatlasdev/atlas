@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "333ac8b81e524112f2ba80e25d9348d9b2f03573"
+source_sha: "a8d0ffee0c7a41893bc880fc650f33bbafcf2dae"
 translation: machine
 ---
 
@@ -325,6 +325,23 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 - `atlas heavy status` lista quem ocupa os slots e quem espera, com idades e ETAs (`--json` é o que a ferramenta [`atlas_heavy_status`](mcp.md#atlas_heavy_status) do MCP retorna).
 - No `atlas.yaml`, `heavy: true` (esta versão em diante) em uma [ação](configuration.md#actions) (e `deploy.build_heavy: true` para o [`deploy.build`](deploy.md)) a faz passar pela fila. O `scripts/heavy.ts <cmd>` neste repositório é um wrapper do `atlas run --heavy`.
 - **Um agente que roda um comando pesado direto recebe a forma com fila.** Um comando de shell que roda o `command` de uma ação marcada com `heavy: true` é recusado pelo hook que o `atlas setup` instala (Claude Code, Codex e omp), com o `atlas run --heavy --label <label> -- …` exato para rodar no lugar. Dentro de um job que tem uma vaga (`ATLAS_HEAVY_JOB`) nada muda. A comparação é palavra por palavra (as aspas não importam): uma execução com mais argumentos é mais restrita e passa, exceto pelas flags que só mudam a saída: `--json`, `--quiet`, `--verbose`, `--no-color`. Um comando que define `ATLAS_HEAVY_JOB` por conta própria é recusado: só um job que tem uma vaga a tem. `atlas heavy check -- '<linha>'` faz a mesma pergunta: sai com `0` quando a linha pode rodar como está e com `1` quando deve entrar na fila (a forma com fila no stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
+
+## `atlas machine`
+
+```text
+atlas machine status [--json]
+atlas machine why [--json]
+atlas machine incidents [--json]
+```
+
+Por que o computador está lento? Todos funcionam sem `atlas dev`.
+
+- `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando (pelos limites em que um job pesado espera).
+- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
+
+- `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão. Windows: nenhum.
+
+`--json` tem chaves estáveis (`pressure` é `ok`, `warn` ou `critical` como o sistema informa; `swap_used_bytes` é `null` no Windows) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.
 
 ## Cache de tarefas (`atlas run --cache`, `atlas cache`)
 

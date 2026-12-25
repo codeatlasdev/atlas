@@ -145,6 +145,12 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_machine_why",
+        description: "Read-only. Why is this computer slow? Every process grouped by owner, so you can tell your own load from another session's. Returns {cores, load, mem_available_pct, mem_total_bytes, pressure (ok|warn|critical, null where the OS says nothing), swap_used_bytes (null on Windows), disk, total: {processes, cpu, mem}, groups[]}; each group is {session (null: nothing in Atlas started it), name (session label or app), project, suspected (owner or project read from a command line, not recorded), processes, cpu (percent of one core), mem (bytes), runs[]: {what: agent|tests|build|dev_server|browser|other, name, processes, cpu, mem}}, heaviest memory first; together they are the total (light outside apps are summed as `other`). Works without `atlas dev`. Only report: never kill a process you did not start.",
+        schema: schema_no_args,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_heavy_status",
         description: "Read-only. The machine-wide queue of heavy jobs (builds, test suites, benches) shared by every project, worktree and agent on this machine: {slots, load, mem_available_pct, running[], queued[]}; each job has {label, command, cwd, project, pid, state, queued_at, started_at (unix ms), age_s, avg_s (average of past runs of the label), eta_s (seconds until it ends, or starts)}. Works without `atlas dev`. Agents MUST run heavy commands (cargo build/test, bun run check, e2e, benches) through `atlas run --heavy [--label X] -- <cmd…>`, never directly: it waits its turn (at most `slots` jobs run at once, first come first served), passes stdout/stderr through and returns the command's exit code. Check this tool to see who holds the slots and how long the wait will be.",
         schema: schema_no_args,
@@ -514,6 +520,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_config_explain" => explain_tool(root, args),
         "atlas_hygiene" => hygiene_tool().await,
         "atlas_projects_tidy" => tidy_tool(args).await,
+        "atlas_machine_why" => machine_why_tool().await,
         "atlas_heavy_status" => heavy_status_tool(),
         "atlas_heavy_submit" => heavy_submit_tool(root, args, caller).await,
         "atlas_heavy_wait" => heavy_wait_tool(args).await,
@@ -772,6 +779,15 @@ async fn hygiene_tool() -> ToolResult {
 fn hygiene_json(registry: &atlas_core::hygiene::Registry, base: &Path) -> ToolResult {
     serde_json::to_string_pretty(&atlas_core::hygiene::report(registry, base))
         .map_err(|e| e.to_string())
+}
+
+/// `atlas machine why --json`: machine-wide; reading the process table blocks.
+async fn machine_why_tool() -> ToolResult {
+    tokio::task::spawn_blocking(|| {
+        serde_json::to_string_pretty(&atlas_core::machine::why()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The heavy-job queue (`atlas heavy status --json`): machine-wide, so it needs no project.
@@ -1312,6 +1328,7 @@ mod tests {
                 "atlas_hygiene",
                 "atlas_projects_tidy",
                 "atlas_wait_ready",
+                "atlas_machine_why",
                 "atlas_heavy_status",
                 "atlas_heavy_submit",
                 "atlas_heavy_wait",

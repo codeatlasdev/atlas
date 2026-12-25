@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "9a4c611713361db0444802cd1aedcf8161d4ffa5"
+source_sha: "ac36d4305b38a49bd401d1eca28301e64b52cb2f"
 translation: machine
 ---
 
@@ -108,6 +108,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_hygiene`](#atlas_hygiene) | nenhum | não |
 | [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | não |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | heartbeat ativo |
+| [`atlas_machine_why`](#atlas_machine_why) | nenhum | não |
 | [`atlas_heavy_status`](#atlas_heavy_status) | nenhum | não |
 | [`atlas_heavy_submit`](#atlas_heavy_submit--atlas_heavy_wait) | `action`, `confirmed?` | não |
 | [`atlas_heavy_wait`](#atlas_heavy_submit--atlas_heavy_wait) | `id`, `timeout_s?` | não |
@@ -357,6 +358,17 @@ Resultados:
 - atlas não está rodando: erro `atlas dev is not running; start it with atlas_up`.
 
 > **Timeouts do cliente.** Clientes MCP cancelam uma chamada que demora demais. O padrão do OMP é 30 s por requisição, então um `timeout_s` acima de cerca de 25 é cortado pelo cliente. Mantenha `timeout_s` ≤ 25 e chame de novo, ou aumente o timeout do cliente (OMP: `"timeout": 120000` na entrada do servidor, até cobrir o máximo de 600 s, se você precisar). O próprio Atlas responde a toda requisição de controle em até 30 s.
+
+### `atlas_machine_why`
+
+Somente leitura e da máquina inteira: todos os processos agrupados por dono, o mesmo relatório de [`atlas machine why --json`](cli.md#atlas-machine). Um agente usa para separar a própria carga da de outra sessão. `groups[].session` é `null` no que nada no Atlas iniciou; `suspected` marca um dono ou projeto lido de uma linha de comando. `pressure` é `ok`, `warn` ou `critical`; `swap_used_bytes` é `null` no Windows.
+
+```json
+{ "cores": 12, "mem_available_pct": 9, "total": { "processes": 640, "cpu": 911.0, "mem": 21474836480 },
+  "groups": [ { "session": "pty-3", "name": "omp", "project": "atlas", "suspected": false, "processes": 14,
+                "cpu": 402.5, "mem": 6442450944,
+                "runs": [ { "what": "tests", "name": "bun", "processes": 9, "cpu": 380.0, "mem": 5368709120 } ] } ] }
+```
 
 ### `atlas_heavy_status`
 

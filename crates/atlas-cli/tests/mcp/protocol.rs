@@ -249,6 +249,7 @@ fn tools_list_schemas_are_valid_and_described() {
         "atlas_start_service",
         "atlas_run_action",
         "atlas_wait_ready",
+        "atlas_machine_why",
         "atlas_heavy_status",
         "atlas_heavy_submit",
         "atlas_heavy_wait",

@@ -27,6 +27,7 @@ pub mod ipc;
 pub mod lang;
 pub mod launch_services;
 pub mod login_env;
+pub mod machine;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod own_process;
 pub mod paths;

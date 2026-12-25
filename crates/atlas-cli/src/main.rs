@@ -48,6 +48,12 @@ enum Commands {
         command: commands::heavy::HeavyCommands,
     },
 
+    /// What the computer is short of and who is using it
+    Machine {
+        #[command(subcommand)]
+        command: commands::machine::MachineCommands,
+    },
+
     /// The local proxy that serves every running service at its name (http://api.shop.localhost)
     Proxy {
         #[command(subcommand)]
@@ -303,6 +309,7 @@ async fn run() -> Result<()> {
             | Commands::Run(_)
             | Commands::Cache { .. }
             | Commands::Heavy { .. }
+            | Commands::Machine { .. }
             | Commands::Proxy { .. }
             | Commands::Url(_)
             | Commands::Share(_)
@@ -320,6 +327,7 @@ async fn run() -> Result<()> {
         Commands::Run(args) => args.run().await?,
         Commands::Cache { command } => command.run().await?,
         Commands::Heavy { command } => command.run().await?,
+        Commands::Machine { command } => command.run().await?,
         Commands::Proxy { command } => command.run().await?,
         Commands::Url(args) => args.run().await?,
         Commands::Share(args) => args.run().await?,

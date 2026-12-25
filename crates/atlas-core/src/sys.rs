@@ -20,6 +20,8 @@ mod imp;
 
 pub use crate::port_owner::{PortOwner, port_owner};
 pub use files::{file_identity, is_sticky_dir, owner_only, set_file_mode, try_lock};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use machine::parse_meminfo;
 pub use machine::{
     current_user, hostname, load_avg, mem_available_pct, mem_total_bytes, random_bytes,
 };

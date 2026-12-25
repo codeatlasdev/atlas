@@ -2,7 +2,8 @@
 // Rules (docs/contributing.md "Agent guards"): write only inside your own worktree; never push to main or release/*,
 // force-push, merge a PR, `git stash`, or delete branches and tags; never delete, move or force-remove a worktree that is
 // not yours. A maintainer lifts one rule for a whole session with `ATLAS_MAINTAINER_OK=<action>` in the environment the
-// session was launched with; commands cannot set it. A session that runs in no checkout ("outside mode") is decided by
+// session was launched with, or for every session of one machine with `git config --global atlas.maintainerOk <actions>`;
+// commands cannot set either. A session that runs in no checkout ("outside mode") is decided by
 // the rules about checkouts only.
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { type Ctx, OVERRIDE_ENV } from "./context";
@@ -261,7 +262,7 @@ function gitVerdict(ctx: Ctx, args: string[], state: State, env: Record<string, 
 			const read = words[0] === "get" || words[0] === "list" || rest.some((a) => ["--get", "--get-all", "--get-regexp", "--list", "-l"].includes(a));
 			if (read) return undefined;
 			const section = rest.some((a) => /^(?:--)?(?:remove|rename)-section$/.test(a));
-			const key = words.find((w) => (section ? w === "atlas" || w === "core" : w === "core.hookspath" || w === "atlas.agentwrites" || w === "atlas.agentguard"));
+			const key = words.find((w) => (section ? w === "atlas" || w === "core" : w === "core.hookspath" || w === "atlas.agentwrites" || w === "atlas.agentguard" || w === "atlas.maintainerok"));
 			return key ? deny(ctx, "config", `refused: ${key} configures the agent guards; only a maintainer changes it.`) : undefined;
 		}
 		default:
@@ -674,7 +675,7 @@ export function decide(call: Call, ctx: Ctx): Verdict {
 		return deny(ctx, "write", msg) ?? ALLOW;
 	}
 	if ((call.kind === "bash" ? call.command : call.code).includes(OVERRIDE_ENV)) {
-		return { allow: false, action: "self-override", message: `refused: the ${call.kind === "bash" ? "command" : "code"} mentions ${OVERRIDE_ENV}. Only a maintainer sets it, in the environment the session was launched with. Remove it; if you need that action, ask the maintainer to run it or to relaunch the session with the override.` };
+		return { allow: false, action: "self-override", message: `refused: the ${call.kind === "bash" ? "command" : "code"} mentions ${OVERRIDE_ENV}. Only a maintainer sets it, in the environment the session was launched with. Remove it; if you need that action, ask the maintainer to run it, or to grant it on this machine (docs/contributing.md "Machine grant").` };
 	}
 	const base = call.cwd ? ctx.physical(call.cwd) : ctx.cwd;
 	const state: State = { cwd: base, env: {} };

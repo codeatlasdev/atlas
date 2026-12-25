@@ -3,6 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import agentGuard from "../.omp/extensions/agent-guard";
 import { GIT_ENV, git, makeRepo, ompSession, runChild } from "./lib/agent-guard/fixture";
+// The developer's global git config may grant actions on this machine; these runs judge the rules without it.
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 
 // End to end: the real entry points, driven the way the harnesses and git drive them.
 const entry = join(import.meta.dir, "agent-guard.ts");

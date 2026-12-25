@@ -14,7 +14,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/fade_branches.dart';
 import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
-import 'package:atlas_mobile/core/ui/popup_watch.dart';
+import 'package:atlas_mobile/core/ui/bar_cover_watch.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
@@ -39,40 +39,40 @@ final _router = buildRouter();
 /// key is shared).
 @visibleForTesting
 GoRouter buildRouter() {
-  // Every tab navigator reports its popups, so the shell hides the bar under any sheet or dialog.
-  final popups = PopupWatch();
+  // Every tab navigator reports its sheets, dialogs and pushed screens, so the shell hides the bar under them.
+  final cover = BarCoverWatch();
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     routes: [
       // ── Shell: one branch per tab; the bar is visible here ─────────────────
       StatefulShellRoute(
         builder: (context, state, shell) =>
-            ShellScaffold(shell: shell, popups: popups.open),
+            ShellScaffold(shell: shell, covered: cover.covered),
         navigatorContainerBuilder: (context, shell, children) =>
             FadeBranches(index: shell.currentIndex, children: children),
         branches: [
           // Branch 0 – Computers
           StatefulShellBranch(
-            observers: [popups.observer()],
+            observers: [cover.observer()],
             routes: [GoRoute(path: '/', builder: (_, _) => const HomeScreen())],
           ),
           // Branch 1 – Atlas Crew
           StatefulShellBranch(
-            observers: [popups.observer()],
+            observers: [cover.observer()],
             routes: [
               GoRoute(path: '/crew', builder: (_, _) => const CrewScreen()),
             ],
           ),
           // Branch 2 – Inbox
           StatefulShellBranch(
-            observers: [popups.observer()],
+            observers: [cover.observer()],
             routes: [
               GoRoute(path: '/inbox', builder: (_, _) => const InboxScreen()),
             ],
           ),
           // Branch 3 – Settings
           StatefulShellBranch(
-            observers: [popups.observer()],
+            observers: [cover.observer()],
             routes: [
               GoRoute(
                 path: '/settings',
@@ -184,11 +184,12 @@ GoRouter buildRouter() {
 /// Its only provider is [firstRunProvider], which changes once; the Inbox count lives in
 /// [_InboxBadgedTabBar] so a crew push does not rebuild the shell.
 class ShellScaffold extends ConsumerWidget {
-  const ShellScaffold({super.key, required this.shell, required this.popups});
+  const ShellScaffold({super.key, required this.shell, required this.covered});
   final StatefulNavigationShell shell;
 
-  /// True while a sheet or dialog is open on a tab: the bar steps out of the way (see [PopupWatch]).
-  final ValueListenable<bool> popups;
+  /// True while a sheet, dialog or pushed screen is open on a tab: the bar steps out of the way (see
+  /// [BarCoverWatch]).
+  final ValueListenable<bool> covered;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -214,8 +215,8 @@ class ShellScaffold extends ConsumerWidget {
                       top: false,
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: Space.md),
-                        child: _HidesUnderPopups(
-                          popups: popups,
+                        child: _HidesWhenCovered(
+                          covered: covered,
                           child: _InboxBadgedTabBar(shell: shell),
                         ),
                       ),
@@ -234,18 +235,18 @@ class ShellScaffold extends ConsumerWidget {
   }
 }
 
-/// The bar, gone while a popup is open: slid down and faded (cut with Reduce motion), never tappable and never
-/// read by a screen reader while hidden, so nothing of it can sit on a sheet's buttons.
-class _HidesUnderPopups extends StatelessWidget {
-  const _HidesUnderPopups({required this.popups, required this.child});
-  final ValueListenable<bool> popups;
+/// The bar, gone while a tab has something open over it: slid down and faded (cut with Reduce motion), never tappable and never
+/// read by a screen reader while hidden, so nothing of it can sit on a sheet's or a screen's buttons.
+class _HidesWhenCovered extends StatelessWidget {
+  const _HidesWhenCovered({required this.covered, required this.child});
+  final ValueListenable<bool> covered;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final d = Motion.reduced(context) ? Duration.zero : Motion.normal;
     return ValueListenableBuilder<bool>(
-      valueListenable: popups,
+      valueListenable: covered,
       child: child,
       builder: (context, hidden, child) => IgnorePointer(
         ignoring: hidden,

@@ -15,8 +15,6 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart'
-    show kFloatingBarScrollPad;
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_sheet.dart';
@@ -219,7 +217,7 @@ class _PeopleState extends ConsumerState<_People> {
         Space.lg,
         Space.lg,
         Space.lg,
-        Space.lg + kFloatingBarScrollPad,
+        Space.lg,
       ),
       children: [
         Text(

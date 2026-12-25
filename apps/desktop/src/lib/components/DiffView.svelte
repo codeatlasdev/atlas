@@ -35,7 +35,8 @@
 
 	const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
-	let files = $state<FileDiff[]>([]);
+	// Raw: replaced whole, never edited. Deep state copied every line of a large diff into a proxy (0.7 s for 400,000).
+	let files = $state.raw<FileDiff[]>([]);
 	let base = $state<string | null>(null);
 	let baseRef = $state("");
 	let curMode = $state<"working" | "staged" | "base">("base");
@@ -48,7 +49,7 @@
 	let notRepo = $state(false);
 	let selected = $state<string | null>(null);
 	let wrap = $state(false);
-	let tokens = $state<Record<string, string[]>>({});
+	let tokens = $state.raw<Record<string, string[]>>({});
 	let draft = $state<Draft | null>(null);
 	let commits = $state<string[]>([]);
 	let list: ReturnType<typeof VirtualList<DiffRow>> | undefined = $state();
@@ -94,7 +95,12 @@
 			files = r.files;
 			base = r.base;
 			tokens = {};
-			for (const f of r.files) void highlightFile(f, tokens);
+			for (const f of r.files)
+				void highlightFile(
+					f,
+					(key, html) => (tokens = { ...tokens, [key]: html }),
+					() => mine === asked,
+				);
 		} catch (e) {
 			if (mine !== asked) return;
 			const problem = classifyGitError(errText(e));

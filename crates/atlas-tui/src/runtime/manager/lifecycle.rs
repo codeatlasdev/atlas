@@ -175,6 +175,7 @@ impl ServiceManager {
     /// Quit: stop every service, then apply the tunnel exit policy
     /// (`tunnel_kill_on_exit`: SIGTERM our ssh, or leave it + `.tunnel.pid`).
     pub async fn stop_all(&mut self) {
+        self.stop_actions();
         self.stop_everything().await;
         self.shutdown_tunnel().await;
     }

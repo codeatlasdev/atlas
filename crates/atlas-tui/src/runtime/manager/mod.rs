@@ -124,6 +124,8 @@ pub struct ServiceManager {
     pub(crate) addresses: HashMap<String, atlas_core::address::ServiceAddress>,
     /// Services written `port: auto`: their framework gets the leased port as flags (`runtime::frameworks`).
     pub(crate) auto_ports: std::collections::BTreeSet<String>,
+    /// Pids of the running actions, shared with their tasks.
+    pub(crate) action_procs: Arc<Mutex<actions::ActionProcs>>,
     /// Slow work runs off the caller's loop (`offloop.rs`). The TUI turns it on.
     pub(crate) off_loop: bool,
     /// Kills still running; each closes when done.

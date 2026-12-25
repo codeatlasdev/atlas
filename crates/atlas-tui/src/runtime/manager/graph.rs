@@ -76,6 +76,7 @@ impl ServiceManager {
             usage_every: super::types::USAGE_EVERY,
             addresses: addresses_of(config),
             auto_ports: config.auto_ports.clone(),
+            action_procs: Default::default(),
             off_loop: false,
             kills: Vec::new(),
             starting_sessions: HashMap::new(),

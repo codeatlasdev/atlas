@@ -127,6 +127,34 @@ impl ServiceManager {
         self.off_loop = true;
     }
 
+    /// Quit, first half: begin stopping everything off the loop, one kill per service so the screen
+    /// can count them down. `stop_all` finishes the job.
+    pub async fn begin_quit(&mut self) {
+        self.stop_actions();
+        self.starting_sessions.clear();
+        let labels: Vec<String> = self.sessions.keys().cloned().collect();
+        for label in labels {
+            self.stop_session(&label).await;
+        }
+        for name in self.order.clone() {
+            if self
+                .services
+                .get(&name)
+                .is_some_and(|s| s.child.is_some() || s.killing.is_some())
+            {
+                self.kill_off_loop(&[name], After::Stopped);
+            }
+        }
+    }
+
+    /// Kills of quit still running.
+    pub fn stops_left(&self) -> usize {
+        self.kills
+            .iter()
+            .filter(|k| k.has_changed().is_ok())
+            .count()
+    }
+
     /// Run `work` on its own task; quit and dependents wait for it (`kills_done`).
     pub(super) fn spawn_tracked(&mut self, work: impl Future<Output = ()> + Send + 'static) {
         let (done, rx) = watch::channel(());

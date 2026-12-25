@@ -98,3 +98,51 @@ async fn a_service_being_restarted_says_so() {
     assert!(shown.contains("restarting"), "{shown}");
     app.manager.stop_all().await;
 }
+
+#[tokio::test]
+async fn quit_shows_progress_and_stops_a_running_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("action.pid");
+    let yaml = format!(
+        "name: t\nservices:\n  web:\n    command: \"trap '' TERM; sleep 30\"\nactions:\n  - key: x\n    label: job\n    command: \"echo $$ > {}; sleep 30\"\n",
+        pid_file.display()
+    );
+    std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
+    let cfg = crate::config::load(dir.path()).unwrap();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let manager = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    let (keys, events) = EventHandler::test_channel();
+    let mut app = App::new(cfg, manager, rx, events, false);
+    app.splash_done = true;
+    let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+
+    let written = pid_file.clone();
+    tokio::spawn(async move {
+        let key = |c, m| Event::Key(KeyEvent::new(KeyCode::Char(c), m));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let _ = keys.send(key('x', KeyModifiers::NONE));
+        while std::fs::read_to_string(&written).map_or(true, |s| s.trim().is_empty()) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = keys.send(key('c', KeyModifiers::CONTROL));
+        std::future::pending::<()>().await;
+        drop(keys);
+    });
+
+    tokio::time::timeout(atlas_core::scaling::HANG, app.run(&mut terminal))
+        .await
+        .expect("quit hung")
+        .unwrap();
+    let pid: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let alive = atlas_core::sys::pid_alive(pid);
+    if alive {
+        atlas_core::sys::force_kill(pid);
+    }
+    assert!(!alive, "the action survived quit");
+    let shown = text_of(terminal.backend());
+    assert!(shown.contains("Stopping"), "no progress was drawn: {shown}");
+}

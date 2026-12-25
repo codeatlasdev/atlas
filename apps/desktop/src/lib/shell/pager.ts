@@ -134,7 +134,7 @@ class Pager {
 			const el = h.layer(p.id);
 			if (!el) continue;
 			el.style.transform = `translate3d(${p.x}px,0,0)`;
-			const offset = Math.round(p.x / h.width() + m.amount) || 0;
+			const offset = Math.round(p.x / this.#width + m.amount) || 0;
 			markRide(el, { zone: "space", id: null, seq: m.seq, offset });
 			this.#moved.add(p.id);
 		}

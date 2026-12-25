@@ -1,5 +1,7 @@
 # Recommended architecture: the smallest evolution of Atlas Crew toward autonomous organizations
 
+> 2026-12-25: since the crew-browser change, `capture` drives a pinned Chromium over the DevTools protocol (CDP), not Playwright. Mentions of Playwright below describe what came before.
+
 Baseline: `main` at `72b47fc3` (2026-11-20). Evidence: [current-state.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/current-state.md), [capability-matrix.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/capability-matrix.md) and the raw reports in [research/](https://github.com/codeatlasdev/atlas/tree/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research). Paths are repo-relative; `crew/` means `crates/atlas-host/src/crew/`. `[INFERENCE]` marks what was derived, not observed.
 
 ## 1. The position in one paragraph

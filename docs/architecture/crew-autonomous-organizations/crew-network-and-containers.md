@@ -1,5 +1,7 @@
 # Crew network and containers: a network namespace per crewmate
 
+> 2026-12-25: since the crew-browser change, `capture` drives a pinned Chromium over the DevTools protocol (CDP), not Playwright. Mentions of Playwright below describe what came before.
+
 Design note for [#968](https://github.com/codeatlasdev/atlas/issues/968) (the egress chain's loopback drop blocks a crewmate's own servers) and [#969](https://github.com/codeatlasdev/atlas/issues/969) (isolated crewmates have no docker), both found by the E1 acceptance ([#697](https://github.com/codeatlasdev/atlas/issues/697)), milestone `1.5.0-alpha.29`. One note and one pull request because the two interact: where a container's published port lives is decided by where the crewmate's loopback lives.
 
 ## Decisions

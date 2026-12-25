@@ -1,4 +1,5 @@
 {
 	"native_format_crashed": "Error shown after 'Cannot format:' when the built-in formatter failed internally",
-	"native_format_too_big": "Error shown after 'Cannot format:' for input the built-in formatter refuses"
+	"native_format_too_big": "Error shown after 'Cannot format:' for input the built-in formatter refuses",
+	"native_format_unreliable": "Error shown after 'Cannot format:' when the built-in formatter cannot read this valid file or would change it again on the next run"
 }

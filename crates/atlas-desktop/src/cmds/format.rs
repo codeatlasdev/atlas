@@ -28,7 +28,7 @@ struct Style {
     indent: u8,
     width: u16,
     /// Code inside a double-quoted attribute.
-    single_quotes: bool,
+    in_attribute: bool,
 }
 
 impl Style {
@@ -82,7 +82,7 @@ fn js(text: &str, source: JsFileSource, style: Style) -> Result<String, String> 
         .with_indent_style(s)
         .with_indent_width(i)
         .with_line_width(w)
-        .with_quote_style(if style.single_quotes {
+        .with_quote_style(if style.in_attribute {
             QuoteStyle::Single
         } else {
             QuoteStyle::Double
@@ -118,6 +118,8 @@ fn css(text: &str, syntax: malva::Syntax, style: Style) -> Result<String, String
     options.layout.print_width = style.width.into();
     options.layout.use_tabs = style.tabs;
     options.layout.indent_width = style.indent.into();
+    // A `style="a: 1; b: 2"` stays on one line.
+    options.language.single_line_top_level_declarations = style.in_attribute;
     malva::format_text(text, syntax, &options).map_err(|e| e.to_string())
 }
 
@@ -136,13 +138,17 @@ fn markup(text: &str, language: markup_fmt::Language, style: Style) -> Result<St
     markup_fmt::format_text(text, language, &options, |code, hints| {
         let style = Style {
             width: hints.print_width.min(320) as u16,
-            single_quotes: hints.attr,
+            in_attribute: hints.attr,
             ..style
         };
         // An embedded block that does not parse stays as written, the page around it is still formatted.
         Ok(embedded(code, hints.ext, style).map_or(Cow::Borrowed(code), Cow::Owned))
     })
     .map_err(|e| match e {
+        // HTML has no syntax errors: a page this parser cannot read (an omitted end tag, say) is still a valid page.
+        markup_fmt::FormatError::Syntax(_) if matches!(language, markup_fmt::Language::Html) => {
+            t!("native_format_unreliable")
+        }
         markup_fmt::FormatError::Syntax(e) => e.to_string(),
         // The closure above never fails.
         markup_fmt::FormatError::External(_) => String::new(),
@@ -261,21 +267,31 @@ fn format(text: &str, lang: &str, style: &FormatStyle) -> Result<String, String>
             style.indent.len().clamp(1, 24) as u8
         },
         width: style.width.map_or(80, |w| w.clamp(1, 320) as u16),
-        single_quotes: false,
+        in_attribute: false,
     };
-    let mut out = std::thread::scope(|s| {
+    let once = |text: &str| {
+        let mut out = run(text, lang, options)?;
+        out.truncate(out.trim_end_matches('\n').len());
+        if style.final_newline {
+            out.push('\n');
+        }
+        Ok::<_, String>(out)
+    };
+    std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(STACK)
-            .spawn_scoped(s, || run(text, lang, options))
+            .spawn_scoped(s, || {
+                let out = once(text)?;
+                // A result the next run would change again is not a formatted file.
+                if out != text && once(&out).ok().as_ref() != Some(&out) {
+                    return Err(t!("native_format_unreliable"));
+                }
+                Ok(out)
+            })
             .map_err(|e| e.to_string())?
             .join()
             .map_err(|_| t!("native_format_crashed"))?
-    })?;
-    out.truncate(out.trim_end_matches('\n').len());
-    if style.final_newline {
-        out.push('\n');
-    }
-    Ok(out)
+    })
 }
 
 /// The formatted text, or why there is none: the syntax error with its place, as the formatter words it.
@@ -327,12 +343,7 @@ mod tests {
             "@x: 1px;\na {\n  width: @x;\n}\n",
             "a{",
         ),
-        (
-            "html",
-            "<div><p>hi</p></div>",
-            "<div><p>hi</p></div>\n",
-            "<div><p></div>",
-        ),
+        ("html", "<div><p>hi</p></div>", "<div><p>hi</p></div>\n", ""),
         (
             "vue",
             "<template><div :a=\"b === 'c'\"/></template>\n<script setup lang=\"ts\">\nconst a:number=1\n</script>",
@@ -397,6 +408,44 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A page Atlas's own docs hold: one line, inline `style` attributes. A second run used to change it again.
+    const ONE_LINE_PAGE: &str = r#"<!doctype html><html><body style="margin:0;background:#fff;font:16px sans-serif"><h1>one infinite CSS animation</h1><div style="width:12px;height:12px;border-radius:6px;background:#2a6;animation:p 1.4s ease-in-out infinite"></div><style>@keyframes p{0%,100%{opacity:1}50%{opacity:.35}}</style></body></html>"#;
+
+    #[tokio::test]
+    async fn formatting_twice_gives_the_same_text_or_a_refusal() {
+        match run_command(ONE_LINE_PAGE, "html").await {
+            Ok(out) => assert_eq!(run_command(&out, "html").await, Ok(out)),
+            Err(why) => assert_eq!(why, t!("native_format_unreliable")),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_result_the_next_run_would_change_is_refused() {
+        let page = format!(
+            "<template>\n  <div :class=\"[{}]\">x</div>\n</template>\n",
+            ["someCondition && 'class-name'"; 4].join(", ")
+        );
+        let out = run_command(&page, "vue").await;
+        assert_eq!(out, Err(t!("native_format_unreliable")));
+    }
+
+    #[tokio::test]
+    async fn a_style_attribute_stays_on_one_line() {
+        let out = run_command(r#"<div style="width:1px;height:2px"></div>"#, "html").await;
+        assert_eq!(
+            out.as_deref(),
+            Ok("<div style=\"width: 1px; height: 2px\"></div>\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn valid_html_the_formatter_cannot_read_is_not_called_a_syntax_error() {
+        for page in ["<ul><li><p>a</ul>", "<div><p></div>"] {
+            let out = run_command(page, "html").await;
+            assert_eq!(out, Err(t!("native_format_unreliable")), "{page}");
+        }
     }
 
     #[tokio::test]

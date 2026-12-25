@@ -111,7 +111,7 @@ Autosave runs 0.5 s after the last edit (⌘S saves at once). On save Atlas trim
 
 ### Format document
 
-⇧⌥F formats the file with its language server. A file no server formats uses the built-in formatter, offline: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX and GraphQL. It takes the indentation, the final newline and `max_line_length` (80 without it) from `.editorconfig`. A syntax error is shown and the text is left as it was.
+⇧⌥F formats the file with its language server. A file no server formats uses the built-in formatter, offline: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX and GraphQL. It takes the indentation, the final newline and `max_line_length` (80 without it) from `.editorconfig`. A syntax error is shown and the text is left as it was. So is a file the formatter cannot handle reliably, such as HTML that omits end tags, or a result a second run would change again, and a file over 1 MiB or nested too deeply.
 
 ### Changes made outside the editor
 

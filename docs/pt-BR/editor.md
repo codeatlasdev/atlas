@@ -1,7 +1,7 @@
 ---
 title: "Editor de código"
 source: editor.md
-source_sha: "1764526daac89ae8c27ff84b2394a4ee14a5e674"
+source_sha: "fe55242ccd3932b85f32813cc63f063da87c850b"
 translation: machine
 ---
 
@@ -113,7 +113,7 @@ O autosave roda 0,5 s depois da última edição (⌘S salva na hora). Ao salvar
 
 ### Formatar o documento
 
-⇧⌥F formata o arquivo com o language server dele. Um arquivo que nenhum servidor formata usa o formatador embutido, sem rede: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX e GraphQL. A indentação, a linha final e o `max_line_length` (80 sem ele) vêm do `.editorconfig`. Um erro de sintaxe é mostrado e o texto fica como estava.
+⇧⌥F formata o arquivo com o language server dele. Um arquivo que nenhum servidor formata usa o formatador embutido, sem rede: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX e GraphQL. A indentação, a linha final e o `max_line_length` (80 sem ele) vêm do `.editorconfig`. Um erro de sintaxe é mostrado e o texto fica como estava. O mesmo vale para um arquivo que o formatador não consegue tratar com segurança, como HTML que omite tags de fechamento ou um resultado que uma segunda execução mudaria de novo, e para um arquivo com mais de 1 MiB ou aninhado demais.
 
 ### Mudanças feitas fora do editor
 

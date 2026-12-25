@@ -4,6 +4,8 @@ mod chrome_tests;
 mod control;
 mod input;
 #[cfg(test)]
+mod items_tests;
+#[cfg(test)]
 mod layout_i18n_tests;
 mod logview;
 mod messages;

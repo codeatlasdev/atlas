@@ -40,6 +40,7 @@ pub struct Note {
 pub const CODES: &[&str] = &[
     "sched.stable",
     "sched.restarting",
+    "sched.stopping",
     "sched.dependency_failed",
     "sched.waiting_dep",
     "sched.exited_restart",
@@ -252,6 +253,7 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
     Some(match code {
         "sched.stable" => t_in!(tag, "tui_engine_sched_stable", secs = a.n("secs")?),
         "sched.restarting" => t_in!(tag, "tui_engine_sched_restarting"),
+        "sched.stopping" => t_in!(tag, "tui_engine_sched_stopping"),
         "sched.dependency_failed" => {
             t_in!(tag, "tui_engine_sched_dependency_failed", dep = a.s("dep")?)
         }

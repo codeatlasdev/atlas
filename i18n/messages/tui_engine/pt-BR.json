@@ -81,6 +81,7 @@
 	"tui_engine_sched_start_timeout_health": "tempo de início esgotado: {url} não respondeu 2xx/3xx em {secs}s. Confira a URL ou aumente start_timeout",
 	"tui_engine_sched_start_timeout_log": "tempo de início esgotado: nenhuma linha de saída casou com ready_log em {secs}s. Confira a regex com a saída do serviço ou aumente start_timeout",
 	"tui_engine_sched_start_timeout_port": "tempo de início esgotado: nada aceitou conexões em :{port} (127.0.0.1 ou ::1) em {secs}s. Confira se o serviço escuta nessa porta ou aumente start_timeout",
+	"tui_engine_sched_stopping": "parando",
 	"tui_engine_sched_waiting_dep": "aguardando {dep} ({condition})",
 	"tui_engine_sched_waiting_log": "aguardando ready_log ({secs}s)",
 	"tui_engine_sched_waiting_port": "aguardando :{port} ({secs}s)",

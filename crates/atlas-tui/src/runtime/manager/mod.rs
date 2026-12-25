@@ -175,6 +175,7 @@ impl ServiceManager {
             .any(|(_, s)| s.status.state == ServiceState::Starting)
             || self.scheduling_pending()
             || self.tunnel_transitioning()
+            || self.services.values().any(|s| s.killing.is_some())
     }
 
     pub fn service_names(&self) -> Vec<&str> {

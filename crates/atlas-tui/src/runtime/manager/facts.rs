@@ -23,6 +23,14 @@ impl ServiceManager {
             return self.mirror_facts(name)?.note.clone();
         }
         let s = self.services.get(name)?;
+        if let Some(after) = &s.killing {
+            let code = if *after == super::offloop::After::Start {
+                "sched.restarting"
+            } else {
+                "sched.stopping"
+            };
+            return Some(Note::new(code, json!({})));
+        }
         if let Some(at) = s.sched.tracker.pending_at {
             let secs = at.saturating_duration_since(Instant::now()).as_secs() + 1;
             let max = match s

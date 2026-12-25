@@ -260,6 +260,63 @@ class Run {
 		}
 	}
 
+	/** Ticks every box that can be; their names, or undefined when there is none. */
+	private async tickAll(): Promise<string[] | undefined> {
+		const boxes = await this.page.evaluate(() =>
+			window.__gallery.controls().flatMap((e, i) => {
+				const d = window.__gallery.describe(e);
+				return d.check && !d.disabled && !(e as HTMLInputElement).checked && e.ariaChecked !== "true"
+					? [i]
+					: [];
+			}),
+		);
+		if (!boxes.length) return undefined;
+		const names: string[] = [];
+		for (const b of boxes) {
+			const box = await this.press(b, "controls");
+			names.push((await box.evaluate((e) => window.__gallery.describe(e as Element))).name);
+			await box.click(2000);
+		}
+		await this.page.evaluate(() => window.__gallery.settle());
+		return names;
+	}
+
+	/** What one press did against the rules of a selection and of destruction. */
+	private async judge(
+		target: Target,
+		dialogsBefore: number,
+		after: {
+			dialogs: number;
+			undo: boolean;
+			calls: { cmd: string; args?: Record<string, unknown>; destroys?: boolean }[];
+		},
+		row: unknown,
+		ticked: string[],
+	) {
+		if (ticked.length && after.dialogs > dialogsBefore) {
+			const asked = await this.page.evaluate(() => window.__gallery.dialogText());
+			const missing = ticked.filter((n) => n && !asked.includes(n));
+			if (missing.length)
+				await this.add(
+					"unnamed",
+					target.selector,
+					target.source,
+					`it asks without naming what was ticked: ${missing.join(", ")}`,
+				);
+		}
+		if (row && ticked.length && after.dialogs < dialogsBefore)
+			await this.add("ticks-lost", target.selector, target.source, "one row's button closed the ticked list");
+		if (!after.undo && after.dialogs <= dialogsBefore)
+			for (const call of after.calls)
+				if (call.destroys || destructive(call.cmd, call.args))
+					await this.add(
+						"destructive",
+						target.selector,
+						target.source,
+						`${call.cmd} ran on one press, with no question and no Undo`,
+					);
+	}
+
 	/** Rules 4 and 5: every control does something, and none destroys without a question or an Undo. */
 	private async controls() {
 		await this.fresh();
@@ -273,29 +330,18 @@ class Run {
 			let target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 			const key = `${target.selector}|${target.source}`;
 			if (target.chosen || (this.state === "narrow" && this.pressed.has(key))) continue;
-			// What acts on a selection is off until something is ticked, and one row's button must not throw the
-			// others' ticks away: tick everything and look again.
+			// What acts on a selection is off until ticked, and a row's button must keep the others' ticks.
 			const row = await element.evaluate((e) => window.__gallery.rowAction(e as Element));
 			let ticked: string[] = [];
 			if (target.disabled || row) {
-				const boxes = await this.page.evaluate(() =>
-					window.__gallery.controls().flatMap((e, i) => {
-						const d = window.__gallery.describe(e);
-						return d.check && !d.disabled && !(e as HTMLInputElement).checked && e.ariaChecked !== "true"
-							? [i]
-							: [];
-					}),
-				);
-				if (!boxes.length && !row) continue;
-				for (const b of boxes) {
-					const box = await this.press(b, "controls");
-					ticked.push((await box.evaluate((e) => window.__gallery.describe(e as Element))).name);
-					await box.click(2000);
+				const names = await this.tickAll();
+				if (!names && !row) continue;
+				ticked = names ?? [];
+				if (names) {
+					dirty = true;
+					element = await this.press(i, "controls");
+					target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 				}
-				await this.page.evaluate(() => window.__gallery.settle());
-				dirty = true;
-				element = await this.press(i, "controls");
-				target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 				if (target.disabled) continue;
 			}
 			const before = await this.page.evaluate(() => ({
@@ -337,33 +383,7 @@ class Run {
 				await this.page.evaluate(() => window.__gallery.settle(1000));
 				after = await read();
 			}
-			if (ticked.length && after.dialogs > before.dialogs) {
-				const asked = await this.page.evaluate(() => window.__gallery.dialogText());
-				const missing = ticked.filter((n) => n && !asked.includes(n));
-				if (missing.length)
-					await this.add(
-						"unnamed",
-						target.selector,
-						target.source,
-						`it asks without naming what was ticked: ${missing.join(", ")}`,
-					);
-			}
-			if (row && ticked.length && after.dialogs < before.dialogs)
-				await this.add(
-					"ticks-lost",
-					target.selector,
-					target.source,
-					"one row's button closed the ticked list",
-				);
-			if (!after.undo && after.dialogs <= before.dialogs)
-				for (const call of after.calls)
-					if (call.destroys || destructive(call.cmd, call.args))
-						await this.add(
-							"destructive",
-							target.selector,
-							target.source,
-							`${call.cmd} ran on one press, with no question and no Undo`,
-						);
+			await this.judge(target, before.dialogs, after, row, ticked);
 			if (still(after))
 				await this.add(
 					"dead-control",
@@ -446,18 +466,8 @@ async function runScene(
 	return { findings, failed };
 }
 
-async function main() {
-	const { values, positionals } = parseArgs({
-		args: process.argv.slice(2),
-		options: {
-			changed: { type: "boolean" },
-			json: { type: "boolean" },
-			"dry-run": { type: "boolean" },
-			"no-waivers": { type: "boolean" },
-			shard: { type: "string" },
-		},
-		allowPositionals: true,
-	});
+/** The scenes this run is for: the named ones, the ones the change touches, one shard of them. */
+function pickScenes(positionals: string[], values: { changed?: boolean; shard?: string }): string[] {
 	const all = readdirSync(join(import.meta.dirname, "scenes"))
 		.filter((f) => f !== "common.ts" && f.endsWith(".ts"))
 		.map((f) => f.slice(0, -3))
@@ -479,6 +489,48 @@ async function main() {
 		if (!(i >= 1 && i <= n)) throw new Error(`--shard wants i/n, like 1/3, not ${values.shard}`);
 		scenes = scenes.filter((_, at) => at % n === i - 1);
 	}
+	return scenes;
+}
+
+/** `findings` split into what is open and what a waiver covers; a waiver that matches nothing joins `failed`. */
+function applyWaivers(findings: Finding[], scenes: string[], waive: boolean, failed: string[]) {
+	const waived: (Finding & { reason: string })[] = [];
+	const used = new Set<Waiver>();
+	const open = findings.filter((f) => {
+		const w =
+			waive &&
+			WAIVERS.find(
+				(w) =>
+					w.scene === f.scene &&
+					w.rule === f.rule &&
+					f.source.includes(w.file) &&
+					f.selector.includes(w.selector ?? ""),
+			);
+		if (!w) return true;
+		used.add(w);
+		waived.push({ ...f, reason: w.reason });
+		return false;
+	});
+	if (waive)
+		for (const w of WAIVERS)
+			if (scenes.includes(w.scene) && !used.has(w))
+				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
+	return { open, waived };
+}
+
+async function main() {
+	const { values, positionals } = parseArgs({
+		args: process.argv.slice(2),
+		options: {
+			changed: { type: "boolean" },
+			json: { type: "boolean" },
+			"dry-run": { type: "boolean" },
+			"no-waivers": { type: "boolean" },
+			shard: { type: "string" },
+		},
+		allowPositionals: true,
+	});
+	const scenes = pickScenes(positionals, values);
 	if (values["dry-run"]) {
 		console.log(
 			values.json ? JSON.stringify({ scenes, states: STATES }) : scenes.join("\n") || "no scene to run",
@@ -510,27 +562,7 @@ async function main() {
 			await server.close();
 		}
 	}
-	const waived: (Finding & { reason: string })[] = [];
-	const used = new Set<Waiver>();
-	const open = findings.filter((f) => {
-		const w =
-			!values["no-waivers"] &&
-			WAIVERS.find(
-				(w) =>
-					w.scene === f.scene &&
-					w.rule === f.rule &&
-					f.source.includes(w.file) &&
-					f.selector.includes(w.selector ?? ""),
-			);
-		if (!w) return true;
-		used.add(w);
-		waived.push({ ...f, reason: w.reason });
-		return false;
-	});
-	if (!values["no-waivers"])
-		for (const w of WAIVERS)
-			if (scenes.includes(w.scene) && !used.has(w))
-				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
+	const { open, waived } = applyWaivers(findings, scenes, !values["no-waivers"], failed);
 	const status = failed.length ? 2 : open.length ? 1 : 0;
 	const seconds = Math.round((Date.now() - started) / 1000);
 	const report = { status, seconds, scenes, findings: open, waived, failed };

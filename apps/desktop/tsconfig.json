@@ -1,5 +1,5 @@
 {
 	"extends": "$app/tsconfig",
 	"include": ["src", "gallery", "*"],
-	"compilerOptions": { "strict": true, "skipLibCheck": true, "allowJs": true, "checkJs": true }
+	"compilerOptions": { "strict": true, "skipLibCheck": true, "allowJs": true, "checkJs": true, "typeRoots": ["./node_modules/@types"] }
 }

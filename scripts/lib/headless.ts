@@ -60,7 +60,7 @@ export async function session(work: string, cmd: string[]): Promise<number> {
   const pass = (signal: NodeJS.Signals) => child.kill(signal);
   process.on("SIGINT", pass).on("SIGTERM", pass).on("SIGHUP", pass);
   await child.exited;
-  return child.signalCode ? 128 + os.signals[child.signalCode] : (child.exitCode ?? 1);
+  return child.signalCode ? 128 + os.signals[child.signalCode as NodeJS.Signals] : (child.exitCode ?? 1);
 }
 
 export type Display = { sway: Bun.Subprocess };

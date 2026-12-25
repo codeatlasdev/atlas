@@ -24,7 +24,7 @@ async function inner(work: string, o: Options): Promise<number> {
   closeSync(log);
   // The moment the window maps, then the frames.
   for (let i = 0; i < 200 && !mapped(app.pid); i++) await Bun.sleep(50);
-  const grim = (file: string) => Bun.spawnSync(["grim", file], { env: process.env, stderr: "inherit" }).exitCode;
+  const grim = (file: string) => Bun.spawnSync(["grim", file], { env: process.env, stderr: "inherit" }).exitCode ?? 1;
   const stem = o.out.replace(/\.png$/, "");
   let code = 0;
   if (o.times > 1)

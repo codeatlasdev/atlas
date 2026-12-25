@@ -104,7 +104,7 @@ async function inner(work: string, o: Options): Promise<number> {
       } catch {
         return 1;
       }
-      return p.exitCode;
+      return p.exitCode ?? 1;
     };
     let code = 0;
     const scenarios = Bun.spawnSync([...bench, "--gate-scenarios"], { env: outside, stderr: "inherit" }).stdout.toString();

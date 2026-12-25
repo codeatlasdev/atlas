@@ -1,6 +1,6 @@
 // ast-grep has no Svelte grammar: a component is handed to it as TypeScript that keeps the scripts and every expression
 // of the markup at its own line and column, so the TypeScript rules see `{..}` and event handlers too.
-import { parse } from "../i18n/node_modules/svelte/compiler/index.js";
+import { parse } from "../i18n/hardcoded/svelte.ts";
 
 /** Node types of Svelte itself; anything else under the markup is a JavaScript expression. */
 const MARKUP = /^(Svelte\w+|Fragment|Text|Comment|Component)$|(Tag|Block|Directive|Element|Attribute)$/;
@@ -12,7 +12,7 @@ interface Node {
 }
 
 export function asTypeScript(source: string): string {
-	const out = source.split("").map((c) => (c === "\n" ? c : " "));
+	const out = source.split("").map((c): string => (c === "\n" ? c : " "));
 	const keep = (start: number, end: number) => {
 		for (let i = start; i < end; i++) out[i] = source[i]!;
 		// The characters around an expression are `{`, `}` or blank: a `;` there ends the statement.

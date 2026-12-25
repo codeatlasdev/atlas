@@ -4,8 +4,8 @@
 // read, since no other file can have gained anything. --all lists every offender of the tree and fails nothing.
 //
 //   rule hits      by rule and line text, over the changed files: none may be new (moving old code is fine)
-//   file length    a file over its limit may not be longer than it was (a new one: not over the limit)
-//   function       the same, per function name (tests are exempt)
+//   file length    not over the limit when new or newly over it; one already over may grow `grow.file` lines per change
+//   function       the same, per function name, with `grow.function` (tests are exempt)
 //   limits.json    may only go down
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +19,8 @@ type Lang = "rust" | "ts" | "svelte" | "dart" | "script";
 interface Limits {
 	file: Record<Lang, number>;
 	function: Record<Lang, number>;
+	/** Lines a change may add to a file or function that was already over its limit at the merge base. */
+	grow: { file: number; function: number };
 }
 interface Hit {
 	rule: string;
@@ -78,7 +80,7 @@ function scan(dir: string, paths: string[], astGrep: string, out: Measure) {
 		const argv = [astGrep, "scan", "--json=stream", "--error=unused-suppression", ...FN_RULES.map((r) => `--hint=${r}`), ...paths.slice(i, i + 200)];
 		const r = Bun.spawnSync(argv, { cwd: dir, stdout: "pipe", stderr: "pipe" });
 		// 0: nothing found, 1: error-level findings. Anything else is ast-grep failing, not the code.
-		if (r.exitCode > 1) throw new Error(`ast-grep exited ${r.exitCode}: ${r.stderr.toString()}`);
+		if (r.exitCode === null || r.exitCode > 1) throw new Error(`ast-grep exited ${r.exitCode}: ${r.stderr.toString()}`);
 		for (const line of r.stdout.toString().split("\n")) {
 			if (!line) continue;
 			const m = JSON.parse(line);
@@ -133,6 +135,15 @@ function measureBase(root: string, base: DiffBase, astGrep: string): Measure {
 
 const tally = <T>(items: T[], key: (t: T) => string) => Map.groupBy(items, key);
 
+/** Why something `lines` long, `old` lines at the merge base, is too long; undefined when it may stay. New or newly over
+ * the limit: never. Already over it: a change may add up to `grow` lines, so a one-line fix needs no refactor. */
+function excess(lines: number, old: number | undefined, limit: number, grow: number): string | undefined {
+	if (lines <= limit) return undefined;
+	if (old === undefined || old <= limit) return `${lines} lines, ${lines - limit} over the limit of ${limit}`;
+	if (lines <= old + grow) return undefined;
+	return `${lines} lines, ${lines - limit} over the limit of ${limit}; it had ${old} and may grow ${grow} in one change, this one adds ${lines - old}`;
+}
+
 /** What `head` has that `base` did not: one message per offender. */
 function compare(head: Measure, base: Measure, limits: Limits): string[] {
 	const out: string[] = [];
@@ -146,8 +157,8 @@ function compare(head: Measure, base: Measure, limits: Limits): string[] {
 		const lang = langOf(file)!;
 		const limit = limits.file[lang];
 		const old = base.files.get(file);
-		if (lines <= limit || lines <= (old ?? 0)) continue;
-		out.push(`${file}: [file-length] ${lines} lines, ${lang} limit ${limit}${old ? `, was ${old}` : ""}: move code into a module of its own`);
+		const over = excess(lines, old, limit, limits.grow.file);
+		if (over) out.push(`${file}: [file-length] ${over}: move code into a module of its own`);
 	}
 	// By name over the whole change, so a long function may move to another file but not appear or grow.
 	const name = (f: Span) => `${f.lang} ${f.name}`;
@@ -157,8 +168,8 @@ function compare(head: Measure, base: Measure, limits: Limits): string[] {
 		spans.sort((a, b) => b.lines - a.lines);
 		spans.forEach((f, i) => {
 			const limit = limits.function[f.lang];
-			if (f.lines <= limit || f.lines <= (old[i] ?? 0)) return;
-			out.push(`${f.file}:${f.line}: [function-length] ${f.name} is ${f.lines} lines, ${f.lang} limit ${limit}${old[i] ? `, was ${old[i]}` : ""}: split it`);
+			const over = excess(f.lines, old[i], limit, limits.grow.function);
+			if (over) out.push(`${f.file}:${f.line}: [function-length] ${f.name}: ${over}: split it`);
 		});
 	}
 	return out.sort();
@@ -168,10 +179,11 @@ function raisedLimits(root: string, base: DiffBase, now: Limits): string[] {
 	const text = showAt(root, base.mb, LIMITS);
 	if (text === undefined) return [];
 	const was = JSON.parse(text) as Limits;
-	return (["file", "function"] as const).flatMap((kind) =>
-		Object.entries(was[kind])
-			.filter(([lang, n]) => !(now[kind][lang as Lang] <= n))
-			.map(([lang, n]) => `${LIMITS}: [limit-raised] ${kind}.${lang} was ${n}, is ${now[kind][lang as Lang]}: a limit only goes down`),
+	return (["file", "function", "grow"] as const).flatMap((kind) =>
+		Object.entries(was[kind] ?? {}).flatMap(([key, n]) => {
+			const is = (now[kind] as Record<string, number> | undefined)?.[key];
+			return is !== undefined && is <= n ? [] : [`${LIMITS}: [limit-raised] ${kind}.${key} was ${n}, is ${is}: a limit only goes down`];
+		}),
 	);
 }
 

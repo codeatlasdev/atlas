@@ -114,6 +114,39 @@ function describe(p: { colours: number; top: number }) {
 }
 const isPainted = (p: { colours: number; top: number }) => p.colours >= 12 && p.top <= 985;
 
+/** What the app printed and logged, and any dump of it since `start`. */
+function judgeOutput(work: string, o: Options, start: number, fail: (tag: string, detail: string) => void) {
+  // 4. what the app printed (stderr) and wrote to its own log
+  // The app points its own stderr at ~/.atlas/desktop/stderr.log when nobody watches it (#347: a redirect to a file counts), so
+  // GTK, WebKit and the web processes write there, not to app.out. Read both, or the markers see nothing (#426).
+  const read = (path: string) => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const lines = (text: string) => text.split("\n").filter((line, i, all) => line || i < all.length - 1);
+  const stderr = read(join(work, "app.out")) + read(`${process.env.HOME}/.atlas/desktop/stderr.log`);
+  writeFileSync(join(o.out, "app.stderr.txt"), stderr);
+  copyFileSync(join(work, "sway.log"), join(o.out, "sway.log"));
+  const appLog = read(`${process.env.HOME}/.atlas/desktop/app.log`);
+  writeFileSync(join(o.out, "app.log"), appLog);
+  const summary = (found: string[]) => found.slice(0, 5).map((line) => line.slice(0, 240)).join("|");
+  const ignored = o.ignore.map((pattern) => new RegExp(pattern));
+  const hits = lines(stderr).filter((line) => MARKERS.test(line) && !ignored.some((re) => re.test(line)));
+  if (hits.length) fail("stderr-marker", summary(hits));
+  // The startup line (`linux graphics: …`) is information; every other line is an incident.
+  const bad = lines(appLog).filter((line) => !/^[0-9]+ linux graphics: /.test(line));
+  if (bad.length) fail("app-log-error", summary(bad));
+
+  // 5. a dump of the app or WebKit since the start, when the machine keeps them
+  if (which("coredumpctl")) {
+    const dumps = output(["coredumpctl", "list", "--no-pager", "--no-legend", "--since", `@${start}`]).split("\n").filter((l) => /atlas|WebKit/.test(l));
+    if (dumps.length) fail("coredump", dumps.slice(0, 3).join("|"));
+  }
+}
+
 /** Runs in the private D-Bus session; returns the script's exit code. */
 async function inner(work: string, o: Options): Promise<number> {
   const display = await up(work);
@@ -133,7 +166,7 @@ async function inner(work: string, o: Options): Promise<number> {
   const app = Bun.spawn([o.bin], { env: { ...process.env, ...extra }, stdio: ["ignore", log, log], detached: true });
   closeSync(log);
   const alive = () => app.exitCode === null && app.signalCode === null;
-  const ended = () => (app.signalCode ? 128 + os.signals[app.signalCode] : app.exitCode);
+  const ended = () => (app.signalCode ? 128 + os.signals[app.signalCode as NodeJS.Signals] : app.exitCode);
   const webprocess = () => descendants(app.pid).filter((p) => p.name.startsWith("WebKitWebProces")).map((p) => p.pid).sort((a, b) => a - b).join(" ");
   // True once sway shows a window owned by the app or by something it started (an AppImage's AppRun, a wrapper script).
   const windowMapped = () => {
@@ -183,35 +216,7 @@ async function inner(work: string, o: Options): Promise<number> {
   killQuietly(-app.pid, "SIGKILL");
   await down(display);
 
-  // 4. what the app printed (stderr) and wrote to its own log
-  // The app points its own stderr at ~/.atlas/desktop/stderr.log when nobody watches it (#347: a redirect to a file counts), so
-  // GTK, WebKit and the web processes write there, not to app.out. Read both, or the markers see nothing (#426).
-  const read = (path: string) => {
-    try {
-      return readFileSync(path, "utf8");
-    } catch {
-      return "";
-    }
-  };
-  const lines = (text: string) => text.split("\n").filter((line, i, all) => line || i < all.length - 1);
-  const stderr = read(join(work, "app.out")) + read(`${process.env.HOME}/.atlas/desktop/stderr.log`);
-  writeFileSync(join(o.out, "app.stderr.txt"), stderr);
-  copyFileSync(join(work, "sway.log"), join(o.out, "sway.log"));
-  const appLog = read(`${process.env.HOME}/.atlas/desktop/app.log`);
-  writeFileSync(join(o.out, "app.log"), appLog);
-  const summary = (found: string[]) => found.slice(0, 5).map((line) => line.slice(0, 240)).join("|");
-  const ignored = o.ignore.map((pattern) => new RegExp(pattern));
-  const hits = lines(stderr).filter((line) => MARKERS.test(line) && !ignored.some((re) => re.test(line)));
-  if (hits.length) fail("stderr-marker", summary(hits));
-  // The startup line (`linux graphics: …`) is information; every other line is an incident.
-  const bad = lines(appLog).filter((line) => !/^[0-9]+ linux graphics: /.test(line));
-  if (bad.length) fail("app-log-error", summary(bad));
-
-  // 5. a dump of the app or WebKit since the start, when the machine keeps them
-  if (which("coredumpctl")) {
-    const dumps = output(["coredumpctl", "list", "--no-pager", "--no-legend", "--since", `@${start}`]).split("\n").filter((l) => /atlas|WebKit/.test(l));
-    if (dumps.length) fail("coredump", dumps.slice(0, 3).join("|"));
-  }
+  judgeOutput(work, o, start, fail);
 
   const result = fails.length === 0 ? "result: pass\n" : `result: fail\n${fails.map((f) => `FAIL ${f}\n`).join("")}`;
   writeFileSync(join(o.out, "result.txt"), `binary: ${o.bin}\nseconds: ${Math.floor(Date.now() / 1000) - start}\n${result}`);

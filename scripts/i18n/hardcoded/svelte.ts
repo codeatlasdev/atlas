@@ -5,6 +5,9 @@ import { parse } from "svelte/compiler";
 import type { Found, Violation } from "../baseline.ts";
 import { lineOf, readText, rel, walk } from "../util.ts";
 
+// The rules scanner (scripts/rules/svelte.ts) parses components too, and svelte is installed here.
+export { parse };
+
 /** Where user-facing Svelte lives, per surface name (the app directory's basename). */
 export const SVELTE_ROOTS: { surface: string; dir: string }[] = [
 	{ surface: "desktop", dir: "apps/desktop/src" },

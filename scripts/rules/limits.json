@@ -1,4 +1,5 @@
 {
+	"grow": { "file": 50, "function": 10 },
 	"file": { "rust": 1000, "ts": 800, "svelte": 800, "dart": 800, "script": 800 },
 	"function": { "rust": 100, "ts": 80, "svelte": 60, "dart": 100, "script": 100 }
 }

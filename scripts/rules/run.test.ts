@@ -53,11 +53,9 @@ describe("bun run rules", () => {
 
 	test.each([
 		["a new rule hit", "crates/a/src/new.rs", "fn p() { unsafe { libc::geteuid() }; }\n", "[libc-outside-sys] libc/nix outside the platform layer: add or use"],
-		["a new file over the limit", "crates/a/src/new.rs", lines(1001), "[file-length] 1001 lines, rust limit 1000: move code"],
-		["an old long file that grows", "crates/a/src/old.rs", `${fn("long_one", 120)}fn p() { unsafe { libc::geteuid() }; }\n${lines(1001)}`, "was 1121"],
-		["a new long function", "crates/a/src/new.rs", fn("fresh", 101), "fresh is 101 lines, rust limit 100: split it"],
-		["an old long function that grows", "crates/a/src/old.rs", fn("long_one", 121), "long_one is 121 lines, rust limit 100, was 120"],
-		["a long Dart method", "apps/mobile/lib/b.dart", `class B {\n  void go() {\n${"    a();\n".repeat(100)}  }\n}\n`, "go is 102 lines, dart limit 100"],
+		["a new file over the limit", "crates/a/src/new.rs", lines(1001), "[file-length] 1001 lines, 1 over the limit of 1000: move code"],
+		["a new long function", "crates/a/src/new.rs", fn("fresh", 101), "fresh: 101 lines, 1 over the limit of 100: split it"],
+		["a long Dart method", "apps/mobile/lib/b.dart", `class B {\n  void go() {\n${"    a();\n".repeat(100)}  }\n}\n`, "go: 102 lines, 2 over the limit of 100"],
 		["a timer in a component's event handler", "apps/desktop/src/lib/a.svelte", '<p>x</p>\n<button onclick={() => setInterval(tick, 1000)}>go</button>\n', "apps/desktop/src/lib/a.svelte:2: [raw-set-interval]"],
 		["an agent list in a component's markup", "apps/desktop/src/lib/a.svelte", '<script lang="ts">\n  let n = 0;\n</script>\n{#each ["omp", "claude"] as id}<b>{id}</b>{/each}\n', "apps/desktop/src/lib/a.svelte:4: [agent-id-list-ts]"],
 		["a suppression without a reason", "crates/a/src/new.rs", "fn p() {\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n", "[ignore-without-reason-rust]"],
@@ -85,8 +83,21 @@ describe("bun run rules", () => {
 		expect(r.code).toBe(0);
 	});
 
+	// Already over at the merge base: old.rs has 1121 lines and `long_one` 120.
+	const old = (body: number, extra: number) => `${fn("long_one", body)}fn p() { unsafe { libc::geteuid() }; }\n${lines(1000 + extra - (body - 120))}`;
+	test.each([
+		["an old long file grows by the tolerance", old(120, 50), 0, ""],
+		["an old long file grows past it", old(120, 51), 1, "[file-length] 1172 lines, 172 over the limit of 1000; it had 1121 and may grow 50 in one change, this one adds 51"],
+		["an old long function grows by the tolerance", old(130, 0), 0, ""],
+		["an old long function grows past it", old(131, 0), 1, "long_one: 131 lines, 31 over the limit of 100; it had 120 and may grow 10 in one change, this one adds 11"],
+	])("%s", (_what, text, code, message) => {
+		const r = changed({ "crates/a/src/old.rs": text });
+		expect(r.out).toContain(message);
+		expect(r.code).toBe(code);
+	});
+
 	test("a raised limit fails the gate", () => {
-		const r = changed({ "scripts/rules/limits.json": '{"file":{"rust":9000,"ts":800,"svelte":800,"dart":800,"script":800},"function":{"rust":100,"ts":80,"svelte":60,"dart":100,"script":100}}' });
+		const r = changed({ "scripts/rules/limits.json": '{"grow":{"file":50,"function":10},"file":{"rust":9000,"ts":800,"svelte":800,"dart":800,"script":800},"function":{"rust":100,"ts":80,"svelte":60,"dart":100,"script":100}}' });
 		expect(r.out).toContain("[limit-raised] file.rust was 1000, is 9000");
 		expect(r.code).toBe(1);
 	});

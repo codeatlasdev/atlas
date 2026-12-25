@@ -128,7 +128,8 @@ esac`,
 	// `pty`: the way people run it, `curl … | sh` in a terminal: stdin is the pipe, stdout and /dev/tty are the terminal.
 	let out = "";
 	let err = "";
-	let code: number;
+	/** `null` when a signal ended the script. */
+	let code: number | null;
 	if (opts.old) {
 		const run = opts.old.how === "pipe" ? `cat '${BOOTSTRAP}' | bash` : `bash <(cat '${BOOTSTRAP}')`;
 		const p = Bun.spawnSync(["bash", "-c", run], { cwd: root_, env });

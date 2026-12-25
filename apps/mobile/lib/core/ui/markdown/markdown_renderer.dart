@@ -1,6 +1,5 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -8,6 +7,7 @@ import '../atlas_theme.dart';
 import 'code_block.dart';
 import 'markdown_table.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
 class MarkdownRenderer {
@@ -322,18 +322,22 @@ class MarkdownRenderer {
     if (uri == null || !uri.hasScheme) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final l = context.l10n;
-    String? why;
+    Object? why;
     try {
       if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
         why = l.mobile_markdown_renderer_no_app_can_open;
       }
     } catch (e) {
-      why = e is PlatformException && e.message != null ? e.message! : '$e';
+      why = e;
     }
     if (why == null || !context.mounted) return;
     messenger?.showSnackBar(
-      SnackBar(
-        content: Text(l.mobile_markdown_renderer_couldn_t_open(href, why)),
+      problemSnackBar(
+        explained(
+          l,
+          why,
+          (w) => l.mobile_markdown_renderer_couldn_t_open(href, w),
+        ),
       ),
     );
   }

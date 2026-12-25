@@ -97,13 +97,12 @@ class _PeopleState extends ConsumerState<_People> {
     if (!_busy.add(key)) return false;
     setState(() {});
     final messenger = ScaffoldMessenger.of(context);
-    final l = context.l10n;
     try {
       await action();
       if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
       return true;
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(problemLine(l, e))));
+      messenger.showSnackBar(problemSnackBar(e));
       return false;
     } finally {
       if (mounted) {
@@ -285,8 +284,8 @@ class _PeopleState extends ConsumerState<_People> {
             ],
             AsyncError(:final error) => [
               SectionHeader(l.mobile_crew_people_pending),
-              Text(
-                l.mobile_crew_people_pending_error(problemLine(l, error)),
+              ProblemLine(
+                explained(l, error, l.mobile_crew_people_pending_error),
                 style: body.copyWith(color: c.error),
               ),
             ],

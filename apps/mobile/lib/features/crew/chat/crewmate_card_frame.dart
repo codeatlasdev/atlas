@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
 
@@ -35,15 +36,15 @@ class CrewmateCardFrame extends StatelessWidget {
 
 /// What went wrong with the last tap on a card (offline, refused): one line, under its body.
 class CardError extends StatelessWidget {
-  const CardError(this.text, {super.key});
+  const CardError(this.error, {super.key});
 
-  final String text;
+  final Object error;
 
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    return Text(
-      text,
+    return ProblemLine(
+      error,
       style: Theme.of(context).textTheme.bodySmall!.copyWith(color: c.error),
     );
   }

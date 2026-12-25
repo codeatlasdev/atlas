@@ -115,6 +115,8 @@ class ServiceSheet extends StatelessWidget {
   static Future<void> show(BuildContext context, ServiceCard card) =>
       showModalBottomSheet<void>(
         context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => ServiceSheet(card),
       );
 

@@ -134,7 +134,7 @@ class DeckMate extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: entry.online ? onTap : null,
           child: SizedBox(
-            width: 96,
+            width: MediaQuery.textScalerOf(context).scale(96),
             child: Column(
               children: [
                 const SizedBox(height: Space.md),
@@ -179,7 +179,7 @@ class RecruitSlot extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: 96,
+          width: MediaQuery.textScalerOf(context).scale(96),
           child: Column(
             children: [
               const SizedBox(height: Space.md + 14),
@@ -381,6 +381,7 @@ class _DeckHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final large = isLargeText(context);
+    final stacked = large || isNarrow(context);
     final text = Text(
       count,
       maxLines: large ? null : 1,
@@ -388,7 +389,7 @@ class _DeckHeader extends StatelessWidget {
       style: TextStyle(color: c.muted, fontWeight: FontWeight.w600),
     );
     final flag = ShipFlagIcon(color: c.muted, accentColor: c.accent, size: 22);
-    if (!large) {
+    if (!stacked) {
       return Row(
         children: [
           flag,

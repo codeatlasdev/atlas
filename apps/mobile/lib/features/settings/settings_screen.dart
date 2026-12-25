@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/app_info.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
@@ -250,7 +252,7 @@ class _PermissionRow extends ConsumerWidget {
   final PermissionState state;
 
   /// The line about notifications reaching the computers (null when there is nothing to add).
-  final String? push;
+  final Object? push;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -275,7 +277,7 @@ class _PermissionRow extends ConsumerWidget {
     final asked = permission == AtlasPermission.localNetwork && on;
     final subtitle = switch ((permission, state)) {
       (AtlasPermission.notifications, PermissionState.granted) =>
-        push ?? context.l10n.mobile_crew_profile_profile_rows_on,
+        push?.toString() ?? context.l10n.mobile_crew_profile_profile_rows_on,
       (AtlasPermission.camera, PermissionState.granted) =>
         context.l10n.mobile_crew_profile_profile_rows_on,
       (AtlasPermission.localNetwork, PermissionState.granted) =>
@@ -312,15 +314,19 @@ class _PermissionRow extends ConsumerWidget {
                 : ref.read(permissionsProvider).openSettings,
             child: Text(action),
           );
-    // At a large text size the button is wider than the row: it goes under the words, not beside them.
-    final large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.5;
+    final why = push;
+    final failed =
+        permission == AtlasPermission.notifications &&
+        on &&
+        why is Explained &&
+        why.details != null;
     return GroupRow(
       icon: icon,
       title: title,
-      subtitle: subtitle,
+      subtitle: failed ? null : subtitle,
       kind: RowKind.info,
-      trailing: large ? null : button,
-      below: large ? button : null,
+      // Under the words, never beside them: the button is wide and would squeeze them into a column.
+      below: failed ? ProblemLine(why) : button,
     );
   }
 }

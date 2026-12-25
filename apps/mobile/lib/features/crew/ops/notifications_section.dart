@@ -157,7 +157,7 @@ class _QuietHoursCard extends ConsumerStatefulWidget {
 
 class _QuietHoursCardState extends ConsumerState<_QuietHoursCard> {
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   Future<void> _save(QuietHours? quiet) async {
     setState(() {
@@ -172,7 +172,7 @@ class _QuietHoursCardState extends ConsumerState<_QuietHoursCard> {
       );
     } catch (e) {
       if (mounted) {
-        setState(() => _error = problemLine(context.l10n, e));
+        setState(() => _error = e);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -255,7 +255,7 @@ class _QuietHoursCardState extends ConsumerState<_QuietHoursCard> {
           ],
           if (_error != null) ...[
             const SizedBox(height: Space.xs),
-            Text(
+            ProblemLine(
               _error!,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.error),

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
@@ -201,12 +202,15 @@ void main() {
 
     test('the key hostd refused is worded from its code, never from its English message', () {
       final k = _fx()['key_refused'] as Map<String, dynamic>;
-      final text = accountRefusalText(
+      final text = said(
         _en,
-        HostRefusal(
-          k['message'] as String,
-          code: k['code'] as String,
-          args: (k['args'] as Map).cast<String, dynamic>(),
+        accountRefusal(
+          _en,
+          HostRefusal(
+            k['message'] as String,
+            code: k['code'] as String,
+            args: (k['args'] as Map).cast<String, dynamic>(),
+          ),
         ),
       );
       expect(text, contains('401'));
@@ -358,3 +362,6 @@ void main() {
     },
   );
 }
+
+String said(AppLocalizations l, Object error) =>
+    Problem.brief(l, error).message;

@@ -58,14 +58,15 @@ Future<void> openEngineSignin(
     ref.invalidate(engineStatusProvider(device));
   } catch (e) {
     final raw = errorText(e);
-    final why = problemLine(l, e);
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          raw.startsWith('forbidden')
-              ? l.mobile_crew_ops_engine_signin_phone_may_not_start
-              : l.mobile_crew_ops_engine_signin_couldn_t_open_sign(why),
-        ),
+      problemSnackBar(
+        raw.startsWith('forbidden')
+            ? l.mobile_crew_ops_engine_signin_phone_may_not_start
+            : explained(
+                l,
+                e,
+                l.mobile_crew_ops_engine_signin_couldn_t_open_sign,
+              ),
       ),
     );
   }

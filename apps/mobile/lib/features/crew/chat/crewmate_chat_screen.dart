@@ -255,8 +255,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       }
     } on StateError catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(problemSnackBar(e));
       }
       return;
     } on DeviceUnavailable catch (e) {
@@ -278,7 +277,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   ) async {
     final l = context.l10n;
     setState(() => _sending = true);
-    String? failure;
+    Object? failure;
     try {
       // Held while the server is being updated: the daemon going down takes nothing new.
       await ref.read(crewUpdatingProvider(widget.device).notifier).whenBack();
@@ -306,11 +305,11 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         // An archived crewmate refuses with a code the app words itself; anything else is the server's text.
         final refusal = HostRefusal.fromReply(resp);
         failure = refusal.code == crewmateArchived
-            ? crewmateRefusalText(l, refusal)
-            : problemLine(l, refusal, computer: widget.device.name);
+            ? crewmateRefusal(l, refusal)
+            : refusal;
       }
     } on StateError catch (e) {
-      failure = e.message;
+      failure = e;
     } on DeviceUnavailable catch (e) {
       failure = e.message;
     }
@@ -325,7 +324,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     });
     if (failure != null) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(failure)));
+          .showSnackBar(problemSnackBar(failure, computer: widget.device.name));
     }
     return failure == null;
   }
@@ -346,9 +345,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     } catch (e) {
       _mine.remove(pa.req);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(approvalFailureText(context.l10n, e))),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(problemSnackBar(approvalFailure(context.l10n, e)));
       }
     }
   }
@@ -401,9 +399,11 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     } on Object catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.mobile_voice_read_aloud_flag_failed(errorText(e)),
+          problemSnackBar(
+            explained(
+              context.l10n,
+              e,
+              context.l10n.mobile_voice_read_aloud_flag_failed,
             ),
           ),
         );

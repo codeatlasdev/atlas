@@ -6,7 +6,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_org_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -57,7 +57,7 @@ class _State extends ConsumerState<OrgTeamsSheet> {
       await work();
     } on Object catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text(l.mobile_crew_org_error(errorText(e)))),
+        problemSnackBar(explained(l, e, l.mobile_crew_org_error)),
       );
     } finally {
       if (mounted) setState(() => _busy = false);

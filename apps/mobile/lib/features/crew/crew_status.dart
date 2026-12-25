@@ -4,7 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -37,11 +37,11 @@ extension CrewmateStatusActionWords on CrewmateStatusAction {
 
 /// The words for a refusal of a status command or of a task sent to a crewmate: hostd's coded refusal in the app's
 /// language, else the server's own text.
-String crewmateRefusalText(AppLocalizations l, Object error) {
+Object crewmateRefusal(AppLocalizations l, Object error) {
   if (error is HostRefusal && error.code == crewmateArchived) {
     return l.mobile_crew_status_error_archived;
   }
-  return l.mobile_crew_status_error_generic(errorText(error));
+  return explained(l, error, l.mobile_crew_status_error_generic);
 }
 
 /// "Paused" / "Archived" next to a crewmate's name; nothing for an active crewmate.

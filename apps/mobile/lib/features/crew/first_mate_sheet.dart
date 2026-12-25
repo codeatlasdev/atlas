@@ -6,10 +6,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/explained.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
-import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
@@ -66,7 +67,7 @@ typedef _Choice = ({String id, String name});
 class _FirstMateSheetState extends ConsumerState<FirstMateSheet> {
   final _text = TextEditingController();
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   /// Who the server offered to ask, while it waits for a pick; and the name of a first mate archived since.
   List<_Choice> _choices = const [];
@@ -97,8 +98,11 @@ class _FirstMateSheetState extends ConsumerState<FirstMateSheet> {
     }
   }
 
-  String _failed(Map<String, dynamic> resp) =>
-      context.l10n.mobile_crew_first_mate_failed(replyError(resp));
+  Explained _failed(Map<String, dynamic> resp) => explained(
+    context.l10n,
+    HostRefusal.fromReply(resp),
+    context.l10n.mobile_crew_first_mate_failed,
+  );
 
   Future<void> _send() => _run(() async {
     final text = _text.text.trim();
@@ -177,9 +181,10 @@ class _FirstMateSheetState extends ConsumerState<FirstMateSheet> {
       });
     }
     setState(
-      () => _error = context.l10n.mobile_crew_first_mate_set_failed(
-        who.name,
-        replyError(resp),
+      () => _error = explained(
+        context.l10n,
+        HostRefusal.fromReply(resp),
+        (why) => context.l10n.mobile_crew_first_mate_set_failed(who.name, why),
       ),
     );
   });
@@ -256,7 +261,10 @@ class _FirstMateSheetState extends ConsumerState<FirstMateSheet> {
           ],
           if (_error != null) ...[
             const SizedBox(height: Space.md),
-            Text(_error!, style: theme.bodyMedium!.copyWith(color: c.error)),
+            ProblemLine(
+              _error!,
+              style: theme.bodyMedium!.copyWith(color: c.error),
+            ),
           ],
         ],
       ),

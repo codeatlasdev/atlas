@@ -48,6 +48,7 @@ class HomeHeader extends ConsumerWidget {
         Flexible(
           child: Text(
             friendlyDeviceName(device.name),
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleLarge,
           ),

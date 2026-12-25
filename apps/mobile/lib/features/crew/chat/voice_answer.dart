@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -66,7 +67,7 @@ class _VoiceAnswerState extends ConsumerState<VoiceAnswer>
   late final SpeechController _speech;
 
   /// One line under the button: what hostd said, or why nothing happened.
-  String? _note;
+  Object? _note;
 
   @override
   void initState() {
@@ -156,7 +157,7 @@ class _VoiceAnswerState extends ConsumerState<VoiceAnswer>
         widget.onComment?.call(verdict.comment ?? words);
       }
     } on Object catch (e) {
-      if (mounted) setState(() => _note = approvalFailureText(l, e));
+      if (mounted) setState(() => _note = approvalFailure(l, e));
     } finally {
       if (mounted) {
         setState(() => _sending = false);
@@ -256,7 +257,7 @@ class _VoiceAnswerState extends ConsumerState<VoiceAnswer>
             liveRegion: true,
             child: Padding(
               padding: const EdgeInsets.only(top: Space.xs),
-              child: Text(
+              child: ProblemLine(
                 _note!,
                 textAlign: TextAlign.end,
                 style: small.copyWith(color: c.muted, height: 1.35),

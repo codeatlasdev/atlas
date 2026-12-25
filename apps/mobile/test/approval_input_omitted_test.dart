@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
@@ -129,7 +130,7 @@ void main() {
   test('hostd refusing an Allow of an unseen input is said in words', () {
     final refusal = HostRefusal('raw', code: approvalInputUnseen);
     expect(
-      approvalFailureText(en, refusal),
+      said(en, approvalFailure(en, refusal)),
       en.mobile_crew_approval_input_unseen,
     );
     expect(en.mobile_crew_approval_input_unseen, contains('Update the app'));
@@ -403,3 +404,6 @@ void main() {
     });
   });
 }
+
+String said(AppLocalizations l, Object error) =>
+    Problem.brief(l, error).message;

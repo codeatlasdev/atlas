@@ -10,6 +10,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
@@ -65,7 +66,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
 
   /// A marked screenshot the owner added to a retryable card (refused / prove_ui), sent with `retry`.
   final _images = <PendingImage>[];
-  String? _error;
+  Object? _error;
 
   /// The context and the paths of a delegation card are shown (the owner tapped the count).
   bool _detailsOpen = false;
@@ -119,7 +120,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       _images.clear();
     } on Object catch (e) {
       // The card stays: what the server said, not a silent nothing.
-      if (mounted) setState(() => _error = cardFailureText(context.l10n, e));
+      if (mounted) setState(() => _error = cardFailure(context.l10n, e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -137,9 +138,17 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         ),
       );
     } on DeviceAuthUnavailable catch (e) {
-      throw context.l10n.mobile_crew_chat_secret_not_sent(e.message);
+      throw Explained(
+        context.l10n.mobile_crew_chat_secret_not_sent(e.message),
+        e.details,
+      );
     } on Object catch (e) {
-      throw context.l10n.mobile_crew_chat_secret_face_id_unavailable('$e');
+      throw Explained(
+        context.l10n.mobile_crew_chat_secret_not_sent(
+          context.l10n.mobile_problem_no_words,
+        ),
+        '$e',
+      );
     }
   }
 
@@ -155,8 +164,12 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
     } on Object catch (e) {
       if (mounted) {
         setState(
-          () => _error = context.l10n
-              .mobile_crew_chat_action_card_could_not_open_picker(e),
+          () => _error = Explained(
+            context.l10n.mobile_crew_chat_action_card_could_not_open_picker(
+              context.l10n.mobile_problem_no_words,
+            ),
+            '$e',
+          ),
         );
       }
       return;

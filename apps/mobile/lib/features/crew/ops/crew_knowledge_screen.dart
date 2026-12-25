@@ -89,9 +89,7 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
       await change();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(problemLine(context.l10n, e))));
+        ScaffoldMessenger.of(context).showSnackBar(problemSnackBar(e));
       }
     } finally {
       if (mounted) setState(() => _busy = null);

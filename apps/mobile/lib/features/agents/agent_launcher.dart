@@ -48,7 +48,7 @@ class _LauncherState extends ConsumerState<_Launcher> {
   /// The worktree to start in (`null` = the project's main checkout).
   String? _worktree;
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   @override
   void dispose() {
@@ -86,11 +86,7 @@ class _LauncherState extends ConsumerState<_Launcher> {
         _busy = false;
         _error = resp['ok'] == true
             ? context.l10n.mobile_agents_agent_launcher_could_not_launch_agent
-            : problemLine(
-                context.l10n,
-                HostRefusal.fromReply(resp, computer: true),
-                computer: widget.device.name,
-              );
+            : HostRefusal.fromReply(resp, computer: true);
       });
       return;
     }
@@ -139,13 +135,12 @@ class _LauncherState extends ConsumerState<_Launcher> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        errorText(
-                          installed.error ??
-                              context
-                                  .l10n
-                                  .mobile_agents_agent_launcher_could_not_read_agents,
-                        ),
+                      ProblemLine(
+                        installed.error ??
+                            context
+                                .l10n
+                                .mobile_agents_agent_launcher_could_not_read_agents,
+                        computer: widget.device.name,
                         style: TextStyle(color: c.error, height: 1.4),
                       ),
                       const SizedBox(height: Space.md),
@@ -235,8 +230,9 @@ class _LauncherState extends ConsumerState<_Launcher> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: Space.md),
-                  child: Text(
+                  child: ProblemLine(
                     _error!,
+                    computer: widget.device.name,
                     style: Theme.of(context).textTheme.bodyMedium!
                         .copyWith(color: c.error),
                   ),

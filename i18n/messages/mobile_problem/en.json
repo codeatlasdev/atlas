@@ -12,6 +12,7 @@
 	"mobile_problem_long_press_copy": "Long-press to copy",
 	"mobile_problem_member_forbidden": "Your role on this crew is {role}. To {ability} you need the {needs} role. Ask the owner of the crew server.",
 	"mobile_problem_member_unknown": "This device belongs to a member this crew no longer has. Ask the owner to assign it again.",
+	"mobile_problem_no_words": "That didn't work. The reason is under Details.",
 	"mobile_problem_open_atlas_desktop_there": "Open Atlas Desktop there, or run `atlas hostd` in a terminal.",
 	"mobile_problem_phone_could_not_open": "The phone could not open a connection to it.",
 	"mobile_problem_phone_isn_t_allowed": "This phone isn't allowed to do that",

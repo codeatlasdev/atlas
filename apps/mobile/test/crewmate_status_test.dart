@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
@@ -179,21 +180,31 @@ void main() {
       expect(CrewmateStatusAction.resume.label(l, archived: true), 'Restore');
     });
 
-    test('the archived refusal is worded by its code; any other keeps the server text', () {
+    test('the archived refusal is worded by its code; any other keeps the server text under Details', () {
       expect(
-        crewmateRefusalText(
+        said(
           l,
-          const HostRefusal(
-            'crewmate x is archived',
-            code: crewmateArchived,
-            args: {'id': 'x'},
+          crewmateRefusal(
+            l,
+            const HostRefusal(
+              'crewmate x is archived',
+              code: crewmateArchived,
+              args: {'id': 'x'},
+            ),
           ),
         ),
         l.mobile_crew_status_error_archived,
       );
+      final other = Problem.brief(
+        l,
+        crewmateRefusal(l, const HostRefusal('disk full')),
+      );
       expect(
-        crewmateRefusalText(l, const HostRefusal('disk full')),
-        l.mobile_crew_status_error_generic('disk full'),
+        (other.message, other.details),
+        (
+          l.mobile_crew_status_error_generic(l.mobile_problem_no_words),
+          'disk full',
+        ),
       );
     });
   });
@@ -428,3 +439,6 @@ void main() {
 }
 
 double tester(WidgetTester t, Finder f) => t.widget<Opacity>(f.first).opacity;
+
+String said(AppLocalizations l, Object error) =>
+    Problem.brief(l, error).message;

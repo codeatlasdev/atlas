@@ -601,7 +601,10 @@ mod tests {
             )
         };
         assert_eq!(go(1.0, false, mode, false).unwrap(), b"\x1b[<66;1;1M");
-        assert_eq!(go(-2.0, false, mode, false).unwrap(), b"\x1b[<67;1;1M".repeat(2));
+        assert_eq!(
+            go(-2.0, false, mode, false).unwrap(),
+            b"\x1b[<67;1;1M".repeat(2)
+        );
         // A trackpad adds up to a cell before anything is sent.
         assert_eq!(go(-6.0, true, mode, false), None);
         assert_eq!(go(-6.0, true, mode, false).unwrap(), b"\x1b[<67;1;1M");

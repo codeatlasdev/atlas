@@ -44,5 +44,9 @@ export function riding(slot: Element): Riding | null {
 	const el = slot.closest(`[${ATTR}]`);
 	const hidden = slot.closest(".pane.hidden");
 	if (!el?.parentElement || (hidden && hidden !== el)) return null;
-	return { mark: JSON.parse(el.getAttribute(ATTR)!), dx: slid(el), clip: el.parentElement.getBoundingClientRect() };
+	return {
+		mark: JSON.parse(el.getAttribute(ATTR)!),
+		dx: slid(el),
+		clip: el.parentElement.getBoundingClientRect(),
+	};
 }

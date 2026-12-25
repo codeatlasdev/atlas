@@ -79,19 +79,25 @@ pub(super) fn set_pose(view: usize, pose: Option<super::ride::Pose>) {
         let key = objc2_foundation::NSString::from_str("transform.translation.x");
         let dx = objc2_foundation::NSNumber::new_f64(pose.map_or(0.0, |p| p.dx));
         let _: () = msg_send![&*layer, setValue: &*dx, forKeyPath: &*key];
-        let mask: *mut NSObject = match pose {
+        // One mask per view, made on the first tick of a ride, moved by the others and dropped at rest.
+        let mut mask: *mut NSObject = msg_send![&*layer, mask];
+        match pose {
             Some(p) => {
-                let mask: *mut NSObject = msg_send![objc2::class!(CALayer), layer];
-                // Any opaque colour: a mask is read by its alpha.
-                let color = objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0);
-                let _: () = msg_send![mask, setBackgroundColor: &*color];
+                if mask.is_null() {
+                    mask = msg_send![objc2::class!(CALayer), layer];
+                    // Any opaque colour: a mask is read by its alpha.
+                    let color = objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0);
+                    let _: () = msg_send![mask, setBackgroundColor: &*color];
+                    let _: () = msg_send![&*layer, setMask: mask];
+                }
                 let rect = NSRect::new(NSPoint::new(p.mask_x, 0.0), NSSize::new(p.mask_w, height));
                 let _: () = msg_send![mask, setFrame: rect];
-                mask
             }
-            None => std::ptr::null_mut(),
-        };
-        let _: () = msg_send![&*layer, setMask: mask];
+            None if !mask.is_null() => {
+                let _: () = msg_send![&*layer, setMask: std::ptr::null_mut::<NSObject>()];
+            }
+            None => {}
+        }
         let _: () = msg_send![objc2::class!(CATransaction), commit];
     }
 }

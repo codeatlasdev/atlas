@@ -19,7 +19,8 @@ function pane(tx, hidden = false) {
 	el.className = hidden ? "pane hidden" : "pane";
 	el.style.transform = tx ? `translate3d(${tx}px,0,0)` : "";
 	const slot = document.createElement("div");
-	slot.getBoundingClientRect = () => new DOMRect(BODY.x + parseFloat(el.style.transform.slice(12) || "0"), BODY.y, BODY.w, BODY.h);
+	slot.getBoundingClientRect = () =>
+		new DOMRect(BODY.x + parseFloat(el.style.transform.slice(12) || "0"), BODY.y, BODY.w, BODY.h);
 	el.append(slot);
 	body.append(el);
 	document.body.append(body);

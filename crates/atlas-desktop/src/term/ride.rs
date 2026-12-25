@@ -38,11 +38,17 @@ pub(crate) struct Pose {
 }
 
 struct Gesture {
+    zone: String,
+    id: Option<String>,
     seq: u64,
     amount: f64,
     rest: bool,
-    /// Released: a placement that arrives late finds nothing to ride.
-    over: bool,
+}
+
+impl Gesture {
+    fn is(&self, zone: &str, id: Option<&str>, seq: u64) -> bool {
+        self.seq == seq && self.zone == zone && self.id.as_deref() == id
+    }
 }
 
 struct View {
@@ -50,11 +56,11 @@ struct View {
     amount: f64,
 }
 
-type Zone = (String, Option<String>);
-
 #[derive(Default)]
 pub(crate) struct Rides {
-    gestures: HashMap<Zone, Gesture>,
+    /// The engine runs one gesture at a time and numbers them all from one counter: nothing is kept per zone, so a tab
+    /// group that closed leaves nothing behind.
+    gesture: Option<Gesture>,
     views: HashMap<String, View>,
 }
 
@@ -68,24 +74,20 @@ impl Rides {
         amount: f64,
         rest: bool,
     ) -> Vec<String> {
-        let key = (zone.to_string(), id.map(String::from));
-        if self.gestures.get(&key).is_some_and(|g| seq < g.seq) {
+        if self.gesture.as_ref().is_some_and(|g| seq < g.seq) {
             return Vec::new();
         }
-        let over = self.gestures.get(&key).is_some_and(|g| seq == g.seq && g.over);
-        self.gestures.insert(
-            key.clone(),
-            Gesture {
-                seq,
-                amount,
-                rest,
-                over,
-            },
-        );
+        self.gesture = Some(Gesture {
+            zone: zone.to_string(),
+            id: id.map(String::from),
+            seq,
+            amount,
+            rest,
+        });
         // Views of the gesture before keep their last pose until the page places them again: no jump back.
         self.views
             .iter_mut()
-            .filter(|(_, v)| v.ride.seq == seq && v.ride.zone == key.0 && v.ride.id == key.1)
+            .filter(|(_, v)| v.ride.seq == seq && v.ride.zone == zone && v.ride.id.as_deref() == id)
             .map(|(tab, v)| {
                 v.amount = amount;
                 tab.clone()
@@ -93,14 +95,15 @@ impl Rides {
             .collect()
     }
 
-    /// The page placed `tab`'s view: with a ride it travels, without one it is at rest.
+    /// The page placed `tab`'s view: with a ride of the gesture under way it travels, else it is at rest.
     pub fn placed(&mut self, tab: &str, ride: Option<Ride>) {
         let riding = ride.and_then(|ride| {
-            let g = self.gestures.get(&(ride.zone.clone(), ride.id.clone()))?;
-            (g.seq == ride.seq && !g.over).then_some(View {
-                amount: g.amount,
-                ride,
-            })
+            let g = self.gesture.as_ref()?;
+            g.is(&ride.zone, ride.id.as_deref(), ride.seq)
+                .then_some(View {
+                    amount: g.amount,
+                    ride,
+                })
         });
         match riding {
             Some(v) => self.views.insert(tab.to_string(), v),
@@ -108,20 +111,21 @@ impl Rides {
         };
     }
 
-    /// The gesture came to rest [`RELEASE_MS`] ago: drop what the page did not. Returns the views released.
-    pub fn expire(&mut self, zone: &str, id: Option<&str>, seq: u64) -> Vec<String> {
-        let key = (zone.to_string(), id.map(String::from));
-        let Some(g) = self.gestures.get_mut(&key) else {
-            return Vec::new();
-        };
-        if g.seq != seq || !g.rest {
+    /// Gesture `seq` came to rest [`RELEASE_MS`] ago: forget it and drop what the page did not. Returns the views
+    /// released. A placement that arrives later finds nothing to ride.
+    pub fn expire(&mut self, seq: u64) -> Vec<String> {
+        if !self
+            .gesture
+            .as_ref()
+            .is_some_and(|g| g.seq == seq && g.rest)
+        {
             return Vec::new();
         }
-        g.over = true;
+        self.gesture = None;
         let gone: Vec<String> = self
             .views
             .iter()
-            .filter(|(_, v)| v.ride.seq <= seq && v.ride.zone == key.0 && v.ride.id == key.1)
+            .filter(|(_, v)| v.ride.seq <= seq)
             .map(|(tab, _)| tab.clone())
             .collect();
         for tab in &gone {
@@ -218,7 +222,7 @@ mod tests {
         let p = r.pose("a", 100.0).unwrap();
         // The mask starts where the view ends: none of it is drawn.
         assert_eq!((p.dx, p.mask_x), (-W, W));
-        assert_eq!(r.expire("tab", Some("g"), 1), ["a"]);
+        assert_eq!(r.expire(1), ["a"]);
         assert_eq!(r.pose("a", 100.0), None);
     }
 
@@ -241,10 +245,14 @@ mod tests {
     fn a_dead_page_leaves_the_view_at_its_slot() {
         let mut r = riding(0.7, &[("a", 0)]);
         // Not while the fingers are still down.
-        assert!(r.expire("tab", Some("g"), 1).is_empty());
+        assert!(r.expire(1).is_empty());
         frame(&mut r, 1, 1.0, true);
-        assert_eq!(r.expire("tab", Some("g"), 1), ["a"]);
+        assert_eq!(r.expire(1), ["a"]);
         assert_eq!(r.pose("a", 100.0), None);
+        assert!(
+            r.gesture.is_none(),
+            "nothing kept of a gesture that is over"
+        );
         // Its late placement does not move it again.
         r.placed("a", ride(0, 1));
         assert_eq!(r.pose("a", 100.0), None);
@@ -258,6 +266,6 @@ mod tests {
         r.placed("a", ride(-1, 2));
         assert_eq!(dx(&r, "a"), -1.1 * W);
         // The older gesture's release is not this one's.
-        assert!(r.expire("tab", Some("g"), 1).is_empty());
+        assert!(r.expire(1).is_empty());
     }
 }

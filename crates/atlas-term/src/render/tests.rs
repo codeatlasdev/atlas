@@ -383,7 +383,7 @@ fn the_format_is_non_srgb_bgra_when_listed_else_the_first_the_surface_offers() {
 #[test]
 fn the_thumb_shows_at_the_bottom_only_when_the_host_asks() {
     let at = |total_lines, display_offset, thumb| {
-        thumb_shown(&crate::vt::Frame {
+        super::thumb_shown(&crate::vt::Frame {
             rows: 24,
             total_lines,
             display_offset,

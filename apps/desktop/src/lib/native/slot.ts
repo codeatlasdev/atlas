@@ -19,7 +19,11 @@ export function watchSlot(slot: Element, sync: () => void): () => void {
 	ro.observe(slot);
 	// Only the swipe mark matters, anywhere above the slot: a narrow filter keeps unrelated DOM churn out.
 	const mo = new MutationObserver(sync);
-	mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-swiping", RIDE_ATTR] });
+	mo.observe(document.body, {
+		subtree: true,
+		attributes: true,
+		attributeFilter: ["data-swiping", RIDE_ATTR],
+	});
 	window.addEventListener("resize", sync);
 	return () => {
 		ro.disconnect();

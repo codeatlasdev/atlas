@@ -529,6 +529,8 @@ const LANDING_WAIT: Duration = Duration::from_secs(1);
 
 /// Move/resize over the pane, answering once the view is there; `visible: false` parks it offscreen. Errors with [`VIEW_DROPPED`]
 /// when the view is gone, so the frontend opens it again.
+// A tauri command takes its arguments by name.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn term_bounds(
     app: AppHandle,

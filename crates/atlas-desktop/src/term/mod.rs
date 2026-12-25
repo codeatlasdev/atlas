@@ -55,12 +55,12 @@ use shared::Shared;
 
 pub use keys::*;
 pub use lifecycle::*;
-#[cfg(target_os = "macos")]
-pub(crate) use ride_mac::frame as ride_frame;
 pub use mouse::*;
 pub use native::install_system_observers;
 #[cfg(target_os = "linux")]
 pub use native::{set_window_clear, window_wanted};
+#[cfg(target_os = "macos")]
+pub(crate) use ride_mac::frame as ride_frame;
 pub use select::*;
 pub use settings::*;
 pub use wheel::*;

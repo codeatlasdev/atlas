@@ -43,11 +43,11 @@ pub(crate) fn frame(
     if !rest {
         return;
     }
-    let (app, zone, id) = (app.clone(), zone.to_string(), id.map(String::from));
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(RELEASE_MS)).await;
         let _ = app.run_on_main_thread(move || {
-            let tabs = RIDES.lock().expire(&zone, id.as_deref(), seq);
+            let tabs = RIDES.lock().expire(seq);
             move_all(&tabs);
         });
     });

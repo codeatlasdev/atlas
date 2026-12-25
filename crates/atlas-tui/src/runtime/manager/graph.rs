@@ -73,6 +73,7 @@ impl ServiceManager {
             sampled_at: None,
             tracked_at: None,
             hygiene: run_registry(),
+            roots: Default::default(),
             usage_every: super::types::USAGE_EVERY,
             addresses: addresses_of(config),
             auto_ports: config.auto_ports.clone(),

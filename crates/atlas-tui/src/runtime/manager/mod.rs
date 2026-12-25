@@ -126,6 +126,8 @@ pub struct ServiceManager {
     pub(crate) auto_ports: std::collections::BTreeSet<String>,
     /// Pids of the running actions, shared with their tasks.
     pub(crate) action_procs: Arc<Mutex<actions::ActionProcs>>,
+    /// The live services and their pids, for the watchers to tell a sibling's listener from their own.
+    pub(crate) roots: Arc<Mutex<Vec<(String, i32)>>>,
     /// Slow work runs off the caller's loop (`offloop.rs`). The TUI turns it on.
     pub(crate) off_loop: bool,
     /// Kills still running; each closes when done.

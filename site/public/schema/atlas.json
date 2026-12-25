@@ -498,6 +498,7 @@
           ]
         },
         "health": {
+          "description": "http(s) URL used as the health probe instead of the port. Without it, a service with a web address (`open_url`\non http(s), or `open_key`) is `running` only once its port answered a request: any status, or the server\nclosing the connection (HTTPS, database, gRPC). One that accepts and stays silent stays `starting`.",
           "description": "http(s) URL probed with curl on the host.",
           "type": [
             "string",

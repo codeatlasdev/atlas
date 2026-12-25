@@ -46,6 +46,7 @@
 	"tui_engine_note_pair": "{first} · {second}",
 	"tui_engine_port_held": "porta {port} ocupada pelo PID {pid} ({cmd}): encerre-o você mesmo ({stop}) ou mude a porta do serviço",
 	"tui_engine_port_held_cwd": "porta {port} ocupada pelo PID {pid} ({cmd}, cwd {cwd}): encerre-o você mesmo ({stop}) ou mude a porta do serviço",
+	"tui_engine_port_held_sibling": "a porta {port} está ocupada pelo serviço `{service}` deste projeto (PID {pid}), e não por este: libere a porta configurada para `{service}` ou dê portas diferentes aos dois e reinicie ambos",
 	"tui_engine_probe_ready_failed": "a sonda ready falhou: {error}",
 	"tui_engine_probe_repeating": "erro repetido: {line}",
 	"tui_engine_sched_completed": "concluído com sucesso",

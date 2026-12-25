@@ -247,7 +247,9 @@ impl ServiceManager {
                 .starting_since
                 .map_or(secs, |t| now.saturating_duration_since(t).as_secs());
             // A first compile can outlast the timeout: the port is open, so it stays `starting` with its note.
-            if waited >= s.sched.start_timeout && !s.sched.waits_for_an_answer() {
+            // A sibling's listener is not a failure to wait out: failed, the health tick would probe it and go green.
+            let held = s.sched.waits_for_an_answer() || s.sched.held_by_sibling();
+            if waited >= s.sched.start_timeout && !held {
                 let secs = s.sched.start_timeout;
                 let note = match (port, s.status.health_url.as_deref()) {
                     (Some(p), _) => {

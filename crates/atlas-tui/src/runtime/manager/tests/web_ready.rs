@@ -1,4 +1,5 @@
-//! A service with a web address and no `health:` is Running only once something came back on its port.
+//! A service with a web address and no `health:` is Running only once something came back on its port, and a port
+//! held by a sibling service never counts as this service's own.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -124,5 +125,43 @@ async fn a_web_server_that_answers_late_with_an_error_status_turns_running() {
 async fn a_port_with_no_web_address_turns_running_on_a_connection_alone() {
     let (mut mgr, mut rx, _dir) = start(server(None, Duration::ZERO), false).await;
     assert!(turns_running(&mut mgr, &mut rx, "web", Duration::from_secs(5)).await);
+    mgr.stop_all().await;
+}
+
+/// `web` took `admin`'s port (its own was busy): `admin` must not turn Running on it, before or after its start
+/// timeout, and says who holds the port.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_port_taken_by_a_sibling_service_is_that_sibling_s_and_is_said_so() {
+    let free = || {
+        TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let (admin_port, web_port) = (free(), free());
+    let take = format!(
+        "ATLAS_TEST_PORT_HOLDER={admin_port} exec '{}' --exact runtime::manager::tests::port_conflict::port_holder_helper --nocapture",
+        std::env::current_exe().unwrap().display()
+    );
+    let dir = tempfile::TempDir::new().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let config = cfg(&[
+        ("admin", service("sleep 30", admin_port, false)),
+        ("web", service(&take, web_port, false)),
+    ]);
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &config, tx);
+    mgr.start_service("admin").await;
+    mgr.start_service("web").await;
+
+    assert!(!turns_running(&mut mgr, &mut rx, "admin", Duration::from_secs(4)).await);
+    assert_ne!(mgr.get_state("admin"), Some(ServiceState::Running));
+    let note = mgr.service_note("admin").unwrap_or_default();
+    assert!(note.contains("service `web`"), "{note}");
+    assert!(
+        mgr.port_conflict("web").is_none(),
+        "the conflict is told on the service whose port it is"
+    );
     mgr.stop_all().await;
 }

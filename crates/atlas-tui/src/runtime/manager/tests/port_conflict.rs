@@ -8,13 +8,18 @@ use super::*;
 #[test]
 fn port_holder_helper() {
     use std::io::{Read, Write};
-    if std::env::var_os("ATLAS_TEST_PORT_HOLDER").is_none() {
+    let Ok(holder) = std::env::var("ATLAS_TEST_PORT_HOLDER") else {
         return;
-    }
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    };
+    // A number above 1 is the port to take, as a service's own process (its stdin is null: it waits).
+    let port = holder.parse().ok().filter(|p| *p > 1);
+    let l = std::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).unwrap();
     println!("PORT={}", l.local_addr().unwrap().port());
     std::io::stdout().flush().unwrap();
-    let _ = std::io::stdin().read(&mut [0u8; 1]);
+    match port {
+        Some(_) => std::thread::sleep(std::time::Duration::from_secs(60)),
+        None => drop(std::io::stdin().read(&mut [0u8; 1])),
+    }
 }
 
 /// A real, separate process listening on a real port. Owns the child: dropping it (at the end of

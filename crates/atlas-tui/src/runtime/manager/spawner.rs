@@ -86,7 +86,8 @@ impl ServiceManager {
             svc.sched.starting_since = Some(std::time::Instant::now());
             svc.sched.completed_ok = false;
             svc.sched.fail_reason = None;
-            // A fresh flag: the previous spawn's watcher must not write into this one.
+            // Fresh slots: the previous spawn's watcher must not write into these.
+            svc.sched.held = Default::default();
             svc.sched.unanswered = svc.sched.unanswered.take().map(|_| Arc::default());
             svc.exit_code = None;
             // Nothing of the previous process's health carries over; the pumps of this
@@ -300,7 +301,15 @@ impl ServiceManager {
                     .services
                     .get(name)
                     .is_some_and(|s| s.sched.port_conflict.is_some());
-                let root = self.root_dir.clone();
+                let holder = PortCheck {
+                    name: name.to_string(),
+                    root: self.root_dir.clone(),
+                    log_dir: self.log_dir.clone(),
+                    roots: Arc::clone(&self.roots),
+                    held: Arc::clone(&self.services[name].sched.held),
+                    foreign: foreign_holder,
+                    tx: self.event_tx.clone(),
+                };
                 tokio::spawn(async move {
                     let mut interval = WATCH_STARTUP_INTERVAL;
                     let mut last: Option<ServiceState> = None;
@@ -347,25 +356,12 @@ impl ServiceManager {
                             interval = WATCH_STARTUP_INTERVAL;
                             continue;
                         }
-                        // The holder found at start may still be the one answering: promote once the port is free
-                        // of foreign processes (ours bound it) and never on the stranger's listener. Its own
-                        // exit is `check_health`'s call and ends the watcher.
-                        if foreign_holder
-                            && last.is_none()
+                        // An open port is not this service's until whoever else could have bound it is ruled out.
+                        if last.is_none()
                             && let Some(port) = watch_port
+                            && holder.taken(port).await
                         {
-                            let root = root.clone();
-                            let foreign = tokio::task::spawn_blocking(move || {
-                                matches!(
-                                    crate::runtime::port_conflict::holder_of(&root, port),
-                                    Some(crate::runtime::port_conflict::Holder::Foreign(_))
-                                )
-                            })
-                            .await
-                            .unwrap_or(true);
-                            if foreign {
-                                continue;
-                            }
+                            continue;
                         }
                         interval = WATCH_HEALTHY_INTERVAL;
                         let next_state = ServiceState::Running;
@@ -469,6 +465,13 @@ impl ServiceManager {
                     .map(|p| p.to_string())
             })
             .collect();
+        if let Ok(mut roots) = self.roots.lock() {
+            *roots = self
+                .order
+                .iter()
+                .filter_map(|n| Some((n.clone(), self.services.get(n)?.status.pid? as i32)))
+                .collect();
+        }
         let _ = crate::runtime::ensure_log_dir(&self.log_dir);
         if pids.is_empty() {
             let _ = std::fs::remove_file(&pid_path);
@@ -479,6 +482,57 @@ impl ServiceManager {
                 atlas_core::fs::Mode::Default,
             );
         }
+    }
+}
+
+/// What a watcher needs to tell whose listener answered on the port.
+struct PortCheck {
+    name: String,
+    root: std::path::PathBuf,
+    log_dir: std::path::PathBuf,
+    roots: Arc<std::sync::Mutex<Vec<(String, i32)>>>,
+    held: Arc<std::sync::Mutex<Option<crate::runtime::port_conflict::PortConflict>>>,
+    /// A stranger held the port when this spawn started.
+    foreign: bool,
+    tx: tokio::sync::mpsc::UnboundedSender<ManagerEvent>,
+}
+
+impl PortCheck {
+    /// True while `port` is served by a sibling service (kept in `held`, said once in the log) or still by the
+    /// stranger found at the start. A stranger's own exit is `check_health`'s call and ends the watcher.
+    async fn taken(&self, port: u16) -> bool {
+        use crate::runtime::port_conflict::{Holder, holder_of, sibling_holder};
+        let roots = self.roots.lock().map(|r| r.clone()).unwrap_or_default();
+        let (name, root, foreign) = (self.name.clone(), self.root.clone(), self.foreign);
+        let found = tokio::task::spawn_blocking(move || {
+            let sibling = sibling_holder(port, &name, &roots);
+            let stranger = sibling.is_none()
+                && foreign
+                && matches!(holder_of(&root, port), Some(Holder::Foreign(_)));
+            (sibling, stranger)
+        })
+        .await;
+        let Ok((sibling, stranger)) = found else {
+            return true;
+        };
+        let taken = stranger || sibling.is_some();
+        let Ok(mut held) = self.held.lock() else {
+            return taken;
+        };
+        if *held != sibling {
+            if let Some(c) = &sibling {
+                let line = c.describe(port);
+                super::append_mark(&self.log_dir, &self.name, &line);
+                let _ = self.tx.send(ManagerEvent::LogLine {
+                    name: self.name.clone(),
+                    line,
+                    stream: LogStream::Stderr,
+                });
+            }
+            *held = sibling;
+            let _ = self.tx.send(ManagerEvent::StatusChanged);
+        }
+        taken
     }
 }
 

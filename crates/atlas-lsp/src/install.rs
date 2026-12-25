@@ -151,7 +151,6 @@ impl Failure {
         }
         let text = format!("{e:#}");
         let lower = text.to_lowercase();
-        let args = serde_json::json!({"server": server});
         if lower.contains("curl not found") {
             return no_curl(server, std::env::consts::OS, &has_program);
         }

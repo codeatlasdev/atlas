@@ -364,6 +364,11 @@ pub fn mem_footprint(pid: u32) -> Option<u64> {
     imp::mem_footprint(pid)
 }
 
+/// Percent of the disk holding `path` that is free for this user (0-100), `None` when unreadable.
+pub fn disk_free_pct(path: &Path) -> Option<u8> {
+    imp::disk_free_pct(path)
+}
+
 /// Installed physical memory in bytes, `None` when unreadable.
 pub fn mem_total_bytes() -> Option<u64> {
     imp::mem_total_bytes()
@@ -795,6 +800,22 @@ mod imp {
         }
     }
 
+    pub fn disk_free_pct(path: &std::path::Path) -> Option<u8> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        let mut v = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+        // SAFETY: a NUL-terminated path and an out struct of the right type.
+        if unsafe { libc::statvfs(path.as_ptr(), v.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        // SAFETY: statvfs returned 0, so it filled the struct.
+        let v = unsafe { v.assume_init() };
+        // The field types differ between systems.
+        #[allow(clippy::unnecessary_cast)]
+        let (free, all) = (v.f_bavail as u64, v.f_blocks as u64);
+        Some((free.saturating_mul(100).checked_div(all)?).min(100) as u8)
+    }
+
     pub fn mem_level() -> Option<super::PressureLevel> {
         #[cfg(target_os = "macos")]
         {
@@ -1168,6 +1189,23 @@ mod imp {
         let m = mem_status()?;
         (m.ullTotalPhys > 0)
             .then(|| (m.ullAvailPhys.saturating_mul(100) / m.ullTotalPhys).min(100) as u8)
+    }
+
+    pub fn disk_free_pct(path: &std::path::Path) -> Option<u8> {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let (mut free, mut all) = (0u64, 0u64);
+        // SAFETY: a NUL-terminated wide path and two writable u64s; the third answer is not asked for.
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                &mut all,
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(())?;
+        Some((free.saturating_mul(100).checked_div(all)?).min(100) as u8)
     }
 
     pub fn mem_level() -> Option<super::PressureLevel> {

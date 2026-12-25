@@ -5,6 +5,7 @@
 //! `target/`, `node_modules`, worktrees or any file Atlas did not create.
 
 use anyhow::Result;
+use atlas_core::hygiene::caches::{self, CacheReport, Cleaner};
 use atlas_core::hygiene::{self, Fixed, Registry, Report};
 use atlas_i18n::t_in;
 use clap::Args;
@@ -63,17 +64,29 @@ impl AtlasCommand for DoctorArgs {
         let base = atlas_core::paths::atlas_home();
         // The scan reads every process's environment and sizes directory trees: not on the runtime.
         let fix = self.fix;
+        // Looked at, never changed (`--fix` does not trim a toolchain cache), and beside the report: both walk the disk.
+        let toolchains = tokio::task::spawn_blocking(survey_caches);
         let (report, fixed) = tokio::task::spawn_blocking(move || {
             let report = hygiene::report(&registry, &base);
             let fixed = fix.then(|| hygiene::fix(&registry, &base));
             (report, fixed)
         })
         .await?;
+        let (caches, cleaners) = toolchains.await?;
         if self.json {
-            let v = serde_json::json!({ "report": report, "fixed": fixed });
+            let v = serde_json::json!({
+                "report": report,
+                "fixed": fixed,
+                "caches": caches,
+                "cleaners": cleaners,
+            });
             println!("{}", serde_json::to_string_pretty(&v)?);
         } else {
             print!("{}", render(atlas_i18n::lang(), &report, fixed.as_ref()));
+            print!(
+                "{}",
+                render_caches(atlas_i18n::lang(), &caches, cleaners.as_deref())
+            );
         }
         // A fix that could not end every orphan is an error the caller can script on.
         if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) {
@@ -81,6 +94,79 @@ impl AtlasCommand for DoctorArgs {
         }
         Ok(())
     }
+}
+
+/// The toolchain caches of this machine and the scheduled jobs that delete them too.
+fn survey_caches() -> (Vec<CacheReport>, Option<Vec<Cleaner>>) {
+    let Some(home) = dirs::home_dir() else {
+        return (Vec::new(), None);
+    };
+    let os = caches::Os::current();
+    let procs = caches::running();
+    let now = hygiene::now_secs();
+    let env = |name: &str| std::env::var(name).ok();
+    let mut found = caches::survey(
+        &caches::table(&env, &home, os),
+        &procs,
+        now,
+        &atlas_core::sys::disk_free_pct,
+    );
+    if atlas_core::paths::which("docker").is_some() {
+        let days = caches::keep_days(atlas_core::sys::disk_free_pct(&home));
+        found.push(caches::docker(&procs, days));
+    }
+    let cleaners = caches::scheduled_jobs(&home, os).map(|jobs| caches::cleaners(&jobs));
+    (found, cleaners)
+}
+
+fn render_caches(tag: &str, found: &[CacheReport], cleaners: Option<&[Cleaner]>) -> String {
+    let mut o = String::new();
+    if !found.is_empty() {
+        o.push('\n');
+        o.push_str(&t_in!(tag, "cmd_misc_doctor_caches_heading"));
+        o.push('\n');
+    }
+    for c in found {
+        let size = human(tag, c.bytes.unwrap_or(0));
+        let line = match (&c.in_use, &c.candidates, &c.trim) {
+            (Some(tool), _, _) => t_in!(tag, "cmd_misc_doctor_cache_busy", id = c.id, tool = tool),
+            (None, Some(k), _) => t_in!(
+                tag,
+                "cmd_misc_doctor_cache_row",
+                id = c.id,
+                size = size,
+                stale = human(tag, k.bytes),
+                days = c.keep_days
+            ),
+            (None, None, trim) => t_in!(
+                tag,
+                "cmd_misc_doctor_cache_engine",
+                id = c.id,
+                command = trim.as_deref().unwrap_or_default()
+            ),
+        };
+        o.push_str(&format!("  {line}\n"));
+        if c.age_by == Some("write") && c.candidates.as_ref().is_some_and(|k| k.bytes > 0) {
+            o.push_str(&format!(
+                "    {}\n",
+                t_in!(tag, "cmd_misc_doctor_cache_age_write")
+            ));
+        }
+    }
+    if let Some(cleaners) = cleaners.filter(|c| !c.is_empty()) {
+        o.push('\n');
+        o.push_str(&t_in!(tag, "cmd_misc_doctor_cleaners_heading"));
+        o.push('\n');
+        for c in cleaners {
+            o.push_str(&format!(
+                "  {} ({}): {}\n",
+                c.name,
+                c.source,
+                c.caches.join(", ")
+            ));
+        }
+    }
+    o
 }
 
 fn human(tag: &str, bytes: u64) -> String {

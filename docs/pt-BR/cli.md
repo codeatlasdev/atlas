@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "5f3b652eac0f28d4b9a713ffe88d6f560e8131f5"
+source_sha: "a36640f9435745007bec14f4d08f9db932583731"
 translation: machine
 ---
 
@@ -230,6 +230,8 @@ O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid 
 
 O `--json` imprime `{"report": …, "fixed": …|null}`, o mesmo valor que o painel do desktop e a ferramenta `atlas_hygiene` do MCP leem.
 
+**Caches de ferramentas.** `atlas doctor --hygiene` também lista os caches da máquina: build do Go, registro do cargo, npm, uv, pip, Gradle, DerivedData do Xcode e build do Docker: o tamanho, o que não é usado há 14 dias (2 quando o disco tem menos de 10% livre; nunca algo usado nas últimas 24 horas) e o programa que está usando, o que preserva o cache inteiro. Nada é removido, nem com `--fix`, e o cache de instalação do bun nunca é listado. `age_by` diz o que a idade conta: `use` (Go em qualquer sistema, tudo no Linux) ou `write` (o resto no macOS e no Windows, onde leituras não deixam rastro, então um arquivo lido ontem pode parecer antigo). Também nomeia tarefas agendadas (LaunchAgent, timer do systemd, crontab) que apagam os mesmos caches. `--json` traz `caches` e `cleaners` (`null` no Windows, onde as tarefas não são lidas).
+
 ### `atlas doctor --bundle`
 
 Imprime o pacote de diagnóstico para um relato de bug, para quando o app nem abre. É o relatório por trás de **Copiar detalhes** no Atlas Desktop: os dois chamam uma só sonda (`atlas_host::bundle`) e um teste mantém os dois textos iguais linha a linha; só o cabeçalho muda (`Where: atlas doctor --bundle`). Tudo é feito no melhor esforço e com limite de tempo, então uma ferramenta ausente ou um hostd morto vira uma linha do relatório, nunca uma falha. Não combina com `--hygiene`.
@@ -245,6 +247,7 @@ Tokens são ocultados e o seu diretório home aparece como `~`. No macOS a linha
 | Saída | Código |
 |---|---|
 | o pacote em texto ou, com `--json`, o mesmo payload que o app monta (camelCase) | `0` |
+
 
 ## `atlas init`
 

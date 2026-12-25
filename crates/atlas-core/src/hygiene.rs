@@ -35,6 +35,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::procs::{self, Proc};
 
+pub mod caches;
+
 /// The environment variable that names a process's owner session.
 pub const SESSION_ENV: &str = "ATLAS_SESSION";
 

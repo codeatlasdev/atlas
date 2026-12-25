@@ -12,7 +12,8 @@ import { type Fixture, fixture } from "./wt-fixture.ts";
 const repos: Fixture[] = [];
 afterAll(() => repos.forEach((r) => r.remove()));
 const repo = () => repos[repos.push(fixture()) - 1]!;
-const as = (session: string) => ({ HOME: process.env.HOME, OMPCODE: "1", PI_SESSION_ID: session });
+// Without this machine's own grants (`atlas.maintainerOk` in the global git config): they would decide for the guard.
+const as = (session: string) => ({ HOME: process.env.HOME, OMPCODE: "1", PI_SESSION_ID: session, GIT_CONFIG_GLOBAL: "/dev/null" });
 const me = as("s-mine");
 const SLOW = 60_000;
 

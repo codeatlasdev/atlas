@@ -6,10 +6,12 @@ import { tauriMock } from "../../../../test/tauri.ts";
 
 // Incident (first-user pass, shot 25): Settings > Updates showed "Atlas is up to date" and "Checking…" at once.
 // Real section, real store: what is asserted is the card a reader sees while the store is in each state.
+const calls = [];
 let network = Promise.resolve();
 tauriMock("@tauri-apps/api/core", () => ({
 	// The real serialization of `update_channels` (written by the Rust tests), so the channel cards render for real.
 	invoke: async (cmd) => {
+		calls.push(cmd);
 		if (cmd === "update_channels") return (await network, fixtureViews.views);
 		// What the app knows with no network: the same cards with nothing offered.
 		if (cmd === "update_channels_offline")
@@ -175,4 +177,24 @@ test("the channel can be picked while its offer is still being read", async () =
 	expect(u.channels).toHaveLength(3);
 	expect(u.channels.some((v) => v.offered === offered)).toBe(true);
 	expect(chan.textContent).not.toContain("Checking");
+});
+
+// A downloaded app puts the CLI in ~/.atlas/bin and edits no shell file: the person asks for that here.
+test("a CLI a new terminal cannot find offers to add it to PATH", async () => {
+	card({ release: release(), checkedAt: Date.now() });
+	expect(document.body.textContent).not.toContain("Add atlas to your terminal");
+	done();
+	document.body.innerHTML = "";
+	u.info = { ...u.info, cli: { ...u.info.cli, needs_path: true } };
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(UpdatesSection, { target, props: {} }));
+	done = () => unmount(app);
+	const button = [...target.querySelectorAll("button")].find((b) =>
+		b.textContent.includes("Add atlas to your terminal"),
+	);
+	calls.length = 0;
+	button.click();
+	await Promise.resolve();
+	expect(calls[0]).toBe("cli_add_to_path");
 });

@@ -163,6 +163,11 @@ impl ServiceManager {
         self.iter_svcs().map(|(_, s)| &s.status).collect()
     }
 
+    /// Whether atlas runs a process for `name`: only then is there something to restart.
+    pub fn runs_process(&self, name: &str) -> bool {
+        self.services.get(name).is_some_and(|s| s.command.is_some())
+    }
+
     /// A session still waiting for what comes before its process.
     pub fn session_starting(&self, label: &str) -> bool {
         self.starting_sessions.contains_key(label)

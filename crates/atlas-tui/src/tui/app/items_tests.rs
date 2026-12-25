@@ -65,6 +65,29 @@ fn copied(app: &mut App) -> Option<String> {
     })
 }
 
+#[test]
+fn r_on_a_tab_atlas_does_not_run_claims_no_restart() {
+    let (_dir, mut app) = app_of(STACK);
+    app.tabs.push("db".into());
+    for tab in ["db", "quiet", crate::runtime::tunnel::LOG_NAME] {
+        app.effects.clear();
+        app.toast = None;
+        app.update(Message::RestartService(tab.into()));
+        assert!(app.effects.is_empty(), "{tab}: nothing can restart it");
+        let toast = app.toast.as_ref().expect("it says why").0.clone();
+        assert_ne!(
+            toast,
+            atlas_i18n::t!("tui_runtime_app_toast_restarting", name = tab),
+            "{tab}"
+        );
+    }
+    app.update(Message::RestartService("web".into()));
+    assert!(
+        !app.effects.is_empty(),
+        "a service with a command still restarts"
+    );
+}
+
 #[tokio::test]
 async fn a_service_being_restarted_says_so() {
     let (_dir, mut app) = app_of(STACK);

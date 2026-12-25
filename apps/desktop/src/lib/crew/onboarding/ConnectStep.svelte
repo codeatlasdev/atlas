@@ -8,6 +8,7 @@
 	import { Checkbox, CopyButton, SegmentedControl, TextField } from "@codeatlasdev/ui";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { browsersCost } from "#lib/crew/browsers.ts";
+	import { browserReleases, serverArches } from "#lib/crew/onboarding/serverSupport.ts";
 	import { IS_WIN } from "#lib/keys.ts";
 	import { api } from "#lib/api.ts";
 	import { fixDocs } from "./docsLinks.ts";
@@ -102,6 +103,11 @@
 				onpick={(h) => ob.pickSshHost(h)}
 			/>
 		{/if}
+
+		<!-- What the server needs, before anything is typed or tried. -->
+		<p class="field-hint" data-testid="server-needs">
+			{m.crew_onboarding_connect_step_server_needs({ arches: serverArches() })}
+		</p>
 
 		<!-- Where: the address and a narrow port on one row. -->
 		<div class="row">
@@ -205,6 +211,9 @@
 				disabled={locked}
 			/>
 			<p class="field-hint">{browsersCost()}</p>
+			<p class="field-hint">
+				{m.crew_onboarding_connect_step_browsers_releases({ releases: browserReleases() })}
+			</p>
 		</div>
 
 		{#if failure}

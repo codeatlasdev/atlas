@@ -12,6 +12,32 @@ pub const USER: &str = "atlas-crew";
 /// Kept only to recognise and migrate those servers.
 pub const LEGACY_USER: &str = "atlas-bot";
 
+/// What a crew server can be, from `data/crew-server.json`: the one list the installer enforces and Atlas Desktop
+/// shows on "Add a crew server".
+#[derive(Debug, serde::Deserialize)]
+pub struct ServerSupport {
+    /// CPU architectures (`uname -m`) there is a release for.
+    pub arches: Vec<String>,
+    /// The Linux releases the capture browsers can be installed on.
+    pub browser_releases: Vec<BrowserRelease>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct BrowserRelease {
+    /// `$ID $VERSION_ID` of `/etc/os-release`.
+    pub id: String,
+    /// The release renamed some libraries with `t64`.
+    pub t64: bool,
+}
+
+pub fn server_support() -> &'static ServerSupport {
+    static SUPPORT: std::sync::LazyLock<ServerSupport> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../data/crew-server.json"))
+            .expect("data/crew-server.json is checked by the tests")
+    });
+    &SUPPORT
+}
+
 /// What [`adopt_legacy_path`] did, so the caller can log one line.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Adopted {

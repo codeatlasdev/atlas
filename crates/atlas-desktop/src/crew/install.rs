@@ -53,6 +53,55 @@ fn update_argv(
     a
 }
 
+/// argv of `atlas crew status <target> --json [--port N] [--identity KEY]`.
+fn status_argv(target: &str, port: Option<u16>, identity: Option<&str>) -> Vec<String> {
+    let mut a = vec!["crew".into(), "status".into(), target.to_string()];
+    a.push("--json".into());
+    push_port(&mut a, port);
+    push_identity(&mut a, identity);
+    a
+}
+
+/// Whether the report of `atlas crew status --json` says the server runs this app's atlas under unit files of an older
+/// one. Only a server at this version is judged: the CLI compares the files with its own text, so for a server behind
+/// or ahead a difference means nothing (the version already says what to do).
+fn units_stale(report: &serde_json::Value) -> bool {
+    report["atlas"]["freshness"] == "current"
+        && report["helpers"]
+            .as_array()
+            .is_some_and(|h| h.iter().any(|h| h["unit_file"] == "stale"))
+}
+
+/// Read, over the admin ssh address, whether an update would rewrite unit files of a server that is already at this
+/// version. Changes nothing on the server and needs no sudo password (the unit files are world-readable).
+#[tauri::command]
+pub async fn crew_server_units(
+    target: String,
+    port: Option<u16>,
+    identity: Option<String>,
+) -> Result<bool, String> {
+    let argv = status_argv(&target, port, identity.as_deref());
+    let child = atlas_command(&argv, std::process::Stdio::null())
+        .await?
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| t!("native_updates_cannot_run_atlas", error = e.to_string()))?;
+    let out = tokio::time::timeout(std::time::Duration::from_secs(60), child.wait_with_output())
+        .await
+        .map_err(|_| t!("native_remote_no_answer", target = &target, seconds = 60))?
+        .map_err(|e| {
+            t!(
+                "native_crew_wait_failed",
+                program = "atlas",
+                error = e.to_string()
+            )
+        })?;
+    serde_json::from_slice(&out.stdout)
+        .map(|report| units_stale(&report))
+        .map_err(|e| e.to_string())
+}
+
 /// argv of `atlas crew browsers <verb> <target> [--sudo-password-stdin] [--port N] [--identity KEY]`.
 pub(super) fn browsers_argv(
     verb: &str,
@@ -295,6 +344,22 @@ mod tests {
 
     fn argv(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    // Regression (audit 1.5.0-alpha.32, L5-039): a server at this version under an older unit file failed every task
+    // while the desktop said "Up to date". The report is the one the CLI's own test writes.
+    #[test]
+    fn only_a_server_at_this_version_with_a_stale_unit_needs_the_update() {
+        let mut report: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../testdata/crew/crew_status_stale_unit.json"
+        ))
+        .unwrap();
+        assert!(units_stale(&report));
+        report["atlas"]["freshness"] = "behind".into();
+        assert!(!units_stale(&report));
+        report["atlas"]["freshness"] = "current".into();
+        report["helpers"][0]["unit_file"] = "current".into();
+        assert!(!units_stale(&report));
     }
 
     // The opt-in must reach the CLI: `--browsers` only when asked, next to `--yes`, with the sudo password

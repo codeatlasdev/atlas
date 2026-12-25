@@ -1,8 +1,8 @@
-<!-- A crew server's Devices: this computer and the phones paired with the server, one list. Add a device (the phone
-     pairing: QR and one-time code, the phone appears by itself), replace a phone, sign out every phone. -->
+<!-- A crew server's Devices: this computer and the devices paired with the server, one list. Add a device (a phone:
+     QR and one-time code; a computer: link, code and server ID; either appears by itself), replace one, sign out all. -->
 <script lang="ts">
 	import { onDestroy, untrack } from "svelte";
-	import { Button, Dialog, Skeleton, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, SegmentedControl, Skeleton, toast } from "@codeatlasdev/ui";
 	import { Laptop, Smartphone } from "@lucide/svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
@@ -10,6 +10,7 @@
 	import Row from "#lib/settings/Row.svelte";
 	import PairCard from "#lib/components/mobile/PairCard.svelte";
 	import PairHelp from "#lib/components/mobile/PairHelp.svelte";
+	import ComputerPair from "#lib/crew/settings/ComputerPair.svelte";
 	import PhoneRow from "#lib/components/mobile/PhoneRow.svelte";
 	import { CrewDevices, type DevicesEvent } from "#lib/crew/access/crewDevices.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -31,6 +32,7 @@
 	const online = $derived(crew.serverOk(hostKey));
 	const left = $derived(list.left(clk.now));
 	let adding = $state(false);
+	let kind = $state<"phone" | "computer">("phone");
 
 	// Read when the block opens and again when the server comes back; one that is down is not asked every few seconds.
 	$effect(() => {
@@ -62,11 +64,13 @@
 	});
 
 	function add() {
+		kind = "phone";
 		adding = true;
 		void list.startPair();
 	}
 
 	function replace(d: Device) {
+		kind = "phone";
 		adding = true;
 		void list.startPair(d);
 	}
@@ -142,28 +146,53 @@
 <Dialog
 	bind:open={adding}
 	title={m.crew_access_add_title({ name })}
-	description={m.crew_access_add_description()}
+	description={kind === "phone" ? m.crew_access_add_description() : m.crew_access_computer_description()}
 	size="lg"
 >
 	{#if list.replacing}
 		<p class="replacing" role="status">{m.crew_access_replacing({ title: deviceTitle(list.replacing) })}</p>
+	{:else}
+		<div class="kind">
+			<SegmentedControl
+				aria-label={m.crew_access_kind_label()}
+				value={kind}
+				items={[
+					{ value: "phone", label: m.crew_access_kind_phone() },
+					{ value: "computer", label: m.crew_access_kind_computer() },
+				]}
+				onchange={(v) => (kind = v as typeof kind)}
+			/>
+		</div>
 	{/if}
-	<PairCard
-		pairing={list.pairing}
-		now={clk.now}
-		busy={list.starting}
-		error={list.startError}
-		paired={list.justPaired}
-		server
-		onstart={() => void list.startPair(list.replacing)}
-	/>
-	<PairHelp pairing={list.pairing && left > 0 ? list.pairing.p : null} />
+	{#if kind === "computer"}
+		<ComputerPair
+			pairing={list.pairing}
+			now={clk.now}
+			busy={list.starting}
+			error={list.startError}
+			onstart={() => void list.startPair()}
+		/>
+	{:else}
+		<PairCard
+			pairing={list.pairing}
+			now={clk.now}
+			busy={list.starting}
+			error={list.startError}
+			paired={list.justPaired}
+			server
+			onstart={() => void list.startPair(list.replacing)}
+		/>
+		<PairHelp pairing={list.pairing && left > 0 ? list.pairing.p : null} />
+	{/if}
 	{#snippet actions()}
 		<Button variant="ghost" onclick={() => (adding = false)}>{m.common_action_close()}</Button>
 	{/snippet}
 </Dialog>
 
 <style>
+	.kind {
+		margin-bottom: 12px;
+	}
 	.icon {
 		display: grid;
 		place-items: center;

@@ -18,7 +18,7 @@
     "ci:fails": "bun scripts/ci-fails.ts",
     "lint:workflows": "bun scripts/sh.ts scripts/lint-workflows.sh",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
-    "dup": "bunx jscpd@5.4.3",
+    "dup": "bunx jscpd@5.4.3 --reporters threshold || bunx jscpd@5.4.3",
     "deps:outdated": "bun scripts/sh.ts scripts/deps.sh outdated",
     "deps:update": "bun scripts/sh.ts scripts/deps.sh update",
     "desktop:dev": "bun scripts/sh.ts scripts/setup.sh --quiet && cargo build -q -p atlas-cli && cd crates/atlas-desktop && ATLAS_ALLOW_HOME=1 ATLAS_HOSTD_DIR=\"$HOME/.atlas/dev\" ATLAS_BIN=\"$PWD/../../target/debug/atlas\" cargo tauri dev --config tauri.dev.conf.json",

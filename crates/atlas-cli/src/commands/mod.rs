@@ -24,6 +24,7 @@ pub(crate) mod doctor_checks;
 pub(crate) mod doctor_winpath;
 pub mod down;
 pub mod heavy;
+mod heavy_detach;
 pub mod hook;
 pub mod hostd;
 pub(crate) mod hostd_login;

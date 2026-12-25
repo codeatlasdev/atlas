@@ -151,6 +151,18 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_heavy_submit",
+        description: "Queue an atlas.yaml action (a build, a test suite) as a heavy job and return at once with {id, label, log, wait}; follow it with atlas_heavy_wait. Use it instead of running a long command yourself: your tool deadline cannot kill the wait, and waiting again never starts it twice. The job is cancelled when your session ends. Only declared actions, by key or label (see atlas_config); an action with a `confirm` message is refused until confirmed=true, after the user agreed. Any other command: `atlas run --heavy --detach --json -- <cmd>` in your shell.",
+        schema: schema_run_action,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_heavy_wait",
+        description: "Read-only; starts nothing. What became of a job submitted with atlas_heavy_submit or `atlas run --heavy --detach`: {id, label, state, exit_code, position, eta_s, log}, where state is queued | running | done | cancelled | lost and `log` is the file with its output. Returns as soon as it ends, or after timeout_s (default 60, at most 240) with where it stands: call again to keep waiting.",
+        schema: schema_heavy_wait,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_last_result",
         description: "Read-only. The last outcome of a task, atlas.yaml action or command that ran through the machine-wide task cache (`atlas run --cache`, or an action with a `cache:` block), whichever worktree or agent ran it: {name, command, project, key, hit, exit, duration_ms, at (unix ms), log_tail (last ~2 KiB, both streams), saved_ms (only on a hit)}. `hit: true` means the result came from the cache and nothing ran (duration_ms is how long the command took when it really ran); `hit: false` means it ran. Failures are reported too (exit != 0) although only exit 0 is cached. Ask before rerunning a build or test suite: if another agent already ran it on the same bytes, `atlas run --cache -- <cmd>` returns that result in milliseconds. `name` is the action label, the `--label` or the command line. Works without `atlas dev`.",
         schema: schema_last_result,
@@ -217,6 +229,100 @@ fn schema_estimate() -> Value {
         },
         "additionalProperties": false
     })
+}
+
+fn schema_heavy_wait() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "The id atlas_heavy_submit or `atlas run --heavy --detach` returned."},
+            "timeout_s": {"type": "integer", "minimum": 0, "maximum": 240, "default": 60, "description": "How long to wait for the job to end before answering with where it stands."}
+        },
+        "required": ["id"],
+        "additionalProperties": false
+    })
+}
+
+/// Run our own binary and hand back what it printed: its stdout when it printed one, else its error.
+async fn atlas_json(cwd: Option<&Path>, args: &[&str]) -> ToolResult {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = tokio::process::Command::new(exe);
+    atlas_core::sys::CommandExt::no_window(&mut cmd)
+        .args(args)
+        .env(atlas_core::lang::ENV, atlas_core::lang::DEFAULT)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(cwd) = cwd {
+        cmd.current_dir(cwd);
+    }
+    let out = cmd
+        .output()
+        .await
+        .map_err(|e| format!("cannot run atlas: {e}"))?;
+    let printed = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if printed.is_empty() {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    } else {
+        Ok(printed)
+    }
+}
+
+/// `atlas_heavy_submit`: a declared action into the queue, under the same rules as running it.
+async fn heavy_submit_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
+    let name = opt_str(args, "action")?.ok_or("'action' is required")?;
+    let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+        .map_err(|e| format!("{e:#}"))?;
+    let action = super::affected::find_action(&cfg, name).ok_or_else(|| {
+        let labels: Vec<&str> = cfg.actions.iter().map(|a| a.label.as_str()).collect();
+        format!(
+            "unknown action '{name}'. Known actions: {}",
+            labels.join(", ")
+        )
+    })?;
+    let confirmed = args.get("confirmed").and_then(Value::as_bool) == Some(true);
+    if let Some(text) = action.confirm.as_ref().filter(|_| !confirmed) {
+        return Err(format!(
+            "'{}' asks for confirmation: {text}. Pass confirmed=true only after the user agreed.",
+            action.label
+        ));
+    }
+    if caller.is_agent() {
+        let key = action.key.to_string();
+        if let crate::config::Verdict::Denied(msg) =
+            cfg.agents
+                .decide("run_action", name, &[&key, &action.label])
+        {
+            return Err(msg);
+        }
+    }
+    atlas_json(
+        Some(root),
+        &[
+            "run",
+            "--heavy",
+            "--detach",
+            "--json",
+            "--label",
+            &action.label,
+            "--",
+            &action.command,
+        ],
+    )
+    .await
+}
+
+async fn heavy_wait_tool(args: &Value) -> ToolResult {
+    let id = opt_str(args, "id")?.ok_or("'id' is required")?;
+    let timeout = opt_u64(args, "timeout_s")?
+        .unwrap_or(60)
+        .min(240)
+        .to_string();
+    // `--` keeps an id that starts with a dash from being read as a flag.
+    atlas_json(
+        None,
+        &["heavy", "wait", "--timeout", &timeout, "--json", "--", id],
+    )
+    .await
 }
 
 fn schema_explain() -> Value {
@@ -409,6 +515,8 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_hygiene" => hygiene_tool().await,
         "atlas_projects_tidy" => tidy_tool(args).await,
         "atlas_heavy_status" => heavy_status_tool(),
+        "atlas_heavy_submit" => heavy_submit_tool(root, args, caller).await,
+        "atlas_heavy_wait" => heavy_wait_tool(args).await,
         "atlas_last_result" => last_result_in(&atlas_core::taskcache::Cache::default_cache(), args),
         "atlas_affected" => super::affected::affected_in(root, args),
         "atlas_estimate" => super::affected::estimate_in(
@@ -1205,6 +1313,8 @@ mod tests {
                 "atlas_projects_tidy",
                 "atlas_wait_ready",
                 "atlas_heavy_status",
+                "atlas_heavy_submit",
+                "atlas_heavy_wait",
                 "atlas_last_result",
                 "atlas_affected",
                 "atlas_estimate",

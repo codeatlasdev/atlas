@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "0006fa08244d112e928e755de004407a907ee12f"
+source_sha: "9a4c611713361db0444802cd1aedcf8161d4ffa5"
 translation: machine
 ---
 
@@ -109,6 +109,8 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | não |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | heartbeat ativo |
 | [`atlas_heavy_status`](#atlas_heavy_status) | nenhum | não |
+| [`atlas_heavy_submit`](#atlas_heavy_submit--atlas_heavy_wait) | `action`, `confirmed?` | não |
+| [`atlas_heavy_wait`](#atlas_heavy_submit--atlas_heavy_wait) | `id`, `timeout_s?` | não |
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | não |
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | não |
 | [`atlas_estimate`](#atlas_estimate) | `action` ou `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | não |
@@ -369,6 +371,12 @@ Só leitura e vale para a máquina inteira (não precisa de projeto nem de `atla
 ```
 
 `load` é a média de carga de 5 minutos e `mem_available_pct` é o percentual de memória livre (cada um `null` onde o sistema operacional não informa). `eta_s` são os segundos até um job em execução terminar, ou até um job na fila começar, calculados pela média móvel das últimas 8 execuções bem-sucedidas do mesmo `label`; `null` quando o label não tem histórico. **Agentes devem rodar comandos pesados (cargo build/test, `bun run check`, suítes e2e, benchmarks) como `atlas run --heavy -- <cmd…>` em vez de iniciá-los diretamente**, para que uma dúzia de agentes nunca sobrecarregue a máquina; use esta ferramenta para ver quem ocupa os slots e quanto tempo dura a espera.
+
+### `atlas_heavy_submit` / `atlas_heavy_wait`
+
+`atlas_heavy_submit` coloca uma action do `atlas.yaml` na fila como job pesado e devolve `{id, label, log, wait}` na hora; não precisa de `atlas dev`. Valem as mesmas regras de `atlas_run_action`: uma action com `confirm:` é recusada até `confirmed=true`, e a política `agents:` do projeto para `run_action` se aplica. Só aceita actions declaradas, porque um comando livre enviado por MCP não passaria pelos guardas de agente; enfileire qualquer outro comando pelo shell com `atlas run --heavy --detach --json -- <cmd>`.
+
+`atlas_heavy_wait` responde pelos dois tipos de job: `{id, label, state, exit_code, position, eta_s, log}`, com `state` igual a `queued`, `running`, `done`, `cancelled` ou `lost`. Ele retorna quando o job termina, ou depois de `timeout_s` (padrão 60, no máximo 240; veja a nota sobre o tempo limite do cliente acima). Chame de novo para continuar esperando: nada é iniciado duas vezes.
 
 ### `atlas_last_result`
 

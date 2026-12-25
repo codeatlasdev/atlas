@@ -35,6 +35,11 @@
 	"heavy": {
 		"load": 3.5,
 		"mem_available_pct": 42,
+		"pressure": {
+			"level": null,
+			"swap_growth_bytes_per_min": null,
+			"swap_used_bytes": null
+		},
 		"queued": [
 			{
 				"age_s": 61,
@@ -42,8 +47,15 @@
 				"command": "bun run check",
 				"cwd": "/work/atlas-wt-a",
 				"eta_s": 179,
+				"held_since": null,
+				"hold": null,
 				"id": "0000000000100-4242-0000",
 				"label": "gate",
+				"mem_bytes": null,
+				"owner_alive": null,
+				"owner_pid": null,
+				"owner_start": null,
+				"peak_bytes": null,
 				"pid": 4242,
 				"project": "atlas-wt-a",
 				"queued_at": 1763040000000,
@@ -58,8 +70,15 @@
 				"command": "bun run check",
 				"cwd": "/work/atlas-wt-a",
 				"eta_s": 179,
+				"held_since": null,
+				"hold": null,
 				"id": "0000000000101-4242-0000",
 				"label": "gate",
+				"mem_bytes": null,
+				"owner_alive": null,
+				"owner_pid": null,
+				"owner_start": null,
+				"peak_bytes": null,
 				"pid": 4242,
 				"project": "atlas-wt-a",
 				"queued_at": 1763040000000,
@@ -76,8 +95,15 @@
 				"command": "bun run check",
 				"cwd": "/work/atlas-wt-a",
 				"eta_s": 179,
+				"held_since": null,
+				"hold": null,
 				"id": "0000000000000-4242-0000",
 				"label": "gate",
+				"mem_bytes": null,
+				"owner_alive": null,
+				"owner_pid": null,
+				"owner_start": null,
+				"peak_bytes": null,
 				"pid": 4242,
 				"project": "atlas-wt-a",
 				"queued_at": 1763040000000,
@@ -119,7 +145,7 @@
 			"memory_trend_mb_min": 360.0,
 			"name": "api",
 			"project": "atlas",
-      "project_id": "a1",
+			"project_id": "a1",
 			"state": "degraded"
 		},
 		{
@@ -131,7 +157,7 @@
 			"memory_trend_mb_min": null,
 			"name": "docs",
 			"project": "ui",
-      "project_id": "u1",
+			"project_id": "u1",
 			"state": "running"
 		},
 		{
@@ -143,7 +169,7 @@
 			"memory_trend_mb_min": 0.0,
 			"name": "web",
 			"project": "atlas",
-      "project_id": "a1",
+			"project_id": "a1",
 			"state": "running"
 		}
 	],

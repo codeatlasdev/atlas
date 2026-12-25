@@ -264,6 +264,8 @@ impl ServiceManager {
                         old.abort();
                     }
                     service.exited_ok = false;
+                    // `start_timeout` counts from the process, not from the port lookup before it.
+                    service.sched.starting_since = Some(std::time::Instant::now());
                     // Retire the previous spawn's watcher (it may still be running
                     // if the service crashed on its own), then give this spawn a
                     // fresh flag so the old watcher can never be revived.

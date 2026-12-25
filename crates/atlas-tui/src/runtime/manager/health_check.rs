@@ -184,6 +184,11 @@ impl ServiceManager {
             {
                 continue;
             }
+            // Past `start_timeout` with its process alive, only the watcher revives it: a bare connect here would
+            // turn green a port that never answered, or a sibling's.
+            if child_alive && state == ServiceState::Failed && svc.sched.timed_out() {
+                continue;
+            }
             // No port/health/ready_log: alive is the only evidence, so demand a
             // minimum uptime before turning green (a crash loop never does).
             if state == ServiceState::Starting

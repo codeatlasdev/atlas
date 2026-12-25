@@ -1,12 +1,12 @@
 //! The live process table with what each process uses, for [`super::why`].
 
-use super::why::Sample;
-use crate::procs;
+use super::why::{Sample, program};
+use crate::{agents, procs, project_root};
 
 /// Every process this user can see. Empty when the OS refuses.
 pub fn samples() -> Vec<Sample> {
     let usage = imp::usage();
-    procs::table()
+    let mut samples: Vec<Sample> = procs::table()
         .into_iter()
         .filter(|p| p.pid > 0)
         .map(|p| {
@@ -21,13 +21,30 @@ pub fn samples() -> Vec<Sample> {
                 cpu: u.map_or(0.0, |u| u.cpu),
                 mem: u.map_or(0, |u| u.mem),
                 session,
+                project: None,
                 pid: p.pid,
                 ppid: p.ppid,
                 start: p.start,
                 name: p.name,
             }
         })
-        .collect()
+        .collect();
+    for s in &mut samples {
+        if agents::by_bin(&program(s)).is_some() {
+            s.project = project_of(s.pid);
+        }
+    }
+    samples
+}
+
+/// The project `pid` works in; the home folder and what holds it are not one.
+fn project_of(pid: u32) -> Option<String> {
+    let root = project_root::resolve(&procs::cwd(pid)?);
+    let home = dirs::home_dir();
+    if root.parent().is_none() || home.is_some_and(|h| h.starts_with(&root)) {
+        return None;
+    }
+    Some(root.file_name()?.to_string_lossy().into_owned())
 }
 
 struct Usage {

@@ -1,7 +1,7 @@
 {
 	"cmd_machine_disk": "Disco: {free} livre de {total}.",
 	"cmd_machine_ended": "Encerrados:",
-	"cmd_machine_fine": "O computador tem folga: carga {load} em {cores} núcleos, {pct}% de memória livre.",
+	"cmd_machine_fine": "Nada está faltando agora: carga {load} em {cores} núcleos, {pct}% de memória livre.",
 	"cmd_machine_held": "Quem segurava a memória:",
 	"cmd_machine_incident": "{at}: o computador ficou sem memória; processos encerrados: {count}.",
 	"cmd_machine_most": "A maior parte: {name}, {cpu}% de CPU e {mem} de memória.",

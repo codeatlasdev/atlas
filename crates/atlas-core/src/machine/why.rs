@@ -26,6 +26,8 @@ pub struct Sample {
     pub mem: u64,
     /// The `ATLAS_SESSION` tag (Linux only).
     pub session: Option<String>,
+    /// The project of its working directory, read for coding agents only.
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -55,6 +57,8 @@ pub struct Group {
     pub session: Option<String>,
     /// The session's label, or the app's name.
     pub name: String,
+    /// The first process of an agent tree started outside Atlas: what a person ends.
+    pub pid: Option<u32>,
     pub project: Option<String>,
     /// The owner or project is a guess (read from a command line), not a record.
     pub suspected: bool,
@@ -71,8 +75,107 @@ pub struct Total {
     pub mem: u64,
 }
 
-/// What tells two groups apart: session, name, project, guessed.
-type Key<'a> = (Option<&'a str>, String, Option<String>, bool);
+/// Who a process belongs to: what tells two groups apart.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Who<'a> {
+    session: Option<&'a str>,
+    name: String,
+    project: Option<String>,
+    suspected: bool,
+    pid: Option<u32>,
+}
+
+/// What names owners and projects.
+struct Records<'a> {
+    by_identity: HashMap<(u32, u64), &'a str>,
+    roots: &'a [Root],
+    dirs: &'a [Dir],
+    /// Project folders a command line may mention.
+    projects: Vec<&'a str>,
+}
+
+impl<'a> Records<'a> {
+    fn new(roots: &'a [Root], members: &'a [Member], dirs: &'a [Dir]) -> Self {
+        let home = dirs::home_dir();
+        Self {
+            by_identity: members
+                .iter()
+                .map(|m| ((m.pid, m.start), m.session.as_str()))
+                .chain(roots.iter().map(|r| ((r.pid, r.start), r.session.as_str())))
+                .collect(),
+            roots,
+            dirs,
+            projects: roots
+                .iter()
+                .filter_map(|r| r.project.as_deref())
+                // A terminal opened in the home folder is not a project: every command line would name it.
+                .filter(|p| {
+                    let p = Path::new(p);
+                    p.parent().is_some_and(|up| up.parent().is_some())
+                        && !home.as_deref().is_some_and(|h| h.starts_with(p))
+                })
+                .collect(),
+        }
+    }
+
+    /// The owner of the process at `chain[0]`, `chain` being it and its parents.
+    fn owner(&self, samples: &'a [Sample], chain: &[usize]) -> Who<'a> {
+        let recorded = chain.iter().find_map(|&j| {
+            let s = &samples[j];
+            s.session
+                .as_deref()
+                .or_else(|| self.by_identity.get(&(s.pid, s.start)).copied())
+        });
+        // Only a command line naming a folder made for a session: a guess.
+        let guessed = || {
+            chain.iter().find_map(|&j| {
+                self.dirs.iter().find_map(|d| {
+                    let session = d.session.as_deref()?;
+                    names(&samples[j].command, &d.path.to_string_lossy()).then_some(session)
+                })
+            })
+        };
+        let Some(id) = recorded.or_else(guessed) else {
+            return self.outside(samples, chain);
+        };
+        let root = self.roots.iter().find(|r| r.session == id);
+        Who {
+            session: Some(id),
+            name: root.map_or_else(|| id.to_string(), |r| base(&r.label).to_string()),
+            project: root
+                .and_then(|r| r.project.as_deref())
+                .map(|p| base(p).to_string()),
+            suspected: recorded.is_none(),
+            pid: None,
+        }
+    }
+
+    /// Nobody Atlas knows: a coding agent is its own row with all it started, the rest goes by app.
+    fn outside(&self, samples: &[Sample], chain: &[usize]) -> Who<'a> {
+        let agent = chain
+            .iter()
+            .rev()
+            .copied()
+            .find(|&j| agents::by_bin(&program(&samples[j])).is_some());
+        let at = &samples[agent.unwrap_or(chain[0])];
+        let mentioned = || {
+            self.projects
+                .iter()
+                .filter(|p| names(&at.command, p))
+                .max_by_key(|p| p.len())
+                .map(|p| base(p).to_string())
+        };
+        let project = at.project.clone().or_else(mentioned);
+        Who {
+            session: None,
+            name: program(at),
+            // Read from a working directory or a command line, never recorded.
+            suspected: project.is_some(),
+            project,
+            pid: agent.map(|_| at.pid),
+        }
+    }
+}
 
 /// Every sample in exactly one group, heaviest memory first.
 pub fn groups(
@@ -86,90 +189,19 @@ pub fn groups(
         .enumerate()
         .map(|(i, s)| (s.pid, i))
         .collect();
-    let recorded: HashMap<(u32, u64), &str> = members
-        .iter()
-        .map(|m| ((m.pid, m.start), m.session.as_str()))
-        .chain(roots.iter().map(|r| ((r.pid, r.start), r.session.as_str())))
-        .collect();
-    let home = dirs::home_dir();
-    let projects: Vec<&str> = roots
-        .iter()
-        .filter_map(|r| r.project.as_deref())
-        // A terminal opened in the home folder is not a project: every command line would name it.
-        .filter(|p| {
-            let p = Path::new(p);
-            p.parent().is_some_and(|up| up.parent().is_some())
-                && !home.as_deref().is_some_and(|h| h.starts_with(p))
-        })
-        .collect();
-
-    let mut total = Total::default();
-    let mut groups: BTreeMap<Key, Group> = BTreeMap::new();
-    let mut runs: HashMap<Key, BTreeMap<(What, String), Run>> = HashMap::new();
+    let records = Records::new(roots, members, dirs);
+    let mut owned: BTreeMap<Who, BTreeMap<(What, String), Run>> = BTreeMap::new();
     for (i, sample) in samples.iter().enumerate() {
-        let chain = ancestors(samples, &at, i);
-        let fact = chain.iter().find_map(|&j| {
-            let s = &samples[j];
-            s.session
-                .as_deref()
-                .or_else(|| recorded.get(&(s.pid, s.start)).copied())
-        });
-        // Only a command line naming a folder made for a session: a guess.
-        let guess = || {
-            chain.iter().find_map(|&j| {
-                dirs.iter().find_map(|d| {
-                    let session = d.session.as_deref()?;
-                    names(&samples[j].command, &d.path.to_string_lossy()).then_some(session)
-                })
-            })
-        };
-        let session = fact.or_else(guess);
-        let (name, project, suspected) = match session {
-            Some(id) => {
-                let root = roots.iter().find(|r| r.session == id);
-                (
-                    root.map_or_else(|| id.to_string(), |r| base(&r.label).to_string()),
-                    root.and_then(|r| r.project.as_deref())
-                        .map(|p| base(p).to_string()),
-                    fact.is_none(),
-                )
-            }
-            None => {
-                let project = projects
-                    .iter()
-                    .filter(|p| names(&sample.command, p))
-                    .max_by_key(|p| p.len())
-                    .map(|p| base(p).to_string());
-                let guessed = project.is_some();
-                (app(samples, &chain), project, guessed)
-            }
-        };
-        let key = (session, name.clone(), project.clone(), suspected);
-        let group = groups.entry(key.clone()).or_insert_with(|| Group {
-            session: session.map(str::to_string),
-            name,
-            project,
-            suspected,
-            processes: 0,
-            cpu: 0.0,
-            mem: 0,
-            runs: Vec::new(),
-        });
-        group.processes += 1;
-        group.cpu += sample.cpu;
-        group.mem += sample.mem;
-        total.processes += 1;
-        total.cpu += sample.cpu;
-        total.mem += sample.mem;
-        let program = program(sample);
-        let what = what(&program, &sample.command);
-        let run = runs
-            .entry(key)
+        let who = records.owner(samples, &ancestors(samples, &at, i));
+        let name = program(sample);
+        let what = what(&name, &sample.command);
+        let run = owned
+            .entry(who)
             .or_default()
-            .entry((what, program.clone()))
+            .entry((what, name.clone()))
             .or_insert_with(|| Run {
                 what,
-                name: program,
+                name,
                 processes: 0,
                 cpu: 0.0,
                 mem: 0,
@@ -178,15 +210,26 @@ pub fn groups(
         run.cpu += sample.cpu;
         run.mem += sample.mem;
     }
-    let mut out: Vec<Group> = groups
+    let mut total = Total::default();
+    let mut out: Vec<Group> = owned
         .into_iter()
-        .map(|(key, mut g)| {
-            g.runs = runs
-                .remove(&key)
-                .unwrap_or_default()
-                .into_values()
-                .collect();
-            g.runs.sort_by_key(|r| std::cmp::Reverse(r.mem));
+        .map(|(who, runs)| {
+            let mut runs: Vec<Run> = runs.into_values().collect();
+            runs.sort_by_key(|r| std::cmp::Reverse(r.mem));
+            let g = Group {
+                session: who.session.map(str::to_string),
+                name: who.name,
+                pid: who.pid,
+                project: who.project,
+                suspected: who.suspected,
+                processes: runs.iter().map(|r| r.processes).sum(),
+                cpu: runs.iter().map(|r| r.cpu).sum(),
+                mem: runs.iter().map(|r| r.mem).sum(),
+                runs,
+            };
+            total.processes += g.processes;
+            total.cpu += g.cpu;
+            total.mem += g.mem;
             g
         })
         .collect();
@@ -208,6 +251,7 @@ pub fn fold(groups: Vec<Group>, keep: usize) -> Vec<Group> {
         let r = rest.get_or_insert_with(|| Group {
             session: None,
             name: "other".into(),
+            pid: None,
             project: None,
             suspected: false,
             processes: 0,
@@ -265,21 +309,12 @@ fn bundle(command: &str) -> Option<&str> {
 }
 
 /// The program's file name; inside an app bundle, the app's.
-fn program(s: &Sample) -> String {
+pub(super) fn program(s: &Sample) -> String {
     if let Some(app) = bundle(&s.command) {
         return app.to_string();
     }
     let first = s.command.split_whitespace().next().unwrap_or(&s.name);
     base(first).to_string()
-}
-
-/// The app of a process nobody owns: the coding agent above it, else its own app or program.
-fn app(samples: &[Sample], chain: &[usize]) -> String {
-    chain
-        .iter()
-        .map(|&j| program(&samples[j]))
-        .find(|p| agents::by_bin(p).is_some())
-        .unwrap_or_else(|| program(&samples[chain[0]]))
 }
 
 fn what(program: &str, command: &str) -> What {
@@ -336,6 +371,7 @@ mod tests {
             cpu: 10.0,
             mem: 100,
             session: None,
+            project: None,
         }
     }
 
@@ -443,7 +479,8 @@ mod tests {
         let samples = [
             p(10, 1, "/Applications/Ghostty.app/Contents/MacOS/ghostty"),
             p(20, 10, "claude --resume"),
-            p(21, 20, "node /work/atlas/node_modules/.bin/tsc"),
+            p(21, 20, "node /work/elsewhere/x"),
+            p(25, 10, "node /work/atlas/node_modules/.bin/tsc"),
             p(30, 1, "/Applications/Safari.app/Contents/MacOS/Safari"),
             p(
                 31,
@@ -467,9 +504,47 @@ mod tests {
         assert_eq!(by("Safari", None).processes, 2);
         assert_eq!(by("git", None).processes, 1);
         assert_eq!(by("Ghostty", None).processes, 1);
-        assert_eq!(by("claude", None).processes, 1);
-        assert!(by("claude", Some("atlas")).suspected);
+        assert_eq!(by("claude", None).processes, 2);
+        assert!(by("node", Some("atlas")).suspected);
         assert!(!by("Safari", None).suspected);
+    }
+
+    // Twelve sessions of several projects read as one `omp` row answered nothing (#1459).
+    #[test]
+    fn each_agent_started_outside_atlas_is_a_row_of_its_project_with_what_it_opened() {
+        let agent = |pid: u32, ppid: u32, project: Option<&str>| Sample {
+            project: project.map(Into::into),
+            ..p(pid, ppid, "omp")
+        };
+        let samples = [
+            p(10, 1, "/Applications/Ghostty.app/Contents/MacOS/ghostty"),
+            agent(20, 10, Some("atlas")),
+            p(
+                21,
+                20,
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            ),
+            // A subagent is part of the tree that started it, wherever it works.
+            agent(22, 20, Some("scratch")),
+            agent(30, 10, Some("atlas")),
+            agent(40, 10, Some("r2k")),
+            agent(50, 10, None),
+        ];
+        let (_, groups) = groups(&samples, &[], &[], &[]);
+        let rows: Vec<(Option<u32>, Option<&str>, usize, bool)> = groups
+            .iter()
+            .filter(|g| g.name == "omp")
+            .map(|g| (g.pid, g.project.as_deref(), g.processes, g.suspected))
+            .collect();
+        for want in [
+            (Some(20), Some("atlas"), 3, true),
+            (Some(30), Some("atlas"), 1, true),
+            (Some(40), Some("r2k"), 1, true),
+            (Some(50), None, 1, false),
+        ] {
+            assert!(rows.contains(&want), "{want:?} missing in {rows:?}");
+        }
+        assert_eq!(rows.len(), 4, "{rows:?}");
     }
 
     #[test]

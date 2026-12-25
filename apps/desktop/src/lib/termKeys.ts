@@ -8,6 +8,8 @@
  *    Rust encoder picks legacy bytes or Kitty `CSI u` (see `atlas-term/src/input.rs`).
  */
 
+import lineEdit from "./term-line-edit.json";
+
 interface KeyLike {
 	key: string;
 	metaKey: boolean;
@@ -191,11 +193,21 @@ export function nativeKey(e: KeyLike, mac: boolean): NativeKey {
 }
 
 /** What the xterm.js terminal does with a keydown before it encodes it for the program. */
-export type XtermKey = "search" | "copy" | "paste" | "app" | "shiftEnter" | null;
+export type XtermKey =
+	| "search"
+	| "copy"
+	| "paste"
+	| "app"
+	| "shiftEnter"
+	/** macOS line editing: these bytes, the ones the native encoder sends (`atlas-term` `input.rs` `line_edit`). */
+	| { send: string }
+	/** A ⌘ action of the native terminal that xterm.js can do too. */
+	| { run: Extract<TermAction, { kind: "clear" | "font" | "split" | "scroll" }> }
+	| null;
 
 /**
- * xterm.js keys (every terminal off macOS, and remote ones on macOS). macOS: ⌘F searches, other ⌘ chords are the
- * app's. Elsewhere, like Windows Terminal: Ctrl+C copies when text is selected (else it is ^C for the program),
+ * xterm.js keys (every terminal off macOS, and remote ones on macOS). macOS: ⌘F searches, line editing and the
+ * clear / font / split / scroll chords are the native terminal's, other ⌘ chords are the app's. Elsewhere, like Windows Terminal: Ctrl+C copies when text is selected (else it is ^C for the program),
  * Ctrl+Shift+C copies, Ctrl+V and Ctrl+Shift+V paste, Ctrl+Shift+F searches and other Ctrl+Shift chords are the
  * app's. Shift+Enter is sent as `CSI 13;2u` so agents can tell it from Enter.
  */
@@ -203,6 +215,14 @@ export function xtermKey(e: KeyLike, hasSelection: boolean, mac: boolean): Xterm
 	const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 	if (mac) {
 		if (e.metaKey && k === "f") return "search";
+		const line =
+			!e.shiftKey &&
+			!e.ctrlKey &&
+			lineEdit.find((r) => r.key === k && r.meta === e.metaKey && r.alt === e.altKey);
+		if (line) return { send: line.send };
+		const a = termAction(e);
+		if (a?.kind === "clear" || a?.kind === "font" || a?.kind === "split" || a?.kind === "scroll")
+			return { run: a };
 		if (e.metaKey) return "app";
 	} else if (e.ctrlKey && !e.altKey && !e.metaKey) {
 		if (k === "c" && (e.shiftKey || hasSelection)) return "copy";

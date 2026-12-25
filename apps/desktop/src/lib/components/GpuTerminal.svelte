@@ -33,6 +33,7 @@
 	import { SINK_REST, sinkBox, type CursorStats, type SinkBox } from "./terminal/ime.ts";
 	import { restSink, sinkText } from "./terminal/sink.ts";
 	import TermScrollbar from "./terminal/TermScrollbar.svelte";
+	import { nearEdge } from "./terminal/scrollbar.ts";
 	import TermSearchBar from "./terminal/TermSearchBar.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -69,6 +70,8 @@
 	let matchCase = $state(false);
 	/** Where the viewport is up in the scrollback (`offset` lines from the bottom, 0 = at it). */
 	let scroll = $state({ offset: 0, max: 0 });
+	/** The pointer is on the right edge: the thumb shows there, ready to grab, at the live bottom too. */
+	let onEdge = $state(false);
 	/** The pointer is over a live link (⌘ held): the slot shows the pointer hand. */
 	let overLink = $state(false);
 
@@ -142,6 +145,12 @@
 
 	/** Which ⌥ key is down (a chord's own event does not say), for `terminal.option_as_alt`. */
 	let optionSide: "left" | "right" | null = null;
+
+	function edge(on: boolean) {
+		if (on === onEdge) return;
+		onEdge = on;
+		void invoke("term_thumb", { tab, held: on }).catch(quiet);
+	}
 
 	function onkeyup(e: KeyboardEvent) {
 		if (e.key === "Meta") void pointer.metaChanged(false);
@@ -385,17 +394,25 @@
 		class:link={overLink}
 		bind:this={area}
 		onmousedown={pointer.mousedown}
-		onmousemove={pointer.mousemove}
+		onmousemove={(e) => {
+			if (area) edge(nearEdge(e.clientX, area.getBoundingClientRect().right));
+			void pointer.mousemove(e);
+		}}
 		onmouseup={pointer.mouseup}
 		onwheel={pointer.wheel}
 		{ondragover}
 		{ondrop}
-		onmouseleave={pointer.clearHover}
+		onmouseleave={() => {
+			edge(false);
+			pointer.clearHover();
+		}}
 	>
 		<!-- The slot's own colour (padding around the native view); the core carves the view's hole out of it. -->
 		<div class="fill" data-native-fill style:background={slotBg}></div>
-		{#if scroll.offset > 0}
+		{#if scroll.offset > 0 || (onEdge && scroll.max > 0)}
 			<TermScrollbar {tab} offset={scroll.offset} max={scroll.max} />
+		{/if}
+		{#if scroll.offset > 0}
 			<div class="bottom" use:keepClearOfCorner={visible}>
 				<Button
 					variant="glass"

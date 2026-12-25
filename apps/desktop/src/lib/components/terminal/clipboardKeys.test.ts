@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { afterEach, expect, test } from "bun:test";
-import { copyText, keyAction, pasteClipboard } from "./clipboardKeys.ts";
+import { copyText, keyAction, pasteClipboard, pasteEvent } from "./clipboardKeys.ts";
 
 // Incident (issue #28): on Linux the terminal is xterm.js and nothing in it wrote the clipboard, so neither
 // Ctrl+Shift+C nor Ctrl+C copied, and there was no Ctrl+Shift+V. Ctrl+C must keep meaning SIGINT.
@@ -145,4 +145,70 @@ test("pasteClipboard with an empty clipboard pastes nothing and is not a failure
 	await pasteClipboard({ paste: (t) => void pasted.push(t) }, () => failed++);
 	expect(pasted).toEqual([]);
 	expect(failed).toBe(0);
+});
+
+// Incident: a screenshot on the clipboard pasted nothing in the xterm.js terminal (only text was read), so an agent
+// never got it. Same bytes as the native terminal (`atlas_term::input::paste_clipboard`): an empty bracketed paste,
+// or ^V without bracketed paste; the program then reads the clipboard itself.
+const imageTerm = (bracketed) => {
+	const sent = [];
+	return {
+		sent,
+		modes: { bracketedPasteMode: bracketed },
+		paste: (t) => void sent.push(bracketed ? `\x1b[200~${t}\x1b[201~` : t),
+		input: (d) => void sent.push(d),
+	};
+};
+const clipboardWith = (types, text = "") =>
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: { readText: async () => text, read: async () => [{ types }] },
+	});
+
+test.each([
+	[true, "\x1b[200~\x1b[201~"],
+	[false, "\x16"],
+])("Ctrl+Shift+V with only an image reaches the program (bracketed %p)", async (bracketed, bytes) => {
+	clipboardWith(["image/png"]);
+	const term = imageTerm(bracketed);
+	await pasteClipboard(term, () => {});
+	expect(term.sent).toEqual([bytes]);
+});
+
+test("Ctrl+Shift+V with neither text nor image sends nothing", async () => {
+	clipboardWith([]);
+	const term = imageTerm(false);
+	await pasteClipboard(term, () => {});
+	expect(term.sent).toEqual([]);
+});
+
+const pasted = (text, types) => {
+	let prevented = false;
+	const e = {
+		clipboardData: { getData: () => text, items: types.map((type) => ({ type })) },
+		preventDefault: () => (prevented = true),
+		stopPropagation: () => {},
+	};
+	return { e, taken: () => prevented };
+};
+
+test("a paste event with only an image is taken and reaches the program", () => {
+	const term = imageTerm(false);
+	const p = pasted("", ["image/png"]);
+	pasteEvent(term, p.e);
+	expect([p.taken(), term.sent]).toEqual([true, ["\x16"]]);
+});
+
+test("a paste event with text is left to xterm", () => {
+	const term = imageTerm(true);
+	const p = pasted("hello", ["text/plain", "image/png"]);
+	pasteEvent(term, p.e);
+	expect([p.taken(), term.sent]).toEqual([false, []]);
+});
+
+test("a paste event with nothing on the clipboard sends nothing", () => {
+	const term = imageTerm(true);
+	const p = pasted("", []);
+	pasteEvent(term, p.e);
+	expect([p.taken(), term.sent]).toEqual([true, []]);
 });

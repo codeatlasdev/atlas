@@ -298,9 +298,9 @@ pub(crate) fn dispatch(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
     on_sample(app, &sample_of(ev, p)) || scroll_terminal(app, ev, p)
 }
 
-/// A vertical scroll over a terminal goes to it straight from AppKit (`term::native_scroll`), not through WebKit.
+/// A scroll over a terminal that no swipe claimed goes to it straight from AppKit (`term::native_scroll`), not through WebKit.
 fn scroll_terminal(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
-    let dy = ev.scrollingDeltaY();
+    let (dx, dy) = (ev.scrollingDeltaX(), ev.scrollingDeltaY());
     let phase = ev.phase();
     // A lift or the end of the momentum carries no delta and still has to let the offset snap.
     let ends = phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled)
@@ -312,7 +312,8 @@ fn scroll_terminal(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
     let Some(content) = unsafe { &*(win as *const NSWindow) }.contentView() else {
         return false;
     };
-    let Some((tab, at)) = crate::natives::terminal_at(&content, p, dy, ends) else {
+    let moved = dy.abs().max(dx.abs());
+    let Some((tab, at)) = crate::natives::terminal_at(&content, p, moved, ends) else {
         return false;
     };
     // SAFETY: Tauri's live main NSWindow, on the main thread.
@@ -326,6 +327,7 @@ fn scroll_terminal(app: &AppHandle, ev: &NSEvent, p: (f64, f64)) -> bool {
         &tab,
         &crate::term::NativeScroll {
             dy,
+            dx,
             precise: ev.hasPreciseScrollingDeltas(),
             touching: phase
                 .intersects(NSEventPhase::Began | NSEventPhase::Changed | NSEventPhase::Stationary),
@@ -414,6 +416,9 @@ fn publish(app: &AppHandle, zone: Option<&Zone>, step: &Step) {
         tick_haptic();
     }
     if let Some(f) = step.frame {
+        // The terminals in the slide move first, here: no round trip to the page per tick.
+        let rest = f.stage == crate::swipe_engine::Stage::Rest;
+        crate::term::ride_frame(app, &z.zone, id, f.seq, f.amount, rest);
         let _ = app.emit(
             "swipe://frame",
             FrameMsg {

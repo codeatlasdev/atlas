@@ -8,6 +8,7 @@
 //! * Route: the alternate screen with DECSET 1007 and no mouse mode gets arrow keys; a program that asked for
 //!   mouse reports gets wheel reports (⇧ gives the wheel to the terminal); anything else scrolls the scrollback.
 //! * A route is ONE value per event: all the reports of an event go out in one write, in order.
+//! * Sideways only reaches a program that asked for mouse reports, as buttons 6 and 7 (Ghostty).
 
 use alacritty_terminal::term::TermMode;
 
@@ -142,6 +143,8 @@ pub fn route(
 #[derive(Default, Debug)]
 pub struct Wheel {
     acc: Accum,
+    /// Sideways remainder.
+    across: Accum,
 }
 
 /// One event's outcome.
@@ -195,6 +198,52 @@ impl Wheel {
             route,
             frac: self.acc.rest / cell_h.max(1.0),
         }
+    }
+
+    /// The sideways part of an event (`d` positive = left): wheel reports for a program that has the mouse, nothing
+    /// otherwise. A notch is one column, not three (Ghostty multiplies only the vertical).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sideways(
+        &mut self,
+        d: Delta,
+        cell_w: f64,
+        mode: TermMode,
+        shift: bool,
+        readonly: bool,
+        (col, row): (u16, u16),
+        (alt, ctrl): (bool, bool),
+    ) -> Option<Vec<u8>> {
+        if readonly || !mouse::captures(mode, shift) {
+            return None;
+        }
+        let px = if d.precise {
+            d
+        } else {
+            Delta {
+                px: d.px * cell_w.max(1.0),
+                precise: true,
+            }
+        };
+        let cols = self.across.take(px, cell_w);
+        let one = mouse::report(
+            &Event {
+                action: if cols > 0 {
+                    Action::WheelLeft
+                } else {
+                    Action::WheelRight
+                },
+                button: None,
+                shift,
+                alt,
+                ctrl,
+                col,
+                row,
+                px: None,
+            },
+            mode,
+            false,
+        )?;
+        (cols != 0).then(|| one.repeat(cols.unsigned_abs().min(MAX_ROWS) as usize))
     }
 
     /// The fingers and the momentum are done: snap the remainder to the nearest row. Returns the rows to scroll
@@ -534,5 +583,33 @@ mod tests {
             "12 - 4 = 8 px = 0.4 row: {}",
             o.frac
         );
+    }
+
+    #[test]
+    fn a_sideways_scroll_is_buttons_6_and_7_for_a_program_with_the_mouse() {
+        let mode = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
+        let mut w = Wheel::default();
+        let mut go = |px, precise, mode, shift| {
+            w.sideways(
+                Delta { px, precise },
+                10.0,
+                mode,
+                shift,
+                false,
+                (0, 0),
+                (false, false),
+            )
+        };
+        assert_eq!(go(1.0, false, mode, false).unwrap(), b"\x1b[<66;1;1M");
+        assert_eq!(
+            go(-2.0, false, mode, false).unwrap(),
+            b"\x1b[<67;1;1M".repeat(2)
+        );
+        // A trackpad adds up to a cell before anything is sent.
+        assert_eq!(go(-6.0, true, mode, false), None);
+        assert_eq!(go(-6.0, true, mode, false).unwrap(), b"\x1b[<67;1;1M");
+        // Shift keeps the wheel for the terminal, which has nothing to scroll sideways; so has no mouse mode.
+        assert_eq!(go(3.0, false, mode, true), None);
+        assert_eq!(go(3.0, false, TermMode::ALT_SCREEN, false), None);
     }
 }

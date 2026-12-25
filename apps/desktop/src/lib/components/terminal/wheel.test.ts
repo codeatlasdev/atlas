@@ -5,6 +5,7 @@ import { wheelArgs } from "./wheel.ts";
 
 const cell = { w: 8, h: 20 };
 const ev = (over = {}) => ({
+	deltaX: 0,
 	deltaY: -40,
 	deltaMode: 0,
 	shiftKey: false,
@@ -47,17 +48,24 @@ test("modifiers, the cell under the pointer and read-only travel with the event"
 	expect(a).toMatchObject({ col: 9, row: 7, shift: true, alt: true, ctrl: true, readonly: true });
 });
 
+// Sideways (#1442): a positive deltaX scrolls right, which the host counts as negative columns.
+test("horizontal deltas are columns of the cell width, or notches", () => {
+	expect(wheelArgs(ev({ deltaX: -16 }), cell, at, 24, false).cols).toBeCloseTo(2);
+	expect(wheelArgs(ev({ deltaX: 1, deltaMode: 1 }), cell, at, 24, false).cols).toBe(-1);
+});
+
 // Contract with `term/wheel.rs::WheelArgs`: the fixture is the producer's real output and the Rust test
 // `wheel_args_fixture_is_what_the_page_sends` deserializes it with the real consumer.
 test("the payload matches the committed fixture the Rust side deserializes", () => {
 	const fixture = JSON.parse(
 		readFileSync(new URL("../../__fixtures__/term-wheel-args.json", import.meta.url), "utf8"),
 	);
-	const made = wheelArgs(ev({ deltaY: -30, shiftKey: true }), cell, at, 24, false);
+	const made = wheelArgs(ev({ deltaX: 4, deltaY: -30, shiftKey: true }), cell, at, 24, false);
 	expect(made).toEqual(fixture);
 	expect(Object.keys(made).sort()).toEqual([
 		"alt",
 		"col",
+		"cols",
 		"ctrl",
 		"precise",
 		"readonly",

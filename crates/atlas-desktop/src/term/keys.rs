@@ -81,6 +81,16 @@ pub fn term_paste_primary(tab: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The pointer is on (or left) the scrollbar's edge: its thumb shows meanwhile.
+#[tauri::command]
+pub fn term_thumb(tab: String, held: bool) -> Result<(), String> {
+    with_term(&tab)?.update(|s| {
+        s.thumb_held = held;
+        s.dirty = true;
+    });
+    Ok(())
+}
+
 /// Where `term_scroll_to` goes (⌘Home / ⌘End / ⌘PgUp / ⌘PgDn, Ghostty's scroll_* actions).
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,4 +181,39 @@ pub fn term_click_move(tab: String, col: u16, row: u16) -> Result<bool, String> 
     }
     sh.write(&bytes);
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Contract: `apps/desktop/src/lib/term-line-edit.json` is what the xterm.js terminal sends on macOS; the native
+    // encoder must send the same bytes for the same chords.
+    #[test]
+    fn line_editing_table_matches_the_xterm_terminal() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            key: String,
+            meta: bool,
+            alt: bool,
+            send: String,
+        }
+        let rows: Vec<Row> = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/lib/term-line-edit.json"
+        ))
+        .unwrap();
+        for r in rows {
+            let mods = input::Mods {
+                meta: r.meta,
+                alt: r.alt,
+                ..Default::default()
+            };
+            assert_eq!(
+                input::key(&r.key, mods, Default::default()),
+                Some(r.send.into_bytes()),
+                "{}",
+                r.key
+            );
+        }
+    }
 }

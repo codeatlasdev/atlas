@@ -132,13 +132,16 @@ export class NativeView {
 			focus: () => this.focusInput(),
 			// macOS raises a terminal's view as it lands (`term_bounds`), so one can take over from another.
 			handover: mac,
+			// And its layer travels with a swipe there (`term/ride.rs`).
+			rides: mac,
 			// The native view is the slot inset by the terminal's padding; the slot behind it paints the background.
 			rect: (r) => {
 				const { padding_x: px, padding_y: py } = prefs.value.terminal;
 				return insetRect(r, px, py);
 			},
 			open,
-			place: (rect, shown) => this.call("term_bounds", { tab: this.ids().tab, ...rect, visible: shown }),
+			place: (rect, shown, ride) =>
+				this.call("term_bounds", { tab: this.ids().tab, ...rect, visible: shown, ...(ride && { ride }) }),
 			release: () => releaseTerminal(this.ids().tab, this.call),
 			// The native view is gone (its render thread ended): the core opens it again over the same pty, which hostd
 			// kept alive with its scrollback (it replays into the new view).

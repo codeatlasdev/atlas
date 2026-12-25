@@ -17,6 +17,8 @@
  *           whatever is selected when the new generation begins.
  */
 
+import { markRide, unmarkRide } from "#lib/native/ride.ts";
+
 export type Dir = 1 | -1;
 
 export interface FrameMsg {
@@ -130,6 +132,8 @@ class Pager {
 			const el = h.layer(p.id);
 			if (!el) continue;
 			el.style.transform = `translate3d(${p.x}px,0,0)`;
+			const offset = Math.round(p.x / h.width() + m.amount) || 0;
+			markRide(el, { zone: "space", id: null, seq: m.seq, offset });
 			this.#moved.add(p.id);
 		}
 		const told = [...keep].join("\u0000");
@@ -176,7 +180,9 @@ class Pager {
 	}
 
 	#release(id: string) {
-		this.#host?.layer(id)?.style.removeProperty("transform");
+		const el = this.#host?.layer(id);
+		el?.style.removeProperty("transform");
+		if (el) unmarkRide(el);
 		this.#moved.delete(id);
 	}
 

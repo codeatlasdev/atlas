@@ -37,11 +37,29 @@ export async function copyText(text: string): Promise<boolean> {
 	}
 }
 
+/** What a paste needs of the xterm.js terminal. */
+interface PasteTerm {
+	paste(text: string): void;
+	input(data: string): void;
+	readonly modes: { readonly bracketedPasteMode: boolean };
+}
+
 /**
- * The system clipboard → the terminal (bracketed by xterm's `paste`). The read can be denied (WebKitGTK without
- * clipboard access, #740) or the API missing: `fail` runs then, so the key never does nothing silently.
+ * No terminal can carry a bitmap, so the program is asked to read the clipboard itself, with the bytes the native
+ * terminal sends (`atlas_term::input::paste_clipboard`): an empty bracketed paste (omp `onPasteImage`), else ^V
+ * (omp `app.clipboard.pasteImage`, Claude Code `chat:imagePaste`, Codex `paste_image`).
  */
-export async function pasteClipboard(term: { paste(text: string): void }, fail: () => void): Promise<void> {
+function pasteImage(term: PasteTerm): void {
+	if (term.modes.bracketedPasteMode) term.paste("");
+	else term.input("\x16");
+}
+
+/**
+ * The system clipboard → the terminal (Ctrl+Shift+V): text is bracketed by xterm's `paste`, an image goes through
+ * `pasteImage`. The read can be denied (WebKitGTK without clipboard access, #740) or the API missing: `fail` runs
+ * then, so the key never does nothing silently.
+ */
+export async function pasteClipboard(term: PasteTerm, fail: () => void): Promise<void> {
 	let text: string;
 	try {
 		text = await navigator.clipboard.readText();
@@ -50,6 +68,28 @@ export async function pasteClipboard(term: { paste(text: string): void }, fail: 
 		return;
 	}
 	if (text) term.paste(text);
+	else if (await clipboardHasImage()) pasteImage(term);
+}
+
+async function clipboardHasImage(): Promise<boolean> {
+	try {
+		const items = await navigator.clipboard.read();
+		return items.some((item) => item.types.some((type) => type.startsWith("image/")));
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * A `paste` event (Ctrl+V, ⌘V, the Edit menu), heard before xterm: it only reads `text/plain`. Text is left to it;
+ * with none, an image is handed on and anything else sends nothing.
+ */
+export function pasteEvent(term: PasteTerm, e: ClipboardEvent): void {
+	const data = e.clipboardData;
+	if (!data || data.getData("text/plain")) return;
+	e.preventDefault();
+	e.stopPropagation();
+	if ([...data.items].some((item) => item.type.startsWith("image/"))) pasteImage(term);
 }
 
 function execCopy(text: string): boolean {

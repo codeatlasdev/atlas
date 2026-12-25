@@ -28,6 +28,9 @@ pub(super) struct State {
     pub(super) focused: bool,
     /// Visual bell: tint the frame until then.
     pub(super) bell_until: Option<Instant>,
+    /// The scrollbar thumb at the live bottom: until then after a scroll, and while the pointer is on it.
+    pub(super) thumb_until: Option<Instant>,
+    pub(super) thumb_held: bool,
     /// Theme colors; `term_recolor` swaps them and sets `pal_new` for the render thread.
     pub(super) pal: Palette,
     pub(super) pal_new: bool,
@@ -290,6 +293,8 @@ impl Shared {
                 cell: [0.0; 2],
                 focused: false,
                 bell_until: None,
+                thumb_until: None,
+                thumb_held: false,
                 pal: Palette::new(
                     atlas_term::colors::parse_hex("#c8c8c8").unwrap(),
                     atlas_term::colors::parse_hex("#0a0a0a").unwrap(),

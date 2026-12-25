@@ -8,6 +8,10 @@ const settle = async () => {
 };
 
 class Layer {
+	attrs = new Map();
+	getAttribute = (n) => this.attrs.get(n) ?? null;
+	setAttribute = (n, v) => void this.attrs.set(n, v);
+	removeAttribute = (n) => void this.attrs.delete(n);
 	style = {
 		transform: "",
 		removeProperty(p) {

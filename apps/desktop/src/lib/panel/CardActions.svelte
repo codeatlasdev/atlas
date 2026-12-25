@@ -4,6 +4,8 @@
 	import type { Component } from "svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd } from "#lib/keys.ts";
+	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
+	import { tick } from "svelte";
 
 	type Cmd = "start_service" | "stop_service" | "restart_service";
 	type Btn = {
@@ -15,7 +17,8 @@
 		off?: boolean;
 	};
 
-	/** Hover/focus button strip of a service card: lifecycle (when the stack is up), logs, terminal. */
+	/** Hover/focus button strip of a service card: lifecycle (when the stack is up), logs, terminal. A right-click on
+	 *  the card opens the same actions as a menu, plus `more`. */
 	let {
 		running,
 		up,
@@ -24,6 +27,7 @@
 		onaction,
 		onlogs,
 		onterminal,
+		more,
 	}: {
 		running: boolean;
 		/** The service is running or starting. */
@@ -33,7 +37,18 @@
 		onaction: (cmd: Cmd) => void;
 		onlogs: () => void;
 		onterminal: () => void;
+		more: PointerMenuItem[];
 	} = $props();
+
+	let menu: PointerMenu | undefined = $state();
+	/** The menu is made on the first right-click, not once per card. */
+	let asked = $state(false);
+
+	export async function openMenu(x: number, y: number) {
+		asked = true;
+		await tick();
+		menu?.openAt(x, y);
+	}
 
 	let buttons = $derived.by((): Btn[] => {
 		const life: Btn[] = !running
@@ -85,8 +100,14 @@
 			},
 		];
 	});
+
+	let menuItems = $derived<PointerMenuItem[]>([
+		...buttons.filter((b) => !b.off).map((b) => ({ label: b.label, run: b.run, group: 0 })),
+		...more,
+	]);
 </script>
 
+{#if asked}<PointerMenu bind:this={menu} items={menuItems} />{/if}
 <div class="btns">
 	{#each buttons as b (b.label)}
 		<Tooltip content={b.tip}>

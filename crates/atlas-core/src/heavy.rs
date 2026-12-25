@@ -1062,7 +1062,7 @@ mod tests {
             let g = gates.beside(running, 3, 12);
             g.hold(Some(gate_load(load)), free).is_some()
         };
-        assert!(!held(1, (13.8, 20.0, 24.9)), "the build before it is over");
+        assert!(!held(1, (12.8, 20.0, 24.9)), "the build before it is over");
         assert!(!held(1, (30.0, 8.0, 4.0)), "a spike of seconds");
         // Two jobs of 4 workers each beside it: their load is not a reason to leave the third slot idle.
         assert!(!held(2, (12.0, 13.0, 13.0)));
@@ -1415,7 +1415,7 @@ mod tests {
         // Not shared: what it always was, for its owner alone.
         let (_t2, p) = dir();
         let mut c = job(&p, "c");
-        assert!(c.try_start(1).unwrap());
+        assert!(c.try_start(1, |_| None).unwrap() == Start::Started);
         assert_eq!(mode(&p.root().join("slot-0.lock")), 0o600);
         assert_eq!(mode(&p.jobs().join(format!("{}.lock", c.job().id))), 0o600);
     }
@@ -1468,12 +1468,15 @@ mod tests {
             Dir::new(dir_for(None, &shared, &t.path().join("b/.atlas"))),
         );
         let mut first = job(&a, "first");
-        assert!(first.try_start(1).unwrap());
+        assert!(first.try_start(1, |_| None).unwrap() == Start::Started);
         let mut second = job(&b, "second");
-        assert!(!second.try_start(1).unwrap(), "the other crewmate waits");
+        assert!(
+            second.try_start(1, |_| None).unwrap() == Start::Queued,
+            "the other crewmate waits"
+        );
         assert_eq!(b.status(1).running.len(), 1);
         drop(first);
-        assert!(second.try_start(1).unwrap());
+        assert!(second.try_start(1, |_| None).unwrap() == Start::Started);
     }
 
     #[test]

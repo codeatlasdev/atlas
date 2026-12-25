@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::{ServiceManager, UnhealthyReport};
+use super::{Finished, ServiceManager, UnhealthyReport};
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
@@ -79,6 +79,7 @@ impl ServiceManager {
         // --- 1. Snapshot check params (immutable borrow ends before mutation) ---
         struct CheckParams {
             name: String,
+            epoch: u64,
             health_url: Option<String>,
             port: Option<u16>,
             /// Resolves a bare-path `ready.http` even when `ready_log` drives liveness (#837).
@@ -118,7 +119,9 @@ impl ServiceManager {
             }
             // Restart pending or budget spent: the exit was already decided when
             // the child was reaped; nothing to probe and nothing to re-decide.
-            if svc.sched.tracker.pending_at.is_some() || svc.sched.gave_up {
+            // Being killed off the loop: its child is gone on purpose.
+            if svc.sched.tracker.pending_at.is_some() || svc.sched.gave_up || svc.killing.is_some()
+            {
                 continue;
             }
             let svc = &*svc;
@@ -203,8 +206,13 @@ impl ServiceManager {
             // Starting → Running, and a live child is healthy. Never flip it on a port
             // check. Readiness (`ready:`) still resolves against the service port (#837).
             let log_driven = svc.sched.ready_log.is_some() && child_alive;
+            // One probe per service in flight.
+            if svc.probing == Some(svc.epoch) {
+                continue;
+            }
             params.push(CheckParams {
                 name: name.clone(),
+                epoch: svc.epoch,
                 health_url: if log_driven {
                     None
                 } else {
@@ -241,7 +249,10 @@ impl ServiceManager {
         // service's endpoints would just time out too, and `unhealthy` already says so).
         let mut checks = tokio::task::JoinSet::new();
         for p in params {
-            checks.spawn(async move {
+            if let Some(svc) = self.services.get_mut(&p.name) {
+                svc.probing = Some(p.epoch);
+            }
+            let check = async move {
                 let healthy =
                     match crate::runtime::health::probe(p.health_url.as_deref(), p.port, p.timeout)
                         .await
@@ -258,14 +269,28 @@ impl ServiceManager {
                     }
                     _ => None,
                 };
-                (p.name, healthy, ready)
-            });
+                Finished::Probed {
+                    name: p.name,
+                    epoch: p.epoch,
+                    had_child: p.child_alive,
+                    healthy,
+                    ready,
+                }
+            };
+            if self.off_loop {
+                let tx = self.event_tx.clone();
+                tokio::spawn(async move {
+                    let _ = tx.send(super::ManagerEvent::Offloop(check.await));
+                });
+            } else {
+                checks.spawn(check);
+            }
         }
 
-        // --- 3. Await all and apply results ---
+        // --- 3. Await all and apply results (off the loop they come back as events) ---
         while let Some(joined) = checks.join_next().await {
-            if let Ok((name, healthy, ready)) = joined {
-                self.apply_probe(&name, healthy, ready).await;
+            if let Ok(finished) = joined {
+                self.settle(finished).await;
             }
         }
         self.refresh_port_conflicts().await;
@@ -278,7 +303,12 @@ impl ServiceManager {
     /// Apply one tick's liveness (`healthy`) and readiness (`ready`, only run while liveness
     /// passed) result for `name`: the single place `running`, `degraded`, `unhealthy` and
     /// `failed` are decided for a probed service.
-    async fn apply_probe(&mut self, name: &str, healthy: bool, ready: Option<Result<(), String>>) {
+    pub(super) async fn apply_probe(
+        &mut self,
+        name: &str,
+        healthy: bool,
+        ready: Option<Result<(), String>>,
+    ) {
         use crate::runtime::probe::{Inputs, judge};
         let now = std::time::Instant::now();
         let Some(svc) = self.services.get_mut(name) else {
@@ -520,7 +550,26 @@ impl ServiceManager {
             .filter(|(_, s)| s.child.is_some())
             .filter_map(|(n, s)| Some((n.clone(), s.status.pid?)))
             .collect();
-        let mut usage = crate::runtime::usage::sample(&roots).await;
+        if self.off_loop {
+            if !std::mem::replace(&mut self.sampling, true) {
+                let tx = self.event_tx.clone();
+                tokio::spawn(async move {
+                    let usage = crate::runtime::usage::sample(&roots).await;
+                    let _ = tx.send(super::ManagerEvent::Offloop(Finished::Sampled(usage)));
+                });
+            }
+            return;
+        }
+        let usage = crate::runtime::usage::sample(&roots).await;
+        self.apply_usage(usage).await;
+    }
+
+    /// Fold one resource sample into each service's memory watch.
+    pub(super) async fn apply_usage(
+        &mut self,
+        mut usage: std::collections::HashMap<String, crate::runtime::usage::Usage>,
+    ) {
+        self.sampling = false;
         let t = crate::runtime::clock::now_secs();
         let mut outcomes = Vec::new();
         for (name, svc) in self.services.iter_mut() {
@@ -580,8 +629,12 @@ impl ServiceManager {
         });
         if give_up {
             // Stop for good: an endless kill/respawn cycle is the loop this guards against.
-            self.stop_service(name).await;
-            self.set_state_if_changed(name, ServiceState::Failed);
+            if self.off_loop {
+                self.kill_off_loop(&[name.to_string()], super::offloop::After::Fail);
+            } else {
+                self.stop_service(name).await;
+                self.set_state_if_changed(name, ServiceState::Failed);
+            }
         } else {
             self.restart_service(name).await;
         }

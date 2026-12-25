@@ -371,6 +371,8 @@ pub(super) enum Effect {
     /// Restart exactly these services (completed one-shots excluded by the caller).
     RestartServices(Vec<String>),
     CheckHealth,
+    /// A result that came back from off the loop.
+    Settle(Box<crate::runtime::manager::Finished>),
     CopyToClipboard {
         text: String,
         success: String,

@@ -40,6 +40,9 @@ impl ServiceManager {
             .pause_for_action(&action.pause_services, Some(&action.label))
             .await;
 
+        // Off the loop the paused services are still going down: the command waits for them.
+        let paused = self.kills_done();
+
         // Run command in background; notify TUI when done
         let command = crate::config::refs::expand(&action.spawn_command(), None, &self.addresses);
         let root_dir = self.root_dir.clone();
@@ -73,6 +76,7 @@ impl ServiceManager {
             done: false,
         };
         tokio::spawn(async move {
+            paused.await;
             let (gate, lease) = match tunnel {
                 Some(Ok(lease)) => (
                     tunnel_gate(Some(&lease.handle), &label, &tx).await,
@@ -136,6 +140,11 @@ impl ServiceManager {
             })
             .cloned()
             .collect();
+        if self.off_loop {
+            let after = super::offloop::After::Suspend(label.map(str::to_string));
+            self.kill_off_loop(&live, after);
+            return live;
+        }
         for name in &live {
             self.stop_service(name).await;
             self.set_state_if_changed(name, ServiceState::Suspended);

@@ -3,9 +3,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use tokio::io::AsyncWriteExt;
 use tokio::process::Child;
-use tokio::process::ChildStdin;
 
 use crate::runtime::logs::LogStream;
 use crate::runtime::service::{ServiceState, ServiceStatus};
@@ -151,6 +149,14 @@ pub enum ManagerEvent {
     DepsFailed {
         reason: Note,
     },
+    /// Work that ran off the loop finished (`offloop.rs`): hand it to `ServiceManager::settle`.
+    Offloop(super::offloop::Finished),
+    /// The device listing asked for by the picker number `seq`.
+    DevicesDetected {
+        seq: u64,
+        action_key: char,
+        devices: Vec<(String, String)>,
+    },
     /// Infra port waits done; TUI should now start app services.
     InfraReady {
         app_names: Vec<String>,
@@ -228,6 +234,12 @@ pub(crate) struct ManagedService {
     pub(crate) deselected: bool,
     /// Scheduling/restart policy and bookkeeping (see `policy.rs`).
     pub(crate) sched: Sched,
+    /// Moves on every spawn and every stop off the loop: results of an older one are dropped.
+    pub(crate) epoch: u64,
+    /// A kill is running off the loop; what to do when it is done.
+    pub(super) killing: Option<super::offloop::After>,
+    /// Epoch of the probe in flight.
+    pub(crate) probing: Option<u64>,
 }
 
 /// Per-service orchestration state: restart policy, dependency gate, readiness.
@@ -434,17 +446,9 @@ impl Sched {
 /// A running interactive session spawned by a `session: true` action.
 pub(crate) struct ManagedSession {
     pub(crate) child: Child,
-    pub(crate) stdin: Option<ChildStdin>,
+    /// Keys typed at the session, written by their own task: a child that stops reading never blocks the loop.
+    pub(crate) stdin: Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>,
     pub(crate) resume: Vec<String>,
     /// stdout/stderr line pumps; aborted when the session ends.
     pub(crate) pumps: Vec<tokio::task::JoinHandle<()>>,
-}
-
-impl ManagedSession {
-    pub(crate) async fn send_input(&mut self, bytes: &[u8]) {
-        if let Some(stdin) = self.stdin.as_mut() {
-            let _ = stdin.write_all(bytes).await;
-            let _ = stdin.flush().await;
-        }
-    }
 }

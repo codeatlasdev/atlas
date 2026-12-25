@@ -11,6 +11,7 @@ mod action_runs;
 mod infra_start;
 #[cfg(unix)]
 mod login_path;
+mod offloop;
 mod port_conflict;
 mod session_env;
 mod start_stop;

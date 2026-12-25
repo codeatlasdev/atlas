@@ -14,6 +14,13 @@ use crate::runtime::service::ServiceState;
 
 impl ServiceManager {
     pub(crate) async fn start_service(&mut self, name: &str) {
+        // Being killed off the loop: start it once it is down.
+        if let Some(svc) = self.services.get_mut(name)
+            && svc.killing.is_some()
+        {
+            svc.killing = Some(super::offloop::After::Start);
+            return;
+        }
         let can_start = match self.services.get_mut(name) {
             Some(service) => match service.child.as_mut() {
                 Some(child) => match child.try_wait() {
@@ -67,6 +74,10 @@ impl ServiceManager {
         if command.trim().is_empty() {
             self.fail_to_start(name, &Note::new("spawn.empty_command", json!({})));
             return;
+        }
+
+        if let Some(svc) = self.services.get_mut(name) {
+            svc.epoch += 1;
         }
 
         // Fresh readiness flag per spawn: a restarted service must log "ready" again.
@@ -398,6 +409,10 @@ impl ServiceManager {
 
     /// Stop a service and mark it Disabled so health checks skip it.
     pub async fn stop_service_disabled(&mut self, name: &str) {
+        if self.off_loop {
+            self.kill_off_loop(&[name.to_string()], super::offloop::After::Disable);
+            return;
+        }
         self.stop_service(name).await;
         self.set_state_if_changed(name, ServiceState::Disabled);
     }

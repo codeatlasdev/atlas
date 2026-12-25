@@ -1,10 +1,23 @@
 use std::process::Stdio;
 
+use tokio::io::AsyncWriteExt;
+
 use super::actions::drain_pumps;
 use super::mobile::detect_mobile_phase;
 use super::types::ManagedSession;
-use super::{ManagerEvent, ServiceManager};
+use super::{Finished, ManagerEvent, ServiceManager};
 use crate::runtime::logs::LogStream;
+
+/// A session waiting for what comes before its process.
+#[derive(Debug, Clone)]
+pub struct SessionPlan {
+    seq: u64,
+    action: crate::config::ActionConfig,
+    /// Services it paused, started again when it ends.
+    resume: Vec<String>,
+    device_id_hint: Option<String>,
+    host_env: Vec<(&'static str, String)>,
+}
 
 impl ServiceManager {
     /// Spawn a `session: true` action with an optional pre-selected device ID.
@@ -46,11 +59,68 @@ impl ServiceManager {
         // live (a service the user stopped on purpose must stay stopped).
         let resume = self.pause_for_action(&action.pause_services, None).await;
 
-        // Wait for suspended services' ports to be free before spawning.
-        // This avoids the race where the child vite process is still holding
-        // the port when Tauri's beforeDevCommand tries to bind it.
-        for name in &resume {
-            if let Some(port) = self.services.get(name.as_str()).and_then(|s| s.status.port) {
+        self.session_seq += 1;
+        let seq = self.session_seq;
+        let prepare = self.prepare_session(SessionPlan {
+            seq,
+            action,
+            resume,
+            device_id_hint,
+            host_env: Vec::new(),
+        });
+        if self.off_loop {
+            self.starting_sessions.insert(label.clone(), seq);
+            let tx = self.event_tx.clone();
+            tokio::spawn(async move {
+                let plan = Box::new(prepare.await);
+                let _ = tx.send(ManagerEvent::Offloop(Finished::SessionReady(plan)));
+            });
+            return Some(label);
+        }
+        let plan = prepare.await;
+        self.spawn_session(plan)
+    }
+
+    /// Everything slow a session waits for before its process: the services it pauses, their ports,
+    /// the iOS project patch and the host a device reaches this computer on.
+    fn prepare_session(
+        &self,
+        mut plan: SessionPlan,
+    ) -> impl Future<Output = SessionPlan> + Send + 'static {
+        let paused = self.kills_done();
+        let ports: Vec<u16> = plan
+            .resume
+            .iter()
+            .filter_map(|n| self.services.get(n.as_str()).and_then(|s| s.status.port))
+            .collect();
+        let ios = matches!(
+            plan.action.platform,
+            Some(crate::config::SessionPlatform::Ios)
+        );
+        let root = self.root_dir.clone();
+        // host_mode: tell the dev server which host to advertise to the device.
+        // Only for mobile (platform) sessions. A value the user already provides
+        // (env_files, a service `env`, or the inherited environment) is kept.
+        let missing: Vec<&'static str> = if plan.action.platform.is_some() {
+            let user_set = |var: &str| {
+                self.file_env.contains_key(var)
+                    || self.services.values().any(|s| s.env.contains_key(var))
+                    || std::env::var_os(var).is_some()
+            };
+            crate::runtime::dev_host::ENV_VARS
+                .iter()
+                .copied()
+                .filter(|v| !user_set(v))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        async move {
+            paused.await;
+            // Wait for suspended services' ports to be free before spawning.
+            // This avoids the race where the child vite process is still holding
+            // the port when Tauri's beforeDevCommand tries to bind it.
+            for port in ports {
                 crate::runtime::health::wait_port_free(
                     "127.0.0.1",
                     port,
@@ -58,15 +128,65 @@ impl ServiceManager {
                 )
                 .await;
             }
+            // iOS: ensure the generated project.yml has the correct PATH for the build phase.
+            // Tauri's xcode-script needs bun and cargo, but Xcode runs build phases with a
+            // minimal PATH that doesn't include ~/.bun/bin or ~/.cargo/bin.
+            // We patch project.yml transparently — survives tauri ios init overwrites.
+            if ios {
+                ServiceManager::patch_ios_project_yml_path(root).await;
+            }
+            if !missing.is_empty() {
+                let (mode, platform, device) = (
+                    plan.action.host_mode,
+                    plan.action.platform.clone(),
+                    plan.device_id_hint.clone(),
+                );
+                // route/ifconfig/xcrun are blocking subprocesses: off the runtime.
+                let host = tokio::task::spawn_blocking(move || {
+                    crate::runtime::dev_host::resolve_blocking(
+                        mode,
+                        platform.as_ref(),
+                        device.as_deref(),
+                    )
+                })
+                .await
+                .unwrap_or_else(|_| crate::runtime::dev_host::LOOPBACK.to_string());
+                plan.host_env = missing.into_iter().map(|v| (v, host.clone())).collect();
+            }
+            plan
         }
+    }
 
-        // iOS: ensure the generated project.yml has the correct PATH for the build phase.
-        // Tauri's xcode-script needs bun and cargo, but Xcode runs build phases with a
-        // minimal PATH that doesn't include ~/.bun/bin or ~/.cargo/bin.
-        // We patch project.yml transparently — survives tauri ios init overwrites.
-        if let Some(crate::config::SessionPlatform::Ios) = &action.platform {
-            self.patch_ios_project_yml_path().await;
+    /// A preparation that came back. One stopped or replaced meanwhile starts nothing and gives the
+    /// services it paused back.
+    pub(super) fn spawn_planned_session(&mut self, plan: SessionPlan) {
+        let label = plan.action.label.clone();
+        if self.starting_sessions.get(&label) != Some(&plan.seq) {
+            self.resume_after_session(plan.resume);
+            return;
         }
+        self.starting_sessions.remove(&label);
+        self.spawn_session(plan);
+    }
+
+    fn resume_after_session(&self, resume: Vec<String>) {
+        for name in resume {
+            let _ = self.event_tx.send(ManagerEvent::ActionCompleted {
+                label: String::new(),
+                ok: true,
+                resume: vec![name],
+            });
+        }
+    }
+
+    fn spawn_session(&mut self, plan: SessionPlan) -> Option<String> {
+        let SessionPlan {
+            action,
+            resume,
+            host_env,
+            ..
+        } = plan;
+        let label = action.label.clone();
 
         let mut cmd = crate::runtime::process::task_command(&action.spawn_command());
         cmd.current_dir(&self.root_dir)
@@ -95,41 +215,7 @@ impl ServiceManager {
             cmd.env("APPLE_DEVELOPMENT_TEAM", team_id);
         }
 
-        // host_mode: tell the dev server which host to advertise to the device.
-        // Only for mobile (platform) sessions. A value the user already provides
-        // (env_files, a service `env`, or the inherited environment) is kept.
-        if action.platform.is_some() {
-            let user_set = |var: &str| {
-                self.file_env.contains_key(var)
-                    || self.services.values().any(|s| s.env.contains_key(var))
-                    || std::env::var_os(var).is_some()
-            };
-            let missing: Vec<&str> = crate::runtime::dev_host::ENV_VARS
-                .iter()
-                .copied()
-                .filter(|v| !user_set(v))
-                .collect();
-            if !missing.is_empty() {
-                let (mode, platform, device) = (
-                    action.host_mode,
-                    action.platform.clone(),
-                    device_id_hint.clone(),
-                );
-                // route/ifconfig/xcrun are blocking subprocesses: off the runtime.
-                let host = tokio::task::spawn_blocking(move || {
-                    crate::runtime::dev_host::resolve_blocking(
-                        mode,
-                        platform.as_ref(),
-                        device.as_deref(),
-                    )
-                })
-                .await
-                .unwrap_or_else(|_| crate::runtime::dev_host::LOOPBACK.to_string());
-                for var in missing {
-                    cmd.env(var, &host);
-                }
-            }
-        }
+        cmd.envs(host_env);
 
         let tag_name = format!("session/{label}");
         self.tag_spawn(&mut cmd, &tag_name);
@@ -145,7 +231,17 @@ impl ServiceManager {
             }
         };
 
-        let stdin = child.stdin.take();
+        let stdin = child.stdin.take().map(|mut pipe| {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+            tokio::spawn(async move {
+                while let Some(bytes) = rx.recv().await {
+                    if pipe.write_all(&bytes).await.is_err() || pipe.flush().await.is_err() {
+                        break;
+                    }
+                }
+            });
+            tx
+        });
         if let Some(pid) = child.id() {
             self.register_root(&tag_name, pid, atlas_core::hygiene::Kind::Agent);
         }
@@ -174,7 +270,7 @@ impl ServiceManager {
             ManagedSession {
                 child,
                 stdin,
-                resume: resume.clone(),
+                resume,
                 pumps,
             },
         );
@@ -226,48 +322,69 @@ impl ServiceManager {
             };
             // The child is gone: let the pumps flush buffered output, but a
             // background grandchild holding the pipes must not keep them alive.
-            drain_pumps(std::mem::take(&mut session.pumps)).await;
+            let pumps = std::mem::take(&mut session.pumps);
             // Whatever the session left behind under its tag (a device log tailer, a dev server
             // started by the build) has no session to answer to.
-            self.reap_tags(&[format!("session/{label}")]).await;
-            let _ = self.event_tx.send(ManagerEvent::SessionEnded { label, ok });
-            for name in session.resume {
-                let _ = self.event_tx.send(ManagerEvent::ActionCompleted {
-                    label: String::new(),
-                    ok: true,
-                    resume: vec![name],
-                });
+            let tags = vec![self.session_tag(&format!("session/{label}"))];
+            let (registry, tx) = (self.hygiene.clone(), self.event_tx.clone());
+            let resume = session.resume;
+            let end = async move {
+                drain_pumps(pumps).await;
+                super::offloop::reap(tags, registry).await;
+                let _ = tx.send(ManagerEvent::SessionEnded { label, ok });
+                for name in resume {
+                    let _ = tx.send(ManagerEvent::ActionCompleted {
+                        label: String::new(),
+                        ok: true,
+                        resume: vec![name],
+                    });
+                }
+            };
+            if self.off_loop {
+                self.spawn_tracked(end);
+            } else {
+                end.await;
             }
         }
     }
 
-    /// Kill a running session by label and clean up.
+    /// Kill a running session by label and clean up. One still being prepared never starts.
     pub async fn stop_session(&mut self, label: &str) {
+        self.starting_sessions.remove(label);
         if let Some(mut session) = self.sessions.remove(label) {
             // Drop stdin first so the process sees EOF
             drop(session.stdin.take());
-            crate::runtime::process::kill_gracefully(
-                &mut session.child,
-                std::time::Duration::from_secs(2),
-            )
-            .await;
-            let _ = session.child.kill().await;
-            for pump in session.pumps.drain(..) {
-                pump.abort();
+            let tags = vec![self.session_tag(&format!("session/{label}"))];
+            let registry = self.hygiene.clone();
+            let end = async move {
+                crate::runtime::process::kill_gracefully(
+                    &mut session.child,
+                    std::time::Duration::from_secs(2),
+                )
+                .await;
+                let _ = session.child.kill().await;
+                for pump in session.pumps.drain(..) {
+                    pump.abort();
+                }
+                super::offloop::reap(tags, registry).await;
+            };
+            if self.off_loop {
+                self.spawn_tracked(end);
+            } else {
+                end.await;
             }
-            self.reap_tags(&[format!("session/{label}")]).await;
         }
     }
 
     /// Send input bytes to a named session's stdin.
-    pub async fn send_session_input(&mut self, label: &str, bytes: &[u8]) {
-        if let Some(session) = self.sessions.get_mut(label) {
-            session.send_input(bytes).await;
+    pub fn send_session_input(&mut self, label: &str, bytes: &[u8]) {
+        if let Some(stdin) = self.sessions.get(label).and_then(|s| s.stdin.as_ref()) {
+            let _ = stdin.send(bytes.to_vec());
         }
     }
 
-    /// True if a session with the given label is active.
+    /// True if a session with the given label is running or being prepared.
     pub fn session_active(&self, label: &str) -> bool {
-        self.sessions.contains_key(label)
+        self.sessions.contains_key(label) || self.starting_sessions.contains_key(label)
     }
 }

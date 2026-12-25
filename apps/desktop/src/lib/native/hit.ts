@@ -33,17 +33,25 @@ function unplaced(el: Element): boolean {
 const animating = (el: Element) =>
 	typeof el.getAnimations === "function" && el.getAnimations({ subtree: false }).length > 0;
 
-/** The overlays over the page, in window points. */
-export function overlayRects(): Rect[] {
+/** Hears every change of the overlays (off macOS, a child webview above the page has to step aside). */
+const listeners = new Set<() => void>();
+export function onOverlays(fn: () => void): () => void {
+	listeners.add(fn);
+	return () => listeners.delete(fn);
+}
+
+/** The overlays over the page, in window points. `skip`: a selector of overlays to leave out. */
+export function overlayRects(skip?: string): Rect[] {
 	const boxes: Box[] = [];
 	for (const d of document.querySelectorAll(OPEN)) {
+		if (skip && d.matches(skip)) continue;
 		// A modal's scrim reaches the whole window even before its panel is placed.
 		if (d.matches(":modal")) boxes.push({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
 		if (!unplaced(d)) boxes.push(layoutBox(d));
 	}
 	// Closing: the exit animation is still painting the overlay over the slot.
 	for (const d of document.querySelectorAll(CLOSED))
-		if (animating(d) && !unplaced(d)) boxes.push(layoutBox(d));
+		if (!(skip && d.matches(skip)) && animating(d) && !unplaced(d)) boxes.push(layoutBox(d));
 	for (const p of document.querySelectorAll<HTMLElement>(".peek-panel[data-state=open]")) {
 		const { offsetLeft: left, offsetTop: top } = p;
 		boxes.push({ left, top, right: left + p.offsetWidth, bottom: top + p.offsetHeight });
@@ -77,6 +85,7 @@ export function startHitMap(invoke: Invoke): () => void {
 		if (key !== sent) {
 			sent = key;
 			void invoke("natives_hit", payload).catch(() => {});
+			for (const fn of listeners) fn();
 		}
 		if (follow > 0) {
 			follow--;

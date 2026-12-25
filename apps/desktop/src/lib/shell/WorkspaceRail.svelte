@@ -261,8 +261,8 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		/* Below the macOS traffic lights, like the sidebar's 52 px drag band. */
-		padding: 52px 0 8px;
+		/* Below the macOS traffic lights: under the sidebar's title band. */
+		padding: calc(var(--title-pad) + var(--title-row) + 4px) 0 8px;
 		gap: 8px;
 	}
 

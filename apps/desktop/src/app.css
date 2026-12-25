@@ -71,16 +71,21 @@ html.custom-chrome.tiling-wm {
 	--sidebar-w: 260px;
 
 	/* The title band: ONE source for everything beside the macOS traffic lights.
-	   `.content` starts --window-pad below the window top and its first row (project header, empty states) is
-	   --title-row tall, so that row's centre is at window y = --window-pad + --title-row / 2 (28). The sidebar's first
-	   row spans the same band. crates/atlas-desktop/tauri.conf.json `trafficLightPosition.y` MUST be that centre + 2:
-	   tao leaves each 14 px button 9 px above its title-bar container's bottom, so the lights' centre is y - 2.
-	   lib/trafficLights.test.ts pins the pair; change them together. */
+	   `.content` starts --title-pad below the window top and its first row (project header, empty states) is
+	   --title-row tall, so that row's centre is --title-pad + --title-row / 2. The sidebar's first row spans the same
+	   band. The lights are native: they stay at one window point while the page zooms (--app-zoom, macOS only:
+	   stores/zoom.svelte.ts), so the centre is 28 points at every zoom. crates/atlas-desktop/tauri.conf.json
+	   `trafficLightPosition.y` MUST be 28 + 2: tao leaves each 14 px button 9 px above its title-bar container's
+	   bottom, so the lights' centre is y - 2. lib/trafficLights.test.ts pins it. */
+	--app-zoom: 1;
 	--window-pad: 8px;
-	--title-row: 40px;
+	--title-row: min(40px, calc(56px / var(--app-zoom)));
+	--title-pad: max(0px, calc(28px / var(--app-zoom) - 20px));
+	/* Width the lights take from the left edge. */
+	--lights-inset: max(70px, calc(70px / var(--app-zoom)));
 	/* Where the Crew views' switcher sits, from the window top: the title band's centre (the lights' centre). The
 	   header of every view (crew/ViewHeader.svelte) and the hover bar over the chat (crew/CrewViewBar.svelte) read it. */
-	--crew-head-centre: calc(var(--window-pad) + var(--title-row) / 2);
+	--crew-head-centre: calc(var(--title-pad) + var(--title-row) / 2);
 
 	/* Motion: one vocabulary for the whole shell. Spring-ish ease-out, fast. */
 	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -165,7 +170,7 @@ html.custom-chrome.tiling-wm {
 .peek-panel {
 	position: absolute;
 	/* Below the traffic lights (they stay clickable above the panel). */
-	top: calc(var(--window-pad) + var(--title-row));
+	top: calc(var(--title-pad) + var(--title-row));
 	bottom: 8px;
 	z-index: 40;
 	width: var(--sidebar-w);
@@ -269,7 +274,7 @@ html.custom-chrome.tiling-wm {
 	isolation: isolate;
 	flex: 1;
 	min-width: 0;
-	margin: var(--window-pad) var(--window-pad) var(--window-pad) 0;
+	margin: var(--title-pad) var(--window-pad) var(--window-pad) 0;
 	border-radius: 12px;
 	background: var(--ca-surface-base);
 	box-shadow:

@@ -22,7 +22,7 @@
 	);
 </script>
 
-<!-- The first row is the title band (app.css `--window-pad` + `--title-row`, as the IDE sidebar's `.drag`): the window's
+<!-- The first row is the title band (app.css `--title-pad` + `--title-row`, as the IDE sidebar's `.drag`): the window's
      drag region, the macOS traffic lights centred in its left end, search and add right-aligned clear of them. The
      views sit in the row below, never under the lights. -->
 <div class="head" data-tauri-drag-region>
@@ -65,9 +65,9 @@
 	.band {
 		order: -1;
 		flex: 1 0 100%;
-		height: calc(var(--window-pad) + var(--title-row));
+		height: calc(var(--title-pad) + var(--title-row));
 		box-sizing: border-box;
-		padding: var(--window-pad) var(--side-gutter) 0;
+		padding: var(--title-pad) var(--side-gutter) 0;
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;

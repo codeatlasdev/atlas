@@ -34,6 +34,8 @@ $effect.root(() => {
 		void invoke("zoom_set", { factor: z })
 			.then(() => {
 				applyZoom(z);
+				// The traffic lights do not scale with the page: the title band (app.css) makes up for it.
+				if (IS_MAC) document.documentElement.style.setProperty("--app-zoom", String(z));
 				// Layout changed under every native view: `watchSlot` (terminal, browser) and the pager re-measure on resize.
 				window.dispatchEvent(new Event("resize"));
 			})

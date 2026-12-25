@@ -247,7 +247,7 @@
 		gap: 0;
 		height: 36px;
 		/* macOS: the traffic lights sit over the top ~40px of the window; keep the bar clear of them. */
-		margin-top: 40px;
+		margin-top: calc(var(--title-pad) + var(--title-row) - 8px);
 	}
 	:global(html.opaque-window) .top-bar {
 		margin-top: 0;

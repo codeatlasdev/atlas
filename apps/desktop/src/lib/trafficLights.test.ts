@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { ZOOM_LEVELS } from "./zoom.ts";
 
 // The macOS traffic lights live in the window's title band, which the page draws around: `.content` starts
 // `--window-pad` below the window top and its first row (project header, empty states) is `--title-row` tall; the
@@ -24,14 +25,37 @@ const read = (name: string, src = css) => {
 };
 const read1 = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 
-const pad = read("--window-pad");
-const row = read("--title-row");
+/** A `:root` length of app.css in CSS px at layout zoom `zoom` (`--app-zoom`): px, `calc`, `min`, `max`. */
+function lengthAt(name: string, zoom: number): number {
+	const value = css.match(new RegExp(`^\\t${name}:\\s*(.+);$`, "m"))?.[1];
+	if (!value) throw new Error(`${name} missing`);
+	const js = value
+		.replaceAll("var(--app-zoom)", String(zoom))
+		.replace(/calc/g, "")
+		.replace(/(min|max)\(/g, "Math.$1(")
+		.replace(/px/g, "");
+	return Function(`return ${js}`)() as number;
+}
+
+/** What the content's top margin, and so its first row, starts at. */
+const TOP = css.match(/\n\.content \{[^}]*?margin: var\((--[\w-]+)\)/)![1];
 const lightsY = conf.app.windows[0].trafficLightPosition.y;
 
-test("traffic lights are centred on the title row (one constant, mirrored in tauri.conf.json)", () => {
-	const rowCentre = pad + row / 2;
+// The lights are native and stay at one window point; the page scales with ⌘+ ⌘−, so the band has to make up for it.
+test("traffic lights are centred on the title row at every zoom step the app offers", () => {
 	const lightsCentre = lightsY - STOCK_BUTTON_ORIGIN_Y + BUTTON / 2;
-	expect(lightsCentre).toBe(rowCentre);
+	const centres = ZOOM_LEVELS.map(
+		(z) => Math.round((lengthAt(TOP, z) + lengthAt("--title-row", z) / 2) * z * 100) / 100,
+	);
+	expect(centres).toEqual(ZOOM_LEVELS.map(() => lightsCentre));
+	// The row never grows past its natural height, and keeps room for its 24 px buttons up to 200 %.
+	for (const z of ZOOM_LEVELS) expect(lengthAt("--title-row", z)).toBeLessThanOrEqual(40);
+	for (const z of ZOOM_LEVELS.filter((z) => z <= 2))
+		expect(lengthAt("--title-row", z)).toBeGreaterThanOrEqual(28);
+});
+
+test("the room kept for the lights covers them at every zoom step", () => {
+	for (const z of ZOOM_LEVELS) expect(lengthAt("--lights-inset", z) * z).toBeGreaterThanOrEqual(70);
 });
 
 test("every first row is built from the shared title band, not its own number", () => {
@@ -41,8 +65,8 @@ test("every first row is built from the shared title band, not its own number", 
 		sidebar.indexOf("\t.drag {"),
 		sidebar.indexOf("}", sidebar.indexOf("\t.drag {")),
 	);
-	expect(drag).toContain("height: calc(var(--window-pad) + var(--title-row))");
-	expect(drag).toContain("padding-top: var(--window-pad)");
+	expect(drag).toContain("height: calc(var(--title-pad) + var(--title-row))");
+	expect(drag).toContain("padding-top: var(--title-pad)");
 	// Crew workspace sidebar: its first row (`.band`, search and add) is the same band, so the lights have nothing under
 	// them; the views are in the row below. The Board's header (`ViewHeader`, nothing left of centre but a title) is the
 	// same band too, over the window's left end where the lights sit once the list is hidden.
@@ -54,8 +78,8 @@ test("every first row is built from the shared title band, not its own number", 
 		const start = src.indexOf(selector);
 		expect(start).toBeGreaterThan(-1);
 		const rule = src.slice(start, src.indexOf("}", start));
-		expect(rule).toContain("height: calc(var(--window-pad) + var(--title-row))");
-		expect(rule).toContain("padding: var(--window-pad)");
+		expect(rule).toContain("height: calc(var(--title-pad) + var(--title-row))");
+		expect(rule).toContain("padding: var(--title-pad)");
 	}
 	// Project header and the empty-state drag strips: the title row itself.
 	for (const f of [
@@ -67,6 +91,6 @@ test("every first row is built from the shared title band, not its own number", 
 	}
 	// `.content` is inset by the window pad; the peek panel starts below the band.
 	const content = css.slice(css.indexOf("\n.content {"), css.indexOf("}", css.indexOf("\n.content {")));
-	expect(content).toContain("margin: var(--window-pad) var(--window-pad) var(--window-pad) 0");
-	expect(css).toContain("top: calc(var(--window-pad) + var(--title-row))");
+	expect(content).toContain("margin: var(--title-pad) var(--window-pad) var(--window-pad) 0");
+	expect(css).toContain("top: calc(var(--title-pad) + var(--title-row))");
 });

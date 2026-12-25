@@ -12,12 +12,15 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // Imported after the mocks above, and the kit's menu is the real one (test/uiKit.ts).
-await (await import("../../../../test/uiKit.ts")).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem");
+await (
+	await import("../../../../test/uiKit.ts")
+).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "Spinner");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: Harness } = await import("../../../../test/RowMenuHarness.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
+const { default: WorktreeRow } = await import("./WorktreeRow.svelte");
 const { until } = await import("../../../../test/until.ts");
 
 let done: (() => void) | undefined;
@@ -32,8 +35,20 @@ test("Create a crewmate for this project opens the recruit conversation with the
 	crew.servers = [{ key: "ssh:atlas-crew@box", name: "box", ok: true, crewmates: [] }];
 	const target = document.createElement("div");
 	document.body.append(target);
-	const p = { id: "p1", name: "shop", root: "/Users/me/shop", running: false, missing: false, pinned: false };
-	const w = { id: "w1", name: "coral", path: "/Users/me/shop-coral", branch: "feat/coral" };
+	const p = {
+		id: "p1",
+		name: "shop",
+		root: "/Users/me/shop",
+		running: false,
+		missing: false,
+		pinned: false,
+	};
+	const w = {
+		id: "w1",
+		name: "coral",
+		path: "/Users/me/shop-coral",
+		branch: "feat/coral",
+	};
 	const app = flushSync(() => mount(Harness, { target, props: { p, w } }));
 	done = () => (unmount(app), target.remove());
 
@@ -51,6 +66,36 @@ test("Create a crewmate for this project opens the recruit conversation with the
 	expect(crewNav.panel).toMatchObject({
 		kind: "recruit",
 		hostKey: "ssh:atlas-crew@box",
-		project: { name: "shop", path: "/Users/me/shop-coral", branch: "feat/coral" },
+		project: {
+			name: "shop",
+			path: "/Users/me/shop-coral",
+			branch: "feat/coral",
+		},
 	});
+});
+
+test("right-click on a worktree row opens the menu of its … button", async () => {
+	const target = document.createElement("div");
+	document.body.append(target);
+	const p = {
+		id: "w9",
+		name: "shop-fix",
+		root: "/code/shop-fix",
+		parent: "p1",
+		running: false,
+		pinned: false,
+	};
+	ws.doc.worktrees = [{ id: "w9", repoId: "p1", path: p.root, name: "fix" }];
+	const app = flushSync(() => mount(WorktreeRow, { target, props: { p } }));
+	done = () => (unmount(app), target.remove());
+
+	const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+	target.querySelector(".item").dispatchEvent(ev);
+	flushSync();
+	await tick();
+	expect(ev.defaultPrevented).toBe(true);
+	const labels = [...document.querySelectorAll("[role=menu][data-state=open] [role=menuitem]")].map((el) =>
+		el.textContent.trim(),
+	);
+	expect(labels).toContain("Rename");
 });

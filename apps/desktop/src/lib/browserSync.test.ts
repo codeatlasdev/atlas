@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import "../../test/setup.ts";
 import { browserSurface, reconcile, staleViews } from "./browserSync.ts";
 import { STRIP } from "./native/indicator.ts";
+import { startHitMap } from "./native/hit.ts";
 
 const R = { x: 240, y: 80, w: 900, h: 600 };
 /** What the browser's view gets: the pane, minus the core's loading strip on top. */
@@ -323,4 +324,45 @@ test("a failed page is parked (failed()), never a white rectangle", async () => 
 	await t.p.sync();
 	expect(n.calls.filter((c) => c.cmd === "browser_bounds").at(-1).visible).toBe(false);
 	await t.p.dispose();
+});
+
+// Windows and Linux: the browser's child webview is ABOVE the page, so a dialog, a menu or the side peek over its
+// pane was drawn underneath it (macOS puts the view below the page and needs none of this).
+async function overlayOver(platform, at, role = "dialog") {
+	const root = document.documentElement;
+	root.classList.toggle("opaque-window", platform === "windows");
+	const stop = startHitMap(async () => {});
+	const n = native();
+	const view = pane(n);
+	await view.p.sync();
+	const layer = document.createElement("div");
+	layer.setAttribute("role", role);
+	layer.dataset.state = "open";
+	layer.getBoundingClientRect = () => at;
+	const settle = () => new Promise((r) => setTimeout(r, 120));
+	const shown = () =>
+		n.calls.filter((c) => c.cmd === "browser_open" || c.cmd === "browser_bounds").at(-1).visible;
+	document.body.append(layer);
+	await settle();
+	const covered = shown();
+	layer.remove();
+	await settle();
+	const after = shown();
+	await view.p.dispose();
+	stop();
+	root.classList.remove("opaque-window");
+	return { covered, after };
+}
+const over = new DOMRect(500, 200, 200, 200);
+
+test("on Windows the browser steps out of the way of a dialog or a menu over its pane, and comes back", async () => {
+	expect(await overlayOver("windows", over)).toEqual({ covered: false, after: true });
+	expect(await overlayOver("windows", over, "menu")).toEqual({ covered: false, after: true });
+});
+
+test("the browser stays for an overlay elsewhere, for a tooltip, and always on macOS", async () => {
+	const stays = { covered: true, after: true };
+	expect(await overlayOver("windows", new DOMRect(0, 0, 100, 40), "menu")).toEqual(stays);
+	expect(await overlayOver("windows", over, "tooltip")).toEqual(stays);
+	expect(await overlayOver("macos", over)).toEqual(stays);
 });

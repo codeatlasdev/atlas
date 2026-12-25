@@ -332,9 +332,9 @@
 		box-shadow: inset 0 0 0 2px var(--ca-brand-main);
 	}
 	.drag {
-		height: calc(var(--window-pad) + var(--title-row));
+		height: calc(var(--title-pad) + var(--title-row));
 		box-sizing: border-box;
-		padding-top: var(--window-pad);
+		padding-top: var(--title-pad);
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;

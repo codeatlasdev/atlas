@@ -29,7 +29,11 @@ beforeEach(() => (restoreLayout = stubLayout(600, 22)));
 afterEach(() => restoreLayout());
 globalThis.requestAnimationFrame = (f) => setTimeout(() => f(0), 0);
 
+await (
+	await import("../../../test/uiKit.ts")
+).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "DropdownMenu/DropdownMenuSeparator");
 const { flushSync, mount, tick, unmount } = await import("svelte");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { default: SearchResults } = await import("./SearchResults.svelte");
 
 let done;
@@ -61,7 +65,14 @@ function setup(files = results()) {
 }
 const items = (t) => [...t.querySelectorAll('[role="treeitem"]')];
 const key = (list, k, init = {}) => {
-	list.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
+	list.dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key: k,
+			bubbles: true,
+			cancelable: true,
+			...init,
+		}),
+	);
 	flushSync();
 };
 const current = (t) => t.querySelector('[role="treeitem"][aria-selected="true"]');
@@ -120,4 +131,34 @@ test("the Search panel opens for a worktree that never searched", async () => {
 	await tick();
 	expect(target.querySelector('[role="tree"]')).not.toBeNull();
 	expect(target.textContent).toContain("Search every file in this worktree");
+});
+
+const menuItem = (label) =>
+	[...document.querySelectorAll("[role=menu][data-state=open] [role=menuitem]")].find(
+		(el) => el.textContent.trim() === label,
+	);
+const rightClick = (el) =>
+	el.dispatchEvent(
+		new MouseEvent("contextmenu", {
+			bubbles: true,
+			cancelable: true,
+			clientX: 9,
+			clientY: 9,
+		}),
+	);
+
+test("right-click on a result offers Open, for a file row and for a match row", async () => {
+	const { target } = setup(results(2, 1));
+	await tick();
+	for (const [row, path] of [
+		[items(target)[1], "src/pkg0/file0.ts"],
+		[items(target)[2], "src/pkg1/file1.ts"],
+	]) {
+		rightClick(row);
+		await tick();
+		await tick();
+		menuItem("Open").click();
+		await tick();
+		expect(ws.tabsOf("w").map((t) => t.path)).toContain(path);
+	}
 });

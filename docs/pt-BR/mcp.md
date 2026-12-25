@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "836ebde7799304a8216d240d0024508f78741bce"
+source_sha: "ac36d4305b38a49bd401d1eca28301e64b52cb2f"
 translation: machine
 ---
 
@@ -110,6 +110,8 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | heartbeat ativo |
 | [`atlas_machine_why`](#atlas_machine_why) | nenhum | não |
 | [`atlas_heavy_status`](#atlas_heavy_status) | nenhum | não |
+| [`atlas_heavy_submit`](#atlas_heavy_submit--atlas_heavy_wait) | `action`, `confirmed?` | não |
+| [`atlas_heavy_wait`](#atlas_heavy_submit--atlas_heavy_wait) | `id`, `timeout_s?` | não |
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | não |
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | não |
 | [`atlas_estimate`](#atlas_estimate) | `action` ou `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | não |
@@ -359,7 +361,7 @@ Resultados:
 
 ### `atlas_machine_why`
 
-Somente leitura e da máquina inteira: todos os processos agrupados por dono, o mesmo relatório de [`atlas machine why --json`](cli.md#atlas-machine). Um agente usa para separar a própria carga da de outra sessão. `groups[].session` é `null` no que nada no Atlas iniciou; `suspected` marca um dono ou projeto lido de uma linha de comando. `pressure` e `swap_used_bytes` são `null` por enquanto.
+Somente leitura e da máquina inteira: todos os processos agrupados por dono, o mesmo relatório de [`atlas machine why --json`](cli.md#atlas-machine). Um agente usa para separar a própria carga da de outra sessão. `groups[].session` é `null` no que nada no Atlas iniciou; `suspected` marca um dono ou projeto lido de uma linha de comando. `pressure` é `ok`, `warn` ou `critical`; `swap_used_bytes` é `null` no Windows.
 
 ```json
 { "cores": 12, "mem_available_pct": 9, "total": { "processes": 640, "cpu": 911.0, "mem": 21474836480 },
@@ -381,6 +383,12 @@ Só leitura e vale para a máquina inteira (não precisa de projeto nem de `atla
 ```
 
 `load` é a média de carga de 5 minutos e `mem_available_pct` é o percentual de memória livre (cada um `null` onde o sistema operacional não informa). `eta_s` são os segundos até um job em execução terminar, ou até um job na fila começar, calculados pela média móvel das últimas 8 execuções bem-sucedidas do mesmo `label`; `null` quando o label não tem histórico. **Agentes devem rodar comandos pesados (cargo build/test, `bun run check`, suítes e2e, benchmarks) como `atlas run --heavy -- <cmd…>` em vez de iniciá-los diretamente**, para que uma dúzia de agentes nunca sobrecarregue a máquina; use esta ferramenta para ver quem ocupa os slots e quanto tempo dura a espera.
+
+### `atlas_heavy_submit` / `atlas_heavy_wait`
+
+`atlas_heavy_submit` coloca uma action do `atlas.yaml` na fila como job pesado e devolve `{id, label, log, wait}` na hora; não precisa de `atlas dev`. Valem as mesmas regras de `atlas_run_action`: uma action com `confirm:` é recusada até `confirmed=true`, e a política `agents:` do projeto para `run_action` se aplica. Só aceita actions declaradas, porque um comando livre enviado por MCP não passaria pelos guardas de agente; enfileire qualquer outro comando pelo shell com `atlas run --heavy --detach --json -- <cmd>`.
+
+`atlas_heavy_wait` responde pelos dois tipos de job: `{id, label, state, exit_code, position, eta_s, log}`, com `state` igual a `queued`, `running`, `done`, `cancelled` ou `lost`. Ele retorna quando o job termina, ou depois de `timeout_s` (padrão 60, no máximo 240; veja a nota sobre o tempo limite do cliente acima). Chame de novo para continuar esperando: nada é iniciado duas vezes.
 
 ### `atlas_last_result`
 

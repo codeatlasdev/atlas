@@ -65,7 +65,7 @@ mod imp {
             pid,
             Usage {
                 cpu: cpu.replace(',', ".").parse().ok()?,
-                mem: crate::sys::footprint(pid).unwrap_or(rss * 1024),
+                mem: crate::sys::mem_footprint(pid).unwrap_or(rss * 1024),
                 command: Some(command.trim().to_string()),
             },
         ))

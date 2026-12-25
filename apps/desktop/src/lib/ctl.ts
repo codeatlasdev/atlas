@@ -442,7 +442,7 @@ async function drainOpenRequests() {
 async function drainInviteLinks() {
 	const links = await invoke<string[]>("invite_links_pending");
 	if (!links.length) return;
-	const { joinSheet } = await import("#lib/crew/invite/joinSheet.svelte.ts");
+	const { joinSheet } = await import("#lib/crew/invite/joinSheetState.svelte.ts");
 	// Several links at once is one person pressing a link twice: the last one is the one they want.
 	joinSheet.show(links[links.length - 1]);
 }
@@ -456,7 +456,7 @@ async function resumeInvite() {
 		return;
 	}
 	if (!pending) return;
-	const { joinSheet } = await import("#lib/crew/invite/joinSheet.svelte.ts");
+	const { joinSheet } = await import("#lib/crew/invite/joinSheetState.svelte.ts");
 	joinSheet.resume();
 }
 

@@ -4,7 +4,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import { copy, crashReport } from "./crashCard.ts";
-	import { crashCards } from "./crashCard.svelte.ts";
+	import { crashCards } from "./crashCards.svelte.ts";
 	import { errors } from "./errors.svelte.ts";
 
 	let card = $derived(crashCards.card);

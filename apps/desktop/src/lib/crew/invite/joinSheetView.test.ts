@@ -46,7 +46,7 @@ await uiKit.useRealKit("Dialog", "Button", "TextField", "Skeleton", "Alert");
 
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: JoinSheet } = await import("./JoinSheet.svelte");
-const { joinSheet } = await import("./joinSheet.svelte.ts");
+const { joinSheet } = await import("./joinSheetState.svelte.ts");
 const { until } = await import("../../../../test/until.ts");
 const { inLocale } = await import("../../../../test/locale.ts");
 

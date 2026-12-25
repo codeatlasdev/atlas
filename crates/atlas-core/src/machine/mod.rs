@@ -3,9 +3,9 @@
 
 use serde::Serialize;
 
-use crate::heavy::{self, Gates, Hold};
+use crate::heavy::{self, Gates, Hold, Readings};
 use crate::hygiene::Registry;
-use crate::sys;
+use crate::sys::{self, PressureLevel};
 
 pub mod incidents;
 pub mod sample;
@@ -38,8 +38,7 @@ pub struct Facts {
     pub load: Option<Load>,
     pub mem_available_pct: Option<u8>,
     pub mem_total_bytes: Option<u64>,
-    /// Memory pressure and swap: not read yet (#1458).
-    pub pressure: Option<String>,
+    pub pressure: Option<PressureLevel>,
     pub swap_used_bytes: Option<u64>,
     /// The volume of the home folder.
     pub disk: Option<Disk>,
@@ -53,8 +52,8 @@ impl Facts {
             load: sys::load_avg().map(|(one, five, fifteen)| Load { one, five, fifteen }),
             mem_available_pct: sys::mem_available_pct(),
             mem_total_bytes: sys::mem_total_bytes(),
-            pressure: None,
-            swap_used_bytes: None,
+            pressure: sys::mem_level(),
+            swap_used_bytes: sys::swap_used_bytes(),
             disk: dirs::home_dir().and_then(|h| sys::disk_space(&h)).map(
                 |(free_bytes, total_bytes)| Disk {
                     free_bytes,
@@ -70,7 +69,12 @@ impl Facts {
             .load
             .as_ref()
             .map(|l| heavy::gate_load((l.one, l.five, l.fifteen)));
-        Gates::from_env().hold(load, self.mem_available_pct)
+        Gates::from_env().hold(&Readings {
+            load,
+            free_pct: self.mem_available_pct,
+            level: self.pressure,
+            ..Readings::default()
+        })
     }
 }
 

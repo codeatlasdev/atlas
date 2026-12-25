@@ -108,6 +108,8 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | live heartbeat |
 | [`atlas_machine_why`](#atlas_machine_why) | none | no |
 | [`atlas_heavy_status`](#atlas_heavy_status) | none | no |
+| [`atlas_heavy_submit`](#atlas_heavy_submit--atlas_heavy_wait) | `action`, `confirmed?` | no |
+| [`atlas_heavy_wait`](#atlas_heavy_submit--atlas_heavy_wait) | `id`, `timeout_s?` | no |
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | no |
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | no |
 | [`atlas_estimate`](#atlas_estimate) | `action` or `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | no |
@@ -357,7 +359,7 @@ Results:
 
 ### `atlas_machine_why`
 
-Read-only and machine-wide: every process grouped by owner, the same report as [`atlas machine why --json`](cli.md#atlas-machine). An agent uses it to tell its own load from another session's. `groups[].session` is `null` for what nothing in Atlas started; `suspected` marks an owner or project read from a command line. `pressure` and `swap_used_bytes` are `null` for now.
+Read-only and machine-wide: every process grouped by owner, the same report as [`atlas machine why --json`](cli.md#atlas-machine). An agent uses it to tell its own load from another session's. `groups[].session` is `null` for what nothing in Atlas started; `suspected` marks an owner or project read from a command line. `pressure` is `ok`, `warn` or `critical`; `swap_used_bytes` is `null` on Windows.
 
 ```json
 { "cores": 12, "mem_available_pct": 9, "total": { "processes": 640, "cpu": 911.0, "mem": 21474836480 },
@@ -379,6 +381,12 @@ Read-only and machine-wide (it needs no project and no `atlas dev`): the queue o
 ```
 
 `load` is the 5-minute load average and `mem_available_pct` the percent of memory free (each `null` where the OS cannot tell). `eta_s` is the seconds until a running job ends, or until a queued job starts, computed from the rolling average of the last 8 successful runs of the same `label`; `null` when the label has no history. **Agents should run heavy commands (cargo build/test, `bun run check`, e2e suites, benches) as `atlas run --heavy -- <cmd…>` instead of spawning them directly**, so a dozen agents never overload the machine; use this tool to see who holds the slots and how long the wait is.
+
+### `atlas_heavy_submit` / `atlas_heavy_wait`
+
+`atlas_heavy_submit` queues an `atlas.yaml` action as a heavy job and returns `{id, label, log, wait}` at once; no `atlas dev` is needed. It takes the same rules as `atlas_run_action`: an action with `confirm:` is refused until `confirmed=true`, and the project's `agents:` policy for `run_action` applies. It takes declared actions only, because a free command sent over MCP would not pass the agent guards; queue any other command from the shell with `atlas run --heavy --detach --json -- <cmd>`.
+
+`atlas_heavy_wait` answers for either kind of job: `{id, label, state, exit_code, position, eta_s, log}`, with `state` one of `queued`, `running`, `done`, `cancelled`, `lost`. It returns when the job ends, or after `timeout_s` (default 60, at most 240; see the client timeouts note above). Call it again to keep waiting: nothing is started twice.
 
 ### `atlas_last_result`
 

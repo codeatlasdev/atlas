@@ -146,10 +146,16 @@ pub fn aggregate(i: Inputs) -> Report {
     let beside = i.heavy.running.len().min(i.heavy.slots.saturating_sub(1));
     let gates = i.gates.beside(beside, i.heavy.slots, i.cores);
     let holding = gates
-        .hold(i.load.map(heavy::gate_load), i.mem_available_pct)
+        .hold(&heavy::Readings {
+            load: i.load.map(heavy::gate_load),
+            free_pct: i.mem_available_pct,
+            level: i.heavy.pressure.level,
+            swap_growth: i.heavy.pressure.swap_growth_bytes_per_min,
+            room: None,
+        })
         .map(|h| match h {
             heavy::Hold::Load { .. } => "load",
-            heavy::Hold::Memory { .. } => "memory",
+            _ => "memory",
         });
     let mut services = i.services;
     // Heaviest first; a tie keeps the project/service order the runner reported (stable sort).

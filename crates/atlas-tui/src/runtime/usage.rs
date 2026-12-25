@@ -93,7 +93,7 @@ pub async fn sample(roots: &[(String, u32)]) -> HashMap<String, Usage> {
             let mut stack = vec![*root];
             while let Some(pid) = stack.pop() {
                 let Some(p) = procs.get(&pid) else { continue };
-                u.mem += atlas_core::sys::footprint(pid).unwrap_or(p.rss_kb * 1024);
+                u.mem += atlas_core::sys::mem_footprint(pid).unwrap_or(p.rss_kb * 1024);
                 u.cpu += p.cpu;
                 if let Some(kids) = children.get(&pid) {
                     stack.extend(kids);
@@ -180,7 +180,7 @@ mod tests {
         ));
         let kids = ps.values().filter(|p| p.ppid == pid).count();
         assert_eq!(kids, 2, "two sleeps under sh");
-        let own = atlas_core::sys::footprint(pid).unwrap_or(ps[&pid].rss_kb * 1024);
+        let own = atlas_core::sys::mem_footprint(pid).unwrap_or(ps[&pid].rss_kb * 1024);
         assert!(
             only_sh > own,
             "tree total {only_sh} must exceed the root alone {own}"

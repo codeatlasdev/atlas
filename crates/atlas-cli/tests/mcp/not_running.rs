@@ -210,3 +210,45 @@ fn affected_and_estimate_answer_from_data_without_running_anything() {
     let (err, text) = c.call("atlas_affected", json!({"files": ["../x"]}));
     assert!(err && text.contains("outside"), "{text}");
 }
+
+// Over MCP only what the repository declares can be queued: a free command would pass every agent guard.
+#[cfg(unix)]
+#[test]
+fn a_declared_action_is_submitted_to_the_queue_and_waited_for() {
+    let p = project();
+    let marker = p.root().join("ran");
+    std::fs::write(
+        p.root().join("atlas.yaml"),
+        format!(
+            "name: p\nservices: {{}}\nactions:\n  - key: b\n    label: Build\n    command: echo built > {}\n  - key: w\n    label: Wipe\n    command: \"true\"\n    confirm: really?\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    let queue = tempfile::tempdir().unwrap();
+    let env = [
+        ("HOME", queue.path().to_str().unwrap()),
+        ("ATLAS_HEAVY_MAXLOAD", "0"),
+        ("ATLAS_HEAVY_MINMEM", "0"),
+        ("ATLAS_HEAVY_JOB", ""),
+    ];
+    let mut c =
+        McpClient::spawn_with_env(&["mcp", "--dir", p.root().to_str().unwrap()], None, &env);
+    c.handshake();
+    let (err, text) = c.call("atlas_heavy_submit", json!({"action": "Wipe"}));
+    assert!(err && text.contains("really?"), "{text}");
+    let (err, text) = c.call("atlas_heavy_submit", json!({"action": "rm -rf /"}));
+    assert!(err && text.contains("Build"), "{text}");
+    let (err, text) = c.call("atlas_heavy_submit", json!({"action": "b"}));
+    assert!(!err, "{text}");
+    let id = serde_json::from_str::<Value>(&text).unwrap()["id"].clone();
+    let (err, text) = c.call("atlas_heavy_wait", json!({"id": id, "timeout_s": 120}));
+    assert!(!err, "{text}");
+    let done: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (&done["state"], &done["exit_code"]),
+        (&json!("done"), &json!(0)),
+        "{done}"
+    );
+    assert!(marker.exists());
+}

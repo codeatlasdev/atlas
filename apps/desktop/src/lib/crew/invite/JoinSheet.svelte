@@ -8,7 +8,7 @@
 	import { Ban, CircleAlert, CircleCheck, Clock, Lock, RefreshCw, TicketCheck } from "@lucide/svelte";
 	import { Alert, Button, Dialog, Skeleton, TextField } from "@codeatlasdev/ui";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import { joinSheet as s } from "#lib/crew/invite/joinSheet.svelte.ts";
+	import { joinSheet as s } from "#lib/crew/invite/joinSheetState.svelte.ts";
 	import { firstSentence, roleSentences, roleWord } from "#lib/crew/invite/invite.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";

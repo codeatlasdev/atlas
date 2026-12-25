@@ -45,6 +45,14 @@ pub fn subtree(roots: &[u32]) -> Vec<Proc> {
     rows.into_iter().filter(|p| keep.contains(&p.pid)).collect()
 }
 
+/// Physical memory of `root` and everything below it, `None` when the OS cannot tell ([`crate::sys::mem_footprint`]).
+pub fn tree_footprint(root: u32) -> Option<u64> {
+    subtree(&[root])
+        .iter()
+        .filter_map(|p| crate::sys::mem_footprint(p.pid))
+        .reduce(u64::saturating_add)
+}
+
 /// Start time of `pid` as Unix seconds, `None` when it is gone or unreadable.
 pub fn start_time(pid: u32) -> Option<u64> {
     imp::start_time(pid)

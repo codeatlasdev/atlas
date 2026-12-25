@@ -202,10 +202,17 @@ mod tests {
                 queued_at: 1_763_040_000_000,
                 started_at: (state == State::Running).then_some(1_763_040_004_000),
                 slot: (state == State::Running).then_some(0),
+                peak_bytes: None,
+                mem_bytes: None,
+                hold: None,
+                held_since: None,
+                owner_pid: None,
+                owner_start: None,
             },
             age_s: 61,
             avg_s: Some(240),
             eta_s: Some(179),
+            owner_alive: None,
         };
         Status {
             slots: 2,
@@ -213,6 +220,7 @@ mod tests {
             queued: (0..queued).map(|n| job(100 + n, State::Queued)).collect(),
             load: Some(3.5),
             mem_available_pct: Some(42),
+            pressure: Default::default(),
         }
     }
 

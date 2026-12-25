@@ -82,12 +82,11 @@ fn headline(f: &Facts) -> String {
         .mem_available_pct
         .map_or_else(|| "-".into(), |p| p.to_string());
     match f.short_of() {
-        Some(Hold::Memory { free_pct, .. }) => {
-            t!("cmd_machine_short_memory", pct = free_pct.to_string())
-        }
         Some(Hold::Load { .. }) => {
             t!("cmd_machine_overloaded", load = load, cores = f.cores)
         }
+        // Little free, the OS under pressure or swap growing: all are memory.
+        Some(_) => t!("cmd_machine_short_memory", pct = pct),
         None => t!("cmd_machine_fine", load = load, cores = f.cores, pct = pct),
     }
 }

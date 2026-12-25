@@ -24,7 +24,7 @@ afterAll(() => {
 });
 
 // Dynamic on purpose: the store reads the `$state` stub and the mocked `invoke` at load time.
-const { crashCards } = await import("./crashCard.svelte.ts");
+const { crashCards } = await import("./crashCards.svelte.ts");
 const { copy, crashReport, parseCard } = await import("./crashCard.ts");
 const { headline } = await import("./report.ts");
 

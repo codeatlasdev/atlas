@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
+source_sha: "aa2d33cd0782b888a1000c56bcdfbcd345f36c89"
 translation: machine
 ---
 
@@ -518,6 +518,7 @@ Copia o binário em execução para `<dir>/atlas`, configura o `PATH` para fish,
 
 ```text
 atlas setup                                   # detecta agentes no PATH, imprime o status + os próximos comandos
+atlas setup --offer [--json]                  # pergunta por agente encontrado e não configurado; sem terminal: só lista
 atlas setup omp|claude-code|codex|opencode [--scope user|project] [--apply] [--force] [--uninstall] [--dry-run] [--json]
 ```
 

@@ -72,6 +72,7 @@
 	"cmd_setup_mcp_removed_file": "Detail of the MCP row of an uninstall: the file held only the atlas entry, so it is deleted. {key} is the config key.",
 	"cmd_setup_mcp_removed_kept": "Detail of the MCP row of an uninstall: only the atlas entry goes. {key} is the config key.",
 	"cmd_setup_next_steps": "Heading of the numbered list printed after `atlas setup <agent> --apply`.",
+	"cmd_setup_offer_ask": "Question of atlas setup --offer, one per agent found. {label} is the agent's name. Keep [y/N]: anything but yes changes nothing.",
 	"cmd_setup_omp_legacy_foreign": "Detail of the Legacy hook row of an uninstall when the hook file is not Atlas's. {marker} is the header text Atlas writes.",
 	"cmd_setup_omp_legacy_replaced": "Detail of the Legacy hook row: the plugin brings its own hook.",
 	"cmd_setup_omp_link_missing": "Detail of the Plugin link row when omp is not installed. {command} is `omp plugin link <dir>`.",

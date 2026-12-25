@@ -15,6 +15,7 @@ mod opencode;
 mod plan;
 mod shared;
 
+use std::io::{BufRead, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -42,6 +43,9 @@ pub struct SetupArgs {
     /// Print what is installed and what a setup would change, as JSON
     #[arg(long)]
     pub json: bool,
+    /// Ask about each agent found here that is not set up, and set it up on yes; without a terminal, only list them
+    #[arg(long)]
+    pub offer: bool,
     #[command(subcommand)]
     pub harness: Option<Harness>,
 }
@@ -357,6 +361,13 @@ impl AtlasCommand for SetupArgs {
     async fn run(self) -> Result<()> {
         let json = self.json;
         let (agent, mut args) = match self.harness {
+            None if self.offer
+                && !json
+                && std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal() =>
+            {
+                return offer();
+            }
             None => return detect(json),
             Some(Harness::Omp(args)) => (Agent::Omp, args),
             Some(Harness::ClaudeCode(args)) => (Agent::ClaudeCode, args),
@@ -390,6 +401,89 @@ pub fn skills_dirs(env: &Env) -> [SkillsDir; 3] {
     ]
 }
 
+/// Every known agent: where its binary is, and what setting it up would change.
+fn scan(env: &Env) -> Vec<(Agent, Option<PathBuf>, Option<Result<Plan>>)> {
+    Agent::ALL
+        .into_iter()
+        .map(|agent| {
+            let found = which(agent.binary());
+            let plan = found.as_ref().map(|_| {
+                agent
+                    .resolve(env, Scope::User, None)
+                    .and_then(|paths| paths.plan_install(Scope::User, false, "atlas"))
+            });
+            (agent, found, plan)
+        })
+        .collect()
+}
+
+fn state(plan: &Result<Plan>) -> &'static str {
+    match plan {
+        Ok(p) if p.has_conflict() || (p.has_kept() && !p.has_changes()) => "attention",
+        Ok(p) if p.has_changes() => "outdated",
+        Ok(_) => "up_to_date",
+        Err(_) => "error",
+    }
+}
+
+/// `atlas setup --offer` in a terminal: ask about each agent that is here and not set up.
+fn offer() -> Result<()> {
+    let found: Vec<_> = scan(&Env::from_process()?)
+        .into_iter()
+        .filter_map(|(agent, _, plan)| plan.map(|plan| (agent, state(&plan))))
+        .collect();
+    if found.is_empty() {
+        println!(
+            "  {}",
+            t!(
+                "cmd_setup_detect_none",
+                command = bold("atlas setup <agent> --apply")
+            )
+        );
+    }
+    let missing: Vec<_> = found
+        .into_iter()
+        .filter(|(_, state)| *state == "outdated")
+        .map(|(agent, _)| agent)
+        .collect();
+    ask(&missing, &mut std::io::stdin().lock(), |agent| {
+        run_agent(
+            agent,
+            HarnessArgs {
+                scope: Scope::User,
+                apply: true,
+                force: false,
+                uninstall: false,
+                check: false,
+                refresh: false,
+                dry_run: false,
+                json: false,
+            },
+        )
+    })
+}
+
+/// One yes or no per agent. Anything but yes, end of input included, applies nothing; a setup that
+/// fails is reported and the next agent is still asked about.
+fn ask(
+    agents: &[Agent],
+    answers: &mut impl BufRead,
+    mut apply: impl FnMut(Agent) -> Result<()>,
+) -> Result<()> {
+    for &agent in agents {
+        print!("  {} ", t!("cmd_setup_offer_ask", label = agent.title()));
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        answers.read_line(&mut answer)?;
+        if super::hostd_reconcile::is_yes(&answer)
+            && let Err(e) = apply(agent)
+        {
+            eprintln!("\x1b[31m✗\x1b[0m {e:#}");
+        }
+    }
+    Ok(())
+}
+
 /// `atlas setup` with no harness: report what is installed and what to run.
 fn detect(json: bool) -> Result<()> {
     let env = Env::from_process()?;
@@ -399,24 +493,7 @@ fn detect(json: bool) -> Result<()> {
             leftovers.push((target.id, l));
         }
     }
-    let plans: Vec<_> = Agent::ALL
-        .into_iter()
-        .map(|agent| {
-            let found = which(agent.binary());
-            let plan = found.as_ref().map(|_| {
-                agent
-                    .resolve(&env, Scope::User, None)
-                    .and_then(|paths| paths.plan_install(Scope::User, false, "atlas"))
-            });
-            (agent, found, plan)
-        })
-        .collect();
-    let state = |plan: &Result<Plan>| match plan {
-        Ok(p) if p.has_conflict() || (p.has_kept() && !p.has_changes()) => "attention",
-        Ok(p) if p.has_changes() => "outdated",
-        Ok(_) => "up_to_date",
-        Err(_) => "error",
-    };
+    let plans = scan(&env);
 
     if json {
         let agents: Vec<_> = plans
@@ -706,6 +783,34 @@ fn refresh_agent(agent: Agent, env: &Env, project_root: Option<&Path>) -> Result
 mod registry_tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn only_a_yes_sets_an_agent_up_and_a_failure_does_not_stop_the_questions() {
+        let mut applied = Vec::new();
+        let mut answers = std::io::Cursor::new("y\n\nmaybe\n");
+        ask(&Agent::ALL, &mut answers, |agent| {
+            applied.push(agent);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            applied,
+            [Agent::Omp],
+            "empty, unclear and end of input are no"
+        );
+
+        let mut tried = Vec::new();
+        ask(
+            &Agent::ALL,
+            &mut std::io::Cursor::new("y\nsim\nn\nyes\n"),
+            |agent| {
+                tried.push(agent);
+                bail!("disk full")
+            },
+        )
+        .unwrap();
+        assert_eq!(tried, [Agent::Omp, Agent::ClaudeCode, Agent::OpenCode]);
+    }
 
     #[derive(Parser)]
     struct Cli {

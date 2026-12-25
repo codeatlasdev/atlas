@@ -66,6 +66,7 @@
 	"cmd_setup_mcp_removed_file": "- {key} (o arquivo não tinha mais nada → excluído)",
 	"cmd_setup_mcp_removed_kept": "- {key} (outros servidores mantidos)",
 	"cmd_setup_next_steps": "Próximos passos:",
+	"cmd_setup_offer_ask": "{label} encontrado. Configurar para o Atlas agora (servidor MCP, skills, hooks)? [y/N]",
 	"cmd_setup_omp_legacy_foreign": "não gerenciado pelo atlas (sem o cabeçalho `{marker}`): mantido (use --force para remover)",
 	"cmd_setup_omp_legacy_replaced": "substituído pelo hook do plugin",
 	"cmd_setup_omp_link_missing": "omp não encontrado no PATH; rode: {command}",

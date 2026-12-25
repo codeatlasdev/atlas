@@ -1,7 +1,7 @@
 ---
 title: "Instalação"
 source: installation.md
-source_sha: "7d5165992a9c630a1e3e9a264bac155aeb499397"
+source_sha: "1d3c3f46cee3c4550840245b9beba536f4c36c9b"
 translation: machine
 ---
 
@@ -31,7 +31,7 @@ No Windows, no PowerShell (veja [Windows](#windows)):
 irm https://atlas.codeatlas.com.br/install.ps1 | iex
 ```
 
-Em um terminal, o script também oferece configurar cada agente de código que encontrar (omp, Claude Code, Codex) com `atlas setup <agente> --apply`; ele não grava nada sem um `y`.
+Em um terminal, o script depois roda `atlas setup --offer`, que pergunta sobre cada agente de código encontrado e não grava nada sem um `y` (versões anteriores a esse comando mostram uma dica).
 
 O `scripts/bootstrap.sh`, no repositório, faz o mesmo a partir do GitHub: ele roda o `atlas install` (entradas no PATH e skills do pacote) e oferece configurar qualquer agente que encontrar. Ele precisa só do `curl`, sem `gh`:
 

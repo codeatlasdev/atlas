@@ -29,7 +29,7 @@ On Windows, in PowerShell (see [Windows](#windows)):
 irm https://atlas.codeatlas.com.br/install.ps1 | iex
 ```
 
-In a terminal, the script also offers to set up each coding agent it finds (omp, Claude Code, Codex) with `atlas setup <agent> --apply`; it writes nothing without a `y`.
+In a terminal, the script then runs `atlas setup --offer`, which asks about each coding agent it finds and writes nothing without a `y` (releases older than that command print a hint instead).
 
 `scripts/bootstrap.sh` in the repository does the same from GitHub: it runs `atlas install` (PATH entries and bundled skills) and offers to set up any agent it finds. It needs only `curl`, no `gh`:
 

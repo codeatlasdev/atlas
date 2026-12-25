@@ -31,12 +31,14 @@
 		blob,
 		path,
 		focused = false,
+		shown = true,
 		onopen,
 		onreveal,
 	}: {
 		blob: Blob;
 		path: string;
 		focused?: boolean;
+		shown?: boolean;
 		onopen: () => void;
 		onreveal: () => void;
 	} = $props();
@@ -310,6 +312,7 @@
 		{#if status === "ready"}
 			<PdfToolbar
 				bind:this={toolbar}
+				{shown}
 				{search}
 				bind:sidebar
 				{page}

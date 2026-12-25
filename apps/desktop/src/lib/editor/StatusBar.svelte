@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
 	import StatusItem from "#lib/editor/StatusItem.svelte";
 	import {
 		statusItems,
@@ -13,12 +14,15 @@
 		input,
 		onaction,
 		lsp,
+		shown = true,
 	}: {
 		input: StatusInput;
 		/** A clickable item was activated (`position`, `indent`, `eol`, `encoding`, `language`, `problems`). */
 		onaction: (id: string, anchor: HTMLElement) => void;
 		/** The language-server item (its own popover); rendered after the language mode. */
 		lsp?: Snippet;
+		/** The pane is the one on screen (a tab behind keeps its box). */
+		shown?: boolean;
 	} = $props();
 
 	let items = $derived(statusItems(input));
@@ -47,7 +51,7 @@
 	<span class="slot" data-rank={statusRank("lsp")}>{@render lsp?.()}</span>
 {/snippet}
 
-<div class="status" role="status" aria-label={m.workbench_editor_status_bar()}>
+<div class="status" role="status" aria-label={m.workbench_editor_status_bar()} use:keepClearOfCorner={shown}>
 	<div class="side lead">
 		{#each left as it (it.id)}{@render cell(it)}{/each}
 	</div>

@@ -67,6 +67,16 @@
 	const sections = $derived(laidOut.sections);
 	const listed = $derived(visibleSections(sections, nonFavCrewmates));
 	const listedGroups = $derived(visibleGroups(laidOut.groups, nonFavCrewmates));
+	// Rows glide only when the list reorders. When one leaves or arrives, what follows the rows (the invitation, the
+	// "Archived" header) jumps to its place, so the rows jump with it instead of sliding under it.
+	let glide = 200;
+	let rowsBefore = -1;
+	$effect.pre(() => {
+		const rows = nonFavCrewmates.length;
+		glide = rows === rowsBefore ? 200 : 0;
+		rowsBefore = rows;
+	});
+	const slide = () => ({ duration: glide });
 
 	// A server that keeps the first mate takes over the pin this computer had for it.
 	$effect(() => {
@@ -217,7 +227,7 @@
 					<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
 				{/if}
 				{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-					<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
+					<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
 				{/each}
 			{/each}
 			{#each listed as section (section.hostKey)}
@@ -229,7 +239,7 @@
 						<div class="project-hd"><span>{pg.projectName}</span></div>
 					{/if}
 					{#each pg.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-						<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
+						<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
 					{/each}
 				{/each}
 			{/each}

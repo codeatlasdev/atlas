@@ -268,7 +268,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       await saveRoutines(ref, widget.device, widget.crewmateId, routines);
       return null;
     } catch (e) {
-      return e is StateError ? e.message : e.toString();
+      return mounted ? problemLine(context.l10n, e) : errorText(e);
     }
   }
 

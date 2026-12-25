@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// "Work Claude", or "Default sign-in" for the sign-in the crew user had.
 String accountName(AppLocalizations l, EngineAccount a) =>
@@ -74,7 +75,6 @@ String accountRefusalText(AppLocalizations l, Object error) {
             return l.mobile_crew_accounts_unsupported_isolated_codex;
         }
     }
-    return error.text;
   }
-  return '$error';
+  return problemLine(l, error);
 }

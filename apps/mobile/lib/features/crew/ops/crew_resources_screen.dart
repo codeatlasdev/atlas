@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_groups.dart' show callGroup;
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 typedef _Key = ({MacDevice device, String crewmateId});
 
@@ -108,8 +109,9 @@ class _State extends ConsumerState<CrewResourcesScreen> {
       ref.invalidate(crewResourcesProvider(_key));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(problemLine(context.l10n, e))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);

@@ -20,6 +20,7 @@ import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/people/people_text.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class CrewPeopleScreen extends ConsumerWidget {
   const CrewPeopleScreen({
@@ -96,14 +97,13 @@ class _PeopleState extends ConsumerState<_People> {
     if (!_busy.add(key)) return false;
     setState(() {});
     final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
     try {
       await action();
       if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
       return true;
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(e is StateError ? e.message : '$e')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(problemLine(l, e))));
       return false;
     } finally {
       if (mounted) {
@@ -286,9 +286,7 @@ class _PeopleState extends ConsumerState<_People> {
             AsyncError(:final error) => [
               SectionHeader(l.mobile_crew_people_pending),
               Text(
-                l.mobile_crew_people_pending_error(
-                  error is StateError ? error.message : '$error',
-                ),
+                l.mobile_crew_people_pending_error(problemLine(l, error)),
                 style: body.copyWith(color: c.error),
               ),
             ],

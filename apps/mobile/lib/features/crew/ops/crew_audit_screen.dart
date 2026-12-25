@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class CrewAuditScreen extends ConsumerStatefulWidget {
   /// [crewmateId] null reads the crew-wide log.
@@ -327,7 +328,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
       await acceptAuditHistory(ref, widget.scope, changes);
       if (mounted) setState(() => _confirming = false);
     } on Object catch (e) {
-      if (mounted) setState(() => _acceptError = '$e');
+      if (mounted) setState(() => _acceptError = problemLine(context.l10n, e));
     }
   }
 

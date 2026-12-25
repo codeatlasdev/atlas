@@ -16,6 +16,7 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_knowledge_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// "The whole crew", "Group Payments", "Only Alice": what a scope is called. An id that resolves to nothing says it is gone.
 String knowledgeScopeText(
@@ -88,9 +89,9 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
       await change();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e is StateError ? e.message : '$e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(problemLine(context.l10n, e))));
       }
     } finally {
       if (mounted) setState(() => _busy = null);

@@ -19,6 +19,7 @@ class Problem {
     this.details,
     this.icon = Icons.error_outline_rounded,
     this.tone = ProblemTone.error,
+    this.plain = false,
   });
 
   final String title;
@@ -31,6 +32,9 @@ class Problem {
   final String? details;
   final IconData icon;
   final ProblemTone tone;
+
+  /// Nothing more is known than the failure's own words: [message] is their first sentence.
+  final bool plain;
 
   /// The problem behind [error], seen while doing [doing] ("read your inbox"), on [computer] when known.
   factory Problem.of(
@@ -121,6 +125,7 @@ class Problem {
       message: _firstSentence(l, raw),
       steps: [l.mobile_problem_step_try_again],
       details: raw.length > 90 ? raw : null,
+      plain: raw.trim().isNotEmpty,
     );
   }
 
@@ -134,15 +139,17 @@ class Problem {
   }
 }
 
-/// [Problem.of] in one line, for a snack bar or an inline note: what a failed reply or an error says to a person,
-/// never hostd's refusal text for a permission or a code, and never a bare "error".
-String problemLine(AppLocalizations l, Object error, {String? computer}) =>
-    Problem.of(
-      l,
-      error,
-      doing: l.mobile_problem_do_that,
-      computer: computer,
-    ).message;
+/// [Problem.of] in one line, for a snack bar or an inline note: a permission, a code or a lost link in words,
+/// never a bare "error". A failure that is only a text keeps it whole.
+String problemLine(AppLocalizations l, Object error, {String? computer}) {
+  final p = Problem.of(
+    l,
+    error,
+    doing: l.mobile_problem_do_that,
+    computer: computer,
+  );
+  return p.plain ? errorText(error) : p.message;
+}
 
 enum ProblemTone { error, warning }
 

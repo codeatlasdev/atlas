@@ -22,7 +22,8 @@ export type ActionId =
 	| "retry"
 	| "restart-server"
 	| "open-log"
-	| "copy-command";
+	| "copy-command"
+	| "open-url";
 
 export interface Action {
 	id: ActionId;
@@ -103,10 +104,19 @@ function fromReason(server: string, label: string, reason: Reason): LspUiState {
 		case "no_go":
 		case "no_curl": {
 			const actions: Action[] = [];
+			// No package manager the daemon knows: it sends the tool's download page instead of a command.
+			const url = typeof reason.args?.url === "string" ? reason.args.url : undefined;
 			if (reason.command)
 				actions.push({ id: "copy-command", label: m.viewers_devops_copy_command(), payload: reason.command });
+			else if (url)
+				actions.push({
+					id: "open-url",
+					label: m.workbench_lsp_action_download_page(),
+					payload: url,
+					primary: true,
+				});
 			actions.push(
-				{ id: "retry", label: m.crew_onboarding_check_again(), primary: !reason.command },
+				{ id: "retry", label: m.crew_onboarding_check_again(), primary: !reason.command && !url },
 				settings(),
 			);
 			return {

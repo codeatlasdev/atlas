@@ -329,3 +329,25 @@ test("every state's chip label is a short state word, in both languages, and nev
 		});
 	}
 });
+
+// A Linux or Windows machine with no package manager Atlas knows (his L4-068: "brew install go" on every system): no
+// command is made up, the card opens the tool's own download page instead.
+test("a missing toolchain without a command offers the download page", () => {
+	const s = lspUiState(
+		base({
+			srv: srv({
+				name: "gopls",
+				label: "Go",
+				state: "missing",
+				reason: { code: "no_go", message: "Atlas needs Go.", args: { server: "gopls", url: "https://go.dev/dl/" } },
+			}),
+		}),
+	);
+	expect(s.actions[0]).toEqual({
+		id: "open-url",
+		label: m.workbench_lsp_action_download_page(),
+		payload: "https://go.dev/dl/",
+		primary: true,
+	});
+	expect(ids(s)).not.toContain("copy-command");
+});

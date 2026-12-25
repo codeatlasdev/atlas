@@ -1338,12 +1338,11 @@ mod reason_contract_tests {
     #[test]
     fn lsp_reasons_json_contract() {
         let e = |m: &str| anyhow!("{m}");
+        // Fixed systems, so the file is the same wherever it is regenerated.
+        let brew = |p: &str| p == "brew";
         let reasons = vec![
-            install::no_go("gopls"),
-            Failure::from_install(
-                "rust-analyzer",
-                &e("curl not found - install it and try again"),
-            ),
+            install::no_go_on("gopls", "macos", &brew),
+            install::no_curl("rust-analyzer", "macos", &brew),
             Failure::from_install(
                 "rust-analyzer",
                 &e("no rust-analyzer build for freebsd/x86_64"),

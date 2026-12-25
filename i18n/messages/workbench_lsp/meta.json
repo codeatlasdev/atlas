@@ -1,6 +1,7 @@
 {
 	"workbench_lsp_action_cancel_install": "Language server popover button",
 	"workbench_lsp_action_docs": "Language server popover button that opens the docs",
+	"workbench_lsp_action_download_page": "Button on the missing-toolchain card when this system has no known package manager: opens the tool's download page in the browser.",
 	"workbench_lsp_action_failed": "Toast when a code action fails; title is the action's name",
 	"workbench_lsp_action_log": "Language server popover button that opens the server log",
 	"workbench_lsp_action_restart_later": "Language server popover button that postpones the terminal host restart",

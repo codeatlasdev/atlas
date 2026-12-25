@@ -50,6 +50,10 @@ export interface Ctx {
 /** The environment variable a maintainer sets, before launching the agent, to lift a guard. Agents never set it. */
 export const OVERRIDE_ENV = "ATLAS_MAINTAINER_OK";
 
+/** The same actions granted to every session on this machine: `git config --global atlas.maintainerOk merge,push`. Only
+ * the global config counts (a repository's own config travels with worktrees agents write), and agents cannot set it. */
+export const GRANT_KEY = "atlas.maintainerOk";
+
 function git(cwd: string, args: string[]): { code: number; out: string } {
 	const r = spawnSync("git", args, {
 		cwd,
@@ -107,11 +111,20 @@ export function realCtx(cwd: string, env: Record<string, string | undefined> = p
 	const scratch = [tmpdir(), "/tmp", "/var/tmp", ...[".claude", ".codex", ".omp", ".atlas", ".agents"].map((d) => join(home, d))].map(
 		(d) => physical(d, cwd, home),
 	);
-	const override = parseOverride(env[OVERRIDE_ENV]);
-	for (const name of override.unknown) {
-		if (warned.has(name)) continue;
-		warned.add(name);
-		console.error(`${OVERRIDE_ENV}: unknown action '${name}' ignored; valid: ${[...ACTIONS, "all"].join(", ")}`);
+	// The machine's grant is read on every call, so a maintainer gives or takes it back without relaunching a session.
+	const granted = spawnSync("git", ["config", "--global", "--get", GRANT_KEY], { encoding: "utf8", env: { ...process.env, ...env } });
+	const actions = new Set<string>();
+	for (const [source, raw] of [
+		[OVERRIDE_ENV, env[OVERRIDE_ENV]],
+		[GRANT_KEY, granted.status === 0 ? granted.stdout : ""],
+	] as const) {
+		const parsed = parseOverride(raw);
+		for (const a of parsed.actions) actions.add(a);
+		for (const name of parsed.unknown) {
+			if (warned.has(name)) continue;
+			warned.add(name);
+			console.error(`${source}: unknown action '${name}' ignored; valid: ${[...ACTIONS, "all"].join(", ")}`);
+		}
 	}
 	const trees = new Map<string, Tree | undefined>();
 	const treeAt = (dir: string): Tree | undefined => {
@@ -123,7 +136,7 @@ export function realCtx(cwd: string, env: Record<string, string | undefined> = p
 		cwd: physical(cwd, cwd, home),
 		home,
 		scratch,
-		override: override.actions,
+		override: actions,
 		session: session || undefined,
 		tree: () => treeAt(cwd),
 		treeAt,

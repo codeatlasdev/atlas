@@ -14,6 +14,9 @@ import { CLAUDE_CLASSIFIED, CLAUDE_DECIDED, CODEX_DECIDED, OMP_CLASSIFIED, OMP_D
 
 // The guard decides on a real repository (primary checkout + two linked worktrees), because the rules are about where
 // paths really land: symlinks, `..`, other worktrees. The session runs in worktree `a`, like an agent does.
+// The developer's own global git config may grant actions on this machine (`atlas.maintainerOk`): the rules are tested
+// without it, and the grant with a config file of its own.
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 const r = makeRepo();
 const ctxA = (env: Record<string, string> = {}) => realCtx(r.a, env);
 const write = (path: string, ctx = ctxA()) => decide({ kind: "write", paths: [path] }, ctx);
@@ -1015,6 +1018,33 @@ describe("lock reasons, tool classification, override names", () => {
 		expect(fromHook({ tool_name: "apply_patch", tool_input: { command: "*** Add File: /a/b\n" } })).toBeDefined();
 		expect(hookSession({ session_id: "abc", tool_name: "Bash" })).toBe("abc");
 		expect(hookSession({})).toBeUndefined();
+	});
+
+	test("the maintainer's grant in the global git config lifts the named actions on every call, without a relaunch", () => {
+		const dir = mkdtempSync(join(tmpdir(), "guard-grant-"));
+		const config = join(dir, "gitconfig");
+		writeFileSync(config, "");
+		expect(bash("bun run pr:merge 12", ctxA({ GIT_CONFIG_GLOBAL: config })).allow).toBe(false);
+		// The same session, after the maintainer ran `git config --global atlas.maintainerOk merge` in a terminal.
+		writeFileSync(config, "[atlas]\n\tmaintainerOk = merge\n");
+		expect(bash("bun run pr:merge 12", ctxA({ GIT_CONFIG_GLOBAL: config })).allow).toBe(true);
+		expect(bash("git push origin HEAD:main", ctxA({ GIT_CONFIG_GLOBAL: config })).allow).toBe(false);
+		// A repository's own config is not the machine's: a clone or an agent's worktree cannot carry the grant.
+		git(r.a, "config", "atlas.maintainerOk", "all");
+		try {
+			expect(bash("bun run pr:merge 12").allow).toBe(false);
+		} finally {
+			git(r.a, "config", "--unset", "atlas.maintainerOk");
+		}
+	});
+
+	test("an agent cannot grant itself an action through git config", () => {
+		for (const cmd of ["git config --global atlas.maintainerOk merge", "git config --global --add atlas.MaintainerOK all", "git config atlas.maintainerok push"]) {
+			const v = bash(cmd);
+			expect(v.allow, cmd).toBe(false);
+			if (!v.allow) expect(v.action).toBe("config");
+		}
+		expect(bash("git config --global --get atlas.maintainerOk").allow).toBe(true);
 	});
 
 	test("parseOverride returns the names it does not know, and the guard says so once per process", () => {

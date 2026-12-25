@@ -10,8 +10,10 @@ import { EN, PT, cleanup, editJson, makeRepo, must, put, read } from "./testkit.
 afterAll(cleanup);
 
 const CHECK = join(import.meta.dir, "check.ts");
+// The fixture's own `main` is the base, also when CI runs this: there the event would decide, and it is not about the fixture.
+const env = { ...process.env, ANTHROPIC_API_KEY: "", I18N_BASE_URL: "", GITHUB_ACTIONS: undefined, ATLAS_BASE: undefined };
 const cli = async (script: string, args: string[]) => {
-	const p = Bun.spawn(["bun", script, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ANTHROPIC_API_KEY: "", I18N_BASE_URL: "" } });
+	const p = Bun.spawn(["bun", script, ...args], { stdout: "pipe", stderr: "pipe", env });
 	const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 	return { out, err, code };
 };

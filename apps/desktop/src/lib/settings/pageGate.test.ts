@@ -7,8 +7,14 @@ const { default: PageGate } = await import("./PageGate.svelte");
 const { revealSetting } = await import("./reveal.ts");
 const page = await import("../../../test/HeldPage.svelte");
 
+// A test here replaces it to see what was scrolled; left there, later files scroll through this file's closure.
+const scrollOfItsOwn = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
 let done;
-afterEach(() => done?.());
+afterEach(() => {
+	done?.();
+	if (scrollOfItsOwn) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scrollOfItsOwn);
+	else delete HTMLElement.prototype.scrollIntoView;
+});
 
 function open() {
 	const load = Promise.withResolvers();

@@ -231,6 +231,8 @@ It lists:
 
 `--json` prints `{"report": …, "fixed": …|null}`, the same value the desktop panel and the MCP tool `atlas_hygiene` read.
 
+**Toolchain caches.** `atlas doctor --hygiene` also lists the machine's Go build cache, cargo registry, npm, uv, pip, Gradle, Xcode DerivedData and Docker build cache: size, what was not used for 14 days (2 when the disk is under 10% free; never anything used in the last 24 hours), and the program using it now, which keeps all of that cache. Nothing is removed, `--fix` included, and bun's install cache is never listed. `age_by` says what an age counts: `use` (Go anywhere, everything on Linux) or `write` (the rest on macOS and Windows, where reads leave no trace, so a file read yesterday can look old). It also names scheduled jobs (LaunchAgent, systemd timer, crontab) that delete the same caches. `--json` has `caches` and `cleaners` (`null` on Windows, where jobs are not read).
+
 ### `atlas doctor --bundle`
 
 Prints the diagnostics bundle for a bug report, for when the app does not open at all. It is the report behind **Copy details** in Atlas Desktop: both call one probe (`atlas_host::bundle`) and a test keeps the two texts line for line the same; only the head differs (`Where: atlas doctor --bundle`). Everything is best effort and bounded, so a missing tool or a dead hostd is a line in the report, never a failure. It does not combine with `--hygiene`.
@@ -246,6 +248,7 @@ Tokens are redacted and your home directory is written as `~`. On macOS the OS l
 | Output | Exit |
 |---|---|
 | the bundle as text, or with `--json` the same payload the app builds (camelCase) | `0` |
+
 
 ## `atlas init`
 

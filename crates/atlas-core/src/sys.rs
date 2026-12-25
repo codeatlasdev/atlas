@@ -26,7 +26,9 @@ use machine::commit_level;
 use machine::macos_level;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use machine::parse_meminfo;
-pub use machine::{PressureLevel, disk_space, mem_level, swap_used_bytes};
+pub use machine::{
+    PressureLevel, disk_free_pct, disk_space, lower_disk_priority, mem_level, swap_used_bytes,
+};
 pub use machine::{
     current_user, hostname, load_avg, mem_available_pct, mem_total_bytes, random_bytes,
 };

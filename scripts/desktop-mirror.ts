@@ -43,6 +43,9 @@ if (import.meta.main) {
 	const token = crypto.randomUUID().replaceAll("-", "");
 	const heavyLock = join(process.env.TMPDIR ?? "/tmp", `atlas-heavy-${process.getuid?.()}.lock`);
 
+	/** What the bridge answers. */
+	type Reply = { ok: boolean; result?: any; error?: string };
+
 	/** One line-delimited JSON connection to the instance's bridge (only ever an agent instance's socket). */
 	function bridge(path: string) {
 		let buf = "";
@@ -68,7 +71,7 @@ if (import.meta.main) {
 			}));
 		return async (req: object) => {
 			const s = await open();
-			const { promise, resolve } = Promise.withResolvers<{ ok: boolean; result?: any; error?: string }>();
+			const { promise, resolve } = Promise.withResolvers<Reply>();
 			waiting.push(resolve);
 			s.write(`${JSON.stringify(req)}\n`);
 			return promise;
@@ -95,7 +98,7 @@ if (import.meta.main) {
 				await Bun.sleep(300);
 				continue;
 			}
-			const r = await frames({ cmd: "frame", since: seq, wait_ms: 1000 }).catch((e) => ({ ok: false, error: String(e) }));
+			const r = await frames({ cmd: "frame", since: seq, wait_ms: 1000 }).catch((e): Reply => ({ ok: false, error: String(e) }));
 			if (r.ok && r.result.seq !== seq) {
 				seq = r.result.seq;
 				latest = Uint8Array.from(Buffer.from(r.result.jpeg, "base64"));

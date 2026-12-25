@@ -100,6 +100,7 @@ Every command is a root `package.json` script, so `bun run <name>` from the repo
 | `bun run change:new --section <s> --areas <a,b> --text "**Title.** body" [--try "…" [--show <id>] \| --internal]` | write the changelog note of a change, `changes/<slug>.md` (`--dry-run`, `--json`; the same command again changes nothing), see [Conventions](#conventions) |
 | `bun run change:import [--base <ref>]` | for a branch that still edits `CHANGELOG.md`: after `git merge origin/main`, its entries become notes and `CHANGELOG.md` is `main`'s again |
 | `bun run sweep` | free `target/build` (intermediate artifacts; the next build recreates them), see [Build performance](build-perf.md) |
+| `bun run typecheck:scripts` | type check of `scripts/` (`scripts/tsconfig.json`); never `bun check -p scripts`, which runs the `check` script, the whole gate |
 | `bun run fmt` | `cargo fmt`, and `bun fmt` for the desktop frontend (options in `apps/desktop/bunfig.toml`) |
 | `bun run dup` | jscpd duplication over Rust, TypeScript, Svelte, Astro and Dart (the phone app's `lib/`, generated bindings left out); keep it at or below 1.5% (config: `.jscpd.json`; the jscpd version is pinned in the `dup` script, because a new release counts differently: 5.4.4 put an unchanged `main` at 1.54%) |
 | `bun run lint:workflows` | actionlint and zizmor over `.github/` (also part of `bun run check`) |

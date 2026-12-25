@@ -16,6 +16,7 @@ import { hash12 } from "./hash.ts";
 import { readLock, writeLock } from "./lock.ts";
 import { IMPORT, MESSAGE_MODULE, bracketHead, escapeRe, memberHead, messageBindings } from "./messageModule.ts";
 import { areaOfKey, consumedAreas, consumers, KEY_PATTERN, loadSource, writeAreaFile, type Source } from "./source.ts";
+import type { Area } from "./model.ts";
 import { loadCtx, type Ctx } from "./types.ts";
 import { ANNOTATION } from "./unused.ts";
 import { globToRegExp, lineOf, readText, rel, walk } from "./util.ts";

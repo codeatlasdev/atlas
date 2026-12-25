@@ -54,10 +54,10 @@ export async function renderLayer(current: boolean): Promise<string> {
 		const file = join(dir, "SpaceLayer.mjs");
 		await Bun.write(file, server);
 		const { render } = (await import(svelte("server"))) as typeof import("svelte/server");
-		const mod = (await import(file)) as { default: unknown };
+		const mod = (await import(file)) as { default: import("svelte").Component<Record<string, unknown>> };
 		const vars = { accent: "red", text: "red", onAccent: "white", tint: "red" };
 		const children = (r: { push(s: string): void }) => r.push("@@BODY@@");
-		const out = render(mod.default as never, {
+		const out = render(mod.default, {
 			props: {
 				id: "s",
 				current,

@@ -142,7 +142,7 @@ async function main() {
 			hostEvents: page.host,
 			seconds,
 		};
-		const out = { when: new Date().toISOString(), agents, budget: BUDGET, ...summarize(load), load };
+		const out = { when: new Date().toISOString(), budget: BUDGET, ...summarize(load), load };
 		console.log(JSON.stringify({ ...out, load: undefined }, null, 2));
 		if (save) writeFileSync(join(root, save), `${JSON.stringify(out, null, 2)}\n`);
 		verdict(load);

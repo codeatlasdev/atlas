@@ -51,7 +51,7 @@ class P {
 `;
 
 let work = "";
-let tarball: Buffer;
+let tarball: Uint8Array<ArrayBuffer>;
 let digest = "";
 
 beforeAll(() => {
@@ -67,7 +67,7 @@ beforeAll(() => {
 	const tar = join(process.env.windir ?? "C:\\Windows", "System32", "tar.exe");
 	const t = Bun.spawnSync([tar, "-czf", join(work, "atlas.tar.gz"), "-C", pkg, "atlas.exe"]);
 	if (t.exitCode !== 0) throw new Error(`tar: ${t.stderr.toString()}`);
-	tarball = readFileSync(join(work, "atlas.tar.gz"));
+	tarball = new Uint8Array(readFileSync(join(work, "atlas.tar.gz")));
 	digest = createHash("sha256").update(tarball).digest("hex");
 	// csc.exe cold-starts the .NET compiler; on a busy runner that alone passed bun's 5 s hook default.
 }, 120_000);

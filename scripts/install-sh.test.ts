@@ -203,7 +203,8 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 
 	// #265: on Omarchy the CLI installed but the app never did; a desktop user had to know the next command.
 	test("a Linux graphical session also gets Atlas Desktop, without opening it", async () => {
-		for (const display of [{ WAYLAND_DISPLAY: "wayland-1" }, { DISPLAY: ":0" }]) {
+		const displays: Record<string, string>[] = [{ WAYLAND_DISPLAY: "wayland-1" }, { DISPLAY: ":0" }];
+		for (const display of displays) {
 			const r = await install({ env: display });
 			expect(r.code).toBe(0);
 			expect(r.calls).toContain("atlas desktop --no-open [channel=]");
@@ -227,7 +228,8 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 	});
 
 	test("no display, or ATLAS_NO_DESKTOP, installs only the CLI", async () => {
-		for (const env of [{}, { WAYLAND_DISPLAY: "w", ATLAS_NO_DESKTOP: "1" }]) {
+		const envs: Record<string, string>[] = [{}, { WAYLAND_DISPLAY: "w", ATLAS_NO_DESKTOP: "1" }];
+		for (const env of envs) {
 			const r = await install({ env });
 			expect(r.calls.some((c) => c.startsWith("atlas desktop"))).toBe(false);
 			expect(r.out).toContain("atlas desktop            install the desktop app");

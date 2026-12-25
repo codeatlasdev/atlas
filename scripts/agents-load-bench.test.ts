@@ -132,7 +132,7 @@ describe("the statistics", () => {
 	test("fps is frames over the window, per terminal", () => {
 		const s = summarize(healthy());
 		expect(s.fps).toHaveLength(7);
-		expect(s.fps[0]).toEqual({ tab: "t0", fps: 30, bytes: 5_000_000 });
+		expect(s.fps[0]).toEqual({ tab: "t0", fps: 30, bytes: 5_000_000, shown: undefined });
 		expect(s.agents).toBe(7);
 	});
 	test("the budget is the one the docs state", () => {

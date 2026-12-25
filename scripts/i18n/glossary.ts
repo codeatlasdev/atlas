@@ -49,7 +49,7 @@ export function parseGlossary(text: string, file = GLOSSARY_FILE): Glossary {
 			throw new Error(`${at} ("${e.term}") needs \`dnt: true\`, a rendering per locale, \`os\` or \`advice\``);
 		}
 		for (const [loc, forms] of Object.entries(e.os ?? {})) {
-			if (typeof forms !== "object" || forms === null || OS_KEYS.some((k) => typeof forms[k] !== "string")) {
+			if (typeof forms !== "object" || forms === null || OS_KEYS.some((k) => typeof Reflect.get(forms, k) !== "string")) {
 				throw new Error(`${at} ("${e.term}"): os.${loc} needs a string for each of ${OS_KEYS.join(", ")}`);
 			}
 		}

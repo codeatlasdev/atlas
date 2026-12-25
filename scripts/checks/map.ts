@@ -95,6 +95,12 @@ export const AREAS: Record<string, string[]> = {
 		"crates/atlas-desktop/src/main.rs",
 		"crates/atlas-cli/src/commands/{link,desktop_agent}.rs",
 		"apps/desktop/src/lib/debug/selectionBench.ts",
+		// Also imported by scripts, so type checked with them.
+		"apps/desktop/src/lib/debug/{flickerSweep,gestureProbe}.ts",
+		"apps/desktop/src/lib/shell/{trace,traceAim,traceSuite}.ts",
+		"studio/src/lib/{paths,exec}.ts",
+		"studio/src/lint/**",
+		"crates/atlas-cli/src/commands/setup/atlas_hook.ts",
 		"crates/atlas-core/data/agents.json",
 	],
 	mobile: ["apps/mobile/**", "testdata/crew/**", "scripts/mobile-check.sh", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
@@ -292,6 +298,7 @@ export const CHECKS: Check[] = [
 	{ id: "mobile", tree: true, area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
 	{ id: "scripts", tree: true, area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
+	{ id: "scripts-types", tree: true, area: "scripts", cmd: "bun run typecheck:scripts", ci: ["gate"] },
 	{ id: "dup", tree: true, area: "dup", cmd: "bun run dup", ci: ["duplication"] },
 	{ id: "unused", tree: true, area: "dup", cmd: "bun scripts/unused.ts {changed}", ci: ["duplication"], ciRun: "bun scripts/unused.ts" },
 	// Heavy so it shares site-build's lane: both install into site/.

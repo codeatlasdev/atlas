@@ -22,7 +22,7 @@ export interface SessionSource {
 const CHAIN_LIMIT = 8;
 
 /** The header entry of a session file (after the padded title line): only the start of the file is read. */
-function sessionHeader(file: string): { type?: string; id?: string; parentSession?: string; forkTrigger?: string } {
+export function sessionHeader(file: string): { type?: string; id?: string; parentSession?: string; forkTrigger?: string } {
 	const fd = openSync(file, "r");
 	try {
 		const buf = Buffer.alloc(16 * 1024);

@@ -84,9 +84,12 @@
     "cmd_install_uninstall_title": "6bf97ca69a2e",
     "cmd_install_upgrade_absent": "d4a2767abaf8",
     "cmd_install_upgrade_current": "510982688b13",
+    "cmd_install_upgrade_elsewhere": "0c0266c5a88d",
     "cmd_install_upgrade_linked": "718ea30a9118",
     "cmd_install_upgrade_replaced": "40b655796119",
     "cmd_install_upgrade_self": "ce468d8fa7e3",
+    "cmd_install_upgrade_would_install": "9b796c0dfdb4",
+    "cmd_install_upgrade_would_replace": "6ed234c5b45a",
     "cmd_install_version": "371e55ac2533",
     "cmd_install_version_unreadable": "9bf8b30141db",
     "cmd_install_write_failed": "355253260051"

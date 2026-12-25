@@ -1,9 +1,9 @@
 // Runs every command of a plan, also after one failed: the heavy checks one after another (behind the machine-wide
 // queue), the light ones one after another beside them, then a summary of each failure with the command that reruns only
-// it. With --resume, a check that passed on this tree in the last 24 h, with the same command and toolchain, is not
-// repeated (never a volatile one). Also: the crate graph of the workspace (cargo metadata), which only a Rust-scoped plan needs.
+// it. With --resume, a check that passed on the same bytes in the last 24 h (in any worktree of this clone), with the same
+// command and toolchain, is not repeated (never a volatile one, never on a GitHub Actions runner). Also: the crate graph of the workspace (cargo metadata), which only a Rust-scoped plan needs.
 import { $ } from "bun";
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bash } from "../sh.ts";
 import type { Graph, Planned } from "./plan.ts";
@@ -44,7 +44,7 @@ export function argvOf(c: Pick<Planned, "id" | "cmd" | "heavy">, sh: string, env
 export interface Result {
 	id: string;
 	cmd: string;
-	/** `resumed`: passed in an earlier run on this tree, not repeated. */
+	/** `resumed`: passed in an earlier run on these bytes, not repeated. */
 	status: "passed" | "failed" | "resumed";
 	exit: number;
 	seconds: number;
@@ -52,6 +52,18 @@ export interface Result {
 	waited: number;
 	/** The command that runs only this check again. */
 	rerun: string;
+	/** A resumed result: which worktree proved it, and when. */
+	provedBy?: Pick<Proof, "by" | "at">;
+}
+
+/** One pass of one check on one tree, in the git directory every worktree of the clone shares. */
+export interface Proof {
+	/** The top level of the worktree that ran the check. */
+	by: string;
+	at: string;
+	id: string;
+	/** Where it is stored; its name is the key (see `keyOf`). */
+	file: string;
 }
 
 export interface Report {
@@ -67,22 +79,18 @@ export interface Report {
 }
 
 interface State {
-	/** Key of a pass (see `keyOf`) -> when. */
-	passed: Record<string, string>;
 	last?: Report;
 }
 
 /** A pass older than this is stale whatever the tree says (the clock, a cache, a binary the checks use). */
 const TTL_MS = 24 * 3600_000;
-/** Passes remembered per worktree: a few dozen trees' worth. */
-const KEEP = 500;
 
 const git = (cwd: string, args: string[], env?: Record<string, string | undefined>): string | null => {
 	const r = Bun.spawnSync(["git", ...args], { cwd, env: env ?? process.env, stdout: "pipe", stderr: "pipe" });
 	return r.exitCode === 0 ? r.stdout.toString().trim() : null;
 };
 
-/** The state file lives in the worktree's git directory: a cleanup of target/ keeps it, and no check reads it. */
+/** The last report lives in the worktree's git directory: a cleanup of target/ keeps it, and no check reads it. */
 function statePath(cwd: string): string | null {
 	const dir = git(cwd, ["rev-parse", "--git-dir"]);
 	return dir === null ? null : join(resolve(cwd, dir), "atlas-checks.json");
@@ -90,13 +98,39 @@ function statePath(cwd: string): string | null {
 
 export function readState(cwd: string): State {
 	const p = statePath(cwd);
-	return p && existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as State) : { passed: {} };
+	return p && existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as State) : {};
 }
 
-function writeState(path: string, s: State) {
-	s.passed = Object.fromEntries(Object.entries(s.passed).slice(-KEEP));
-	writeFileSync(`${path}.tmp`, `${JSON.stringify(s, null, 2)}\n`);
-	renameSync(`${path}.tmp`, path);
+/** Written to a sibling then renamed, so a reader never sees half a file. */
+function writeJson(path: string, value: unknown) {
+	writeFileSync(`${path}.${process.pid}.tmp`, `${JSON.stringify(value, null, 2)}\n`);
+	renameSync(`${path}.${process.pid}.tmp`, path);
+}
+
+/** One file per proof in the common git directory: worktrees that finish at once never overwrite each other's. */
+function proofDir(cwd: string): string | null {
+	const dir = git(cwd, ["rev-parse", "--git-common-dir"]);
+	return dir === null ? null : join(resolve(cwd, dir), "atlas-proofs");
+}
+
+const readProof = (file: string): Proof | undefined =>
+	existsSync(file) ? { ...(JSON.parse(readFileSync(file, "utf8")) as Proof), file } : undefined;
+
+/** Every proof the clone holds, the expired ones included (they are removed by the next pass recorded). */
+export function readProofs(cwd: string): Proof[] {
+	const dir = proofDir(cwd);
+	if (!dir || !existsSync(dir)) return [];
+	return readdirSync(dir).filter((f) => f.endsWith(".json")).flatMap((f) => readProof(join(dir, f)) ?? []);
+}
+
+function writeProof(dir: string, key: string, proof: Omit<Proof, "file">) {
+	mkdirSync(dir, { recursive: true });
+	for (const f of readdirSync(dir)) {
+		const path = join(dir, f);
+		// Another gate may remove the same expired file at once.
+		if (Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > TTL_MS) rmSync(path, { force: true });
+	}
+	writeJson(join(dir, `${key}.json`), proof);
 }
 
 /** The tree of the work tree as it is now (staged, unstaged and untracked, not ignored), built in a scratch index so
@@ -158,7 +192,10 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	const tree = treeOf(cwd);
 	report.tree = tree;
 	const path = tree === null ? null : statePath(cwd);
-	const state = readState(cwd);
+	const proofs = tree === null ? null : proofDir(cwd);
+	const top = git(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd;
+	// CI proves everything itself: a proof is a file anyone on the machine can write.
+	const resume = opts.resume === true && env.GITHUB_ACTIONS !== "true";
 	// The diff base too: the i18n ratchets judge the files changed since it.
 	const base = git(cwd, ["merge-base", "HEAD", "origin/main"]) ?? "";
 	const keyOf = (c: Planned) => new Bun.CryptoHasher("sha256").update([tree, base, c.cmd, toolchain(c.area, cwd)].join("\0")).digest("hex");
@@ -167,12 +204,15 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	const one = async (c: Planned, capture: boolean) => {
 		const rerun = `${gate} --only ${c.id}`;
 		const key = tree === null ? null : keyOf(c);
-		const passedAt = key ? state.passed[key] : undefined;
-		if (opts.resume && !only && !c.volatile && passedAt && Date.now() - Date.parse(passedAt) < TTL_MS) {
-			console.log(`↷ ${c.id}: resumed, passed on this tree at ${passedAt}`);
-			results.set(c.id, { id: c.id, cmd: c.cmd, status: "resumed", exit: 0, seconds: 0, waited: 0, rerun });
+		const found = key && proofs && !c.volatile ? readProof(join(proofs, `${key}.json`)) : undefined;
+		const proof = found && Date.now() - Date.parse(found.at) < TTL_MS ? found : undefined;
+		const whose = proof && `proved by ${proof.by === top ? "this worktree" : proof.by} at ${proof.at}`;
+		if (resume && !only && proof) {
+			console.log(`↷ ${c.id}: resumed, ${whose} on these bytes`);
+			results.set(c.id, { id: c.id, cmd: c.cmd, status: "resumed", exit: 0, seconds: 0, waited: 0, rerun, provedBy: { by: proof.by, at: proof.at } });
 			return;
 		}
+		if (proof) console.log(`  ${c.id}: already ${whose} on these bytes; running it again (--resume would not)`);
 		console.log(`▶ ${c.id}: ${c.cmd}${queued(c)}`);
 		const t = Date.now();
 		// The light lane runs beside the heavy one: its output is held and printed whole.
@@ -200,10 +240,7 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 		console.log(exit === 0 ? `✓ ${c.id} (${took})` : `✗ ${c.id} failed (exit ${exit}) after ${took}; the other checks go on`);
 		results.set(c.id, { id: c.id, cmd: c.cmd, status: exit === 0 ? "passed" : "failed", exit, seconds, waited, rerun });
 		// Recorded at once, so a killed gate resumes; only when the tree is still the one the check saw.
-		if (exit === 0 && key && path && treeOf(cwd) === tree) {
-			state.passed[key] = new Date().toISOString();
-			writeState(path, state);
-		}
+		if (exit === 0 && key && proofs && treeOf(cwd) === tree) writeProof(proofs, key, { by: top, at: new Date().toISOString(), id: c.id });
 	};
 	// The light scanners of the source tree go first, and a heavy check that writes into it waits for them.
 	const light = selected.filter((c) => !c.heavy).sort((a, b) => Number(!!b.tree) - Number(!!a.tree));
@@ -229,10 +266,7 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	report.seconds = Math.round((Date.now() - started) / 1000);
 	const failed = report.results.filter((r) => r.status === "failed");
 	report.code = failed[0]?.exit ?? 0;
-	if (path) {
-		state.last = report;
-		writeState(path, state);
-	}
+	if (path) writeJson(path, { last: report } satisfies State);
 	summary(report);
 	return report;
 }
@@ -248,7 +282,7 @@ function summary({ results, seconds, gate, resume }: Report) {
 		if (ids("passed").length) console.log(`  passed: ${ids("passed").join(", ")}`);
 		console.log(`  after fixing, ${gate} runs everything again; ${gate} --resume repeats only what did not pass on the same tree`);
 	}
-	if (resume && ids("resumed").length) console.log(`  RESUMED, not run now (passed earlier on this tree): ${ids("resumed").join(", ")}`);
+	if (resume && ids("resumed").length) console.log(`  RESUMED, not run now (proved earlier on these bytes): ${ids("resumed").join(", ")}`);
 }
 
 /** `atlas heavy status --json`: what a heavy check would wait for. Null without atlas. */

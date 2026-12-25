@@ -43,11 +43,23 @@ describe("a push is refused over the format of what it sends", () => {
 		put(TS, "export const a = { b: 1 };\n");
 		const r = push(bad, NONE);
 		expect(r.code).toBe(1);
-		expect(r.err).toContain("bunx prettier --write src/lib/a.ts");
+		expect(r.err).toContain("cd apps/desktop && bun fmt src/lib/a.ts\n");
 		// Fixed and committed, the same branch goes through; the bad commit in between does not matter.
 		git("add", TS);
 		git("commit", "-qm", "fix");
 		expect(push(git("rev-parse", "HEAD"), NONE).code).toBe(0);
+	});
+
+	test("a Svelte component is judged by the desktop's own options, also beside a file that does not parse", () => {
+		const before = git("rev-parse", "HEAD");
+		const long = `\t<p title="${"x".repeat(70)}">{a}</p>\n`; // over 80 columns, under the desktop's 110
+		commit("apps/desktop/src/lib/broken.ts", "let = =\n");
+		const good = commit("apps/desktop/src/lib/C.svelte", `<script lang="ts">\n\tlet a = 1;\n</script>\n\n<div>\n${long}</div>\n`);
+		expect(push(good, before)).toEqual({ code: 0, err: "" });
+		const bad = commit("apps/desktop/src/lib/C.svelte", `<script lang="ts">\n  let a = 1;\n</script>\n\n<div>\n${long}</div>\n`);
+		expect(push(bad, before).err).toContain("bun fmt src/lib/C.svelte\n");
+		git("rm", "-q", "apps/desktop/src/lib/broken.ts", "apps/desktop/src/lib/C.svelte");
+		git("commit", "-qm", "rm");
 	});
 
 	test("Rust files are judged with rustfmt", () => {

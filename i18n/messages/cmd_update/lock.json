@@ -62,6 +62,7 @@
     "cmd_update_hint_linked": "2a599649adf3",
     "cmd_update_host_check_error": "a7fd56a12b01",
     "cmd_update_host_check_failed": "9bd01a972caa",
+    "cmd_update_inside_app": "289d66c1d359",
     "cmd_update_install_ask": "632c6c5b8ed8",
     "cmd_update_installed_by": "2fd5c3bf6c57",
     "cmd_update_installing": "9b4b2a6f9c3b",

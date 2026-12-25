@@ -91,7 +91,7 @@ function box(d: string) {
 function markTs(logo: string, tiles: string[]) {
 	const view = /viewBox="0 0 (\d+) (\d+)"/.exec(logo);
 	if (!view) throw new Error("logo.svg has no 0 0 W H viewBox");
-	// Written the way prettier formats it (tab-indented, unquoted keys, trailing commas), so `prettier --check src` stays green.
+	// Written the way `bun fmt` formats it (tab-indented, unquoted keys, trailing commas), so `bun fmt --check src` stays green.
 	const rows = tiles
 		.map((d, id) => {
 			const b = box(d);

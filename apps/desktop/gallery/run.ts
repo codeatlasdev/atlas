@@ -352,7 +352,9 @@ async function runScene(
 				run = new Run(tab, base, scene, state, pressed);
 				await run.run();
 			} catch (e) {
-				failed.push(`${scene} · ${state}: ${String(e).split("\n")[0]} ${run?.errors.join(" ").slice(0, 300) ?? ""}`);
+				failed.push(
+					`${scene} · ${state}: ${String(e).split("\n")[0]} ${run?.errors.join(" ").slice(0, 300) ?? ""}`,
+				);
 			}
 			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
 			findings.push(...(run?.findings ?? []));

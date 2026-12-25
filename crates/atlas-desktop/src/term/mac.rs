@@ -86,6 +86,11 @@ pub fn slide_from(view: usize, dx: f64, ms: f64) {
     }
 }
 
+/// Above every other native view, still below the page.
+pub fn raise(view: usize) {
+    crate::natives::lower_below_page(view);
+}
+
 pub fn destroy(view: usize) {
     // SAFETY: balances `Retained::into_raw` in `create`.
     if let Some(view) = unsafe { Retained::from_raw(view as *mut NSView) } {

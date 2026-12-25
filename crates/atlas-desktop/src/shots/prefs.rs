@@ -939,7 +939,7 @@ mod tests {
         let have = std::fs::read_to_string(fixture_path()).expect(
             "apps/desktop/src/lib/__fixtures__/capture-prefs.json (UPDATE_FIXTURES=1 writes it)",
         );
-        // Compared as JSON, not text: the page's formatter (prettier) owns the file's whitespace.
+        // Compared as JSON, not text: the page's formatter owns the file's whitespace.
         let have: serde_json::Value = serde_json::from_str(&have).expect("the fixture is JSON");
         assert_eq!(
             have, real,

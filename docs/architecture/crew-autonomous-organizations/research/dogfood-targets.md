@@ -31,7 +31,7 @@ Paths: `atlas` is the main checkout; `ac`, `zelvo` and `wi` are its siblings (`.
 
 **CI.** `.github/workflows/ci.yml`: plan job (`scripts/ci-plan.ts`) decides which areas run; Rust on macOS, Linux and Windows (60 min caps), desktop launch check on Linux under headless sway, arm64 CLI build, mobile, relay, docs. Also `release.yml`, `mobile-release.yml`, `closes.yml`, `crew-e2e.yml`, `lsp-real.yml`, `ci-rerun-lost.yml`, `pr.yml` (names from the directory listing; contents not read).
 
-**Deploy path.** Releases: `bun run release alpha` from `main` only (`AGENTS.md`, "Releases"; `docs/release.md`). Website: `bun run site:deploy` (`scripts/deploy-site.sh`). Push relay: `bun run push:deploy`. Mobile: fastlane in `apps/mobile` (`mobile:beta`, `mobile:release`). Crew servers: `atlas crew install|update` over SSH (`docs/crew.md`).
+**Deploy path.** Releases: `bun run release alpha` from `main` only (`AGENTS.md`, "Releases"; `docs/release.md`). Website: `bun run site:deploy` (`scripts/deploy-site.ts`). Push relay: `bun run push:deploy`. Mobile: fastlane in `apps/mobile` (`mobile:beta`, `mobile:release`). Crew servers: `atlas crew install|update` over SSH (`docs/crew.md`).
 
 **External systems and secrets (dev).** No database. Mobile lab pairs a phone (`bun run mobile:lab`). Desktop agent instance needs macOS (ScreenCaptureKit) or Linux (`sway`, `grim`, `dbus`) per `docs/contributing.md` table. Signing identity for debug builds via `scripts/dev-signing-identity.ts`. Release and push need GitHub credentials and the maintainer identity (`AGENTS.md`, "Commits"). Atlas Crew servers need SSH keys and the agents' own sign-ins (`docs/crew.md`, "Sign agents in").
 

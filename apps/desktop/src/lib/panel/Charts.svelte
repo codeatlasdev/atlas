@@ -46,6 +46,7 @@
 	</div>
 	{#if tab === "errors"}
 		<BarChart
+			label={m.panel_kpis_errors()}
 			series={model.errors}
 			categories={model.categories}
 			stacked
@@ -54,6 +55,7 @@
 		/>
 	{:else if tab === "mem"}
 		<LineChart
+			label={m.panel_kpis_memory()}
 			series={model.mem}
 			categories={model.categories}
 			area
@@ -62,6 +64,7 @@
 		/>
 	{:else}
 		<LineChart
+			label={m.panel_kpis_cpu()}
 			series={model.cpu}
 			categories={model.categories}
 			area

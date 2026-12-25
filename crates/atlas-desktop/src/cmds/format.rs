@@ -126,7 +126,7 @@ fn markup(text: &str, language: markup_fmt::Language, style: Style) -> Result<St
     options.layout.print_width = style.width.into();
     options.layout.use_tabs = style.tabs;
     options.layout.indent_width = style.indent.into();
-    // What Prettier did: `<script>`/`<style>` indented in HTML and not in Vue, void elements closed with ` />`.
+    // `<script>`/`<style>` indented in HTML and not in Vue, void elements closed with ` />`.
     options.language.script_indent = true;
     options.language.style_indent = true;
     options.language.vue_script_indent = Some(false);

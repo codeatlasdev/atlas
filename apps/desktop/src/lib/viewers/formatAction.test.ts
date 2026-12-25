@@ -6,7 +6,8 @@ import { indentUnit } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { tauriMock } from "../../../test/tauri.ts";
 
-const EDITORCONFIG = "root = true\n[*]\nindent_style = tab\nmax_line_length = 100\ninsert_final_newline = false\n";
+const EDITORCONFIG =
+	"root = true\n[*]\nindent_style = tab\nmax_line_length = 100\ninsert_final_newline = false\n";
 let calls: Record<string, unknown>[] = [];
 let reply: (args) => Promise<string>;
 tauriMock("@tauri-apps/api/core", () => ({

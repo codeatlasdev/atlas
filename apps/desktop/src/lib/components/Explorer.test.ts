@@ -210,6 +210,7 @@ test("naming a new file and pressing Enter creates it without an error", async (
 	const errors = [];
 	const onError = (e) => errors.push(e.message);
 	window.addEventListener("error", onError);
+	const { fsWrite } = host;
 	host.fsWrite = async (path) => void written.push(path);
 	try {
 		const t = await open({ "": [] });
@@ -225,6 +226,6 @@ test("naming a new file and pressing Enter creates it without an error", async (
 		expect(errors).toEqual([]);
 	} finally {
 		window.removeEventListener("error", onError);
-		delete host.fsWrite;
+		host.fsWrite = fsWrite;
 	}
 });

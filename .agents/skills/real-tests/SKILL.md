@@ -137,6 +137,9 @@ The policy:
 4. Never make a test pass by loosening an assertion or adding a long sleep.
 5. Performance guards never assert a wall-clock budget (`< 500 ms` fails on a loaded machine with nothing regressed). Count operations (spies, proxies, matcher calls, rows rendered), use a virtual clock, await the real event instead of a timer, or bound how the cost grows with the input in the same process (apps/desktop `test/scaling.ts` `expectLinear`: thread CPU time at 8x the size over the cost at 1x, best of three rounds, every round printed on failure). A wall-clock ceiling is only a hang detector (60 s).
 
+## `bun test` (Bun 1.5)
+Isolation modes and what each leaks, a test that only fails in the suite, `await` on `.rejects`, workers and `--changed`: read [test.md of the shipped `bun` skill](../../../skills/bun/test.md). It is the only copy.
+
 ## 9. Reviewer checklist
 - [ ] Bug fix: a test was shown RED before the fix and GREEN after.
 - [ ] Edge cases cover the bug's *class*, not just the reported instance.

@@ -1,7 +1,7 @@
 ---
 title: "Conceitos"
 source: concepts.md
-source_sha: "1924d530a7c8609a9cf8ef47e4029044a321d355"
+source_sha: "4af6067aef8d2e5c1144f92d5313262ee1b16893"
 translation: machine
 ---
 
@@ -70,7 +70,7 @@ O `atlas hostd` é um daemon por usuário que o Atlas Desktop inicia. Ele contro
 
 ## Skill
 
-Instruções para agentes de IA, compiladas dentro do binário `atlas` para sempre corresponderem à versão que você roda. O `atlas setup` ou o `atlas install` as copia para `~/.agents/skills/` (e para `~/.claude/skills/`, no caso do Claude Code). As skills são `atlas` (o ambiente de desenvolvimento), `atlas-desktop` (controlar o app com `atlas wt|term|browser|file`) e `atlas-install`.
+Instruções para agentes de IA, compiladas dentro do binário `atlas` para sempre corresponderem à versão que você roda. O `atlas setup` ou o `atlas install` as copia para `~/.agents/skills/` (e para `~/.claude/skills/`, no caso do Claude Code). As skills são `atlas` (o ambiente de desenvolvimento), `atlas-desktop` (controlar o app com `atlas wt|term|browser|file`), `atlas-install` e `bun` (usar o Bun 1.5 direito num projeto que roda nele).
 
 ## Onde o Atlas mantém as coisas
 

@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "658c1e8b38573740d64b870bac37fe508c7fa69e"
+source_sha: "3656861b6b57f3ac65b33ad867c2a776a3cb78b2"
 translation: machine
 ---
 
@@ -544,7 +544,7 @@ atlas skills update [--local]
 atlas skills status [--local] [--json]
 ```
 
-Skills são instruções para agentes compiladas dentro do binário `atlas`, então sempre correspondem à versão dele (sem rede). O `install` sem nomes instala todas (`atlas`, `atlas-desktop`, `atlas-install`); o `update` reescreve as skills instaladas cujo conteúdo difere da cópia incluída. Por padrão elas vão para `~/.agents/skills/` (registradas em `~/.atlas/.atlas-skills.json`), que o OMP e o Codex leem (o Claude Code lê `~/.claude/skills`; `atlas setup claude-code --apply` as instala lá); `--local` usa o `.agents/` do diretório atual. `atlas setup omp|codex --apply` também as instala. O `install` também atualiza as cópias do Claude Code e do plugin do omp que existirem e remove dos três lugares as skills que o Atlas não distribui mais (uma editada fica e é reportada). O `status` mostra cada cópia com a versão e lista as sobras; `--json` imprime o mesmo.
+Skills são instruções para agentes compiladas dentro do binário `atlas`, então sempre correspondem à versão dele (sem rede). O `install` sem nomes instala todas (`atlas`, `atlas-desktop`, `atlas-install`, `bun`); o `update` reescreve as skills instaladas cujo conteúdo difere da cópia incluída. Por padrão elas vão para `~/.agents/skills/` (registradas em `~/.atlas/.atlas-skills.json`), que o OMP e o Codex leem (o Claude Code lê `~/.claude/skills`; `atlas setup claude-code --apply` as instala lá); `--local` usa o `.agents/` do diretório atual. `atlas setup omp|codex --apply` também as instala. O `install` também atualiza as cópias do Claude Code e do plugin do omp que existirem e remove dos três lugares as skills que o Atlas não distribui mais (uma editada fica e é reportada). O `status` mostra cada cópia com a versão e lista as sobras; `--json` imprime o mesmo.
 
 ## `atlas version`
 

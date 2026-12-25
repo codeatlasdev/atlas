@@ -11,7 +11,9 @@ const { default: StatusBar } = await import("./StatusBar.svelte");
 const { default: PdfToolbar } = await import("#lib/viewers/pdf/PdfToolbar.svelte");
 
 const realRO = globalThis.ResizeObserver;
-const realRect = HTMLElement.prototype.getBoundingClientRect;
+// `HTMLElement` has no `getBoundingClientRect` of its own (it is `Element`'s): assigning the old one back would leave a
+// copy here that hides every later file's stub of `Element.prototype`.
+const realRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect");
 let column;
 let done;
 beforeEach(() => {
@@ -32,7 +34,8 @@ afterEach(() => {
 });
 afterAll(() => {
 	globalThis.ResizeObserver = realRO;
-	HTMLElement.prototype.getBoundingClientRect = realRect;
+	if (realRect) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", realRect);
+	else delete HTMLElement.prototype.getBoundingClientRect;
 });
 
 const lift = () => column.style.getPropertyValue("--corner-lift");

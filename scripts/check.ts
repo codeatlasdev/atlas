@@ -8,8 +8,10 @@
 import { dirname } from "node:path";
 import { ciOnly, plan } from "./checks/plan.ts";
 import { heavyQueue, onlyOf, readProofs, readState, run } from "./checks/run.ts";
+import { checkFlags } from "./lib/flags.ts";
 
 const args = process.argv.slice(2);
+checkFlags(import.meta.path, args, { only: { type: "string", multiple: true }, resume: { type: "boolean" }, "dry-run": { type: "boolean" }, json: { type: "boolean" } });
 const root = dirname(import.meta.dir);
 const p = plan(undefined);
 if (args.includes("--json")) {

@@ -15,9 +15,19 @@ import { dirname } from "node:path";
 import { type DiffBase, resolveBase } from "./lib/base.ts";
 import { ciOnly, classify, plan } from "./checks/plan.ts";
 import { heavyQueue, onlyOf, readProofs, readState, run, workspaceMeta } from "./checks/run.ts";
+import { checkFlags } from "./lib/flags.ts";
 
 const root = dirname(import.meta.dir);
 const args = process.argv.slice(2);
+checkFlags(import.meta.path, args, {
+	base: { type: "string" },
+	only: { type: "string", multiple: true },
+	resume: { type: "boolean" },
+	"dry-run": { type: "boolean" },
+	json: { type: "boolean" },
+	stdin: { type: "boolean" },
+	"no-windows": { type: "boolean" },
+});
 const flag = (name: string) => args.includes(name);
 
 let files: string[] | undefined;

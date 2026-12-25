@@ -84,7 +84,7 @@ Everything for omp is one plugin, `~/.atlas/omp-plugin/`, linked into omp with `
 
 **MCP server.** `.mcp.json` declares `{"type":"stdio","command":"atlas","args":["mcp"]}` under `mcpServers.atlas`. If `atlas` is not on `PATH`, the absolute path of the running binary is written instead and the plan says so. See [MCP](mcp.md) for the tools, resources and prompts (`/atlas:status`, `/atlas:diagnose <service>`, `/atlas:add-service`).
 
-**Skills.** The `atlas`, `atlas-desktop` and `atlas-install` skills are compiled into the binary, so they always match the version you run; nothing is fetched from GitHub. omp loads them from the plugin (and prefers that copy); the same set is kept in `~/.agents/skills/` for Claude Code and Codex. Ownership of the shared copy is tracked in `~/.atlas/.atlas-skills.json`. `atlas skills list|status|install|update` work on the same bundled copy.
+**Skills.** The `atlas`, `atlas-desktop`, `atlas-install` and `bun` skills are compiled into the binary, so they always match the version you run; nothing is fetched from GitHub. omp loads them from the plugin (and prefers that copy); the same set is kept in `~/.agents/skills/` for Claude Code and Codex. Ownership of the shared copy is tracked in `~/.atlas/.atlas-skills.json`. `atlas skills list|status|install|update` work on the same bundled copy.
 
 **Subagent.** `atlas-ops` diagnoses and fixes one unhealthy service through the MCP tools (status, logs, fix, restart, wait for readiness) and never starts or stops the whole stack.
 

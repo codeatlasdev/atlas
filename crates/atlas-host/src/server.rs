@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use atlas_core::ipc;
+use atlas_core::machine::recorder::{self, Flight};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use notify::{RecursiveMode, Watcher};
@@ -731,6 +732,26 @@ pub async fn serve(dir: &Path) -> Result<()> {
     .await
 }
 
+/// The flight recorder behind `atlas machine incidents` (#1459): only a daemon told where the user's registry is, so
+/// tests record nothing. Two daemons of one user take turns through its lock.
+fn flight_recorder(opts: &ServeOpts) -> Option<Arc<std::sync::Mutex<Flight>>> {
+    let home = opts.registry.as_deref()?;
+    Some(Arc::new(std::sync::Mutex::new(Flight::new(home))))
+}
+
+/// One look of the recorder, off the accept loop; a slow look is not doubled up by the next beat.
+fn record_beat(flight: Option<Arc<std::sync::Mutex<Flight>>>, terminals: bool) {
+    tokio::task::spawn_blocking(move || {
+        if let Some(flight) = flight
+            && let Ok(mut flight) = flight.try_lock()
+            && let Err(e) = flight.beat(terminals)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas hostd: machine recorder: {e}");
+        }
+    });
+}
+
 pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     // A lab checks everything it depends on before it creates a file: it follows a main hostd
     // that must be there, in a directory that is not its own.
@@ -1059,6 +1080,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     let reg = atlas_core::hygiene::Registry::in_existing(&paths::hygiene_base(
         &paths::scrollback_dir(dir),
     ));
+    let flight = flight_recorder(&opts);
+    let mut beat = tokio::time::interval(recorder::BEAT);
     let mut sweeper = tokio::time::interval(OWNER_CHECK_EVERY);
     let mut sweeps = 0u32;
     let sweeping = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1080,6 +1103,9 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             }
             _ = hub.stop.notified() => break,
             _ = term.recv() => break,
+            _ = beat.tick(), if flight.is_some() && hub.lab.is_none() => {
+                record_beat(flight.clone(), hub.activity().0 > 0);
+            }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;

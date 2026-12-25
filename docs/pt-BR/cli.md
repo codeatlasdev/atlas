@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "ac62465a494caf780e462fe7c1255f142578defc"
+source_sha: "02b3126c2a35be3935ce25884735a8260dffea1b"
 translation: machine
 ---
 
@@ -345,7 +345,7 @@ Por que o computador está lento? Todos funcionam sem `atlas dev`.
 
 - `why` também lista **testes e builds rodando sem vaga** na fila pesada (`outside_queue[]` no `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, builds do vite e do astro, go, flutter, gradle e xcodebuild, o processo mais alto de cada um com o que ele iniciou. Cada linha traz o projeto, há quanto tempo roda, CPU e memória, o comando pela fila e a linha de action para o `atlas.yaml` desse projeto. O que um job com vaga iniciou não conta como fora, nem o que um servidor de linguagem roda.
 
-- `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão. Windows: nenhum.
+- `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão, por isso o `atlas hostd` mantém um gravador de voo: enquanto há uma sessão viva, ele anota os maiores donos (sessão, projeto, nomes dos programas, CPU e memória; nunca uma linha de comando nem o ambiente) a cada 30 s, ou a cada 10 s sob pressão, guardando 30 minutos em `~/.atlas/machine/`. Quando a pressão fica crítica ou o sistema grava um novo relatório de falta de memória, a janela anterior a esse momento é guardada (os últimos 5 incidentes) e o `incidents` mostra quem segurava a memória. No Windows o sistema não grava esse relatório, então só a pressão dá início a um.
 
 `--json` tem chaves estáveis (`pressure` é `ok`, `warn` ou `critical` como o sistema informa; `swap_used_bytes` é `null` no Windows) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.
 

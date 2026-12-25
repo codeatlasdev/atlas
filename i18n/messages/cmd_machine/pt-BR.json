@@ -1,4 +1,6 @@
 {
+	"cmd_machine_before": "Quem estava com a memória logo antes:",
+	"cmd_machine_critical": "{at}: a pressão de memória ficou crítica.",
 	"cmd_machine_declare_it": "ou no atlas.yaml em actions: {line}",
 	"cmd_machine_disk": "Disco: {free} livre de {total}.",
 	"cmd_machine_ended": "Encerrados:",

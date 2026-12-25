@@ -35,11 +35,11 @@ pub use machine::{
 };
 #[cfg(not(any(target_os = "macos", windows)))]
 use machine::{parse_swap_used, psi_level};
-pub use process::mem_footprint;
 pub use process::{
     command_line, exe_path, force_kill, is_program, outlives_parent, parent_pid, pid_alive,
     terminate,
 };
+pub use process::{cpu_ms, mem_footprint};
 #[cfg(any(windows, test))]
 pub use process_tree::ProcRow;
 #[cfg(windows)]

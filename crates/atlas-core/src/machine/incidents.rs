@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::recorder::{self, Frame, Report, SAME_MS, Saved};
+
 /// Programs listed per incident, the biggest first.
 const TOP: usize = 8;
 
@@ -15,11 +17,11 @@ pub struct Program {
     pub mem: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Incident {
     /// Unix milliseconds.
     pub at: u64,
-    /// `jetsam` (macOS) or `oom` (Linux).
+    /// `jetsam` (macOS), `oom` (Linux) or `atlas` (the recorder saw critical pressure and the OS wrote nothing).
     pub source: &'static str,
     /// The computer as a whole was short: `false` when every process ended had only passed a limit of its own.
     pub short_of_memory: bool,
@@ -31,9 +33,11 @@ pub struct Incident {
     pub compressed_bytes: Option<u64>,
     /// macOS: what held the memory then. Linux: what was ended (the log lists nothing else).
     pub top: Vec<Program>,
+    /// Who held the memory in the minutes before, from the recorder of `atlas hostd`; empty when it was not running.
+    pub before: Vec<Frame>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Incidents {
     /// Newest first.
     pub incidents: Vec<Incident>,
@@ -44,45 +48,117 @@ pub struct Incidents {
 /// Incidents returned at most.
 const LAST: usize = 10;
 
-/// What this OS kept. Windows keeps nothing Atlas reads: empty there.
+/// What this OS kept, with what the recorder of `atlas hostd` kept of the same moments. Windows: the recorder only.
 pub fn read() -> Incidents {
     let mut found = imp::read();
+    let saved = recorder::saved(&recorder::dir(&crate::paths::atlas_home()));
+    found.incidents = merge(found.incidents, saved);
     found.incidents.sort_by_key(|i| std::cmp::Reverse(i.at));
     found.incidents.truncate(LAST);
     found
 }
 
+/// Looks for a new out-of-memory report without reading what it already saw and without starting a process.
+#[derive(Default)]
+pub struct Watch {
+    seen: imp::Seen,
+}
+
+impl Watch {
+    /// What the recorder is told (see [`Report`]); `None` where the OS writes nothing Atlas can watch.
+    pub fn look(&mut self) -> Option<Report> {
+        imp::look(&mut self.seen)
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{Incidents, jetsam};
+    use std::path::PathBuf;
+    use std::time::UNIX_EPOCH;
+
+    use super::{Incidents, Report, jetsam};
+
+    /// Modification time (ms) and path of every `JetsamEvent` report.
+    fn reports() -> Vec<(u64, PathBuf)> {
+        let system = PathBuf::from("/Library/Logs/DiagnosticReports");
+        let own = dirs::home_dir().map(|h| h.join("Library/Logs/DiagnosticReports"));
+        std::iter::once(system)
+            .chain(own)
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flat_map(|entries| entries.flatten())
+            .filter(|e| {
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("JetsamEvent") && name.ends_with(".ips")
+            })
+            .filter_map(|e| {
+                let at = e.metadata().ok()?.modified().ok()?;
+                let ms = at.duration_since(UNIX_EPOCH).ok()?.as_millis();
+                Some((u64::try_from(ms).ok()?, e.path()))
+            })
+            .collect()
+    }
 
     pub(super) fn read() -> Incidents {
         let mut found = Incidents::default();
-        let system = std::path::PathBuf::from("/Library/Logs/DiagnosticReports");
-        let own = dirs::home_dir().map(|h| h.join("Library/Logs/DiagnosticReports"));
-        for dir in std::iter::once(system).chain(own) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                continue;
-            };
-            for e in entries.flatten() {
-                let name = e.file_name();
-                let name = name.to_string_lossy();
-                if !(name.starts_with("JetsamEvent") && name.ends_with(".ips")) {
-                    continue;
-                }
-                match std::fs::read_to_string(e.path()) {
-                    Ok(report) => found.incidents.extend(jetsam(&report)),
-                    Err(_) => found.unreadable += 1,
-                }
+        for (_, path) in reports() {
+            match std::fs::read_to_string(path) {
+                Ok(report) => found.incidents.extend(jetsam(&report)),
+                Err(_) => found.unreadable += 1,
             }
         }
         found
+    }
+
+    #[derive(Default)]
+    pub(super) struct Seen {
+        /// The newest modification time looked at.
+        newest: u64,
+        /// The newest report of the computer running out, `marker` 0 before there is one.
+        last: (u64, u64),
+    }
+
+    pub(super) fn look(seen: &mut Seen) -> Option<Report> {
+        let mut new: Vec<_> = reports()
+            .into_iter()
+            .filter(|(at, _)| *at > seen.newest)
+            .collect();
+        new.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        if let Some((newest, _)) = new.first() {
+            seen.newest = *newest;
+        }
+        // A process over its own limit is not the computer running out.
+        let short = new.iter().find_map(|(written, path)| {
+            let i = jetsam(&std::fs::read_to_string(path).ok()?)?;
+            i.short_of_memory.then_some((*written, i.at))
+        });
+        seen.last = short.unwrap_or(seen.last);
+        let (marker, at) = seen.last;
+        Some(Report { marker, at })
     }
 }
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use super::{Incidents, oom};
+    use super::{Incidents, Report, oom};
+
+    #[derive(Default)]
+    pub(super) struct Seen;
+
+    /// The kernel's count of OOM kills since boot: a file read, where the journal would take a process.
+    pub(super) fn look(_: &mut Seen) -> Option<Report> {
+        let vmstat = std::fs::read_to_string("/proc/vmstat").ok()?;
+        let marker = vmstat
+            .lines()
+            .find_map(|l| l.strip_prefix("oom_kill "))?
+            .trim()
+            .parse()
+            .ok()?;
+        Some(Report {
+            marker,
+            at: crate::heavy::now_ms(),
+        })
+    }
 
     pub(super) fn read() -> Incidents {
         // `_TRANSPORT=kernel`, not `-k`: a freeze that ended in a reboot is in an earlier boot.
@@ -107,6 +183,13 @@ mod imp {
 mod imp {
     pub(super) fn read() -> super::Incidents {
         super::Incidents::default()
+    }
+
+    #[derive(Default)]
+    pub(super) struct Seen;
+
+    pub(super) fn look(_: &mut Seen) -> Option<super::Report> {
+        None
     }
 }
 
@@ -158,6 +241,30 @@ struct Process {
     reason: Option<String>,
 }
 
+/// The OS's incidents with what the recorder kept: one and the same when they are [`SAME_MS`] apart.
+fn merge(mut os: Vec<Incident>, saved: Vec<Saved>) -> Vec<Incident> {
+    for s in saved {
+        match os
+            .iter_mut()
+            .find(|i| i.short_of_memory && i.before.is_empty() && i.at.abs_diff(s.at) < SAME_MS)
+        {
+            Some(i) => i.before = s.before,
+            None => os.push(Incident {
+                at: s.at,
+                source: "atlas",
+                short_of_memory: true,
+                killed: 0,
+                reasons: BTreeMap::new(),
+                free_bytes: None,
+                compressed_bytes: None,
+                top: Vec::new(),
+                before: s.before,
+            }),
+        }
+    }
+    os
+}
+
 /// One `JetsamEvent-*.ips`: a header line and a JSON body. `None` when it is not one.
 pub fn jetsam(report: &str) -> Option<Incident> {
     let (header, body) = report.split_once('\n')?;
@@ -187,6 +294,7 @@ pub fn jetsam(report: &str) -> Option<Incident> {
         free_bytes: body.memory_status.memory_pages.free.map(|n| n * page),
         compressed_bytes: body.memory_status.compressor_size.map(|n| n * page),
         top: top(programs),
+        before: Vec::new(),
     })
 }
 
@@ -226,6 +334,7 @@ pub fn oom(log: &str) -> Vec<Incident> {
                 free_bytes: None,
                 compressed_bytes: None,
                 top: Vec::new(),
+                before: Vec::new(),
             });
         }
         last = at;
@@ -284,6 +393,30 @@ mod tests {
         assert!(jetsam(REPORT).expect("an incident").short_of_memory);
         let own = REPORT.replace("low-swap", "per-process-limit");
         assert!(!jetsam(&own).expect("an incident").short_of_memory);
+    }
+
+    #[test]
+    fn what_the_recorder_kept_is_who_had_the_memory_in_the_report_of_the_same_moment() {
+        let report = jetsam(REPORT).expect("an incident");
+        let saved = |at| Saved {
+            at,
+            before: vec![Frame {
+                at: at - 30_000,
+                consumers: Vec::new(),
+            }],
+        };
+        let merged = merge(
+            vec![report.clone()],
+            vec![saved(report.at + 60_000), saved(report.at - 3_600_000)],
+        );
+        assert_eq!(merged.len(), 2, "{merged:#?}");
+        assert_eq!(merged[0].source, "jetsam");
+        assert_eq!(merged[0].before[0].at, report.at + 30_000);
+        assert_eq!(
+            (merged[1].source, merged[1].at, merged[1].short_of_memory),
+            ("atlas", report.at - 3_600_000, true)
+        );
+        assert_eq!(merged[1].before.len(), 1);
     }
 
     #[test]

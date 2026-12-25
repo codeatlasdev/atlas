@@ -9,6 +9,7 @@ use crate::sys::{self, PressureLevel};
 
 pub mod incidents;
 pub mod outside;
+pub mod recorder;
 pub mod sample;
 pub mod view;
 pub mod why;

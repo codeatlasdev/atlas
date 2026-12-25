@@ -1,4 +1,6 @@
 {
+	"cmd_machine_before": "atlas machine incidents: introduces the sessions and projects that used most memory before the incident",
+	"cmd_machine_critical": "Heading of an incident the Atlas recorder saw and the OS wrote no report for",
 	"cmd_machine_declare_it": "atlas machine why: the action line to add to the project",
 	"cmd_machine_disk": "Line of atlas machine status",
 	"cmd_machine_ended": "atlas machine incidents (Linux): introduces the programs the kernel killed",

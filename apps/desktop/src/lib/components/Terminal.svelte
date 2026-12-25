@@ -18,7 +18,9 @@
 	import { browserFontEnv, usableFamilies } from "./terminal/xtermFont.ts";
 	import FindInput from "./FindInput.svelte";
 	import { IS_MAC, kbd, primaryKey } from "#lib/keys.ts";
-	import { xtermKey } from "#lib/termKeys.ts";
+	import { fontStep, xtermKey, type XtermKey } from "#lib/termKeys.ts";
+	import { runCommand } from "#lib/keymap.svelte.ts";
+	import { termFocus } from "#lib/stores/termFocus.svelte.ts";
 	import { ptyStream } from "#lib/ptyStream.ts";
 	import { hostEvents } from "#lib/hostEventsApp.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -50,6 +52,29 @@
 	let query = $state("");
 	/** Bumped when the webview finished loading fonts: the family list is resolved again and xterm re-measures. */
 	let fontsLoaded = $state(0);
+
+	/** Font size this terminal is at (⌘+ / ⌘− step it; a `terminal.font_size` change resets it). */
+	let fontNow = prefs.value.terminal.font_size;
+
+	/** The native terminal's ⌘ actions, done on xterm.js. */
+	function run(t: Terminal, a: Extract<XtermKey, { run: unknown }>["run"]) {
+		switch (a.kind) {
+			// The alternate screen is the program's: clearing it would wipe a TUI.
+			case "clear":
+				return void (!readonly && t.buffer.active.type === "normal" && t.clear());
+			case "font":
+				fontNow = fontStep(fontNow, prefs.value.terminal.font_size, a.change);
+				t.options.fontSize = fontNow;
+				fit?.fit();
+				return void host.ptyResize(pty, t.cols, t.rows).catch(() => {});
+			case "split":
+				return void runCommand(a.dir === "right" ? "pane::SplitRight" : "pane::SplitDown");
+			case "scroll":
+				if (a.to === "top") return t.scrollToTop();
+				if (a.to === "bottom") return t.scrollToBottom();
+				return t.scrollPages(a.to === "pageUp" ? -1 : 1);
+		}
+	}
 
 	/** The user's font list reduced to families the webview can draw fixed-pitch, ending with `monospace` (#68). */
 	function xtermFamily(css: string) {
@@ -131,7 +156,7 @@
 		void fontsLoaded;
 		if (!term) return;
 		term.options.fontFamily = xtermFamily(t.font_family);
-		term.options.fontSize = t.font_size;
+		term.options.fontSize = fontNow = t.font_size;
 		term.options.fontWeight = t.font_thicken ? 500 : "normal";
 		term.options.fontWeightBold = t.font_thicken ? 700 : "bold";
 		term.options.cursorStyle = CURSOR_STYLE[t.cursor_shape];
@@ -174,6 +199,26 @@
 		const paste = (e: ClipboardEvent) => !readonly && pasteEvent(t, e);
 		el.addEventListener("paste", paste, true);
 		offs.push(() => el.removeEventListener("paste", paste, true));
+		// macOS: a focused terminal keeps ⌘K, ⌘+ ⌘− ⌘0 and ⇧⌘D from the app and the menu, as the native one does
+		// (`data-term-tab`, `termFocus`); Edit ▸ Select All arrives as an event.
+		const sink = IS_MAC ? t.textarea : undefined;
+		if (sink) sink.dataset.termTab = pty;
+		const held = (on: boolean) => () => (termFocus.on = on);
+		const focusIn = held(true);
+		const focusOut = held(false);
+		sink?.addEventListener("focus", focusIn);
+		sink?.addEventListener("blur", focusOut);
+		const selectAll = (e: Event) => {
+			e.preventDefault();
+			t.selectAll();
+		};
+		el.addEventListener("atlas:select-all", selectAll);
+		offs.push(() => {
+			if (sink && document.activeElement === sink) termFocus.on = false;
+			sink?.removeEventListener("focus", focusIn);
+			sink?.removeEventListener("blur", focusOut);
+			el.removeEventListener("atlas:select-all", selectAll);
+		});
 		// `el` is laid out: fit now, not after the attach answers (that painted the first frames at 80x24, then reflowed).
 		if (el.offsetWidth && el.offsetHeight) addon.fit();
 		// A resting page (hidden, or blurred past the clock's grace) keeps parsing but draws nothing: xterm pauses its renderer
@@ -199,7 +244,14 @@
 				return false;
 			}
 			if (e.type !== "keydown") return true;
-			switch (xtermKey(e, t.hasSelection(), IS_MAC)) {
+			const action = xtermKey(e, t.hasSelection(), IS_MAC);
+			if (action && typeof action === "object") {
+				e.preventDefault();
+				if ("run" in action) run(t, action.run);
+				else if (!readonly) void host.ptyWrite(pty, action.send).catch(() => {});
+				return false;
+			}
+			switch (action) {
 				case "search":
 					searchOpen = true;
 					return false;

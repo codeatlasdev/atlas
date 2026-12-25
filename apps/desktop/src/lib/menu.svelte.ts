@@ -9,7 +9,7 @@ import { forwardedStrokes, strokesOfBrowserKey, type BrowserKey } from "#lib/bro
 import { EDIT_ACCELERATORS, MENU_COMMANDS, menuAccelerators } from "#lib/menu.ts";
 import { termFocus } from "#lib/stores/termFocus.svelte.ts";
 
-/** Input sink of a GPU terminal: `data-term-tab` is set by GpuTerminal.svelte. */
+/** Input sink of a terminal: `data-term-tab` is set by GpuTerminal.svelte, and by Terminal.svelte on macOS. */
 const env: EditEnv = {
 	viewOf: (el) => {
 		const host = el.closest<HTMLElement>(".cm-editor");
@@ -25,7 +25,13 @@ function edit(id: string): boolean {
 	if (!action) return false;
 	runEdit(action, targetOf(document.activeElement, env), {
 		exec: (name) => void document.execCommand(name),
-		terminalSelectAll: (tab) => void invoke("term_select_all", { tab }).catch(() => {}),
+		terminalSelectAll: (tab) => {
+			// xterm.js takes the event (`Terminal.svelte`); otherwise it is a native terminal.
+			const taken = !document.activeElement?.dispatchEvent(
+				new Event("atlas:select-all", { bubbles: true, cancelable: true }),
+			);
+			if (!taken) void invoke("term_select_all", { tab }).catch(() => {});
+		},
 	});
 	return true;
 }

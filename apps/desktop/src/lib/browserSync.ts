@@ -12,7 +12,7 @@
  * No Tauri import: `invoke` is injected, so this is unit-testable.
  */
 
-import { overlayRects, onOverlays } from "./native/hit.ts";
+import { cutBoxes, overlayRects, onOverlays } from "./native/hit.ts";
 import { nativeRect } from "./zoom.ts";
 import { createNativeSurface, type NativeSurface, type SurfaceOptions } from "./native/surface.ts";
 
@@ -50,29 +50,59 @@ export interface BrowserSurfaceOptions {
 }
 
 /**
- * Windows and Linux draw the child webview ABOVE the page, so it is parked while a dialog, a menu, a list or the side
- * peek overlaps its pane. Tooltips are left out: parking the page for each hover would blink it.
+ * Windows and Linux draw the child webview ABOVE the page, so whatever floats over its pane has to be made room for.
+ * A dialog, a menu, a list or the side peek is short lived and parks the view; tooltips are left out: parking the page
+ * for each hover would blink it. A corner card or an edge hint may stay for minutes (the update card, a checklist), and
+ * a parked page would be a blank tab for all that time, so the view shrinks beside it (`data-native-cover="cut"`).
  */
 const aboveThePage = () => document.documentElement.classList.contains("opaque-window");
 
-function overlaid(slot: HTMLElement | undefined): boolean {
-	if (!slot) return false;
-	const r = slot.getBoundingClientRect();
+/** A view cut to less than this share of its pane is parked instead: a sliver of a page is no page. */
+const LEAST_ROOM = 0.25;
+
+function overlaid(r: DOMRect): boolean {
 	const a = nativeRect({ x: r.left, y: r.top, w: r.width, h: r.height });
-	return overlayRects("[role=tooltip]").some(
+	return overlayRects('[role=tooltip], [data-native-cover="cut"]').some(
 		(o) => o.x < a.x + a.w && a.x < o.x + o.w && o.y < a.y + a.h && a.y < o.y + o.h,
 	);
 }
 
+/** The largest part of the pane beside every long lived card: for each one, the best of the four sides of it. */
+function beside(pane: DOMRect) {
+	let { left, top, right, bottom } = pane;
+	for (const c of cutBoxes()) {
+		if (c.left >= right || c.right <= left || c.top >= bottom || c.bottom <= top) continue;
+		const sides = [
+			{ left, top, right, bottom: c.top },
+			{ left, top: c.bottom, right, bottom },
+			{ left, top, right: c.left, bottom },
+			{ left: c.right, top, right, bottom },
+		];
+		const area = (s: (typeof sides)[number]) => Math.max(0, s.right - s.left) * Math.max(0, s.bottom - s.top);
+		({ left, top, right, bottom } = sides.reduce((best, s) => (area(s) > area(best) ? s : best)));
+	}
+	return { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
+}
+
 export function browserSurface(o: BrowserSurfaceOptions, opts?: SurfaceOptions): NativeSurface {
 	let url = "";
-	const covered = () => aboveThePage() && overlaid(o.slot());
+	/** A tab being dragged: the panes take the drop, and a view above the page would swallow the drag. */
+	let dragging = false;
+	const covered = () => {
+		const slot = aboveThePage() ? o.slot() : undefined;
+		if (!slot) return false;
+		const pane = slot.getBoundingClientRect();
+		const room = beside(pane);
+		return dragging || overlaid(pane) || room.w * room.h < pane.width * pane.height * LEAST_ROOM;
+	};
 	const surface = createNativeSurface(
 		{
 			kind: "browser",
 			id: o.tab,
 			slot: o.slot,
 			visible: o.shown,
+			rect: (pane) =>
+				aboveThePage() ? beside(pane) : { x: pane.left, y: pane.top, w: pane.width, h: pane.height },
 			extraHidden: () => !!o.failed?.() || covered(),
 			// Created parked (a restored background tab never flashes over the UI), but only once there is a page to load.
 			canOpen: () => {
@@ -93,13 +123,38 @@ export function browserSurface(o: BrowserSurfaceOptions, opts?: SurfaceOptions):
 		opts,
 	);
 	// macOS has the view under the page: nothing to follow there.
-	let was = false;
-	const unfollow = aboveThePage()
-		? onOverlays(() => {
-				if (was === covered()) return;
-				was = !was;
-				void surface.sync();
-			})
-		: () => {};
-	return { ...surface, dispose: () => (unfollow(), surface.dispose()) };
+	if (!aboveThePage()) return surface;
+	let was = "";
+	const follow = () => {
+		const slot = o.slot();
+		const now = `${covered()} ${slot ? JSON.stringify(beside(slot.getBoundingClientRect())) : ""}`;
+		if (was === now) return;
+		was = now;
+		void surface.sync();
+	};
+	const unfollow = onOverlays(follow);
+	const drag = (on: boolean) => {
+		if (dragging === on) return;
+		dragging = on;
+		follow();
+	};
+	const start = (e: DragEvent) => drag(!!e.dataTransfer?.types.includes("atlas/tab"));
+	const end = () => drag(false);
+	// `dragstart` in the bubble phase: the tab has set its data by then. A dragged tab that the drop removed never sends
+	// `dragend`, so the next press ends it too.
+	document.addEventListener("dragstart", start);
+	document.addEventListener("dragend", end);
+	document.addEventListener("drop", end);
+	document.addEventListener("pointerdown", end, true);
+	return {
+		...surface,
+		dispose: () => {
+			unfollow();
+			document.removeEventListener("dragstart", start);
+			document.removeEventListener("dragend", end);
+			document.removeEventListener("drop", end);
+			document.removeEventListener("pointerdown", end, true);
+			return surface.dispose();
+		},
+	};
 }

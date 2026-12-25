@@ -44,6 +44,10 @@ export function onOverlays(fn: () => void): () => void {
 	return () => listeners.delete(fn);
 }
 
+/** The boxes of what may stay up for long (`data-native-cover="cut"`), in viewport CSS px. */
+export const cutBoxes = (): Box[] =>
+	[...document.querySelectorAll('[data-native-cover="cut"]')].map(layoutBox);
+
 /** The overlays over the page, in window points. `skip`: a selector of overlays to leave out. */
 export function overlayRects(skip?: string): Rect[] {
 	const boxes: Box[] = [];

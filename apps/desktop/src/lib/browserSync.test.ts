@@ -366,3 +366,82 @@ test("the browser stays for an overlay elsewhere, for a tooltip, and always on m
 	expect(await overlayOver("windows", over, "tooltip")).toEqual(stays);
 	expect(await overlayOver("macos", over)).toEqual(stays);
 });
+
+// Off macOS a card may stay up for minutes (the update card, a checklist): parking the page for it would leave the tab
+// blank, and drawing the card under the page would hide it. The view shrinks beside the card instead.
+async function withCard(platform, at) {
+	const root = document.documentElement;
+	root.classList.toggle("opaque-window", platform === "windows");
+	const stop = startHitMap(async () => {});
+	const n = native();
+	const view = pane(n);
+	await view.p.sync();
+	const card = document.createElement("div");
+	card.dataset.nativeCover = "cut";
+	card.getBoundingClientRect = () => at;
+	const last = () => {
+		const { x, y, w, h, visible } = n.calls.filter((c) => c.cmd === "browser_bounds").at(-1);
+		return { x, y, w, h, visible };
+	};
+	document.body.append(card);
+	await frames();
+	await view.p.settled();
+	const covered = last();
+	card.remove();
+	await frames();
+	await view.p.settled();
+	const after = last();
+	await view.p.dispose();
+	stop();
+	root.classList.remove("opaque-window");
+	return { covered, after };
+}
+/** The hit map's measure frame and the ones it follows with. */
+async function frames() {
+	for (let i = 0; i < 6; i++) {
+		const { promise, resolve } = Promise.withResolvers();
+		requestAnimationFrame(resolve);
+		await promise;
+	}
+}
+const full = { ...V, visible: true };
+
+test("on Windows a toast over the page's corner shrinks the view above it, and the page grows back", async () => {
+	// The pane is 240..1140 x 80..680; the toast's top is at 560.
+	const { covered, after } = await withCard("windows", new DOMRect(764, 560, 360, 100));
+	expect(covered).toEqual({ ...V, h: 560 - V.y, visible: true });
+	expect(after).toEqual(full);
+});
+
+test("on Windows a tall stack of cards takes a column off the right instead", async () => {
+	const { covered } = await withCard("windows", new DOMRect(764, 200, 360, 460));
+	expect(covered).toEqual({ ...V, w: 764 - V.x, visible: true });
+});
+
+test("a card that leaves next to nothing of the page parks it; macOS never resizes for a card", async () => {
+	expect((await withCard("windows", new DOMRect(300, 150, 900, 600))).covered.visible).toBe(false);
+	expect((await withCard("macos", new DOMRect(764, 560, 360, 100))).covered).toEqual(full);
+});
+
+test("on Windows the browser steps aside while a tab is dragged, so the panes can take the drop", async () => {
+	const root = document.documentElement;
+	root.classList.add("opaque-window");
+	const n = native();
+	const view = pane(n);
+	await view.p.sync();
+	const shown = () => n.calls.filter((c) => c.cmd === "browser_bounds").at(-1).visible;
+	const drag = (type, types) => {
+		const e = new Event(type, { bubbles: true });
+		Object.defineProperty(e, "dataTransfer", { value: { types } });
+		document.body.dispatchEvent(e);
+		return view.p.settled();
+	};
+	await drag("dragstart", ["text/plain"]);
+	expect(shown()).toBe(true);
+	await drag("dragstart", ["atlas/tab"]);
+	expect(shown()).toBe(false);
+	await drag("dragend", ["atlas/tab"]);
+	expect(shown()).toBe(true);
+	await view.p.dispose();
+	root.classList.remove("opaque-window");
+});

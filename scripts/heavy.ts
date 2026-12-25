@@ -11,7 +11,7 @@
 // The label is the command itself (`bun run check`, not `bun`): the queue's run history is keyed by it, and
 // `atlas_estimate` reads that history to tell one action's duration from another's. ATLAS_HEAVY_LABEL overrides it.
 import { accessSync, constants, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { availableParallelism, constants as os, tmpdir } from "node:os";
+import { availableParallelism, constants as os, homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { output, which } from "./lib/proc";
 
@@ -36,7 +36,8 @@ async function forward(cmd: string[], extra: Record<string, string> = {}): Promi
 
 /** The first atlas that has the queue: ATLAS_BIN, the one on PATH, the installed one. */
 function queueAtlas(): string | undefined {
-  return [env.ATLAS_BIN, which("atlas"), join(env.HOME ?? "", ".atlas/bin/atlas")].find((atlas): atlas is string => {
+  const installed = join(env.HOME || homedir(), ".atlas/bin", process.platform === "win32" ? "atlas.exe" : "atlas");
+  return [env.ATLAS_BIN, which("atlas"), installed].find((atlas): atlas is string => {
     if (!atlas) return false;
     try {
       accessSync(atlas, constants.X_OK);

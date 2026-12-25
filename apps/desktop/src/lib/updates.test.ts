@@ -301,7 +301,13 @@ describe("skip", () => {
 		expect(showPill(false, false, prefs(), "1.0.2")).toBe(false);
 	});
 	test("persisted shape survives a round trip and garbage", () => {
-		const p = prefs({ skipped: "1.0.2", notified: "1.0.2", lastSeen: "1.0.1", auto: false });
+		const p = prefs({
+			skipped: "1.0.2",
+			notified: "1.0.2",
+			lastSeen: "1.0.1",
+			auto: false,
+			pathOffered: true,
+		});
 		expect(parsePrefs(JSON.parse(JSON.stringify(p)))).toEqual(p);
 		expect(parsePrefs(undefined)).toEqual(EMPTY_PREFS);
 		expect(parsePrefs({ skipped: 5, auto: "no" })).toEqual({ ...EMPTY_PREFS, auto: true });

@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { must, status, which } from "./lib/proc";
 
 const root = resolve(import.meta.dir, "..");
-const BUN_DIRS = [".", "apps/desktop", "site", "studio", "scripts/i18n"];
+const BUN_DIRS = [".", "apps/desktop", "site", "studio", "scripts", "scripts/i18n"];
 // Cargo holds: crates whose version is dictated by another crate, never by us. Each has its reason next to it in the
 // crate's Cargo.toml. JS holds live in .ncurc.json (`reject`).
 const CARGO_HOLDS = ["windows", "windows-core", "webkit2gtk", "gtk", "gdkwayland-sys"];

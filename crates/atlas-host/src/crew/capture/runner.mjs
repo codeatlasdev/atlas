@@ -1,5 +1,5 @@
 // Atlas Crew capture runner. Embedded in atlas (`crew/capture/mod.rs`) and written next to the pinned
-// `playwright` package on the crew server by `atlas crew browsers install`.
+// browser on the crew server by `atlas crew browsers install`.
 //
 // stdin : one JSON spec {url, widths[], themes[], engines[], slow_network, full_page, steps[], dom?, checks?, proxy?, sandbox?, firewalled?, out_dir}
 // With `proxy` (an isolated crewmate's capture) the browsers connect ONLY through that proxy, which refuses private
@@ -9,7 +9,7 @@
 // the kernel does not let this user start one (user namespaces off or restricted) it is launched without, and the report
 // says so: `sandbox: {chromium: true|false}`.
 // stdout: one JSON report {shots: [{engine, width, theme, path, dom?, findings?} | {engine, width, theme, error}], sandbox: {...}}
-// on a line of its own, the last: through the spawn helper stderr is merged into stdout, and Playwright warns there.
+// on a line of its own, the last: through the spawn helper stderr is merged into stdout.
 // With `dom: true` every cell also writes `<engine>-<width>px-<theme>.dom.json` next to the PNG: the
 // element boxes of the page (see `collectDom`), which the `locate` tool ranks.
 // With `checks: true` every cell also writes `<engine>-<width>px-<theme>.findings.json`: the UI
@@ -18,18 +18,21 @@
 // caller checks that every requested combination is present. Anything else goes to stderr.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { createRequire } from "node:module";
 import { createServer } from "node:http";
+import { join } from "node:path";
+import { launch } from "./browser.mjs";
 import { detect, observeShifts } from "./detectors.mjs";
 
-// The package lives next to this file, installed by `npm install playwright@<pin>`.
-const require = createRequire(import.meta.url);
-const playwright = require("playwright");
+/** How each engine is started, from the files installed next to this one. */
+const ENGINES = {
+	chromium: (args, timeout) => launch(join(import.meta.dirname, "browser", "chrome-headless-shell"), { args, timeout }),
+};
 
-const SLOW_DELAY_MS = 400; // per request: a poor mobile connection, the same on every engine
+const SLOW_DELAY_MS = 400; // per request: a poor mobile connection
 const NAV_TIMEOUT_MS = 30_000;
 const STEP_TIMEOUT_MS = 10_000;
+/** What Chromium prints when this user cannot start its sandbox (and nothing else it may die of). */
+const NO_SANDBOX = /No usable sandbox|Failed to move to new namespace|SUID sandbox helper|Running as root without --no-sandbox|sandbox[^\n]*Operation not permitted|namespace[^\n]*Operation not permitted/i;
 
 async function readStdin() {
 	const chunks = [];
@@ -37,18 +40,18 @@ async function readStdin() {
 	return Buffer.concat(chunks).toString("utf8");
 }
 
-async function runStep(page, step) {
+async function runStep(page, step, timeout) {
 	switch (step.do) {
 		case "click":
-			return page.click(step.selector, { timeout: STEP_TIMEOUT_MS });
+			return page.click(step.selector, timeout);
 		case "fill":
-			return page.fill(step.selector, step.text, { timeout: STEP_TIMEOUT_MS });
+			return page.fill(step.selector, step.text, timeout);
 		case "press":
 			return page.keyboard.press(step.key);
 		case "wait_for":
-			return page.waitForSelector(step.selector, { timeout: STEP_TIMEOUT_MS });
+			return page.waitForSelector(step.selector, timeout);
 		case "wait_ms":
-			return page.waitForTimeout(Math.min(step.ms, 10_000));
+			return new Promise((r) => setTimeout(r, Math.min(step.ms, 10_000)));
 		default:
 			throw new Error(`unknown step: ${step.do}`);
 	}
@@ -201,14 +204,14 @@ async function proxyIsUsed(browser, firewalled) {
 	});
 	await new Promise((resolve) => canary.listen(0, resolve));
 	const { port } = canary.address();
-	const context = await browser.newContext();
+	const page = await browser.newPage({});
 	try {
-		const page = await context.newPage();
 		for (const host of ["127.0.0.1", "localhost", "[::1]", "127.0.0.2"]) {
-			await page.goto(`http://${host}:${port}/`, { timeout: 8_000 }).catch(() => {});
+			await page.goto(`http://${host}:${port}/`, 8_000).catch(() => {});
 		}
 	} finally {
-		await context.close().catch(() => {});
+		await page.close().catch(() => {});
+		canary.closeAllConnections();
 		await new Promise((resolve) => canary.close(resolve));
 	}
 	return firewalled ? hits > 0 : hits === 0;
@@ -216,27 +219,18 @@ async function proxyIsUsed(browser, firewalled) {
 
 async function shot(browser, spec, engine, width, theme) {
 	const base = { engine, width, theme };
-	const context = await browser.newContext({
-		viewport: { width, height: 900 },
-		colorScheme: theme,
-		reducedMotion: "reduce",
-	});
+	const stepTimeout = spec.timeouts?.step ?? STEP_TIMEOUT_MS;
+	let page;
 	try {
-		const page = await context.newPage();
-		page.setDefaultNavigationTimeout(NAV_TIMEOUT_MS);
+		page = await browser.newPage({ width, theme });
 		// Before the first navigation, so the layout shifts of the load itself are recorded.
 		if (spec.checks) await page.addInitScript(observeShifts);
-		if (spec.slow_network) {
-			await page.route("**/*", async (route) => {
-				await new Promise((r) => setTimeout(r, SLOW_DELAY_MS));
-				await route.continue();
-			});
-		}
-		await page.goto(spec.url, { waitUntil: "load" });
-		for (const step of spec.steps ?? []) await runStep(page, step);
+		if (spec.slow_network) await page.slowDown(SLOW_DELAY_MS);
+		await page.goto(spec.url);
+		for (const step of spec.steps ?? []) await runStep(page, step, stepTimeout);
 		if (spec.full_page) await scrollThrough(page);
 		const path = join(spec.out_dir, `${engine}-${width}px-${theme}.png`);
-		await page.screenshot({ path, fullPage: !!spec.full_page });
+		await page.screenshot(path, { fullPage: !!spec.full_page, width });
 		const out = { ...base, path };
 		// After the screenshot: the page is where the picture shows it (scrolled back to the top), and
 		// the detectors' key presses cannot show in it.
@@ -244,7 +238,7 @@ async function shot(browser, spec, engine, width, theme) {
 			await page.evaluate(() => window.scrollTo(0, 0));
 			const found = await page.evaluate(collectDom, [DOM_MAX_ELEMENTS, DOM_TEXT_MAX]);
 			out.dom = join(spec.out_dir, `${engine}-${width}px-${theme}.dom.json`);
-			writeFileSync(out.dom, JSON.stringify({ url: page.url(), width, ...found }));
+			writeFileSync(out.dom, JSON.stringify({ url: await page.evaluate(() => location.href), width, ...found }));
 		}
 		if (spec.checks) {
 			out.findings = join(spec.out_dir, `${engine}-${width}px-${theme}.findings.json`);
@@ -254,33 +248,34 @@ async function shot(browser, spec, engine, width, theme) {
 	} catch (e) {
 		return { ...base, error: String(e && e.message ? e.message : e).split("\n")[0] };
 	} finally {
-		await context.close().catch(() => {});
+		await page?.close().catch(() => {});
 	}
 }
 
 /**
- * Start `engine`. With `spec.sandbox`, Chromium's sandbox is asked for; a launch that fails because this user cannot start
- * one (no user namespaces, or an AppArmor profile that restricts them: Ubuntu 24.04's default) is made again without it
- * (not under `sandbox_required`: it fails), and `sandboxed.chromium` says which it got. Any other failure is the launch's own and is not retried.
+ * Start `engine` with its own sandbox on. When the kernel does not let this user start one (user namespaces off, or an
+ * AppArmor profile that restricts them: Ubuntu 24.04's default) it is started again without (not under
+ * `sandbox_required`: it fails), and `sandboxed` says which it got. Any other failure is the launch's own.
  */
-async function launch(engine, spec, sandboxed, reasons) {
+async function start(engine, spec, sandboxed, reasons) {
+	if (!ENGINES[engine]) throw new Error(`there is no ${engine} engine here (${Object.keys(ENGINES).join(", ")})`);
+	const timeout = spec.timeouts?.navigation ?? NAV_TIMEOUT_MS;
 	// `<-loopback>`: Chromium never sends loopback through a proxy otherwise. In the crewmate's own network namespace
 	// (`spec.netns`) loopback is the crewmate's own: its dev server is reached directly, and nothing of the host is there.
-	const options = spec.proxy ? { proxy: spec.netns ? { server: spec.proxy } : { server: spec.proxy, bypass: "<-loopback>" } } : {};
-	if (engine !== "chromium" || !spec.sandbox) return playwright[engine].launch(options);
+	const args = spec.proxy ? [`--proxy-server=${spec.proxy}`, ...(spec.netns ? [] : ["--proxy-bypass-list=<-loopback>"])] : [];
 	try {
-		const browser = await playwright.chromium.launch({ ...options, chromiumSandbox: true });
-		sandboxed.chromium = true;
+		const browser = await ENGINES[engine](args, timeout);
+		sandboxed[engine] = true;
 		return browser;
 	} catch (e) {
-		const message = String(e && e.message ? e.message : e);
-		if (!/sandbox|namespace|Operation not permitted/i.test(message)) throw e;
-		sandboxed.chromium = false;
-		reasons.chromium = message.split("\n").find((l) => /sandbox|namespace|permitted/i.test(l))?.trim().slice(0, 300) ?? "the launch with the sandbox failed";
-		// `sandbox_required` (the crew policy): no fallback, the launch's own error is the cell's. The report still says why the
-		// sandbox is off, so hostd audits it and answers with the policy's message (`runas.rs`), not Playwright's raw text.
+		const why = String(e.message).split("\n").find((l) => NO_SANDBOX.test(l));
+		if (!why) throw e;
+		sandboxed[engine] = false;
+		reasons[engine] = why.trim().slice(0, 300);
+		// The report still says why the sandbox is off, so hostd audits it and answers with the policy's message
+		// (`runas.rs`).
 		if (spec.sandbox_required) throw e;
-		return playwright.chromium.launch({ ...options, chromiumSandbox: false });
+		return ENGINES[engine]([...args, "--no-sandbox"], timeout);
 	}
 }
 
@@ -292,16 +287,15 @@ const reasons = {};
 for (const engine of spec.engines) {
 	let browser;
 	try {
-		browser = await launch(engine, spec, sandboxed, reasons);
+		browser = await start(engine, spec, sandboxed, reasons);
 		// The canary is a server of this process. Run as the crew user (not `firewalled`) the proxy refuses it, so a request
 		// that arrives proves a bypass. Run as the crewmate it is the crewmate's own server and the proxy serves it, while the
 		// crewmate's chain drops a direct connection to loopback: so a request that arrives proves the browser used the proxy,
 		// and none arriving means it did not (or the proxy refused it).
-		if (spec.proxy && !spec.netns && !(await proxyIsUsed(browser, !!spec.firewalled))) {
-			await browser.close().catch(() => {});
+		if (spec.proxy && !spec.netns && !(await proxyIsUsed(browser, !!spec.firewalled)))
 			throw new Error(`${engine} does not send loopback addresses through the network guard, so nothing it loads can be checked`);
-		}
 	} catch (e) {
+		await browser?.close();
 		const error = String(e && e.message ? e.message : e).split("\n")[0];
 		for (const width of spec.widths)
 			for (const theme of spec.themes) shots.push({ engine, width, theme, error });
@@ -310,6 +304,6 @@ for (const engine of spec.engines) {
 	for (const width of spec.widths)
 		for (const theme of spec.themes)
 			shots.push(await shot(browser, spec, engine, width, theme));
-	await browser.close().catch(() => {});
+	await browser.close();
 }
 process.stdout.write(`\n${JSON.stringify({ shots, sandbox: sandboxed, sandbox_reason: reasons })}\n`);

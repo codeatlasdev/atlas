@@ -1,7 +1,10 @@
 //! The live process table with what each process uses, for [`super::why`].
 
+use std::collections::HashMap;
+use std::time::Instant;
+
 use super::why::{Sample, program};
-use crate::{agents, procs, project_root};
+use crate::{agents, procs, project_root, sys};
 
 /// Every process this user can see. Empty when the OS refuses.
 pub fn samples() -> Vec<Sample> {
@@ -29,11 +32,7 @@ pub fn samples() -> Vec<Sample> {
             }
         })
         .collect();
-    for s in &mut samples {
-        if agents::by_bin(&program(s)).is_some() {
-            s.project = project_of(s.pid);
-        }
-    }
+    name_projects(&mut samples);
     samples
 }
 
@@ -45,6 +44,67 @@ fn project_of(pid: u32) -> Option<String> {
         return None;
     }
     Some(root.file_name()?.to_string_lossy().into_owned())
+}
+
+/// The same table read without starting a process, for a recorder that must stay calm when the machine is not: CPU is
+/// what each process used since the last call (0 on the first).
+#[derive(Default)]
+pub struct Quiet {
+    cpu_ms: HashMap<(u32, u64), u64>,
+    at: Option<Instant>,
+    args: Vec<u8>,
+}
+
+impl Quiet {
+    pub fn samples(&mut self) -> Vec<Sample> {
+        let now = Instant::now();
+        let elapsed = self.at.map(|at| now.duration_since(at).as_millis() as f64);
+        self.at = Some(now);
+        let mut seen = HashMap::new();
+        let mut samples: Vec<Sample> = procs::table()
+            .into_iter()
+            .filter(|p| p.pid > 0)
+            .map(|p| {
+                let key = (p.pid, p.start);
+                let used = sys::cpu_ms(p.pid);
+                if let Some(used) = used {
+                    seen.insert(key, used);
+                }
+                let cpu = match (used, self.cpu_ms.get(&key), elapsed) {
+                    (Some(used), Some(&then), Some(ms)) if ms > 0.0 => {
+                        used.saturating_sub(then) as f64 * 100.0 / ms
+                    }
+                    _ => 0.0,
+                };
+                let session = procs::ENV_READABLE
+                    .then(|| procs::env_var(p.pid, crate::hygiene::SESSION_ENV))
+                    .flatten();
+                Sample {
+                    command: procs::command_line(p.pid, &mut self.args)
+                        .unwrap_or_else(|| p.name.clone()),
+                    cpu,
+                    mem: sys::mem_footprint(p.pid).unwrap_or(0),
+                    session,
+                    project: None,
+                    pid: p.pid,
+                    ppid: p.ppid,
+                    start: p.start,
+                    name: p.name,
+                }
+            })
+            .collect();
+        self.cpu_ms = seen;
+        name_projects(&mut samples);
+        samples
+    }
+}
+
+fn name_projects(samples: &mut [Sample]) {
+    for s in samples {
+        if agents::by_bin(&program(s)).is_some() {
+            s.project = project_of(s.pid);
+        }
+    }
 }
 
 struct Usage {
@@ -126,5 +186,38 @@ mod imp {
                 ))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The recorder's budget is under 1 % of one core: one look must cost less than 100 ms at the pressed cadence
+    // (every 10 s). The cheapest of several looks, so a loaded CI machine does not fail it; one thread's wall time
+    // bounds its CPU time.
+    #[test]
+    fn a_quiet_look_at_the_real_machine_fits_the_budget() {
+        let mut q = Quiet::default();
+        let best = (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                assert!(!q.samples().is_empty());
+                start.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(best.as_millis() < 100, "{best:?}");
+    }
+
+    #[test]
+    fn a_quiet_look_knows_this_process_its_command_and_its_memory() {
+        let me = std::process::id();
+        let mut q = Quiet::default();
+        let s = q.samples().into_iter().find(|s| s.pid == me).unwrap();
+        assert!(s.mem > 0 || cfg!(windows), "{s:?}");
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_stem().unwrap().to_string_lossy().into_owned();
+        assert!(s.command.contains(&name), "{}", s.command);
     }
 }

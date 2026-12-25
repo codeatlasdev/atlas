@@ -1,9 +1,12 @@
 {
 	"cmd_crew_update_announced": "atlas crew update: what people see while the server restarts",
+	"cmd_crew_update_capture_failed": "Warning of `atlas crew update` when the capture runtime could not be moved to this release's browser.",
+	"cmd_crew_update_capture_kept": "Line of `atlas crew update`: the capture runtime of the release before stays on the server. {mb} is its size. `--rollback` is a flag, keep it.",
+	"cmd_crew_update_capture_restored": "Line of `atlas crew update --rollback`. {version} is the browser version.",
+	"cmd_crew_update_capture_restored_old": "Line of `atlas crew update --rollback` when the restored capture runtime is from before the pinned browser.",
 	"cmd_crew_update_done": "Success line of `atlas crew update`. {host} is the host name, {target} the SSH target.",
 	"cmd_crew_update_down": "Error of `atlas crew update` when hostd is down after the rollback too.",
 	"cmd_crew_update_failed": "Error of `atlas crew update` when the swap script fails. {reason} is the server's own message.",
-	"cmd_crew_update_node_failed": "Warning of atlas crew update when the pinned Node.js could not be installed",
 	"cmd_crew_update_rolled_back": "Error of `atlas crew update` when the new binary fails its health wait and the old one is back.",
 	"cmd_crew_update_step_node": "Step of atlas crew update on a server that had the capture runtime without its own Node.js",
 	"cmd_crew_update_step_restart": "Progress line of `atlas crew update`. i18n-allow glossary:service",

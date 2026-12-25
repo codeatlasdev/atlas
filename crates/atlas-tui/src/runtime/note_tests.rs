@@ -184,6 +184,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
             json!({"exit": Note::new("docker.exit_signal", json!({})).wire(), "detail": Note::new("docker.no_output", json!({})).wire()}),
             "compose up failed (killed by a signal): no output",
         ),
+        s(
+            "docker.port_unpublished",
+            json!({"container": "shop-db-1", "port": 5432}),
+            "shop-db-1 runs without its published port 5432: something else holds it, so what answers on localhost:5432 is not this container. Free the port, or publish another one for this checkout, then run `docker rm -f shop-db-1`",
+        ),
         s("docker.exit_code", json!({"code": 3}), "exit 3"),
         s("docker.exit_signal", json!({}), "killed by a signal"),
         s("docker.no_output", json!({}), "no output"),

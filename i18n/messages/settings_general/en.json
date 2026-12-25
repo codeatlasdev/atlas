@@ -65,10 +65,12 @@
 	"settings_general_notification_add_a_short_sound_to": "Add a short sound to each notification.",
 	"settings_general_notification_atlas_tells_you_when_an": "Atlas tells you when an agent finishes or needs you.",
 	"settings_general_notification_notifications": "Notifications",
+	"settings_general_notification_one_notification_when_memory": "One notification when memory stays short, and a quiet one when it is over.",
 	"settings_general_notification_play_a_sound": "Play a sound",
 	"settings_general_notification_show_notifications": "Show notifications",
 	"settings_general_notification_skip_the_notification_when_that": "Skip the notification when that worktree is the one on your screen.",
 	"settings_general_notification_stay_quiet_while_i_m": "Stay quiet while I'm watching",
+	"settings_general_notification_warn_before_freeze": "Warn me before the computer freezes",
 	"settings_general_open_outside_no_worktree": "Open a worktree first, then Atlas can show {file} in its editor.",
 	"settings_general_search_count": [
 		{

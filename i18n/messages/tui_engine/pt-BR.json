@@ -25,6 +25,7 @@
 	"tui_engine_docker_not_found": "docker não encontrado. Instale o Docker (https://docs.docker.com/engine/install/) ou corrija o PATH; procurado em: {path}",
 	"tui_engine_docker_permission": "docker: permissão negada no socket do docker. Adicione seu usuário ao grupo docker: sudo usermod -aG docker $USER, depois saia e entre de novo",
 	"tui_engine_docker_permission_run": "não foi possível executar o docker: permissão negada ({error})",
+	"tui_engine_docker_port_unpublished": "{container} está rodando sem a porta publicada {port}: outra coisa a ocupa, então quem responde em localhost:{port} não é este contêiner. Libere a porta, ou publique outra neste checkout, e rode `docker rm -f {container}`",
 	"tui_engine_docker_recovered": "Daemon do Docker recuperado.",
 	"tui_engine_docker_run_failed": "não foi possível executar o docker: {error}",
 	"tui_engine_docker_unreachable": "Daemon do Docker inacessível.",

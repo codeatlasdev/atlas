@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
+use atlas_core::hygiene::caches::{self, CacheReport, Cleaner};
 use atlas_core::hygiene::{self, Fixed, Registry, Report};
 use atlas_core::launch_services;
 use atlas_core::state::{FileReport, Status};
@@ -87,8 +88,21 @@ impl AtlasCommand for DoctorArgs {
         let base = atlas_core::paths::atlas_home();
         // The scan reads every process's environment and sizes directory trees: not on the runtime.
         let fix = self.fix;
+        // Looked at, never changed (`--fix` does not trim a toolchain cache), and beside the report: both walk the disk.
+        let toolchains = tokio::task::spawn_blocking(survey_caches);
+        // What needs no size is said first: the walk takes seconds, and a reader with a deadline still learns it.
+        let (registry, mut report, cleaners) = tokio::task::spawn_blocking(move || {
+            let report = hygiene::look(&registry);
+            (registry, report, scheduled_cleaners())
+        })
+        .await?;
+        let tag = atlas_i18n::lang();
+        if !self.json {
+            print!("{}", render_found(tag, &report));
+            print!("{}", render_cleaners(tag, cleaners.as_deref()));
+        }
         let (report, fixed, stale_apps, unregistered) = tokio::task::spawn_blocking(move || {
-            let report = hygiene::report(&registry, &base);
+            hygiene::measure(&registry, &base, &mut report);
             let fixed = fix.then(|| hygiene::fix(&registry, &base));
             // Here, not in `hygiene::fix`: its tests run it, and they must not reach the system's Launch Services.
             let stale = if cfg!(target_os = "macos") {
@@ -105,20 +119,21 @@ impl AtlasCommand for DoctorArgs {
             (report, fixed, stale, removed)
         })
         .await?;
+        let caches = toolchains.await?;
         if self.json {
             let v = serde_json::json!({
                 "report": report,
                 "fixed": fixed,
                 "staleApps": stale_apps,
                 "unregistered": unregistered,
+                "caches": caches,
+                "cleaners": cleaners,
             });
             println!("{}", serde_json::to_string_pretty(&v)?);
         } else {
-            print!("{}", render(atlas_i18n::lang(), &report, fixed.as_ref()));
-            print!(
-                "{}",
-                render_apps(atlas_i18n::lang(), &stale_apps, &unregistered)
-            );
+            print!("{}", render_disk(tag, &report, fixed.as_ref()));
+            print!("{}", render_apps(tag, &stale_apps, &unregistered));
+            print!("{}", render_caches(tag, &caches));
         }
         // A fix that could not end every orphan is an error the caller can script on.
         if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) || fix && !stale_apps.is_empty()
@@ -205,14 +220,95 @@ fn render_data(tag: &str, reports: &[FileReport], fix: bool) -> String {
 fn render_apps(tag: &str, stale: &[PathBuf], removed: &[PathBuf]) -> String {
     let mut o = String::new();
     for (heading, apps) in [
-        (t_in!(tag, "cmd_misc_doctor_stale_apps_removed"), removed),
-        (t_in!(tag, "cmd_misc_doctor_stale_apps_heading"), stale),
+        (t_in!(tag, "cmd_doctor_stale_apps_removed"), removed),
+        (t_in!(tag, "cmd_doctor_stale_apps_heading"), stale),
     ] {
         if !apps.is_empty() {
             o.push_str(&format!("{heading}\n"));
             for app in apps {
                 o.push_str(&format!("  {}\n", app.display()));
             }
+        }
+    }
+    o
+}
+
+/// The scheduled jobs that delete toolchain caches, `None` where jobs are not read.
+fn scheduled_cleaners() -> Option<Vec<Cleaner>> {
+    let jobs = caches::scheduled_jobs(&dirs::home_dir()?, caches::Os::current())?;
+    Some(caches::cleaners(&jobs))
+}
+
+/// The toolchain caches of this machine.
+fn survey_caches() -> Vec<CacheReport> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let procs = caches::running();
+    let env = |name: &str| std::env::var(name).ok();
+    let mut found = caches::survey(
+        &caches::table(&env, &home, caches::Os::current()),
+        &procs,
+        hygiene::now_secs(),
+        &atlas_core::sys::disk_free_pct,
+    );
+    if atlas_core::paths::which("docker").is_some() {
+        let days = caches::keep_days(atlas_core::sys::disk_free_pct(&home));
+        found.push(caches::docker(&procs, days));
+    }
+    found
+}
+
+fn render_cleaners(tag: &str, cleaners: Option<&[Cleaner]>) -> String {
+    let mut o = String::new();
+    if let Some(cleaners) = cleaners.filter(|c| !c.is_empty()) {
+        o.push('\n');
+        o.push_str(&t_in!(tag, "cmd_doctor_cleaners_heading"));
+        o.push('\n');
+        for c in cleaners {
+            o.push_str(&format!(
+                "  {} ({}): {}\n",
+                c.name,
+                c.source,
+                c.caches.join(", ")
+            ));
+        }
+    }
+    o
+}
+
+fn render_caches(tag: &str, found: &[CacheReport]) -> String {
+    let mut o = String::new();
+    if !found.is_empty() {
+        o.push('\n');
+        o.push_str(&t_in!(tag, "cmd_doctor_caches_heading"));
+        o.push('\n');
+    }
+    for c in found {
+        let size = human(tag, c.bytes.unwrap_or(0));
+        let line = match (&c.in_use, &c.candidates, &c.trim) {
+            (Some(tool), _, _) => t_in!(tag, "cmd_doctor_cache_busy", id = c.id, tool = tool),
+            (None, Some(k), _) => t_in!(
+                tag,
+                "cmd_doctor_cache_row",
+                id = c.id,
+                size = size,
+                stale = human(tag, k.bytes),
+                days = c.keep_days
+            ),
+            (None, None, trim) => t_in!(
+                tag,
+                "cmd_doctor_cache_engine",
+                id = c.id,
+                command = trim.as_deref().unwrap_or_default()
+            ),
+        };
+        o.push_str(&format!("  {line}\n"));
+        if c.age_by == Some("write") && c.candidates.as_ref().is_some_and(|k| k.bytes > 0) {
+            o.push_str(&format!(
+                "    {}\n",
+                t_in!(tag, "cmd_doctor_cache_age_write")
+            ));
         }
     }
     o
@@ -234,11 +330,17 @@ fn human(tag: &str, bytes: u64) -> String {
 }
 
 /// The text `atlas doctor --hygiene` prints, in `tag`.
+#[cfg(test)]
 pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
+    render_found(tag, r) + &render_disk(tag, r, fixed)
+}
+
+/// The processes: what [`hygiene::look`] already knows.
+fn render_found(tag: &str, r: &Report) -> String {
     let mut o = String::new();
     o.push_str(&t_in!(
         tag,
-        "cmd_misc_doctor_orphans",
+        "cmd_doctor_orphans",
         orphans = r.orphans.len(),
         live = r.live
     ));
@@ -256,14 +358,19 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
         ));
     }
     if !atlas_core::procs::ENV_READABLE {
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_env_unreadable"));
+        o.push_str(&t_in!(tag, "cmd_doctor_env_unreadable"));
         o.push('\n');
     }
+    o
+}
+
+fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
+    let mut o = String::new();
     o.push('\n');
-    o.push_str(&t_in!(tag, "cmd_misc_doctor_disk_heading"));
+    o.push_str(&t_in!(tag, "cmd_doctor_disk_heading"));
     o.push('\n');
     if r.projects.is_empty() {
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_no_projects"));
+        o.push_str(&t_in!(tag, "cmd_doctor_no_projects"));
         o.push('\n');
     }
     for p in &r.projects {
@@ -282,7 +389,7 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
     let indexed: Vec<&String> = r.projects.iter().flat_map(|p| &p.indexed).collect();
     if !indexed.is_empty() {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_indexed_heading"));
+        o.push_str(&t_in!(tag, "cmd_doctor_indexed_heading"));
         o.push('\n');
         for d in &indexed {
             o.push_str(&format!("  {d}\n"));
@@ -290,14 +397,14 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
     }
     if !r.dirs.is_empty() {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_dirs_heading"));
+        o.push_str(&t_in!(tag, "cmd_doctor_dirs_heading"));
         o.push('\n');
         for d in &r.dirs {
             let (path, size, cap) = (&d.path, human(tag, d.bytes), human(tag, d.cap_bytes));
             o.push_str(&if d.orphaned {
                 t_in!(
                     tag,
-                    "cmd_misc_doctor_dir_row_orphaned",
+                    "cmd_doctor_dir_row_orphaned",
                     path = path,
                     size = size,
                     cap = cap
@@ -305,7 +412,7 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
             } else {
                 t_in!(
                     tag,
-                    "cmd_misc_doctor_dir_row",
+                    "cmd_doctor_dir_row",
                     path = path,
                     size = size,
                     cap = cap
@@ -314,37 +421,39 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
             o.push('\n');
         }
     }
+    o + &render_outcome(tag, r, fixed, indexed.len())
+}
+
+/// What the run did, or what `--fix` would do.
+fn render_outcome(tag: &str, r: &Report, fixed: Option<&Fixed>, indexed: usize) -> String {
+    let mut o = String::new();
     o.push('\n');
     match fixed {
         None => {
             let mut sentences = vec![t_in!(
                 tag,
-                "cmd_misc_doctor_dry_run",
+                "cmd_doctor_dry_run",
                 count = r.orphans.len(),
                 size = human(tag, r.freeable.bytes)
             )];
-            if !indexed.is_empty() {
-                sentences.push(t_in!(
-                    tag,
-                    "cmd_misc_doctor_dry_run_marker",
-                    count = indexed.len()
-                ));
+            if indexed > 0 {
+                sentences.push(t_in!(tag, "cmd_doctor_dry_run_marker", count = indexed));
             }
-            sentences.push(t_in!(tag, "cmd_misc_doctor_dry_run_yours"));
+            sentences.push(t_in!(tag, "cmd_doctor_dry_run_yours"));
             o.push_str(&sentences.join(" "));
             o.push('\n');
         }
         Some(f) => {
             let mut sentences = vec![t_in!(
                 tag,
-                "cmd_misc_doctor_fixed",
+                "cmd_doctor_fixed",
                 count = f.reaped,
                 size = human(tag, f.freed.bytes)
             )];
             if !f.marked.is_empty() {
                 sentences.push(t_in!(
                     tag,
-                    "cmd_misc_doctor_fixed_marked",
+                    "cmd_doctor_fixed_marked",
                     count = f.marked.len()
                 ));
             }
@@ -353,7 +462,7 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
             if !f.survivors.is_empty() {
                 o.push_str(&t_in!(
                     tag,
-                    "cmd_misc_doctor_survivors",
+                    "cmd_doctor_survivors",
                     pids = format!("{:?}", f.survivors)
                 ));
                 o.push('\n');

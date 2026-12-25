@@ -142,6 +142,16 @@ describe.skipIf(process.platform === "win32")("deploy-site.ts", () => {
 });
 
 describe.skipIf(process.platform === "win32")("fetch-media.ts", () => {
+	test("--check names what is missing or differs, and fetches nothing", async () => {
+		const c = checkout({ "film.mp4": "truncated" });
+		const r = await c.run("fetch-media.ts", ["--check"], { SITE_URL: site(published()) });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("film.mp4");
+		expect(r.err).toContain("loop.webm");
+		expect([c.read("film.mp4"), c.read("loop.webm")]).toEqual(["truncated", undefined]);
+		expect((await checkout().run("fetch-media.ts", ["--check"])).code).toBe(0);
+	});
+
 	test("with the live site dead it gets the files from the pinned deployment", async () => {
 		const c = checkout({});
 		const r = await c.run("fetch-media.ts", [], { MEDIA_PINNED_URL: `${site(published())}/media` });

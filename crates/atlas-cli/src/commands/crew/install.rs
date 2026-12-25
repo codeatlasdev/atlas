@@ -50,7 +50,7 @@ pub struct InstallArgs {
     /// Also read from `ATLAS_CREW_BINARY`, so Atlas Desktop picks it up.
     #[arg(long)]
     pub binary: Option<std::path::PathBuf>,
-    /// Also install Playwright's chromium and webkit (pinned) for the crewmates' `capture` tool.
+    /// Also install the pinned browser for the crewmates' `capture` tool.
     /// Needs Node.js on the server and sudo for the apt libraries; the same as `atlas crew browsers install`.
     #[arg(long)]
     pub browsers: bool,

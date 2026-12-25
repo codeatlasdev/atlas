@@ -25,6 +25,7 @@
 	"tui_engine_docker_not_found": "docker not found. Install Docker (https://docs.docker.com/engine/install/) or fix PATH; searched: {path}",
 	"tui_engine_docker_permission": "docker: permission denied on the docker socket. Add your user to the docker group: sudo usermod -aG docker $USER, then log out and in",
 	"tui_engine_docker_permission_run": "docker could not be run: permission denied ({error})",
+	"tui_engine_docker_port_unpublished": "{container} runs without its published port {port}: something else holds it, so what answers on localhost:{port} is not this container. Free the port, or publish another one for this checkout, then run `docker rm -f {container}`",
 	"tui_engine_docker_recovered": "Docker daemon recovered.",
 	"tui_engine_docker_run_failed": "docker could not be run: {error}",
 	"tui_engine_docker_unreachable": "Docker daemon unreachable.",

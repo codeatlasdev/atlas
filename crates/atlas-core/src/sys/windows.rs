@@ -150,6 +150,10 @@ pub(super) fn posix_rename(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub fn outlives_parent() -> bool {
+    true
+}
+
 pub fn parent_pid() -> u32 {
     let me = std::process::id();
     process_rows()
@@ -231,13 +235,23 @@ fn mem_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMORYS
 }
 
 pub fn mem_available_pct() -> Option<u8> {
-    let m = mem_status()?;
+    pct_of(mem_status())
+}
+
+fn pct_of(m: Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX>) -> Option<u8> {
+    let m = m?;
     (m.ullTotalPhys > 0)
         .then(|| (m.ullAvailPhys.saturating_mul(100) / m.ullTotalPhys).min(100) as u8)
 }
 
 pub fn mem_level() -> Option<super::PressureLevel> {
-    let m = mem_status()?;
+    level_of(mem_status())
+}
+
+fn level_of(
+    m: Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX>,
+) -> Option<super::PressureLevel> {
+    let m = m?;
     super::commit_level(
         m.ullTotalPageFile.saturating_sub(m.ullAvailPageFile),
         m.ullTotalPageFile,
@@ -431,4 +445,16 @@ pub fn usage(pid: u32) -> Option<(u64, u64)> {
     // SAFETY: valid handle and out struct of size cb.
     let ok = unsafe { GetProcessMemoryInfo(p.raw(), &mut m, m.cb) };
     Some((cpu_ms, if ok != 0 { m.WorkingSetSize as u64 } else { 0 }))
+}
+
+#[cfg(test)]
+mod unreadable {
+    use super::*;
+
+    // Windows has no swap figure and no load average: those are null on every call.
+    #[test]
+    fn a_memory_signal_this_system_cannot_read_is_null_in_the_status_json() {
+        assert_eq!(load_avg(), None);
+        crate::sys::assert_null_in_status(pct_of(None), level_of(None), swap_used_bytes());
+    }
 }

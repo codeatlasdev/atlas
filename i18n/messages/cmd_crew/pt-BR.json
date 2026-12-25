@@ -1,12 +1,5 @@
 {
 	"cmd_crew_add_key_failed": "Não foi possível adicionar a chave SSH: {reason}",
-	"cmd_crew_apt_empty": "O `playwright install-deps --dry-run` não imprimiu nada",
-	"cmd_crew_apt_extra": "Saída inesperada depois de \"All system dependencies are installed.\": {text}",
-	"cmd_crew_apt_implausible": "O playwright informa {count} dependências de sistema ausentes, o que não é plausível; nada foi executado como root",
-	"cmd_crew_apt_mismatch": "O playwright anunciou {count} dependências de sistema ausentes, mas listou {listed}; nada foi executado como root",
-	"cmd_crew_apt_not_package": "O Atlas não executa nada como root: {text} na lista de dependências não é um nome de pacote",
-	"cmd_crew_apt_package_count": "O Atlas não executa nada como root: {count} pacotes para instalar não é plausível",
-	"cmd_crew_apt_unreadable": "O `playwright install-deps --dry-run` disse algo que este atlas não consegue ler, então nada foi executado como root: {text}",
 	"cmd_crew_ask_export": "Exportar uma cópia antes? [S/n]",
 	"cmd_crew_ask_secrets": "Incluir segredos (chaves de API, tokens de webhook)? [s/N]",
 	"cmd_crew_asset_no_binary": "{asset} não contém um binário `atlas`",

@@ -133,7 +133,7 @@ async fn an_omp_crewmate_calls_capture_and_ask_user_through_the_rendered_mcp_con
             .unwrap_or_else(|| panic!("{tool} did not run: {reply}"))
     };
     let capture: Value = serde_json::from_str(ran("capture")).unwrap();
-    assert_eq!(capture["visited"], 2, "{capture}");
+    assert_eq!(capture["visited"], 1, "{capture}");
     let answer: Value = serde_json::from_str(ran("ask_user")).unwrap();
     assert_eq!(
         answer["answer"], "b",
@@ -142,7 +142,7 @@ async fn an_omp_crewmate_calls_capture_and_ask_user_through_the_rendered_mcp_con
     let kept =
         crate::crew::attachments::task_dir(&crate::crew::store::CrewStore::new(&dir), &id, &task);
     assert!(
-        kept.join("webkit-390-dark.png").is_file(),
+        kept.join("chromium-390-dark.png").is_file(),
         "the capture was attached to the task"
     );
 

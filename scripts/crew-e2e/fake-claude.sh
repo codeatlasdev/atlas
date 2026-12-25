@@ -16,7 +16,7 @@
 #                            another crewmate) with the runtime's runner, which scripts/crew-e2e/fake-runner.mjs stands in
 #                            for; answers the probe that runner made of its own process. `E2E_CAPTURE_HOLD <id>` is the same
 #                            and the runner then waits for the script to be done with its proxy
-#   E2E_CAPTURE_REAL <id> <slug> hold|nohold   the same with the REAL runner and Playwright's Chromium, on a page that tries to read
+#   E2E_CAPTURE_REAL <id> <slug> hold|nohold   the same with the REAL runner and browser, on a page that tries to read
 #                            the other crewmate's secrets.json (scripts/crew-e2e/real-page.mjs); answers the tool's result
 #   E2E_CAPTURE_DENIED       asks `capture` for the host the crewmate's policy denies and for port 22, answers both refusals
 #   E2E_CAPTURE_PAR <id>     three `capture` calls at once for the runner stand-in's `/slow` page (3 s each)
@@ -152,7 +152,7 @@ case "$prompt" in
     exit 0
     ;;
   *E2E_CAPTURE_REAL*)
-    # The REAL capture runner (Playwright's Chromium, installed by `atlas crew browsers install`) on a page of this agent's own
+    # The REAL capture runner (the pinned Chromium, installed by `atlas crew browsers install`) on a page of this agent's own
     # server (real-page.mjs). `E2E_CAPTURE_REAL <other crewmate's id> <its directory slug> hold|nohold`: with `hold` the page keeps
     # the browser busy until the script has looked at its processes. Answers what the tool returned (its JSON without quotes: `visited:1`, `sandbox:{chromium:true}`, or the error).
     set -- $(printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A3 -x E2E_CAPTURE_REAL | tail -n +2)

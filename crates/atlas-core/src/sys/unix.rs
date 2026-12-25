@@ -28,6 +28,19 @@ pub fn force_kill(pid: u32) -> bool {
     signal(pid, libc::SIGKILL)
 }
 
+pub fn outlives_parent() -> bool {
+    let ignored = |signal| {
+        let mut now = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
+        // SAFETY: no new action is given; `now` is filled with the current one.
+        let rc = unsafe { libc::sigaction(signal, std::ptr::null(), now.as_mut_ptr()) };
+        // SAFETY: rc 0 means it was filled.
+        rc == 0 && unsafe { now.assume_init() }.sa_sigaction == libc::SIG_IGN
+    };
+    // SAFETY: plain queries about this process.
+    let (leads, at_terminal) = unsafe { (libc::getsid(0) == libc::getpid(), libc::isatty(0) == 1) };
+    ignored(libc::SIGHUP) || ignored(libc::SIGINT) || leads || at_terminal
+}
+
 pub fn parent_pid() -> u32 {
     // SAFETY: getppid has no preconditions.
     unsafe { libc::getppid() as u32 }
@@ -92,51 +105,75 @@ fn sysctl_int<T: Default>(name: &std::ffi::CStr) -> Option<T> {
     (rc == 0 && len == std::mem::size_of::<T>()).then_some(v)
 }
 
+// Each reader takes its source, so a test can hand it one that cannot be read.
+
+#[cfg(target_os = "macos")]
+const PCT: &std::ffi::CStr = c"kern.memorystatus_level";
+#[cfg(target_os = "macos")]
+const LEVEL: &std::ffi::CStr = c"kern.memorystatus_vm_pressure_level";
+#[cfg(target_os = "macos")]
+const SWAP: &std::ffi::CStr = c"vm.swapusage";
+#[cfg(not(target_os = "macos"))]
+const PCT: &str = "/proc/meminfo";
+#[cfg(not(target_os = "macos"))]
+const LEVEL: &str = "/proc/pressure/memory";
+#[cfg(not(target_os = "macos"))]
+const SWAP: &str = "/proc/meminfo";
+
+#[cfg(target_os = "macos")]
+fn pct_at(name: &std::ffi::CStr) -> Option<u8> {
+    sysctl_int::<u32>(name).map(|p| p.min(100) as u8)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pct_at(path: &str) -> Option<u8> {
+    let (avail, total) = parse_meminfo(&std::fs::read_to_string(path).ok()?)?;
+    Some((avail.saturating_mul(100) / total).min(100) as u8)
+}
+
+#[cfg(target_os = "macos")]
+fn level_at(name: &std::ffi::CStr) -> Option<super::PressureLevel> {
+    super::macos_level(sysctl_int::<u32>(name)?)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn level_at(path: &str) -> Option<super::PressureLevel> {
+    super::psi_level(&std::fs::read_to_string(path).ok()?)
+}
+
+#[cfg(target_os = "macos")]
+fn swap_at(name: &std::ffi::CStr) -> Option<u64> {
+    let mut v = std::mem::MaybeUninit::<libc::xsw_usage>::zeroed();
+    let mut len = std::mem::size_of::<libc::xsw_usage>();
+    // SAFETY: `v` is `len` writable bytes; the name is NUL-terminated; no new value is set.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            v.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    // SAFETY: zeroed plain data, filled by the kernel when rc is 0.
+    (rc == 0).then(|| unsafe { v.assume_init() }.xsu_used)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn swap_at(path: &str) -> Option<u64> {
+    super::parse_swap_used(&std::fs::read_to_string(path).ok()?)
+}
+
 pub fn mem_available_pct() -> Option<u8> {
-    #[cfg(target_os = "macos")]
-    {
-        sysctl_int::<u32>(c"kern.memorystatus_level").map(|p| p.min(100) as u8)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let (avail, total) = parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
-        Some((avail.saturating_mul(100) / total).min(100) as u8)
-    }
+    pct_at(PCT)
 }
 
 pub fn mem_level() -> Option<super::PressureLevel> {
-    #[cfg(target_os = "macos")]
-    {
-        super::macos_level(sysctl_int::<u32>(c"kern.memorystatus_vm_pressure_level")?)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        super::psi_level(&std::fs::read_to_string("/proc/pressure/memory").ok()?)
-    }
+    level_at(LEVEL)
 }
 
 pub fn swap_used_bytes() -> Option<u64> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut v = std::mem::MaybeUninit::<libc::xsw_usage>::zeroed();
-        let mut len = std::mem::size_of::<libc::xsw_usage>();
-        // SAFETY: `v` is `len` writable bytes; the name is NUL-terminated; no new value is set.
-        let rc = unsafe {
-            libc::sysctlbyname(
-                c"vm.swapusage".as_ptr(),
-                v.as_mut_ptr().cast(),
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        // SAFETY: zeroed plain data, filled by the kernel when rc is 0.
-        (rc == 0).then(|| unsafe { v.assume_init() }.xsu_used)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        super::parse_swap_used(&std::fs::read_to_string("/proc/meminfo").ok()?)
-    }
+    swap_at(SWAP)
 }
 
 pub fn mem_footprint(pid: u32) -> Option<u64> {
@@ -235,4 +272,18 @@ pub fn shell_tokio(script: &str) -> tokio::process::Command {
 
 pub fn replace_file(from: &Path, to: &Path, _budget: super::RetryBudget) -> io::Result<()> {
     std::fs::rename(from, to)
+}
+
+#[cfg(test)]
+mod unreadable {
+    use super::*;
+
+    #[test]
+    fn a_memory_signal_this_system_cannot_read_is_null_in_the_status_json() {
+        #[cfg(target_os = "macos")]
+        let gone = c"kern.atlas_no_such_signal";
+        #[cfg(not(target_os = "macos"))]
+        let gone = "/proc/atlas-no-such-signal";
+        crate::sys::assert_null_in_status(pct_at(gone), level_at(gone), swap_at(gone));
+    }
 }

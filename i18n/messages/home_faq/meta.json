@@ -5,6 +5,8 @@
 	"home_faq_compare_q": "Question of the FAQ item 'compare'.",
 	"home_faq_cost_a": "Answer of the FAQ item 'cost'.",
 	"home_faq_cost_q": "Question of the FAQ item 'cost'.",
+	"home_faq_db_a": "Answer of the FAQ item 'db'.",
+	"home_faq_db_q": "Question of the FAQ item 'db'.",
 	"home_faq_install_a": "Answer of the FAQ item 'install'. {mac} and {windows} are the operating system names (macOS, Windows), filled by the page. The link tag wraps the link text.",
 	"home_faq_install_q": "Question of the FAQ item 'install'.",
 	"home_faq_join_fine": "Small print of the last chapter. {platforms} is the list of operating systems formatted for the language; link opens the download page, link2 the build-from-source docs.",

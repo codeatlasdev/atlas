@@ -229,7 +229,7 @@ fn hook_port(want: Option<&str>, stand_in: bool) -> u16 {
 /// connection that a socket of the crewmate it was started for made (`capture::guard`).
 pub const GUARD_PORTS: std::ops::RangeInclusive<u16> = 47640..=47671;
 
-/// Where the capture runtime of a crew server lives: the runner script, the pinned Playwright and its browsers. Not in
+/// Where the capture runtime of a crew server lives: the runner script, its Node.js and the pinned browser. Not in
 /// the crew user's home, which crewmates cannot enter: the capture's browser runs as the crewmate (`crew::capture`), so
 /// it must read these. Owned by the crew user (`atlas crew browsers install` writes it), readable by everyone, so a
 /// crewmate can run what is in it and never change it. Here, in the platform-neutral file, because the CLI writes it.

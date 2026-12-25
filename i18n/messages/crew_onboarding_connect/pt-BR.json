@@ -42,7 +42,7 @@
 	"crew_onboarding_connect_step_action_use_password": "Entrar com a senha",
 	"crew_onboarding_connect_step_browsers_failed_body": "Seu crew server está instalado e funcionando; só a ferramenta de capturas ficou sem eles. Continue e instale-os depois em Configurações > Crew > Capturas de tela para trabalho em UI (Verificar e depois Instalar), ou rode atlas crew browsers install no seu computador.",
 	"crew_onboarding_connect_step_browsers_failed_title": "Não foi possível instalar os navegadores das capturas",
-	"crew_onboarding_connect_step_browsers_option": "Capturas de tela para trabalho de interface (Chromium + WebKit)",
+	"crew_onboarding_connect_step_browsers_option": "Capturas de tela para trabalho de UI",
 	"crew_onboarding_connect_step_choose_a_file": "Escolher um arquivo",
 	"crew_onboarding_connect_step_choose_another": "Escolher outra…",
 	"crew_onboarding_connect_step_copy_command": "Copiar comando",

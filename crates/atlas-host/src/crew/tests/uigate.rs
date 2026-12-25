@@ -55,11 +55,11 @@ async fn the_ui_gate_round_trip_plans_captures_hits_the_cache_and_replays_a_regr
     let run =
         json!({"action": "run", "base_url": "http://localhost:5173", "files": ["src/docs.svelte"]});
 
-    // Plan + capture: one scenario, 8 shots kept under the task.
+    // Plan + capture: one scenario, 4 shots kept under the task.
     let v = gate(&dir, &id, &pane, run.clone()).await.unwrap();
     assert_eq!(v["passed"], true, "{v}");
     assert_eq!(v["scenarios"].as_array().unwrap().len(), 1);
-    assert_eq!(v["scenarios"][0]["captures"].as_array().unwrap().len(), 8);
+    assert_eq!(v["scenarios"][0]["captures"].as_array().unwrap().len(), 4);
     assert_eq!(runs(), 1);
     // The gate's own folder (its shots and verdicts), not the task's attachments.
     let kept = dir.join("crew").join(&id).join("ui-gate").join("task9");
@@ -185,7 +185,7 @@ async fn a_detector_error_fails_the_scenario_through_hostd_and_a_fixed_page_pass
     let problems = v["scenarios"][0]["problems"].as_array().unwrap();
     assert_eq!(
         problems.len(),
-        8,
+        4,
         "one problem per cell, the warning is not one: {v}"
     );
     assert!(

@@ -9,6 +9,8 @@ import { api, errText } from "#lib/api.ts";
 import { host } from "#lib/host.ts";
 import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
+import type { PressureEvent, PressureSettings } from "#lib/panel/pressure.ts";
+import { PressureNotice } from "#lib/panel/pressureNotice.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { agentPlace } from "#lib/stores/agentWhere.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
@@ -57,12 +59,6 @@ interface Inbox {
 	read: boolean;
 }
 
-interface NotifySettings {
-	enabled: boolean;
-	sound: boolean;
-	suppressWhenFocused: boolean;
-}
-
 /** Hooks are authoritative; the title fallback only applies after this much hook silence. */
 const HOOK_GRACE_MS = 5_000;
 const INBOX_MAX = 50;
@@ -74,7 +70,13 @@ class Agents {
 	/** Live status per pane key (= terminal tab id). */
 	status = $state<Record<string, AgentStatus>>({});
 	inbox = $state<Inbox[]>([]);
-	notify = $state<NotifySettings>({ enabled: true, sound: true, suppressWhenFocused: true });
+	notify = $state<PressureSettings>({
+		enabled: true,
+		sound: true,
+		suppressWhenFocused: true,
+		pressure: true,
+	});
+	private pressure = new PressureNotice();
 	/** Installed agents and whether their hooks are on (hostd `agent_integrations`). */
 	integrations = $state<AgentIntegration[]>([]);
 	private focused = true;
@@ -89,7 +91,7 @@ class Agents {
 		const s = await api.settings();
 		if (typeof s.defaultAgent === "string") this.defaultAgent = s.defaultAgent;
 		if (s.notifications && typeof s.notifications === "object")
-			this.notify = { ...this.notify, ...(s.notifications as Partial<NotifySettings>) };
+			this.notify = { ...this.notify, ...(s.notifications as Partial<PressureSettings>) };
 		const win = getCurrentWindow();
 		this.focused = await win.isFocused();
 		this.off.push(
@@ -103,6 +105,8 @@ class Agents {
 			),
 			await listen<{ tab: string } & TermNotice>("term://notify", (e) => this.termNotice(e.payload)),
 			await listen<{ ev: string; pty?: string; title?: string }>("host://event", (e) => {
+				if (e.payload.ev === "machine_pressure")
+					return this.pressure.handle(e.payload as PressureEvent, this.notify, this.focused);
 				const tab = e.payload.pty ? ws.doc.tabs.find((t) => t.pty === e.payload.pty && t.agent) : undefined;
 				if (!tab) return;
 				if (e.payload.ev === "pty_exit") {

@@ -11,25 +11,17 @@ describe("viewOf the real status", () => {
 	test("a host with nothing installed lists every missing piece, Node first", () => {
 		const v = viewOf(fixture.missing);
 		expect(v.phase).toBe("missing");
-		expect(v.problems.map((p) => p.kind)).toEqual([
-			"node",
-			"runner",
-			"detectors",
-			"playwright",
-			"browsers",
-			"browsers",
-		]);
+		expect(v.problems.map((p) => p.kind)).toEqual(["runtime", "runner", "runner", "detectors", "browser"]);
 	});
 
 	test("the CLI's own 'run atlas crew browsers install' tail is dropped: the Install button is that instruction", () => {
 		const v = viewOf(fixture.missing);
 		expect(v.problems.map((p) => p.text)).toEqual([
-			"node: Node.js v24.24.0 is not installed in the capture runtime",
-			"runner: missing",
+			"runtime: Node.js v24.24.0 is not installed in the capture runtime",
+			"runner: runner.mjs is missing",
+			"runner: browser.mjs is missing",
 			"detectors: missing (the runner imports it)",
-			"playwright: package missing",
-			"browsers: chromium missing",
-			"browsers: webkit missing",
+			"browser: not installed",
 		]);
 	});
 
@@ -58,13 +50,14 @@ describe("canInstall", () => {
 
 describe("parseProblem", () => {
 	test("kinds follow the CLI's prefixes; anything else is `other`", () => {
-		expect(parseProblem("npm: missing (it ships with Node.js)").kind).toBe("npm");
+		expect(parseProblem("runtime: Node.js v24.24.0 is not installed").kind).toBe("runtime");
 		expect(
-			parseProblem("playwright: 1.40.0 installed, atlas wants 1.65.1: run atlas crew browsers install"),
-		).toEqual({ kind: "playwright", text: "playwright: 1.40.0 installed, atlas wants 1.65.1" });
-		expect(parseProblem("deps: webkit does not start (libx): run atlas crew browsers install").kind).toBe(
-			"deps",
-		);
+			parseProblem("browser: 150.0.1 installed, atlas wants 159.0.2: run atlas crew browsers install"),
+		).toEqual({ kind: "browser", text: "browser: 150.0.1 installed, atlas wants 159.0.2" });
+		expect(parseProblem("libraries: missing libnss3.so, run atlas crew browsers install")).toEqual({
+			kind: "libraries",
+			text: "libraries: missing libnss3.so",
+		});
 		expect(parseProblem("something new").kind).toBe("other");
 	});
 });

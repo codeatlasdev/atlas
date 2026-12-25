@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "2e1a23c1169e6c1242508a831e1e7a39fe8e43e5"
+source_sha: "acb48ec7fd847cd0b8da1a3a574ca36aae07faad"
 translation: machine
 ---
 
@@ -32,6 +32,27 @@ main        ── alpha ── alpha ── alpha ─────────�
 
 Todo comando aceita `--dry-run`, `--skip-checks`, `--force-soak` e `--bump major`. Uma versão explícita também funciona (`bun run release 1.4.0-beta.2`) e segue as regras do seu canal; ela precisa ser um SemVer válido com o rótulo `alpha`, `beta` ou `rc` e um **ponto antes do contador**, e ser mais nova que toda tag existente.
 
+## A versão diária
+
+O `.github/workflows/daily-release.yml` prepara sozinho a próxima alpha; você a publica com um comando. **O agendamento fica desligado** até a variável do repositório `DAILY_RELEASE` ser `on` (`gh variable set DAILY_RELEASE -R codeatlasdev/atlas -b on`; para desligar: `gh variable delete DAILY_RELEASE -R codeatlasdev/atlas`). `gh workflow run daily-release.yml -f dry_run=true` só diz o que faria, ligado ou não.
+
+```bash
+bun run release:publish --dry-run          # confere o rascunho que espera; não muda nada
+bun run release:publish --key ~/.ssh/atlas-release    # confere, assina, publica
+```
+
+Todo dia às 06:00 de São Paulo:
+
+1. **Pula** quando não há nota em `changes/` esperando que uma pessoa perceberia (notas só das áreas `contributors`, `docs` ou `site` não contam), quando o último CI terminado da `main` falhou, quando a versão já está compilando, ou quando o rascunho que espera já tem todas as notas.
+2. **O commit da versão é feito fora da `main`**: a `main` mais a versão nos crates e no `Cargo.lock`, e as notas juntadas no `CHANGELOG.md`, em `release-candidate/<sha da main>`. Nada vai por push para a `main`, então não há bypass do ruleset, e **ainda não existe tag**: um número de versão não publicado nunca é gasto.
+3. **Conferido e compilado.** Um CI completo (todos os sistemas) desse commit e então o `release.yml` com `commit=<sha>`: os mesmos builds e testes de abertura de qualquer versão, um **rascunho** que nomeia o commit, e a atestação.
+4. **Você é avisado uma vez por versão**: uma issue `Daily release vX` com o que há nela e o comando (um build com falha avisa isso). As edições dos dias seguintes não mandam nada. Ela é atribuída à variável do repositório `RELEASE_OWNER` (padrão `mvilacad`).
+5. **Nunca dois rascunhos.** Um dia com notas novas compila de novo com a mesma versão e substitui o rascunho, só depois que o novo passou; um build com falha deixa o rascunho de ontem publicável.
+
+O `release:publish` recusa, sem mudar nada, a menos que: o rascunho seja mais novo que tudo que foi publicado; o `manifest.json` nomeie o commit do rascunho; cada arquivo bata com o `SHA256SUMS`; cada arquivo esteja numa atestação feita pelo workflow de release deste repositório (num rascunho diário, rodado da `main`); o commit seja um da `main` mais linhas de versão, o changelog e notas removidas; e o CI completo tenha passado nele; numa máquina que publica o site (variáveis do Cloudflare definidas), a mídia do site também precisa estar lá. Um deploy do site que falha não interrompe os passos seguintes, mas o comando termina com erro e diz o que rodar. Depois ele assina (`scripts/release-sign.sh`, [Assinatura de versões](#assinatura-de-versões)), publica (o GitHub cria a tag nesse commit), fecha a issue, apaga o branch candidato, publica o site, avisa quem relatou e abre o pull request `chore/release-vX`, que registra a versão na `main`. Faça o merge como qualquer outro; a versão diária seguinte sai certa mesmo com ele aberto. Rodar o comando de novo é seguro.
+
+Uma versão publicada volta atrás com o [`release:yank`](#retirar-uma-versão-com-defeito). O pacote do AUR não é atualizado pelas versões diárias.
+
 ## Comandos
 
 Todos a partir da raiz do repositório (scripts do `package.json`, rodados com `bun run <name>`):
@@ -42,7 +63,8 @@ Todos a partir da raiz do repositório (scripts do `package.json`, rodados com `
 | `bun run release <alpha\|beta\|rc\|stable\|patch\|X.Y.Z[-pre.N]>` | Cria e publica uma versão: exige CI verde em `HEAD`, aumenta a versão, faz commit, cria a tag e faz push; o push da tag inicia o workflow Release, que o script acompanha. |
 | `bun run release:dry` | `scripts/release.sh --dry-run`: mostra cada passo e não muda nem envia nada. Passe o pedido depois dele: `bun run release:dry alpha`. |
 | `bun run release:test` | Os testes do próprio ferramental de release: `bun test scripts` (regras de versão, branch, soak e diff-guard, scripts de CI) e `python3 -m unittest scripts/test_generate_manifest.py`. |
-| `bun run release:publish vX.Y.Z[-pre.N]` | Compila e publica de novo uma tag existente: dispara o `release.yml` a partir de `main` com essa tag e acompanha a execução; depois faz o deploy do site. |
+| `bun run release:publish [vX.Y.Z[-pre.N]]` | Publica o rascunho que espera ([A versão diária](#a-versão-diária)): confere, assina, publica. Para uma tag sem release (build com falha), dispara o `release.yml` dela e publica. `--dry-run --json`, `--key ARQUIVO`, `--yes`. |
+| `bun run release:yank X.Y.Z --reason "…"` | Retira uma versão publicada ([Retirar](#retirar-uma-versão-com-defeito)); `--undo` devolve. |
 
 Você pode consultar as regras diretamente, sem mudar nada:
 
@@ -71,12 +93,12 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lista os arqu
    - `stable`: em `release/X.Y`; exige uma tag beta ou `rc` dessa base, o soak abaixo e nenhuma tag stable existente.
    - `patch`: só em `release/X.Y`, `X.Y.(Z+1)`, e só depois que `X.Y.0` saiu. Na `main` ele falha e explica o fluxo de hotfix. `minor` e `major` não existem mais: use `alpha` / `beta`.
    - Versões explícitas: as mesmas regras de branch do seu canal; contadores colados ao rótulo (`alpha10`), rótulos desconhecidos, zeros à esquerda e metadados de build são rejeitados.
-3. **Pré-verificação.** Árvore limpa; a branch igual à sua branch de `origin` (na primeira beta, `main` igual a `origin/main`); a tag não existe nem localmente nem em `origin`; o `CHANGELOG.md` tem uma seção `## [<version>]` ou `changes/` tem notas; para `stable`, a **guarda de promoção** abaixo.
+3. **Pré-verificação.** Em uma máquina que publica o site (as variáveis do Cloudflare estão definidas), a mídia do site está completa (o `bun scripts/fetch-media.ts` a busca); árvore limpa; a branch igual à sua branch de `origin` (na primeira beta, `main` igual a `origin/main`); a tag não existe nem localmente nem em `origin`; o `CHANGELOG.md` tem uma seção `## [<version>]` ou `changes/` tem notas; para `stable`, a **guarda de promoção** abaixo.
 4. **CI verde em HEAD** (`scripts/ci-passed.ts`, dispensado com `--skip-checks`). Ele espera a execução do `CI` de `HEAD` e se recusa a continuar se ela não passou; a versão não roda o gate de novo localmente.
 5. **Branch.** A primeira beta roda `git switch -c release/X.Y`.
 6. **Aumento de versão.** Todo `crates/*/Cargo.toml` (inclusive o `atlas-desktop`; o `tauri.conf.json` não tem versão própria e lê a do crate) recebe a mesma versão; `cargo update --workspace --offline` atualiza o `Cargo.lock`. As notas de `changes/` são juntadas na seção da versão no `CHANGELOG.md` e apagadas, no mesmo commit.
 7. **Commit, tag, push.** Commit `chore(release): vX.Y.Z[-pre.N]`, tag anotada e depois `git push --atomic origin <main|release/X.Y> <tag>`: a branch e a tag chegam juntas ou não chegam.
-8. **Push da tag; o GitHub roda o `release.yml`** (gate → builds para macOS, Linux e Windows, pacote Arch → verificação do Linux em containers → publicação). O script acompanha a execução (`gh run watch`) e depois faz o deploy do site (mantido; ele nunca faz a versão falhar).
+8. **Push da tag; o GitHub roda o `release.yml`** (gate → builds para macOS, Linux e Windows, pacote Arch → verificação do Linux em containers → publicação). O script acompanha a execução (`gh run watch`) e depois faz o deploy do site. Um deploy que falha não interrompe os passos restantes (a versão já é pública), mas o comando termina com erro e diz o que rodar.
 9. **Assinar e publicar** (`scripts/release-sign.sh <tag>`, o mesmo para todo canal, inclusive uma promoção para stable). O `release.yml` deixa a versão como **rascunho**, então nada é público ainda. O script baixa o `SHA256SUMS`, imprime o arquivo, assina com a sua chave offline, confere a assinatura contra as chaves do repositório, envia o `SHA256SUMS.sig` e só então publica o rascunho ([Assinatura de versões](#assinatura-de-versões)). Com uma chave configurada, uma versão sem assinatura nunca é publicada e o site não recebe deploy. Depois ele faz o deploy do site.
 10. **Avisar quem reportou** (`scripts/release-notify.ts <tag>`, por último, depois do site). O `Fixes #N` fecha uma issue no merge, dias antes de a alpha que a leva sair, e não diz o que rodar. O script comenta `Fixed in vX (alpha channel)`, com como obtê-la, em toda issue fechada como concluída (não "não planejada", nem `type: question`, `status: wontfix` ou `status: duplicate`) entre o horário do commit da tag da versão anterior e o desta, e nos reports marcados como duplicados delas. Uma issue que já tem um comentário dele (marcador oculto `<!-- atlas-fixed-in:vX -->`) é deixada em paz, então uma nova execução ou a próxima versão nunca avisa ninguém duas vezes. Ele nunca faz a versão falhar. Para ensaiar ou repetir à mão: `bun run release:notify <tag> --dry-run` imprime uma linha por comentário (e o texto completo uma vez), `bun run release:notify <tag>` os escreve.
 
@@ -340,7 +362,14 @@ Um relatório sem nenhum frame dentro do executável não tem fingerprint e nunc
 
 Uma versão que não deve ser instalada é retirada às claras e nunca reescrita. A tag e os assets ficam (outros clones e a lógica de retomada dependem deles); o que muda é que todo cliente para de oferecê-la, **sem uma nova versão**:
 
-1. Acrescente-a a [`data/yanked.json`](../../data/yanked.json) na `main` (um PR normal; um mantenedor pode fazer o merge como emergência):
+1. Um comando, um push de emergência de um mantenedor para a `main` (a mesma liberação da guarda de agentes do `bun run release`; quando o push é recusado, ele mostra a linha a rodar):
+
+   ```bash
+   bun run release:yank 1.5.0-alpha.3 --reason "Corrupts the workspace file on first launch."
+   bun run release:yank 1.5.0-alpha.3 --undo      # desfaz
+   ```
+
+   Ele escreve o [`data/yanked.json`](../../data/yanked.json) e, quando a versão é a "Latest" do GitHub, passa essa marca para a substituta. `--replacement X.Y.Z` diz o que usar no lugar (padrão: a mais nova boa anterior); `--dry-run --json` mostra a mudança. A entrada que ele escreve:
 
    ```json
    { "yanked": [ { "version": "1.5.0-alpha.3", "reason": "Corrupts the workspace file on first launch.", "replacement": "1.5.0-alpha.4" } ] }

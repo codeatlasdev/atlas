@@ -75,7 +75,7 @@ const WRITES_A_PAGE: &str = r#"
 printf '\211PNG\r\n\032\nshot' > "$OUT/chromium-390px-light.png"
 printf '%s' "$SPEC" > "$OUT/chromium-390px-light.dom.json"
 printf 'uid=%s\npwd=%s\nbrowsers=%s\n' "$(id -u)" "$(pwd)" "$PLAYWRIGHT_BROWSERS_PATH" > "$OUT/chromium-390px-light.findings.json"
-echo 'Playwright warning: nothing to worry about' >&2
+echo 'browser warning: nothing to worry about' >&2
 printf '{"shots":[{"engine":"chromium","width":390,"theme":"light","path":"%s/chromium-390px-light.png","dom":"%s/chromium-390px-light.dom.json","findings":"%s/chromium-390px-light.findings.json"}],"sandbox":{"chromium":true}}\n' "$OUT" "$OUT" "$OUT"
 "#;
 
@@ -128,7 +128,7 @@ async fn the_runner_runs_through_the_helper_as_the_crewmate_and_what_it_wrote_is
         (json!(true), json!(true))
     );
 
-    // Where it ran: the crewmate's home, with the runtime's browsers.
+    // Where it ran: the crewmate's home, with no variable of its own.
     let probe = std::fs::read_to_string(&got.findings[0].1).unwrap();
     assert!(probe.contains(&format!("uid={}", reach.uid)), "{probe}");
     let home = std::fs::canonicalize(r.cm.join("home")).unwrap();
@@ -136,13 +136,7 @@ async fn the_runner_runs_through_the_helper_as_the_crewmate_and_what_it_wrote_is
         probe.contains(&format!("pwd={}", home.display())),
         "{probe}"
     );
-    assert!(
-        probe.contains(&format!(
-            "browsers={}",
-            r.capture_dir().join("browsers").display()
-        )),
-        "{probe}"
-    );
+    assert!(probe.contains("browsers=\n"), "{probe}");
     // The crewmate's tree is left as it was: the run's folder is gone.
     assert!(!theirs.exists(), "{} still exists", theirs.display());
     *guard::TEST_TABLES.lock() = None;

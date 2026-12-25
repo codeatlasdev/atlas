@@ -6,6 +6,7 @@
 use anyhow::{Result, bail};
 use atlas_i18n::t;
 
+use super::browsers::{keep_runtime_shell, restore_runtime_shell};
 use super::isolation::{CONTAINERS_UNIT, PROVISION_UNIT, SPAWN_UNIT, legacy_userns_cleanup};
 use super::layout::{INSTALL_DIR, SERVICE, WHICH_USER};
 use crate::commands::deploy::remote::shq;
@@ -314,7 +315,9 @@ pub fn swap_script(timeout_s: u32) -> String {
         r#"u=$({WHICH_USER}); {health}
 test -x {d}/atlas.new || {{ echo 'no staged binary at {d}/atlas.new' >&2; exit 2; }}
 kept=
-if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then sudo cp -p {d}/atlas {d}/atlas.prev.new && sudo mv -f {d}/atlas.prev.new {d}/atlas.prev || exit 2; kept=1; fi
+if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then
+{keep}
+sudo cp -p {d}/atlas {d}/atlas.prev.new && sudo mv -f {d}/atlas.prev.new {d}/atlas.prev || exit 2; kept=1; fi
 {announce}
 sudo mv -f {d}/atlas.new {d}/atlas || exit 2
 {cleanup}
@@ -333,6 +336,7 @@ echo 'update: rollback-failed' >&2; exit 4"#,
         restart = restart_and_wait(),
         helpers = restart_helpers(),
         containers = CONTAINERS_UNIT,
+        keep = keep_runtime_shell(),
         announce = announce("atlas.new"),
         cleanup = legacy_userns_cleanup(),
     )
@@ -349,12 +353,14 @@ test -x {d}/atlas.prev || {{ echo 'no previous binary at {d}/atlas.prev: nothing
 sudo mv -f {d}/atlas {d}/atlas.swap || exit 2
 sudo mv -f {d}/atlas.prev {d}/atlas || exit 2
 sudo mv -f {d}/atlas.swap {d}/atlas.prev || exit 2
+{restore}
 {helpers}
 if {restart}; then echo "update: ok $v"; exit 0; fi
 echo 'update: rollback-failed' >&2; exit 4"#,
         health = health_wait(timeout_s),
         restart = restart_and_wait(),
         helpers = restart_helpers(),
+        restore = restore_runtime_shell(),
         announce = announce("atlas.prev"),
     )
 }
@@ -616,6 +622,8 @@ mod tests {
         assert!(sh.contains("--dir \"/var/lib/$u/.atlas\""));
         assert!(sh.contains("60"));
         // Data and the paused flag live in the crew home: the script never goes near it.
+        // The one thing it removes is the runtime an earlier update kept (`keep_runtime_shell`).
+        let sh = sh.replace(&keep_runtime_shell(), "");
         for never in [
             "rm -rf",
             "userdel",

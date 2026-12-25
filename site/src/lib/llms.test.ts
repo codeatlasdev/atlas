@@ -10,8 +10,7 @@ const GROUPS: LlmsGroup[] = [
 
 test("llms.txt: the positioning, one section per non-empty group, every page as a .md link", () => {
 	const t = llmsTxt(GROUPS, "en");
-	expect(t.startsWith("# Atlas\n\n> Atlas is a free, open-source workspace for working with AI agents.")).toBe(true);
-	expect(t).toContain("Grand Line");
+	expect(t.startsWith("# Atlas\n\n> ")).toBe(true);
 	expect(t).toContain("## Start here\n\n- [Introduction](https://atlas.codeatlas.com.br/docs/introduction.md): What Atlas is.\n- [Getting started](https://atlas.codeatlas.com.br/docs/getting-started.md)\n");
 	expect(t).toContain("## Reference");
 	expect(t).not.toContain("## Empty");

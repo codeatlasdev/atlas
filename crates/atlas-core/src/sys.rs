@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod dirsize;
 mod files;
 mod machine;
 mod process;
@@ -26,16 +27,19 @@ use machine::commit_level;
 use machine::macos_level;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use machine::parse_meminfo;
-pub use machine::{PressureLevel, disk_space, mem_level, swap_used_bytes};
+pub use machine::{
+    PressureLevel, disk_free_pct, disk_space, lower_disk_priority, mem_level, swap_used_bytes,
+};
 pub use machine::{
     current_user, hostname, load_avg, mem_available_pct, mem_total_bytes, random_bytes,
 };
 #[cfg(not(any(target_os = "macos", windows)))]
 use machine::{parse_swap_used, psi_level};
-pub use process::mem_footprint;
 pub use process::{
-    command_line, exe_path, force_kill, is_program, parent_pid, pid_alive, terminate,
+    command_line, exe_path, force_kill, is_program, outlives_parent, parent_pid, pid_alive,
+    terminate,
 };
+pub use process::{cpu_ms, mem_footprint};
 #[cfg(any(windows, test))]
 pub use process_tree::ProcRow;
 #[cfg(windows)]
@@ -79,3 +83,34 @@ pub use imp::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, DETACHED, descendants, kill_tree, process_rows,
     start_time_secs, usage,
 };
+
+/// What `atlas heavy status --json` prints for signals that could not be read: the keys, each `null`.
+#[cfg(test)]
+pub(crate) fn assert_null_in_status(
+    mem_available_pct: Option<u8>,
+    level: Option<PressureLevel>,
+    swap_used_bytes: Option<u64>,
+) {
+    let status = crate::heavy::Status {
+        slots: 1,
+        running: Vec::new(),
+        queued: Vec::new(),
+        load: None,
+        mem_available_pct,
+        pressure: crate::heavy::Pressure {
+            level,
+            swap_used_bytes,
+            swap_growth_bytes_per_min: None,
+        },
+    };
+    let json = serde_json::to_value(status).unwrap();
+    for key in [
+        "/load",
+        "/mem_available_pct",
+        "/pressure/level",
+        "/pressure/swap_used_bytes",
+        "/pressure/swap_growth_bytes_per_min",
+    ] {
+        assert_eq!(json.pointer(key), Some(&serde_json::Value::Null), "{key}");
+    }
+}

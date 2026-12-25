@@ -297,7 +297,7 @@ A service finds another without a port number written anywhere. In a service's `
 | `${api.port}` | the port (an [automatic](#automatic-ports) one too) |
 | `${api.host}` | the hostname, `api.shop.localhost` |
 
-`${self.port}` names the service the text belongs to. Values are filled in when the process starts, so a worktree, a reload or the proxy changes them with no edit; `${HOME}` and other shell variables are left to the shell (a reference always has a dot). Every service also gets `ATLAS_URL_<SERVICE>` and `ATLAS_INTERNAL_URL_<SERVICE>` for each service with a port (`api-gateway` gives `ATLAS_URL_API_GATEWAY`), and its own as `ATLAS_URL`; a value you set in `env_files` or `env:` wins. `atlas config check` fails on a reference to an unknown service (with a suggestion), an unknown field, or a service without a port. Two services whose names differ only in punctuation (`api_v1`, `api-v1`) would share one variable, so neither gets it and the check warns; `${api_v1.url}` still reaches each.
+`${self.port}` names the service the text belongs to. They work in `health:` and `open_url:` too. Values are filled in when the process starts, so a worktree, a reload or the proxy changes them with no edit; `${HOME}` and other shell variables are left to the shell (a reference always has a dot). Every service also gets `ATLAS_URL_<SERVICE>` and `ATLAS_INTERNAL_URL_<SERVICE>` for each service with a port (`api-gateway` gives `ATLAS_URL_API_GATEWAY`), and its own as `ATLAS_URL`; a value you set in `env_files` or `env:` wins. `atlas config check` fails on a reference to an unknown service (with a suggestion), an unknown field, or a service without a port. Two services whose names differ only in punctuation (`api_v1`, `api-v1`) would share one variable, so neither gets it and the check warns; `${api_v1.url}` still reaches each.
 
 ```yaml
 services:
@@ -585,7 +585,7 @@ Or turn `globalStore` off for the project (`[install]` `globalStore = false` in 
 
 ### Port offset
 
-Each worktree gets a port offset (100, 200, …). When `ATLAS_PORT_OFFSET=N` is set, atlas adds `N` to every service `port`, to `tunnel.local_port`, to every service `env` value equal to some service's port, and to `:<port>` in `open_url`/`health`. `port: auto` services keep their own lease and are not shifted. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`. The TUI title shows `ports +N`. Two worktrees without an offset share a fixed port and the second server cannot bind it; a crew server gives each task whose profile lists services an offset of its own ([A crewmate's own dev environment](crew.md#a-crewmates-own-dev-environment-and-the-review-of-its-task)).
+Each worktree made by Atlas gets a port offset (100, 200, …), kept in `~/.atlas/desktop/projects.json`; any `atlas` command in that checkout applies it, and `ATLAS_PORT_OFFSET` overrides it. With an offset `N`, atlas adds `N` to every service `port`, to `tunnel.local_port`, to every service `env` value equal to some service's port, and to `:<port>` in `open_url`/`health`. `port: auto` services keep their own lease and are not shifted. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`. The TUI title shows `ports +N`. Two worktrees without an offset share a fixed port and the second server cannot bind it; a crew server gives each task whose profile lists services an offset of its own ([A crewmate's own dev environment](crew.md#a-crewmates-own-dev-environment-and-the-review-of-its-task)).
 
 ## affected
 

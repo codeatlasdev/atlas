@@ -30,6 +30,27 @@ main        ── alpha ── alpha ── alpha ─────────�
 
 Every command takes `--dry-run`, `--skip-checks`, `--force-soak` and `--bump major`. An explicit version works too (`bun run release 1.4.0-beta.2`) and follows the rules of its channel; it must be valid SemVer with an `alpha`, `beta` or `rc` label and a **dot before the counter**, and newer than every existing tag.
 
+## The daily release
+
+`.github/workflows/daily-release.yml` prepares the next alpha by itself; you publish it with one command. **The schedule is off** until the repository variable `DAILY_RELEASE` is `on` (`gh variable set DAILY_RELEASE -R codeatlasdev/atlas -b on`; off again: `gh variable delete DAILY_RELEASE -R codeatlasdev/atlas`). `gh workflow run daily-release.yml -f dry_run=true` only says what it would do, on or off.
+
+```bash
+bun run release:publish --dry-run          # check the waiting draft; changes nothing
+bun run release:publish --key ~/.ssh/atlas-release    # check, sign, publish
+```
+
+Every day at 06:00 in São Paulo:
+
+1. **Skip** when no note in `changes/` waits that a person would notice (notes whose areas are only `contributors`, `docs` or `site` do not count), when the last finished CI run of `main` failed, when the version is already building, or when the waiting draft already holds every waiting note.
+2. **The release commit is made off `main`**: `main` plus the version in the crates and `Cargo.lock`, and the notes joined into `CHANGELOG.md`, on `release-candidate/<main sha>`. Nothing is pushed to `main`, so no ruleset bypass is used, and **no tag exists yet**: an unpublished version number is never burnt.
+3. **Checked and built.** A full CI run (every OS) of that commit, then `release.yml` with `commit=<sha>`: the same builds and launch checks as any release, a **draft** that names that commit, and the attestation.
+4. **You are told once per version**: an issue `Daily release vX` with what is in it and the command (a failed build says so instead). The next day's edits of it send nothing. It is assigned to the repository variable `RELEASE_OWNER` (default `mvilacad`).
+5. **Never two drafts.** A day with new notes builds again under the same version and replaces the draft, only after the new one passed; a failed build leaves yesterday's draft publishable.
+
+`release:publish` refuses, changing nothing, unless: the draft is newer than everything published; `manifest.json` names the draft's commit; every file matches `SHA256SUMS`; every file is in an attestation made by this repository's release workflow (for a daily draft, run from `main`); the commit is one on `main` plus version lines, the changelog and removed notes; and the full CI passed on it; on a machine that deploys the site (the Cloudflare variables are set), the site media must be there too. A failed site deploy does not stop the steps after it, but the command ends non-zero and says what to run. Then it signs (`scripts/release-sign.sh`, [Release signing](#release-signing)), publishes (GitHub creates the tag on that commit), closes the issue, deletes the candidate branch, deploys the site, tells the reporters, and opens the pull request `chore/release-vX` that records the version on `main`. Merge it like any other; the next daily release is right even while it is open. Running the command again is safe.
+
+A published release is taken back with [`release:yank`](#yanking-a-bad-release). The AUR package is not updated by daily releases.
+
 ## Commands
 
 All from the repository root (`package.json` scripts, run with `bun run <name>`):
@@ -40,7 +61,8 @@ All from the repository root (`package.json` scripts, run with `bun run <name>`)
 | `bun run release <alpha\|beta\|rc\|stable\|patch\|X.Y.Z[-pre.N]>` | Cut and publish a release: requires a green CI on `HEAD`, bumps, commits, tags and pushes; the tag push starts the Release workflow, which the script watches. |
 | `bun run release:dry` | `scripts/release.sh --dry-run`: prints every step, changes and pushes nothing. Pass the request after it: `bun run release:dry alpha`. |
 | `bun run release:test` | The release tooling's own tests: `bun test scripts` (version, branch, soak and diff-guard rules, CI scripts) and `python3 -m unittest scripts/test_generate_manifest.py`. |
-| `bun run release:publish vX.Y.Z[-pre.N]` | (Re)build and publish an existing tag: dispatches `release.yml` from `main` with that tag and watches the run, then deploys the site. |
+| `bun run release:publish [vX.Y.Z[-pre.N]]` | Publish the waiting draft ([The daily release](#the-daily-release)): check it, sign, publish. For a tag with no release (a failed build), dispatch `release.yml` for it and publish. `--dry-run --json`, `--key FILE`, `--yes`. |
+| `bun run release:yank X.Y.Z --reason "…"` | Withdraw a published version ([Yanking](#yanking-a-bad-release)); `--undo` gives it back. |
 
 You can ask the rules directly, without changing anything:
 
@@ -69,12 +91,12 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lists files a
    - `stable`: on `release/X.Y`, needs a beta or `rc` tag of that base, the soak below, and no existing stable tag.
    - `patch`: only on `release/X.Y`, `X.Y.(Z+1)`, and only after `X.Y.0` is out. On `main` it fails and explains the hotfix flow. `minor` and `major` no longer exist: use `alpha` / `beta`.
    - Explicit versions: same branch rules as their channel; counters glued to the label (`alpha10`), unknown labels, leading zeros and build metadata are rejected.
-3. **Preflight.** Tree clean; the branch equals its `origin` branch (for a first beta, `main` equals `origin/main`); the tag exists neither locally nor on `origin`; `CHANGELOG.md` has a `## [<version>]` section or `changes/` has notes; for `stable`, the **promotion guard** below.
+3. **Preflight.** On a machine that deploys the site (the Cloudflare variables are set), the site media is all there (`bun scripts/fetch-media.ts` fetches it); tree clean; the branch equals its `origin` branch (for a first beta, `main` equals `origin/main`); the tag exists neither locally nor on `origin`; `CHANGELOG.md` has a `## [<version>]` section or `changes/` has notes; for `stable`, the **promotion guard** below.
 4. **CI green on HEAD** (`scripts/ci-passed.ts`, skip with `--skip-checks`). It waits for the `CI` run of `HEAD` and refuses to go on unless it passed; the release does not re-run the gate locally.
 5. **Branch.** A first beta runs `git switch -c release/X.Y`.
 6. **Bump.** Every `crates/*/Cargo.toml` (including `atlas-desktop`; `tauri.conf.json` has no version of its own and reads it from the crate) gets the same version; `cargo update --workspace --offline` refreshes `Cargo.lock`. The notes of `changes/` are joined into the version's section of `CHANGELOG.md` and deleted, in the same commit.
 7. **Commit, tag, push.** Commit `chore(release): vX.Y.Z[-pre.N]`, annotated tag, then `git push --atomic origin <main|release/X.Y> <tag>`: the branch and the tag land together or not at all.
-8. **Push the tag; GitHub runs `release.yml`** (gate → macOS, Linux and Windows builds, Arch package → Linux verification in containers → publish). The script watches the run (`gh run watch`), then deploys the site (kept; it never fails the release).
+8. **Push the tag; GitHub runs `release.yml`** (gate → macOS, Linux and Windows builds, Arch package → Linux verification in containers → publish). The script watches the run (`gh run watch`), then deploys the site. A failed deploy does not stop the remaining steps (the release is already public), but the command ends non-zero and says what to run.
 9. **Sign and publish** (`scripts/release-sign.sh <tag>`, the same for every channel, a stable promotion included). `release.yml` leaves the release a **draft**, so nothing is public yet. The script downloads `SHA256SUMS`, prints it, signs it with your offline key, checks the signature against the keys in the repository, uploads `SHA256SUMS.sig` and only then publishes the draft ([Release signing](#release-signing)). With a key configured an unsigned release is never published and the site is not deployed. Then it deploys the site.
 10. **Tell the reporters** (`scripts/release-notify.ts <tag>`, last, after the site). `Fixes #N` closes an issue at merge, days before the alpha that carries it ships, and says nothing about what to run. The script comments `Fixed in vX (alpha channel)`, with how to get it, on every issue closed as completed (not "not planned", not `type: question`, `status: wontfix` or `status: duplicate`) between the commit time of the previous release tag and this one, and on the reports that were marked as duplicates of them. An issue that already carries one of its comments (hidden `<!-- atlas-fixed-in:vX -->` marker) is left alone, so a rerun or the next release never tells anyone twice. It never fails the release. Rehearse or repeat it by hand: `bun run release:notify <tag> --dry-run` prints one line per comment (and the full text once), `bun run release:notify <tag>` writes them.
 
@@ -338,7 +360,14 @@ A report with no frame inside the executable has no fingerprint and never matche
 
 A release that must not be installed is withdrawn in the open and never rewritten. The tag and the assets stay (other clones and the resume logic rely on them); what changes is that every client stops offering it, **without a new release**:
 
-1. Add it to [`data/yanked.json`](../data/yanked.json) on `main` (a normal PR; a maintainer may merge it as an emergency):
+1. One command, a maintainer's emergency push to `main` (the same agent-guard override as `bun run release`, [above](#releasing-atlas-maintainers); it prints the line to run when the push is refused):
+
+   ```bash
+   bun run release:yank 1.5.0-alpha.3 --reason "Corrupts the workspace file on first launch."
+   bun run release:yank 1.5.0-alpha.3 --undo      # take it back
+   ```
+
+   It writes [`data/yanked.json`](../data/yanked.json) and, when the version is GitHub's "Latest", moves that to the replacement. `--replacement X.Y.Z` names what to use instead (default: the newest good one before it); `--dry-run --json` shows the change. The entry it writes:
 
    ```json
    { "yanked": [ { "version": "1.5.0-alpha.3", "reason": "Corrupts the workspace file on first launch.", "replacement": "1.5.0-alpha.4" } ] }

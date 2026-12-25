@@ -15,6 +15,9 @@ use serde_json::Value;
 mod common;
 use common::{libc_kill, wait_for};
 
+#[path = "heavy/orphans.rs"]
+mod orphans;
+
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
 fn heavy(dir: &Path, slots: usize) -> Command {
@@ -1050,4 +1053,9 @@ fn crewmates_with_different_homes_share_one_queue_on_a_crew_server() {
     assert!(holder.wait().unwrap().success());
     assert!(waiter.wait().unwrap().success());
     assert!(marker.exists());
+}
+
+unsafe extern "C" {
+    #[link_name = "signal"]
+    fn libc_signal(sig: i32, handler: usize) -> usize;
 }

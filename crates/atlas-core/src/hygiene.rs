@@ -35,6 +35,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::procs::{self, Proc};
 
+pub mod caches;
+
 /// The environment variable that names a process's owner session.
 pub const SESSION_ENV: &str = "ATLAS_SESSION";
 
@@ -864,18 +866,7 @@ impl Registry {
 /// The size in bytes of everything under `path` (symlinks are counted as themselves, never
 /// followed). Unreadable entries count as 0.
 pub fn dir_size(path: &Path) -> u64 {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if !meta.is_dir() {
-        return meta.len();
-    }
-    std::fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| dir_size(&e.path()))
-        .sum()
+    crate::sys::dirsize::size(path)
 }
 
 /// What [`enforce_caps`] freed.
@@ -988,19 +979,42 @@ pub struct ProjectDisk {
 
 /// Sizes of the well-known heavy directories of the project at `root`.
 pub fn project_disk(root: &Path) -> ProjectDisk {
-    let name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    ProjectDisk {
-        root: root.to_string_lossy().into_owned(),
-        name,
-        target: dir_size(&root.join("target")),
-        node_modules: dir_size(&root.join("node_modules")),
-        logs: dir_size(&root.join(".logs")),
-        worktrees: worktree_sizes(root),
-        indexed: indexed_heavy_dirs(root),
-    }
+    project_disks(std::slice::from_ref(&root.to_path_buf()))
+        .pop()
+        .unwrap_or_default()
+}
+
+/// [`project_disk`] of each of `roots`, every folder of all of them measured by one bounded pool.
+fn project_disks(roots: &[PathBuf]) -> Vec<ProjectDisk> {
+    let worktrees: Vec<_> = roots.iter().map(|r| worktree_dirs(r)).collect();
+    let folders: Vec<PathBuf> = roots
+        .iter()
+        .zip(&worktrees)
+        .flat_map(|(root, trees)| {
+            ["target", "node_modules", ".logs"]
+                .map(|d| root.join(d))
+                .into_iter()
+                .chain(trees.iter().map(|(_, path)| path.clone()))
+        })
+        .collect();
+    let mut sizes = crate::sys::dirsize::sizes(&folders).into_iter();
+    let mut next = || sizes.next().unwrap_or_default();
+    roots
+        .iter()
+        .zip(worktrees)
+        .map(|(root, trees)| ProjectDisk {
+            root: root.to_string_lossy().into_owned(),
+            name: root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            target: next(),
+            node_modules: next(),
+            logs: next(),
+            worktrees: trees.into_iter().map(|(name, _)| (name, next())).collect(),
+            indexed: indexed_heavy_dirs(root),
+        })
+        .collect()
 }
 
 /// The existing heavy dirs of `root` and of the worktrees under its `.atlas/worktrees` that
@@ -1027,19 +1041,14 @@ fn indexed_heavy_dirs(root: &Path) -> Vec<String> {
 const HEAVY_DIRS: [&str; 2] = ["target", "node_modules"];
 
 /// `.atlas/worktrees/*` children of the project: where Atlas Desktop creates worktrees.
-fn worktree_sizes(root: &Path) -> Vec<(String, u64)> {
+fn worktree_dirs(root: &Path) -> Vec<(String, PathBuf)> {
     let dir = root.join(".atlas").join("worktrees");
-    let mut v: Vec<(String, u64)> = std::fs::read_dir(dir)
+    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path().is_dir())
-        .map(|e| {
-            (
-                e.file_name().to_string_lossy().into_owned(),
-                dir_size(&e.path()),
-            )
-        })
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
         .collect();
     v.sort();
     v
@@ -1147,6 +1156,28 @@ pub fn projects_in(base: &Path) -> Vec<Project> {
         .collect()
 }
 
+/// The port offset the registry under `base` holds for the checkout at `root`; 0 when it holds none.
+pub fn port_offset_in(base: &Path, root: &Path) -> u16 {
+    #[derive(Deserialize)]
+    struct Entry {
+        root: PathBuf,
+        #[serde(default)]
+        port_offset: u16,
+        #[serde(default)]
+        host: Option<String>,
+    }
+    let Ok(text) = std::fs::read_to_string(base.join("desktop").join("projects.json")) else {
+        return 0;
+    };
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let root = canon(root);
+    serde_json::from_str::<Vec<Entry>>(&text)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|e| e.host.is_none() && canon(&e.root) == root)
+        .map_or(0, |e| e.port_offset)
+}
+
 /// Disk use of one registered directory.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct DirUse {
@@ -1174,19 +1205,32 @@ pub struct Report {
 /// Look, change nothing: orphans, disk use per project, registered dirs, and what a fix would
 /// free. `base` is `~/.atlas` (it holds the desktop's project registry).
 pub fn report(registry: &Registry, base: &Path) -> Report {
+    let mut out = look(registry);
+    measure(registry, base, &mut out);
+    out
+}
+
+/// The part of [`report`] that needs no size, at once: the orphans and how many processes live.
+pub fn look(registry: &Registry) -> Report {
     let found = scan(registry);
-    let live = live_sessions(&registry.roots());
-    let mut out = Report {
+    Report {
         orphans: found.orphans,
         live: found.live,
-        freeable: enforce_caps(registry, true),
         ..Report::default()
-    };
-    out.dirs = registry
-        .dirs()
+    }
+}
+
+/// Add to `out` what takes walking the disk.
+pub fn measure(registry: &Registry, base: &Path, out: &mut Report) {
+    let live = live_sessions(&registry.roots());
+    out.freeable = enforce_caps(registry, true);
+    let dirs = registry.dirs();
+    let paths: Vec<PathBuf> = dirs.iter().map(|d| d.path.clone()).collect();
+    out.dirs = dirs
         .into_iter()
-        .map(|d| DirUse {
-            bytes: dir_size(&d.path),
+        .zip(crate::sys::dirsize::sizes(&paths))
+        .map(|(d, bytes)| DirUse {
+            bytes,
             orphaned: d.session.as_ref().is_some_and(|s| !live.contains(s))
                 && !d.owner.is_some_and(|o| o.alive()),
             path: d.path.to_string_lossy().into_owned(),
@@ -1194,14 +1238,13 @@ pub fn report(registry: &Registry, base: &Path) -> Report {
             cap_bytes: d.cap_bytes,
         })
         .collect();
-    for p in projects_in(base) {
-        let disk = project_disk(&p.root);
-        let logs = trim_logs(&p.root.join(".logs"), LOGS_CAP, true);
+    let roots: Vec<PathBuf> = projects_in(base).into_iter().map(|p| p.root).collect();
+    for root in &roots {
+        let logs = trim_logs(&root.join(".logs"), LOGS_CAP, true);
         out.freeable.entries_removed += logs.entries_removed;
         out.freeable.bytes += logs.bytes;
-        out.projects.push(disk);
     }
-    out
+    out.projects = project_disks(&roots);
 }
 
 /// What a fix did.

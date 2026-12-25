@@ -3,7 +3,8 @@
 // is fetched, and nothing is written that does not match. Run it before building or deploying the site on a machine
 // that does not have the files; `--force` fetches them all again.
 //
-// Usage: bun scripts/fetch-media.ts [--force]
+// Usage: bun scripts/fetch-media.ts [--force | --check]
+//   --check  download nothing: exit 1 naming each file that is missing or differs from the manifest
 // Sources, in order: MEDIA_BASE_URL (when set), the live site, a pinned Pages deployment that holds everything
 // (MEDIA_PINNED_URL replaces it). The live site alone is not enough: it is what a bad deploy overwrites.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -20,6 +21,12 @@ function matches(path: string, hash: string): boolean {
   } catch {
     return false;
   }
+}
+
+if (process.argv[2] === "--check") {
+  const wrong = Object.entries(manifest(root)).filter(([file, expected]) => !matches(join(dest, file), expected.sha256));
+  for (const [file] of wrong) console.error(`missing or different: site/public/media/${file}`);
+  process.exit(wrong.length ? 1 : 0);
 }
 
 mkdirSync(dest, { recursive: true });

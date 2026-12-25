@@ -1,7 +1,7 @@
 {
 	"name": "Atlas",
 	"short_name": "Atlas",
-	"description": "A free, open-source workspace for working with AI agents.",
+	"description": "A running app for every coding agent, one per git worktree.",
 	"start_url": "/",
 	"display": "browser",
 	"background_color": "#1b33f0",

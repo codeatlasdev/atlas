@@ -8,6 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[path = "crew_install/capture.rs"]
+mod capture;
+
 struct World {
     tmp: tempfile::TempDir,
 }

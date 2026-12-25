@@ -64,104 +64,10 @@
 	"cmd_misc_dc_why_start_failed": "cannot start {shell}: {error}",
 	"cmd_misc_dev_runner_already": "atlas runner already running (pid {pid}) · attach: atlas dev · stop: atlas down",
 	"cmd_misc_dev_runner_started": "atlas runner started (pid {pid}) · attach: atlas dev · stop: atlas down",
-	"cmd_misc_doctor_dir_row": "  {path}  {size} / cap {cap}",
-	"cmd_misc_doctor_dir_row_orphaned": "  {path}  {size} / cap {cap}  (owner gone)",
-	"cmd_misc_doctor_dirs_heading": "Atlas temp and cache dirs:",
-	"cmd_misc_doctor_disk_heading": "Disk per project:",
-	"cmd_misc_doctor_dry_run": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Dry run: --fix would end no processes and free {size} (registered dirs and rotated logs).",
-				"countExact=*, countPlural=one": "Dry run: --fix would end {count} process and free {size} (registered dirs and rotated logs).",
-				"countExact=*, countPlural=*": "Dry run: --fix would end {count} processes and free {size} (registered dirs and rotated logs)."
-			}
-		}
-	],
-	"cmd_misc_doctor_dry_run_marker": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "--fix would also add a .metadata_never_index marker to {count} folder.",
-				"countPlural=*": "--fix would also add a .metadata_never_index marker to {count} folders."
-			}
-		}
-	],
-	"cmd_misc_doctor_dry_run_yours": "target/, node_modules and worktrees are yours: they are never removed.",
-	"cmd_misc_doctor_env_unreadable": "  Note: this OS cannot read another process's environment, so these are the processes Atlas\n  saw under its terminals, services and actions while their owner ran. A process that forked and\n  detached within about 2 s of starting was never seen and is not listed.",
-	"cmd_misc_doctor_fixed": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "No processes ended, freed {size}.",
-				"countExact=*, countPlural=one": "Ended {count} process, freed {size}.",
-				"countExact=*, countPlural=*": "Ended {count} processes, freed {size}."
-			}
-		}
-	],
-	"cmd_misc_doctor_fixed_marked": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Added a never-index marker to {count} folder.",
-				"countPlural=*": "Added a never-index marker to {count} folders."
-			}
-		}
-	],
-	"cmd_misc_doctor_indexed_heading": "Indexed by Spotlight (rewritten constantly: mdworker/corespotlightd burn CPU and disk):",
-	"cmd_misc_doctor_no_projects": "  (no projects registered in Atlas Desktop)",
-	"cmd_misc_doctor_orphans": [
-		{
-			"declarations": [
-				"input live",
-				"local liveExact = live",
-				"local livePlural = live: plural"
-			],
-			"selectors": [
-				"liveExact",
-				"livePlural"
-			],
-			"match": {
-				"liveExact=0, livePlural=*": "Orphaned processes: {orphans} (no process of live sessions left alone)",
-				"liveExact=*, livePlural=one": "Orphaned processes: {orphans} ({live} process of live sessions left alone)",
-				"liveExact=*, livePlural=*": "Orphaned processes: {orphans} ({live} processes of live sessions left alone)"
-			}
-		}
-	],
-	"cmd_misc_doctor_stale_apps_heading": "Registrations of an Atlas.app that is gone (--fix removes them):",
-	"cmd_misc_doctor_stale_apps_removed": "Removed from Launch Services:",
-	"cmd_misc_doctor_survivors": "Still running after SIGKILL: {pids} (stuck in the kernel; they end when it lets go).",
 	"cmd_misc_down_not_running": "atlas is not running",
 	"cmd_misc_down_stopped": "atlas stopped (pid {pid})",
 	"cmd_misc_down_timeout": "atlas (pid {pid}) is still stopping after {secs}s; check: atlas dev --status",
+	"cmd_misc_heavy_abandoned": "heavy: {label} leaves the queue: the process that submitted it is gone",
 	"cmd_misc_heavy_ctx_join": "cannot join the heavy queue in {dir}",
 	"cmd_misc_heavy_ctx_spawn": "failed to spawn: {command}",
 	"cmd_misc_heavy_detached": "heavy: {label} submitted as {id}; wait for it with: atlas heavy wait {id} --timeout 300",

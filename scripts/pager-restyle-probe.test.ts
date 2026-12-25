@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { browserDir } from "./browser.ts";
 import { chromeArgs, findChrome } from "./headless-chrome.ts";
 
 // Incident (2026-12-21): every gate run launched Chrome for Testing four times without these flags, and each launch put a
@@ -31,19 +32,17 @@ test("CHROME pointing at a missing file skips the probe instead of running and f
 	expect(r.exitCode).toBe(0);
 });
 
-test("the headless shell, which never opens the keychain, is preferred over Chrome for Testing", () => {
+test("the pinned headless shell is what a script starts, unless CHROME names another", () => {
 	const home = mkdtempSync(join(tmpdir(), "find-chrome-"));
-	const cache = join(home, "Library/Caches/ms-playwright");
-	const full = join(cache, "chromium-1/chrome-mac-arm64/C.app/Contents/MacOS/C");
-	const shell = join(cache, "chromium_headless_shell-1/chrome-headless-shell-mac-arm64/chrome-headless-shell");
+	const shell = join(browserDir(home), "chrome-headless-shell");
 	try {
 		expect(findChrome({ HOME: home })).toBeNull();
-		for (const [file, expected] of [[full, full], [shell, shell]] as const) {
-			mkdirSync(dirname(file), { recursive: true });
-			writeFileSync(file, "");
-			expect(findChrome({ HOME: home })).toBe(expected);
-		}
-		expect(findChrome({ HOME: home, CHROME: full })).toBe(full);
+		mkdirSync(dirname(shell), { recursive: true });
+		writeFileSync(shell, "");
+		expect(findChrome({ HOME: home })).toBe(shell);
+		const other = join(home, "chrome");
+		writeFileSync(other, "");
+		expect(findChrome({ HOME: home, CHROME: other })).toBe(other);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}

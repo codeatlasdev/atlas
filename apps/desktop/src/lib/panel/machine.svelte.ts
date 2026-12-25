@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { HygieneReport, MachineReport } from "./machine.ts";
+import type { WhyReport } from "./pressure.ts";
 
 /**
  * State of the Machine drawer, shared by the header button, the command palette and the drawer. The report
@@ -12,6 +13,19 @@ class MachineState {
 	failed = $state(false);
 	/** `hygiene_report` (#127). Null until that command exists in the app: the section says "not available". */
 	hygiene = $state<HygieneReport | null>(null);
+
+	/** Who is using the computer (`machine_why`). */
+	why = $state<WhyReport | null>(null);
+	whyFailed = $state(false);
+
+	async refreshWhy() {
+		try {
+			this.why = await invoke<WhyReport>("machine_why");
+			this.whyFailed = false;
+		} catch {
+			this.whyFailed = true;
+		}
+	}
 
 	show() {
 		this.open = true;

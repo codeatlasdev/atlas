@@ -65,10 +65,12 @@
 	"settings_general_notification_add_a_short_sound_to": "Adiciona um som curto a cada notificação.",
 	"settings_general_notification_atlas_tells_you_when_an": "O Atlas avisa quando um agente termina ou precisa de você.",
 	"settings_general_notification_notifications": "Notificações",
+	"settings_general_notification_one_notification_when_memory": "Uma notificação quando a memória fica curta por um tempo, e outra, sem som, quando passa.",
 	"settings_general_notification_play_a_sound": "Tocar um som",
 	"settings_general_notification_show_notifications": "Mostrar notificações",
 	"settings_general_notification_skip_the_notification_when_that": "Não notificar quando essa worktree é a que está na sua tela.",
 	"settings_general_notification_stay_quiet_while_i_m": "Ficar em silêncio enquanto estou olhando",
+	"settings_general_notification_warn_before_freeze": "Avisar antes de o computador travar",
 	"settings_general_open_outside_no_worktree": "Abra uma worktree primeiro. Depois o Atlas pode mostrar {file} no editor.",
 	"settings_general_search_count": [
 		{

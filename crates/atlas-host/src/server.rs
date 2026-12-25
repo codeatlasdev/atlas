@@ -740,14 +740,18 @@ fn flight_recorder(opts: &ServeOpts) -> Option<Arc<std::sync::Mutex<Flight>>> {
 }
 
 /// One look of the recorder, off the accept loop; a slow look is not doubled up by the next beat.
-fn record_beat(flight: Option<Arc<std::sync::Mutex<Flight>>>, terminals: bool) {
+fn record_beat(flight: Option<Arc<std::sync::Mutex<Flight>>>, hub: Arc<Hub>) {
+    let terminals = hub.activity().0 > 0;
     tokio::task::spawn_blocking(move || {
         if let Some(flight) = flight
             && let Ok(mut flight) = flight.try_lock()
-            && let Err(e) = flight.beat(terminals)
         {
-            // i18n-ignore: log
-            eprintln!("atlas hostd: machine recorder: {e}");
+            match flight.beat(terminals) {
+                Ok(Some(event)) => hub.broadcast(event.line()),
+                Ok(None) => {}
+                // i18n-ignore: log
+                Err(e) => eprintln!("atlas hostd: machine recorder: {e}"),
+            }
         }
     });
 }
@@ -1104,7 +1108,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             _ = hub.stop.notified() => break,
             _ = term.recv() => break,
             _ = beat.tick(), if flight.is_some() && hub.lab.is_none() => {
-                record_beat(flight.clone(), hub.activity().0 > 0);
+                record_beat(flight.clone(), hub.clone());
             }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);

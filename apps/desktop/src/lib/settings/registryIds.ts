@@ -127,7 +127,7 @@ export const IDS = [
 				],
 				groups: [
 					{
-						items: [{ id: "notify" }],
+						items: [{ id: "notify" }, { id: "notify-pressure" }],
 					},
 					{
 						items: [{ id: "sounds" }, { id: "sound-volume" }, { id: "sound-reduce" }, ...SOUND_ITEMS],

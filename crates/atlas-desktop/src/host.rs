@@ -864,6 +864,10 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         if ev["ev"] == "disconnected" {
             break;
         }
+        // The warning is about this computer: a crew server's memory is its own.
+        if host != LOCAL && ev["ev"] == "machine_pressure" {
+            continue;
+        }
         if host == LOCAL && ev["ev"] == "pty_exit" {
             hub.drop_pty(app, ev["pty"].as_str().unwrap_or_default());
         }

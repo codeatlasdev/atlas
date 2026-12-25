@@ -9,6 +9,7 @@
 	import { onMount } from "svelte";
 	import DrawerRow from "./DrawerRow.svelte";
 	import DrawerShell from "./DrawerShell.svelte";
+	import PressureSection from "./PressureSection.svelte";
 	import type { DotTone } from "./StatusDot.svelte";
 	import { describe, human, summary } from "./heavy.ts";
 	import { agentStateLabel } from "#lib/agentState.ts";
@@ -29,7 +30,10 @@
 	usePoll(
 		3000,
 		() => machine.open,
-		() => void machine.refresh(),
+		() => {
+			void machine.refresh();
+			void machine.refreshWhy();
+		},
 	);
 
 	let r = $derived(machine.report);
@@ -86,6 +90,8 @@
 		</div>
 	{:else}
 		<div class="body">
+			<PressureSection />
+
 			<section aria-label={m.panel_machine_drawer_load_and_memory()}>
 				<div class="gl">
 					{r.gates.holding === "load"

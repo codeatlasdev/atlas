@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::episode::{Cause, Change, Current, Episode, Event};
 use super::incidents::Watch;
 use super::sample::Quiet;
 use super::why::{self, Group};
@@ -239,6 +240,9 @@ pub struct Flight {
     recorder: Recorder,
     sampler: Quiet,
     reports: Watch,
+    episode: Episode,
+    /// The episode that is on, as written for other processes.
+    current: Option<Current>,
 }
 
 /// How often to call [`Flight::beat`]; it samples this often only under pressure.
@@ -246,34 +250,105 @@ pub const BEAT: Duration = Duration::from_millis(PRESSED_MS);
 
 impl Flight {
     pub fn new(atlas_home: &Path) -> Self {
+        let current = Current::read(&dir(atlas_home), heavy::now_ms());
         Self {
             home: atlas_home.to_path_buf(),
             recorder: Recorder::new(&dir(atlas_home)),
             sampler: Quiet::default(),
             reports: Watch::default(),
+            episode: current
+                .as_ref()
+                .map_or_else(Episode::default, |_| Episode::resumed()),
+            current,
         }
     }
 
-    /// `terminals`: this daemon has live ones. With none and no other session alive, nothing is read.
-    pub fn beat(&mut self, terminals: bool) -> io::Result<()> {
+    /// `terminals`: this daemon has live ones. With none, no other session alive and no episode to start or end,
+    /// no process is read. Returns what to tell the clients.
+    pub fn beat(&mut self, terminals: bool) -> io::Result<Option<Event>> {
+        self.beat_at(heavy::now_ms(), sys::mem_level(), terminals)
+    }
+
+    fn beat_at(
+        &mut self,
+        at: u64,
+        level: Option<PressureLevel>,
+        terminals: bool,
+    ) -> io::Result<Option<Event>> {
         let registry = Registry::in_existing(&self.home);
         let roots = registry.roots();
-        if !terminals && !roots.iter().any(Root::alive) {
-            return Ok(());
+        let busy = terminals || roots.iter().any(Root::alive);
+        let change = self.episode.observe(at, level);
+        if !busy && change.is_none() && !self.episode.on() {
+            return Ok(None);
         }
+        // One daemon of the user records and warns.
+        if !self.recorder.own()? {
+            return Ok(None);
+        }
+        // The cause and the recorder's frame of this moment are one snapshot.
+        let snapshot =
+            (change == Some(Change::Started)).then(|| owners(&mut self.sampler, &roots, &registry));
+        let event = self.tell(at, change, snapshot.as_deref())?;
         let now = Now {
-            at: heavy::now_ms(),
-            level: sys::mem_level(),
-            busy: true,
+            at,
+            level,
+            busy,
             report: self.reports.look(),
         };
         let sampler = &mut self.sampler;
         self.recorder.tick(now, || {
-            let samples = sampler.samples();
-            let (_, groups) = why::groups(&samples, &roots, &registry.members(), &registry.dirs());
-            consumers(groups)
-        })
+            consumers(snapshot.unwrap_or_else(|| owners(sampler, &roots, &registry)))
+        })?;
+        Ok(event)
     }
+
+    /// Keep what other processes read about the episode, and say what changed.
+    fn tell(
+        &mut self,
+        at: u64,
+        change: Option<Change>,
+        groups: Option<&[Group]>,
+    ) -> io::Result<Option<Event>> {
+        let dir = dir(&self.home);
+        match change {
+            Some(Change::Started) => {
+                let cause = groups.and_then(Cause::of);
+                self.current = Some(Current {
+                    since: at,
+                    beat: at,
+                    cause: cause.clone(),
+                });
+                self.write_current(&dir, at)?;
+                Ok(Some(Event::Started { cause }))
+            }
+            Some(Change::Over) => {
+                self.current = None;
+                Current::clear(&dir)?;
+                Ok(Some(Event::Over))
+            }
+            None => {
+                self.write_current(&dir, at)?;
+                Ok(None)
+            }
+        }
+    }
+
+    fn write_current(&mut self, dir: &Path, at: u64) -> io::Result<()> {
+        match &mut self.current {
+            Some(current) => {
+                current.beat = at;
+                current.write(dir)
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// Who is running what right now.
+fn owners(sampler: &mut Quiet, roots: &[Root], registry: &Registry) -> Vec<Group> {
+    let samples = sampler.samples();
+    why::groups(&samples, roots, &registry.members(), &registry.dirs()).1
 }
 
 /// The incidents recorded in `dir`, oldest first.
@@ -460,13 +535,45 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let file = dir(home.path()).join("rolling.json");
         let mut flight = Flight::new(home.path());
-        flight.beat(false).unwrap();
+        flight.beat_at(T, Some(PressureLevel::Ok), false).unwrap();
         assert!(!file.exists(), "no session: nothing read, nothing written");
         flight.beat(true).unwrap();
         let rolling: serde_json::Value =
             serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let owners = rolling["frames"][0]["consumers"].as_array().unwrap();
         assert!(!owners.is_empty() && owners.len() <= TOP_OWNERS);
+    }
+
+    // Pressure with no session alive is still told, and a restarted daemon does not tell it twice.
+    #[test]
+    fn the_wired_recorder_tells_one_start_and_one_over_across_a_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let now = heavy::now_ms();
+        let mut flight = Flight::new(home.path());
+        let told = flight
+            .beat_at(now, Some(PressureLevel::Critical), false)
+            .unwrap();
+        let Some(Event::Started { cause: Some(cause) }) = told else {
+            panic!("{told:?}")
+        };
+        let current = Current::read(&dir(home.path()), now).unwrap();
+        assert_eq!(current.cause, Some(cause));
+        drop(flight);
+        let mut flight = Flight::new(home.path());
+        let mut told = Vec::new();
+        for i in 1..=14 {
+            let level = match i {
+                1 => PressureLevel::Critical,
+                _ => PressureLevel::Ok,
+            };
+            told.extend(
+                flight
+                    .beat_at(now + i * 10_000, Some(level), false)
+                    .unwrap(),
+            );
+        }
+        assert_eq!(told, [Event::Over]);
+        assert_eq!(Current::read(&dir(home.path()), now + 140_000), None);
     }
 
     #[test]

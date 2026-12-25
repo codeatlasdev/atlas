@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "7410a8a916f079fcb284ee29a1630672c2fb7990"
+source_sha: "0d348627db54e6523711608ba9fa343f72fadcf9"
 translation: machine
 ---
 
@@ -335,6 +335,10 @@ As configurações têm treze seções em três grupos (doze fora do macOS, onde
 ## Automação
 
 Com o app aberto, `atlas wt`, `atlas term`, `atlas browser` e `atlas file` o controlam pelo `~/.atlas/desktop.sock` ([CLI](cli.md#atlas-wt)); a skill `atlas-desktop` ensina os agentes a usá-los.
+
+## Pressão de memória
+
+Quando o sistema informa memória curta por um minuto (ou crítica, na hora), o `atlas hostd` avisa o app, e o Atlas mostra **uma** notificação dizendo quem mais usa memória, e outra, sem som, depois de dois minutos calmos. Ela segue Configurações → Notificações e sons, onde **Avisar antes de o computador travar** (ligado por padrão) a desliga. A gaveta **Máquina** abre com essa resposta (`atlas machine why`): uma frase e depois quem mais pesa. **Parar** só aparece para um terminal ou serviço que o Atlas iniciou, e pede confirmação.
 
 ## Ícone da bandeja
 

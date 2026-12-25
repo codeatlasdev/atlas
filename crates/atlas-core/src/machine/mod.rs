@@ -7,6 +7,7 @@ use crate::heavy;
 use crate::hygiene::Registry;
 use crate::sys::{self, PressureLevel};
 
+pub mod episode;
 pub mod incidents;
 pub mod outside;
 pub mod recorder;

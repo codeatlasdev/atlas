@@ -152,7 +152,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_heavy_status",
-        description: "Read-only. The machine-wide queue of heavy jobs (builds, test suites, benches) shared by every project, worktree and agent on this machine: {slots, load, mem_available_pct, running[], queued[]}; each job has {label, command, cwd, project, pid, state, queued_at, started_at (unix ms), age_s, avg_s (average of past runs of the label), eta_s (seconds until it ends, or starts)}. Works without `atlas dev`. Agents MUST run heavy commands (cargo build/test, bun run check, e2e, benches) through `atlas run --heavy [--label X] -- <cmd…>`, never directly: it waits its turn (at most `slots` jobs run at once, first come first served), passes stdout/stderr through and returns the command's exit code. Check this tool to see who holds the slots and how long the wait will be.",
+        description: "Read-only. The machine-wide queue of heavy jobs (builds, test suites, benches) shared by every project, worktree and agent on this machine: {slots, load, mem_available_pct, running[], queued[]}; each job has {label, command, cwd, project, pid, state, queued_at, started_at (unix ms), age_s, avg_s (average of past runs of the label), eta_s (seconds until it ends, or starts)}. While the computer is short of memory it also has pressure_episode {since, cause: {name, project, session, mem}}: run a narrow test, not the whole suite. Works without `atlas dev`. Agents MUST run heavy commands (cargo build/test, bun run check, e2e, benches) through `atlas run --heavy [--label X] -- <cmd…>`, never directly: it waits its turn (at most `slots` jobs run at once, first come first served), passes stdout/stderr through and returns the command's exit code. Check this tool to see who holds the slots and how long the wait will be.",
         schema: schema_no_args,
         control: None,
     },
@@ -793,7 +793,18 @@ async fn machine_why_tool() -> ToolResult {
 /// The heavy-job queue (`atlas heavy status --json`): machine-wide, so it needs no project.
 fn heavy_status_tool() -> ToolResult {
     let st = atlas_core::heavy::Dir::default_dir().status(atlas_core::heavy::slots());
-    serde_json::to_string_pretty(&st).map_err(|e| e.to_string())
+    heavy_status_json(&st, &atlas_core::paths::atlas_home())
+}
+
+/// The queue, and `pressure_episode` while the computer is short of memory (`atlas hostd` says so).
+fn heavy_status_json(st: &atlas_core::heavy::Status, atlas_home: &Path) -> ToolResult {
+    let mut v = serde_json::to_value(st).map_err(|e| e.to_string())?;
+    let dir = atlas_core::machine::recorder::dir(atlas_home);
+    if let Some(on) = atlas_core::machine::episode::Current::read(&dir, atlas_core::heavy::now_ms())
+    {
+        v["pressure_episode"] = serde_json::json!({"since": on.since, "cause": on.cause});
+    }
+    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
 }
 
 /// `atlas_last_result` against a given store (the tool uses the machine-wide one).
@@ -1857,5 +1868,32 @@ mod tests {
         assert!(e.contains("name"), "{e}");
         let e = last_result_in(&cache, &json!({"name": "x", "project": 3})).unwrap_err();
         assert!(e.contains("project"), "{e}");
+    }
+
+    #[test]
+    fn heavy_status_says_an_episode_is_on_and_its_cause_and_nothing_when_it_is_not() {
+        use atlas_core::machine::episode::{Cause, Current};
+        let home = tempfile::tempdir().unwrap();
+        let st = atlas_core::heavy::Dir::new(home.path().join("heavy")).status(2);
+        let status = || -> Value {
+            serde_json::from_str(&heavy_status_json(&st, home.path()).unwrap()).unwrap()
+        };
+        assert_eq!(status().get("pressure_episode"), None);
+        let now = atlas_core::heavy::now_ms();
+        let cause = Cause {
+            name: "omp".into(),
+            project: None,
+            session: None,
+            mem: 7,
+        };
+        let on = Current {
+            since: now,
+            beat: now,
+            cause: Some(cause),
+        };
+        on.write(&atlas_core::machine::recorder::dir(home.path()))
+            .unwrap();
+        assert_eq!(status()["pressure_episode"]["cause"]["name"], "omp");
+        assert_eq!(status()["pressure_episode"]["since"], now);
     }
 }

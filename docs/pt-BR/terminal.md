@@ -1,7 +1,7 @@
 ---
 title: "Terminal GPU"
 source: terminal.md
-source_sha: "b579cd596c6dd9df3f90e0c5e1b0046b6d3ee15a"
+source_sha: "19aa3263dc94ed5753663ba1d50ac95633950fbf"
 translation: machine
 ---
 
@@ -272,7 +272,7 @@ A vazão do parser (`Vt::feed`, blocos de 64 KiB) é de cerca de 170 MB/s otimiz
 Um terminal a 8 ms por frame não diz nada sobre sete deles desenhando uma TUI a 30 Hz enquanto os hooks, os títulos e a saída das ferramentas caem todos em uma única thread de UI, que é como as pessoas realmente usam o Atlas. `scripts/agents-load-bench.ts` roda esse cenário em uma instância de agente (nunca o seu app; `bun run desktop:agent` compila antes o app de debug):
 
 ```bash
-scripts/heavy.sh bun scripts/agents-load-bench.ts [--agents 7] [--seconds 30] [--warmup 5] [--save docs/perf/agents-7.json] [--keep]
+bun scripts/heavy.ts bun scripts/agents-load-bench.ts [--agents 7] [--seconds 30] [--warmup 5] [--save docs/perf/agents-7.json] [--keep]
 bun scripts/agents-load-bench.ts --judge docs/perf/agents-7.json      # re-judge a saved report, no app
 ```
 
@@ -297,10 +297,10 @@ O que o bench existe para pegar, e o que impede cada caso de voltar:
 
 ### Benchmark de TUIs de agentes
 
-`scripts/term-agent-bench.ts` é o gate de flicker e de rolagem para o que os agentes imprimem. Um terminal rápido no `cat` ainda pode provocar tearing no Claude Code, porque a falha está em como um *redesenho* encontra o renderer: o Ink apaga e reescreve as últimas N linhas, o ratatui escreve diffs a cada 8 ms, o omp reescreve caixas com CUP + EL, e qualquer um deles pode pausar no meio de um frame. O bench roda em uma instância de agente (nunca o seu app) por meio de `scripts/heavy.sh`:
+`scripts/term-agent-bench.ts` é o gate de flicker e de rolagem para o que os agentes imprimem. Um terminal rápido no `cat` ainda pode provocar tearing no Claude Code, porque a falha está em como um *redesenho* encontra o renderer: o Ink apaga e reescreve as últimas N linhas, o ratatui escreve diffs a cada 8 ms, o omp reescreve caixas com CUP + EL, e qualquer um deles pode pausar no meio de um frame. O bench roda em uma instância de agente (nunca o seu app) por meio de `scripts/heavy.ts`:
 
 ```bash
-scripts/heavy.sh bun scripts/term-agent-bench.ts [--seconds 8] [--only ink-2026,slow-2026] [--hz 60] [--save docs/perf/term-agent.json] [--keep]
+bun scripts/heavy.ts bun scripts/term-agent-bench.ts [--seconds 8] [--only ink-2026,slow-2026] [--hz 60] [--save docs/perf/term-agent.json] [--keep]
 bun scripts/term-agent-bench.ts --judge docs/perf/term-agent.json      # re-judge a saved report, no app
 ```
 

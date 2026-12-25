@@ -5,7 +5,7 @@
 //   bun scripts/first-run-check.ts <artifact> [--version X.Y.Z] [--timeout S] [--out DIR] [--json]
 //
 // <artifact>: an .AppImage, the atlas-desktop(.exe) a package or installer put down, or (macOS) a .dmg, .app.tar.gz or
-// .app. On Linux it runs on a private headless sway (scripts/linux-headless.sh). A macOS app opens a window, so it runs
+// .app. On Linux it runs on a private headless sway (scripts/lib/headless.ts). A macOS app opens a window, so it runs
 // only on a CI runner (GITHUB_ACTIONS=true). Windows has no throwaway HOME (the app asks the OS for the profile), so
 // there it must be a machine without Atlas data: the release runner.
 //
@@ -27,6 +27,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { down, prepare, session, up } from "./lib/headless";
 
 const win = process.platform === "win32";
 const exe = (name: string) => (win ? `${name}.exe` : name);
@@ -224,24 +225,28 @@ async function check(o: Options): Promise<Report> {
 }
 
 /** Linux: run this script again on a private headless display. */
-function onOwnDisplay(o: Options): number {
-	const script = [
-		'. "$1"; lib=$1; shift',
-		"headless_prepare 1280x800",
-		"export work",
-		`headless_session bash -c '. "$1"; shift; headless_up || exit 3; "$@"; rc=$?; headless_down; exit $rc' - "$lib" "$@"`,
-	].join("\n");
+async function onOwnDisplay(o: Options): Promise<number> {
 	const argv = [process.execPath, import.meta.path, o.artifact, "--inside", "--timeout", String(o.timeout)];
 	if (o.version) argv.push("--version", o.version);
 	if (o.out) argv.push("--out", resolve(o.out));
 	if (o.json) argv.push("--json");
-	const lib = join(import.meta.dir, "linux-headless.sh");
-	return spawnSync("bash", ["-c", script, "-", lib, ...argv], { stdio: "inherit" }).status ?? 1;
+	const work = prepare("1280x800");
+	return session(work, [process.execPath, import.meta.path, "--display", work, ...argv]);
+}
+
+/** Inside the private D-Bus session: the display is up for as long as `cmd` runs. */
+async function withDisplay([work, ...cmd]: string[]): Promise<number> {
+	const display = await up(work!);
+	if (!display) return 3;
+	const run = spawnSync(cmd[0]!, cmd.slice(1), { env: process.env, stdio: "inherit" });
+	await down(display);
+	return run.status ?? 1;
 }
 
 if (import.meta.main) {
+	if (process.argv[2] === "--display") process.exit(await withDisplay(process.argv.slice(3)));
 	const o = parse(process.argv.slice(2));
-	if (process.platform === "linux" && !o.inside) process.exit(onOwnDisplay(o));
+	if (process.platform === "linux" && !o.inside) process.exit(await onOwnDisplay(o));
 	const report = await check(o);
 	if (o.json) console.log(JSON.stringify(report));
 	else if (report.ok) console.log(`PASS first run: ${report.artifact} connected to hostd ${report.version} in ${report.seconds} s`);

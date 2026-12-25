@@ -1,7 +1,6 @@
-// scripts/linux-pkg-deps.sh: what stops a release package that builds and installs but leaves out a runtime library or
+// scripts/linux-pkg-deps.ts: what stops a release package that builds and installs but leaves out a runtime library or
 // tool (#267: no ripgrep for project search; #265: no GStreamer plugins, no tray library). The tools the script reads
 // (dpkg-deb, rpm, pacman) are shimmed with output in each tool's own shape; the verdicts are the script's.
-import { shArgv } from "./sh";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +21,7 @@ function check(file: string, tool: string, output: string) {
 	writeFileSync(join(d, "bin", tool), `#!/bin/sh\ncat '${join(d, "out.txt")}'\n`);
 	chmodSync(join(d, "bin", tool), 0o755);
 	writeFileSync(join(d, file), "");
-	const p = Bun.spawnSync(shArgv(join(root, "scripts/linux-pkg-deps.sh"), join(d, file)), {
+	const p = Bun.spawnSync([process.execPath, join(root, "scripts/linux-pkg-deps.ts"), join(d, file)], {
 		env: { ...process.env, PATH: `${join(d, "bin")}:${process.env.PATH}` },
 	});
 	return { code: p.exitCode, out: p.stdout.toString() };
@@ -36,7 +35,7 @@ const ARCH = (deps: string) =>
 const ARCH_ALL = "webkit2gtk-4.1  gst-plugins-base  gst-plugins-good  gtk3  git  libayatana-appindicator  ripgrep";
 const ARCH_FILE = "codeatlas-atlas-bin-1.0.0-1-x86_64.pkg.tar.zst";
 
-describe.skipIf(process.platform === "win32")("linux-pkg-deps.sh", () => {
+describe.skipIf(process.platform === "win32")("linux-pkg-deps.ts", () => {
 	test("a .deb, an .rpm and an Arch package that declare everything pass", () => {
 		for (const [file, tool, out] of [
 			["atlas_1.0.0_amd64.deb", "dpkg-deb", DEB],
@@ -81,6 +80,6 @@ describe.skipIf(process.platform === "win32")("linux-pkg-deps.sh", () => {
 
 	test("a file that is not a package is a usage error (2), not a pass", () => {
 		expect(check("atlas.tar.gz", "pacman", "").code).toBe(2);
-		expect(Bun.spawnSync(shArgv(join(root, "scripts/linux-pkg-deps.sh"), "/nonexistent.deb")).exitCode).toBe(2);
+		expect(Bun.spawnSync([process.execPath, join(root, "scripts/linux-pkg-deps.ts"), "/nonexistent.deb"]).exitCode).toBe(2);
 	});
 });

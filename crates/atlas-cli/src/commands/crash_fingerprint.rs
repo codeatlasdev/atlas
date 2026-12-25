@@ -1,6 +1,6 @@
 //! `atlas crash-fingerprint <crash.toml> [--resolved <file>|-]`: the fingerprint of a crash report (#320), for the
 //! maintainer who triages one and wants to know whether an issue for it exists. What it hashes, with and without
-//! symbols, is in `atlas_core::crash_fingerprint`; `--resolved` takes the output of `scripts/symbols.sh resolve`.
+//! symbols, is in `atlas_core::crash_fingerprint`; `--resolved` takes the output of `scripts/symbols.ts resolve`.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ use super::AtlasCommand;
 pub struct CrashFingerprintArgs {
     /// A `crash-*.toml` or `crash-native-*.toml` report
     pub report: PathBuf,
-    /// Output of `scripts/symbols.sh resolve` for the report (`-` for stdin): keys a native crash by the crashing
+    /// Output of `scripts/symbols.ts resolve` for the report (`-` for stdin): keys a native crash by the crashing
     /// function and file instead of the module and offset
     #[arg(long, value_name = "FILE")]
     pub resolved: Option<String>,

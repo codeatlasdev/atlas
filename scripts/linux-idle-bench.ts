@@ -1,6 +1,6 @@
 // bun scripts/linux-idle-bench.ts --sock <debug.sock> --atlas <atlas binary> [options]
 // bun scripts/linux-idle-bench.ts --judge <report.jsonl> <label>=<max CPU %> ...     (re-judge saved windows, no app; exit 1 over budget)
-// bun scripts/linux-idle-bench.ts --judge <report.jsonl> --gate                      (the CI budgets, GATE_BUDGET; a gated state with no window fails; scripts/linux-idle-gate.sh)
+// bun scripts/linux-idle-bench.ts --judge <report.jsonl> --gate                      (the CI budgets, GATE_BUDGET; a gated state with no window fails; scripts/linux-idle-gate.ts)
 //
 // What a RUNNING Atlas Desktop costs while it sits in one state (#289, docs/perf/linux-webkit-study.md): CPU % per
 // process role over a window, RSS and PSS per process, and what the page itself reports (rAF/s, long tasks) from

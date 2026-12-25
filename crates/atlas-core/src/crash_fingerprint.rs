@@ -5,7 +5,7 @@
 //! - A **native** report (`crash_native`: a SIGSEGV, an access violation) is written in signal context, where nothing
 //!   can be hashed or resolved, so it has no line and the value is computed when the file is read. It hashes
 //!   `native crash: <signal>` and the first frame of the crash site:
-//!   - **With symbols**: the `resolved` text is the output of `scripts/symbols.sh resolve` (`<frame> <function>
+//!   - **With symbols**: the `resolved` text is the output of `scripts/symbols.ts resolve` (`<frame> <function>
 //!     <file:line>`, `docs/release.md` "Symbols"). The key is `function|file` of the first resolved frame inside the
 //!     app, as for a page error (no line, no directory, no hash), so the same crash on two releases is one
 //!     fingerprint. `atlas crash-fingerprint <file> --resolved <resolved>` prints it.
@@ -26,7 +26,7 @@ use crate::fingerprint::{fingerprint, frame_key, with_key};
 const EXE_SPAN: usize = 1 << 30;
 
 /// The fingerprint of the crash report `text`, and `None` when it has nothing to key on. `resolved` is the output of
-/// `scripts/symbols.sh resolve` for a native report, when the symbols of its build are at hand.
+/// `scripts/symbols.ts resolve` for a native report, when the symbols of its build are at hand.
 pub fn of_report(text: &str, resolved: Option<&str>) -> Option<String> {
     let field = |k: &str| {
         text.lines()
@@ -69,7 +69,7 @@ fn parse_hex(s: &str) -> Option<usize> {
     usize::from_str_radix(s.strip_prefix("0x")?, 16).ok()
 }
 
-/// `function|file` of the first frame of `scripts/symbols.sh resolve` output that is the app's, skipping the frames
+/// `function|file` of the first frame of `scripts/symbols.ts resolve` output that is the app's, skipping the frames
 /// the crash handler and the failed lookups (`??`) contribute. `None` when none resolved.
 fn symbol_key(resolved: &str) -> Option<String> {
     let stack: Vec<String> = resolved

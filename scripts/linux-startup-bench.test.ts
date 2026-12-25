@@ -168,7 +168,7 @@ describe("judge", () => {
 	});
 
 	// A crashed page leaves one flat colour; the number of colours alone passes a gradient, the share alone passes a
-	// two-colour error page: both are checked (same rule as linux-launch-check.sh).
+	// two-colour error page: both are checked (same rule as linux-launch-check.ts).
 	test("a flat page is not a pass", () => {
 		expect(judge({ ...good(), idle: idle({ paint: { colours: 1, topPermille: 1000 } }) }).join()).toContain("blank");
 		expect(judge({ ...good(), idle: idle({ paint: { colours: 40, topPermille: 995 } }) }).join()).toContain("blank");
@@ -346,7 +346,7 @@ describe("ci.yml", () => {
 
 	test("the Desktop opens (Linux) job runs the startup bench as a gating step after the launch check", () => {
 		const steps: any[] = ci.jobs["desktop-linux"].steps;
-		const launch = steps.findIndex((s) => String(s.run ?? "").includes("linux-launch-check.sh"));
+		const launch = steps.findIndex((s) => String(s.run ?? "").includes("linux-launch-check.ts"));
 		const bench = steps.findIndex((s) => String(s.run ?? "").includes("linux-startup-bench.ts"));
 		expect(launch).toBeGreaterThanOrEqual(0);
 		expect(bench).toBeGreaterThan(launch);

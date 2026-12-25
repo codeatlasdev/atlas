@@ -274,7 +274,7 @@ jobs:
 
   # The Linux app, opened: the debug build with the frontend bundled runs on a private headless sway (Mesa
   # llvmpipe, no GPU) and fails on a crash, a window that never maps, a blank page or an error in the app's log
-  # (scripts/linux-launch-check.sh, #283). Principle: Linux ships nothing that no CI job has opened. The screenshot
+  # (bun scripts/linux-launch-check.ts, #283). Principle: Linux ships nothing that no CI job has opened. The screenshot
   # is uploaded so a failure shows what the page looked like. When `atlas desktop --agent` works on Linux, the
   # script's log steps can read `atlas desktop debug logs` instead.
   desktop-linux:
@@ -337,7 +337,7 @@ jobs:
       - name: Open it
         if: ${{ matrix.part == 'launch' }}
         run: |
-          scripts/linux-launch-check.sh --out launch-check-out \
+          bun scripts/linux-launch-check.ts --out launch-check-out \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             --env ATLAS_BIN="$PWD/target/debug/atlas" target/debug/atlas-desktop
 
@@ -359,7 +359,7 @@ jobs:
         env:
           ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
         run: |
-          scripts/linux-idle-gate.sh --out idle-gate-out \
+          bun scripts/linux-idle-gate.ts --out idle-gate-out \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 target/debug/atlas-desktop
 
       - name: Idle gate report

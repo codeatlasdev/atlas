@@ -9,7 +9,7 @@
 //! - the build (`version`, `channel`, `commit`, `build_id`, `crate::buildinfo`), so the report finds its symbols;
 //! - the signal or exception, the faulting address and the time;
 //! - `load_bias` and `frames`: raw return addresses. `frames[i] - load_bias` is the address in the executable's own
-//!   debug info; `scripts/symbols.sh resolve` turns it into functions and lines with the symbols published for that
+//!   debug info; `scripts/symbols.ts resolve` turns it into functions and lines with the symbols published for that
 //!   release (`docs/release.md`, "Symbols").
 //!
 //! Never the command line, the environment, memory or paths: the handler cannot run `crate::redact`, so it writes
@@ -827,7 +827,7 @@ mod tests {
     }
 
     /// #318: "A test resolves a Linux crash address against the published symbols". The crash file the child wrote is
-    /// resolved with `scripts/symbols.sh`, the same two commands a release runs: `extract` makes the symbol file for
+    /// resolved with `scripts/symbols.ts`, the same two commands a release runs: `extract` makes the symbol file for
     /// the executable (named by its build id), `resolve` turns the report's frames into functions and lines. The
     /// crasher's own function must be among them. Skipped where binutils is missing.
     #[cfg(target_os = "linux")]
@@ -839,12 +839,12 @@ mod tests {
                 .output()
                 .is_ok()
         };
-        if !tool("objcopy") || !tool("addr2line") {
+        if !["bun", "objcopy", "addr2line"].iter().all(|t| tool(t)) {
             eprintln!("skipped: binutils (objcopy, addr2line) not installed");
             return;
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let script = root.join("scripts/symbols.sh");
+        let script = root.join("scripts/symbols.ts");
         let (_, dir) = crash_a_child("abort");
         let report = reports(dir.path()).pop().expect("the child left a report");
         let b = crate::buildinfo::current();
@@ -855,7 +855,7 @@ mod tests {
 
         let symbols = tempfile::tempdir().unwrap();
         let exe = std::env::current_exe().unwrap();
-        let ex = std::process::Command::new("sh")
+        let ex = std::process::Command::new("bun")
             .arg(&script)
             .arg("extract")
             .arg(&exe)
@@ -877,7 +877,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
 
-        let rs = std::process::Command::new("sh")
+        let rs = std::process::Command::new("bun")
             .arg(&script)
             .arg("resolve")
             .arg(&report)
@@ -910,7 +910,7 @@ mod tests {
         );
     }
 
-    /// What a release ships is the binary with its debug info taken out (`symbols.sh split`), not the one the symbols
+    /// What a release ships is the binary with its debug info taken out (`symbols.ts split`), not the one the symbols
     /// came from. A crash of THAT copy must still resolve, with the symbols split off it: same build id, same
     /// addresses, and the shipped file really is smaller and free of DWARF (`verify-stripped` fails on the original).
     #[cfg(target_os = "linux")]
@@ -922,13 +922,16 @@ mod tests {
                 .output()
                 .is_ok()
         };
-        if !["objcopy", "addr2line", "readelf"].iter().all(|t| tool(t)) {
+        if !["bun", "objcopy", "addr2line", "readelf"]
+            .iter()
+            .all(|t| tool(t))
+        {
             eprintln!("skipped: binutils not installed");
             return;
         }
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbols.sh");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbols.ts");
         let sh = |args: &[&std::ffi::OsStr]| {
-            std::process::Command::new("sh")
+            std::process::Command::new("bun")
                 .arg(&script)
                 .args(args)
                 .output()

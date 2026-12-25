@@ -58,7 +58,7 @@ graphify-out/
 *.icns.iconset/
 
 # ── Site: heavy media is not in git ─────────────────────────────────────────
-# scripts/fetch-media.sh downloads these from the live site; posters, stills, vtt and json stay tracked.
+# scripts/fetch-media.ts downloads these from the live site; posters, stills, vtt and json stay tracked.
 site/public/media/*.mp4
 site/public/media/*.webm
 site/public/media/demo.gif

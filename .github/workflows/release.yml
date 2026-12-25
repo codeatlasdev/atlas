@@ -208,7 +208,7 @@ jobs:
             strip -S "$R/$b"
           done
           ls -ld "$R"/*.dSYM || true
-          scripts/symbols.sh verify-stripped "$R/atlas" "$R/atlas-desktop"
+          bun scripts/symbols.ts verify-stripped "$R/atlas" "$R/atlas-desktop"
           dwarfdump --uuid "$R/atlas" "$R/atlas-desktop" || true
           ls -l "$R/atlas" "$R/atlas-desktop"
 
@@ -392,7 +392,7 @@ jobs:
           (cd apps/desktop && bun install --frozen-lockfile)
           (cd crates/atlas-desktop && cargo tauri build --ci --no-bundle)
 
-      # The debug info of the shipped binaries, one <build-id>.debug each (scripts/symbols.sh; docs/release.md, "Symbols"),
+      # The debug info of the shipped binaries, one <build-id>.debug each (bun scripts/symbols.ts; docs/release.md, "Symbols"),
       # then taken out of the binaries themselves: the AppImage, .deb, .rpm and the tarball carry the stripped copy (#318).
       # The Package step below checksums every tarball in dist/.
       - name: Symbols
@@ -401,8 +401,8 @@ jobs:
           T=x86_64-unknown-linux-gnu
           mkdir -p dist symbols
           ls -l target/release/atlas target/release/atlas-desktop
-          for b in atlas atlas-desktop; do scripts/symbols.sh split "target/release/$b" symbols; done
-          scripts/symbols.sh verify-stripped target/release/atlas target/release/atlas-desktop
+          for b in atlas atlas-desktop; do bun scripts/symbols.ts split "target/release/$b" symbols; done
+          bun scripts/symbols.ts verify-stripped target/release/atlas target/release/atlas-desktop
           ls -l target/release/atlas target/release/atlas-desktop symbols
           tar czf "dist/atlas-$V-$T-symbols.tar.gz" -C symbols .
           tar tzf "dist/atlas-$V-$T-symbols.tar.gz"
@@ -463,6 +463,12 @@ jobs:
         with:
           apt: libssl-dev
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: Build CLI
         run: |
           cargo build --release --locked -p atlas-cli
@@ -473,8 +479,8 @@ jobs:
           T=aarch64-unknown-linux-gnu
           mkdir -p dist symbols
           ls -l target/release/atlas
-          scripts/symbols.sh split target/release/atlas symbols
-          scripts/symbols.sh verify-stripped target/release/atlas
+          bun scripts/symbols.ts split target/release/atlas symbols
+          bun scripts/symbols.ts verify-stripped target/release/atlas
           ls -l target/release/atlas symbols
           tar czf "dist/atlas-$V-$T-symbols.tar.gz" -C symbols .
           (cd dist && sha256sum "atlas-$V-$T-symbols.tar.gz" > "atlas-$V-$T-symbols.tar.gz.sha256")
@@ -568,7 +574,7 @@ jobs:
           mkdir -p symbols dist
           cp "target/$T/release/"*.pdb symbols/ 2>/dev/null || echo "::warning::no PDB was produced: this release has no symbols for Windows"
           # The exes carry no DWARF/CodeView sections of their own: the debug info is the PDB next to them.
-          scripts/symbols.sh verify-stripped "target/$T/release/atlas.exe" "target/$T/release/atlas-desktop.exe"
+          bun scripts/symbols.ts verify-stripped "target/$T/release/atlas.exe" "target/$T/release/atlas-desktop.exe"
           ls -l "target/$T/release/atlas.exe" "target/$T/release/atlas-desktop.exe" symbols
           if ls symbols/*.pdb >/dev/null 2>&1; then
             tar czf "dist/atlas-$V-$T-symbols.tar.gz" -C symbols .
@@ -924,7 +930,7 @@ jobs:
   # The Linux assets, executed before anything is published (#283, #312): in a fresh container of each distro the
   # package is installed with the distro's own tool, `atlas --version` and `atlas doctor` run, and then both the
   # AppImage and the package's atlas-desktop are opened on a private headless sway (Mesa llvmpipe) by
-  # scripts/linux-launch-check.sh, which fails on a crash, a window that never maps, a blank page or an error in
+  # bun scripts/linux-launch-check.ts, which fails on a crash, a window that never maps, a blank page or an error in
   # the app's log. Any failure here blocks `publish`. Debian and Ubuntu share the .deb, Fedora takes the .rpm,
   # Arch the .pkg.tar.zst made from the .deb.
   verify-linux:
@@ -992,8 +998,14 @@ jobs:
       # #267: the package says what it needs (WebKitGTK, the GStreamer plugins, the tray library, ripgrep, git), read with
       # the format's own tool, before the install resolves anything: a dependency left out of the package fails here by
       # name, even when this container happens to have it.
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: The package declares its runtime dependencies
-        run: scripts/linux-pkg-deps.sh ${{ matrix.pkg }}
+        run: bun scripts/linux-pkg-deps.ts ${{ matrix.pkg }}
 
       # The package manager resolves the runtime libraries (WebKitGTK, GTK) the package declares: a missing
       # dependency fails here, not on a user's machine.
@@ -1020,20 +1032,14 @@ jobs:
         run: |
           APPIMAGE=$(ls dist/Atlas-*.AppImage)
           chmod +x "$APPIMAGE"
-          scripts/linux-launch-check.sh --out check/appimage --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
+          bun scripts/linux-launch-check.ts --out check/appimage --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             --env ATLAS_BIN="$(command -v atlas)" "$APPIMAGE"
 
       - name: Open the installed atlas-desktop
         run: |
-          scripts/linux-launch-check.sh --out check/package --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 "$(command -v atlas-desktop)"
+          bun scripts/linux-launch-check.ts --out check/package --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 "$(command -v atlas-desktop)"
 
       # The first screen of someone new (empty HOME): a connected terminal host, from the package's own CLI.
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-
       - name: First run of the installed package
         run: |
           VERSION_ARGS=()

@@ -17,7 +17,12 @@ const { default: Checklist } = await import("./Checklist.svelte");
 const { onboarding } = await import("./state.svelte.ts");
 
 // Reduced motion: the card's fold transition has nothing to animate here.
-window.matchMedia = (q) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} });
+window.matchMedia = (q) => ({
+	matches: q.includes("reduce"),
+	media: q,
+	addEventListener() {},
+	removeEventListener() {},
+});
 
 const docs = join(import.meta.dir, "../../../../../docs");
 

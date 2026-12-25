@@ -124,7 +124,8 @@
 				</div>
 				<h1>{s.title}</h1>
 				<p class="lead">{s.body}</p>
-				<a class="docs" href={docsPage(s.docs)} target="_blank" rel="noreferrer">{m.crew_onboarding_docs()}</a>
+				<a class="docs" href={docsPage(s.docs)} target="_blank" rel="noreferrer">{m.crew_onboarding_docs()}</a
+				>
 			{:else}
 				<div class="phases" class:pinned={w.phase === "welcome"}>
 					{#if w.phase === "welcome"}<SceneScan />{/if}

@@ -36,7 +36,8 @@ async function permissionRow() {
 	const row = target.querySelector('[data-setting="capture-permission"]');
 	return { row, done: () => (unmount(page), target.remove()) };
 }
-const restart = (row) => [...row.querySelectorAll("button")].find((b) => b.textContent.trim() === "Restart Atlas");
+const restart = (row) =>
+	[...row.querySelectorAll("button")].find((b) => b.textContent.trim() === "Restart Atlas");
 
 test("without the grant the permission row restarts Atlas through the relaunch command", async () => {
 	granted = false;

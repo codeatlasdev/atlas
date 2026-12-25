@@ -34,7 +34,6 @@ mod clipboard_scope;
 mod cmds;
 mod commit_msg;
 mod crash_card;
-mod run_marker;
 mod ctl;
 #[cfg(debug_assertions)]
 mod debug;
@@ -61,6 +60,7 @@ mod live;
 mod live_server;
 mod menu;
 mod menu_model;
+mod run_marker;
 // Pure, tested decision code driven only by the AppKit side: unused outside macOS, still built so its tests run.
 mod crew;
 mod crew_iroh;

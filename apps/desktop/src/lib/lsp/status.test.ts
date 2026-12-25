@@ -339,7 +339,11 @@ test("a missing toolchain without a command offers the download page", () => {
 				name: "gopls",
 				label: "Go",
 				state: "missing",
-				reason: { code: "no_go", message: "Atlas needs Go.", args: { server: "gopls", url: "https://go.dev/dl/" } },
+				reason: {
+					code: "no_go",
+					message: "Atlas needs Go.",
+					args: { server: "gopls", url: "https://go.dev/dl/" },
+				},
 			}),
 		}),
 	);

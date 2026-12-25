@@ -13,8 +13,6 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const INSTALL_SH = join(root, "site/public/install.sh");
 const BOOTSTRAP = join(root, "scripts/bootstrap.sh");
-// What the site serves until this installer is deployed: the forwarder is live as soon as it is on main.
-const PUBLISHED = join(import.meta.dir, "fixtures/install-published.txt");
 const TAG = "v9.9.9";
 const TARGET = "x86_64-unknown-linux-gnu"; // what the `uname` shim reports
 
@@ -309,18 +307,15 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 
 // The old command is published (docs, chats, scripts): `bash <(curl … scripts/bootstrap.sh)` and `curl … | bash`.
 describe.skipIf(process.platform === "win32")("scripts/bootstrap.sh", () => {
-	const installers = [["published", PUBLISHED], ["this tree's", INSTALL_SH]] as const;
-	const forms = installers.flatMap(([name, site]) => (["substitution", "pipe"] as const).map((how) => [how, name, site] as const));
-
-	test.each(forms)("the %s form installs with the %s install.sh, channel included", async (how, _name, site) => {
-		const r = await install({ old: { how, site }, stable: TAG, env: { ATLAS_CHANNEL: "beta" } });
+	test.each(["substitution", "pipe"] as const)("the %s form installs with install.sh, channel included", async (how) => {
+		const r = await install({ old: { how, site: INSTALL_SH }, stable: TAG, env: { ATLAS_CHANNEL: "beta" } });
 		expect(r.code).toBe(0);
 		expect(r.installed).toBe(true);
 		expect(r.calls[1]).toStartWith("atlas update --channel beta");
 	});
 
-	test.each(installers)("a failure of the %s install.sh is the command's exit code", async (_name, site) => {
-		const r = await install({ old: { how: "pipe", site }, checksum: () => "bad\n" });
+	test("a failure of install.sh is the command's exit code", async () => {
+		const r = await install({ old: { how: "pipe", site: INSTALL_SH }, checksum: () => "bad\n" });
 		expect(r.code).toBe(1);
 		expect(r.err).toContain("sha256 mismatch");
 		expect(r.installed).toBe(false);

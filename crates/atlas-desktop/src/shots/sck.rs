@@ -72,8 +72,13 @@ pub fn explain(e: &str) -> String {
     if permission_granted() {
         format!("ScreenCaptureKit: {e}")
     } else {
-        "Atlas needs the Screen Recording permission to capture the screen. Grant it in System Settings > Privacy & Security > Screen Recording, then restart Atlas.".into()
+        permission_text()
     }
+}
+
+/// What to say when the Screen Recording grant is missing, in the app's language.
+pub fn permission_text() -> String {
+    atlas_i18n::t!("native_notify_no_permission")
 }
 
 impl Content {
@@ -460,5 +465,14 @@ pub fn recording_filter(
             cfg.setCaptureMicrophone(true);
         }
         Ok((filter, cfg))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Both capture paths (stills and recording) say the catalog's sentence, so it follows the app's language.
+    #[test]
+    fn the_missing_permission_sentence_is_the_catalogs() {
+        assert_eq!(super::permission_text(), atlas_i18n::t!("native_notify_no_permission"));
     }
 }

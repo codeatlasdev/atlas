@@ -128,7 +128,7 @@ fn hide_hud(app: &AppHandle) {
 fn start_countdown(app: &AppHandle) -> Result<(), String> {
     if !sck::permission_granted() {
         sck::request_permission();
-        return Err(permission_text());
+        return Err(sck::permission_text());
     }
     let shots = app.state::<Shots>();
     let (display, rect, gif) = shots
@@ -165,10 +165,6 @@ fn start_countdown(app: &AppHandle) -> Result<(), String> {
     emit(app, RecordState::at("countdown", 0, gif));
     spawn_ticker(app.clone());
     Ok(())
-}
-
-fn permission_text() -> String {
-    "Atlas needs the Screen Recording permission to capture the screen. Grant it in System Settings > Privacy & Security > Screen Recording, then restart Atlas.".into()
 }
 
 /// One thread per recording: it drives the countdown, publishes the elapsed time to the HUD and enforces the limit.

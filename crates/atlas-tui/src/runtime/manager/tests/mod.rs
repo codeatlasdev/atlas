@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::actions::{ActionGuard, end_action, run_action_streaming};
+use super::actions::{ActionGuard, Workplace, end_action, run_action_streaming};
 use super::graph::resolve_order;
 use super::*;
 use crate::config::{ProjectConfig, ServiceDef};

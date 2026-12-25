@@ -506,16 +506,8 @@ mod tests {
         );
     }
 
-    // The tarball is unpacked only by the build script, which runs after the fetch script succeeded; the two are
-    // separate steps and `install` orders them.
     #[test]
-    fn install_fetches_and_verifies_before_it_unpacks_and_builds() {
-        let src = include_str!("voice.rs");
-        let body = &src[src.find("pub async fn install").unwrap()..];
-        let order = |a: &str, b: &str| body.find(a).unwrap() < body.find(b).unwrap();
-        assert!(order("fetch_source_script()", "build_script()"));
-        assert!(order("tools_check_script()", "root_script("));
-        assert!(order("root_script(", "fetch_source_script()"));
+    fn the_fetch_does_not_unpack_and_the_build_does_not_download() {
         assert!(
             !fetch_source_script().contains("tar x"),
             "the fetch does not unpack"

@@ -18,7 +18,4 @@ export const hostGate = {
 	},
 };
 
-/** True when the connected host can run language servers. */
-export const lspAvailable = (): boolean => hostGate.lspReady;
-
 export { restartHost, postponeHost, restartHostWhenIdle };

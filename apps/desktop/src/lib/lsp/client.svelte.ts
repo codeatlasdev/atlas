@@ -4,6 +4,7 @@
  * `lsp_open`, debounced + coalesced `lsp_change` (UTF-16 incremental events), `lsp_save`, `lsp_close`,
  * and a re-open of every live document when hostd reconnects (a new daemon has no document state).
  */
+import { toast } from "@codeatlasdev/ui";
 import { listen } from "@tauri-apps/api/event";
 import { untrack } from "svelte";
 import type { ChangeSet, Text } from "@codemirror/state";
@@ -75,15 +76,10 @@ export const lsp = $state<{
 }>({ servers: [], diagnostics: {} });
 
 type DiagListener = (version: number | null | undefined, diags: LspDiagnostic[]) => void;
-type EditHandler = (edit: WorkspaceEdit) => Promise<boolean>;
 
 const docs: Record<string, LspDoc> = {};
-let editHandler: EditHandler | null = null;
 let rid = 0;
 let stopSync: (() => void) | null = null;
-
-/** Registered by the workspace: applies a server-initiated WorkspaceEdit (open docs + disk). */
-export const setApplyEditHandler = (h: EditHandler) => (editHandler = h);
 
 /** Start the app-wide hostd sync (idempotent): the server list at start, status pushes, diagnostics, reconnects. */
 export function startLspEvents() {
@@ -103,13 +99,17 @@ function onEvent(p: Record<string, unknown> & { ev: string }) {
 		const diags = p.diagnostics as LspDiagnostic[];
 		lsp.diagnostics[path] = diags;
 		docs[path]?.onDiagnostics(p.version as number | null | undefined, diags);
-	} else if (p.ev === "lsp_apply_edit") {
-		const id = String(p.id);
-		const run = editHandler?.(p.edit as WorkspaceEdit) ?? Promise.resolve(false);
-		void run
-			.catch(() => false)
-			.then((applied) => hostCall("lsp_apply_edit_result", { id, applied }).catch(() => {}));
-	}
+	} else if (p.ev === "lsp_apply_edit") void applyServerEdit(String(p.id), p.edit as WorkspaceEdit);
+}
+
+/** A server's `workspace/applyEdit`: the server waits for the answer, the person hears of a failure. */
+async function applyServerEdit(id: string, edit: WorkspaceEdit) {
+	// Imported on first use: applying edits is the editor's half of LSP, which stays out of the startup bundle.
+	const { applyWorkspaceEdit } = await import("#lib/lsp/apply.ts");
+	const r = await applyWorkspaceEdit(edit);
+	if (!r.applied) toast.error(m.workbench_lsp_server_edit_failed({ error: r.error ?? "" }));
+	// The server stops waiting on its own (APPLY_EDIT_TIMEOUT), so a lost answer needs nothing more.
+	await hostCall("lsp_apply_edit_result", { id, applied: r.applied }).catch(() => {});
 }
 
 /** Replace the server list; documents that were waiting on a server that is now ready re-open. */

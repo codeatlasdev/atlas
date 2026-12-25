@@ -1,34 +1,45 @@
 //! `atlas doctor`: the install checks (plain), `--hygiene` (the processes Atlas tagged whose owner
 //! is gone, and the disk it owns, per project) and `--bundle` (`doctor_bundle`).
+//! `--data` checks the state files the app keeps, with the rules the app loads them by (`atlas_core::state`);
+//! `--fix` repairs them, keeping a copy.
 //! `--hygiene` looks by default (`--dry-run`); `--fix` ends the orphans and frees what
 //! Atlas created (registered temp dirs and caches over their caps, rotated logs). Never removes
 //! `target/`, `node_modules`, worktrees or any file Atlas did not create.
 
+use std::path::PathBuf;
+
 use anyhow::Result;
 use atlas_core::hygiene::{self, Fixed, Registry, Report};
+use atlas_core::launch_services;
+use atlas_core::state::{FileReport, Status};
 use atlas_i18n::t_in;
 use clap::Args;
 
 use super::AtlasCommand;
 
 #[derive(Debug, Args)]
+#[command(group(clap::ArgGroup::new("scope").args(["hygiene", "data"])))]
 pub struct DoctorArgs {
+    /// Check the files Atlas Desktop keeps its projects and workspace in
+    #[arg(long)]
+    pub data: bool,
+
     /// Orphaned processes and disk use per project (without it: the install checks)
     #[arg(long)]
     pub hygiene: bool,
 
-    /// Show what would be freed and change nothing (the default)
-    #[arg(long, conflicts_with = "fix", requires = "hygiene")]
+    /// With --hygiene or --data: say what would be done and change nothing (the default)
+    #[arg(long, conflicts_with = "fix", requires = "scope")]
     pub dry_run: bool,
 
-    /// End the orphaned processes and free the disk Atlas owns
-    #[arg(long, requires = "hygiene")]
+    /// With --hygiene: end the orphaned processes and free the disk Atlas owns. With --data: repair the files
+    #[arg(long, requires = "scope")]
     pub fix: bool,
 
     /// The diagnostics bundle (what Atlas Desktop's "Copy details" copies): distro, session, GPU,
     /// packaging, crashes, versions and the log tails, redacted. Attach it to a bug report.
     /// With `--json`, the app's payload.
-    #[arg(long, conflicts_with_all = ["hygiene", "dry_run", "fix"])]
+    #[arg(long, conflicts_with_all = ["hygiene", "data", "dry_run", "fix"])]
     pub bundle: bool,
     /// Machine-readable output
     #[arg(long)]
@@ -39,6 +50,19 @@ impl AtlasCommand for DoctorArgs {
     async fn run(self) -> Result<()> {
         if self.bundle {
             return super::doctor_bundle::run(self.json).await;
+        }
+        if self.data {
+            let reports = data_reports(&atlas_core::paths::atlas_home(), self.fix);
+            if self.json {
+                let v = serde_json::json!({ "files": reports });
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                print!("{}", render_data(atlas_i18n::lang(), &reports, self.fix));
+            }
+            if reports.iter().any(|r| r.status.is_problem()) {
+                std::process::exit(1);
+            }
+            return Ok(());
         }
         if !self.hygiene {
             use super::doctor_checks as dc;
@@ -63,24 +87,135 @@ impl AtlasCommand for DoctorArgs {
         let base = atlas_core::paths::atlas_home();
         // The scan reads every process's environment and sizes directory trees: not on the runtime.
         let fix = self.fix;
-        let (report, fixed) = tokio::task::spawn_blocking(move || {
+        let (report, fixed, stale_apps, unregistered) = tokio::task::spawn_blocking(move || {
             let report = hygiene::report(&registry, &base);
             let fixed = fix.then(|| hygiene::fix(&registry, &base));
-            (report, fixed)
+            // Here, not in `hygiene::fix`: its tests run it, and they must not reach the system's Launch Services.
+            let stale = if cfg!(target_os = "macos") {
+                launch_services::missing_atlas_apps(&launch_services::dump(), |p| {
+                    // Only "not there" is gone: a path that cannot be asked about stays registered.
+                    !matches!(p.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                })
+            } else {
+                Vec::new()
+            };
+            let (removed, stale) = stale
+                .into_iter()
+                .partition::<Vec<_>, _>(|p| fix && launch_services::unregister(p));
+            (report, fixed, stale, removed)
         })
         .await?;
         if self.json {
-            let v = serde_json::json!({ "report": report, "fixed": fixed });
+            let v = serde_json::json!({
+                "report": report,
+                "fixed": fixed,
+                "staleApps": stale_apps,
+                "unregistered": unregistered,
+            });
             println!("{}", serde_json::to_string_pretty(&v)?);
         } else {
             print!("{}", render(atlas_i18n::lang(), &report, fixed.as_ref()));
+            print!(
+                "{}",
+                render_apps(atlas_i18n::lang(), &stale_apps, &unregistered)
+            );
         }
         // A fix that could not end every orphan is an error the caller can script on.
-        if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) {
+        if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) || fix && !stale_apps.is_empty()
+        {
             std::process::exit(1);
         }
         Ok(())
     }
+}
+
+/// The state files under `base` (`~/.atlas`), checked and, with `fix`, repaired.
+fn data_reports(base: &std::path::Path, fix: bool) -> Vec<FileReport> {
+    use atlas_core::state::{check, projects, workspace};
+    vec![
+        check(&projects::path_in(base), &projects::SPEC, fix),
+        check(&workspace::path_in(base), &workspace::SPEC, fix),
+    ]
+}
+
+/// What one repair code did, for a person.
+fn fix_text(tag: &str, code: &str) -> String {
+    match code {
+        "duplicate_project" => t_in!(tag, "cmd_doctor_data_fix_duplicate_project"),
+        "bad_project" => t_in!(tag, "cmd_doctor_data_fix_bad_project"),
+        "bad_field" => t_in!(tag, "cmd_doctor_data_fix_bad_field"),
+        "duplicate_worktree" => t_in!(tag, "cmd_doctor_data_fix_duplicate_worktree"),
+        "duplicate_group" => t_in!(tag, "cmd_doctor_data_fix_duplicate_group"),
+        "duplicate_tab" => t_in!(tag, "cmd_doctor_data_fix_duplicate_tab"),
+        "renamed_tab" => t_in!(tag, "cmd_doctor_data_fix_renamed_tab"),
+        "duplicate_entry" => t_in!(tag, "cmd_doctor_data_fix_duplicate_entry"),
+        "layout" => t_in!(tag, "cmd_doctor_data_fix_layout"),
+        "orphan_tab" => t_in!(tag, "cmd_doctor_data_fix_orphan_tab"),
+        "order" => t_in!(tag, "cmd_doctor_data_fix_order"),
+        "active_tab" => t_in!(tag, "cmd_doctor_data_fix_active_tab"),
+        other => other.to_string(),
+    }
+}
+
+fn render_data(tag: &str, reports: &[FileReport], fix: bool) -> String {
+    let mut o = String::new();
+    for r in reports {
+        let path = r.path.display().to_string();
+        let line = match r.status {
+            Status::Ok => t_in!(tag, "cmd_doctor_data_ok", path = path),
+            Status::Missing => t_in!(tag, "cmd_doctor_data_missing", path = path),
+            Status::Repairable => t_in!(tag, "cmd_doctor_data_repairable", path = path),
+            Status::Repaired => t_in!(tag, "cmd_doctor_data_repaired", path = path),
+            Status::Unreadable => t_in!(tag, "cmd_doctor_data_unreadable", path = path),
+            Status::SetAside => t_in!(tag, "cmd_doctor_data_set_aside", path = path),
+            Status::Newer => t_in!(tag, "cmd_doctor_data_newer", path = path),
+            Status::Error => t_in!(tag, "cmd_doctor_data_error", path = path),
+        };
+        o.push_str(&line);
+        o.push('\n');
+        if let Some(e) = &r.error {
+            o.push_str(&format!("  {e}\n"));
+        }
+        for f in &r.fixes {
+            o.push_str(&format!("  - {}: {}\n", fix_text(tag, f.code), f.id));
+        }
+        if let Some(copy) = &r.copy {
+            let copy = copy.display().to_string();
+            o.push_str(&t_in!(tag, "cmd_doctor_data_copy", path = copy));
+            o.push('\n');
+        } else {
+            for copy in &r.copies {
+                let copy = copy.display().to_string();
+                o.push_str(&t_in!(tag, "cmd_doctor_data_old_copy", path = copy));
+                o.push('\n');
+            }
+        }
+    }
+    if !fix
+        && reports
+            .iter()
+            .any(|r| matches!(r.status, Status::Repairable | Status::Unreadable))
+    {
+        o.push_str(&t_in!(tag, "cmd_doctor_data_run_fix"));
+        o.push('\n');
+    }
+    o
+}
+
+fn render_apps(tag: &str, stale: &[PathBuf], removed: &[PathBuf]) -> String {
+    let mut o = String::new();
+    for (heading, apps) in [
+        (t_in!(tag, "cmd_misc_doctor_stale_apps_removed"), removed),
+        (t_in!(tag, "cmd_misc_doctor_stale_apps_heading"), stale),
+    ] {
+        if !apps.is_empty() {
+            o.push_str(&format!("{heading}\n"));
+            for app in apps {
+                o.push_str(&format!("  {}\n", app.display()));
+            }
+        }
+    }
+    o
 }
 
 fn human(tag: &str, bytes: u64) -> String {
@@ -231,6 +366,33 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The owner's incident file: `--data` says what is wrong and changes nothing, `--fix` repairs it and names the
+    /// copy, a second `--fix` finds nothing.
+    #[test]
+    fn doctor_data_reports_then_repairs_a_repeated_project_and_keeps_a_copy() {
+        let home = tempfile::tempdir().unwrap();
+        let path = atlas_core::state::projects::path_in(home.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let broken = r#"[{"id":"b7","root":"/atlas","added":"a","branch":"x"},{"id":"b7","root":"/atlas","added":"b"}]"#;
+        std::fs::write(&path, broken).unwrap();
+
+        let dry = data_reports(home.path(), false);
+        assert_eq!(dry[0].status, Status::Repairable);
+        assert_eq!(dry[0].fixes[0].code, "duplicate_project");
+        assert_eq!(dry[1].status, Status::Missing);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+
+        let fixed = data_reports(home.path(), true);
+        assert_eq!(fixed[0].status, Status::Repaired);
+        let copy = fixed[0].copy.clone().unwrap();
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), broken);
+        assert!(render_data("en", &fixed, true).contains("b7"));
+
+        let again = data_reports(home.path(), true);
+        assert_eq!(again[0].status, Status::Ok);
+        assert!(!again.iter().any(|r| r.status.is_problem()));
+    }
     use atlas_core::hygiene::{Freed, Orphan, ProjectDisk};
 
     #[test]

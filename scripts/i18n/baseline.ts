@@ -9,7 +9,7 @@
 // deletes a line (a fixed file keeps its line at 0: a union merge resurrects a deleted line, but keeps both versions of
 // a lowered one). A path that appears twice, which is what a union merge of two branches lowering the same or adjacent
 // lines produces, counts as the smaller number. Lines at 0 are dead weight only until `i18n:fix --prune-baseline`.
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BASELINE_FILE, type Finding } from "./types.ts";
 import { cmp, readText } from "./util.ts";
@@ -79,10 +79,6 @@ export function renderBaseline(b: Baseline, prune = false): string {
 		for (const [file, count] of kept) lines.push(JSON.stringify({ ratchet: lang, file, count }));
 	}
 	return lines.length ? `${lines.join("\n")}\n` : "";
-}
-
-export function writeBaseline(root: string, b: Baseline, prune = false) {
-	writeFileSync(join(root, BASELINE_FILE), renderBaseline(b, prune));
 }
 
 /** A path is under one of the scope entries (a directory, or a file named exactly). */

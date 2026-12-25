@@ -1132,9 +1132,10 @@ pub fn projects_in(base: &Path) -> Vec<Project> {
         #[serde(default)]
         host: Option<String>,
     }
-    let text =
-        std::fs::read_to_string(base.join("desktop").join("projects.json")).unwrap_or_default();
-    serde_json::from_str::<Vec<Entry>>(&text)
+    use crate::state::{self, projects};
+    state::read(&projects::path_in(base), &projects::SPEC)
+        .ok()
+        .and_then(|r| serde_json::from_value::<Vec<Entry>>(r.doc).ok())
         .unwrap_or_default()
         .into_iter()
         .filter(|e| e.host.is_none())

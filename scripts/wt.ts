@@ -1,13 +1,14 @@
 // bun run wt:new <branch> [--from <ref>] [--dir <path>] [--json] [--dry-run]
 // A locked worktree ready to work in: branch, frontend dependencies, icons, compiled messages, svelte-kit types and, on
 // a copy-on-write filesystem, another worktree's finished target/ (docs/build-perf.md). Run it again to finish what a
-// failed or killed run left.
+// failed or killed run left. The target/ is cloned by `atlas wt seed` (`ATLAS_BIN` picks another atlas), which leaves
+// out the donor's own builds: a plain clone can run the donor's code.
 // bun run wt:done <branch|dir> [--json] [--dry-run]
 // Removes a worktree only with proof that nothing is lost: clean, pushed or already on main, no process inside, no
 // ignored file a command cannot make again, and the agent guard allows this session to remove it
 // (scripts/lib/agent-guard). The branch stays.
 // Exit 0 done; 1 a step failed or removal is refused (`reasons`); 2 usage.
-import { existsSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { realCtx } from "./lib/agent-guard/context";
 import { decide } from "./lib/agent-guard/decide";
@@ -42,16 +43,17 @@ function guard(command: string, cwd: string, env: Env): string | undefined {
 	return v.allow ? undefined : v.message;
 }
 
-/** A target/ to clone: the most recently built one no cargo holds open. */
+/** A worktree whose target/ to clone: the most recently built one no cargo holds open. */
 async function donor(all: Worktree[], dir: string): Promise<string | undefined> {
 	const built = all
 		.filter((w) => w.path !== dir && existsSync(join(w.path, "target", "debug")))
-		.map((w) => ({ target: join(w.path, "target"), at: statSync(join(w.path, "target", "debug")).mtimeMs }))
+		.map((w) => ({ path: w.path, at: statSync(join(w.path, "target", "debug")).mtimeMs }))
 		.sort((a, b) => b.at - a.at);
-	for (const { target } of built) {
+	for (const { path } of built) {
+		const target = join(path, "target");
 		// Cargo holds `.cargo-lock` open while it builds into a profile; a half-built tree is not cloned.
 		const locks = readdirSync(target).map((p) => join(target, p, ".cargo-lock")).filter((p) => existsSync(p));
-		if (!locks.length || (await sh(["lsof", "-w", "-t", ...locks], { timeout: 10_000 })).code === 1) return target;
+		if (!locks.length || (await sh(["lsof", "-w", "-t", ...locks], { timeout: 10_000 })).code === 1) return path;
 	}
 	return undefined;
 }
@@ -130,19 +132,14 @@ export async function create(cwd: string, branch: string, opts: { from?: string;
 		if (existsSync(to) && readdirSync(to).length) return { skipped: "target/ is there already" };
 		const from = await donor(all, dir);
 		if (!from) return { skipped: "no finished target/ to clone: the first build is cold" };
-		const flags = process.platform === "darwin" ? "-Rcp" : process.platform === "linux" ? "-a --reflink=always" : "";
-		if (!flags) return { skipped: "no copy-on-write clone on this system: the first build is cold" };
-		// Cloned beside, then renamed: a killed run never leaves a half target/ that looks seeded.
-		const partial = join(dir, "target.partial");
-		rmSync(partial, { recursive: true, force: true });
-		const r = await sh(["cp", ...flags.split(" "), from, partial], { timeout: 300_000 });
-		if (r.code !== 0) {
-			rmSync(partial, { recursive: true, force: true });
-			return { skipped: `could not clone ${from} (${r.err.split("\n")[0]}): the first build is cold` };
-		}
+		// An empty one, left by a tool, would count as there already.
 		if (existsSync(to)) rmdirSync(to);
-		renameSync(partial, to);
-		return `cloned from ${from}`;
+		const r = await sh([env.ATLAS_BIN ?? "atlas", "wt", "seed", "--from", from, "--to", dir], { timeout: 300_000 });
+		if (r.code !== 0) return { skipped: `\`atlas wt seed\` failed, update atlas (${r.err.split("\n")[0]}): the first build is cold` };
+		const report = JSON.parse(r.out) as { seeded: string[]; skipped: [string, { reason: string; detail?: string }][] };
+		if (report.seeded.includes("target")) return `cloned from ${from}, without its own builds`;
+		const why = report.skipped[0]?.[1];
+		return { skipped: `target/ of ${from} not cloned (${why?.detail ?? why?.reason}): the first build is cold` };
 	});
 
 	return { branch, dir, ready: !opts.dry && steps.every((s) => s.status !== "failed"), steps };
@@ -150,7 +147,7 @@ export async function create(cwd: string, branch: string, opts: { from?: string;
 
 /** Ignored paths a command or a tool writes again. Anything else ignored (.env, *.local, unknown) stops a removal. */
 const REGENERABLE =
-	/(^|\/)(target|target\.partial|node_modules|\.svelte-kit|\.astro|\.wrangler|\.turbo|dist|build|coverage|__pycache__|\.dart_tool|\.logs)\/$|(^|\/)(\.DS_Store|[^/]+\.(tsbuildinfo|pyc|g\.dart|freezed\.dart))$|^apps\/mobile\/lib\/l10n\/|^apps\/desktop\/\.i18n\/$|^crates\/atlas-desktop\/gen\/$|^apps\/desktop\/src\/.+\.gen\.(ts|json)$|^apps\/desktop\/(src\/lib\/(paraglide|icon-data)\/|[^/]*paraglide[^/]*\/)|(^|\/)project\.inlang\/(cache\/|\.gitignore$|\.meta\.json$|project_id$|README\.md$)|(^|\/)messages\/en-XA\.json$/;
+	/(^|\/)(target|\.target\.atlas-seeding|node_modules|\.svelte-kit|\.astro|\.wrangler|\.turbo|dist|build|coverage|__pycache__|\.dart_tool|\.logs)\/$|(^|\/)(\.DS_Store|[^/]+\.(tsbuildinfo|pyc|g\.dart|freezed\.dart))$|^apps\/mobile\/lib\/l10n\/|^apps\/desktop\/\.i18n\/$|^crates\/atlas-desktop\/gen\/$|^apps\/desktop\/src\/.+\.gen\.(ts|json)$|^apps\/desktop\/(src\/lib\/(paraglide|icon-data)\/|[^/]*paraglide[^/]*\/)|(^|\/)project\.inlang\/(cache\/|\.gitignore$|\.meta\.json$|project_id$|README\.md$)|(^|\/)messages\/en-XA\.json$/;
 
 export interface Done {
 	branch?: string;

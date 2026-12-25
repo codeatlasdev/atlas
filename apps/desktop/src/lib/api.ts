@@ -87,7 +87,7 @@ export interface ProjectView {
 
 /** Why a directory was not seeded: serialized `atlas_core::seed::Skip` (`detail` only for `failed`). */
 export interface SeedSkip {
-	reason: "missing" | "exists" | "invalid" | "not_relocatable" | "unsupported" | "failed";
+	reason: "missing" | "exists" | "invalid" | "not_relocatable" | "unsupported" | "failed" | "unknown_layout";
 	detail?: string;
 }
 

@@ -5,12 +5,6 @@ use super::{MatchPos, SearchMode};
 use atlas_i18n::t;
 
 impl App {
-    /// Total find hits in the view (0 outside find mode).
-    pub fn find_total(&self) -> usize {
-        self.sync_logs();
-        self.logs.index.borrow().total_hits()
-    }
-
     /// `(current 1-based, total)` for the search bar; `(0, 0)` with no hits.
     pub fn find_counts(&self) -> (usize, usize) {
         self.sync_logs();

@@ -84,6 +84,8 @@
 	},
 	"cmd_misc_doctor_no_projects": "Under the disk heading of `atlas doctor --hygiene` when the app knows no project.",
 	"cmd_misc_doctor_orphans": "First line of `atlas doctor --hygiene`: the processes Atlas tagged whose owner is gone, and how many belong to live sessions (left alone).",
+	"cmd_misc_doctor_stale_apps_heading": "atlas doctor --hygiene on macOS: heading over paths of deleted apps still registered in Launch Services",
+	"cmd_misc_doctor_stale_apps_removed": "atlas doctor --hygiene --fix on macOS: heading over the paths whose registration was removed",
 	"cmd_misc_doctor_survivors": "Last line of the result of `--fix` (exit 1) when some orphan did not die; {pids} is the list of pids.",
 	"cmd_misc_down_not_running": "Output of `atlas down` when there is no runner for the project (nothing to do, exit 0).",
 	"cmd_misc_down_stopped": "Output of `atlas down` once the runner and its services ended.",

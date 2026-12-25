@@ -60,7 +60,6 @@ export const EN = area("app", "en");
 export const PT = area("app", "pt-BR");
 export const META = area("app", "meta");
 export const CLI_EN = area("cli", "en");
-export const CLI_PT = area("cli", "pt-BR");
 export const CLI_META = area("cli", "meta");
 
 export const SURFACES = `{

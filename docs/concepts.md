@@ -68,7 +68,7 @@ atlas down           stop everything gracefully
 
 ## Skill
 
-Instructions for AI agents, compiled into the `atlas` binary so they always match the version you run. `atlas setup` or `atlas install` copies them to `~/.agents/skills/` (and to `~/.claude/skills/` for Claude Code). The skills are `atlas` (the dev environment), `atlas-desktop` (driving the app with `atlas wt|term|browser|file`) and `atlas-install`.
+Instructions for AI agents, compiled into the `atlas` binary so they always match the version you run. `atlas setup` or `atlas install` copies them to `~/.agents/skills/` (and to `~/.claude/skills/` for Claude Code). The skills are `atlas` (the dev environment), `atlas-desktop` (driving the app with `atlas wt|term|browser|file`), `atlas-install` and `bun` (using Bun 1.5 right in a project that runs on it).
 
 ## Where Atlas keeps things
 

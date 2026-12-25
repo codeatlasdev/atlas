@@ -233,15 +233,6 @@ export interface MemoryInfo {
 export type SessionMode = "fresh" | "continue" | "per_subject";
 /** `skip`: nothing runs for what was missed; `run_once`: one run, however many were missed; `catch_up`: one each. */
 export type MissedPolicy = "skip" | "run_once" | "catch_up";
-/** Convenience alias — kind discriminant for UI switch statements. */
-export type ScheduleTrigger = Trigger & { kind: { type: "schedule" } };
-export type IntervalTrigger = Trigger & { kind: { type: "interval" } };
-export type WebhookTrigger = Trigger & { kind: { type: "webhook" } };
-export type GithubTrigger = Trigger & { kind: { type: "github" } };
-export type FileTrigger = Trigger & { kind: { type: "file" } };
-export type CrewmateChainTrigger = Trigger & { kind: { type: "crewmate" } };
-export type ServiceTrigger = Trigger & { kind: { type: "service" } };
-
 // ─── Project linking ──────────────────────────────────────────────────────────
 
 export interface CrewmateProject {
@@ -614,11 +605,6 @@ export interface CrewmateTask {
 	review?: TaskReview;
 }
 
-export interface CrewSettingsData {
-	short_replies: boolean;
-	short_replies_model?: string;
-}
-
 /** One per-turn row from the CrewmateUsage response. */
 export interface CrewmateUsageRecord {
 	crewmate_id: string;
@@ -648,9 +634,4 @@ export interface CrewmateSelection {
 	/** Display name of the host. */
 	hostName: string;
 	crewmateId: string;
-}
-
-/** Key name of a secret stored for a crewmate (value never returned by any command). */
-export interface CrewmateSecretKey {
-	key: string;
 }

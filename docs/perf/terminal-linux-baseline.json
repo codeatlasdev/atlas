@@ -3,7 +3,7 @@
 	"machine": {
 		"cpu": "AMD Ryzen 7 7735HS with Radeon Graphics",
 		"calibration_mbps": 7047.6,
-		"note": "Ryzen 7 7735HS, Radeon 680M, Mesa 26.2.5, Linux 7.2.15, rustc 1.99.0 release+line-tables, load 1.1, run 3 of 3 on 2026-11-23 after phase 1 (terminal-linux-parser-phase1.jsonl; run 1 had its calibration timed under a load spike, 5320 MB/s, so its ratios read high)",
+		"note": "Ryzen 7 7735HS, Radeon 680M, Mesa 26.2.5, Linux 7.2.15, rustc 1.99.0 release+line-tables, load 1.1, run 3 of 3 on 2026-11-23 after phase 1 (https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/perf/terminal-linux-parser-phase1.jsonl; run 1 had its calibration timed under a load spike, 5320 MB/s, so its ratios read high)",
 		"os": "linux",
 		"mib": 16
 	},

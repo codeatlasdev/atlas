@@ -326,11 +326,6 @@ impl VBuf {
         })
     }
 
-    /// Allocated size in bytes.
-    pub fn capacity(&self) -> u64 {
-        self.size.cap()
-    }
-
     pub fn write(&mut self, g: &Gpu, bytes: &[u8]) {
         if let Some(cap) = self.size.on_write(bytes.len() as u64) {
             self.buf = Self::alloc(&g.device, self.label, cap);

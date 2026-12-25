@@ -111,7 +111,7 @@ export const AREAS: Record<string, string[]> = {
 /** Globs that turn an area on without making a path known: a source file under an unknown directory still runs
  * everything, not just the duplication check. */
 export const OVERLAY: Record<string, string[]> = {
-	dup: ["**/*.{rs,ts,js,svelte,astro,dart}"],
+	dup: ["**/*.{rs,ts,js,svelte,astro,dart}", "**/Cargo.toml"],
 };
 
 /** Paths that affect no check (docs and metadata). Only consulted for a path no area claims. */
@@ -147,7 +147,7 @@ export interface Check {
 	/** The command, run by `bash -c` at the repo root. `{cargo}` is `--workspace`, or `-p a -p b` for the crates a
 	 * change touches and their dependents; `{cargo-lib}` is the same limited to packages with a library target (the
 	 * only ones with doctests: `cargo test -p <bin-only crate> --doc` is an error), and a command whose `{cargo-lib}`
-	 * is empty is skipped. No `cmd`: CI runs it, a dev machine cannot (`why` says why). */
+	 * is empty is skipped. `{changed}` is `--changed` in check:changed, nothing in the gate. No `cmd`: CI runs it, a dev machine cannot (`why` says why). */
 	cmd?: string;
 	/** check:changed only: run it just when one of these globs matches a changed file (`check` always runs it). */
 	only?: string[];
@@ -293,6 +293,7 @@ export const CHECKS: Check[] = [
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
 	{ id: "scripts", tree: true, area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
 	{ id: "dup", tree: true, area: "dup", cmd: "bun run dup", ci: ["duplication"] },
+	{ id: "unused", tree: true, area: "dup", cmd: "bun scripts/unused.ts {changed}", ci: ["duplication"], ciRun: "bun scripts/unused.ts" },
 	// Heavy so it shares site-build's lane: both install into site/.
 	{ id: "site-check", tree: true, area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check", heavy: true },
 	{ id: "site-build", volatile: true, tree: true, area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },

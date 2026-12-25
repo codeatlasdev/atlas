@@ -180,9 +180,19 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/atlas-playwright-$version"
           npx --yes "playwright@$version" install chromium-headless-shell webkit
 
+      # A test must not change the machine it runs on: an install test once registered a fake Atlas.app per run (#1462).
+      - name: Count registered Atlas.app
+        run: echo "ATLAS_APPS_BEFORE=$(/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -c '^path:.*/Atlas\.app (' || true)" >> "$GITHUB_ENV"
+
       - uses: ./.github/actions/rust-gate
         with:
           tests: ${{ needs.plan.outputs.tested != 'true' }}
+
+      - name: The tests registered no Atlas.app
+        run: |
+          after=$(/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -c '^path:.*/Atlas\.app (' || true)
+          echo "Atlas.app registrations: $ATLAS_APPS_BEFORE before, $after after"
+          test "$after" = "$ATLAS_APPS_BEFORE"
 
   # The whole workspace, Atlas Desktop included (Linux build: WebKitGTK, xterm.js terminals).
   rust-linux:
@@ -899,6 +909,14 @@ jobs:
       # Config and ignores: .jscpd.json. Exits non-zero above the threshold.
       - name: jscpd
         run: bun run dup
+
+      - name: Install cargo-machete
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-machete@0.9.2
+
+      - name: Unused code and dependencies
+        run: bun scripts/unused.ts
 
   deny:
     name: cargo-deny

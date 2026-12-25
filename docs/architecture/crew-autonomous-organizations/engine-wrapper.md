@@ -98,7 +98,7 @@ What hostd can say with certainty is therefore narrower than "everything codex d
 
 ## Why
 
-A1's policy and A5's records bind only calls hostd sees. [capability-matrix.md](capability-matrix.md) `HA07` and the A3 text say it: an autonomous codex or opencode crewmate is outside every rule in this folder, so the "never deploy, never push to main, never merge" rules of the target repositories are, for these engines, a prompt. A3 made that visible and opt-in; R16 makes it unnecessary for the engines a wrapper covers, which is what lets the crew use them on schedules, on GitHub events and as delegation targets with the same rails as claude and omp.
+A1's policy and A5's records bind only calls hostd sees. [capability-matrix.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/capability-matrix.md) `HA07` and the A3 text say it: an autonomous codex or opencode crewmate is outside every rule in this folder, so the "never deploy, never push to main, never merge" rules of the target repositories are, for these engines, a prompt. A3 made that visible and opt-in; R16 makes it unnecessary for the engines a wrapper covers, which is what lets the crew use them on schedules, on GitHub events and as delegation targets with the same rails as claude and omp.
 
 ## Dependencies
 

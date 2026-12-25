@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: "9d9216487cf3c69dd33d0d2a6ec4e966cb033a09"
+source_sha: "4c6e9de0199746eea48bef4192502852a3dfdd72"
 translation: machine
 ---
 
@@ -86,7 +86,7 @@ Tudo para o omp é um plugin só, `~/.atlas/omp-plugin/`, ligado ao omp com `omp
 
 **Servidor MCP.** O `.mcp.json` declara `{"type":"stdio","command":"atlas","args":["mcp"]}` em `mcpServers.atlas`. Se o `atlas` não está no `PATH`, o caminho absoluto do binário em execução é gravado no lugar, e o plano avisa. Veja [MCP](mcp.md) para as ferramentas, os recursos e os prompts (`/atlas:status`, `/atlas:diagnose <service>`, `/atlas:add-service`).
 
-**Skills.** As skills `atlas`, `atlas-desktop` e `atlas-install` vêm compiladas no binário, então sempre combinam com a versão que você roda; nada é baixado do GitHub. O omp as carrega do plugin (e prefere essa cópia); o mesmo conjunto fica em `~/.agents/skills/` para o Claude Code e o Codex. A propriedade da cópia compartilhada fica registrada em `~/.atlas/.atlas-skills.json`. `atlas skills list|status|install|update` trabalham sobre a mesma cópia embutida.
+**Skills.** As skills `atlas`, `atlas-desktop`, `atlas-install` e `bun` vêm compiladas no binário, então sempre combinam com a versão que você roda; nada é baixado do GitHub. O omp as carrega do plugin (e prefere essa cópia); o mesmo conjunto fica em `~/.agents/skills/` para o Claude Code e o Codex. A propriedade da cópia compartilhada fica registrada em `~/.atlas/.atlas-skills.json`. `atlas skills list|status|install|update` trabalham sobre a mesma cópia embutida.
 
 **Subagente.** O `atlas-ops` diagnostica e corrige um serviço com problema pelas ferramentas MCP (status, logs, correção, reinício, espera até ficar pronto) e nunca inicia nem para a stack inteira.
 

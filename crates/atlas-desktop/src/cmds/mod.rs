@@ -4,12 +4,13 @@
 //! (start/stop, services, actions, the config overview), `setup` (dependency install),
 //! `services` (what a service is and how to open it), `heavy` (the machine-wide heavy-job queue), `machine` (the
 //! Machine view's one report: load, memory, queue, services, terminals), `config_edit` (atlas.yaml read /
-//! validate / write), `system` (open in editor / browser / Finder) and `locale` (the display language). This file
+//! validate / write), `system` (open in editor / browser / Finder), `format` (Format document) and `locale` (the display language). This file
 //! holds the registry lookups they share.
 
 mod audio_output;
 mod config_edit;
 pub(crate) mod discover;
+mod format;
 mod heavy;
 mod hygiene;
 mod locale;
@@ -31,6 +32,7 @@ use crate::registry::{self, Entry};
 
 pub use audio_output::*;
 pub use config_edit::*;
+pub use format::*;
 pub use heavy::*;
 pub use hygiene::*;
 pub use locale::*;

@@ -178,15 +178,6 @@ export interface QuickState {
 
 export type QuickAction = "copy" | "save" | "annotate" | "send" | "reveal" | "close" | "discard";
 
-/** Event `shots://text` (after "capture text"). */
-export interface TextResult {
-	text: string;
-	preview: string;
-	lines: number;
-	chars: number;
-	empty: boolean;
-}
-
 /** Event `shots://record` / `shots_record_state()`. */
 export interface RecordState {
 	phase: "idle" | "countdown" | "recording" | "paused" | "saving" | "done" | "error";

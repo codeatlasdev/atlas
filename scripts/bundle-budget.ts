@@ -5,7 +5,7 @@
 // has to download and run before the shell shows), and checks it against apps/desktop/bundle-budget.json:
 //
 //  - the gzip size of that JS and CSS may not exceed the budget;
-//  - none of the heavy packages in `forbidden` (CodeMirror, xterm, yaml, marked, prettier, echarts) may be reachable from
+//  - none of the heavy packages in `forbidden` (CodeMirror, xterm, yaml, marked, echarts) may be reachable from
 //    it, except what `known` lists: the violations that existed when the check was added, each with the reason. `known`
 //    only shrinks: an entry that no longer matches anything fails the check until it is removed;
 //  - a budget more than `slack` above the measured size fails too, so an improvement is written down by lowering it

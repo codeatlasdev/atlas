@@ -141,11 +141,6 @@ impl ServiceManager {
             .flatten()
     }
 
-    /// One-shot task (explicit `oneshot`, or awaited via `completed_successfully`).
-    pub fn is_oneshot(&self, name: &str) -> bool {
-        self.services.get(name).is_some_and(|s| s.sched.oneshot)
-    }
-
     /// Label of the action that suspended `name`, while it is suspended.
     pub fn paused_by(&self, name: &str) -> Option<String> {
         if self.mirror.is_some() {

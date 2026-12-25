@@ -1,9 +1,10 @@
 //! `~/.atlas/desktop/projects.json`: the projects shown in the sidebar, shared by Atlas Desktop and
 //! `atlas hostd` (Atlas Mobile creates and removes worktrees with the desktop closed). Two
-//! processes edit it, so every edit holds a file lock on top of the in-process one.
+//! processes edit it: reading, locking, repairing and writing are `atlas_core::state`'s.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+use atlas_core::state::{self, projects::SPEC};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +30,11 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
     /// User-chosen icon and color of a project (repos only); `None` = automatic.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "known_identity",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub identity: Option<Identity>,
     /// The user chose "Use as project" for a plain folder (no `.git`, `atlas.yaml` or manifest): it then gets the full
     /// project UI. Folders with a marker are projects whatever this says.
@@ -56,6 +61,11 @@ pub enum Icon {
     Lucide(String),
     /// Image path relative to the project root.
     Image(String),
+}
+
+/// An identity this Atlas cannot draw (a newer one's icon kind) is automatic here and stays in the file.
+fn known_identity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Identity>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
 impl Identity {
@@ -120,7 +130,7 @@ pub fn id_for(root: &Path) -> String {
 
 /// `<base>/desktop/projects.json` (`base` = `~/.atlas`).
 pub fn path_in(base: &Path) -> PathBuf {
-    base.join("desktop").join("projects.json")
+    state::projects::path_in(base)
 }
 
 pub fn path() -> Result<PathBuf, String> {
@@ -129,121 +139,36 @@ pub fn path() -> Result<PathBuf, String> {
         .ok_or_else(|| "cannot locate home directory".to_string())
 }
 
-/// Missing file = empty registry; a corrupt one is an error (never overwrite it silently).
+/// Missing file = empty registry. A repeated row is repaired; an unreadable file is set aside and reported as an error
+/// once (the next read starts empty).
 pub fn load() -> Result<Vec<Entry>, String> {
     load_at(&path()?)
 }
 
 pub fn load_at(p: &Path) -> Result<Vec<Entry>, String> {
-    match std::fs::read_to_string(p) {
-        Ok(text) => parse(p, &text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("{}: {e}", p.display())),
+    let loaded = state::load(p, &SPEC).map_err(|e| e.to_string())?;
+    if let Some(kept) = loaded.set_aside {
+        return Err(state::Error::SetAside(p.to_path_buf(), kept).to_string());
     }
+    typed(p, loaded.doc)
 }
 
-/// A registry written with repeats is healed as it is read.
-fn parse(p: &Path, text: &str) -> Result<Vec<Entry>, String> {
-    let mut entries = serde_json::from_str(text).map_err(|e| format!("{}: {e}", p.display()))?;
-    dedupe(&mut entries);
-    Ok(entries)
+fn typed(p: &Path, doc: serde_json::Value) -> Result<Vec<Entry>, String> {
+    serde_json::from_value(doc).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// The registry's invariant: never two entries with one id, or with one root on one host. The richer
-/// one stays where the first was, takes the other's pin and settings, and the other's worktrees.
-fn dedupe(entries: &mut Vec<Entry>) {
-    let root = |e: &Entry| (e.host.clone(), e.root.trim_end_matches('/').to_string());
-    let rich = |e: &Entry| {
-        (
-            e.identity.is_some(),
-            e.pinned,
-            e.project,
-            e.parent.is_some(),
-            e.branch.is_some(),
-        )
-    };
-    let (mut ids, mut roots) = (HashMap::new(), HashMap::new());
-    let mut renamed: HashMap<String, String> = HashMap::new();
-    let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
-    for e in entries.drain(..) {
-        let key = root(&e);
-        let Some(&at) = ids.get(&e.id).or_else(|| roots.get(&key)) else {
-            ids.insert(e.id.clone(), out.len());
-            roots.insert(key, out.len());
-            out.push(e);
-            continue;
-        };
-        let first = out[at].clone();
-        let (mut keep, other) = if rich(&e) > rich(&first) {
-            (e, first)
-        } else {
-            (first, e)
-        };
-        keep.pinned |= other.pinned;
-        keep.project |= other.project;
-        keep.identity = keep.identity.or(other.identity);
-        // A repeated main checkout (no parent on either side of the pair) has no branch or ports of
-        // its own.
-        if keep.parent.is_none() || other.parent.is_none() {
-            (keep.parent, keep.branch, keep.port_offset) = (None, None, 0);
-        }
-        if other.id != keep.id {
-            renamed.insert(other.id, keep.id.clone());
-        }
-        ids.insert(keep.id.clone(), at);
-        roots.insert(root(&keep), at);
-        out[at] = keep;
-    }
-    for e in &mut out {
-        if let Some(to) = e.parent.as_ref().and_then(|p| renamed.get(p)) {
-            e.parent = Some(to.clone()).filter(|p| *p != e.id);
-        }
-    }
-    *entries = out;
-}
-
-/// One registry edit at a time: load, `f`, save, under one lock. Two edits in flight (the deck adding folders while
-/// a pin or `projects_list` runs) used to start from the same file and the later save dropped the earlier entry.
+/// One registry edit: load, `f`, save, under the file's lock. Two edits in flight (the deck adding folders while a pin
+/// or `projects_list` runs) used to start from the same file and the later save dropped the earlier entry.
 /// An error from `f` (or an unreadable registry) writes nothing. Returns whatever `f` returns.
 pub fn edit<T>(f: impl FnOnce(&mut Vec<Entry>) -> Result<T, String>) -> Result<T, String> {
     edit_at(&path()?, f)
 }
 
-static EDIT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+struct EditError(String);
 
-/// How long an edit waits for the registry's file lock (another process mid-edit holds it for
-/// milliseconds; a longer wait means a stuck holder, which is an error, never a silent overwrite).
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// The cross-process half of the edit lock: an exclusive advisory lock on `<registry>.lock`, so the
-/// desktop and hostd (two processes) never both start from the same file. Released when dropped
-/// (or when the process dies).
-fn lock_file(p: &Path) -> Result<std::fs::File, String> {
-    let mut name = p.file_name().unwrap_or_default().to_os_string();
-    name.push(".lock");
-    let lock = p.with_file_name(name);
-    if let Some(dir) = lock.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock)
-        .map_err(|e| format!("{}: {e}", lock.display()))?;
-    let start = std::time::Instant::now();
-    loop {
-        if atlas_core::sys::try_lock(&f).map_err(|e| format!("{}: {e}", lock.display()))? {
-            return Ok(f);
-        }
-        if start.elapsed() > LOCK_WAIT {
-            return Err(format!(
-                "{}: another Atlas process holds the projects lock",
-                lock.display()
-            ));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+impl From<state::Error> for EditError {
+    fn from(e: state::Error) -> Self {
+        Self(e.to_string())
     }
 }
 
@@ -251,28 +176,16 @@ pub fn edit_at<T>(
     p: &Path,
     f: impl FnOnce(&mut Vec<Entry>) -> Result<T, String>,
 ) -> Result<T, String> {
-    let _guard = EDIT_LOCK.lock();
-    let _file = lock_file(p)?;
-    // Compared with what the file holds before healing, so a healed registry is written back.
-    let before = match std::fs::read_to_string(p) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("{}: {e}", p.display())),
-    };
-    let mut entries: Vec<Entry> = match &before {
-        Some(text) => serde_json::from_str(text).map_err(|e| format!("{}: {e}", p.display()))?,
-        None => Vec::new(),
-    };
-    let unhealed = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
-    dedupe(&mut entries);
-    let out = f(&mut entries)?;
-    dedupe(&mut entries);
-    let text = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
-    if text == unhealed && before.is_some() {
-        return Ok(out);
-    }
-    write_atomic(p, &text)?;
-    Ok(out)
+    state::update(p, &SPEC, |doc| {
+        let value = |e: &[Entry]| serde_json::to_value(e).map_err(|e| EditError(e.to_string()));
+        let mut entries = typed(p, doc.clone()).map_err(EditError)?;
+        let before = value(&entries)?;
+        let out = f(&mut entries).map_err(EditError)?;
+        // Only what `f` changed goes into the document, so fields this Atlas does not know stay.
+        *doc = state::merge(&before, &value(&entries)?, doc);
+        Ok(out)
+    })
+    .map_err(|e: EditError| e.0)
 }
 
 /// A crash never leaves a half-written file (`atlas_core::fs::write_atomic`); the error names the file.
@@ -490,22 +403,51 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
     }
 
-    /// A corrupt registry stays an error for readers AND editors (the existing "never overwrite it silently"
-    /// rule), and the file is untouched.
+    /// An unreadable registry is an error for a reader or an editor, never silently overwritten: its bytes are moved
+    /// aside and named, and the next edit starts a new list.
     #[test]
-    fn a_corrupt_registry_is_an_error_and_is_never_overwritten() {
+    fn an_unreadable_registry_is_an_error_and_its_bytes_are_kept() {
+        for edit in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("projects.json");
+            std::fs::write(&p, r#"[{"id":"a","root""#).unwrap();
+            let err = if edit {
+                edit_at(&p, |e| {
+                    e.push(plain("b"));
+                    Ok(())
+                })
+                .unwrap_err()
+            } else {
+                load_at(&p).unwrap_err()
+            };
+            let kept = state::check(&p, &SPEC, false).copies;
+            assert!(err.contains(&kept[0].display().to_string()), "{err}");
+            assert_eq!(
+                std::fs::read_to_string(&kept[0]).unwrap(),
+                r#"[{"id":"a","root""#
+            );
+            assert!(!p.exists());
+        }
+    }
+
+    /// An older Atlas must not destroy what a newer one wrote: an unknown field, an icon kind it cannot draw.
+    #[test]
+    fn an_edit_keeps_fields_and_icon_kinds_this_version_does_not_know() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("projects.json");
-        std::fs::write(&p, r#"[{"id":"a","root""#).unwrap();
-        assert!(load_at(&p).unwrap_err().contains("projects.json"));
-        assert!(
-            edit_at(&p, |e| {
-                e.push(plain("b"));
-                Ok(())
-            })
-            .is_err()
-        );
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), r#"[{"id":"a","root""#);
+        std::fs::write(&p, r#"[{"id":"a","root":"/a","added":"x","tags":["t"],"identity":{"icon":{"kind":"svg","value":"v"}}}]"#).unwrap();
+        edit_at(&p, |e| {
+            e[0].pinned = true;
+            e.insert(0, plain("b"));
+            Ok(())
+        })
+        .unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(v[1]["pinned"], true);
+        assert_eq!(v[1]["tags"][0], "t");
+        assert_eq!(v[1]["identity"]["icon"]["kind"], "svg");
+        assert_eq!(v[0]["id"], "b");
     }
 
     /// An edit that changes nothing (adding a folder already registered, removing no missing project) must not

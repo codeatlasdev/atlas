@@ -470,6 +470,29 @@ fn install_app(source: &Path, target: &Path, version: Option<&str>) -> Result<()
 /// a bundle [`recover`] puts back, never no app at all. Staging dirs are removed on every path.
 #[cfg(target_os = "macos")]
 pub(crate) fn install(source: &Path, target: &Path) -> Result<()> {
+    install_with(
+        source,
+        target,
+        &applications_folders(),
+        &atlas_core::launch_services::register,
+    )
+}
+
+/// Where an installed app lives: the only places Launch Services is told about.
+#[cfg(target_os = "macos")]
+fn applications_folders() -> [PathBuf; 2] {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    [PathBuf::from("/Applications"), home.join("Applications")]
+}
+
+/// [`install`] with the applications folders and the Launch Services registrar given.
+#[cfg(target_os = "macos")]
+fn install_with(
+    source: &Path,
+    target: &Path,
+    applications: &[PathBuf],
+    register: &dyn Fn(&Path),
+) -> Result<()> {
     let parent = target.parent().with_context(|| {
         t!(
             "cmd_desktop_bad_install_path",
@@ -520,12 +543,9 @@ pub(crate) fn install(source: &Path, target: &Path) -> Result<()> {
 
     swap(&staging.0, target)?;
     // Refresh Launch Services so Spotlight/Dock pick up the new version.
-    let _ = Command::new(
-        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-    )
-    .arg("-f")
-    .arg(target)
-    .status();
+    if applications.iter().any(|dir| dir == parent) {
+        register(target);
+    }
     Ok(())
 }
 
@@ -597,8 +617,7 @@ pub(crate) fn recover(target: &Path) -> bool {
 /// [`recover`] for every place an app can live, before anything looks for the installed one.
 #[cfg(target_os = "macos")]
 fn recover_interrupted_swap() {
-    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-    for dir in [PathBuf::from("/Applications"), home.join("Applications")] {
+    for dir in applications_folders() {
         if recover(&dir.join(APP)) {
             eprintln!(
                 "\x1b[33m◆\x1b[0m {}",
@@ -854,13 +873,22 @@ mod tests {
         .unwrap();
 
         let target = tmp.path().join("Applications").join(APP);
-        install(&tarball, &target).unwrap();
+        let registered = std::cell::RefCell::new(Vec::new());
+        let register = |app: &Path| registered.borrow_mut().push(app.to_path_buf());
+        // A temp folder that is no applications folder: the developer's Launch Services is told nothing.
+        let real = [tmp.path().join("real")];
+        install_with(&tarball, &target, &real, &register).unwrap();
+        assert_eq!(*registered.borrow(), Vec::<PathBuf>::new());
         assert_eq!(app_version(&target).as_deref(), Some("1.0.0"));
 
         let src2 = tmp.path().join("src2");
         let newer = fake_app(&src2, "1.1.0");
-        install(&newer, &target).unwrap();
+        install_with(&newer, &target, &real, &register).unwrap();
         assert_eq!(app_version(&target).as_deref(), Some("1.1.0"));
+        // The same target as an applications folder: one call, for it.
+        let installed = real[0].join(APP);
+        install_with(&newer, &installed, &real, &register).unwrap();
+        assert_eq!(*registered.borrow(), [installed]);
         let leftovers: Vec<_> = std::fs::read_dir(target.parent().unwrap())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -882,7 +910,9 @@ mod tests {
             .arg("x"))
         .unwrap();
         let target = tmp.path().join("Apps").join(APP);
-        assert!(install(&tarball, &target).is_err());
+        let register = |app: &Path| panic!("registered {}", app.display());
+        let apps = [tmp.path().join("Apps")];
+        assert!(install_with(&tarball, &target, &apps, &register).is_err());
         assert!(target.symlink_metadata().is_err());
         let left: Vec<_> = std::fs::read_dir(target.parent().unwrap())
             .map(|d| d.map(|e| e.unwrap().file_name()).collect())
@@ -945,7 +975,7 @@ mod tests {
         std::fs::rename(&prev, old_path(&target)).unwrap();
         let newer = fake_app(&tmp.path().join("new"), "1.1.0");
 
-        install(&newer, &target).unwrap();
+        install_with(&newer, &target, &[], &|_| {}).unwrap();
 
         assert_eq!(app_version(&target).as_deref(), Some("1.1.0"));
         assert_eq!(names(&apps), [APP]);

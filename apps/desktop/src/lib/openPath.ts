@@ -2,11 +2,6 @@
 
 import { viewerKind, type ViewerKind } from "#lib/viewers/kind.ts";
 
-export interface Located {
-	/** Path of the file relative to the project root (forward slashes). */
-	rel: string;
-}
-
 /** Forward slashes, no trailing slash: the form Atlas stores project roots in. */
 export const slashed = (p: string) => p.replace(/\\/g, "/").replace(/(.)\/+$/, "$1");
 

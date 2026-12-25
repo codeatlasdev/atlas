@@ -131,19 +131,8 @@ pub enum Loaded<T> {
     Corrupt(PathBuf),
 }
 
-/// Move `p` to `<name>.corrupt-<unix_ms>` beside it and return the new path. The bytes stay recoverable by
-/// hand; the original path is free for a clean file.
-pub fn set_aside_corrupt(p: &Path) -> std::io::Result<PathBuf> {
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let mut aside = p.as_os_str().to_os_string();
-    aside.push(format!(".corrupt-{ms}"));
-    let aside = PathBuf::from(aside);
-    std::fs::rename(p, &aside)?;
-    Ok(aside)
-}
+/// The one convention for an unusable state file: `<name>.corrupt-<unix_ms>` beside it.
+pub use atlas_core::state::set_aside as set_aside_corrupt;
 
 /// Read JSON state at `p`. A missing file is [`Loaded::Missing`]; one that cannot be parsed is moved aside
 /// ([`set_aside_corrupt`]), logged, and reported as [`Loaded::Corrupt`], never read as defaults. An I/O

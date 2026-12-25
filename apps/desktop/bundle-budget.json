@@ -9,7 +9,6 @@
 		"@xterm/*",
 		"yaml",
 		"marked",
-		"prettier",
 		"echarts"
 	],
 	"known": []

@@ -714,6 +714,11 @@ pub async fn unlink(app: AppHandle) -> Result<(), String> {
     stream(&app, &["unlink"]).await
 }
 
+/// Run by `sh` before the new app is opened, with this process's pid as `$1`: the new app starts only once this one is
+/// gone, so no save of ours lands after the new one has read the files. After 10 s it starts anyway (as on Windows).
+#[cfg(unix)]
+const AFTER_EXIT: &str = r#"n=0; while kill -0 "$1" 2>/dev/null && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; sleep 1; "#;
+
 /// Reopen the (possibly replaced) bundle, then quit this process.
 #[tauri::command]
 pub fn relaunch(app: AppHandle, answered: Option<bool>) -> Result<(), String> {
@@ -726,15 +731,16 @@ pub fn relaunch(app: AppHandle, answered: Option<bool>) -> Result<(), String> {
     // macOS opens the bundle through Launch Services; Linux runs the AppImage/binary in its own session.
     #[cfg(unix)]
     {
-        let script = if cfg!(target_os = "macos") {
-            r#"sleep 1; /usr/bin/open "$0""#
+        let start = if cfg!(target_os = "macos") {
+            r#"/usr/bin/open "$0""#
         } else {
-            r#"sleep 1; exec setsid "$0" </dev/null >/dev/null 2>&1"#
+            r#"exec setsid "$0" </dev/null >/dev/null 2>&1"#
         };
         std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg(script)
+            .arg(format!("{AFTER_EXIT}{start}"))
             .arg(&bundle)
+            .arg(std::process::id().to_string())
             .stdin(std::process::Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -781,6 +787,35 @@ mod tests {
         assert!(newest(false, "1.2.3", refused).is_err());
     }
     use super::{InstallGuard, Progress, parse_progress};
+
+    /// The new app reads the workspace once: a save of the old one after that would not reach it.
+    #[cfg(unix)]
+    #[test]
+    fn the_relaunched_app_starts_only_after_the_old_process_is_gone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("app");
+        std::fs::write(&app, "#!/bin/sh\nif kill -0 \"$PREDECESSOR\" 2>/dev/null; then echo alive; else echo gone; fi\n")
+            .unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Outlives the fixed second the relaunch used to wait.
+        let mut old = std::process::Command::new("sleep")
+            .arg("2")
+            .spawn()
+            .unwrap();
+        let pid = old.id().to_string();
+        let reaper = std::thread::spawn(move || old.wait());
+        let out = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("{}exec \"$0\"", super::AFTER_EXIT))
+            .arg(&app)
+            .arg(&pid)
+            .env("PREDECESSOR", &pid)
+            .output()
+            .unwrap();
+        reaper.join().unwrap().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "gone\n");
+    }
 
     #[test]
     fn progress_lines_parse_and_plain_lines_do_not() {

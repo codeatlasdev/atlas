@@ -66,6 +66,7 @@
 	"cmd_setup_mcp_removed_file": "- {key} (file held nothing else → deleted)",
 	"cmd_setup_mcp_removed_kept": "- {key} (other servers kept)",
 	"cmd_setup_next_steps": "Next steps:",
+	"cmd_setup_offer_ask": "{label} found. Set it up for Atlas now (MCP server, skills, hooks)? [y/N]",
 	"cmd_setup_omp_legacy_foreign": "not managed by atlas (no `{marker}` header): left alone (use --force to remove)",
 	"cmd_setup_omp_legacy_replaced": "replaced by the plugin hook",
 	"cmd_setup_omp_link_missing": "omp not found on PATH; run: {command}",

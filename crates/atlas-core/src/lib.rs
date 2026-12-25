@@ -25,6 +25,7 @@ pub mod heavy;
 pub mod hygiene;
 pub mod ipc;
 pub mod lang;
+pub mod launch_services;
 pub mod login_env;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod own_process;
@@ -43,10 +44,12 @@ pub mod release_verify;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod scaling;
 pub mod seed;
+mod seed_cargo;
 pub mod sock_diag;
 pub mod ssh;
 pub mod ssh_config;
 pub mod sshsig;
+pub mod state;
 pub mod sys;
 mod sys_clone;
 mod sys_install;

@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "47798fa36be3cc9cb24b5b4dbe8c40fe45dc77b4"
+source_sha: "8eb242d1d16564cf04d2fea0be83812f6d4ee414"
 translation: machine
 ---
 
@@ -200,6 +200,7 @@ Para o atlas que é dono do projeto: pede a ele pelo socket de controle que pare
 
 ```text
 atlas doctor [--json]
+atlas doctor --data [--dry-run | --fix] [--json]
 atlas doctor --hygiene [--dry-run | --fix] [--json]
 atlas doctor --bundle [--json]
 ```
@@ -212,6 +213,8 @@ O `atlas doctor` simples verifica a instalação, cada item com o único comando
 - **host de terminais**: se o hostd responde (ele inicia sob demanda, então é só um aviso).
 - **https local**: se este sistema confia na CA do [proxy local](#atlas-proxy); até confiar, as URLs dos serviços são http e a correção é `atlas proxy trust` (um aviso; com `ATLAS_PROXY_TLS=0` o https aparece como desligado).
 
+O `--data` verifica os dois arquivos em que o Atlas Desktop guarda seus projetos e seu workspace (`~/.atlas/desktop/projects.json` e `workspace.json`) com as mesmas regras com que o app os carrega. Ele diz o que está errado (um projeto repetido, uma aba fora de todos os painéis, um arquivo que não é um JSON válido) e **não altera nada** sem `--fix`. `--fix` repara o arquivo, ou move para o lado um que não dá para ler, e mostra onde ficou o conteúdo antigo (`<arquivo>.repaired-<hora>` ou `<arquivo>.corrupt-<hora>`, ao lado dele; cada reparo também vira uma linha em `state.log`). Um arquivo escrito por um Atlas mais novo nunca é alterado. Um Atlas de antes dessas verificações ainda sobrescreve o arquivo inteiro; por isso, enquanto ele roda ao lado de um mais novo na mesma home, pode apagar abas que o mais novo salvou: feche-o. Sai com 0 quando não sobra nada a fazer e com 1 caso contrário. `--json` imprime `{files: [{file, path, status, fixes: [{code, id}], error, copy, copies}]}`, em que `status` é `ok`, `missing`, `repairable`, `repaired`, `unreadable`, `set_aside`, `newer` ou `error`.
+
 O `--hygiene` olha em vez disso o que o Atlas e os agentes que ele roda deixaram para trás, e o disco que ele ocupa. **Só observa por padrão** (`--dry-run`); o `--fix` altera as coisas.
 
 Ele lista:
@@ -221,7 +224,7 @@ Ele lista:
 - **Pastas temporárias e de cache do Atlas** em relação aos limites deles;
 - **Pastas indexadas pelo Spotlight**, no macOS (`target/` e `node_modules` de um projeto ou de suas worktrees sem um `.metadata_never_index` neles ou acima).
 
-O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid reciclado), exclui os diretórios registrados de sessões mortas e reduz os outros até os limites, descarta os `*.prev.log` rotacionados quando o `.logs` de um projeto passa de 200 MiB (o `<service>.log` ativo fica) e adiciona o marcador `.metadata_never_index` aos diretórios pesados indexados (só um arquivo marcador). **`target/`, `node_modules`, worktrees e qualquer arquivo que o Atlas não criou nunca são removidos**: eles são reportados para você decidir.
+O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid reciclado), exclui os diretórios registrados de sessões mortas e reduz os outros até os limites, descarta os `*.prev.log` rotacionados quando o `.logs` de um projeto passa de 200 MiB (o `<service>.log` ativo fica) e adiciona o marcador `.metadata_never_index` aos diretórios pesados indexados (só um arquivo marcador). No macOS ele também remove os registros no Launch Services de um `Atlas.app` que não está mais no disco (de nenhum outro app); sem `--fix` eles só são listados (`staleApps` e `unregistered` no `--json`). **`target/`, `node_modules`, worktrees e qualquer arquivo que o Atlas não criou nunca são removidos**: eles são reportados para você decidir.
 
 | Saída | Código |
 |---|---|
@@ -467,11 +470,14 @@ atlas wt set <id> [--name N] [--comment C] [--unread true|false]
 atlas wt current [PATH]
 atlas wt tidy [--apply] [--projects] [--json]
 atlas wt untidy [--json]
+atlas wt seed --from <checkout> --to <worktree>
 ```
+
+O `seed` clona o `target/` de um checkout para outro, com copy-on-write, sem os builds do código dele ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime JSON (`seeded`, `skipped`, `ms`) e funciona com o Atlas Desktop fechado.
 
 O `tidy` mantém a lista de projetos e worktrees fiel ao git e ao disco. Sem `--apply` ele só mostra o que faria, e só altera os registros do Atlas: nenhuma pasta, branch ou worktree do git é apagada. Uma worktree sai quando o repositório dela responde, o git não a lista mais (ou a lista como prunable) e a pasta sumiu. Volumes desmontados, pastas sem permissão de leitura, worktrees travadas e checkouts SSH são mantidos (a CLI não consulta hosts SSH; o Atlas Desktop consulta). Worktrees listadas sob um projeto de subpasta passam para o projeto da raiz do repositório. `--projects` também remove projetos cuja pasta sumiu com certeza. `untidy` desfaz a última execução aplicada. Os dois funcionam com o Atlas Desktop fechado.
 
-Precisa do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
+Os outros comandos precisam do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
 
 **Bloqueios.** O Atlas cria suas worktrees bloqueadas (`git worktree lock --reason "owner=app:atlas <nome>"`), então um `git worktree remove --force` feito por qualquer outra pessoa, inclusive um agente, é recusado pelo git. O `rm`, o Excluir do desktop, a limpeza automática e a exclusão pelo celular soltam o bloqueio do próprio Atlas sozinhos. Uma worktree bloqueada por outra pessoa (uma sessão de agente: `owner=session:<id>`, ou um bloqueio manual) nunca é removida, com ou sem `--force`: o `rm` falha com `worktree.locked: <caminho> ...` e a limpeza automática do desktop a pula (`kept: locked`, com o motivo). Quem mantém o bloqueio o solta com `git worktree unlock`. Worktrees criadas antes de o Atlas bloquear as suas não têm bloqueio e continuam funcionando; nada é migrado. As árvores de tarefa do Crew no clone de um crewmate são do hostd e não são bloqueadas.
 
@@ -518,6 +524,7 @@ Copia o binário em execução para `<dir>/atlas`, configura o `PATH` para fish,
 
 ```text
 atlas setup                                   # detecta agentes no PATH, imprime o status + os próximos comandos
+atlas setup --offer [--json]                  # pergunta por agente encontrado e não configurado; sem terminal: só lista
 atlas setup omp|claude-code|codex|opencode [--scope user|project] [--apply] [--force] [--uninstall] [--dry-run] [--json]
 ```
 
@@ -540,7 +547,7 @@ atlas skills update [--local]
 atlas skills status [--local] [--json]
 ```
 
-Skills são instruções para agentes compiladas dentro do binário `atlas`, então sempre correspondem à versão dele (sem rede). O `install` sem nomes instala todas (`atlas`, `atlas-desktop`, `atlas-install`); o `update` reescreve as skills instaladas cujo conteúdo difere da cópia incluída. Por padrão elas vão para `~/.agents/skills/` (registradas em `~/.atlas/.atlas-skills.json`), que o OMP e o Codex leem (o Claude Code lê `~/.claude/skills`; `atlas setup claude-code --apply` as instala lá); `--local` usa o `.agents/` do diretório atual. `atlas setup omp|codex --apply` também as instala. O `install` também atualiza as cópias do Claude Code e do plugin do omp que existirem e remove dos três lugares as skills que o Atlas não distribui mais (uma editada fica e é reportada). O `status` mostra cada cópia com a versão e lista as sobras; `--json` imprime o mesmo.
+Skills são instruções para agentes compiladas dentro do binário `atlas`, então sempre correspondem à versão dele (sem rede). O `install` sem nomes instala todas (`atlas`, `atlas-desktop`, `atlas-install`, `bun`); o `update` reescreve as skills instaladas cujo conteúdo difere da cópia incluída. Por padrão elas vão para `~/.agents/skills/` (registradas em `~/.atlas/.atlas-skills.json`), que o OMP e o Codex leem (o Claude Code lê `~/.claude/skills`; `atlas setup claude-code --apply` as instala lá); `--local` usa o `.agents/` do diretório atual. `atlas setup omp|codex --apply` também as instala. O `install` também atualiza as cópias do Claude Code e do plugin do omp que existirem e remove dos três lugares as skills que o Atlas não distribui mais (uma editada fica e é reportada). O `status` mostra cada cópia com a versão e lista as sobras; `--json` imprime o mesmo.
 
 ## `atlas version`
 

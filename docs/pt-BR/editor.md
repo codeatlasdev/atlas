@@ -1,7 +1,7 @@
 ---
 title: "Editor de código"
 source: editor.md
-source_sha: "6d35e816834e1f2f739c0fcac8201ad7c73da685"
+source_sha: "fe55242ccd3932b85f32813cc63f063da87c850b"
 translation: machine
 ---
 
@@ -110,6 +110,10 @@ Também vêm de fábrica: indentação inteligente, fechamento automático de co
 ### Salvar
 
 O autosave roda 0,5 s depois da última edição (⌘S salva na hora). Ao salvar, o Atlas remove os espaços no fim das linhas e garante uma quebra de linha final (`editor.trim_trailing_whitespace_on_save`, `editor.insert_final_newline_on_save`) e grava o arquivo com o fim de linha dele. O [`.editorconfig`](https://editorconfig.org) é respeitado (`indent_style`, `indent_size`, `tab_width`, `end_of_line`, `trim_trailing_whitespace`, `insert_final_newline`) e vale mais que as preferências. A indentação de um arquivo é detectada pelo conteúdo quando não há `.editorconfig`. O histórico de desfazer de um arquivo dura enquanto a aba dele estiver aberta.
+
+### Formatar o documento
+
+⇧⌥F formata o arquivo com o language server dele. Um arquivo que nenhum servidor formata usa o formatador embutido, sem rede: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX e GraphQL. A indentação, a linha final e o `max_line_length` (80 sem ele) vêm do `.editorconfig`. Um erro de sintaxe é mostrado e o texto fica como estava. O mesmo vale para um arquivo que o formatador não consegue tratar com segurança, como HTML que omite tags de fechamento ou um resultado que uma segunda execução mudaria de novo, e para um arquivo com mais de 1 MiB ou aninhado demais.
 
 ### Mudanças feitas fora do editor
 

@@ -81,10 +81,10 @@ export function loadSurfacesConfig(root: string): { config: SurfacesConfig; prob
 		if (typeof b.keys === "number" && typeof b.bytes === "number") config.budget = { keys: b.keys, bytes: b.bytes };
 		else bad("budget needs numbers `keys` and `bytes`");
 	}
-	if ("generatedAreas" in j) bad(`"generatedAreas" moved into the area.json of each generated area ({ "surface": "...", "generated": "<command>" }): run bun run i18n:migrate-registry`);
+	if ("generatedAreas" in j) bad(`"generatedAreas" moved into the area.json of each generated area ({ "surface": "...", "generated": "<command>" })`);
 	for (const [name, def] of Object.entries(j.surfaces)) {
 		const d: Record<string, unknown> = typeof def === "object" && def !== null ? Object.fromEntries(Object.entries(def)) : {};
-		if ("areas" in d) bad(`surface "${name}" lists areas: the area names moved into i18n/messages/<area>/area.json ({ "surface": "${name}" }); run bun run i18n:migrate-registry`);
+		if ("areas" in d) bad(`surface "${name}" lists areas: the area names moved into i18n/messages/<area>/area.json ({ "surface": "${name}" })`);
 		const outputs = OUTPUTS.filter((k) => typeof d[k] === "string");
 		if (outputs.length !== 1) bad(`surface "${name}" needs exactly one of paraglide, arb, rust (a directory)`);
 		const surface: SurfaceDef = { areas: [] };
@@ -142,16 +142,6 @@ function loadAreaFiles(root: string, config: SurfacesConfig): Finding[] {
 /** Create (or rewrite) the area.json of an area folder. */
 export function writeAreaFile(root: string, area: string, a: AreaFile) {
 	writeFileSync(join(root, MESSAGES_DIR, area, AREA_FILE), canonicalJson({ ...a }));
-}
-
-/** surfaces.json in the layout it is kept in: one line per surface. */
-export function renderSurfaces(c: SurfacesConfig): string {
-	const surfaces = Object.keys(c.surfaces).sort(cmp).map((name) => {
-		const d = c.surfaces[name];
-		const output = OUTPUTS.filter((k) => d[k] !== undefined).map((k) => `${JSON.stringify(k)}: ${JSON.stringify(d[k])}`);
-		return `\t\t${JSON.stringify(name)}: { ${output.join(", ")} }`;
-	});
-	return `{\n\t"budget": { "keys": ${c.budget.keys}, "bytes": ${c.budget.bytes} },\n\t"surfaces": {\n${surfaces.join(",\n")}\n\t}\n}\n`;
 }
 
 /** The areas a surface consumes: the common ones, then its own, without duplicates. */

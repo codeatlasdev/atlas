@@ -125,6 +125,3 @@ export function syntaxTokens(style: ThemeStyle): Record<string, SyntaxToken> {
 	}
 	return out;
 }
-
-/** Whether `appearance` is a valid appearance value. */
-export const isAppearance = (v: unknown): v is Appearance => v === "dark" || v === "light";

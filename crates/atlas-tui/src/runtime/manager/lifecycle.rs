@@ -256,11 +256,6 @@ impl ServiceManager {
         self.sync_pid_file();
     }
 
-    pub async fn restart_all(&mut self) {
-        self.stop_everything().await;
-        self.start_all().await;
-    }
-
     pub async fn restart_service(&mut self, name: &str) {
         if !self.services.contains_key(name) {
             return;

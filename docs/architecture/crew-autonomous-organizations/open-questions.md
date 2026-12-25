@@ -200,8 +200,8 @@ From [routing.md](routing.md) (#702). These are open: the note builds on the rec
 
 These need a run on a real crew server and are part of E1's checklist:
 
-- Do headless-engine crewmates in production have hooks that report tool calls? Code says it depends on each engine's config; nothing in `atlas crew install` sets it (research/audit-surfaces-ax.md §7).
-- Does a terminal claude crewmate stay in its own ask mode when hostd is unreachable (`atlas hook` never fails, research/audit-runtime-authority.md §7)?
+- Do headless-engine crewmates in production have hooks that report tool calls? Code says it depends on each engine's config; nothing in `atlas crew install` sets it ([research/audit-surfaces-ax.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/audit-surfaces-ax.md) §7).
+- Does a terminal claude crewmate stay in its own ask mode when hostd is unreachable (`atlas hook` never fails, [research/audit-runtime-authority.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/audit-runtime-authority.md) §7)?
 - Are ports isolated between two worktrees of the same repository on one crew server when `atlas dev` runs for both?
 
 ## Durable approvals (R15)

@@ -7,8 +7,6 @@ import { type MsgValue, type Variant, normalize, parseMatchKey, selectorInfo } f
 export type { Variant };
 export type ParaglideValue = MsgValue;
 
-export const PLURAL_CATEGORIES = ["zero", "one", "two", "few", "many", "other"];
-
 export interface SelectorShape {
 	/** `plural` selectors need the target locale's categories; `select` ones must match the source's values. */
 	kind: "plural" | "select";

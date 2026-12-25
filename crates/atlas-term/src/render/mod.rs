@@ -317,21 +317,6 @@ impl Renderer {
         self.timing.reset();
     }
 
-    /// GPU bytes held by the vertex buffers and the inline-image textures (leak/soak probes).
-    pub fn gpu_bytes(&self) -> u64 {
-        [
-            &self.imgs,
-            &self.cells,
-            &self.glyphs,
-            &self.color_glyphs,
-            &self.decos,
-        ]
-        .iter()
-        .map(|b| b.capacity())
-        .sum::<u64>()
-            + self.textures.bytes()
-    }
-
     fn upload_atlases(&mut self, g: &Gpu) {
         fn upload(g: &Gpu, tex: &wgpu::Texture, a: &mut Atlas) {
             let Some((y0, y1)) = a.dirty.take() else {

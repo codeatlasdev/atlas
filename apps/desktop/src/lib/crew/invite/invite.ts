@@ -164,16 +164,6 @@ export function isInviteInput(text: string): boolean {
 /** The reasons a join is refused for good: the sheet says which and who to ask. */
 export type Ended = "expired" | "used" | "revoked" | "locked";
 
-/** Rust `DialKind`s that are about the invite (`mobile::dial`). */
-export type InviteKind =
-	| "invite_invalid"
-	| "invite_expired"
-	| "invite_used"
-	| "invite_revoked"
-	| "invite_locked"
-	| "invite_github"
-	| "invite_newer";
-
 export function endedOf(kind: string): Ended | null {
 	switch (kind) {
 		case "invite_expired":

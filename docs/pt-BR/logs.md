@@ -1,7 +1,7 @@
 ---
 title: "Logs"
 source: logs.md
-source_sha: "a7d23603033a98666e8f78e0abca485a307ba2e5"
+source_sha: "f6d85193749c46d8a2911aa9f5794e1311705f5c"
 translation: machine
 ---
 
@@ -48,4 +48,6 @@ O runner nunca desconecta um cliente lento. Um cliente que fica para trás pula 
 
 ## Esconder serviços quietos
 
-`hide_logs: true` em um serviço remove a aba dele e mantém as linhas fora de **Tudo**. O arquivo em `.logs/` continua sendo gravado. Use isso em bancos de dados e em outra infraestrutura muito falante.
+`hide_logs: true` em um serviço remove a aba dele e mantém as linhas fora de **Tudo**. O arquivo em `.logs/` continua sendo gravado. Use isso em infraestrutura muito falante.
+
+Um serviço sem `command` (um container) não tem aba até falhar; `hide_logs: false` dá uma aba desde o início.

@@ -55,6 +55,7 @@ impl ServiceManager {
         }
         let log_dir = self.log_dir.clone();
         let in_flight = Arc::clone(&self.actions_in_flight);
+        let procs = Arc::clone(&self.action_procs);
         // The action's tree (a test run's browsers, a build's daemons) carries its own tag, so it
         // is reaped when the action ends even if something daemonized out of the parent chain.
         let owner = Some(ActionOwner {
@@ -88,7 +89,7 @@ impl ServiceManager {
             let ok = match gate {
                 Ok(()) => {
                     run_action_streaming(
-                        &command, &root_dir, &file_env, &log_dir, &label, &tx, owner,
+                        &command, &root_dir, &file_env, &log_dir, &label, &tx, owner, &procs,
                     )
                     .await
                 }
@@ -163,6 +164,68 @@ impl ServiceManager {
     }
 }
 
+/// The processes of the running actions, by label, and whether quit has begun.
+#[derive(Default)]
+pub(crate) struct ActionProcs {
+    pub(super) pids: std::collections::HashMap<String, u32>,
+    pub(super) quitting: bool,
+}
+
+impl ServiceManager {
+    /// Quit: end every running action's tree (exactly the groups atlas started) and let no other one
+    /// start.
+    pub(super) fn stop_actions(&mut self) {
+        let pids: Vec<(String, u32)> = match self.action_procs.lock() {
+            Ok(mut running) => {
+                running.quitting = true;
+                running.pids.iter().map(|(l, p)| (l.clone(), *p)).collect()
+            }
+            Err(_) => return,
+        };
+        if pids.is_empty() {
+            return;
+        }
+        let tags: Vec<String> = pids
+            .iter()
+            .map(|(label, _)| self.session_tag(&format!("action/{label}")))
+            .collect();
+        let registry = self.hygiene.clone();
+        self.spawn_tracked(async move {
+            let table = crate::runtime::process::process_table_async().await;
+            let mut tree = crate::runtime::process::KillTree::default();
+            for (_, pid) in &pids {
+                let pid = *pid as i32;
+                tree.merge(crate::runtime::process::KillTree::collect(
+                    pid,
+                    Some(pid),
+                    &table,
+                ));
+            }
+            // The action's own task waits on the child, so nothing is left to reap here.
+            crate::runtime::process::kill_tree_gracefully(&tree, super::types::STOP_GRACE, || {})
+                .await;
+            super::offloop::reap(tags, registry).await;
+        });
+    }
+}
+
+/// Spawn under the lock quit takes: either quit sees the pid, or nothing starts.
+fn spawn_action(
+    cmd: &mut tokio::process::Command,
+    procs: &Mutex<ActionProcs>,
+    label: &str,
+) -> Option<tokio::process::Child> {
+    let mut running = procs.lock().ok()?;
+    if running.quitting {
+        return None;
+    }
+    let child = cmd.spawn().ok()?;
+    if let Some(pid) = child.id() {
+        running.pids.insert(label.to_string(), pid);
+    }
+    Some(child)
+}
+
 /// Release `label` from the in-flight set.
 pub(super) fn end_action(in_flight: &Mutex<HashSet<String>>, label: &str) {
     if let Ok(mut set) = in_flight.lock() {
@@ -229,6 +292,7 @@ pub(super) async fn run_action_streaming(
     label: &str,
     tx: &mpsc::UnboundedSender<ManagerEvent>,
     owner: Option<ActionOwner>,
+    procs: &Mutex<ActionProcs>,
 ) -> bool {
     use tokio::io::AsyncRead;
 
@@ -236,8 +300,8 @@ pub(super) async fn run_action_streaming(
     let stem = log_file_stem(&service);
     let (log_out, log_err) = disk_log::open_service_writers(log_dir, &stem);
 
-    let mut cmd = atlas_core::sys::shell_tokio(command);
-    atlas_core::sys::CommandExt::no_window(&mut cmd);
+    // Its own group, so quit can end the whole tree without touching anything else.
+    let mut cmd = crate::runtime::process::task_command(command);
     cmd.current_dir(root_dir)
         .envs(atlas_core::login_env::vars())
         .envs(file_env)
@@ -248,7 +312,7 @@ pub(super) async fn run_action_streaming(
         // Last, so an `env:` entry can never retag the tree into another session.
         cmd.envs(o.registry.tag_env(&o.session));
     }
-    let Ok(mut child) = cmd.spawn() else {
+    let Some(mut child) = spawn_action(&mut cmd, procs, label) else {
         let msg = format!("failed to spawn: {command}");
         if let Some(mut w) = log_out {
             w.write_line(LogStream::Stderr, &msg);
@@ -333,6 +397,10 @@ pub(super) async fn run_action_streaming(
     }
     .map(|s| s.success())
     .unwrap_or(false);
+    // Reaped: the pid is no longer ours to signal.
+    if let Ok(mut running) = procs.lock() {
+        running.pids.remove(label);
+    }
     drain_pumps(readers).await;
     if let Some(o) = owner {
         // The action is over: whatever it left under its session (a browser a test run opened) goes too.

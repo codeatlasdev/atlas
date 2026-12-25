@@ -31,6 +31,7 @@ fn samples() -> Vec<(&'static str, Value, String)> {
     vec![
         s("sched.stable", json!({"secs": 60}), "stable for 60s, restart counter reset"),
         s("sched.restarting", json!({}), "restarting"),
+        s("sched.stopping", json!({}), "stopping"),
         s("sched.dependency_failed", json!({"dep": "api"}), "dependency api failed"),
         s(
             "sched.waiting_dep",

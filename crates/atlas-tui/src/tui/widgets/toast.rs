@@ -8,7 +8,6 @@ use crate::tui::clicks::ClickMap;
 use super::spinner;
 
 const SLIDE_MS: u64 = 280;
-const TOAST_H: u16 = 3;
 
 pub fn render(
     frame: &mut Frame,
@@ -32,11 +31,15 @@ pub fn render(
         return;
     }
 
-    let content_w = (msg.len() as u16 + 6).min(44);
+    let content_w = (msg.chars().count() as u16 + 6).min(44);
     let width = content_w + 1;
     if width >= area.width {
         return;
     }
+
+    // Wrapped, never cut: the toast grows upwards with its lines.
+    let lines = wrap(msg, width.saturating_sub(6) as usize);
+    let toast_h = (lines.len() as u16 + 2).min(area.height - 1);
 
     let final_x = area.width.saturating_sub(width + 1);
     let progress = (age_ms as f64 / SLIDE_MS as f64).min(1.0);
@@ -44,8 +47,8 @@ pub fn render(
     let x = (area.width as f64 - (area.width as f64 - final_x as f64) * eased) as u16;
 
     // Bottom-right, directly above the 1-row footer (last row); height >= 4 checked above.
-    let y = area.height - 1 - TOAST_H;
-    let toast_area = Rect::new(x, y, width, TOAST_H).intersection(area);
+    let y = area.height - 1 - toast_h;
+    let toast_area = Rect::new(x, y, width, toast_h).intersection(area);
     if toast_area.is_empty() {
         return;
     }
@@ -80,19 +83,52 @@ pub fn render(
             content_area.x + 1,
             content_area.y + 1,
             content_area.width.saturating_sub(2),
-            1,
+            toast_area.height - 2,
         )
         .intersection(area);
         if !text_area.is_empty() {
-            let max_msg = text_area.width.saturating_sub(3) as usize;
-            let truncated: String = msg.chars().take(max_msg).collect();
-            let line = Line::from(vec![
-                Span::styled(icon, Style::default().fg(color)),
-                Span::styled(format!(" {truncated}"), Style::default().fg(t.text)),
-            ]);
-            frame.render_widget(Paragraph::new(line), text_area);
+            let text: Vec<Line> = lines
+                .into_iter()
+                .enumerate()
+                .map(|(i, line)| {
+                    let mark = if i == 0 { icon } else { " " };
+                    Line::from(vec![
+                        Span::styled(mark, Style::default().fg(color)),
+                        Span::styled(format!(" {line}"), Style::default().fg(t.text)),
+                    ])
+                })
+                .collect();
+            frame.render_widget(Paragraph::new(text), text_area);
         }
     }
+}
+
+/// `msg` in lines of at most `width` characters, broken at spaces; a longer word is split.
+fn wrap(msg: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut lines = vec![String::new()];
+    for word in msg.split_whitespace() {
+        let mut word: Vec<char> = word.chars().collect();
+        loop {
+            let line = lines.last_mut().expect("starts with one");
+            let used = line.chars().count();
+            let gap = usize::from(used > 0);
+            if used + gap + word.len() <= width {
+                if gap == 1 {
+                    line.push(' ');
+                }
+                line.extend(word);
+                break;
+            }
+            if used > 0 {
+                lines.push(String::new());
+                continue;
+            }
+            line.extend(word.drain(..width));
+            lines.push(String::new());
+        }
+    }
+    lines
 }
 
 #[cfg(test)]

@@ -102,10 +102,68 @@ pub(super) async fn reap(tags: Vec<String>, registry: atlas_core::hygiene::Regis
     .await;
 }
 
+/// Sends `Killed` when the kill task ends, however it ends: a service left `killing` could never
+/// start again.
+struct SettleOnDrop(
+    tokio::sync::mpsc::UnboundedSender<ManagerEvent>,
+    Vec<(String, u64)>,
+);
+
+impl Drop for SettleOnDrop {
+    fn drop(&mut self) {
+        let killed = std::mem::take(&mut self.1);
+        let _ = self.0.send(ManagerEvent::Offloop(Finished::Killed(killed)));
+    }
+}
+
 impl ServiceManager {
+    /// Being killed off the loop right now.
+    pub fn is_stopping(&self, name: &str) -> bool {
+        self.services.get(name).is_some_and(|s| s.killing.is_some())
+    }
+
+    /// A start of a service still being killed off the loop: it happens once that is done.
+    pub(super) fn start_once_killed(&mut self, name: &str) -> bool {
+        match self.services.get_mut(name) {
+            Some(svc) if svc.killing.is_some() => {
+                svc.killing = Some(After::Start);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Turn on for a loop that must never wait (see the module docs).
     pub fn set_off_loop(&mut self) {
         self.off_loop = true;
+    }
+
+    /// Quit, first half: begin stopping everything off the loop, one kill per service so the screen
+    /// can count them down. `stop_all` finishes the job.
+    pub async fn begin_quit(&mut self) {
+        self.stop_actions();
+        self.starting_sessions.clear();
+        let labels: Vec<String> = self.sessions.keys().cloned().collect();
+        for label in labels {
+            self.stop_session(&label).await;
+        }
+        for name in self.order.clone() {
+            if self
+                .services
+                .get(&name)
+                .is_some_and(|s| s.child.is_some() || s.killing.is_some())
+            {
+                self.kill_off_loop(&[name], After::Stopped);
+            }
+        }
+    }
+
+    /// Kills of quit still running.
+    pub fn stops_left(&self) -> usize {
+        self.kills
+            .iter()
+            .filter(|k| k.has_changed().is_ok())
+            .count()
     }
 
     /// Run `work` on its own task; quit and dependents wait for it (`kills_done`).
@@ -148,15 +206,19 @@ impl ServiceManager {
             children.extend(svc.child.take());
             killed.push((name.clone(), svc.epoch));
         }
+        // The new note (stopping, restarting) is shown and reaches the status file.
+        self.write_status_file();
+        let _ = self.event_tx.send(ManagerEvent::StatusChanged);
         if killed.is_empty() {
             return;
         }
         let tags = killed.iter().map(|(n, _)| self.session_tag(n)).collect();
         let registry = self.hygiene.clone();
         let tx = self.event_tx.clone();
+        let settle = SettleOnDrop(tx, killed);
         self.spawn_tracked(async move {
+            let _settle = settle;
             kill_services(children, tags, registry).await;
-            let _ = tx.send(ManagerEvent::Offloop(Finished::Killed(killed)));
         });
     }
 

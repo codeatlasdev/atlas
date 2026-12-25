@@ -24,7 +24,7 @@ fn test_config() -> ProjectConfig {
                     critical: None,
                     depends_on: None,
                     enabled: None,
-                    hide_logs: false,
+                    hide_logs: None,
                     lock_file: None,
                     open_url: None,
                     critical_help: None,

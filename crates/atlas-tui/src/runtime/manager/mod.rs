@@ -124,6 +124,8 @@ pub struct ServiceManager {
     pub(crate) addresses: HashMap<String, atlas_core::address::ServiceAddress>,
     /// Services written `port: auto`: their framework gets the leased port as flags (`runtime::frameworks`).
     pub(crate) auto_ports: std::collections::BTreeSet<String>,
+    /// Pids of the running actions, shared with their tasks.
+    pub(crate) action_procs: Arc<Mutex<actions::ActionProcs>>,
     /// Slow work runs off the caller's loop (`offloop.rs`). The TUI turns it on.
     pub(crate) off_loop: bool,
     /// Kills still running; each closes when done.
@@ -163,6 +165,11 @@ impl ServiceManager {
         self.iter_svcs().map(|(_, s)| &s.status).collect()
     }
 
+    /// Whether atlas runs a process for `name`: only then is there something to restart.
+    pub fn runs_process(&self, name: &str) -> bool {
+        self.services.get(name).is_some_and(|s| s.command.is_some())
+    }
+
     /// A session still waiting for what comes before its process.
     pub fn session_starting(&self, label: &str) -> bool {
         self.starting_sessions.contains_key(label)
@@ -175,6 +182,7 @@ impl ServiceManager {
             .any(|(_, s)| s.status.state == ServiceState::Starting)
             || self.scheduling_pending()
             || self.tunnel_transitioning()
+            || self.services.values().any(|s| s.killing.is_some())
     }
 
     pub fn service_names(&self) -> Vec<&str> {
@@ -184,7 +192,15 @@ impl ServiceManager {
     /// Names of services that should have a dedicated log tab (hide_logs == false).
     pub fn app_service_names(&self) -> Vec<&str> {
         self.iter_svcs()
-            .filter(|(_, s)| !s.hide_logs)
+            .filter(|(_, s)| !s.hide_logs && !s.tab_on_failure)
+            .map(|(n, _)| n)
+            .collect()
+    }
+
+    /// Services with no tab of their own that failed: their tab holds the reason.
+    pub fn failed_tab_names(&self) -> Vec<&str> {
+        self.iter_svcs()
+            .filter(|(_, s)| s.tab_on_failure && s.status.state == ServiceState::Failed)
             .map(|(n, _)| n)
             .collect()
     }

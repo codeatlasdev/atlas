@@ -627,11 +627,11 @@ pub struct ServiceDef {
     /// Example: `env: { PDF_SERVICE_PORT: "3873" }`
     #[serde(default)]
     pub env: std::collections::HashMap<String, String>,
-    /// When true, no dedicated log tab is created for this service.
-    /// Logs still appear in the All tab. Use for infra/docker services
-    /// that should start silently as dependencies.
+    /// `true`: no dedicated log tab, and its lines are left out of the All tab.
+    /// Unset: a service with a command has a tab; one without (a container) gets
+    /// a tab only once it has failed, to show why.
     #[serde(default)]
-    pub hide_logs: bool,
+    pub hide_logs: Option<bool>,
     /// JSON lock file (path relative to project root) holding `{"pid": N}`.
     /// Before the service starts, a live process from a previous run that
     /// still owns the lock (and lives inside the project root) is terminated

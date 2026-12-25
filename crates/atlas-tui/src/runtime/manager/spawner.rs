@@ -14,11 +14,7 @@ use crate::runtime::service::ServiceState;
 
 impl ServiceManager {
     pub(crate) async fn start_service(&mut self, name: &str) {
-        // Being killed off the loop: start it once it is down.
-        if let Some(svc) = self.services.get_mut(name)
-            && svc.killing.is_some()
-        {
-            svc.killing = Some(super::offloop::After::Start);
+        if self.start_once_killed(name) {
             return;
         }
         let can_start = match self.services.get_mut(name) {

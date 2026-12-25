@@ -151,6 +151,11 @@ pub enum ManagerEvent {
     },
     /// Work that ran off the loop finished (`offloop.rs`): hand it to `ServiceManager::settle`.
     Offloop(super::offloop::Finished),
+    /// A clipboard copy asked for by the dashboard ended (`error`: why it failed).
+    Copied {
+        success: String,
+        error: Option<String>,
+    },
     /// The device listing asked for by the picker number `seq`.
     DevicesDetected {
         seq: u64,
@@ -207,6 +212,8 @@ pub(crate) struct ManagedService {
     pub(crate) open_key: Option<char>,
     pub(crate) last_log: Arc<Mutex<String>>,
     pub(crate) hide_logs: bool,
+    /// No command and no `hide_logs`: nothing ever prints there unless it fails.
+    pub(crate) tab_on_failure: bool,
     /// Set to true when the service is stopped — health watcher checks this
     /// before emitting StateChanged to avoid flipping Suspended → Failed.
     pub(crate) stopped: Arc<AtomicBool>,

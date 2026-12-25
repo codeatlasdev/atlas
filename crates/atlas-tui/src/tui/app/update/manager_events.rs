@@ -11,6 +11,32 @@ use crate::runtime::service::ServiceState;
 use crate::tui::widgets::events::EventKind;
 
 impl App {
+    /// What came back from work the loop did not wait for.
+    fn apply_offloop_event(&mut self, event: ManagerEvent) {
+        match event {
+            ManagerEvent::Copied { success, error } => {
+                self.update(Message::ClipboardResult { success, error });
+            }
+            ManagerEvent::Offloop(finished) => {
+                self.effects.push_back(Effect::Settle(Box::new(finished)));
+            }
+            ManagerEvent::DevicesDetected {
+                seq,
+                action_key,
+                devices,
+            } => {
+                // The listing of a picker closed since (or reopened) says nothing here.
+                if seq == self.detect_seq {
+                    self.update(Message::DevicesDetected {
+                        action_key,
+                        devices,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(in crate::tui::app) fn apply_manager_event(&mut self, event: ManagerEvent) {
         match event {
             ManagerEvent::StateChanged { name, state } => {
@@ -118,22 +144,9 @@ impl App {
                 }
             }
             ManagerEvent::Quit => self.should_quit = true,
-            ManagerEvent::Offloop(finished) => {
-                self.effects.push_back(Effect::Settle(Box::new(finished)));
-            }
-            ManagerEvent::DevicesDetected {
-                seq,
-                action_key,
-                devices,
-            } => {
-                // The listing of a picker closed since (or reopened) says nothing here.
-                if seq == self.detect_seq {
-                    self.update(Message::DevicesDetected {
-                        action_key,
-                        devices,
-                    });
-                }
-            }
+            off @ (ManagerEvent::Copied { .. }
+            | ManagerEvent::Offloop(_)
+            | ManagerEvent::DevicesDetected { .. }) => self.apply_offloop_event(off),
             ManagerEvent::SessionStarted { label } => {
                 // Track platform for this session if it's a mobile action
                 if let Some(action) = self.config.actions.iter().find(|a| a.label == label)

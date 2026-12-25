@@ -107,7 +107,8 @@ pub enum Message {
     TimeCancel,
     ClipboardResult {
         success: String,
-        ok: bool,
+        /// Why nothing was copied.
+        error: Option<String>,
     },
     // Service control
     StopService(String),

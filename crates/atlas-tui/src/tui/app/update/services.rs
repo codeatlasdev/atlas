@@ -4,6 +4,16 @@ use super::super::{App, Effect, Layer, Message, ServiceMenuAction, ToastVariant}
 use atlas_i18n::t;
 
 impl App {
+    /// `r` where atlas has no process: say what can be done instead. Containers are not atlas's to restart.
+    fn say_cannot_restart(&mut self, name: &str) {
+        let text = if name == crate::runtime::tunnel::LOG_NAME {
+            t!("tui_runtime_app_toast_tunnel_restart")
+        } else {
+            t!("tui_runtime_app_toast_no_command", name = name)
+        };
+        self.set_toast(text, ToastVariant::Info);
+    }
+
     /// Handle the services messages; anything else is handed back for the next domain.
     pub(super) fn reduce_services(&mut self, msg: Message) -> Option<Message> {
         match msg {
@@ -29,6 +39,9 @@ impl App {
                     ToastVariant::Progress,
                 );
                 self.effects.push_back(Effect::StopService(name));
+            }
+            Message::RestartService(name) if !self.manager.runs_process(&name) => {
+                self.say_cannot_restart(&name);
             }
             Message::RestartService(name) => {
                 self.audit_human("restart_service", &name);
@@ -110,6 +123,9 @@ impl App {
             Message::ServiceMenuAction { name, action } => {
                 self.layer = Layer::Dashboard;
                 match action {
+                    ServiceMenuAction::Restart if !self.manager.runs_process(&name) => {
+                        self.say_cannot_restart(&name);
+                    }
                     ServiceMenuAction::Restart => {
                         self.audit_human("restart_service", &name);
                         self.set_toast(

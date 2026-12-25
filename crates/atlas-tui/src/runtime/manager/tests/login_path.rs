@@ -32,6 +32,7 @@ async fn an_action_finds_binaries_the_login_shell_put_on_path() {
         "Bun",
         &tx,
         None,
+        &Default::default(),
     )
     .await;
     drop(tx);

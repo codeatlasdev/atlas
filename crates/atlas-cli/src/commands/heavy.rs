@@ -125,6 +125,14 @@ pub enum HeavyCommands {
         #[arg(long)]
         json: bool,
     },
+    /// Is this command line one atlas.yaml declares heavy? Exit 1 and its queued form when it is, 0 when it may run
+    Check {
+        #[arg(long)]
+        json: bool,
+        /// The shell command line, as one argument
+        #[arg(last = true, required = true)]
+        command: String,
+    },
 }
 
 impl AtlasCommand for HeavyCommands {
@@ -132,6 +140,24 @@ impl AtlasCommand for HeavyCommands {
         match self {
             Self::Wait { id, timeout, json } => {
                 std::process::exit(super::heavy_detach::wait(&id, timeout, json).await?);
+            }
+            Self::Check { json, command } => {
+                let in_job = std::env::var_os(heavy::ENV_JOB).is_some();
+                let dir = std::env::current_dir()?;
+                let queued = super::hook::heavy::queued_form(&command, &dir, in_job);
+                if json {
+                    let v = serde_json::json!({
+                        "queued": queued.as_ref().map(|q| &q.command),
+                        "refusal": queued.as_ref().map(|q| &q.refusal),
+                    });
+                    println!("{v}");
+                } else if let Some(q) = &queued {
+                    println!("{}", q.command);
+                }
+                if queued.is_some() {
+                    std::process::exit(1);
+                }
+                Ok(())
             }
             Self::Status { json } => {
                 let st = Dir::default_dir().status(heavy::slots());

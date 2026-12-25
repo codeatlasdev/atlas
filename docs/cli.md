@@ -305,6 +305,7 @@ atlas run --heavy [--label <NAME>] [--no-nice] -- <cmd...>
 atlas run --heavy --detach [--json] [--owner-pid <PID>] [--label <NAME>] -- <cmd...>
 atlas heavy wait <ID> [--timeout <SECONDS>] [--json]
 atlas heavy status [--json]
+atlas heavy check [--json] -- '<command line>'
 ```
 
 Run a heavy command (a build, a test suite, a bench) through the **machine-wide queue**: every project, worktree, agent and shell on the machine shares it, so five agents starting their suites at once never push the load or the memory past the cap. At most N jobs run at the same time (default `min(cores / 2, GB of memory / 8)`, at least 1); the rest wait in arrival order (first come first served, nobody overtakes) and start the moment a slot frees. The command runs as a child with your stdin/stdout/stderr, under `nice -n 10` on Unix (`--no-nice` keeps its priority), and its exit code is `atlas run`'s (`128 + signal` when a signal ended it). Ctrl-C/SIGTERM while queued leaves the queue (exit `130`, the command never runs); while running the signal is passed to the command. A single word is a shell command line (`atlas run --heavy -- "bun run check && bun test"`), several are an argv.
@@ -321,6 +322,7 @@ Run a heavy command (a build, a test suite, a bench) through the **machine-wide 
 - `--label` names the job in the queue and in its ETA history (default: the program's name). Atlas keeps the last 8 successful run times per label and shows an ETA from their average.
 - `atlas heavy status` lists who holds the slots and who waits, with ages and ETAs (`--json` is what the MCP tool [`atlas_heavy_status`](mcp.md#atlas_heavy_status) returns).
 - In `atlas.yaml`, `heavy: true` (this release and later) on an [action](configuration.md#actions) (and `deploy.build_heavy: true` for [`deploy.build`](deploy.md)) routes it through the queue. `scripts/heavy.sh <cmd>` in this repo is a wrapper over `atlas run --heavy`.
+- **An agent that runs a heavy command directly is answered with the queued form.** A shell command that runs the `command` of an action marked `heavy: true` is refused by the hook `atlas setup` installs (Claude Code, Codex and omp), with the exact `atlas run --heavy --label <label> -- …` to run instead. Inside a job that holds a slot (`ATLAS_HEAVY_JOB`) nothing changes. The match is word for word (quoting does not matter): a run with more arguments is a narrower one and is left alone, except for the flags that only change output: `--json`, `--quiet`, `--verbose`, `--no-color`. A command that sets `ATLAS_HEAVY_JOB` itself is refused: only a job that holds a slot has it. `atlas heavy check -- '<line>'` asks the same question: exit `0` when the line may run as it is, `1` when it should be queued (the queued form on stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
 
 ## Task cache (`atlas run --cache`, `atlas cache`)
 

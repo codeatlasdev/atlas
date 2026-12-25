@@ -63,13 +63,13 @@ const MAX_DEPTH: usize = 4;
 
 /// One simple command, and whether a redirection in it writes a file (not `/dev/null`, not `2>&1`).
 #[derive(Default)]
-struct Segment {
-    words: Vec<String>,
+pub(super) struct Segment {
+    pub(super) words: Vec<String>,
     writes: bool,
 }
 
 /// The simple commands of a shell text, quotes respected: separators split, quoted text stays one word.
-fn segments(text: &str) -> Vec<Segment> {
+pub(super) fn segments(text: &str) -> Vec<Segment> {
     struct Lexer {
         out: Vec<Segment>,
         word: String,

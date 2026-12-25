@@ -29,6 +29,7 @@
 
 mod changes;
 mod guard;
+pub(crate) mod heavy;
 mod outside;
 mod status;
 

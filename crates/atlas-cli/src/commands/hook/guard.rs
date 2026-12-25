@@ -2,6 +2,7 @@
 //! Atlas project, and the denial of `Bash` commands that would start the
 //! interactive `atlas dev` TUI (including `bun|npm|pnpm|yarn dev` when that script is it).
 
+use super::heavy;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -51,7 +52,10 @@ pub(super) fn pre_tool_use_denial(input: &Value, cwd: &Path) -> Option<String> {
         .get("cwd")
         .and_then(Value::as_str)
         .map_or_else(|| cwd.to_path_buf(), PathBuf::from);
-    block_reason(command, &run_dir)
+    block_reason(command, &run_dir).or_else(|| {
+        let in_job = std::env::var_os(atlas_core::heavy::ENV_JOB).is_some();
+        heavy::queued_form(command, &run_dir, in_job).map(|q| q.refusal)
+    })
 }
 
 const REASON_ATLAS_DEV: &str = "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart, …) or `atlas dev --status`. If it is not running, start it with the MCP tool `atlas_up`.";

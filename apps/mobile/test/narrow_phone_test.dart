@@ -102,7 +102,8 @@ void main() {
       100,
       scrollable: find.byType(Scrollable).first,
     );
-    final words = find.textContaining('Wi-Fi').first;
+    final l = lookupAppLocalizations(const Locale('pt', 'BR'));
+    final words = find.text(l.mobile_settings_screen_direct_wi_fi_if);
     expect(
       t.getRect(button).top,
       greaterThanOrEqualTo(t.getRect(words).bottom),
@@ -119,8 +120,10 @@ void main() {
             state: 'running',
             port: 7980,
             url: 'https://web.checkout-experiments.atlas.example.dev/admin/dashboard',
+            lastLine: 'GET /orders/4105 200 13ms',
+            dependsOn: ['migrate'],
           ),
-          mem: const [],
+          mem: const [1, 3, 2],
           color: Colors.blue,
           busy: false,
           onOp: (_) {},

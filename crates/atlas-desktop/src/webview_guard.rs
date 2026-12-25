@@ -46,15 +46,15 @@ pub fn decide(last: Option<Instant>, now: Instant) -> Action {
     }
 }
 
-/// Pure decision: the page loaded at `loaded_at` and has not signalled ready for [`READY_TIMEOUT`].
-pub fn stalled(ready: bool, loaded_at: Instant, now: Instant) -> bool {
-    !ready && now.saturating_duration_since(loaded_at) >= READY_TIMEOUT
+/// Pure decision: the page is not ready and gave no sign of life (load, or "still loading") for [`READY_TIMEOUT`].
+pub fn stalled(ready: bool, alive_at: Instant, now: Instant) -> bool {
+    !ready && now.saturating_duration_since(alive_at) >= READY_TIMEOUT
 }
 
 static READY: AtomicBool = AtomicBool::new(false);
 /// Open dialog: the death hook and the ready watch must not stack a second one.
 static DIALOG: AtomicBool = AtomicBool::new(false);
-static LOADED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static ALIVE_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The page called `app_ready`.
 pub fn mark_ready() {
@@ -64,11 +64,17 @@ pub fn mark_ready() {
 /// The page is (re)loading: it has to signal ready again, and the timeout starts over.
 fn note_load() {
     READY.store(false, Ordering::SeqCst);
-    *LOADED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    note_alive();
 }
 
-fn loaded_at() -> Instant {
-    LOADED_AT
+/// The page runs and is still loading its projects, theme or workspace (`app_loading`, every few seconds until it
+/// is ready): a slow start is not a dead page, so the deadline moves. A page that stops saying so is judged again.
+pub fn note_alive() {
+    *ALIVE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+fn alive_at() -> Instant {
+    ALIVE_AT
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .unwrap_or_else(Instant::now)
@@ -89,7 +95,7 @@ fn watch_ready(app: tauri::AppHandle) {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             if DIALOG.load(Ordering::SeqCst)
-                || !stalled(READY.load(Ordering::SeqCst), loaded_at(), Instant::now())
+                || !stalled(READY.load(Ordering::SeqCst), alive_at(), Instant::now())
                 || app.get_webview("main").is_none()
             {
                 continue;
@@ -97,7 +103,7 @@ fn watch_ready(app: tauri::AppHandle) {
             crate::diag::incident(
                 "webview-not-ready",
                 &format!(
-                    "no app_ready {}s after the page loaded",
+                    "no app_ready and no sign of life from the page for {}s",
                     READY_TIMEOUT.as_secs()
                 ),
             );
@@ -149,6 +155,7 @@ fn alert_for(what: &str) -> native_ui::Alert {
         title: t!("native_notify_alert_title"),
         message: message(atlas_i18n::lang(), what),
         ok: t!("native_notify_alert_reopen"),
+        extra: t!("native_notify_alert_open_logs"),
         cancel: t!("native_notify_alert_quit"),
     }
 }
@@ -171,14 +178,27 @@ fn alarm(app: &tauri::AppHandle, what: &str) {
         return;
     }
     let a = app.clone();
-    native_ui::alert(app, alert_for(what), move |reopen| {
+    native_ui::alert(app, alert_for(what), move |answer| {
         use tauri::Manager;
         DIALOG.store(false, Ordering::SeqCst);
-        if !reopen {
-            crate::app_exit::exit(&a, 1);
-        } else if let Some(v) = a.get_webview("main") {
-            note_load();
-            let _ = v.reload();
+        match answer {
+            native_ui::Answer::Cancel => crate::app_exit::exit(&a, 1),
+            native_ui::Answer::Ok => {
+                if let Some(v) = a.get_webview("main") {
+                    note_load();
+                    let _ = v.reload();
+                }
+            }
+            // The logs open, and the page gets another full wait before the question comes back.
+            native_ui::Answer::Extra => {
+                note_alive();
+                let log = atlas_host::paths::app_log(&atlas_host::paths::base());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = crate::cmds::reveal_path(log.display().to_string()).await {
+                        crate::diag::log(&format!("webview guard: open logs: {e}"));
+                    }
+                });
+            }
         }
     });
 }
@@ -302,6 +322,20 @@ mod tests {
         ));
         assert!(stalled(false, t0, t0 + READY_TIMEOUT));
         assert!(!stalled(true, t0, t0 + READY_TIMEOUT * 10));
+    }
+
+    /// L5-001: "Atlas could not display its window" fired 30 s after load while the page was still reading
+    /// projects. A page that keeps saying it is loading is alive; one that goes quiet is judged from its last word.
+    #[test]
+    fn a_page_that_says_it_is_still_loading_is_not_stalled_until_it_goes_quiet() {
+        let loaded = Instant::now();
+        let beat = loaded + READY_TIMEOUT * 3;
+        assert!(!stalled(
+            false,
+            beat,
+            beat + READY_TIMEOUT - Duration::from_millis(1)
+        ));
+        assert!(stalled(false, beat, beat + READY_TIMEOUT));
     }
 
     /// The text is what a user reads when nothing else works: both log paths must be in it.

@@ -91,6 +91,8 @@ class Pager {
 	#origin: string | null = null;
 	#moved = new Set<string>();
 	#active = false;
+	/** Page width of the current gesture, read once when it starts: a read per frame lays out a dirty page. */
+	#width = 0;
 	/** What the host was last told it must keep mounted (`moving(true, …)`): told again only when it changes. */
 	#told = "";
 	/** Highest generation whose decision was applied. */
@@ -125,7 +127,7 @@ class Pager {
 		if (!this.#origin) return;
 		if (m.stage === "rest") return void this.#rest(m.seq);
 		const ids = h.ids();
-		const next = place(this.#origin, m.amount, ids, h.width());
+		const next = place(this.#origin, m.amount, ids, this.#width);
 		const keep = new Set(next.map((p) => p.id));
 		for (const id of this.#moved) if (!keep.has(id)) this.#release(id);
 		for (const p of next) {
@@ -175,6 +177,7 @@ class Pager {
 		// forget them (Svelte applied the commit when the new origin was selected).
 		this.#seq = seq;
 		this.#origin = h.active();
+		this.#width = h.width();
 		for (const id of this.#moved) this.#release(id);
 		this.#moved.clear();
 	}

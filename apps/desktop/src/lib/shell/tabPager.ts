@@ -52,6 +52,8 @@ interface GroupState {
 	applied: number;
 	/** Active tab when this generation began: the origin its amounts are relative to. */
 	origin: string | undefined;
+	/** Body width of the current gesture, read once when it starts. */
+	width: number;
 	moved: Set<string>;
 	active: boolean;
 	/** Lets go of the pose when the engine stops reporting (`PAGER_WATCHDOG_MS`). */
@@ -71,12 +73,13 @@ class TabPager {
 		if (!g)
 			this.#groups.set(
 				group,
-				(g = { seq: 0, applied: 0, origin: undefined, moved: new Set(), active: false }),
+				(g = { seq: 0, applied: 0, origin: undefined, width: 0, moved: new Set(), active: false }),
 			);
 		if (m.seq < g.seq) return;
 		if (m.seq > g.seq) {
 			g.seq = m.seq;
 			g.origin = h.active();
+			g.width = h.width();
 			this.#clear(g, h);
 		}
 		if (!g.origin) return;
@@ -86,7 +89,7 @@ class TabPager {
 			clearTimeout(g.watchdog);
 			return;
 		}
-		const next = placeTabs(h.order(), g.origin, m.amount, h.width());
+		const next = placeTabs(h.order(), g.origin, m.amount, g.width);
 		const keep = new Set(next.map((p) => p.id));
 		for (const id of g.moved) {
 			if (keep.has(id)) continue;

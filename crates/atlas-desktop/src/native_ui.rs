@@ -103,13 +103,38 @@ fn record(line: String) {
 
 // ───────────────────────────── alerts ─────────────────────────────
 
-/// A two-button error message: `ok` is the answer that goes on (Reopen), `cancel` the one that gives up (Quit).
+/// An error message: `ok` is the answer that goes on (Reopen), `cancel` the one that gives up (Quit), `extra` the
+/// third button (Open logs). GTK has its own "copy details" button instead ([`gtk_alert`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alert {
     pub title: String,
     pub message: String,
     pub ok: String,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub extra: String,
     pub cancel: String,
+}
+
+/// The button pressed in an [`alert`].
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Ok,
+    Extra,
+    Cancel,
+}
+
+/// Which button a dialog result is. Closing the dialog is `Cancel`.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn answer(result: tauri_plugin_dialog::MessageDialogResult, ok: &str, extra: &str) -> Answer {
+    use tauri_plugin_dialog::MessageDialogResult as R;
+    match result {
+        R::Ok | R::Yes => Answer::Ok,
+        R::No => Answer::Extra,
+        R::Custom(label) if label == ok => Answer::Ok,
+        R::Custom(label) if label == extra => Answer::Extra,
+        R::Custom(_) | R::Cancel => Answer::Cancel,
+    }
 }
 
 /// [`alert`] with the mode, the recording and the dialog injected: `show` runs only when the gate allows it.
@@ -127,12 +152,12 @@ pub fn alert_with(
     verdict
 }
 
-/// Show `a` and call `then(true)` when `ok` was pressed. Suppressed: `then` never runs, nobody answered.
+/// Show `a` and call `then` with the button pressed. Suppressed: `then` never runs, nobody answered.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn alert<R: Runtime>(
     app: &AppHandle<R>,
     a: Alert,
-    then: impl FnOnce(bool) + Send + 'static,
+    then: impl FnOnce(Answer) + Send + 'static,
 ) -> Verdict {
     use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
     alert_with(Mode::current(), a, record, |a| {
@@ -141,8 +166,12 @@ pub fn alert<R: Runtime>(
             .message(a.message)
             .title(a.title)
             .kind(MessageDialogKind::Error)
-            .buttons(MessageDialogButtons::OkCancelCustom(a.ok, a.cancel))
-            .show(then);
+            .buttons(MessageDialogButtons::YesNoCancelCustom(
+                a.ok.clone(),
+                a.extra.clone(),
+                a.cancel,
+            ))
+            .show_with_result(move |r| then(answer(r, &a.ok, &a.extra)));
     })
 }
 
@@ -378,8 +407,19 @@ mod tests {
             title: title.into(),
             message: message.into(),
             ok: "Reopen".into(),
+            extra: "Open logs".into(),
             cancel: "Quit".into(),
         }
+    }
+
+    #[test]
+    fn each_button_of_the_alert_is_told_apart_and_closing_it_quits() {
+        use tauri_plugin_dialog::MessageDialogResult as R;
+        let of = |r| answer(r, "Reopen", "Open logs");
+        assert_eq!(of(R::Custom("Reopen".into())), Answer::Ok);
+        assert_eq!(of(R::Custom("Open logs".into())), Answer::Extra);
+        assert_eq!(of(R::Custom("Quit".into())), Answer::Cancel);
+        assert_eq!(of(R::Cancel), Answer::Cancel);
     }
 
     #[test]

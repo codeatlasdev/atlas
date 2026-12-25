@@ -39,6 +39,7 @@
 	data-space={id}
 	data-role={current ? "current" : "near"}
 	data-side={current ? undefined : side}
+	aria-hidden={current ? undefined : "true"}
 	use:layer={id}
 >
 	<!-- The card colour and the space's tint, with a hole over every native view's slot (`native/ground.ts`). -->

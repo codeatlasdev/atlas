@@ -218,6 +218,7 @@ macro_rules! handlers {
             cmds::config_write,
             boot::boot_mark,
             boot::app_ready,
+            boot::app_loading,
             boot::theme_cache_write,
             boot::themes_user_read,
             diag::diag_frontend_error,

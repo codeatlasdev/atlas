@@ -286,12 +286,18 @@ fn remember(entries: &[Entry], views: &[ProjectView]) {
 
 /// Restart a project's subscription so the frontend gets a fresh `snapshot`
 /// (after a webview reload, the long-lived task would otherwise only send deltas).
+///
+/// Off the main thread: the watcher joins its own thread on `watch()` and `unwatch()`.
 #[tauri::command]
-pub fn live_resync(app: AppHandle, hub: State<'_, LiveHub>, id: String) -> Result<(), String> {
-    let root = root_of(&id)?;
-    hub.remove(&id);
-    hub.ensure(&app, &id, &root);
-    Ok(())
+pub async fn live_resync(app: AppHandle, id: String) -> Result<(), String> {
+    off_main(move || {
+        let root = root_of(&id)?;
+        let hub = app.state::<LiveHub>();
+        hub.remove(&id);
+        hub.ensure(&app, &id, &root);
+        Ok(())
+    })
+    .await?
 }
 
 #[tauri::command]

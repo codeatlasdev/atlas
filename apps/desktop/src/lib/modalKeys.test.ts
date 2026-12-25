@@ -36,6 +36,8 @@ const layers = (...kinds: string[]) =>
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
+	// A modal left announced keeps modalEscape.ts listening, ahead of the next kit dialog of the process.
+	layers();
 	while (cleanups.length) cleanups.pop()();
 	ran = [];
 });

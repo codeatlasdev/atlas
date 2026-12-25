@@ -7,10 +7,9 @@ export const WORKER_MB = 1300;
 /** Share of the memory a run without the queue may take: two such runs at once still leave the machine room. */
 const UNQUEUED_MEM_SHARE = 0.4;
 
-/** Named test files a run may have and still skip the heavy queue, and the workers it then gets: measured
- * 2026-12-22, up to 10 files peak under 1 GB and 3 cores (the queue is for the 12-worker suite, ~14 GB). */
+/** Named test files a run may have and still skip the heavy queue: they run in one process (the queue is for the
+ * 12-worker suite, ~14 GB). */
 export const SMALL_FILES = 10;
-export const SMALL_WORKERS = 2;
 
 /** Whether `args` name only a few test files (no directory, filter or flag, which can stand for any number). */
 export function smallRun(args: string[], isFile: (path: string) => boolean): boolean {

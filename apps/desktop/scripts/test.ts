@@ -7,20 +7,20 @@
  *
  * - on a dev machine with `atlas` the run waits its turn in the machine-wide heavy queue (`atlas run --heavy`, which says
  *   what it waits behind and for how long; `atlas heavy status --json`), and a run started inside a heavy job (the gate's
- *   `desktop` check) uses that job's slot; a run naming at most 10 test files does not queue and uses 2 workers;
+ *   `desktop` check) uses that job's slot; a run naming at most 10 test files does not queue and runs them in one process;
  * - it runs as many workers as its share of the machine allows: its CPU share (`ATLAS_HEAVY_WORKERS`, set by the queue)
  *   and the memory that share holds, whichever is less; without the queue (a CI runner) the cores and 40 % of the memory;
  * - `ATLAS_TEST_WORKERS=N` sets the count by hand.
  *
  * `bun run test` is the whole suite as CI runs it (scripts/test-one-process.ts): sorted and reversed, at the same time
  * when the share has two workers, then the leak cases; `ATLAS_TEST_SUITE=elsewhere` leaves it out (CI's `desktop:check`,
- * whose suite is in jobs of its own). `bun run test <files or dirs>` runs only those, in parallel. The test environment
+ * whose suite is in jobs of its own). `bun run test <files or dirs>` runs only those (more than 10 in parallel). The test environment
  * (TZ, locale, browser conditions) is always the suite's own.
  */
 import { existsSync, statSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { join } from "node:path";
-import { ONE_PROCESS_MODES, preflightProblem, queueWith, SMALL_WORKERS, smallRun, workers } from "./testWorkers.ts";
+import { ONE_PROCESS_MODES, preflightProblem, queueWith, smallRun, workers } from "./testWorkers.ts";
 
 async function run(argv: string[], env?: Record<string, string>): Promise<number> {
 	const p = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...env } });
@@ -60,9 +60,12 @@ if (import.meta.main) {
 		process.exit(await run([atlas, "run", "--heavy", "--label", "desktop-test", "--", ...self]));
 	}
 	const share = workers(process.env, availableParallelism(), Math.floor(totalmem() / 2 ** 20));
-	const n = small && !process.env.ATLAS_TEST_WORKERS ? Math.min(SMALL_WORKERS, share) : share;
+	// A few files run in one process: `--parallel` isolates each file, several times the CPU for so few.
+	const one = small && !process.env.ATLAS_TEST_WORKERS;
+	const n = one ? 1 : share;
 	const why = atlas && small ? `, ${args.length} named file(s): not queued` : "";
-	if (args.length > 0) console.error(`desktop tests: ${n} worker(s)${why} (ATLAS_TEST_WORKERS overrides)`);
+	if (args.length > 0)
+		console.error(`desktop tests: ${one ? "one process" : `${n} worker(s)`}${why} (ATLAS_TEST_WORKERS overrides)`);
 	if (args.length === 0) {
 		if (process.env.ATLAS_TEST_SUITE === "elsewhere") process.exit(0);
 		console.error(`desktop tests: the whole suite, sorted and reversed${n > 1 ? " at once" : ""}`);
@@ -70,7 +73,7 @@ if (import.meta.main) {
 	}
 	const env = { TZ: "UTC", LC_ALL: "en_US.UTF-8" };
 	const code = await run(
-		["bun", "test", "--conditions", "browser", `--parallel=${n}`, "--timeout", "60000", ...args],
+		["bun", "test", "--conditions", "browser", ...(one ? [] : [`--parallel=${n}`]), "--timeout", "60000", ...args],
 		env,
 	);
 	process.exit(code);

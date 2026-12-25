@@ -7,11 +7,14 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Fetches the list of projects from the connected Mac.
 ///
-/// Throws when it cannot: [DeviceUnavailable] while the computer is not connected, a [StateError]
-/// with hostd's message when it refuses. An empty list means the computer answered "no projects"
+/// Throws when it cannot: [DeviceUnavailable] while the computer is not connected, a [HostRefusal]
+/// when it refuses. An empty list means the computer answered "no projects"
 /// and nothing else, so a screen can tell the two apart.
 final projectListProvider = FutureProvider.autoDispose
-    .family<List<ProjectInfo>, MacDevice>((ref, device) async {
+    .family<List<ProjectInfo>, MacDevice>(retry: noRetryOnRefusal, (
+      ref,
+      device,
+    ) async {
       final mux = await requireMux(ref, device);
       final resp = await mux.call('project_list');
       if (resp['ok'] != true) {

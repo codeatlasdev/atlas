@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 /// Renders [value] in the app's one set of states:
 ///
@@ -46,7 +47,7 @@ class AsyncView<T> extends ConsumerWidget {
   /// the error state says the phone was doing.
   final String errorTitle;
 
-  /// What to show while nothing is loaded yet: the screen's own skeleton. Null is a quiet spinner.
+  /// What to show while nothing is loaded yet: the screen's own skeleton. Null is [ListSkeleton].
   final Widget? loading;
 
   /// Called by "Try again"; usually `() => ref.invalidate(provider)`. Null hides the button.
@@ -65,8 +66,7 @@ class AsyncView<T> extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return value.when(
       skipLoadingOnReload: true,
-      loading: () =>
-          loading ?? const Center(child: CircularProgressIndicator()),
+      loading: () => loading ?? const ListSkeleton(),
       error: (e, _) => switch (e) {
         DeviceOffline(:final device) => ReachingView(
           device: device,

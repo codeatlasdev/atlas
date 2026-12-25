@@ -3,6 +3,7 @@
 /// hostd's (`crew/approval.rs`); `test/permission_modes_contract_test.dart` reads its real payloads.
 library;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
 
 /// What a crewmate may run without asking. Wire values are hostd's: `ask`, `edits`, `bypass`, `full`.
@@ -140,3 +141,8 @@ const approvalInputUnseen = 'crew.approval.input_unseen';
 
 /// `crewmate_task` on an archived crewmate (args `{id}`).
 const crewmateArchived = 'crew.crewmate.archived';
+
+/// Riverpod retries a provider that threw and shows it as loading meanwhile. hostd would refuse the same request
+/// ten times over: a refusal is said at once. Everything else keeps the default.
+Duration? noRetryOnRefusal(int count, Object error) =>
+    error is HostRefusal ? null : ProviderContainer.defaultRetry(count, error);

@@ -57,6 +57,7 @@ import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 class CrewmateChatScreen extends ConsumerStatefulWidget {
   const CrewmateChatScreen({
@@ -697,7 +698,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
           // ── message list ───────────────────────────────────────────────
           Positioned.fill(
             child: tasks.isEmpty && loadingTasks
-                ? const Center(child: CircularProgressIndicator())
+                ? const ListSkeleton()
                 : tasks.isEmpty && tasksError != null
                 ? AsyncView<void>(
                     value: AsyncError<void>(tasksError, StackTrace.empty),

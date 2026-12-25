@@ -16,6 +16,7 @@ import 'package:atlas_mobile/features/git/sheets/pr_sheet.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 /// Review and ship a project's changes from the phone: files with their status, the diff of each,
 /// stage toggles, commit (with the AI message the desktop has), push and a pull request. Every
@@ -237,7 +238,7 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
                         .mobile_git_changes_screen_could_not_read_changes,
                     onRetry: _refresh,
                   )
-                : const Center(child: CircularProgressIndicator()))
+                : const ListSkeleton())
           : RefreshIndicator(
               color: c.accent,
               onRefresh: _refresh,

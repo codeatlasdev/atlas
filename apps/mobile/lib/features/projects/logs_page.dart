@@ -11,6 +11,7 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 /// Logs, full screen: filter by service, search, and follow live. Lines are split into
 /// service tag, time and text; stderr and error lines stand out.
@@ -182,7 +183,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
           ),
           Expanded(
             child: _loading && _lines.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const ListSkeleton()
                 : _error != null
                 ? AsyncView<void>(
                     value: AsyncError(_error!, StackTrace.empty),

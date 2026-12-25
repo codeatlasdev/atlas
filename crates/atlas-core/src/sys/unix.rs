@@ -105,6 +105,31 @@ fn sysctl_int<T: Default>(name: &std::ffi::CStr) -> Option<T> {
     (rc == 0 && len == std::mem::size_of::<T>()).then_some(v)
 }
 
+/// macOS: the id of this boot (`kern.bootsessionuuid`), empty when it cannot be read.
+#[cfg(target_os = "macos")]
+pub fn boot_session_uuid() -> String {
+    let mut buf = [0u8; 64];
+    let mut len = buf.len();
+    // SAFETY: `buf` is `len` writable bytes; the name is NUL-terminated; no new value is set.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let text = if rc == 0 {
+        &buf[..len.min(buf.len())]
+    } else {
+        &[]
+    };
+    String::from_utf8_lossy(text)
+        .trim_end_matches('\0')
+        .to_string()
+}
+
 // Each reader takes its source, so a test can hand it one that cannot be read.
 
 #[cfg(target_os = "macos")]

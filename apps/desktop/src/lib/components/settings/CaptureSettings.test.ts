@@ -39,6 +39,8 @@ const CONTRACT: Record<string, true> = Object.fromEntries(
 		"shots_history_reveal",
 		"shots_history_open",
 		"dock_prefs",
+		// The app's restart, for a grant macOS only applies to a new process.
+		"relaunch",
 	].map((n) => [n, true]),
 );
 

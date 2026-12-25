@@ -320,8 +320,13 @@ pub async fn browser_open(
         }
         // WebView2: the accelerator-key handler forwards the app's bound keys (`browser_keys_win.rs`).
         #[cfg(windows)]
-        Ok(v) => crate::browser_keys_win::install(&app, &v),
-        #[cfg(not(any(target_os = "macos", windows)))]
+        Ok(v) => {
+            crate::browser_keys_win::install(&app, &v);
+            crate::browser_fail_win::install(&app, &v, tab.clone());
+        }
+        #[cfg(target_os = "linux")]
+        Ok(v) => crate::browser_fail_linux::install(&app, &v, tab.clone()),
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         Ok(_) => {}
         Err(e) => {
             REGISTRY.lock().close(&tab);

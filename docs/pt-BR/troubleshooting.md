@@ -1,7 +1,7 @@
 ---
 title: "Solução de problemas"
 source: troubleshooting.md
-source_sha: "3f1d75d793b6f2d0cdc2cb37e15651e6abb295b0"
+source_sha: "94f56e55a85579add55cf084f16ac3cd7e25904b"
 translation: machine
 ---
 
@@ -107,7 +107,7 @@ atlas desktop debug shot /tmp/x.png
 
 Se a CLI entra em pânico, ela imprime um caminho como `crash-<unix_ms>-<pid>.toml` (os 20 mais novos são mantidos) em `~/Library/Application Support/atlas/crashes/` (`$XDG_DATA_HOME/atlas/crashes` no Linux). Uma falha do próprio processo (uma falha de segmentação dentro do WebKit, de um driver gráfico ou do Atlas) grava `crash-native-<unix_ms>-<pid>.toml` no mesmo diretório, então não depende mais de o `coredumpctl` estar presente. Os relatórios de falha ficam na sua máquina e nunca são enviados. Tokens são ocultados e o seu diretório home aparece como `~`, mas revise um antes de anexá-lo.
 
-O Atlas Desktop avisa na próxima inicialização: se um relatório de falha (ou o host de terminais morrendo sozinho) é mais novo que o último que você dispensou, um cartão no canto inferior direito diz **O Atlas fechou inesperadamente na última vez**, com **Reportar** (a tela de relatório de sempre, com dados ocultados, e nada é enviado até você apertar *Reportar issue*) e **Dispensar**. Dispensar guarda o horário em `~/.atlas/desktop/crash-ack`, então o cartão não volta para essa falha; a primeira execução só olha os últimos 7 dias.
+O Atlas Desktop avisa na próxima inicialização: se um relatório de falha (ou o host de terminais morrendo sozinho, ou o próprio app sendo morto sem relatório: forçar o encerramento, o sistema ficar sem memória) é mais novo que o último que você dispensou, um cartão no canto inferior direito diz **O Atlas fechou inesperadamente na última vez**, com **Reportar** (a tela de relatório de sempre, com dados ocultados, e nada é enviado até você apertar *Reportar issue*) e **Dispensar**. Dispensar guarda o horário em `~/.atlas/desktop/crash-ack`, então o cartão não volta para essa falha; a primeira execução só olha os últimos 7 dias. Sair normalmente, reiniciar para atualizar, desligar, encerrar a sessão e um `kill` simples não são relatados.
 
 Para anexar o que um relato precisa saber da sua máquina (distro, sessão, GPU, como o Atlas foi instalado, falhas do último dia e o fim dos logs), rode `atlas doctor --bundle` e cole a saída na issue ([`atlas doctor`](cli.md#atlas-doctor---bundle)). É o texto do **Copiar detalhes** do Atlas Desktop, então funciona quando o app nem abre, e é ocultado do mesmo jeito. Dê uma olhada antes de postar.
 

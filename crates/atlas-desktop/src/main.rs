@@ -14,8 +14,12 @@ mod browser;
 // Built only on the macOS WebKit hook (`browser_fail_mac`); kept everywhere so its test runs.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod browser_fail;
+#[cfg(target_os = "linux")]
+mod browser_fail_linux;
 #[cfg(target_os = "macos")]
 mod browser_fail_mac;
+#[cfg(windows)]
+mod browser_fail_win;
 mod id_migrate;
 // Pure decision code: macOS (AppKit monitor) drives the mac-keycode half, Windows (WebView2 accelerator hook) the
 // DOM-code half, Linux neither. Each host leaves the other half unused; all of it is built so its tests run.
@@ -56,6 +60,7 @@ mod live;
 mod live_server;
 mod menu;
 mod menu_model;
+mod run_marker;
 // Pure, tested decision code driven only by the AppKit side: unused outside macOS, still built so its tests run.
 mod crew;
 mod crew_iroh;
@@ -684,6 +689,7 @@ fn main() {
     // First, so GTK/WebKit messages printed while starting (and by every web process) are kept.
     stderr_log::install();
     diag::install_panic_hook();
+    run_marker::start();
     // Linux agent instance: before anything touches a display, the environment must point at its own private one.
     #[cfg(target_os = "linux")]
     if agent_mode::Mode::current() == agent_mode::Mode::Agent
@@ -757,6 +763,8 @@ fn main() {
             // First: WebKit's WebContent process spawns while the rest of setup runs. Nothing can
             // reach managed state before `setup` returns (the page's scripts need the event loop).
             create_main_window(app)?;
+            #[cfg(windows)]
+            run_marker::watch_session_end(app);
             // Before the page can die: a dead web process must reload or say so, never a blank window.
             webview_guard::install(app);
             let handle = app.handle().clone();
@@ -926,6 +934,7 @@ fn main() {
             if matches!(ev, tauri::RunEvent::Exit) {
                 host::on_exit(app);
                 workspace::finish_save();
+                run_marker::finish();
                 // An agent instance's virtual display is destroyed here, before the process ends by whichever
                 // route got us here (`app.exit` ends in `process::exit`, which never drops a static).
                 #[cfg(target_os = "macos")]

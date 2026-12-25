@@ -128,7 +128,7 @@ fn hide_hud(app: &AppHandle) {
 fn start_countdown(app: &AppHandle) -> Result<(), String> {
     if !sck::permission_granted() {
         sck::request_permission();
-        return Err(permission_text());
+        return Err(sck::permission_text());
     }
     let shots = app.state::<Shots>();
     let (display, rect, gif) = shots
@@ -165,10 +165,6 @@ fn start_countdown(app: &AppHandle) -> Result<(), String> {
     emit(app, RecordState::at("countdown", 0, gif));
     spawn_ticker(app.clone());
     Ok(())
-}
-
-fn permission_text() -> String {
-    "Atlas needs the Screen Recording permission to capture the screen. Grant it in System Settings > Privacy & Security > Screen Recording, then restart Atlas.".into()
 }
 
 /// One thread per recording: it drives the countdown, publishes the elapsed time to the HUD and enforces the limit.
@@ -233,7 +229,7 @@ fn source(
     // Even pixel sides (video encoders reject odd ones), clipped to the display, display-relative.
     let region = rect.unwrap_or(d.frame);
     let (px, py, pw, ph) = super::geom::to_pixels(region, d.frame, d.scale)
-        .ok_or("That region is outside the display.")?;
+        .ok_or_else(|| atlas_i18n::t!("native_capture_region_outside"))?;
     let local = rect.map(|_| {
         Rect::new(
             f64::from(px) / d.scale,
@@ -393,7 +389,7 @@ fn start_recording(
             if let Some(k) = keys {
                 k.stop(app);
             }
-            return Err("the recording was cancelled".into());
+            return Err(atlas_i18n::t!("native_capture_recording_cancelled"));
         };
         (l.dir.clone(), l.run, l.done.len())
     };
@@ -479,7 +475,9 @@ fn resume(app: &AppHandle) -> Result<(), String> {
     let path = segment_path(&dir, std::process::id(), run, k);
     let rec = Recorder::start_source(src, &path)?;
     let mut live = shots.live.lock();
-    let l = live.as_mut().ok_or("the recording was cancelled")?;
+    let l = live
+        .as_mut()
+        .ok_or_else(|| atlas_i18n::t!("native_capture_recording_cancelled"))?;
     l.current = Some(rec);
     l.current_path = Some(path);
     // the clock restarts its running segment on the caller's clock: `now_ms` keeps counting wall time since the
@@ -645,7 +643,7 @@ pub fn save_cmd(app: &AppHandle, start: Option<f64>, end: Option<f64>) -> Result
     let w = WAITING
         .lock()
         .take()
-        .ok_or("There is no recording waiting to be saved.")?;
+        .ok_or_else(|| atlas_i18n::t!("native_capture_no_recording"))?;
     // A clip too short to trim (or no range) is saved whole.
     let range = match (start, end) {
         (Some(s), Some(e)) => super::recopts::clamp_trim(w.secs, s, e),
@@ -819,14 +817,14 @@ fn known_video(state: &Shots, path: &str) -> Result<(PathBuf, Entry), String> {
     let p = PathBuf::from(path);
     let e = super::quick::known(state, &p)?;
     if e.kind != Kind::Recording {
-        return Err("Only recordings can become a GIF.".into());
+        return Err(atlas_i18n::t!("native_capture_gif_only_recordings"));
     }
     Ok((p, e))
 }
 
 pub fn estimate(state: &Shots, path: &str, preset: &str) -> Result<GifEstimate, String> {
     let (p, _) = known_video(state, path)?;
-    let preset = gif::preset(preset).ok_or("Unknown GIF quality.")?;
+    let preset = gif::preset(preset).ok_or_else(|| atlas_i18n::t!("native_capture_gif_quality"))?;
     let info = video::info(&p)?;
     let plan = gif::plan(info.size, info.fps, preset);
     Ok(GifEstimate {
@@ -842,7 +840,8 @@ pub async fn export(app: AppHandle, path: String, preset: String) -> Result<Entr
         let state = app.state::<Shots>();
         known_video(&state, &path)?
     };
-    let preset = gif::preset(&preset).ok_or("Unknown GIF quality.")?;
+    let preset =
+        gif::preset(&preset).ok_or_else(|| atlas_i18n::t!("native_capture_gif_quality"))?;
     let a = app.clone();
     tokio::task::spawn_blocking(move || {
         let state = a.state::<Shots>();

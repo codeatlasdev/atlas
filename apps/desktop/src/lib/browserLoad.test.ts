@@ -114,3 +114,21 @@ test("events carry the real serialized payload shape of the native side", () => 
 	const s = run({ event: "nav", url: "http://localhost:1/" }, payload);
 	expect(s.failure.kind).toBe("refused");
 });
+
+// WebKitGTK emits `load-failed` and then still finishes the load (wry says `load`): the error screen must not give way
+// to the blank page. A new navigation or a reload clears it, and a slow page that finishes after the stall timer does too.
+test("a finish that trails a native failure keeps the error screen", () => {
+	const url = "http://localhost:1/";
+	const failed = step(step(idle, { event: "nav", url }), {
+		event: "fail",
+		url,
+		code: -1004,
+		domain: "NSURLErrorDomain",
+		message: "",
+	});
+	expect(step(failed, { event: "load", url }).failure?.kind).toBe("refused");
+	expect(step(failed, { event: "nav", url }).failure).toBeNull();
+	expect(step(step(failed, { event: "reload" }), { event: "load", url }).failure).toBeNull();
+	const stalled = step(step(idle, { event: "nav", url }), { event: "stall", url });
+	expect(step(stalled, { event: "load", url }).failure).toBeNull();
+});

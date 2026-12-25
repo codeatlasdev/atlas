@@ -5,6 +5,7 @@
 	 */
 	import { Button, Checkbox, Kbd, Spinner } from "@codeatlasdev/ui";
 	import { ArrowRight, Check, FolderPlus, Sparkles, Wand2 } from "@lucide/svelte";
+	import { docsPage } from "#lib/crew/onboarding/docsLinks.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { tilde } from "#lib/format.ts";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
@@ -59,6 +60,9 @@
 				<FolderPlus size={13} />
 				{m.onboarding_phases_add_a_folder()}
 			</button>
+			<a class="link" href={docsPage("getting-started")} target="_blank" rel="noreferrer">
+				{m.crew_onboarding_docs()}
+			</a>
 		</div>
 	</div>
 {/snippet}

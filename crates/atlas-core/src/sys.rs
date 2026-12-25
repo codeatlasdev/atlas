@@ -21,6 +21,8 @@ mod imp;
 
 pub use crate::port_owner::{PortOwner, port_owner};
 pub use files::{file_identity, is_sticky_dir, owner_only, set_file_mode, try_lock};
+#[cfg(target_os = "macos")]
+pub use imp::boot_session_uuid;
 #[cfg(windows)]
 use machine::commit_level;
 #[cfg(target_os = "macos")]
@@ -51,7 +53,7 @@ pub use replace::{RetryBudget, replace_file, replace_file_with};
 pub(crate) use replace::{planned_waits, refusal};
 pub use signal::{StopSignal, stop_sender, track_stop_senders};
 #[cfg(unix)]
-pub use signal::{interrupted, watch_interrupts};
+pub use signal::{interrupted, truncate_on_stop_signal, watch_interrupts};
 #[cfg(windows)]
 pub use spawn::shell_open;
 pub use spawn::{

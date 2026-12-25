@@ -18,6 +18,7 @@ use tokio::process::Command;
 use tokio::sync::OnceCell;
 
 use crate::registry::{Install, Server};
+use crate::tools::no_go;
 
 /// Every probe/install child is a console program run from the GUI app or hostd: without
 /// `CREATE_NO_WINDOW` each one flashes a console window on Windows.
@@ -151,15 +152,8 @@ impl Failure {
         }
         let text = format!("{e:#}");
         let lower = text.to_lowercase();
-        let args = serde_json::json!({"server": server});
         if lower.contains("curl not found") {
-            return Failure::new(
-                "no_curl",
-                format!("Could not download {server}: curl is missing"),
-            )
-            .with_args(args)
-            .hint("Atlas downloads language servers with curl. Install it and open the file again.")
-            .command("brew install curl");
+            return crate::tools::no_curl_here(server);
         }
         let args = serde_json::json!({"server": server, "detail": text});
         if lower.contains("no rust-analyzer build for") || lower.contains("no node.js build for") {
@@ -283,18 +277,6 @@ fn managed(program: PathBuf, args: Vec<String>, prepend: Vec<PathBuf>, s: &Serve
         source: Source::Managed,
         version: Some(s.version.to_string()),
     }
-}
-
-pub(crate) fn no_go(server: &str) -> Failure {
-    Failure::new(
-        "no_go",
-        format!("{server} is not installed and `go` was not found to compile it"),
-    )
-    .with_args(serde_json::json!({"server": server}))
-    .hint(format!(
-        "Install Go, then open the file again. Atlas compiles {server} with it."
-    ))
-    .command("brew install go")
 }
 
 async fn resolve_uncached(base: &Path, s: &'static Server, p: &dyn Progress) -> Result<Launch> {
@@ -1007,7 +989,7 @@ mod tests {
         let t = Failure::from_install("gopls", &typed);
         assert_eq!(
             (t.code, t.command.as_deref()),
-            ("no_go", Some("brew install go"))
+            ("no_go", no_go("gopls").command.as_deref())
         );
     }
 
@@ -1045,7 +1027,7 @@ mod tests {
             let b = go.blocked.expect("gopls needs go");
             assert_eq!(
                 (b.code, b.command.as_deref()),
-                ("no_go", Some("brew install go"))
+                ("no_go", no_go("gopls").command.as_deref())
             );
         }
         assert!(!tmp.path().join("lsp/gopls").exists());

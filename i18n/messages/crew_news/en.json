@@ -17,6 +17,8 @@
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_try": "Add an automation to a crewmate with the GitHub event New comment, then comment on an issue the crewmate worked on: it starts a task by itself.",
 	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_title": "A task can start when a deploy or a workflow finishes",
 	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_try": "Add an automation to a crewmate with the GitHub event Workflow finished, add the rule Workflow is one of deploy.yml, then let that workflow succeed: the crewmate starts a task by itself.",
+	"crew_news_bypass_and_full_bypass_say_what_still_asks_title": "Bypass and Full bypass say what still asks",
+	"crew_news_bypass_and_full_bypass_say_what_still_asks_try": "Open the permission mode menu under a crewmate's message box and read Bypass and Full bypass.",
 	"crew_news_capture_and_the_ui_gate_look_in_chromium_only_title": "Capture and the UI gate look in Chromium only",
 	"crew_news_capture_and_the_ui_gate_look_in_chromium_only_try": "Ask a crewmate to capture a page of your app, then open the pictures on its task.",
 	"crew_news_each_person_gets_their_own_results_cards_and_title": "Each person gets their own results, cards and Telegram",

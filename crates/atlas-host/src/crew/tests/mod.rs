@@ -283,6 +283,8 @@ mod owner_only;
 #[cfg(unix)]
 mod pause;
 #[cfg(unix)]
+mod permission_table;
+#[cfg(unix)]
 mod permissions;
 #[cfg(unix)]
 mod policy;

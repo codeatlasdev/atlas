@@ -6,7 +6,7 @@ use webkit2gtk::{
     NetworkError, PolicyError, URIResponseExt, WebResourceExt, WebViewExt, gio, glib,
 };
 
-use crate::browser_fail::{HTTP_DOMAIN, URL_DOMAIN, payload};
+use crate::browser_fail::{URL_DOMAIN, http_failure, payload};
 
 /// Report failed loads of the child webview `v` (tab `tab`) as `browser://<tab>` `fail` events. The signals die
 /// with the webview.
@@ -15,7 +15,10 @@ pub fn install(app: &AppHandle, v: &tauri::Webview, tab: String) {
     let _ = v.with_webview(move |pw| {
         let view = pw.inner();
         let report = move |url: &str, code: i64, domain: &str, message: &str| {
-            let _ = app.emit(&format!("browser://{tab}"), payload(url, code, domain, message));
+            let _ = app.emit(
+                &format!("browser://{tab}"),
+                payload(url, code, domain, message),
+            );
         };
         let report = std::rc::Rc::new(report);
         let failed = report.clone();
@@ -47,8 +50,10 @@ pub fn install(app: &AppHandle, v: &tauri::Webview, tab: String) {
             let url = response.uri().map(|u| u.to_string()).unwrap_or_default();
             let report = report.clone();
             resource.data(gio::Cancellable::NONE, move |body| {
-                if body.is_ok_and(|b| b.is_empty()) {
-                    report(&url, status.into(), HTTP_DOMAIN, &format!("HTTP {status}"));
+                let has_content = body.ok().map(|b| !b.is_empty());
+                let status = i32::try_from(status).unwrap_or(i32::MAX);
+                if let Some((domain, code)) = http_failure(status, has_content) {
+                    report(&url, code, domain, &format!("HTTP {code}"));
                 }
             });
         });

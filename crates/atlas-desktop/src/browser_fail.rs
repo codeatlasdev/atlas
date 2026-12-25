@@ -15,14 +15,30 @@ pub const URL_DOMAIN: &str = "NSURLErrorDomain";
 #[cfg(any(test, not(target_os = "macos")))]
 pub const HTTP_DOMAIN: &str = "HTTP";
 
-/// WebView2's `COREWEBVIEW2_WEB_ERROR_STATUS` and the response status as `(domain, code)`; `None` when there is
-/// nothing to report (superseded navigation, a sign-in the webview is asking for).
+/// An error status is a failure only when the server sent nothing to show: its own 404 or 500 page (a dev server's
+/// stack trace, a framework's empty `<div id="root">`) stays. `has_content` is `None` when the page could not be read,
+/// which reports nothing.
+#[cfg(any(test, not(target_os = "macos")))]
+pub fn http_failure(status: i32, has_content: Option<bool>) -> Option<(&'static str, i64)> {
+    (status >= 400 && has_content == Some(false)).then_some((HTTP_DOMAIN, status.into()))
+}
+
+/// WebView2's `COREWEBVIEW2_WEB_ERROR_STATUS`, the response status (0 when unknown) and whether the document has
+/// anything from the server, as `(domain, code)`; `None` when there is nothing to report. WebView2's `IsSuccess` is
+/// false for every 4xx and 5xx, page or not, so those (and an `UNKNOWN` status without a response status) are
+/// judged by the content.
 #[cfg(any(test, windows))]
-pub fn webview2_error(status: i32, http: i32) -> Option<(&'static str, i64)> {
+pub fn webview2_error(
+    status: i32,
+    http: i32,
+    has_content: Option<bool>,
+) -> Option<(&'static str, i64)> {
     Some(match status {
         // OPERATION_CANCELED, VALID_AUTHENTICATION_CREDENTIALS_REQUIRED, VALID_PROXY_AUTHENTICATION_REQUIRED
         14 | 17 | 18 => return None,
-        _ if http >= 400 => (HTTP_DOMAIN, http.into()),
+        _ if http >= 400 => return http_failure(http, has_content),
+        // UNKNOWN
+        0 if has_content != Some(false) => return None,
         // the certificate statuses
         1..=5 => (URL_DOMAIN, -1200),
         // TIMEOUT
@@ -65,12 +81,34 @@ mod tests {
 
     #[test]
     fn webview2_statuses_read_as_the_kinds_the_page_knows() {
-        assert_eq!(webview2_error(12, 0), Some((URL_DOMAIN, -1004)));
-        assert_eq!(webview2_error(13, 0), Some((URL_DOMAIN, -1003)));
-        assert_eq!(webview2_error(2, 0), Some((URL_DOMAIN, -1200)));
-        assert_eq!(webview2_error(0, 500), Some((HTTP_DOMAIN, 500)));
-        assert_eq!(webview2_error(14, 0), None);
-        assert_eq!(webview2_error(17, 401), None);
+        // A network error is one whatever the webview's own error page holds.
+        assert_eq!(webview2_error(12, 0, Some(true)), Some((URL_DOMAIN, -1004)));
+        assert_eq!(webview2_error(13, 0, None), Some((URL_DOMAIN, -1003)));
+        assert_eq!(webview2_error(2, 0, None), Some((URL_DOMAIN, -1200)));
+        assert_eq!(webview2_error(14, 0, Some(false)), None);
+        assert_eq!(webview2_error(17, 401, Some(false)), None);
+    }
+
+    /// `IsSuccess` is false for any 4xx: a server's own error page must stay on screen.
+    #[test]
+    fn an_error_status_is_a_failure_only_with_nothing_to_show() {
+        for http in [404, 500] {
+            assert_eq!(
+                webview2_error(0, http, Some(true)),
+                None,
+                "{http} with a page"
+            );
+            assert_eq!(
+                webview2_error(0, http, Some(false)),
+                Some((HTTP_DOMAIN, http.into())),
+                "{http} empty"
+            );
+            assert_eq!(webview2_error(0, http, None), None, "{http} unreadable");
+        }
+        // No ICoreWebView2NavigationCompletedEventArgs2: no status either.
+        assert_eq!(webview2_error(0, 0, Some(true)), None);
+        assert_eq!(webview2_error(0, 0, None), None);
+        assert_eq!(webview2_error(0, 0, Some(false)), Some(("WebView2", 0)));
     }
 
     #[test]

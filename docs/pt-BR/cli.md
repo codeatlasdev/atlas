@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "3656861b6b57f3ac65b33ad867c2a776a3cb78b2"
+source_sha: "9ff79e0f851913cb7801bbac9154184179e06137"
 translation: machine
 ---
 
@@ -470,11 +470,14 @@ atlas wt set <id> [--name N] [--comment C] [--unread true|false]
 atlas wt current [PATH]
 atlas wt tidy [--apply] [--projects] [--json]
 atlas wt untidy [--json]
+atlas wt seed --from <checkout> --to <worktree>
 ```
+
+O `seed` clona o `target/` de um checkout para outro, com copy-on-write, sem os builds do código dele ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime JSON (`seeded`, `skipped`, `ms`) e funciona com o Atlas Desktop fechado.
 
 O `tidy` mantém a lista de projetos e worktrees fiel ao git e ao disco. Sem `--apply` ele só mostra o que faria, e só altera os registros do Atlas: nenhuma pasta, branch ou worktree do git é apagada. Uma worktree sai quando o repositório dela responde, o git não a lista mais (ou a lista como prunable) e a pasta sumiu. Volumes desmontados, pastas sem permissão de leitura, worktrees travadas e checkouts SSH são mantidos (a CLI não consulta hosts SSH; o Atlas Desktop consulta). Worktrees listadas sob um projeto de subpasta passam para o projeto da raiz do repositório. `--projects` também remove projetos cuja pasta sumiu com certeza. `untidy` desfaz a última execução aplicada. Os dois funcionam com o Atlas Desktop fechado.
 
-Precisa do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
+Os outros comandos precisam do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
 
 **Bloqueios.** O Atlas cria suas worktrees bloqueadas (`git worktree lock --reason "owner=app:atlas <nome>"`), então um `git worktree remove --force` feito por qualquer outra pessoa, inclusive um agente, é recusado pelo git. O `rm`, o Excluir do desktop, a limpeza automática e a exclusão pelo celular soltam o bloqueio do próprio Atlas sozinhos. Uma worktree bloqueada por outra pessoa (uma sessão de agente: `owner=session:<id>`, ou um bloqueio manual) nunca é removida, com ou sem `--force`: o `rm` falha com `worktree.locked: <caminho> ...` e a limpeza automática do desktop a pula (`kept: locked`, com o motivo). Quem mantém o bloqueio o solta com `git worktree unlock`. Worktrees criadas antes de o Atlas bloquear as suas não têm bloqueio e continuam funcionando; nada é migrado. As árvores de tarefa do Crew no clone de um crewmate são do hostd e não são bloqueadas.
 

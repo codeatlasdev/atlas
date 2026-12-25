@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "45fcead4157de8d52f64886bdcd1c951dc25daa1"
+source_sha: "96d16d03cd37d1985e91130ad13a33cad3c360a6"
 translation: machine
 ---
 
@@ -96,7 +96,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run check` | **o gate**, acima |
 | `bun run batch <branch…> [--dry-run] [--json]` | o merge que o integrador faz dos branches de trabalho em um só, veja [Fluxo em lote](#fluxo-em-lote) |
 | `bun run status [--json] [--all\|--mine]` | todo worktree e todo pull request aberto, lidos ao vivo do git e do GitHub: o que não foi commitado nem enviado, o quanto está atrás, se a `main` entra sem conflito, se o conteúdo já está na `main` (também depois de um squash), o CI exatamente daquele head (o job vermelho e a primeira linha do erro), quem segura o worktree, o disco do `target/` e um próximo comando. Saída 1: algo espera uma pessoa (`!`); 2: algo não pôde ser lido |
-| `bun run wt:new <branch> [--from <ref>] [--dir <path>] [--json] [--dry-run]` | um worktree travado e pronto para trabalhar: branch, `bun install`, ícones, mensagens compiladas e, num sistema de arquivos com copy-on-write, o `target/` já compilado de outro worktree. Rode de novo para terminar uma execução que falhou |
+| `bun run wt:new <branch> [--from <ref>] [--dir <path>] [--json] [--dry-run]` | um worktree travado e pronto para trabalhar: branch, `bun install`, ícones, mensagens compiladas e, num sistema de arquivos com copy-on-write, o `target/` já compilado de outro worktree, sem os builds do código dele (`atlas wt seed`). Rode de novo para terminar uma execução que falhou |
 | `bun run wt:done <branch\|dir> [--json] [--dry-run]` | remove um worktree só com prova: limpo, enviado ou já na `main`, sem processo dentro, sem arquivo ignorado que um comando não recrie, e com a permissão da [guarda dos agentes](#guardas-dos-agentes). Mantém o branch; senão diz o motivo (saída 1) |
 | `bun run ci:fails [<run id>\|--branch <b>\|--pr <n>] [--json]` | o que está vermelho na execução de CI mais nova de uma ref (padrão: o branch atual): testes que falharam, erros de compilação, panics e o orçamento do bundle, uma vez cada, o que ainda está pendente e os comandos que rodam de novo só esses testes. Saída 1 com falha, 2 quando não deu para ler a execução ou um log |
 | `bun run change:new --section <s> --areas <a,b> --text "**Título.** corpo" [--try "…" [--show <id>] \| --internal]` | escreve a nota de changelog de uma mudança, `changes/<slug>.md` (`--dry-run`, `--json`; o mesmo comando de novo não muda nada), veja [Convenções](#convenções) |

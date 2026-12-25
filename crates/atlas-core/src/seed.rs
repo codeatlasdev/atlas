@@ -9,17 +9,20 @@
 //! (a directory with `pyvenv.cfg`) is refused: it is not relocatable, a clone would keep
 //! running the main checkout's interpreter.
 //!
-//! Cargo: a cloned `target/` is safe. Cargo's metadata hash and fingerprints include the
-//! workspace's absolute path, so every workspace crate and test binary is rebuilt under new
-//! names in the worktree (the baked `CARGO_BIN_EXE_*` paths of the main checkout stay in dead
-//! files nobody runs), while registry dependencies, the expensive part, are reused. The clone
-//! owns its inodes, so removing the main checkout later breaks nothing.
+//! Cargo: a clone of `target/` is NOT safe as it is. Cargo names a unit the same in both
+//! checkouts and trusts modification times, so the worktree would run what the main checkout
+//! built. A cloned build directory therefore loses the units of every local package
+//! ([`crate::seed_cargo`]) before it appears in the worktree; registry and git dependencies,
+//! the expensive part, are reused. The clone owns its inodes, so removing the main checkout
+//! later breaks nothing.
 
 use std::io;
 use std::path::{Component, Path};
 use std::time::Instant;
 
 use serde::Serialize;
+
+use crate::seed_cargo::{self, Refused};
 
 /// Marker that keeps Spotlight out of a tree (macOS indexes new `target/` dirs by the
 /// hundred thousand files otherwise).
@@ -48,6 +51,8 @@ pub enum Skip {
     Unsupported,
     /// The clone failed; the partial copy was removed.
     Failed(String),
+    /// A Cargo build directory in a layout Atlas cannot clean, so it was not seeded.
+    UnknownLayout,
 }
 
 /// One directory to seed, relative to both checkouts.
@@ -123,7 +128,9 @@ fn is_plain_relative(rel: &str) -> bool {
 
 /// Clone every planned directory from `root` into `wt`, timing the step. A directory that fails
 /// or cannot be cloned is skipped (partial copies removed) and does not stop the others. On
-/// macOS the seeded `target` and `node_modules` get a `.metadata_never_index` marker.
+/// macOS the seeded `target` and `node_modules` get a `.metadata_never_index` marker. A Cargo
+/// build directory is cloned without the units of local packages, which takes `cargo metadata`
+/// in the worktree.
 pub fn run(root: &Path, wt: &Path, plan: Plan) -> Report {
     let started = Instant::now();
     let mut report = Report {
@@ -144,20 +151,56 @@ pub fn run(root: &Path, wt: &Path, plan: Plan) -> Report {
             report.skipped.push((item.rel, Skip::Failed(e.to_string())));
             continue;
         }
-        match crate::sys::clone_dir(&src, &dst) {
+        match clone_one(&src, &dst) {
             Ok(()) => {
                 hide_from_spotlight(&dst, &item.rel);
                 report.seeded.push(item.rel);
             }
-            Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-                unsupported = true;
-                report.skipped.push((item.rel, Skip::Unsupported));
+            Err(skip) => {
+                unsupported |= skip == Skip::Unsupported;
+                report.skipped.push((item.rel, skip));
             }
-            Err(e) => report.skipped.push((item.rel, Skip::Failed(e.to_string()))),
         }
     }
     report.ms = started.elapsed().as_millis() as u64;
     report
+}
+
+/// Clone `src` to `dst`. A Cargo build directory is cloned beside `dst`, cleaned there and only
+/// then renamed: a failed or killed run never leaves the main checkout's units where cargo would
+/// use them.
+fn clone_one(src: &Path, dst: &Path) -> Result<(), Skip> {
+    let clone = |to: &Path| {
+        crate::sys::clone_dir(src, to).map_err(|e| match e.kind() {
+            io::ErrorKind::Unsupported => Skip::Unsupported,
+            _ => Skip::Failed(e.to_string()),
+        })
+    };
+    if !seed_cargo::is_build_dir(src) {
+        return clone(dst);
+    }
+    // A linked build directory is one folder shared with its owner: cleaning it would delete
+    // the main checkout's builds, and two checkouts must not share one.
+    if src.is_symlink() {
+        return Err(Skip::UnknownLayout);
+    }
+    let (Some(parent), Some(leaf)) = (dst.parent(), dst.file_name()) else {
+        return Err(Skip::Invalid);
+    };
+    let staging = parent.join(format!(".{}.atlas-seeding", leaf.to_string_lossy()));
+    // Left by a killed run: ours by name.
+    let _ = std::fs::remove_dir_all(&staging);
+    clone(&staging)?;
+    let done = seed_cargo::local_packages(parent)
+        .and_then(|local| seed_cargo::strip(&staging, &local))
+        .and_then(|()| Ok(std::fs::rename(&staging, dst)?));
+    done.map_err(|why| {
+        let _ = std::fs::remove_dir_all(&staging);
+        match why {
+            Refused::UnknownLayout => Skip::UnknownLayout,
+            Refused::Failed(e) => Skip::Failed(e),
+        }
+    })
 }
 
 /// `.metadata_never_index` inside a seeded `target` or `node_modules` (macOS only; the marker
@@ -422,7 +465,6 @@ mod tests {
             return;
         }
         let (_t, root, wt) = fixture();
-        write(&root.join("Cargo.toml"), "");
         write(&root.join("target/debug/x"), "x");
         write(&root.join("dist/o.js"), "o");
         let list: Vec<String> = ["node_modules", "target", "dist"].map(String::from).into();

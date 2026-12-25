@@ -91,6 +91,15 @@ pub enum WtCommands {
     },
     /// Undo the last applied `tidy`
     Untidy,
+    /// Clone another checkout's `target/` into a worktree, without the builds of its own code (copy-on-write; prints JSON)
+    Seed {
+        /// The checkout whose `target/` to clone
+        #[arg(long)]
+        from: std::path::PathBuf,
+        /// The worktree to seed
+        #[arg(long)]
+        to: std::path::PathBuf,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -116,6 +125,11 @@ impl AtlasCommand for WtArgs {
                 let restored = report.removed.len() + report.moved.len();
                 println!("{}", t!("cmd_link_tidy_restored", count = restored));
                 return Ok(());
+            }
+            WtCommands::Seed { from, to } => {
+                let target = ["target".to_string()];
+                let plan = atlas_core::seed::plan(&from, &to, Some(&target));
+                serde_json::to_value(atlas_core::seed::run(&from, &to, plan))?
             }
             WtCommands::Ls { repo } => call(
                 "worktree_list",

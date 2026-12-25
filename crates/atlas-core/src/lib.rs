@@ -12,7 +12,6 @@ pub mod crash_fingerprint;
 pub mod crash_native;
 pub mod crew;
 pub mod desktop_ctl;
-pub mod dirsize;
 pub mod distro;
 pub mod domain;
 pub mod error;

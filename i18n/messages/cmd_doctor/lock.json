@@ -1,5 +1,11 @@
 {
   "pt-BR": {
+    "cmd_doctor_cache_age_write": "8b493719d2a4",
+    "cmd_doctor_cache_busy": "33b7602a0a66",
+    "cmd_doctor_cache_engine": "f881f6655d32",
+    "cmd_doctor_cache_row": "03d22a154bdd",
+    "cmd_doctor_caches_heading": "5e80da31e9e3",
+    "cmd_doctor_cleaners_heading": "bac11f46c55d",
     "cmd_doctor_data_copy": "4a61448aa3cc",
     "cmd_doctor_data_error": "65a2bedc6a36",
     "cmd_doctor_data_fix_active_tab": "6b8a951b3bf9",
@@ -22,6 +28,22 @@
     "cmd_doctor_data_repaired": "4d344e08e4be",
     "cmd_doctor_data_run_fix": "aca7639a4e7d",
     "cmd_doctor_data_set_aside": "3bcaee090237",
-    "cmd_doctor_data_unreadable": "aa8b31a36cf3"
+    "cmd_doctor_data_unreadable": "aa8b31a36cf3",
+    "cmd_doctor_dir_row": "b83d13c8bd41",
+    "cmd_doctor_dir_row_orphaned": "1a37b770d96c",
+    "cmd_doctor_dirs_heading": "d0b6a5a46e11",
+    "cmd_doctor_disk_heading": "a564cfd58de0",
+    "cmd_doctor_dry_run": "f00d50cd243d",
+    "cmd_doctor_dry_run_marker": "3a27999bf6c5",
+    "cmd_doctor_dry_run_yours": "2cc69ca62594",
+    "cmd_doctor_env_unreadable": "d81adc73aada",
+    "cmd_doctor_fixed": "59491058ce22",
+    "cmd_doctor_fixed_marked": "9054753adc86",
+    "cmd_doctor_indexed_heading": "ba9148e04b8c",
+    "cmd_doctor_no_projects": "ed7627604495",
+    "cmd_doctor_orphans": "867ba4da1df2",
+    "cmd_doctor_stale_apps_heading": "dc2a28189787",
+    "cmd_doctor_stale_apps_removed": "52e02cdb5fc5",
+    "cmd_doctor_survivors": "10817d363dc8"
   }
 }

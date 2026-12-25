@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::dirsize;
+use crate::sys::dirsize;
 
 const DAY: u64 = 24 * 3600;
 /// An entry unused for this long is a candidate.
@@ -92,19 +92,8 @@ pub fn table(env: &dyn Fn(&str) -> Option<String>, home: &Path, os: Os) -> Vec<C
     let gradle = set("GRADLE_USER_HOME")
         .unwrap_or_else(|| home.join(".gradle"))
         .join("caches");
-    let cache = |id, roots: Vec<PathBuf>, unit, mtime_is_use, tools, comes_back| Cache {
-        id,
-        roots,
-        unit,
-        mtime_is_use,
-        tools,
-        comes_back,
-        // Go moves the modification time itself; Linux moves the access time (relatime); macOS and Windows do not.
-        age_by: if mtime_is_use || os == Os::Linux {
-            "use"
-        } else {
-            "write"
-        },
+    let cache = |id, roots, unit, mtime_is_use, tools, comes_back| {
+        cache(os, id, roots, unit, mtime_is_use, tools, comes_back)
     };
     let mut all = vec![
         cache(
@@ -162,22 +151,57 @@ pub fn table(env: &dyn Fn(&str) -> Option<String>, home: &Path, os: Os) -> Vec<C
         ),
     ];
     if os == Os::Mac {
-        all.push(cache(
-            "xcode-derived-data",
-            vec![home.join("Library/Developer/Xcode/DerivedData")],
-            Unit::Child(1),
-            false,
-            &[
-                "xcodebuild",
-                "Xcode",
-                "swift-build",
-                "XCBBuildService",
-                "SWBBuildService",
-            ],
-            "rebuild",
-        ));
+        all.push(xcode(home));
     }
-    // bun's install cache is a live store: nothing inside it is ever offered, wherever a variable points.
+    outside_bun(&mut all, &set, home);
+    all
+}
+
+fn cache(
+    os: Os,
+    id: &'static str,
+    roots: Vec<PathBuf>,
+    unit: Unit,
+    mtime_is_use: bool,
+    tools: &'static [&'static str],
+    comes_back: &'static str,
+) -> Cache {
+    Cache {
+        id,
+        roots,
+        unit,
+        mtime_is_use,
+        tools,
+        comes_back,
+        // Go moves the modification time itself; Linux moves the access time (relatime); macOS and Windows do not.
+        age_by: if mtime_is_use || os == Os::Linux {
+            "use"
+        } else {
+            "write"
+        },
+    }
+}
+
+fn xcode(home: &Path) -> Cache {
+    cache(
+        Os::Mac,
+        "xcode-derived-data",
+        vec![home.join("Library/Developer/Xcode/DerivedData")],
+        Unit::Child(1),
+        false,
+        &[
+            "xcodebuild",
+            "Xcode",
+            "swift-build",
+            "XCBBuildService",
+            "SWBBuildService",
+        ],
+        "rebuild",
+    )
+}
+
+/// bun's install cache is a live store: nothing inside it is ever offered, wherever a variable points.
+fn outside_bun(all: &mut Vec<Cache>, set: &dyn Fn(&str) -> Option<PathBuf>, home: &Path) {
     let bun = [
         set("BUN_INSTALL_CACHE_DIR"),
         Some(home.join(".bun").join("install").join("cache")),
@@ -190,7 +214,6 @@ pub fn table(env: &dyn Fn(&str) -> Option<String>, home: &Path, os: Os) -> Vec<C
         });
         !c.roots.is_empty()
     });
-    all
 }
 
 /// One thing a trim could remove.

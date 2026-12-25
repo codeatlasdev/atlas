@@ -1,4 +1,10 @@
 {
+	"cmd_doctor_cache_age_write": "atlas doctor --hygiene: warning under a cache whose entry ages do not count reads",
+	"cmd_doctor_cache_busy": "atlas doctor --hygiene: a cache whose tool runs",
+	"cmd_doctor_cache_engine": "atlas doctor --hygiene: the Docker build cache and the command that trims it",
+	"cmd_doctor_cache_row": "atlas doctor --hygiene: one cache, its size and what a trim would take",
+	"cmd_doctor_caches_heading": "atlas doctor --hygiene: heading of the toolchain cache list",
+	"cmd_doctor_cleaners_heading": "atlas doctor --hygiene: heading of other cleaners",
 	"cmd_doctor_data_copy": "atlas doctor --data --fix: where the previous content is",
 	"cmd_doctor_data_error": "atlas doctor --data: I/O error on the file",
 	"cmd_doctor_data_fix_active_tab": "atlas doctor --data: one repair; followed by the group id",
@@ -21,5 +27,24 @@
 	"cmd_doctor_data_repaired": "atlas doctor --data --fix: the file was mended",
 	"cmd_doctor_data_run_fix": "atlas doctor --data: what to do next",
 	"cmd_doctor_data_set_aside": "atlas doctor --data --fix: an invalid file was renamed",
-	"cmd_doctor_data_unreadable": "atlas doctor --data: the file is not valid; --fix would move it away"
+	"cmd_doctor_data_unreadable": "atlas doctor --data: the file is not valid; --fix would move it away",
+	"cmd_doctor_dir_row": "Row of an Atlas temp or cache folder: its size against its cap.",
+	"cmd_doctor_dir_row_orphaned": "Same as doctor_dir_row for a folder whose owner process has ended.",
+	"cmd_doctor_dirs_heading": "Heading of the list of folders Atlas created, with size against cap, in `atlas doctor --hygiene`.",
+	"cmd_doctor_disk_heading": "Heading of the per-project disk list of `atlas doctor --hygiene`.",
+	"cmd_doctor_dry_run": "First sentence of the dry-run summary of `atlas doctor --hygiene`; {count} is the orphan count, {size} what a fix would free.",
+	"cmd_doctor_dry_run_marker": "Second sentence of the dry-run summary, only when Spotlight indexes folders Atlas owns.",
+	"cmd_doctor_dry_run_yours": "Last sentence of the dry-run summary: Atlas never deletes build output, dependencies or worktrees.",
+	"cmd_doctor_env_unreadable": "Three indented lines under the orphan list of `atlas doctor --hygiene` on systems where the environment of other processes cannot be read (macOS, Windows).",
+	"cmd_doctor_fixed": "First sentence of the result of `atlas doctor --hygiene --fix`.",
+	"cmd_doctor_fixed_marked": "Second sentence of the result of `--fix`, only when markers were added.",
+	"cmd_doctor_indexed_heading": {
+		"description": "Heading of the folders Spotlight indexes in `atlas doctor --hygiene`; a macOS-only section, one folder per line below.",
+		"platform": "mac"
+	},
+	"cmd_doctor_no_projects": "Under the disk heading of `atlas doctor --hygiene` when the app knows no project.",
+	"cmd_doctor_orphans": "First line of `atlas doctor --hygiene`: the processes Atlas tagged whose owner is gone, and how many belong to live sessions (left alone).",
+	"cmd_doctor_stale_apps_heading": "atlas doctor --hygiene on macOS: heading over paths of deleted apps still registered in Launch Services",
+	"cmd_doctor_stale_apps_removed": "atlas doctor --hygiene --fix on macOS: heading over the paths whose registration was removed",
+	"cmd_doctor_survivors": "Last line of the result of `--fix` (exit 1) when some orphan did not die; {pids} is the list of pids."
 }

@@ -1,4 +1,10 @@
 {
+	"cmd_doctor_cache_age_write": "This system records no reads here: the age is the last write, so something used recently can be listed.",
+	"cmd_doctor_cache_busy": "{id}: in use by {tool}, nothing is a candidate",
+	"cmd_doctor_cache_engine": "{id}: the engine trims it: {command}",
+	"cmd_doctor_cache_row": "{id}: {size}, of which {stale} unused for {days} days",
+	"cmd_doctor_caches_heading": "Toolchain caches (nothing is removed):",
+	"cmd_doctor_cleaners_heading": "Scheduled jobs that delete these caches too:",
 	"cmd_doctor_data_copy": "  Copy of the old file: {path}",
 	"cmd_doctor_data_error": "Could not be opened or written: {path}",
 	"cmd_doctor_data_fix_active_tab": "selected tab pointed nowhere, fixed",
@@ -21,5 +27,100 @@
 	"cmd_doctor_data_repaired": "Repaired: {path}",
 	"cmd_doctor_data_run_fix": "Run 'atlas doctor --data --fix' to repair. A copy of each old file is kept beside it.",
 	"cmd_doctor_data_set_aside": "Could not be read, moved away: {path}",
-	"cmd_doctor_data_unreadable": "Cannot be read: {path}"
+	"cmd_doctor_data_unreadable": "Cannot be read: {path}",
+	"cmd_doctor_dir_row": "  {path}  {size} / cap {cap}",
+	"cmd_doctor_dir_row_orphaned": "  {path}  {size} / cap {cap}  (owner gone)",
+	"cmd_doctor_dirs_heading": "Atlas temp and cache dirs:",
+	"cmd_doctor_disk_heading": "Disk per project:",
+	"cmd_doctor_dry_run": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Dry run: --fix would end no processes and free {size} (registered dirs and rotated logs).",
+				"countExact=*, countPlural=one": "Dry run: --fix would end {count} process and free {size} (registered dirs and rotated logs).",
+				"countExact=*, countPlural=*": "Dry run: --fix would end {count} processes and free {size} (registered dirs and rotated logs)."
+			}
+		}
+	],
+	"cmd_doctor_dry_run_marker": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "--fix would also add a .metadata_never_index marker to {count} folder.",
+				"countPlural=*": "--fix would also add a .metadata_never_index marker to {count} folders."
+			}
+		}
+	],
+	"cmd_doctor_dry_run_yours": "target/, node_modules and worktrees are yours: they are never removed.",
+	"cmd_doctor_env_unreadable": "  Note: this OS cannot read another process's environment, so these are the processes Atlas\n  saw under its terminals, services and actions while their owner ran. A process that forked and\n  detached within about 2 s of starting was never seen and is not listed.",
+	"cmd_doctor_fixed": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "No processes ended, freed {size}.",
+				"countExact=*, countPlural=one": "Ended {count} process, freed {size}.",
+				"countExact=*, countPlural=*": "Ended {count} processes, freed {size}."
+			}
+		}
+	],
+	"cmd_doctor_fixed_marked": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Added a never-index marker to {count} folder.",
+				"countPlural=*": "Added a never-index marker to {count} folders."
+			}
+		}
+	],
+	"cmd_doctor_indexed_heading": "Indexed by Spotlight (rewritten constantly: mdworker/corespotlightd burn CPU and disk):",
+	"cmd_doctor_no_projects": "  (no projects registered in Atlas Desktop)",
+	"cmd_doctor_orphans": [
+		{
+			"declarations": [
+				"input live",
+				"local liveExact = live",
+				"local livePlural = live: plural"
+			],
+			"selectors": [
+				"liveExact",
+				"livePlural"
+			],
+			"match": {
+				"liveExact=0, livePlural=*": "Orphaned processes: {orphans} (no process of live sessions left alone)",
+				"liveExact=*, livePlural=one": "Orphaned processes: {orphans} ({live} process of live sessions left alone)",
+				"liveExact=*, livePlural=*": "Orphaned processes: {orphans} ({live} processes of live sessions left alone)"
+			}
+		}
+	],
+	"cmd_doctor_stale_apps_heading": "Registrations of an Atlas.app that is gone (--fix removes them):",
+	"cmd_doctor_stale_apps_removed": "Removed from Launch Services:",
+	"cmd_doctor_survivors": "Still running after SIGKILL: {pids} (stuck in the kernel; they end when it lets go)."
 }

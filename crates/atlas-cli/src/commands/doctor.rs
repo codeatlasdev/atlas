@@ -220,8 +220,8 @@ fn render_data(tag: &str, reports: &[FileReport], fix: bool) -> String {
 fn render_apps(tag: &str, stale: &[PathBuf], removed: &[PathBuf]) -> String {
     let mut o = String::new();
     for (heading, apps) in [
-        (t_in!(tag, "cmd_misc_doctor_stale_apps_removed"), removed),
-        (t_in!(tag, "cmd_misc_doctor_stale_apps_heading"), stale),
+        (t_in!(tag, "cmd_doctor_stale_apps_removed"), removed),
+        (t_in!(tag, "cmd_doctor_stale_apps_heading"), stale),
     ] {
         if !apps.is_empty() {
             o.push_str(&format!("{heading}\n"));
@@ -263,7 +263,7 @@ fn render_cleaners(tag: &str, cleaners: Option<&[Cleaner]>) -> String {
     let mut o = String::new();
     if let Some(cleaners) = cleaners.filter(|c| !c.is_empty()) {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_cleaners_heading"));
+        o.push_str(&t_in!(tag, "cmd_doctor_cleaners_heading"));
         o.push('\n');
         for c in cleaners {
             o.push_str(&format!(
@@ -281,16 +281,16 @@ fn render_caches(tag: &str, found: &[CacheReport]) -> String {
     let mut o = String::new();
     if !found.is_empty() {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_caches_heading"));
+        o.push_str(&t_in!(tag, "cmd_doctor_caches_heading"));
         o.push('\n');
     }
     for c in found {
         let size = human(tag, c.bytes.unwrap_or(0));
         let line = match (&c.in_use, &c.candidates, &c.trim) {
-            (Some(tool), _, _) => t_in!(tag, "cmd_misc_doctor_cache_busy", id = c.id, tool = tool),
+            (Some(tool), _, _) => t_in!(tag, "cmd_doctor_cache_busy", id = c.id, tool = tool),
             (None, Some(k), _) => t_in!(
                 tag,
-                "cmd_misc_doctor_cache_row",
+                "cmd_doctor_cache_row",
                 id = c.id,
                 size = size,
                 stale = human(tag, k.bytes),
@@ -298,7 +298,7 @@ fn render_caches(tag: &str, found: &[CacheReport]) -> String {
             ),
             (None, None, trim) => t_in!(
                 tag,
-                "cmd_misc_doctor_cache_engine",
+                "cmd_doctor_cache_engine",
                 id = c.id,
                 command = trim.as_deref().unwrap_or_default()
             ),
@@ -307,7 +307,7 @@ fn render_caches(tag: &str, found: &[CacheReport]) -> String {
         if c.age_by == Some("write") && c.candidates.as_ref().is_some_and(|k| k.bytes > 0) {
             o.push_str(&format!(
                 "    {}\n",
-                t_in!(tag, "cmd_misc_doctor_cache_age_write")
+                t_in!(tag, "cmd_doctor_cache_age_write")
             ));
         }
     }
@@ -340,7 +340,7 @@ fn render_found(tag: &str, r: &Report) -> String {
     let mut o = String::new();
     o.push_str(&t_in!(
         tag,
-        "cmd_misc_doctor_orphans",
+        "cmd_doctor_orphans",
         orphans = r.orphans.len(),
         live = r.live
     ));
@@ -358,7 +358,7 @@ fn render_found(tag: &str, r: &Report) -> String {
         ));
     }
     if !atlas_core::procs::ENV_READABLE {
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_env_unreadable"));
+        o.push_str(&t_in!(tag, "cmd_doctor_env_unreadable"));
         o.push('\n');
     }
     o
@@ -367,10 +367,10 @@ fn render_found(tag: &str, r: &Report) -> String {
 fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
     let mut o = String::new();
     o.push('\n');
-    o.push_str(&t_in!(tag, "cmd_misc_doctor_disk_heading"));
+    o.push_str(&t_in!(tag, "cmd_doctor_disk_heading"));
     o.push('\n');
     if r.projects.is_empty() {
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_no_projects"));
+        o.push_str(&t_in!(tag, "cmd_doctor_no_projects"));
         o.push('\n');
     }
     for p in &r.projects {
@@ -389,7 +389,7 @@ fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
     let indexed: Vec<&String> = r.projects.iter().flat_map(|p| &p.indexed).collect();
     if !indexed.is_empty() {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_indexed_heading"));
+        o.push_str(&t_in!(tag, "cmd_doctor_indexed_heading"));
         o.push('\n');
         for d in &indexed {
             o.push_str(&format!("  {d}\n"));
@@ -397,14 +397,14 @@ fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
     }
     if !r.dirs.is_empty() {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_dirs_heading"));
+        o.push_str(&t_in!(tag, "cmd_doctor_dirs_heading"));
         o.push('\n');
         for d in &r.dirs {
             let (path, size, cap) = (&d.path, human(tag, d.bytes), human(tag, d.cap_bytes));
             o.push_str(&if d.orphaned {
                 t_in!(
                     tag,
-                    "cmd_misc_doctor_dir_row_orphaned",
+                    "cmd_doctor_dir_row_orphaned",
                     path = path,
                     size = size,
                     cap = cap
@@ -412,7 +412,7 @@ fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
             } else {
                 t_in!(
                     tag,
-                    "cmd_misc_doctor_dir_row",
+                    "cmd_doctor_dir_row",
                     path = path,
                     size = size,
                     cap = cap
@@ -421,37 +421,39 @@ fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
             o.push('\n');
         }
     }
+    o + &render_outcome(tag, r, fixed, indexed.len())
+}
+
+/// What the run did, or what `--fix` would do.
+fn render_outcome(tag: &str, r: &Report, fixed: Option<&Fixed>, indexed: usize) -> String {
+    let mut o = String::new();
     o.push('\n');
     match fixed {
         None => {
             let mut sentences = vec![t_in!(
                 tag,
-                "cmd_misc_doctor_dry_run",
+                "cmd_doctor_dry_run",
                 count = r.orphans.len(),
                 size = human(tag, r.freeable.bytes)
             )];
-            if !indexed.is_empty() {
-                sentences.push(t_in!(
-                    tag,
-                    "cmd_misc_doctor_dry_run_marker",
-                    count = indexed.len()
-                ));
+            if indexed > 0 {
+                sentences.push(t_in!(tag, "cmd_doctor_dry_run_marker", count = indexed));
             }
-            sentences.push(t_in!(tag, "cmd_misc_doctor_dry_run_yours"));
+            sentences.push(t_in!(tag, "cmd_doctor_dry_run_yours"));
             o.push_str(&sentences.join(" "));
             o.push('\n');
         }
         Some(f) => {
             let mut sentences = vec![t_in!(
                 tag,
-                "cmd_misc_doctor_fixed",
+                "cmd_doctor_fixed",
                 count = f.reaped,
                 size = human(tag, f.freed.bytes)
             )];
             if !f.marked.is_empty() {
                 sentences.push(t_in!(
                     tag,
-                    "cmd_misc_doctor_fixed_marked",
+                    "cmd_doctor_fixed_marked",
                     count = f.marked.len()
                 ));
             }
@@ -460,7 +462,7 @@ fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
             if !f.survivors.is_empty() {
                 o.push_str(&t_in!(
                     tag,
-                    "cmd_misc_doctor_survivors",
+                    "cmd_doctor_survivors",
                     pids = format!("{:?}", f.survivors)
                 ));
                 o.push('\n');

@@ -866,7 +866,7 @@ impl Registry {
 /// The size in bytes of everything under `path` (symlinks are counted as themselves, never
 /// followed). Unreadable entries count as 0.
 pub fn dir_size(path: &Path) -> u64 {
-    crate::dirsize::size(path)
+    crate::sys::dirsize::size(path)
 }
 
 /// What [`enforce_caps`] freed.
@@ -997,7 +997,7 @@ fn project_disks(roots: &[PathBuf]) -> Vec<ProjectDisk> {
                 .chain(trees.iter().map(|(_, path)| path.clone()))
         })
         .collect();
-    let mut sizes = crate::dirsize::sizes(&folders).into_iter();
+    let mut sizes = crate::sys::dirsize::sizes(&folders).into_iter();
     let mut next = || sizes.next().unwrap_or_default();
     roots
         .iter()
@@ -1206,7 +1206,7 @@ pub fn measure(registry: &Registry, base: &Path, out: &mut Report) {
     let paths: Vec<PathBuf> = dirs.iter().map(|d| d.path.clone()).collect();
     out.dirs = dirs
         .into_iter()
-        .zip(crate::dirsize::sizes(&paths))
+        .zip(crate::sys::dirsize::sizes(&paths))
         .map(|(d, bytes)| DirUse {
             bytes,
             orphaned: d.session.as_ref().is_some_and(|s| !live.contains(s))

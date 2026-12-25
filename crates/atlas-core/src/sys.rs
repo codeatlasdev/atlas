@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod dirsize;
 mod files;
 mod machine;
 mod process;

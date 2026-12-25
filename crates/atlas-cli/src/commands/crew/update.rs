@@ -181,6 +181,44 @@ fn outcome(code: i32, stderr: &str, target: &str) -> Result<()> {
     }
 }
 
+/// The capture runtime moves with the binary: its pinned Node and browser, then the runner (a new hostd asks it for
+/// things an old one does not do). A rollback puts back the runtime the swap kept (`restore_runtime_shell`).
+async fn refresh_capture(p: &Priv<'_>, host: &str, target: &str) -> Result<()> {
+    let Some(done) = browsers::refresh(p, target).await? else {
+        return Ok(());
+    };
+    if done.failed.is_none() {
+        eprintln!(
+            "\x1b[36m▸\x1b[0m {}",
+            t!("cmd_crew_update_step_runner", host = host)
+        );
+    }
+    if done.node_installed {
+        eprintln!(
+            "\x1b[36m▸\x1b[0m {}",
+            t!("cmd_crew_update_step_node", host = host)
+        );
+    }
+    if let Some(e) = done.failed {
+        eprintln!(
+            "\x1b[33m◆\x1b[0m {}",
+            t!(
+                "cmd_crew_update_capture_failed",
+                host = host,
+                target = target,
+                reason = format!("{e:#}")
+            )
+        );
+    }
+    if let Some(mb) = done.kept_mb {
+        eprintln!(
+            "\x1b[36m▸\x1b[0m {}",
+            t!("cmd_crew_update_capture_kept", host = host, mb = mb)
+        );
+    }
+    Ok(())
+}
+
 impl AtlasCommand for UpdateArgs {
     async fn run(self) -> Result<()> {
         let plan = plan(&self, env!("CARGO_PKG_VERSION"))?;
@@ -304,40 +342,8 @@ impl AtlasCommand for UpdateArgs {
                 )
             );
         }
-        // The capture runtime moves with the binary: its pinned Node and browser, then the runner (a new hostd asks it for
-        // things an old one does not do). A rollback puts back the runtime the swap kept (`restore_runtime_shell`).
-        if matches!(plan, Plan::Install { .. })
-            && let Some(done) = browsers::refresh(&p, &self.ssh_target).await?
-        {
-            if done.failed.is_none() {
-                eprintln!(
-                    "\x1b[36m▸\x1b[0m {}",
-                    t!("cmd_crew_update_step_runner", host = host)
-                );
-            }
-            if done.node_installed {
-                eprintln!(
-                    "\x1b[36m▸\x1b[0m {}",
-                    t!("cmd_crew_update_step_node", host = host)
-                );
-            }
-            if let Some(e) = done.failed {
-                eprintln!(
-                    "\x1b[33m◆\x1b[0m {}",
-                    t!(
-                        "cmd_crew_update_capture_failed",
-                        host = host,
-                        target = self.ssh_target.as_str(),
-                        reason = format!("{e:#}")
-                    )
-                );
-            }
-            if let Some(mb) = done.kept_mb {
-                eprintln!(
-                    "\x1b[36m▸\x1b[0m {}",
-                    t!("cmd_crew_update_capture_kept", host = host, mb = mb)
-                );
-            }
+        if matches!(plan, Plan::Install { .. }) {
+            refresh_capture(&p, host, &self.ssh_target).await?;
         }
         println!(
             "\x1b[32m✓\x1b[0m {}",

@@ -426,10 +426,15 @@ impl App {
     {
         terminal.draw(|frame| self.view(frame))?;
         let mut last_draw = Instant::now();
+        let mut watchdog = None;
         if self.remote.is_none() {
             // This loop reads keys and draws: nothing slow is awaited on it.
             self.manager.set_off_loop();
             self.manager.start_all().await;
+            // The runner's watchdog: it only reports, it never touches the container runtime.
+            watchdog = Some(tokio::spawn(crate::runtime::docker::watch_daemon(
+                self.manager_sender(),
+            )));
             // start_all is now fire-and-forget: AllStarted event sets self.started
         }
 
@@ -523,6 +528,9 @@ impl App {
                 NextEvent::Ui(None) => ui_closed = true,
                 NextEvent::Wake => {}
             }
+        }
+        if let Some(watchdog) = watchdog {
+            watchdog.abort();
         }
         Ok(())
     }

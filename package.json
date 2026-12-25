@@ -13,6 +13,7 @@
     "pr:merge": "bun scripts/pr-merge.ts",
     "land": "bun scripts/land.ts",
     "batch": "bun scripts/batch.ts",
+    "soak:runner": "bun scripts/runner-soak.ts",
     "change:new": "bun scripts/changes.ts new",
     "change:import": "bun scripts/changes.ts import",
     "ci:fails": "bun scripts/ci-fails.ts",

@@ -688,7 +688,7 @@ fn main() {
     stderr_log::install();
     diag::install_panic_hook();
     // Agent instances are killed by their owners and take no part.
-    if agent_mode::Mode::current().single_instance() {
+    if agent_mode::Mode::current() == agent_mode::Mode::User {
         run_marker::start(&atlas_host::paths::base(), &atlas_core::crash::crash_dir());
     }
     // Linux agent instance: before anything touches a display, the environment must point at its own private one.
@@ -765,7 +765,7 @@ fn main() {
             // reach managed state before `setup` returns (the page's scripts need the event loop).
             create_main_window(app)?;
             #[cfg(windows)]
-            if agent_mode::Mode::current().single_instance()
+            if agent_mode::Mode::current() == agent_mode::Mode::User
                 && let Some(main) = app.get_webview_window("main")
             {
                 run_marker::watch_session_end(&main);

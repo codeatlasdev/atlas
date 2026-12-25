@@ -34,14 +34,15 @@
 			"declarations": [
 				"input count",
 				"input shown",
+				"input path",
 				"local countPlural = count: plural"
 			],
 			"selectors": [
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{shown} earlier line was not kept (attached mid-run); full output is in .logs/.",
-				"countPlural=*": "{shown} earlier lines were not kept (attached mid-run); full output is in .logs/."
+				"countPlural=one": "{shown} earlier line is not shown here; the full output is in {path}.",
+				"countPlural=*": "{shown} earlier lines are not shown here; the full output is in {path}."
 			}
 		}
 	],

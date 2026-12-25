@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { logFile } from "#lib/logs/model.ts";
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onDestroy, untrack } from "svelte";
 	import { primaryKey } from "#lib/keys.ts";
@@ -86,6 +87,9 @@
 	let loading = $derived(project.running && !live?.logsLoaded);
 
 	onDestroy(() => eng.destroy());
+
+	/** The buffer's limits pushed lines out: say so, and where they are. */
+	let dropped = $derived((void eng.rev, eng.ring.dropped > 0));
 
 	/** The filter with the sliding cutoff of this very moment (applied to lines as they are tested). */
 	function withClock(f: Filter): Filter {
@@ -336,6 +340,10 @@
 		/>
 	</div>
 
+	{#if dropped}
+		<p class="dropped">{m.logs_older_lines_dropped({ path: logFile(only ?? "<service>") })}</p>
+	{/if}
+
 	<div class="body">
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
@@ -468,5 +476,13 @@
 		font-size: 11px;
 		cursor: pointer;
 		box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+	}
+	.dropped {
+		margin: 0;
+		padding: 3px 16px;
+		font-size: 11px;
+		color: var(--ca-text-secondary);
+		user-select: text;
+		-webkit-user-select: text;
 	}
 </style>

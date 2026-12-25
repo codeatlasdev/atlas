@@ -476,3 +476,77 @@ fn projects_json_keeps_its_laws_on_generated_histories() {
 fn workspace_json_keeps_its_laws_on_generated_histories() {
     check_laws(Kind::Workspace);
 }
+
+/// An older Atlas beside this one (or a page bug) breaks the file again before every save, which is every 300 ms: the
+/// copies, the log lines and the log itself stay bounded, and the person's only copy of an unreadable file is kept.
+#[test]
+fn a_file_broken_again_before_every_save_does_not_grow_the_folder_without_bound() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = workspace::path_in(dir.path());
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    let corrupt: Vec<PathBuf> = (1..=5)
+        .map(|n| path.with_file_name(format!("workspace.json.corrupt-{n}")))
+        .collect();
+    for c in &corrupt {
+        std::fs::write(c, "only copy").expect("write");
+    }
+    let tab = json!({"id": "a", "worktreeId": "w", "groupId": "g"});
+    // Needs a repair both on disk and as the page sends it.
+    let broken = |n: usize| {
+        json!({"n": n, "tabs": [tab, tab], "groups": [{"id": "g", "worktreeId": "w", "activeTab": "a", "order": ["a"]}],
+            "layouts": {"w": {"type": "leaf", "group": "g"}}})
+    };
+    let mut held = Held::default();
+    held.load(&path, &workspace::SPEC).expect("load");
+    for n in 0..20 {
+        raw_write(&path, &broken(1000 + n));
+        held.save(&path, &workspace::SPEC, broken(n)).expect("save");
+    }
+    let named = |tag: &str| {
+        std::fs::read_dir(path.parent().expect("dir"))
+            .expect("read_dir")
+            .filter(|e| {
+                e.as_ref()
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(tag)
+            })
+            .count()
+    };
+    let log = std::fs::read_to_string(path.with_file_name("state.log")).expect("log");
+    assert_eq!(
+        named(".repaired-"),
+        1,
+        "the same repair is copied once: {log}"
+    );
+    assert_eq!(
+        log.lines().count(),
+        2,
+        "and logged once for the edit, once for the file: {log}"
+    );
+    // Other writers, other launches: only the newest few copies stay.
+    for n in 0..20 {
+        raw_write(&path, &broken(n));
+        load(&path, &workspace::SPEC).expect("load");
+    }
+    assert_eq!(named(".repaired-"), KEPT_REPAIRS);
+    assert!(
+        corrupt.iter().all(|c| c.exists()),
+        "an unreadable file's copy is never removed"
+    );
+}
+
+#[test]
+fn the_state_log_has_a_size_cap() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("projects.json");
+    let log_path = dir.path().join("state.log");
+    std::fs::write(&log_path, vec![b'x'; LOG_CAP as usize + 1]).expect("write");
+    raw_write(
+        &path,
+        &json!([{"id": "a", "root": "/a", "added": ""}, {"id": "a", "root": "/a", "added": ""}]),
+    );
+    load(&path, &projects::SPEC).expect("load");
+    assert!(std::fs::metadata(&log_path).expect("log").len() < 1024);
+}

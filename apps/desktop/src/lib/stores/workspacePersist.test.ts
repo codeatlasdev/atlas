@@ -147,3 +147,23 @@ test("a reconnect that lands while an error waits for its messages is not undone
 	await error;
 	expect(ws.hostError).toBeNull();
 });
+
+// The save command runs off the main thread, where two in flight could land in either order.
+test("one save at a time: what changed while one was writing is sent once, after it", async () => {
+	const sent: unknown[] = [];
+	const release: (() => void)[] = [];
+	handlers.workspace_save = ({ doc }) => {
+		// An earlier test's debounced autosave of an empty workspace may still fire.
+		if (!doc.selected) return;
+		sent.push(doc.selected);
+		return new Promise<void>((done) => release.push(done));
+	};
+	// No `init`: its autosave would be a second source of writes.
+	const persist = new WorkspacePersist(target());
+	for (const selected of ["a", "b", "c"]) persist.write(JSON.stringify({ ...emptyDoc(), selected }));
+	expect(sent).toEqual(["a"]);
+	release[0]!();
+	// Every microtask of the writer runs before the next macrotask.
+	await new Promise((turn) => setTimeout(turn));
+	expect(sent).toEqual(["a", "c"]);
+});

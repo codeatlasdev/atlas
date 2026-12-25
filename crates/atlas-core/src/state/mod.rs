@@ -12,7 +12,7 @@
 pub mod projects;
 pub mod workspace;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -22,6 +22,10 @@ use serde_json::{Map, Value};
 /// How long a write waits for `<file>.lock`. A holder keeps it for milliseconds; longer means it is stuck, which is an
 /// error, never a silent overwrite.
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Copies of a file from before its repairs; older ones are removed. An unreadable file's copy is never removed.
+const KEPT_REPAIRS: usize = 3;
+/// `state.log` past this size becomes `state.log.1`, replacing the one before.
+const LOG_CAP: u64 = 64 * 1024;
 
 /// What one repair changed. `code` is stable (`atlas doctor --data --json`); `id` names what it was done to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -188,10 +192,15 @@ fn log(path: &Path, what: &str) {
     let line = format!("{} {name}: {what}\n", jiff::Timestamp::now());
     // i18n-ignore: log
     eprint!("atlas state: {line}");
+    let log = path.with_file_name("state.log");
+    if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_CAP) {
+        // A rename that fails leaves the log to grow until one works; the line is still written.
+        let _ = std::fs::rename(&log, path.with_file_name("state.log.1"));
+    }
     let written = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(path.with_file_name("state.log"))
+        .open(&log)
         .and_then(|mut f| f.write_all(line.as_bytes()));
     if let Err(e) = written {
         // i18n-ignore: log
@@ -219,6 +228,10 @@ fn keep_copy(path: &Path, bytes: &[u8], fixes: &[Fix]) -> Result<PathBuf, Error>
             copy.display()
         ),
     );
+    let old: Vec<PathBuf> = copies(path, &["repaired"]);
+    for p in &old[..old.len().saturating_sub(KEPT_REPAIRS)] {
+        let _ = std::fs::remove_file(p);
+    }
     Ok(copy)
 }
 
@@ -328,6 +341,9 @@ pub struct Held {
     base: Option<Value>,
     /// The bytes this writer last put in the file, when they are exactly `base`.
     synced: Option<Vec<u8>>,
+    /// Repairs already logged and copied: what keeps coming back (an older Atlas beside this one, a page bug) is
+    /// recorded once, not at every save.
+    reported: HashSet<String>,
 }
 
 impl Held {
@@ -348,7 +364,10 @@ impl Held {
         };
         let fixes = (spec.repair)(&mut mine).map_err(|u| broken("the edit", u))?;
         if !fixes.is_empty() {
-            log(path, &format!("repaired an edit: {}", describe(&fixes)));
+            let what = format!("repaired an edit: {}", describe(&fixes));
+            if self.reported.insert(what.clone()) {
+                log(path, &what);
+            }
         }
         let _lock = lock(path)?;
         let disk = match crate::fs::read_replaced(path) {
@@ -363,7 +382,7 @@ impl Held {
         {
             let (theirs, _) = read_or_set_aside(path, spec)?;
             if let Some(bytes) = theirs.bytes.as_deref() {
-                if !theirs.fixes.is_empty() {
+                if !theirs.fixes.is_empty() && self.reported.insert(describe(&theirs.fixes)) {
                     keep_copy(path, bytes, &theirs.fixes)?;
                 }
                 let base = self.base.as_ref().unwrap_or(&Value::Null);
@@ -546,9 +565,10 @@ impl Status {
     }
 }
 
-fn copies(path: &Path) -> Vec<PathBuf> {
+/// The files `<name>.<tag>-<unix_ms>` beside `path`, oldest first within a tag.
+fn copies(path: &Path, tags: &[&str]) -> Vec<PathBuf> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let prefixes = [format!("{name}.corrupt-"), format!("{name}.repaired-")];
+    let prefixes: Vec<String> = tags.iter().map(|t| format!("{name}.{t}-")).collect();
     let mut out: Vec<PathBuf> = path
         .parent()
         .and_then(|d| std::fs::read_dir(d).ok())
@@ -619,7 +639,7 @@ pub fn check(path: &Path, spec: &Spec, fix: bool) -> FileReport {
             Err(e) => (report.status, report.error) = (Status::Error, Some(e.to_string())),
         }
     }
-    report.copies = copies(path);
+    report.copies = copies(path, &["corrupt", "repaired"]);
     report
 }
 

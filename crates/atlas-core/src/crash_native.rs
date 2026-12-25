@@ -922,7 +922,10 @@ mod tests {
                 .output()
                 .is_ok()
         };
-        if !["bun", "objcopy", "addr2line", "readelf"].iter().all(|t| tool(t)) {
+        if !["bun", "objcopy", "addr2line", "readelf"]
+            .iter()
+            .all(|t| tool(t))
+        {
             eprintln!("skipped: binutils not installed");
             return;
         }

@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "aa2d33cd0782b888a1000c56bcdfbcd345f36c89"
+source_sha: "658c1e8b38573740d64b870bac37fe508c7fa69e"
 translation: machine
 ---
 
@@ -200,6 +200,7 @@ Para o atlas que é dono do projeto: pede a ele pelo socket de controle que pare
 
 ```text
 atlas doctor [--json]
+atlas doctor --data [--dry-run | --fix] [--json]
 atlas doctor --hygiene [--dry-run | --fix] [--json]
 atlas doctor --bundle [--json]
 ```
@@ -211,6 +212,8 @@ O `atlas doctor` simples verifica a instalação, cada item com o único comando
 - **app desktop**: instalado e na versão da CLI (`atlas update`); ausente em uma sessão gráfica, sugere `atlas desktop`.
 - **host de terminais**: se o hostd responde (ele inicia sob demanda, então é só um aviso).
 - **https local**: se este sistema confia na CA do [proxy local](#atlas-proxy); até confiar, as URLs dos serviços são http e a correção é `atlas proxy trust` (um aviso; com `ATLAS_PROXY_TLS=0` o https aparece como desligado).
+
+O `--data` verifica os dois arquivos em que o Atlas Desktop guarda seus projetos e seu workspace (`~/.atlas/desktop/projects.json` e `workspace.json`) com as mesmas regras com que o app os carrega. Ele diz o que está errado (um projeto repetido, uma aba fora de todos os painéis, um arquivo que não é um JSON válido) e **não altera nada** sem `--fix`. `--fix` repara o arquivo, ou move para o lado um que não dá para ler, e mostra onde ficou o conteúdo antigo (`<arquivo>.repaired-<hora>` ou `<arquivo>.corrupt-<hora>`, ao lado dele; cada reparo também vira uma linha em `state.log`). Um arquivo escrito por um Atlas mais novo nunca é alterado. Um Atlas de antes dessas verificações ainda sobrescreve o arquivo inteiro; por isso, enquanto ele roda ao lado de um mais novo na mesma home, pode apagar abas que o mais novo salvou: feche-o. Sai com 0 quando não sobra nada a fazer e com 1 caso contrário. `--json` imprime `{files: [{file, path, status, fixes: [{code, id}], error, copy, copies}]}`, em que `status` é `ok`, `missing`, `repairable`, `repaired`, `unreadable`, `set_aside`, `newer` ou `error`.
 
 O `--hygiene` olha em vez disso o que o Atlas e os agentes que ele roda deixaram para trás, e o disco que ele ocupa. **Só observa por padrão** (`--dry-run`); o `--fix` altera as coisas.
 

@@ -260,7 +260,6 @@ macro_rules! handlers {
             host::host_restart_force,
             host::host_diagnostics,
             workspace::workspace_load,
-            workspace::workspace_set_aside,
             workspace::workspace_save,
             worktree::worktree_create,
             worktree::worktree_remove,
@@ -922,6 +921,7 @@ fn main() {
             // Quitting with "restart when idle" armed and no terminal left: end the old host now.
             if matches!(ev, tauri::RunEvent::Exit) {
                 host::on_exit(app);
+                workspace::finish_save();
                 // An agent instance's virtual display is destroyed here, before the process ends by whichever
                 // route got us here (`app.exit` ends in `process::exit`, which never drops a static).
                 #[cfg(target_os = "macos")]

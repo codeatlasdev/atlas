@@ -81,12 +81,31 @@ pub struct LiveHub {
 impl LiveHub {
     pub fn new(app: &AppHandle) -> Self {
         let handle = app.clone();
+        // The project list is shared with other Atlas processes (hostd, the CLI, a second app): follow their changes.
+        // Its folder is watched, because every write replaces the file.
+        let registry = crate::registry::path().ok().and_then(|p| {
+            let dir = p.parent()?;
+            std::fs::create_dir_all(dir).ok()?;
+            Some(atlas_core::paths::canonical(dir).ok()?.join(p.file_name()?))
+        });
+        let listed = registry.clone();
+        let mut seen = listed.as_ref().and_then(|p| std::fs::read(p).ok());
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             let Ok(ev) = res else { return };
             if matches!(ev.kind, notify::EventKind::Access(_)) {
                 return;
             }
-            let hub = handle.state::<LiveHub>();
+            if let Some(p) = listed.as_ref().filter(|p| ev.paths.contains(p)) {
+                let now = std::fs::read(p).ok();
+                if now != seen {
+                    seen = now;
+                    let _ = handle.emit("projects://changed", ());
+                }
+            }
+            // The list's folder is watched from the start: an event can arrive before the hub is managed.
+            let Some(hub) = handle.try_state::<LiveHub>() else {
+                return;
+            };
             let roots = hub.roots.lock();
             for p in &ev.paths {
                 // git added or dropped a worktree of a watched checkout: let the list catch up.
@@ -103,7 +122,13 @@ impl LiveHub {
                 }
             }
         })
-        .ok();
+        .ok()
+        .map(|mut w| {
+            if let Some(dir) = registry.as_ref().and_then(|p| p.parent()) {
+                let _ = w.watch(dir, RecursiveMode::NonRecursive);
+            }
+            w
+        });
         Self {
             tasks: Mutex::default(),
             roots: Mutex::default(),

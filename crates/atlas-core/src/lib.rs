@@ -47,6 +47,7 @@ pub mod sock_diag;
 pub mod ssh;
 pub mod ssh_config;
 pub mod sshsig;
+pub mod state;
 pub mod sys;
 mod sys_clone;
 mod sys_install;

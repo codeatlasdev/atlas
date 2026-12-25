@@ -978,7 +978,7 @@ fn write_projects(base: &Path, roots: &[(&Path, Option<&str>, Option<&str>)]) {
         .iter()
         .map(|(r, parent, host)| {
             serde_json::json!({
-                "id": r.file_name().unwrap().to_string_lossy(),
+                "id": format!("{}{}", host.unwrap_or_default(), r.file_name().unwrap().to_string_lossy()),
                 "root": r,
                 "parent": parent,
                 "host": host,

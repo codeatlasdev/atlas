@@ -301,6 +301,7 @@ macro_rules! handlers {
             crew_iroh::crew_servers_take_removed,
             crew::install::crew_server_install,
             crew::install::crew_server_update,
+            crew::install::crew_server_units,
             crew::browsers::crew_browsers_status,
             crew::browsers::crew_browsers_install,
             crew::install::crew_toolchain_sync,

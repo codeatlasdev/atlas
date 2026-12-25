@@ -9,15 +9,19 @@ type Args = Record<string, unknown>;
 const calls: { cmd: string; args: Args }[] = [];
 let serverVersion: string | null = "1.5.0-alpha.25";
 let lineHandler;
+/** Whether the server's unit files are older than its atlas (`crew_server_units`). */
+let staleUnits = false;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: Args) => {
 		calls.push({ cmd, args: a });
+		if (cmd === "crew_server_units") return staleUnits;
 		if (cmd === "system_info") return { app: { version: "1.5.0-alpha.28" }, cli: {} };
 		if (cmd === "host_call" && a.cmd === "info")
 			return serverVersion ? { version: serverVersion, caps: [] } : {};
 		if (cmd === "crew_server_update") {
 			for (const line of ["step: download", "step: swap"])
 				lineHandler?.({ payload: { line, is_err: false } });
+			staleUnits = false;
 			serverVersion = a.rollback ? "1.5.0-alpha.25" : "1.5.0-alpha.28";
 			return null;
 		}
@@ -50,6 +54,7 @@ function server(over = {}) {
 beforeEach(() => {
 	server();
 	serverVersion = "1.5.0-alpha.25";
+	staleUnits = false;
 	updates.info = { app: { version: "1.5.0-alpha.28" }, cli: {} };
 	delete rollbackPoints[HOST];
 });
@@ -169,4 +174,21 @@ test("Update opens the sheet, runs through the stages, ends on 'Updated to' and 
 	expect(sheet.textContent).toContain("Checking that hostd answers");
 	expect(t.textContent).toContain("Up to date");
 	expect(button(t, "Roll back to 1.5.0-alpha.25")).toBeTruthy();
+});
+
+// Regression (audit 1.5.0-alpha.32, L5-039): a server at this app's version but with unit files of an older install
+// failed every task while the row said "Up to date".
+test("a current server whose system files are older offers the update, and is up to date once it ran", async () => {
+	serverVersion = "1.5.0-alpha.28";
+	staleUnits = true;
+	const t = await render();
+	expect(t.textContent).not.toContain("Up to date");
+	expect(t.textContent).toContain("Needs update");
+	expect(calls.find((c) => c.cmd === "crew_server_units").args).toEqual({ target: "ubuntu@srv", port: null });
+	button(t, "Update the server files").click();
+	await settle();
+	button(document, "Update now").click();
+	await settle();
+	expect(calls.some((c) => c.cmd === "crew_server_update")).toBe(true);
+	expect(t.textContent).toContain("Up to date");
 });

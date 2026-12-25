@@ -692,6 +692,10 @@ pub struct StatusArgs {
     pub ssh_target: String,
     #[command(flatten)]
     pub ssh: SshPort,
+    /// Private key to sign in with (`ssh -i`), instead of the ones ssh finds by itself. Atlas Desktop passes the key
+    /// picked in "Add a crew server".
+    #[arg(long)]
+    pub identity: Option<std::path::PathBuf>,
     /// Print the status as one JSON object (service, hostd, versions, helpers, and the commands that fix what is behind)
     #[arg(long)]
     pub json: bool,
@@ -699,7 +703,10 @@ pub struct StatusArgs {
 
 impl AtlasCommand for StatusArgs {
     async fn run(self) -> Result<()> {
-        let r = self.ssh.remote(&self.ssh_target);
+        let r = self
+            .ssh
+            .remote(&self.ssh_target)
+            .with_identity(self.identity.clone());
 
         // systemd status
         let o = r.exec(&layout::status_script()).await?;

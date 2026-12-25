@@ -387,7 +387,7 @@ atlas crew update <ssh-target> [--version <X.Y.Z>] [--rollback] [--port <N>] [--
 atlas crew uninstall <ssh-target> [-y|--yes]
 atlas crew export <ssh-target> [-o <FILE>] [--crewmate <ID>]... [--with-secrets]
 atlas crew import <ssh-target> <FILE> [--rename]
-atlas crew status <ssh-target>
+atlas crew status <ssh-target> [--port <N>] [--identity <KEY>] [--json]
 atlas crew capabilities <ssh-target> [--crewmate <ID>] [--json]
 atlas crew logs <ssh-target> [-f|--follow]
 atlas crew login <ssh-target> <omp|claude|codex|opencode>

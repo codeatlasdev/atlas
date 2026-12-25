@@ -27,6 +27,7 @@
 	const online = $derived(crew.serverOk(hostKey));
 	const updating = $derived(updatingServer(hostKey));
 	const ver = $derived(versionState(u.version, appVersion));
+	const stale = $derived(ver === "current" && u.staleUnits);
 	let open = $state(false);
 	let rollbackMode = $state(false);
 	let now = $state(Date.now());
@@ -42,6 +43,11 @@
 	// The version is read when the server is reachable, and again when it comes back.
 	$effect(() => {
 		if (online) untrack(() => void u.readVersion());
+	});
+
+	// A current server can still run under the unit files of an older install: asked once it is known to be current.
+	$effect(() => {
+		if (online && ver === "current") untrack(() => void u.readUnits());
 	});
 
 	function openSheet(rollback: boolean) {
@@ -64,13 +70,15 @@
 	}
 
 	const chip = $derived(
-		ver === "current"
-			? m.crew_access_state_current()
-			: ver === "behind"
-				? m.crew_access_state_behind()
-				: ver === "ahead"
-					? m.crew_access_state_ahead()
-					: m.crew_access_state_unknown(),
+		stale
+			? m.crew_access_state_stale()
+			: ver === "current"
+				? m.crew_access_state_current()
+				: ver === "behind"
+					? m.crew_access_state_behind()
+					: ver === "ahead"
+						? m.crew_access_state_ahead()
+						: m.crew_access_state_unknown(),
 	);
 	const why = $derived(
 		updating
@@ -79,11 +87,13 @@
 				? m.crew_access_update_offline()
 				: !u.admin
 					? m.crew_access_update_no_admin()
-					: ver === "ahead"
-						? m.crew_access_state_ahead_hint()
-						: ver === "unknown" && u.version === null && u.versionError
-							? m.crew_access_state_unknown_hint()
-							: undefined,
+					: stale
+						? m.crew_access_state_stale_hint()
+						: ver === "ahead"
+							? m.crew_access_state_ahead_hint()
+							: ver === "unknown" && u.version === null && u.versionError
+								? m.crew_access_state_unknown_hint()
+								: undefined,
 	);
 	const target = $derived(u.admin?.target ?? "");
 	const done = $derived(["updated", "rolledBack", "down", "failed"].includes(u.phase));
@@ -113,8 +123,8 @@
 				</span>
 				<!-- Nothing to say about a version nobody can read while the server is being updated. -->
 				{#if !updating}
-					<span class="chip" data-state={ver}>
-						{#if ver === "current"}<Check size={11} />{:else if ver !== "behind"}<CircleAlert
+					<span class="chip" data-state={stale ? "behind" : ver}>
+						{#if ver === "current" && !stale}<Check size={11} />{:else if ver !== "behind"}<CircleAlert
 								size={11}
 							/>{/if}
 						{chip}
@@ -122,7 +132,7 @@
 				{/if}
 			</dd>
 		</dl>
-		{#if u.running || (ver === "behind" && appVersion) || u.previous || (online && !u.admin)}
+		{#if u.running || (ver === "behind" && appVersion) || stale || u.previous || (online && !u.admin)}
 			<div class="actions">
 				{#if u.running}
 					<Button size="sm" variant="ghost" onclick={() => (open = true)}>
@@ -133,6 +143,11 @@
 					{#if ver === "behind" && appVersion}
 						<Button size="sm" disabled={!u.canRun} onclick={() => openSheet(false)}>
 							{m.crew_access_update_to({ version: appVersion })}
+						</Button>
+					{/if}
+					{#if stale}
+						<Button size="sm" disabled={!u.canRun} onclick={() => openSheet(false)}>
+							{m.crew_access_update_files()}
 						</Button>
 					{/if}
 					{#if u.previous}
@@ -159,7 +174,9 @@
 			<p class="from-to ca-selectable">
 				{rollbackMode
 					? (u.previous ?? "")
-					: m.crew_access_sheet_from_to({ from: u.version ?? "?", to: appVersion ?? "?" })}
+					: stale
+						? m.crew_access_state_stale_hint()
+						: m.crew_access_sheet_from_to({ from: u.version ?? "?", to: appVersion ?? "?" })}
 			</p>
 			<p class="kept">{rollbackMode ? m.crew_access_sheet_kept_rollback() : m.crew_access_sheet_kept()}</p>
 			<div class="pause">

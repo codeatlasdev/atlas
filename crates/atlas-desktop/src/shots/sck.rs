@@ -473,6 +473,9 @@ mod tests {
     /// Both capture paths (stills and recording) say the catalog's sentence, so it follows the app's language.
     #[test]
     fn the_missing_permission_sentence_is_the_catalogs() {
-        assert_eq!(super::permission_text(), atlas_i18n::t!("native_notify_no_permission"));
+        assert_eq!(
+            super::permission_text(),
+            atlas_i18n::t!("native_notify_no_permission")
+        );
     }
 }

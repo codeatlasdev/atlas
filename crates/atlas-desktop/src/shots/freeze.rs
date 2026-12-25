@@ -111,8 +111,8 @@ pub fn whole(f: &Frozen) -> Rgba {
 /// A region that runs off the display is clipped to it; one entirely outside it is an error. The pixel rectangle is
 /// the one a live capture of the same region would have (`geom::to_pixels`), so the two agree.
 pub fn crop(f: &Frozen, region: Rect, display: Rect, scale: f64) -> Result<Rgba, String> {
-    let (x, y, w, h) =
-        geom::to_pixels(region, display, scale).ok_or_else(|| atlas_i18n::t!("native_capture_region_outside"))?;
+    let (x, y, w, h) = geom::to_pixels(region, display, scale)
+        .ok_or_else(|| atlas_i18n::t!("native_capture_region_outside"))?;
     // The freeze is the display's pixel grid. If the mode changed since it was taken it is smaller: clip, don't fail.
     let w = w.min(f.size.0.saturating_sub(x));
     let h = h.min(f.size.1.saturating_sub(y));

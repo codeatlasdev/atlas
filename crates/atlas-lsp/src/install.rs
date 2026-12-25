@@ -372,7 +372,6 @@ pub(crate) fn no_go_on(server: &str, os: &str, has: &dyn Fn(&str) -> bool) -> Fa
     with_fix(f, server, &GO, os, has)
 }
 
-
 async fn resolve_uncached(base: &Path, s: &'static Server, p: &dyn Progress) -> Result<Launch> {
     if let Some(bin) = which_in(s.bin, &extra_bin_dirs())
         && (s.install != Install::GithubGz || probe(&bin).await)
@@ -1094,22 +1093,35 @@ mod tests {
         let cases: [(&str, &[&str], Option<&str>); 9] = [
             ("macos", &["brew"], Some("brew install go")),
             ("macos", &["port"], Some("sudo port install go")),
-            ("linux", &["apt-get", "brew"], Some("sudo apt-get install golang-go")),
+            (
+                "linux",
+                &["apt-get", "brew"],
+                Some("sudo apt-get install golang-go"),
+            ),
             ("linux", &["dnf"], Some("sudo dnf install golang")),
             ("linux", &["pacman"], Some("sudo pacman -S go")),
             ("linux", &["apk"], Some("sudo apk add go")),
-            ("windows", &["winget"], Some("winget install --id GoLang.Go")),
+            (
+                "windows",
+                &["winget"],
+                Some("winget install --id GoLang.Go"),
+            ),
             ("windows", &["brew"], None),
             ("linux", &[], None),
         ];
         for (os, on_path, command) in cases {
             let f = no_go_on("gopls", os, &|p| on_path.contains(&p));
             assert_eq!(f.command.as_deref(), command, "{os} {on_path:?}");
-            let page = command.is_none().then(|| serde_json::json!("https://go.dev/dl/"));
+            let page = command
+                .is_none()
+                .then(|| serde_json::json!("https://go.dev/dl/"));
             assert_eq!(f.arg("url"), page.as_ref(), "{os} {on_path:?}");
         }
         let curl = no_curl("rust-analyzer", "windows", &|p| p == "winget");
-        assert_eq!(curl.command.as_deref(), Some("winget install --id cURL.cURL"));
+        assert_eq!(
+            curl.command.as_deref(),
+            Some("winget install --id cURL.cURL")
+        );
     }
 
     #[tokio::test]

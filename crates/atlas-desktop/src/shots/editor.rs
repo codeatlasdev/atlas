@@ -56,8 +56,8 @@ pub fn decode_payload(b64: &str) -> Result<(Vec<u8>, (u32, u32)), String> {
     if bytes.len() < PNG_SIGNATURE.len() || bytes[..8] != PNG_SIGNATURE {
         return Err(atlas_i18n::t!("native_capture_not_png"));
     }
-    let img =
-        pixels::decode_png(&bytes).map_err(|e| atlas_i18n::t!("native_capture_unreadable", error = e.to_string()))?;
+    let img = pixels::decode_png(&bytes)
+        .map_err(|e| atlas_i18n::t!("native_capture_unreadable", error = e.to_string()))?;
     if img.size.0 == 0 || img.size.1 == 0 {
         return Err(atlas_i18n::t!("native_capture_empty_image"));
     }

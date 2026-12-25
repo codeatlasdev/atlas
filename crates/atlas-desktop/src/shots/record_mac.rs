@@ -475,7 +475,9 @@ fn resume(app: &AppHandle) -> Result<(), String> {
     let path = segment_path(&dir, std::process::id(), run, k);
     let rec = Recorder::start_source(src, &path)?;
     let mut live = shots.live.lock();
-    let l = live.as_mut().ok_or_else(|| atlas_i18n::t!("native_capture_recording_cancelled"))?;
+    let l = live
+        .as_mut()
+        .ok_or_else(|| atlas_i18n::t!("native_capture_recording_cancelled"))?;
     l.current = Some(rec);
     l.current_path = Some(path);
     // the clock restarts its running segment on the caller's clock: `now_ms` keeps counting wall time since the
@@ -838,7 +840,8 @@ pub async fn export(app: AppHandle, path: String, preset: String) -> Result<Entr
         let state = app.state::<Shots>();
         known_video(&state, &path)?
     };
-    let preset = gif::preset(&preset).ok_or_else(|| atlas_i18n::t!("native_capture_gif_quality"))?;
+    let preset =
+        gif::preset(&preset).ok_or_else(|| atlas_i18n::t!("native_capture_gif_quality"))?;
     let a = app.clone();
     tokio::task::spawn_blocking(move || {
         let state = a.state::<Shots>();

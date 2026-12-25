@@ -34,6 +34,7 @@ mod clipboard_scope;
 mod cmds;
 mod commit_msg;
 mod crash_card;
+mod run_marker;
 mod ctl;
 #[cfg(debug_assertions)]
 mod debug;
@@ -686,6 +687,10 @@ fn main() {
     // First, so GTK/WebKit messages printed while starting (and by every web process) are kept.
     stderr_log::install();
     diag::install_panic_hook();
+    // Agent instances are killed by their owners and take no part.
+    if agent_mode::Mode::current().single_instance() {
+        run_marker::start(&atlas_host::paths::base(), &atlas_core::crash::crash_dir());
+    }
     // Linux agent instance: before anything touches a display, the environment must point at its own private one.
     #[cfg(target_os = "linux")]
     if agent_mode::Mode::current() == agent_mode::Mode::Agent
@@ -759,6 +764,12 @@ fn main() {
             // First: WebKit's WebContent process spawns while the rest of setup runs. Nothing can
             // reach managed state before `setup` returns (the page's scripts need the event loop).
             create_main_window(app)?;
+            #[cfg(windows)]
+            if agent_mode::Mode::current().single_instance()
+                && let Some(main) = app.get_webview_window("main")
+            {
+                run_marker::watch_session_end(&main);
+            }
             // Before the page can die: a dead web process must reload or say so, never a blank window.
             webview_guard::install(app);
             let handle = app.handle().clone();
@@ -928,6 +939,7 @@ fn main() {
             if matches!(ev, tauri::RunEvent::Exit) {
                 host::on_exit(app);
                 workspace::finish_save();
+                run_marker::finish();
                 // An agent instance's virtual display is destroyed here, before the process ends by whichever
                 // route got us here (`app.exit` ends in `process::exit`, which never drops a static).
                 #[cfg(target_os = "macos")]

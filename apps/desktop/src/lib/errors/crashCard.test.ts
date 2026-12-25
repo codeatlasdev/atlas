@@ -27,6 +27,7 @@ afterAll(() => {
 const { crashCards } = await import("./crashCards.svelte.ts");
 const { copy, crashReport, parseCard } = await import("./crashCard.ts");
 const { headline } = await import("./report.ts");
+const { m } = await import("#lib/i18n/m.ts");
 
 // The real producer value: `serde_json::to_value(crash_card::Card)` (pinned by `crash_card::tests::the_card_serializes_the_keys_the_page_reads`).
 const REAL = {
@@ -107,4 +108,11 @@ test("the report carries the summary with secrets and home paths removed, and th
 test("the report keeps the fingerprint of the crash file, and a card without one gets the page's own", () => {
 	expect(crashReport(REAL).fingerprint).toBe("0123456789abcdef");
 	expect(crashReport({ ...REAL, fingerprint: null }).fingerprint).toBeUndefined();
+});
+
+// A force quit or the OOM killer leaves no crash file: the backend says `app-killed`, and the card says what it means.
+test("a killed app is a card with its own words", () => {
+	const card = parseCard({ ...REAL, kind: "app-killed", fingerprint: null });
+	expect(card?.kind).toBe("app-killed");
+	expect(copy(card!).body).toBe(m.errors_crash_card_body_killed());
 });

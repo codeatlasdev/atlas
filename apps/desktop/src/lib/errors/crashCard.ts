@@ -9,8 +9,9 @@ import { headline, redactText, type ErrorReport } from "./report.ts";
 export interface CrashCard {
 	/** Unix ms of the event; what a dismiss acknowledges. */
 	atMs: number;
-	/** `crash`: a crash report file; `hostd-exited`: the terminal host ended on its own. */
-	kind: "crash" | "hostd-exited";
+	/** `crash`: a crash report file; `hostd-exited`: the terminal host ended on its own; `app-killed`: the app was ended
+	 * without closing and left no report. */
+	kind: "crash" | "hostd-exited" | "app-killed";
 	summary: string;
 	/** What names this crash across reports (`atlas_core::crash_fingerprint`); null for a host exit or an older build. */
 	fingerprint: string | null;
@@ -20,7 +21,7 @@ export interface CrashCard {
 export function parseCard(raw: unknown): CrashCard | null {
 	if (!raw || typeof raw !== "object") return null;
 	const r = raw as Record<string, unknown>;
-	const kind = r.kind === "crash" || r.kind === "hostd-exited" ? r.kind : null;
+	const kind = r.kind === "crash" || r.kind === "hostd-exited" || r.kind === "app-killed" ? r.kind : null;
 	if (!kind || typeof r.atMs !== "number" || !Number.isFinite(r.atMs) || typeof r.summary !== "string")
 		return null;
 	const fingerprint =
@@ -28,13 +29,28 @@ export function parseCard(raw: unknown): CrashCard | null {
 	return { atMs: r.atMs, kind, summary: r.summary, fingerprint };
 }
 
+const TEXT = {
+	crash: {
+		title: () => m.errors_crash_card_title_crash(),
+		body: () => m.errors_crash_card_body_crash(),
+		hint: () => m.errors_crash_card_hint_crash(),
+	},
+	"hostd-exited": {
+		title: () => m.errors_crash_card_title_hostd_exited(),
+		body: () => m.errors_crash_card_body_hostd_exited(),
+		hint: () => m.errors_crash_card_hint_hostd_exited(),
+	},
+	"app-killed": {
+		title: () => m.errors_crash_card_title_crash(),
+		body: () => m.errors_crash_card_body_killed(),
+		hint: () => m.errors_crash_card_hint_killed(),
+	},
+};
+
 /** The card's title and one line of body. The title is the report screen's own headline, so the two never drift. */
 export function copy(card: CrashCard): { title: string; body: string } {
 	const { title } = headline(crashReport(card));
-	return {
-		title,
-		body: card.kind === "crash" ? m.errors_crash_card_body_crash() : m.errors_crash_card_body_hostd_exited(),
-	};
+	return { title, body: TEXT[card.kind].body() };
 }
 
 /** The report "Report" opens: the redacted summary of the earlier event, filed through the same screen as any error. */
@@ -45,9 +61,6 @@ export function crashReport(card: CrashCard): ErrorReport {
 		where: "earlier session",
 		kind: card.kind,
 		...(card.fingerprint ? { fingerprint: card.fingerprint } : {}),
-		headline:
-			card.kind === "crash"
-				? { title: m.errors_crash_card_title_crash(), hint: m.errors_crash_card_hint_crash() }
-				: { title: m.errors_crash_card_title_hostd_exited(), hint: m.errors_crash_card_hint_hostd_exited() },
+		headline: { title: TEXT[card.kind].title(), hint: TEXT[card.kind].hint() },
 	};
 }

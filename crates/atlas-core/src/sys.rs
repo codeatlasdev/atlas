@@ -34,7 +34,8 @@ pub use machine::{
 use machine::{parse_swap_used, psi_level};
 pub use process::mem_footprint;
 pub use process::{
-    command_line, exe_path, force_kill, is_program, parent_pid, pid_alive, terminate,
+    command_line, exe_path, force_kill, is_program, outlives_parent, parent_pid, pid_alive,
+    terminate,
 };
 #[cfg(any(windows, test))]
 pub use process_tree::ProcRow;

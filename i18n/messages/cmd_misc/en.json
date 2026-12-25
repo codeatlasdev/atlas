@@ -162,6 +162,7 @@
 	"cmd_misc_down_not_running": "atlas is not running",
 	"cmd_misc_down_stopped": "atlas stopped (pid {pid})",
 	"cmd_misc_down_timeout": "atlas (pid {pid}) is still stopping after {secs}s; check: atlas dev --status",
+	"cmd_misc_heavy_abandoned": "heavy: {label} leaves the queue: the process that submitted it is gone",
 	"cmd_misc_heavy_ctx_join": "cannot join the heavy queue in {dir}",
 	"cmd_misc_heavy_ctx_spawn": "failed to spawn: {command}",
 	"cmd_misc_heavy_detached": "heavy: {label} submitted as {id}; wait for it with: atlas heavy wait {id} --timeout 300",

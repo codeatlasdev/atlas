@@ -969,6 +969,11 @@ impl Ticket {
         &self.job
     }
 
+    /// The process that submitted this job ran and is gone. A job submitted under init had none to lose.
+    pub fn submitter_gone(&self) -> bool {
+        self.job.owner_pid.is_some_and(|pid| pid > 1) && owner_alive(&self.job) == Some(false)
+    }
+
     fn write(&self) -> io::Result<()> {
         let path = self.dir.jobs().join(format!("{}.json", self.job.id));
         crate::fs::write_atomic(

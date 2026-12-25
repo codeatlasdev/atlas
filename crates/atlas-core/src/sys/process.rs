@@ -18,6 +18,13 @@ pub fn force_kill(pid: u32) -> bool {
     imp::force_kill(pid)
 }
 
+/// Whether this process was set to outlive the one that started it, or a person is at it: `nohup` leaves SIGHUP
+/// ignored, a script's `command &` leaves SIGINT ignored, `setsid` makes it lead a session, and a terminal is on stdin.
+/// Read it before any signal handler is set. Always on Windows, which tells none of these apart.
+pub fn outlives_parent() -> bool {
+    imp::outlives_parent()
+}
+
 /// Our parent's pid (0 when unknown).
 pub fn parent_pid() -> u32 {
     imp::parent_pid()

@@ -150,6 +150,10 @@ pub(super) fn posix_rename(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub fn outlives_parent() -> bool {
+    true
+}
+
 pub fn parent_pid() -> u32 {
     let me = std::process::id();
     process_rows()

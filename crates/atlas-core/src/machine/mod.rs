@@ -8,6 +8,7 @@ use crate::hygiene::Registry;
 use crate::sys::{self, PressureLevel};
 
 pub mod incidents;
+pub mod outside;
 pub mod sample;
 pub mod view;
 pub mod why;
@@ -105,12 +106,33 @@ pub struct Why {
     pub total: why::Total,
     /// Heaviest memory first; together they are the total.
     pub groups: Vec<why::Group>,
+    /// Test suites and builds running without a slot of the heavy queue.
+    pub outside_queue: Vec<outside::Outside>,
 }
 
 pub fn why() -> Why {
     let registry = Registry::open();
+    let samples = sample::samples();
+    let holders: Vec<u32> = heavy::Dir::default_dir()
+        .status(heavy::slots())
+        .running
+        .iter()
+        .map(|e| e.job.pid)
+        .collect();
+    let home = dirs::home_dir();
+    let outside_queue = outside::outside(
+        &samples,
+        &holders,
+        // The home folder and what holds it are no project.
+        &|pid| {
+            crate::procs::cwd(pid).filter(|f| !home.as_deref().is_some_and(|h| h.starts_with(f)))
+        },
+        &|f| crate::project_root::resolve(f),
+        &|f| std::fs::read_to_string(f).ok(),
+        heavy::now_ms() / 1000,
+    );
     let (total, groups) = why::groups(
-        &sample::samples(),
+        &samples,
         &registry.roots(),
         &registry.members(),
         &registry.dirs(),
@@ -119,5 +141,6 @@ pub fn why() -> Why {
         facts: Facts::read(),
         total,
         groups: why::fold(groups, TOP_APPS),
+        outside_queue,
     }
 }

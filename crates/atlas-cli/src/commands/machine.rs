@@ -152,6 +152,30 @@ fn render_why(w: &Why) -> String {
         s.push_str(&t!("cmd_machine_next"));
         s.push('\n');
     }
+    if !w.outside_queue.is_empty() {
+        s.push('\n');
+        s.push_str(&t!("cmd_machine_outside_queue"));
+        s.push('\n');
+        for o in &w.outside_queue {
+            s.push_str(&format!(
+                "  {}  {} (pid {})  {}s  {}% CPU  {}\n",
+                o.tool,
+                o.project.as_deref().unwrap_or("?"),
+                o.pid,
+                o.seconds,
+                num(o.cpu, 0),
+                gib(o.mem)
+            ));
+            s.push_str(&format!(
+                "    {}\n",
+                t!("cmd_machine_queue_it", command = &o.queued)
+            ));
+            s.push_str(&format!(
+                "    {}\n",
+                t!("cmd_machine_declare_it", line = &o.atlas_yaml)
+            ));
+        }
+    }
     // Every session is listed; of the rest, the heaviest.
     let mut outside = 0;
     for g in &w.groups {
@@ -307,6 +331,7 @@ mod tests {
             },
             total: why::Total::default(),
             groups: vec![group(Some("s1"), "omp", false), group(None, "claude", true)],
+            outside_queue: Vec::new(),
         };
         let out = render_why(&w);
         assert!(

@@ -49,6 +49,9 @@ afterAll(() => {
 
 const { host } = await import("#lib/host.ts");
 const fake = {
+	// Tests below swap these two; they go back with the rest (deleting them would take them from every later file).
+	fsRename: async () => {},
+	fsWrite: async () => {},
 	fsList: async (path) => folders[path.replace(/^\//, "")] ?? [],
 	fsWatch: async () => {},
 	fsUnwatch: async () => {},
@@ -186,7 +189,6 @@ test("renaming from the tree retargets the open tabs, also those under a renamed
 		expect(renamed).toEqual([["/w/src", "/w/lib"]]);
 		expect(ws.tab(tab.id).path).toBe("lib/in.ts");
 	} finally {
-		delete host.fsRename;
 		ws.doc.worktrees = worktrees;
 	}
 });
@@ -225,6 +227,5 @@ test("naming a new file and pressing Enter creates it without an error", async (
 		expect(errors).toEqual([]);
 	} finally {
 		window.removeEventListener("error", onError);
-		delete host.fsWrite;
 	}
 });

@@ -1,0 +1,46 @@
+---
+// Labels: other, title, body, show, over, who, mem1, mem2, mem3, stop
+// Moment: memory fills, the warning arrives, then the quiet note that it is over.
+interface Props { labels: Record<string, string>; alt: string }
+const { labels, alt } = Astro.props;
+---
+<div class="art art-a32-pressure-warning" role="img" aria-label={alt}>
+	<div class="note part" style="--i:1">
+		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 3 19h18L12 4Z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+		<div><b>{labels.title}</b><p>{labels.body}</p></div>
+		<span class="btn">{labels.show}</span>
+	</div>
+	<div class="who part" style="--i:2">
+		<p class="head">{labels.who}</p>
+		<ul>
+			<li><span class="bar" style="--w:100%"></span><code>bun test</code><em>{labels.mem1}</em><span class="btn">{labels.stop}</span></li>
+			<li><span class="bar" style="--w:55%"></span><code>cargo build</code><em>{labels.mem2}</em><span class="btn">{labels.stop}</span></li>
+			<li><span class="bar" style="--w:30%"></span><code>{labels.other}</code><em>{labels.mem3}</em></li>
+		</ul>
+	</div>
+	<div class="over part" style="--i:3"><span class="dot"></span>{labels.over}</div>
+</div>
+
+<style>
+	.art { display: grid; gap: 0.75rem; font-family: var(--font); color: var(--ink); }
+	p { margin: 0; line-height: 1.4; }
+	.note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border: 1.5px solid var(--ink); border-radius: 0.5rem; padding: 0.75rem; background: var(--white); box-shadow: 0.25rem 0.25rem 0 var(--ink); }
+	.note svg { flex: none; }
+	.note div { flex: 1 1 11rem; min-width: 0; font-size: 0.9rem; }
+	.note b { font-size: 0.95rem; }
+	.btn { flex: none; border: 1.5px solid var(--ink); border-radius: 0.4rem; padding: 0.25rem 0.65rem; font-size: 0.85rem; font-weight: 600; background: var(--white); color: var(--ink); }
+	.who { display: grid; gap: 0.4rem; }
+	.head { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); }
+	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+	li { position: relative; display: flex; align-items: center; gap: 0.6rem; min-height: 2.4rem; padding: 0.25rem 0.5rem; border: 1px solid var(--paper-line); border-radius: 0.4rem; overflow: hidden; }
+	.bar { position: absolute; left: 0; bottom: 0; height: 4px; width: var(--w); background: var(--blue); }
+	.art li code { font-family: var(--mono); font-size: 0.85rem; color: var(--ink); background: none; border: 0; padding: 0; min-width: 0; }
+	em { margin-left: auto; font-style: normal; font-size: 0.85rem; color: var(--ink-2); white-space: nowrap; }
+	.over { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; color: var(--ink-2); }
+	.dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--go); border: 1px solid var(--ink); flex: none; }
+
+	@keyframes rise { from { opacity: 0; transform: translateY(0.6rem); } }
+	@media (prefers-reduced-motion: no-preference) {
+		:global(html.js) .art.play .part { animation: rise 0.45s ease-out both; animation-delay: calc(var(--i) * 0.4s); }
+	}
+</style>

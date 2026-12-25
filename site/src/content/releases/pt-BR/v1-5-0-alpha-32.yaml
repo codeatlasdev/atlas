@@ -1,0 +1,70 @@
+version: "1.5.0-alpha.32"
+locale: pt-BR
+title: "O Atlas avisa antes de o computador travar e guarda o que você digitou"
+intro: |
+  Esta versão cuida do dia a dia: o computador ficando sem memória, o terminal que piscava vazio, o texto que sumia ao trocar de tela. E agora dá para dividir um crew com outras pessoas, cada uma com o seu papel.
+
+  **Depois de atualizar:** se você tem um crew server, rode `atlas crew update <ssh-target>`. Se os seus agentes ainda rodam comandos pesados direto, rode `atlas setup claude-code --apply`, `atlas setup codex --apply` ou `atlas setup omp --apply`; no Codex, abra `/hooks` uma vez para confiar nos hooks de novo.
+
+  **O que ainda vale:** o Atlas está em alpha. As correções do celular chegam com a próxima versão do Atlas Mobile na loja. As mudanças de Linux e Windows não foram conferidas em uma tela de verdade. O aviso de memória ainda não foi visto em uma falta de memória real, e clicar na notificação do sistema não faz nada: use **Mostrar** no card dentro do Atlas. As capturas do crew agora usam só o Chromium, então problemas que só aparecem no Safari deixam de ser pegos.
+highlights:
+  - id: warning
+    title: "Você fica sabendo antes de o computador travar"
+    body: |
+      Quando a memória fica curta por um tempo, uma notificação diz quem mais está usando, e outra, sem som, avisa quando passou. A gaveta **Máquina** mostra o que está usando o computador, com **Parar** para o que o Atlas iniciou, sempre com confirmação. Dá para desligar o aviso em Configurações, Notificações e sons.
+    art:
+      type: a32-pressure-warning
+      alt: "Um card avisa que a memória do computador está acabando e diz quem mais usa, com o botão Mostrar. Abaixo, a lista do que está usando memória, com o botão Parar no que o Atlas iniciou e sem botão em outro app. Uma última linha diz que o computador voltou a ter memória de sobra."
+      labels:
+        title: "A memória deste computador está acabando"
+        body: "bun test em shop está usando 6,2 GB."
+        show: "Mostrar"
+        who: "O que está usando este computador"
+        stop: "Parar"
+        other: "outro app"
+        mem1: "6,2 GB"
+        mem2: "3,4 GB"
+        mem3: "1,9 GB"
+        over: "O computador voltou a ter memória de sobra"
+  - id: queue
+    title: "Uma fila só para o trabalho pesado, seu e dos agentes"
+    body: |
+      Builds e suítes de teste esperam a vez em vez de se amontoarem. A fila também espera enquanto a memória está sob pressão, e o agente que tenta rodar um comando pesado direto recebe a forma com fila. O `atlas machine why` mostra o que está deixando o computador lento, inclusive o que furou a fila. Para uma ação entrar, marque `heavy: true` no `atlas.yaml`.
+  - id: terminal
+    title: "O terminal continua na tela"
+    body: |
+      Trocar de projeto ou de aba, dividir um painel, ligar um monitor ou atualizar o host do terminal não deixa mais o terminal em branco, e o que você digita vai para o terminal que está vendo. No Mac, a rolagem agora é como a de um terminal nativo.
+  - id: ways-back
+    title: "Botão direito onde você espera, e volta em toda tela"
+    body: |
+      Worktrees, abas, arquivos alterados, resultados de busca e cards de serviço abrem um menu com as suas ações, e o menu da árvore de arquivos voltou a funcionar. Um painel ampliado, a barra lateral escondida ou o espaço do Crew mostram o botão que desfaz, e um gesto de deslizar não mexe mais no app atrás de um diálogo.
+  - id: text
+    title: "O que você digitou não se perde"
+    body: |
+      A mensagem de commit, o comentário de um pull request ou um rascunho sobrevivem à troca de tela e a um envio que falhou. Diálogos com texto não salvo perguntam antes de fechar, apagar worktrees lista cada uma e não toca no que não foi commitado, e o editor mantém o desfazer quando o arquivo muda por fora.
+  - id: people
+    title: "Um crew para dividir, com papéis"
+    body: |
+      Convide alguém com um link, como **Operador** ou **Visualizador**, sem SSH. O visualizador lê, o operador inicia tarefas e responde cards, e só o dono muda regras, segredos e membros. O chat mostra quem escreveu cada mensagem e quem respondeu cada card.
+    art:
+      type: a32-crew-roles
+      alt: "O botão Convidar alguém ao lado de um link de uso único, e três pessoas em um crew server: você como Dono, que muda regras, segredos e membros; Ana como Operador, que inicia tarefas e responde cards; e Luan como Visualizador, que só lê."
+      labels:
+        invite: "Convidar alguém"
+        link: "um link de uso único"
+        you: "Você"
+        p1: "Ana"
+        p2: "Luan"
+        owner: "Dono"
+        operator: "Operador"
+        viewer: "Visualizador"
+        owner_can: "Muda regras, segredos e membros"
+        operator_can: "Inicia tarefas e responde cards"
+        viewer_can: "Lê"
+also:
+  - "No celular: português em tudo, os mesmos projetos do computador, o motivo quando algo é recusado e telas que aguentam texto grande."
+  - "O crew pode acompanhar um pull request até o merge, começar uma tarefa quando um deploy termina, rodar somente leitura e usar mais de uma conta do Claude ou do Codex."
+  - "No Mac e no Linux, o app baixado funciona sozinho, e um único script de instalação faz o serviço todo."
+  - "As versões agora são assinadas por um mantenedor. O Atlas ainda não recusa as que não têm assinatura."
+  - "Duas janelas do Atlas não apagam mais as abas uma da outra, e uma lista de projetos danificada se conserta sozinha."
+  - "Depois que o computador fica sem memória, o `atlas machine incidents` mostra quem estava segurando."

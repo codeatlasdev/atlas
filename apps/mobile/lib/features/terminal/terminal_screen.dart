@@ -151,6 +151,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       );
       _terminal.write(
         // The raw words stay in the terminal too, dimmed: it has no "Details" to open.
+        // i18n-ignore: terminal colour codes around the translated sentence
         '\x1b[31m${refused.message}\x1b[0m\r\n${refused.details == null ? '' : '\x1b[2m${refused.details}\x1b[0m\r\n'}',
       );
     }

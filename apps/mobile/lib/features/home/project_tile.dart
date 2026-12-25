@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/projects/service_state.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -58,11 +59,11 @@ class ProjectTile extends StatelessWidget {
     final (stateText, stateColor) = !project.isProject && !project.running
         ? ('', c.muted)
         : !project.running
-        ? ('stopped', c.muted)
+        ? (serviceStateWord(context.l10n, 'stopped'), c.muted)
         : failed > 0
         ? (context.l10n.mobile_home_project_tile_down(failed), c.error)
         : project.services.isEmpty
-        ? ('running', c.success)
+        ? (serviceStateWord(context.l10n, 'running'), c.success)
         : (
             context.l10n.mobile_home_project_tile_up(
               up,

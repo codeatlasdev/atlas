@@ -231,3 +231,18 @@ describe("duration", () => {
 		expect(duration({ start: T0, end: null }, T0 - 5000)).toBe("0s");
 	});
 });
+
+// The runs were capped by lines only: 5,000 lines of 16 KiB times 10 runs is 800 MB of characters in one project.
+test("long output lines are bounded per run; the newest stay, live and replayed", () => {
+	const body = "x".repeat(16 * 1024);
+	const held = (run) => run.lines.items.reduce((n, l) => n + l.text.length, 0);
+	const LIMIT = 4.5 * 1024 * 1024; // 4 Mi characters (8 MB of UTF-16) plus the trim slack
+	const runs = emptyRuns();
+	for (let i = 0; i < 1000; i++) pushLine(runs, "Big", `${i} ${body}`, T0 + i);
+	expect(held(runs.list[0])).toBeLessThanOrEqual(LIMIT);
+	expect(runs.list[0].lines.items.at(-1).text.startsWith("999 ")).toBe(true);
+
+	const replayed = emptyRuns();
+	mergeSnapshot(replayed, [{ label: "Big", start: T0, lines: Array(1000).fill(body) }], T0);
+	expect(held(replayed.list[0])).toBeLessThanOrEqual(LIMIT);
+});

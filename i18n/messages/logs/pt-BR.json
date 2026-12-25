@@ -67,6 +67,7 @@
 	],
 	"logs_no_error_lines": "Nenhuma linha de erro",
 	"logs_no_warning_lines": "Nenhuma linha de aviso",
+	"logs_older_lines_dropped": "Linhas mais antigas foram descartadas para poupar memória. O arquivo de log é {path}.",
 	"logs_range_all_time": "Todo o período",
 	"logs_range_chip_apply": "Aplicar",
 	"logs_range_chip_clear_time_range": "Limpar intervalo de tempo",

@@ -75,3 +75,37 @@ test("'Logs' on a card narrows a Logs tab that is already open, and one opened a
 	await settle();
 	expect(selected(later)).toEqual(["api"]);
 });
+
+/** Svelte's writes, the store's frame and the view's. */
+async function frames() {
+	for (let i = 0; i < 6; i++) {
+		flushSync();
+		await tick();
+		const { promise, resolve } = Promise.withResolvers();
+		requestAnimationFrame(resolve);
+		await promise;
+	}
+}
+
+// The buffer drops its oldest lines past 50,000 lines or 64 MB, and the view started mid-history without a word.
+test("the view says older lines were dropped, and which file has them, only once some were", async () => {
+	store.live[project.id] = { services: [], events: [], logRev: 0, logsLoaded: true };
+	store.apply(project.id, { t: "logs", lines: [{ name: "api", line: "ready", stream: "stdout", ts: 1 }] });
+	const logs = await open(Logs, { project });
+	await frames();
+	expect(logs.textContent).not.toContain(".logs/");
+	const body = "x".repeat(16 * 1024);
+	for (let i = 0; i < 30; i++)
+		store.apply(project.id, {
+			t: "logs",
+			lines: Array.from({ length: 100 }, (_, k) => ({ name: "api", line: body, stream: "stdout", ts: k })),
+		});
+	await frames();
+	expect(logs.textContent).toContain("Older lines were dropped");
+	expect(logs.textContent).toContain(".logs/<service>.log");
+	showLogs ??= () => {};
+	await open(Panel, { project });
+	showLogs("api");
+	await frames();
+	expect(logs.textContent).toContain(".logs/api.log");
+});

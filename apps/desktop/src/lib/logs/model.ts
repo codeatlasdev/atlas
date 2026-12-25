@@ -73,6 +73,8 @@ export class Ring<T> {
 	items: T[] = [];
 	/** Number of items ever dropped from the front. */
 	base = 0;
+	/** Items the limits pushed out since the last `clear`: what a view has to own up to. */
+	dropped = 0;
 	#held = 0;
 	constructor(
 		readonly cap: number,
@@ -97,6 +99,7 @@ export class Ring<T> {
 			this.#held -= this.weight(this.items[drop++]!);
 		this.items = this.items.slice(drop);
 		this.base += drop;
+		this.dropped += drop;
 		return drop;
 	}
 
@@ -104,7 +107,22 @@ export class Ring<T> {
 		this.base += this.items.length;
 		this.items = [];
 		this.#held = 0;
+		this.dropped = 0;
 	}
+}
+
+/**
+ * The file that has a service's (or `action:<label>`'s) whole output, as `log_file_stem` names it in
+ * `runtime/manager/disk_log.rs`. Past 50 MB the older part moves to `.prev.log`.
+ */
+export function logFile(service: string): string {
+	if (!service.startsWith("action:")) return `.logs/${service}.log`;
+	const slug = service
+		.slice("action:".length)
+		.toLowerCase()
+		.replace(/[^\p{Alphabetic}\p{N}]+/gu, "-")
+		.replace(/^-|-$/g, "");
+	return `.logs/action-${slug || "unnamed"}.log`;
 }
 
 /** The log buffer of one project. */

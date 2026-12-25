@@ -1,7 +1,7 @@
 // `bun run ci:fails` against a fake gh that serves a run, its jobs and their raw logs the way GitHub does: timestamps,
 // terminal colours, the refusal to print escape sequences without --allow-escape-sequences.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -139,10 +139,22 @@ describe("the frontend job", () => {
 		expect(reruns(parseLog(log))).toEqual(["cd apps/desktop && bunx svelte-check --tsconfig ./tsconfig.json --threshold error"]);
 	});
 
-	test("names the files prettier would change and the command that changes them", () => {
-		const log = stamp(["[warn] src/lib/crew/people/roleText.ts", "[warn] Code style issues found in 1 file. Run Prettier with --write to fix."]);
-		expect(parseLog(log)).toEqual([{ kind: "format", name: "src/lib/crew/people/roleText.ts" }]);
-		expect(reruns(parseLog(log))).toEqual(["cd apps/desktop && bunx prettier --write src/lib/crew/people/roleText.ts"]);
+	test("names the files `bun fmt --check` lists and the command that changes them", () => {
+		const dir = mkdtempSync(join(tmpdir(), "ci-fails-"));
+		try {
+			mkdirSync(join(dir, "src"));
+			for (const f of ["a.ts", "b.ts"]) writeFileSync(join(dir, "src", f), "export const a = {b:1}\n");
+			writeFileSync(join(dir, "src/broken.ts"), "let = =\n");
+			const r = Bun.spawnSync(["bun", "fmt", "--no-script", "--check", "src"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+			const log = stamp(["src/not-this-one.ts", "$ bun fmt --check src", ...`${r.stdout}${r.stderr}`.split("\n")]);
+			expect(parseLog(log)).toEqual([
+				{ kind: "format", name: "src/a.ts" },
+				{ kind: "format", name: "src/b.ts" },
+			]);
+			expect(reruns(parseLog(log))).toEqual(["cd apps/desktop && bun fmt src/a.ts src/b.ts"]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	test("the end of an unrecognised log is the end of the step, not of the job's cleanup", () => {

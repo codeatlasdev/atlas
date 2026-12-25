@@ -22,7 +22,9 @@ const themeInit: Plugin = {
 			/<script id="ca-theme-init">([\s\S]*?)<\/script>/,
 		);
 		if (!script) throw new Error("src/app.html has no ca-theme-init script");
-		return [{ tag: "script", children: script[1], injectTo: "head-prepend" }];
+		// Dark, whatever the machine prefers, so a picture means the same everywhere.
+		const dark = `localStorage.setItem("ca-scheme", '"dark"');`;
+		return [{ tag: "script", children: dark + script[1], injectTo: "head-prepend" }];
 	},
 };
 

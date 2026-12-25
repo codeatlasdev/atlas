@@ -39,6 +39,8 @@ export const AREAS: Record<string, string[]> = {
 		...RUST,
 		"apps/desktop/**",
 		"scripts/linux-launch-check.sh",
+		"scripts/first-run-check.ts",
+		"scripts/linux-headless.sh",
 		"scripts/linux-startup-bench.ts",
 		"scripts/linux-idle-gate.sh",
 		"scripts/linux-idle-bench.ts",
@@ -200,6 +202,13 @@ export const CHECKS: Check[] = [
 		why: "opens the Linux build on a headless sway (WebKitGTK, Mesa llvmpipe); run scripts/linux-launch-check.sh on a Linux machine with sway",
 	},
 	{
+		id: "desktop-first-run",
+		area: "rust",
+		ci: ["first-run-linux"],
+		ciRun: "scripts/first-run-check.ts",
+		why: "packages the Linux app with its CLI and opens it with an empty HOME until a terminal host answers it; needs a built AppImage and sway",
+	},
+	{
 		id: "desktop-menu-sweep",
 		area: "app",
 		ci: ["desktop-linux"],
@@ -262,7 +271,7 @@ export const CHECKS: Check[] = [
 		area: "desktop",
 		ci: ["gate"],
 		ciRun: "bun run lint",
-		why: "prettier early in CI; a dev machine runs it inside desktop:check",
+		why: "the frontend's format early in CI; a dev machine runs it inside desktop:check",
 	},
 	{
 		id: "ci-map",
@@ -277,7 +286,7 @@ export const CHECKS: Check[] = [
 		area: "desktop",
 		ci: ["ui-gallery"],
 		ciRun: "bun run ui:check",
-		why: "every gallery scene in headless WebKit; reporting only, and it needs a WebKit download a dev machine may not have",
+		why: "every gallery scene in a headless browser; reporting only, and on Linux it needs an installed Chrome",
 	},
 	{
 		id: "desktop-one-process",

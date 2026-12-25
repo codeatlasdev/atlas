@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "32f62dbc32589c13be3abe51035e9069b5084e6f"
+source_sha: "f92675e5ebf69c500f6b9729993ee96bf079a7bc"
 translation: machine
 ---
 
@@ -432,6 +432,7 @@ Settings › General › Releases › **Enable release immutability** (`gh api r
 A assinatura chega em etapas para que ninguém fique para trás:
 
 1. **Verificador, scripts e workflow, sem mudança de comportamento** (esta etapa): `signed_since` sem valor, lista de chaves vazia; a CLI mantém o caminho do `.sha256`; o `release.yml` compila rascunhos e o `release-sign.sh` os publica sem assinatura, com um aviso, enquanto nenhuma chave está configurada.
+   **Agora, entre 1 e 2 (desde 2026-12-24):** há uma chave na lista e `signed_since` continua sem valor. Toda versão daqui em diante é assinada, e o `release-sign.sh` se recusa a publicar uma sem assinatura. Os clientes instalados ainda não exigem isso: com uma chave só, perdê-la os deixaria sem poder aceitar nenhuma versão. O passo 2 espera a segunda chave.
 2. **O PR de versão da primeira versão assinada** (a primeira versão depois da que traz esta etapa): as duas chaves públicas no `release-keys.json`, `signed_since` = essa tag. A versão é publicada como rascunho e assinada. Os clientes antigos (alpha.26 e anteriores, o atualizador do app rodando a CLI antiga) leem o `.sha256` por asset nesse salto e a instalam; todo salto a partir daí é verificado por assinatura. Continue publicando o `.sha256` por asset enquanto puderem existir clientes mais antigos que essa versão.
 3. **`install.sh`, `install.ps1` e o script de download do crew** passam a exigir assinatura (`allowed_signers` embutido, `ssh-keygen -Y verify`, hash tirado do arquivo assinado, falha fechada, `ATLAS_ALLOW_UNSIGNED=1` como a recusa explícita quando falta o `ssh-keygen`) no **mesmo PR que faz da primeira tag assinada o bootstrap permitido mais antigo**, ou seja, o PR de versão do passo 2. Até uma tag assinada ser a mais nova, eles mantêm o caminho legado.
 4. As tags antigas (alpha.26 e anteriores) continuam sem assinatura: uma assinatura feita hoje garantiria quaisquer bytes que estejam na versão agora. Instalações explícitas delas mostram um aviso.

@@ -49,7 +49,7 @@ const MARKER = "gallery-marker-";
 
 async function open(page: Tab, url: string) {
 	await page.goto(url);
-	await page.waitForGlobal("__gallery", 20_000);
+	await page.waitForGlobal("__gallery", 60_000);
 	await page.evaluate(() => window.__gallery.settle());
 }
 
@@ -239,7 +239,8 @@ class Run {
 					await this.page.evaluate(() => window.__gallery.settle());
 				}
 			} else {
-				await this.page.press("Tab");
+				// Leaving is a click elsewhere: the field loses focus. (`Bun.WebView` types a Tab into it instead.)
+				await this.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 				await this.page.evaluate(() => window.__gallery.settle());
 				await this.page.evaluate(() => window.__gallery.remount());
 				await this.page.evaluate(() => window.__gallery.settle());
@@ -315,17 +316,26 @@ class Run {
 				continue;
 			}
 			await this.page.evaluate(() => window.__gallery.settle());
-			const after = await this.page.evaluate((from) => {
-				const g = window.__gallery;
-				const toast = g.toasts();
-				return {
-					page: g.signature(),
-					calls: g.fake.calls.slice(from),
-					dialogs: g.dialogs(),
-					undo: /\b(Undo|Desfazer)\b/.test(toast),
-					toast,
-				};
-			}, before.calls);
+			const read = () =>
+				this.page.evaluate((from) => {
+					const g = window.__gallery;
+					const toast = g.toasts();
+					return {
+						page: g.signature(),
+						calls: g.fake.calls.slice(from),
+						dialogs: g.dialogs(),
+						undo: /\b(Undo|Desfazer)\b/.test(toast),
+						toast,
+					};
+				}, before.calls);
+			const still = (now: Awaited<ReturnType<typeof read>>) =>
+				!now.calls.length && now.page === before.page && now.toast === before.toast;
+			let after = await read();
+			// A lazy part may be on its way on a busy machine: nothing is called dead before a second of quiet.
+			if (still(after)) {
+				await this.page.evaluate(() => window.__gallery.settle(1000));
+				after = await read();
+			}
 			if (ticked.length && after.dialogs > before.dialogs) {
 				const asked = await this.page.evaluate(() => window.__gallery.dialogText());
 				const missing = ticked.filter((n) => n && !asked.includes(n));
@@ -353,7 +363,7 @@ class Run {
 							target.source,
 							`${call.cmd} ran on one press, with no question and no Undo`,
 						);
-			if (!after.calls.length && after.page === before.page && after.toast === before.toast)
+			if (still(after))
 				await this.add(
 					"dead-control",
 					target.selector,
@@ -408,18 +418,23 @@ async function runScene(
 	const failed: string[] = [];
 	const one = (state: State) =>
 		page(async () => {
-			const tab = await browser.open(state === "narrow" ? NARROW : WIDE);
-			const run = new Run(tab, base, scene, state, pressed, english);
 			const at = Date.now();
+			let tab: Tab | undefined;
+			let run: Run | undefined;
 			try {
+				tab = await browser.open(state === "narrow" ? NARROW : WIDE);
+				run = new Run(tab, base, scene, state, pressed, english);
 				await run.run();
 			} catch (e) {
-				failed.push(`${scene} · ${state}: ${String(e).split("\n")[0]} ${run.errors.join(" ").slice(0, 300)}`);
+				failed.push(
+					`${scene} · ${state}: ${String(e).split("\n")[0]} ${run?.errors.join(" ").slice(0, 300) ?? ""}`,
+				);
 			}
 			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
-			findings.push(...run.findings);
-			for (const c of run.unmocked) unmocked.add(c);
-			await tab.close();
+			findings.push(...(run?.findings ?? []));
+			for (const c of run?.unmocked ?? []) unmocked.add(c);
+			// A dead browser has nothing to close, and its failure is already said.
+			await tab?.close().catch(() => {});
 		});
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");

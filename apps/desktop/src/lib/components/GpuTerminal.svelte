@@ -79,7 +79,8 @@
 		() => visible,
 		undefined,
 		undefined,
-		() => input?.focus(),
+		// Never a hidden terminal: the page's focus rule hands the keyboard back to the one last pressed on.
+		() => visible && input?.focus(),
 	);
 	const pointer = new Pointer({
 		tab: () => tab,
@@ -101,6 +102,12 @@
 			if (searchOpen) searchBar?.focus();
 			else input?.focus();
 		}
+	});
+
+	// A terminal that left the screen holds no keyboard, whether or not another one takes it: its view may still be
+	// up for a moment (`native/handover.ts`), and what is typed must not reach the program behind it.
+	$effect.pre(() => {
+		if (!visible && input && document.activeElement === input) input.blur();
 	});
 
 	$effect(() => {

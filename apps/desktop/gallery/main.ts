@@ -6,6 +6,13 @@ import * as probe from "./probe.ts";
 import type { Scene } from "./scene.ts";
 import { lines, STATES, transform, type State } from "./states.ts";
 
+// The runner hears the console only: an uncaught error is said there too, and every error with its stack.
+const said = console.error.bind(console);
+console.error = (...args: unknown[]) =>
+	said(args.map((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v))).join(" "));
+addEventListener("error", (e) => console.error(e.error ?? e.message));
+addEventListener("unhandledrejection", (e) => console.error("Unhandled Promise Rejection:", e.reason));
+
 const scenes = import.meta.glob<{ default: Scene }>("./scenes/*.ts");
 
 const query = new URLSearchParams(location.search);
@@ -94,7 +101,7 @@ if (!load) {
 		},
 		benign: isBenign,
 		overlay: !!scene.open,
-		settle: () => probe.settle(() => fake.pending),
+		settle: (quiet?: number) => probe.settle(() => fake.pending, quiet),
 		/** Leaving a screen that is not an overlay and coming back to it. */
 		remount() {
 			flushSync(() => host.show(false));
@@ -106,14 +113,14 @@ if (!load) {
 
 declare global {
 	interface Window {
-		__gallery: typeof probe & {
+		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;
 			crashes: string[];
 			benign(text: string): boolean;
 			given(): string;
 			refresh(): Promise<boolean>;
 			overlay: boolean;
-			settle(): Promise<void>;
+			settle(quiet?: number): Promise<void>;
 			remount(): void;
 			open(): void;
 		};

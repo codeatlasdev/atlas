@@ -1,4 +1,5 @@
 {
+	"settings_updates_add_to_path": "Button in Settings > General > Updates and on the first-run toast: makes the atlas command work in a new terminal. atlas is the command name.",
 	"settings_updates_ahead_note": "Note under the version tiles in Settings > General > Updates when the app runs a build newer than the followed channel's newest offer, so no update is offered. {channel} is the channel's display name (Stable, Beta or Alpha), {version} the version the channel offers.",
 	"settings_updates_auto_aria": "Accessible name of the switch that turns the automatic update check on or off in Settings > General > Updates.",
 	"settings_updates_auto_hint": "Tooltip of the automatic-check switch: when the app checks. The 6 hours match CHECK_EVERY_MS in updates.ts.",
@@ -36,6 +37,8 @@
 	"settings_updates_managed_by_package": "Title when a package manager owns this install but the CLI did not name which one.",
 	"settings_updates_managed_run": "Sentence before the command the user must run to update a package-managed install; the command follows on the same line.",
 	"settings_updates_notify_body": "Body of the native notification sent once per new version; the title is the available headline.",
+	"settings_updates_path_added": "Toast after the app added atlas to PATH.",
+	"settings_updates_path_missing": "First-run toast and note in Settings > General > Updates when the CLI is installed but not on PATH.",
 	"settings_updates_reinstall_app": "Button in Settings > General > Updates that downloads and installs the current app again from the newest release (repairs a broken install).",
 	"settings_updates_release_on_github": "Link to the GitHub page of the newest release, under the headline of the Updates card.",
 	"settings_updates_restart_atlas": "Button in Settings > General > Updates after an install: quits and reopens the app on the new version.",

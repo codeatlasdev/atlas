@@ -1,11 +1,7 @@
 <script lang="ts">
 	/**
-	 * The "…" menu of a row that is itself clickable (project head, worktree row, explorer row).
-	 *
-	 * The row is a `role="button"` with an `onclick` that selects it. The kit DropdownMenu trigger does not stop
-	 * its click, so a bare trigger inside the row also selected the row, and switching re-rendered the sidebar
-	 * under the menu (codeatlasdev/atlas#67). This is a real `<button>` that keeps its press and its keys to
-	 * itself: Enter / Space open the menu, never the row.
+	 * The "…" menu of a row that is itself clickable (project head, worktree row). The kit's trigger keeps its click
+	 * and its Enter / Space to itself, so opening the menu never selects the row (codeatlasdev/atlas#67).
 	 */
 	import { DropdownMenu } from "@codeatlasdev/ui";
 	import type { Snippet } from "svelte";
@@ -30,22 +26,7 @@
 
 <DropdownMenu align="end">
 	{#snippet triggerChild(props)}
-		{@const { onclick, onkeydown, ...rest } = props as Record<string, any>}
-		<button
-			type="button"
-			{...rest}
-			bind:this={el}
-			class={className}
-			aria-label={label}
-			onclick={(e) => {
-				e.stopPropagation();
-				onclick?.(e);
-			}}
-			onkeydown={(e) => {
-				e.stopPropagation();
-				onkeydown?.(e);
-			}}
-		>
+		<button type="button" {...props} bind:this={el} class={className} aria-label={label}>
 			{@render icon()}
 		</button>
 	{/snippet}

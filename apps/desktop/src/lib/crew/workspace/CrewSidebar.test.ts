@@ -551,3 +551,43 @@ test("the + button stays on the tab order while recruiting and says why it does 
 	expect(plus.getAttribute("aria-disabled")).toBe("true");
 	expect(plus.getAttribute("aria-label")).toBe("A crewmate is already being recruited");
 });
+
+// Archiving a crewmate: the rows below slid up over 200 ms while the "Archived (1)" header was already at its place,
+// drawn over the last row (in a window that draws no frames it stayed there). Both must move together.
+test("a row that leaves moves the rest at once, like the Archived header; a reorder still glides", async () => {
+	const slides = [];
+	const animate = Element.prototype.animate;
+	const rect = Element.prototype.getBoundingClientRect;
+	// The animations finish at once: Svelte starts the real slide when its zero-length lead-in ends.
+	Element.prototype.animate = function (frames, options) {
+		// `animate:flip` moves in two axes; the rows' enter and leave use `translateY`.
+		if (JSON.stringify(frames).includes("translate(")) slides.push(options.duration);
+		return Object.defineProperty(animate.call(this, frames, options), "onfinish", {
+			set: (done) => queueMicrotask(done),
+		});
+	};
+	Element.prototype.getBoundingClientRect = function () {
+		return new DOMRect(0, [...(this.parentElement?.children ?? [])].indexOf(this) * 40, 200, 40);
+	};
+	try {
+		const mates = ["a", "b", "c", "d"].map((n) => loose(n, n));
+		crew.servers = [{ key: "ssh:x", name: "x", ok: true, conn: "ok", statusCap: true, crewmates: mates }];
+		await render();
+		const settle = async () => {
+			flushSync();
+			await new Promise((r) => setTimeout(r, 0));
+		};
+		slides.length = 0;
+		crew.servers[0].crewmates = [mates[0], mates[1], { ...mates[2], status: "archived" }, mates[3]];
+		await settle();
+		expect(slides.filter((d) => d > 0)).toEqual([]);
+		// The same rows in another order ("a" stays the first mate at the top).
+		crew.servers[0].crewmates = [mates[0], mates[3], { ...mates[2], status: "archived" }, mates[1]];
+		await settle();
+		expect(slides.some((d) => d > 0)).toBe(true);
+	} finally {
+		Element.prototype.animate = animate;
+		Element.prototype.getBoundingClientRect = rect;
+		crew.servers = [];
+	}
+});

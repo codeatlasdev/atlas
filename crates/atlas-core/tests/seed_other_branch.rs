@@ -192,6 +192,41 @@ fn a_cargo_target_in_an_unknown_layout_is_not_seeded() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// Seeding asks cargo about the worktree: that must not rewrite a tracked lock file, nor leave
+/// one behind.
+#[test]
+fn seeding_never_changes_the_worktree_lock_file() {
+    let t = tempfile::tempdir().unwrap();
+    let root = fixture(t.path());
+    for (name, lock) in [("stale", Some("version = 4\n")), ("unlocked", None)] {
+        let wt = t.path().join(name);
+        git(
+            &root,
+            &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()],
+        );
+        let file = wt.join("Cargo.lock");
+        match lock {
+            Some(text) => write(&file, text),
+            None => fs::remove_file(&file).unwrap(),
+        }
+        let report = seed::run(&root, &wt, seed::plan(&root, &wt, None));
+        if report.skipped == [("target".to_string(), seed::Skip::Unsupported)] {
+            return;
+        }
+        assert_eq!(fs::read_to_string(&file).ok().as_deref(), lock, "{name}");
+        match lock {
+            Some(_) => {
+                assert!(
+                    matches!(&report.skipped[..], [(_, seed::Skip::Failed(why))] if why.contains("--locked")),
+                    "{report:?}"
+                );
+                assert!(!wt.join("target").exists());
+            }
+            None => assert_eq!(report.seeded, ["target"], "{:?}", report.skipped),
+        }
+    }
+}
+
 #[test]
 fn a_seeded_worktree_runs_its_own_branch_after_the_main_checkout_built_again() {
     let t = tempfile::tempdir().unwrap();

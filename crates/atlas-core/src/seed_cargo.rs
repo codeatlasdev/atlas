@@ -44,32 +44,79 @@ pub(crate) fn is_build_dir(dir: &Path) -> bool {
             && dir.parent().is_some_and(|p| p.join("Cargo.toml").is_file()))
 }
 
+/// The standard output of a toolchain command run in the checkout, so its pinned toolchain
+/// applies.
+fn tool(program: &str, args: &[&str], dir: &Path) -> Result<String, Refused> {
+    let mut cmd = Command::new(program);
+    crate::login_env::apply(&mut cmd)
+        .args(args)
+        .current_dir(dir)
+        .no_window();
+    let failed = |why: String| Refused::Failed(format!("{program} {}: {why}", args[0]));
+    let out = cmd.output().map_err(|e| failed(e.to_string()))?;
+    if !out.status.success() {
+        return Err(failed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    String::from_utf8(out.stdout).map_err(|e| failed(e.to_string()))
+}
+
 /// The names of every package built from a local path: workspace members and path
 /// dependencies, also outside the workspace and through `[patch]`.
+///
+/// Never uses the network and never changes the checkout: a lock file that would need a change
+/// is an error, and one cargo had to create is removed again.
 pub(crate) fn local_packages(manifest_dir: &Path) -> Result<HashSet<String>, Refused> {
-    let mut cmd = Command::new("cargo");
-    crate::login_env::apply(&mut cmd)
-        .args(["metadata", "--format-version", "1"])
-        .current_dir(manifest_dir)
-        .no_window();
-    let out = cmd
-        .output()
-        .map_err(|e| Refused::Failed(format!("cargo metadata: {e}")))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(Refused::Failed(format!(
-            "cargo metadata: {}",
-            stderr.trim()
-        )));
+    let root = tool(
+        "cargo",
+        &["locate-project", "--workspace", "--message-format", "plain"],
+        manifest_dir,
+    )?;
+    let lock = Path::new(root.trim()).with_file_name("Cargo.lock");
+    let had_lock = lock.symlink_metadata().is_ok();
+    let names = metadata_names(manifest_dir, &lock, had_lock);
+    if !had_lock {
+        match fs::remove_file(&lock) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
     }
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout)
+    names
+}
+
+fn metadata_names(dir: &Path, lock: &Path, locked: bool) -> Result<HashSet<String>, Refused> {
+    // Without a platform filter cargo wants the sources of every platform's dependencies,
+    // which a machine that never built for them does not have.
+    let version = tool("rustc", &["-vV"], dir)?;
+    let host = version
+        .lines()
+        .find_map(|l| l.strip_prefix("host: "))
+        .ok_or(Refused::UnknownLayout)?;
+    let mut args = vec!["metadata", "--format-version", "1", "--offline"];
+    args.extend(["--filter-platform", host]);
+    if locked {
+        args.push("--locked");
+    }
+    let v: serde_json::Value = serde_json::from_str(&tool("cargo", &args, dir)?)
         .map_err(|e| Refused::Failed(format!("cargo metadata: {e}")))?;
     let packages = v["packages"].as_array().ok_or(Refused::UnknownLayout)?;
-    Ok(packages
+    let mut names: HashSet<String> = packages
         .iter()
         .filter(|p| p["source"].is_null())
         .filter_map(|p| p["name"].as_str().map(str::to_string))
-        .collect())
+        .collect();
+    // The filter hides a path dependency of another platform, which `target/<triple>/` may
+    // hold. The lock lists all of them: the packages with no `source`.
+    for block in fs::read_to_string(lock)?.split("[[package]]").skip(1) {
+        let field = |key: &str| block.lines().find_map(|l| l.strip_prefix(key));
+        if field("source = ").is_none()
+            && let Some(name) = field("name = ")
+        {
+            names.insert(name.trim_matches('"').to_string());
+        }
+    }
+    Ok(names)
 }
 
 /// Remove from the cloned build directory every unit and final artifact of the `local`

@@ -700,8 +700,8 @@ async function main() {
 		}
 		return;
 	}
-	if (flag("inner")) return inner();
-	// Inside the private D-Bus session: the display is up only for the measuring process.
+	// Inside the private D-Bus session: the display is up only for the measuring process. Before `--inner`, which is among
+	// the arguments it passes on.
 	const work = arg("session");
 	if (work) {
 		const display = await up(work);
@@ -710,6 +710,7 @@ async function main() {
 		await down(display);
 		process.exit(p.exitCode ?? 1);
 	}
+	if (flag("inner")) return inner();
 	// Outside: the private display and bus (scripts/lib/headless.ts), then this script again inside them.
 	const bin = process.argv.at(-1) as string;
 	if (process.argv.length < 3 || !existsSync(bin)) {

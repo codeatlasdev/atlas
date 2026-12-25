@@ -266,7 +266,10 @@ fn background_check_inner() -> Result<()> {
     if !cache.is_stale_for(on, now_secs()) {
         return Ok(());
     }
-    match latest_tag_blocking(on).map(|tag| version_of_tag(&tag)) {
+    let latest = atlas_core::github::channel_tag_quietly(REPO, on)
+        .map_err(anyhow::Error::from)
+        .and_then(named);
+    match latest.map(|tag| version_of_tag(&tag)) {
         Ok(latest) => {
             let available = newer_than_current(&latest);
             if let Some(v) = &available {
@@ -363,7 +366,11 @@ async fn fetch_latest_tag(on: Channel) -> Result<String> {
 
 /// [`fetch_latest_tag`] on the calling thread.
 fn latest_tag_blocking(on: Channel) -> Result<String> {
-    let tag = atlas_core::github::channel_tag(REPO, on)?;
+    named(atlas_core::github::channel_tag(REPO, on)?)
+}
+
+/// `tag`, or an error when it is empty.
+fn named(tag: String) -> Result<String> {
     if tag.is_empty() {
         bail!("{}", atlas_i18n::t!("update_empty_version"));
     }

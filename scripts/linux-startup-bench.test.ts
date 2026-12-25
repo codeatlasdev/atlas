@@ -2,7 +2,7 @@
 // and if it reads the producer's real output (boot.rs's trace format, the rc-file probe log). `--judge` re-judges a saved
 // report without an app; the launch tests run the real script on a private sway when the machine has one.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUDGET, coldStart, collectEvidence, countProbes, evidenceLine, explainMissingReady, garbledLines, judge, parseTrace, pct, roleOf, settleWindow, summarize, type Idle, type Report, type Run } from "./linux-startup-bench.ts";
@@ -382,3 +382,28 @@ describe("settleWindow keeps looking for the window after app_ready", () => {
 		expect(c.now()).toBeLessThan(3100);
 	});
 });
+
+// Found by #1487: the inner run started before the display was up, so every app ended at once with no display to open on.
+// Stand-ins for sway and the bus show the order without either installed; the bench itself reads /proc.
+test.skipIf(process.platform !== "linux")("the app is started inside the private display", () => {
+	const work = mkdtempSync(join(tmpdir(), "bench-display-"));
+	const bin = join(work, "bin");
+	mkdirSync(bin);
+	const tool = (name: string, body: string) => {
+		writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+		chmodSync(join(bin, name), 0o755);
+		return join(bin, name);
+	};
+	tool("dbus-run-session", 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"');
+	tool("sway", 'touch "$XDG_RUNTIME_DIR/sway-ipc.1.sock" "$XDG_RUNTIME_DIR/wayland-7"; exec sleep 30');
+	tool("swaymsg", 'if [ "$1" = exec ]; then DISPLAY=:7 sh -c "$2"; else echo "{}"; fi');
+	tool("grim", "exit 1");
+	const app = tool("app", 'echo "$WAYLAND_DISPLAY $DISPLAY" > "$SEEN"; exit 1');
+	const seen = join(work, "seen");
+	Bun.spawnSync([process.execPath, script, "--out", join(work, "report.json"), "--runs", "1", "--env", `SEEN=${seen}`, app], {
+		cwd: work,
+		env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WAYLAND_DISPLAY: "the-users-own" },
+		stdio: ["ignore", "ignore", "ignore"],
+	});
+	expect(existsSync(seen) && readFileSync(seen, "utf8").trim()).toBe("wayland-7 :7");
+}, 60_000);

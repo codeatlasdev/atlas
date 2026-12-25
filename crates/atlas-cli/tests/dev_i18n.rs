@@ -23,8 +23,32 @@ fn project() -> tempfile::TempDir {
     dir
 }
 
+/// The PATH with a `curl` that answers like GitHub on the day it served everything but the yank list (503, CI run
+/// 51824828900): the update check of every command runs, off the network, and has an error to keep to itself.
+fn path_with_a_failing_github(dir: &Path) -> std::ffi::OsString {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = dir.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let curl = bin.join("curl");
+    std::fs::write(
+        &curl,
+        r#"#!/bin/sh
+case "$*" in
+  *yanked.json*) echo 'curl: (22) The requested URL returned error: 503' >&2; exit 22 ;;
+  *releases/latest*) printf https://github.com/o/r/releases/tag/v0.0.1 ;;
+  *) echo '<feed></feed>' ;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))).unwrap()
+}
+
 fn atlas(dir: &Path, lang: &str, args: &[&str]) -> Output {
     Command::new(BIN)
+        .env("PATH", path_with_a_failing_github(dir))
         .args(args)
         .arg("--dir")
         .arg(dir)

@@ -15,8 +15,11 @@ use super::AtlasCommand;
 
 /// How often a waiting job re-checks the queue (a slot frees at the speed of a process exit).
 const POLL: Duration = Duration::from_millis(200);
+/// How often a detached job looks whether its owner still runs.
+const OWNER_POLL: Duration = Duration::from_millis(500);
+/// How often a running job's process tree is measured.
+const SAMPLE: Duration = Duration::from_secs(2);
 /// How often a job behind the load or memory gate re-reads them.
-const GATE_POLL: Duration = Duration::from_secs(5);
 /// How long a job has to end after SIGTERM before it is killed.
 const GRACE: Duration = Duration::from_secs(10);
 
@@ -89,6 +92,16 @@ pub struct RunArgs {
     /// Run the command at its own priority; by default it runs under `nice -n 10` (Unix).
     #[arg(long)]
     pub no_nice: bool,
+    /// Queue the job in a process of its own and print its id at once; `atlas heavy wait <id>` follows it. The job is
+    /// cancelled when the session that submitted it ends.
+    #[arg(long, requires = "heavy", conflicts_with = "cache")]
+    pub detach: bool,
+    /// With `--detach`: print `{id, label, log, wait}` as JSON.
+    #[arg(long, requires = "detach")]
+    pub json: bool,
+    /// With `--detach`: the process whose end cancels the job (default: the first ancestor that is not a shell).
+    #[arg(long, requires = "detach")]
+    pub owner_pid: Option<u32>,
     #[command(flatten)]
     pub cache: super::run_cache::CacheArgs,
     /// The command: one word is a shell command line, several are an argv.
@@ -98,16 +111,54 @@ pub struct RunArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum HeavyCommands {
+    /// The result of a job submitted with `run --heavy --detach`, or where it stands when the time is up (exit 75)
+    Wait {
+        id: String,
+        /// Seconds to wait for the result
+        #[arg(long, default_value_t = 0)]
+        timeout: u64,
+        #[arg(long)]
+        json: bool,
+    },
     /// Who holds the heavy-job slots, who waits, with ETAs from past runs
     Status {
         #[arg(long)]
         json: bool,
+    },
+    /// Is this command line one atlas.yaml declares heavy? Exit 1 and its queued form when it is, 0 when it may run
+    Check {
+        #[arg(long)]
+        json: bool,
+        /// The shell command line, as one argument
+        #[arg(last = true, required = true)]
+        command: String,
     },
 }
 
 impl AtlasCommand for HeavyCommands {
     async fn run(self) -> Result<()> {
         match self {
+            Self::Wait { id, timeout, json } => {
+                std::process::exit(super::heavy_detach::wait(&id, timeout, json).await?);
+            }
+            Self::Check { json, command } => {
+                let in_job = std::env::var_os(heavy::ENV_JOB).is_some();
+                let dir = std::env::current_dir()?;
+                let queued = super::hook::heavy::queued_form(&command, &dir, in_job);
+                if json {
+                    let v = serde_json::json!({
+                        "queued": queued.as_ref().map(|q| &q.command),
+                        "refusal": queued.as_ref().map(|q| &q.refusal),
+                    });
+                    println!("{v}");
+                } else if let Some(q) = &queued {
+                    println!("{}", q.command);
+                }
+                if queued.is_some() {
+                    std::process::exit(1);
+                }
+                Ok(())
+            }
             Self::Status { json } => {
                 let st = Dir::default_dir().status(heavy::slots());
                 if json {
@@ -123,12 +174,17 @@ impl AtlasCommand for HeavyCommands {
 
 impl AtlasCommand for RunArgs {
     async fn run(self) -> Result<()> {
-        let code = if self.cache.cache {
-            super::run_cache::run(&self).await?
+        if self.detach {
+            std::process::exit(super::heavy_detach::submit(&self)?);
+        }
+        let ran = if self.cache.cache {
+            super::run_cache::run(&self).await
         } else {
-            run_job(Some(&Dir::default_dir()), &self, None).await?
+            run_job(Some(&Dir::default_dir()), &self, None).await
         };
-        std::process::exit(code);
+        let code = *ran.as_ref().unwrap_or(&1);
+        super::heavy_detach::finish(code, code == EXIT_INTERRUPTED);
+        std::process::exit(ran?);
     }
 }
 
@@ -172,7 +228,7 @@ pub(super) async fn run_job(
     let slots = heavy::slots();
     let mut interrupt = Interrupt::new()?;
     let bounds = Bounds::from_env();
-    let mut ticket = None;
+    let mut ticket = None::<Ticket>;
     if queue.is_some() && bounds.over(now_unix()) {
         eprintln!(
             "{}",
@@ -189,51 +245,10 @@ pub(super) async fn run_job(
                     dir = dir.root().display().to_string()
                 )
             })?;
-        let mut said = false;
-        let queued_since = Instant::now();
-        while !t.try_start(slots)? {
-            if !said {
-                said = true;
-                eprintln!("{}", waiting_line(&dir.status(slots), &t, &label));
-            }
-            if interrupt.fired_within(POLL).await {
-                eprintln!(
-                    "{}",
-                    t!("cmd_misc_heavy_interrupted_queued", label = &label)
-                );
-                return Ok(EXIT_INTERRUPTED);
-            }
-            // The task that started it ended while it waited: it never starts.
-            if bounds.over(now_unix()) {
-                eprintln!(
-                    "{}",
-                    t!("cmd_misc_heavy_not_started_deadline", label = &label)
-                );
-                return Ok(heavy::EXIT_LIMIT);
-            }
-        }
-        if said {
-            eprintln!(
-                "{}",
-                t!(
-                    "cmd_misc_heavy_got_slot",
-                    label = &label,
-                    wait = human(queued_since.elapsed().as_secs())
-                )
-            );
-        }
-        let others = || {
-            let running = |j: &&heavy::Job| j.state == heavy::State::Running;
-            dir.jobs_live()
-                .iter()
-                .filter(running)
-                .count()
-                .saturating_sub(1)
-        };
-        let gates = heavy::Gates::from_env();
-        let hold = || gates.hold_now(others(), slots);
-        if !wait_for_gates(&gates, hold, &label, &mut interrupt).await {
-            return Ok(EXIT_INTERRUPTED);
+        if let Some(exit) =
+            wait_for_turn(dir, &mut t, slots, &label, &mut interrupt, &bounds).await?
+        {
+            return Ok(exit);
         }
         ticket = Some(t);
     }
@@ -252,8 +267,14 @@ pub(super) async fn run_job(
         &mut interrupt,
         capture,
         allowance.map(|(d, why)| (d, why, label.as_str())),
+        ticket.as_mut(),
     )
     .await?;
+    let code = if interrupt.cancelled {
+        EXIT_INTERRUPTED
+    } else {
+        code
+    };
     // Only a command that ran to its end teaches the ETA: a killed or failing-fast run would drag
     // the average down.
     let ran = (code == 0).then(|| started.elapsed().as_secs());
@@ -263,63 +284,118 @@ pub(super) async fn run_job(
     Ok(code)
 }
 
-/// Hold the job while memory is short or the load is high ([`heavy::Gates`], read by `hold`). The load gate gives up after
-/// `wait_s` seconds and runs it anyway, warned; the memory gate waits for as long as it takes ([`heavy::Gates::gives_up`]).
-/// False when Ctrl-C ended the wait.
-async fn wait_for_gates(
-    gates: &heavy::Gates,
-    hold: impl Fn() -> Option<heavy::Hold>,
+/// Wait until the job has its slot: its turn in the queue, then the gates ([`heavy::Gates`]), which it passes before it
+/// takes one. The load gate gives up after `wait_s` seconds and starts it anyway, warned; the memory gate waits for as
+/// long as it takes ([`heavy::Gates::gives_up`]). `Some` is the exit code of a job that must not run.
+async fn wait_for_turn(
+    dir: &Dir,
+    t: &mut Ticket,
+    slots: usize,
     label: &str,
     interrupt: &mut Interrupt,
-) -> bool {
-    let start = Instant::now();
-    let mut said: Option<String> = None;
-    while let Some(hold) = hold() {
-        let why = describe_hold(atlas_i18n::lang(), &hold);
-        if gates.gives_up(&hold, start.elapsed().as_secs()) {
-            eprintln!(
-                "{}",
-                t!(
-                    "cmd_misc_heavy_hold_anyway",
-                    why = &why,
-                    secs = gates.wait_s,
-                    label = label
-                )
-            );
-            break;
-        }
-        // Say it once per reason: a job that waited for memory and then for load tells both.
-        if said.as_deref() != Some(kind(&hold)) {
-            said = Some(kind(&hold).to_string());
-            let line = match hold {
-                heavy::Hold::Memory { .. } => {
-                    t!(
-                        "cmd_misc_heavy_hold_waiting_memory",
-                        why = &why,
-                        label = label
-                    )
+    bounds: &Bounds,
+) -> Result<Option<i32>> {
+    let gates = heavy::Gates::from_env();
+    let queued_since = Instant::now();
+    // When the gates were first asked: the job was next in line with a free slot.
+    let mut asked: Option<Instant> = None;
+    let (mut said_queued, mut said_hold) = (false, None::<&str>);
+    let mut gave_up = None;
+    loop {
+        let start = t.try_start(slots, |job, running| {
+            let hold = gates.hold_now(dir, job, running, slots)?;
+            if gates.gives_up(
+                &hold,
+                asked.get_or_insert_with(Instant::now).elapsed().as_secs(),
+            ) {
+                gave_up = Some(hold);
+                return None;
+            }
+            Some(hold)
+        })?;
+        match start {
+            heavy::Start::Started => break,
+            heavy::Start::Queued => {
+                if !said_queued {
+                    said_queued = true;
+                    eprintln!("{}", waiting_line(&dir.status(slots), t, label));
                 }
-                heavy::Hold::Load { .. } => t!(
-                    "cmd_misc_heavy_hold_waiting",
-                    why = &why,
-                    secs = gates.wait_s,
-                    label = label
-                ),
+            }
+            // Say it once per reason: a job that waited for memory and then for load tells both.
+            heavy::Start::Held(hold) if said_hold != Some(kind(&hold)) => {
+                said_hold = Some(kind(&hold));
+                let why = describe_hold(atlas_i18n::lang(), &hold);
+                let line = match hold {
+                    heavy::Hold::Memory { .. }
+                    | heavy::Hold::Pressure { .. }
+                    | heavy::Hold::Swap { .. }
+                    | heavy::Hold::Peak { .. } => {
+                        t!(
+                            "cmd_misc_heavy_hold_waiting_memory",
+                            why = &why,
+                            label = label
+                        )
+                    }
+                    heavy::Hold::Load { .. } => t!(
+                        "cmd_misc_heavy_hold_waiting",
+                        why = &why,
+                        secs = gates.wait_s,
+                        label = label
+                    ),
+                };
+                eprintln!("{line}");
+            }
+            heavy::Start::Held(_) => {}
+        }
+        if interrupt.fired_within(POLL).await {
+            let line = if said_hold.is_some() {
+                t!("cmd_misc_heavy_interrupted_gates", label = label)
+            } else {
+                t!("cmd_misc_heavy_interrupted_queued", label = label)
             };
             eprintln!("{line}");
+            return Ok(Some(EXIT_INTERRUPTED));
         }
-        if interrupt.fired_within(GATE_POLL).await {
-            eprintln!("{}", t!("cmd_misc_heavy_interrupted_gates", label = label));
-            return false;
+        // The task that started it ended while it waited: it never starts.
+        if bounds.over(now_unix()) {
+            eprintln!(
+                "{}",
+                t!("cmd_misc_heavy_not_started_deadline", label = label)
+            );
+            return Ok(Some(heavy::EXIT_LIMIT));
         }
     }
-    true
+    if let Some(hold) = gave_up {
+        let why = describe_hold(atlas_i18n::lang(), &hold);
+        eprintln!(
+            "{}",
+            t!(
+                "cmd_misc_heavy_hold_anyway",
+                why = &why,
+                secs = gates.wait_s,
+                label = label
+            )
+        );
+    } else if said_queued {
+        eprintln!(
+            "{}",
+            t!(
+                "cmd_misc_heavy_got_slot",
+                label = label,
+                wait = human(queued_since.elapsed().as_secs())
+            )
+        );
+    }
+    Ok(None)
 }
 
 fn kind(h: &heavy::Hold) -> &'static str {
     match h {
         heavy::Hold::Load { .. } => "load",
         heavy::Hold::Memory { .. } => "memory",
+        heavy::Hold::Pressure { .. } => "pressure",
+        heavy::Hold::Swap { .. } => "swap",
+        heavy::Hold::Peak { .. } => "peak",
     }
 }
 
@@ -331,6 +407,24 @@ fn describe_hold(tag: &str, h: &heavy::Hold) -> String {
             "cmd_misc_heavy_hold_load",
             load = fixed(tag, *load, 1),
             max = fixed(tag, *max, 1)
+        ),
+        heavy::Hold::Pressure { level } => match level {
+            atlas_core::sys::PressureLevel::Critical => {
+                t_in!(tag, "cmd_misc_heavy_hold_pressure_critical")
+            }
+            _ => t_in!(tag, "cmd_misc_heavy_hold_pressure_warn"),
+        },
+        heavy::Hold::Swap { per_min_bytes } => {
+            t_in!(tag, "cmd_misc_heavy_hold_swap", mb = per_min_bytes >> 20)
+        }
+        heavy::Hold::Peak {
+            need_bytes,
+            free_bytes,
+        } => t_in!(
+            tag,
+            "cmd_misc_heavy_hold_peak",
+            need = fixed(tag, *need_bytes as f64 / (1u64 << 30) as f64, 1),
+            free = fixed(tag, *free_bytes as f64 / (1u64 << 30) as f64, 1)
         ),
         heavy::Hold::Memory { free_pct, min_pct } => t_in!(
             tag,
@@ -352,6 +446,7 @@ async fn spawn_and_wait(
     interrupt: &mut Interrupt,
     capture: Option<&mut Vec<Chunk>>,
     limit: Option<(Duration, Why, &str)>,
+    mut ticket: Option<&mut Ticket>,
 ) -> Result<i32> {
     let mut cmd = job_command(command, no_nice);
     // `slots` jobs share the machine: cap each one's build parallelism unless the user did.
@@ -363,9 +458,10 @@ async fn spawn_and_wait(
     // A job with a limit leads its own group, so the limit ends what the job started and not only its first process (a
     // limited job is a crewmate's: no terminal to lose).
     #[cfg(unix)]
-    if limit.is_some() {
+    if limit.is_some() || interrupt.owner.is_some() {
         cmd.process_group(0);
     }
+    cmd.env_remove(super::heavy_detach::ENV_DETACHED);
     let mut child = cmd
         .spawn()
         .with_context(|| t!("cmd_misc_heavy_ctx_spawn", command = command.join(" ")))?;
@@ -380,12 +476,25 @@ async fn spawn_and_wait(
     let mut stop_at = limit.map(|(d, _, _)| tokio::time::Instant::now() + d);
     let mut kill_at: Option<tokio::time::Instant> = None;
     let mut stopped = false;
+    let mut sample = tokio::time::interval(SAMPLE);
     let code = loop {
         tokio::select! {
+            _ = sample.tick(), if ticket.is_some() => {
+                if let (Some(t), Some(mem)) = (ticket.as_deref_mut(), pid.and_then(atlas_core::procs::tree_footprint)) {
+                    // A record that cannot be written costs the listing one reading, not the job.
+                    let _ = t.sample(mem);
+                }
+            }
             status = child.wait() => break exit_code(&status?),
             () = interrupt.wait() => {
                 if let Some(pid) = pid {
-                    atlas_core::sys::terminate(pid);
+                    if interrupt.cancelled {
+                        // Nobody is left to read it: the whole group ends.
+                        end_job(pid, false);
+                        kill_at = Some(tokio::time::Instant::now() + GRACE);
+                    } else {
+                        atlas_core::sys::terminate(pid);
+                    }
                 }
             }
             () = async { tokio::time::sleep_until(stop_at.unwrap_or_else(tokio::time::Instant::now)).await }, if stop_at.is_some() => {
@@ -525,6 +634,10 @@ fn exit_code(s: &std::process::ExitStatus) -> i32 {
 struct Interrupt {
     #[cfg(unix)]
     sigs: [tokio::signal::unix::Signal; 3],
+    /// A detached job's owner: its end interrupts like a signal.
+    owner: Option<(u32, u64)>,
+    /// The owner ended.
+    cancelled: bool,
 }
 
 impl Interrupt {
@@ -538,22 +651,43 @@ impl Interrupt {
                     signal(SignalKind::terminate())?,
                     signal(SignalKind::hangup())?,
                 ],
+                owner: super::heavy_detach::owner_of_this_job(),
+                cancelled: false,
             })
         }
         #[cfg(not(unix))]
-        Ok(Self {})
+        Ok(Self {
+            owner: super::heavy_detach::owner_of_this_job(),
+            cancelled: false,
+        })
     }
 
-    /// Resolves when a signal arrives.
+    /// Resolves when a signal arrives, or the owner of a detached job ends (once).
     async fn wait(&mut self) {
+        let owner = self.owner;
+        let owner_gone = async move {
+            let Some((pid, start)) = owner else {
+                return std::future::pending().await;
+            };
+            while atlas_core::procs::start_time(pid) == Some(start) {
+                tokio::time::sleep(OWNER_POLL).await;
+            }
+        };
         #[cfg(unix)]
-        {
+        let signal = async {
             let [a, b, c] = &mut self.sigs;
             tokio::select! { _ = a.recv() => {}, _ = b.recv() => {}, _ = c.recv() => {} }
-        }
+        };
         #[cfg(not(unix))]
-        {
+        let signal = async {
             let _ = tokio::signal::ctrl_c().await;
+        };
+        tokio::select! {
+            () = signal => {}
+            () = owner_gone => {
+                self.owner = None;
+                self.cancelled = true;
+            }
         }
     }
 
@@ -658,8 +792,31 @@ pub fn render(tag: &str, st: &Status) -> String {
         } else {
             format!("{} · ", e.job.user)
         };
+        let mut held = String::new();
+        if let Some(hold) = e.job.hold.filter(|_| e.job.state == State::Queued) {
+            let since = e
+                .job
+                .held_since
+                .map_or(0, |s| heavy::now_ms().saturating_sub(s) / 1000);
+            let why = describe_hold(tag, &hold);
+            held = format!(
+                "    {}\n",
+                t_in!(
+                    tag,
+                    "cmd_misc_heavy_row_held",
+                    age = human(since),
+                    why = why
+                )
+            );
+        }
+        if e.owner_alive == Some(false) {
+            held.push_str(&format!(
+                "    {}\n",
+                t_in!(tag, "cmd_misc_heavy_row_owner_gone")
+            ));
+        }
         format!(
-            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n",
+            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n{held}",
             e.job.label, e.job.project, e.job.pid, what, e.job.cwd
         )
     };
@@ -695,6 +852,7 @@ mod tests {
             queued: vec![],
             load,
             mem_available_pct: mem,
+            pressure: heavy::Pressure::default(),
         };
         assert_eq!(
             render("en", &st(Some(2.5), Some(42))),

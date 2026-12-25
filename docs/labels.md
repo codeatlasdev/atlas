@@ -71,10 +71,10 @@ gh issue list --label "status: needs-repro" --state open --json number,title,upd
 `.github/labels.yml` is the source of truth; the repository's labels are made to match it from a maintainer's machine, with no Actions minutes:
 
 ```bash
-scripts/sync-labels.sh --dry-run   # prints the `gh label create` commands, runs nothing
-scripts/sync-labels.sh             # creates missing labels, updates color and description (gh label create --force)
-scripts/sync-labels.sh --prune     # also lists labels on GitHub that are not in the file; it never deletes
-scripts/test-labels.sh             # checks the file: unique names, 6-digit colors, descriptions of at most 100 characters
+bun scripts/sync-labels.ts --dry-run   # prints the `gh label create` commands, runs nothing
+bun scripts/sync-labels.ts             # creates missing labels, updates color and description (gh label create --force)
+bun scripts/sync-labels.ts --prune     # also lists labels on GitHub that are not in the file; it never deletes
+bun test scripts/sync-labels.test.ts   # checks the file: unique names, 6-digit colors, descriptions of at most 100 characters
 ```
 
 Changing a label means editing `.github/labels.yml` in a pull request; a maintainer runs the sync after merge. Renaming a label in the file creates a new one: rename it on GitHub first (Issues → Labels → Edit), then change the file, so existing issues keep it. Release notes are written by hand from [`CHANGELOG.md`](https://github.com/codeatlasdev/atlas/blob/main/CHANGELOG.md), so labels do not generate them.

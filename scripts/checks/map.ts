@@ -69,7 +69,7 @@ export const AREAS: Record<string, string[]> = {
 		"crates/atlas-core/src/lang.rs",
 		"crates/atlas-desktop/Info.plist",
 	],
-	skills: ["skills/**", "scripts/check-skills.sh"],
+	skills: ["skills/**", "scripts/check-skills.ts"],
 	// The repo's own scripts, release helpers and everything their tests read.
 	scripts: [
 		"scripts/**",
@@ -95,15 +95,21 @@ export const AREAS: Record<string, string[]> = {
 		"crates/atlas-desktop/src/main.rs",
 		"crates/atlas-cli/src/commands/{link,desktop_agent}.rs",
 		"apps/desktop/src/lib/debug/selectionBench.ts",
+		// Also imported by scripts, so type checked with them.
+		"apps/desktop/src/lib/debug/{flickerSweep,gestureProbe}.ts",
+		"apps/desktop/src/lib/shell/{trace,traceAim,traceSuite}.ts",
+		"studio/src/lib/{paths,exec}.ts",
+		"studio/src/lint/**",
+		"crates/atlas-cli/src/commands/setup/atlas_hook.ts",
 		"crates/atlas-core/data/agents.json",
 	],
-	mobile: ["apps/mobile/**", "testdata/crew/**", "scripts/mobile-check.sh", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
-	relay: ["services/push-relay/**", "scripts/push-relay-check.sh"],
+	mobile: ["apps/mobile/**", "testdata/crew/**", "scripts/mobile-check.ts", "scripts/lib/proc.ts", "scripts/toolchain-drift.ts", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
+	relay: ["services/push-relay/**", "scripts/push-relay-check.ts", "scripts/lib/proc.ts"],
 	// docs/ is rendered by the site.
 	site: ["site/**", "docs/**"],
 	// The Windows installer has its own job (PowerShell 5.1 and 7).
 	installer: ["site/public/install.ps1", "scripts/install-ps1.test.ts"],
-	workflows: [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.sh"],
+	workflows: [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],
 	// jscpd's own config; the source files it reads are in OVERLAY.
 	dup: [".jscpd.json"],
 };
@@ -240,7 +246,7 @@ export const CHECKS: Check[] = [
 		id: "agui-client",
 		area: "rust",
 		ci: ["rust-linux"],
-		ciRun: "bun run agui:test",
+		ciRun: "test(the_official_)",
 		why: "runs the official @ag-ui/client (pinned in scripts/agui) against a real hostd endpoint: the run, its interrupt, the answer, a watch and a reconnect; needs bun, run bun run agui:test",
 	},
 	{
@@ -264,8 +270,8 @@ export const CHECKS: Check[] = [
 		ciRun: "cargo build --locked -p atlas-cli",
 		why: "builds on a native Linux arm64 runner",
 	},
-	{ id: "skills", area: "skills", cmd: "bun scripts/sh.ts scripts/check-skills.sh", ci: ["frontend"], ciRun: "scripts/check-skills.sh" },
-	{ id: "workflows", area: "workflows", cmd: "bun scripts/sh.ts scripts/lint-workflows.sh", ci: ["gate"], ciRun: "scripts/lint-workflows.sh" },
+	{ id: "skills", area: "skills", cmd: "bun scripts/check-skills.ts", ci: ["frontend"], ciRun: "scripts/check-skills.ts" },
+	{ id: "workflows", area: "workflows", cmd: "bun scripts/lint-workflows.ts", ci: ["gate"], ciRun: "scripts/lint-workflows.ts" },
 	{
 		id: "desktop-format",
 		area: "desktop",
@@ -289,9 +295,10 @@ export const CHECKS: Check[] = [
 		why: "the desktop suite (sorted, reversed, leak cases) runs as matrix jobs in CI; a dev machine runs them inside desktop:check (bun run test)",
 	},
 	{ id: "i18n", tree: true, area: "i18n", cmd: "bun run i18n:check", ci: ["gate"] },
-	{ id: "mobile", tree: true, area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
-	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
+	{ id: "mobile", tree: true, area: "mobile", cmd: "bun scripts/mobile-check.ts", ci: ["mobile"], ciRun: "scripts/mobile-check.ts", heavy: true },
+	{ id: "relay", area: "relay", cmd: "bun scripts/push-relay-check.ts", ci: ["push-relay"], ciRun: "scripts/push-relay-check.ts" },
 	{ id: "scripts", tree: true, area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
+	{ id: "scripts-types", tree: true, area: "scripts", cmd: "bun run typecheck:scripts", ci: ["gate"] },
 	{ id: "dup", tree: true, area: "dup", cmd: "bun run dup", ci: ["duplication"] },
 	{ id: "unused", tree: true, area: "dup", cmd: "bun scripts/unused.ts {changed}", ci: ["duplication"], ciRun: "bun scripts/unused.ts" },
 	// Heavy so it shares site-build's lane: both install into site/.

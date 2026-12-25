@@ -9,7 +9,7 @@ import { parseWorktreeList } from "./locks";
 import { physical } from "./paths";
 
 /** What `ATLAS_MAINTAINER_OK` can lift (comma list, or `all`). */
-export const ACTIONS = ["write", "push", "force-push", "merge", "stash", "delete", "config"] as const;
+export const ACTIONS = ["write", "push", "force-push", "merge", "stash", "delete", "config", "heavy"] as const;
 export type Action = (typeof ACTIONS)[number];
 
 export interface Tree {
@@ -37,6 +37,8 @@ export interface Ctx {
 	override: ReadonlySet<string>;
 	/** The agent session this process serves (omp `getSessionId()`, hook payload `session_id`), when the harness says. */
 	session?: string;
+	/** The session runs inside a job that holds a heavy slot (`ATLAS_HEAVY_JOB`): nothing more to queue. */
+	heavyJob: boolean;
 	/** The checkout the session runs in. `undefined` outside git: "outside mode", only the rules about checkouts apply. */
 	tree(): Tree | undefined;
 	/** The checkout containing `dir` (which may not exist yet), of any repository; `undefined` outside git. */
@@ -138,6 +140,7 @@ export function realCtx(cwd: string, env: Record<string, string | undefined> = p
 		scratch,
 		override: actions,
 		session: session || undefined,
+		heavyJob: !!env.ATLAS_HEAVY_JOB,
 		tree: () => treeAt(cwd),
 		treeAt,
 		physical: (p, base) => physical(p, base ?? cwd, home),

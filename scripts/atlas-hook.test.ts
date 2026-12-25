@@ -10,12 +10,14 @@ import { join } from "node:path";
 import atlasHook from "../crates/atlas-cli/src/commands/setup/atlas_hook.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// This machine's own grants (`atlas.maintainerOk` in the global git config) must not decide a test.
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<{ block: true; reason: string } | { message: unknown } | undefined>;
-function handlers(): Record<string, Handler> {
+function handlers(exec: () => Promise<{ code: number; stdout?: string }> = async () => ({ code: 1 })): Record<string, Handler> {
 	const h: Record<string, Handler> = {};
 	atlasHook({
-		exec: async () => ({ code: 1 }),
+		exec,
 		on: (name: string, fn: Handler) => {
 			h[name] = fn;
 		},
@@ -72,7 +74,7 @@ function makeRepo(dir: string, guard: Record<string, string> | undefined) {
 		for (const [name, text] of Object.entries(guard)) writeFileSync(join(dir, "scripts/lib/agent-guard", name), text);
 		mkdirSync(join(dir, ".omp/extensions"), { recursive: true });
 		writeFileSync(join(dir, ".omp/extensions/agent-guard.ts"), "export default function () {}\n");
-		// What `scripts/setup.sh` does in a checkout: the trust the loader asks for before it runs the repo's code.
+		// What `scripts/setup.ts` does in a checkout: the trust the loader asks for before it runs the repo's code.
 		sh(dir, "git", "config", "core.hooksPath", "scripts/git-hooks");
 	}
 	sh(dir, "git", "add", ".");
@@ -314,4 +316,17 @@ describe("the real guard modules", () => {
 			rmSync(work, { recursive: true, force: true });
 		}
 	});
+});
+
+// #1460: in a repo with no guard of its own, what atlas.yaml declares heavy is answered by `atlas heavy check`.
+test("a heavy command of an Atlas project is refused with the queued form atlas gives, and only then", async () => {
+	const project = mkdtempSync(join(tmpdir(), "atlas-hook-heavy-"));
+	writeFileSync(join(project, "atlas.yaml"), "name: demo\n");
+	const call = { toolName: "bash", input: { command: "bun run check" } };
+	const queued = "atlas run --heavy --label check -- bun run check";
+	const refuses = handlers(async () => ({ code: 1, stdout: JSON.stringify({ queued, refusal: `refused:\n  ${queued}` }) })).tool_call!;
+	expect(await refuses(call, { cwd: project })).toMatchObject({ block: true, reason: expect.stringContaining(queued) });
+	const passes = handlers(async () => ({ code: 0, stdout: '{"queued":null}' })).tool_call!;
+	expect(await passes(call, { cwd: project })).toBeUndefined();
+	rmSync(project, { recursive: true, force: true });
 });

@@ -62,6 +62,29 @@ fn labels(v: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A job that is killed and reaped when the test ends, also by a failed assertion: one a gate holds waits for ever.
+struct Kid(Child);
+
+impl Drop for Kid {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl std::ops::Deref for Kid {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Kid {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
 struct Fixture {
     _tmp: tempfile::TempDir,
     dir: PathBuf,
@@ -249,22 +272,23 @@ fn the_job_environment_caps_build_parallelism_unless_the_user_set_it() {
 fn the_memory_gate_never_starts_a_job_while_memory_is_short() {
     let f = fixture();
     let marker = f.dir.parent().unwrap().join("ran");
-    let mut held = run(&f.dir, 1, "x", &format!("touch {}", marker.display()))
+    let mut held = Kid(run(&f.dir, 1, "x", &format!("touch {}", marker.display()))
         // 101 clamps to 100: "all memory free", which a running machine never has.
         .env("ATLAS_HEAVY_MINMEM", "101")
         .env("ATLAS_HEAVY_WAIT", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
+        .unwrap());
     // Past two of the gate's 5 s polls: the old gate ran it on its second look (about 5 s in, the 1 s wait over).
     std::thread::sleep(Duration::from_secs(12));
     assert!(held.try_wait().unwrap().is_none(), "still waiting");
     assert!(!marker.exists(), "never started while memory was short");
     // SAFETY: an exact positive pid of a child we spawned.
     assert_eq!(unsafe { libc_kill(held.id() as i32, 2) }, 0);
-    let out = held.wait_with_output().unwrap();
-    let err = String::from_utf8_lossy(&out.stderr);
+    held.wait().unwrap();
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut held.stderr.take().unwrap(), &mut err).unwrap();
     assert!(err.contains("of memory free"), "says why it waits: {err}");
     assert!(
         err.contains("never starts while memory is short"),
@@ -281,6 +305,283 @@ fn the_memory_gate_never_starts_a_job_while_memory_is_short() {
     assert!(
         !String::from_utf8_lossy(&out.stderr).contains("memory"),
         "gate off: silent"
+    );
+}
+
+// Other programs' load is not the queue's to wait out: with nothing of its own running, a job held for it would
+// hold the machine's next heavy job back for the whole load wait while no slot does anything.
+#[test]
+fn a_job_is_not_held_for_load_while_nothing_of_the_queue_runs() {
+    let f = fixture();
+    let mut job = Kid(run(&f.dir, 1, "alone", "true")
+        .env("ATLAS_HEAVY_MAXLOAD", "0.001")
+        .env("ATLAS_HEAVY_WAIT", "3600")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap());
+    let ran = (0..600).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        job.try_wait().unwrap().is_some()
+    });
+    assert!(ran, "waited for load the queue did not start");
+    assert!(job.wait().unwrap().success());
+}
+
+#[test]
+fn a_job_the_gates_hold_waits_in_the_queue_without_a_slot_and_keeps_its_turn() {
+    let f = fixture();
+    let release = f.dir.parent().unwrap().join("release-first");
+    let ran = f.dir.parent().unwrap().join("behind-ran");
+    let spawn = |mut c: Command| {
+        Kid(c
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap())
+    };
+    let mut first = spawn(run(
+        &f.dir,
+        3,
+        "first",
+        &held_script(&f.log, "first", &release),
+    ));
+    wait_for("first to run", HANG, || {
+        (labels(&status(&f.dir, 3)["running"]) == ["first"]).then_some(())
+    });
+    let mut held = run(&f.dir, 3, "held", "true");
+    held.env("ATLAS_HEAVY_MINMEM", "101");
+    let mut held = spawn(held);
+    wait_for("held to join", HANG, || {
+        (status(&f.dir, 3).to_string().contains("\"held\"")).then_some(())
+    });
+    let mut behind = spawn(run(
+        &f.dir,
+        3,
+        "behind",
+        &format!("touch {}", ran.display()),
+    ));
+    wait_for("behind to join", HANG, || {
+        (status(&f.dir, 3).to_string().contains("\"behind\"")).then_some(())
+    });
+    // Longer than any poll: a job that was going to start has started.
+    std::thread::sleep(Duration::from_secs(2));
+    let v = status(&f.dir, 3);
+    assert_eq!(labels(&v["running"]), ["first"], "a held job takes no slot");
+    assert_eq!(labels(&v["queued"]), ["held", "behind"]);
+    assert!(!ran.exists(), "nobody overtakes the job the gate holds");
+    // SAFETY: an exact positive pid of a child we spawned.
+    assert_eq!(unsafe { libc_kill(held.id() as i32, 2) }, 0);
+    held.wait().unwrap();
+    assert!(behind.wait().unwrap().success());
+    assert!(
+        ran.exists(),
+        "the next in line starts once the held one is gone"
+    );
+    std::fs::write(&release, b"").unwrap();
+    assert!(first.wait().unwrap().success());
+}
+
+// The peak is the whole tree's: the allocation is in a child of the job's shell.
+#[test]
+fn the_peak_recorded_for_a_job_includes_its_children() {
+    require_python!();
+    let f = fixture();
+    let out = run(
+        &f.dir,
+        1,
+        "alloc",
+        "python3 -c 'import time; x = b\"x\" * (300 << 20); time.sleep(6)'; true",
+    )
+    .output()
+    .unwrap();
+    assert!(out.status.success());
+    let history: Value =
+        serde_json::from_slice(&std::fs::read(f.dir.join("history.json")).unwrap()).unwrap();
+    let peak = history["peaks"]["alloc"][0].as_u64();
+    assert!(peak >= Some(300 << 20), "{history}");
+}
+
+// A job held by memory waits for ever, also after whoever asked for it is gone: the listing must say so.
+#[test]
+fn a_held_job_says_which_gate_since_when_and_whether_its_submitter_still_runs() {
+    let f = fixture();
+    let shell = format!("{BIN} run --heavy --label orphan -- true >/dev/null 2>&1 & echo $!");
+    let mut c = Command::new("sh");
+    c.args(["-c", &shell]);
+    for (k, v) in heavy(&f.dir, 1).get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let out = c.env("ATLAS_HEAVY_MINMEM", "101").output().unwrap();
+    let pid: i32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+    struct End(i32);
+    impl Drop for End {
+        fn drop(&mut self) {
+            // SAFETY: the exact positive pid the shell printed for the job it started.
+            unsafe { libc_kill(self.0, 9) };
+        }
+    }
+    let _end = End(pid);
+    let job = wait_for("the job to be held", HANG, || {
+        let job = status(&f.dir, 1)["queued"][0].clone();
+        job["hold"].is_object().then_some(job)
+    });
+    assert_eq!(job["hold"]["reason"], "memory", "{job}");
+    assert!(job["hold"]["free_pct"].is_u64(), "{job}");
+    assert!(
+        job["held_since"].as_u64() >= job["queued_at"].as_u64(),
+        "{job}"
+    );
+    assert_eq!(job["owner_alive"], false, "{job}");
+}
+
+/// `atlas run --heavy --detach --json …` submitted by a shell that ends at once, as an agent's tool call does.
+fn submit(dir: &Path, extra: &str, script: &str) -> Value {
+    let line = format!("{BIN} run --heavy --label detached --detach --json {extra} -- \"$JOB\"");
+    let mut c = Command::new("sh");
+    c.args(["-c", &line]).env("JOB", script);
+    for (k, v) in heavy(dir, 1).get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let out = c.output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// `atlas heavy wait <id> --timeout <secs> --json`: its exit code and what it printed.
+fn wait_job(dir: &Path, id: &str, secs: u64) -> (Option<i32>, Value) {
+    let out = heavy(dir, 1)
+        .args([
+            "heavy",
+            "wait",
+            id,
+            "--timeout",
+            &secs.to_string(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    let v = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    (out.status.code(), v)
+}
+
+#[test]
+fn a_detached_job_outlives_its_shell_and_waiting_again_follows_the_same_run() {
+    let f = fixture();
+    let release = f.dir.parent().unwrap().join("release-front");
+    let _front = Kid(
+        run(&f.dir, 1, "front", &held_script(&f.log, "front", &release))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("front to run", HANG, || {
+        (labels(&status(&f.dir, 1)["running"]) == ["front"]).then_some(())
+    });
+    let ran = f.dir.parent().unwrap().join("ran");
+    let asked = Instant::now();
+    let job = submit(
+        &f.dir,
+        "",
+        &format!("echo once >> {}; echo from-the-job; exit 7", ran.display()),
+    );
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        asked.elapsed()
+    );
+    let id = job["id"].as_str().unwrap();
+    wait_for("the job to queue", HANG, || {
+        (labels(&status(&f.dir, 1)["queued"]) == ["detached"]).then_some(())
+    });
+    let (code, waiting) = wait_job(&f.dir, id, 1);
+    assert_eq!(
+        (code, &waiting["state"]),
+        (Some(75), &Value::from("queued")),
+        "{waiting}"
+    );
+    assert_eq!(waiting["position"], 1, "{waiting}");
+    assert!(waiting.get("eta_s").is_some(), "{waiting}");
+    std::fs::write(&release, b"").unwrap();
+    for _ in 0..2 {
+        let (code, done) = wait_job(&f.dir, id, HANG.as_secs());
+        assert_eq!(
+            (code, &done["state"]),
+            (Some(7), &Value::from("done")),
+            "{done}"
+        );
+        assert_eq!(done["exit_code"], 7, "{done}");
+        let log = std::fs::read_to_string(done["log"].as_str().unwrap()).unwrap();
+        assert!(log.contains("from-the-job"), "{log}");
+    }
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "once\n");
+}
+
+// The owner is the session that asked: when it ends nobody will ever read the result.
+#[test]
+fn a_detached_job_is_cancelled_with_its_owner_whether_it_waits_or_runs() {
+    let f = fixture();
+    let sleeper = || Kid(Command::new("sleep").arg("3600").spawn().unwrap());
+    let marker = f.dir.parent().unwrap().join("child-pid");
+    let (running_owner, queued_owner) = (sleeper(), sleeper());
+    let running = submit(
+        &f.dir,
+        &format!("--owner-pid {}", running_owner.id()),
+        &format!("sh -c 'echo $$ > {}; sleep 3600'; true", marker.display()),
+    );
+    let grandchild: i32 = wait_for("the job to run", HANG, || {
+        std::fs::read_to_string(&marker).ok()?.trim().parse().ok()
+    });
+    let ran = f.dir.parent().unwrap().join("ran");
+    let queued = submit(
+        &f.dir,
+        &format!("--owner-pid {}", queued_owner.id()),
+        &format!("touch {}", ran.display()),
+    );
+    drop(queued_owner);
+    let (code, v) = wait_job(&f.dir, queued["id"].as_str().unwrap(), HANG.as_secs());
+    assert_eq!(
+        (code, &v["state"]),
+        (Some(130), &Value::from("cancelled")),
+        "{v}"
+    );
+    drop(running_owner);
+    let (code, v) = wait_job(&f.dir, running["id"].as_str().unwrap(), HANG.as_secs());
+    assert_eq!(
+        (code, &v["state"]),
+        (Some(130), &Value::from("cancelled")),
+        "{v}"
+    );
+    wait_for("what the job started to end", HANG, || {
+        // SAFETY: signal 0 only asks whether the pid the job printed still exists.
+        (unsafe { libc_kill(grandchild, 0) } != 0).then_some(())
+    });
+    assert!(!ran.exists(), "a job cancelled while queued never runs");
+}
+
+#[test]
+fn waiting_for_a_job_nobody_submitted_names_the_next_command() {
+    let f = fixture();
+    let out = heavy(&f.dir, 1)
+        .args(["heavy", "wait", "nope", "--timeout", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("atlas heavy status"),
+        "{out:?}"
     );
 }
 

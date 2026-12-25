@@ -24,7 +24,7 @@ describe("--json --stdin (the atlas_affected plugin)", () => {
 		const { out, code } = await run(["--json", "--stdin"], ["scripts/check-changed.ts", "docs/contributing.md"]);
 		expect(code).toBe(0);
 		const j = JSON.parse(out);
-		expect(j.tests).toEqual(["bun scripts/changelog-lint.ts", "bun run i18n:check", "bun run release:test", "bun run dup", "bun scripts/unused.ts --changed", "bun run site:check", "bun run site:build"]);
+		expect(j.tests).toEqual(["bun scripts/changelog-lint.ts", "bun run i18n:check", "bun run release:test", "bun run typecheck:scripts", "bun run dup", "bun scripts/unused.ts --changed", "bun run site:check", "bun run site:build"]);
 		expect(j.steps).toEqual(j.tests);
 		expect(j.builds).toEqual([]);
 		expect([j.tasks, j.routes]).toEqual([[], []]);
@@ -42,7 +42,7 @@ describe("--json --stdin (the atlas_affected plugin)", () => {
 		const { out } = await run(["--json", "--stdin"], ["services/push-relay/main.go"]);
 		const j = JSON.parse(out);
 		expect(j.commands).toEqual([
-			{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", why: ["services/push-relay/** ← services/push-relay/main.go"] },
+			{ id: "relay", area: "relay", cmd: "bun scripts/push-relay-check.ts", why: ["services/push-relay/** ← services/push-relay/main.go"] },
 		]);
 		expect(j.areas.relay).toEqual({ on: true, because: ["services/push-relay/** ← services/push-relay/main.go"] });
 		expect(j.areas.rust.on).toBe(false);

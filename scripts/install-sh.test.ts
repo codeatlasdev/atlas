@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 const INSTALL_SH = join(root, "site/public/install.sh");
+const BOOTSTRAP = join(root, "scripts/bootstrap.sh");
 const TAG = "v9.9.9";
 const TARGET = "x86_64-unknown-linux-gnu"; // what the `uname` shim reports
 
@@ -46,6 +47,8 @@ interface Opts {
 	stable?: string;
 	/** The installed atlas has `setup --offer` (releases before it do not). */
 	offer?: boolean;
+	/** Run the retired `bootstrap.sh` the way it was published; the site then serves this installer (null: unreachable). */
+	old?: { how: "substitution" | "pipe"; site: string | null };
 }
 
 /** Build the sandbox and run install.sh. */
@@ -100,6 +103,7 @@ for a in "$@"; do
   prev="$a"
 done
 case "$url" in
+  https://atlas.codeatlas.com.br/install.sh) [ -n '${opts.old?.site ?? ""}' ] && cp '${opts.old?.site}' "$out" || exit 22 ;;
   */releases/latest) printf 'HTTP/2 302\\r\\nlocation: https://github.com/codeatlasdev/atlas/releases/tag/${latest}\\r\\n\\r\\n' ;;
   */releases.atom*) printf '<feed><entry><link href="https://github.com/codeatlasdev/atlas/releases/tag/${latest}"/></entry><entry><link href="https://github.com/codeatlasdev/atlas/releases/tag/${opts.stable ?? latest}"/></entry></feed>' ;;
   */releases/download/*)
@@ -122,8 +126,15 @@ esac`,
 	// `pty`: the way people run it, `curl … | sh` in a terminal: stdin is the pipe, stdout and /dev/tty are the terminal.
 	let out = "";
 	let err = "";
-	let code: number;
-	if (opts.pty) {
+	/** `null` when a signal ended the script. */
+	let code: number | null;
+	if (opts.old) {
+		const run = opts.old.how === "pipe" ? `cat '${BOOTSTRAP}' | bash` : `bash <(cat '${BOOTSTRAP}')`;
+		const p = Bun.spawnSync(["bash", "-c", run], { cwd: root_, env });
+		code = p.exitCode;
+		out = p.stdout.toString();
+		err = p.stderr.toString();
+	} else if (opts.pty) {
 		const p = Bun.spawn(["sh", "-c", `cat '${INSTALL_SH}' | sh`], {
 			cwd: root_,
 			env,
@@ -203,7 +214,8 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 
 	// #265: on Omarchy the CLI installed but the app never did; a desktop user had to know the next command.
 	test("a Linux graphical session also gets Atlas Desktop, without opening it", async () => {
-		for (const display of [{ WAYLAND_DISPLAY: "wayland-1" }, { DISPLAY: ":0" }]) {
+		const displays: Record<string, string>[] = [{ WAYLAND_DISPLAY: "wayland-1" }, { DISPLAY: ":0" }];
+		for (const display of displays) {
 			const r = await install({ env: display });
 			expect(r.code).toBe(0);
 			expect(r.calls).toContain("atlas desktop --no-open [channel=]");
@@ -227,7 +239,8 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 	});
 
 	test("no display, or ATLAS_NO_DESKTOP, installs only the CLI", async () => {
-		for (const env of [{}, { WAYLAND_DISPLAY: "w", ATLAS_NO_DESKTOP: "1" }]) {
+		const envs: Record<string, string>[] = [{}, { WAYLAND_DISPLAY: "w", ATLAS_NO_DESKTOP: "1" }];
+		for (const env of envs) {
 			const r = await install({ env });
 			expect(r.calls.some((c) => c.startsWith("atlas desktop"))).toBe(false);
 			expect(r.out).toContain("atlas desktop            install the desktop app");
@@ -257,7 +270,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 	});
 
 	// Alpha is the main channel: an old Stable first meant a failed `atlas update` left the machine on it.
-	test.each([{}, { ATLAS_CHANNEL: "alpha" }])("on alpha %p the newest build is installed even when the update step fails", async (env) => {
+	test.each<Record<string, string>>([{}, { ATLAS_CHANNEL: "alpha" }])("on alpha %p the newest build is installed even when the update step fails", async (env) => {
 		const r = await install({ stable: TAG, updateExit: 1, env });
 		expect(r.code).toBe(0);
 		expect(r.version).toBe("v10.0.0-alpha.1");
@@ -289,6 +302,30 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 	test("no temp directory is left behind, on success or failure", async () => {
 		expect((await install()).leftovers).toEqual([]);
 		expect((await install({ checksum: () => "bad\n" })).leftovers).toEqual([]);
+	});
+});
+
+// The old command is published (docs, chats, scripts): `bash <(curl … scripts/bootstrap.sh)` and `curl … | bash`.
+describe.skipIf(process.platform === "win32")("scripts/bootstrap.sh", () => {
+	test.each(["substitution", "pipe"] as const)("the %s form installs with install.sh, channel included", async (how) => {
+		const r = await install({ old: { how, site: INSTALL_SH }, stable: TAG, env: { ATLAS_CHANNEL: "beta" } });
+		expect(r.code).toBe(0);
+		expect(r.installed).toBe(true);
+		expect(r.calls[1]).toStartWith("atlas update --channel beta");
+	});
+
+	test("a failure of install.sh is the command's exit code", async () => {
+		const r = await install({ old: { how: "pipe", site: INSTALL_SH }, checksum: () => "bad\n" });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("sha256 mismatch");
+		expect(r.installed).toBe(false);
+	});
+
+	test("an installer that cannot be fetched fails and says what to run", async () => {
+		const r = await install({ old: { how: "pipe", site: null } });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("could not download https://atlas.codeatlas.com.br/install.sh");
+		expect(r.err).toContain("| sh");
 	});
 });
 

@@ -126,7 +126,7 @@ test.skipIf(process.platform === "win32")("bunx does not apply the project's min
 	Bun.spawnSync(["tar", "-czf", "just-out.tgz", "package"], { cwd: pkg });
 	using registry = Bun.serve({
 		port: 0,
-		fetch(req) {
+		fetch(req): Response {
 			if (req.url.endsWith(".tgz")) return new Response(Bun.file(join(pkg, "just-out.tgz")));
 			const now = new Date().toISOString();
 			const version = { name: "just-out", version: "1.0.0", bin: { "just-out": "cli.js" }, dist: { tarball: `${registry.url}just-out.tgz` } };

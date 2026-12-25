@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadCheckers, runChecks } from "./check.ts";
 import { type Finding, formatFinding, loadCtx } from "./types.ts";
-import { EN, PT, cleanup, editJson, makeRepo, put } from "./testkit.ts";
+import { EN, PT, cleanup, editJson, makeRepo, must, put, read } from "./testkit.ts";
 
 afterAll(cleanup);
 
 const CHECK = join(import.meta.dir, "check.ts");
+// The fixture's own `main` is the base, also when CI runs this: there the event would decide, and it is not about the fixture.
+const env = { ...process.env, ANTHROPIC_API_KEY: "", I18N_BASE_URL: "", GITHUB_ACTIONS: undefined, ATLAS_BASE: undefined };
 const cli = async (script: string, args: string[]) => {
-	const p = Bun.spawn(["bun", script, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ANTHROPIC_API_KEY: "", I18N_BASE_URL: "" } });
+	const p = Bun.spawn(["bun", script, ...args], { stdout: "pipe", stderr: "pipe", env });
 	const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 	return { out, err, code };
 };
@@ -111,6 +113,23 @@ describe("bun scripts/i18n/check.ts", () => {
 		expect(quiet.out).toContain("1 info hidden");
 		expect(quiet.out).not.toContain("docs-missing");
 		expect((await cli(CHECK, ["--root", root, "--info"])).out).toContain("docs-missing");
+	});
+
+	test("warnings are counted, and printed only for what the branch changed unless --warnings", async () => {
+		const root = await makeRepo();
+		put(root, "docs/pt-BR/getting-started.md", read(root, "docs/pt-BR/getting-started.md").replace("bun install", "bun install --force"));
+		must(root, "init", "-q", "-b", "main");
+		must(root, "add", "-A");
+		must(root, "commit", "-qm", "base");
+		const quiet = await cli(CHECK, ["--root", root]);
+		expect(quiet.code).toBe(0);
+		expect(quiet.out).not.toContain("warn ");
+		expect(quiet.out).toContain("1 warning(s), 1 in unchanged files hidden (--warnings)");
+		expect((await cli(CHECK, ["--root", root, "--warnings"])).out).toContain("warn  docs/pt-BR/getting-started.md");
+		// The English page changed: the warning of its translation is about this change.
+		put(root, "docs/getting-started.md", `${read(root, "docs/getting-started.md")}\nMore.\n`);
+		expect((await cli(CHECK, ["--root", root])).out).toContain("warn  docs/pt-BR/getting-started.md");
+		expect(JSON.parse((await cli(CHECK, ["--root", root, "--json"])).out).findings.filter((f: Finding) => f.severity === "warn")).not.toEqual([]);
 	});
 
 	test("--status prints a per-locale, per-area table", async () => {

@@ -193,9 +193,12 @@ function newest(dir: string): number {
 	}
 }
 
-/** The newest mtime of any file under `dir` (0 when it does not exist). */
+/**
+ * The newest mtime of anything under `dir`, the folders included (0 when it does not exist): a deleted or renamed file
+ * leaves only its folder's time behind.
+ */
 function newestDeep(dir: string): number {
-	let max = 0;
+	let max = mtime(dir);
 	let entries;
 	try {
 		entries = readdirSync(dir, { withFileTypes: true });
@@ -224,23 +227,26 @@ export function isStale(pseudo = pseudoEnabled(), dirs = { app: root, repo }): b
 	} catch {
 		return true;
 	}
-	let surfaces = 0;
-	try {
-		surfaces = statSync(join(dirs.repo, "i18n/surfaces.json")).mtimeMs;
-	} catch {}
+	if (mtime(join(dirs.app, "src/lib/i18n/messages.gen.ts")) === 0) return true;
 	// The page's data is built from the catalogs and the changelog: no data yet, or a changelog newer than the build, is stale too.
 	if (mtime(join(dirs.app, "src/lib/crew/news.gen.json")) === 0 && mtime(join(dirs.repo, "CHANGELOG.md")) > 0)
 		return true;
 	return (
 		Math.max(
 			newestDeep(join(dirs.repo, "i18n/messages")),
-			surfaces,
+			mtime(join(dirs.repo, "i18n/surfaces.json")),
 			mtime(join(dirs.repo, "CHANGELOG.md")),
 			// The notes of changes/ are a development build's next-release page; the directory's own time sees a deleted one.
 			mtime(join(dirs.repo, "changes")),
 			newest(join(dirs.repo, "changes")),
 			newest(join(dirs.app, ".i18n")),
 			newest(join(dirs.app, "project.inlang")),
+			// What generates and compiles them: these scripts, and the lockfile that pins the compiler.
+			mtime(join(dirs.app, "scripts/paraglide.ts")),
+			mtime(join(dirs.app, "bun.lock")),
+			newest(join(dirs.repo, "scripts/i18n")),
+			mtime(join(dirs.repo, "scripts/crew-news.ts")),
+			mtime(join(dirs.repo, "scripts/crew-news-data.ts")),
 		) > built
 	);
 }
@@ -266,4 +272,4 @@ export async function compileMessages(onlyIfStale = false, pseudo = pseudoEnable
 	await withCompileLock(join(root, ".i18n/compile.lock"), () => isStale(pseudo), build);
 }
 
-if (import.meta.main) await compileMessages();
+if (import.meta.main) await compileMessages(true);

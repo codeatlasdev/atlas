@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { shArgv } from "./sh";
-import { type Check, type Facts, conventional, decide, placeholder } from "./pr-merge-decide";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { type Check, type Facts, decide } from "./pr-merge-decide";
 
 const SHA = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -27,7 +23,7 @@ const good: Facts = {
   maintainer: true,
 };
 const run = (o: Partial<Facts["runs"][number]>) => ({ ...good.runs[0], ...o });
-const check = (o: Partial<Check>): Check => ({
+const check = (o: Partial<Check> = {}): Check => ({
   id: 100, name: "Signed-off-by", workflow: "pr.yml", runId: 7, status: "completed", conclusion: "success", url: "https://x/job/100", ...o,
 });
 
@@ -181,57 +177,5 @@ describe("decide: subject and body", () => {
   test("a refused decision never carries a placeholder sign-off", () => {
     const d = decide({ ...good, signoff: { name: "Your Name", email: "you@MacBook.local" } });
     expect(d.body).not.toContain("Signed-off-by");
-  });
-});
-
-// The TS rules must say what the shell scripts the CI runs say; both are fed the same table.
-describe("conventional() agrees with scripts/check-pr-title.sh", () => {
-  const titles = [
-    "feat: add the deploy engine",
-    "fix(desktop): keep the sidebar width",
-    "feat!: drop the v1 config",
-    'Revert "feat: add the deploy engine"',
-    "Add the deploy engine",
-    "feat:add",
-    "feat: ",
-    "Feat: add",
-    "feature: add",
-    "fix(Desktop): x",
-    "fix(): x",
-    "Merge pull request #3 from x/y",
-  ];
-  test.each(titles)("%p", (t) => {
-    const p = Bun.spawnSync(shArgv(join(import.meta.dir, "check-pr-title.sh"), t));
-    expect(conventional(t)).toBe(p.exitCode === 0);
-  });
-});
-
-describe("placeholder() agrees with scripts/check-dco.sh", () => {
-  const ids: [string, string][] = [
-    ["Matheus", "matheus@codeatlas.com.br"],
-    ["First User", "first@example.com"],
-    ["Real Name", "you@MacBook.local"],
-    ["Real Name", "me@localhost"],
-    ["Real Name", "me@foo.test"],
-    ["Your Name", "real@codeatlas.com.br"],
-    ["test user", "real@codeatlas.com.br"],
-    ["Real Name", "me@sub.example.org"],
-    ["Luan", "luan@gmail.com"],
-  ];
-  test.each(ids)("%s <%s>", (name, email) => {
-    const dir = mkdtempSync(join(tmpdir(), "pm-dco-"));
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
-    const git = (args: string[], extra: Record<string, string> = {}) => {
-      const r = Bun.spawnSync(["git", ...args], { cwd: dir, env: { ...env, ...extra } });
-      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
-      return r.stdout.toString().trim();
-    };
-    const as = (n: string, e: string) => ({ GIT_AUTHOR_NAME: n, GIT_AUTHOR_EMAIL: e, GIT_COMMITTER_NAME: n, GIT_COMMITTER_EMAIL: e });
-    git(["init", "-q", "-b", "main"]);
-    git(["commit", "-q", "--allow-empty", "-m", "base"], as("Base", "base@codeatlas.com.br"));
-    const base = git(["rev-parse", "HEAD"]);
-    git(["commit", "-q", "--allow-empty", "-m", `fix: x\n\nSigned-off-by: ${name} <${email}>`], as(name, email));
-    const r = Bun.spawnSync(shArgv(join(import.meta.dir, "check-dco.sh"), base, git(["rev-parse", "HEAD"])), { cwd: dir, env });
-    expect(placeholder({ name, email })).toBe(r.exitCode !== 0);
   });
 });

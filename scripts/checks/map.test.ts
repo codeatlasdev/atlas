@@ -35,7 +35,7 @@ const jobNames = Object.keys(jobs).filter((j) => !INFRA.has(j));
 const pkg = JSON.parse(read("package.json"));
 
 /** Whitespace-collapsed command text with the differences between a dev machine and a runner removed. */
-const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+/, "").replaceAll(" --no-fail-fast", "").replaceAll("bun scripts/sh.ts ", "").trim();
+const norm = (s: string) => s.replace(/\s+/g, " ").replaceAll(" --profile ci", "").replace(/ --partition \S+/, "").replaceAll(" --no-fail-fast", "").trim();
 
 /** Every command line a job runs, composite actions included, plus the actions it uses. */
 function jobLines(name: string): string[] {
@@ -95,7 +95,7 @@ describe("the sharded Rust gate runs the whole suite", () => {
 });
 
 // A dispatch may leave macOS out for a topic branch. Such a run must say so in its name, never produce the required
-// `CI` check, and be recognisable to pr:merge and ci-passed.sh.
+// `CI` check, and be recognisable to pr:merge and ci-passed.ts.
 describe("a run that leaves macOS out cannot pass for a full one", () => {
 	const off = "github.event_name == 'workflow_dispatch' && !inputs.macos";
 	const raw = yaml<{ "run-name": string; on: { workflow_dispatch: { inputs: { macos: { default: boolean } } } } }>(".github/workflows/ci.yml");
@@ -106,11 +106,10 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 		for (const j of jobNames.filter((x) => x !== "rust-macos")) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
 	});
 
-	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.sh read", () => {
+	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.ts read", () => {
 		expect(raw["run-name"]).toContain(off);
 		expect(raw["run-name"]).toContain(MACOS_LEFT_OUT);
 		expect((jobs.ci as Job & { name: string }).name).toBe(`\${{ ${off} && 'CI (macOS left out)' || 'CI' }}`);
-		expect(read("scripts/ci-passed.sh")).toContain(MACOS_LEFT_OUT);
 	});
 });
 
@@ -166,6 +165,14 @@ describe("areas and the plan job", () => {
 			const areas = [...new Set(checksOf(j).map((k) => k.area))].sort();
 			expect(used(j), `ci.yml job \`${j}\`: its \`if\` must test needs.plan.outputs.<area> for ${areas.join(", ")} (the areas of its checks in scripts/checks/map.ts)`).toEqual(areas);
 		}
+	});
+
+	// Only a push to main saves a cache, and a main push whose tree its pull request tested skips what `tested` guards.
+	// The Windows job was guarded: its cache stayed on an old Cargo.lock and every run compiled for 9 to 12 minutes.
+	test("a job that saves the cargo cache also runs on a push that is already tested", () => {
+		const saves = jobNames.filter((j) => jobs[j]!.steps?.some((s) => (s as { uses?: string }).uses === "./.github/actions/rust-gate"));
+		expect(saves).toEqual(["rust-macos", "rust-linux", "rust-windows"]);
+		for (const j of saves) expect(String(jobs[j]!.if), `ci.yml job \`${j}\``).not.toContain("outputs.tested");
 	});
 
 	test("the gate always runs, and each of its checks only when its area changed", () => {

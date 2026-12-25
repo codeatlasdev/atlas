@@ -15,7 +15,7 @@ analyzer:
     - android/**
     - ios/**
     - rust_builder/**
-    # Written by gen_l10n from the catalog (scripts/mobile-check.sh); never committed, never ours to restyle.
+    # Written by gen_l10n from the catalog (scripts/mobile-check.ts); never committed, never ours to restyle.
     - lib/l10n/**
 
 linter:

@@ -312,7 +312,8 @@ describe("shell commands", () => {
 
 	test("an agent cannot give itself the override, with or without the real one", () => {
 		for (const cmd of ["ATLAS_MAINTAINER_OK=all git push origin main", "export ATLAS_MAINTAINER_OK=push; git push origin main", "env ATLAS_MAINTAINER_OK=merge gh pr merge 5"]) {
-			for (const env of [{}, { ATLAS_MAINTAINER_OK: "all" }]) {
+			const envs: Record<string, string>[] = [{}, { ATLAS_MAINTAINER_OK: "all" }];
+			for (const env of envs) {
 				const v = bash(cmd, ctxA(env));
 				expect(v.allow).toBe(false);
 				if (!v.allow) expect(v.action).toBe("self-override");
@@ -1056,9 +1057,42 @@ describe("lock reasons, tool classification, override names", () => {
 			expect(realCtx(r.a, env).override).toEqual(new Set(["merge"]));
 			realCtx(r.a, env);
 			const said = spy.mock.calls.map((c) => String(c[0])).filter((s) => s.includes("bogus-action-x"));
-			expect(said).toEqual(["ATLAS_MAINTAINER_OK: unknown action 'bogus-action-x' ignored; valid: write, push, force-push, merge, stash, delete, config, all"]);
+			expect(said).toEqual(["ATLAS_MAINTAINER_OK: unknown action 'bogus-action-x' ignored; valid: write, push, force-push, merge, stash, delete, config, heavy, all"]);
 		} finally {
 			spy.mockRestore();
 		}
 	});
+});
+
+// #1460: what atlas.yaml declares heavy goes through the machine queue. The cases are the ones `atlas hook` answers.
+describe("heavy commands", () => {
+	const table = JSON.parse(readFileSync(join(import.meta.dir, "..", "testdata", "heavy-command-cases.json"), "utf8")) as {
+		config: string;
+		cases: { name: string; command: string; queued: string | null; dir?: string; env?: Record<string, string> }[];
+	};
+	const project = mkdtempSync(join(tmpdir(), "heavy-guard-"));
+	writeFileSync(join(project, "atlas.yaml"), table.config);
+	mkdirSync(join(project, "sub"));
+
+	for (const c of table.cases) {
+		test(c.name, () => {
+			const v = decide({ kind: "bash", command: c.command }, realCtx(join(project, c.dir ?? ""), c.env ?? {}));
+			if (c.queued === null) return expect(v).toEqual({ allow: true });
+			expect(v.allow).toBe(false);
+			if (!v.allow) expect(v.message.split("\n")[1]).toBe(`  ${c.queued}`);
+		});
+	}
+
+	test("a project with no atlas.yaml is left alone", () => {
+		expect(bash("bun run check").allow).toBe(true);
+	});
+
+	for (const lifted of ["heavy", "all"] as const) {
+		test(`the maintainer's override of ${lifted} lets the direct run through`, () => {
+			const call: Call = { kind: "bash", command: "bun run check" };
+			const ctx = realCtx(project, {});
+			expect(decide(call, ctx)).toMatchObject({ allow: false, action: "heavy" });
+			expect(decide(call, { ...ctx, override: new Set([lifted]) })).toEqual({ allow: true });
+		});
+	}
 });

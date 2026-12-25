@@ -116,7 +116,7 @@ test("a wrong code is worded by what the field holds: a pasted link says the lin
 });
 
 test("an invite pasted here is read on the join sheet, not paired as a code, and the server's id goes with a typed code", async () => {
-	const { joinSheet } = await import("../invite/joinSheet.svelte.ts");
+	const { joinSheet } = await import("../invite/joinSheetState.svelte.ts");
 	const keys: string[] = [];
 	const f = new JoinForm((k) => keys.push(k));
 	f.input = `atlas://crew/join?node=${NODE}&invite=ABCDEFGHJKMNPQRS&v=1`;

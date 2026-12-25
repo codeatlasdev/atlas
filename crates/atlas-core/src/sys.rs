@@ -280,6 +280,90 @@ pub fn mem_available_pct() -> Option<u8> {
     imp::mem_available_pct()
 }
 
+/// How hard the OS says memory is pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PressureLevel {
+    Ok,
+    Warn,
+    Critical,
+}
+
+/// `kern.memorystatus_vm_pressure_level` of macOS (1, 2, 4).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn macos_level(value: u32) -> Option<PressureLevel> {
+    match value {
+        1 => Some(PressureLevel::Ok),
+        2 => Some(PressureLevel::Warn),
+        4 => Some(PressureLevel::Critical),
+        _ => None,
+    }
+}
+
+/// The level a `/proc/pressure/memory` (PSI) text means.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn psi_level(text: &str) -> Option<PressureLevel> {
+    let avg10 = |kind: &str| {
+        let line = text.lines().find_map(|l| l.strip_prefix(kind))?;
+        let value = line
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("avg10="))?;
+        value.parse::<f64>().ok()
+    };
+    let some = avg10("some ")?;
+    // A tenth of the last 10 s stalled on memory: every task at once is critical, any task is a warning.
+    Some(if avg10("full ").is_some_and(|full| full >= 10.0) {
+        PressureLevel::Critical
+    } else if some >= 10.0 {
+        PressureLevel::Warn
+    } else {
+        PressureLevel::Ok
+    })
+}
+
+/// The level of a Windows commit charge against its limit.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn commit_level(used: u64, limit: u64) -> Option<PressureLevel> {
+    let pct = used.saturating_mul(100).checked_div(limit)?;
+    Some(match pct {
+        95.. => PressureLevel::Critical,
+        90.. => PressureLevel::Warn,
+        _ => PressureLevel::Ok,
+    })
+}
+
+/// Swap in use of a `/proc/meminfo` text, in bytes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn parse_swap_used(text: &str) -> Option<u64> {
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
+            .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+    };
+    Some(
+        field("SwapTotal")?
+            .saturating_sub(field("SwapFree")?)
+            .saturating_mul(1024),
+    )
+}
+
+/// The memory pressure the OS reports: macOS `kern.memorystatus_vm_pressure_level`, Linux PSI
+/// (`/proc/pressure/memory`), Windows the commit charge against its limit.
+pub fn mem_level() -> Option<PressureLevel> {
+    imp::mem_level()
+}
+
+/// Bytes of swap in use; `None` on Windows, whose commit charge is not swap.
+pub fn swap_used_bytes() -> Option<u64> {
+    imp::swap_used_bytes()
+}
+
+/// Physical memory `pid` takes: the footprint on macOS, the resident set on Linux; `None` when it is gone, and always on
+/// Windows.
+pub fn mem_footprint(pid: u32) -> Option<u64> {
+    imp::mem_footprint(pid)
+}
+
 /// Installed physical memory in bytes, `None` when unreadable.
 pub fn mem_total_bytes() -> Option<u64> {
     imp::mem_total_bytes()
@@ -711,6 +795,66 @@ mod imp {
         }
     }
 
+    pub fn mem_level() -> Option<super::PressureLevel> {
+        #[cfg(target_os = "macos")]
+        {
+            super::macos_level(sysctl_int::<u32>(c"kern.memorystatus_vm_pressure_level")?)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            super::psi_level(&std::fs::read_to_string("/proc/pressure/memory").ok()?)
+        }
+    }
+
+    pub fn swap_used_bytes() -> Option<u64> {
+        #[cfg(target_os = "macos")]
+        {
+            let mut v = std::mem::MaybeUninit::<libc::xsw_usage>::zeroed();
+            let mut len = std::mem::size_of::<libc::xsw_usage>();
+            // SAFETY: `v` is `len` writable bytes; the name is NUL-terminated; no new value is set.
+            let rc = unsafe {
+                libc::sysctlbyname(
+                    c"vm.swapusage".as_ptr(),
+                    v.as_mut_ptr().cast(),
+                    &mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            // SAFETY: zeroed plain data, filled by the kernel when rc is 0.
+            (rc == 0).then(|| unsafe { v.assume_init() }.xsu_used)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            super::parse_swap_used(&std::fs::read_to_string("/proc/meminfo").ok()?)
+        }
+    }
+
+    pub fn mem_footprint(pid: u32) -> Option<u64> {
+        #[cfg(target_os = "macos")]
+        {
+            let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+            // SAFETY: the buffer is a rusage_info_v2, matching the RUSAGE_INFO_V2 flavor.
+            let rc = unsafe {
+                libc::proc_pid_rusage(
+                    pid as libc::c_int,
+                    libc::RUSAGE_INFO_V2,
+                    info.as_mut_ptr().cast(),
+                )
+            };
+            // SAFETY: rc == 0 means the kernel filled the struct.
+            (rc == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+            let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+            // SAFETY: sysconf has no preconditions.
+            let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+            Some(pages.saturating_mul(u64::try_from(page).ok()?))
+        }
+    }
+
     pub fn mem_total_bytes() -> Option<u64> {
         #[cfg(target_os = "macos")]
         {
@@ -1024,6 +1168,22 @@ mod imp {
         let m = mem_status()?;
         (m.ullTotalPhys > 0)
             .then(|| (m.ullAvailPhys.saturating_mul(100) / m.ullTotalPhys).min(100) as u8)
+    }
+
+    pub fn mem_level() -> Option<super::PressureLevel> {
+        let m = mem_status()?;
+        super::commit_level(
+            m.ullTotalPageFile.saturating_sub(m.ullAvailPageFile),
+            m.ullTotalPageFile,
+        )
+    }
+
+    pub fn swap_used_bytes() -> Option<u64> {
+        None
+    }
+
+    pub fn mem_footprint(_pid: u32) -> Option<u64> {
+        None
     }
 
     pub fn mem_total_bytes() -> Option<u64> {
@@ -1928,6 +2088,33 @@ mod tests {
         let mut b = [0u8; 32];
         random_bytes(&mut b).unwrap();
         assert!(b.iter().any(|&x| x != 0));
+    }
+
+    #[test]
+    fn each_os_signal_maps_to_a_level_and_what_cannot_be_read_is_none() {
+        use PressureLevel::{Critical, Ok, Warn};
+        assert_eq!(
+            [1, 2, 4, 0, 3].map(macos_level),
+            [Some(Ok), Some(Warn), Some(Critical), None, None]
+        );
+        let psi = |some, full| {
+            psi_level(&format!(
+                "some avg10={some} avg60=0.00 avg300=0.00 total=1\nfull avg10={full} avg60=0.00 avg300=0.00 total=1\n"
+            ))
+        };
+        assert_eq!(psi("0.00", "0.00"), Some(Ok));
+        assert_eq!(psi("25.00", "1.00"), Some(Warn));
+        assert_eq!(psi("60.00", "20.00"), Some(Critical));
+        assert_eq!(psi_level(""), None);
+        assert_eq!(commit_level(50, 100), Some(Ok));
+        assert_eq!(commit_level(91, 100), Some(Warn));
+        assert_eq!(commit_level(96, 100), Some(Critical));
+        assert_eq!(commit_level(1, 0), None);
+        assert_eq!(
+            parse_swap_used("SwapTotal: 4096 kB\nSwapFree: 1024 kB\n"),
+            Some(3072 * 1024)
+        );
+        assert_eq!(parse_swap_used("MemTotal: 1 kB\n"), None);
     }
 
     #[test]

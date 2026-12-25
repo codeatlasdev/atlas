@@ -102,7 +102,7 @@ unixTest("a PEM .cer works like Apple's DER one", () => {
 
 unixTest("missing inputs fail naming the file, before any secret is set", () => {
   const { dir, cer } = setup();
-  const missing = (r: { code: number; out: string }, what: string) => {
+  const missing = (r: { code: number | null; out: string }, what: string) => {
     expect(r.code).toBe(1);
     expect(r.out).toContain(what);
     expect(existsSync(join(dir, "calls.log"))).toBe(false);

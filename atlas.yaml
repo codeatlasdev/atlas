@@ -5,13 +5,13 @@
 # Heavy actions go through scripts/heavy.sh: one at a time per machine, after the load drops, under nice.
 # Ports: block 13450-13459.
 name: atlas
-pre_command: "" # scripts/setup.sh is idempotent and runs inside the commands that need it
+pre_command: "" # scripts/setup.ts is idempotent and runs inside the commands that need it
 
 services:
   lab:
     # The desktop frontend on Vite/HMR at http://localhost:13450, backed by an invisible agent instance.
     # The first start builds the debug app (minutes); later starts reuse it.
-    command: scripts/desktop-lab.sh --name lab --port 13450
+    command: bun scripts/desktop-lab.ts --name lab --port 13450
     port: 13450
     health: http://localhost:13450/
     ready_log: "Local:.*13450"

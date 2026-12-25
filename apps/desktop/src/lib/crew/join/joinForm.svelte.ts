@@ -13,7 +13,7 @@ import {
 	type JoinFailure,
 } from "#lib/crew/join/join.ts";
 import { isInviteInput } from "#lib/crew/invite/invite.ts";
-import { joinSheet } from "#lib/crew/invite/joinSheet.svelte.ts";
+import { joinSheet } from "#lib/crew/invite/joinSheetState.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export class JoinForm {

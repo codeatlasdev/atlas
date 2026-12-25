@@ -25,11 +25,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       - name: Check sign-offs
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: scripts/check-dco.sh "$BASE_SHA" "$HEAD_SHA"
+        run: bun scripts/check-dco.ts "$BASE_SHA" "$HEAD_SHA"
 
   title:
     name: Conventional title
@@ -40,8 +46,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
       # The title goes through env, never `${{ }}` inside the script: it is attacker-controlled text.
       - name: Check the title
         env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: scripts/check-pr-title.sh "$TITLE"
+        run: bun scripts/check-pr-title.ts "$TITLE"

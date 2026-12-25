@@ -1,5 +1,7 @@
 // The decision behind `bun run pr:merge`: pure, so every refusal is a table row in pr-merge.test.ts. Each reason
 // carries the fix, because the reader is usually an agent that has to act on it without asking.
+import { placeholder } from "./check-dco";
+import { conventional } from "./check-pr-title";
 import { type Infra, MAX_ATTEMPTS, infraWords } from "./ci-lost-runner";
 import { type Signoff, squashBody } from "./pr-closes";
 
@@ -56,18 +58,6 @@ export type Facts = {
 };
 
 export type Decision = { decision: "merge" | "refuse"; reasons: string[]; subject: string; body: string };
-
-// The same grammar as scripts/check-pr-title.sh (the test runs both over one table so they cannot drift).
-const TYPES = "feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style";
-const CONVENTIONAL = new RegExp(`^(${TYPES})(\\([a-z0-9][a-z0-9._/-]*\\))?!?: [^\\s].*$`);
-export const conventional = (title: string): boolean => CONVENTIONAL.test(title) || /^Revert ".+"$/.test(title);
-
-// The same grammar as `placeholder` in scripts/check-dco.sh: an e-mail nobody can be reached at, or a template name.
-const PLACEHOLDER_EMAIL =
-  /@(([^@]+\.)?example\.(com|org|net)|.+\.(example|test|invalid|localhost|local|localdomain)|localhost)$/;
-const PLACEHOLDER_NAME = /^(your[ _-]?name|first[ _-]?user|test[ _-]?user|example[ _-]?user|user[ _-]?name)$/;
-export const placeholder = (s: Signoff): boolean =>
-  PLACEHOLDER_EMAIL.test(s.email.toLowerCase()) || PLACEHOLDER_NAME.test(s.name.toLowerCase());
 
 /** The newest full ci.yml run of exactly this commit. A run of another sha, one that left macOS out, or the status
  * rollup, says nothing about it. */

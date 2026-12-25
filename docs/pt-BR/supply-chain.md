@@ -1,7 +1,7 @@
 ---
 title: "Cadeia de suprimentos e proveniência"
 source: supply-chain.md
-source_sha: "fe74337efbbf2caf46125d3d30e9da6c80b2838a"
+source_sha: "0008ba62ec29fe8466c0be99c5a0d18c3e8bb869"
 translation: machine
 ---
 
@@ -17,9 +17,9 @@ Esta página é a versão honesta de "quanto você pode confiar em um download d
 | Entradas fixadas | `Cargo.lock` e `bun.lock` estão no repositório. O CI, o gate que toda versão roda primeiro (`bun run check`) e o build da versão usam `--locked`, o build do desktop usa `bun install --frozen-lockfile`, e a toolchain do Rust é fixada. | `Cargo.lock`, `rust-toolchain.toml` |
 | PRs de atualização | O Dependabot abre atualizações semanais para todo manifesto do repositório: Cargo (o workspace e o crate nativo do app de celular), os cinco projetos bun, Dart e Ruby (Atlas Mobile), o módulo Go e a imagem de build do push relay, e GitHub Actions (workflows e actions compostas). Atualizações minor e patch vêm agrupadas, um pull request por ecossistema, e cada major ganha o seu; os pins das actions vêm num único pull request. Uma versão nova espera 7 dias (`cooldown`) antes do pull request dela, então uma versão comprometida ou retirada costuma ser notada antes. O `bun run deps:outdated` mostra o mesmo conjunto localmente. | [`.github/dependabot.yml`](https://github.com/codeatlasdev/atlas/blob/main/.github/dependabot.yml) |
 | Actions fixadas | Todo `uses:` dos workflows é fixado em um SHA de commit completo, com a versão exata em um comentário (`# v7.0.1`). | `.github/workflows/*.yml`, `.github/actions/*` |
-| Auditoria de workflows | actionlint (sintaxe, expressões, shellcheck dos blocos `run:`) e [zizmor](https://docs.zizmor.sh) (injeção de template, persistência de credenciais, envenenamento de cache, permissões excessivas, actions não fixadas) rodam no `bun run check` e no job de CI `Workflow lint`. Toda supressão está em `.github/zizmor.yml` com o motivo. | `scripts/lint-workflows.sh` |
+| Auditoria de workflows | actionlint (sintaxe, expressões, shellcheck dos blocos `run:`) e [zizmor](https://docs.zizmor.sh) (injeção de template, persistência de credenciais, envenenamento de cache, permissões excessivas, actions não fixadas) rodam no `bun run check` e no job de CI `Workflow lint`. Toda supressão está em `.github/zizmor.yml` com o motivo. | `scripts/lint-workflows.ts` |
 | CI com privilégio mínimo | Todo workflow define `permissions: contents: read`; o job `Plan` soma `actions: read` e `pull-requests: read`, o job agregador `CI` não tem nenhuma, e só o job `publish` do `release.yml` sobe o nível (`contents: write`). Todo checkout usa `persist-credentials: false`. Pull requests de forks rodam com um token somente leitura e sem secrets; texto não confiável (o título do pull request) chega aos scripts só por `env`. | `.github/workflows/*.yml` |
-| Proveniência das contribuições | Todo commit precisa de um `Signed-off-by` ([DCO](https://developercertificate.org/)), conferido pelo job `Signed-off-by`. | `.github/workflows/pr.yml`, `scripts/check-dco.sh` |
+| Proveniência das contribuições | Todo commit precisa de um `Signed-off-by` ([DCO](https://developercertificate.org/)), conferido pelo job `Signed-off-by`. | `.github/workflows/pr.yml`, `scripts/check-dco.ts` |
 | Integridade das versões | Cada arquivo de uma versão tem um `.sha256`, e o `manifest.json` lista o checksum de todos os arquivos. O `atlas update`, o `atlas desktop` e o instalador verificam o checksum antes de instalar qualquer coisa. | [Instalação](installation.md) |
 | SBOM | O job da versão anexa um SBOM CycloneDX da árvore de dependências da CLI (`atlas-<version>-sbom.cdx.json`) quando o `cargo-cyclonedx` está disponível, e avisa em voz alta quando não está, então uma versão pode sair sem um. | `release.yml` |
 | Assinatura de código | macOS: a CLI, o `Atlas.app` e o dmg são assinados com **Developer ID** (hardened runtime, timestamp seguro) e notarizados quando os secrets de assinatura estão configurados, ou ad-hoc (`codesign --sign -`) caso contrário. | `release.yml` |

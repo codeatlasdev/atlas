@@ -1,8 +1,10 @@
 // `bun run wt:new` and `wt:done` against real git clones. 2026-12-21 a cleanup removed 29 worktrees in use (#1413):
 // every way work can be lost has a refusal here.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { killedOn } from "./lib/signal-shim.ts";
 import { processCwds } from "./lib/worktrees.ts";
 import { create, done } from "./wt.ts";
 import { type Fixture, fixture } from "./wt-fixture.ts";
@@ -10,7 +12,8 @@ import { type Fixture, fixture } from "./wt-fixture.ts";
 const repos: Fixture[] = [];
 afterAll(() => repos.forEach((r) => r.remove()));
 const repo = () => repos[repos.push(fixture()) - 1]!;
-const as = (session: string) => ({ HOME: process.env.HOME, OMPCODE: "1", PI_SESSION_ID: session });
+// Without this machine's own grants (`atlas.maintainerOk` in the global git config): they would decide for the guard.
+const as = (session: string) => ({ HOME: process.env.HOME, OMPCODE: "1", PI_SESSION_ID: session, GIT_CONFIG_GLOBAL: "/dev/null" });
 const me = as("s-mine");
 const SLOW = 60_000;
 
@@ -162,4 +165,17 @@ describe.skipIf(process.platform === "win32")("wt:done", () => {
 		expect(existsSync(r.dir)).toBe(false);
 		expect(r.git(r.main, "branch", "--list", "feat/x")).toContain("feat/x");
 	}, SLOW);
+});
+
+// `wt:done` deletes a worktree only when the listing shows no process inside: half a listing is no listing.
+test.skipIf(process.platform !== "darwin")("a process listing cut short by a signal is reported, not used", () => {
+	const dir = mkdtempSync(join(tmpdir(), "lsof-"));
+	try {
+		const PATH = killedOn(dir, "lsof", "-d", "printf 'p1\\nR0\\nn/\\n'", "TERM");
+		const code = `const { processCwds } = await import(${JSON.stringify(join(import.meta.dir, "lib/worktrees.ts"))}); console.log(typeof (await processCwds()))`;
+		const r = Bun.spawnSync([process.execPath, "-e", code], { env: { ...process.env, PATH } });
+		expect(r.stdout.toString().trim()).toBe("string");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

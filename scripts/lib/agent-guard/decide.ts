@@ -8,6 +8,7 @@
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { type Ctx, OVERRIDE_ENV } from "./context";
 import { checkoutOfGitDirectory, deleteVerdict, foreignCheckout } from "./checkouts";
+import { heavyRefusal } from "./heavy";
 import { astEditWrites, lspWrites } from "./payload";
 import { type InlineHooks, inlineVerdict, type Lang } from "./inline";
 import { inside } from "./paths";
@@ -680,5 +681,8 @@ export function decide(call: Call, ctx: Ctx): Verdict {
 	const base = call.cwd ? ctx.physical(call.cwd) : ctx.cwd;
 	const state: State = { cwd: base, env: {} };
 	if (call.kind === "eval") return inlineVerdict(call.code, call.language, inlineHooks(ctx, state)) ?? ALLOW;
-	return walk(ctx, parseShell(call.command), state) ?? ALLOW;
+	const refused = walk(ctx, parseShell(call.command), state);
+	if (refused) return refused;
+	const heavy = ctx.heavyJob ? undefined : heavyRefusal(call.command, base);
+	return (heavy ? deny(ctx, "heavy", heavy) : undefined) ?? ALLOW;
 }

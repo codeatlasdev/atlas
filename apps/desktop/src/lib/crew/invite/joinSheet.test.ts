@@ -50,7 +50,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
-const { JoinSheet } = await import("./joinSheet.svelte.ts");
+const { JoinSheet } = await import("./joinSheetState.svelte.ts");
 const { crew } = await import("../../stores/crew.svelte.ts");
 const { until } = await import("../../../../test/until.ts");
 

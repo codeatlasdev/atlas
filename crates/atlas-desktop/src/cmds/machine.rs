@@ -167,10 +167,16 @@ pub fn aggregate(i: Inputs) -> Report {
     let beside = i.heavy.running.len().min(i.heavy.slots.saturating_sub(1));
     let gates = i.gates.beside(beside, i.heavy.slots, i.cores);
     let holding = gates
-        .hold(i.load.map(heavy::gate_load), i.mem_available_pct)
+        .hold(&heavy::Readings {
+            load: i.load.map(heavy::gate_load),
+            free_pct: i.mem_available_pct,
+            level: i.heavy.pressure.level,
+            swap_growth: i.heavy.pressure.swap_growth_bytes_per_min,
+            room: None,
+        })
         .map(|h| match h {
             heavy::Hold::Load { .. } => "load",
-            heavy::Hold::Memory { .. } => "memory",
+            _ => "memory",
         });
     let mut services: Vec<ServiceUse> = i
         .projects
@@ -447,10 +453,17 @@ mod tests {
                 queued_at: 1_763_040_000_000,
                 started_at: (state == State::Running).then_some(1_763_040_004_000),
                 slot: (state == State::Running).then_some(0),
+                peak_bytes: None,
+                mem_bytes: None,
+                hold: None,
+                held_since: None,
+                owner_pid: None,
+                owner_start: None,
             },
             age_s: 61,
             avg_s: Some(240),
             eta_s: Some(179),
+            owner_alive: None,
         };
         Status {
             slots: 2,
@@ -458,6 +471,7 @@ mod tests {
             queued: (0..queued).map(|n| job(100 + n, State::Queued)).collect(),
             load: Some(3.5),
             mem_available_pct: Some(42),
+            pressure: Default::default(),
         }
     }
 

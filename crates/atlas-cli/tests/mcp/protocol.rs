@@ -250,6 +250,8 @@ fn tools_list_schemas_are_valid_and_described() {
         "atlas_run_action",
         "atlas_wait_ready",
         "atlas_heavy_status",
+        "atlas_heavy_submit",
+        "atlas_heavy_wait",
         "atlas_last_result",
         "atlas_affected",
         "atlas_estimate",

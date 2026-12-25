@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installed by scripts/setup.sh (git config core.hooksPath scripts/git-hooks). Refuses pushes to main / release/*,
+# Installed by scripts/setup.ts (git config core.hooksPath scripts/git-hooks). Refuses pushes to main / release/*,
 # force-pushes and ref deletions unless a maintainer set ATLAS_MAINTAINER_OK; see docs/contributing.md "Agent guards".
 # Then refuses files whose formatting CI would fail on (scripts/format-pushed.ts), with the command that fixes them.
 # Fails closed: without bun the push is refused, with the way out in the message.

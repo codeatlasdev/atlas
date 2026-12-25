@@ -71,7 +71,7 @@
 
 	onMount(() => {
 		bootMark("layout:mounted");
-		void import("#lib/errors/crashCard.svelte.ts").then(async ({ crashCards }) => {
+		void import("#lib/errors/crashCards.svelte.ts").then(async ({ crashCards }) => {
 			await crashCards.load();
 			crashPending = !!crashCards.card;
 		});

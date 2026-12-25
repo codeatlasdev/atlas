@@ -1,0 +1,16 @@
+{
+	"compilerOptions": {
+		"target": "esnext",
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"allowImportingTsExtensions": true,
+		"allowJs": true,
+		"resolveJsonModule": true,
+		"types": ["bun"]
+	},
+	"include": ["./**/*.ts"],
+	"exclude": ["**/node_modules", "agui/agents"]
+}

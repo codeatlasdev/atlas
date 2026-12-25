@@ -84,7 +84,7 @@ export async function processCwds(): Promise<ProcessCwd[] | string> {
 		// -a -u: only this user's processes (the only ones it can read), a quarter faster. -F R: the parent's pid.
 		const r = await sh(["lsof", "-w", "-n", "-P", "-a", "-u", String(userInfo().uid), "-d", "cwd", "-F", "pRn"], { timeout: 15_000 });
 		// lsof exits 1 for warnings too; a listing with nothing in it is not an answer (this process has a cwd).
-		if (!r.out || r.code === 124) return r.err || `lsof exit ${r.code}`;
+		if (!r.out || r.code > 1) return r.err || `lsof exit ${r.code}`;
 		let pid = 0;
 		let parent = 0;
 		for (const line of r.out.split("\n")) {

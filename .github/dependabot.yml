@@ -4,7 +4,7 @@ version: 2
 # one PR per major (a major usually needs code changes and its own review).
 # cooldown: a new version waits 7 days before a PR, so a compromised or yanked release is usually caught
 # upstream before it reaches us (zizmor dependabot-cooldown).
-# Holds: the `ignore` lists below are the same holds as `CARGO_HOLDS` in scripts/deps.sh and `reject` in .ncurc.json;
+# Holds: the `ignore` lists below are the same holds as `CARGO_HOLDS` in scripts/deps.ts and `reject` in .ncurc.json;
 # change them together. labels: only `dependencies` (without it Dependabot adds a label per language: rust, javascript…).
 updates:
   # The workspace and the phone app's native crate (its own cargo workspace, apps/mobile/native).
@@ -39,7 +39,7 @@ updates:
         versions: [">=0.23.48"]
   # Every bun project (bun.lock): the root, the desktop frontend, the website, the film studio, the i18n tooling.
   - package-ecosystem: bun
-    directories: ["/", "/apps/desktop", "/site", "/studio", "/scripts/i18n"]
+    directories: ["/", "/apps/desktop", "/site", "/studio", "/scripts", "/scripts/i18n"]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups:

@@ -56,7 +56,7 @@
 	"cmd_link_service_logs": "logs: {path}",
 	"cmd_link_service_port": "porta: {port} (http://localhost:{port})",
 	"cmd_link_service_started": "serviço {service} iniciado (não salvo no atlas.yaml)",
-	"cmd_link_setup_failed": "O `scripts/setup.sh` falhou. Corrija os erros acima e rode `atlas link --desktop` de novo.",
+	"cmd_link_setup_failed": "O `scripts/setup.ts` falhou. Corrija os erros acima e rode `atlas link --desktop` de novo.",
 	"cmd_link_symlink_failed": "Não foi possível criar o link em {path}",
 	"cmd_link_symlink_windows": "{reason} (o Windows precisa do Modo de Desenvolvedor ativado para criar links simbólicos)",
 	"cmd_link_tidy_dry": "Nada foi gravado. Rode de novo com --apply.",

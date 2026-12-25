@@ -15,7 +15,7 @@
 	import NotRepoState from "./NotRepoState.svelte";
 	import { classifyGitError } from "#lib/gitErrors.ts";
 	import { gitToast } from "#lib/gitToast.ts";
-	import { highlightFile } from "./diff/highlight.ts";
+	import { highlightFiles } from "./diff/highlight.ts";
 	import { diffRows, fileRowIndex, type DiffRow } from "./diff/diffRows.ts";
 	import VirtualList from "./VirtualList.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -95,12 +95,11 @@
 			files = r.files;
 			base = r.base;
 			tokens = {};
-			for (const f of r.files)
-				void highlightFile(
-					f,
-					(key, html) => (tokens = { ...tokens, [key]: html }),
-					() => mine === asked,
-				);
+			void highlightFiles(
+				r.files,
+				(batch) => (tokens = { ...tokens, ...batch }),
+				() => mine === asked,
+			);
 		} catch (e) {
 			if (mine !== asked) return;
 			const problem = classifyGitError(errText(e));

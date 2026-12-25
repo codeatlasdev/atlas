@@ -59,7 +59,7 @@ await mockModule("#lib/stores/prefs.svelte.ts", () => prefsMock({ diff: { view: 
 	real: false,
 });
 await mockModule("#lib/settings/savePref.ts", () => ({ savePref: () => {} }));
-await mockModule("#lib/components/diff/highlight.ts", () => ({ highlightFile: async () => {} }));
+await mockModule("#lib/components/diff/highlight.ts", () => ({ highlightFiles: async () => {} }));
 /** The hunks the unified table was given. */
 const seenHunks: { lines: unknown[] }[] = [];
 await mockModule("#lib/components/diff/DiffTable.svelte", async () => ({

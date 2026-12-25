@@ -1,7 +1,7 @@
 ---
 title: "O site"
 source: site.md
-source_sha: "e3f359215841cddd38611092002be999c695e3db"
+source_sha: "9448fdee2f3370787231d451cdbb972f6a2fba0a"
 translation: machine
 ---
 
@@ -81,4 +81,4 @@ Canais (`functions/_lib/channels.ts`, um port em TypeScript do `atlas_core::chan
 
 Como ele se mantém atual e no ar (`functions/_lib/edge.ts`): o redirect de `github.com/codeatlasdev/atlas/releases/latest` (sem cota de API, sem token; o build mais novo do canal padrão, só como dica) e o feed ficam em cache por 60 segundos, então uma versão nova aparece em cerca de um minuto; tudo o que depende de uma tag fica em cache por tag. As respostas levam `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=86400, stale-if-error=604800`. Se o GitHub estiver fora do ar, a última cópia boa é servida (header `x-atlas-source: stale-last-good`, e o changelog avisa); sem nada em cache, a página volta ao corpo gerado no último deploy. Acrescente `?fresh=1` a qualquer endpoint para pular o cache de 60 segundos das tags (limpeza manual do cache). As partes puras (parser e renderizador do changelog, mapeamento do manifest, regras de indisponibilidade e de atualidade) têm testes unitários: `bun test functions` em `site/`, parte do `bun run check`.
 
-O `scripts/release.sh` também roda `bun run site:deploy` depois de publicar (pulado com um aviso quando as variáveis do Cloudflare faltam; um deploy que falha nunca faz a versão falhar), o que atualiza o fallback gerado e as docs. Veja o [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).
+O `scripts/release.sh` também roda `bun run site:deploy` depois de publicar (pulado com um aviso quando as variáveis do Cloudflare faltam). Com elas definidas, ele primeiro confere que a mídia do site está completa, antes de criar qualquer tag; um deploy que falha não interrompe os outros passos, mas a versão termina com erro e diz o que rodar. O deploy atualiza o fallback gerado e as docs. Veja o [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).

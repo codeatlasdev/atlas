@@ -83,8 +83,8 @@ describe("allowed_signers (what install.sh and release-sign.sh verify with)", ()
 /** A scratch checkout (`scripts/`, the keys file, channels.json) where `gh` is a stub that logs and serves fixtures. */
 function scratch(keys: ReleaseKeys) {
 	const dir = tmp("release-sign");
-	for (const f of ["release-sign.sh", "release-keys.ts", "release-version.ts", "release.sh", "sh.ts"]) {
-		mkdirSync(join(dir, "scripts"), { recursive: true });
+	for (const f of ["release-sign.sh", "release-keys.ts", "release-version.ts", "release.sh", "sh.ts", "fetch-media.ts", "lib/media.ts"]) {
+		mkdirSync(join(dir, "scripts/lib"), { recursive: true });
 		cpSync(join(root, "scripts", f), join(dir, "scripts", f));
 	}
 	for (const f of ["channels.json"]) {
@@ -101,6 +101,12 @@ function scratch(keys: ReleaseKeys) {
 		join(bin, "gh"),
 		`#!/usr/bin/env bash
 echo "gh $*" >> "${fix}/calls.log"
+# The Release run release.sh dispatches and watches.
+case "$1 $2" in
+  "workflow run"|"run watch") exit 0;;
+  "run list") echo 1; exit 0;;
+  "run view") case "$*" in *conclusion*) echo success;; *) echo https://example.invalid/run/1;; esac; exit 0;;
+esac
 [ "$1 $2" = "release view" ] || [ "$1 $2" = "release download" ] || [ "$1 $2" = "release upload" ] || [ "$1 $2" = "release edit" ] || exit 1
 case "$2" in
   view) case "$*" in
@@ -222,7 +228,14 @@ describe("release.sh", () => {
 		mkdirSync(join(s.dir, "crates/atlas-cli"), { recursive: true });
 		writeFileSync(join(s.dir, "crates/atlas-cli/Cargo.toml"), '[package]\nname = "atlas-cli"\nversion = "1.5.0-beta.1"\n');
 		writeFileSync(join(s.dir, "CHANGELOG.md"), "# Changelog\n\n## [1.5.0] - 2026-11-16\n\n- Something.\n");
-		writeFileSync(join(s.dir, ".gitignore"), "bin/\nfixtures/\n");
+		writeFileSync(join(s.dir, ".gitignore"), "bin/\nfixtures/\nsite/public/media/*.mp4\n");
+		// One media file, present; the site deploy and the reporters are fakes that log, so nothing real can happen.
+		mkdirSync(join(s.dir, "site/public/media"), { recursive: true });
+		const media = "the film";
+		writeFileSync(join(s.dir, "site/public/media/manifest.json"), JSON.stringify({ files: { "film.mp4": { sha256: new Bun.CryptoHasher("sha256").update(media).digest("hex"), bytes: media.length } } }));
+		writeFileSync(join(s.dir, "site/public/media/film.mp4"), media);
+		writeFileSync(join(s.dir, "package.json"), JSON.stringify({ scripts: { "site:deploy": `echo site:deploy >> fixtures/calls.log; bash -c 'exit "\${SITE_EXIT:-0}"'` } }));
+		writeFileSync(join(s.dir, "scripts/release-notify.ts"), `require("node:fs").appendFileSync("fixtures/calls.log", "notify " + process.argv[2] + "\\n");\n`);
 		git("add", "-A");
 		git("commit", "-q", "-m", "init");
 		git("remote", "add", "origin", origin);
@@ -231,8 +244,16 @@ describe("release.sh", () => {
 		git("push", "-q", "origin", "main", "release/1.5", "--tags");
 		return { ...s, env };
 	}
+	// No Cloudflare variables unless a test sets them: the site step is skipped, whatever the developer's shell has.
 	const releaseSh = (r: { dir: string; env: Record<string, string | undefined> }, ...args: string[]) =>
-		sh(shArgv(join(r.dir, "scripts/release.sh"), ...args), { cwd: r.dir, env: r.env });
+		sh(shArgv(join(r.dir, "scripts/release.sh"), ...args), { cwd: r.dir, env: { CLOUDFLARE_API_TOKEN: undefined, CLOUDFLARE_ACCOUNT_ID: undefined, ...r.env } });
+	/** A machine that deploys the site: it has the Cloudflare variables. */
+	const deploying = <T extends { env: Record<string, string | undefined> }>(r: T, extra: Record<string, string> = {}): T => ({ ...r, env: { ...r.env, CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "a", ...extra } });
+	const draftWithoutKeys = () => {
+		const r = repo();
+		writeFileSync(join(r.dir, "crates/atlas-core/data/release-keys.json"), JSON.stringify({ signed_since: null, keys: [] }));
+		return r;
+	};
 	const lines = (out: string) => out.split("\n");
 
 	// A promoted stable is built by the same release.yml, as a draft, so without this step it would never become public;
@@ -273,6 +294,50 @@ describe("release.sh", () => {
 			expect(deploy, o.out).toBeGreaterThan(sign);
 			expect(l.filter(Boolean).at(-1), o.out).toStartWith("+ bun scripts/release-notify.ts v1.5.0");
 		}
+	});
+
+	// Incident: the live site lost its media for a week. A failed deploy was a warning in the middle of the output that
+	// said the site would sort itself out, and the release exited 0.
+	test("a failed site deploy ends the release non-zero, after every other step, saying what to run", () => {
+		const r = deploying(draftWithoutKeys(), { SITE_EXIT: "1" });
+		const o = releaseSh(r, "--publish", "v1.5.0-beta.1");
+		expect(o.code, o.out + o.err).toBe(1);
+		expect(r.calls().some((c) => c.startsWith("gh release edit") && c.includes("--draft=false")), "published").toBe(true);
+		expect(r.calls().slice(-2)).toEqual(["site:deploy", "notify v1.5.0-beta.1"]);
+		const last = o.err.slice(o.err.indexOf("✗"));
+		expect(last).toContain("v1.5.0-beta.1 IS PUBLISHED");
+		expect(last).toContain("bun scripts/fetch-media.ts");
+		expect(last).toContain("bun run site:deploy");
+		expect(o.err).not.toContain("picks it up");
+	});
+
+	test("a site deploy that works ends the release with success", () => {
+		const r = deploying(draftWithoutKeys());
+		const o = releaseSh(r, "--publish", "v1.5.0-beta.1");
+		expect(o.code, o.out + o.err).toBe(0);
+		expect(r.calls()).toContain("site:deploy");
+	});
+
+	test.each([
+		["a new release", ["stable", "--skip-checks", "--force-soak"]],
+		["publishing a tag", ["--publish", "v1.5.0-beta.1"]],
+	])("%s on a machine without the site media stops before anything happens", (_case, args) => {
+		const r = deploying(draftWithoutKeys());
+		rmSync(join(r.dir, "site/public/media/film.mp4"));
+		const o = releaseSh(r, ...args);
+		expect(o.code, o.out).toBe(1);
+		expect(o.err).toContain("film.mp4");
+		expect(o.err).toContain("bun scripts/fetch-media.ts");
+		expect(r.calls()).toEqual([]);
+		expect(sh(["git", "tag", "--list", "v1.5.0"], { cwd: r.dir, env: r.env }).out.trim()).toBe("");
+	});
+
+	test("a machine that does not deploy the site does not need its media", () => {
+		const r = draftWithoutKeys();
+		rmSync(join(r.dir, "site/public/media/film.mp4"));
+		const o = releaseSh(r, "--publish", "v1.5.0-beta.1");
+		expect(o.code, o.out + o.err).toBe(0);
+		expect(r.calls()).not.toContain("site:deploy");
 	});
 });
 

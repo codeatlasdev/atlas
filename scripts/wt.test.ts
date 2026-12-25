@@ -58,17 +58,26 @@ describe("wt:new", () => {
 		mkdirSync(join(r.main, "target", "debug"), { recursive: true });
 		writeFileSync(join(r.main, "target", "debug", "artifact"), "built");
 		writeFileSync(join(r.main, "target", "debug", ".cargo-lock"), "");
+		// The clone itself is `atlas wt seed` (tested in atlas-core); this stands in for it.
+		const atlas = join(r.main, "..", "atlas-stub");
+		writeFileSync(atlas, '#!/bin/sh\ncp -R "$4/target" "$6/target" && echo \'{"seeded":["target"],"skipped":[]}\'\n', { mode: 0o755 });
+		const env = { ...me, ATLAS_BIN: atlas };
 		const holder = Bun.spawn(["sh", "-c", `exec 3<"${join(r.main, "target", "debug", ".cargo-lock")}"; echo held; exec sleep 30`], { stdout: "pipe" });
 		await holder.stdout.getReader().read();
 		try {
-			const busy = await create(r.main, "feat/busy", { env: me });
+			const busy = await create(r.main, "feat/busy", { env });
 			expect(existsSync(join(busy.dir, "target"))).toBe(false);
 		} finally {
 			holder.kill();
 			await holder.exited;
 		}
-		const free = await create(r.main, "feat/free", { env: me });
+		const free = await create(r.main, "feat/free", { env });
 		expect(existsSync(join(free.dir, "target", "debug", "artifact"))).toBe(true);
+		// An atlas from before `wt seed`: the worktree is still ready, cold, and says why.
+		const old = await create(r.main, "feat/old", { env: { ...me, ATLAS_BIN: "false" } });
+		expect(old.ready).toBe(true);
+		expect(old.steps.at(-1)).toMatchObject({ id: "target", status: "skipped" });
+		expect(existsSync(join(old.dir, "target"))).toBe(false);
 	}, SLOW);
 });
 

@@ -12,6 +12,7 @@ export function seedLine(r: SeedReport | null | undefined): string | null {
 	for (const [dir, s] of r.skipped) {
 		if (s.reason === "failed") parts.push(`${dir}: ${s.detail ?? m.shell_toasts_seed_failed()}`);
 		if (s.reason === "not_relocatable") parts.push(m.shell_toasts_seed_not_relocatable({ dir }));
+		if (s.reason === "unknown_layout") parts.push(m.shell_toasts_seed_unknown_layout({ dir }));
 	}
 	return parts.length ? parts.join("; ") : null;
 }

@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "5306bba996b6c6eae383a5654e9757c01b731d22"
+source_sha: "6f80892d927df44ac87182eba6f7039a67b4067e"
 translation: machine
 ---
 
@@ -82,13 +82,10 @@ Meça com nada mais compilando (um `cargo install` simultâneo transformou 49 s 
 Um worktree novo compila do zero. O `bun run wt:new <branch>` clona um `target/` já compilado para você (o APFS compartilha os blocos, então leva segundos e quase nenhum disco). À mão, para um worktree criado de outro jeito:
 
 ```bash
-warm=../atlas-wt-other   # qualquer worktree com um build terminado
-new=../atlas-wt-new
-rmdir "$new/target" 2>/dev/null   # um vazio, deixado por uma ferramenta, pularia o clone
-[ -d "$warm/target" ] && [ ! -e "$new/target" ] && cp -Rcp "$warm/target" "$new/target" || echo "não semeado: o primeiro build é do zero"
+atlas wt seed --from ../atlas-wt-other --to ../atlas-wt-new   # qualquer worktree com um build terminado
 ```
 
-Sem uma árvore compilada, a linha não faz nada e o primeiro build é do zero. Não clone uma árvore que está compilando agora. Medido em 2026-12-23, `cargo nextest run -p atlas-host --no-run`, uma execução de cada em uma máquina ocupada (load 15-47, então leia a contagem de crates antes dos segundos): do zero, 481 s e 345 crates compilados; semeado em outro caminho, 75 s e 5 (os do próprio workspace); a segunda execução na árvore semeada, 1 s e 0. O clone de um `target/` de 8,4 GB levou 3 s.
+Não copie o `target/` com `cp`: o Cargo pode considerar atualizado o build do outro checkout e rodar o código dele ([cargo#12516](https://github.com/rust-lang/cargo/issues/12516)). O `atlas wt seed` deixa de fora as unidades dos pacotes do próprio workspace ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime o que fez em JSON; onde não dá para clonar, o primeiro build é do zero. Não clone uma árvore que está compilando agora. Medido em 2026-12-23, `cargo nextest run -p atlas-host --no-run`, uma execução de cada em uma máquina ocupada (load 15-47, então leia a contagem de crates antes dos segundos): do zero, 481 s e 345 crates compilados; semeado em outro caminho, 75 s e 5 (os do próprio workspace); a segunda execução na árvore semeada, 1 s e 0. O clone de um `target/` de 8,4 GB levou 3 s.
 
 Rejeitado: slots fixos de worktree reaproveitados. Semear mantém um worktree por tarefa e já pula tudo menos os crates do workspace.
 

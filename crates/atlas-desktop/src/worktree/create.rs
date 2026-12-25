@@ -379,6 +379,9 @@ fn seed_message(rep: &atlas_core::seed::Report) -> String {
             Skip::NotRelocatable => parts.push(format!(
                 "{rel} not seeded (a Python virtualenv is not relocatable: recreate it)"
             )),
+            Skip::UnknownLayout => parts.push(format!(
+                "{rel} not seeded (Atlas does not recognise this Cargo build layout)"
+            )),
             _ => {}
         }
     }

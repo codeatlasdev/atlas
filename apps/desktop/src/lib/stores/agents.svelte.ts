@@ -9,8 +9,8 @@ import { api, errText } from "#lib/api.ts";
 import { host } from "#lib/host.ts";
 import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
-import { machine } from "#lib/panel/machine.svelte.ts";
-import { pressureWarning, type PressureEvent, type PressureSettings } from "#lib/panel/pressure.ts";
+import type { PressureEvent, PressureSettings } from "#lib/panel/pressure.ts";
+import { PressureNotice } from "#lib/panel/pressureNotice.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { agentPlace } from "#lib/stores/agentWhere.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
@@ -76,8 +76,7 @@ class Agents {
 		suppressWhenFocused: true,
 		pressure: true,
 	});
-	/** The start of the current memory pressure was said. */
-	private warned = false;
+	private pressure = new PressureNotice();
 	/** Installed agents and whether their hooks are on (hostd `agent_integrations`). */
 	integrations = $state<AgentIntegration[]>([]);
 	private focused = true;
@@ -106,7 +105,8 @@ class Agents {
 			),
 			await listen<{ tab: string } & TermNotice>("term://notify", (e) => this.termNotice(e.payload)),
 			await listen<{ ev: string; pty?: string; title?: string }>("host://event", (e) => {
-				if (e.payload.ev === "machine_pressure") return this.pressure(e.payload as PressureEvent);
+				if (e.payload.ev === "machine_pressure")
+					return this.pressure.handle(e.payload as PressureEvent, this.notify, this.focused);
 				const tab = e.payload.pty ? ws.doc.tabs.find((t) => t.pty === e.payload.pty && t.agent) : undefined;
 				if (!tab) return;
 				if (e.payload.ev === "pty_exit") {
@@ -170,20 +170,6 @@ class Agents {
 			},
 			true,
 		);
-	}
-
-	/** The computer is running out of memory, or no longer is (`atlas hostd`, once each per stretch). */
-	private pressure(e: PressureEvent) {
-		const w = pressureWarning(e, this.notify, { focused: this.focused, warned: this.warned });
-		this.warned = e.state === "started" && !!w;
-		if (!w) return;
-		const show = { label: m.panel_pressure_show(), onClick: () => machine.show() };
-		// A system banner has no click to hear on the desktop: the toast is where Show lives, on return too.
-		if (e.state === "started")
-			toast.warning(w.title, { description: w.body, duration: Infinity, action: show });
-		else toast.success(w.title);
-		if (w.banner)
-			void invoke("agent_notify", { title: w.title, body: w.body, sound: w.sound }).catch(() => {});
 	}
 
 	/** OSC 9 / 777 from a terminal: inbox entry, unread dot and (when away) a system banner, like an agent finishing. */

@@ -807,6 +807,11 @@ async fn lag_resync(app: &AppHandle, hub: &HostHub, host: &str, c: &HostClient, 
     resync(app, hub, host, c, false).await
 }
 
+/// The pressure warning is about this computer: a crew server's memory is its own.
+fn about_this_computer(host: &str, ev: &Value) -> bool {
+    host == LOCAL || ev["ev"] != "machine_pressure"
+}
+
 /// Register a connected client and pump its events until it disconnects.
 pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
     let hub = app.state::<Arc<HostHub>>().inner().clone();
@@ -864,8 +869,7 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         if ev["ev"] == "disconnected" {
             break;
         }
-        // The warning is about this computer: a crew server's memory is its own.
-        if host != LOCAL && ev["ev"] == "machine_pressure" {
+        if !about_this_computer(host, &ev) {
             continue;
         }
         if host == LOCAL && ev["ev"] == "pty_exit" {
@@ -1565,6 +1569,14 @@ pub async fn host_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crew_servers_memory_pressure_is_not_passed_on() {
+        let pressure = json!({"ev": "machine_pressure", "state": "over"});
+        assert!(about_this_computer(LOCAL, &pressure));
+        assert!(!about_this_computer("crew:srv", &pressure));
+        assert!(about_this_computer("crew:srv", &json!({"ev": "pty_exit"})));
+    }
 
     fn old() -> Value {
         json!({"version": "0.6.2", "pid": 7})

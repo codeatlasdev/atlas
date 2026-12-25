@@ -131,22 +131,20 @@ export async function listJobs(repo: string, runId: number, attempt: number): Pr
     .map((l) => JSON.parse(l));
 }
 
+/** The messages of a job's failure-level annotations. */
+export async function failureMessages(repo: string, jobId: number): Promise<string[]> {
+  return JSON.parse(
+    await ghOut("api", `repos/${repo}/check-runs/${jobId}/annotations?per_page=100`, "--jq", '[.[] | select(.annotation_level == "failure") | .message]'),
+  );
+}
+
 /** The jobs of one attempt of a run, with the failure annotations of those that failed or were cancelled. */
 export async function fetchJobs(repo: string, runId: number, attempt: number): Promise<Job[]> {
   const jobs = await listJobs(repo, runId, attempt);
   return Promise.all(
     jobs.map(async (j) => {
       const readable = j.name !== AGGREGATE && (j.conclusion === "cancelled" || failed(j.conclusion));
-      const failures: string[] = readable
-        ? JSON.parse(
-            await ghOut(
-              "api",
-              `repos/${repo}/check-runs/${j.id}/annotations?per_page=100`,
-              "--jq",
-              '[.[] | select(.annotation_level == "failure") | .message]',
-            ),
-          )
-        : [];
+      const failures = readable ? await failureMessages(repo, j.id) : [];
       return { id: j.id, name: j.name, conclusion: j.conclusion, failures };
     }),
   );

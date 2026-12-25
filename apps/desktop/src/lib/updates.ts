@@ -27,9 +27,17 @@ export interface UpdatePrefs {
 	lastSeen: string | null;
 	/** Check on launch and every 6 hours. */
 	auto: boolean;
+	/** The offer to put `atlas` on the terminal's `PATH` was shown: it is made once. */
+	pathOffered: boolean;
 }
 
-export const EMPTY_PREFS: UpdatePrefs = { skipped: null, notified: null, lastSeen: null, auto: true };
+export const EMPTY_PREFS: UpdatePrefs = {
+	skipped: null,
+	notified: null,
+	lastSeen: null,
+	auto: true,
+	pathOffered: false,
+};
 
 export const CHECK_EVERY_MS = 6 * 3600 * 1000;
 
@@ -44,6 +52,7 @@ export function parsePrefs(raw: unknown): UpdatePrefs {
 		notified: str(r.notified),
 		lastSeen: str(r.lastSeen),
 		auto: r.auto !== false,
+		pathOffered: r.pathOffered === true,
 	};
 }
 

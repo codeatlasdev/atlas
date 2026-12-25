@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "setup": "bun scripts/sh.ts scripts/setup.sh",
+    "status": "bun scripts/status.ts",
+    "wt:new": "bun scripts/wt.ts new",
+    "wt:done": "bun scripts/wt.ts done",
     "check:changed": "bun scripts/check-changed.ts",
     "check": "bun scripts/check.ts",
     "sweep": "bun scripts/sh.ts scripts/sweep.sh",

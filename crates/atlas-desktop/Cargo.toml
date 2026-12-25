@@ -51,6 +51,20 @@ semver = { workspace = true }
 tempfile = { workspace = true }
 futures-util = "0.3"
 url = "2"
+# "Format document" for files no language server formats (cmds/format.rs).
+apollo-parser = "0.8"
+biome_diagnostics = "0.7"
+biome_formatter = "0.7"
+biome_js_formatter = "0.7"
+biome_js_parser = "0.7"
+biome_json_formatter = "0.7"
+biome_json_parser = "0.7"
+biome_languages = "0.7"
+dprint-plugin-markdown = "0.31"
+malva = "0.16"
+markup_fmt = "0.28"
+pretty_graphql = "0.2"
+pretty_yaml = "0.6"
 
 cpal = "0.18"
 

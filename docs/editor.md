@@ -109,6 +109,10 @@ Also built in: smart indentation, auto-closing brackets, quotes and tags, bracke
 
 Autosave runs 0.5 s after the last edit (⌘S saves at once). On save Atlas trims trailing whitespace and ensures a final newline (`editor.trim_trailing_whitespace_on_save`, `editor.insert_final_newline_on_save`), and writes the file with its own line ending. [`.editorconfig`](https://editorconfig.org) is honored (`indent_style`, `indent_size`, `tab_width`, `end_of_line`, `trim_trailing_whitespace`, `insert_final_newline`) and wins over the preferences. A file's indentation is detected from its content when there is no `.editorconfig`. The undo history of a file lasts as long as its tab is open.
 
+### Format document
+
+⇧⌥F formats the file with its language server. A file no server formats uses the built-in formatter, offline: JSON, JSONC, CSS, SCSS, Less, HTML, Vue, YAML, Markdown, JavaScript, JSX, TypeScript, TSX and GraphQL. It takes the indentation, the final newline and `max_line_length` (80 without it) from `.editorconfig`. A syntax error is shown and the text is left as it was.
+
 ### Changes made outside the editor
 
 Atlas watches the open file. If it changes on disk and you have no unsaved edits it reloads (`editor.auto_reload`), keeping the caret. With unsaved edits it asks: **Load from disk** or **Keep my version** (which writes yours over it); autosave pauses meanwhile so it never overwrites the other change silently. A deleted file is reported and saving writes it again. Every save also checks the file against what the editor last read or wrote: if someone changed it first nothing is written (closing the tab then toasts "Not saved: <file> changed on disk"), while the same text with a newer modified time (`touch`, git, a formatter) is not a change.

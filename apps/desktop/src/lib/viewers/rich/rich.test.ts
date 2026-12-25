@@ -11,7 +11,7 @@ import { detectPackageManager, goMod, manifestFor, npmManifest, pepDep, runScrip
 import { detectLicense, ignoreSections, parseCodeowners, parseEditorconfig, parseProcfile } from "./misc.ts";
 import { extendsCandidates, resolveTsconfig } from "./tsconfig.ts";
 import { readNotebook } from "./notebook.ts";
-import { formatJson, formatText } from "../format.ts";
+import { formatJson } from "../format.ts";
 import { matchesGlob, resolveEditorConfig } from "#lib/editor/editorconfig.ts";
 
 test("env: export prefix, quotes, inline comments, empty values", () => {
@@ -414,8 +414,6 @@ test("format: JSON honours tab/space and final newline; editorconfig resolution"
 		resolveEditorConfig("/w/Makefile", [{ dir: "/w", text: "[Makefile]\nindent_style = tab\n" }])
 			.indent_style,
 	).toBe("tab");
-	expect(await formatText("a:   1\n", "yaml", { indent: "  ", finalNewline: true })).toBe("a: 1\n");
-	expect(await formatText("x", "log", { indent: "  ", finalNewline: true })).toBeNull();
 });
 
 test("dockerfile: global ARG defaults resolve into FROM, so :latest through an ARG is still flagged", () => {

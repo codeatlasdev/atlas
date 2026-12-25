@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "0d348627db54e6523711608ba9fa343f72fadcf9"
+source_sha: "b00db78f898b771c404af8bfd6e741fc83288ebb"
 translation: machine
 ---
 
@@ -425,13 +425,10 @@ Instâncias de agente não têm atalho global, então, num build de debug, inici
 
 ## Contornos do UI kit
 
-O Atlas Desktop roda sobre o `@codeatlasdev/ui` (5.0.0). Quando o kit tem um defeito que não pode esperar uma versão, o Atlas o corrige uma vez, num único lugar central para todas as telas (nunca por diálogo ou por barra), documenta no código o arquivo do kit que ele contorna e a condição para remover o contorno, e o lista aqui. Um contorno que o kit já corrigiu é apagado, não deixado para trás.
+O Atlas Desktop roda sobre o `@codeatlasdev/ui` (5.3.1). Quando o kit tem um defeito que não pode esperar uma versão, o Atlas o corrige uma vez, num único lugar central para todas as telas (nunca por diálogo ou por barra), documenta no código o arquivo do kit que ele contorna e a condição para remover o contorno, e o lista aqui. Um contorno que o kit já corrigiu é apagado, não deixado para trás.
 
 | Contorno | Onde | Comportamento do kit | Remover quando |
 | --- | --- | --- | --- |
-| **Um diálogo reaberto durante a saída volta a ser modal** (ui#1789). | `apps/desktop/src/lib/shell/reopenedModals.ts`, iniciado em `shell/session.svelte.ts`; protegido por `closingModals.test.ts`. | O kit 5.0 tira na hora a modalidade de um `Dialog`, `Drawer` ou `Sheet` que está fechando; se o dono o reabre antes de a saída terminar, o mesmo `<dialog>` continua não modal e `inert`. Quando um diálogo liberado volta a `open`, o workaround limpa `inert` e chama `showModal()`. | Uma versão do kit torna modal um diálogo reaberto (ui#1789) e o teste passa sem o módulo. |
-| **Um menu, popover ou tooltip que está fechando não recebe toques** (#501). | `[popover][data-state="closed"] { pointer-events: none }` no fim de `apps/desktop/src/app.css`. | Uma camada flutuante fica na página durante o fade de saída e continua pegando toques sobre a própria caixa. Ela não torna a página inerte, então o fade continua tocando e os toques passam. | O kit põe `pointer-events: none` numa camada flutuante que está fechando. |
-| **Uma sobreposição fechando espera só a própria saída.** | `dialog.ca-overlay[data-state="closed"] *` em `apps/desktop/src/app.css`; achado e protegido pela cena `machine` de `bun run ui:check`. | Um `Dialog` ou `Drawer` fechando continua modal até terminarem todas as animações finitas da subárvore, então um ponto de status pulsando mantém a página inerte por segundos depois do Escape. | O kit esperar só a animação de saída do painel. |
 | **Uma caixa para todo item da barra de status** (#504). | `apps/desktop/src/lib/editor/StatusItem.svelte`, usado por `StatusBar.svelte` e `lsp/LspStatus.svelte`; protegido por `editor/statusBaseline.test.ts`. | O reset do kit tem `button { font: inherit }`, que redefine o `line-height`, e um `<button>` centraliza o texto enquanto um `<span>` não, então uma linha compacta que mistura itens de texto e de ação os desenha em alturas diferentes (WebKit: 3,25 px). O `StatusItem` é um `<span>` ou um `<button>` com uma só altura, padding, fonte e um `line-height` igual à altura, escrito depois de `font`. Um novo item de status o usa; nada na barra desenha a própria caixa. | O kit entrega uma primitiva de item que mantém os dois tipos de elemento na mesma linha de base ([ui#1335](https://github.com/codeatlasdev/ui/issues/1335)); troque o `StatusItem` por ela e mantenha o teste. |
 
 Os testes rodam o kit de verdade. O happy-dom não tem layout, top layer nem hit-testing, então eles modelam a regra do navegador de que precisam (um modal bloqueia a página; um overlay que fecha tem uma animação de 150 ms em andamento) e o teste de status recalcula a caixa de linha de cada item a partir do CSS compilado; os mesmos dois cenários também foram medidos no WebKit pelo Playwright (clique 0, 16, 30, 80 e 150 ms depois de uma dispensa, topo do texto de cada item de status).

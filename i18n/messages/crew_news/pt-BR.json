@@ -7,6 +7,8 @@
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_try": "Rode `atlas crew update` no seu servidor com o chat aberto: ele diz Atualizando, e uma mensagem enviada nesse momento roda quando ele voltar.",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "O chat de um crewmate compartilhado por várias pessoas mostra quem escreveu cada mensagem, quem respondeu cada cartão e de onde, e quem está olhando",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Abra o chat de um crewmate em um servidor com duas pessoas e deixe a outra enviar uma mensagem: ele diz quem pediu, e **Precisa de você** tem um filtro Minhas / De todos.",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_title": "Descrever o trabalho não vira mais o nome do crewmate no recrutamento",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Recrute um crewmate e responda \"tanto faz\" na pergunta do nome.",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "Uma retenção de merge que se resolve por evidências",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Rode `atlas crew dry-run` com um arquivo de política cuja retenção `pr_merge` tem `conditions` e leia o que um merge precisa antes de rodar.",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "Uma seção Pessoas na página do servidor, e a mesma lista no celular",

@@ -59,3 +59,71 @@ describe("the job and the project in the same sentence", () => {
 		expect(understand("revisar todos os PRs").name).toBeUndefined();
 	});
 });
+
+// Regression (audit 1.5.0-alpha.32, L5-024): a job said as "você é um revisor de código" named the crewmate
+// "Um Revisor" and skipped the name question; "não sei" and "tanto faz" became names.
+describe("what is never a name, and names that only look like one", () => {
+	test.each([
+		["você é um revisor de código"],
+		["você é uma desenvolvedora backend"],
+		["vc é um agente que cuida do CI"],
+		["você é o revisor do time"],
+		["você é responsável pelos PRs"],
+		["você é meu assistente"],
+		["você vai ser um robô de deploy"],
+		["você é muito importante"],
+		["you are a code reviewer"],
+		["you're an SRE who watches the logs"],
+		["you are the reviewer of this repo"],
+		["you are responsible for CI"],
+		["you will be reviewing pull requests"],
+		["you are going to fix bugs"],
+		["quero alguém que revise os PRs"],
+		["preciso de um revisor"],
+		["quero um revisor"],
+		["someone to fix CI"],
+		["cuida dos bugs"],
+		["revisar o código"],
+		["não sei"],
+		["sei lá"],
+		["tanto faz"],
+		["escolhe você"],
+		["qualquer um"],
+		["como quiser"],
+		["pode se chamar de como quiser"],
+		["whatever"],
+		["you choose"],
+		["idk"],
+		["surprise me"],
+		["quem é você?"],
+		["o que você sabe fazer"],
+		["qual nome você quer?"],
+		["what can you do"],
+		["who are you?"],
+		["why do you need a name?"],
+		["oi"],
+		["hello"],
+	])("%p gives no name", (text) => {
+		expect(nameFrom(text)?.name).toBeUndefined();
+	});
+
+	test.each([
+		["Reviewer", "Reviewer"],
+		["revisor", "Revisor"],
+		["você é o Revisor", "Revisor"],
+		["Uma", "Uma"],
+		["você é a Uma", "Uma"],
+		["An", "An"],
+		["you are An", "An"],
+		["Alguém", "Alguém"],
+		["A. J.", "A. J."],
+		["O'Brien", "OBrien"],
+		["que tal Nina?", "Nina"],
+		["Nina?", "Nina"],
+		["you are a code reviewer and your name is Bob", "Bob"],
+		["você é um revisor, pode se chamar Caio", "Caio"],
+		["Sage", "Sage"],
+	])("%p is named %p", (text, name) => {
+		expect(nameFrom(text)?.name).toBe(name);
+	});
+});

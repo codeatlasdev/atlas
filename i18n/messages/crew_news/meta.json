@@ -7,6 +7,8 @@
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",

@@ -49,7 +49,7 @@ import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { parseTurnReply, refusedEngine, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
-import { nameFrom, understand, type Understood } from "./understand.ts";
+import { intentOf, nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
 /** What a click that starts recruiting knows already. */
@@ -178,6 +178,8 @@ export class RecruitFlow {
 	private lookRound = 0;
 	/** What the answer being taken gave besides what was asked: the reaction is about the news. */
 	private gave = { name: false, project: false };
+	/** The person left the name to Atlas in this answer: the reaction says which one it took. */
+	private picked = false;
 	private disposed = false;
 	/** A panel shows this conversation: a crewmate born while nobody looks does not take the person to its chat. */
 	shown = true;
@@ -437,7 +439,11 @@ export class RecruitFlow {
 		this.inputError = "";
 		this.needsGithub = false;
 		this.gave = { name: false, project: false };
+		this.picked = false;
 		try {
+			const typed = a.option ? "" : (a.text ?? "").trim();
+			if (typed && q.step !== "offer" && intentOf(typed) === "question")
+				return await this.askedBack(q, typed);
 			const shown = await this.take(q, a);
 			if (shown === null) return;
 			this.preview = null;
@@ -454,6 +460,22 @@ export class RecruitFlow {
 	}
 
 	/**
+	 * The person asked instead of answering: the engine answers when the server lets it speak, else the crewmate says it
+	 * will talk once set up, and the same question stays. Nothing typed goes into the draft.
+	 */
+	private async askedBack(q: RecruitQuestion, text: string): Promise<void> {
+		this.messages.push({ kind: "crewmate", text: q.text }, { kind: "user", text });
+		this.input = "";
+		this.question = null;
+		this.typing = true;
+		const turn = await this.engineTurn(q.step);
+		if (this.disposed) return;
+		this.typing = false;
+		this.messages.push({ kind: "crewmate", text: turn?.say ?? m.crew_recruit_react_question() });
+		this.question = q;
+	}
+
+	/**
 	 * What the crewmate says after an answer to `asked`, then the question for `next`: the engine's words when the server
 	 * lets it speak and it does in time, else a canned reaction and the canned question.
 	 */
@@ -461,7 +483,8 @@ export class RecruitFlow {
 		this.step = next;
 		this.question = null;
 		this.typing = true;
-		const turn = await this.engineTurn(next);
+		// A name Atlas picked is said by the canned line: the engine's words may not name it.
+		const turn = this.picked ? null : await this.engineTurn(next);
 		if (this.disposed) return;
 		if (!turn) {
 			this.messages.push({ kind: "crewmate", text: this.reactionTo(asked) });
@@ -481,6 +504,7 @@ export class RecruitFlow {
 	private reactionTo(asked: RecruitStep): string {
 		const d = this.draft;
 		const seed = `${this.faceSeed}:${this.messages.length}`;
+		if (this.picked) return m.crew_recruit_react_picked_name({ name: d.name });
 		if (this.gave.name || asked === "name") return reaction("name", seed, { name: d.name });
 		if (this.gave.project || asked === "project")
 			return d.project
@@ -554,6 +578,19 @@ export class RecruitFlow {
 		}
 		const text = (a.text ?? "").trim();
 		const d = this.draft;
+		const intent = option ? "answer" : intentOf(text);
+		// "Tanto faz" at the name question: Atlas takes the first name it was offering. Anywhere else there is nothing to
+		// take for the person, and neither a "you choose" nor a greeting is a job or a project.
+		if (intent === "pass" && q.step === "name") {
+			const name = q.chips?.[0];
+			if (name) {
+				d.name = name;
+				this.picked = true;
+				return text;
+			}
+		}
+		if (text && (intent === "pass" || (intent === "greeting" && q.step !== "name")))
+			return this.refuse(m.crew_recruit_error_pick());
 		switch (q.step) {
 			case "role": {
 				if (option) {

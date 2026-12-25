@@ -7,6 +7,8 @@
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_try": "Run `atlas crew update` on your server with its chat open: it says Updating, and a message you send then runs when it is back.",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "A crewmate's chat shared by several people shows who wrote each message, who answered each card and from where, and who is looking",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Open a crewmate's chat on a server with two people, and let the other person send a message: it says who asked, and **Needs you** has a Mine / Everyone filter.",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_title": "A job description no longer becomes a crewmate's name while recruiting",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Recruit a crewmate and answer the name question with \"you choose\".",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "A merge hold that resolves on evidence",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Run `atlas crew dry-run` with a policy file whose `pr_merge` hold has `conditions`, and read what a merge needs before it runs.",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "A People section on the server page, and the same list on the phone",

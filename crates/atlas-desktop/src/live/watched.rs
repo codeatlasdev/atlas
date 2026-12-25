@@ -253,7 +253,13 @@ mod tests {
             // Long enough for an `ensure` that can get in to finish; one kept out by the lock finishes after `remove`.
             let _ = landed.lock().recv_timeout(Duration::from_secs(2));
         }));
-        r.watched.remove("busy");
+        let hub = r.watched.clone();
+        ends(
+            &r,
+            vec![Box::new(move || {
+                hub.remove("busy");
+            })],
+        );
         // Already taken by the hook when the `ensure` got in; otherwise it ends now that `remove` has.
         let _ = ensured.lock().recv_timeout(Duration::from_secs(2));
         let (before, deadline) = (

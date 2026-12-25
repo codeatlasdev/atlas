@@ -65,7 +65,6 @@
     "echarts": "^6.1.0",
     "marked": "^18.4.2",
     "pdfjs-dist": "^6.5.438",
-    "prettier": "^3.10.3",
     "simple-icons": "^16.41.0",
     "smol-toml": "^1.9.1",
     "uqr": "^0.1.3",

@@ -1,0 +1,5 @@
+{
+	"native_format_crashed": "The formatter crashed on this file",
+	"native_format_too_big": "This file is too large or too deeply nested to format",
+	"native_format_unreliable": "Atlas can't format this file reliably, so it was left as it is"
+}

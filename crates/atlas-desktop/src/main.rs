@@ -182,6 +182,7 @@ macro_rules! handlers {
             cmds::audio_output_available,
             cmds::locale_get,
             cmds::locale_set,
+            cmds::format_document,
             cmds::live_resync,
             cmds::projects_remove,
             cmds::projects_pin,

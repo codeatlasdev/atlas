@@ -1,0 +1,5 @@
+{
+	"native_format_crashed": "O formatador falhou neste arquivo",
+	"native_format_too_big": "Este arquivo é grande demais ou aninhado demais para formatar",
+	"native_format_unreliable": "O Atlas não consegue formatar este arquivo com segurança, então ele ficou como estava"
+}

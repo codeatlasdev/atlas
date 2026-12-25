@@ -72,12 +72,26 @@ publish_existing() {
   sign_release "$1"
   deploy_site "$1"
   notify_reporters "$1"
+  site_verdict "$1"
 }
 
 [[ -n "$request" || -n "$publish_tag" ]] || die "usage: bun run release <alpha|beta|rc|stable|patch|X.Y.Z[-pre.N]> [--dry-run] [--skip-checks] [--force-soak] [--bump major] | --publish vX.Y.Z[-pre.N]"
 
+# A deploy refuses a checkout without the site media (not in git): say so before anything is tagged or published, not after.
+check_media() {
+  [[ -n "${CLOUDFLARE_API_TOKEN:-}" && -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || return 0
+  local missing
+  missing="$(bun scripts/fetch-media.ts --check 2>&1)" && return 0
+  local msg="this machine lacks site media, so the site could not be deployed after the release:
+$missing
+Fetch it, then run the release again: bun scripts/fetch-media.ts"
+  if [[ $dry == 1 ]]; then echo "⚠ $msg (a real run stops here)"; else die "$msg"; fi
+}
+
 # Belt and braces: /download and /changelog read the latest release at the edge (site/functions), so they are never stale on
-# their own, but a deploy also refreshes the build-time fallback and the docs. Never fails the release: it is already published.
+# their own, but a deploy also refreshes the build-time fallback and the docs. A failed deploy does not stop the release,
+# which is already published; site_verdict fails it at the end.
+site_failed=0
 deploy_site() {
   if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
     echo "⚠ site deploy skipped: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set (the site still shows $1 within ~1 minute; run 'bun run site:deploy' to refresh the static fallback)"
@@ -85,7 +99,14 @@ deploy_site() {
   fi
   echo "▶ deploying the site"
   if [[ $dry == 1 ]]; then echo "+ bun run site:deploy"; return 0; fi
-  bun run site:deploy || echo "⚠ site deploy failed; $1 is published and the site picks it up from GitHub within ~1 minute. Retry: bun run site:deploy" >&2
+  bun run site:deploy || site_failed=1
+}
+
+# The last words of a release.
+site_verdict() {
+  [[ $site_failed == 0 ]] || die "$1 IS PUBLISHED, but the site is not right: 'bun run site:deploy' failed (see above). Nothing to undo. Fix the site:
+  bun scripts/fetch-media.ts
+  bun run site:deploy"
 }
 
 # Last step: comments "Fixed in <tag> (<channel>)" on the issues closed since the previous release and on their duplicates
@@ -96,6 +117,8 @@ notify_reporters() {
   if [[ $dry == 1 ]]; then echo "+ bun scripts/release-notify.ts $1"; return 0; fi
   bun scripts/release-notify.ts "$1" || echo "⚠ could not tell every reporter; $1 is published. Retry: bun run release:notify $1" >&2
 }
+
+check_media
 
 if [[ -n "$publish_tag" ]]; then
   git ls-remote --exit-code --tags origin "refs/tags/$publish_tag" >/dev/null 2>&1 || die "tag $publish_tag is not on origin"
@@ -235,3 +258,4 @@ watch_release "$tag" "$since"
 sign_release "$tag"
 deploy_site "$tag"
 notify_reporters "$tag"
+site_verdict "$tag"

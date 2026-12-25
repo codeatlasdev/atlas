@@ -17,9 +17,9 @@ bun run build                          # static site in site/dist
 
 ## Media is not in git
 
-The film, loops and larger stills (`site/public/media/*.mp4`, `*.webm`, and `demo.gif`) are about 28 MB and live only on the deployed site. `scripts/fetch-media.ts` downloads whatever is missing from the live site into `site/public/media/`; it is idempotent and skips files you already have. Posters and stills stay in git (all about 330 KB or less). The media is built from code by the studio in `studio/` (`bun studio render` / `publish`; see [Contributing](contributing.md#making-videos)).
+The film, loops and larger stills (`site/public/media/*.mp4`, `*.webm`, and `demo.gif`) are about 40 MB and are not in git. `site/public/media/manifest.json` lists every media file with its hash, and `bun scripts/fetch-media.ts` fetches the ones that are missing or differ: from `MEDIA_BASE_URL` when set, the live site, then a pinned Pages deployment that holds all of them. Nothing that does not match the manifest is written. Posters and stills stay in git (all about 330 KB or less). The media is built from code by the studio in `studio/` (`bun studio render` / `publish`; see [Contributing](contributing.md#making-videos)).
 
-Run `scripts/fetch-media.ts` before `bun run build` or `bun run site:deploy` on any machine that has not built the site before, otherwise the deployed site would ship without the film.
+Run it before `bun run build` on any machine that does not have the files. A deploy refuses to go on without them.
 
 ## Languages
 
@@ -52,10 +52,11 @@ The site is a Cloudflare Pages project. Deploys run locally, like releases:
 export CLOUDFLARE_API_TOKEN=…     # Pages and D1 edit permissions
 export CLOUDFLARE_ACCOUNT_ID=…
 bun run site:deploy                # build + wrangler pages deploy site/dist
-scripts/deploy-site.sh --branch x  # preview deployment
+bun scripts/deploy-site.ts --dry-run   # build and verify, deploy nothing
+bun scripts/deploy-site.ts --branch x  # preview deployment
 ```
 
-`site:deploy` uploads `site/dist`, which is built from `site/public/`, so the media must be present locally (run `scripts/fetch-media.ts` first).
+`site:deploy` (`scripts/deploy-site.ts`) builds the site and deploys it only if every file of the media manifest is in `site/dist` with its hash; otherwise it names them and stops. After a production deploy it downloads each media file, `install.sh` and `install.ps1` from the live site and fails when one does not answer with the deployed content. `--json` prints the result as one object.
 
 ### Release-notes signup (`/api/waitlist`)
 
@@ -78,4 +79,4 @@ Channels (`functions/_lib/channels.ts`, a TypeScript port of `atlas_core::channe
 
 How it stays fresh and alive (`functions/_lib/edge.ts`): the redirect of `github.com/codeatlasdev/atlas/releases/latest` (no API quota, no token; the newest default-channel build, a hint only) and the feed are cached for 60 seconds, so a new release shows within about a minute; everything that hangs off a tag is cached per tag. Responses carry `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=86400, stale-if-error=604800`. If GitHub is down the last good copy is served (header `x-atlas-source: stale-last-good`, and the changelog says so); with nothing cached at all, the page falls back to the body built at the last deploy. Append `?fresh=1` to any of the endpoints to skip the 60-second tag cache (manual cache-bust). The pure parts (changelog parser/renderer, manifest mapping, outage and freshness rules) are unit-tested: `bun test functions` in `site/`, part of `bun run check`.
 
-`scripts/release.sh` also runs `bun run site:deploy` after publishing (skipped with a warning when the Cloudflare variables are missing; a failed deploy never fails the release), which refreshes the built fallback and the docs. See [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).
+`scripts/release.sh` also runs `bun run site:deploy` after publishing (skipped with a warning when the Cloudflare variables are missing). With them set it first checks that the site media is all there, before anything is tagged; a failed deploy does not stop the other steps, but the release ends non-zero and says what to run. A deploy refreshes the built fallback and the docs. See [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).

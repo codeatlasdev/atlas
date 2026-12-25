@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "2e1a23c1169e6c1242508a831e1e7a39fe8e43e5"
+source_sha: "c460976b790ad2693d22edef8318e63191084750"
 translation: machine
 ---
 
@@ -71,12 +71,12 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lista os arqu
    - `stable`: em `release/X.Y`; exige uma tag beta ou `rc` dessa base, o soak abaixo e nenhuma tag stable existente.
    - `patch`: só em `release/X.Y`, `X.Y.(Z+1)`, e só depois que `X.Y.0` saiu. Na `main` ele falha e explica o fluxo de hotfix. `minor` e `major` não existem mais: use `alpha` / `beta`.
    - Versões explícitas: as mesmas regras de branch do seu canal; contadores colados ao rótulo (`alpha10`), rótulos desconhecidos, zeros à esquerda e metadados de build são rejeitados.
-3. **Pré-verificação.** Árvore limpa; a branch igual à sua branch de `origin` (na primeira beta, `main` igual a `origin/main`); a tag não existe nem localmente nem em `origin`; o `CHANGELOG.md` tem uma seção `## [<version>]` ou `changes/` tem notas; para `stable`, a **guarda de promoção** abaixo.
+3. **Pré-verificação.** Em uma máquina que publica o site (as variáveis do Cloudflare estão definidas), a mídia do site está completa (o `bun scripts/fetch-media.ts` a busca); árvore limpa; a branch igual à sua branch de `origin` (na primeira beta, `main` igual a `origin/main`); a tag não existe nem localmente nem em `origin`; o `CHANGELOG.md` tem uma seção `## [<version>]` ou `changes/` tem notas; para `stable`, a **guarda de promoção** abaixo.
 4. **CI verde em HEAD** (`scripts/ci-passed.ts`, dispensado com `--skip-checks`). Ele espera a execução do `CI` de `HEAD` e se recusa a continuar se ela não passou; a versão não roda o gate de novo localmente.
 5. **Branch.** A primeira beta roda `git switch -c release/X.Y`.
 6. **Aumento de versão.** Todo `crates/*/Cargo.toml` (inclusive o `atlas-desktop`; o `tauri.conf.json` não tem versão própria e lê a do crate) recebe a mesma versão; `cargo update --workspace --offline` atualiza o `Cargo.lock`. As notas de `changes/` são juntadas na seção da versão no `CHANGELOG.md` e apagadas, no mesmo commit.
 7. **Commit, tag, push.** Commit `chore(release): vX.Y.Z[-pre.N]`, tag anotada e depois `git push --atomic origin <main|release/X.Y> <tag>`: a branch e a tag chegam juntas ou não chegam.
-8. **Push da tag; o GitHub roda o `release.yml`** (gate → builds para macOS, Linux e Windows, pacote Arch → verificação do Linux em containers → publicação). O script acompanha a execução (`gh run watch`) e depois faz o deploy do site (mantido; ele nunca faz a versão falhar).
+8. **Push da tag; o GitHub roda o `release.yml`** (gate → builds para macOS, Linux e Windows, pacote Arch → verificação do Linux em containers → publicação). O script acompanha a execução (`gh run watch`) e depois faz o deploy do site. Um deploy que falha não interrompe os passos restantes (a versão já é pública), mas o comando termina com erro e diz o que rodar.
 9. **Assinar e publicar** (`scripts/release-sign.sh <tag>`, o mesmo para todo canal, inclusive uma promoção para stable). O `release.yml` deixa a versão como **rascunho**, então nada é público ainda. O script baixa o `SHA256SUMS`, imprime o arquivo, assina com a sua chave offline, confere a assinatura contra as chaves do repositório, envia o `SHA256SUMS.sig` e só então publica o rascunho ([Assinatura de versões](#assinatura-de-versões)). Com uma chave configurada, uma versão sem assinatura nunca é publicada e o site não recebe deploy. Depois ele faz o deploy do site.
 10. **Avisar quem reportou** (`scripts/release-notify.ts <tag>`, por último, depois do site). O `Fixes #N` fecha uma issue no merge, dias antes de a alpha que a leva sair, e não diz o que rodar. O script comenta `Fixed in vX (alpha channel)`, com como obtê-la, em toda issue fechada como concluída (não "não planejada", nem `type: question`, `status: wontfix` ou `status: duplicate`) entre o horário do commit da tag da versão anterior e o desta, e nos reports marcados como duplicados delas. Uma issue que já tem um comentário dele (marcador oculto `<!-- atlas-fixed-in:vX -->`) é deixada em paz, então uma nova execução ou a próxima versão nunca avisa ninguém duas vezes. Ele nunca faz a versão falhar. Para ensaiar ou repetir à mão: `bun run release:notify <tag> --dry-run` imprime uma linha por comentário (e o texto completo uma vez), `bun run release:notify <tag>` os escreve.
 

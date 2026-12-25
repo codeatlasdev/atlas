@@ -226,7 +226,7 @@ test("a name said in a sentence is understood: the name is taken, the job it giv
 test("a sentence with no name in it keeps the question and says how to answer; a few words are a name", async () => {
 	const flow = await started({ hostKey: HOST, project: ide[0] });
 	await flow.answer({ option: "review" });
-	await flow.answer({ text: "não sei, escolhe um pra mim por favor" });
+	await flow.answer({ text: "cuida do projeto todo dia e revisa tudo" });
 	expect(flow.question.step).toBe("name");
 	expect(flow.draft.name).toBe("");
 	expect(flow.inputError).not.toBe("");
@@ -929,4 +929,64 @@ test("Recruit cheers the face before the chat opens", async () => {
 	await flow.accept();
 	expect(flow.cheer).toBe(1);
 	expect(opened).toEqual([[HOST, "new1"]]);
+});
+
+// Regression (audit 1.5.0-alpha.32, L5-024): the job sentence named the crewmate, "tanto faz" was a name, and a
+// question was saved as the job.
+test("a job said as 'you are a ...' keeps the job and still asks the name", async () => {
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ text: "você é um revisor de código" });
+	expect(flow.draft.role).toBe("você é um revisor de código");
+	expect(flow.draft.name).toBe("");
+	expect(flow.question.step).toBe("name");
+});
+
+test.each(["não sei", "tanto faz", "whatever", "you choose"])(
+	"%p at the name question makes the crewmate pick a name and say which",
+	async (text) => {
+		const flow = await started({ hostKey: HOST, project: ide[0] });
+		await flow.answer({ option: "review" });
+		const offered = flow.question.chips;
+		await flow.answer({ text });
+		expect(offered).toContain(flow.draft.name);
+		expect(flow.messages.at(-1).kind).toBe("crewmate");
+		expect(flow.messages.at(-1).text).toContain(flow.draft.name);
+		expect(flow.question.step).toBe("look");
+	},
+);
+
+test("a question typed at any step is answered and asked again, never saved", async () => {
+	const flow = await started();
+	const stays = async (step) => {
+		const text = "o que você sabe fazer?";
+		const before = JSON.stringify(flow.draft);
+		await flow.answer({ text });
+		expect(flow.question.step).toBe(step);
+		expect(JSON.stringify(flow.draft)).toBe(before);
+		expect(flow.messages.at(-2)).toEqual({ kind: "user", text });
+		expect(flow.messages.at(-1).kind).toBe("crewmate");
+	};
+	await stays("role");
+	await flow.answer({ option: "review" });
+	await stays("project");
+	await flow.answer({ option: "none" });
+	await stays("name");
+	await flow.answer({ text: "Nami" });
+	await stays("look");
+});
+
+test("an engine that can speak answers the question, and nothing it says about a name is taken", async () => {
+	crew.servers[0].recruitTurnCap = true;
+	turn = () => ({ say: "I read diffs.", name: "Diff", role: "Reads diffs" });
+	const flow = await started();
+	await flow.answer({ text: "what can you do?" });
+	expect(flow.messages.at(-1)).toEqual({ kind: "crewmate", text: "I read diffs." });
+	expect([flow.draft.name, flow.draft.role, flow.question.step]).toEqual(["", "", "role"]);
+});
+
+test("'não sei' as a job or a project is not saved", async () => {
+	const flow = await started();
+	await flow.answer({ text: "não sei" });
+	expect([flow.draft.role, flow.question.step]).toEqual(["", "role"]);
+	expect(flow.inputError).not.toBe("");
 });

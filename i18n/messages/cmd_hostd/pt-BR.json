@@ -197,7 +197,7 @@
 	"cmd_hostd_telegram_mode_not_found": "Crewmate '{name}' não encontrado.",
 	"cmd_hostd_telegram_mode_refused": "Não alterado: {why}",
 	"cmd_hostd_telegram_mode_set": "{name} agora está no modo {mode}. Vale a partir da próxima chamada de ferramenta.",
-	"cmd_hostd_telegram_mode_usage": "Uso: /mode lista o modo de cada crewmate; /mode <crewmate> <ask|edits|bypass> muda um.",
+	"cmd_hostd_telegram_mode_usage": "Uso: /mode lista o modo de cada crewmate; /mode <crewmate> <ask|edits|bypass> muda um. O Bypass ainda pergunta antes de mudar arquivos protegidos, e mais nas tarefas que você mesmo não começou (Modos de permissão na documentação).",
 	"cmd_hostd_telegram_voice_answer_allowed": "Permitido uma vez, por voz.",
 	"cmd_hostd_telegram_voice_answer_choice": "Respondido: {choice}",
 	"cmd_hostd_telegram_voice_answer_comment": "Nada foi decidido: \"{text}\" não é exatamente permitir ou negar. Toque em Permitir ou Negar no pedido.",

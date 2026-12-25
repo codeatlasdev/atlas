@@ -74,11 +74,7 @@ void main() {
           Consumer(
             builder: (_, ref, _) {
               ref.watch(connectionNotifierProvider(_mac));
-              return TaskActionCard(
-                task: task,
-                device: _mac,
-                crewmateId: 'c1',
-              );
+              return TaskActionCard(task: task, device: _mac, crewmateId: 'c1');
             },
           ),
           const [_mac],
@@ -109,31 +105,32 @@ void main() {
 
   // At the largest text size the age used to take the whole row and the crewmate's name collapsed to nothing, so the row
   // said whom it waits for but not on which crewmate.
-  testWidgets('a Needs you row keeps the crewmate\'s name at the largest text size', (
-    t,
-  ) async {
-    final e = parseAttention(_crew('crew_attention_end_user.json'))!.single;
-    await t.binding.setSurfaceSize(const Size(393, 852));
-    addTearDown(() => t.binding.setSurfaceSize(null));
-    t.platformDispatcher.textScaleFactorTestValue = 3.0;
-    addTearDown(t.platformDispatcher.clearAllTestValues);
-    await t.pumpWidget(
-      demoWrap(
-        SingleChildScrollView(
-          child: AttentionTile(
-            item: (device: _mac, entry: e, readAt: DateTime.now()),
-            onTap: () {},
+  testWidgets(
+    'a Needs you row keeps the crewmate\'s name at the largest text size',
+    (t) async {
+      final e = parseAttention(_crew('crew_attention_end_user.json'))!.single;
+      await t.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      t.platformDispatcher.textScaleFactorTestValue = 3.0;
+      addTearDown(t.platformDispatcher.clearAllTestValues);
+      await t.pumpWidget(
+        demoWrap(
+          SingleChildScrollView(
+            child: AttentionTile(
+              item: (device: _mac, entry: e, readAt: DateTime.now()),
+              onTap: () {},
+            ),
           ),
+          const [_mac],
         ),
-        const [_mac],
-      ),
-    );
-    await settle(t);
-    expect(find.text(e.crewmateName), findsOneWidget);
-    // The name and the age share a line only when both fit it; the name is never cut to make room.
-    expect(t.getSize(find.text(e.crewmateName)).width, greaterThan(25));
-    expect(t.takeException(), isNull);
-  });
+      );
+      await settle(t);
+      expect(find.text(e.crewmateName), findsOneWidget);
+      // The name and the age share a line only when both fit it; the name is never cut to make room.
+      expect(t.getSize(find.text(e.crewmateName)).width, greaterThan(25));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   test('Needs you says whom the card waits for instead of what to answer', () {
     final entries = parseAttention(_crew('crew_attention_end_user.json'))!;
@@ -143,26 +140,31 @@ void main() {
     expect(answerMeaning(pt, e), 'Aguardando Eduardo (via Koatla)');
   });
 
-  test('a member who answers it is told whose it is, in the phone language', () {
-    final errors = (_json(
-      '../desktop/src/lib/__fixtures__/hostd-reply-errors.json',
-    )['errors'] as List);
-    final wire = (errors.firstWhere(
-      (e) => e['code'] == cardEndUserOnly,
-    ) as Map).cast<String, dynamic>();
-    final refusal = HostRefusal.fromReply({
-      'ok': false,
-      'error': wire['message'],
-      'code': wire['code'],
-      'args': wire['args'],
-    });
-    expect(
-      cardFailureText(en, refusal),
-      'This card is a question to Eduardo (via Koatla): only they can answer it',
-    );
-    expect(
-      cardFailureText(pt, refusal),
-      'Este card é uma pergunta para Eduardo (via Koatla): só essa pessoa pode respondê-lo',
-    );
-  });
+  test(
+    'a member who answers it is told whose it is, in the phone language',
+    () {
+      final errors =
+          (_json(
+                '../desktop/src/lib/__fixtures__/hostd-reply-errors.json',
+              )['errors']
+              as List);
+      final wire = (errors.firstWhere(
+        (e) => e['code'] == cardEndUserOnly,
+      ) as Map).cast<String, dynamic>();
+      final refusal = HostRefusal.fromReply({
+        'ok': false,
+        'error': wire['message'],
+        'code': wire['code'],
+        'args': wire['args'],
+      });
+      expect(
+        cardFailureText(en, refusal),
+        'This card is a question to Eduardo (via Koatla): only they can answer it',
+      );
+      expect(
+        cardFailureText(pt, refusal),
+        'Este card é uma pergunta para Eduardo (via Koatla): só essa pessoa pode respondê-lo',
+      );
+    },
+  );
 }

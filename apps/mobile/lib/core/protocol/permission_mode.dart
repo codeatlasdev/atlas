@@ -107,8 +107,11 @@ class HostRefusal implements Exception {
   final Map<String, dynamic> args;
 
   /// The refusal in a failed reply (`{ok: false, error, code?, args?}`).
-  factory HostRefusal.fromReply(Map<String, dynamic> reply) => HostRefusal(
-    replyError(reply),
+  factory HostRefusal.fromReply(
+    Map<String, dynamic> reply, {
+    bool computer = false,
+  }) => HostRefusal(
+    replyError(reply, computer: computer),
     code: reply['code'] as String?,
     args: (reply['args'] as Map?)?.cast<String, dynamic>() ?? const {},
   );

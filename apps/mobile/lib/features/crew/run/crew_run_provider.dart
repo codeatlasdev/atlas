@@ -13,6 +13,8 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// The run state of every task of [device] this phone has seen, by task id. Filled by the `crew_run` pushes (the
 /// connection asks for them with `push_wants`); a number that skips, or a task that ran before the phone opened,
@@ -113,7 +115,7 @@ final crewAttentionProvider = FutureProvider.autoDispose
             isUnknownCommand(error, 'crew_attention')) {
           return (entries: const <AttentionEntry>[], readAt: DateTime.now());
         }
-        throw StateError(error ?? phoneL10n().mobile_app_server_refused);
+        throw HostRefusal.fromReply(resp);
       }
       final entries = parseAttention(resp['data']);
       if (entries == null) throw StateError('crew_attention: not a list');
@@ -170,7 +172,11 @@ Future<({String outcome, String code, String detail})> mergePr(
       'dry_run': false,
     });
     if (resp['ok'] != true) {
-      return (outcome: 'blocked', code: 'error', detail: '${resp['error']}');
+      return (
+        outcome: 'blocked',
+        code: 'error',
+        detail: problemLine(phoneL10n(), HostRefusal.fromReply(resp)),
+      );
     }
     final r = ((resp['data'] as Map)['results'] as List).first as Map;
     return (
@@ -179,7 +185,11 @@ Future<({String outcome, String code, String detail})> mergePr(
       detail: r['detail'] as String? ?? '',
     );
   } catch (e) {
-    return (outcome: 'blocked', code: 'error', detail: '$e');
+    return (
+      outcome: 'blocked',
+      code: 'error',
+      detail: problemLine(phoneL10n(), e),
+    );
   }
 }
 
@@ -188,9 +198,11 @@ Future<String?> askPrsAgain(WidgetRef ref, MacDevice device) async {
   try {
     final mux = await requireMuxOf(ref, device);
     final resp = await mux.call('crew_prs_ready', {});
-    return resp['ok'] == true ? null : '${resp['error']}';
+    return resp['ok'] == true
+        ? null
+        : problemLine(phoneL10n(), HostRefusal.fromReply(resp));
   } catch (e) {
-    return '$e';
+    return problemLine(phoneL10n(), e);
   }
 }
 
@@ -207,10 +219,12 @@ Future<String?> dismissPrs(
         'id': p.crewmateId,
         'task': p.taskId,
       });
-      if (resp['ok'] != true) return '${resp['error']}';
+      if (resp['ok'] != true) {
+        return problemLine(phoneL10n(), HostRefusal.fromReply(resp));
+      }
     }
     return null;
   } catch (e) {
-    return '$e';
+    return problemLine(phoneL10n(), e);
   }
 }

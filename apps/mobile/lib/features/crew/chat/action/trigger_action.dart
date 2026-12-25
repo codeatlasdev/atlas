@@ -102,14 +102,13 @@ String _describeTriggerKind(BuildContext context, TriggerKind kind) =>
       IntervalTrigger(:final everySecs) =>
         context.l10n.mobile_crew_chat_trigger_every(_formatInterval(everySecs)),
       WebhookTrigger() => context.l10n.mobile_crew_chat_trigger_webhook,
-      GithubTrigger(:final repo, :final events) =>
-        switch (kind.extra['pr']) {
-          final int n => context.l10n.mobile_crew_prs_watching(n, repo),
-          _ => context.l10n.mobile_crew_chat_trigger_github(
-            repo,
-            events.join(', '),
-          ),
-        },
+      GithubTrigger(:final repo, :final events) => switch (kind.extra['pr']) {
+        final int n => context.l10n.mobile_crew_prs_watching(n, repo),
+        _ => context.l10n.mobile_crew_chat_trigger_github(
+          repo,
+          events.join(', '),
+        ),
+      },
       FileTrigger(:final path, :final glob) =>
         context.l10n.mobile_crew_chat_trigger_file(
           '$path${glob != null ? '/$glob' : ''}',

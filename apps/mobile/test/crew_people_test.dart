@@ -10,7 +10,6 @@ import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
-import 'package:atlas_mobile/core/ui/components.dart' show AtlasCard;
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
 import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
 

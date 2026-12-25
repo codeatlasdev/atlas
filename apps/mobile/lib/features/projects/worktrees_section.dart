@@ -9,6 +9,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// The project's worktrees: each with its branch and whether it has changes, a button to make a new one and
 /// one to remove a linked one. Removal never forces: a worktree with unsaved work stays and says why.
@@ -55,8 +57,11 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
       setState(
         () => _notice =
             worktreeRefusal(context.l10n, resp) ??
-            resp['error'] as String? ??
-            context.l10n.mobile_crew_run_tool_failed,
+            problemLine(
+              context.l10n,
+              HostRefusal.fromReply(resp, computer: true),
+              computer: widget.device.name,
+            ),
       );
       return null;
     }

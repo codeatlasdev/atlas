@@ -56,6 +56,7 @@ import 'package:atlas_mobile/features/crew/permissions/crewmate_mode_control.dar
 import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class CrewmateChatScreen extends ConsumerStatefulWidget {
   const CrewmateChatScreen({
@@ -305,8 +306,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         final refusal = HostRefusal.fromReply(resp);
         failure = refusal.code == crewmateArchived
             ? crewmateRefusalText(l, refusal)
-            : resp['error'] as String? ??
-                  l.mobile_crew_chat_crewmate_chat_screen_server_refused_task;
+            : problemLine(l, refusal, computer: widget.device.name);
       }
     } on StateError catch (e) {
       failure = e.message;

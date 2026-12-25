@@ -61,8 +61,7 @@ class ReadyPr {
 
 /// `https://github.com/o/r/pull/7` as its repository and number.
 ({String repo, int number})? prOfUrl(String url) {
-  final m = RegExp(
-    r'^https://github\.com/([^/]+/[^/]+)/pull/(\d+)$',
-  ).firstMatch(url);
+  final m = RegExp(r'^https://github\.com/([^/]+/[^/]+)/pull/(\d+)$')
+      .firstMatch(url);
   return m == null ? null : (repo: m[1]!, number: int.parse(m[2]!));
 }

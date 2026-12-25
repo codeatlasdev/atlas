@@ -57,7 +57,8 @@ class _WatchPrRowState extends ConsumerState<WatchPrRow> {
       if (error != null) _asked = null;
     });
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
     }
   }
 

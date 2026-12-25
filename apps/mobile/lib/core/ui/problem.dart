@@ -134,6 +134,16 @@ class Problem {
   }
 }
 
+/// [Problem.of] in one line, for a snack bar or an inline note: what a failed reply or an error says to a person,
+/// never hostd's refusal text for a permission or a code, and never a bare "error".
+String problemLine(AppLocalizations l, Object error, {String? computer}) =>
+    Problem.of(
+      l,
+      error,
+      doing: l.mobile_problem_do_that,
+      computer: computer,
+    ).message;
+
 enum ProblemTone { error, warning }
 
 /// A [Problem] as a full state: tinted icon, title, sentence, numbered steps, actions, collapsible details.

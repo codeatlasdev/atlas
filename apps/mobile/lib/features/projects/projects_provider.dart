@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Fetches the list of projects from the connected Mac.
 ///
@@ -14,9 +15,7 @@ final projectListProvider = FutureProvider.autoDispose
       final mux = await requireMux(ref, device);
       final resp = await mux.call('project_list');
       if (resp['ok'] != true) {
-        throw StateError(
-          resp['error'] as String? ?? 'Could not read the projects',
-        );
+        throw HostRefusal.fromReply(resp, computer: true);
       }
       final list =
           (resp['data'] as Map<dynamic, dynamic>?)?['projects']

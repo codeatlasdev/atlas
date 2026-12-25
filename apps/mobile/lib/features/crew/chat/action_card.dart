@@ -230,7 +230,8 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
     // A question to an end user of an app is read-only here (#1394).
     final forEndUser = widget.task.forEndUser;
     final Widget? endUser =
-        forEndUser != null && (action.kind == 'choose' || action.kind == 'input')
+        forEndUser != null &&
+            (action.kind == 'choose' || action.kind == 'input')
         ? EndUserAction(
             action: action,
             who: authorName(context.l10n, forEndUser, null),
@@ -238,196 +239,207 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
             onCancel: _cancel,
           )
         : null;
-    final cardContent = endUser ?? switch (action.kind) {
-      'connect_github' => ConnectGithubAction(
-        action: action,
-        flow: _login.flow,
-        polling: _login.polling,
-        onCancelFlow: _login.cancel,
-        buttons: _buttons(
-          context.l10n.mobile_crew_chat_action_connect,
-          busy ? null : _startGithubLogin,
-          cancel: context.l10n.mobile_crew_uncertain_cancel_task,
-        ),
-      ),
-      'provide_secret' => _text(
-        action,
-        busy,
-        title:
-            action.label ?? context.l10n.mobile_crew_chat_action_secret_title,
-        reason: true,
-        hint: context.l10n.mobile_crew_chat_action_secret_hint,
-        obscure: true,
-      ),
-      'input' => _text(
-        action,
-        busy,
-        title: action.label ?? context.l10n.mobile_crew_chat_action_input_title,
-        reason: true,
-        hint: action.placeholder ?? '',
-        submitOnEnter: true,
-      ),
-      'choose' => ChooseAction(
-        action: action,
-        busy: busy,
-        onPick: _submit,
-        onCancel: _cancel,
-        voiceAnswer:
-            ref.watch(crewVoiceProvider(widget.device)).value?.enabled ?? false
-            ? (transcript, lang) => answerActionByVoice(
-                ref,
-                widget.device,
-                widget.crewmateId,
-                widget.task.id,
-                transcript,
-                lang,
-              )
-            : null,
-      ),
-      'sign_in_engine' => SignInEngineAction(
-        action: action,
-        busy: busy,
-        onSignIn: (engine) =>
-            openEngineSignin(context, ref, widget.device, engine),
-        buttons: _buttons(
-          context.l10n.common_action_done,
-          busy ? null : () => _submit('done'),
-        ),
-      ),
-      'add_trigger' => AddTriggerAction(
-        action: action,
-        crewmateId: widget.crewmateId,
-        busy: busy,
-        onAdd: () => _submit('add'),
-        onSkip: () => _submit('skip'),
-      ),
-      'refused' => _retry(
-        busy,
-        title: context.l10n.mobile_crew_chat_action_refused_title,
-        reasons: action.reasons,
-      ),
-      'prove_ui' => _retry(
-        busy,
-        title: context.l10n.mobile_crew_chat_action_prove_ui_title,
-        reasons: [if (action.reason != null) action.reason!],
-      ),
-      'uncertain_call' => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            context.l10n.mobile_crew_uncertain_title,
-            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-              fontWeight: FontWeight.w600,
-              color: AtlasColors.of(context).text,
+    final cardContent =
+        endUser ??
+        switch (action.kind) {
+          'connect_github' => ConnectGithubAction(
+            action: action,
+            flow: _login.flow,
+            polling: _login.polling,
+            onCancelFlow: _login.cancel,
+            buttons: _buttons(
+              context.l10n.mobile_crew_chat_action_connect,
+              busy ? null : _startGithubLogin,
+              cancel: context.l10n.mobile_crew_uncertain_cancel_task,
             ),
           ),
-          const SizedBox(height: Space.sm),
-          Text(
-            context.l10n.mobile_crew_uncertain_body,
-            style: Theme.of(context).textTheme.bodySmall!
-                .copyWith(color: AtlasColors.of(context).muted),
+          'provide_secret' => _text(
+            action,
+            busy,
+            title:
+                action.label ??
+                context.l10n.mobile_crew_chat_action_secret_title,
+            reason: true,
+            hint: context.l10n.mobile_crew_chat_action_secret_hint,
+            obscure: true,
           ),
-          const SizedBox(height: Space.sm),
-          for (final call in action.uncertainCalls)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text(
-                call,
-                style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                  fontFamily: 'monospace',
+          'input' => _text(
+            action,
+            busy,
+            title:
+                action.label ??
+                context.l10n.mobile_crew_chat_action_input_title,
+            reason: true,
+            hint: action.placeholder ?? '',
+            submitOnEnter: true,
+          ),
+          'choose' => ChooseAction(
+            action: action,
+            busy: busy,
+            onPick: _submit,
+            onCancel: _cancel,
+            voiceAnswer:
+                ref.watch(crewVoiceProvider(widget.device)).value?.enabled ??
+                    false
+                ? (transcript, lang) => answerActionByVoice(
+                    ref,
+                    widget.device,
+                    widget.crewmateId,
+                    widget.task.id,
+                    transcript,
+                    lang,
+                  )
+                : null,
+          ),
+          'sign_in_engine' => SignInEngineAction(
+            action: action,
+            busy: busy,
+            onSignIn: (engine) =>
+                openEngineSignin(context, ref, widget.device, engine),
+            buttons: _buttons(
+              context.l10n.common_action_done,
+              busy ? null : () => _submit('done'),
+            ),
+          ),
+          'add_trigger' => AddTriggerAction(
+            action: action,
+            crewmateId: widget.crewmateId,
+            busy: busy,
+            onAdd: () => _submit('add'),
+            onSkip: () => _submit('skip'),
+          ),
+          'refused' => _retry(
+            busy,
+            title: context.l10n.mobile_crew_chat_action_refused_title,
+            reasons: action.reasons,
+          ),
+          'prove_ui' => _retry(
+            busy,
+            title: context.l10n.mobile_crew_chat_action_prove_ui_title,
+            reasons: [if (action.reason != null) action.reason!],
+          ),
+          'uncertain_call' => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.l10n.mobile_crew_uncertain_title,
+                style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                  fontWeight: FontWeight.w600,
                   color: AtlasColors.of(context).text,
                 ),
               ),
-            ),
-          const SizedBox(height: Space.md),
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
+              const SizedBox(height: Space.sm),
+              Text(
+                context.l10n.mobile_crew_uncertain_body,
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: AtlasColors.of(context).muted),
+              ),
+              const SizedBox(height: Space.sm),
+              for (final call in action.uncertainCalls)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    call,
+                    style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                      fontFamily: 'monospace',
+                      color: AtlasColors.of(context).text,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: Space.md),
+              Wrap(
+                spacing: Space.sm,
+                runSpacing: Space.sm,
+                children: [
+                  WarnPillButton(
+                    label: context.l10n.mobile_crew_uncertain_happened,
+                    onPressed: busy ? null : () => _submit('happened'),
+                  ),
+                  OutlinePillButton(
+                    label: context.l10n.mobile_crew_uncertain_not_happened,
+                    onPressed: busy ? null : () => _submit('not_happened'),
+                  ),
+                  OutlinePillButton(
+                    label: context.l10n.mobile_crew_uncertain_cancel_task,
+                    onPressed: busy ? null : _cancel,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // A tool call is held and nothing runs: the answer goes through the held call (`agent_approve`), here the owner only reads it.
+          'approval' => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              WarnPillButton(
-                label: context.l10n.mobile_crew_uncertain_happened,
-                onPressed: busy ? null : () => _submit('happened'),
+              Text(
+                context.l10n.mobile_crew_approval_card_title(
+                  action.approvalTool,
+                ),
+                style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AtlasColors.of(context).text,
+                ),
               ),
-              OutlinePillButton(
-                label: context.l10n.mobile_crew_uncertain_not_happened,
-                onPressed: busy ? null : () => _submit('not_happened'),
+              const SizedBox(height: Space.sm),
+              Text(
+                context.l10n.mobile_crew_approval_card_body(
+                  approvalExpiry(context, action.approvalExpiresAt),
+                ),
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: AtlasColors.of(context).muted),
               ),
+              const SizedBox(height: Space.md),
               OutlinePillButton(
                 label: context.l10n.mobile_crew_uncertain_cancel_task,
                 onPressed: busy ? null : _cancel,
               ),
             ],
           ),
-        ],
-      ),
-      // A tool call is held and nothing runs: the answer goes through the held call (`agent_approve`), here the owner only reads it.
-      'approval' => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            context.l10n.mobile_crew_approval_card_title(action.approvalTool),
-            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-              fontWeight: FontWeight.w600,
-              color: AtlasColors.of(context).text,
-            ),
+          'unattended_engine' => _unattended(action, busy),
+          'budget' => _budget(action, busy),
+          'engine_limit' => _engineLimit(action, busy),
+          'delegation' => _delegation(action, busy),
+          // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
+          'dropped' => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.l10n.mobile_crew_dropped_title,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                context.l10n.mobile_crew_dropped_detail(
+                  action.dropped,
+                  action.cap,
+                ),
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: AtlasColors.of(context).muted),
+              ),
+              const SizedBox(height: Space.sm),
+              OutlinePillButton(
+                label: context.l10n.mobile_crew_dropped_dismiss,
+                onPressed: busy ? null : () => _submit('dismiss'),
+              ),
+            ],
           ),
-          const SizedBox(height: Space.sm),
-          Text(
-            context.l10n.mobile_crew_approval_card_body(
-              approvalExpiry(context, action.approvalExpiresAt),
-            ),
-            style: Theme.of(context).textTheme.bodySmall!
-                .copyWith(color: AtlasColors.of(context).muted),
+          // A card a newer crew server added: nothing to answer here, the task can still be cancelled.
+          _ => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.l10n.mobile_crew_unknown_update,
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: AtlasColors.of(context).muted),
+              ),
+              const SizedBox(height: Space.sm),
+              OutlinePillButton(
+                label: context.l10n.mobile_crew_uncertain_cancel_task,
+                onPressed: busy ? null : _cancel,
+              ),
+            ],
           ),
-          const SizedBox(height: Space.md),
-          OutlinePillButton(
-            label: context.l10n.mobile_crew_uncertain_cancel_task,
-            onPressed: busy ? null : _cancel,
-          ),
-        ],
-      ),
-      'unattended_engine' => _unattended(action, busy),
-      'budget' => _budget(action, busy),
-      'engine_limit' => _engineLimit(action, busy),
-      'delegation' => _delegation(action, busy),
-      // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
-      'dropped' => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            context.l10n.mobile_crew_dropped_title,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: Space.xs),
-          Text(
-            context.l10n.mobile_crew_dropped_detail(action.dropped, action.cap),
-            style: Theme.of(context).textTheme.bodyMedium!
-                .copyWith(color: AtlasColors.of(context).muted),
-          ),
-          const SizedBox(height: Space.sm),
-          OutlinePillButton(
-            label: context.l10n.mobile_crew_dropped_dismiss,
-            onPressed: busy ? null : () => _submit('dismiss'),
-          ),
-        ],
-      ),
-      // A card a newer crew server added: nothing to answer here, the task can still be cancelled.
-      _ => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            context.l10n.mobile_crew_unknown_update,
-            style: Theme.of(context).textTheme.bodyMedium!
-                .copyWith(color: AtlasColors.of(context).muted),
-          ),
-          const SizedBox(height: Space.sm),
-          OutlinePillButton(
-            label: context.l10n.mobile_crew_uncertain_cancel_task,
-            onPressed: busy ? null : _cancel,
-          ),
-        ],
-      ),
-    };
+        };
 
     return CrewmateCardFrame(
       children: [

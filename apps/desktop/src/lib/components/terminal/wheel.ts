@@ -13,6 +13,8 @@ const FALLBACK_ROW_PX = 16;
 export interface WheelArgs {
 	/** Positive = up, in rows of the page's cell height (a notch wheel: in lines). */
 	rows: number;
+	/** Sideways, in cell widths (a notch wheel: in notches): positive = left. */
+	cols: number;
 	/** A trackpad-like device (`deltaMode` pixels or pages); a notch wheel is not. */
 	precise: boolean;
 	col: number;
@@ -28,7 +30,7 @@ export interface WheelArgs {
  * pointer. Natural scrolling is the OS's business: `deltaY` already has the sign the user's fingers meant.
  */
 export function wheelArgs(
-	e: Pick<WheelEvent, "deltaY" | "deltaMode" | "shiftKey" | "altKey" | "ctrlKey">,
+	e: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode" | "shiftKey" | "altKey" | "ctrlKey">,
 	cell: Cell | null,
 	at: { col: number; row: number },
 	screenRows: number,
@@ -40,8 +42,10 @@ export function wheelArgs(
 		: e.deltaMode === 2
 			? -e.deltaY * screenRows
 			: -e.deltaY / (cell?.h ?? FALLBACK_ROW_PX);
+	const across = e.deltaMode === 0 ? e.deltaX / (cell?.w ?? FALLBACK_ROW_PX) : e.deltaX;
 	return {
 		rows,
+		cols: 0 - across,
 		precise: !lines,
 		col: at.col,
 		row: at.row,

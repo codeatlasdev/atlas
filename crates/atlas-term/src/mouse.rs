@@ -13,6 +13,9 @@ pub enum Action {
     /// Wheel notch: up = away from the user (button 64), down (65).
     WheelUp,
     WheelDown,
+    /// Horizontal wheel: xterm buttons 6 (66) and 7 (67).
+    WheelLeft,
+    WheelRight,
 }
 
 /// Buttons 0 left, 1 middle, 2 right.
@@ -63,6 +66,8 @@ pub fn report(e: &Event, mode: TermMode, pixel: bool) -> Option<Vec<u8>> {
         }
         Action::WheelUp => 64,
         Action::WheelDown => 65,
+        Action::WheelLeft => 66,
+        Action::WheelRight => 67,
     };
     let code = base + 4 * u8::from(e.shift) + 8 * u8::from(e.alt) + 16 * u8::from(e.ctrl);
     let end = if e.action == Action::Release {

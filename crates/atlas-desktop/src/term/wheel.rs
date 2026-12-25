@@ -20,6 +20,9 @@ pub(super) const SETTLE: Duration = Duration::from_millis(110);
 #[derive(serde::Deserialize, Clone, Copy, Debug)]
 pub struct WheelArgs {
     pub rows: f64,
+    /// Sideways, in cell widths (a notch wheel: in notches): positive = left.
+    #[serde(default)]
+    pub cols: f64,
     pub precise: bool,
     /// The cell under the pointer (0-based), for reports to a program that owns the mouse.
     pub col: u16,
@@ -33,9 +36,25 @@ pub struct WheelArgs {
 impl Shared {
     /// Apply one wheel event. Returns whether a settle must be scheduled (an offset is on screen).
     pub(super) fn wheel_event(&self, a: &WheelArgs) -> bool {
-        let cell_h = f64::from(self.state.lock().cell[1]).max(1.0);
+        let cell = self.state.lock().cell;
+        let (cell_w, cell_h) = (f64::from(cell[0]).max(1.0), f64::from(cell[1]).max(1.0));
         let mode = self.vt.mode();
         let at = self.vt.scrollbar();
+        let sideways = self.wheel.lock().sideways(
+            Delta {
+                px: if a.precise { a.cols * cell_w } else { a.cols },
+                precise: a.precise,
+            },
+            cell_w,
+            mode,
+            a.shift,
+            a.readonly,
+            (a.col, a.row),
+            (a.alt, a.ctrl),
+        );
+        if let Some(bytes) = sideways {
+            self.write(&bytes);
+        }
         let out = self.wheel.lock().event(
             // Rows of the page's cell → pixels of the renderer's: both are "one cell tall".
             Delta {
@@ -116,6 +135,8 @@ fn apply(sh: Arc<Shared>, e: &WheelArgs, touching: bool) {
 pub struct NativeScroll {
     /// `scrollingDeltaY`: points (precise) or lines.
     pub dy: f64,
+    /// `scrollingDeltaX`, same units: positive = left.
+    pub dx: f64,
     pub precise: bool,
     /// Fingers on the trackpad (the gesture phase began or changed): no snap until they lift.
     pub touching: bool,
@@ -145,10 +166,16 @@ pub fn native_scroll(tab: &str, s: &NativeScroll) -> bool {
     let d = atlas_term::wheel::mac_delta(s.dy, s.precise, scale);
     let index =
         |at: f64, cell: f64, n: u16| ((at * scale / cell).max(0.0) as u16).min(n.saturating_sub(1));
+    let across = atlas_term::wheel::mac_delta(s.dx, s.precise, scale);
     apply(
         sh.clone(),
         &WheelArgs {
             rows: if d.precise { d.px / cell_h } else { d.px },
+            cols: if across.precise {
+                across.px / cell_w
+            } else {
+                across.px
+            },
             precise: d.precise,
             col: index(s.at.0, cell_w, cols),
             row: index(s.at.1, cell_h, rows),
@@ -188,6 +215,7 @@ mod tests {
     fn args(rows: f64) -> WheelArgs {
         WheelArgs {
             rows,
+            cols: 0.0,
             precise: true,
             col: 0,
             row: 0,

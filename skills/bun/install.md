@@ -22,6 +22,8 @@ minimumReleaseAge = "3d"
 minimumReleaseAgeExcludes = ["@types/bun"]
 ```
 
+`bunx` does not apply the project's setting: on 1.5.0 `bunx` ran a version that `bun add` refused in the same folder. Give it the flag, `bunx --minimum-release-age 3d <package>`, or pin a version whose date you checked with `bun pm view <package> time`.
+
 ## Global store
 
 `globalStore = true` links every checkout to one copy, so a new worktree installs almost instantly ([global virtual store](https://bun.com/docs/pm/global-store)). The risk: a package there cannot reach the project's hoisted fallback, so an undeclared import that works today fails; and a tool that compares real paths sees paths outside the project. Anything that empties Bun's cache then breaks every checkout at once.

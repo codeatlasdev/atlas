@@ -86,6 +86,8 @@ impl ServiceManager {
             svc.sched.starting_since = Some(std::time::Instant::now());
             svc.sched.completed_ok = false;
             svc.sched.fail_reason = None;
+            // A fresh flag: the previous spawn's watcher must not write into this one.
+            svc.sched.unanswered = svc.sched.unanswered.take().map(|_| Arc::default());
             svc.exit_code = None;
             // Nothing of the previous process's health carries over; the pumps of this
             // spawn write into this fresh context.
@@ -284,6 +286,7 @@ impl ServiceManager {
                     .get(name)
                     .map_or(WATCH_PROBE_TIMEOUT, |s| s.probes.timeout);
                 let log_driven = ready_re.is_some();
+                let unanswered = self.services[name].sched.unanswered.clone();
                 // This spawn's stop flag: the watcher bails out when it is set.
                 let stopped = self
                     .services
@@ -312,13 +315,19 @@ impl ServiceManager {
                             // reader emits Running; exit detection is check_health's job.
                             break;
                         }
-                        let Some(healthy) = crate::runtime::health::probe(
+                        let waiting = unanswered.as_deref().filter(|_| last.is_none());
+                        let probed = startup_probe(
+                            waiting,
                             health_url.as_deref(),
                             watch_port,
                             watch_timeout,
                         )
-                        .await
-                        else {
+                        .await;
+                        // Stopped while the probe waited.
+                        if stopped.load(std::sync::atomic::Ordering::Acquire) {
+                            break;
+                        }
+                        let Some(healthy) = probed else {
                             // No probe available: alive for MIN_UPTIME = running.
                             // A crash inside the window is decided by check_health,
                             // which also retires this watcher via `stopped`.
@@ -471,6 +480,27 @@ impl ServiceManager {
             );
         }
     }
+}
+
+/// The watcher's probe. `unanswered` is set for a web service that is not Running yet: it has to answer a request,
+/// not only accept one, and the flag stands while a connection was accepted and no answer came.
+async fn startup_probe(
+    unanswered: Option<&std::sync::atomic::AtomicBool>,
+    health_url: Option<&str>,
+    port: Option<u16>,
+    timeout: std::time::Duration,
+) -> Option<bool> {
+    use std::sync::atomic::Ordering;
+    let (Some(flag), Some(port)) = (unanswered, port) else {
+        return crate::runtime::health::probe(health_url, port, timeout).await;
+    };
+    let answered =
+        crate::runtime::health::answers(port, timeout, || flag.store(true, Ordering::Release))
+            .await;
+    if answered != Some(false) {
+        flag.store(false, Ordering::Release);
+    }
+    Some(answered == Some(true))
 }
 
 /// Mark `flag` and tell the manager once when `line` matches the service's `ready_log`.

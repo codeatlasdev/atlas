@@ -15,6 +15,7 @@ mod offloop;
 mod port_conflict;
 mod session_env;
 mod start_stop;
+mod web_ready;
 
 fn test_config() -> ProjectConfig {
     let mut services = HashMap::new();

@@ -612,6 +612,9 @@ pub struct ServiceDef {
     pub port: Option<u16>,
     /// Another variable that also carries the port, for servers that do not read `PORT` (`SERVER_PORT` for Laravel).
     pub port_env: Option<String>,
+    /// http(s) URL used as the health probe instead of the port. Without it, a service with a web address (`open_url`
+    /// on http(s), or `open_key`) is `running` only once its port answered a request: any status, or the server
+    /// closing the connection (HTTPS, database, gRPC). One that accepts and stays silent stays `starting`.
     pub health: Option<String>,
     pub critical: Option<bool>,
     /// Services this one waits for. List form (`[db, redis]`) = wait until each

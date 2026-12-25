@@ -139,7 +139,10 @@ export async function launch(executable, { args = [], timeout }) {
 	/** A tab of its own browser context (no cookies or storage shared between cells). */
 	const newPage = async ({ width, height = 900, theme = "light", navigationTimeout = timeout }) => {
 		const { browserContextId } = await send("Target.createBrowserContext");
-		const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
+		// Born at its final size: a page resized while it loads (the override below can reach the new renderer late)
+		// has its layout shifts marked as caused by input, and the `cls` detector would miss them.
+		const size = width ? { width, height } : {};
+		const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId, ...size });
 		const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
 		const cdp = (method, params, ms) => send(method, params, sessionId, ms);
 		const on = (method, handle) => listeners.add({ session: sessionId, method, handle });

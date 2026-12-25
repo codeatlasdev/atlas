@@ -24,6 +24,11 @@ use serde::{Deserialize, Serialize};
 const MAX_SOCKET_PATH: usize = 103;
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// What an instance takes from the user and what it leaves behind.
+#[path = "desktop_agent_files.rs"]
+mod files;
+pub use files::seed_scratch;
+
 /// Where one instance keeps its files.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Session {
@@ -139,14 +144,15 @@ pub fn app_env(s: &Session, atlas_bin: &Path) -> Vec<(String, String)> {
 
 /// The caller's variables an instance inherits despite the cleared environment: what terminals inside it need, and
 /// the display scale knob. Everything else (tokens, the user's `ATLAS_*` paths, `HOME`) stays out.
-pub const FORWARDED: [&str; 9] = [
+pub const FORWARDED: [&str; 10] = [
     "PATH",
     "SHELL",
     "LANG",
     "TERM",
     "ATLAS_AGENT_SCALE",
     "ATLAS_AGENT_DRYRUN",
-    "ATLAS_MIGRATE_E2E_FROM", // scripts/migration-e2e.ts (debug builds only)
+    atlas_core::ssh::AGENT_ALLOW_ENV, // the fixtures this instance may ssh to
+    "ATLAS_MIGRATE_E2E_FROM",         // scripts/migration-e2e.ts (debug builds only)
     "ATLAS_DEBUG_FIXED_UPDATES", // the menu sweep: no network answer decides what is on the page (debug builds only)
     // A CI runner's AppArmor denies the user namespaces WebKitGTK's sandbox needs: without it no page starts.
     "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS",
@@ -158,27 +164,6 @@ pub fn forwarded_env(
     vars.into_iter()
         .filter(|(k, _)| FORWARDED.iter().any(|f| k == f))
         .collect()
-}
-
-/// `--scratch`: seed the instance's HOME with the user's `~/.atlas/desktop` (settings, theme, layout) and nothing
-/// else: no projects registry, no tokens, no sockets, no hook endpoints. Returns how many files were copied.
-pub fn seed_scratch(user_home: &Path, s: &Session) -> Result<usize> {
-    let from = user_home.join(".atlas/desktop");
-    let to = s.home().join(".atlas/desktop");
-    std::fs::create_dir_all(&to)?;
-    let mut n = 0;
-    let Ok(rd) = std::fs::read_dir(&from) else {
-        return Ok(0);
-    };
-    for e in rd.flatten() {
-        let ft = e.file_type()?;
-        // Regular files only: no symlinks out of the tree, no sockets, no nested state.
-        if ft.is_file() && e.file_name() != "projects.json" {
-            std::fs::copy(e.path(), to.join(e.file_name()))?;
-            n += 1;
-        }
-    }
-    Ok(n)
 }
 
 /// The line agents wait for; the socket is what they export as `ATLAS_DEBUG_SOCK`.
@@ -780,6 +765,16 @@ fn stop_one(s: &Session) -> Result<()> {
     if let Ok(raw) = std::fs::read_to_string(s.record()) {
         let rec: Record =
             serde_json::from_str(&raw).with_context(|| t!("cmd_desktop_agent_json_corrupt"))?;
+        // The page's log lives in the app's memory: ask before it goes.
+        let debug = Command::new(std::env::current_exe()?)
+            .args(["desktop", "debug", "logs"])
+            .env("ATLAS_DEBUG_SOCK", &rec.socket)
+            .output();
+        if let Ok(o) = debug
+            && o.status.success()
+        {
+            std::fs::write(s.dir.join("debug.log"), o.stdout)?;
+        }
         terminate(rec.pid, || {
             running_exe(rec.pid).is_some_and(|e| exe_matches(&e, &rec.exe))
         });
@@ -802,6 +797,10 @@ fn stop_one(s: &Session) -> Result<()> {
         for p in atlas_core::agent_store::paths(&home, &s.socket().to_string_lossy()) {
             let _ = std::fs::remove_dir_all(p);
         }
+    }
+    if let Some(kept) = files::keep_logs(s)? {
+        // i18n-ignore: developer command output, a path
+        println!("logs: {}", kept.display());
     }
     std::fs::remove_dir_all(&s.dir).or_else(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -1164,52 +1163,6 @@ mod tests {
         std::fs::create_dir(d.path().join("atlas-agent-a2")).unwrap();
         assert_eq!(next_name(d.path()), "a3");
         assert_eq!(existing(d.path()), ["a1", "a2"]);
-    }
-
-    /// Verifies the invariant the user cares about: `--scratch` never leaks his projects or secrets into an instance.
-    #[test]
-    fn scratch_copies_only_the_desktop_config_files_never_projects_tokens_or_sockets() {
-        let user = tempfile::tempdir().unwrap();
-        let atlas = user.path().join(".atlas");
-        std::fs::create_dir_all(atlas.join("desktop/nested")).unwrap();
-        std::fs::write(atlas.join("desktop/settings.json"), "{\"theme\":\"dark\"}").unwrap();
-        std::fs::write(atlas.join("desktop/projects.json"), "[\"/secret/project\"]").unwrap();
-        std::fs::write(atlas.join("desktop/nested/x.json"), "{}").unwrap();
-        std::fs::write(atlas.join("hostd.token"), "TOKEN").unwrap();
-        std::fs::write(atlas.join("projects.json"), "[\"/secret\"]").unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", atlas.join("desktop/leak")).unwrap();
-
-        let root = tempfile::tempdir().unwrap();
-        let s = session_in(root.path(), "a1").unwrap();
-        assert_eq!(seed_scratch(user.path(), &s).unwrap(), 1);
-        let copied: Vec<_> = walk(&s.home());
-        assert_eq!(copied, [".atlas/desktop/settings.json"], "{copied:?}");
-    }
-
-    #[test]
-    fn scratch_without_a_user_config_is_an_empty_home_not_an_error() {
-        let user = tempfile::tempdir().unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let s = session_in(root.path(), "a1").unwrap();
-        assert_eq!(seed_scratch(user.path(), &s).unwrap(), 0);
-        assert!(s.home().join(".atlas/desktop").is_dir());
-    }
-
-    fn walk(dir: &Path) -> Vec<String> {
-        let mut out = vec![];
-        let mut stack = vec![dir.to_path_buf()];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else {
-                    out.push(p.strip_prefix(dir).unwrap().to_string_lossy().into_owned());
-                }
-            }
-        }
-        out.sort();
-        out
     }
 
     /// Incident (first-user pass of 1.5.0-alpha.25 on Linux, #289): every agent instance died about a minute after it

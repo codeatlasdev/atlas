@@ -372,22 +372,24 @@ fn authorize_script(pubkey: &str) -> String {
 /// password methods, a new host key recorded, one attempt (a wrong password is told, not retried). The password is
 /// not an input: it is served through [`Askpass`].
 fn authorize_argv(st: &SshTarget, script: &str) -> Vec<String> {
-    let mut a: Vec<String> = [
-        "-o",
-        "PubkeyAuthentication=no",
-        "-o",
-        "PreferredAuthentications=password,keyboard-interactive",
-        "-o",
-        "PasswordAuthentication=yes",
-        "-o",
-        "StrictHostKeyChecking=accept-new",
-        "-o",
-        "NumberOfPasswordPrompts=1",
-        "-o",
-        "ConnectTimeout=15",
-    ]
-    .map(String::from)
-    .into();
+    let mut a = st.refusal_options();
+    a.extend(
+        [
+            "-o",
+            "PubkeyAuthentication=no",
+            "-o",
+            "PreferredAuthentications=password,keyboard-interactive",
+            "-o",
+            "PasswordAuthentication=yes",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
+            "NumberOfPasswordPrompts=1",
+            "-o",
+            "ConnectTimeout=15",
+        ]
+        .map(String::from),
+    );
     if let Some(p) = st.port {
         a.extend(["-p".into(), p.to_string()]);
     }

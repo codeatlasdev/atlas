@@ -364,6 +364,26 @@ pub fn mem_footprint(pid: u32) -> Option<u64> {
     imp::mem_footprint(pid)
 }
 
+/// Put this thread's disk reads behind those of what the person is doing. Windows has only a mode that all but stops a
+/// background thread while anything else reads, so there it stays as it is.
+pub fn lower_disk_priority() {
+    #[cfg(target_os = "macos")]
+    {
+        // <sys/resource.h>: IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD, IOPOL_UTILITY.
+        unsafe extern "C" {
+            fn setiopolicy_np(iotype: i32, scope: i32, policy: i32) -> i32;
+        }
+        // SAFETY: plain integers; a refusal leaves the priority as it was.
+        unsafe { setiopolicy_np(0, 1, 4) };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // ioprio_set(IOPRIO_WHO_PROCESS, this thread, best effort at its lowest).
+        // SAFETY: plain integers; a refusal leaves the priority as it was.
+        unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, (2 << 13) | 7) };
+    }
+}
+
 /// Percent of the disk holding `path` that is free for this user (0-100), `None` when unreadable.
 pub fn disk_free_pct(path: &Path) -> Option<u8> {
     imp::disk_free_pct(path)

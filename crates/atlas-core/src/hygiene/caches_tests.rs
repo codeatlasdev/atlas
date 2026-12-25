@@ -155,6 +155,31 @@ fn a_report_says_whether_an_age_counts_reads_or_only_writes() {
     assert_eq!(age_by(Os::Linux, "npm"), "use");
 }
 
+#[cfg(unix)]
+#[test]
+fn an_entry_with_a_folder_that_cannot_be_read_is_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let entry = home.path().join(".gradle/caches/modules-2/files-2.1/group");
+    file(&entry.join("locked/jar"), 5, 90 * DAY);
+    let locked = entry.join("locked");
+    File::open(&locked)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(UNIX_EPOCH))
+        .unwrap();
+    File::open(&entry)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(UNIX_EPOCH))
+        .unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let all = survey(&caches(home.path()), &[], NOW, &|_| Some(50));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        report(&all, "gradle").candidates.clone().unwrap().entries,
+        0
+    );
+}
+
 #[test]
 fn docker_build_cache_is_trimmed_by_age_and_volumes_are_no_part_of_it() {
     let r = docker(&[], 14);

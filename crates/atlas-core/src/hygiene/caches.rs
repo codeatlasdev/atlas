@@ -6,9 +6,10 @@
 //! keeps the entry.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+
+use crate::dirsize;
 
 const DAY: u64 = 24 * 3600;
 /// An entry unused for this long is a candidate.
@@ -201,57 +202,49 @@ pub struct Entry {
     pub used: Option<u64>,
 }
 
-fn secs(t: std::io::Result<SystemTime>) -> Option<u64> {
-    Some(t.ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs())
-}
-
-/// Bytes and last use of the file or folder at `path`. Links are neither followed nor counted.
-fn measure(path: &Path, mtime_is_use: bool) -> (u64, Option<u64>) {
-    let Ok(m) = std::fs::symlink_metadata(path) else {
+/// Bytes and last use of the file or folder `found` at `path`. Links are neither followed nor counted.
+fn measure(path: &Path, found: &dirsize::Entry, mtime_is_use: bool) -> (u64, Option<u64>) {
+    if !found.dir {
+        let used = if found.link || mtime_is_use {
+            found.modified
+        } else {
+            found.modified.max(found.accessed)
+        };
+        return (if found.link { 0 } else { found.len }, used);
+    }
+    // A folder that cannot be listed has an unknown age.
+    let Ok(inside) = dirsize::list(path) else {
         return (0, None);
     };
-    if m.is_dir() {
-        let mut total = 0;
-        let mut newest = None;
-        let mut unread = false;
-        for e in std::fs::read_dir(path).into_iter().flatten().flatten() {
-            let (bytes, used) = measure(&e.path(), mtime_is_use);
-            total += bytes;
-            unread |= used.is_none();
-            newest = newest.max(used);
-        }
-        // One part of unknown age makes the whole unknown; an empty folder is as old as itself.
-        let used = match newest {
-            Some(_) if !unread => newest,
-            None if !unread => secs(m.modified()),
-            _ => None,
-        };
-        return (total, used);
+    let mut total = 0;
+    let mut newest = None;
+    let mut unread = false;
+    for child in inside {
+        let (bytes, used) = measure(&path.join(&child.name), &child, mtime_is_use);
+        total += bytes;
+        unread |= used.is_none();
+        newest = newest.max(used);
     }
-    if m.file_type().is_symlink() {
-        return (0, secs(m.modified()));
-    }
-    let modified = secs(m.modified());
-    let used = if mtime_is_use {
-        modified
-    } else {
-        modified.max(secs(m.accessed()))
+    // One part of unknown age makes the whole unknown; an empty folder is as old as itself.
+    let used = match newest {
+        _ if unread => None,
+        None => found.modified,
+        some => some,
     };
-    (m.len(), used)
+    (total, used)
 }
 
 fn collect(dir: &Path, unit: Unit, level: usize, mtime_is_use: bool, out: &mut Vec<Entry>) {
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = e.path();
-        let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+    for found in dirsize::list(dir).unwrap_or_default() {
+        let path = dir.join(&found.name);
         let whole = match unit {
-            Unit::File => !is_dir,
+            Unit::File => !found.dir,
             Unit::Child(depth) => level == depth,
         };
         if whole {
-            let (bytes, used) = measure(&path, mtime_is_use);
+            let (bytes, used) = measure(&path, &found, mtime_is_use);
             out.push(Entry { path, bytes, used });
-        } else if is_dir {
+        } else if found.dir {
             collect(&path, unit, level + 1, mtime_is_use, out);
         }
         // A file above the entry level is the tool's own bookkeeping.
@@ -411,13 +404,26 @@ pub fn survey(
     now: u64,
     free: &dyn Fn(&Path) -> Option<u8>,
 ) -> Vec<CacheReport> {
-    caches
+    let present: Vec<(&Cache, u64)> = caches
         .iter()
         .filter_map(|c| {
             let root = c.roots.iter().find(|r| r.is_dir())?;
-            Some(report_of(c, &entries(c), procs, now, keep_days(free(root))))
+            Some((c, keep_days(free(root))))
         })
-        .collect()
+        .collect();
+    // One thread a cache, each behind the person's own disk reads.
+    std::thread::scope(|s| {
+        let walks: Vec<_> = present
+            .iter()
+            .map(|(cache, days)| {
+                s.spawn(|| {
+                    crate::sys::lower_disk_priority();
+                    report_of(cache, &entries(cache), procs, now, *days)
+                })
+            })
+            .collect();
+        walks.into_iter().filter_map(|w| w.join().ok()).collect()
+    })
 }
 
 /// Every process this user can see, with its command line where the OS tells it.

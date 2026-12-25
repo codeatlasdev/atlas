@@ -66,13 +66,24 @@ impl AtlasCommand for DoctorArgs {
         let fix = self.fix;
         // Looked at, never changed (`--fix` does not trim a toolchain cache), and beside the report: both walk the disk.
         let toolchains = tokio::task::spawn_blocking(survey_caches);
+        // What needs no size is said first: the walk takes seconds, and a reader with a deadline still learns it.
+        let (registry, mut report, cleaners) = tokio::task::spawn_blocking(move || {
+            let report = hygiene::look(&registry);
+            (registry, report, scheduled_cleaners())
+        })
+        .await?;
+        let tag = atlas_i18n::lang();
+        if !self.json {
+            print!("{}", render_found(tag, &report));
+            print!("{}", render_cleaners(tag, cleaners.as_deref()));
+        }
         let (report, fixed) = tokio::task::spawn_blocking(move || {
-            let report = hygiene::report(&registry, &base);
+            hygiene::measure(&registry, &base, &mut report);
             let fixed = fix.then(|| hygiene::fix(&registry, &base));
             (report, fixed)
         })
         .await?;
-        let (caches, cleaners) = toolchains.await?;
+        let caches = toolchains.await?;
         if self.json {
             let v = serde_json::json!({
                 "report": report,
@@ -82,11 +93,8 @@ impl AtlasCommand for DoctorArgs {
             });
             println!("{}", serde_json::to_string_pretty(&v)?);
         } else {
-            print!("{}", render(atlas_i18n::lang(), &report, fixed.as_ref()));
-            print!(
-                "{}",
-                render_caches(atlas_i18n::lang(), &caches, cleaners.as_deref())
-            );
+            print!("{}", render_disk(tag, &report, fixed.as_ref()));
+            print!("{}", render_caches(tag, &caches));
         }
         // A fix that could not end every orphan is an error the caller can script on.
         if fixed.as_ref().is_some_and(|f| !f.survivors.is_empty()) {
@@ -96,30 +104,51 @@ impl AtlasCommand for DoctorArgs {
     }
 }
 
-/// The toolchain caches of this machine and the scheduled jobs that delete them too.
-fn survey_caches() -> (Vec<CacheReport>, Option<Vec<Cleaner>>) {
+/// The scheduled jobs that delete toolchain caches, `None` where jobs are not read.
+fn scheduled_cleaners() -> Option<Vec<Cleaner>> {
+    let jobs = caches::scheduled_jobs(&dirs::home_dir()?, caches::Os::current())?;
+    Some(caches::cleaners(&jobs))
+}
+
+/// The toolchain caches of this machine.
+fn survey_caches() -> Vec<CacheReport> {
     let Some(home) = dirs::home_dir() else {
-        return (Vec::new(), None);
+        return Vec::new();
     };
-    let os = caches::Os::current();
     let procs = caches::running();
-    let now = hygiene::now_secs();
     let env = |name: &str| std::env::var(name).ok();
     let mut found = caches::survey(
-        &caches::table(&env, &home, os),
+        &caches::table(&env, &home, caches::Os::current()),
         &procs,
-        now,
+        hygiene::now_secs(),
         &atlas_core::sys::disk_free_pct,
     );
     if atlas_core::paths::which("docker").is_some() {
         let days = caches::keep_days(atlas_core::sys::disk_free_pct(&home));
         found.push(caches::docker(&procs, days));
     }
-    let cleaners = caches::scheduled_jobs(&home, os).map(|jobs| caches::cleaners(&jobs));
-    (found, cleaners)
+    found
 }
 
-fn render_caches(tag: &str, found: &[CacheReport], cleaners: Option<&[Cleaner]>) -> String {
+fn render_cleaners(tag: &str, cleaners: Option<&[Cleaner]>) -> String {
+    let mut o = String::new();
+    if let Some(cleaners) = cleaners.filter(|c| !c.is_empty()) {
+        o.push('\n');
+        o.push_str(&t_in!(tag, "cmd_misc_doctor_cleaners_heading"));
+        o.push('\n');
+        for c in cleaners {
+            o.push_str(&format!(
+                "  {} ({}): {}\n",
+                c.name,
+                c.source,
+                c.caches.join(", ")
+            ));
+        }
+    }
+    o
+}
+
+fn render_caches(tag: &str, found: &[CacheReport]) -> String {
     let mut o = String::new();
     if !found.is_empty() {
         o.push('\n');
@@ -153,19 +182,6 @@ fn render_caches(tag: &str, found: &[CacheReport], cleaners: Option<&[Cleaner]>)
             ));
         }
     }
-    if let Some(cleaners) = cleaners.filter(|c| !c.is_empty()) {
-        o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_misc_doctor_cleaners_heading"));
-        o.push('\n');
-        for c in cleaners {
-            o.push_str(&format!(
-                "  {} ({}): {}\n",
-                c.name,
-                c.source,
-                c.caches.join(", ")
-            ));
-        }
-    }
     o
 }
 
@@ -185,7 +201,13 @@ fn human(tag: &str, bytes: u64) -> String {
 }
 
 /// The text `atlas doctor --hygiene` prints, in `tag`.
+#[cfg(test)]
 pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
+    render_found(tag, r) + &render_disk(tag, r, fixed)
+}
+
+/// The processes: what [`hygiene::look`] already knows.
+fn render_found(tag: &str, r: &Report) -> String {
     let mut o = String::new();
     o.push_str(&t_in!(
         tag,
@@ -210,6 +232,11 @@ pub fn render(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
         o.push_str(&t_in!(tag, "cmd_misc_doctor_env_unreadable"));
         o.push('\n');
     }
+    o
+}
+
+fn render_disk(tag: &str, r: &Report, fixed: Option<&Fixed>) -> String {
+    let mut o = String::new();
     o.push('\n');
     o.push_str(&t_in!(tag, "cmd_misc_doctor_disk_heading"));
     o.push('\n');

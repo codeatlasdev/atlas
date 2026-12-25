@@ -1,7 +1,7 @@
 ---
 title: "Terminal GPU nativo no Linux: design"
 source: terminal-linux-design.md
-source_sha: "ba5cadbed3f8218784941bc06a11e8d90b2aeb98"
+source_sha: "d041f4fc6494983ff59910ada1d7e0b53d7cdbbe"
 translation: machine
 ---
 
@@ -205,7 +205,7 @@ As fases 1, 2, 4 e 6 são independentes da 3 e também compensam no macOS; a fas
 3. **Backend do wgpu**: só Vulkan (recomendado: RADV/ANV funcionam; menor superfície de dependências) ou Vulkan com fallback GL (acrescenta o caminho GL/EGL medido como disponível aqui, uma matriz de testes maior) ou nenhum dos dois na NVIDIA proprietária (xterm.js). Também se o Linux distribui `vulkan` na mesma lista de features que o Metal (o `atlas-term` compila só `metal` hoje; testes que são pulados no Linux passariam a rodar).
 4. **X11 e XWayland**: ficar no xterm.js (recomendado) ou construir depois o caminho de janela filha com ocultar-durante-overlay.
 5. **Estratégia da engine**: patch/fork da grade do `alacritty_terminal` (fase 1) contra adotar o libghostty-vt (fase 6) contra os dois em ordem (recomendado). Adotar exige uma toolchain Zig e um fetch de rede em tempo de build em todo build (ou uma biblioteca vendorizada/pré-compilada), em três SOs.
-6. **Quais números viram gates de CI**: o gate de ociosidade do Linux já roda no llvmpipe (`linux-idle-gate.sh`); um terminal GPU não pode ser gateado em um runner sem GPU. Recomendação: vazão do parser com gate no CI (só CPU, relativa a uma linha de base registrada), números de GPU e de latência locais, com máquina e driver registrados em `docs/perf/`.
+6. **Quais números viram gates de CI**: o gate de ociosidade do Linux já roda no llvmpipe (`linux-idle-gate.ts`); um terminal GPU não pode ser gateado em um runner sem GPU. Recomendação: vazão do parser com gate no CI (só CPU, relativa a uma linha de base registrada), números de GPU e de latência locais, com máquina e driver registrados em `docs/perf/`.
 7. **Valores-alvo**: o "parse ≥ 500 MB/s" do roadmap não é alcançável com o núcleo atual (≤ 170 MB/s aqui; libghostty-vt 770 em ASCII, 83 em repaints de estilos únicos). Confirmar ou substituir por pisos por corpus (a fase 0 os propõe).
 8. **Dependências**: `wayland-client`, `wayland-protocols`, `wayland-backend` (client_system) para a fase 3, cada uma revisada conforme `docs/supply-chain.md`.
 

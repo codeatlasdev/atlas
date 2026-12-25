@@ -45,7 +45,7 @@ pub fn decide(env: &Env) -> Result<String, String> {
     }
 }
 
-/// The line for `app.log`, if any. That log holds incidents only (`scripts/linux-launch-check.sh` fails a launch on any
+/// The line for `app.log`, if any. That log holds incidents only (`scripts/linux-launch-check.ts` fails a launch on any
 /// other line), and a session that cannot draw the native terminal is the normal state of an X11 or software-GL
 /// machine, asked about on every launch. It is an incident only when the user asked for the terminal and cannot have it.
 pub fn incident(decision: &Result<String, String>, setting: bool) -> Option<String> {

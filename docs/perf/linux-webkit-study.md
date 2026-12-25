@@ -14,7 +14,7 @@ Roadmap [#289](https://github.com/codeatlasdev/atlas/issues/289) (Atlas Desktop 
 
 Machine: Ryzen 7 7735HS, 16 cores, 5.5 GB RAM shared with other agents' builds (load1 is recorded per row; swapped-out PSS is reported separately and a row with swap > 0 under-reports PSS), AMD Radeon 680M (radeonsi/RADV, `/dev/dri/renderD128`), Mesa 26.2.5, WebKitGTK 2.54.1, GTK 3.24.52, sway 1.12, Arch/Omarchy, Linux 7.2.15.
 
-**Two renderers, both private and invisible.** `scripts/linux-headless.sh`, `scripts/desktop-agent.ts` and the CI job run sway with `WLR_BACKENDS=headless WLR_RENDERER=pixman`. That is what **CI uses** ("Desktop opens (Linux)": a GitHub runner has no GPU, so everything is llvmpipe) and also what `bun run desktop:agent` gives by default. I added a second display with `WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128` (`docs/perf/linux-webkit-study-tools/up.sh`). Verified with `webkit://gpu` loaded in a WebKitGTK window on each display:
+**Two renderers, both private and invisible.** `scripts/lib/headless.ts`, `scripts/desktop-agent.ts` and the CI job run sway with `WLR_BACKENDS=headless WLR_RENDERER=pixman`. That is what **CI uses** ("Desktop opens (Linux)": a GitHub runner has no GPU, so everything is llvmpipe) and also what `bun run desktop:agent` gives by default. I added a second display with `WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128` (`docs/perf/linux-webkit-study-tools/up.sh`). Verified with `webkit://gpu` loaded in a WebKitGTK window on each display:
 
 | | sway `pixman` (CI path) | sway `gles2` + renderD128 (real GPU) |
 |---|---|---|
@@ -185,7 +185,7 @@ Bench changes this follow-up needed, all in this PR: fixture ports are picked pe
 
 ## Gate (CI, "Desktop opens (Linux)")
 
-`scripts/linux-idle-gate.sh` runs the bench against the CI build on llvmpipe, one 30 s window per gated state, and `linux-idle-bench.ts --judge --gate` fails when a state is over its budget (`GATE_BUDGET`), was not measured, or did not happen (the liveness proof of each scenario: services listening at both ends, the chat's lines sent, the flood's passes). CI installs `wtype` and `foot` for the unfocused state: the page has focus as a user's does, and the second window exists.
+`scripts/linux-idle-gate.ts` runs the bench against the CI build on llvmpipe, one 30 s window per gated state, and `linux-idle-bench.ts --judge --gate` fails when a state is over its budget (`GATE_BUDGET`), was not measured, or did not happen (the liveness proof of each scenario: services listening at both ends, the chat's lines sent, the flood's passes). CI installs `wtype` and `foot` for the unfocused state: the page has focus as a user's does, and the second window exists.
 
 **Budgets** (% of one core, all processes of the instance). Rule: a busy state gets the worst of at least 3 CI samples times 1.5, rounded up; a near-idle state (0.5-4.7 % on the runner for something that does nothing) gets a flat ceiling 2-4x its worst sample, because what it guards costs 50-300 %. The samples are the `desktop-linux-idle-gate` artifacts of workflow_dispatch runs of a branch that looped each state on the real runner (CI runs 45189691892, of which loops 1 and 3 are valid, and 45194302359; loop 2 of the first was contaminated by a crew rail left open, see below). The two runs differ by up to 1.3x (`chat-stream` 68.8-70.1 against 88.1-89.0): that is runner variance, and why the headroom is not smaller.
 

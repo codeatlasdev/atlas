@@ -28,7 +28,7 @@
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.44.3",
         "@lezer/highlight": "^1.2.5",
-        "@lucide/svelte": "^1.93.0",
+        "@lucide/svelte": "^1.94.0",
         "@tauri-apps/api": "^2.13.0",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/addon-search": "^0.16.0",
@@ -220,7 +220,7 @@
 
     "@lix-js/sdk": ["@lix-js/sdk@0.20.1", "", { "dependencies": { "@bytecodealliance/jco-transpile": "0.13.0", "binaryen": "130.0.0", "fflate": "^0.8.3" } }, "sha512-oscOFP8Cr1My6Wh2KVYC9+aJ1mHs+d7vnD+7PPJaA4L+Y1FR37Sm99SrFGfvUizaj/XtRi2GlDF2IOFt9iXMNQ=="],
 
-    "@lucide/svelte": ["@lucide/svelte@1.93.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-d/K7R6//kDaGUKm/SP4rr5tExkt+2NuFGev/wFeCoN77VfHCJIiXPm+IalDZwwG+MwiUHrBdgqsPV1XTgJdz+g=="],
+    "@lucide/svelte": ["@lucide/svelte@1.94.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-mS8AiC38M0lZ25gve4k4Fyw9K5ATWZlcbTOSRoaXsxqXTcVH0Xkxek7Pdk84Kac3sl7FXQn1wK/ItvCFD4ufyg=="],
 
     "@marijn/find-cluster-break": ["@marijn/find-cluster-break@1.0.4", "", {}, "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="],
 

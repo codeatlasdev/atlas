@@ -15,6 +15,8 @@ use super::AtlasCommand;
 
 /// How often a waiting job re-checks the queue (a slot frees at the speed of a process exit).
 const POLL: Duration = Duration::from_millis(200);
+/// How often a detached job looks whether its owner still runs.
+const OWNER_POLL: Duration = Duration::from_millis(500);
 /// How often a running job's process tree is measured.
 const SAMPLE: Duration = Duration::from_secs(2);
 /// How often a job behind the load or memory gate re-reads them.
@@ -90,6 +92,16 @@ pub struct RunArgs {
     /// Run the command at its own priority; by default it runs under `nice -n 10` (Unix).
     #[arg(long)]
     pub no_nice: bool,
+    /// Queue the job in a process of its own and print its id at once; `atlas heavy wait <id>` follows it. The job is
+    /// cancelled when the session that submitted it ends.
+    #[arg(long, requires = "heavy", conflicts_with = "cache")]
+    pub detach: bool,
+    /// With `--detach`: print `{id, label, log, wait}` as JSON.
+    #[arg(long, requires = "detach")]
+    pub json: bool,
+    /// With `--detach`: the process whose end cancels the job (default: the first ancestor that is not a shell).
+    #[arg(long, requires = "detach")]
+    pub owner_pid: Option<u32>,
     #[command(flatten)]
     pub cache: super::run_cache::CacheArgs,
     /// The command: one word is a shell command line, several are an argv.
@@ -99,6 +111,15 @@ pub struct RunArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum HeavyCommands {
+    /// The result of a job submitted with `run --heavy --detach`, or where it stands when the time is up (exit 75)
+    Wait {
+        id: String,
+        /// Seconds to wait for the result
+        #[arg(long, default_value_t = 0)]
+        timeout: u64,
+        #[arg(long)]
+        json: bool,
+    },
     /// Who holds the heavy-job slots, who waits, with ETAs from past runs
     Status {
         #[arg(long)]
@@ -109,6 +130,9 @@ pub enum HeavyCommands {
 impl AtlasCommand for HeavyCommands {
     async fn run(self) -> Result<()> {
         match self {
+            Self::Wait { id, timeout, json } => {
+                std::process::exit(super::heavy_detach::wait(&id, timeout, json).await?);
+            }
             Self::Status { json } => {
                 let st = Dir::default_dir().status(heavy::slots());
                 if json {
@@ -124,12 +148,17 @@ impl AtlasCommand for HeavyCommands {
 
 impl AtlasCommand for RunArgs {
     async fn run(self) -> Result<()> {
-        let code = if self.cache.cache {
-            super::run_cache::run(&self).await?
+        if self.detach {
+            std::process::exit(super::heavy_detach::submit(&self)?);
+        }
+        let ran = if self.cache.cache {
+            super::run_cache::run(&self).await
         } else {
-            run_job(Some(&Dir::default_dir()), &self, None).await?
+            run_job(Some(&Dir::default_dir()), &self, None).await
         };
-        std::process::exit(code);
+        let code = *ran.as_ref().unwrap_or(&1);
+        super::heavy_detach::finish(code, code == EXIT_INTERRUPTED);
+        std::process::exit(ran?);
     }
 }
 
@@ -215,6 +244,11 @@ pub(super) async fn run_job(
         ticket.as_mut(),
     )
     .await?;
+    let code = if interrupt.cancelled {
+        EXIT_INTERRUPTED
+    } else {
+        code
+    };
     // Only a command that ran to its end teaches the ETA: a killed or failing-fast run would drag
     // the average down.
     let ran = (code == 0).then(|| started.elapsed().as_secs());
@@ -398,9 +432,10 @@ async fn spawn_and_wait(
     // A job with a limit leads its own group, so the limit ends what the job started and not only its first process (a
     // limited job is a crewmate's: no terminal to lose).
     #[cfg(unix)]
-    if limit.is_some() {
+    if limit.is_some() || interrupt.owner.is_some() {
         cmd.process_group(0);
     }
+    cmd.env_remove(super::heavy_detach::ENV_DETACHED);
     let mut child = cmd
         .spawn()
         .with_context(|| t!("cmd_misc_heavy_ctx_spawn", command = command.join(" ")))?;
@@ -427,7 +462,13 @@ async fn spawn_and_wait(
             status = child.wait() => break exit_code(&status?),
             () = interrupt.wait() => {
                 if let Some(pid) = pid {
-                    atlas_core::sys::terminate(pid);
+                    if interrupt.cancelled {
+                        // Nobody is left to read it: the whole group ends.
+                        end_job(pid, false);
+                        kill_at = Some(tokio::time::Instant::now() + GRACE);
+                    } else {
+                        atlas_core::sys::terminate(pid);
+                    }
                 }
             }
             () = async { tokio::time::sleep_until(stop_at.unwrap_or_else(tokio::time::Instant::now)).await }, if stop_at.is_some() => {
@@ -567,6 +608,10 @@ fn exit_code(s: &std::process::ExitStatus) -> i32 {
 struct Interrupt {
     #[cfg(unix)]
     sigs: [tokio::signal::unix::Signal; 3],
+    /// A detached job's owner: its end interrupts like a signal.
+    owner: Option<(u32, u64)>,
+    /// The owner ended.
+    cancelled: bool,
 }
 
 impl Interrupt {
@@ -580,22 +625,43 @@ impl Interrupt {
                     signal(SignalKind::terminate())?,
                     signal(SignalKind::hangup())?,
                 ],
+                owner: super::heavy_detach::owner_of_this_job(),
+                cancelled: false,
             })
         }
         #[cfg(not(unix))]
-        Ok(Self {})
+        Ok(Self {
+            owner: super::heavy_detach::owner_of_this_job(),
+            cancelled: false,
+        })
     }
 
-    /// Resolves when a signal arrives.
+    /// Resolves when a signal arrives, or the owner of a detached job ends (once).
     async fn wait(&mut self) {
+        let owner = self.owner;
+        let owner_gone = async move {
+            let Some((pid, start)) = owner else {
+                return std::future::pending().await;
+            };
+            while atlas_core::procs::start_time(pid) == Some(start) {
+                tokio::time::sleep(OWNER_POLL).await;
+            }
+        };
         #[cfg(unix)]
-        {
+        let signal = async {
             let [a, b, c] = &mut self.sigs;
             tokio::select! { _ = a.recv() => {}, _ = b.recv() => {}, _ = c.recv() => {} }
-        }
+        };
         #[cfg(not(unix))]
-        {
+        let signal = async {
             let _ = tokio::signal::ctrl_c().await;
+        };
+        tokio::select! {
+            () = signal => {}
+            () = owner_gone => {
+                self.owner = None;
+                self.cancelled = true;
+            }
         }
     }
 

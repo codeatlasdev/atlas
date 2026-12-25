@@ -438,6 +438,153 @@ fn a_held_job_says_which_gate_since_when_and_whether_its_submitter_still_runs() 
     assert_eq!(job["owner_alive"], false, "{job}");
 }
 
+/// `atlas run --heavy --detach --json …` submitted by a shell that ends at once, as an agent's tool call does.
+fn submit(dir: &Path, extra: &str, script: &str) -> Value {
+    let line = format!("{BIN} run --heavy --label detached --detach --json {extra} -- \"$JOB\"");
+    let mut c = Command::new("sh");
+    c.args(["-c", &line]).env("JOB", script);
+    for (k, v) in heavy(dir, 1).get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let out = c.output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// `atlas heavy wait <id> --timeout <secs> --json`: its exit code and what it printed.
+fn wait_job(dir: &Path, id: &str, secs: u64) -> (Option<i32>, Value) {
+    let out = heavy(dir, 1)
+        .args([
+            "heavy",
+            "wait",
+            id,
+            "--timeout",
+            &secs.to_string(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    let v = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    (out.status.code(), v)
+}
+
+#[test]
+fn a_detached_job_outlives_its_shell_and_waiting_again_follows_the_same_run() {
+    let f = fixture();
+    let release = f.dir.parent().unwrap().join("release-front");
+    let _front = Kid(
+        run(&f.dir, 1, "front", &held_script(&f.log, "front", &release))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("front to run", HANG, || {
+        (labels(&status(&f.dir, 1)["running"]) == ["front"]).then_some(())
+    });
+    let ran = f.dir.parent().unwrap().join("ran");
+    let asked = Instant::now();
+    let job = submit(
+        &f.dir,
+        "",
+        &format!("echo once >> {}; echo from-the-job; exit 7", ran.display()),
+    );
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        asked.elapsed()
+    );
+    let id = job["id"].as_str().unwrap();
+    wait_for("the job to queue", HANG, || {
+        (labels(&status(&f.dir, 1)["queued"]) == ["detached"]).then_some(())
+    });
+    let (code, waiting) = wait_job(&f.dir, id, 1);
+    assert_eq!(
+        (code, &waiting["state"]),
+        (Some(75), &Value::from("queued")),
+        "{waiting}"
+    );
+    assert_eq!(waiting["position"], 1, "{waiting}");
+    assert!(waiting.get("eta_s").is_some(), "{waiting}");
+    std::fs::write(&release, b"").unwrap();
+    for _ in 0..2 {
+        let (code, done) = wait_job(&f.dir, id, HANG.as_secs());
+        assert_eq!(
+            (code, &done["state"]),
+            (Some(7), &Value::from("done")),
+            "{done}"
+        );
+        assert_eq!(done["exit_code"], 7, "{done}");
+        let log = std::fs::read_to_string(done["log"].as_str().unwrap()).unwrap();
+        assert!(log.contains("from-the-job"), "{log}");
+    }
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "once\n");
+}
+
+// The owner is the session that asked: when it ends nobody will ever read the result.
+#[test]
+fn a_detached_job_is_cancelled_with_its_owner_whether_it_waits_or_runs() {
+    let f = fixture();
+    let sleeper = || Kid(Command::new("sleep").arg("3600").spawn().unwrap());
+    let marker = f.dir.parent().unwrap().join("child-pid");
+    let (running_owner, queued_owner) = (sleeper(), sleeper());
+    let running = submit(
+        &f.dir,
+        &format!("--owner-pid {}", running_owner.id()),
+        &format!("sh -c 'echo $$ > {}; sleep 3600'; true", marker.display()),
+    );
+    let grandchild: i32 = wait_for("the job to run", HANG, || {
+        std::fs::read_to_string(&marker).ok()?.trim().parse().ok()
+    });
+    let ran = f.dir.parent().unwrap().join("ran");
+    let queued = submit(
+        &f.dir,
+        &format!("--owner-pid {}", queued_owner.id()),
+        &format!("touch {}", ran.display()),
+    );
+    drop(queued_owner);
+    let (code, v) = wait_job(&f.dir, queued["id"].as_str().unwrap(), HANG.as_secs());
+    assert_eq!(
+        (code, &v["state"]),
+        (Some(130), &Value::from("cancelled")),
+        "{v}"
+    );
+    drop(running_owner);
+    let (code, v) = wait_job(&f.dir, running["id"].as_str().unwrap(), HANG.as_secs());
+    assert_eq!(
+        (code, &v["state"]),
+        (Some(130), &Value::from("cancelled")),
+        "{v}"
+    );
+    wait_for("what the job started to end", HANG, || {
+        // SAFETY: signal 0 only asks whether the pid the job printed still exists.
+        (unsafe { libc_kill(grandchild, 0) } != 0).then_some(())
+    });
+    assert!(!ran.exists(), "a job cancelled while queued never runs");
+}
+
+#[test]
+fn waiting_for_a_job_nobody_submitted_names_the_next_command() {
+    let f = fixture();
+    let out = heavy(&f.dir, 1)
+        .args(["heavy", "wait", "nope", "--timeout", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("atlas heavy status"),
+        "{out:?}"
+    );
+}
+
 // A script that queues itself (the desktop test suite) run by a gate that already holds a slot: the inner
 // `atlas run --heavy` runs in the parent's slot. With one slot, queueing again would wait for ever on its own parent.
 #[test]

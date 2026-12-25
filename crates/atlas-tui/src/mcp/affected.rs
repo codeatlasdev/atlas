@@ -152,7 +152,7 @@ fn action_target(root: &Path, a: &ActionConfig) -> Target {
     }
 }
 
-fn find_action<'a>(cfg: &'a ProjectConfig, name: &str) -> Option<&'a ActionConfig> {
+pub(super) fn find_action<'a>(cfg: &'a ProjectConfig, name: &str) -> Option<&'a ActionConfig> {
     let mut one = name.chars();
     let key = one.next().filter(|_| one.next().is_none());
     cfg.actions

@@ -54,6 +54,10 @@ impl DockerManager {
 
             match cmd.output().await {
                 Ok(output) if output.status.success() => {
+                    if let Some(reason) = self.unpublished(services).await {
+                        last_err = reason;
+                        break;
+                    }
                     self.state = ServiceState::Running;
                     return Ok(());
                 }
@@ -74,6 +78,25 @@ impl DockerManager {
         }
         self.state = ServiceState::Failed;
         Err(last_err)
+    }
+
+    /// `up -d` succeeding does not mean the ports are published: a second `up` of a project whose port another
+    /// checkout holds exits 0 and starts the container with none. What answers on that port is then the other
+    /// checkout's database, so it is a failure. A docker that cannot answer the question is not one.
+    async fn unpublished(&self, services: &[&str]) -> Option<Note> {
+        let mut ps = docker_command();
+        ps.args(["compose", "-f"]);
+        ps.arg(&self.compose_file);
+        ps.args(["ps", "-q"]).args(services);
+        ps.current_dir(&self.root_dir);
+        let ids = String::from_utf8(ps.output().await.ok()?.stdout).ok()?;
+        let ids: Vec<&str> = ids.split_whitespace().collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let mut inspect = docker_command();
+        inspect.arg("inspect").args(ids);
+        unpublished_port(&inspect.output().await.ok()?.stdout)
     }
 
     pub async fn stop(&mut self) {
@@ -175,6 +198,30 @@ fn docker_command() -> Command {
     cmd.envs(atlas_core::login_env::vars());
     apply_docker_env(&mut cmd);
     cmd
+}
+
+/// The first running container of `docker inspect`'s JSON that asked for a host port it does not have.
+fn unpublished_port(inspect: &[u8]) -> Option<Note> {
+    let containers: Vec<serde_json::Value> = serde_json::from_slice(inspect).ok()?;
+    containers.iter().find_map(|c| {
+        if c["State"]["Running"] != true {
+            return None;
+        }
+        let asked = c["HostConfig"]["PortBindings"].as_object()?;
+        asked.iter().find_map(|(inside, to)| {
+            let bound = c["NetworkSettings"]["Ports"][inside]
+                .as_array()
+                .is_some_and(|b| !b.is_empty());
+            let port = to.as_array()?.first()?["HostPort"].as_str()?;
+            (!bound).then(|| {
+                let container = c["Name"].as_str().unwrap_or("?").trim_start_matches('/');
+                Note::new(
+                    "docker.port_unpublished",
+                    json!({"container": container, "port": port.parse::<u16>().unwrap_or(0)}),
+                )
+            })
+        })
+    })
 }
 
 /// Why `docker compose up -d` failed, in words that name the fix. The raw stderr stays in the message.
@@ -313,6 +360,22 @@ mod tests {
             silent.contains("no output"),
             "empty stderr is still explained: {silent}"
         );
+    }
+
+    // `docker inspect` of the two containers when a second checkout of one compose file starts twice (OrbStack,
+    // Docker 29.8): the second `up -d` exits 0 and its container runs with no port.
+    const HOLDER: &str = r#"{"Name":"/doorfx-holder","State":{"Running":true},"HostConfig":{"PortBindings":{"5432/tcp":[{"HostIp":"","HostPort":"47433"}]}},"NetworkSettings":{"Ports":{"5432/tcp":[{"HostIp":"0.0.0.0","HostPort":"47433"},{"HostIp":"::","HostPort":"47433"}]}}}"#;
+    const PORTLESS: &str = r#"{"Name":"/doorfx-db-1","State":{"Running":true},"HostConfig":{"PortBindings":{"5432/tcp":[{"HostIp":"","HostPort":"47433"}]}},"NetworkSettings":{"Ports":{}}}"#;
+
+    #[test]
+    fn a_running_container_without_its_published_port_is_a_failure_that_names_both() {
+        let note = unpublished_port(format!("[{HOLDER},{PORTLESS}]").as_bytes()).unwrap();
+        assert!(note.message.contains("doorfx-db-1"), "{}", note.message);
+        assert!(note.message.contains("47433"), "{}", note.message);
+        assert_eq!(unpublished_port(format!("[{HOLDER}]").as_bytes()), None);
+        // A one-shot that already exited holds no port and is not a failure.
+        let done = PORTLESS.replace(r#""Running":true"#, r#""Running":false"#);
+        assert_eq!(unpublished_port(format!("[{done}]").as_bytes()), None);
     }
 
     #[test]

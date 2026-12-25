@@ -15,6 +15,7 @@
 	"tui_engine_docker_not_found": "Why docker could not be started: the program was not found. {path} is the PATH that was searched.",
 	"tui_engine_docker_permission": "Docker advice shown when the user may not use the docker socket: how to join the docker group and log out and in again. i18n-allow dnt:log",
 	"tui_engine_docker_permission_run": "Why docker could not be started: the operating system refused. {error} is its own text.",
+	"tui_engine_docker_port_unpublished": "Reason a compose service failed: its container started but Docker did not publish its port. {container}: container name, {port}: host port number",
 	"tui_engine_docker_recovered": "Alert text when the Docker daemon answers again.",
 	"tui_engine_docker_run_failed": "Why docker could not be started. {error} is the operating system's own text.",
 	"tui_engine_docker_unreachable": "Alert text when the Docker daemon stops answering.",

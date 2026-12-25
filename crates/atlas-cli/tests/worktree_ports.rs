@@ -184,6 +184,43 @@ fn a_fixed_port_collides_between_two_worktrees_until_the_second_has_an_offset() 
     assert!(get(port) && get(port + 100), "both listeners accept");
 }
 
+/// An agent in an Atlas worktree terminal runs `atlas` without `ATLAS_PORT_OFFSET`: the offset the registry holds for
+/// that checkout still applies, or its stack collides with the main checkout's.
+#[test]
+fn a_registered_worktree_runs_on_its_offset_without_the_variable() {
+    require_python!();
+    let home = tempfile::tempdir().unwrap();
+    let lease = reserve_port();
+    let port = lease.port();
+    let repo = Repo::new(&port.to_string());
+    drop(lease);
+    let registry = home.path().join(".atlas/desktop");
+    std::fs::create_dir_all(&registry).unwrap();
+    std::fs::write(
+        registry.join("projects.json"),
+        serde_json::json!([{"id": "b", "root": repo.b, "added": "2026-01-01T00:00:00Z", "port_offset": 100}])
+            .to_string(),
+    )
+    .unwrap();
+    let out = output_within(
+        Command::new(BIN)
+            .args(["dev", "--detach", "--dir", repo.b.to_str().unwrap()])
+            .env("HOME", home.path())
+            .env("ATLAS_LANG", "en")
+            .env_remove("ATLAS_PORT_OFFSET")
+            .stdin(Stdio::null()),
+        "atlas dev --detach in the registered worktree",
+        HANG,
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let runner = Runner(repo.b.clone());
+    assert_eq!(runner.settled(), ("running".into(), Some(port + 100)));
+}
+
 #[test]
 fn port_auto_gives_each_worktree_a_port_of_its_own_with_no_offset() {
     require_python!();

@@ -1,7 +1,7 @@
 ---
 title: "Primeiros passos"
 source: getting-started.md
-source_sha: "3991964212b8c09e642ad8804de09d262ceeb106"
+source_sha: "f14bc0388ab7c6fa74b1e33596410ede17966dfe"
 translation: machine
 ---
 
@@ -62,6 +62,10 @@ atlas dev
 Uma aba por serviço, logs combinados em **Tudo** e o estado dos serviços na barra lateral. `?` mostra as teclas, `/` pesquisa nos logs e `q` sai e para tudo. Veja o [guia da TUI](tui.md).
 
 Para deixar a stack rodando em segundo plano, use `atlas dev --detach`; depois, `atlas dev` anexa a TUI e `atlas down` para tudo.
+
+## Depois, uma por agente
+
+Crie uma git worktree e inicie um agente nela: com `port: auto` no lugar dos números fixos acima, ele roda a própria cópia da stack. Veja [Um ambiente por worktree](worktree-environments.md).
 
 ## Próximos passos
 

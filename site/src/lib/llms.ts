@@ -19,7 +19,7 @@ const url = (path: string) => new URL(path, SITE.url).href;
 export const markdownPath = (slug: string, locale: Locale): string => localizePath(`/docs/${slug}.md`, locale);
 
 const POSITIONING =
-	"Atlas is a free, open-source workspace for working with AI agents. Each agent gets its own worktree (its own copy of your project). Atlas Crew keeps agents working on your own Linux server, day and night. Anything important waits for a person's approval. Grand Line is where it is going: every project an island, every computer a ship, every crew with a captain. The GPU terminal, the native app (macOS, Windows, Linux) and privacy (no accounts, no telemetry) are the quality floor, not the headline.";
+	"Atlas is a free, open-source tool that starts your project's services once per git worktree, so each coding agent has its own running app: its own ports, services started in order, health checks, logs and restart over MCP. A database is not copied by itself. Atlas also has a desktop app, agents that work on your own Linux server (Atlas Crew), a phone app and deploys.";
 
 const FACTS = [
 	`Source: ${SITE.github} (MIT or Apache-2.0). Releases: ${SITE.releases}`,

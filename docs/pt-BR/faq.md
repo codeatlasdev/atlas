@@ -1,7 +1,7 @@
 ---
 title: "FAQ"
 source: faq.md
-source_sha: "5a15199753aeca5a0d49cf6c3517946af31ce7a5"
+source_sha: "04ec994e88d2f0f8a01b7d5c3ddc113809533b8c"
 translation: machine
 ---
 
@@ -9,11 +9,15 @@ translation: machine
 
 ## O que é o Atlas, em uma frase?
 
-Um orquestrador de ambiente de desenvolvimento: um `atlas.yaml` inicia a infraestrutura e os serviços em ordem de dependência, supervisiona tudo e expõe o ambiente a uma TUI, a um app desktop e a agentes de IA.
+Uma ferramenta que sobe os serviços do seu projeto uma vez por git worktree, para cada agente de programação ter o próprio app rodando, com portas, ordem de subida, saúde, logs e reinício via MCP ([como](worktree-environments.md)).
+
+## Qual é a diferença para o Conductor, o Paseo ou o modo worktree do próprio agente?
+
+Eles dão a cada agente uma worktree; alguns também dão uma porta ou rodam o dev server dele. A [comparação](comparison.md) diz quem faz o quê, com links.
 
 ## Qual é a diferença para `docker compose`, `foreman` ou `process-compose`?
 
-O `docker compose` roda containers; o Atlas roda os seus *processos* (e chama `docker compose up -d` para a infraestrutura). Em relação aos runners de Procfile, ele acrescenta condições de dependência (`healthy`, `completed_successfully`, `log_ready`), backoff de reinício, sondas de saúde, pesquisa nos logs, validação da configuração, um servidor MCP e um app desktop. Ele não reinicia serviços ao detectar mudança em arquivos nem escala réplicas.
+O `docker compose` roda contêineres; o Atlas roda os seus *processos* (e chama `docker compose up -d` para a infraestrutura), uma vez por worktree. Em relação a outros executores de processos, ele não reinicia serviços quando um arquivo muda nem escala réplicas ([tabela](comparison.md#executores-de-processos)).
 
 ## Ele roda no Linux ou no Windows?
 
@@ -41,7 +45,7 @@ Sim: `atlas dev --detach` inicia um runner em segundo plano. `atlas dev` anexa u
 
 ## Duas worktrees podem rodar a mesma stack?
 
-Sim, no Atlas Desktop. Cada worktree recebe um port offset (`ATLAS_PORT_OFFSET`, 100, 200, …) somado à porta de cada serviço, à porta de cada túnel e às URLs correspondentes. Teste: `ATLAS_PORT_OFFSET=100 atlas config check`.
+Sim. Com `port: auto` cada checkout ganha portas próprias, seja qual for a forma de criar a worktree. Portas fixas só são deslocadas nas worktrees criadas pelo Atlas Desktop ou pelo app de celular. O banco de dados não é copiado sozinho: veja [Um ambiente por worktree](worktree-environments.md#um-banco-de-dados-por-worktree).
 
 ## Quais agentes têm suporte?
 

@@ -275,12 +275,17 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
         }
     }
 
-    // References (#873): `${service.field}` in a service's env and command and an action's command must name a real
-    // service (or `self`, inside a service), a known field, and a service with a port for anything but `host`.
+    // References (#873): `${service.field}` in a service's env, command, health and open_url and an action's command
+    // must name a real service (or `self`, inside a service), a known field, and a service with a port for anything but `host`.
     let mut texts: Vec<(String, Option<&str>, &str)> = Vec::new();
     for (name, def) in &sorted {
         if let Some(c) = &def.command {
             texts.push((format!("services.{name}.command"), Some(*name), c));
+        }
+        for (field, url) in [("health", &def.health), ("open_url", &def.open_url)] {
+            if let Some(u) = url {
+                texts.push((format!("services.{name}.{field}"), Some(*name), u));
+            }
         }
         let mut keys: Vec<&String> = def.env.keys().collect();
         keys.sort();

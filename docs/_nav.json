@@ -1,7 +1,7 @@
 [
   {
     "title": "Start here",
-    "items": ["introduction", "getting-started", "installation", "quickstart", "concepts"]
+    "items": ["introduction", "worktree-environments", "getting-started", "installation", "quickstart", "concepts"]
   },
   {
     "title": "Guides",
@@ -13,7 +13,7 @@
   },
   {
     "title": "Help",
-    "items": ["troubleshooting", "faq"]
+    "items": ["comparison", "troubleshooting", "faq"]
   },
   {
     "title": "Project",

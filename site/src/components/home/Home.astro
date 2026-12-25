@@ -1,7 +1,7 @@
 ---
 // The landing page, in every language (thin wrappers: src/pages/index.astro and src/pages/pt-br/index.astro). One idea per chapter, in
-// the order a newcomer needs them: what Atlas is for (hero), the picture that explains it (map, ships, crew, captain), Atlas Crew, then
-// what you use on your own computer (agents, projects, context), the quality we treat as the floor, where it is going (Grand Line), the
+// the order a newcomer needs them: a running app per agent (hero), the worktrees, the project file, what the agent can call, then
+// Atlas Crew, the quality we treat as the floor, where it is going (Grand Line), the
 // questions, and the install. Every word is a message (i18n/messages/home_*); illustrations are coded SVG, motion lives in lib/page.ts.
 import Base from "../../layouts/Base.astro";
 import Hero from "../Hero.astro";
@@ -31,21 +31,16 @@ const faq: Qa[] = [
 	{ q: m.home_faq_what_q(), plain: m.home_faq_what_a() },
 	{ q: m.home_faq_install_q(), plain: m.home_faq_install_a(os), parts: m.home_faq_install_a.parts(os), tags: { ...code, link: ln(localizePath("/download/", locale)) } },
 	{ q: m.home_faq_cost_q(), plain: m.home_faq_cost_a() },
+	{ q: m.home_faq_db_q(), plain: m.home_faq_db_a(), parts: m.home_faq_db_a.parts(), tags: { ...code, link: ln(doc("worktree-environments", "#" + (locale === "en" ? "a-database-per-worktree" : "um-banco-de-dados-por-worktree"))) } },
 	{ q: m.home_faq_who_q(), plain: m.home_faq_who_a() },
 	{ q: m.home_faq_agents_q(), plain: m.home_faq_agents_a(), parts: m.home_faq_agents_a.parts(), tags: code },
 	{ q: m.home_faq_privacy_q(), plain: m.home_faq_privacy_a(), parts: m.home_faq_privacy_a.parts(), tags: code },
 	{ q: m.home_faq_quit_q(), plain: m.home_faq_quit_a() },
 	{ q: m.home_faq_signed_q(), plain: m.home_faq_signed_a(os), parts: m.home_faq_signed_a.parts(os), tags: code },
-	{ q: m.home_faq_compare_q(), plain: m.home_faq_compare_a() },
+	{ q: m.home_faq_compare_q(), plain: m.home_faq_compare_a.parts().map((p) => ("value" in p ? p.value : "")).join(""), parts: m.home_faq_compare_a.parts(), tags: { link: ln(doc("comparison")) } },
 ];
 const jsonLd = homeJsonLd(m.home_hero_meta_description(), faq.map((f) => ({ q: f.q, a: f.plain })));
 
-const stations = [
-	{ id: "map", title: m.home_idea_map(), text: m.home_idea_map_text() },
-	{ id: "ships", title: m.home_idea_ships(), text: m.home_idea_ships_text() },
-	{ id: "crew", title: m.home_idea_crew(), text: m.home_idea_crew_text() },
-	{ id: "captain", title: m.home_idea_captain(), text: m.home_idea_captain_text() },
-];
 const night = [
 	{ time: "22:00", text: m.home_crew_step_leave(), kind: "leave" },
 	{ time: "01:30", text: m.home_crew_step_work(), kind: "work" },
@@ -72,55 +67,6 @@ const next = [m.home_grand_next_phone(), m.home_grand_next_company(), m.home_gra
 <Base title={m.home_hero_meta_title()} description={m.home_hero_meta_description()} jsonLd={jsonLd} alternates={alternatesOf("/")}>
 	<Rail slot="rail" />
 	<Hero />
-
-	<!-- THE IDEA: paper. The picture the rest of the page leans on. -->
-	<section id="idea" class="sec on-paper idea screen" data-sec="idea" data-ground="paper">
-		<div class="wrap">
-			<h2 class="display rise">{m.home_idea_title()}</h2>
-			<p class="lead">{m.home_idea_lead()}</p>
-			<ol class="route" data-route>
-				<svg class="sea" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20 C 80 2, 170 38, 250 20 S 420 2, 500 20 S 670 38, 750 20 S 920 2, 1000 20" pathLength="1" /></svg>
-				{stations.map((s) => (
-					<li class={`st st-${s.id}`}>
-						<svg class="pic" viewBox="0 0 64 64" aria-hidden="true">
-							{s.id === "map" && <g><path d="M8 16 24 10l16 6 16-6v38l-16 6-16-6-16 6z" /><path d="M24 10v38M40 16v38" /><path class="mk" d="M30 30c3-4 8-3 10 1" /><circle class="mk" cx="44" cy="34" r="2.5" /></g>}
-							{s.id === "ships" && <g><path d="M8 40h48l-6 10H14z" /><path d="M32 12v26" /><path d="M32 14l14 20H32z" /><path d="M30 18 18 34h12z" /><path class="mk" d="M4 56c6-4 10 4 16 0s10 4 16 0 10 4 16 0 8 3 8 3" /></g>}
-							{s.id === "crew" && <g><circle cx="16" cy="22" r="6" /><circle cx="32" cy="18" r="6" /><circle cx="48" cy="22" r="6" /><path d="M6 46c0-8 4-14 10-14s10 6 10 14M22 42c0-9 4-15 10-15s10 6 10 15M38 46c0-8 4-14 10-14s10 6 10 14" /></g>}
-							{s.id === "captain" && <g><circle cx="32" cy="32" r="16" /><circle cx="32" cy="32" r="5" /><path d="M32 8v11M32 45v11M8 32h11M45 32h11M15 15l8 8M41 41l8 8M49 15l-8 8M23 41l-8 8" /><circle class="mk" cx="32" cy="32" r="1.5" /></g>}
-						</svg>
-						<h3>{s.title}</h3>
-						<p>{s.text}</p>
-					</li>
-				))}
-			</ol>
-		</div>
-	</section>
-
-	<!-- ATLAS CREW: deep night, the timeline is the scene -->
-	<section id="crew" class="sec on-deep crew screen" data-sec="crew">
-		<div class="wrap">
-			<div class="phead">
-				<h2 class="display rise">{m.home_crew_title()}</h2>
-				<p class="lead">{m.home_crew_lead()}</p>
-			</div>
-			<figure class="night" data-night>
-				<figcaption>{m.home_crew_night()}</figcaption>
-				<ol>
-					{night.map((n) => (
-						<li class={`nt nt-${n.kind}`}>
-							<time>{n.time}</time>
-							<i class="dot" aria-hidden="true"></i>
-							<p>{n.text}{n.kind === "ask" && <span class="badge">{m.home_crew_step_ask_badge()}</span>}</p>
-						</li>
-					))}
-				</ol>
-			</figure>
-			<dl class="facts">
-				{facts.map((f) => (<div><dt>{f.title}</dt><dd>{f.text}</dd></div>))}
-			</dl>
-			<p class="more"><a class="ln" href={doc("crew")}>{m.home_crew_more()}</a></p>
-		</div>
-	</section>
 
 	<!-- AGENTS: cobalt, branches draw -->
 	<section id="agents" class="sec agents screen" data-sec="agents">
@@ -183,6 +129,32 @@ const next = [m.home_grand_next_phone(), m.home_grand_next_company(), m.home_gra
        {m.home_work_tx_offer({ file: "src/billing/charge.ts:88" })}</code></pre>
 				</figure>
 			</div>
+		</div>
+	</section>
+
+	<!-- ATLAS CREW: deep night, the timeline is the scene -->
+	<section id="crew" class="sec on-deep crew screen" data-sec="crew">
+		<div class="wrap">
+			<div class="phead">
+				<h2 class="display rise">{m.home_crew_title()}</h2>
+				<p class="lead">{m.home_crew_lead()}</p>
+			</div>
+			<figure class="night" data-night>
+				<figcaption>{m.home_crew_night()}</figcaption>
+				<ol>
+					{night.map((n) => (
+						<li class={`nt nt-${n.kind}`}>
+							<time>{n.time}</time>
+							<i class="dot" aria-hidden="true"></i>
+							<p>{n.text}{n.kind === "ask" && <span class="badge">{m.home_crew_step_ask_badge()}</span>}</p>
+						</li>
+					))}
+				</ol>
+			</figure>
+			<dl class="facts">
+				{facts.map((f) => (<div><dt>{f.title}</dt><dd>{f.text}</dd></div>))}
+			</dl>
+			<p class="more"><a class="ln" href={doc("crew")}>{m.home_crew_more()}</a></p>
 		</div>
 	</section>
 
@@ -298,20 +270,6 @@ const next = [m.home_grand_next_phone(), m.home_grand_next_company(), m.home_gra
 	.prose-sm :global(code), .lead :global(code), dd :global(code), details :global(code) { font-size: 0.88em; }
 	dd :global(code) { white-space: nowrap; }
 
-	/* the idea: four stations on one sea route */
-	.route { position: relative; list-style: none; margin: clamp(1.6rem, 5svh, 3.4rem) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2.6rem); }
-	.sea { position: absolute; left: 4%; right: 4%; top: 30px; width: 92%; height: 40px; overflow: visible; }
-	.sea path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 0.012 0.008; opacity: 0.5; vector-effect: non-scaling-stroke; }
-	.st { position: relative; display: grid; gap: 0.5rem; align-content: start; }
-	.pic { width: 96px; height: 96px; padding: 12px; background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; overflow: visible; }
-	.pic g { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-	.pic .mk { stroke: var(--blue); }
-	.st-captain .pic { background: var(--ink); }
-	.st-captain .pic g { stroke: var(--paper); }
-	.st-captain .pic .mk { stroke: var(--wait); }
-	.st h3 { margin: 0.6rem 0 0; font-weight: 800; font-stretch: 75%; font-size: clamp(1.4rem, 2.2vw, 1.9rem); line-height: 1; }
-	.st p { margin: 0; color: var(--ink-2); max-width: 30ch; line-height: 1.5; }
-
 	/* crew: the night */
 	.night { margin: clamp(1.6rem, 5svh, 3rem) 0 0; }
 	.night figcaption { font-weight: 700; color: var(--fg-2); margin-bottom: 1rem; }
@@ -407,8 +365,6 @@ const next = [m.home_grand_next_phone(), m.home_grand_next_company(), m.home_gra
 
 	@media (max-height: 780px) and (min-width: 901px) {
 		.facts dd, .spec dd { font-size: 0.9rem; }
-		.pic { width: 76px; height: 76px; }
-		.sea { top: 20px; }
 	}
 	@media (max-width: 1100px) {
 		.spec { grid-template-columns: 1fr; }
@@ -421,13 +377,6 @@ const next = [m.home_grand_next_phone(), m.home_grand_next_company(), m.home_gra
 		.prose-sm { font-size: 1rem; line-height: 1.6; }
 		.phead, .ag, .mc, .fq, .file .two, .fl, .lists, .facts { grid-template-columns: 1fr; gap: 1.2rem; }
 		.phead .lead { margin-top: 0; }
-		/* the route runs down the left edge */
-		.route { grid-template-columns: 1fr; gap: 1.6rem; padding-left: 0; }
-		.sea { display: none; }
-		.route::before { content: ""; position: absolute; left: 35px; top: 72px; bottom: 40px; border-left: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); }
-		.st { grid-template-columns: 72px minmax(0, 1fr); column-gap: 1rem; }
-		.pic { width: 72px; height: 72px; padding: 9px; grid-row: span 2; position: relative; z-index: 1; }
-		.st h3 { margin: 0.4rem 0 0; font-size: 1.5rem; }
 		/* the night runs downwards */
 		.night ol { grid-template-columns: 1fr; gap: 1.2rem; }
 		.night ol::before { left: 7px; right: auto; top: 0.6rem; bottom: 0.6rem; width: 2px; height: auto; background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.85)); }

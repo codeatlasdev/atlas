@@ -176,13 +176,17 @@ fn parse_checked(
     apply_defaults(&mut config);
     config.worktree_label = atlas_core::address::worktree_label(root_dir);
     errors.extend(validate::semantic(&config));
-    if let Some(n) = std::env::var(PORT_OFFSET_ENV)
+    // The variable wins; without it (an agent's shell in an Atlas worktree) the registry says what this checkout got.
+    let offset = std::env::var(PORT_OFFSET_ENV)
         .ok()
         .and_then(|v| v.trim().parse::<u16>().ok())
-        .filter(|n| *n > 0)
-    {
-        apply_port_offset(&mut config, n);
+        .unwrap_or_else(|| {
+            atlas_core::hygiene::port_offset_in(&atlas_core::paths::atlas_home(), root_dir)
+        });
+    if offset > 0 {
+        apply_port_offset(&mut config, offset);
     }
+    expand_url_references(&mut config);
     Ok((config, errors))
 }
 
@@ -205,6 +209,10 @@ pub const PORT_OFFSET_ENV: &str = "ATLAS_PORT_OFFSET";
 /// Shift every port by `n`: service ports, tunnel local port, `env` values equal
 /// to some service's original port, and `:<port>` in `open_url`/`health`.
 pub fn apply_port_offset(config: &mut ProjectConfig, n: u16) {
+    // Once: a load already shifted a registered worktree, and the desktop applies the same entry's offset.
+    if config.port_offset > 0 {
+        return;
+    }
     let auto_ports = config.auto_ports.clone();
     let ports: Vec<u16> = config
         .services
@@ -244,6 +252,20 @@ pub fn apply_port_offset(config: &mut ProjectConfig, n: u16) {
         t.local_port = shift(t.local_port);
     }
     config.port_offset = n;
+}
+
+/// `${api.port}` and friends in `health:` and `open_url:`, filled once the ports are final: with `port: auto` a
+/// reference is the only way to name one.
+fn expand_url_references(config: &mut ProjectConfig) {
+    let addresses = crate::runtime::manager::addresses_of(config);
+    for (name, svc) in config.services.iter_mut() {
+        for url in [svc.health.as_mut(), svc.open_url.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            *url = super::refs::expand(url, Some(name), &addresses);
+        }
+    }
 }
 
 /// Replace every `port: auto` with the port this checkout holds for that service in the machine-wide table

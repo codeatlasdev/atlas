@@ -1,22 +1,13 @@
 ---
 title: "Introduction"
-description: "What Atlas is: AI agents doing real work in their own worktrees and crews, with a person keeping the final say. Where to start."
+description: "What Atlas is: a running app for every coding agent, one per git worktree. Where to start."
 ---
 
 # Introduction
 
-Atlas is a free, open-source workspace for working with AI agents. It runs your projects, gives each agent its own copy of the code (a git worktree, with its own ports and terminal), and keeps a crew of agents working on a Linux server you own, day and night. Anything important waits for a person's approval, and every step is written down.
+Atlas is a free, open-source tool that starts your project's services once per git worktree. Each coding agent tests against its own running app: its own ports, services started in order, health checks, logs and restart over MCP. See [One environment per worktree](worktree-environments.md).
 
-The picture we use: crossing an ocean takes a **map**, a **ship** and a **crew**, with a **captain** who answers for the result.
-
-| | In Atlas | Read |
-|---|---|---|
-| The map | How each project works, written once in `atlas.yaml` (or detected without one), readable by people and agents | [Configuration](configuration.md) |
-| The ships | Your computers and servers: Atlas Desktop and the CLI on your machine, a crew server on Linux, the phone app | [Desktop app](desktop.md), [Atlas Crew](crew.md), [Mobile](mobile.md) |
-| The crew | The agents you already use (Claude Code, Codex, omp, OpenCode), each in its own worktree, or as named crewmates with a role, a queue and memory | [Agent setup](agents.md), [Atlas Crew](crew.md) |
-| The captain | You: permission modes, approval cards, an audit log of what each agent did | [Atlas Crew](crew.md#tasks-and-approvals) |
-
-Where it is going is called **Grand Line**: every project an island, every computer a ship, every crew with a captain, across a whole company. What exists today is below; plans are tracked on [GitHub](https://github.com/codeatlasdev/atlas/issues).
+Also in Atlas: a desktop app with worktrees, terminals, review and a browser ([Desktop app](desktop.md)), agents that keep working on a Linux server you own ([Atlas Crew](crew.md)), a phone app ([Mobile](mobile.md)) and [deploys](deploy.md).
 
 You drive the same live state from three places:
 
@@ -66,7 +57,7 @@ and run `atlas dev`. Postgres and Redis come up, the migration runs first, the A
 | Atlas Crew | Crewmates on your own Linux server: permission modes, approvals, automations (schedules, GitHub, webhooks), Telegram, voice | [Atlas Crew](crew.md) |
 | Desktop | Spaces per project, a worktree per task, persistent terminals, agent status and notifications, review, PRs, browser | [Desktop app](desktop.md) |
 | GPU terminal | Metal renderer at 120 Hz, Kitty graphics and sixel, ligatures, shell integration | [GPU terminal](terminal.md) |
-| MCP | Nine tools, three resources, three prompts | [MCP](mcp.md) |
+| MCP | Status, logs, restart, actions, wait until ready | [MCP](mcp.md) |
 | Agent setup | `atlas setup omp\|claude-code\|codex` wires MCP, skills and hooks | [Agent setup](agents.md) |
 | Deploy | Atomic, health-gated releases with automatic rollback | [Deploy](deploy.md) |
 

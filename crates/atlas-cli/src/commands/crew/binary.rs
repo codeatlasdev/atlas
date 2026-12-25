@@ -19,11 +19,21 @@ pub const HEALTH_TIMEOUT_S: u32 = 60;
 
 /// The release target triple for a host's `uname -sm` (`Linux x86_64`, `Linux aarch64`).
 pub fn target_for_uname(uname: &str) -> Result<&'static str> {
-    match uname.trim() {
-        "Linux x86_64" => Ok(X86_64),
-        // Some distros' arm builds report `arm64` for the same CPU.
-        "Linux aarch64" | "Linux arm64" => Ok(AARCH64),
-        other => bail!("{}", t!("cmd_crew_unsupported_host", uname = other)),
+    let uname = uname.trim();
+    // Some distros' arm builds report `arm64` for the same CPU.
+    let arch = uname
+        .strip_prefix("Linux ")
+        .map(|a| if a == "arm64" { "aarch64" } else { a })
+        .filter(|a| {
+            atlas_core::crew::server_support()
+                .arches
+                .iter()
+                .any(|s| s == a)
+        });
+    match arch {
+        Some("x86_64") => Ok(X86_64),
+        Some("aarch64") => Ok(AARCH64),
+        _ => bail!("{}", t!("cmd_crew_unsupported_host", uname = uname)),
     }
 }
 
@@ -457,6 +467,24 @@ mod tests {
             let e = target_for_uname(uname).unwrap_err().to_string();
             assert!(e.contains("x86_64") && e.contains("aarch64"), "{e}");
             assert!(e.contains(&format!("got: {got}")), "{e}");
+        }
+    }
+
+    // Atlas Desktop shows the architectures of `crew-server.json` before an install: each has a release, no other does.
+    #[test]
+    fn the_installer_takes_exactly_the_architectures_the_support_file_lists() {
+        let listed = &atlas_core::crew::server_support().arches;
+        assert!(!listed.is_empty());
+        for arch in listed {
+            let target = target_for_uname(&format!("Linux {arch}")).unwrap();
+            assert!(target.starts_with(arch.as_str()), "{target}");
+        }
+        for other in ["armv7l", "riscv64", "i686", "ppc64le", "s390x"] {
+            assert!(!listed.iter().any(|a| a == other));
+            assert!(
+                target_for_uname(&format!("Linux {other}")).is_err(),
+                "{other}"
+            );
         }
     }
 

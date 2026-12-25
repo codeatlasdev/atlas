@@ -334,3 +334,12 @@ describe("when the install fails", () => {
 		expect(ob.installDone).toBe(true);
 	});
 });
+
+// Regression (audit 1.5.0-alpha.32, L5-045 / L4-029): what a server needs was only learnt from a failure.
+test("the form says what a server needs before anything is tried, and where browsers can be installed", async () => {
+	const { t } = await connectStep();
+	expect(t.querySelector('[data-testid="server-needs"]').textContent).toContain(
+		"Linux (x86_64 or aarch64) with systemd",
+	);
+	expect(t.textContent).toContain("Ubuntu 22.04, 24.04, 26.04 and Debian 12, 13");
+});

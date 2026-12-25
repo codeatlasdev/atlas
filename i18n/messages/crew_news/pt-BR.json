@@ -17,6 +17,8 @@
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_try": "Adicione a um crewmate uma automação com o evento Novo comentário do GitHub e comente numa issue em que ele trabalhou: ele inicia uma tarefa sozinho.",
 	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_title": "Uma tarefa pode começar quando um deploy ou um workflow termina",
 	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_try": "Adicione uma automação a um crewmate com o evento do GitHub Workflow terminou, adicione a regra Workflow é um de deploy.yml e deixe esse workflow terminar com sucesso: o crewmate começa uma tarefa sozinho.",
+	"crew_news_add_a_crew_server_says_what_the_server_needs_before_you_start_title": "Adicionar um crew server diz o que o servidor precisa antes de você começar",
+	"crew_news_add_a_crew_server_says_what_the_server_needs_before_you_start_try": "Abra Adicionar um crew server e leia o que ele precisa acima do endereço.",
 	"crew_news_add_a_device_can_add_your_own_second_computer_title": "Adicionar um dispositivo agora inclui o seu segundo computador, e um servidor com arquivos antigos diz que precisa atualizar",
 	"crew_news_add_a_device_can_add_your_own_second_computer_try": "Abra as configurações de um crew server, escolha Dispositivos, clique em Adicionar um dispositivo e escolha Computador.",
 	"crew_news_bypass_and_full_bypass_say_what_still_asks_title": "Bypass e Bypass total dizem o que ainda pergunta",

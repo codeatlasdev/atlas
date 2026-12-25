@@ -233,6 +233,7 @@ macro_rules! handlers {
             cmds::theme_unpack_cleanup,
             cmds::theme_read_packed,
             updates::system_info,
+            updates::cli_add_to_path,
             updates::latest_release,
             updates::update_channels,
             updates::update_channels_offline,

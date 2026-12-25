@@ -1,7 +1,7 @@
 ---
 title: "Editor de código"
 source: editor.md
-source_sha: "6d35e816834e1f2f739c0fcac8201ad7c73da685"
+source_sha: "1764526daac89ae8c27ff84b2394a4ee14a5e674"
 translation: machine
 ---
 

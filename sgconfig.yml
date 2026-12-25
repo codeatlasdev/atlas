@@ -1,0 +1,9 @@
+# The repo's structural rules (ast-grep), run by `bun run rules` (scripts/rules/run.ts). Each rule has valid and invalid
+# cases in scripts/rules/tests (`bun run rules:test`). Editors with the ast-grep extension read this file too.
+ruleDirs: [scripts/rules/rules]
+utilDirs: [scripts/rules/utils]
+testConfigs:
+  - testDir: scripts/rules/tests
+languageGlobs:
+  # The HTML grammar parses a .svelte file's <script> blocks as TypeScript (the markup's expressions are not seen).
+  html: ["*.svelte"]

@@ -8,6 +8,7 @@
 //! Through the helper a process gets one end of a socketpair as stdin and stdout with stderr merged into
 //! stdout: there is no separate stderr, so on failure the error text is the output.
 
+use atlas_core::sys::CommandExt as _;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -304,6 +305,7 @@ fn tokio_cmd(cmd: &Cmd) -> tokio::process::Command {
     // tree-access: reached only for a crewmate that is not isolated; an isolated one runs through the spawn helper (`output_isolated`)
     let mut c = tokio::process::Command::new(&cmd.program);
     c.args(&cmd.args).current_dir(&cmd.cwd).envs(&cmd.env);
+    c.no_window();
     c
 }
 

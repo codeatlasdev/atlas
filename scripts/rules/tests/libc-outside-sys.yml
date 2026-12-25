@@ -1,0 +1,13 @@
+id: libc-outside-sys
+valid:
+  - 'fn f() { atlas_core::sys::kill(pid); }'
+  - 'fn f() { let libc_name = "libc::kill"; }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn t() { unsafe { libc::geteuid() }; }
+    }
+invalid:
+  - 'fn f() { unsafe { libc::geteuid() }; }'
+  - 'use nix::unistd::Pid;'
+  - 'fn f(p: libc::pid_t) {}'

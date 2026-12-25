@@ -63,6 +63,8 @@ export async function sweep(now = Date.now()) {
 /** First sweep a minute after launch (the workspace and gh auth settle first), then every 15 minutes. */
 export function startAutoCleanup(): () => void {
 	const first = setTimeout(() => void sweep(), 60_000);
+	// a 15 min maintenance sweep
+	// ast-grep-ignore: raw-set-interval
 	const every = setInterval(() => void sweep(), EVERY_MS);
 	return () => {
 		clearTimeout(first);

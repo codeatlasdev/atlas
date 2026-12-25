@@ -1,0 +1,20 @@
+# Every suppression says why: the comment above `ast-grep-ignore` is the reason.
+id: ignore-without-reason-rust
+language: rust
+severity: error
+message: "an ast-grep-ignore without a reason: say why the line must stay in a comment right above it"
+rule:
+  kind: line_comment
+  regex: ast-grep-ignore
+  not:
+    follows: {kind: line_comment, not: {regex: ast-grep-ignore}}
+---
+id: ignore-without-reason-ts
+language: typescript
+severity: error
+message: "an ast-grep-ignore without a reason: say why the line must stay in a comment right above it"
+rule:
+  kind: comment
+  regex: ast-grep-ignore
+  not:
+    follows: {kind: comment, not: {regex: ast-grep-ignore}}

@@ -56,6 +56,7 @@ jobs:
       installer: ${{ steps.paths.outputs.installer }}
       workflows: ${{ steps.paths.outputs.workflows }}
       dup: ${{ steps.paths.outputs.dup }}
+      rules: ${{ steps.paths.outputs.rules }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,6 +138,11 @@ jobs:
       - name: i18n (catalogs, writing, ratchets)
         if: ${{ github.event_name == 'push' || (needs.plan.outputs.tested != 'true' && needs.plan.outputs.i18n == 'true') }}
         run: bun run i18n:check
+
+      # Structural rules and length limits of the changed files (scripts/rules), against the merge base.
+      - name: Code rules
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rules == 'true' }}
+        run: bun run rules
 
       # actionlint (syntax, expressions, shellcheck of run: blocks) and zizmor (security audit) over every workflow and
       # action. Config: .github/zizmor.yml. Same commands as `bun run check`.

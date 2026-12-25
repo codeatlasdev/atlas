@@ -24,7 +24,7 @@ describe("--json --stdin (the atlas_affected plugin)", () => {
 		const { out, code } = await run(["--json", "--stdin"], ["scripts/check-changed.ts", "docs/contributing.md"]);
 		expect(code).toBe(0);
 		const j = JSON.parse(out);
-		expect(j.tests).toEqual(["bun scripts/changelog-lint.ts", "bun run i18n:check", "bun run release:test", "bun run typecheck:scripts", "bun run dup", "bun scripts/unused.ts --changed", "bun run site:check", "bun run site:build"]);
+		expect(j.tests).toEqual(["bun scripts/changelog-lint.ts", "bun run i18n:check", "bun run release:test", "bun run typecheck:scripts", "bun run dup", "bun scripts/unused.ts --changed", "bun run rules", "bun run site:check", "bun run site:build"]);
 		expect(j.steps).toEqual(j.tests);
 		expect(j.builds).toEqual([]);
 		expect([j.tasks, j.routes]).toEqual([[], []]);

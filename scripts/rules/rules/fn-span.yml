@@ -1,0 +1,26 @@
+# Not findings: where each function starts and ends, for the length ratchet (scripts/rules/run.ts turns them on).
+id: fn-span-rust
+language: rust
+severity: off
+rule:
+  kind: function_item
+  has: {field: name, pattern: $NAME}
+  not: {matches: in-rust-test}
+---
+id: fn-span-ts
+language: typescript
+severity: off
+rule:
+  any:
+    - {any: [{kind: function_declaration}, {kind: generator_function_declaration}, {kind: method_definition}], has: {field: name, pattern: $NAME}}
+    - kind: variable_declarator
+      all:
+        - has: {field: name, pattern: $NAME}
+        - has: {field: value, any: [{kind: arrow_function}, {kind: function_expression}]}
+---
+id: fn-span-bash
+language: bash
+severity: off
+rule:
+  kind: function_definition
+  has: {field: name, pattern: $NAME}

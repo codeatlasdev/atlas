@@ -40,6 +40,8 @@ export function createCursor(now: () => number = Date.now): CursorOverlay {
 			const t0 = now();
 			let last = -1;
 			const { promise, resolve } = Promise.withResolvers<void>();
+			// scripted recordings (timer-driven: WebKit throttles rAF while a capture runs)
+			// ast-grep-ignore: raw-set-interval
 			const id = setInterval(() => {
 				const i = Math.min(steps, Math.floor((now() - t0) / FRAME_MS));
 				if (i !== last) {

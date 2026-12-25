@@ -1,0 +1,7 @@
+id: test-reads-source
+valid:
+  - 'const out = readFileSync(join(dir, "report.json"), "utf8");'
+  - 'expect(render(App)).toContain("x");'
+invalid:
+  - 'const src = readFileSync(join(import.meta.dir, "Explorer.svelte"), "utf8");'
+  - 'const css = await Bun.file(new URL("../app.css", import.meta.url)).text();'

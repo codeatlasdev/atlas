@@ -1,0 +1,16 @@
+id: child-without-no-window
+valid:
+  - 'fn f() { let mut c = Command::new("git"); c.no_window(); c.output(); }'
+  - 'fn f() { Command::new("git").no_window().output(); }'
+  - 'fn f() { atlas_core::sys::spawn_detached(&mut Command::new("git")); }'
+  - 'fn f() { Command::new("/usr/bin/unzip").output(); }'
+  - 'fn f() { Command::new("lsof").output(); }'
+  - |
+    #[cfg(unix)]
+    fn f() { Command::new("git").output(); }
+invalid:
+  - |
+    #[cfg(windows)]
+    fn f() { Command::new("git").output(); }
+  - 'fn f() { Command::new("git").output(); }'
+  - 'async fn f() { let c = tokio::process::Command::new(program).status().await; }'

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "068576422c72b3d0d3d383e9f61b0460f58bb840"
+source_sha: "6ed9ed465793c676d97337c6c0e2f12412920612"
 translation: machine
 ---
 
@@ -103,6 +103,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run sweep` | libera `target/build` (artefatos intermediários; o próximo build os recria), veja [Desempenho de build](build-perf.md) |
 | `bun run fmt` | `cargo fmt`, e `bun fmt` para o frontend do desktop (opções em `apps/desktop/bunfig.toml`) |
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`; a versão do jscpd é fixada no script `dup`, porque uma versão nova conta de outro jeito: a 5.4.4 deixou um `main` sem mudança em 1,54%) |
+| `bun run rules` | regras estruturais (ast-grep, `scripts/rules/rules`) e limites de tamanho (`scripts/rules/limits.json`) nos arquivos alterados: o que já existia no merge base é permitido, mais do que isso não; `bun run rules --all` lista todas as ocorrências já existentes na árvore; `bun run rules:test` roda os casos de cada regra. Uma linha que precisa ficar diz o motivo num comentário e, logo abaixo, `// ast-grep-ignore: <regra>`; uma supressão sem motivo acima falha. Limite conhecido: um segundo comando numa função que já chama `no_window` não é visto |
 | `bun run lint:workflows` | actionlint e zizmor sobre `.github/` (também parte do `bun run check`) |
 | `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, com título errado ou com qualquer check do head pendente, vermelho ou ausente, escreve `Closes #N` a partir das issues vinculadas ao PR (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
 | `bun run land add <pr…>` / `list` / `run [--dry-run]` | a fila de land, para agentes e mantenedores: um PR por vez, faz merge da base num branch desatualizado (resolvendo só um conflito de `source_sha:` de página pt-BR), roda de novo jobs que perderam o runner, espera todos os checks e marca o PR como `ready` com a linha `bun run pr:merge <pr>` para um mantenedor. Nunca faz merge; `add` num PR bloqueado tenta de novo. Estado em `~/.atlas/work/`, então `run` retoma depois de um reboot |
@@ -289,7 +290,7 @@ Os agentes que o Atlas inicia (omp, Claude Code, Codex, OpenCode) estão listado
 - Frontend do Atlas Desktop: `BUILTIN_AGENTS` em `apps/desktop/src/lib/agentRegistry.ts` importa o mesmo arquivo.
 - Atlas Mobile: `apps/mobile/lib/core/protocol/agent_registry_data.dart` é gerado por `bun scripts/gen-agents-dart.ts`; o `bun test scripts` falha quando ele está desatualizado, e o `bun scripts/gen-agents-dart.ts --check --json` avisa isso para um script.
 
-Um agente novo é uma entrada ali, depois o gerador, depois o que é realmente específico de cada agente: um logo (`agentLogos.ts`, `agent_logo.dart`), um módulo de `atlas setup`, uma sonda de login (`crew/engine_login.rs`), o script de verificação (`atlas-desktop/src/crew.rs`) e um engine (`crew/engine/`). Os testes nomeiam cada um desses que estiver faltando. O `scripts/agent-list.test.ts` falha quando uma lista de ids de agente é digitada em qualquer outro lugar.
+Um agente novo é uma entrada ali, depois o gerador, depois o que é realmente específico de cada agente: um logo (`agentLogos.ts`, `agent_logo.dart`), um módulo de `atlas setup`, uma sonda de login (`crew/engine_login.rs`), o script de verificação (`atlas-desktop/src/crew.rs`) e um engine (`crew/engine/`). Os testes nomeiam cada um desses que estiver faltando. O `bun run rules` falha quando uma lista de ids de agente é digitada em qualquer outro lugar.
 
 ### Regras do runtime que vieram de incidentes reais
 

@@ -203,6 +203,8 @@ class Updates {
 				if (payload && shouldRecheck(this.prefs, this.checkedAt, Date.now())) void this.check();
 			}),
 		);
+		// the hourly update check
+		// ast-grep-ignore: raw-set-interval
 		this.#timer = window.setInterval(() => {
 			if (this.prefs.auto) void this.check();
 		}, CHECK_EVERY_MS);

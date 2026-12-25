@@ -211,7 +211,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		// Neither order in the plan lets them overlap.
 		const report = await r.gate([write, r.check("other"), scan]);
 		expect(report.code).toBe(0);
-		expect(plan(undefined).commands.filter((c) => c.tree).map((c) => c.id)).toEqual(["desktop", "i18n", "mobile", "scripts", "scripts-types", "dup", "unused", "site-check", "site-build"]);
+		expect(plan(undefined).commands.filter((c) => c.tree).map((c) => c.id)).toEqual(["desktop", "i18n", "mobile", "scripts", "scripts-types", "dup", "unused", "rules", "site-check", "site-build"]);
 	}, 30_000);
 
 	test("a check during which the tree changed is not recorded as passed", async () => {
@@ -232,7 +232,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 	});
 
 	test("no check was dropped: the full gate is these 18, and the runner runs each of them", async () => {
-		const all = ["fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "scripts-types", "dup", "unused", "site-check", "site-build"];
+		const all = ["fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "scripts-types", "dup", "unused", "rules", "site-check", "site-build"];
 		expect(CHECKS.filter((k) => k.cmd).map((k) => k.id)).toEqual(all);
 		const r = repo();
 		const planned = plan(undefined).commands;

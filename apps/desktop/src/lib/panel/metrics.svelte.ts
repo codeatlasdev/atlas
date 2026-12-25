@@ -116,6 +116,8 @@ class Metrics {
 	start(): () => void {
 		if (this.#timer) return () => {};
 		this.sample();
+		// samples the history the charts draw: a sleeping window must not leave gaps in it
+		// ast-grep-ignore: raw-set-interval
 		this.#timer = setInterval(() => this.sample(), STEP_MS);
 		return () => {
 			clearInterval(this.#timer ?? undefined);

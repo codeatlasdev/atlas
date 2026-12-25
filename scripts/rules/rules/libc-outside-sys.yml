@@ -1,0 +1,23 @@
+# AGENTS.md "Platform code": shared code never calls libc/nix.
+id: libc-outside-sys
+language: rust
+severity: error
+message: "libc/nix outside the platform layer: add or use a function in atlas_core::sys or atlas_core::ipc (crates/atlas-core/AGENTS.md)"
+files: ["crates/**"]
+ignores:
+  - "crates/atlas-core/src/{sys,sys_*,ipc,procs,crash_native,sock_diag}.rs"
+  - "crates/atlas-core/src/{sys,ipc}/**"
+  - "crates/atlas-host/src/crew/spawn/**"
+  - "**/tests/**"
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+rule:
+  any: [{kind: scoped_identifier}, {kind: scoped_type_identifier}, {kind: use_declaration}, {kind: scoped_use_list}]
+  regex: "^(pub(\\([a-z]+\\))? )?(use )?(::)?(libc|nix)::"
+  not:
+    any:
+      - inside:
+          stopBy: end
+          any: [{kind: scoped_identifier}, {kind: scoped_type_identifier}, {kind: use_declaration}]
+          regex: "^(pub(\\([a-z]+\\))? )?(use )?(::)?(libc|nix)::"
+      - matches: in-rust-test

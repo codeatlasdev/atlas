@@ -2,6 +2,7 @@
 //! a credential prompt, a dead network) is killed with everything it started, instead of holding a
 //! task, and with it a checkout lock, forever (#296).
 
+use atlas_core::sys::CommandExt as _;
 use std::time::Duration;
 
 /// How long one `git` or `gh` call may run before it is killed.
@@ -41,10 +42,14 @@ pub(crate) fn gh_command() -> tokio::process::Command {
     #[cfg(test)]
     if let Some(p) = TEST_GH_PROGRAM.lock().clone() {
         // tree-access: `gh` (or the configured gh path) with hostd's own arguments, no tree cwd
-        return tokio::process::Command::new(p);
+        let mut cmd = tokio::process::Command::new(p);
+        cmd.no_window();
+        return cmd;
     }
     // tree-access: `gh` (or the configured gh path) with hostd's own arguments, no tree cwd
-    tokio::process::Command::new("gh")
+    let mut cmd = tokio::process::Command::new("gh");
+    cmd.no_window();
+    cmd
 }
 
 /// `gh <args>` to the end, bounded by [`call_deadline`] with its process tree killed (a hung API call

@@ -1,0 +1,93 @@
+// `bun run rules` on a scratch repository: a seeded violation is red with the fix in the message, what was already there
+// stays allowed, and neither it nor the limits can grow.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+const REPO = join(import.meta.dir, "../..");
+const lines = (n: number) => "// x\n".repeat(n);
+const fn = (name: string, n: number) => `pub fn ${name}() {\n${"    a();\n".repeat(n - 2)}}\n`;
+let root: string;
+
+const write = (file: string, text: string) => {
+	mkdirSync(dirname(join(root, file)), { recursive: true });
+	writeFileSync(join(root, file), text);
+};
+const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: root });
+
+function rules() {
+	const env = { ...process.env, GITHUB_ACTIONS: "false", ATLAS_BASE: "" };
+	const r = Bun.spawnSync(["bun", join(REPO, "scripts/rules/run.ts"), "--root", root], { env });
+	return { code: r.exitCode, out: `${r.stdout}${r.stderr}` };
+}
+
+beforeAll(() => {
+	root = mkdtempSync(join(tmpdir(), "rules-test-"));
+	cpSync(join(REPO, "sgconfig.yml"), join(root, "sgconfig.yml"));
+	cpSync(join(REPO, "scripts/rules"), join(root, "scripts/rules"), { recursive: true });
+	write("crates/a/src/old.rs", `${fn("long_one", 120)}fn p() { unsafe { libc::geteuid() }; }\n${lines(1000)}`);
+	write("apps/mobile/lib/a.dart", "const a = 1;\n");
+	git("init", "-q", "-b", "main");
+	git("add", "-A");
+	git("commit", "-qm", "base");
+	git("checkout", "-qb", "topic");
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** Runs the rules with `files` changed, then puts the tree back. */
+function changed(files: Record<string, string>) {
+	for (const [f, text] of Object.entries(files)) write(f, text);
+	const r = rules();
+	git("checkout", "-q", ".");
+	git("clean", "-qfd");
+	return r;
+}
+
+describe("bun run rules", () => {
+	test("an edit of a file with old offenders passes while none grows", () => {
+		const r = changed({ "crates/a/src/old.rs": `${fn("long_one", 120)}fn p() { unsafe { libc::geteuid() }; }\nfn q() {}\n${lines(998)}` });
+		expect(r.out).toContain("✓ rules");
+		expect(r.code).toBe(0);
+	});
+
+	test.each([
+		["a new rule hit", "crates/a/src/new.rs", "fn p() { unsafe { libc::geteuid() }; }\n", "[libc-outside-sys] libc/nix outside the platform layer: add or use"],
+		["a new file over the limit", "crates/a/src/new.rs", lines(1001), "[file-length] 1001 lines, rust limit 1000: move code"],
+		["an old long file that grows", "crates/a/src/old.rs", `${fn("long_one", 120)}fn p() { unsafe { libc::geteuid() }; }\n${lines(1001)}`, "was 1121"],
+		["a new long function", "crates/a/src/new.rs", fn("fresh", 101), "fresh is 101 lines, rust limit 100: split it"],
+		["an old long function that grows", "crates/a/src/old.rs", fn("long_one", 121), "long_one is 121 lines, rust limit 100, was 120"],
+		["a long Dart method", "apps/mobile/lib/b.dart", `class B {\n  void go() {\n${"    a();\n".repeat(100)}  }\n}\n`, "go is 102 lines, dart limit 100"],
+		["a timer in a component's event handler", "apps/desktop/src/lib/a.svelte", '<p>x</p>\n<button onclick={() => setInterval(tick, 1000)}>go</button>\n', "apps/desktop/src/lib/a.svelte:2: [raw-set-interval]"],
+		["an agent list in a component's markup", "apps/desktop/src/lib/a.svelte", '<script lang="ts">\n  let n = 0;\n</script>\n{#each ["omp", "claude"] as id}<b>{id}</b>{/each}\n', "apps/desktop/src/lib/a.svelte:4: [agent-id-list-ts]"],
+		["a suppression without a reason", "crates/a/src/new.rs", "fn p() {\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n", "[ignore-without-reason-rust]"],
+		["a Dart agent list", "apps/mobile/lib/b.dart", "const a = ['omp', 'claude'];\n", "[agent-id-list-dart]"],
+		["a suppression that suppresses nothing", "crates/a/src/new.rs", "// ast-grep-ignore: libc-outside-sys\nfn f() {}\n", "unused-suppression"],
+	])("%s is red and says how to fix it", (_what, file, text, message) => {
+		const r = changed({ [file]: text });
+		expect(r.out).toContain(message);
+		expect(r.code).toBe(1);
+	});
+
+	test("a suppression with its reason passes", () => {
+		const r = changed({ "crates/a/src/new.rs": "fn p() {\n    // the reason\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n" });
+		expect(r.code).toBe(0);
+	});
+
+	test("fixing one old hit does not buy a different one elsewhere", () => {
+		const r = changed({ "crates/a/src/old.rs": `${fn("long_one", 120)}\n${lines(999)}`, "crates/a/src/new.rs": "fn p() { unsafe { libc::getuid() }; }\n" });
+		expect(r.out).toContain("crates/a/src/new.rs:1: [libc-outside-sys]");
+		expect(r.code).toBe(1);
+	});
+
+	test("a long function moved to another file is not new", () => {
+		const r = changed({ "crates/a/src/old.rs": lines(10), "crates/a/src/moved.rs": fn("long_one", 120) });
+		expect(r.code).toBe(0);
+	});
+
+	test("a raised limit fails the gate", () => {
+		const r = changed({ "scripts/rules/limits.json": '{"file":{"rust":9000,"ts":800,"svelte":800,"dart":800,"script":800},"function":{"rust":100,"ts":80,"svelte":60,"dart":100,"script":100}}' });
+		expect(r.out).toContain("[limit-raised] file.rust was 1000, is 9000");
+		expect(r.code).toBe(1);
+	});
+});

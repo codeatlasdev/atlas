@@ -97,6 +97,8 @@ export function smoothScroll(
 	const from = el.scrollTop;
 	const t0 = Date.now();
 	const { promise, resolve } = Promise.withResolvers<number>();
+	// scripted recordings (timer-driven: WebKit throttles rAF while a capture runs)
+	// ast-grep-ignore: raw-set-interval
 	const id = setInterval(() => {
 		const t = ms <= 0 ? 1 : Math.min(1, (Date.now() - t0) / ms);
 		el.scrollTop = from + (top - from) * ease(t);

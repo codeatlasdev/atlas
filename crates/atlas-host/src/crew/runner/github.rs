@@ -1,6 +1,7 @@
 //! GitHub for a task: whether a project needs a login the crew server does not have yet, and waiting
 //! for the user to connect it (the device flow lives in the command handlers).
 
+use atlas_core::sys::CommandExt as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,6 +66,7 @@ pub(super) async fn is_github_logged_in() -> bool {
     // `gh` that never answers would hold the whole queue (#296). Not logged in is the safe reading of a timeout.
     // tree-access: `gh` with hostd's own arguments, no tree cwd
     let mut cmd = tokio::process::Command::new(gh_program());
+    cmd.no_window();
     cmd.args(["auth", "status", "--hostname", "github.com"]);
     crate::crew::proc::run_bounded(&mut cmd, "gh", crate::crew::proc::call_deadline())
         .await

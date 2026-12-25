@@ -112,12 +112,15 @@ export const AREAS: Record<string, string[]> = {
 	workflows: [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],
 	// jscpd's own config; the source files it reads are in OVERLAY.
 	dup: [".jscpd.json"],
+	// The structural rules and length limits (scripts/rules); the source files they read are in OVERLAY.
+	rules: ["sgconfig.yml", "scripts/rules/**"],
 };
 
 /** Globs that turn an area on without making a path known: a source file under an unknown directory still runs
  * everything, not just the duplication check. */
 export const OVERLAY: Record<string, string[]> = {
 	dup: ["**/*.{rs,ts,js,svelte,astro,dart}", "**/Cargo.toml"],
+	rules: ["**/*.{rs,ts,js,mjs,svelte,dart,sh}"],
 };
 
 /** Paths that affect no check (docs and metadata). Only consulted for a path no area claims. */
@@ -301,6 +304,7 @@ export const CHECKS: Check[] = [
 	{ id: "scripts-types", tree: true, area: "scripts", cmd: "bun run typecheck:scripts", ci: ["gate"] },
 	{ id: "dup", tree: true, area: "dup", cmd: "bun run dup", ci: ["duplication"] },
 	{ id: "unused", tree: true, area: "dup", cmd: "bun scripts/unused.ts {changed}", ci: ["duplication"], ciRun: "bun scripts/unused.ts" },
+	{ id: "rules", tree: true, area: "rules", cmd: "bun run rules", ci: ["gate"] },
 	// Heavy so it shares site-build's lane: both install into site/.
 	{ id: "site-check", tree: true, area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check", heavy: true },
 	{ id: "site-build", volatile: true, tree: true, area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },

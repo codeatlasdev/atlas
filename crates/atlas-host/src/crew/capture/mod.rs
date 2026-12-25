@@ -28,6 +28,7 @@ pub mod limit;
 pub mod runas;
 pub mod spec;
 
+use atlas_core::sys::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -118,6 +119,7 @@ fn runner_command(dir: &Path) -> Result<(tokio::process::Command, Duration), Str
     } else {
         PathBuf::from("node")
     });
+    c.no_window();
     c.arg(script);
     Ok((c, TIMEOUT))
 }

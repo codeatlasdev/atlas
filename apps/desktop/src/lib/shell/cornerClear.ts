@@ -18,9 +18,12 @@ function liftFor(r: DOMRect): number {
 }
 
 function apply() {
-	document
-		.getElementById(CORNER_ID)
-		?.style.setProperty("--corner-lift", `${Math.max(0, ...lifts.values())}px`);
+	const column = document.getElementById(CORNER_ID);
+	const lift = `${Math.max(0, ...lifts.values())}px`;
+	if (!column || column.style.getPropertyValue("--corner-lift") === lift) return;
+	column.style.setProperty("--corner-lift", lift);
+	// The cards moved without a node changing: the hit map has to be told.
+	document.dispatchEvent(new Event("cardsmoved"));
 }
 
 /** Svelte action. `shown` is false while the control's pane is not the visible one (it keeps its box then). */

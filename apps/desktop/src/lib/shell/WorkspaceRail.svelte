@@ -115,6 +115,7 @@
 <div
 	class="hot-zone"
 	class:inactive={visible || !armed}
+	data-native-cover={visible || !armed ? undefined : "cut"}
 	aria-hidden="true"
 	onmouseenter={onHotZoneEnter}
 	onmouseleave={onRailLeave}
@@ -128,7 +129,12 @@
 	aria-hidden="true"
 ></div>
 {#if hint && !visible}
-	<button class="crew-edge-hint edge-hint" onclick={() => (visible = true)} onmouseenter={onHotZoneEnter}>
+	<button
+		class="crew-edge-hint edge-hint"
+		data-native-cover="cut"
+		onclick={() => (visible = true)}
+		onmouseenter={onHotZoneEnter}
+	>
 		{m.shell_chrome_workspace_rail_workspaces()}
 		{#if shortcut}<span class="kbd">{shortcut}</span>{/if}
 	</button>
@@ -139,6 +145,7 @@
 	bind:this={railEl}
 	class="rail"
 	class:visible
+	data-native-cover={visible ? "cut" : undefined}
 	role="navigation"
 	aria-label={m.shell_chrome_workspace_rail_workspace_switcher()}
 	onmouseenter={onRailEnter}

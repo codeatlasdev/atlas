@@ -7,6 +7,10 @@
  * `data-native-cover`, and a modal's whole window (its scrim takes the pointer everywhere). Nothing here changes what
  * is DRAWN: overlays are ordinary DOM above the native view, shadows and blur included.
  *
+ * Everything else that floats and takes the pointer carries `data-native-cover` (`floating.test.ts` fails on a fixed
+ * element without it). `"cut"` marks what may stay up for long (corner cards, edge hints): off macOS the page shrinks
+ * beside it instead of being parked (`browserSync.ts`). Every corner card has it through `CornerCard`.
+ *
  * Measured only when an overlay opens, closes or is placed (never per frame), and sent through `natives_hit` only
  * when the set changed. The page's message precedes the first frame showing the new state (measured, 30/30), which is
  * the order a click needs: it can never be routed against something the user cannot see yet.
@@ -107,6 +111,7 @@ export function startHitMap(invoke: Invoke): () => void {
 		attributeFilter: ["data-state", "data-native-cover"],
 	});
 	document.addEventListener("layerchange", changed);
+	document.addEventListener("cardsmoved", changed);
 	document.addEventListener("animationend", changed, true);
 	document.addEventListener("transitionend", changed, true);
 	window.addEventListener("resize", changed);
@@ -115,6 +120,7 @@ export function startHitMap(invoke: Invoke): () => void {
 		cancelAnimationFrame(raf);
 		mo.disconnect();
 		document.removeEventListener("layerchange", changed);
+		document.removeEventListener("cardsmoved", changed);
 		document.removeEventListener("animationend", changed, true);
 		document.removeEventListener("transitionend", changed, true);
 		window.removeEventListener("resize", changed);

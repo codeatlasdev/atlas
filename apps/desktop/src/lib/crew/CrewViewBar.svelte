@@ -81,7 +81,12 @@
 <div class="crew-edge-handle edge-handle" class:near class:hidden={visible} aria-hidden="true"></div>
 
 {#if hint && !visible}
-	<button class="crew-edge-hint edge-hint" onmouseenter={onHotZoneEnter} onclick={() => (visible = true)}>
+	<button
+		class="crew-edge-hint edge-hint"
+		data-native-cover="cut"
+		onmouseenter={onHotZoneEnter}
+		onclick={() => (visible = true)}
+	>
 		{m.crew_workspace_view_bar_board()} <span class="kbd">{shortcut}</span>
 	</button>
 {/if}
@@ -91,6 +96,7 @@
 	class="bar"
 	class:visible
 	class:reduced={reducedMotion}
+	data-native-cover={visible ? "cut" : undefined}
 	role="toolbar"
 	tabindex="-1"
 	inert={!visible}

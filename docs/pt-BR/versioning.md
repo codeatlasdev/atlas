@@ -1,7 +1,7 @@
 ---
 title: "Versionamento e canais de versão"
 source: versioning.md
-source_sha: "dc3dd911095b1f9f69edb32d748862b056bfe3c0"
+source_sha: "9f12283010306bbed89b898d97e102ae987adb27"
 translation: machine
 ---
 
@@ -125,7 +125,7 @@ O Atlas sai do alpha com uma versão deliberada, não com um evento de número d
 
 O número de versão dessa versão é o que o próximo minor seria; o Atlas não pula para o 2.0 para marcá-la.
 
-Nessa mesma versão, o canal padrão volta a ser o Stable: `#[default]` em `Channel` em `crates/atlas-core/src/channel.rs`, `"default"` em `crates/atlas-core/data/channels.json` (o que o `release.yml` lê: daí em diante, tags com `-` voltam a ser pré-lançamentos e só um Stable é "Latest"; um teste falha se ele diferir do atributo), `DEFAULT_CHANNEL` em `site/functions/_lib/channels.ts` (um teste falha se os dois diferirem), `CHANNEL=${ATLAS_CHANNEL:-…}` em `scripts/bootstrap.sh`, a frase `The default while Atlas is in alpha.` na promessa do Alpha (`crates/atlas-core/data/channels.json`, repetida acima) e `site/public/install.sh`. Instalações que escolheram um canal não são tocadas; uma instalação que só seguiu o padrão passa para o Stable assim que o Stable for mais novo que o build dela, e nunca sofre downgrade.
+Nessa mesma versão, o canal padrão volta a ser o Stable: `#[default]` em `Channel` em `crates/atlas-core/src/channel.rs`, `"default"` em `crates/atlas-core/data/channels.json` (o que o `release.yml` lê: daí em diante, tags com `-` voltam a ser pré-lançamentos e só um Stable é "Latest"; um teste falha se ele diferir do atributo), `DEFAULT_CHANNEL` em `site/functions/_lib/channels.ts` (um teste falha se os dois diferirem), a frase `The default while Atlas is in alpha.` na promessa do Alpha (`crates/atlas-core/data/channels.json`, repetida acima) e `site/public/install.sh`. Instalações que escolheram um canal não são tocadas; uma instalação que só seguiu o padrão passa para o Stable assim que o Stable for mais novo que o build dela, e nunca sofre downgrade.
 
 ## Verificar um download
 

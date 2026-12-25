@@ -12,6 +12,9 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 const INSTALL_SH = join(root, "site/public/install.sh");
+const BOOTSTRAP = join(root, "scripts/bootstrap.sh");
+// What the site serves until this installer is deployed: the forwarder is live as soon as it is on main.
+const PUBLISHED = join(import.meta.dir, "fixtures/install-published.txt");
 const TAG = "v9.9.9";
 const TARGET = "x86_64-unknown-linux-gnu"; // what the `uname` shim reports
 
@@ -46,6 +49,8 @@ interface Opts {
 	stable?: string;
 	/** The installed atlas has `setup --offer` (releases before it do not). */
 	offer?: boolean;
+	/** Run the retired `bootstrap.sh` the way it was published; the site then serves this installer (null: unreachable). */
+	old?: { how: "substitution" | "pipe"; site: string | null };
 }
 
 /** Build the sandbox and run install.sh. */
@@ -100,6 +105,7 @@ for a in "$@"; do
   prev="$a"
 done
 case "$url" in
+  https://atlas.codeatlas.com.br/install.sh) [ -n '${opts.old?.site ?? ""}' ] && cp '${opts.old?.site}' "$out" || exit 22 ;;
   */releases/latest) printf 'HTTP/2 302\\r\\nlocation: https://github.com/codeatlasdev/atlas/releases/tag/${latest}\\r\\n\\r\\n' ;;
   */releases.atom*) printf '<feed><entry><link href="https://github.com/codeatlasdev/atlas/releases/tag/${latest}"/></entry><entry><link href="https://github.com/codeatlasdev/atlas/releases/tag/${opts.stable ?? latest}"/></entry></feed>' ;;
   */releases/download/*)
@@ -123,7 +129,13 @@ esac`,
 	let out = "";
 	let err = "";
 	let code: number;
-	if (opts.pty) {
+	if (opts.old) {
+		const run = opts.old.how === "pipe" ? `cat '${BOOTSTRAP}' | bash` : `bash <(cat '${BOOTSTRAP}')`;
+		const p = Bun.spawnSync(["bash", "-c", run], { cwd: root_, env });
+		code = p.exitCode;
+		out = p.stdout.toString();
+		err = p.stderr.toString();
+	} else if (opts.pty) {
 		const p = Bun.spawn(["sh", "-c", `cat '${INSTALL_SH}' | sh`], {
 			cwd: root_,
 			env,
@@ -291,6 +303,33 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 	test("no temp directory is left behind, on success or failure", async () => {
 		expect((await install()).leftovers).toEqual([]);
 		expect((await install({ checksum: () => "bad\n" })).leftovers).toEqual([]);
+	});
+});
+
+// The old command is published (docs, chats, scripts): `bash <(curl … scripts/bootstrap.sh)` and `curl … | bash`.
+describe.skipIf(process.platform === "win32")("scripts/bootstrap.sh", () => {
+	const installers = [["published", PUBLISHED], ["this tree's", INSTALL_SH]] as const;
+	const forms = installers.flatMap(([name, site]) => (["substitution", "pipe"] as const).map((how) => [how, name, site] as const));
+
+	test.each(forms)("the %s form installs with the %s install.sh, channel included", async (how, _name, site) => {
+		const r = await install({ old: { how, site }, stable: TAG, env: { ATLAS_CHANNEL: "beta" } });
+		expect(r.code).toBe(0);
+		expect(r.installed).toBe(true);
+		expect(r.calls[1]).toStartWith("atlas update --channel beta");
+	});
+
+	test.each(installers)("a failure of the %s install.sh is the command's exit code", async (_name, site) => {
+		const r = await install({ old: { how: "pipe", site }, checksum: () => "bad\n" });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("sha256 mismatch");
+		expect(r.installed).toBe(false);
+	});
+
+	test("an installer that cannot be fetched fails and says what to run", async () => {
+		const r = await install({ old: { how: "pipe", site: null } });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("could not download https://atlas.codeatlas.com.br/install.sh");
+		expect(r.err).toContain("| sh");
 	});
 });
 

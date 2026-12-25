@@ -223,6 +223,13 @@
 	<HostStatusRow />
 </div>
 
+{#if u.info?.cli.needs_path}
+	<p class="skipnote">
+		{m.settings_updates_path_missing()}
+		<button class="link" onclick={u.addToPath}>{m.settings_updates_add_to_path()}</button>
+	</p>
+{/if}
+
 {#if u.aheadOfChannel && !u.linked}
 	<p class="skipnote">
 		{m.settings_updates_ahead_note({

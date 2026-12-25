@@ -61,6 +61,7 @@
   "cmd_update_hint_linked": "Dim hint at the start of `atlas dev` when a newer version exists but this is a dev build. {version} is the newer version.",
   "cmd_update_host_check_error": "Warning at the end of `atlas update` when `atlas hostd --reconcile` cannot start. {reason} is the system's message.",
   "cmd_update_host_check_failed": "Warning at the end of `atlas update` when `atlas hostd --reconcile` exits with a failure. {status} is the exit code or signal, already worded.",
+  "cmd_update_inside_app": "Error of atlas update when the running binary is the one inside the desktop app. {path} is the binary's path.",
   "cmd_update_install_ask": "Prompt that asks to install a version (the answer is typed after it). The default is no; the letter in capitals is the default. pt-BR answers with s (sim).",
   "cmd_update_installed_by": "Line of `atlas update --check` on a Linux install owned by a package manager. {manager} is pacman, apt, dnf or zypper.",
   "cmd_update_installing": "Progress line of `atlas update` while the new binary replaces the old one.",

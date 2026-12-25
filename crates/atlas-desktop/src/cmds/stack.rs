@@ -19,8 +19,31 @@ fn host_hub(app: &AppHandle) -> std::sync::Arc<HostHub> {
     app.state::<std::sync::Arc<HostHub>>().inner().clone()
 }
 
-/// The CLI the app runs: `$ATLAS_BIN`, `~/.atlas/bin/atlas`, the bundled one, then `atlas` on the login shell's and
-/// the process `PATH`. The same lookup hostd's startup uses ([`atlas_host::client::atlas_bin_with`]), so stacks and
+/// Once per launch, before the first use of any CLI: the CLI inside this app installs itself at `~/.atlas/bin`
+/// when none is installed, and replaces an older one there (an app updated by dragging in a new copy must not
+/// keep driving the old CLI and its hostd). It never touches a newer one, a dev link or `PATH`
+/// (`atlas install --upgrade --seed`). On a failure the app still runs the CLI it carries.
+fn seed_cli() {
+    use atlas_core::sys::CommandExt as _;
+    let overridden = std::env::var_os("ATLAS_BIN").is_some_and(|v| !v.is_empty());
+    let Some(cli) = atlas_core::paths::bundled_cli().filter(|_| !overridden) else {
+        return;
+    };
+    let out = std::process::Command::new(&cli)
+        .args(["install", "--upgrade", "--seed", "--json"])
+        .env("PATH", atlas_core::login_env::path_var())
+        .stdin(std::process::Stdio::null())
+        .no_window()
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => crate::diag::incident("cli-install", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => crate::diag::incident("cli-install", &e.to_string()),
+    }
+}
+
+/// The CLI the app runs: `$ATLAS_BIN`, `~/.atlas/bin/atlas`, `atlas` on the login shell's and the process `PATH`,
+/// then the bundled one. The same lookup hostd's startup uses ([`atlas_host::client::atlas_bin_with`]), so stacks and
 /// terminals can never disagree about which CLI exists.
 pub(crate) fn atlas_bin() -> Result<PathBuf, String> {
     atlas_bin_checked().map_err(|e| e.to_string())
@@ -28,6 +51,8 @@ pub(crate) fn atlas_bin() -> Result<PathBuf, String> {
 
 /// [`atlas_bin`] with the typed error (`hostd.cli_not_found`): the terminal host's connect loop reports it with its code.
 pub(crate) fn atlas_bin_checked() -> Result<PathBuf, atlas_host::client::CallError> {
+    static SEEDED: std::sync::Once = std::sync::Once::new();
+    SEEDED.call_once(seed_cli);
     let login = atlas_core::login_env::path_var();
     atlas_host::client::atlas_bin_with(Some(login.as_os_str()).filter(|p| !p.is_empty()))
 }

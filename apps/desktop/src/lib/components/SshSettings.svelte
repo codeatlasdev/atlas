@@ -1,11 +1,18 @@
+<script module lang="ts">
+	/** The folder typed for a new remote project outlives the settings page. */
+	let addPath = $state("");
+</script>
+
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { Button, Select, Spinner, StatusChip, TextField, toast } from "@codeatlasdev/ui";
 	import { api, errText } from "#lib/api.ts";
+	import { dedupeBy } from "#lib/dedupe.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { useHold } from "#lib/settings/hold.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import Row from "#lib/settings/Row.svelte";
@@ -19,16 +26,18 @@
 	let pick = $state("");
 	let tests = $state<Record<string, string>>({});
 	let addHost = $state("");
-	let addPath = $state("");
 	let adding = $state(false);
 
 	let loadError = $state<string | null>(null);
 
 	async function load() {
 		try {
-			aliases = await invoke<string[]>("ssh_config_hosts");
+			// `Host prod` twice is a legal ssh config.
+			aliases = dedupeBy(await invoke<string[]>("ssh_config_hosts"));
 			const s = await api.settings();
-			hosts = Array.isArray(s.sshHosts) ? (s.sshHosts as { alias: string }[]).map((h) => h.alias) : [];
+			hosts = Array.isArray(s.sshHosts)
+				? dedupeBy((s.sshHosts as { alias: string }[]).map((h) => h.alias))
+				: [];
 			status = await invoke<Record<string, string>>("ssh_status");
 			addHost ||= hosts[0] ?? "";
 			loadError = null;
@@ -37,8 +46,9 @@
 		}
 	}
 
+	const hold = useHold();
 	onMount(() => {
-		void load();
+		hold(load());
 		const off = listen<{ alias: string; status: string }>(
 			"remote://status",
 			(e) => (status[e.payload.alias] = e.payload.status),

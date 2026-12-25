@@ -1,0 +1,12 @@
+# #289 (docs/perf/linux-webkit-study.md): WebKitGTK on Wayland never reports a blurred window as hidden, so a raw
+# `setInterval` keeps waking the page for as long as the app is open. A timer that must run anyway says why in the
+# comment above and suppresses the line: `// ast-grep-ignore: raw-set-interval`.
+id: raw-set-interval
+language: typescript
+severity: error
+message: "raw setInterval: use clock.every or usePoll (apps/desktop/src/lib/clock.svelte.ts), which rest with the window"
+files: ["apps/desktop/src/**"]
+ignores: ["**/*.test.ts", "apps/desktop/src/lib/clock.svelte.ts"]
+rule:
+  kind: call_expression
+  has: {field: function, regex: "^((window|globalThis)\\.)?setInterval$"}

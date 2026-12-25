@@ -31,6 +31,6 @@ export function must(cmd: string[], opts: Parameters<typeof status>[1] = {}): vo
 export function output(cmd: string[], cwd?: string): string {
   const bin = which(cmd[0]!);
   if (!bin) return "";
-  const p = Bun.spawnSync([bin, ...cmd.slice(1)], { cwd, stderr: "ignore" });
+  const p = Bun.spawnSync([bin, ...cmd.slice(1)], { cwd, env: process.env, stderr: "ignore" });
   return p.exitCode === 0 ? p.stdout.toString().trim() : "";
 }

@@ -603,3 +603,13 @@ html {
 [popover][data-state="closed"] {
 	pointer-events: none;
 }
+
+/* UI kit workaround (docs/desktop.md, "UI kit workarounds"): a closing Dialog or Drawer stays modal, the page inert,
+   until every finite animation inside it has finished, not only its own exit: a warning dot still pulsing (8.4 s) held
+   the window that long after Escape. Nothing inside a panel that is leaving needs to move.
+   @codeatlasdev/ui 5.0.0, `primitives/presence.svelte.js`. Remove when the kit waits for the exit animation only. */
+dialog.ca-overlay[data-state="closed"] *,
+dialog.ca-overlay[data-state="closed"] *::before,
+dialog.ca-overlay[data-state="closed"] *::after {
+	animation: none !important;
+}

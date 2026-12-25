@@ -43,6 +43,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_projects_tidy` | `apply?`, `projects?`, `undo?` | no (dry run by default; drops Atlas's records of worktrees git no longer has, never a folder or branch) |
 | `atlas_hygiene` | none | no (look-only: orphaned processes, disk per project, registered dirs; to free them the user runs `atlas doctor --hygiene --fix`) |
 | `atlas_wait_ready` | `service?`, `timeout_s?` (1-600, default 60) | yes (live heartbeat) |
+| `atlas_machine_why` | none | no (machine-wide): CPU and memory by owner session, project and what it runs; the rest is outside Atlas |
 | `atlas_heavy_status` | none | no (machine-wide): `{slots, load, mem_available_pct, running[], queued[]}` with each job's `label`, `command`, `cwd`, `project`, `pid`, `age_s`, `avg_s`, `eta_s` |
 | `atlas_heavy_submit` | `action`, `confirmed?` | no: queues a declared action and returns `{id, log}` at once; a `confirm:` action needs the user's yes |
 | `atlas_heavy_wait` | `id`, `timeout_s?` (0-240) | no: `{state, exit_code, position, eta_s, log}`; call again while `queued` or `running` |

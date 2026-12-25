@@ -382,7 +382,7 @@ mod tests {
     }
 
     /// #318: a panic report names the exact build (what `atlas version` prints) and carries the frames and load bias
-    /// that `scripts/symbols.sh resolve` needs; read back through the real writer, not a hand-written file.
+    /// that `scripts/symbols.ts resolve` needs; read back through the real writer, not a hand-written file.
     #[test]
     fn a_report_carries_the_build_and_the_frames_to_resolve_it() {
         let dir = tempfile::tempdir().unwrap();

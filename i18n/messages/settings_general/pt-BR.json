@@ -50,6 +50,7 @@
 	"settings_general_links_open_links_in": "Abrir links no",
 	"settings_general_links_system_browser": "Navegador do sistema",
 	"settings_general_load_error_agents": "Não foi possível ler as configurações dos agentes",
+	"settings_general_load_error_capture": "Não foi possível ler suas configurações de captura",
 	"settings_general_load_error_git": "Não foi possível ler as configurações do Git",
 	"settings_general_load_error_hygiene": "Não foi possível ler o relatório de higiene",
 	"settings_general_load_error_phones": "Não foi possível ler os celulares pareados",

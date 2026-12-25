@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "d5cee11b977c7f933dd32043dbd07e3370a8930f"
+source_sha: "3218f4e1247e1544b14d99debd0bf1fbeeb1ebcc"
 translation: machine
 ---
 
@@ -323,8 +323,25 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 - **Sem estado obsoleto:** um slot é um lock de arquivo do SO em `~/.atlas/heavy/` (`ATLAS_HEAVY_DIR` o move; num [servidor da crew](crew.md) a fila é o diretório com sticky bit `/var/lib/atlas-cm/heavy`, que todo crewmate, cada um com o próprio `$HOME`, e toda outra conta do servidor usam, então N crewmates dividem uma fila e os slots dela; um registro ou lock criado por outro usuário só é lido e travado, cada usuário grava só o próprio histórico de execuções (`history-<usuário>.json`), e um obsoleto só é descartado porque o lock dele está livre, nunca pelo pid) mantido pelo processo `atlas run` em execução, então um job que é morto, cai ou perde a máquina libera o slot na hora, e o registro dele é ignorado no mesmo instante. Cada job também grava um pequeno registro JSON (pid, user, label, cwd, project, queued_at, started_at).
 - `--label` dá nome ao job na fila e no histórico de ETA dele (padrão: o nome do programa). O Atlas guarda os últimos 8 tempos de execuções bem-sucedidas por label e mostra um ETA a partir da média deles.
 - `atlas heavy status` lista quem ocupa os slots e quem espera, com idades e ETAs (`--json` é o que a ferramenta [`atlas_heavy_status`](mcp.md#atlas_heavy_status) do MCP retorna).
-- No `atlas.yaml`, `heavy: true` (esta versão em diante) em uma [ação](configuration.md#actions) (e `deploy.build_heavy: true` para o [`deploy.build`](deploy.md)) a faz passar pela fila. O `scripts/heavy.sh <cmd>` neste repositório é um wrapper do `atlas run --heavy`.
+- No `atlas.yaml`, `heavy: true` (esta versão em diante) em uma [ação](configuration.md#actions) (e `deploy.build_heavy: true` para o [`deploy.build`](deploy.md)) a faz passar pela fila. O `scripts/heavy.ts <cmd>` neste repositório é um wrapper do `atlas run --heavy`.
 - **Um agente que roda um comando pesado direto recebe a forma com fila.** Um comando de shell que roda o `command` de uma ação marcada com `heavy: true` é recusado pelo hook que o `atlas setup` instala (Claude Code, Codex e omp), com o `atlas run --heavy --label <label> -- …` exato para rodar no lugar. Dentro de um job que tem uma vaga (`ATLAS_HEAVY_JOB`) nada muda. A comparação é palavra por palavra (as aspas não importam): uma execução com mais argumentos é mais restrita e passa, exceto pelas flags que só mudam a saída: `--json`, `--quiet`, `--verbose`, `--no-color`. Um comando que define `ATLAS_HEAVY_JOB` por conta própria é recusado: só um job que tem uma vaga a tem. `atlas heavy check -- '<linha>'` faz a mesma pergunta: sai com `0` quando a linha pode rodar como está e com `1` quando deve entrar na fila (a forma com fila no stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
+
+## `atlas machine`
+
+```text
+atlas machine status [--json]
+atlas machine why [--json]
+atlas machine incidents [--json]
+```
+
+Por que o computador está lento? Todos funcionam sem `atlas dev`.
+
+- `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando: memória (o sistema informa pressão, ou há menos de 10% livre) ou processador (carga acima do número de núcleos). A fila de jobs pesados começa a esperar antes disso.
+- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um agente de código iniciado fora do Atlas é uma linha por árvore de processos (com o pid e o que ele abriu), com o nome do projeto do diretório de trabalho. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
+
+- `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão. Windows: nenhum.
+
+`--json` tem chaves estáveis (`pressure` é `ok`, `warn` ou `critical` como o sistema informa; `swap_used_bytes` é `null` no Windows) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.
 
 ## Cache de tarefas (`atlas run --cache`, `atlas cache`)
 
@@ -568,7 +585,7 @@ atlas 1.5.0-alpha.25
   arch:    x86_64
 ```
 
-Se a CLI entra em pânico, ela grava um relatório de falha (`crash-<unix_ms>-<pid>.toml`, os 20 mais recentes são mantidos) no diretório de dados dela e imprime a URL do issue tracker. Uma falha no próprio processo (uma falha de segmentação, erro de barramento, instrução de CPU não reconhecida, exceção aritmética ou abort; uma violação de acesso no Windows) deixa também um `crash-native-<unix_ms>-<pid>.toml` ali, no mesmo diretório e com a mesma retenção: o sinal, o endereço da falha, o build (versão, canal, commit, build id) e os endereços brutos da pilha, e mais nada (sem linha de comando, ambiente nem caminhos, já que o handler não consegue redigir). Os dois tipos trazem o build id e `load_bias`/`frames`, que o `scripts/symbols.sh resolve` transforma em funções e linhas. Os relatórios ficam na sua máquina; tokens na linha de comando e na mensagem são redigidos e o seu diretório home é escrito como `~`, mas revise um antes de anexá-lo a uma issue.
+Se a CLI entra em pânico, ela grava um relatório de falha (`crash-<unix_ms>-<pid>.toml`, os 20 mais recentes são mantidos) no diretório de dados dela e imprime a URL do issue tracker. Uma falha no próprio processo (uma falha de segmentação, erro de barramento, instrução de CPU não reconhecida, exceção aritmética ou abort; uma violação de acesso no Windows) deixa também um `crash-native-<unix_ms>-<pid>.toml` ali, no mesmo diretório e com a mesma retenção: o sinal, o endereço da falha, o build (versão, canal, commit, build id) e os endereços brutos da pilha, e mais nada (sem linha de comando, ambiente nem caminhos, já que o handler não consegue redigir). Os dois tipos trazem o build id e `load_bias`/`frames`, que o `scripts/symbols.ts resolve` transforma em funções e linhas. Os relatórios ficam na sua máquina; tokens na linha de comando e na mensagem são redigidos e o seu diretório home é escrito como `~`, mas revise um antes de anexá-lo a uma issue.
 
 ## `atlas uninstall`
 

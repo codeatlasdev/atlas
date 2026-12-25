@@ -16,6 +16,7 @@ pub(crate) use reply::REPLY_MARKER;
 pub(crate) static TEST_GITHUB_API: parking_lot::Mutex<Option<Arc<dyn GithubApi>>> =
     parking_lot::Mutex::new(None);
 
+use atlas_core::sys::CommandExt as _;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -149,6 +150,7 @@ pub(super) async fn login_poll(hub: &Hub) -> Result<Value, String> {
             drop(g);
             gh_auth_setup_git().await?;
             let _ = tokio::process::Command::new("git")
+                .no_window()
                 .args([
                     "config",
                     "--global",
@@ -185,6 +187,7 @@ pub(super) async fn logout(hub: &Hub) -> Result<Value, String> {
     )
     .await;
     let _ = tokio::process::Command::new("git")
+        .no_window()
         .args([
             "config",
             "--global",
@@ -194,6 +197,7 @@ pub(super) async fn logout(hub: &Hub) -> Result<Value, String> {
         .status()
         .await;
     let _ = tokio::process::Command::new("git")
+        .no_window()
         .args([
             "config",
             "--global",

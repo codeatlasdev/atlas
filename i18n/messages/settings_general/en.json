@@ -50,6 +50,7 @@
 	"settings_general_links_open_links_in": "Open links in",
 	"settings_general_links_system_browser": "System browser",
 	"settings_general_load_error_agents": "Could not read your agent settings",
+	"settings_general_load_error_capture": "Could not read your capture settings",
 	"settings_general_load_error_git": "Could not read your Git settings",
 	"settings_general_load_error_hygiene": "Could not read the hygiene report",
 	"settings_general_load_error_phones": "Could not read your paired phones",

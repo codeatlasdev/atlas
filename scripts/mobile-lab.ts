@@ -3,7 +3,7 @@
 // The lab lane (docs/mobile.md, "Lab lane"): validate a branch of hostd and of the phone app next to your REAL
 // Atlas, without replacing or restarting anything of it, and see your real agents.
 //
-//   1. builds the CLI from this checkout (target/debug/atlas, through scripts/heavy.sh);
+//   1. builds the CLI from this checkout (target/debug/atlas, through scripts/heavy.ts);
 //   2. starts (or hot-restarts) the LAB hostd from that binary: `atlas hostd --lab`, files in <~/.atlas>/lab, a
 //      client of your real hostd (it mirrors its agents and forwards terminals to it; it never writes to it);
 //   3. builds the "Atlas Dev" phone app (flavor dev: bundle id br.com.codeatlas.atlas.mobile.dev, orange icon, a
@@ -159,7 +159,7 @@ export function shortSha(out: string): string {
 const root = join(import.meta.dir, "..");
 const mobile = join(root, "apps/mobile");
 const atlas = join(root, "target/debug/atlas");
-const heavy = join(root, "scripts/heavy.sh");
+const heavy = join(root, "scripts/heavy.ts");
 
 const log = (m: string) => console.log(`mobile:lab ${m}`);
 
@@ -213,7 +213,7 @@ async function until<T>(what: string, f: () => T | Promise<T>, ms = 30_000): Pro
 
 async function buildCli() {
 	log("building the CLI (target/debug/atlas)…");
-	const r = await $`${heavy} cargo build -p atlas-cli`.cwd(root).nothrow();
+	const r = await $`bun ${heavy} cargo build -p atlas-cli`.cwd(root).nothrow();
 	if (r.exitCode !== 0) throw new Error("cargo build -p atlas-cli failed");
 	// macOS kills an unsigned binary on first run.
 	if (process.platform === "darwin") await $`codesign -f -s - ${atlas}`.quiet().nothrow();
@@ -304,7 +304,7 @@ async function install(dev: Dev, a: Args, s: string) {
 	const android = dev.platform.startsWith("android");
 	const args = android ? androidBuildArgs(s) : iosBuildArgs(s, dev.emulator);
 	log(`building Atlas Dev for ${dev.name}… (flutter ${args.slice(0, 3).join(" ")})`);
-	const b = await $`${heavy} nice flutter ${args}`.cwd(mobile).nothrow();
+	const b = await $`bun ${heavy} nice flutter ${args}`.cwd(mobile).nothrow();
 	if (b.exitCode !== 0) throw new Error("flutter build failed");
 	log(`installing on ${dev.name} (beside the store app)…`);
 	const i = android

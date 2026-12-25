@@ -1,0 +1,15 @@
+# .agents/skills/real-tests/SKILL.md: a test asserts behavior a caller sees. One that reads source text passes on broken
+# code and fails on a rename.
+id: test-reads-source
+language: typescript
+severity: error
+message: "a test reads source text: run the code and assert what it does (.agents/skills/real-tests/SKILL.md), or write a rule in scripts/rules/rules"
+files: ["**/*.test.ts"]
+rule:
+  any:
+    - {pattern: "readFileSync($$$)"}
+    - {pattern: "Bun.file($$$)"}
+  has:
+    stopBy: end
+    kind: string_fragment
+    regex: "\\.(svelte|rs|ts|css|dart)$"

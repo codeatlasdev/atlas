@@ -1,5 +1,6 @@
 {
 	"shell_commands_agents": "Agentes",
+	"shell_commands_cannot_tell": "O Atlas não consegue saber o que está em execução em {name}",
 	"shell_commands_changes": "Alterações",
 	"shell_commands_check_for_updates": "Verificar atualizações",
 	"shell_commands_close_all_editors": "Fechar todos os editores",

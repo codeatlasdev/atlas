@@ -19,6 +19,8 @@
     "lint:workflows": "bun scripts/lint-workflows.ts",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
     "dup": "bunx jscpd@5.4.3 --reporters threshold || bunx jscpd@5.4.3",
+    "rules": "bun install --frozen-lockfile && bun run i18n:install && bun scripts/rules/run.ts",
+    "rules:test": "bun install --frozen-lockfile && ast-grep test --skip-snapshot-tests",
     "deps:outdated": "bun scripts/deps.ts outdated",
     "deps:update": "bun scripts/deps.ts update",
     "desktop:dev": "bun scripts/setup.ts --quiet && cargo build -q -p atlas-cli && cd crates/atlas-desktop && ATLAS_ALLOW_HOME=1 ATLAS_HOSTD_DIR=\"$HOME/.atlas/dev\" ATLAS_BIN=\"$PWD/../../target/debug/atlas\" cargo tauri dev --config tauri.dev.conf.json",
@@ -27,7 +29,7 @@
     "desktop:mirror": "bun scripts/desktop-mirror.ts",
     "icons:dev": "bun scripts/dev-icons.ts",
     "desktop:build": "bun scripts/setup.ts --quiet && cd crates/atlas-desktop && cargo tauri build --ci",
-    "desktop:build:app": "bun scripts/setup.ts --quiet && export APPLE_SIGNING_IDENTITY=\"$(sh scripts/dev-signing-identity.sh)\" && cd crates/atlas-desktop && cargo tauri build --debug --bundles app --ci --config tauri.dev.conf.json",
+    "desktop:build:app": "bun scripts/setup.ts --quiet && export APPLE_SIGNING_IDENTITY=\"$(bun scripts/dev-signing-identity.ts)\" && cd crates/atlas-desktop && cargo tauri build --debug --bundles app --ci --config tauri.dev.conf.json",
     "desktop:build:debug": "bun install --frozen-lockfile --cwd apps/desktop && ATLAS_PSEUDO_LOCALE=1 bun run --cwd apps/desktop build && TAURI_CONFIG=\"$(cat crates/atlas-desktop/tauri.dev.conf.json)\" cargo build -p atlas-desktop --features tauri/custom-protocol && touch target/debug/.atlas-desktop-bundled",
     "mobile:check": "bun scripts/mobile-check.ts",
     "mobile:e2e": "bun scripts/mobile-e2e.ts",
@@ -44,7 +46,7 @@
     "site:dev": "cd site && bun install --frozen-lockfile && bun run dev",
     "site:build": "cd site && bun install --frozen-lockfile && bun run build",
     "site:check": "cd site && bun install --frozen-lockfile && bun run check",
-    "site:deploy": "bun scripts/sh.ts scripts/deploy-site.sh",
+    "site:deploy": "bun scripts/deploy-site.ts",
     "push:deploy": "bun scripts/sh.ts scripts/deploy-push-relay.sh",
     "studio": "bun studio/src/cli.ts",
     "studio:check": "bun studio check",
@@ -67,7 +69,7 @@
     "release:dry": "bun scripts/sh.ts scripts/release.sh --dry-run",
     "release:publish": "bun scripts/sh.ts scripts/release.sh --publish",
     "release:notify": "bun scripts/release-notify.ts",
-    "release:test": "bun run i18n:install && bun run agui:install && bun scripts/test-scripts.ts && bun scripts/py.ts -m unittest scripts/test_generate_manifest.py",
+    "release:test": "bun install --frozen-lockfile && bun run i18n:install && bun run agui:install && bun scripts/test-scripts.ts && bun scripts/py.ts -m unittest scripts/test_generate_manifest.py",
     "test": "bun run desktop:test && bun run release:test"
   },
   "license": "MIT OR Apache-2.0",
@@ -81,5 +83,11 @@
   },
   "workspaces": [
     "studio"
+  ],
+  "devDependencies": {
+    "@ast-grep/cli": "0.51.4"
+  },
+  "trustedDependencies": [
+    "@ast-grep/cli"
   ]
 }

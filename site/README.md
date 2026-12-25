@@ -29,7 +29,7 @@ bun run check      # astro check + type-check of scripts/ and functions/ (CI run
 | `src/pages/docs/`, `src/pages/changelog/` | rendered from the repo's `docs/*.md` and `CHANGELOG.md`, on the paper register |
 | `src/layouts/Base.astro`, `DocsLayout.astro` | head/SEO and docs chrome |
 | `public/fonts/` | Archivo (variable, wght+wdth) and JetBrains Mono (variable), both SIL OFL, self-hosted |
-| `public/media/` | the film, loops and stills (all real footage, see its README). Heavy files are not in git: run `scripts/fetch-media.sh` |
+| `public/media/` | the film, loops and stills (all real footage, see its README). Heavy files are not in git: run `scripts/fetch-media.ts` |
 
 ## Languages (en, pt-BR)
 

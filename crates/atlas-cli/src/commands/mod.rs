@@ -33,6 +33,7 @@ pub(crate) mod hostd_secrets;
 pub mod init;
 pub mod install;
 pub mod link;
+pub mod machine;
 pub mod mcp;
 pub mod open;
 pub mod proxy;

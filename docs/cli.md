@@ -321,8 +321,25 @@ Run a heavy command (a build, a test suite, a bench) through the **machine-wide 
 - **No stale state:** a slot is an OS file lock under `~/.atlas/heavy/` (`ATLAS_HEAVY_DIR` moves it; on a [crew server](crew.md) the queue is the sticky directory `/var/lib/atlas-cm/heavy` instead, which every crewmate, each with its own `$HOME`, and every other account of the server use, so N crewmates share one queue and its slots; a record or lock another user made is only read and locked, each user writes only its own run history (`history-<user>.json`), and a stale one is dropped only because its lock is free, never by its pid) held by the running `atlas run` process, so a job that is killed, crashes or loses its machine frees the slot at once, and its record is ignored the same moment. Each job also writes a small JSON record (pid, user, label, cwd, project, queued_at, started_at).
 - `--label` names the job in the queue and in its ETA history (default: the program's name). Atlas keeps the last 8 successful run times per label and shows an ETA from their average.
 - `atlas heavy status` lists who holds the slots and who waits, with ages and ETAs (`--json` is what the MCP tool [`atlas_heavy_status`](mcp.md#atlas_heavy_status) returns).
-- In `atlas.yaml`, `heavy: true` (this release and later) on an [action](configuration.md#actions) (and `deploy.build_heavy: true` for [`deploy.build`](deploy.md)) routes it through the queue. `scripts/heavy.sh <cmd>` in this repo is a wrapper over `atlas run --heavy`.
+- In `atlas.yaml`, `heavy: true` (this release and later) on an [action](configuration.md#actions) (and `deploy.build_heavy: true` for [`deploy.build`](deploy.md)) routes it through the queue. `scripts/heavy.ts <cmd>` in this repo is a wrapper over `atlas run --heavy`.
 - **An agent that runs a heavy command directly is answered with the queued form.** A shell command that runs the `command` of an action marked `heavy: true` is refused by the hook `atlas setup` installs (Claude Code, Codex and omp), with the exact `atlas run --heavy --label <label> -- …` to run instead. Inside a job that holds a slot (`ATLAS_HEAVY_JOB`) nothing changes. The match is word for word (quoting does not matter): a run with more arguments is a narrower one and is left alone, except for the flags that only change output: `--json`, `--quiet`, `--verbose`, `--no-color`. A command that sets `ATLAS_HEAVY_JOB` itself is refused: only a job that holds a slot has it. `atlas heavy check -- '<line>'` asks the same question: exit `0` when the line may run as it is, `1` when it should be queued (the queued form on stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
+
+## `atlas machine`
+
+```text
+atlas machine status [--json]
+atlas machine why [--json]
+atlas machine incidents [--json]
+```
+
+Why is the computer slow? All work without `atlas dev`.
+
+- `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short: memory (the OS reports pressure, or under 10% is free) or processor (load above the number of cores). The heavy queue starts waiting earlier than that.
+- `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Everything else is listed as `outside Atlas`, by app, so the groups add up to the whole machine; the lighter apps are summed as `other`. A coding agent started outside Atlas is one row per process tree (with its pid and what it opened), named by the project of its working directory. An owner or project read from a command line, not from a record, is marked `suspected`.
+
+- `incidents`: the last times the computer ran out of memory, newest first. On macOS it reads the system's `JetsamEvent` reports (the programs holding memory at that moment, and how many processes were ended); on Linux, the kernel's OOM kills from the journal. Neither report names a command or a session. Windows: none.
+
+`--json` has stable keys (`pressure` is `ok`, `warn` or `critical` as the OS says it, `swap_used_bytes` is `null` on Windows) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
 
 ## Task cache (`atlas run --cache`, `atlas cache`)
 
@@ -566,7 +583,7 @@ atlas 1.5.0-alpha.25
   arch:    x86_64
 ```
 
-If the CLI panics it writes a crash report (`crash-<unix_ms>-<pid>.toml`, newest 20 kept) to its data directory and prints the issue tracker URL. A fault in the process itself (a segmentation fault, bus error, illegal instruction, arithmetic exception or abort; an access violation on Windows) leaves `crash-native-<unix_ms>-<pid>.toml` there too, in the same directory and with the same retention: the signal, the faulting address, the build (version, channel, commit, build id) and the raw stack addresses, and nothing else (no command line, environment or paths, since the handler cannot redact). Both kinds carry the build id and `load_bias`/`frames`, which `scripts/symbols.sh resolve` turns into functions and lines. Reports stay on your machine; tokens in the command line and message are redacted and your home directory is written as `~`, but review one before attaching it to an issue.
+If the CLI panics it writes a crash report (`crash-<unix_ms>-<pid>.toml`, newest 20 kept) to its data directory and prints the issue tracker URL. A fault in the process itself (a segmentation fault, bus error, illegal instruction, arithmetic exception or abort; an access violation on Windows) leaves `crash-native-<unix_ms>-<pid>.toml` there too, in the same directory and with the same retention: the signal, the faulting address, the build (version, channel, commit, build id) and the raw stack addresses, and nothing else (no command line, environment or paths, since the handler cannot redact). Both kinds carry the build id and `load_bias`/`frames`, which `scripts/symbols.ts resolve` turns into functions and lines. Reports stay on your machine; tokens in the command line and message are redacted and your home directory is written as `~`, but review one before attaching it to an issue.
 
 ## `atlas uninstall`
 

@@ -56,6 +56,7 @@ jobs:
       installer: ${{ steps.paths.outputs.installer }}
       workflows: ${{ steps.paths.outputs.workflows }}
       dup: ${{ steps.paths.outputs.dup }}
+      rules: ${{ steps.paths.outputs.rules }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,6 +138,11 @@ jobs:
       - name: i18n (catalogs, writing, ratchets)
         if: ${{ github.event_name == 'push' || (needs.plan.outputs.tested != 'true' && needs.plan.outputs.i18n == 'true') }}
         run: bun run i18n:check
+
+      # Structural rules and length limits of the changed files (scripts/rules), against the merge base.
+      - name: Code rules
+        if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rules == 'true' }}
+        run: bun run rules
 
       # actionlint (syntax, expressions, shellcheck of run: blocks) and zizmor (security audit) over every workflow and
       # action. Config: .github/zizmor.yml. Same commands as `bun run check`.
@@ -268,7 +274,7 @@ jobs:
 
   # The Linux app, opened: the debug build with the frontend bundled runs on a private headless sway (Mesa
   # llvmpipe, no GPU) and fails on a crash, a window that never maps, a blank page or an error in the app's log
-  # (scripts/linux-launch-check.sh, #283). Principle: Linux ships nothing that no CI job has opened. The screenshot
+  # (bun scripts/linux-launch-check.ts, #283). Principle: Linux ships nothing that no CI job has opened. The screenshot
   # is uploaded so a failure shows what the page looked like. When `atlas desktop --agent` works on Linux, the
   # script's log steps can read `atlas desktop debug logs` instead.
   desktop-linux:
@@ -331,7 +337,7 @@ jobs:
       - name: Open it
         if: ${{ matrix.part == 'launch' }}
         run: |
-          scripts/linux-launch-check.sh --out launch-check-out \
+          bun scripts/linux-launch-check.ts --out launch-check-out \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             --env ATLAS_BIN="$PWD/target/debug/atlas" target/debug/atlas-desktop
 
@@ -353,7 +359,7 @@ jobs:
         env:
           ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
         run: |
-          scripts/linux-idle-gate.sh --out idle-gate-out \
+          bun scripts/linux-idle-gate.ts --out idle-gate-out \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 target/debug/atlas-desktop
 
       - name: Idle gate report
@@ -950,12 +956,53 @@ jobs:
       - name: cargo deny check
         run: cargo deny check
 
+  # Every screen with a scene in apps/desktop/gallery, in headless WebKit, against the same rules in every state.
+  # Reporting only at first: the step may fail, the job does not.
+  ui-gallery:
+    name: UI gallery
+    needs: [plan, gate]
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Install dependencies
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
+
+      # The runner image ships Chrome, which `gallery/browser.ts` drives on Linux.
+      - name: Chrome of the runner
+        run: google-chrome --version
+
+      - name: ui:check (reporting only)
+        continue-on-error: true
+        working-directory: apps/desktop
+        run: bun run ui:check
+
+      - name: Keep the report and pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-gallery
+          path: apps/desktop/ui-out
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The one required check. A skipped job counts as passed only when `plan` passed and said the tree was
   # already tested; a job skipped because something it needs failed shows "skipped" too, so `!cancelled()`
   # plus this explicit check is what keeps a broken run from going green.
   ci:
     name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
-    needs: [plan, gate, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
+    needs: [plan, gate, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, ui-gallery, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -216,6 +216,8 @@
 		);
 		window.addEventListener("keydown", onKey);
 		let last = performance.now();
+		// another webview (the quick-shot overlay)
+		// ast-grep-ignore: raw-set-interval
 		const clock = window.setInterval(() => {
 			const now = performance.now();
 			dispatch({ type: "tick", dtMs: now - last });

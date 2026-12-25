@@ -528,7 +528,7 @@
 			<div class="skel" aria-busy="true">
 				{#each [70, 55, 80, 45, 65] as w, i (i)}<Skeleton variant="rounded" height={14} width="{w}%" />{/each}
 			</div>
-		{:else if !children[""].length}
+		{:else if !items.length}
 			<p class="none">{m.workbench_explorer_this_folder_is_empty()}</p>
 		{:else}
 			<VirtualList bind:this={vl} bind:firstVisible class="vtree" {items} key={(r) => r.rel} estimate={22}>

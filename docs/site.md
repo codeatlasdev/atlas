@@ -10,16 +10,16 @@ description: "Develop, build and deploy the Atlas website (site/)."
 ```bash
 cd site
 bun install
-../scripts/fetch-media.sh               # one-off: the film and loops are not in git (see below)
+../scripts/fetch-media.ts               # one-off: the film and loops are not in git (see below)
 bun run dev                            # http://localhost:4321
 bun run build                          # static site in site/dist
 ```
 
 ## Media is not in git
 
-The film, loops and larger stills (`site/public/media/*.mp4`, `*.webm`, and `demo.gif`) are about 28 MB and live only on the deployed site. `scripts/fetch-media.sh` downloads whatever is missing from the live site into `site/public/media/`; it is idempotent and skips files you already have. Posters and stills stay in git (all about 330 KB or less). The media is built from code by the studio in `studio/` (`bun studio render` / `publish`; see [Contributing](contributing.md#making-videos)).
+The film, loops and larger stills (`site/public/media/*.mp4`, `*.webm`, and `demo.gif`) are about 40 MB and are not in git. `site/public/media/manifest.json` lists every media file with its hash, and `bun scripts/fetch-media.ts` fetches the ones that are missing or differ: from `MEDIA_BASE_URL` when set, the live site, then a pinned Pages deployment that holds all of them. Nothing that does not match the manifest is written. Posters and stills stay in git (all about 330 KB or less). The media is built from code by the studio in `studio/` (`bun studio render` / `publish`; see [Contributing](contributing.md#making-videos)).
 
-Run `scripts/fetch-media.sh` before `bun run build` or `bun run site:deploy` on any machine that has not built the site before, otherwise the deployed site would ship without the film.
+Run it before `bun run build` on any machine that does not have the files. A deploy refuses to go on without them.
 
 ## Languages
 
@@ -52,10 +52,11 @@ The site is a Cloudflare Pages project. Deploys run locally, like releases:
 export CLOUDFLARE_API_TOKEN=…     # Pages and D1 edit permissions
 export CLOUDFLARE_ACCOUNT_ID=…
 bun run site:deploy                # build + wrangler pages deploy site/dist
-scripts/deploy-site.sh --branch x  # preview deployment
+bun scripts/deploy-site.ts --dry-run   # build and verify, deploy nothing
+bun scripts/deploy-site.ts --branch x  # preview deployment
 ```
 
-`site:deploy` uploads `site/dist`, which is built from `site/public/`, so the media must be present locally (run `scripts/fetch-media.sh` first).
+`site:deploy` (`scripts/deploy-site.ts`) builds the site and deploys it only if every file of the media manifest is in `site/dist` with its hash; otherwise it names them and stops. After a production deploy it downloads each media file, `install.sh` and `install.ps1` from the live site and fails when one does not answer with the deployed content. `--json` prints the result as one object.
 
 ### Release-notes signup (`/api/waitlist`)
 

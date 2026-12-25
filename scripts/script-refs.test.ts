@@ -1,4 +1,4 @@
-// A renamed or deleted script leaves callers that only fail when someone finally runs them (migration-e2e.sh kept
+// A renamed or deleted script leaves callers that only fail when someone finally runs them (migration-e2e.ts kept
 // calling two converted scripts). Every `scripts/…` file named by a script, package.json, a workflow, an action or
 // atlas.yaml must exist: at the root, or as the tail of a tracked path (`cd apps/desktop && bun scripts/test.ts`).
 import { expect, test } from "bun:test";

@@ -4,6 +4,7 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { onMount } from "svelte";
 	import { errText } from "#lib/api.ts";
+	import { useHold } from "#lib/settings/hold.ts";
 	import type { DockPrefs } from "#lib/dock.ts";
 	import { dockKeyFrom } from "#lib/dockKey.ts";
 	import { IS_MAC, kbd } from "#lib/keys.ts";
@@ -16,9 +17,15 @@
 	let prefs = $state<DockPrefs | null>(null);
 	let recording = $state<Field | null>(null);
 
-	onMount(() => {
-		void invoke<DockPrefs>("dock_prefs").then((p) => (prefs = p));
-	});
+	const hold = useHold();
+	onMount(() =>
+		hold(
+			invoke<DockPrefs>("dock_prefs").then(
+				(p) => (prefs = p),
+				(e) => toast.error(errText(e)),
+			),
+		),
+	);
 
 	/** Apply and save through Rust: it checks the key, registers it with the system, and only then writes it. */
 	async function save(next: DockPrefs) {

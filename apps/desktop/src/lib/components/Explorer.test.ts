@@ -190,3 +190,15 @@ test("renaming from the tree retargets the open tabs, also those under a renamed
 		ws.doc.worktrees = worktrees;
 	}
 });
+
+test("an empty folder can still get its first file and folder", async () => {
+	for (const label of ["New file", "New folder"]) {
+		const t = await open({ "": [] });
+		t.querySelector(`button[aria-label="${label}"]`).click();
+		flushSync();
+		for (let i = 0; i < 4; i++) await tick();
+		expect(t.querySelector('[role="tree"] input')).not.toBeNull();
+		done();
+		done = undefined;
+	}
+});

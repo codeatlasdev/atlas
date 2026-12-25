@@ -63,6 +63,7 @@
 		title={p.missing ? m.sidebar_not_found_at({ root: p.root }) : undefined}
 		role="button"
 		tabindex="0"
+		aria-current={active ? "true" : undefined}
 		onmouseenter={() => (sidebar.hovered = p.id)}
 		onmouseleave={() => sidebar.hovered === p.id && (sidebar.hovered = null)}
 		onclick={(e) => fromMenu(e) || select(e)}

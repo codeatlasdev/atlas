@@ -72,7 +72,7 @@ export function unusedWeb(tree: Tree): string[] {
 	const texts = [...tree].filter(([f]) => MENTIONS.test(f) && f !== "CHANGELOG.md" && !f.startsWith("changes/"));
 	const out: string[] = [];
 	for (const f of orphans) {
-		const script = /(^|\/)scripts\/|^studio\/src\/cli\.ts$/.test(f);
+		const script = /(^|\/)(scripts|gallery)\/|^studio\/src\/cli\.ts$/.test(f);
 		const base = posix.basename(f);
 		if (script && (tree.get(f)!.startsWith("#!") || texts.some(([g, t]) => g !== f && t.includes(base)))) continue;
 		out.push(`${f}: nothing imports or runs this file`);

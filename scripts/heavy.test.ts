@@ -1,40 +1,43 @@
-// scripts/heavy.sh has two paths. With an atlas that has the machine-wide queue it hands the command to
+// scripts/heavy.ts has two paths. With an atlas that has the machine-wide queue it hands the command to
 // `atlas run --heavy` (the queue itself is tested in crates/atlas-cli/tests/heavy.rs against the real binary).
 // With an installed atlas that predates the queue, or none, it runs the previous per-user lock + load wait, so the
 // repo's atlas.yaml (whose actions call the script) works on any installed version. A job that overlaps another
 // froze the machine (2026-10-15) and made timing tests flaky (PR #106); a lock that outlives its owner would block
 // every job.
-import { shArgv } from "./sh";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
-const script = join(import.meta.dir, "heavy.sh");
+const script = join(import.meta.dir, "heavy.ts");
+
+const windows = process.platform === "win32";
+
+/** An executable `name` in `dir` with a shell script as its body. Windows starts no script by its first line: there a
+ * `.cmd` beside it hands it to Git's sh. */
+function fake(dir: string, name: string, body: string): string {
+	const p = join(dir, name);
+	writeFileSync(p, `#!/bin/sh\n${body}`);
+	chmodSync(p, 0o755);
+	if (!windows) return p;
+	writeFileSync(`${p}.cmd`, `@"${Bun.which("sh")}" "%~dp0${name}" %*\r\n`);
+	return `${p}.cmd`;
+}
 
 /**
  * A stand-in `atlas` that logs its argv one per line to `log`, then exits with `code`. `queue: false` makes it an
  * atlas from before the queue: `heavy` is an unknown subcommand (exit 2), as clap answers.
  */
 function fakeAtlas(dir: string, name: string, log: string, { code = 0, queue = true } = {}): string {
-	const p = join(dir, name);
 	const unknown = queue ? "" : `[ "$1" = heavy ] && { echo "error: unrecognized subcommand 'heavy'" >&2; exit 2; }\n`;
-	writeFileSync(
-		p,
-		`#!/bin/sh\n${unknown}for a in "$@"; do printf '%s\\n' "$a" >> ${JSON.stringify(log)}; done\nexit ${code}\n`,
-	);
-	chmodSync(p, 0o755);
-	return p;
+	return fake(dir, name, `${unknown}for a in "$@"; do printf '%s\\n' "$a" >> ${JSON.stringify(log)}; done\nexit ${code}\n`);
 }
 
 /** A PATH with only the basics, so a developer's real atlas never leaks into a test. */
-const bare = "/usr/bin:/bin";
+const bare = windows ? [...new Set(["sh", "true"].map((t) => dirname(Bun.which(t)!)))].join(delimiter) : "/usr/bin:/bin";
 // `timeout` is a hang ceiling, like the 120 s `--timeout` of `bun run release:test`: a loaded runner stalls spawns for seconds.
 const run = (args: string[], env: Record<string, string>) =>
-	Bun.spawnSync(shArgv(script, ...args), { env: { PATH: bare, HOME: env.HOME ?? "/nonexistent", ...env }, timeout: 120_000 });
-/** A path as Git Bash reads it in PATH (`C:\x` → `/c/x`); unchanged elsewhere. */
-const posix = (p: string) =>
-	process.platform === "win32" ? p.replace(/^([A-Za-z]):/, (_, d: string) => `/${d.toLowerCase()}`).replaceAll("\\", "/") : p;
+	Bun.spawnSync([process.execPath, script, ...args], { env: { PATH: bare, HOME: env.HOME ?? "/nonexistent", ...env }, timeout: 120_000 });
 
 /** Env that keeps the fallback away from the real machine: its own lock, no load gate, a memory reading of its own. */
 const fallbackEnv = (dir: string) => ({
@@ -44,7 +47,7 @@ const fallbackEnv = (dir: string) => ({
 	ATLAS_HEAVY_MEMFREE: "100",
 });
 
-describe("heavy.sh with an atlas that has the queue", () => {
+describe("heavy.ts with an atlas that has the queue", () => {
 	test("hands the command to `atlas run --heavy`, labelled by the command itself, arguments intact", () => {
 		const dir = mkdtempSync(join(tmpdir(), "heavy-"));
 		const log = join(dir, "argv");
@@ -62,9 +65,7 @@ describe("heavy.sh with an atlas that has the queue", () => {
 	test("the exit code of the CLI (the command's own) is the script's", () => {
 		const dir = mkdtempSync(join(tmpdir(), "heavy-"));
 		// Answers the probe (`heavy status`) with 0 and `run` with 3, like the real CLI does for a failing command.
-		const p = join(dir, "atlas");
-		writeFileSync(p, '#!/bin/sh\n[ "$1" = heavy ] && exit 0\nexit 3\n');
-		chmodSync(p, 0o755);
+		const p = fake(dir, "atlas", '[ "$1" = heavy ] && exit 0\nexit 3\n');
 		expect(run(["true"], { ATLAS_BIN: p }).exitCode).toBe(3);
 	});
 
@@ -79,10 +80,12 @@ describe("heavy.sh with an atlas that has the queue", () => {
 		fakeAtlas(bin, "atlas", join(dir, "on-path"));
 		const override = fakeAtlas(dir, "override-atlas", join(dir, "override"));
 
-		run(["x"], { ATLAS_BIN: override, PATH: `${bin}:${bare}`, HOME: home });
+		run(["x"], { ATLAS_BIN: override, PATH: `${bin}${delimiter}${bare}`, HOME: home });
 		expect([ran("override"), ran("on-path"), ran("home-bin")]).toEqual([true, false, false]);
-		run(["x"], { PATH: `${bin}:${bare}`, HOME: home });
+		run(["x"], { PATH: `${bin}${delimiter}${bare}`, HOME: home });
 		expect([ran("on-path"), ran("home-bin")]).toEqual([true, false]);
+		// The installed one is `atlas.exe` on Windows, which a script cannot stand in for.
+		if (windows) return;
 		run(["x"], { HOME: home });
 		expect(ran("home-bin")).toBe(true);
 	});
@@ -93,14 +96,14 @@ describe("heavy.sh with an atlas that has the queue", () => {
 		mkdirSync(bin);
 		const old = fakeAtlas(dir, "old-atlas", join(dir, "old"), { queue: false });
 		fakeAtlas(bin, "atlas", join(dir, "new"));
-		const p = run(["x"], { ATLAS_BIN: old, PATH: `${bin}:${bare}`, HOME: dir });
+		const p = run(["x"], { ATLAS_BIN: old, PATH: `${bin}${delimiter}${bare}`, HOME: dir });
 		expect(p.exitCode).toBe(0);
 		expect(existsSync(join(dir, "old"))).toBe(false);
 		expect(readFileSync(join(dir, "new"), "utf8")).toContain("--heavy");
 	});
 });
 
-describe("heavy.sh with an atlas that predates the queue, or none", () => {
+describe("heavy.ts with an atlas that predates the queue, or none", () => {
 	test("never calls `run --heavy` on it: the previous implementation runs the command, exit code through", () => {
 		const dir = mkdtempSync(join(tmpdir(), "heavy-"));
 		const log = join(dir, "argv");
@@ -116,7 +119,7 @@ describe("heavy.sh with an atlas that predates the queue, or none", () => {
 		const log = join(dir, "log");
 		const env = { PATH: bare, ...fallbackEnv(dir) };
 		const job = (n: string) =>
-			Bun.spawn([...shArgv(script), "sh", "-c", `echo start-${n} >> ${log.replaceAll("\\", "/")}; sleep 1; echo end-${n} >> ${log.replaceAll("\\", "/")}`], { env });
+			Bun.spawn([process.execPath, script, "sh", "-c", `echo start-${n} >> ${log.replaceAll("\\", "/")}; sleep 1; echo end-${n} >> ${log.replaceAll("\\", "/")}`], { env });
 		const [a, b] = [job("a"), job("b")];
 		expect([await a.exited, await b.exited]).toEqual([0, 0]);
 		const lines = readFileSync(log, "utf8").trim().split("\n");
@@ -124,29 +127,6 @@ describe("heavy.sh with an atlas that predates the queue, or none", () => {
 		// Whichever went first finished before the other started.
 		expect(lines[1]).toBe(lines[0].replace("start", "end"));
 		expect(lines[2].startsWith("start-")).toBe(true);
-	});
-
-	// Ubuntu 26.04 (GitHub's ubuntu-latest since image 20261111) ships uutils coreutils, whose `mkdir` 0.10.0 tells
-	// two racing callers that both created the directory (69 of 200 races in ubuntu:26.04), and the lock was a mkdir:
-	// two heavy jobs ran at once (CI of #337 and #338, 2026-11-14). The lock must rest on the shell's own
-	// O_CREAT|O_EXCL, not on an external tool's word, so here every lock tool says yes.
-	test("two jobs still run one after the other when mkdir and shlock claim every lock", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "heavy-"));
-		const liar = join(dir, "bin");
-		mkdirSync(liar);
-		for (const tool of ["mkdir", "shlock"]) {
-			writeFileSync(join(liar, tool), "#!/bin/sh\nexit 0\n");
-			chmodSync(join(liar, tool), 0o755);
-		}
-		const log = posix(join(dir, "log"));
-		const env = { ...fallbackEnv(dir), PATH: `${posix(liar)}:${bare}` };
-		const job = (n: string) =>
-			Bun.spawn([...shArgv(script), "sh", "-c", `echo start-${n} >> ${log}; sleep 1; echo end-${n} >> ${log}`], { env });
-		const [a, b] = [job("a"), job("b")];
-		expect([await a.exited, await b.exited]).toEqual([0, 0]);
-		const lines = readFileSync(join(dir, "log"), "utf8").trim().split("\n");
-		expect(lines).toHaveLength(4);
-		expect(lines[1]).toBe(lines[0].replace("start", "end"));
 	});
 
 	test("a finished job releases the lock, so the next one starts without waiting for a dead owner", () => {
@@ -215,10 +195,9 @@ describe("heavy.sh with an atlas that predates the queue, or none", () => {
 		// A load of 1000 is above 0.75 * any machine's cores: the wait message shows the threshold in use.
 		const fakeBin = join(dir, "bin");
 		mkdirSync(fakeBin);
-		writeFileSync(join(fakeBin, "uptime"), "#!/bin/sh\necho ' 10:00  up 1 day, load averages: 1000.00 1000.00 1000.00'\n");
-		chmodSync(join(fakeBin, "uptime"), 0o755);
+		fake(fakeBin, "uptime", "echo ' 10:00  up 1 day, load averages: 1000.00 1000.00 1000.00'\n");
 		const cores = Number(Bun.spawnSync(["getconf", "_NPROCESSORS_ONLN"]).stdout.toString().trim());
-		const p = run(["sh", "-c", "echo jobs=$CARGO_BUILD_JOBS"], { ...env, PATH: `${fakeBin}:${bare}` });
+		const p = run(["sh", "-c", "echo jobs=$CARGO_BUILD_JOBS"], { ...env, PATH: `${fakeBin}${delimiter}${bare}` });
 		expect(p.stderr.toString()).toContain(`load 1000 >= ${Math.max(1, Math.floor((cores * 3) / 4))}`);
 		expect(p.stdout.toString().trim()).toBe(`jobs=${cores}`);
 		const own = run(["sh", "-c", "echo jobs=$CARGO_BUILD_JOBS"], { ...env, CARGO_BUILD_JOBS: "3" });

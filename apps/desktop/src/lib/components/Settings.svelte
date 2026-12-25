@@ -5,7 +5,6 @@
 	 */
 	import { Dialog, IconButton, Tabs, TabsContent, TabsList, TabsTrigger } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
-	import { tick } from "svelte";
 	import {
 		SECTIONS,
 		SECTION_TABS,
@@ -14,7 +13,9 @@
 		type SettingEntry,
 		type SettingsTab,
 	} from "#lib/settings/index.ts";
+	import PageGate from "#lib/settings/PageGate.svelte";
 	import PageHead from "#lib/settings/PageHead.svelte";
+	import { revealSetting } from "#lib/settings/reveal.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { updates as u } from "#lib/stores/updates.svelte.ts";
@@ -37,20 +38,17 @@
 	let tab = $derived(tabs?.find((t) => t.id === u.tab) ?? tabs?.[0]);
 	let Page = $derived(PAGE_COMPONENTS[(tab ? `${u.section}/${tab.id}` : u.section) as PageKey]);
 
-	/** Scroll to the row a deep link or a search result names, and flash it once its page has rendered. */
+	/** Scroll to the row a deep link or a search result names, and flash it once its page is shown. */
 	$effect(() => {
 		const id = u.open && !searching ? u.reveal : null;
 		if (!id) return;
-		void (async () => {
-			await tick();
-			await new Promise((r) => requestAnimationFrame(r));
-			const row = paneEl?.querySelector<HTMLElement>(`[data-setting="${id}"]`);
-			u.reveal = null;
-			if (!row) return;
-			row.scrollIntoView({ block: "center", behavior: "smooth" });
-			row.classList.add("flash");
-			setTimeout(() => row.classList.remove("flash"), 1500);
-		})();
+		void revealSetting(
+			() => paneEl,
+			id,
+			() => u.reveal === id,
+		).then(() => {
+			if (u.reveal === id) u.reveal = null;
+		});
 	});
 </script>
 
@@ -92,7 +90,7 @@
 						<p class="tabdesc">{tab?.description}</p>
 					{/if}
 					{#key `${u.section}/${tab?.id ?? ""}`}
-						<Page />
+						<PageGate page={Page} />
 					{/key}
 				{/if}
 			</div>

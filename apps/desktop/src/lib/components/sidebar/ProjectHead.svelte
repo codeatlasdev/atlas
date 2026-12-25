@@ -47,6 +47,7 @@
 	style:--c={shell.accent(r.id)}
 	role="button"
 	tabindex="0"
+	aria-current={active && ws.view === "worktree" && store.selected === r.id ? "true" : undefined}
 	aria-label={active ? r.name : m.sidebar_project_head_open({ name: r.name })}
 	oncontextmenu={(e) => {
 		e.preventDefault();

@@ -56,7 +56,7 @@ export function installDebug(stores: Stores): void {
 				onboarding,
 				welcome,
 				sound,
-				/** Live CodeMirror views by `worktreeId:path`, the LSP state and the jump history (scripts/validate-goto-definition.sh). */
+				/** Live CodeMirror views by `worktreeId:path`, the LSP state and the jump history (scripts/validate-goto-definition.ts). */
 				editors,
 				lsp,
 				docOf,

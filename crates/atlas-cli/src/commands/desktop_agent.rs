@@ -146,7 +146,7 @@ pub const FORWARDED: [&str; 9] = [
     "TERM",
     "ATLAS_AGENT_SCALE",
     "ATLAS_AGENT_DRYRUN",
-    "ATLAS_MIGRATE_E2E_FROM", // scripts/migration-e2e.sh (debug builds only)
+    "ATLAS_MIGRATE_E2E_FROM", // scripts/migration-e2e.ts (debug builds only)
     "ATLAS_DEBUG_FIXED_UPDATES", // the menu sweep: no network answer decides what is on the page (debug builds only)
     // A CI runner's AppArmor denies the user namespaces WebKitGTK's sandbox needs: without it no page starts.
     "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS",

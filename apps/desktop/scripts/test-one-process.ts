@@ -78,6 +78,6 @@ if (process.argv.includes("--cases")) {
 	end(failed ? 1 : 0);
 }
 
-const files = [...new Glob("src/**/*.test.ts").scanSync(".")].sort();
+const files = [...new Glob("{src,gallery}/**/*.test.ts").scanSync(".")].sort();
 if (process.argv.includes("--reverse")) files.reverse();
 end(bunTest(files));

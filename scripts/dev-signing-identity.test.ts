@@ -7,7 +7,7 @@ import { join } from "node:path";
 // ties a privacy grant (Screen Recording, Microphone) to the app's code requirement, which for an ad-hoc signature is
 // its cdhash: every rebuild silently invalidated the grant (TCC held cdhash a3a6…, the running build was bf37…). With
 // an Apple Development identity in the keychain the requirement is identity + bundle id, stable across rebuilds.
-const script = join(import.meta.dir, "dev-signing-identity.sh");
+const script = join(import.meta.dir, "dev-signing-identity.ts");
 
 function run(securityOutput: string | null, env: Record<string, string> = {}) {
 	const bin = mkdtempSync(join(tmpdir(), "fake-security-"));
@@ -16,7 +16,7 @@ function run(securityOutput: string | null, env: Record<string, string> = {}) {
 		writeFileSync(fake, `#!/bin/sh\ncat <<'OUT'\n${securityOutput}\nOUT\n`);
 		chmodSync(fake, 0o755);
 	}
-	const r = Bun.spawnSync(["sh", script], { env: { PATH: `${bin}:/usr/bin:/bin`, ...env } });
+	const r = Bun.spawnSync([process.execPath, script], { env: { PATH: `${bin}:/usr/bin:/bin`, ...env } });
 	return r.stdout.toString().trim();
 }
 

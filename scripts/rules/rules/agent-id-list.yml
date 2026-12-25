@@ -1,0 +1,35 @@
+# The built-in agent list was typed nine times (Rust, TS, Dart) and the copies disagreed on OpenCode. Dart: ../dart.ts.
+id: agent-id-list-rust
+language: rust
+severity: error
+message: "a list of built-in agents was typed again: read atlas_core::agents::all() (a new agent is one entry in crates/atlas-core/data/agents.json)"
+files: ["crates/**", "services/**"]
+ignores: ["**/{tests,testdata,fixtures}/**", "**/tests.rs", "**/*_tests.rs"]
+rule:
+  any:
+    - {kind: array_expression}
+    - {kind: token_tree, regex: "^\\["}
+  has:
+    kind: string_literal
+    regex: "^\"(omp|claude|codex|opencode)\"$"
+    precedes:
+      stopBy: end
+      kind: string_literal
+      regex: "^\"(omp|claude|codex|opencode)\"$"
+  not: {matches: in-rust-test}
+---
+id: agent-id-list-ts
+language: typescript
+severity: error
+message: "a list of built-in agents was typed again: read BUILTIN_AGENTS (apps/desktop/src/lib/agentRegistry.ts; a new agent is one entry in crates/atlas-core/data/agents.json)"
+files: ["crates/**", "apps/desktop/src/**", "site/src/**", "services/**"]
+ignores: ["**/{tests,testdata,fixtures,__fixtures__}/**", "**/*.test.ts"]
+rule:
+  kind: array
+  has:
+    any: [{kind: string}, {kind: template_string}]
+    regex: "^[\"'`](omp|claude|codex|opencode)[\"'`]$"
+    precedes:
+      stopBy: end
+      any: [{kind: string}, {kind: template_string}]
+      regex: "^[\"'`](omp|claude|codex|opencode)[\"'`]$"

@@ -6,6 +6,7 @@
 //! crewmate (`Request::Git`), where the crewmate's own command is only the crewmate's. Everywhere else
 //! (no isolation, a project path on the server) git runs here as it always did. Security review of #448, B2.
 
+use atlas_core::sys::CommandExt as _;
 use std::path::Path;
 use std::process::Output;
 
@@ -93,6 +94,7 @@ impl Git {
             // Not `git_program()`: that is the test override of the checkout, which a fake may hang.
             // tree-access: this is the one place that decides who runs git: the crewmate through the helper, hostd itself only for a tree of its own
             How::Local => std::process::Command::new("git")
+                .no_window()
                 .args(args)
                 .current_dir(cwd)
                 .stdin(std::process::Stdio::null())
@@ -128,6 +130,7 @@ impl Git {
                 let _ = net;
                 // tree-access: this is the one place that decides who runs git: the crewmate through the helper, hostd itself only for a tree of its own
                 let mut cmd = tokio::process::Command::new(git_program());
+                cmd.no_window();
                 cmd.args(args);
                 if matches!(args.first(), Some(&"commit" | &"commit-tree")) {
                     cmd.envs(super::spawn::validate::COMMIT_IDENTITY);

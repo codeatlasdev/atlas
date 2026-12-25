@@ -128,12 +128,15 @@ fn run(mut cmd: Command) -> Result<Vec<u8>, GithubError> {
 /// a stub so the network-facing logic runs without a network.
 struct Net {
     curl: std::ffi::OsString,
+    /// Nobody asked: a failure that changes nothing is not printed over what the command prints (or the TUI draws).
+    quiet: bool,
 }
 
 impl Net {
     fn system() -> Self {
         Net {
             curl: "curl".into(),
+            quiet: false,
         }
     }
 
@@ -168,7 +171,7 @@ impl Net {
 
 impl Net {
     /// The yank list of `repo` (`data/yanked.json` on `main`, the same raw host as the changelog).
-    /// Any failure (offline, 404, a file that does not parse) is logged and answers an empty list:
+    /// Any failure (offline, 404, a file that does not parse) is logged, unless `quiet`, and answers an empty list:
     /// the list may only remove offers, so not knowing it must never stop an update.
     fn yanked(&self, repo: &str) -> YankList {
         let mut c = self.curl();
@@ -184,7 +187,9 @@ impl Net {
                 .map_err(|e| GithubError::Failed(format!("{} does not parse: {e}", yanked::PATH)))
         });
         read.unwrap_or_else(|e| {
-            eprintln!("atlas: could not read the yank list, offering every release: {e}");
+            if !self.quiet {
+                eprintln!("atlas: could not read the yank list, offering every release: {e}");
+            }
             YankList::default()
         })
     }
@@ -463,6 +468,15 @@ pub fn yank_of(repo: &str, version: &str) -> Option<Yank> {
 /// the caller keeps what it knew instead of being told a different channel's release.
 pub fn channel_tag(repo: &str, channel: Channel) -> Result<String, GithubError> {
     Net::system().channel_tag(repo, channel)
+}
+
+/// [`channel_tag`] for a check nobody asked for: it prints nothing.
+pub fn channel_tag_quietly(repo: &str, channel: Channel) -> Result<String, GithubError> {
+    Net {
+        quiet: true,
+        ..Net::system()
+    }
+    .channel_tag(repo, channel)
 }
 
 /// The section of `tag` in `sections` as a [`ReleaseInfo`].
@@ -998,6 +1012,7 @@ esac
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         Net {
             curl: path.into_os_string(),
+            quiet: false,
         }
     }
 

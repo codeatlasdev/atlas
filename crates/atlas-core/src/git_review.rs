@@ -939,6 +939,8 @@ pub async fn run_provider(
 }
 
 #[cfg(test)]
+mod gallery_contract;
+#[cfg(test)]
 mod parser_tests {
     use super::*;
 

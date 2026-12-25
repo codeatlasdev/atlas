@@ -1,4 +1,11 @@
+<script module lang="ts">
+	/** The shell path being typed outlives the settings page. */
+	let custom = $state("");
+</script>
+
 <script lang="ts">
+	import { onMount } from "svelte";
+	import { useHold } from "#lib/settings/hold.ts";
 	import { Alert, Button, Select, Spinner, toast } from "@codeatlasdev/ui";
 	import type { Snippet } from "svelte";
 	import { Check, ChevronRight, RefreshCw, X } from "@lucide/svelte";
@@ -14,15 +21,17 @@
 	let info = $state<ShellInfo | null>(null);
 	let busy = $state(false);
 	let showPath = $state(false);
-	let custom = $state("");
 	let error = $state<string | null>(null);
 
-	$effect(() => {
-		api
-			.shellInfo()
-			.then((i) => (info = i))
-			.catch((e) => (error = errText(e)));
-	});
+	const hold = useHold();
+	onMount(() =>
+		hold(
+			api
+				.shellInfo()
+				.then((i) => (info = i))
+				.catch((e) => (error = errText(e))),
+		),
+	);
 
 	let options = $derived(
 		info ? [...new Set([...info.installed, ...(info.configured ? [info.configured] : [])])] : [],

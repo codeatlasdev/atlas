@@ -1,0 +1,11 @@
+id: in-rust-test
+language: rust
+rule:
+  inside:
+    stopBy: end
+    follows:
+      kind: attribute_item
+      regex: "^#\\[(cfg\\((all\\()?test\\b|test\\]|tokio::test)"
+      stopBy:
+        not:
+          any: [{kind: attribute_item}, {kind: line_comment}, {kind: block_comment}]

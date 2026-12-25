@@ -1,0 +1,22 @@
+id: ignore-without-reason-rust
+valid:
+  - |
+    // it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
+    fn f() {}
+invalid:
+  - |
+    // ast-grep-ignore: child-without-no-window
+    fn f() {}
+---
+id: ignore-without-reason-ts
+valid:
+  - |
+    // the hourly update check
+    // ast-grep-ignore: raw-set-interval
+    f();
+invalid:
+  - |
+    f();
+    // ast-grep-ignore: raw-set-interval
+    g();

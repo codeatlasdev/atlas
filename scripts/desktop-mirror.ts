@@ -5,7 +5,7 @@
 // http://127.0.0.1:<port>. Open the printed URL to watch; click and type on it to drive the app (DOM events and pty
 // writes through the debug bridge, never OS input).
 // The instance stays on its private virtual display: nothing ever shows on your screen. Ctrl-C stops the mirror,
-// not the instance. While a bench or heavy job holds scripts/heavy.sh's lock the mirror pauses, so it never
+// not the instance. While a bench or heavy job holds scripts/heavy.ts's lock the mirror pauses, so it never
 // skews what they measure.
 import { existsSync } from "node:fs";
 import { join } from "node:path";

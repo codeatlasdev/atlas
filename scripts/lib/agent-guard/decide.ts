@@ -94,7 +94,7 @@ function unwrap(words: string[]): { words: string[]; env: Record<string, string>
 			const k = w.indexOf("--");
 			if (k < 0) break;
 			w = w.slice(k + 1);
-		} else if (c === "heavy.sh") w.shift();
+		} else if (c === "bun" && w[1]?.endsWith("scripts/heavy.ts")) w = w.slice(2);
 		else break;
 	}
 	return { words: w, env };

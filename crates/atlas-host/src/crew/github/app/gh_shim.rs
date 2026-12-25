@@ -127,7 +127,8 @@ fn api_repo(args: &[String], cwd: &Path) -> Option<String> {
 
 /// `owner/repo` of `origin` in `cwd`.
 fn origin_repo(cwd: &Path) -> Option<String> {
-    // tree-access: this runs as the crewmate, in its own checkout: it is its git, answering its own question
+    // tree-access: this runs as the crewmate, in its own checkout: it is its git, answering its own question. No window of its own: it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
     let out = std::process::Command::new("git")
         .args(["remote", "get-url", "origin"])
         .current_dir(cwd)
@@ -218,7 +219,8 @@ pub fn run() -> i32 {
             return 127;
         }
     };
-    // tree-access: becomes the real `gh` as the crewmate; never run by hostd
+    // tree-access: becomes the real `gh` as the crewmate; never run by hostd. No window of its own: it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
     let mut cmd = std::process::Command::new(&launch.program);
     cmd.args(&launch.args);
     if let Some(t) = &launch.token {

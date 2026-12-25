@@ -3,7 +3,7 @@
 //! D-Bus name never meets the user's Atlas (#281). The environment the app gets from it is
 //! `atlas_core::agent_display::linux_env`; the app refuses to start on anything else.
 //!
-//! The sway setup must agree with `scripts/linux-shot.sh` (same backend, renderer and output name): the two are the
+//! The sway setup must agree with `scripts/linux-shot.ts` (same backend, renderer and output name): the two are the
 //! same private-display recipe, one as a shell script for CI, one started from here.
 
 use std::os::unix::process::CommandExt;

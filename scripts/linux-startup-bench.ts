@@ -2,7 +2,7 @@
 // bun scripts/linux-startup-bench.ts --judge docs/perf/linux-startup.json [--no-check]     (re-judge a saved report, no app)
 //
 // What Atlas Desktop costs on Linux before the user does anything (#284): cold and warm start to the first real frame,
-// resident memory per process at idle, idle CPU. Same launch as scripts/linux-launch-check.sh (private headless sway,
+// resident memory per process at idle, idle CPU. Same launch as scripts/linux-launch-check.ts (private headless sway,
 // private D-Bus, throwaway HOME, nothing on your screen) so it runs the same way locally and in the "Desktop opens
 // (Linux)" CI job. Exits 1 when the app never reaches `app_ready`, paints nothing, or a number is over BUDGET.
 //
@@ -40,6 +40,7 @@ import { spawnSync } from "bun";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { down, prepare, session, up } from "./lib/headless";
 
 // ---------- pure: parsing, summary, judgement (tested in linux-startup-bench.test.ts) ----------
 
@@ -699,35 +700,32 @@ async function main() {
 		}
 		return;
 	}
+	// Inside the private D-Bus session: the display is up only for the measuring process. Before `--inner`, which is among
+	// the arguments it passes on.
+	const work = arg("session");
+	if (work) {
+		const display = await up(work);
+		if (!display) process.exit(3);
+		const p = Bun.spawnSync([process.execPath, import.meta.path, ...process.argv.slice(4)], { env: process.env, stdio: ["inherit", "inherit", "inherit"] });
+		await down(display);
+		process.exit(p.exitCode ?? 1);
+	}
 	if (flag("inner")) return inner();
-	// Outside: the private display and bus (scripts/linux-headless.sh), then this script again inside them.
-	const here = import.meta.dir;
+	// Outside: the private display and bus (scripts/lib/headless.ts), then this script again inside them.
 	const bin = process.argv.at(-1) as string;
 	if (process.argv.length < 3 || !existsSync(bin)) {
 		console.error("usage: linux-startup-bench.ts [options] <atlas-desktop binary | .AppImage>");
 		process.exit(2);
 	}
 	const rest = process.argv.slice(2, -1);
-	const script = `set -uo pipefail
-here=$1; size=$2; shift 2
-. "$here/linux-headless.sh"
-headless_prepare "$size"
-headless_session bash -s "$here" "$work" "$@" <<'INNER'
-here=$1; work=$2; shift 2
-. "$here/linux-headless.sh"
-headless_up || exit 3
-"$@"; code=$?
-headless_down
-exit $code
-INNER
-`;
-	const r = Bun.spawnSync(["bash", "-c", script, "bench", here, arg("size", "1440x900") as string, process.execPath, join(here, "linux-startup-bench.ts"), "--inner", resolve(bin), ...rest], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-	if (r.exitCode === 0 && arg("save")) {
+	const made = prepare(arg("size", "1440x900") as string);
+	const code = await session(made, [process.execPath, import.meta.path, "--session", made, "--inner", resolve(bin), ...rest]);
+	if (code === 0 && arg("save")) {
 		const out = arg("out", "linux-startup-out/report.json") as string;
 		mkdirSync(dirname(resolve(arg("save") as string)), { recursive: true });
 		writeFileSync(resolve(arg("save") as string), readFileSync(out));
 	}
-	process.exit(r.exitCode ?? 1);
+	process.exit(code);
 }
 
 if (import.meta.main) await main();

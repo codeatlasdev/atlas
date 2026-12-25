@@ -1,7 +1,7 @@
 // The Linux launch gate (#283): what stops a release that only builds. These tests pin the wiring a release depends on
 // (publish waits for verify-linux, a build-only run can never publish, every build checks out the commit it names) and
 // the launch check's verdicts on a real private sway when the machine has one.
-import { shArgv } from "./sh";
+import { MARKERS } from "./linux-launch-check";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,7 +41,7 @@ describe("release.yml", () => {
 		expect(job.strategy.matrix.include.map((m: any) => m.image)).toEqual(["archlinux:latest", "fedora:latest", "ubuntu:24.04", "debian:stable"]);
 		const runs = job.steps.map((s: any) => s.run ?? "").join("\n");
 		expect(runs).toContain("atlas doctor --json");
-		expect(runs.match(/scripts\/linux-launch-check\.sh/g)?.length).toBe(2);
+		expect(runs.match(/scripts\/linux-launch-check\.ts/g)?.length).toBe(2);
 		expect(runs).toContain(".AppImage");
 	});
 });
@@ -77,7 +77,7 @@ describe("the .deb and .rpm", () => {
 	});
 	test("verify-linux reads the declared dependencies of the package it is about to install", () => {
 		const steps = release.jobs["verify-linux"].steps as { name?: string; run?: string }[];
-		const deps = steps.findIndex((s) => String(s.run ?? "").includes("scripts/linux-pkg-deps.sh"));
+		const deps = steps.findIndex((s) => String(s.run ?? "").includes("scripts/linux-pkg-deps.ts"));
 		const install = steps.findIndex((s) => s.name === "Install the package");
 		expect(deps).toBeGreaterThan(-1);
 		expect(deps).toBeLessThan(install);
@@ -151,8 +151,8 @@ describe("ci.yml", () => {
 	});
 });
 
-describe("linux-launch-check.sh", () => {
-	const run = (...args: string[]) => Bun.spawnSync(shArgv(join(root, "scripts/linux-launch-check.sh"), ...args), { cwd: root });
+describe("linux-launch-check.ts", () => {
+	const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(root, "scripts/linux-launch-check.ts"), ...args], { cwd: root });
 	const hasSway = ["sway", "grim", "dbus-run-session"].every((t) => Bun.which(t));
 
 	test("a binary that does not exist is a usage error (2), not a pass", () => {
@@ -182,7 +182,7 @@ describe("linux-launch-check.sh", () => {
 	// its page created an AudioContext, and of the AppImage built with the plugins. Only the first is a broken package;
 	// a machine without an audio sink or an AAC decoder is the host's gap, not a failed launch.
 	describe("stderr markers", () => {
-		const markers = new RegExp(read("scripts/linux-launch-check.sh").match(/^MARKERS='(.*)'$/m)![1]!);
+		const markers = MARKERS;
 		test("`appsrc not found` (bundled GStreamer without its plugins) fails the launch", () => {
 			expect(markers.test("GStreamer element appsrc not found. Please install it")).toBe(true);
 		});
@@ -190,7 +190,7 @@ describe("linux-launch-check.sh", () => {
 		// (copied from the real stderr). It was allow-listed once; a GTK CRITICAL is a bug of the app and must fail the gate.
 		test("a GTK CRITICAL fails the launch and the script keeps no allow-list that hides one", () => {
 			expect(markers.test("(atlas-desktop:2680831): Gtk-CRITICAL **: 09:31:53.199: gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed")).toBe(true);
-			expect(read("scripts/linux-launch-check.sh")).not.toMatch(/KNOWN|gtk_widget_get_scale_factor/);
+			expect(read("scripts/linux-launch-check.ts")).not.toMatch(/KNOWN|gtk_widget_get_scale_factor/);
 		});
 		// LinuxFixes item 3: the two lines a web process printed per AudioContext.resume() on a host without GStreamer's
 		// autoaudiosink (copied from the real stderr). The app no longer starts the context there (`audio_output_available`),

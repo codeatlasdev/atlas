@@ -1,0 +1,23 @@
+{
+	"cmd_machine_disk": "Disco: {free} livre de {total}.",
+	"cmd_machine_ended": "Encerrados:",
+	"cmd_machine_fine": "Nada está faltando agora: carga {load} em {cores} núcleos, {pct}% de memória livre.",
+	"cmd_machine_held": "Quem segurava a memória:",
+	"cmd_machine_incident": "{at}: o computador ficou sem memória; processos encerrados: {count}.",
+	"cmd_machine_most": "A maior parte: {name}, {cpu}% de CPU e {mem} de memória.",
+	"cmd_machine_next": "A seguir: espere um job terminar, ou rode comandos pesados pela fila: atlas run --heavy -- <command>",
+	"cmd_machine_no_incidents": "Nenhum relatório de falta de memória neste computador.",
+	"cmd_machine_outside": "fora do Atlas",
+	"cmd_machine_over_limit": "{at}: um processo passou do próprio limite de memória e foi encerrado; processos encerrados: {count}.",
+	"cmd_machine_overloaded": "O computador está sobrecarregado: carga {load} em {cores} núcleos.",
+	"cmd_machine_queue": "Jobs pesados: {running} rodando, {queued} esperando.",
+	"cmd_machine_short_memory": "O computador está com pouca memória: {pct}% livre.",
+	"cmd_machine_suspected": "suspeita",
+	"cmd_machine_unreadable": "Relatórios que não puderam ser lidos: {count}.",
+	"cmd_machine_what_agent": "agente",
+	"cmd_machine_what_browser": "navegador",
+	"cmd_machine_what_build": "build",
+	"cmd_machine_what_dev_server": "servidor de desenvolvimento",
+	"cmd_machine_what_other": "outros",
+	"cmd_machine_what_tests": "testes"
+}

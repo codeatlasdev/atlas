@@ -38,11 +38,11 @@ export const AREAS: Record<string, string[]> = {
 	app: [
 		...RUST,
 		"apps/desktop/**",
-		"scripts/linux-launch-check.sh",
+		"scripts/linux-launch-check.ts",
 		"scripts/first-run-check.ts",
-		"scripts/linux-headless.sh",
+		"scripts/lib/headless.ts",
 		"scripts/linux-startup-bench.ts",
-		"scripts/linux-idle-gate.sh",
+		"scripts/linux-idle-gate.ts",
 		"scripts/linux-idle-bench.ts",
 		"scripts/desktop-menu-sweep.ts",
 		"docs/perf/linux-startup.json",
@@ -50,7 +50,7 @@ export const AREAS: Record<string, string[]> = {
 	// The built-in agent list (crates/atlas-core/data/agents.json) is imported by the desktop frontend and generated into
 	// Atlas Mobile's Dart; the scripts area runs the staleness test of that copy.
 	// The crew contract fixtures (testdata/crew/, written by the Rust tests) are read by the desktop and the mobile tests.
-	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json", "testdata/crew/**"],
+	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json", "testdata/crew/**", "i18n/messages/**"],
 	// Catalogs, locks, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline and bun only. Any user-facing
 	// source can add a hardcoded string, and the catalogs are read by the desktop, the site and the Rust crates.
 	i18n: [
@@ -112,12 +112,15 @@ export const AREAS: Record<string, string[]> = {
 	workflows: [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],
 	// jscpd's own config; the source files it reads are in OVERLAY.
 	dup: [".jscpd.json"],
+	// The structural rules and length limits (scripts/rules); the source files they read are in OVERLAY.
+	rules: ["sgconfig.yml", "scripts/rules/**"],
 };
 
 /** Globs that turn an area on without making a path known: a source file under an unknown directory still runs
  * everything, not just the duplication check. */
 export const OVERLAY: Record<string, string[]> = {
 	dup: ["**/*.{rs,ts,js,svelte,astro,dart}", "**/Cargo.toml"],
+	rules: ["**/*.{rs,ts,js,mjs,svelte,dart,sh}"],
 };
 
 /** Paths that affect no check (docs and metadata). Only consulted for a path no area claims. */
@@ -204,8 +207,8 @@ export const CHECKS: Check[] = [
 		id: "desktop-opens",
 		area: "app",
 		ci: ["desktop-linux"],
-		ciRun: "scripts/linux-launch-check.sh",
-		why: "opens the Linux build on a headless sway (WebKitGTK, Mesa llvmpipe); run scripts/linux-launch-check.sh on a Linux machine with sway",
+		ciRun: "scripts/linux-launch-check.ts",
+		why: "opens the Linux build on a headless sway (WebKitGTK, Mesa llvmpipe); run scripts/linux-launch-check.ts on a Linux machine with sway",
 	},
 	{
 		id: "desktop-first-run",
@@ -232,8 +235,8 @@ export const CHECKS: Check[] = [
 		id: "desktop-idle-gate",
 		area: "app",
 		ci: ["desktop-linux"],
-		ciRun: "scripts/linux-idle-gate.sh",
-		why: "puts the Linux build in its idle states on a headless sway (llvmpipe) and fails over the CPU budgets of GATE_BUDGET in scripts/linux-idle-bench.ts; run scripts/linux-idle-gate.sh on a Linux machine with sway and wtype",
+		ciRun: "scripts/linux-idle-gate.ts",
+		why: "puts the Linux build in its idle states on a headless sway (llvmpipe) and fails over the CPU budgets of GATE_BUDGET in scripts/linux-idle-bench.ts; run scripts/linux-idle-gate.ts on a Linux machine with sway and wtype",
 	},
 	{
 		id: "term-parser-gate",
@@ -288,6 +291,13 @@ export const CHECKS: Check[] = [
 	},
 	{ id: "desktop", tree: true, area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
 	{
+		id: "ui-gallery",
+		area: "desktop",
+		ci: ["ui-gallery"],
+		ciRun: "bun run ui:check",
+		why: "every gallery scene in a headless browser; reporting only, and on Linux it needs an installed Chrome",
+	},
+	{
 		id: "desktop-one-process",
 		area: "desktop",
 		ci: ["frontend-one-process"],
@@ -301,6 +311,7 @@ export const CHECKS: Check[] = [
 	{ id: "scripts-types", tree: true, area: "scripts", cmd: "bun run typecheck:scripts", ci: ["gate"] },
 	{ id: "dup", tree: true, area: "dup", cmd: "bun run dup", ci: ["duplication"] },
 	{ id: "unused", tree: true, area: "dup", cmd: "bun scripts/unused.ts {changed}", ci: ["duplication"], ciRun: "bun scripts/unused.ts" },
+	{ id: "rules", tree: true, area: "rules", cmd: "bun run rules", ci: ["gate"] },
 	// Heavy so it shares site-build's lane: both install into site/.
 	{ id: "site-check", tree: true, area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check", heavy: true },
 	{ id: "site-build", volatile: true, tree: true, area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },

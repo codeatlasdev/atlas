@@ -39,6 +39,8 @@ export async function previewHtml(worktreeId: string, relPath: string) {
 			worktree: w.path,
 		});
 		roots.set(originOf(url)!, root);
+		// heartbeat that keeps a live preview server's lease
+		// ast-grep-ignore: raw-set-interval
 		timer ??= window.setInterval(touch, TOUCH_MS);
 		rememberUrl(worktreeId, url);
 		// `path` marks a preview tab and which file it shows. After an app restart the tab is

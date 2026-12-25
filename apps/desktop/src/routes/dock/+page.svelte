@@ -126,6 +126,8 @@
 		window.addEventListener("keydown", onKey);
 		// The page is painted: the pill may appear (Rust shows it only for the user's app, and only when enabled).
 		void tick().then(() => invoke("dock_ready"));
+		// another webview (the dock window) with its own page and no clock
+		// ast-grep-ignore: raw-set-interval
 		const clock = window.setInterval(
 			() => dispatch({ type: "tick", now: Date.now(), agents: snap.agents }),
 			1000,

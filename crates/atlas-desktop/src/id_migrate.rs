@@ -52,7 +52,7 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Debug builds only: run the migration from this id instead of the legacy one, inside an agent instance on
-/// the bundle's default store (`scripts/migration-e2e.sh`, with throwaway bundle ids).
+/// the bundle's default store (`scripts/migration-e2e.ts`, with throwaway bundle ids).
 pub const E2E_FROM: &str = "ATLAS_MIGRATE_E2E_FROM";
 
 /// Which id to copy from, if any. An agent instance never migrates: it would copy the user's own store.

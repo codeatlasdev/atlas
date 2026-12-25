@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { regenerations } from "./batch.ts";
+import { killedOn } from "./lib/signal-shim.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "batch-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -60,8 +61,9 @@ function fixture() {
 }
 
 const BRANCHES = ["t/first", "t/sha", "t/clash", "t/last", "t/nope"];
-const batch = (cwd: string, ...args: string[]) => {
-	const r = Bun.spawnSync(["bun", join(import.meta.dir, "batch.ts"), ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+const batch = (cwd: string, ...args: string[]) => batchWith(cwd, process.env.PATH!, ...args);
+const batchWith = (cwd: string, PATH: string, ...args: string[]) => {
+	const r = Bun.spawnSync([process.execPath, join(import.meta.dir, "batch.ts"), ...args], { cwd, env: { ...process.env, PATH }, stdout: "pipe", stderr: "pipe" });
 	return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 };
 const statuses = (out: string) => (JSON.parse(out).branches as { branch: string; status: string; conflicts?: string[] }[]).map((b) => [b.branch, b.status, b.conflicts]);
@@ -108,4 +110,21 @@ describe("bun run batch", () => {
 		expect(regenerations(["crates/atlas-core/src/x.rs"])).toEqual([]);
 		expect(regenerations(["i18n/messages/common/en.json", "testdata/hostd/commands.json"]).map((r) => r.why)).toEqual(["i18n locks and baseline", "hostd protocol fixtures"]);
 	});
+});
+
+// A git that the system kills (memory pressure, a shutdown) has no exit status: its answer is unknown, not "clean".
+describe.skipIf(process.platform === "win32")("a git killed by a signal stops the batch and moves nothing", () => {
+	for (const step of ["merge-tree", "read-tree", "hash-object", "update-index", "write-tree", "commit.gpgsign"]) {
+		test(step, () => {
+			const wt = fixture();
+			const before = git(wt, "rev-parse", "HEAD");
+			// merge-tree prints the tree before it is done: a partial answer that reads as a clean merge.
+			const partial = step === "merge-tree" ? `echo ${git(wt, "rev-parse", "HEAD^{tree}")}` : "";
+			const r = batchWith(wt, killedOn(dir, "git", step, partial), "t/first", "t/sha", "--json");
+			expect(r.code).not.toBe(0);
+			expect(r.out).not.toContain('"merged"');
+			expect(r.err).toContain(`git ${step === "commit.gpgsign" ? "config" : step}`);
+			expect(git(wt, "rev-parse", "HEAD")).toBe(before);
+		});
+	}
 });

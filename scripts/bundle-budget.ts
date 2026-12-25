@@ -273,7 +273,7 @@ async function main() {
 		stdout: "inherit",
 		stderr: "inherit",
 	});
-	if (icons.exitCode !== 0) process.exit(icons.exitCode);
+	if (icons.exitCode !== 0) process.exit(icons.exitCode ?? 1);
 	// Vite is apps/desktop's dependency, not the root's: the specifier is resolved from there at run time.
 	// SvelteKit builds the server environment first and writes the client's entry files from its result, so the whole
 	// app is built the way `vite build` does it (a builder), not one environment through `build()`.

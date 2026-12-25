@@ -35,11 +35,13 @@ function raw(args: string[], input?: string, env?: Record<string, string>) {
 	const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, ...env }, stdin: input === undefined ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe" });
 	return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString().trim() };
 }
-function git(...args: string[]): string {
-	const r = raw(args);
-	if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.err || r.out}`);
-	return r.out.trim();
+/** The stdout of a git that must succeed. */
+function run(args: string[], input?: string, env?: Record<string, string>): string {
+	const r = raw(args, input, env);
+	if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.err || r.out || "killed by a signal"}`);
+	return r.out;
 }
+const git = (...args: string[]) => run(args).trim();
 
 /** `tree` with the source_sha conflicts resolved, or the files that stay conflicted. */
 function resolveTree(tree: string, files: string[]): { tree: string; left: string[] } {
@@ -47,7 +49,7 @@ function resolveTree(tree: string, files: string[]): { tree: string; left: strin
 	const env = { GIT_INDEX_FILE: index };
 	const left: string[] = [];
 	try {
-		raw(["read-tree", tree], undefined, env);
+		run(["read-tree", tree], undefined, env);
 		for (const f of files) {
 			const en = englishOf(f);
 			const page = raw(["cat-file", "blob", `${tree}:${f}`]);
@@ -57,10 +59,10 @@ function resolveTree(tree: string, files: string[]): { tree: string; left: strin
 				left.push(f);
 				continue;
 			}
-			const blob = raw(["hash-object", "-w", "--stdin"], fixed).out.trim();
-			raw(["update-index", "--cacheinfo", `100644,${blob},${f}`], undefined, env);
+			const blob = run(["hash-object", "-w", "--stdin"], fixed).trim();
+			run(["update-index", "--cacheinfo", `100644,${blob},${f}`], undefined, env);
 		}
-		return { tree: left.length ? tree : raw(["write-tree"], undefined, env).out.trim(), left };
+		return { tree: left.length ? tree : run(["write-tree"], undefined, env).trim(), left };
 	} finally {
 		rmSync(index, { force: true });
 	}
@@ -71,7 +73,7 @@ function mergeOne(head: string, branch: string, ref: string, into: string): { co
 	const sha = git("rev-parse", `${ref}^{commit}`);
 	if (raw(["merge-base", "--is-ancestor", sha, head]).code === 0) return { commit: head, result: { branch, status: "already", sha } };
 	const m = raw(["merge-tree", "--write-tree", "--name-only", "--no-messages", head, sha]);
-	if (m.code > 1) throw new Error(`git merge-tree failed: ${m.err}`);
+	if (m.code !== 0 && m.code !== 1) throw new Error(`git merge-tree failed: ${m.err || "killed by a signal"}`);
 	let [tree, ...files] = m.out.trim().split("\n") as [string, ...string[]];
 	let resolved: string[] | undefined;
 	if (m.code === 1) {
@@ -81,7 +83,10 @@ function mergeOne(head: string, branch: string, ref: string, into: string): { co
 		resolved = files;
 	}
 	const signer = git("var", "GIT_COMMITTER_IDENT").replace(/ \d+ [+-]\d{4}$/, "");
-	const sign = raw(["config", "--bool", "commit.gpgsign"]).out.trim() === "true" ? ["-S"] : [];
+	// Exit 1: unset.
+	const gpgsign = raw(["config", "--bool", "commit.gpgsign"]);
+	if (gpgsign.code !== 0 && gpgsign.code !== 1) throw new Error(`git config failed: ${gpgsign.err || "killed by a signal"}`);
+	const sign = gpgsign.out.trim() === "true" ? ["-S"] : [];
 	const commit = git("commit-tree", ...sign, tree, "-p", head, "-p", sha, "-m", `Merge ${ref} into ${into}`, "-m", `Signed-off-by: ${signer}`);
 	return { commit, result: { branch, status: "merged", sha, ...(resolved ? { resolved } : {}) } };
 }

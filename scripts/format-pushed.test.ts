@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { killedOn } from "./lib/signal-shim.ts";
+
 const SCRIPT = join(import.meta.dir, "format-pushed.ts");
 const NONE = "0".repeat(40);
 const TS = "apps/desktop/src/lib/a.ts";
@@ -24,8 +26,8 @@ function commit(path: string, text: string): string {
 	return git("rev-parse", "HEAD");
 }
 /** What git's pre-push hook hands over: `<local ref> <local sha> <remote ref> <remote sha>`. */
-function push(local: string, remote: string) {
-	const r = Bun.spawnSync(["bun", SCRIPT], { cwd: repo, stdin: Buffer.from(`refs/heads/x ${local} refs/heads/x ${remote}\n`) });
+function push(local: string, remote: string, PATH = process.env.PATH!) {
+	const r = Bun.spawnSync([process.execPath, SCRIPT], { cwd: repo, env: { ...process.env, PATH }, stdin: Buffer.from(`refs/heads/x ${local} refs/heads/x ${remote}\n`) });
 	return { code: r.exitCode, err: r.stderr.toString() };
 }
 
@@ -79,4 +81,16 @@ describe("a push is refused over the format of what it sends", () => {
 		expect(push(git("rev-parse", "HEAD"), next).code).toBe(0);
 		expect(push(NONE, next).code).toBe(0);
 	});
+});
+
+describe.skipIf(process.platform === "win32")("a check that a signal killed is not a pass", () => {
+	for (const [program, arg] of [["git", "diff"], ["rustfmt", "--edition"]] as const) {
+		test(program, () => {
+			const before = git("rev-parse", "HEAD");
+			const sha = commit(`crates/${program}.rs`, "fn main() {}\n");
+			const r = push(sha, before, killedOn(repo, program, arg));
+			expect(r.code).not.toBe(0);
+			expect(r.err).toContain(program);
+		});
+	}
 });

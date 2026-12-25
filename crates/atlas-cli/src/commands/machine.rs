@@ -109,17 +109,33 @@ fn render_status(st: &Status) -> String {
 }
 
 fn owner(g: &why::Group) -> String {
-    let mut s = g.name.clone();
-    if let Some(p) = &g.project {
+    label(
+        &g.name,
+        g.project.as_deref(),
+        g.pid,
+        g.session.is_none(),
+        g.suspected,
+    )
+}
+
+fn label(
+    name: &str,
+    project: Option<&str>,
+    pid: Option<u32>,
+    outside: bool,
+    suspected: bool,
+) -> String {
+    let mut s = name.to_string();
+    if let Some(p) = project {
         s = format!("{s} · {p}");
     }
-    if let Some(pid) = g.pid {
+    if let Some(pid) = pid {
         s = format!("{s} (pid {pid})");
     }
-    if g.session.is_none() {
+    if outside {
         s = format!("{s} [{}]", t!("cmd_machine_outside"));
     }
-    if g.suspected {
+    if suspected {
         s = format!("{s} [{}]", t!("cmd_machine_suspected"));
     }
     s
@@ -187,18 +203,41 @@ fn render_incidents(found: &Incidents) -> String {
     for i in &found.incidents {
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(i.at);
         let at = atlas_core::time::local_date_hm(at);
-        s.push_str(&if i.short_of_memory {
+        s.push_str(&if i.source == "atlas" {
+            t!("cmd_machine_critical", at = at)
+        } else if i.short_of_memory {
             t!("cmd_machine_incident", at = at, count = i.killed)
         } else {
             t!("cmd_machine_over_limit", at = at, count = i.killed)
         });
         s.push('\n');
-        s.push_str(&if i.source == "jetsam" {
-            t!("cmd_machine_held")
-        } else {
-            t!("cmd_machine_ended")
-        });
-        s.push('\n');
+        // Who (the recorder's session and project) before what (the OS's program names).
+        if let Some(frame) = i.before.last() {
+            s.push_str(&t!("cmd_machine_before"));
+            s.push('\n');
+            for c in &frame.consumers {
+                s.push_str(&format!(
+                    "  {}  {}% CPU  {}\n",
+                    label(
+                        &c.name,
+                        c.project.as_deref(),
+                        c.pid,
+                        c.session.is_none(),
+                        c.suspected
+                    ),
+                    num(c.cpu, 0),
+                    gib(c.mem)
+                ));
+            }
+        }
+        if !i.top.is_empty() {
+            s.push_str(&if i.source == "jetsam" {
+                t!("cmd_machine_held")
+            } else {
+                t!("cmd_machine_ended")
+            });
+            s.push('\n');
+        }
         for p in &i.top {
             s.push_str(&format!("  {} ×{}  {}\n", p.name, p.processes, gib(p.mem)));
         }
@@ -213,6 +252,7 @@ fn render_incidents(found: &Incidents) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use atlas_core::machine::recorder;
 
     fn group(session: Option<&str>, name: &str, suspected: bool) -> why::Group {
         why::Group {
@@ -281,6 +321,7 @@ mod tests {
                     processes: 63,
                     mem: 3 << 30,
                 }],
+                before: Vec::new(),
             }],
             unreadable: 2,
         });
@@ -290,6 +331,42 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("could not be read: 2."), "{out}");
+    }
+
+    #[test]
+    fn an_incident_the_recorder_saw_names_the_session_and_project_that_held_the_memory() {
+        let out = render_incidents(&Incidents {
+            incidents: vec![incidents::Incident {
+                at: 0,
+                source: "atlas",
+                short_of_memory: true,
+                killed: 0,
+                reasons: Default::default(),
+                free_bytes: None,
+                compressed_bytes: None,
+                top: Vec::new(),
+                before: vec![recorder::Frame {
+                    at: 0,
+                    consumers: vec![recorder::Consumer {
+                        session: None,
+                        name: "omp".into(),
+                        pid: Some(77),
+                        project: Some("r2k".into()),
+                        suspected: true,
+                        cpu: 80.0,
+                        mem: 5 << 30,
+                        programs: Vec::new(),
+                    }],
+                }],
+            }],
+            unreadable: 0,
+        });
+        assert!(out.contains("memory pressure turned critical."), "{out}");
+        assert!(
+            out.contains("omp · r2k (pid 77) [outside Atlas] [suspected]  80% CPU  5.0 GiB"),
+            "{out}"
+        );
+        assert!(!out.contains("Memory held then"), "{out}");
     }
 
     #[test]

@@ -369,6 +369,50 @@ pub fn mem_total_bytes() -> Option<u64> {
     imp::mem_total_bytes()
 }
 
+/// CPU time `pid` has used, in milliseconds; `None` when it is gone or another user's.
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc points at the `mach2` crate for two declarations this file already links
+pub fn cpu_ms(pid: u32) -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    // SAFETY: the buffer is a rusage_info_v2, matching the RUSAGE_INFO_V2 flavor.
+    let rc = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            info.as_mut_ptr().cast(),
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: rc == 0 means the kernel filled the struct.
+    let info = unsafe { info.assume_init() };
+    let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: a valid out struct.
+    unsafe { libc::mach_timebase_info(&mut base) };
+    let ticks = u128::from(info.ri_user_time) + u128::from(info.ri_system_time);
+    let ns = ticks * u128::from(base.numer) / u128::from(base.denom.max(1));
+    u64::try_from(ns / 1_000_000).ok()
+}
+
+/// CPU time `pid` has used, in milliseconds; `None` when it is gone.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn cpu_ms(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name may hold spaces and parentheses: fields count from after the last `)`; utime and stime are 14 and 15.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let ticks = fields.next()?.parse::<u64>().ok()? + fields.next()?.parse::<u64>().ok()?;
+    // SAFETY: sysconf has no preconditions.
+    let per_s = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
+    Some(ticks * 1000 / per_s.max(1))
+}
+
+/// CPU time `pid` has used, in milliseconds; `None` when it is gone or unreadable.
+#[cfg(windows)]
+pub fn cpu_ms(pid: u32) -> Option<u64> {
+    usage(pid).map(|(ms, _)| ms)
+}
+
 /// `(free, total)` bytes of the volume `path` is on, free as this user may use it.
 #[cfg(unix)]
 #[allow(clippy::unnecessary_cast)] // the field widths differ between Unixes

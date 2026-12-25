@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use atlas_core::ipc;
+use atlas_core::machine::recorder::{self, Flight};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use notify::{RecursiveMode, Watcher};
@@ -1059,6 +1060,13 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     let reg = atlas_core::hygiene::Registry::in_existing(&paths::hygiene_base(
         &paths::scrollback_dir(dir),
     ));
+    // The flight recorder behind `atlas machine incidents` (#1459): only a daemon told where the user's registry is,
+    // so tests record nothing. Two daemons of one user take turns through its lock.
+    let flight = opts
+        .registry
+        .as_deref()
+        .map(|home| Arc::new(std::sync::Mutex::new(Flight::new(home))));
+    let mut beat = tokio::time::interval(recorder::BEAT);
     let mut sweeper = tokio::time::interval(OWNER_CHECK_EVERY);
     let mut sweeps = 0u32;
     let sweeping = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1080,6 +1088,19 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             }
             _ = hub.stop.notified() => break,
             _ = term.recv() => break,
+            _ = beat.tick(), if flight.is_some() && hub.lab.is_none() => {
+                let (flight, terminals) = (flight.clone(), hub.activity().0 > 0);
+                // Off the accept loop; a slow look is not doubled up by the next beat.
+                tokio::task::spawn_blocking(move || {
+                    if let Some(flight) = flight
+                        && let Ok(mut flight) = flight.try_lock()
+                        && let Err(e) = flight.beat(terminals)
+                    {
+                        // i18n-ignore: log
+                        eprintln!("atlas hostd: machine recorder: {e}");
+                    }
+                });
+            }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;

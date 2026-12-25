@@ -1,4 +1,6 @@
 {
+	"cmd_machine_before": "Who had the memory just before:",
+	"cmd_machine_critical": "{at}: memory pressure turned critical.",
 	"cmd_machine_disk": "Disk: {free} free of {total}.",
 	"cmd_machine_ended": "Ended:",
 	"cmd_machine_fine": "Nothing is short right now: load {load} on {cores} cores, {pct}% of memory free.",

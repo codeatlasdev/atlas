@@ -58,6 +58,12 @@ pub fn start_time(pid: u32) -> Option<u64> {
     imp::start_time(pid)
 }
 
+/// The arguments of `pid` joined by spaces, without starting a process; `None` when unreadable, and always on
+/// Windows. `buf` is reused between calls (macOS copies the whole argument area into it).
+pub fn command_line(pid: u32, buf: &mut Vec<u8>) -> Option<String> {
+    imp::command_line(pid, buf)
+}
+
 /// The working directory of `pid`; `None` when it is gone or unreadable, and always on Windows.
 pub fn cwd(pid: u32) -> Option<std::path::PathBuf> {
     imp::cwd(pid)
@@ -261,6 +267,42 @@ mod imp {
     }
 
     /// `KERN_PROCARGS2`: `argc`, the executable path, NULs, argv, then the environment block.
+    pub fn command_line(pid: u32, buf: &mut Vec<u8>) -> Option<String> {
+        // `KERN_ARGMAX` on every macOS.
+        buf.resize(1 << 20, 0);
+        let mut len = buf.len();
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+        // SAFETY: `buf` is valid for `len` bytes.
+        let rc = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                3,
+                buf.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        parse_argv(&buf[..len])
+    }
+
+    /// The arguments of a `KERN_PROCARGS2` buffer: the count, the executable path and its padding, then the strings.
+    pub(super) fn parse_argv(buf: &[u8]) -> Option<String> {
+        let argc = usize::try_from(i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?)).ok()?;
+        let rest = &buf[4..];
+        let rest = &rest[rest.iter().position(|&b| b == 0)?..];
+        let rest = &rest[rest.iter().position(|&b| b != 0)?..];
+        let args: Vec<_> = rest
+            .split(|&b| b == 0)
+            .take(argc)
+            .map(String::from_utf8_lossy)
+            .collect();
+        (!args.is_empty()).then(|| args.join(" "))
+    }
+
     pub fn environ(pid: u32) -> Option<Vec<u8>> {
         let mut max: libc::c_int = 0;
         let mut len = std::mem::size_of::<libc::c_int>();
@@ -438,6 +480,16 @@ mod imp {
         stat(Path::new("/proc"), pid, boot_time()?).map(|p| p.start)
     }
 
+    pub fn command_line(pid: u32, _buf: &mut Vec<u8>) -> Option<String> {
+        let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let args: Vec<_> = raw
+            .split(|&b| b == 0)
+            .filter(|a| !a.is_empty())
+            .map(String::from_utf8_lossy)
+            .collect();
+        (!args.is_empty()).then(|| args.join(" "))
+    }
+
     pub fn environ(pid: u32) -> Option<Vec<u8>> {
         std::fs::read(format!("/proc/{pid}/environ")).ok()
     }
@@ -565,6 +617,10 @@ mod imp {
 
     /// Windows cannot read another process's environment without a debugger-grade handle:
     /// its trees are found by parent chain and the job object, not by tag.
+    pub fn command_line(_pid: u32, _buf: &mut Vec<u8>) -> Option<String> {
+        None
+    }
+
     pub fn environ(_pid: u32) -> Option<Vec<u8>> {
         None
     }

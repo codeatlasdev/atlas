@@ -41,6 +41,9 @@
 	/** The selected row paints with its space's accent, which it carries itself: on `.app` it would restyle the chrome (#452). */
 	const active = $derived(ws.view === "worktree" && store.selected === p.id);
 
+	/** The `…` button: right-click on the row opens the same menu through it. */
+	let menuTrigger: HTMLButtonElement | undefined = $state();
+
 	function select(e: MouseEvent) {
 		if (primaryKey(e)) {
 			sidebar.multi[p.id] = !sidebar.multi[p.id];
@@ -64,6 +67,10 @@
 		role="button"
 		tabindex="0"
 		aria-current={active ? "true" : undefined}
+		oncontextmenu={(e) => {
+			e.preventDefault();
+			if (!fromMenu(e)) menuTrigger?.click();
+		}}
 		onmouseenter={() => (sidebar.hovered = p.id)}
 		onmouseleave={() => sidebar.hovered === p.id && (sidebar.hovered = null)}
 		onclick={(e) => fromMenu(e) || select(e)}
@@ -100,7 +107,7 @@
 		<span class="meta">
 			{#if p.running}<span class="count">{up}/{live?.services.length || p.services_total}</span>{/if}
 		</span>
-		<RowMore label={m.sidebar_worktree_row_worktree_menu()} class="hover-btn">
+		<RowMore label={m.sidebar_worktree_row_worktree_menu()} class="hover-btn" bind:el={menuTrigger}>
 			{#snippet icon()}<Ellipsis size={13} />{/snippet}
 			<RowMenu {p} {w} {onAgent} />
 		</RowMore>

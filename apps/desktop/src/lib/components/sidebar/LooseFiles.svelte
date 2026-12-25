@@ -3,7 +3,9 @@
 	 * The loose files open in the light editor, as one compact group like an editor's "Open Editors": newest first, the
 	 * latest few shown, each closable (the x, or a middle click). Nothing here is saved: they are forgotten with the window.
 	 */
+	import { tick } from "svelte";
 	import { ChevronRight, FileText, X } from "@lucide/svelte";
+	import PointerMenu from "#lib/components/PointerMenu.svelte";
 	import { baseName } from "#lib/openPath.ts";
 	import { requestCloseLoose } from "#lib/shell/closeTab.ts";
 	import { loose } from "#lib/stores/loose.svelte.ts";
@@ -16,6 +18,17 @@
 	let open = $state(true);
 	let all = $state(false);
 	let shown = $derived(all ? loose.recent : loose.recent.slice(0, SHOWN));
+
+	/** Right-click on a row: what its name and x do. */
+	let menuFor = $state("");
+	let pointerMenu: PointerMenu | undefined = $state();
+
+	async function openMenu(e: MouseEvent, f: string) {
+		e.preventDefault();
+		menuFor = f;
+		await tick();
+		pointerMenu?.openAt(e.clientX, e.clientY);
+	}
 </script>
 
 {#if loose.recent.length}
@@ -33,6 +46,7 @@
 					data-loose-row
 					title={f}
 					role="presentation"
+					oncontextmenu={(e) => openMenu(e, f)}
 					onauxclick={(e) => {
 						if (e.button !== 1) return;
 						e.preventDefault();
@@ -59,6 +73,13 @@
 				</button>
 			{/if}
 		{/if}
+		<PointerMenu
+			bind:this={pointerMenu}
+			items={[
+				{ label: m.common_action_open(), run: () => loose.open(menuFor) },
+				{ label: m.common_action_close(), run: () => void requestCloseLoose([menuFor]) },
+			]}
+		/>
 	</div>
 {/if}
 

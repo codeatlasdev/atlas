@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -73,6 +74,42 @@ class _NowStripState extends State<NowStrip>
           };
     final dur = running ? elapsed(widget.since) : durationText(n.durationMs);
     final stats = statsLine(context.l10n, n);
+    // On a narrow phone the activity and its numbers go one under the other, so neither is cut to nothing.
+    final narrow = isNarrow(context);
+    final words = AnimatedBuilder(
+      animation: loop,
+      builder: (_, child) => running && !Motion.reduced(context)
+          ? ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (r) => LinearGradient(
+                begin: Alignment(-1 + 3 * loop.value, 0),
+                end: Alignment(3 * loop.value, 0),
+                colors: [c.muted, c.text, c.muted],
+              ).createShader(r),
+              child: child,
+            )
+          : child!,
+      child: Text(
+        text,
+        maxLines: narrow ? 2 : 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodyMedium!
+            .copyWith(color: running ? c.text : c.muted),
+      ),
+    );
+    final numbers = [
+      if (dur.isNotEmpty) dur,
+      if (stats.isNotEmpty) stats,
+    ].join(' · ');
+    final figures = Text(
+      numbers,
+      maxLines: narrow ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall!.copyWith(
+        color: c.muted,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
@@ -80,51 +117,20 @@ class _NowStripState extends State<NowStrip>
         vertical: Space.sm,
       ),
       decoration: stripDecoration(c),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: AnimatedBuilder(
-              animation: loop,
-              builder: (_, child) => running && !Motion.reduced(context)
-                  ? ShaderMask(
-                      blendMode: BlendMode.srcIn,
-                      shaderCallback: (r) => LinearGradient(
-                        begin: Alignment(-1 + 3 * loop.value, 0),
-                        end: Alignment(3 * loop.value, 0),
-                        colors: [c.muted, c.text, c.muted],
-                      ).createShader(r),
-                      child: child,
-                    )
-                  : child!,
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium!
-                    .copyWith(color: running ? c.text : c.muted),
-              ),
+      child: narrow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [words, if (numbers.isNotEmpty) figures],
+            )
+          : Row(
+              children: [
+                Expanded(flex: 2, child: words),
+                if (numbers.isNotEmpty) ...[
+                  const SizedBox(width: Space.sm),
+                  Flexible(child: figures),
+                ],
+              ],
             ),
-          ),
-          if (dur.isNotEmpty || stats.isNotEmpty) ...[
-            const SizedBox(width: Space.sm),
-            Flexible(
-              child: Text(
-                [
-                  if (dur.isNotEmpty) dur,
-                  if (stats.isNotEmpty) stats,
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                  color: c.muted,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

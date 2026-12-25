@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
@@ -34,6 +35,7 @@ PreferredSizeWidget agentChatAppBar(
         historyTitle: history.title,
         firstPrompt: _firstPrompt(history),
       );
+  final narrow = isNarrow(context);
   final inState = agentActive(status.state)
       ? elapsed(status.stateStartedAt)
       : '';
@@ -43,7 +45,8 @@ PreferredSizeWidget agentChatAppBar(
         )
       : [
           agentStateLabel(context.l10n, status.state),
-          ?status.model,
+          // A narrow phone keeps the state and its time whole; the model is in the hub.
+          if (!narrow) ?status.model,
           if (inState.isNotEmpty) inState,
         ].join(' · ');
   final canSwitch = onSwitch != null;
@@ -53,7 +56,9 @@ PreferredSizeWidget agentChatAppBar(
     // clipping the second one.
     toolbarHeight: math.max(
       kToolbarHeight,
-      MediaQuery.textScalerOf(context).scale(16 * 1.4 + 12 * 1.4) + 16,
+      MediaQuery.textScalerOf(context)
+              .scale(16 * 1.4 * (narrow ? 2 : 1) + 12 * 1.4) +
+          16,
     ),
     title: InkWell(
       borderRadius: BorderRadius.circular(Space.radiusSm),
@@ -65,8 +70,11 @@ PreferredSizeWidget agentChatAppBar(
         ),
         child: Row(
           children: [
-            AgentLogo(status.agent, size: 30),
-            const SizedBox(width: Space.sm + 2),
+            // On a narrow phone the words need the room.
+            if (!narrow) ...[
+              AgentLogo(status.agent, size: 30),
+              const SizedBox(width: Space.sm + 2),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,7 +85,7 @@ PreferredSizeWidget agentChatAppBar(
                       Flexible(
                         child: Text(
                           title,
-                          maxLines: 1,
+                          maxLines: narrow ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium!
                               .copyWith(fontWeight: FontWeight.w600),

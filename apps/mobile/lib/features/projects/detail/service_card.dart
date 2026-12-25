@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'package:atlas_mobile/features/projects/service_state.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -68,10 +69,10 @@ class ServiceCard extends StatelessWidget {
           Text(
             svc.note ??
                 (svc.url != null && svc.up
-                    ? '${svc.state} · ${svc.url!.replaceFirst(RegExp('^https?://'), '')}'
+                    ? '${serviceStateWord(context.l10n, svc.state)} · ${svc.url!.replaceFirst(RegExp('^https?://'), '')}'
                     : svc.port != null && svc.up
-                    ? '${svc.state} · :${svc.port}'
-                    : svc.state),
+                    ? '${serviceStateWord(context.l10n, svc.state)} · :${svc.port}'
+                    : serviceStateWord(context.l10n, svc.state)),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall!
@@ -153,7 +154,7 @@ class ServiceSheet extends StatelessWidget {
                 Flexible(
                   flex: 2,
                   child: Text(
-                    svc.note ?? svc.state,
+                    svc.note ?? serviceStateWord(context.l10n, svc.state),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: failed ? c.error : c.muted),

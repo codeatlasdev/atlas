@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -25,29 +27,77 @@ class ProjectKpis extends StatelessWidget {
     // (label, value, colour when it needs attention)
     final items = [
       (
-        'running',
+        context.l10n.mobile_agents_tree_status_running,
         '${snap.upCount}/${snap.services.length}',
         down ? c.error : null,
       ),
-      ('errors · 5m', '${snap.errors5m}', snap.errors5m > 0 ? c.warning : null),
-      ('restarts', '${snap.restarts}', snap.restarts > 0 ? c.warning : null),
-      ('memory', snap.running ? mem : '—', null),
-      ('cpu', snap.running ? '${snap.cpu.round()}%' : '—', null),
-    ];
-    // Every number in sight, never scrolled sideways: each at its own width, spread across the panel, wrapping
-    // to a second line only when they do not fit (a narrow phone, large text).
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: Space.md,
-        runSpacing: Space.md,
-        children: [
-          for (final (label, value, alert) in items)
-            _Kpi(label: label, value: value, alert: alert),
-        ],
+      (
+        context.l10n.mobile_projects_kpis_errors,
+        '${snap.errors5m}',
+        snap.errors5m > 0 ? c.warning : null,
       ),
+      (
+        context.l10n.mobile_projects_kpis_restarts,
+        '${snap.restarts}',
+        snap.restarts > 0 ? c.warning : null,
+      ),
+      (
+        context.l10n.mobile_projects_kpis_memory,
+        snap.running ? mem : '—',
+        null,
+      ),
+      // i18n-ignore: an acronym, the same in every language
+      ('CPU', snap.running ? '${snap.cpu.round()}%' : '—', null),
+    ];
+    // Every number in sight, never scrolled sideways. In one line each takes its own width, spread across the
+    // panel; when they do not fit (a narrow phone, large text) they line up in rows of three, so no number ends
+    // up alone on a line.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final fits = _oneLine(context, items) <= box.maxWidth;
+        final third = (box.maxWidth - 2 * Space.md) / 3;
+        return SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: fits ? WrapAlignment.spaceBetween : WrapAlignment.start,
+            spacing: Space.md,
+            runSpacing: Space.md,
+            children: [
+              for (final (label, value, alert) in items)
+                SizedBox(
+                  width: fits ? null : third,
+                  child: _Kpi(label: label, value: value, alert: alert),
+                ),
+            ],
+          ),
+        );
+      },
     );
+  }
+
+  /// The width the numbers take side by side.
+  double _oneLine(BuildContext context, List<(String, String, Color?)> items) {
+    final t = Theme.of(context).textTheme;
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    double width(String text, TextStyle style) {
+      painter
+        ..text = TextSpan(text: text, style: style)
+        ..layout();
+      return painter.width;
+    }
+
+    var total = Space.md * (items.length - 1);
+    for (final (label, value, _) in items) {
+      total += math.max(
+        width(label, t.labelSmall!),
+        width(value, t.titleLarge!.copyWith(fontWeight: FontWeight.w700)),
+      );
+    }
+    painter.dispose();
+    return total;
   }
 }
 

@@ -23,6 +23,11 @@ import 'package:atlas_mobile/features/pair/pair_screen.dart';
 import 'package:atlas_mobile/features/projects/detail/service_card.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 import 'package:atlas_mobile/features/settings/settings_screen.dart';
+import 'package:atlas_mobile/core/protocol/agent_history.dart';
+import 'package:atlas_mobile/core/protocol/agent_tree.dart';
+import 'package:atlas_mobile/features/agents/chat/chat_app_bar.dart';
+import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
+import 'package:atlas_mobile/features/projects/detail/kpis.dart';
 
 import 'support/demo_harness.dart';
 import 'support/fake_permissions.dart';
@@ -175,5 +180,91 @@ void main() {
     expect(_cut(t, working), isFalse, reason: '"Trabalhando" broken in two');
     final pill = find.text(l.mobile_crew_list_crew_deck_need_you(1));
     expect(_cut(t, pill), isFalse);
+  });
+  for (final side in [0.0, 8.0, 24.0, 40.0]) {
+    testWidgets("no number of a project is alone on a line ($side)", (t) async {
+      await _pump(
+        t,
+        Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(side),
+            child: const ProjectKpis(
+              snap: ProjectSnapshot(
+                id: 'p',
+                name: 'shop',
+                root: '/p',
+                running: true,
+                services: [
+                  ServiceRow(name: 'api', state: 'running', memMb: 820),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final l = lookupAppLocalizations(const Locale('pt', 'BR'));
+      final labels = [
+        l.mobile_agents_tree_status_running,
+        l.mobile_projects_kpis_errors,
+        l.mobile_projects_kpis_restarts,
+        l.mobile_projects_kpis_memory,
+        'CPU',
+      ];
+      final rows = <double, int>{};
+      for (final label in labels) {
+        rows.update(
+          t.getRect(find.text(label)).top,
+          (n) => n + 1,
+          ifAbsent: () => 1,
+        );
+      }
+      expect(rows.values, everyElement(greaterThan(1)));
+    });
+  }
+
+  testWidgets('the agent chat keeps its title, state and numbers whole', (
+    t,
+  ) async {
+    const status = AgentStatus(
+      state: 'blocked',
+      agent: 'claude',
+      model: 'claude-sonnet',
+      updatedAt: 0,
+      stateStartedAt: 0,
+    );
+    await _pump(
+      t,
+      Builder(
+        builder: (context) => Scaffold(
+          appBar: agentChatAppBar(
+            context,
+            status: status,
+            history: const AgentHistory(title: 'Index orders.created_at'),
+            sub: null,
+            onSwitch: () {},
+            onHub: () {},
+            onTerminal: () {},
+          ),
+          body: const NowStrip(
+            node: AgentNode(
+              id: '',
+              status: 'completed',
+              durationMs: 3000,
+              tokens: 48200,
+              cost: .31,
+              toolCount: 2,
+            ),
+            since: 0,
+          ),
+        ),
+      ),
+    );
+    for (final text in [
+      find.text('Index orders.created_at'),
+      find.textContaining('Precisa de'),
+      find.textContaining('48.2k'),
+    ]) {
+      expect(_cut(t, text), isFalse, reason: '$text');
+    }
   });
 }

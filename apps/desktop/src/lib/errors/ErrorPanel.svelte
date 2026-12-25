@@ -179,7 +179,12 @@
 	);
 </script>
 
-<div class="wrap {variant}" role="alert" aria-labelledby="ep-title">
+<div
+	class="wrap {variant}"
+	role="alert"
+	aria-labelledby="ep-title"
+	data-native-cover={variant === "overlay" ? "cut" : variant === "fullscreen" ? "" : undefined}
+>
 	{#if folded}
 		<div class="line">
 			<span class="icon" aria-hidden="true"><OctagonAlert size={14} strokeWidth={1.75} /></span>

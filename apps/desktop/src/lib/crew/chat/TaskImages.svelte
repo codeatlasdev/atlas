@@ -54,7 +54,12 @@
 					onclick={() => (opened = opened === a.name ? null : a.name)}
 				/>
 				{#if opened === a.name}
-					<button class="lightbox" aria-label={`Close ${a.name}`} onclick={() => (opened = null)}>
+					<button
+						class="lightbox"
+						data-native-cover
+						aria-label={`Close ${a.name}`}
+						onclick={() => (opened = null)}
+					>
 						<ImageThumb bytes={img.bytes} mime={img.mime} alt={a.name} size={480} />
 					</button>
 				{/if}

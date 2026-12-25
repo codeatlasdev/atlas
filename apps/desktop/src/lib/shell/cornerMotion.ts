@@ -72,6 +72,8 @@ function flip() {
 	queued = false;
 	const host = document.getElementById(CORNER_ID);
 	if (!host) return rested.clear();
+	// Cards moved: a new order adds and removes no node, so the hit map has to be told.
+	document.dispatchEvent(new Event("cardsmoved"));
 	const animate = !reducedMotion();
 	const seen = new Set<string>();
 	for (const el of host.querySelectorAll<HTMLElement>("[data-corner-card]:not([data-leaving])")) {

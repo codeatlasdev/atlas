@@ -55,19 +55,30 @@ export function levelOf(line: string): Level {
 
 // ───────────────────────── ring buffer ─────────────────────────
 
+/** Lines one project's buffer keeps at most. */
+export const MAX_LOG_LINES = 50_000;
 /**
- * Fixed-capacity line store. Appends push to a plain array and trim in slabs
- * (`slack`) so a full buffer does not shift `cap` entries per line. `base` is the
- * global index of `items[0]`, which stays stable across trims so views can keep
- * absolute positions.
+ * And the characters they may hold (`line` plus a coloured `raw`), 64 MB as UTF-16: a line may be 16 KiB, so the line
+ * cap alone allowed about 1 GB per project. Ordinary lines reach the line cap first.
+ */
+export const MAX_LOG_CHARS = 32 * 1024 * 1024;
+
+/**
+ * Fixed-capacity line store: at most `cap` entries and, with `budget`, at most that much `weight`; the oldest go first,
+ * the newest one always stays. Appends push to a plain array and trim in slabs (`slack`, and an eighth of the budget)
+ * so a full buffer does not shift `cap` entries per line. `base` is the global index of `items[0]`, which stays stable
+ * across trims so views can keep absolute positions.
  */
 export class Ring<T> {
 	items: T[] = [];
 	/** Number of items ever dropped from the front. */
 	base = 0;
+	#held = 0;
 	constructor(
 		readonly cap: number,
 		readonly slack = Math.max(1, cap >> 3),
+		readonly budget = Infinity,
+		readonly weight: (item: T) => number = () => 0,
 	) {}
 
 	get length() {
@@ -76,9 +87,14 @@ export class Ring<T> {
 
 	/** Append; returns how many items were trimmed from the front (0 most of the time). */
 	push(batch: T[]): number {
-		for (const x of batch) this.items.push(x);
-		if (this.items.length <= this.cap + this.slack) return 0;
-		const drop = this.items.length - this.cap;
+		for (const x of batch) {
+			this.items.push(x);
+			this.#held += this.weight(x);
+		}
+		if (this.items.length <= this.cap + this.slack && this.#held <= this.budget + this.budget / 8) return 0;
+		let drop = 0;
+		while (drop < this.items.length - 1 && (this.items.length - drop > this.cap || this.#held > this.budget))
+			this.#held -= this.weight(this.items[drop++]!);
 		this.items = this.items.slice(drop);
 		this.base += drop;
 		return drop;
@@ -87,8 +103,13 @@ export class Ring<T> {
 	clear() {
 		this.base += this.items.length;
 		this.items = [];
+		this.#held = 0;
 	}
 }
+
+/** The log buffer of one project. */
+export const logRing = () =>
+	new Ring<LogLine>(MAX_LOG_LINES, undefined, MAX_LOG_CHARS, (l) => l.line.length + (l.raw?.length ?? 0));
 
 /**
  * Wire entry → buffered line. Escapes are stripped for search/level and the original is kept

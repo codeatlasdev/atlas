@@ -9,7 +9,13 @@
 	<!-- A 2px amber line across the very top: never affects layout, never takes clicks. -->
 	<div class="line" aria-hidden="true"></div>
 	<!-- A thin hover target on the top edge carries the tooltip and the accessible name. -->
-	<button class="edge" aria-label={label} title={label} onclick={() => updates.show("updates")}></button>
+	<button
+		class="edge"
+		data-native-cover="cut"
+		aria-label={label}
+		title={label}
+		onclick={() => updates.show("updates")}
+	></button>
 {/if}
 
 <style>

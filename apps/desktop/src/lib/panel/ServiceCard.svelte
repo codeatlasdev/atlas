@@ -56,6 +56,16 @@
 	let degraded = $derived(service.state === "degraded");
 	let showSpark = $derived(up && service.mem_mb != null);
 	let reason = $derived(problemText(service));
+	let actions: CardActions | undefined = $state();
+	let addressItems = $derived.by(() => {
+		const url = service.url;
+		if (!url) return [];
+		return [
+			{ label: m.panel_service_url_open_atlas({ url }), run: () => onopenurl(false), group: 1 },
+			{ label: m.panel_service_url_open_system({ url }), run: () => onopenurl(true), group: 1 },
+			{ label: m.panel_card_head_copy_url({ url }), run: oncopyurl, group: 1 },
+		];
+	});
 
 	function press(e: KeyboardEvent) {
 		if (e.target !== e.currentTarget) return;
@@ -80,6 +90,10 @@
 	aria-label={m.panel_service_card_name_state({ name: service.name, state: stateLabel(service.state) })}
 	onclick={onfocus}
 	ondblclick={onlogs}
+	oncontextmenu={(e) => {
+		e.preventDefault();
+		void actions?.openMenu(e.clientX, e.clientY);
+	}}
 	onkeydown={press}
 	{onfocus}
 >
@@ -124,7 +138,17 @@
 		</div>
 	{/if}
 
-	<CardActions {running} {up} {busy} dir={def?.dir} {onaction} {onlogs} {onterminal} />
+	<CardActions
+		bind:this={actions}
+		{running}
+		{up}
+		{busy}
+		dir={def?.dir}
+		{onaction}
+		{onlogs}
+		{onterminal}
+		more={addressItems}
+	/>
 </div>
 
 <style>

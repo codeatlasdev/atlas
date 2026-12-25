@@ -5,7 +5,7 @@ import { api, errText, type ProjectConfig, type ProjectView } from "#lib/api.ts"
 import { announceTidy } from "#lib/stores/tidy.ts";
 import { sound } from "#lib/sound/sound.svelte.ts";
 import { stackSound } from "#lib/sound/triggers.ts";
-import { Ring, toLogLine, type LogLine, type RawLog } from "#lib/logs/model.ts";
+import { logRing, MAX_LOG_LINES, toLogLine, type LogLine, type Ring, type RawLog } from "#lib/logs/model.ts";
 import {
 	abandon,
 	emptyRuns,
@@ -124,8 +124,6 @@ type RunnerEvent =
 	| { t: "action_done"; label: string; ok: boolean }
 	| { t: "started" | "bye" | "config_changed" };
 
-/** Lines kept per project; the ring trims in slabs of 1/8 of this. */
-const MAX_LOGS = 50_000;
 /** Same toast/alert at most once per this window. */
 const ALERT_EVERY_MS = 60_000;
 /** Window focus re-checks projects on disk at most this often. */
@@ -204,7 +202,7 @@ class Store {
 	/** Read inside a reactive scope after reading `live[id].logRev`. */
 	logs(id: string): Ring<LogLine> {
 		let r = this.#logs.get(id);
-		if (!r) this.#logs.set(id, (r = new Ring<LogLine>(MAX_LOGS)));
+		if (!r) this.#logs.set(id, (r = logRing()));
 		return r;
 	}
 
@@ -389,8 +387,8 @@ class Store {
 				mergeSnapshot(s.runs, ev.action_runs, Date.now());
 				{
 					// A resync replaces the buffer; the ring object is replaced too so views rebuild.
-					const ring = new Ring<LogLine>(MAX_LOGS);
-					ring.push((ev.logs ?? []).slice(-MAX_LOGS).map((l) => toLogLine(l, seq++)));
+					const ring = logRing();
+					ring.push((ev.logs ?? []).slice(-MAX_LOG_LINES).map((l) => toLogLine(l, seq++)));
 					this.#logs.set(id, ring);
 					s.logsLoaded = true;
 					this.#touchLogs(id);

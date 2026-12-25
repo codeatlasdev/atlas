@@ -1,7 +1,9 @@
-//! `atlas machine status|why`: what the computer is short of and who is using it (`atlas_core::machine`).
+//! `atlas machine status|why|incidents`: what the computer is short of, who is using it and when it ran out of memory
+//! (`atlas_core::machine`).
 
 use anyhow::Result;
 use atlas_core::heavy::Hold;
+use atlas_core::machine::incidents::{self, Incidents};
 use atlas_core::machine::{self, Facts, Status, Why, why};
 use atlas_i18n::t;
 use clap::Subcommand;
@@ -24,6 +26,11 @@ pub enum MachineCommands {
         #[arg(long)]
         json: bool,
     },
+    /// The last times the computer ran out of memory, from the reports of the OS
+    Incidents {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 impl AtlasCommand for MachineCommands {
@@ -43,6 +50,14 @@ impl AtlasCommand for MachineCommands {
                     println!("{}", serde_json::to_string_pretty(&w)?);
                 } else {
                     print!("{}", render_why(&w));
+                }
+            }
+            Self::Incidents { json } => {
+                let found = incidents::read();
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&found)?);
+                } else {
+                    print!("{}", render_incidents(&found));
                 }
             }
         }
@@ -166,6 +181,37 @@ fn render_why(w: &Why) -> String {
     s
 }
 
+fn render_incidents(found: &Incidents) -> String {
+    let mut s = String::new();
+    if found.incidents.is_empty() && found.unreadable == 0 {
+        s = t!("cmd_machine_no_incidents") + "\n";
+    }
+    for i in &found.incidents {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(i.at);
+        let at = atlas_core::time::local_date_hm(at);
+        s.push_str(&if i.short_of_memory {
+            t!("cmd_machine_incident", at = at, count = i.killed)
+        } else {
+            t!("cmd_machine_over_limit", at = at, count = i.killed)
+        });
+        s.push('\n');
+        s.push_str(&if i.source == "jetsam" {
+            t!("cmd_machine_held")
+        } else {
+            t!("cmd_machine_ended")
+        });
+        s.push('\n');
+        for p in &i.top {
+            s.push_str(&format!("  {} ×{}  {}\n", p.name, p.processes, gib(p.mem)));
+        }
+    }
+    if found.unreadable > 0 {
+        s.push_str(&t!("cmd_machine_unreadable", count = found.unreadable));
+        s.push('\n');
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +233,33 @@ mod tests {
                 mem: 2 << 30,
             }],
         }
+    }
+
+    #[test]
+    fn a_person_reads_when_memory_ran_out_and_what_held_it() {
+        let out = render_incidents(&Incidents {
+            incidents: vec![incidents::Incident {
+                at: 0,
+                source: "jetsam",
+                short_of_memory: true,
+                killed: 1245,
+                reasons: Default::default(),
+                free_bytes: None,
+                compressed_bytes: None,
+                top: vec![incidents::Program {
+                    name: "bun".into(),
+                    processes: 63,
+                    mem: 3 << 30,
+                }],
+            }],
+            unreadable: 2,
+        });
+        assert!(out.contains("processes ended: 1245."), "{out}");
+        assert!(
+            out.contains("Memory held then:\n  bun ×63  3.0 GiB"),
+            "{out}"
+        );
+        assert!(out.contains("could not be read: 2."), "{out}");
     }
 
     #[test]

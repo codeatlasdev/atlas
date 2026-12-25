@@ -7,6 +7,7 @@ use crate::heavy::{self, Gates, Hold};
 use crate::hygiene::Registry;
 use crate::sys;
 
+pub mod incidents;
 pub mod sample;
 pub mod view;
 pub mod why;

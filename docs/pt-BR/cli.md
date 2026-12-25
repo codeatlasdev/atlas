@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "58c634a1d1ad5135e6e3c4ae0fe1219dd93985e0"
+source_sha: "02ab3a39cdb7e68c0d3fd91a7edcf92ac20a263f"
 translation: machine
 ---
 
@@ -322,12 +322,15 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 ```text
 atlas machine status [--json]
 atlas machine why [--json]
+atlas machine incidents [--json]
 ```
 
-Por que o computador está lento? Os dois funcionam sem `atlas dev`.
+Por que o computador está lento? Todos funcionam sem `atlas dev`.
 
 - `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando (pelos limites em que um job pesado espera).
 - `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
+
+- `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão. Windows: nenhum.
 
 `--json` tem chaves estáveis (`pressure` e `swap_used_bytes` são `null` por enquanto) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.
 

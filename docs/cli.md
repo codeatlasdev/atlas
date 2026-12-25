@@ -320,12 +320,15 @@ Run a heavy command (a build, a test suite, a bench) through the **machine-wide 
 ```text
 atlas machine status [--json]
 atlas machine why [--json]
+atlas machine incidents [--json]
 ```
 
-Why is the computer slow? Both work without `atlas dev`.
+Why is the computer slow? All work without `atlas dev`.
 
 - `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short (by the thresholds a heavy job waits on).
 - `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Everything else is listed as `outside Atlas`, by app, so the groups add up to the whole machine; the lighter apps are summed as `other`. An owner or project read from a command line, not from a record, is marked `suspected`.
+
+- `incidents`: the last times the computer ran out of memory, newest first. On macOS it reads the system's `JetsamEvent` reports (the programs holding memory at that moment, and how many processes were ended); on Linux, the kernel's OOM kills from the journal. Neither report names a command or a session. Windows: none.
 
 `--json` has stable keys (`pressure` and `swap_used_bytes` are `null` for now) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
 

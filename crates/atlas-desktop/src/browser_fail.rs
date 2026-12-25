@@ -9,6 +9,7 @@
 use serde_json::{Value, json};
 
 /// The vocabulary's domain.
+#[cfg(any(test, not(target_os = "macos")))]
 pub const URL_DOMAIN: &str = "NSURLErrorDomain";
 
 /// The domain of an error status with an empty page; `code` is the status.

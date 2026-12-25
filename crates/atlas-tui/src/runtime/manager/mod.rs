@@ -192,7 +192,15 @@ impl ServiceManager {
     /// Names of services that should have a dedicated log tab (hide_logs == false).
     pub fn app_service_names(&self) -> Vec<&str> {
         self.iter_svcs()
-            .filter(|(_, s)| !s.hide_logs)
+            .filter(|(_, s)| !s.hide_logs && !s.tab_on_failure)
+            .map(|(n, _)| n)
+            .collect()
+    }
+
+    /// Services with no tab of their own that failed: their tab holds the reason.
+    pub fn failed_tab_names(&self) -> Vec<&str> {
+        self.iter_svcs()
+            .filter(|(_, s)| s.tab_on_failure && s.status.state == ServiceState::Failed)
             .map(|(n, _)| n)
             .collect()
     }

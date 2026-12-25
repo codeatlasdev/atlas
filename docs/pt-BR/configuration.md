@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "e5904e17da7d8a81fdd2d354ffb0faf71bd39d70"
+source_sha: "24a0f6ea0af4c002ab2c2c4bbb51608ce08cd002"
 translation: machine
 ---
 
@@ -113,7 +113,7 @@ services:
 | `port_env` | string | nenhum | Outra variável que também recebe a porta, para servidores que não leem `PORT` (`port_env: SERVER_PORT` no Laravel). `PORT` continua definida. |
 | `open_url` | string | `http://localhost:<port>` | URL aberta por `open_key` no lugar da padrão. |
 | `host` | string | o nome do serviço | Substitui o nome do serviço no seu [hostname](#hostnames): `host: www` gera `www.shop.localhost`. |
-| `hide_logs` | bool | `false` | Sem aba própria para este serviço, e as linhas dele ficam fora da aba **Tudo**. Use para infra silenciosa, como bancos de dados. Os logs continuam gravados em `.logs/<name>.log`. |
+| `hide_logs` | bool | não definido | `true`: sem aba própria para este serviço, e as linhas dele ficam fora da aba **Tudo**. Não definido: um serviço com `command` tem aba; um sem (um container) só ganha aba depois que falha, para mostrar o motivo. `false` sempre dá uma aba. Os logs continuam gravados em `.logs/<name>.log`. |
 | `lock_file` | string | nenhum | Caminho (relativo à raiz do projeto) de um arquivo JSON com `{"pid": N}`, por exemplo `apps/ai/.mastra/dev.lock`. O Atlas limpa locks obsoletos antes de o serviço iniciar, veja [lock files](runtime.md#arquivos-de-lock-lock_file). |
 | `max_memory` | tamanho (`512M`, `4G`) | nenhum | Teto rígido de memória para toda a árvore de processos do serviço. O Atlas mede memória e CPU a cada 5 s (no macOS, o physical footprint, com páginas comprimidas incluídas, como no Activity Monitor); acima do teto por duas medições seguidas, `on_memory_max` decide: `restart` (padrão) reinicia com um alerta e, depois de 3 reinícios numa execução, para o serviço e o marca como failed; `notify` só alerta. Uma proteção contra dev servers com vazamento. Veja [Memória](#memória). O uso aparece por serviço no Atlas Desktop e em `atlas_status` (`mem_mb`, `cpu`). |
 | `memory_warn` | tamanho (`512M`, `1.5GB`) | nenhum | Orçamento suave, abaixo de `max_memory`: acima dele por duas medições seguidas, o serviço passa a `degraded` com o motivo (`using 2.1 GB, over memory_warn 1.5 GB`) e nada é encerrado. Veja [Memória](#memória). |

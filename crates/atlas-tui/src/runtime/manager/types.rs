@@ -212,6 +212,8 @@ pub(crate) struct ManagedService {
     pub(crate) open_key: Option<char>,
     pub(crate) last_log: Arc<Mutex<String>>,
     pub(crate) hide_logs: bool,
+    /// No command and no `hide_logs`: nothing ever prints there unless it fails.
+    pub(crate) tab_on_failure: bool,
     /// Set to true when the service is stopped — health watcher checks this
     /// before emitting StateChanged to avoid flipping Suspended → Failed.
     pub(crate) stopped: Arc<AtomicBool>,

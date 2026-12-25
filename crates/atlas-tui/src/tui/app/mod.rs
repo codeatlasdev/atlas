@@ -301,6 +301,15 @@ impl App {
         }
     }
 
+    /// A service that had no tab failed: give it one, and keep it.
+    fn add_failed_tabs(&mut self) {
+        for name in self.manager.failed_tab_names() {
+            if !self.tabs.iter().any(|t| t == name) {
+                self.tabs.push(name.to_string());
+            }
+        }
+    }
+
     /// Apply manager events until the channel is empty, the budget is spent, or Quit arrives.
     /// Returns (applied, channel_closed).
     fn drain_manager(&mut self) -> (usize, bool) {

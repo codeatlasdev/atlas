@@ -167,6 +167,22 @@ fn a_long_toast_is_wrapped_not_cut() {
     }
 }
 
+#[test]
+fn a_service_with_no_command_has_a_tab_only_once_it_failed() {
+    let (_dir, mut app) = app_of(STACK);
+    assert!(!app.tabs.contains(&"db".to_string()), "{:?}", app.tabs);
+    assert!(
+        app.tabs.contains(&"quiet".to_string()),
+        "an explicit hide_logs: false wins"
+    );
+    app.manager.update_state("db", ServiceState::Failed);
+    app.update(Message::Tick);
+    assert!(
+        app.tabs.contains(&"db".to_string()),
+        "the reason is readable"
+    );
+}
+
 #[tokio::test]
 async fn a_service_being_restarted_says_so() {
     let (_dir, mut app) = app_of(STACK);

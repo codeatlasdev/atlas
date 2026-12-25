@@ -46,4 +46,6 @@ The runner never disconnects a slow client. A client that falls behind skips lin
 
 ## Hiding quiet services
 
-`hide_logs: true` on a service removes its tab and keeps its lines out of **All**. The file in `.logs/` is still written. Use it for databases and other chatty infrastructure.
+`hide_logs: true` on a service removes its tab and keeps its lines out of **All**. The file in `.logs/` is still written. Use it for chatty infrastructure.
+
+A service with no `command` (a container) has no tab until it fails; `hide_logs: false` gives it one from the start.

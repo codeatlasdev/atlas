@@ -6,6 +6,7 @@
 # Usage: bun run release <alpha|beta|rc|stable|patch|X.Y.Z[-(alpha|beta|rc).N]>
 #          [--dry-run] [--skip-checks] [--force-soak] [--bump major]
 #        bun run release --publish vX.Y.Z[-pre.N]   (re)publish an existing tag
+#        bun run release:publish [vX.Y.Z[-pre.N]]    publish a waiting draft (scripts/daily-release.ts)
 #
 #   alpha    from main              1.4.0-alpha.N
 #   beta     from main (first beta creates release/X.Y) or release/X.Y   1.4.0-beta.N
@@ -216,8 +217,9 @@ if [[ -n "$create_branch" ]]; then
   run git switch -c "$create_branch"
 fi
 
-# Each change's note joins the version's section of CHANGELOG.md and its file goes.
-if [[ $has_notes == 1 ]]; then run bun scripts/changes.ts join "$next"; fi
+# Every crate gets the version, and each change's note joins the version's section of CHANGELOG.md and its file goes
+# (the same writer the daily release uses).
+run bun scripts/daily-release.ts stamp "$next"
 
 # A forced soak is written into the release notes (CHANGELOG section) before the commit, so it ships with the tag.
 if [[ -n "$notes" ]]; then
@@ -231,16 +233,6 @@ if [[ -n "$notes" ]]; then
       await Bun.write(f, lines.join("\n"));'
   fi
 fi
-
-# Bump every crate to the same version (single release version).
-for f in "${crates[@]}"; do
-  echo "+ bump $f"
-  # Bun, not `sed -i`: BSD sed needs `-i ''`, GNU sed (Linux, Git Bash on Windows) reads that '' as the script.
-  [[ $dry == 1 ]] || F="$f" V="$next" bun -e '
-    const f = process.env.F, t = await Bun.file(f).text();
-    await Bun.write(f, t.replace(/^version = ".*"$/m, `version = "${process.env.V}"`));'
-done
-run cargo update --workspace --offline --quiet
 
 run git add Cargo.lock CHANGELOG.md "${crates[@]}"
 if [[ $has_notes == 1 ]]; then run git add -u -- changes; fi

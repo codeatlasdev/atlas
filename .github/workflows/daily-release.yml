@@ -1,0 +1,61 @@
+name: Daily release
+
+# docs/release.md, "The daily release". From a green main with something a person would notice, this makes the release
+# commit on release-candidate/<main> and dispatches its CI and release.yml, which builds, verifies and leaves a DRAFT.
+# Nothing is tagged or published here: the owner does that with `bun run release:publish`, which signs with a key that
+# is not in CI. The schedule is off until the repository variable DAILY_RELEASE is `on`.
+on:
+  schedule:
+    # 06:00 in São Paulo: the draft is waiting when the day starts.
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only say what would happen
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.DAILY_RELEASE == 'on') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the release-candidate branch
+      actions: write # dispatches ci.yml and release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      # The stamp refreshes Cargo.lock offline, as release.sh does.
+      - name: Fetch crates
+        run: cargo fetch --locked
+
+      - name: Prepare the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          ARGS=()
+          if [ "$DRY_RUN" = true ]; then ARGS=(--dry-run); fi
+          bun scripts/daily-release.ts prepare --json ${ARGS[@]+"${ARGS[@]}"}

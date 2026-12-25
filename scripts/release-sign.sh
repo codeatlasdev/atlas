@@ -36,6 +36,12 @@ is_draft="$(gh release view "$tag" --repo "$repo" --json isDraft -q .isDraft)" |
 
 publish() {
   if [[ "$is_draft" != true ]]; then echo "✓ $tag is already published"; return 0; fi
+  # `bun run release:publish` checked these checksums; a draft replaced since then is not the one it checked.
+  if [[ -n "${ATLAS_RELEASE_SUMS_SHA256:-}" ]]; then
+    local now
+    now="$(gh release download "$tag" --repo "$repo" -p SHA256SUMS -O - | bun -e 'console.log(new Bun.CryptoHasher("sha256").update(await Bun.stdin.text()).digest("hex"))')"
+    [[ "$now" == "$ATLAS_RELEASE_SUMS_SHA256" ]] || die "the draft of $tag changed since it was checked; not published, run it again"
+  fi
   # Same flags release.yml used to pass at creation: "Latest" follows the default channel.
   local latest
   latest="$(bun scripts/release-version.ts github-flags --tag "$tag" | sed -n 's/^make_latest=//p')"

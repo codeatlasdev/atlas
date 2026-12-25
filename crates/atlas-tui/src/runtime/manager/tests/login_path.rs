@@ -26,9 +26,11 @@ async fn an_action_finds_binaries_the_login_shell_put_on_path() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let ok = run_action_streaming(
         "bun run thing",
-        dir.path(),
-        &HashMap::new(),
-        &dir.path().join(".logs"),
+        Workplace {
+            root_dir: dir.path(),
+            file_env: &HashMap::new(),
+            log_dir: &dir.path().join(".logs"),
+        },
         "Bun",
         &tx,
         None,

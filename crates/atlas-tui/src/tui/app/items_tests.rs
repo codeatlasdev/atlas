@@ -13,7 +13,7 @@ use crate::runtime::service::ServiceState;
 
 const STACK: &str = "
 name: t
-tunnel: { ssh_host: h, local_port: 15432, remote_port: 5432 }
+tunnel: { ssh_host: h, local_port: 15432, remote_host: localhost, remote_port: 5432 }
 services:
   db: { port: 15999, critical: true }
   quiet: { port: 15998, hide_logs: false }

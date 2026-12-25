@@ -246,9 +246,11 @@ async fn an_action_that_leaves_a_daemonized_process_behind_does_not_outlive_it()
             "( sleep 300 & echo $! > {}; sleep 1.5 ) & wait; echo done",
             marker.display()
         ),
-        dir.path(),
-        &HashMap::new(),
-        &dir.path().join(".logs"),
+        super::actions::Workplace {
+            root_dir: dir.path(),
+            file_env: &HashMap::new(),
+            log_dir: &dir.path().join(".logs"),
+        },
         "Test",
         &tx,
         Some(owner),

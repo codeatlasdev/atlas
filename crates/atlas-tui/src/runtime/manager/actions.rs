@@ -48,11 +48,7 @@ impl ServiceManager {
         let root_dir = self.root_dir.clone();
         let tx = self.event_tx.clone();
         let label = action.label.clone();
-        // Peer URLs under the env files (a value set there wins); an action is no service, so no `ATLAS_URL`.
-        let mut file_env = self.file_env.clone();
-        for (k, v) in crate::config::refs::peer_env("", &self.addresses) {
-            file_env.entry(k).or_insert(v);
-        }
+        let file_env = self.action_env();
         let log_dir = self.log_dir.clone();
         let in_flight = Arc::clone(&self.actions_in_flight);
         let procs = Arc::clone(&self.action_procs);
@@ -89,7 +85,16 @@ impl ServiceManager {
             let ok = match gate {
                 Ok(()) => {
                     run_action_streaming(
-                        &command, &root_dir, &file_env, &log_dir, &label, &tx, owner, &procs,
+                        &command,
+                        Workplace {
+                            root_dir: &root_dir,
+                            file_env: &file_env,
+                            log_dir: &log_dir,
+                        },
+                        &label,
+                        &tx,
+                        owner,
+                        &procs,
                     )
                     .await
                 }
@@ -112,6 +117,15 @@ impl ServiceManager {
         });
 
         Some(action.label.clone())
+    }
+
+    /// Peer URLs under the env files (a value set there wins); an action is no service, so no `ATLAS_URL`.
+    fn action_env(&self) -> HashMap<String, String> {
+        let mut env = self.file_env.clone();
+        for (k, v) in crate::config::refs::peer_env("", &self.addresses) {
+            env.entry(k).or_insert(v);
+        }
+        env
     }
 
     /// True if `label` is currently running (non-session action).
@@ -272,6 +286,13 @@ async fn tunnel_gate(
     handle.ensure_up().await
 }
 
+/// Where an action runs: its folder, the env files' values and the folder its log goes to.
+pub(super) struct Workplace<'a> {
+    pub(super) root_dir: &'a std::path::Path,
+    pub(super) file_env: &'a HashMap<String, String>,
+    pub(super) log_dir: &'a std::path::Path,
+}
+
 /// Who an action's processes answer to: their tag, and the registry that records the root so a
 /// crashed `atlas dev` leaves a trail the next sweep reaps.
 pub(super) struct ActionOwner {
@@ -286,9 +307,7 @@ pub(super) struct ActionOwner {
 /// (previous run rotated to `.prev.log`). Returns true on exit 0.
 pub(super) async fn run_action_streaming(
     command: &str,
-    root_dir: &std::path::Path,
-    file_env: &HashMap<String, String>,
-    log_dir: &std::path::Path,
+    place: Workplace<'_>,
     label: &str,
     tx: &mpsc::UnboundedSender<ManagerEvent>,
     owner: Option<ActionOwner>,
@@ -296,6 +315,11 @@ pub(super) async fn run_action_streaming(
 ) -> bool {
     use tokio::io::AsyncRead;
 
+    let Workplace {
+        root_dir,
+        file_env,
+        log_dir,
+    } = place;
     let service = action_service_name(label);
     let stem = log_file_stem(&service);
     let (log_out, log_err) = disk_log::open_service_writers(log_dir, &stem);

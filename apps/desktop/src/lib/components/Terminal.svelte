@@ -14,7 +14,7 @@
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
 	import { imeStagingKey, keepTextareaAtRest } from "#lib/xtermInput.ts";
-	import { copyText, keyAction, pasteClipboard } from "./terminal/clipboardKeys.ts";
+	import { copyText, keyAction, pasteClipboard, pasteEvent } from "./terminal/clipboardKeys.ts";
 	import { browserFontEnv, usableFamilies } from "./terminal/xtermFont.ts";
 	import FindInput from "./FindInput.svelte";
 	import { IS_MAC, kbd, primaryKey } from "#lib/keys.ts";
@@ -170,6 +170,10 @@
 		if (visible) loadWebgl(t);
 		const offs: (() => void)[] = [];
 		t.open(el);
+		// Capture, on xterm's parent: its own paste handlers read the text only, so an image never arrived.
+		const paste = (e: ClipboardEvent) => !readonly && pasteEvent(t, e);
+		el.addEventListener("paste", paste, true);
+		offs.push(() => el.removeEventListener("paste", paste, true));
 		// `el` is laid out: fit now, not after the attach answers (that painted the first frames at 80x24, then reflowed).
 		if (el.offsetWidth && el.offsetHeight) addon.fit();
 		// A resting page (hidden, or blurred past the clock's grace) keeps parsing but draws nothing: xterm pauses its renderer

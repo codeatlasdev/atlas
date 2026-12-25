@@ -4,16 +4,18 @@
 //! batches, one IPC message per frame instead of one per line.
 //! While nothing is subscribable it polls the status file every 2s.
 
+mod watched;
+
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use atlas_tui::{control, status};
-use notify::{RecursiveMode, Watcher};
 use serde_json::{Value, json};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager};
+use watched::WatchedRoots;
 
 const POLL: Duration = Duration::from_secs(2);
 const NOTIFY_EVERY: Duration = Duration::from_secs(300);
@@ -71,9 +73,7 @@ fn now_ms() -> u64 {
 
 pub struct LiveHub {
     tasks: Mutex<HashMap<String, JoinHandle<()>>>,
-    /// Root → id, for routing file-watch events.
-    roots: Mutex<HashMap<PathBuf, String>>,
-    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    watched: WatchedRoots,
     /// Last native notification per (project root, message), for rate limiting.
     notified: Mutex<HashMap<(PathBuf, String), Instant>>,
 }
@@ -90,49 +90,36 @@ impl LiveHub {
         });
         let listed = registry.clone();
         let mut seen = listed.as_ref().and_then(|p| std::fs::read(p).ok());
-        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            let Ok(ev) = res else { return };
-            if matches!(ev.kind, notify::EventKind::Access(_)) {
-                return;
-            }
-            if let Some(p) = listed.as_ref().filter(|p| ev.paths.contains(p)) {
-                let now = std::fs::read(p).ok();
-                if now != seen {
-                    seen = now;
-                    let _ = handle.emit("projects://changed", ());
+        let watched = WatchedRoots::new(
+            registry.as_ref().and_then(|p| p.parent()),
+            move |paths, id_of| {
+                if let Some(p) = listed.as_ref().filter(|p| paths.contains(p)) {
+                    let now = std::fs::read(p).ok();
+                    if now != seen {
+                        seen = now;
+                        let _ = handle.emit("projects://changed", ());
+                    }
                 }
-            }
-            // The list's folder is watched from the start: an event can arrive before the hub is managed.
-            let Some(hub) = handle.try_state::<LiveHub>() else {
-                return;
-            };
-            let roots = hub.roots.lock();
-            for p in &ev.paths {
-                // git added or dropped a worktree of a watched checkout: let the list catch up.
-                if p.parent()
-                    .is_some_and(|d| d.ends_with(Path::new(".git").join("worktrees")))
-                {
-                    let _ = handle.emit("projects://worktrees", ());
+                for p in paths {
+                    // git added or dropped a worktree of a watched checkout: let the list catch up.
+                    if p.parent()
+                        .is_some_and(|d| d.ends_with(Path::new(".git").join("worktrees")))
+                    {
+                        let _ = handle.emit("projects://worktrees", ());
+                    }
+                    let is_cfg = p
+                        .file_name()
+                        .is_some_and(|n| n == "atlas.yaml" || n == "atlas.local.yaml");
+                    if let (true, Some(id)) = (is_cfg, p.parent().and_then(id_of)) {
+                        let _ =
+                            handle.emit(&format!("project://{id}"), json!({"t": "config_changed"}));
+                    }
                 }
-                let is_cfg = p
-                    .file_name()
-                    .is_some_and(|n| n == "atlas.yaml" || n == "atlas.local.yaml");
-                if let (true, Some(id)) = (is_cfg, p.parent().and_then(|d| roots.get(d))) {
-                    let _ = handle.emit(&format!("project://{id}"), json!({"t": "config_changed"}));
-                }
-            }
-        })
-        .ok()
-        .map(|mut w| {
-            if let Some(dir) = registry.as_ref().and_then(|p| p.parent()) {
-                let _ = w.watch(dir, RecursiveMode::NonRecursive);
-            }
-            w
-        });
+            },
+        );
         Self {
             tasks: Mutex::default(),
-            roots: Mutex::default(),
-            watcher: Mutex::new(watcher),
+            watched,
             notified: Mutex::default(),
         }
     }
@@ -143,32 +130,19 @@ impl LiveHub {
         if tasks.contains_key(id) {
             return;
         }
-        if let Some(w) = self.watcher.lock().as_mut() {
-            let _ = w.watch(root, RecursiveMode::NonRecursive);
-            // Only a main checkout has this, and only once it has had a linked worktree.
-            let trees = root.join(".git").join("worktrees");
-            if trees.is_dir() {
-                let _ = w.watch(&trees, RecursiveMode::NonRecursive);
-            }
-        }
-        self.roots.lock().insert(root.to_path_buf(), id.to_string());
+        self.watched.add(id, root);
         let task =
             tauri::async_runtime::spawn(run(app.clone(), id.to_string(), root.to_path_buf()));
         tasks.insert(id.to_string(), task);
     }
 
     pub fn remove(&self, id: &str) {
-        if let Some(t) = self.tasks.lock().remove(id) {
+        // Held to the end, so a concurrent `ensure` of this id cannot land between the two steps.
+        let mut tasks = self.tasks.lock();
+        if let Some(t) = tasks.remove(id) {
             t.abort();
         }
-        let mut roots = self.roots.lock();
-        if let Some(root) = roots.iter().find(|(_, v)| *v == id).map(|(k, _)| k.clone()) {
-            roots.remove(&root);
-            if let Some(w) = self.watcher.lock().as_mut() {
-                let _ = w.unwatch(&root);
-                let _ = w.unwatch(&root.join(".git").join("worktrees"));
-            }
-        }
+        self.watched.remove(id);
     }
 }
 

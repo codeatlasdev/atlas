@@ -578,19 +578,8 @@ export class RecruitFlow {
 		}
 		const text = (a.text ?? "").trim();
 		const d = this.draft;
-		const intent = option ? "answer" : intentOf(text);
-		// "Tanto faz" at the name question: Atlas takes the first name it was offering. Anywhere else there is nothing to
-		// take for the person, and neither a "you choose" nor a greeting is a job or a project.
-		if (intent === "pass" && q.step === "name") {
-			const name = q.chips?.[0];
-			if (name) {
-				d.name = name;
-				this.picked = true;
-				return text;
-			}
-		}
-		if (text && (intent === "pass" || (intent === "greeting" && q.step !== "name")))
-			return this.refuse(m.crew_recruit_error_pick());
+		const aside = option ? undefined : this.takeAside(q, text);
+		if (aside !== undefined) return aside;
 		switch (q.step) {
 			case "role": {
 				if (option) {
@@ -633,22 +622,8 @@ export class RecruitFlow {
 				d.project = r.project;
 				return projectLabel(r.project);
 			}
-			case "name": {
-				if (!text) return null;
-				// Read as a person wrote it: "Você é o Carlos" is Carlos, "nome: Nina" is Nina; a sentence with no name in it
-				// is asked again, never taken whole as the name.
-				const u = nameFrom(text);
-				if (!u?.name)
-					return this.refuse(
-						m.crew_recruit_error_name_none({ example: this.question?.chips?.[0] ?? "Nami" }),
-					);
-				const name = validName(u.name);
-				if (!name) return this.refuse(m.crew_recruit_error_name());
-				if (nameTaken(name, this.takenNames)) return this.refuse(m.crew_recruit_error_name_taken({ name }));
-				d.name = name;
-				await this.takeExtras(u, "name");
-				return text;
-			}
+			case "name":
+				return this.takeName(text);
 			case "look": {
 				if (option) {
 					const look = this.looks[Number(option.id.slice("look:".length))];
@@ -666,6 +641,42 @@ export class RecruitFlow {
 			case "offer":
 				return null;
 		}
+	}
+
+	/**
+	 * Typed words that are no answer. "Tanto faz" at the name question takes the first name on offer; anywhere else there
+	 * is nothing to take for the person, and neither a "you choose" nor a greeting is a job or a project. Undefined when
+	 * `text` is to be read as an answer to `q`.
+	 */
+	private takeAside(q: RecruitQuestion, text: string): string | null | undefined {
+		const intent = intentOf(text);
+		if (intent === "pass" && q.step === "name") {
+			const name = q.chips?.[0];
+			if (name) {
+				this.draft.name = name;
+				this.picked = true;
+				return text;
+			}
+		}
+		if (text && (intent === "pass" || (intent === "greeting" && q.step !== "name")))
+			return this.refuse(m.crew_recruit_error_pick());
+		return undefined;
+	}
+
+	/** The answer to the name question, read as a person wrote it. */
+	private async takeName(text: string): Promise<string | null> {
+		if (!text) return null;
+		// "Você é o Carlos" is Carlos, "nome: Nina" is Nina; a sentence with no name in it is asked again, never taken
+		// whole as the name.
+		const u = nameFrom(text);
+		if (!u?.name)
+			return this.refuse(m.crew_recruit_error_name_none({ example: this.question?.chips?.[0] ?? "Nami" }));
+		const name = validName(u.name);
+		if (!name) return this.refuse(m.crew_recruit_error_name());
+		if (nameTaken(name, this.takenNames)) return this.refuse(m.crew_recruit_error_name_taken({ name }));
+		this.draft.name = name;
+		await this.takeExtras(u, "name");
+		return text;
 	}
 
 	/**

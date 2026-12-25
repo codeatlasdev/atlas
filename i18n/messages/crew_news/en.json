@@ -53,6 +53,8 @@
 	"crew_news_the_crew_footer_menu_works_with_several_servers_try": "Add a second crew server and open the Crew footer menu: the pill counts the servers and each row opens its own page.",
 	"crew_news_the_first_mate_receives_the_messages_that_name_title": "The first mate receives the messages that name no crewmate",
 	"crew_news_the_first_mate_receives_the_messages_that_name_try": "Open the command palette, choose New task and send a task without choosing who: it goes to the first mate, whose name the dialog shows.",
+	"crew_news_the_panel_with_no_crewmate_open_shows_your_crew_title": "The panel with no crewmate open shows your crew",
+	"crew_news_the_panel_with_no_crewmate_open_shows_your_crew_try": "Open the Crew with no crewmate selected and press one of the faces.",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "The progress comment on GitHub speaks the project's language",
 	"crew_news_the_progress_comment_on_github_speaks_the_try": "Set `language: pt-BR` in a project's `.atlas/crew.yaml`, then give its crewmate an issue: the comment it posts on GitHub is in Portuguese.",
 	"crew_news_watch_a_pull_request_until_it_merges_title": "Watch a pull request until it merges",

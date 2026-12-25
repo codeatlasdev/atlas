@@ -53,6 +53,8 @@
 	"crew_news_the_crew_footer_menu_works_with_several_servers_try": "Adicione um segundo crew server e abra o menu do rodapé do Crew: o botão conta os servidores e cada linha abre a própria página.",
 	"crew_news_the_first_mate_receives_the_messages_that_name_title": "O imediato recebe as mensagens que não citam nenhum crewmate",
 	"crew_news_the_first_mate_receives_the_messages_that_name_try": "Abra a paleta de comandos, escolha Nova tarefa e envie uma tarefa sem escolher para quem: ela vai para o imediato, cujo nome o diálogo mostra.",
+	"crew_news_the_panel_with_no_crewmate_open_shows_your_crew_title": "O painel sem nenhum crewmate aberto mostra o seu crew",
+	"crew_news_the_panel_with_no_crewmate_open_shows_your_crew_try": "Abra o Crew sem nenhum crewmate selecionado e clique em um dos rostos.",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "O comentário de progresso no GitHub fala o idioma do projeto",
 	"crew_news_the_progress_comment_on_github_speaks_the_try": "Defina `language: pt-BR` no `.atlas/crew.yaml` de um projeto e dê uma issue ao crewmate dele: o comentário que ele publica no GitHub sai em português.",
 	"crew_news_watch_a_pull_request_until_it_merges_title": "Vigie um pull request até o merge",

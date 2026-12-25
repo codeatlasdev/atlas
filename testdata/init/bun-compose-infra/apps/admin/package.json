@@ -1,0 +1,1 @@
+{"name":"admin","scripts":{"dev":"vite dev"},"devDependencies":{"@sveltejs/kit":"2"}}

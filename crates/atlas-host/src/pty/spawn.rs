@@ -66,6 +66,8 @@ fn spawn_pipe(argv: &[String], cwd: &str, env: Vec<(String, String)>) -> Result<
     let mut cmd = match atlas_core::sys::shell_script(argv) {
         Some(script) => atlas_core::sys::shell(script),
         None => {
+            // `new_session` below sets `DETACHED`, which has `CREATE_NO_WINDOW` and would replace a `no_window()` here.
+            // ast-grep-ignore: child-without-no-window
             let mut c = std::process::Command::new(&argv[0]);
             c.args(&argv[1..]);
             c

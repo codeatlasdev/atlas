@@ -17,6 +17,7 @@
 //! The mirror holds `refs/heads/*` and `refs/tags/*` (not GitHub's pull refs) and is per crewmate, so a private
 //! project is readable only by the crewmates that have it.
 
+use atlas_core::sys::CommandExt as _;
 use std::path::{Path, PathBuf};
 
 use super::proc;
@@ -151,6 +152,7 @@ async fn login_token() -> Option<String> {
 /// any) only in this process's environment, files readable by the crewmate's group tree (umask 022).
 async fn git(args: &[&str], token: Option<String>, scope: Option<&str>) -> Result<(), String> {
     let mut cmd = tokio::process::Command::new("git");
+    cmd.no_window();
     cmd.args([
         "-c",
         "core.hooksPath=/dev/null",

@@ -60,12 +60,18 @@ describe("bun run rules", () => {
 		["a long Dart method", "apps/mobile/lib/b.dart", `class B {\n  void go() {\n${"    a();\n".repeat(100)}  }\n}\n`, "go is 102 lines, dart limit 100"],
 		["a timer in a component's event handler", "apps/desktop/src/lib/a.svelte", '<p>x</p>\n<button onclick={() => setInterval(tick, 1000)}>go</button>\n', "apps/desktop/src/lib/a.svelte:2: [raw-set-interval]"],
 		["an agent list in a component's markup", "apps/desktop/src/lib/a.svelte", '<script lang="ts">\n  let n = 0;\n</script>\n{#each ["omp", "claude"] as id}<b>{id}</b>{/each}\n', "apps/desktop/src/lib/a.svelte:4: [agent-id-list-ts]"],
+		["a suppression without a reason", "crates/a/src/new.rs", "fn p() {\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n", "[ignore-without-reason-rust]"],
 		["a Dart agent list", "apps/mobile/lib/b.dart", "const a = ['omp', 'claude'];\n", "[agent-id-list-dart]"],
 		["a suppression that suppresses nothing", "crates/a/src/new.rs", "// ast-grep-ignore: libc-outside-sys\nfn f() {}\n", "unused-suppression"],
 	])("%s is red and says how to fix it", (_what, file, text, message) => {
 		const r = changed({ [file]: text });
 		expect(r.out).toContain(message);
 		expect(r.code).toBe(1);
+	});
+
+	test("a suppression with its reason passes", () => {
+		const r = changed({ "crates/a/src/new.rs": "fn p() {\n    // the reason\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n" });
+		expect(r.code).toBe(0);
 	});
 
 	test("fixing one old hit does not buy a different one elsewhere", () => {

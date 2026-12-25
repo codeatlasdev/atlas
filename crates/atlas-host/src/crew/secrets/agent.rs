@@ -80,7 +80,8 @@ pub fn prepare(
         let _ = writeln!(err, "atlas crew secret exec: no command after `--`");
         return Err(2);
     };
-    // tree-access: becomes the agent's own command as the crewmate; never run by hostd
+    // tree-access: becomes the agent's own command as the crewmate; never run by hostd. No window of its own: it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
     let mut cmd = std::process::Command::new(program);
     cmd.args(args);
     for (var, name) in vars {

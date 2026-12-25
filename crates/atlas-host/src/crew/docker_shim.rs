@@ -69,7 +69,8 @@ pub fn run() -> i32 {
         );
         return 127;
     };
-    // tree-access: becomes the real docker as the crewmate; never run by hostd
+    // tree-access: becomes the real docker as the crewmate; never run by hostd. No window of its own: it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
     let mut cmd = std::process::Command::new(real);
     cmd.args(&args);
     #[cfg(unix)]

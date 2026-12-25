@@ -45,7 +45,8 @@ pub fn command(
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| "mcp-exec: no command to run".to_string())?;
-    // tree-access: starts the owner's registered server as the crewmate's own user, by the owner's definition
+    // tree-access: starts the owner's registered server as the crewmate's own user, by the owner's definition. No window of its own: it runs in the agent's console
+    // ast-grep-ignore: child-without-no-window
     let mut cmd = Command::new(program);
     cmd.args(args).env_clear();
     for (k, v) in inherited {

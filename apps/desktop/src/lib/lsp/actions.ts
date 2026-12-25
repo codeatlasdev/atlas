@@ -4,6 +4,7 @@ import { indentUnit } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
 import { promptDialog } from "#lib/stores/ask.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
+import { messageOf } from "#lib/errors/report.ts";
 import { envOf, posParams, type Location } from "#lib/lsp/context.ts";
 import { applyWorkspaceEdit } from "#lib/lsp/apply.ts";
 import { editsToChanges } from "#lib/lsp/changes.ts";
@@ -192,5 +193,8 @@ export async function runCodeAction(view: EditorView, action: CodeAction) {
 		if (!r.applied)
 			return void toast.error(m.workbench_lsp_action_failed({ title: a.title, error: r.error ?? "" }));
 	}
-	if (a.command) await env.doc.request("workspace/executeCommand", a.command).catch(() => {});
+	if (a.command)
+		await env.doc
+			.request("workspace/executeCommand", a.command)
+			.catch((e) => toast.error(m.workbench_lsp_action_failed({ title: a.title, error: messageOf(e) })));
 }

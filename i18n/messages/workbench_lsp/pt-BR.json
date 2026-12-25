@@ -21,6 +21,7 @@
 	"workbench_lsp_crashed": "Parou · {label}",
 	"workbench_lsp_crashed_summary": "{label} parou inesperadamente.",
 	"workbench_lsp_custom_not_found": "Servidor não encontrado",
+	"workbench_lsp_file_too_large": "{path} é grande demais para editar (mais de 16 MB)",
 	"workbench_lsp_group_quick_fixes": "Correções rápidas",
 	"workbench_lsp_host_old_ends": [
 		{
@@ -103,6 +104,7 @@
 		}
 	],
 	"workbench_lsp_running_summary": "{label} está em execução. Autocompletar, diagnósticos, hover e ir para a definição estão ativos.",
+	"workbench_lsp_server_edit_failed": "Não foi possível aplicar a edição do servidor de linguagem: {error}",
 	"workbench_lsp_source_custom": "Origem: comando personalizado.",
 	"workbench_lsp_source_managed": "Origem: instalado pelo Atlas.",
 	"workbench_lsp_source_path": "Origem: encontrado no PATH.",

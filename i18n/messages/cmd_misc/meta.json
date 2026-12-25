@@ -88,6 +88,7 @@
 	"cmd_misc_down_not_running": "Output of `atlas down` when there is no runner for the project (nothing to do, exit 0).",
 	"cmd_misc_down_stopped": "Output of `atlas down` once the runner and its services ended.",
 	"cmd_misc_down_timeout": "Error of `atlas down` (exit 1) when the runner did not end in time; the command stays as typed.",
+	"cmd_misc_heavy_abandoned": "atlas run --heavy: a queued job whose parent process ended is not run",
 	"cmd_misc_heavy_ctx_join": "Context of `atlas run --heavy` when the queue folder cannot be used.",
 	"cmd_misc_heavy_ctx_spawn": "Context of `atlas run`: the program could not be started; {command} is the command line.",
 	"cmd_misc_heavy_detached": "atlas run --heavy --detach: the job was queued in the background",

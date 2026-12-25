@@ -1,5 +1,6 @@
 {
   "pt-BR": {
+    "cmd_machine_declare_it": "73643e4e71e3",
     "cmd_machine_disk": "32a95d8df85a",
     "cmd_machine_ended": "044249f9d687",
     "cmd_machine_fine": "4df44296a2e4",
@@ -9,9 +10,11 @@
     "cmd_machine_next": "2116d5c392b4",
     "cmd_machine_no_incidents": "4b546526e50b",
     "cmd_machine_outside": "c4fd8dd17ca9",
+    "cmd_machine_outside_queue": "692e3208ee3f",
     "cmd_machine_over_limit": "75834acf564f",
     "cmd_machine_overloaded": "81c1423a719f",
     "cmd_machine_queue": "22d5edccf340",
+    "cmd_machine_queue_it": "b0d15f733da8",
     "cmd_machine_short_memory": "fbe2db4bb0a3",
     "cmd_machine_suspected": "3bdf654ee0d0",
     "cmd_machine_unreadable": "ab73714033b5",

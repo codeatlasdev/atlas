@@ -166,6 +166,7 @@
 	"cmd_misc_down_not_running": "o atlas não está rodando",
 	"cmd_misc_down_stopped": "atlas parado (pid {pid})",
 	"cmd_misc_down_timeout": "o atlas (pid {pid}) ainda está parando após {secs}s; confira: atlas dev --status",
+	"cmd_misc_heavy_abandoned": "heavy: {label} sai da fila: o processo que o enviou já terminou",
 	"cmd_misc_heavy_ctx_join": "não foi possível entrar na fila de jobs pesados em {dir}",
 	"cmd_misc_heavy_ctx_spawn": "não foi possível iniciar: {command}",
 	"cmd_misc_heavy_detached": "heavy: {label} enviado como {id}; espere com: atlas heavy wait {id} --timeout 300",

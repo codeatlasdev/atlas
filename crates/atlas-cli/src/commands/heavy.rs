@@ -200,6 +200,9 @@ pub(super) async fn run_job(
     let command_line = super::open::command_line(&args.command);
     let label = label_of(args);
     let slots = heavy::slots();
+    // Before the signal handlers: an ignored signal is how a job says it outlives its parent.
+    let leaves_with_parent = !atlas_core::sys::outlives_parent()
+        && std::env::var_os(super::heavy_detach::ENV_DETACHED).is_none();
     let mut interrupt = Interrupt::new()?;
     let bounds = Bounds::from_env();
     let mut ticket = None::<Ticket>;
@@ -219,8 +222,16 @@ pub(super) async fn run_job(
                     dir = dir.root().display().to_string()
                 )
             })?;
-        if let Some(exit) =
-            wait_for_turn(dir, &mut t, slots, &label, &mut interrupt, &bounds).await?
+        if let Some(exit) = wait_for_turn(
+            dir,
+            &mut t,
+            slots,
+            &label,
+            &mut interrupt,
+            &bounds,
+            leaves_with_parent,
+        )
+        .await?
         {
             return Ok(exit);
         }
@@ -268,6 +279,7 @@ async fn wait_for_turn(
     label: &str,
     interrupt: &mut Interrupt,
     bounds: &Bounds,
+    leaves_with_parent: bool,
 ) -> Result<Option<i32>> {
     let gates = heavy::Gates::from_env();
     let queued_since = Instant::now();
@@ -328,6 +340,11 @@ async fn wait_for_turn(
                 t!("cmd_misc_heavy_interrupted_queued", label = label)
             };
             eprintln!("{line}");
+            return Ok(Some(EXIT_INTERRUPTED));
+        }
+        // Nobody is left to read its result: it never starts.
+        if leaves_with_parent && t.submitter_gone() {
+            eprintln!("{}", t!("cmd_misc_heavy_abandoned", label = label));
             return Ok(Some(EXIT_INTERRUPTED));
         }
         // The task that started it ended while it waited: it never starts.

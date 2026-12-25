@@ -268,7 +268,7 @@ pub fn fold(groups: Vec<Group>, keep: usize) -> Vec<Group> {
 }
 
 /// `i` and its parents, nearest first. A parent counts only when it started no later than its child (pids are reused).
-fn ancestors(samples: &[Sample], at: &HashMap<u32, usize>, i: usize) -> Vec<usize> {
+pub(super) fn ancestors(samples: &[Sample], at: &HashMap<u32, usize>, i: usize) -> Vec<usize> {
     let mut chain = vec![i];
     let mut child = &samples[i];
     while child.ppid > 1 {

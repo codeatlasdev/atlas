@@ -1,4 +1,5 @@
 {
+	"cmd_machine_declare_it": "or in atlas.yaml under actions: {line}",
 	"cmd_machine_disk": "Disk: {free} free of {total}.",
 	"cmd_machine_ended": "Ended:",
 	"cmd_machine_fine": "Nothing is short right now: load {load} on {cores} cores, {pct}% of memory free.",
@@ -8,9 +9,11 @@
 	"cmd_machine_next": "Next: let a job finish, or run heavy commands through the queue: atlas run --heavy -- <command>",
 	"cmd_machine_no_incidents": "No out-of-memory report on this computer.",
 	"cmd_machine_outside": "outside Atlas",
+	"cmd_machine_outside_queue": "Tests and builds running without a slot of the heavy queue:",
 	"cmd_machine_over_limit": "{at}: a process passed its own memory limit and was ended; processes ended: {count}.",
 	"cmd_machine_overloaded": "The computer is overloaded: load {load} on {cores} cores.",
 	"cmd_machine_queue": "Heavy jobs: {running} running, {queued} waiting.",
+	"cmd_machine_queue_it": "queue it: {command}",
 	"cmd_machine_short_memory": "The computer is short of memory: {pct}% free.",
 	"cmd_machine_suspected": "suspected",
 	"cmd_machine_unreadable": "Reports that could not be read: {count}.",

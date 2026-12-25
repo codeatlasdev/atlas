@@ -1,4 +1,5 @@
 {
+	"cmd_machine_declare_it": "ou no atlas.yaml em actions: {line}",
 	"cmd_machine_disk": "Disco: {free} livre de {total}.",
 	"cmd_machine_ended": "Encerrados:",
 	"cmd_machine_fine": "Nada está faltando agora: carga {load} em {cores} núcleos, {pct}% de memória livre.",
@@ -8,9 +9,11 @@
 	"cmd_machine_next": "A seguir: espere um job terminar, ou rode comandos pesados pela fila: atlas run --heavy -- <command>",
 	"cmd_machine_no_incidents": "Nenhum relatório de falta de memória neste computador.",
 	"cmd_machine_outside": "fora do Atlas",
+	"cmd_machine_outside_queue": "Testes e builds rodando sem vaga na fila pesada:",
 	"cmd_machine_over_limit": "{at}: um processo passou do próprio limite de memória e foi encerrado; processos encerrados: {count}.",
 	"cmd_machine_overloaded": "O computador está sobrecarregado: carga {load} em {cores} núcleos.",
 	"cmd_machine_queue": "Jobs pesados: {running} rodando, {queued} esperando.",
+	"cmd_machine_queue_it": "coloque na fila: {command}",
 	"cmd_machine_short_memory": "O computador está com pouca memória: {pct}% livre.",
 	"cmd_machine_suspected": "suspeita",
 	"cmd_machine_unreadable": "Relatórios que não puderam ser lidos: {count}.",

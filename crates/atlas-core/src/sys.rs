@@ -94,6 +94,13 @@ pub fn is_sticky_dir(path: &Path) -> bool {
     }
 }
 
+/// Whether this process was set to outlive the one that started it, or a person is at it: `nohup` leaves SIGHUP
+/// ignored, a script's `command &` leaves SIGINT ignored, `setsid` makes it lead a session, and a terminal is on stdin.
+/// Read it before any signal handler is set. Always on Windows, which tells none of these apart.
+pub fn outlives_parent() -> bool {
+    imp::outlives_parent()
+}
+
 /// Our parent's pid (0 when unknown).
 pub fn parent_pid() -> u32 {
     imp::parent_pid()
@@ -755,6 +762,20 @@ mod imp {
         signal(pid, libc::SIGKILL)
     }
 
+    pub fn outlives_parent() -> bool {
+        let ignored = |signal| {
+            let mut now = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
+            // SAFETY: no new action is given; `now` is filled with the current one.
+            let rc = unsafe { libc::sigaction(signal, std::ptr::null(), now.as_mut_ptr()) };
+            // SAFETY: rc 0 means it was filled.
+            rc == 0 && unsafe { now.assume_init() }.sa_sigaction == libc::SIG_IGN
+        };
+        // SAFETY: plain queries about this process.
+        let (leads, at_terminal) =
+            unsafe { (libc::getsid(0) == libc::getpid(), libc::isatty(0) == 1) };
+        ignored(libc::SIGHUP) || ignored(libc::SIGINT) || leads || at_terminal
+    }
+
     pub fn parent_pid() -> u32 {
         // SAFETY: getppid has no preconditions.
         unsafe { libc::getppid() as u32 }
@@ -1118,6 +1139,10 @@ mod imp {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    pub fn outlives_parent() -> bool {
+        true
     }
 
     pub fn parent_pid() -> u32 {

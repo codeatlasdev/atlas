@@ -26,6 +26,7 @@
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { AnsweredApproval, ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
+	import { ruleText } from "./ruleText.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -209,9 +210,10 @@
 			<div class="approval-rail">{railText(pa.rail)}</div>
 		{/if}
 		{#if pa.rule}
-			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.label || pa.rule.id })}</div>
-			{#if pa.rule.reason}
-				<div class="approval-rail approval-rule-reason">{pa.rule.reason}</div>
+			{@const words = ruleText(pa.rule)}
+			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: words.label })}</div>
+			{#if words.reason}
+				<div class="approval-rail approval-rule-reason">{words.reason}</div>
 			{/if}
 			{#each conditionWords?.failedConditionLines(pa.rule.conditions) ?? [] as line}
 				<div class="approval-rail approval-condition">{line}</div>
@@ -328,10 +330,6 @@
 		font-size: 12px;
 		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
 		margin: 4px 0;
-	}
-	/* hostd's reason is a clause in English that starts a line of its own here. */
-	.approval-rule-reason::first-letter {
-		text-transform: uppercase;
 	}
 	.approval-note-row {
 		display: flex;

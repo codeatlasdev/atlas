@@ -1,0 +1,18 @@
+{
+  "pt-BR": {
+    "crew_rules_destructive_label": "5a9fa7441781",
+    "crew_rules_destructive_reason": "dbff59c20cdd",
+    "crew_rules_git_push_protected_label": "81521b470594",
+    "crew_rules_git_push_protected_reason": "885dd84b62e6",
+    "crew_rules_nested_engine_label": "771dca603f85",
+    "crew_rules_nested_engine_reason": "a1a0cd7d80a4",
+    "crew_rules_pr_merge_label": "9590bc45026b",
+    "crew_rules_pr_merge_reason": "d3f5cea07514",
+    "crew_rules_pr_merge_unreadable_label": "dbc872249b19",
+    "crew_rules_pr_merge_unreadable_reason": "d20bec13119e",
+    "crew_rules_secret_stranger_label": "e9bbf66c18b0",
+    "crew_rules_secret_stranger_reason": "798b9928af61",
+    "crew_rules_stdin_interpreter_label": "bf02728fe775",
+    "crew_rules_stdin_interpreter_reason": "6581d6e6020f"
+  }
+}

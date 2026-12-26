@@ -16,8 +16,10 @@
 		props,
 		oncrash,
 		frame = "",
+		inside = [],
 	}: {
 		frame?: string;
+		inside?: string[];
 		view: Component<any>;
 		props: Record<string, unknown>;
 		oncrash: (e: unknown) => void;
@@ -33,13 +35,20 @@
 <main id="scene" class={frame}>
 	{#if shown}
 		<svelte:boundary onerror={oncrash}>
-			<View {...props} />
+			{@render wrapped(inside)}
 			{#snippet failed(error)}
 				<p role="alert">{String(error)}</p>
 			{/snippet}
 		</svelte:boundary>
 	{/if}
 </main>
+{#snippet wrapped(classes: string[])}
+	{#if classes.length}
+		<div class={classes[0]}>{@render wrapped(classes.slice(1))}</div>
+	{:else}
+		<View {...props} />
+	{/if}
+{/snippet}
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <CornerStack />
 

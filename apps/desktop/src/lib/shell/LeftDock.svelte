@@ -1,11 +1,11 @@
 <script lang="ts">
 	/** The spaces sidebar: pinned beside the content, or hidden and revealed from the window's left edge. */
 	import Contain from "#lib/errors/Contain.svelte";
-	import IdentityDialog from "#lib/components/IdentityDialog.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import Sidebar from "#lib/components/Sidebar.svelte";
 	import DeleteDialog from "#lib/components/sidebar/DeleteDialog.svelte";
 	import { discovery } from "#lib/stores/discovery.svelte.ts";
+	import { identities } from "#lib/stores/identity.svelte.ts";
 	import EdgePeek from "#lib/shell/EdgePeek.svelte";
 	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -51,5 +51,5 @@
 </EdgePeek>
 <!-- Outside the panel: hidden, it would hide them too. -->
 <DeleteDialog />
-<IdentityDialog />
+<LazyOpen when={!!identities.editing} load={() => import("#lib/components/IdentityDialog.svelte")} />
 <LazyOpen when={discovery.open} load={() => import("#lib/components/sidebar/DiscoverDialog.svelte")} />

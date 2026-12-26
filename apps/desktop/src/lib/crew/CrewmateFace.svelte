@@ -300,6 +300,7 @@
 	width={size}
 	height={size}
 	aria-hidden="true"
+	data-animated={reduce ? undefined : ""}
 	class:paused
 	class:asleep
 	xmlns="http://www.w3.org/2000/svg"

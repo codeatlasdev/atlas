@@ -35,3 +35,9 @@ export interface RecruitTiming {
 	/** How long the crewmate waits for the engine's own words before it says the canned ones. */
 	turnMs: number;
 }
+
+/** The value of the offer card being edited, and what is typed in it: kept while the panel is away. */
+export interface OfferEdit {
+	field: "name" | "role" | "project";
+	text: string;
+}

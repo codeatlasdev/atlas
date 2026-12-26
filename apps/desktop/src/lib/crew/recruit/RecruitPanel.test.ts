@@ -310,3 +310,18 @@ test("words typed before the first answer are still there after leaving the pane
 	await until_(() => button(again.target, "Fix failing CI"), "the role question");
 	expect(again.target.querySelector("textarea").value).toBe("Triage the issues");
 });
+
+test("the offer card's open edit is still there after leaving", async () => {
+	const first = open();
+	await toOffer(first.target, "Fix failing CI", "Chopper");
+	first.target.querySelector<HTMLButtonElement>("[data-testid=offer-card] .editable.name").click();
+	flushSync();
+	const field = (t: Element) => t.querySelector<HTMLInputElement>("[data-testid=offer-card] .edit .input");
+	field(first.target).value = "Robin";
+	field(first.target).dispatchEvent(new Event("input", { bubbles: true }));
+	flushSync();
+	done();
+	const again = open();
+	await until_(() => again.target.querySelector("[data-testid=offer-card]"), "the offer card again");
+	expect(field(again.target)?.value).toBe("Robin");
+});

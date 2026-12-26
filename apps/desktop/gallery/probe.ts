@@ -121,6 +121,22 @@ export function rowAction(el: Element): boolean {
 	return false;
 }
 
+/**
+ * What an animation writes by itself: the attributes of what is inside a drawing that says it is animated
+ * (`data-animated`, a crewmate's face). Those never settle and are not a change a press made. What it gains or loses,
+ * its own attributes and every other drawing still count. The one rule of the two below: at rest, and changed.
+ */
+const DRAWN = "[data-animated] *";
+const animating = (r: MutationRecord) => r.type === "attributes" && (r.target as Element).matches(DRAWN);
+
+/** The page's markup without what animations write. */
+function markup(): string {
+	const copy = document.body.cloneNode(true) as HTMLElement;
+	for (const el of copy.querySelectorAll(DRAWN))
+		for (const name of el.getAttributeNames()) el.removeAttribute(name);
+	return copy.innerHTML;
+}
+
 /** All that a person could see change. */
 export function signature() {
 	const values = [...document.querySelectorAll<HTMLInputElement>("input, textarea, select")].map(
@@ -130,11 +146,13 @@ export function signature() {
 		.filter((e) => e.scrollTop || e.scrollLeft)
 		.map((e) => e.scrollTop);
 	const field = document.activeElement?.matches("input, textarea") ? nameOf(document.activeElement) : "";
-	return document.body.innerHTML.replace(NOISE, "") + values.join() + scrolls.join() + field;
+	return markup().replace(NOISE, "") + values.join() + scrolls.join() + field;
 }
 
 let mutated = performance.now();
-new MutationObserver(() => (mutated = performance.now())).observe(document, {
+new MutationObserver((records) => {
+	if (!records.every(animating)) mutated = performance.now();
+}).observe(document, {
 	subtree: true,
 	childList: true,
 	attributes: true,

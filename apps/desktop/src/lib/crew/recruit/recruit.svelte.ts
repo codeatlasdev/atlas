@@ -49,7 +49,7 @@ import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { parseTurnReply, refusedEngine, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
-import type { IdeProject, RecruitDraft, RecruitMessage, RecruitTiming } from "./recruitTypes.ts";
+import type { IdeProject, OfferEdit, RecruitDraft, RecruitMessage, RecruitTiming } from "./recruitTypes.ts";
 import { intentOf, nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -113,6 +113,7 @@ export class RecruitFlow {
 	typing = $state(false);
 	/** Free-text answer being typed. */
 	input = $state("");
+	edit = $state<OfferEdit | null>(null);
 	/** Why the last answer was not taken; shown inside the question, which stays answerable. */
 	inputError = $state("");
 	/** An answer is being checked, or the offer is being saved. One guard for both: a second send does nothing. */

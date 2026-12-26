@@ -1,9 +1,11 @@
+import CrewmateView from "../../src/routes/(app)/CrewmateView.svelte";
 import { scene } from "../scene.ts";
 import { bootCrew, crewBackend, mate, NOW, task } from "../crew.ts";
 
 /** A finished task with a reply. */
 export default scene({
-	component: () => import("../../src/routes/(app)/CrewmateView.svelte"),
+	component: () => import("../InApp.svelte"),
+	props: { part: CrewmateView },
 	backend: crewBackend(
 		[mate(0)],
 		[

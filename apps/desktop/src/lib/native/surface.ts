@@ -34,7 +34,7 @@
 
 import { nativeRect } from "#lib/zoom.ts";
 import { dropHole, setHole } from "./ground.ts";
-import { riding, type RideMark } from "./ride.ts";
+import { noteRider, riding, type RideMark } from "./ride.ts";
 import {
 	arrive,
 	clearToLeave,
@@ -196,6 +196,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		// space is the current one.
 		const parked = !ride && !!slot.closest("[data-swiping]");
 		const show = (a.visible() || !!ride) && !a.extraHidden?.() && r.width > 0 && r.height > 0 && !parked;
+		if (ride && show) noteRider(ride.mark.seq);
 		return {
 			slot,
 			rect: nativeRect(view),

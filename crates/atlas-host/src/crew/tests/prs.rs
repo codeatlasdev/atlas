@@ -287,14 +287,19 @@ async fn a_watched_pr_gets_one_task_for_its_failed_commit_and_ends_when_closed()
             .then_some(())
     })
     .await;
-    let audit = client
-        .call(
-            "crewmate_audit",
-            json!({"id": id, "kind": "pr_watch_ended"}),
-        )
-        .await
-        .unwrap();
-    assert_eq!(audit["entries"][0]["reason"], "merged", "{audit}");
+    // Recorded after the watch is gone from the list.
+    let ended = until("the end of the watch in the audit", async || {
+        let audit = client
+            .call(
+                "crewmate_audit",
+                json!({"id": id, "kind": "pr_watch_ended"}),
+            )
+            .await
+            .unwrap();
+        audit["entries"].as_array()?.first().cloned()
+    })
+    .await;
+    assert_eq!(ended["reason"], "merged", "{ended}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

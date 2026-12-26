@@ -4,7 +4,7 @@
  */
 import { dedupeBy, joinDistinct } from "#lib/dedupe.ts";
 import { parseOrg } from "#lib/crew/org.ts";
-import type { Crewmate, CrewmateTask, TaskAction, AskOption } from "#lib/crew.ts";
+import type { AskOption, Crewmate, CrewmateTask, TaskAction, TaskReview } from "#lib/crew.ts";
 
 const toMs = (secs: number | undefined) => (secs != null ? secs * 1000 : secs);
 
@@ -72,6 +72,13 @@ const askOptions = (options: AskOption[]): AskOption[] =>
 		}),
 	);
 
+/** The review's lists, one row per key of the views. */
+const oneRowEach = (r: TaskReview): TaskReview => ({
+	...r,
+	...(r.files ? { files: dedupeBy(r.files, (f) => f.path) } : {}),
+	...(r.captures ? { captures: dedupeBy(r.captures, (c) => c.name) } : {}),
+});
+
 /** A task with `ts`, `started_at`, `finished_at` and every step's `ts` in milliseconds. */
 export function normalizeTask(t: CrewmateTask): CrewmateTask {
 	return {
@@ -83,8 +90,7 @@ export function normalizeTask(t: CrewmateTask): CrewmateTask {
 		started_at: toMs(t.started_at),
 		finished_at: toMs(t.finished_at),
 		steps: t.steps?.map((s) => ({ ...s, ts: s.ts * 1000 })),
-		...(t.review?.files ? { review: { ...t.review, files: dedupeBy(t.review.files, (f) => f.path) } } : {}),
-		...(t.captures ? { captures: dedupeBy(t.captures, (c) => c.name) } : {}),
+		...(t.review ? { review: oneRowEach(t.review) } : {}),
 		...(t.needs ? { needs: dedupeBy(t.needs, (n) => `${n.kind}${n.what}`) } : {}),
 	};
 }

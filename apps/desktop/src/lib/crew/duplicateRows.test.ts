@@ -1,3 +1,4 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
 // A crew server that says a row twice must not take a screen down: every list a view keys its `{#each}` by comes in
 // with one row per key (#1437).
 import { describe, expect, test } from "bun:test";
@@ -52,9 +53,10 @@ describe("one row per key, where the data comes in", () => {
 			id: "t1",
 			ts: 1,
 			state: "done",
-			review: { files: twice({ path: "a.ts" }), files_total: 1 },
+			review: { files: twice({ path: "a.ts" }), files_total: 1, captures: twice({ name: "wide.png" }) },
 		} as never);
 		expect(review.review!.files).toHaveLength(1);
+		expect(review.review!.captures).toHaveLength(1);
 	});
 
 	test("groups and their teams", () => {

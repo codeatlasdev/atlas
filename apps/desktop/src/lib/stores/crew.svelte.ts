@@ -223,7 +223,7 @@ class CrewStore {
 	/** Bumped by the `capability_changed` push: a screen that shows the registry reads it again when this moves. */
 	capabilitiesRev = $state(0);
 	servers = $state<ServerEntry[]>([
-		{ key: "", name: m.crew_access_this_computer(), crewmates: [], ok: true, conn: "loading" },
+		{ key: "", name: "This computer", crewmates: [], ok: true, conn: "loading" },
 	]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);

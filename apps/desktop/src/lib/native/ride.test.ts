@@ -1,9 +1,17 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createNativeSurface } from "./surface.ts";
 import { carve, holeCount, resetHoles, setHole } from "./ground.ts";
 import { markRide, unmarkRide } from "./ride.ts";
+import { spacePager } from "../shell/pager.ts";
+import { tabPager } from "../shell/tabPager.ts";
+import { tauriMock } from "../../../test/tauri.ts";
+
+const reports = [];
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (cmd, args) => void (cmd === "term_ride_drawn" && reports.push(args)),
+}));
 
 // Incident (#1466): a two-finger swipe parked every terminal, so it was an empty pane while it slid. A terminal in a
 // sliding page now stays on screen: the page sends its resting rect once, with its place in the slide, and Rust moves
@@ -130,4 +138,102 @@ test("the holes follow the ride: a moving layer carries its own, the window's co
 	// The window's ground did not move: open across the whole strip.
 	expect(win.style.clipPath).toContain("M100 100H900V200H100Z");
 	document.documentElement.classList.remove("ground-holes");
+});
+
+// Incident (space swipe, filmed): the layer moved on the engine's frame, ahead of what the page had drawn, so the
+// incoming terminal's text hid under the pane's edge for frames. The layer now follows what the page says it drew.
+let frames = [];
+const realRaf = globalThis.requestAnimationFrame;
+const paint = () => frames.splice(0).forEach((f) => f(0));
+beforeEach(() => {
+	reports.length = 0;
+	frames = [];
+	globalThis.requestAnimationFrame = (f) => frames.push(f);
+});
+afterEach(() => void (globalThis.requestAnimationFrame = realRaf));
+
+/** A tab group of two panes, the first with a terminal when `terminal`. */
+function group(terminal = true) {
+	const body = document.createElement("div");
+	body.getBoundingClientRect = box(BODY);
+	const panes = ["t1", "t2"].map((id) => {
+		const el = document.createElement("div");
+		el.className = id === "t1" ? "pane" : "pane hidden";
+		el.dataset.id = id;
+		body.append(el);
+		return el;
+	});
+	document.body.append(body);
+	let slot;
+	if (terminal) {
+		slot = document.createElement("div");
+		slot.getBoundingClientRect = box(BODY);
+		panes[0].append(slot);
+	}
+	const host = {
+		pane: (id) => panes.find((p) => p.dataset.id === id),
+		strip: () => null,
+		width: () => BODY.w,
+		order: () => ["t1", "t2"],
+		active: () => "t1",
+		activate: () => {},
+	};
+	return { host, slot };
+}
+let gesture = 100;
+
+test("a tab swipe reports the amount it drew, once per painted frame, and nothing after rest", async () => {
+	tabPager.reset();
+	const { host, slot } = group();
+	const { s } = surface(slot);
+	const seq = ++gesture;
+	const frame = (amount, stage = "track") =>
+		tabPager.frame("g", host, { zone: "tab", id: "g", seq, amount, stage });
+	frame(0.1);
+	await s.sync();
+	// Two engine frames before the page paints: only what is on screen is reported.
+	frame(0.2);
+	expect(reports).toEqual([]);
+	paint();
+	expect(reports).toEqual([{ zone: "tab", id: "g", seq, amount: 0.2 }]);
+	frame(0.9);
+	frame(1, "rest");
+	paint();
+	expect(reports.length).toBe(1);
+});
+
+test("a swipe with no terminal in it reports nothing", async () => {
+	tabPager.reset();
+	const { host } = group(false);
+	tabPager.frame("g", host, { zone: "tab", id: "g", seq: ++gesture, amount: 0.3, stage: "track" });
+	paint();
+	expect(reports).toEqual([]);
+	tabPager.reset();
+});
+
+test("a space swipe reports through the same path", async () => {
+	const layer = document.createElement("div");
+	const slot = document.createElement("div");
+	slot.getBoundingClientRect = box(BODY);
+	layer.append(slot);
+	const clip = document.createElement("div");
+	clip.getBoundingClientRect = box(BODY);
+	clip.append(layer);
+	document.body.append(clip);
+	const detach = spacePager.attach({
+		layer: () => layer,
+		width: () => BODY.w,
+		ids: () => ["a"],
+		active: () => "a",
+		commit: () => {},
+		moving: () => {},
+		flush: async () => {},
+	});
+	const { s } = surface(slot);
+	const seq = ++gesture;
+	spacePager.frame({ zone: "space", id: null, seq, amount: 0.4, stage: "track" });
+	await s.sync();
+	paint();
+	expect(reports).toEqual([{ zone: "space", id: null, seq, amount: 0.4 }]);
+	detach();
 });

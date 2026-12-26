@@ -29,17 +29,15 @@ fn move_all(tabs: &[String]) {
     }
 }
 
-/// A frame of the swipe engine (`swipe_mac.rs`), before the page hears of it.
-pub(crate) fn frame(
-    app: &AppHandle,
-    zone: &str,
-    id: Option<&str>,
-    seq: u64,
-    amount: f64,
-    rest: bool,
-) {
-    let tabs = RIDES.lock().frame(zone, id, seq, amount, rest);
+/// The amount the page painted (`term_ride_drawn`). Main thread.
+pub(super) fn drawn(zone: &str, id: Option<&str>, seq: u64, amount: f64) {
+    let tabs = RIDES.lock().drawn(zone, id, seq, amount);
     move_all(&tabs);
+}
+
+/// A frame of the swipe engine (`swipe_mac.rs`), before the page hears of it.
+pub(crate) fn frame(app: &AppHandle, zone: &str, id: Option<&str>, seq: u64, rest: bool) {
+    RIDES.lock().frame(zone, id, seq, rest);
     if !rest {
         return;
     }

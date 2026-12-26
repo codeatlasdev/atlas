@@ -17,7 +17,7 @@
  *           whatever is selected when the new generation begins.
  */
 
-import { markRide, unmarkRide } from "#lib/native/ride.ts";
+import { drewRide, markRide, restRide, unmarkRide } from "#lib/native/ride.ts";
 
 export type Dir = 1 | -1;
 
@@ -138,6 +138,7 @@ class Pager {
 			markRide(el, { zone: "space", id: null, seq: m.seq, offset });
 			this.#moved.add(p.id);
 		}
+		drewRide({ zone: "space", id: null, seq: m.seq, amount: m.amount });
 		const told = [...keep].join("\u0000");
 		if (!this.#active || told !== this.#told) {
 			this.#told = told;
@@ -196,6 +197,7 @@ class Pager {
 		this.#active = false;
 		clearTimeout(this.#watchdog);
 		this.#told = "";
+		restRide();
 		// The end pose is held while Svelte applies the new roles; once the rest layout is in the DOM it is
 		// dropped, so no frame shows an in-between state.
 		await h.flush();
@@ -206,6 +208,7 @@ class Pager {
 
 	/** Abort without animation (detach, `drop`). */
 	#abort() {
+		restRide();
 		for (const id of [...this.#moved]) this.#release(id);
 		if (this.#active) this.#host?.moving(false);
 		this.#active = false;

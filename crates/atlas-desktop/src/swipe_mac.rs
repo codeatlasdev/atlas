@@ -416,9 +416,9 @@ fn publish(app: &AppHandle, zone: Option<&Zone>, step: &Step) {
         tick_haptic();
     }
     if let Some(f) = step.frame {
-        // The terminals in the slide move first, here: no round trip to the page per tick.
+        // Before the page hears of it: the terminals follow what it reports it drew (`term_ride_drawn`).
         let rest = f.stage == crate::swipe_engine::Stage::Rest;
-        crate::term::ride_frame(app, &z.zone, id, f.seq, f.amount, rest);
+        crate::term::ride_frame(app, &z.zone, id, f.seq, rest);
         let _ = app.emit(
             "swipe://frame",
             FrameMsg {

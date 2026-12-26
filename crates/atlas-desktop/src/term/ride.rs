@@ -1,7 +1,8 @@
 //! A terminal riding a two-finger swipe (#1466). The page sends, once per gesture, where a terminal rests and which page
-//! of the slide it is on (`apps/desktop/src/lib/native/ride.ts`, on `term_bounds`); from then on each frame of the swipe
-//! engine moves the view's own layer, masked to the box the slide is seen through. No picture of the terminal is taken
-//! and nothing goes to the page and back per tick.
+//! of the slide it is on (`apps/desktop/src/lib/native/ride.ts`, on `term_bounds`); from then on each frame the page
+//! paints reports the amount it drew, and that moves the view's own layer, masked to the box the slide is seen through.
+//! Never the swipe engine's frame: it is ahead of the page, and the layer ran under the pane's edge, its text with it.
+//! The engine only says which gesture runs and when it rests. No picture of the terminal is taken.
 //!
 //! [`Rides`] is the whole state, pure: what each event does to each view's pose. The view rests at its real frame at all
 //! times, so a pose dropped for any reason leaves it at its slot.
@@ -41,7 +42,8 @@ struct Gesture {
     zone: String,
     id: Option<String>,
     seq: u64,
-    amount: f64,
+    /// The amount the page last painted, not the engine's.
+    drawn: f64,
     rest: bool,
 }
 
@@ -65,26 +67,29 @@ pub(crate) struct Rides {
 }
 
 impl Rides {
-    /// A frame of the engine. Returns the views it moves.
-    pub fn frame(
-        &mut self,
-        zone: &str,
-        id: Option<&str>,
-        seq: u64,
-        amount: f64,
-        rest: bool,
-    ) -> Vec<String> {
-        if self.gesture.as_ref().is_some_and(|g| seq < g.seq) {
-            return Vec::new();
-        }
+    /// A frame of the engine: which gesture runs, and whether it came to rest. No view moves.
+    pub fn frame(&mut self, zone: &str, id: Option<&str>, seq: u64, rest: bool) {
+        let drawn = match &self.gesture {
+            Some(g) if seq < g.seq => return,
+            Some(g) if seq == g.seq => g.drawn,
+            _ => 0.0,
+        };
         self.gesture = Some(Gesture {
             zone: zone.to_string(),
             id: id.map(String::from),
             seq,
-            amount,
+            drawn,
             rest,
         });
-        // Views of the gesture before keep their last pose until the page places them again: no jump back.
+    }
+
+    /// The page painted `amount` of the gesture under way. Returns the views it moves. Views of the gesture before keep
+    /// their last pose until the page places them again: no jump back.
+    pub fn drawn(&mut self, zone: &str, id: Option<&str>, seq: u64, amount: f64) -> Vec<String> {
+        let Some(g) = self.gesture.as_mut().filter(|g| g.is(zone, id, seq)) else {
+            return Vec::new();
+        };
+        g.drawn = amount;
         self.views
             .iter_mut()
             .filter(|(_, v)| v.ride.seq == seq && v.ride.zone == zone && v.ride.id.as_deref() == id)
@@ -101,7 +106,7 @@ impl Rides {
             let g = self.gesture.as_ref()?;
             g.is(&ride.zone, ride.id.as_deref(), ride.seq)
                 .then_some(View {
-                    amount: g.amount,
+                    amount: g.drawn,
                     ride,
                 })
         });
@@ -173,8 +178,18 @@ mod tests {
         r
     }
 
+    /// The engine reports, then the page paints that amount.
     fn frame(r: &mut Rides, seq: u64, amount: f64, rest: bool) -> Vec<String> {
-        r.frame("tab", Some("g"), seq, amount, rest)
+        engine(r, seq, rest);
+        painted(r, seq, amount)
+    }
+
+    fn engine(r: &mut Rides, seq: u64, rest: bool) {
+        r.frame("tab", Some("g"), seq, rest);
+    }
+
+    fn painted(r: &mut Rides, seq: u64, amount: f64) -> Vec<String> {
+        r.drawn("tab", Some("g"), seq, amount)
     }
 
     fn dx(r: &Rides, tab: &str) -> f64 {
@@ -267,5 +282,31 @@ mod tests {
         assert_eq!(dx(&r, "a"), -1.1 * W);
         // The older gesture's release is not this one's.
         assert!(r.expire(1).is_empty());
+    }
+
+    #[test]
+    fn a_view_moves_on_what_the_page_drew_not_on_the_engine() {
+        let mut r = riding(0.0, &[("a", 0)]);
+        engine(&mut r, 1, false);
+        assert_eq!(dx(&r, "a"), 0.0);
+        assert_eq!(painted(&mut r, 1, 0.25), ["a"]);
+        assert_eq!(dx(&r, "a"), -200.0);
+    }
+
+    #[test]
+    fn a_late_report_of_an_older_gesture_is_ignored() {
+        let mut r = riding(0.5, &[("a", 0)]);
+        engine(&mut r, 2, false);
+        assert!(painted(&mut r, 1, 0.9).is_empty());
+        assert_eq!(dx(&r, "a"), -400.0);
+    }
+
+    #[test]
+    fn a_placement_mid_gesture_starts_at_what_the_page_drew() {
+        let mut r = riding(0.0, &[]);
+        painted(&mut r, 1, 0.1);
+        engine(&mut r, 1, false);
+        r.placed("a", ride(0, 1));
+        assert_eq!(dx(&r, "a"), -80.0);
     }
 }

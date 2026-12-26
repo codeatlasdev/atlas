@@ -66,6 +66,7 @@ unsupported!(
     term_jump_prompt,
     term_scroll_to,
     term_thumb,
+    term_ride_drawn,
     term_select_all,
     term_clear,
     term_click_move,

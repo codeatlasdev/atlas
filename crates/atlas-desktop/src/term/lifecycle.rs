@@ -529,6 +529,23 @@ const LANDING_WAIT: Duration = Duration::from_secs(1);
 
 /// Move/resize over the pane, answering once the view is there; `visible: false` parks it offscreen. Errors with [`VIEW_DROPPED`]
 /// when the view is gone, so the frontend opens it again.
+/// The amount of a two-finger swipe the page painted, while a terminal rides it (`ride.rs`).
+#[tauri::command]
+pub fn term_ride_drawn(
+    app: AppHandle,
+    zone: String,
+    id: Option<String>,
+    seq: u64,
+    amount: f64,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    app.run_on_main_thread(move || super::ride_mac::drawn(&zone, id.as_deref(), seq, amount))
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, zone, id, seq, amount);
+    Ok(())
+}
+
 // A tauri command takes its arguments by name.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]

@@ -1,8 +1,11 @@
 /**
  * A native view riding a two-finger swipe (#1466). The pagers mark each element they slide with its place in the slide;
- * a terminal inside one stays on screen: the page sends its RESTING rect and the mark once, and Rust moves its layer on
- * every tick of the engine (`term/ride.rs`). Nothing crosses IPC per frame and no picture of a view is ever taken.
+ * a terminal inside one stays on screen: the page sends its RESTING rect and the mark once, then, while a terminal rides,
+ * the amount each painted frame drew (`drewRide`). Rust moves the layer to that (`term/ride.rs`), never to the engine's
+ * frame, which is ahead of the page: the text hid under the pane's edge. No picture of a view is ever taken.
  */
+
+import { invoke } from "@tauri-apps/api/core";
 
 const ATTR = "data-ride";
 
@@ -50,3 +53,32 @@ export function riding(slot: Element): Riding | null {
 		clip: el.parentElement.getBoundingClientRect(),
 	};
 }
+
+/** The gesture a terminal is riding (`surface.ts`): the others send nothing. */
+let ridden = -1;
+export const noteRider = (seq: number) => void (ridden = seq);
+
+export interface Drawn {
+	zone: string;
+	id: string | null;
+	seq: number;
+	amount: number;
+}
+
+let pending: Drawn | null = null;
+
+function send() {
+	const drawn = pending;
+	pending = null;
+	// Asked here, not when the pose was written: the surfaces answer a new mark in between.
+	if (drawn && drawn.seq === ridden) void invoke("term_ride_drawn", { ...drawn }).catch(() => {});
+}
+
+/** A pager wrote the pose of `drawn`: report it with the frame that paints it, once however many were written. */
+export function drewRide(drawn: Drawn) {
+	if (!pending) requestAnimationFrame(send);
+	pending = drawn;
+}
+
+/** The slide is over: a pose not painted yet never will be. */
+export const restRide = () => void (pending = null);

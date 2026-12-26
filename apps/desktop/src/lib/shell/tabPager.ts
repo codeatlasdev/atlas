@@ -8,7 +8,7 @@
  * Same contract as the space pager: frames of an older generation are dropped, each decision applies once
  * (`activate` is only called for `seq` above the last applied one), and the end pose is cleared on `rest`.
  */
-import { markRide, unmarkRide } from "#lib/native/ride.ts";
+import { drewRide, markRide, restRide, unmarkRide } from "#lib/native/ride.ts";
 import { PAGER_WATCHDOG_MS, type CommitMsg, type FrameMsg } from "#lib/shell/pager.ts";
 
 export interface TabHost {
@@ -33,7 +33,7 @@ export function placeTabs(order: string[], active: string, amount: number, w: nu
 }
 
 /**
- * Native views cannot follow a CSS transform and nothing crosses IPC per frame, so every pane in flight carries two
+ * Native views cannot follow a CSS transform, so every pane in flight carries two
  * marks for the generation: `data-ride`, with which a terminal travels on its own layer (`native/ride.ts`), and
  * `data-swiping`, with which every other view is parked (`native/surface.ts`). Lifting them makes `watchSlot` put the
  * view back at the pane's untransformed rect.
@@ -109,6 +109,7 @@ class TabPager {
 		const strip = h.strip();
 		if (strip)
 			strip.style.transform = `translate3d(${-Math.max(-1, Math.min(1, m.amount)) * STRIP_NUDGE}px,0,0)`;
+		drewRide({ zone: "tab", id: group, seq: m.seq, amount: m.amount });
 		g.active = true;
 		clearTimeout(g.watchdog);
 		const seq = m.seq;
@@ -130,6 +131,7 @@ class TabPager {
 	}
 
 	#clear(g: GroupState, h: TabHost) {
+		restRide();
 		for (const id of g.moved) {
 			const el = h.pane(id);
 			if (el) release(el);

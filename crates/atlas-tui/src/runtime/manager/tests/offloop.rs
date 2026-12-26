@@ -121,7 +121,7 @@ services:
   svc: { command: sleep 30 }
 actions:
   - { key: x, label: job, command: echo done, pause_services: [svc] }
-  - { key: s, label: live, command: sleep 30, session: true, pause_services: [svc] }
+  - { key: u, label: live, command: sleep 30, session: true, pause_services: [svc] }
 ";
 
 #[cfg(unix)]
@@ -185,7 +185,7 @@ async fn a_session_stopped_while_preparing_never_spawns_and_gives_the_services_b
     let (mut m, mut rx) = manager_of(&dir, PAUSING);
     m.start_app_services(&["svc".to_string()]).await;
     let first = pid(&m).unwrap();
-    m.run_session('s').await.unwrap();
+    m.run_session('u').await.unwrap();
     assert!(m.session_active("live"));
     m.stop_session("live").await;
     let seen = pump(&mut m, &mut rx, |m, _| pid(m).is_some_and(|p| p != first)).await;
@@ -205,7 +205,7 @@ async fn quit_while_a_session_prepares_leaves_no_process() {
     let (mut m, mut rx) = manager_of(&dir, PAUSING);
     m.start_app_services(&["svc".to_string()]).await;
     let first = pid(&m).unwrap();
-    m.run_session('s').await.unwrap();
+    m.run_session('u').await.unwrap();
     m.begin_quit().await;
     m.stop_all().await;
     assert!(!atlas_core::sys::pid_alive(first));

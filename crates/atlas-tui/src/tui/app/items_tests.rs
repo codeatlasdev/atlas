@@ -22,6 +22,8 @@ services:
 
 fn app_of(yaml: &str) -> (tempfile::TempDir, App) {
     let dir = tempfile::tempdir().unwrap();
+    // A service that stays up in the platform's own shell.
+    let yaml = yaml.replace("sleep 30", &crate::runtime::process::test_sh("sleep 30"));
     std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
     let cfg = crate::config::load(dir.path()).unwrap();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -198,9 +200,21 @@ async fn a_service_being_restarted_says_so() {
 async fn quit_shows_progress_and_stops_a_running_action() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("action.pid");
+    // Relative `action.pid` (an action runs in the project's folder) and block scalars: no path and
+    // no quoting goes through YAML. Unix's service ignores TERM, so there is a grace to count down.
+    let (service, action) = if cfg!(windows) {
+        (
+            crate::runtime::process::test_sh("sleep 30"),
+            r#"powershell -NoProfile -Command "Set-Content -Path action.pid -Value $PID; Start-Sleep 30""#,
+        )
+    } else {
+        (
+            "trap '' TERM; sleep 30".to_string(),
+            "echo $$ > action.pid; sleep 30",
+        )
+    };
     let yaml = format!(
-        "name: t\nservices:\n  web:\n    command: \"trap '' TERM; sleep 30\"\nactions:\n  - key: x\n    label: job\n    command: \"echo $$ > {}; sleep 30\"\n",
-        pid_file.display()
+        "name: t\nservices:\n  web:\n    command: |-\n      {service}\nactions:\n  - key: x\n    label: job\n    command: |-\n      {action}\n"
     );
     std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
     let cfg = crate::config::load(dir.path()).unwrap();

@@ -81,14 +81,14 @@ describe("a card held by a rule", () => {
 				},
 			),
 		);
-		expect(target.textContent).toContain("Held by policy rule Asks before pushing to main.");
+		expect(target.textContent).toContain("Held by policy rule: Asks before pushing to main.");
 		expect(target.textContent).toContain("Releases stay with people");
 		expect(target.textContent).not.toContain("org.no-push");
 	});
 
 	test("falls back to the id without a label and shows no empty reason line", () => {
 		const target = show(call("Bash", { command: "ls" }, { rule: { id: "org.no-push" } }));
-		expect(target.textContent).toContain("Held by policy rule org.no-push.");
+		expect(target.textContent).toContain("Held by policy rule: org.no-push.");
 		expect(target.querySelector(".approval-rule-reason")).toBeNull();
 	});
 });

@@ -42,7 +42,7 @@
 	"mobile_crew_approval_condition_task_untrusted": "This task started from, or read, text that a stranger or an end user can write, so it never passes by conditions.",
 	"mobile_crew_approval_deny": "Deny",
 	"mobile_crew_approval_failed": "Couldn't send the answer: {reason}",
-	"mobile_crew_approval_held_by_rule": "Held by policy rule {rule}.",
+	"mobile_crew_approval_held_by_rule": "Held by policy rule: {rule}.",
 	"mobile_crew_approval_input_failed": "The whole input could not be loaded, so Allow stays off. You can still deny it.",
 	"mobile_crew_approval_input_large": "Large input: {bytes} bytes, sha256 {digest}",
 	"mobile_crew_approval_input_loading": "Loading the whole input before you can allow this…",

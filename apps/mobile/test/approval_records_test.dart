@@ -102,7 +102,7 @@ void main() {
           },
           'reasked_after_restart': true,
         });
-        expect(find.text('Held by policy rule ask first.'), findsOneWidget);
+        expect(find.text('Held by policy rule: ask first.'), findsOneWidget);
         expect(
           find.textContaining('Asked again after a restart'),
           findsOneWidget,

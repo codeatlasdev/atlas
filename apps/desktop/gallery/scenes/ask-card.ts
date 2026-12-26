@@ -28,6 +28,6 @@ export default scene({
 		onpick: (key: string) => void invoke("gallery:pick", { key }),
 	}),
 	backend,
-	frame: "chat-col",
-	inside: ["thread", "msg-in", "msg-in-body"],
+	frame: "frame-chat",
+	inside: ["chat-col", "thread", "msg-in", "msg-in-body"],
 });

@@ -64,4 +64,17 @@
 	main.frame-row {
 		flex-direction: row;
 	}
+	/* The chat column as CrewmateView lays it out: its ground, and its width centred in the pane. */
+	main.frame-chat {
+		background: var(--ca-surface-base);
+	}
+	main.frame-chat > div {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 1120px;
+		margin: 0 auto;
+	}
 </style>

@@ -40,7 +40,7 @@ void main() {
       demoWrap(Scaffold(body: ApprovalHeldNotes(a)), const []),
     );
     await settle(t);
-    expect(find.text('Held by policy rule Merge on evidence.'), findsOneWidget);
+    expect(find.text('Held by policy rule: Merge on evidence.'), findsOneWidget);
     expect(
       find.text(
         'Condition not met: labels. The pull request lacks the label risk:low.',

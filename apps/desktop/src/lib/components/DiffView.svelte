@@ -18,6 +18,7 @@
 	import { highlightFiles } from "./diff/highlight.ts";
 	import { diffRows, fileRowIndex, type DiffRow } from "./diff/diffRows.ts";
 	import VirtualList from "./VirtualList.svelte";
+	import { createHunkScroll } from "./diff/hunkScroll.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { statusText } from "#lib/gitText.ts";
 
@@ -54,6 +55,7 @@
 	let commits = $state<string[]>([]);
 	let list: ReturnType<typeof VirtualList<DiffRow>> | undefined = $state();
 	let firstVisible = $state(0);
+	const hunkScroll = createHunkScroll(m.git_diff_table_scroll_sideways());
 
 	$effect(() => {
 		curMode = mode;
@@ -305,7 +307,7 @@
 				<VirtualList
 					bind:this={list}
 					bind:firstVisible
-					class="files"
+					class="files holds-scroll-x"
 					items={rows}
 					key={(r) => r.key}
 					estimate={20}
@@ -349,26 +351,37 @@
 									</button>
 								{/if}
 							</div>
-						{:else if view === "split"}
-							<SplitTable
-								path={r.f.path}
-								hunk={r.hunk}
-								tokens={r.tokens}
-								{comments}
-								bind:draft
-								onsave={addComment}
-								onresolve={setResolved}
-							/>
 						{:else}
-							<DiffTable
-								path={r.f.path}
-								hunk={r.hunk}
-								tokens={r.tokens}
-								{comments}
-								bind:draft
-								onsave={addComment}
-								onresolve={setResolved}
-							/>
+							<!-- `scroll-x`: the native swipe engine leaves a sideways gesture over it to the diff. -->
+							<div
+								class="hunk-scroll scroll-x"
+								class:side-by-side={view === "split"}
+								use:hunkScroll={`${r.f.path}#${r.hi}`}
+							>
+								{#if view === "split"}
+									<SplitTable
+										path={r.f.path}
+										hunk={r.hunk}
+										tokens={r.tokens}
+										cols={r.cols}
+										{comments}
+										bind:draft
+										onsave={addComment}
+										onresolve={setResolved}
+									/>
+								{:else}
+									<DiffTable
+										path={r.f.path}
+										hunk={r.hunk}
+										tokens={r.tokens}
+										cols={r.cols}
+										{comments}
+										bind:draft
+										onsave={addComment}
+										onresolve={setResolved}
+									/>
+								{/if}
+							</div>
 						{/if}
 					{/snippet}
 				</VirtualList>
@@ -404,6 +417,15 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	.hunk-scroll {
+		overflow-x: auto;
+		overflow-y: hidden;
+		overscroll-behavior-x: contain;
+		container-type: inline-size;
+	}
+	.wrap .hunk-scroll {
+		overflow: visible;
 	}
 	.send {
 		display: inline-flex;

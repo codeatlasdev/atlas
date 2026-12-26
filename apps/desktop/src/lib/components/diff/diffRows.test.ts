@@ -77,3 +77,32 @@ test("a 20k-line diff yields a bounded number of rows per screen worth, and the 
 	const rows = diffRows([file("big.ts", [hunk(20_000)])]);
 	expect(rows.length).toBe(1 + 1 + Math.ceil(20_000 / CHUNK));
 });
+
+test("every table of a hunk is as wide as the hunk's longest line, so its end can be scrolled to", () => {
+	const h = hunk(CHUNK * 2);
+	h.lines[CHUNK + 3] = { ...h.lines[CHUNK + 3], text: "x".repeat(500) };
+	const widths = diffRows([file("a.ts", [h])])
+		.filter((r) => r.kind === "table")
+		.map((r) => r.cols);
+	expect(widths).toHaveLength(2);
+	for (const w of widths) expect(w).toBeGreaterThanOrEqual(500);
+	expect(widths[0]).toBe(widths[1]);
+});
+
+test("a tab reaches the next stop of 8 and a wide character takes two columns", () => {
+	const cols = (text: string) => {
+		const h = hunk(1);
+		h.lines[0] = { ...h.lines[0], text };
+		return diffRows([file("a.ts", [h])]).find((r) => r.kind === "table").cols;
+	};
+	// Lower bounds: what the eye sees; a column or two more is the sign in front.
+	for (const [text, seen] of [
+		["\t\t\tx", 25],
+		["ab\tx", 9],
+		["漢字漢字", 8],
+		["🎉🎉", 4],
+	]) {
+		expect(cols(text)).toBeGreaterThanOrEqual(seen);
+		expect(cols(text)).toBeLessThanOrEqual(seen + 2);
+	}
+});

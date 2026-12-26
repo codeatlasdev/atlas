@@ -17,6 +17,7 @@
 		path,
 		hunk,
 		tokens,
+		cols,
 		comments,
 		draft = $bindable(),
 		onsave,
@@ -26,6 +27,8 @@
 		hunk: DiffHunk;
 		/** Highlighted HTML per line of this hunk, once the grammar resolved. */
 		tokens: string[] | undefined;
+		/** Columns of the hunk's longest line. */
+		cols: number;
 		comments: DiffComment[];
 		draft: Draft | null;
 		onsave: () => void;
@@ -33,7 +36,8 @@
 	} = $props();
 </script>
 
-<table>
+<table style:--cols={cols}>
+	<colgroup><col class="no" /><col class="no" /><col class="gut" /><col /></colgroup>
 	<tbody>
 		{#each hunk.lines as l, li (li)}
 			{@const side = l.kind === "del" ? "old" : "new"}
@@ -53,7 +57,7 @@
 						</button>
 					{/if}
 				</td>
-				<td class="code mono">
+				<td class="code">
 					<span class="sign">
 						{l.kind === "add" ? "+" : l.kind === "del" ? "-" : " "}
 					</span>{#if html !== undefined}{@html html}{:else}{l.text}{/if}
@@ -66,20 +70,47 @@
 
 <style>
 	table {
-		width: 100%;
+		/* Wide enough for the longest line, so its end scrolls into view; the fixed layout keeps big diffs fast. */
+		width: max(100%, calc(var(--cols) * 1ch + 170px));
+		font-family: var(--mono);
 		border-collapse: collapse;
 		table-layout: fixed;
 	}
-	td.no {
+	:global(.wrap) table {
+		width: 100%;
+	}
+	col.no {
 		width: 44px;
+	}
+	col.gut {
+		width: 18px;
+	}
+	/* Numbers and the note gutter stay while the code moves under them, opaque and in the row's tint. */
+	td.no,
+	td.gut {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: linear-gradient(var(--tint, transparent), var(--tint, transparent)), var(--ca-surface-base);
+	}
+	td.no + td.no {
+		left: 44px;
+	}
+	td.gut {
+		left: 88px;
+	}
+	:global(.wrap) td.no,
+	:global(.wrap) td.gut {
+		position: static;
+		background: none;
+	}
+	td.no {
+		font-family: var(--atlas-ui-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--ca-font-sans));
 		text-align: right;
 		padding: 0 6px;
 		color: var(--ca-text-disabled);
 		font-variant-numeric: tabular-nums;
 		user-select: none;
-	}
-	td.gut {
-		width: 18px;
 	}
 	.add-note {
 		opacity: 0;
@@ -93,8 +124,6 @@
 	}
 	td.code {
 		white-space: pre;
-		overflow: hidden;
-		text-overflow: ellipsis;
 		padding-right: 10px;
 	}
 	/* `.wrap` is set by the parent view ("Wrap" checkbox). */
@@ -107,21 +136,20 @@
 		padding-right: 4px;
 	}
 	tr.add {
-		background: color-mix(in oklab, var(--atlas-vcs-added, var(--ca-semantic-success)) 14%, transparent);
+		--tint: color-mix(in oklab, var(--atlas-vcs-added, var(--ca-semantic-success)) 14%, transparent);
+		background: var(--tint);
 	}
 	tr.add .sign {
 		color: var(--atlas-vcs-added, var(--ca-semantic-success));
 	}
 	tr.del {
-		background: color-mix(in oklab, var(--atlas-vcs-deleted, var(--ca-semantic-error)) 14%, transparent);
+		--tint: color-mix(in oklab, var(--atlas-vcs-deleted, var(--ca-semantic-error)) 14%, transparent);
+		background: var(--tint);
 	}
 	tr.del .sign {
 		color: var(--atlas-vcs-deleted, var(--ca-semantic-error));
 	}
 	tr.ctx .sign {
 		color: var(--ca-text-disabled);
-	}
-	.mono {
-		font-family: var(--mono);
 	}
 </style>

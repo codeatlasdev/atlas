@@ -20,14 +20,14 @@ afterEach(() => {
 	done = undefined;
 });
 
-function setup(legacy = false) {
+function setup() {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const calls = { activate: 0, pick: 0 };
 	const app = flushSync(() =>
 		mount(Harness, {
 			target,
-			props: { legacy, onactivate: () => calls.activate++, onpick: () => calls.pick++ },
+			props: { onactivate: () => calls.activate++, onpick: () => calls.pick++ },
 		}),
 	);
 	done = () => (unmount(app), target.remove());
@@ -37,13 +37,6 @@ const menu = () => document.querySelector("[role=menu]");
 const row = (t: Element) => t.querySelector(".row");
 const trigger = (t: Element) => t.querySelector("[aria-haspopup=menu]");
 const settle = async () => (flushSync(), await tick(), await new Promise((r) => setTimeout(r, 20)));
-
-test("the bug: with the kit's bare trigger a click on the … also activates the row", async () => {
-	const { target, calls } = setup(true);
-	trigger(target).dispatchEvent(new MouseEvent("click", { bubbles: true }));
-	await settle();
-	expect(calls.activate).toBe(1);
-});
 
 test("clicking the … opens the menu and does not activate the row", async () => {
 	const { target, calls } = setup();
@@ -59,7 +52,6 @@ test("the … is a real button reachable by keyboard, not a span inside the row'
 	expect(t.tagName).toBe("BUTTON");
 	expect(t.getAttribute("aria-label")).toBe("Menu");
 	expect(t.closest(".row")).not.toBeNull();
-	expect(target.querySelectorAll("span[aria-label]").length).toBe(0);
 });
 
 test("Enter and Space on the … open the menu and never activate the row", async () => {

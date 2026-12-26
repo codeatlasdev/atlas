@@ -49,6 +49,7 @@ import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { parseTurnReply, refusedEngine, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
+import type { IdeProject, RecruitDraft, RecruitMessage, RecruitTiming } from "./recruitTypes.ts";
 import { intentOf, nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -61,39 +62,7 @@ export interface RecruitSeed {
 	agent?: string;
 }
 
-/** A project of the person's own that the project question offers. */
-export interface IdeProject {
-	name: string;
-	path: string;
-	branch?: string;
-}
-
-export interface RecruitDraft {
-	roleKey: RoleKey | null;
-	/** The text the agent reads: English for a role button, the person's own words otherwise. */
-	role: string;
-	project: CrewmateProjectRef | null;
-	name: string;
-	agent: string;
-	mode: PermissionMode;
-	look: CrewmateLook;
-}
-
-export interface RecruitMessage {
-	kind: "crewmate" | "user";
-	text: string;
-}
-
 type Check = { ok: true; project: CrewmateProjectRef } | { ok: false; error: string };
-
-export interface RecruitTiming {
-	/** How long the crewmate "types" before each question. */
-	typingMs: number;
-	/** How long the face says hello after the crewmate is created, before its chat opens. */
-	helloMs: number;
-	/** How long the crewmate waits for the engine's own words before it says the canned ones. */
-	turnMs: number;
-}
 
 const calm = (ms: number) => (reducedMotion ? 0 : ms);
 

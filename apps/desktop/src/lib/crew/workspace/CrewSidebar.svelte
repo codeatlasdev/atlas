@@ -466,6 +466,7 @@
 		flex-direction: column;
 		margin-block: auto;
 		text-align: center;
+		text-wrap: balance;
 	}
 	.deck-slot {
 		flex: none;

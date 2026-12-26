@@ -1,5 +1,5 @@
 {
-	"fullbypass_allow_hint": "Desligado, oculta o Bypass total e leva de volta ao Ask todo crewmate que estiver nele.",
+	"fullbypass_allow_hint": "Desligado, oculta o Bypass total e leva de volta ao Perguntar todo crewmate que estiver nele.",
 	"fullbypass_allow_label": "Permitir Bypass total neste crew",
 	"fullbypass_confirm_action": "Ativar o Bypass total",
 	"fullbypass_confirm_body": "{name} não vai esperar por você, exceto em tarefas do GitHub ou de webhook que a automação não liberou e antes de ler credenciais depois de uma ferramenta externa. Pode gravar arquivos protegidos como .env e .git/config, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que ler pode direcioná-lo. Suas regras de negação e os limites de orçamento continuam valendo, e cada chamada é gravada na auditoria.",

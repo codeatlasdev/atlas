@@ -116,6 +116,7 @@ fn manager_of(
 
 #[cfg(unix)]
 const PAUSING: &str = "
+name: t
 services:
   svc: { command: sleep 30 }
 actions:
@@ -223,7 +224,12 @@ async fn a_start_pressed_while_stopping_ends_running_once() {
     let (mut m, mut rx) = running(&dir).await;
     m.stop_service_disabled("svc").await;
     m.start_service("svc").await;
-    assert_eq!(pid(&m), None, "nothing starts before the old one is gone");
+    // `status.pid` keeps the old pid until the kill settles (`.pids` needs it); the child is what
+    // was taken, and a start that did not wait would have put a new one there.
+    assert!(
+        m.services["svc"].child.is_none(),
+        "nothing starts before the old one is gone"
+    );
     assert_eq!(m.settle(finished(&mut rx).await).await.restarted, 1);
     assert!(pid(&m).is_some());
     m.stop_all().await;

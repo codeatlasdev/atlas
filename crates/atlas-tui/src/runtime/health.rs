@@ -70,13 +70,21 @@ pub async fn loopback_listener(port: u16, timeout: Duration) -> Option<IpAddr> {
             .await
             .is_ok_and(|r| r.is_ok())
     };
-    let (v4, v6) = tokio::join!(connect(LOOPBACKS[0]), connect(LOOPBACKS[1]));
-    if v4 {
-        Some(LOOPBACKS[0])
-    } else if v6 {
-        Some(LOOPBACKS[1])
-    } else {
-        None
+    first_up(connect(LOOPBACKS[0]), connect(LOOPBACKS[1]))
+        .await
+        .map(|i| LOOPBACKS[i])
+}
+
+/// The first of two connections, tried at once, that is up. The second is waited for only when the first is down.
+async fn first_up(
+    first: impl Future<Output = bool>,
+    second: impl Future<Output = bool>,
+) -> Option<usize> {
+    tokio::pin!(first, second);
+    tokio::select! {
+        biased;
+        up = &mut first => if up { Some(0) } else { second.await.then_some(1) },
+        other = &mut second => if first.await { Some(0) } else { other.then_some(1) },
     }
 }
 
@@ -339,6 +347,18 @@ mod tests {
             Some(false),
             "closed again"
         );
+    }
+
+    // Windows takes about 2 s to refuse a connection to the family nobody listens on: every probe of a server on
+    // `127.0.0.1` waited for `::1` too, and a start timeout of 1 s passed before the answer it already had.
+    #[tokio::test]
+    async fn an_address_that_accepts_is_not_held_up_by_the_other() {
+        let slow = std::future::pending::<bool>;
+        let up = tokio::time::timeout(atlas_core::scaling::HANG, first_up(async { true }, slow()));
+        assert_eq!(up.await, Ok(Some(0)));
+        assert_eq!(first_up(async { false }, async { true }).await, Some(1));
+        assert_eq!(first_up(async { true }, async { true }).await, Some(0));
+        assert_eq!(first_up(async { false }, async { false }).await, None);
     }
 
     #[tokio::test]

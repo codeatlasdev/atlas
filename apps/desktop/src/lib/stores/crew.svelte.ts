@@ -280,7 +280,13 @@ class CrewStore {
 		// run capabilities) is not what the servers answer now (#1190: runViews.test.ts left a crewmate of the same id
 		// on this computer's entry, so crewSync.test.ts's pushes were taken for it and never asked their server).
 		this.servers = [
-			{ key: "", name: m.crew_access_this_computer(), crewmates: [] as Crewmate[], ok: true, conn: "loading" },
+			{
+				key: "",
+				name: m.crew_access_this_computer(),
+				crewmates: [] as Crewmate[],
+				ok: true,
+				conn: "loading",
+			},
 			...remote.map((h) => ({
 				key: serverKey(h),
 				name: h.name,

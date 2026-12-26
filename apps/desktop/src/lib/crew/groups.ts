@@ -7,6 +7,7 @@
  * A server that never made a group sends none and its crewmates carry no `group`: the layout is then exactly the
  * one the sidebar always had (`groupSections` of `sidebar.ts`).
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import type { Crewmate } from "#lib/crew.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import { hasOrg, parseTeams, type CrewTeam } from "#lib/crew/org.ts";
@@ -91,7 +92,7 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 		const o = (g ?? {}) as Record<string, unknown>;
 		if (typeof o.id !== "string" || o.id === "" || typeof o.name !== "string") continue;
 		const names = (v: unknown) =>
-			Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+			Array.isArray(v) ? dedupeBy(v.filter((x): x is string => typeof x === "string")) : [];
 		// A status this build does not know holds like a pause (a newer hostd): the safe reading.
 		const status: GroupStatus = o.status === undefined || o.status === "active" ? "active" : "paused";
 		out.push({
@@ -105,7 +106,7 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 			teams: parseTeams(o.teams),
 		});
 	}
-	return out;
+	return dedupeBy(out, (g) => g.id);
 }
 
 /** Whether a crew server's `info` reply says it has groups. */

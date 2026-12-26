@@ -3,6 +3,7 @@
  * small pure rules the Settings card shows. The wire shape is `crates/atlas-host`'s (`crew/github/app`); the real
  * payloads are `testdata/crew/crew_github_app.json`, written by that code's own test.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 
 /** One place the app is installed. */
 export interface AppInstallation {
@@ -101,7 +102,10 @@ export function parseStatus(raw: unknown): GithubApp | null {
 			: {},
 		createdAt: str(app.created_at),
 		identity: identity || `${str(app.slug)}[bot]`,
-		installations: (Array.isArray(app.installations) ? app.installations : []).filter(isObject).map((i) => ({
+		installations: dedupeBy(
+			(Array.isArray(app.installations) ? app.installations : []).filter(isObject),
+			(i) => i.id,
+		).map((i) => ({
 			id: typeof i.id === "number" ? i.id : 0,
 			account: str(i.account),
 			repositorySelection: str(i.repository_selection),

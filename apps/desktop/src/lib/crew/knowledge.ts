@@ -6,6 +6,7 @@
  * Tolerant like every crew reader: a record without an id or text is skipped, a key this build does not know is
  * ignored, and a state it does not know is left out (a newer hostd's: this build cannot decide it).
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { m } from "#lib/i18n/m.ts";
 
 /** The capability a crew server reports in `info.caps` when it has organization memory. */
@@ -113,7 +114,7 @@ function parseRecord(v: unknown): KnowledgeRecord | undefined {
 		...(prev ? { previous: { crewmate: str(prev.crewmate) } } : {}),
 		...(taint ? { taint: { source: str(taint.source) ?? "unknown" } } : {}),
 		...(reason === "writer_deleted" || reason === "writer_moved" ? { resetReason: reason } : {}),
-		...(conflicts.length > 0 ? { conflicts } : {}),
+		...(conflicts.length > 0 ? { conflicts: dedupeBy(conflicts, (c) => c.id) } : {}),
 		...(supersededBy ? { supersededBy } : {}),
 	};
 }
@@ -143,10 +144,13 @@ export function parseKnowledge(reply: unknown): KnowledgeList | null {
 		if (scope && kind) scopes.push({ scope, kind, label: str(x.label) ?? null });
 	}
 	return {
-		records: o.records.map(parseRecord).filter((r): r is KnowledgeRecord => r !== undefined),
+		records: dedupeBy(
+			o.records.map(parseRecord).filter((r): r is KnowledgeRecord => r !== undefined),
+			(r) => r.id,
+		),
 		counts: { pending: num(c.pending) ?? 0, active: num(c.active) ?? 0, retracted: num(c.retracted) ?? 0 },
 		policy: parsePolicy(o.policy),
-		scopes,
+		scopes: dedupeBy(scopes, (s) => s.scope),
 	};
 }
 

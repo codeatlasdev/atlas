@@ -5,6 +5,7 @@
  * The server keeps only a hash of an invite's token, so a link cannot be read back: Copy link renews the invite (same
  * id, role and expiry; the previous link stops working) and copies the new one.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 import type { InviteRecord } from "#lib/crew/invite/invite.ts";
 
@@ -18,7 +19,7 @@ export function hasInvites(caps: unknown): boolean {
 /** `invite_list`'s reply, or `null` when it is not one. */
 export function parseInvites(raw: unknown): InviteRecord[] | null {
 	if (!isObj(raw) || !Array.isArray(raw.invites)) return null;
-	return raw.invites.flatMap((i): InviteRecord[] => {
+	const invites = raw.invites.flatMap((i): InviteRecord[] => {
 		if (!isObj(i) || typeof i.id !== "string") return [];
 		if (i.role !== "operator" && i.role !== "viewer") return [];
 		return [
@@ -34,6 +35,7 @@ export function parseInvites(raw: unknown): InviteRecord[] | null {
 			},
 		];
 	});
+	return dedupeBy(invites, (i) => i.id);
 }
 
 export async function listInvites(host: string): Promise<InviteRecord[]> {

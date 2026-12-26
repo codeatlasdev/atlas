@@ -7,6 +7,7 @@
  * Structure is by id and decided by hostd: a `team` or `reports_to` that does not resolve here is shown as unplaced,
  * never dropped, and nothing in this file grants anything (`reports_to` is no delegation rule).
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 
 /** The capability a crew server reports in `info.caps` when it has teams, charters and `reports_to`. */
 export const ORG_CAP = "crew_org";
@@ -109,7 +110,7 @@ export function parseTeams(v: unknown): CrewTeam[] {
 		if (mission) team.mission = mission;
 		out.push(team);
 	}
-	return out;
+	return dedupeBy(out, (t) => t.id);
 }
 
 /** The policy of the team a crewmate is in, as its settings show it (`crew_policy_get` of the crewmate, `team`). */
@@ -127,7 +128,7 @@ export function parseTeamPolicy(v: unknown): TeamPolicyView | undefined {
 	const o = v as Record<string, unknown>;
 	const id = str(o.id);
 	if (!id) return undefined;
-	const rules = Array.isArray(o.rules)
+	const rows = Array.isArray(o.rules)
 		? o.rules.flatMap((r) => {
 				const x = (r ?? {}) as Record<string, unknown>;
 				const rid = str(x.id);
@@ -143,6 +144,7 @@ export function parseTeamPolicy(v: unknown): TeamPolicyView | undefined {
 					: [];
 			})
 		: [];
+	const rules = dedupeBy(rows, (r) => r.id);
 	const budget =
 		o.budget !== null && typeof o.budget === "object" ? (o.budget as Record<string, unknown>) : {};
 	return {

@@ -4,6 +4,7 @@
  * Pure: no Svelte, no IPC, bun-testable. The words of "can" and "cannot" are `roleText.ts`.
  */
 
+import { dedupeBy } from "#lib/dedupe.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export type RoleId = "owner" | "operator" | "viewer";
@@ -110,7 +111,10 @@ function person(raw: unknown): Person | null {
 				? { telegram: num(raw.channels.telegram)!, push: num(raw.channels.push)! }
 				: undefined,
 		devices: Array.isArray(raw.devices)
-			? raw.devices.map(device).filter((d): d is PersonDevice => d !== null)
+			? dedupeBy(
+					raw.devices.map(device).filter((d): d is PersonDevice => d !== null),
+					(d) => d.node_id,
+				)
 			: undefined,
 	};
 }
@@ -121,7 +125,10 @@ function person(raw: unknown): Person | null {
  */
 export function parsePeople(raw: unknown): People | null {
 	if (!isObj(raw) || !Array.isArray(raw.members) || typeof raw.me !== "string") return null;
-	const members = raw.members.map(person).filter((p): p is Person => p !== null);
+	const members = dedupeBy(
+		raw.members.map(person).filter((p): p is Person => p !== null),
+		(p) => p.id,
+	);
 	if (!members.some((p) => p.id === "owner")) return null;
 	const former = Array.isArray(raw.former)
 		? raw.former.flatMap((f): Former[] =>
@@ -132,10 +139,18 @@ export function parsePeople(raw: unknown): People | null {
 		: [];
 	const roles = Array.isArray(raw.roles)
 		? raw.roles.flatMap((r): RoleRow[] =>
-				isObj(r) && isRole(r.role) ? [{ role: r.role, can: strs(r.can), cannot: strs(r.cannot) }] : [],
+				isObj(r) && isRole(r.role)
+					? [{ role: r.role, can: dedupeBy(strs(r.can)), cannot: dedupeBy(strs(r.cannot)) }]
+					: [],
 			)
 		: [];
-	return { active: raw.active === true, me: raw.me, members, former, roles };
+	return {
+		active: raw.active === true,
+		me: raw.me,
+		members,
+		former: dedupeBy(former, (f) => f.id),
+		roles: dedupeBy(roles, (r) => r.role),
+	};
 }
 
 /** The role of the person who asked: `owner` when the list does not say (hostd enforces whatever this guesses). */

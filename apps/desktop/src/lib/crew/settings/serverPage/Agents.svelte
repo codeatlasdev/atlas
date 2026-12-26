@@ -3,6 +3,7 @@
   custom provider of an engine. The sign-ins themselves are made on the server (`atlas crew agent login`).
 -->
 <script lang="ts">
+	import { dedupeBy } from "#lib/dedupe.ts";
 	import { onMount } from "svelte";
 	import { Switch, TextField, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
@@ -47,7 +48,7 @@
 		}).then(
 			(r) => {
 				isolated = r.isolated === true;
-				engines = (r.engines ?? []).filter((e) => e.state !== "not_installed");
+				engines = dedupeBy(r.engines ?? [], (e) => e.engine).filter((e) => e.state !== "not_installed");
 			},
 			(e) => (enginesError = errText(e)),
 		);

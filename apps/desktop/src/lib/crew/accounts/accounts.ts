@@ -5,6 +5,7 @@
  * server, or an API key hostd checked and keeps. The default sign-in is the account `default`. No Svelte, and no key is ever
  * kept here: the one place a key is typed hands it to hostd and forgets it.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import type { Crewmate } from "#lib/crew.ts";
 import { hostCall } from "#lib/host.ts";
 import { dateTime } from "#lib/i18n/fmt.ts";
@@ -79,9 +80,12 @@ export function parseAccounts(reply: unknown): EngineAccounts[] {
 		) {
 			continue;
 		}
-		out.push({ engine: e.engine, accounts: e.accounts.filter(isRecord).map(parseAccount) });
+		out.push({
+			engine: e.engine,
+			accounts: dedupeBy(e.accounts.filter(isRecord).map(parseAccount), (a) => a.id),
+		});
 	}
-	return out;
+	return dedupeBy(out, (e) => e.engine);
 }
 
 export const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});

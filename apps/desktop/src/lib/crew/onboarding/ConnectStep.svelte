@@ -5,12 +5,12 @@
 -->
 <script lang="ts">
 	import { Check, CircleAlert } from "@lucide/svelte";
-	import { Checkbox, CopyButton, SegmentedControl, TextField } from "@codeatlasdev/ui";
+	import { Checkbox, CopyButton, SegmentedControl, TextField, toast } from "@codeatlasdev/ui";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { browsersCost } from "#lib/crew/browsers.ts";
 	import { browserReleases, serverArches } from "#lib/crew/onboarding/serverSupport.ts";
 	import { IS_WIN } from "#lib/keys.ts";
-	import { api } from "#lib/api.ts";
+	import { api, errText } from "#lib/api.ts";
 	import { fixDocs } from "./docsLinks.ts";
 	import { describeConnectError, type ConnectAction } from "./connectError.ts";
 	import type { Onboarding } from "./onboarding.svelte.ts";
@@ -259,7 +259,10 @@
 								{actionLabel(a)}
 							</button>
 						{/each}
-						<button class="text-link small fix" onclick={() => api.openUrl(fixDocs())}>
+						<button
+							class="text-link small fix"
+							onclick={() => api.openUrl(fixDocs()).catch((e) => toast.error(errText(e)))}
+						>
 							{m.crew_onboarding_connect_step_how_to_fix()}
 						</button>
 					</div>

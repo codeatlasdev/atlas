@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * A part of the Crew workspace with what answers its buttons in the app, by the same conditions and the same
-	 * components: the app's layout (`ws.appMode`) and `CrewWorkspace` (the palette, the recruit panel, the tour, the
-	 * page a Back leaves). Without them a button that only changes a store looks dead.
+	 * components: the app's layout (`ws.appMode`) and `CrewWorkspace` (the palette, the profile and recruit panels,
+	 * the tour, the page a Back leaves). Without them a button that only changes a store looks dead.
 	 */
 	import type { Component } from "svelte";
 	import CrewPalette from "#lib/crew/CrewPalette.svelte";
@@ -34,6 +34,16 @@
 	<Lazy
 		load={() => import("#lib/crew/recruit/RecruitPanel.svelte")}
 		props={{ seed: crewNav.panel, onclose: () => crewNav.closePanel() }}
+	/>
+{:else if crewNav.panel?.kind === "profile"}
+	<Lazy
+		load={() => import("#lib/crew/profile/CrewmateProfile.svelte")}
+		props={{
+			hostKey: crewNav.panel.hostKey,
+			crewmateId: crewNav.panel.crewmateId,
+			focus: crewNav.panel.focus,
+			onclose: () => crewNav.closePanel(),
+		}}
 	/>
 {:else}
 	<Part {...props} />

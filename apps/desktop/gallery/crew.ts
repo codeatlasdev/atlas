@@ -68,6 +68,11 @@ export function crewBackend(crewmates: unknown[], tasks: unknown[] = [], more: R
 		crew_plan_usage: {},
 		// What a press on these screens sends: each answers as hostd does when it takes it.
 		member_prefs: { owner: true },
+		// A crewmate's profile, which the chat's header opens, reads these.
+		crewmate_memory: { text: "" },
+		crewmate_usage: { records: [] },
+		crew_telegram_status: {},
+		mobile_devices: { devices: [] },
 		crewmate_update: {},
 		crewmate_cancel: {},
 		crewmate_answer: {},

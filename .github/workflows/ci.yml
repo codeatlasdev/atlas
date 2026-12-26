@@ -148,7 +148,7 @@ jobs:
       # action. Config: .github/zizmor.yml. Same commands as `bun run check`.
       - name: Install zizmor
         if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.workflows == 'true' }}
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: zizmor
 
@@ -833,7 +833,7 @@ jobs:
         run: echo "v=$(sed -n 's/^flutter_rust_bridge = "=\([0-9.]*\)"$/\1/p' apps/mobile/native/Cargo.toml)" >> "$GITHUB_OUTPUT"
 
       - name: Install flutter_rust_bridge_codegen
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: flutter_rust_bridge_codegen@${{ steps.frb.outputs.v }}
 
@@ -935,7 +935,7 @@ jobs:
         run: bun run dup
 
       - name: Install cargo-machete
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-machete@0.9.2
 
@@ -957,7 +957,7 @@ jobs:
       # and a refused registry token (401 for over an hour on 2026-12-16) failed every Rust PR with no change of
       # ours. Same cargo-deny as the action's v2.1.5 shipped.
       - name: Install cargo-deny
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-deny@0.22.2
 

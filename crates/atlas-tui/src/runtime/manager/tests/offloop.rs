@@ -116,11 +116,12 @@ fn manager_of(
 
 #[cfg(unix)]
 const PAUSING: &str = "
+name: t
 services:
   svc: { command: sleep 30 }
 actions:
   - { key: x, label: job, command: echo done, pause_services: [svc] }
-  - { key: s, label: live, command: sleep 30, session: true, pause_services: [svc] }
+  - { key: u, label: live, command: sleep 30, session: true, pause_services: [svc] }
 ";
 
 #[cfg(unix)]
@@ -184,7 +185,7 @@ async fn a_session_stopped_while_preparing_never_spawns_and_gives_the_services_b
     let (mut m, mut rx) = manager_of(&dir, PAUSING);
     m.start_app_services(&["svc".to_string()]).await;
     let first = pid(&m).unwrap();
-    m.run_session('s').await.unwrap();
+    m.run_session('u').await.unwrap();
     assert!(m.session_active("live"));
     m.stop_session("live").await;
     let seen = pump(&mut m, &mut rx, |m, _| pid(m).is_some_and(|p| p != first)).await;
@@ -204,7 +205,7 @@ async fn quit_while_a_session_prepares_leaves_no_process() {
     let (mut m, mut rx) = manager_of(&dir, PAUSING);
     m.start_app_services(&["svc".to_string()]).await;
     let first = pid(&m).unwrap();
-    m.run_session('s').await.unwrap();
+    m.run_session('u').await.unwrap();
     m.begin_quit().await;
     m.stop_all().await;
     assert!(!atlas_core::sys::pid_alive(first));
@@ -223,7 +224,12 @@ async fn a_start_pressed_while_stopping_ends_running_once() {
     let (mut m, mut rx) = running(&dir).await;
     m.stop_service_disabled("svc").await;
     m.start_service("svc").await;
-    assert_eq!(pid(&m), None, "nothing starts before the old one is gone");
+    // `status.pid` keeps the old pid until the kill settles (`.pids` needs it); the child is what
+    // was taken, and a start that did not wait would have put a new one there.
+    assert!(
+        m.services["svc"].child.is_none(),
+        "nothing starts before the old one is gone"
+    );
     assert_eq!(m.settle(finished(&mut rx).await).await.restarted, 1);
     assert!(pid(&m).is_some());
     m.stop_all().await;

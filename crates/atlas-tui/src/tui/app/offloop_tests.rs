@@ -2,11 +2,13 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::backend::TestBackend;
+use ratatui::backend::{Backend, ClearType, TestBackend, WindowSize};
+use ratatui::buffer::Cell;
+use ratatui::layout::{Position, Size};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
@@ -61,7 +63,13 @@ async fn the_loop_handles_keys_and_draws_while_a_probe_never_answers() {
     let (keys, events) = EventHandler::test_channel();
     let mut app = App::new(cfg, manager, rx, events, false);
     app.splash_done = true;
-    let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    let drawn = Arc::new(AtomicBool::new(false));
+    let mut terminal = Terminal::new(Watched {
+        inner: TestBackend::new(140, 40),
+        text: atlas_i18n::t!("tui_runtime_views_help_title"),
+        drawn: Arc::clone(&drawn),
+    })
+    .unwrap();
 
     let ticks = keys.clone();
     tokio::spawn(async move {
@@ -72,6 +80,7 @@ async fn the_loop_handles_keys_and_draws_while_a_probe_never_answers() {
             }
         }
     });
+    let help = Arc::clone(&drawn);
     tokio::spawn(async move {
         // Past the watcher's own probe: the loop's health check is now inside a probe too.
         while seen.load(Ordering::SeqCst) < 3 {
@@ -79,29 +88,83 @@ async fn the_loop_handles_keys_and_draws_while_a_probe_never_answers() {
         }
         let key = |c, m| Event::Key(KeyEvent::new(KeyCode::Char(c), m));
         let _ = keys.send(key('?', KeyModifiers::NONE));
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Quit only once the frame the key asked for is on screen.
+        while !help.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         let _ = keys.send(key('c', KeyModifiers::CONTROL));
     });
 
     tokio::time::timeout(atlas_core::scaling::HANG, app.run(&mut terminal))
         .await
-        .expect("the loop stopped handling keys while a probe was out")
+        .expect("no frame with the pressed key's effect while a probe was out")
         .unwrap();
-    assert!(
-        app.layer == Layer::Help,
-        "the key pressed during the hung probe was handled"
-    );
-    let screen: String = terminal
-        .backend()
-        .buffer()
-        .content
-        .iter()
-        .map(|c| c.symbol())
-        .collect();
-    assert!(
-        screen.contains(&atlas_i18n::t!("tui_runtime_views_help_title")),
-        "and a frame with its effect was drawn: {screen}"
-    );
+    assert!(drawn.load(Ordering::SeqCst));
+}
+
+/// A test terminal that records that a frame containing `text` was drawn.
+struct Watched {
+    inner: TestBackend,
+    text: String,
+    drawn: Arc<AtomicBool>,
+}
+
+impl Backend for Watched {
+    type Error = <TestBackend as Backend>::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a Cell)>,
+    {
+        self.inner.draw(content)?;
+        let screen: String = self
+            .inner
+            .buffer()
+            .content
+            .iter()
+            .map(Cell::symbol)
+            .collect();
+        if screen.contains(&self.text) {
+            self.drawn.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        self.inner.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        self.inner.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> Result<Position, Self::Error> {
+        self.inner.get_cursor_position()
+    }
+
+    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> Result<(), Self::Error> {
+        self.inner.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        self.inner.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ClearType) -> Result<(), Self::Error> {
+        self.inner.clear_region(clear_type)
+    }
+
+    fn size(&self) -> Result<Size, Self::Error> {
+        self.inner.size()
+    }
+
+    fn window_size(&mut self) -> Result<WindowSize, Self::Error> {
+        self.inner.window_size()
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.inner.flush()
+    }
 }
 
 /// The picker opens at once and shows "detecting"; the listing arrives later as an event.

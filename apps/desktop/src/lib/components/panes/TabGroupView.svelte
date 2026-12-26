@@ -450,6 +450,10 @@
 		display: flex;
 		min-height: 0;
 	}
+	/* A page sliding in a tab swipe is cut at the pane's edge: unclipped, it was drawn over the file sidebar. */
+	.body:has(> :global([data-swiping])) {
+		overflow: clip;
+	}
 	.pane {
 		flex: 1;
 		display: flex;

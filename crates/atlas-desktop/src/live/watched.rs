@@ -1,11 +1,14 @@
 //! The folders the live hub watches and the one watcher over them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use notify::{RecursiveMode, Watcher};
 use parking_lot::Mutex;
+
+/// Events handled in one go: what piled up while the last ones were handled, each path once.
+const BATCH: usize = 1024;
 
 /// Where `remove` stands between two of its steps, for a test to start an `ensure` right there.
 #[cfg(test)]
@@ -24,10 +27,10 @@ struct Projects<T> {
     running: HashMap<String, T>,
 }
 
-/// Lock order, kept here: `projects`, then `ids`. On macOS `watch()` and `unwatch()` stop and join the watcher's
-/// thread, and that thread's callback takes `ids`: so `ids` is never held across them, and the callback holds no
-/// lock while `on_event` runs. `projects` is held for the whole of `ensure` and `remove`, so an `ensure` that starts
-/// during a `remove` runs after it and its watch is the one left.
+/// `watch()` and `unwatch()` wait for the watcher's thread: macOS joins it, Linux and Windows answer from it once it has
+/// no event left. So that thread takes no lock and does no work: it queues the paths, and a thread of ours handles them.
+/// `projects` is held for the whole of `ensure` and `remove`, so an `ensure` that starts during a `remove` runs after it
+/// and its watch is the one left.
 pub(super) struct WatchedRoots<T> {
     /// Root → id, for routing file-watch events.
     ids: Arc<Mutex<HashMap<PathBuf, String>>>,
@@ -37,7 +40,7 @@ pub(super) struct WatchedRoots<T> {
 }
 
 impl<T> WatchedRoots<T> {
-    /// `on_event` runs on the watcher's thread with the changed paths and a lookup of the id watched at a root.
+    /// `on_event` runs on a thread of its own with the changed paths and a lookup of the id watched at a root.
     /// `also` is a folder watched from the start.
     pub(super) fn new(
         also: Option<&Path>,
@@ -45,12 +48,23 @@ impl<T> WatchedRoots<T> {
     ) -> Self {
         let ids = Arc::new(Mutex::new(HashMap::<PathBuf, String>::new()));
         let routed = ids.clone();
+        let (changed, changes) = mpsc::channel::<Vec<PathBuf>>();
+        // Ends with the watcher, which owns the sender.
+        std::thread::spawn(move || {
+            while let Ok(first) = changes.recv() {
+                let paths: HashSet<PathBuf> = std::iter::once(first)
+                    .chain(changes.try_iter().take(BATCH))
+                    .flatten()
+                    .collect();
+                let paths: Vec<PathBuf> = paths.into_iter().collect();
+                on_event(&paths, &|root| routed.lock().get(root).cloned());
+            }
+        });
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             let Ok(ev) = res else { return };
-            if matches!(ev.kind, notify::EventKind::Access(_)) {
-                return;
+            if !matches!(ev.kind, notify::EventKind::Access(_)) {
+                let _ = changed.send(ev.paths);
             }
-            on_event(&ev.paths, &|root| routed.lock().get(root).cloned());
         })
         .ok()
         .map(|mut w| {
@@ -197,8 +211,8 @@ mod tests {
         for _ in 0..threads {
             assert!(
                 finished.recv_timeout(HANG).is_ok(),
-                "watching and unwatching projects hung for {HANG:?}: a lock the watcher's callback takes is held \
-                 across watch() or unwatch(), which join its thread ({} events routed)",
+                "watching and unwatching projects hung for {HANG:?}: watch() and unwatch() wait for the watcher's \
+                 thread, which is busy or waits for a lock ({} changes routed)",
                 rig.routed.load(Ordering::SeqCst)
             );
         }
@@ -230,6 +244,32 @@ mod tests {
                 }
             })],
         );
+        r.stop.store(true, Ordering::SeqCst);
+    }
+
+    // On Linux and Windows the watcher's thread answers `watch()` and `unwatch()` only between events, so handling them
+    // there held a reload up for as long as files changed faster than they were handled (CI, 2026-12-26).
+    #[test]
+    fn handling_a_change_never_holds_up_adding_or_removing_a_project() {
+        let r = rig();
+        let (entered, inside) = mpsc::channel();
+        let (release, held) = mpsc::channel::<()>();
+        let watched = Arc::new(WatchedRoots::new(None, move |_, _| {
+            let _ = entered.send(());
+            let _ = held.recv();
+        }));
+        watched.ensure("busy", &r.busy, || ());
+        inside.recv_timeout(HANG).expect("a first change");
+        let (hub, other) = (watched, r.other.clone());
+        ends(
+            &r,
+            vec![Box::new(move || {
+                hub.ensure("other", &other, || ());
+                hub.remove("other");
+                hub.remove("busy");
+            })],
+        );
+        drop(release);
         r.stop.store(true, Ordering::SeqCst);
     }
 

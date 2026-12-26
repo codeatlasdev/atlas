@@ -102,7 +102,14 @@ impl SshTarget {
         refusal(&self.target).map_or_else(Vec::new, |why| {
             vec![
                 "-o".to_string(),
-                format!("ProxyCommand=sh -c \"echo '{why}' >&2; exit 1\""),
+                if cfg!(windows) {
+                    // Windows OpenSSH starts it without a shell and does not search `PATH`.
+                    let cmd = std::env::var("ComSpec")
+                        .unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".to_string());
+                    format!("ProxyCommand={cmd} /d /c \"echo {why} 1>&2 & exit 1\"")
+                } else {
+                    format!("ProxyCommand=sh -c \"echo '{why}' >&2; exit 1\"")
+                },
                 "-o".to_string(),
                 "ControlMaster=no".to_string(),
                 "-o".to_string(),

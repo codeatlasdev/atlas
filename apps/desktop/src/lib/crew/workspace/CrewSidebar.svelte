@@ -47,6 +47,8 @@
 	const active = $derived(crew.activeCrewmates);
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
+	/** Nobody on the crew: the invitation is the whole list, so it stands in the middle of it, not over a hole. */
+	const alone = $derived(active.length === 0 && archived.length === 0);
 	const nonFavCrewmates = $derived(
 		favoriteEntry
 			? active.filter(
@@ -171,7 +173,7 @@
 	<!-- Crewmate list (non-favorite). With no crew server the footer "Add a crew server" is the CTA; with nobody or only
 	     the hero, the list invites the next one. The deck is the last thing in the scroll area, pushed to its foot. -->
 	<div class="crewmate-list" role="list" bind:this={list}>
-		<div class="list-body" bind:this={body}>
+		<div class="list-body" class:alone bind:this={body}>
 			{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
 				<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
 				     when it is tried again), never an empty list that looks like the crew is gone. -->
@@ -454,6 +456,16 @@
 	}
 	.list-body {
 		flex: none;
+	}
+	.list-body.alone {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.list-body.alone .invite {
+		flex-direction: column;
+		margin-block: auto;
+		text-align: center;
 	}
 	.deck-slot {
 		flex: none;

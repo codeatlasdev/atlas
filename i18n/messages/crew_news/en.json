@@ -23,6 +23,8 @@
 	"crew_news_add_a_crew_server_says_what_the_server_needs_try": "Open Add a crew server and read what it needs above the address.",
 	"crew_news_add_a_device_can_add_your_own_second_computer_title": "Add a device can add your own second computer, and a server with old system files says it needs an update",
 	"crew_news_add_a_device_can_add_your_own_second_computer_try": "Open a crew server's settings, choose Devices, press Add a device and pick Computer.",
+	"crew_news_an_approval_card_names_the_rule_that_held_a_call_title": "An approval card names the rule that held a call in your language",
+	"crew_news_an_approval_card_names_the_rule_that_held_a_call_try": "Set the app to Portuguese and open an approval held by a shipped rule.",
 	"crew_news_bypass_and_full_bypass_say_what_still_asks_title": "Bypass and Full bypass say what still asks",
 	"crew_news_bypass_and_full_bypass_say_what_still_asks_try": "Open the permission mode menu under a crewmate's message box and read Bypass and Full bypass.",
 	"crew_news_capture_and_the_ui_gate_look_in_chromium_only_title": "Capture and the UI gate look in Chromium only",

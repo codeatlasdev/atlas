@@ -21,6 +21,8 @@ export interface Scene {
 	setup?: () => unknown;
 	/** The class of the element the app wraps this component in, when its styles hang from it. */
 	frame?: string;
+	/** The classes of the elements between that one and the component, outermost first. */
+	inside?: string[];
 	/** An overlay: what opens it. Leaving is then Escape, and coming back is this again. */
 	open?: () => void;
 }

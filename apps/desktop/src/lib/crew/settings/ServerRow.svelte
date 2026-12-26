@@ -288,6 +288,7 @@
 	}
 	.facts dd {
 		margin: 0;
+		font-variant-numeric: tabular-nums;
 		color: var(--ca-text-primary);
 	}
 	.status {

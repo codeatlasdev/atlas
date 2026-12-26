@@ -29,4 +29,5 @@ export default scene({
 	}),
 	backend,
 	frame: "chat-col",
+	inside: ["thread", "msg-in", "msg-in-body"],
 });

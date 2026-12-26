@@ -55,7 +55,7 @@ void main() {
     testWidgets(name, (t) async {
       t.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(t.platformDispatcher.clearAllTestValues);
-      await t.binding.setSurfaceSize(Size(393, scale > 1 ? 1500 : 260));
+      await t.binding.setSurfaceSize(Size(393, scale > 1 ? 1900 : 300));
       await t.pumpWidget(_frame(a, locale));
       await t.pump();
       await expectLater(

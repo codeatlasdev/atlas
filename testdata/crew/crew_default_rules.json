@@ -1,0 +1,57 @@
+[
+  {
+    "id": "default.destructive",
+    "label": "Destructive commands wait for a person",
+    "reason": "this command destroys data (rm -r, a force push, git reset --hard, DROP TABLE ...) and this task was not started by the owner"
+  },
+  {
+    "id": "default.git-push-protected",
+    "label": "No push to main, master or release/*, no force push",
+    "reason": "pushing to main, master or release/*, or forcing a push, is a release step that people take: push your branch and open a pull request"
+  },
+  {
+    "id": "default.pr-merge",
+    "label": "Merging a pull request waits for a person",
+    "reason": "merging a pull request is the owner's decision"
+  },
+  {
+    "id": "default.pr-merge-unreadable",
+    "label": "A GraphQL query read from a file waits for a person",
+    "reason": "this gh api graphql call takes its query from a file or stdin, which policy cannot read, and it may merge a pull request: the owner decides"
+  },
+  {
+    "id": "default.secret-stranger",
+    "label": "A stranger's task never reads a secret",
+    "reason": "this task was started by text a stranger can write (GitHub, a webhook), so it does not read the crew's secrets"
+  },
+  {
+    "id": "default.pr-merge-bun",
+    "label": "Merging a pull request waits for a person",
+    "reason": "merging a pull request is the owner's decision"
+  },
+  {
+    "id": "default.pr-merge-npm",
+    "label": "Merging a pull request waits for a person",
+    "reason": "merging a pull request is the owner's decision"
+  },
+  {
+    "id": "default.pr-merge-pnpm",
+    "label": "Merging a pull request waits for a person",
+    "reason": "merging a pull request is the owner's decision"
+  },
+  {
+    "id": "default.pr-merge-yarn",
+    "label": "Merging a pull request waits for a person",
+    "reason": "merging a pull request is the owner's decision"
+  },
+  {
+    "id": "default.stdin-interpreter",
+    "label": "A shell or interpreter that would run what is typed into it waits for a person",
+    "reason": "this starts a program that executes whatever is typed into it next, and this engine has a tool that types into a running process which hostd cannot see: give it the script or the command text instead, or the owner decides"
+  },
+  {
+    "id": "default.nested-engine",
+    "label": "Starting another agent from an agent waits for a person",
+    "reason": "this starts another coding agent inside this one's call: its own tool calls would run where hostd's gate cannot see them. Ask the crew to give the work to a crewmate (the delegate tool), or the owner decides"
+  }
+]

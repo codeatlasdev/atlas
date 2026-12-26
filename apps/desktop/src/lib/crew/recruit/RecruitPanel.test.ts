@@ -300,3 +300,13 @@ test("Cancel asks before it throws the answers away", async () => {
 	await until_(() => again.target.querySelector("textarea"), "a fresh conversation");
 	expect(again.target.textContent).not.toContain("a release manager");
 });
+
+test("words typed before the first answer are still there after leaving the panel", async () => {
+	const first = open();
+	await until_(() => button(first.target, "Fix failing CI"), "the role question");
+	type(first.target, "Triage the issues");
+	done();
+	const again = open();
+	await until_(() => button(again.target, "Fix failing CI"), "the role question");
+	expect(again.target.querySelector("textarea").value).toBe("Triage the issues");
+});

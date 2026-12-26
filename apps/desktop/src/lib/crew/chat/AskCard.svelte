@@ -16,9 +16,11 @@
 		disabled?: boolean;
 		/** Whether "Other…" is offered. */
 		freeText?: boolean;
+		/** What is typed under "Other…" (bind): see `ChoiceOther`. */
+		draft?: string;
 	}
 
-	let { ask, onanswer, onpick, disabled = false, freeText = true }: Props = $props();
+	let { ask, onanswer, onpick, disabled = false, freeText = true, draft = $bindable() }: Props = $props();
 </script>
 
 <div class="ask-card">
@@ -35,7 +37,12 @@
 		</button>
 	{/each}
 	{#if freeText}
-		<ChoiceOther letter={String.fromCharCode(65 + ask.options.length)} {disabled} onsubmit={onanswer} />
+		<ChoiceOther
+			letter={String.fromCharCode(65 + ask.options.length)}
+			{disabled}
+			onsubmit={onanswer}
+			bind:draft
+		/>
 	{/if}
 </div>
 

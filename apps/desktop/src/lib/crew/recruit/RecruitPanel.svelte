@@ -26,12 +26,13 @@
 
 	let { seed, onclose }: { seed: RecruitSeed; onclose: () => void } = $props();
 
-	// A conversation with answers is taken up again; otherwise a new seed (another click on a Recruit button while
-	// this is open) starts over.
+	// A conversation with answers is taken up again, and so are words typed to the same server and not sent; otherwise
+	// a new seed (another click on a Recruit button while this is open) starts over.
 	const flow = $derived.by(() => {
 		const s = seed;
 		return untrack(() => {
-			if (crewNav.recruiting?.resumable) return crewNav.recruiting;
+			const kept = crewNav.recruiting;
+			if (kept?.held && (kept.resumable || !s.hostKey || s.hostKey === kept.hostKey)) return kept;
 			return (crewNav.recruiting = new RecruitFlow(
 				s,
 				ws.doc.worktrees.map((w) => ({ name: w.name, path: w.path, branch: w.branch || undefined })),
@@ -56,7 +57,7 @@
 	$effect(() => {
 		const f = flow;
 		f.shown = true;
-		if (untrack(() => f.resumable)) return () => (f.shown = false);
+		if (untrack(() => f.held)) return () => (f.shown = false);
 		// init reads the store (the server, its engines): that must not make this effect run again when the crew list
 		// refreshes (after Recruit it did, and the cleanup below stopped the chat from opening).
 		void untrack(() => f.init()).then(() => {
@@ -68,7 +69,7 @@
 		});
 		return () => {
 			f.shown = false;
-			if (!f.resumable) f.dispose();
+			if (!f.held) f.dispose();
 		};
 	});
 

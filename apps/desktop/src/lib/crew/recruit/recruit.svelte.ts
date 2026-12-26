@@ -264,6 +264,11 @@ export class RecruitFlow {
 		return !this.disposed && !this.hello && this.messages.some((x) => x.kind === "user");
 	}
 
+	/** Leaving the panel keeps this conversation: it has answers, or words typed and not sent yet. */
+	get held(): boolean {
+		return this.resumable || (!this.disposed && !this.hello && this.input.trim() !== "");
+	}
+
 	/** Stop waiting: a thrown-away conversation must not go on to open a chat. */
 	dispose() {
 		this.disposed = true;

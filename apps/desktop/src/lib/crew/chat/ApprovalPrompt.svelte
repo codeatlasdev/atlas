@@ -45,7 +45,11 @@
 
 	let { approval: pa, answered, name, onanswer, chat, hostKey = "" }: Props = $props();
 
-	let note = $state("");
+	// The note is a draft of the chat, under its request; a prompt with no chat (none in the app) holds its own.
+	const ownDrafts = $state<Record<string, string | undefined>>({});
+	const drafts = $derived(chat?.cardDrafts ?? ownDrafts);
+	const noteKey = $derived(`approval:${pa.req}`);
+	const note = $derived(drafts[noteKey] ?? "");
 	/** The wording of a held merge's failed conditions (#1325): a card that has none never loads it. */
 	let conditionWords = $state<typeof import("./mergeConditions.ts")>();
 	$effect(() => {
@@ -113,7 +117,7 @@
 		(transcript) => chat.approvalVoice(pa.pane_key, pa.req, transcript),
 		(_, view) => {
 			if (view.decided && "allow" in view.decided) chat.approvedByVoice(pa.req, view.decided.allow);
-			else if (view.note) note = view.note.slice(0, COMMENT_MAX);
+			else if (view.note) drafts[noteKey] = view.note.slice(0, COMMENT_MAX);
 		},
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
@@ -235,7 +239,7 @@
 				class="approval-note"
 				type="text"
 				maxlength="2000"
-				bind:value={note}
+				bind:value={() => note, (v) => (drafts[noteKey] = v)}
 				aria-label={m.crew_permission_comment_label({ name })}
 				placeholder={m.crew_permission_comment_placeholder()}
 			/>

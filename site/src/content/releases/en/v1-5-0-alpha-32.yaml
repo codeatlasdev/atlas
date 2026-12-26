@@ -9,8 +9,10 @@ intro: |
   **Still true:** Atlas is in alpha. The phone fixes arrive with the next store version of Atlas Mobile. The Linux and Windows changes were not looked at on a real screen. The memory warning has not yet been seen during a real shortage, and clicking the system notification does nothing: use **Show** on the card in Atlas. Crew captures now use Chromium only, so problems that only Safari shows are no longer caught.
 highlights:
   - id: warning
-    title: "You hear about it before the computer freezes"
+    title: "Atlas no longer freezes, and warns you before the computer does"
     body: |
+      Removing or reloading a project while files change can no longer freeze Atlas for good, and a very large diff opens without locking the window for long.
+
       When memory stays short, one notification says what is using the most, and a quiet one says when it is over. The **Machine** drawer shows who is using the computer, with **Stop** for what Atlas started, after you confirm. Turn the warning off in Settings, Notifications & sounds.
     art:
       type: a32-pressure-warning
@@ -31,9 +33,9 @@ highlights:
     body: |
       Builds and test suites wait their turn instead of piling up. The queue also waits while memory is under pressure, and agents that try a heavy command directly are told the queued form. `atlas machine why` shows what is slowing the computer, including work that skipped the queue. Mark an action `heavy: true` in `atlas.yaml` to include it.
   - id: terminal
-    title: "The terminal stays on screen"
+    title: "The terminal stays on screen, even in a swipe"
     body: |
-      Switching project or tab, splitting a pane, plugging in a display or updating the terminal host no longer leaves a terminal blank, and what you type goes to the terminal you see. On a Mac it now scrolls like a native terminal.
+      Switching project or tab, splitting a pane, plugging in a display or updating the terminal host no longer leaves a terminal blank, and what you type goes to the terminal you see. On a Mac it scrolls like a native terminal and slides with its tab or project in a two-finger swipe. Cmd+Delete and Cmd+arrows work in remote and crew server terminals too, and you can paste a screenshot there.
   - id: ways-back
     title: "Right-click where you expect it, and a way back from every screen"
     body: |
@@ -64,6 +66,10 @@ highlights:
 also:
   - "On the phone: Portuguese everywhere, the same projects as on the computer, a reason when something is refused, and screens that hold up with large text."
   - "The crew can watch a pull request until it merges, start a task when a deploy finishes, run read-only, and use more than one Claude or Codex account."
+  - "In a diff, a long line can be read to its end without turning Wrap on."
+  - "`atlas dev` no longer stalls while it checks or restarts services, and a server that never answers is no longer shown as running."
+  - "The app says when it was killed, links to the documentation on the first run, and has a Restart button for after you grant Screen Recording."
+  - "While recruiting, a job description no longer becomes the crewmate's name, and what you typed in a card stays when you leave the screen."
   - "The download works on its own on Mac and Linux, and one install script does the whole job."
   - "Releases are now signed by a maintainer. Atlas does not refuse unsigned ones yet."
   - "Two Atlas windows no longer erase each other's tabs, and a damaged project list repairs itself."

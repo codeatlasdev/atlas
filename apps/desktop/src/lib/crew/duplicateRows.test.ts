@@ -2,8 +2,11 @@
 // with one row per key (#1437).
 import { describe, expect, test } from "bun:test";
 import { parseAccounts } from "#lib/crew/accounts/accounts.ts";
+import { parseEndpoint } from "#lib/crew/agui.ts";
 import { parseDevices } from "#lib/crew/access/devices.ts";
 import { parseAttention } from "#lib/crew/attention.ts";
+import { parseReport } from "#lib/crew/dryRun.ts";
+import { parseSecretNames } from "#lib/crew/groupConfig.ts";
 import { parseStatus } from "#lib/crew/githubApp.ts";
 import { parseGroups } from "#lib/crew/groups.ts";
 import { parseKnowledge } from "#lib/crew/knowledge.ts";
@@ -106,5 +109,11 @@ describe("one row per key, where the data comes in", () => {
 		const accounts = parseAccounts({ engines: twice(engine) });
 		expect(accounts).toHaveLength(1);
 		expect(accounts[0].accounts).toHaveLength(1);
+	});
+
+	test("a group's secret names, AG-UI tokens and dry-run steps", () => {
+		expect(parseSecretNames({ names: ["K", "K"] })).toEqual(["K"]);
+		expect(parseEndpoint({ tokens: twice({ id: "tok" }) }).tokens).toHaveLength(1);
+		expect(parseReport({ steps: twice({ n: 1, kind: "tool" }) }).steps).toHaveLength(1);
 	});
 });

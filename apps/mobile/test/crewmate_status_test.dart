@@ -180,7 +180,7 @@ void main() {
       expect(CrewmateStatusAction.resume.label(l, archived: true), 'Restore');
     });
 
-    test('the archived refusal is worded by its code; any other keeps the server text under Details', () {
+    test('the archived refusal is worded by its code; any other keeps the server text', () {
       expect(
         said(
           l,
@@ -195,16 +195,9 @@ void main() {
         ),
         l.mobile_crew_status_error_archived,
       );
-      final other = Problem.brief(
-        l,
-        crewmateRefusal(l, const HostRefusal('disk full')),
-      );
       expect(
-        (other.message, other.details),
-        (
-          l.mobile_crew_status_error_generic(l.mobile_problem_no_words),
-          'disk full',
-        ),
+        said(l, crewmateRefusal(l, const HostRefusal('disk full'))),
+        l.mobile_crew_status_error_generic('disk full'),
       );
     });
   });
@@ -440,5 +433,8 @@ void main() {
 
 double tester(WidgetTester t, Finder f) => t.widget<Opacity>(f.first).opacity;
 
-String said(AppLocalizations l, Object error) =>
-    Problem.brief(l, error).message;
+/// What a person reads: the sentence, or the sender's short reason under it.
+String said(AppLocalizations l, Object error) {
+  final p = Problem.brief(l, error);
+  return p.reason ?? p.message;
+}

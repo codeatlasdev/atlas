@@ -303,7 +303,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
               // "Copy error" keeps the raw text.
               message: st.error == null
                   ? context.l10n.mobile_pairing_pair_screen_unknown_error
-                  : Problem.brief(context.l10n, st.error!).message,
+                  : explained(context.l10n, st.error!, (why) => why).message,
               action: Column(
                 children: [
                   FilledButton(

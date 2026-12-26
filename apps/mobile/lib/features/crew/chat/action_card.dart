@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/end_user_action.dart';
@@ -138,16 +139,12 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         ),
       );
     } on DeviceAuthUnavailable catch (e) {
-      throw Explained(
-        context.l10n.mobile_crew_chat_secret_not_sent(e.message),
-        e.details,
-      );
+      throw context.l10n.mobile_crew_chat_secret_not_sent(e.message);
     } on Object catch (e) {
-      throw Explained(
-        context.l10n.mobile_crew_chat_secret_not_sent(
-          context.l10n.mobile_problem_no_words,
-        ),
-        '$e',
+      throw explained(
+        context.l10n,
+        e,
+        context.l10n.mobile_crew_chat_secret_face_id_unavailable,
       );
     }
   }

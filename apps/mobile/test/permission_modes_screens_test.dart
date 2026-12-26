@@ -508,8 +508,7 @@ void main() {
       await t.tap(find.text('Recruit'));
       await settle(t);
       await t.enterText(find.byType(TextField).first, 'Pat');
-      await t.tap(find.text('Create crewmate'));
-      await settle(t);
+      await pressBelowTheFold(t, 'Create crewmate');
       expect(_computer.calls('crewmate_create').single['mode'], 'edits');
       expect(
         _computer.calls('crewmate_create').single,
@@ -544,8 +543,7 @@ void main() {
       await settle(t);
       expect(find.text('This engine has no approval channel.'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, 'Cx');
-      await t.tap(find.text('Create crewmate'));
-      await settle(t);
+      await pressBelowTheFold(t, 'Create crewmate');
       final call = _computer.calls('crewmate_create').single;
       expect(call['agent'], 'codex');
       expect(call['engine'], {

@@ -7,22 +7,21 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
-import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/permissions/permission_copy.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// The phone cannot ask right now, and [message] says why and what to do. Nothing was authorised.
-class DeviceAuthUnavailable extends Explained {
-  const DeviceAuthUnavailable(
-    String message, {
-    this.noLock = false,
-    String? details,
-  }) : super(message, details);
+class DeviceAuthUnavailable implements Exception {
+  const DeviceAuthUnavailable(this.message, {this.noLock = false});
+  final String message;
 
   /// No passcode and no biometrics: the phone has nothing to ask with (the case Settings can fix).
   final bool noLock;
+
+  @override
+  String toString() => message;
 }
 
 /// Asks the person to prove it is them; `false` = they did not (cancelled). Throws [DeviceAuthUnavailable]
@@ -53,8 +52,9 @@ DeviceAuthUnavailable? deviceAuthFailure(LocalAuthException e) =>
         phoneL10n().mobile_auth_device_auth_too_many_failed_attempts_2,
       ),
       _ => DeviceAuthUnavailable(
-        phoneL10n().mobile_problem_no_words,
-        details: e.description ?? e.code.name,
+        phoneL10n().mobile_auth_device_auth_lock_could_not_used(
+          e.description ?? e.code.name,
+        ),
       ),
     };
 

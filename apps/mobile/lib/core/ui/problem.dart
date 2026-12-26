@@ -17,6 +17,7 @@ class Problem {
     required this.title,
     required this.message,
     this.steps = const [],
+    this.reason,
     this.details,
     this.icon = Icons.error_outline_rounded,
     this.tone = ProblemTone.error,
@@ -27,6 +28,9 @@ class Problem {
 
   /// What to do, in order. Text in backticks is shown as a command.
   final List<String> steps;
+
+  /// The sender's own short reason, shown under [message]: what is wrong with what the person typed or did.
+  final String? reason;
 
   /// The raw error, for "Details" (copyable). Null when there is nothing more than [message].
   final String? details;
@@ -59,7 +63,10 @@ class Problem {
         _appWords(l, raw)) {
       return Problem(
         title: l.mobile_problem_couldn_t(doing),
-        message: raw,
+        message: _appWords(l, raw)
+            ? raw[0].toUpperCase() + raw.substring(1)
+            : raw,
+        steps: _appWords(l, raw) ? [l.mobile_problem_step_try_again] : const [],
         details: error is Explained ? error.details : null,
       );
     }
@@ -117,15 +124,24 @@ class Problem {
         details: raw,
       );
     }
-    // A failure in its sender's own words (the computer, the system, a library): a sentence of ours first, those
-    // words only under "Details".
+    return Problem._uncoded(l, raw, doing);
+  }
+
+  /// A failure in its sender's own words (the computer, the system, a library) and no code: a sentence of ours,
+  /// and those words shown under it when they are a short reason a person can read, else under "Details".
+  factory Problem._uncoded(AppLocalizations l, String raw, String doing) {
+    final blank = raw.trim().isEmpty;
+    final technical = !blank && _technical(raw);
     return Problem(
       title: l.mobile_problem_couldn_t(doing),
-      message: raw.trim().isEmpty
+      message: blank
           ? l.mobile_problem_something_went_wrong
-          : l.mobile_problem_no_words,
+          : technical
+          ? l.mobile_problem_no_words
+          : l.mobile_problem_did_not_work,
       steps: [l.mobile_problem_step_try_again],
-      details: raw.trim().isEmpty ? null : raw,
+      reason: blank || technical ? null : raw,
+      details: technical ? raw : null,
     );
   }
 
@@ -142,9 +158,29 @@ class Problem {
   );
 
   /// [error] for a snack bar or an inline note, which have no title and no action of their own to name.
-  factory Problem.brief(AppLocalizations l, Object error, {String? computer}) =>
-      Problem.of(l, error, doing: l.mobile_problem_do_that, computer: computer);
+  /// An unreachable or outdated computer is said by its name here: there is no title to carry it.
+  factory Problem.brief(AppLocalizations l, Object error, {String? computer}) {
+    final p = Problem.of(
+      l,
+      error,
+      doing: l.mobile_problem_do_that,
+      computer: computer,
+    );
+    return error is DeviceOffline
+        ? Problem(title: p.title, message: error.message)
+        : p;
+  }
 }
+
+/// Whether [raw] is for whoever has to fix it, not for the person reading: long, or with a path, an identifier
+/// or a library's own wrapping.
+bool _technical(String raw) =>
+    raw.length > 160 || raw.contains('\n') || _jargon.hasMatch(raw);
+
+final _jargon = RegExp(
+  r'Exception|Error\b|^Bad state|^(fatal|error|panic)\b|errno|os error|'
+  r'[{}<>\[\]`]|::|\b[a-z]+_[a-z_]+\b|(^|\s)[.~]?[\w.-]*/[\w./-]+',
+);
 
 /// Whether [raw] is a sentence the app wrote itself for a call that got no reply or no reason.
 bool _appWords(AppLocalizations l, String raw) =>
@@ -163,7 +199,9 @@ Explained explained(
   String? computer,
 }) {
   final p = Problem.brief(l, error, computer: computer);
-  return Explained(wrap(p.message), p.details);
+  final raw = errorText(error);
+  final why = p.reason ?? (_appWords(l, raw) ? raw : p.message);
+  return Explained(wrap(why), p.details);
 }
 
 /// A failure in one place of a screen or a snack bar: its sentence, and the raw text behind "Details".
@@ -194,8 +232,8 @@ class _ProblemLineState extends State<ProblemLine> {
     final p = Problem.brief(l, widget.error, computer: widget.computer);
     final style = widget.style ?? DefaultTextStyle.of(context).style;
     final said = Text(p.message, textAlign: widget.textAlign, style: style);
-    // With nothing under "Details" it lays out exactly as the text alone.
-    if (p.details == null) return said;
+    // With nothing more to show it lays out exactly as the text alone.
+    if (p.details == null && p.reason == null) return said;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: switch (widget.textAlign) {
@@ -205,19 +243,22 @@ class _ProblemLineState extends State<ProblemLine> {
       },
       children: [
         said,
-        InkWell(
-          onTap: () => setState(() => _open = !_open),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Space.sm),
-            child: Text(
-              _open ? l.mobile_problem_hide_details : l.common_details,
-              style: style.copyWith(
-                fontWeight: FontWeight.w700,
-                decoration: TextDecoration.underline,
+        if (p.reason != null)
+          Text(p.reason!, textAlign: widget.textAlign, style: style),
+        if (p.details != null)
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.sm),
+              child: Text(
+                _open ? l.mobile_problem_hide_details : l.common_details,
+                style: style.copyWith(
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                ),
               ),
             ),
           ),
-        ),
         if (_open)
           SelectableText(
             p.details!,
@@ -293,6 +334,13 @@ class _ProblemViewState extends State<ProblemView> {
                 p.message,
                 style: t.bodyLarge!.copyWith(color: c.muted, height: 1.45),
               ),
+              if (p.reason != null) ...[
+                const SizedBox(height: Space.xs),
+                Text(
+                  p.reason![0].toUpperCase() + p.reason!.substring(1),
+                  style: t.bodyLarge!.copyWith(color: c.text),
+                ),
+              ],
               if (p.steps.isNotEmpty) ...[
                 const SizedBox(height: Space.lg),
                 Container(

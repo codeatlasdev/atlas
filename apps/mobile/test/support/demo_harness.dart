@@ -77,3 +77,13 @@ Future<void> settle(WidgetTester t) async {
     await t.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// Scrolls to [label] and taps it, when the screen is longer than the phone. A field just typed into scrolls
+/// itself into view after the next frame, so that comes first.
+Future<void> pressBelowTheFold(WidgetTester t, String label) async {
+  await settle(t);
+  await t.ensureVisible(find.text(label));
+  await settle(t);
+  await t.tap(find.text(label));
+  await settle(t);
+}

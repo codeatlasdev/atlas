@@ -150,6 +150,22 @@ void main() {
     await _end(t);
   });
 
+  testWidgets(
+    'a short reason of the computer is read without opening anything',
+    (t) async {
+      await _open(
+        t,
+        const LogsPage(device: _mac, projectId: 'p1', services: ['api']),
+        'project_logs',
+        {'ok': false, 'error': 'this project is not running'},
+      );
+      expect(_shown(t), contains('That didn\'t work.'));
+      expect(_shown(t), contains('This project is not running'));
+      expect(find.text('Details'), findsNothing);
+      await _end(t);
+    },
+  );
+
   testWidgets('a link the system cannot open', (t) async {
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) {

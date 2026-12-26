@@ -5,7 +5,6 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -70,17 +69,16 @@ Object approvalFailure(AppLocalizations l, Object error) {
   if (error.code == approvalInputUnseen) {
     return l.mobile_crew_approval_input_unseen;
   }
-  return error;
+  return explained(l, error, l.mobile_crew_approval_failed);
 }
 
 /// "Already answered by Luan · 14:02" for the refusal of a second answer (`crew.card.answered`), else `null`.
 Object? _answeredBy(AppLocalizations l, HostRefusal error) {
   if (error.code != cardAnswered) return null;
-  // Said without the name or the time: the server's words go under "Details".
-  final bare = Explained(l.mobile_problem_no_words, error.text);
   final name = error.args['name'];
   final at = error.args['at'];
-  if (name is! String || at is! int) return bare;
+  // Without the name or the time, what the server said is all there is to tell.
+  if (name is! String || at is! int) return HostRefusal(error.text);
   return l.mobile_crew_approval_answered_by(name, answeredClock(at));
 }
 

@@ -7,7 +7,6 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -199,10 +198,7 @@ class _State extends ConsumerState<CrewGroupConfigSheet> {
         l.mobile_crew_status_group_config_secret_confirm(name),
       );
     } on DeviceAuthUnavailable catch (e) {
-      throw Explained(
-        l.mobile_crew_status_group_config_secret_not_sent(e.message),
-        e.details,
-      );
+      throw l.mobile_crew_status_group_config_secret_not_sent(e.message);
     }
     if (!ok) return;
     await callGroup(ref, widget.device, 'group_secret_set', {

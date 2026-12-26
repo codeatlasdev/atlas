@@ -5,6 +5,7 @@
 	"mobile_problem_come_back_here_tap": "Text returned or tabled in problem",
 	"mobile_problem_couldn_t": "Title in problem",
 	"mobile_problem_details_copied": "Text in problem",
+	"mobile_problem_did_not_work": "Said before the computer's own short reason for a failure, shown on the next line.",
 	"mobile_problem_do_that": "Verb phrase used in a problem's sentences when the error title has none",
 	"mobile_problem_give_phone_permission_needs": "Text returned or tabled in problem",
 	"mobile_problem_hide_details": "Text returned or tabled in problem",

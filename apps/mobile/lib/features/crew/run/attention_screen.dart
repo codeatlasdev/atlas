@@ -182,6 +182,7 @@ class AttentionList extends StatelessWidget {
             title: l10n.mobile_crew_run_attention_error,
             message: why.message,
             steps: why.steps,
+            reason: why.reason,
             details: why.details,
           ),
           onRetry: onRetry,

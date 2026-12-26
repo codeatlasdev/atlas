@@ -139,6 +139,10 @@ void main() {
   testWidgets('error without a retry shows no button', (t) async {
     await t.pumpWidget(_view(AsyncError(Exception('boom'), StackTrace.empty)));
     expect(find.text('Try again'), findsNothing);
+    // A library's own wrapping is not for the person: it waits under Details.
+    expect(find.text('Exception: boom'), findsNothing);
+    await t.tap(find.text('Details'));
+    await t.pump();
     expect(find.text('Exception: boom'), findsOneWidget);
   });
 

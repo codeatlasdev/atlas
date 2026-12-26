@@ -260,22 +260,20 @@ void main() {
       );
     });
 
-    test('an uncoded refusal keeps hostd\'s own text under Details', () {
+    test('an uncoded refusal shows hostd\'s own text', () {
       final r = HostRefusal.fromReply(const {
         'ok': false,
         'error': 'crewmate x not found',
       });
       expect(r.code, isNull);
-      for (final (failure, message) in [
-        (
-          modeFailure(_en, r),
-          _en.mobile_crew_mode_error_generic(_en.mobile_problem_no_words),
-        ),
-        (approvalFailure(_en, r), _en.mobile_problem_no_words),
-      ]) {
-        final p = Problem.brief(_en, failure);
-        expect((p.message, p.details), (message, 'crewmate x not found'));
-      }
+      expect(
+        said(_en, modeFailure(_en, r)),
+        _en.mobile_crew_mode_error_generic('crewmate x not found'),
+      );
+      expect(
+        said(_en, approvalFailure(_en, r)),
+        _en.mobile_crew_approval_failed('crewmate x not found'),
+      );
     });
   });
 
@@ -389,5 +387,8 @@ void main() {
   });
 }
 
-String said(AppLocalizations l, Object error) =>
-    Problem.brief(l, error).message;
+/// What a person reads: the sentence, or the sender's short reason under it.
+String said(AppLocalizations l, Object error) {
+  final p = Problem.brief(l, error);
+  return p.reason ?? p.message;
+}

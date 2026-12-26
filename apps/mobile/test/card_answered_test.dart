@@ -33,17 +33,21 @@ void main() {
     expect(said(pt, cardFailure(pt, reply)), 'Já respondido por Luan · 14:02');
   });
 
-  test('a refusal without the name or the time keeps what the server said under Details', () {
-    final bare = _answered({'member': 'm-1a2b3c4d'});
-    for (final (error, raw) in [
-      (bare as Object, 'already answered by Luan at 14:02'),
-      (StateError('offline'), 'offline'),
-    ]) {
-      final p = Problem.brief(en, cardFailure(en, error));
-      expect((p.message, p.details), (en.mobile_problem_no_words, raw));
-    }
-  });
+  test(
+    'a refusal without the name or the time falls back to what the server said',
+    () {
+      final bare = _answered({'member': 'm-1a2b3c4d'});
+      expect(
+        said(en, cardFailure(en, bare)),
+        'already answered by Luan at 14:02',
+      );
+      expect(said(en, cardFailure(en, StateError('offline'))), 'offline');
+    },
+  );
 }
 
-String said(AppLocalizations l, Object error) =>
-    Problem.brief(l, error).message;
+/// What a person reads: the sentence, or the sender's short reason under it.
+String said(AppLocalizations l, Object error) {
+  final p = Problem.brief(l, error);
+  return p.reason ?? p.message;
+}

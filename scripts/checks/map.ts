@@ -18,6 +18,7 @@ const RUST = [
 	".config/nextest.toml",
 	"apps/desktop/src/**/__fixtures__/**",
 	"apps/desktop/src/lib/native/hit.contract.json",
+	"apps/desktop/src/lib/term-line-edit.json", // the line-editing keys: the terminal's Rust and page sides read one table
 	"apps/desktop/src/lib/themes/atlas.json",
 	"apps/desktop/src/routes/shots/**",
 	"skills/**", // the CLI embeds them

@@ -314,6 +314,13 @@
 		gap: 12px;
 	}
 
+	/* Mode, Read-only and Read aloud sit side by side: one height and one text size. */
+	.foot-controls :global(:is(.chip, .ca-chip, .toggle)) {
+		box-sizing: border-box;
+		height: 24px;
+		font-size: 12px;
+	}
+
 	/* Where the thread goes while its code loads: the same inset as the thread, so the skeleton does not jump. */
 	.thread-pending {
 		flex: 1;

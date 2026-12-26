@@ -97,7 +97,7 @@ test("this computer and the server's phones are one list, every read routed to t
 
 test("no phones: one clear action, and no sign-out button for nobody", async () => {
 	const t = await render();
-	expect(t.textContent).toContain("No phones yet");
+	expect(t.textContent).toContain("Only this computer so far");
 	// A row of the list, not an empty-state card inside it: the UI audit (repeated-empty) flags a group made of empty states.
 	expect(t.querySelector(".ca-empty")).toBeNull();
 	expect(button(t, "Add a device")).toBeTruthy();

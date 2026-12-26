@@ -65,6 +65,7 @@ if (!load) {
 		target: document.body,
 		props: {
 			view,
+			frame: scene.frame,
 			// A callback is the other way out of a component: a press that only calls one did something.
 			props: Object.fromEntries(
 				Object.entries(given).map(([k, v]) => [

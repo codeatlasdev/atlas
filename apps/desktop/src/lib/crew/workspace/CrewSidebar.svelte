@@ -128,9 +128,7 @@
 	// Below the deck's size the crew is the first mate alone (or nobody): invite the next one where the rows would be, as
 	// long as a crew server answers (one that does not has its can't-reach row instead).
 	const invite = $derived(
-		active.length > 0 &&
-			active.length < DECK_MIN &&
-			crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
+		active.length < DECK_MIN && crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
 	);
 	$effect(() => {
 		if (!list || !body) return;
@@ -170,8 +168,8 @@
 
 	<CrewPulse />
 
-	<!-- Crewmate list (non-favorite). With no crewmates the footer "Add a crew server" is the CTA; with only the hero
-	     there is nothing more to list. The deck is the last thing in the scroll area, pushed to its foot. -->
+	<!-- Crewmate list (non-favorite). With no crew server the footer "Add a crew server" is the CTA; with nobody or only
+	     the hero, the list invites the next one. The deck is the last thing in the scroll area, pushed to its foot. -->
 	<div class="crewmate-list" role="list" bind:this={list}>
 		<div class="list-body" bind:this={body}>
 			{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}

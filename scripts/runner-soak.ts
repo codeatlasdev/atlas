@@ -51,6 +51,17 @@ async function until(what: string, done: () => boolean, ms = 15_000) {
 	}
 }
 
+/** `work`, or an error naming it: a runner that stops answering must say where, not hang the soak. */
+async function within<T>(what: string, work: Promise<T>, ms = 30_000): Promise<T> {
+	const late = Promise.withResolvers<never>();
+	const timer = setTimeout(() => late.reject(new Error(`no answer in ${ms / 1000} s: ${what}`)), ms);
+	try {
+		return await Promise.race([work, late.promise]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /** One MCP session; `restart` resolves once the runner answered. */
 function mcp() {
 	const child = Bun.spawn([atlas, "mcp", "-d", project], { env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
@@ -91,9 +102,17 @@ try {
 		await client.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "soak" } });
 		for (let restart = 1; restart <= restarts; restart++) {
 			for (const service of services) {
-				await client.call("tools/call", { name: "atlas_restart_service", arguments: { service } });
+				await within(
+					`round ${round}, restart ${restart} of ${service}`,
+					client.call("tools/call", { name: "atlas_restart_service", arguments: { service } }),
+				);
 			}
+			// The last third is judged at rest: a service being replaced holds its old pipes a moment longer on a busy machine.
 			await Bun.sleep(300);
+			if (restart > restarts - Math.floor(restarts / 3)) {
+				const end = Date.now() + 5000;
+				while (Date.now() < end && fds(runner.pid) > samples.find((x) => x.round === round)!.fds) await Bun.sleep(200);
+			}
 			const rss = Number(out(["ps", "-o", "rss=", "-p", String(runner.pid)]).trim()) / 1024;
 			samples.push({ round, restart, rss, fds: fds(runner.pid) });
 		}

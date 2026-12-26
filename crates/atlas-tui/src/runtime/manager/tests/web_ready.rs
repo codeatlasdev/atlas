@@ -18,7 +18,7 @@ fn cfg(services: &[(&str, ServiceDef)]) -> ProjectConfig {
 
 fn service(command: &str, port: u16, web: bool) -> ServiceDef {
     ServiceDef {
-        command: Some(command.to_string()),
+        command: Some(crate::runtime::process::test_sh(command)),
         port: Some(port),
         open_url: web.then(|| format!("http://localhost:{port}")),
         start_timeout: Some(1),

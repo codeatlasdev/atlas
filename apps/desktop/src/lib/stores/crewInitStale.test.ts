@@ -66,3 +66,11 @@ test("a push for a crewmate of the server is asked of that server, whatever this
 	expect(calls.find((c) => c.cmd === "crew_sync").args.host).toBe("ssh:new");
 	crew.dispose();
 });
+
+// Seen in pt-BR on 2026-12-25: Organization said "Sem grupo em This computer".
+test("this computer's entry is named in the app's language", async () => {
+	const { inLocale } = await import("../../../test/locale.ts");
+	await inLocale("pt-BR", () => crew.init());
+	expect(crew.servers.find((h) => h.key === "").name).toBe("Este computador");
+	crew.dispose();
+});

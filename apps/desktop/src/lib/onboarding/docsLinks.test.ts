@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tauriMock } from "../../../test/tauri.ts";
@@ -17,6 +17,8 @@ const { default: Checklist } = await import("./Checklist.svelte");
 const { onboarding } = await import("./state.svelte.ts");
 
 // Reduced motion: the card's fold transition has nothing to animate here.
+const realMatchMedia = window.matchMedia;
+afterAll(() => (window.matchMedia = realMatchMedia));
 window.matchMedia = (q) => ({
 	matches: q.includes("reduce"),
 	media: q,

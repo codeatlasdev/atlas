@@ -19,7 +19,9 @@
 </script>
 
 <div class="pulse" role="status">
-	{#if pulse.quiet}
+	{#if crew.allCrewmates.length === 0}
+		<!-- Nobody on the crew yet: nothing to be quiet about. -->
+	{:else if pulse.quiet}
 		<span class="quiet">{m.crew_workspace_pulse_quiet()}</span>
 	{:else}
 		{#if pulse.working > 0}

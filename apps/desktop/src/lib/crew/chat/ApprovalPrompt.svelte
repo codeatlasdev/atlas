@@ -227,19 +227,22 @@
 				})}
 			</div>
 		{/if}
-		<input
-			class="approval-note"
-			type="text"
-			maxlength="2000"
-			bind:value={note}
-			aria-label={m.crew_permission_comment_label({ name })}
-			placeholder={m.crew_permission_comment_placeholder()}
-		/>
-		{#if voice}
-			<div class="approval-voice">
-				<VoiceMic session={voice} unsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)} />
-			</div>
-		{/if}
+		<!-- The note and its microphone are one row: alone on a line of its own the button read as a stray control. -->
+		<div class="approval-note-row">
+			<input
+				class="approval-note"
+				type="text"
+				maxlength="2000"
+				bind:value={note}
+				aria-label={m.crew_permission_comment_label({ name })}
+				placeholder={m.crew_permission_comment_placeholder()}
+			/>
+			{#if voice}
+				<div class="approval-voice">
+					<VoiceMic session={voice} unsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)} />
+				</div>
+			{/if}
+		</div>
 		{#if noApprove}<p class="approval-off" role="note">{noApprove}</p>{/if}
 		<div class="approval-btns">
 			<Button
@@ -326,10 +329,21 @@
 		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
 		margin: 4px 0;
 	}
-	.approval-note {
-		width: 100%;
-		box-sizing: border-box;
+	/* hostd's reason is a clause in English that starts a line of its own here. */
+	.approval-rule-reason::first-letter {
+		text-transform: uppercase;
+	}
+	.approval-note-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
 		margin-top: 6px;
+	}
+	.approval-note {
+		flex: 1;
+		min-width: 0;
+		box-sizing: border-box;
 		padding: 5px 8px;
 		border-radius: 8px;
 		border: 0.5px solid var(--ca-outline-subtle);

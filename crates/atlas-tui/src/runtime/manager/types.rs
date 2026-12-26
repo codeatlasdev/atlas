@@ -483,6 +483,16 @@ impl Sched {
         self.held().is_some()
     }
 
+    /// Failed because its port or `health:` did not come up within `start_timeout`.
+    pub(crate) fn timed_out(&self) -> bool {
+        self.fail_reason.as_ref().is_some_and(|n| {
+            matches!(
+                n.code.as_str(),
+                "sched.start_timeout_port" | "sched.start_timeout_health"
+            )
+        })
+    }
+
     /// The port accepted a connection and no answer came yet.
     pub(crate) fn waits_for_an_answer(&self) -> bool {
         self.unanswered

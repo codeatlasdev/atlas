@@ -591,3 +591,18 @@ test("a row that leaves moves the rest at once, like the Archived header; a reor
 		crew.servers = [];
 	}
 });
+
+// Seen in the gallery (audit 1.5.0-alpha.32): a server with nobody left the column with "All quiet" and no way to
+// recruit.
+test("a server with nobody on it invites the first crewmate and does not call an empty crew quiet", async () => {
+	crew.servers = [{ key: "ssh:atlas-crew@box", name: "box", ok: true, conn: "ok", crewmates: [] }];
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() =>
+		mount(CrewSidebar, { target, props: { onintegrations() {}, onsettings() {}, onhelp() {} } }),
+	);
+	expect(target.textContent).toContain("Recruit a crewmate");
+	expect(target.textContent).not.toContain("All quiet");
+	unmount(app);
+	target.remove();
+});

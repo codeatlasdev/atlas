@@ -19,6 +19,8 @@ export interface Scene {
 	backend: Record<string, unknown>;
 	/** Runs once before the component mounts: what the app would have loaded already. Not awaited. */
 	setup?: () => unknown;
+	/** The class of the element the app wraps this component in, when its styles hang from it. */
+	frame?: string;
 	/** An overlay: what opens it. Leaving is then Escape, and coming back is this again. */
 	open?: () => void;
 }

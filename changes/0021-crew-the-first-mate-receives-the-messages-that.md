@@ -1,6 +1,0 @@
----
-section: Added
-areas: crew, desktop, mobile, cli
----
-**Crew: the first mate receives the messages that name no crewmate.** The first mate is now kept on the crew server (one per crew group, and one for the crewmates in no group), so Desktop, the phone and Telegram agree. A Telegram plain message, a photo with no `/task <name>` or a voice note goes to the first mate and the reply says who has it ("Ana has it."); with several crewmates and none chosen the bot queues nothing and asks with a button per crewmate ("Send to Ana"), then offers "Make Ana the first mate" (when every crewmate is in a group, the question says how to stop being asked: a first mate for the crewmates in no group, or `/task <name>`). The phone's Crew tab has a **New task** button and Desktop's ⌘K palette a **New task** that default to the first mate; the pin Desktop kept per computer is handed to the server the first time it sees one. `crewmate_list` carries `first_mate: true`, `crewmate_set_first_mate` and `crew_send` are the commands, `atlas crew first-mate <server>` the CLI, and archiving, deleting or moving the first mate takes the mark off.
-Try: Open the command palette, choose New task and send a task without choosing who: it goes to the first mate, whose name the dialog shows.

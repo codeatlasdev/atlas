@@ -908,6 +908,11 @@ jobs:
         working-directory: site
         run: bun run build
 
+      # The phone app links to docs sections; the pt-BR pages must answer to the same #anchors.
+      - name: Phone app links
+        working-directory: site
+        run: bun run check:app-links
+
   duplication:
     name: Duplication (jscpd, <= 1.5%)
     needs: [plan, gate]
@@ -966,7 +971,7 @@ jobs:
     needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -986,8 +991,10 @@ jobs:
       - name: Chrome of the runner
         run: google-chrome --version
 
+      # Its own limit, under the job's: a step that runs out of time only reports, a job that does is cancelled and fails CI.
       - name: ui:check (reporting only)
         continue-on-error: true
+        timeout-minutes: 15
         working-directory: apps/desktop
         run: bun run ui:check
 

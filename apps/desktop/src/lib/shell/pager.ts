@@ -17,6 +17,8 @@
  *           whatever is selected when the new generation begins.
  */
 
+import { drewRide, markRide, restRide, unmarkRide } from "#lib/native/ride.ts";
+
 export type Dir = 1 | -1;
 
 export interface FrameMsg {
@@ -89,6 +91,8 @@ class Pager {
 	#origin: string | null = null;
 	#moved = new Set<string>();
 	#active = false;
+	/** Page width of the current gesture, read once when it starts: a read per frame lays out a dirty page. */
+	#width = 0;
 	/** What the host was last told it must keep mounted (`moving(true, …)`): told again only when it changes. */
 	#told = "";
 	/** Highest generation whose decision was applied. */
@@ -123,15 +127,18 @@ class Pager {
 		if (!this.#origin) return;
 		if (m.stage === "rest") return void this.#rest(m.seq);
 		const ids = h.ids();
-		const next = place(this.#origin, m.amount, ids, h.width());
+		const next = place(this.#origin, m.amount, ids, this.#width);
 		const keep = new Set(next.map((p) => p.id));
 		for (const id of this.#moved) if (!keep.has(id)) this.#release(id);
 		for (const p of next) {
 			const el = h.layer(p.id);
 			if (!el) continue;
 			el.style.transform = `translate3d(${p.x}px,0,0)`;
+			const offset = Math.round(p.x / this.#width + m.amount) || 0;
+			markRide(el, { zone: "space", id: null, seq: m.seq, offset });
 			this.#moved.add(p.id);
 		}
+		drewRide({ zone: "space", id: null, seq: m.seq, amount: m.amount });
 		const told = [...keep].join("\u0000");
 		if (!this.#active || told !== this.#told) {
 			this.#told = told;
@@ -171,12 +178,15 @@ class Pager {
 		// forget them (Svelte applied the commit when the new origin was selected).
 		this.#seq = seq;
 		this.#origin = h.active();
+		this.#width = h.width();
 		for (const id of this.#moved) this.#release(id);
 		this.#moved.clear();
 	}
 
 	#release(id: string) {
-		this.#host?.layer(id)?.style.removeProperty("transform");
+		const el = this.#host?.layer(id);
+		el?.style.removeProperty("transform");
+		if (el) unmarkRide(el);
 		this.#moved.delete(id);
 	}
 
@@ -187,6 +197,7 @@ class Pager {
 		this.#active = false;
 		clearTimeout(this.#watchdog);
 		this.#told = "";
+		restRide();
 		// The end pose is held while Svelte applies the new roles; once the rest layout is in the DOM it is
 		// dropped, so no frame shows an in-between state.
 		await h.flush();
@@ -197,6 +208,7 @@ class Pager {
 
 	/** Abort without animation (detach, `drop`). */
 	#abort() {
+		restRide();
 		for (const id of [...this.#moved]) this.#release(id);
 		if (this.#active) this.#host?.moving(false);
 		this.#active = false;

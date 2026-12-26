@@ -14,6 +14,9 @@ use crate::runtime::service::ServiceState;
 
 impl ServiceManager {
     pub(crate) async fn start_service(&mut self, name: &str) {
+        if self.start_once_killed(name) {
+            return;
+        }
         let can_start = match self.services.get_mut(name) {
             Some(service) => match service.child.as_mut() {
                 Some(child) => match child.try_wait() {
@@ -69,6 +72,10 @@ impl ServiceManager {
             return;
         }
 
+        if let Some(svc) = self.services.get_mut(name) {
+            svc.epoch += 1;
+        }
+
         // Fresh readiness flag per spawn: a restarted service must log "ready" again.
         let log_ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
         if let Some(svc) = self.services.get_mut(name) {
@@ -79,6 +86,9 @@ impl ServiceManager {
             svc.sched.starting_since = Some(std::time::Instant::now());
             svc.sched.completed_ok = false;
             svc.sched.fail_reason = None;
+            // Fresh slots: the previous spawn's watcher must not write into these.
+            svc.sched.held = Default::default();
+            svc.sched.unanswered = svc.sched.unanswered.take().map(|_| Arc::default());
             svc.exit_code = None;
             // Nothing of the previous process's health carries over; the pumps of this
             // spawn write into this fresh context.
@@ -254,6 +264,8 @@ impl ServiceManager {
                         old.abort();
                     }
                     service.exited_ok = false;
+                    // `start_timeout` counts from the process, not from the port lookup before it.
+                    service.sched.starting_since = Some(std::time::Instant::now());
                     // Retire the previous spawn's watcher (it may still be running
                     // if the service crashed on its own), then give this spawn a
                     // fresh flag so the old watcher can never be revived.
@@ -277,6 +289,7 @@ impl ServiceManager {
                     .get(name)
                     .map_or(WATCH_PROBE_TIMEOUT, |s| s.probes.timeout);
                 let log_driven = ready_re.is_some();
+                let unanswered = self.services[name].sched.unanswered.clone();
                 // This spawn's stop flag: the watcher bails out when it is set.
                 let stopped = self
                     .services
@@ -290,7 +303,7 @@ impl ServiceManager {
                     .services
                     .get(name)
                     .is_some_and(|s| s.sched.port_conflict.is_some());
-                let root = self.root_dir.clone();
+                let holder = self.port_check(name, foreign_holder);
                 tokio::spawn(async move {
                     let mut interval = WATCH_STARTUP_INTERVAL;
                     let mut last: Option<ServiceState> = None;
@@ -305,13 +318,19 @@ impl ServiceManager {
                             // reader emits Running; exit detection is check_health's job.
                             break;
                         }
-                        let Some(healthy) = crate::runtime::health::probe(
+                        let waiting = unanswered.as_deref().filter(|_| last.is_none());
+                        let probed = startup_probe(
+                            waiting,
                             health_url.as_deref(),
                             watch_port,
                             watch_timeout,
                         )
-                        .await
-                        else {
+                        .await;
+                        // Stopped while the probe waited.
+                        if stopped.load(std::sync::atomic::Ordering::Acquire) {
+                            break;
+                        }
+                        let Some(healthy) = probed else {
                             // No probe available: alive for MIN_UPTIME = running.
                             // A crash inside the window is decided by check_health,
                             // which also retires this watcher via `stopped`.
@@ -331,25 +350,12 @@ impl ServiceManager {
                             interval = WATCH_STARTUP_INTERVAL;
                             continue;
                         }
-                        // The holder found at start may still be the one answering: promote once the port is free
-                        // of foreign processes (ours bound it) and never on the stranger's listener. Its own
-                        // exit is `check_health`'s call and ends the watcher.
-                        if foreign_holder
-                            && last.is_none()
+                        // An open port is not this service's until whoever else could have bound it is ruled out.
+                        if last.is_none()
                             && let Some(port) = watch_port
+                            && holder.taken(port).await
                         {
-                            let root = root.clone();
-                            let foreign = tokio::task::spawn_blocking(move || {
-                                matches!(
-                                    crate::runtime::port_conflict::holder_of(&root, port),
-                                    Some(crate::runtime::port_conflict::Holder::Foreign(_))
-                                )
-                            })
-                            .await
-                            .unwrap_or(true);
-                            if foreign {
-                                continue;
-                            }
+                            continue;
                         }
                         interval = WATCH_HEALTHY_INTERVAL;
                         let next_state = ServiceState::Running;
@@ -385,6 +391,19 @@ impl ServiceManager {
         }
     }
 
+    /// The port check of the watcher of `name`; `foreign`: a stranger held the port when it started.
+    fn port_check(&self, name: &str, foreign: bool) -> PortCheck {
+        PortCheck {
+            name: name.to_string(),
+            root: self.root_dir.clone(),
+            log_dir: self.log_dir.clone(),
+            roots: Arc::clone(&self.roots),
+            held: Arc::clone(&self.services[name].sched.held),
+            foreign,
+            tx: self.event_tx.clone(),
+        }
+    }
+
     /// A start that never produced a process: no pipe will ever carry a reason, so say it here: the
     /// card note (`fail_reason`), the service's log on disk and the live View logs buffer.
     pub(crate) fn fail_to_start(&mut self, name: &str, reason: &Note) {
@@ -398,6 +417,10 @@ impl ServiceManager {
 
     /// Stop a service and mark it Disabled so health checks skip it.
     pub async fn stop_service_disabled(&mut self, name: &str) {
+        if self.off_loop {
+            self.kill_off_loop(&[name.to_string()], super::offloop::After::Disable);
+            return;
+        }
         self.stop_service(name).await;
         self.set_state_if_changed(name, ServiceState::Disabled);
     }
@@ -449,6 +472,13 @@ impl ServiceManager {
                     .map(|p| p.to_string())
             })
             .collect();
+        if let Ok(mut roots) = self.roots.lock() {
+            *roots = self
+                .order
+                .iter()
+                .filter_map(|n| Some((n.clone(), self.services.get(n)?.status.pid? as i32)))
+                .collect();
+        }
         let _ = crate::runtime::ensure_log_dir(&self.log_dir);
         if pids.is_empty() {
             let _ = std::fs::remove_file(&pid_path);
@@ -460,6 +490,78 @@ impl ServiceManager {
             );
         }
     }
+}
+
+/// What a watcher needs to tell whose listener answered on the port.
+struct PortCheck {
+    name: String,
+    root: std::path::PathBuf,
+    log_dir: std::path::PathBuf,
+    roots: Arc<std::sync::Mutex<Vec<(String, i32)>>>,
+    held: Arc<std::sync::Mutex<Option<crate::runtime::port_conflict::PortConflict>>>,
+    /// A stranger held the port when this spawn started.
+    foreign: bool,
+    tx: tokio::sync::mpsc::UnboundedSender<ManagerEvent>,
+}
+
+impl PortCheck {
+    /// True while `port` is served by a sibling service (kept in `held`, said once in the log) or still by the
+    /// stranger found at the start. A stranger's own exit is `check_health`'s call and ends the watcher.
+    async fn taken(&self, port: u16) -> bool {
+        use crate::runtime::port_conflict::{Holder, holder_of, sibling_holder};
+        let roots = self.roots.lock().map(|r| r.clone()).unwrap_or_default();
+        let (name, root, foreign) = (self.name.clone(), self.root.clone(), self.foreign);
+        let found = tokio::task::spawn_blocking(move || {
+            let sibling = sibling_holder(port, &name, &roots);
+            let stranger = sibling.is_none()
+                && foreign
+                && matches!(holder_of(&root, port), Some(Holder::Foreign(_)));
+            (sibling, stranger)
+        })
+        .await;
+        let Ok((sibling, stranger)) = found else {
+            return true;
+        };
+        let taken = stranger || sibling.is_some();
+        let Ok(mut held) = self.held.lock() else {
+            return taken;
+        };
+        if *held != sibling {
+            if let Some(c) = &sibling {
+                let line = c.describe(port);
+                super::append_mark(&self.log_dir, &self.name, &line);
+                let _ = self.tx.send(ManagerEvent::LogLine {
+                    name: self.name.clone(),
+                    line,
+                    stream: LogStream::Stderr,
+                });
+            }
+            *held = sibling;
+            let _ = self.tx.send(ManagerEvent::StatusChanged);
+        }
+        taken
+    }
+}
+
+/// The watcher's probe. `unanswered` is set for a web service that is not Running yet: it has to answer a request,
+/// not only accept one, and the flag stands while a connection was accepted and no answer came.
+async fn startup_probe(
+    unanswered: Option<&std::sync::atomic::AtomicBool>,
+    health_url: Option<&str>,
+    port: Option<u16>,
+    timeout: std::time::Duration,
+) -> Option<bool> {
+    use std::sync::atomic::Ordering;
+    let (Some(flag), Some(port)) = (unanswered, port) else {
+        return crate::runtime::health::probe(health_url, port, timeout).await;
+    };
+    let answered =
+        crate::runtime::health::answers(port, timeout, || flag.store(true, Ordering::Release))
+            .await;
+    if answered != Some(false) {
+        flag.store(false, Ordering::Release);
+    }
+    Some(answered == Some(true))
 }
 
 /// Mark `flag` and tell the manager once when `line` matches the service's `ready_log`.

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_people.dart' show CrewRole;
 import 'package:atlas_mobile/core/protocol/invite_models.dart';
@@ -50,7 +51,7 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
   final _name = TextEditingController();
   final _note = TextEditingController();
   bool _busy = false;
-  String? _error;
+  Object? _error;
   InviteCreated? _created;
 
   @override
@@ -84,7 +85,7 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
       );
       if (mounted) setState(() => _created = made);
     } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -205,8 +206,12 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
                   const SizedBox(height: Space.sm),
                   Semantics(
                     liveRegion: true,
-                    child: Text(
-                      '${l.mobile_crew_invite_failed_title}: $_error',
+                    child: ProblemLine(
+                      explained(
+                        l,
+                        _error!,
+                        (why) => '${l.mobile_crew_invite_failed_title}: $why',
+                      ),
                       style: TextStyle(color: c.error),
                     ),
                   ),

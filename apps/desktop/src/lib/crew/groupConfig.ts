@@ -3,6 +3,7 @@
  * only: hostd has no command that returns a value) and the defaults. Loaded with the dialog, not at startup. Every
  * change reaches the lists through hostd's `group_changed` push.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 import type { GroupDefaults } from "#lib/crew/groups.ts";
 
@@ -18,7 +19,7 @@ export const isSecretName = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]{0
 /** The names of a `group_secrets` reply. Never a value: hostd sends none. */
 export function parseSecretNames(reply: unknown): string[] {
 	const names = (reply as { names?: unknown } | null)?.names;
-	return Array.isArray(names) ? names.filter((x): x is string => typeof x === "string") : [];
+	return Array.isArray(names) ? dedupeBy(names.filter((x): x is string => typeof x === "string")) : [];
 }
 
 const route = (hostKey: string): Record<string, unknown> => (hostKey ? { host: hostKey } : {});

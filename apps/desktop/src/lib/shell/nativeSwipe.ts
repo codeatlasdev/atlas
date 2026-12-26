@@ -14,6 +14,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CommitMsg, FrameMsg } from "#lib/shell/pager.ts";
+import { modalOpen, onModalChange } from "#lib/modalOpen.ts";
 import { inParkedLayer } from "#lib/shell/parkedLayer.ts";
 import { edgesOf, probeOf } from "#lib/shell/scrollable.ts";
 import { availabilityKey, trailing } from "#lib/shell/trailing.ts";
@@ -46,6 +47,8 @@ let native = false;
 let ready: Promise<void> | null = null;
 const entries = new Set<Entry>();
 let last = "";
+/** A modal is up: the engine sees the trackpad before the webview, so the inert page stops nothing. It gets no zones. */
+let covered = false;
 /** Ends everything `initNativeSwipe` started: the window listeners and the engine's event subscriptions. */
 let started: AbortController | null = null;
 
@@ -62,6 +65,17 @@ export function initNativeSwipe(): Promise<void> {
 		const on = await invoke<boolean>("swipe_native").catch(() => false);
 		if (!on || run.signal.aborted) return;
 		native = true;
+		covered = modalOpen();
+		run.signal.addEventListener(
+			"abort",
+			onModalChange((modal) => {
+				if (modal === covered) return;
+				covered = modal;
+				// At once when it opens (nothing to measure); once the layout settled when it closes.
+				if (modal) push();
+				else pushZones(true);
+			}),
+		);
 		const subscribe = async <T>(event: string, handle: (p: T) => void) => {
 			const off = await listen<T>(event, (e) => handle(e.payload));
 			if (run.signal.aborted) off();
@@ -170,7 +184,7 @@ export function scrollerRects(root: ParentNode = document): ScrollerRect[] {
 function push() {
 	if (!native) return;
 	const zones = [];
-	for (const { el, spec } of entries) {
+	for (const { el, spec } of covered ? [] : entries) {
 		const rect = rectOf(el);
 		if (!rect) continue;
 		zones.push({
@@ -184,7 +198,11 @@ function push() {
 		});
 	}
 	zones.sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h);
-	const scrollers = scrollerRects().map((s) => ({ ...nativeRect(s), left: s.left, right: s.right }));
+	const scrollers = (covered ? [] : scrollerRects()).map((s) => ({
+		...nativeRect(s),
+		left: s.left,
+		right: s.right,
+	}));
 	const key = JSON.stringify([zones, scrollers]);
 	toldKey = availabilityKey(entries);
 	if (key === last) return;
@@ -247,7 +265,12 @@ function watchScrollers(signal: AbortSignal) {
 		"scroll",
 		(e) => {
 			const el = e.target;
-			if (!(el instanceof HTMLElement) || seen.get(el) === el.scrollLeft) return;
+			// A list scrolling vertically moves the sideways scrollers inside it (the diff's hunks): measure those again.
+			if (
+				!(el instanceof HTMLElement) ||
+				(seen.get(el) === el.scrollLeft && !el.classList.contains("holds-scroll-x"))
+			)
+				return;
 			seen.set(el, el.scrollLeft);
 			scrollSettled();
 		},

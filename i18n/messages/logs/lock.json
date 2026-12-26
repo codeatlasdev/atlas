@@ -17,6 +17,7 @@
     "logs_new_lines": "4c74fcc1a19c",
     "logs_no_error_lines": "6b0bc7f2875e",
     "logs_no_warning_lines": "b47daf3d0dc3",
+    "logs_older_lines_dropped": "53b9797f0828",
     "logs_range_all_time": "173d65061c65",
     "logs_range_chip_apply": "417cf9c08b0b",
     "logs_range_chip_clear_time_range": "1ae7fa3eed51",

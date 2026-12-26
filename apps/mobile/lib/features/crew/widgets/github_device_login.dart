@@ -8,7 +8,7 @@ import 'dart:async';
 
 import 'package:atlas_mobile/core/protocol/crew_github.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
-import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// How a polled login ended.
 enum GithubPoll { pending, done, error }
@@ -25,11 +25,10 @@ class GithubDeviceLogin {
 
   /// Asks the server for a code and starts polling every 4 s through [poll].
   /// Returns the server's error text, or null when the flow started.
-  Future<String?> start(Multiplexer mux, Future<void> Function() poll) async {
+  Future<Object?> start(Multiplexer mux, Future<void> Function() poll) async {
     final resp = await mux.call('crew_github_login_start', {});
     if (resp['ok'] != true) {
-      return resp['error']?.toString() ??
-          phoneL10n().mobile_crew_misc_github_device_login_failed_start_login;
+      return HostRefusal.fromReply(resp);
     }
     flow = CrewGithubLogin.fromJson(
       (resp['data'] as Map?)?.cast<String, dynamic>() ?? {},

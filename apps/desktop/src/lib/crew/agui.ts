@@ -4,6 +4,7 @@
  * `crew_agui_token_create` / `_revoke`). Replies are read defensively: an older crew server has none of these commands
  * (the cap is `agui` in `info.caps`). A token's secret is shown once, by `createToken`'s reply, and kept nowhere.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 
 export type AguiScope = "read" | "act";
@@ -97,7 +98,12 @@ export function parseEndpoint(r: unknown): AguiEndpoint {
 			addr: str(l.addr),
 			error: str(l.error),
 		},
-		tokens: Array.isArray(o.tokens) ? o.tokens.map(parseToken).filter((t) => t.id !== "") : [],
+		tokens: Array.isArray(o.tokens)
+			? dedupeBy(
+					o.tokens.map(parseToken).filter((t) => t.id !== ""),
+					(t) => t.id,
+				)
+			: [],
 	};
 }
 

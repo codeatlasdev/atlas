@@ -49,7 +49,8 @@ import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { parseTurnReply, refusedEngine, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
-import { nameFrom, understand, type Understood } from "./understand.ts";
+import type { IdeProject, OfferEdit, RecruitDraft, RecruitMessage, RecruitTiming } from "./recruitTypes.ts";
+import { intentOf, nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
 /** What a click that starts recruiting knows already. */
@@ -61,39 +62,7 @@ export interface RecruitSeed {
 	agent?: string;
 }
 
-/** A project of the person's own that the project question offers. */
-export interface IdeProject {
-	name: string;
-	path: string;
-	branch?: string;
-}
-
-export interface RecruitDraft {
-	roleKey: RoleKey | null;
-	/** The text the agent reads: English for a role button, the person's own words otherwise. */
-	role: string;
-	project: CrewmateProjectRef | null;
-	name: string;
-	agent: string;
-	mode: PermissionMode;
-	look: CrewmateLook;
-}
-
-export interface RecruitMessage {
-	kind: "crewmate" | "user";
-	text: string;
-}
-
 type Check = { ok: true; project: CrewmateProjectRef } | { ok: false; error: string };
-
-export interface RecruitTiming {
-	/** How long the crewmate "types" before each question. */
-	typingMs: number;
-	/** How long the face says hello after the crewmate is created, before its chat opens. */
-	helloMs: number;
-	/** How long the crewmate waits for the engine's own words before it says the canned ones. */
-	turnMs: number;
-}
 
 const calm = (ms: number) => (reducedMotion ? 0 : ms);
 
@@ -144,6 +113,7 @@ export class RecruitFlow {
 	typing = $state(false);
 	/** Free-text answer being typed. */
 	input = $state("");
+	edit = $state<OfferEdit | null>(null);
 	/** Why the last answer was not taken; shown inside the question, which stays answerable. */
 	inputError = $state("");
 	/** An answer is being checked, or the offer is being saved. One guard for both: a second send does nothing. */
@@ -178,6 +148,8 @@ export class RecruitFlow {
 	private lookRound = 0;
 	/** What the answer being taken gave besides what was asked: the reaction is about the news. */
 	private gave = { name: false, project: false };
+	/** The person left the name to Atlas in this answer: the reaction says which one it took. */
+	private picked = false;
 	private disposed = false;
 	/** A panel shows this conversation: a crewmate born while nobody looks does not take the person to its chat. */
 	shown = true;
@@ -260,6 +232,11 @@ export class RecruitFlow {
 	/** Answered, not yet a crewmate and not thrown away: leaving the panel must keep it. */
 	get resumable(): boolean {
 		return !this.disposed && !this.hello && this.messages.some((x) => x.kind === "user");
+	}
+
+	/** Leaving the panel keeps this conversation: it has answers, or words typed and not sent yet. */
+	get held(): boolean {
+		return this.resumable || (!this.disposed && !this.hello && this.input.trim() !== "");
 	}
 
 	/** Stop waiting: a thrown-away conversation must not go on to open a chat. */
@@ -437,7 +414,11 @@ export class RecruitFlow {
 		this.inputError = "";
 		this.needsGithub = false;
 		this.gave = { name: false, project: false };
+		this.picked = false;
 		try {
+			const typed = a.option ? "" : (a.text ?? "").trim();
+			if (typed && q.step !== "offer" && intentOf(typed) === "question")
+				return await this.askedBack(q, typed);
 			const shown = await this.take(q, a);
 			if (shown === null) return;
 			this.preview = null;
@@ -454,6 +435,22 @@ export class RecruitFlow {
 	}
 
 	/**
+	 * The person asked instead of answering: the engine answers when the server lets it speak, else the crewmate says it
+	 * will talk once set up, and the same question stays. Nothing typed goes into the draft.
+	 */
+	private async askedBack(q: RecruitQuestion, text: string): Promise<void> {
+		this.messages.push({ kind: "crewmate", text: q.text }, { kind: "user", text });
+		this.input = "";
+		this.question = null;
+		this.typing = true;
+		const turn = await this.engineTurn(q.step);
+		if (this.disposed) return;
+		this.typing = false;
+		this.messages.push({ kind: "crewmate", text: turn?.say ?? m.crew_recruit_react_question() });
+		this.question = q;
+	}
+
+	/**
 	 * What the crewmate says after an answer to `asked`, then the question for `next`: the engine's words when the server
 	 * lets it speak and it does in time, else a canned reaction and the canned question.
 	 */
@@ -461,7 +458,8 @@ export class RecruitFlow {
 		this.step = next;
 		this.question = null;
 		this.typing = true;
-		const turn = await this.engineTurn(next);
+		// A name Atlas picked is said by the canned line: the engine's words may not name it.
+		const turn = this.picked ? null : await this.engineTurn(next);
 		if (this.disposed) return;
 		if (!turn) {
 			this.messages.push({ kind: "crewmate", text: this.reactionTo(asked) });
@@ -481,6 +479,7 @@ export class RecruitFlow {
 	private reactionTo(asked: RecruitStep): string {
 		const d = this.draft;
 		const seed = `${this.faceSeed}:${this.messages.length}`;
+		if (this.picked) return m.crew_recruit_react_picked_name({ name: d.name });
 		if (this.gave.name || asked === "name") return reaction("name", seed, { name: d.name });
 		if (this.gave.project || asked === "project")
 			return d.project
@@ -554,6 +553,8 @@ export class RecruitFlow {
 		}
 		const text = (a.text ?? "").trim();
 		const d = this.draft;
+		const aside = option ? undefined : this.takeAside(q, text);
+		if (aside !== undefined) return aside;
 		switch (q.step) {
 			case "role": {
 				if (option) {
@@ -596,22 +597,8 @@ export class RecruitFlow {
 				d.project = r.project;
 				return projectLabel(r.project);
 			}
-			case "name": {
-				if (!text) return null;
-				// Read as a person wrote it: "Você é o Carlos" is Carlos, "nome: Nina" is Nina; a sentence with no name in it
-				// is asked again, never taken whole as the name.
-				const u = nameFrom(text);
-				if (!u?.name)
-					return this.refuse(
-						m.crew_recruit_error_name_none({ example: this.question?.chips?.[0] ?? "Nami" }),
-					);
-				const name = validName(u.name);
-				if (!name) return this.refuse(m.crew_recruit_error_name());
-				if (nameTaken(name, this.takenNames)) return this.refuse(m.crew_recruit_error_name_taken({ name }));
-				d.name = name;
-				await this.takeExtras(u, "name");
-				return text;
-			}
+			case "name":
+				return this.takeName(text);
 			case "look": {
 				if (option) {
 					const look = this.looks[Number(option.id.slice("look:".length))];
@@ -629,6 +616,42 @@ export class RecruitFlow {
 			case "offer":
 				return null;
 		}
+	}
+
+	/**
+	 * Typed words that are no answer. "Tanto faz" at the name question takes the first name on offer; anywhere else there
+	 * is nothing to take for the person, and neither a "you choose" nor a greeting is a job or a project. Undefined when
+	 * `text` is to be read as an answer to `q`.
+	 */
+	private takeAside(q: RecruitQuestion, text: string): string | null | undefined {
+		const intent = intentOf(text);
+		if (intent === "pass" && q.step === "name") {
+			const name = q.chips?.[0];
+			if (name) {
+				this.draft.name = name;
+				this.picked = true;
+				return text;
+			}
+		}
+		if (text && (intent === "pass" || (intent === "greeting" && q.step !== "name")))
+			return this.refuse(m.crew_recruit_error_pick());
+		return undefined;
+	}
+
+	/** The answer to the name question, read as a person wrote it. */
+	private async takeName(text: string): Promise<string | null> {
+		if (!text) return null;
+		// "Você é o Carlos" is Carlos, "nome: Nina" is Nina; a sentence with no name in it is asked again, never taken
+		// whole as the name.
+		const u = nameFrom(text);
+		if (!u?.name)
+			return this.refuse(m.crew_recruit_error_name_none({ example: this.question?.chips?.[0] ?? "Nami" }));
+		const name = validName(u.name);
+		if (!name) return this.refuse(m.crew_recruit_error_name());
+		if (nameTaken(name, this.takenNames)) return this.refuse(m.crew_recruit_error_name_taken({ name }));
+		this.draft.name = name;
+		await this.takeExtras(u, "name");
+		return text;
 	}
 
 	/**

@@ -1,0 +1,10 @@
+{
+	"arches": ["x86_64", "aarch64"],
+	"browser_releases": [
+		{ "id": "ubuntu 22.04", "t64": false },
+		{ "id": "ubuntu 24.04", "t64": true },
+		{ "id": "ubuntu 26.04", "t64": true },
+		{ "id": "debian 12", "t64": false },
+		{ "id": "debian 13", "t64": true }
+	]
+}

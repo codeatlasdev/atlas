@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
@@ -181,18 +182,21 @@ void main() {
 
     test('the archived refusal is worded by its code; any other keeps the server text', () {
       expect(
-        crewmateRefusalText(
+        said(
           l,
-          const HostRefusal(
-            'crewmate x is archived',
-            code: crewmateArchived,
-            args: {'id': 'x'},
+          crewmateRefusal(
+            l,
+            const HostRefusal(
+              'crewmate x is archived',
+              code: crewmateArchived,
+              args: {'id': 'x'},
+            ),
           ),
         ),
         l.mobile_crew_status_error_archived,
       );
       expect(
-        crewmateRefusalText(l, const HostRefusal('disk full')),
+        said(l, crewmateRefusal(l, const HostRefusal('disk full'))),
         l.mobile_crew_status_error_generic('disk full'),
       );
     });
@@ -428,3 +432,9 @@ void main() {
 }
 
 double tester(WidgetTester t, Finder f) => t.widget<Opacity>(f.first).opacity;
+
+/// What a person reads: the sentence, or the sender's short reason under it.
+String said(AppLocalizations l, Object error) {
+  final p = Problem.brief(l, error);
+  return p.reason ?? p.message;
+}

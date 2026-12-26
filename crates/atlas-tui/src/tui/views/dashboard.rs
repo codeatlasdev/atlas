@@ -148,7 +148,15 @@ pub fn render(frame: &mut Frame, app: &App) {
         .manager
         .services()
         .iter()
-        .map(|s| (s.name.clone(), s.state.clone()))
+        .map(|s| {
+            // Stopping or restarting: the dot spins until the processes are gone.
+            let state = if app.manager.is_stopping(&s.name) {
+                ServiceState::Starting
+            } else {
+                s.state.clone()
+            };
+            (s.name.clone(), state)
+        })
         .collect();
     let badges = app.tab_badges();
     widgets::tabs::render(

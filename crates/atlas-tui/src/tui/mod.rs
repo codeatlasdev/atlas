@@ -9,7 +9,6 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::Result;
-use atlas_core::crash;
 use atlas_i18n::t;
 use crossterm::{
     cursor,
@@ -109,8 +108,7 @@ fn enter_terminal() -> Result<(TerminalGuard, Terminal<CrosstermBackend<io::Stdo
     execute!(stdout, EnterAlternateScreen, EnableFocusChange)?;
     enter_modes(&mut stdout)?;
 
-    // Install crash reporter first, then wrap it with terminal restore.
-    crash::install_panic_hook();
+    // The CLI installed the crash reporter already (a second one reports twice): only wrap it.
     install_tui_panic_hook();
 
     let terminal = Terminal::new(CrosstermBackend::new(stdout))?;

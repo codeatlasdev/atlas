@@ -2,6 +2,7 @@
  * Owns: the pull requests of a `merge_ready` entry and of a watch (hostd's `crew::merge_ready`, #1236, #1247) as the desktop
  * reads and presses them. Pure (no Svelte): `call` is the host command runner, so tests give it a fake.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 import type { HostRun } from "#lib/crew/board/attentionActions.ts";
 
@@ -30,7 +31,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export function parsePrs(raw: unknown): ReadyPr[] {
 	if (!Array.isArray(raw)) return [];
-	return (raw as Record<string, unknown>[]).map((p) => {
+	return dedupeBy(raw as Record<string, unknown>[], (p) => str(p.url)).map((p) => {
 		const checks = p.checks as { ran?: unknown } | undefined;
 		const blocker = p.blocker as { code?: unknown; detail?: unknown } | undefined;
 		return {

@@ -63,11 +63,11 @@ const T64: &[&str] = &[
 
 /// What to install on `release` (as [`RELEASE_SCRIPT`] prints it), or `None` for a release with no list.
 pub fn packages(release: &str) -> Option<Vec<&'static str>> {
-    let renamed: &[&str] = match release {
-        "ubuntu 22.04" | "debian 12" => BEFORE_T64,
-        "ubuntu 24.04" | "ubuntu 26.04" | "debian 13" => T64,
-        _ => return None,
-    };
+    let known = atlas_core::crew::server_support()
+        .browser_releases
+        .iter()
+        .find(|r| r.id == release)?;
+    let renamed = if known.t64 { T64 } else { BEFORE_T64 };
     Some([TOOLS_AND_FONTS, LIBRARIES, renamed].concat())
 }
 
@@ -105,6 +105,20 @@ mod tests {
         assert_eq!(packages("debian 13"), Some(new));
         assert_eq!(packages("fedora 42"), None);
         assert_eq!(packages(""), None);
+    }
+
+    // Atlas Desktop shows the releases of `crew-server.json` before an install: exactly those get the libraries.
+    #[test]
+    fn the_releases_with_libraries_are_the_ones_the_support_file_lists() {
+        let listed = &atlas_core::crew::server_support().browser_releases;
+        assert!(!listed.is_empty());
+        for r in listed {
+            assert!(packages(&r.id).is_some(), "{}", r.id);
+        }
+        for other in ["ubuntu 20.04", "ubuntu 25.10", "debian 11", "fedora 42"] {
+            assert!(!listed.iter().any(|r| r.id == other));
+            assert_eq!(packages(other), None, "{other}");
+        }
     }
 
     // The root command is two apt-get runs and package names: every name in the lists is one shell word.

@@ -3,7 +3,7 @@
 	"home_crew_auto_text": "Tarefas que começam sozinhas: num horário, num evento do GitHub, por um webhook ou quando outro crewmate termina.",
 	"home_crew_lead": "O Atlas Crew mantém agentes trabalhando num servidor Linux seu, e o seu notebook pode dormir. Cada crewmate tem nome, função, fila de tarefas e memória própria. Eles rodam com a sua assinatura ou chave de API; o próprio Atlas nunca chama um modelo.",
 	"home_crew_modes": "Modos de permissão",
-	"home_crew_modes_text": "Perguntar, Aceitar edições ou Bypass, e dá para trocar enquanto ele trabalha. Algumas travas nenhum modo remove: arquivos protegidos, comandos destrutivos e tarefas que vieram de fora.",
+	"home_crew_modes_text": "Perguntar, Aceitar edições ou Bypass, e dá para trocar enquanto ele trabalha. O Bypass ainda pergunta antes de mudar arquivos protegidos, e mais nas tarefas que você mesmo não começou; o Bypass total pergunta bem menos, e a documentação diz quando.",
 	"home_crew_more": "Como o Atlas Crew funciona",
 	"home_crew_night": "Uma noite de exemplo",
 	"home_crew_step_approve": "Você lê o resultado e o diff e responde: permitir uma vez, permitir nesta tarefa ou negar com um comentário.",

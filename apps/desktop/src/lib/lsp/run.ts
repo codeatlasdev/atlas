@@ -1,5 +1,6 @@
 /** Runs the buttons of the LSP status popover and hints (`ActionId`s from `status.ts`). */
 import { toast } from "@codeatlasdev/ui";
+import { api, errText } from "#lib/api.ts";
 import {
 	cancelInstall,
 	docOf,
@@ -63,6 +64,9 @@ export async function runAction(id: ActionId, path: string, payload?: string): P
 			return;
 		case "open-log":
 			if (server) await openLog(server);
+			return;
+		case "open-url":
+			if (payload) await api.openUrl(payload).catch((e) => toast.error(errText(e)));
 			return;
 		case "copy-command":
 			if (payload) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { parseDevices } from "#lib/crew/access/devices.ts";
 	import { onMount } from "svelte";
 	import { useHold } from "#lib/settings/hold.ts";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
@@ -32,7 +33,7 @@
 	async function load() {
 		try {
 			const prevIds = new Set(devices.filter((d) => !d.revoked).map((d) => d.node_id));
-			const next = (await hostCall<{ devices: Device[] }>("mobile_devices")).devices;
+			const next = parseDevices((await hostCall<{ devices: Device[] }>("mobile_devices")).devices);
 			devices = next;
 			loadError = null;
 			// A phone that was not there when the code was made, and is now: the code did its job.

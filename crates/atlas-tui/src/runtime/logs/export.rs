@@ -119,38 +119,85 @@ pub struct ClipboardContext {
     pub filter: Option<String>,
 }
 
+/// The clipboard commands of this OS, the first that works wins. Linux has no one tool: Wayland
+/// ships `wl-copy`, X11 `xclip` or `xsel`.
+fn clipboard_commands() -> &'static [&'static [&'static str]] {
+    if cfg!(target_os = "macos") {
+        &[&["pbcopy"]]
+    } else if cfg!(windows) {
+        &[&["clip.exe"]]
+    } else {
+        &[
+            &["wl-copy"],
+            &["xclip", "-selection", "clipboard"],
+            &["xsel", "--clipboard", "--input"],
+        ]
+    }
+}
+
 pub async fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    copy_with(clipboard_commands(), text).await
+}
+
+async fn copy_with(commands: &[&[&str]], text: &str) -> std::io::Result<()> {
     use std::process::Stdio;
     use tokio::io::AsyncWriteExt;
     use tokio::process::Command;
 
-    let mut child = if cfg!(target_os = "macos") {
-        Command::new("pbcopy").stdin(Stdio::piped()).spawn()?
-    } else if cfg!(windows) {
-        Command::new("clip.exe").stdin(Stdio::piped()).spawn()?
-    } else {
-        Command::new("xclip")
-            .args(["-selection", "clipboard"])
+    let mut failures = Vec::new();
+    for command in commands {
+        // Silent: anything a tool prints would land on the dashboard.
+        let spawned = Command::new(command[0])
+            .args(&command[1..])
             .stdin(Stdio::piped())
-            .spawn()?
-    };
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(text.as_bytes()).await?;
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut child = match spawned {
+            Ok(child) => child,
+            Err(e) => {
+                failures.push(format!("{}: {e}", command[0]));
+                continue;
+            }
+        };
+        if let Some(mut stdin) = child.stdin.take()
+            && let Err(e) = stdin.write_all(text.as_bytes()).await
+        {
+            failures.push(format!("{}: {e}", command[0]));
+            continue;
+        }
+        let status = child.wait().await?;
+        if status.success() {
+            return Ok(());
+        }
+        failures.push(format!("{}: {status}", command[0]));
     }
-
-    let status = child.wait().await?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other("clipboard command failed"))
-    }
+    Err(std::io::Error::other(failures.join("; ")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime::logs::{LogBuffer, LogStream};
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_missing_or_failing_clipboard_tool_falls_to_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("clip");
+        let write = format!("cat > {}", out.display());
+        copy_with(
+            &[&["atlas-no-such-tool"], &["false"], &["sh", "-c", &write]],
+            "hello",
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "hello");
+        let err = copy_with(&[&["atlas-no-such-tool"]], "x")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("atlas-no-such-tool"), "{err}");
+    }
 
     #[test]
     fn test_format_for_clipboard() {

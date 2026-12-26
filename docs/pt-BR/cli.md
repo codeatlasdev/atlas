@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "02b3126c2a35be3935ce25884735a8260dffea1b"
+source_sha: "d858011af5eb4f5fe6b0de1dbce07249c30e27d8"
 translation: machine
 ---
 
@@ -389,7 +389,7 @@ atlas crew update <ssh-target> [--version <X.Y.Z>] [--rollback] [--port <N>] [--
 atlas crew uninstall <ssh-target> [-y|--yes]
 atlas crew export <ssh-target> [-o <FILE>] [--crewmate <ID>]... [--with-secrets]
 atlas crew import <ssh-target> <FILE> [--rename]
-atlas crew status <ssh-target>
+atlas crew status <ssh-target> [--port <N>] [--identity <KEY>] [--json]
 atlas crew capabilities <ssh-target> [--crewmate <ID>] [--json]
 atlas crew logs <ssh-target> [-f|--follow]
 atlas crew login <ssh-target> <omp|claude|codex|opencode>
@@ -473,7 +473,7 @@ atlas desktop --agent --stop [--name NAME]        # para uma instância, ou toda
 atlas desktop --agent --restart --name NAME       # encerra o app dela e o inicia de novo
 ```
 
-Só em builds de debug (dentro do repositório atlas ou a partir de `target/debug/atlas`). A instância tem `HOME`, diretório do hostd e socket de debug próprios em `/tmp/atlas-agent-<name>/`, sem ícone no Dock nem na bandeja, nunca toma o foco e vive em um display virtual privado, então nunca aparece no seu desktop. `--restart` encerra o app como o Sair do usuário e o inicia de novo com o mesmo `HOME`, hostd e ambiente, então os terminais continuam rodando e a nova execução restaura o workspace; imprime a mesma linha de pronto. Use-o em vez de encerrar à mão, o que deixa o diretório da instância para ser recolhido. `--scratch` povoa o `HOME` dela só com as suas configurações de `~/.atlas/desktop`. `bun run desktop:agent` o encapsula e gera o bundle quando ele não existe. Detalhes: [App Desktop](desktop.md#instâncias-de-agente-bun-run-desktopagent), seção sobre instâncias de agente.
+Só em builds de debug (dentro do repositório atlas ou a partir de `target/debug/atlas`). A instância tem `HOME`, diretório do hostd e socket de debug próprios em `/tmp/atlas-agent-<name>/`, sem ícone no Dock nem na bandeja, nunca toma o foco e vive em um display virtual privado, então nunca aparece no seu desktop. `--restart` encerra o app como o Sair do usuário e o inicia de novo com o mesmo `HOME`, hostd e ambiente, então os terminais continuam rodando e a nova execução restaura o workspace; imprime a mesma linha de pronto. Use-o em vez de encerrar à mão, o que deixa o diretório da instância para ser recolhido. `--scratch` povoa o `HOME` dela só com as suas configurações de aparência (tema, terminal, dock, sons), nunca servidores, hosts, projetos ou tokens. A instância não faz ssh para nenhuma máquina que você não tenha citado em `ATLAS_AGENT_SSH_ALLOW`, e o `--stop` guarda os logs das últimas 5 instâncias em `/tmp/atlas-agent.logs/`. `bun run desktop:agent` o encapsula e gera o bundle quando ele não existe. Detalhes: [App Desktop](desktop.md#instâncias-de-agente-bun-run-desktopagent), seção sobre instâncias de agente.
 
 ### `atlas desktop debug`
 

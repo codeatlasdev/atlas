@@ -7,6 +7,10 @@
  * `data-native-cover`, and a modal's whole window (its scrim takes the pointer everywhere). Nothing here changes what
  * is DRAWN: overlays are ordinary DOM above the native view, shadows and blur included.
  *
+ * Everything else that floats and takes the pointer carries `data-native-cover` (`floating.test.ts` fails on a fixed
+ * element without it). `"cut"` marks what may stay up for long (corner cards, edge hints): off macOS the page shrinks
+ * beside it instead of being parked (`browserSync.ts`). Every corner card has it through `CornerCard`.
+ *
  * Measured only when an overlay opens, closes or is placed (never per frame), and sent through `natives_hit` only
  * when the set changed. The page's message precedes the first frame showing the new state (measured, 30/30), which is
  * the order a click needs: it can never be routed against something the user cannot see yet.
@@ -33,17 +37,29 @@ function unplaced(el: Element): boolean {
 const animating = (el: Element) =>
 	typeof el.getAnimations === "function" && el.getAnimations({ subtree: false }).length > 0;
 
-/** The overlays over the page, in window points. */
-export function overlayRects(): Rect[] {
+/** Hears every change of the overlays (off macOS, a child webview above the page has to step aside). */
+const listeners = new Set<() => void>();
+export function onOverlays(fn: () => void): () => void {
+	listeners.add(fn);
+	return () => listeners.delete(fn);
+}
+
+/** The boxes of what may stay up for long (`data-native-cover="cut"`), in viewport CSS px. */
+export const cutBoxes = (): Box[] =>
+	[...document.querySelectorAll('[data-native-cover="cut"]')].map(layoutBox);
+
+/** The overlays over the page, in window points. `skip`: a selector of overlays to leave out. */
+export function overlayRects(skip?: string): Rect[] {
 	const boxes: Box[] = [];
 	for (const d of document.querySelectorAll(OPEN)) {
+		if (skip && d.matches(skip)) continue;
 		// A modal's scrim reaches the whole window even before its panel is placed.
 		if (d.matches(":modal")) boxes.push({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
 		if (!unplaced(d)) boxes.push(layoutBox(d));
 	}
 	// Closing: the exit animation is still painting the overlay over the slot.
 	for (const d of document.querySelectorAll(CLOSED))
-		if (animating(d) && !unplaced(d)) boxes.push(layoutBox(d));
+		if (!(skip && d.matches(skip)) && animating(d) && !unplaced(d)) boxes.push(layoutBox(d));
 	for (const p of document.querySelectorAll<HTMLElement>(".peek-panel[data-state=open]")) {
 		const { offsetLeft: left, offsetTop: top } = p;
 		boxes.push({ left, top, right: left + p.offsetWidth, bottom: top + p.offsetHeight });
@@ -77,6 +93,7 @@ export function startHitMap(invoke: Invoke): () => void {
 		if (key !== sent) {
 			sent = key;
 			void invoke("natives_hit", payload).catch(() => {});
+			for (const fn of listeners) fn();
 		}
 		if (follow > 0) {
 			follow--;
@@ -98,6 +115,7 @@ export function startHitMap(invoke: Invoke): () => void {
 		attributeFilter: ["data-state", "data-native-cover"],
 	});
 	document.addEventListener("layerchange", changed);
+	document.addEventListener("cardsmoved", changed);
 	document.addEventListener("animationend", changed, true);
 	document.addEventListener("transitionend", changed, true);
 	window.addEventListener("resize", changed);
@@ -106,6 +124,7 @@ export function startHitMap(invoke: Invoke): () => void {
 		cancelAnimationFrame(raf);
 		mo.disconnect();
 		document.removeEventListener("layerchange", changed);
+		document.removeEventListener("cardsmoved", changed);
 		document.removeEventListener("animationend", changed, true);
 		document.removeEventListener("transitionend", changed, true);
 		window.removeEventListener("resize", changed);

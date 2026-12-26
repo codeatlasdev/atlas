@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
 import { fontStep, keyToSend, nativeKey, optionActsAsAlt, termAction, xtermKey } from "./termKeys.ts";
+import lineEdit from "./term-line-edit.json";
 
 const ev = (
 	key: string,
@@ -239,4 +240,30 @@ test("Linux native chords: Ctrl+Shift+C/V/F, and plain Ctrl+C stays SIGINT", () 
 	expect(nativeKey(ev("c", { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBeNull();
 	expect(nativeKey(ev("x", cs), false)).toBeNull();
 	expect(nativeKey(ev("c", cs), true)).toBeNull();
+});
+
+// Incident: in xterm.js terminals on a Mac (crew server, SSH, GPU fallback) ⌘⌫ and ⌘←/→ did nothing, ⌥←/→ sent a
+// sequence shells do not bind, and ⌘K opened the palette. Both terminals now read `term-line-edit.json`.
+const bytes = (key, m) => xtermKey(ev(key, m), false, true);
+
+test("xterm on macOS sends the native terminal's line-editing bytes", () => {
+	for (const row of lineEdit)
+		expect([row.key, row.meta, row.alt, bytes(row.key, { metaKey: row.meta, altKey: row.alt })]).toEqual([
+			row.key,
+			row.meta,
+			row.alt,
+			{ send: row.send },
+		]);
+	expect(bytes("Backspace", cmd)).toEqual({ send: "\x15" });
+});
+
+test("xterm on macOS runs the terminal's own ⌘ actions", () => {
+	expect(bytes("k", cmd)).toEqual({ run: { kind: "clear" } });
+	expect(bytes("=", cmd)).toEqual({ run: { kind: "font", change: "increase" } });
+	expect(bytes("D", cmdShift)).toEqual({ run: { kind: "split", dir: "down" } });
+	expect(bytes("Home", cmd)).toEqual({ run: { kind: "scroll", to: "top" } });
+});
+
+test("off macOS xterm keeps its own Alt and Ctrl keys", () => {
+	expect(xtermKey(ev("ArrowLeft", { altKey: true }), false, false)).toBeNull();
 });

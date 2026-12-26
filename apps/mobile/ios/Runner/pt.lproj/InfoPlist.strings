@@ -1,3 +1,7 @@
-/* The system prompts of dictation (the app's own words are in i18n/messages/mobile_voice). */
+/* The system's permission prompts, one per NS*UsageDescription of Info.plist (test/ios_permission_strings_test.dart). */
+"NSLocalNetworkUsageDescription" = "O Atlas se conecta direto ao seu computador quando você está na mesma rede Wi-Fi. Se você não permitir, o Atlas se conecta por um relay criptografado.";
+"NSCameraUsageDescription" = "O Atlas usa a câmera para ler o código QR de pareamento mostrado no seu computador e para fotografar uma tela que você quer enviar a um crewmate. Nada é gravado; uma foto só sai do seu iPhone quando você envia.";
+"NSPhotoLibraryUsageDescription" = "O Atlas permite que você escolha capturas de tela e fotos para enviar a um crewmate. Só as imagens que você escolher são usadas.";
+"NSFaceIDUsageDescription" = "O Atlas usa o Face ID para confirmar que é você antes de digitar no terminal do seu computador ou enviar um segredo. Os dados do seu rosto nunca saem do iPhone.";
 "NSMicrophoneUsageDescription" = "O Atlas usa o microfone para transformar o que você diz em texto na sua mensagem para um crewmate. A fala é reconhecida no seu iPhone: o áudio nunca é gravado, salvo nem enviado ao seu computador.";
 "NSSpeechRecognitionUsageDescription" = "O Atlas pede ao iOS que reconheça a sua fala neste iPhone para você ditar uma mensagem. Se você escolher o reconhecedor online do sistema, a Apple pode receber o áudio.";

@@ -9,6 +9,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 
@@ -40,16 +41,16 @@ Widget _view(
 );
 
 void main() {
-  testWidgets('loading: the one spinner, no data, no empty copy', (t) async {
+  testWidgets('loading: a skeleton, no data, no empty copy', (t) async {
     await t.pumpWidget(_view(const AsyncLoading()));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(ListSkeleton), findsOneWidget);
     expect(find.text('Nothing yet'), findsNothing);
   });
 
   // A reconnect rebuilds every provider behind requireMux: the value is kept and `isLoading` is set (a
   // reload, not a refresh). Riverpod's `when` shows the loader for that unless told not to. Built the way
   // the app builds it: a screen watching a provider that watches another one, whose new build is pending.
-  testWidgets('a reload keeps showing the data it has, not the spinner', (
+  testWidgets('a reload keeps showing the data it has, not the skeleton', (
     t,
   ) async {
     final source = StateProvider<int>((_) => 0);
@@ -89,7 +90,7 @@ void main() {
     ); // Riverpod rebuilds on its own scheduler tick
     expect(container.read(watching).isReloading, isTrue);
     expect(find.text('a'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(ListSkeleton), findsNothing);
 
     gate.last.complete(['b']);
     await t.pump();
@@ -138,6 +139,10 @@ void main() {
   testWidgets('error without a retry shows no button', (t) async {
     await t.pumpWidget(_view(AsyncError(Exception('boom'), StackTrace.empty)));
     expect(find.text('Try again'), findsNothing);
+    // A library's own wrapping is not for the person: it waits under Details.
+    expect(find.text('Exception: boom'), findsNothing);
+    await t.tap(find.text('Details'));
+    await t.pump();
     expect(find.text('Exception: boom'), findsOneWidget);
   });
 

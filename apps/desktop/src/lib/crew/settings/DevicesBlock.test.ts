@@ -37,6 +37,7 @@ await (
 	"Alert",
 	"Collapsible",
 	"Skeleton",
+	"ToggleGroup/SegmentedControl",
 	"DropdownMenu",
 	"DropdownMenu/DropdownMenuItem",
 );
@@ -96,7 +97,7 @@ test("this computer and the server's phones are one list, every read routed to t
 
 test("no phones: one clear action, and no sign-out button for nobody", async () => {
 	const t = await render();
-	expect(t.textContent).toContain("No phones yet");
+	expect(t.textContent).toContain("Only this computer so far");
 	// A row of the list, not an empty-state card inside it: the UI audit (repeated-empty) flags a group made of empty states.
 	expect(t.querySelector(".ca-empty")).toBeNull();
 	expect(button(t, "Add a device")).toBeTruthy();
@@ -126,4 +127,23 @@ test("Add a device shows a code for this server; the phone that uses it closes t
 	expect(pair.textContent).toContain("The phone joins this server's devices");
 	expect(calls.find((c) => c.cmd === "mobile_pair_start").args).toEqual({ host: HOST });
 	expect(document.querySelector("dialog").textContent).toContain("Add a device to srv");
+});
+
+// Regression (audit 1.5.0-alpha.32, L5-036): "Add a device" only ever spoke of a phone, so nothing said how to add
+// your own second computer.
+test("Add a device offers Computer: the link, the code, the server ID and where to paste them", async () => {
+	const t = await render();
+	button(t, "Add a device").click();
+	await settle();
+	const dialog = () => document.querySelector("dialog");
+	button(dialog(), "Computer").click();
+	await settle();
+	expect(dialog().textContent).toContain("Join with a code or link");
+	expect(dialog().textContent).toContain("012 345");
+	const server = dialog().querySelector('[data-testid="pair-server-id"]');
+	expect(server.textContent.trim()).toBe("NODE");
+	expect(dialog().querySelector('[data-testid="pair-link"]').textContent).toContain(
+		"atlas-mobile://pair?node=NODE&code=012345",
+	);
+	expect(dialog().textContent).not.toContain("Atlas Mobile");
 });

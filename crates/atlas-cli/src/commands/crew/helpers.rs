@@ -532,6 +532,26 @@ mod tests {
         let j = json(&helpers, Some("1.5.0"));
         assert_eq!(j[0]["unit_file"], "stale");
         assert_eq!(j[1]["unit_file"], "current");
+        // Atlas Desktop reads this from `status --json` to offer the update on a server already at its version.
+        let report = serde_json::json!({"atlas": {"freshness": "current"}, "helpers": j});
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/crew/crew_status_stale_unit.json");
+        if std::env::var_os("UPDATE_FIXTURES").is_some() {
+            std::fs::write(
+                &fixture,
+                serde_json::to_string_pretty(&report).unwrap() + "\n",
+            )
+            .unwrap();
+        }
+        let committed: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&fixture)
+                .expect("fixture missing: run with UPDATE_FIXTURES=1 to create it"),
+        )
+        .unwrap();
+        assert_eq!(
+            committed, report,
+            "stale fixture: re-run with UPDATE_FIXTURES=1"
+        );
         // With every unit current the line is back.
         helpers[0].unit_file = UnitState::Current;
         assert_eq!(

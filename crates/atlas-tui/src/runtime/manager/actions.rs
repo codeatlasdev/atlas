@@ -40,18 +40,18 @@ impl ServiceManager {
             .pause_for_action(&action.pause_services, Some(&action.label))
             .await;
 
+        // Off the loop the paused services are still going down: the command waits for them.
+        let paused = self.kills_done();
+
         // Run command in background; notify TUI when done
         let command = crate::config::refs::expand(&action.spawn_command(), None, &self.addresses);
         let root_dir = self.root_dir.clone();
         let tx = self.event_tx.clone();
         let label = action.label.clone();
-        // Peer URLs under the env files (a value set there wins); an action is no service, so no `ATLAS_URL`.
-        let mut file_env = self.file_env.clone();
-        for (k, v) in crate::config::refs::peer_env("", &self.addresses) {
-            file_env.entry(k).or_insert(v);
-        }
+        let file_env = self.action_env();
         let log_dir = self.log_dir.clone();
         let in_flight = Arc::clone(&self.actions_in_flight);
+        let procs = Arc::clone(&self.action_procs);
         // The action's tree (a test run's browsers, a build's daemons) carries its own tag, so it
         // is reaped when the action ends even if something daemonized out of the parent chain.
         let owner = Some(ActionOwner {
@@ -73,6 +73,7 @@ impl ServiceManager {
             done: false,
         };
         tokio::spawn(async move {
+            paused.await;
             let (gate, lease) = match tunnel {
                 Some(Ok(lease)) => (
                     tunnel_gate(Some(&lease.handle), &label, &tx).await,
@@ -84,7 +85,16 @@ impl ServiceManager {
             let ok = match gate {
                 Ok(()) => {
                     run_action_streaming(
-                        &command, &root_dir, &file_env, &log_dir, &label, &tx, owner,
+                        &command,
+                        Workplace {
+                            root_dir: &root_dir,
+                            file_env: &file_env,
+                            log_dir: &log_dir,
+                        },
+                        &label,
+                        &tx,
+                        owner,
+                        &procs,
                     )
                     .await
                 }
@@ -107,6 +117,15 @@ impl ServiceManager {
         });
 
         Some(action.label.clone())
+    }
+
+    /// Peer URLs under the env files (a value set there wins); an action is no service, so no `ATLAS_URL`.
+    fn action_env(&self) -> HashMap<String, String> {
+        let mut env = self.file_env.clone();
+        for (k, v) in crate::config::refs::peer_env("", &self.addresses) {
+            env.entry(k).or_insert(v);
+        }
+        env
     }
 
     /// True if `label` is currently running (non-session action).
@@ -136,6 +155,11 @@ impl ServiceManager {
             })
             .cloned()
             .collect();
+        if self.off_loop {
+            let after = super::offloop::After::Suspend(label.map(str::to_string));
+            self.kill_off_loop(&live, after);
+            return live;
+        }
         for name in &live {
             self.stop_service(name).await;
             self.set_state_if_changed(name, ServiceState::Suspended);
@@ -152,6 +176,68 @@ impl ServiceManager {
             .lock()
             .is_ok_and(|mut set| set.insert(label.to_string()))
     }
+}
+
+/// The processes of the running actions, by label, and whether quit has begun.
+#[derive(Default)]
+pub(crate) struct ActionProcs {
+    pub(super) pids: std::collections::HashMap<String, u32>,
+    pub(super) quitting: bool,
+}
+
+impl ServiceManager {
+    /// Quit: end every running action's tree (exactly the groups atlas started) and let no other one
+    /// start.
+    pub(super) fn stop_actions(&mut self) {
+        let pids: Vec<(String, u32)> = match self.action_procs.lock() {
+            Ok(mut running) => {
+                running.quitting = true;
+                running.pids.iter().map(|(l, p)| (l.clone(), *p)).collect()
+            }
+            Err(_) => return,
+        };
+        if pids.is_empty() {
+            return;
+        }
+        let tags: Vec<String> = pids
+            .iter()
+            .map(|(label, _)| self.session_tag(&format!("action/{label}")))
+            .collect();
+        let registry = self.hygiene.clone();
+        self.spawn_tracked(async move {
+            let table = crate::runtime::process::process_table_async().await;
+            let mut tree = crate::runtime::process::KillTree::default();
+            for (_, pid) in &pids {
+                let pid = *pid as i32;
+                tree.merge(crate::runtime::process::KillTree::collect(
+                    pid,
+                    Some(pid),
+                    &table,
+                ));
+            }
+            // The action's own task waits on the child, so nothing is left to reap here.
+            crate::runtime::process::kill_tree_gracefully(&tree, super::types::STOP_GRACE, || {})
+                .await;
+            super::offloop::reap(tags, registry).await;
+        });
+    }
+}
+
+/// Spawn under the lock quit takes: either quit sees the pid, or nothing starts.
+fn spawn_action(
+    cmd: &mut tokio::process::Command,
+    procs: &Mutex<ActionProcs>,
+    label: &str,
+) -> Option<tokio::process::Child> {
+    let mut running = procs.lock().ok()?;
+    if running.quitting {
+        return None;
+    }
+    let child = cmd.spawn().ok()?;
+    if let Some(pid) = child.id() {
+        running.pids.insert(label.to_string(), pid);
+    }
+    Some(child)
 }
 
 /// Release `label` from the in-flight set.
@@ -200,6 +286,13 @@ async fn tunnel_gate(
     handle.ensure_up().await
 }
 
+/// Where an action runs: its folder, the env files' values and the folder its log goes to.
+pub(super) struct Workplace<'a> {
+    pub(super) root_dir: &'a std::path::Path,
+    pub(super) file_env: &'a HashMap<String, String>,
+    pub(super) log_dir: &'a std::path::Path,
+}
+
 /// Who an action's processes answer to: their tag, and the registry that records the root so a
 /// crashed `atlas dev` leaves a trail the next sweep reaps.
 pub(super) struct ActionOwner {
@@ -214,21 +307,25 @@ pub(super) struct ActionOwner {
 /// (previous run rotated to `.prev.log`). Returns true on exit 0.
 pub(super) async fn run_action_streaming(
     command: &str,
-    root_dir: &std::path::Path,
-    file_env: &HashMap<String, String>,
-    log_dir: &std::path::Path,
+    place: Workplace<'_>,
     label: &str,
     tx: &mpsc::UnboundedSender<ManagerEvent>,
     owner: Option<ActionOwner>,
+    procs: &Mutex<ActionProcs>,
 ) -> bool {
     use tokio::io::AsyncRead;
 
+    let Workplace {
+        root_dir,
+        file_env,
+        log_dir,
+    } = place;
     let service = action_service_name(label);
     let stem = log_file_stem(&service);
     let (log_out, log_err) = disk_log::open_service_writers(log_dir, &stem);
 
-    let mut cmd = atlas_core::sys::shell_tokio(command);
-    atlas_core::sys::CommandExt::no_window(&mut cmd);
+    // Its own group, so quit can end the whole tree without touching anything else.
+    let mut cmd = crate::runtime::process::task_command(command);
     cmd.current_dir(root_dir)
         .envs(atlas_core::login_env::vars())
         .envs(file_env)
@@ -239,7 +336,7 @@ pub(super) async fn run_action_streaming(
         // Last, so an `env:` entry can never retag the tree into another session.
         cmd.envs(o.registry.tag_env(&o.session));
     }
-    let Ok(mut child) = cmd.spawn() else {
+    let Some(mut child) = spawn_action(&mut cmd, procs, label) else {
         let msg = format!("failed to spawn: {command}");
         if let Some(mut w) = log_out {
             w.write_line(LogStream::Stderr, &msg);
@@ -324,6 +421,10 @@ pub(super) async fn run_action_streaming(
     }
     .map(|s| s.success())
     .unwrap_or(false);
+    // Reaped: the pid is no longer ours to signal.
+    if let Ok(mut running) = procs.lock() {
+        running.pids.remove(label);
+    }
     drain_pumps(readers).await;
     if let Some(o) = owner {
         // The action is over: whatever it left under its session (a browser a test run opened) goes too.

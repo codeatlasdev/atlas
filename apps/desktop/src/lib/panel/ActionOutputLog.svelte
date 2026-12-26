@@ -2,6 +2,7 @@
 	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { resolvePath } from "#lib/logs/links.ts";
+	import { logFile } from "#lib/logs/model.ts";
 	import { openFile } from "#lib/stores/files.svelte.ts";
 	import { openPreview } from "#lib/stores/browser.svelte.ts";
 	import VirtualList from "#lib/components/VirtualList.svelte";
@@ -31,7 +32,7 @@
 	/** The whole ring (up to 5000 lines) is windowed by VirtualList: only the rows on screen are in the DOM. */
 	let lines = $derived.by(() => {
 		void rev;
-		return { items: [...run.lines.items], first: run.lines.base };
+		return { items: [...run.lines.items], first: run.lines.base, dropped: run.truncated + run.lines.dropped };
 	});
 
 	let list: ReturnType<typeof VirtualList<RunLine>> | undefined = $state();
@@ -70,11 +71,12 @@
 	stickBottom={active && run.status === "running"}
 >
 	{#snippet header()}
-		{#if run.truncated > 0}
+		{#if lines.dropped > 0}
 			<div class="note">
 				{m.panel_action_output_log_earlier_lines_dropped({
-					count: run.truncated,
-					shown: formatNumber(run.truncated),
+					count: lines.dropped,
+					shown: formatNumber(lines.dropped),
+					path: logFile(`action:${run.label}`),
 				})}
 			</div>
 		{/if}

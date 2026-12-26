@@ -29,11 +29,12 @@
  *    never be covered by, or bleed into, the native view. A slow `open` is a load too.
  *
  * Overlays (menus, dialogs, a modal's scrim) are not the core's business at all: they are DOM above the view. Their
- * input is the hit map's (`hit.ts`). Only a tab swipe still parks the view (`data-swiping`).
+ * input is the hit map's (`hit.ts`). A tab swipe moves a view that `rides` (`ride.ts`) and parks the others (`data-swiping`).
  */
 
 import { nativeRect } from "#lib/zoom.ts";
 import { dropHole, setHole } from "./ground.ts";
+import { noteRider, riding, type RideMark } from "./ride.ts";
 import {
 	arrive,
 	clearToLeave,
@@ -56,6 +57,9 @@ export interface NativeRect {
 	h: number;
 }
 
+/** What a placement tells the native side about the slide it is part of. */
+export type Ride = RideMark & { clip: NativeRect };
+
 export interface NativeAdapter {
 	/** The kind's name; the same string `natives::register` takes on the Rust side. */
 	kind: string;
@@ -68,6 +72,8 @@ export interface NativeAdapter {
 	/** Its view takes over from others, and is taken over from, without an empty frame (`handover.ts`). The native side
 	 *  must raise a view as it moves it onto its slot. */
 	handover?: boolean;
+	/** Its layer can travel with a two-finger swipe (`ride.ts`); without it a swipe parks the view. */
+	rides?: boolean;
 	/** Also hidden while true (a failed page draws its own screen instead). */
 	extraHidden?: () => boolean;
 	/** The view's box inside the slot in CSS px (a terminal's padding); the slot's own box when omitted. */
@@ -77,8 +83,8 @@ export interface NativeAdapter {
 	canOpen?: (shown: boolean) => boolean;
 	/** Create the native view at `rect`. `shown` is false when it must start parked. */
 	open: (rect: NativeRect, shown: boolean) => Promise<unknown>;
-	/** Move/resize it, or park it (`shown: false`). */
-	place: (rect: NativeRect, shown: boolean) => Promise<unknown>;
+	/** Move/resize it, or park it (`shown: false`). `ride`: `rect` is where it rests, and it travels with that slide. */
+	place: (rect: NativeRect, shown: boolean, ride?: Ride) => Promise<unknown>;
 	/** The owner is going away: close the view, or park it when the tab may only be re-parented. */
 	release: () => Promise<unknown>;
 	/** Is this error "the native view is gone" (its render thread ended)? The core opens it again over the same id. */
@@ -146,6 +152,8 @@ export async function reloadNativeSurface(kind: string, id: string | null | unde
 	return true;
 }
 
+const boxOf = (r: DOMRect) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+
 export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {}): NativeSurface {
 	let chain: Promise<void> = Promise.resolve();
 	let queued = false;
@@ -176,18 +184,24 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 			bar = createIndicator(slot);
 			bar.set(loading.state().shown);
 		}
-		const r = slot.getBoundingClientRect();
+		const ride = a.rides ? riding(slot) : null;
+		let r = slot.getBoundingClientRect();
+		// A slid slot is measured where it rests: the native side does the travelling.
+		if (ride?.dx) r = new DOMRect(r.x - ride.dx, r.y, r.width, r.height);
 		const box = a.rect ? a.rect(r) : { x: r.left, y: r.top, w: r.width, h: r.height };
 		// The strip above the view belongs to the loading indicator, always: the layout never jumps when a load starts.
 		const view = { x: box.x, y: box.y + STRIP, w: box.w, h: Math.max(0, box.h - STRIP) };
 		bar.place(box.y - r.top);
-		// A native view cannot follow a CSS transform and nothing crosses IPC per frame: a tab swipe parks the view.
-		const parked = !!slot.closest("[data-swiping]");
-		const show = a.visible() && !a.extraHidden?.() && r.width > 0 && r.height > 0 && !parked;
+		// A view that cannot follow the swipe is parked for it. One that rides is on screen even before its tab or
+		// space is the current one.
+		const parked = !ride && !!slot.closest("[data-swiping]");
+		const show = (a.visible() || !!ride) && !a.extraHidden?.() && r.width > 0 && r.height > 0 && !parked;
+		if (ride && show) noteRider(ride.mark.seq);
 		return {
 			slot,
 			rect: nativeRect(view),
 			show,
+			ride: ride && show ? { ...ride.mark, clip: nativeRect(boxOf(ride.clip)) } : undefined,
 			/** The view's box in viewport CSS px: what the page's grounds are carved at. */
 			box: { left: view.x, top: view.y, right: view.x + view.w, bottom: view.y + view.h },
 		};
@@ -219,7 +233,8 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 		opened = true;
 		loading.start("open");
 		try {
-			await a.open(m.rect, m.show);
+			// A riding view opens parked: shown at its resting rect before it has its ride, it would cover its neighbour.
+			await a.open(m.rect, m.show && !m.ride);
 		} catch (e) {
 			opened = false;
 			throw e;
@@ -297,7 +312,7 @@ export function createNativeSurface(a: NativeAdapter, opts: SurfaceOptions = {})
 			landed = false;
 			carve(m);
 		}
-		await a.place(m.rect, m.show);
+		await (m.ride ? a.place(m.rect, m.show, m.ride) : a.place(m.rect, m.show));
 		if (a.handover) {
 			if (m.show) landedAt(self, key(a.kind, a.id), m.box);
 			else forgetView(key(a.kind, a.id));

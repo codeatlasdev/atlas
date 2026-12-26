@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
@@ -33,7 +34,7 @@ class InviteSheet extends ConsumerStatefulWidget {
 
 class _InviteSheetState extends ConsumerState<InviteSheet> {
   bool _pairing = false;
-  String? _error;
+  Object? _error;
 
   Future<void> _dismiss() async {
     // Tell the Mac we dismissed so it stops waiting.
@@ -148,11 +149,11 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
 
                 // ── error ─────────────────────────────────────────────────────
                 if (_error != null) ...[
-                  Text(
+                  ProblemLine(
                     _error!,
+                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium!
                         .copyWith(color: c.error),
-                    textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: Space.sm),
                 ],

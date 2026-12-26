@@ -14,6 +14,7 @@ impl App {
             Message::Quit => self.should_quit = true,
             Message::Tick => {
                 self.tick_count += 1;
+                self.add_failed_tabs();
                 // Auto-dismiss toast
                 if let Some((_, _, created)) = &self.toast
                     && created.elapsed() > std::time::Duration::from_secs(3)

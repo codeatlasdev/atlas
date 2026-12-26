@@ -24,6 +24,9 @@ pub struct PortConflict {
     pub pid: u32,
     pub cmd: String,
     pub cwd: Option<String>,
+    /// The service of this project whose process holds the port; absent for a stranger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
 }
 
 impl PortConflict {
@@ -32,6 +35,7 @@ impl PortConflict {
             pid: o.pid,
             cmd: o.cmd.clone(),
             cwd: o.cwd.as_ref().map(|c| c.to_string_lossy().into_owned()),
+            service: None,
         }
     }
 
@@ -51,6 +55,10 @@ impl PortConflict {
 
     /// The same sentence as a coded note (`port.held`, `port.held_cwd`).
     pub fn note(&self, port: u16) -> Note {
+        if let Some(service) = &self.service {
+            let args = json!({"port": port, "pid": self.pid, "service": service});
+            return Note::new("port.held_sibling", args);
+        }
         let mut args = json!({
             "port": port,
             "pid": self.pid,
@@ -116,6 +124,26 @@ pub fn holder_of(root: &Path, port: u16) -> Option<Holder> {
         super::process::process_table()
     };
     Some(classify(owner, &roots, &table))
+}
+
+/// The sibling service whose process tree listens on `port` while `name`'s own tree does not: what answers there
+/// is that service's app, not this one's. `roots` are the live services and the pids atlas spawned for them.
+pub fn sibling_holder(port: u16, name: &str, roots: &[(String, i32)]) -> Option<PortConflict> {
+    if roots.iter().all(|(n, _)| n == name) {
+        return None;
+    }
+    let owner = atlas_core::sys::port_owner(port)?;
+    let pid = owner.pid as i32;
+    let table = super::process::process_table();
+    let holds = |root: i32| root == pid || descendants(root, &table).iter().any(|e| e.pid == pid);
+    if roots.iter().any(|(n, r)| n == name && holds(*r)) {
+        return None;
+    }
+    let (service, _) = roots.iter().find(|(n, r)| n != name && holds(*r))?;
+    Some(PortConflict {
+        service: Some(service.clone()),
+        ..PortConflict::from_owner(&owner)
+    })
 }
 
 #[cfg(test)]

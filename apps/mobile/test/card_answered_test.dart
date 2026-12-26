@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
@@ -21,17 +22,32 @@ void main() {
   final reply = _answered({'member': 'm-1a2b3c4d', 'name': 'Luan', 'at': at});
 
   test('a second answer to an approval or a card says who was first, in the phone language', () {
-    expect(approvalFailureText(en, reply), 'Already answered by Luan · 14:02');
-    expect(cardFailureText(en, reply), 'Already answered by Luan · 14:02');
-    expect(cardFailureText(pt, reply), 'Já respondido por Luan · 14:02');
+    expect(
+      said(en, approvalFailure(en, reply)),
+      'Already answered by Luan · 14:02',
+    );
+    expect(
+      said(en, cardFailure(en, reply)),
+      'Already answered by Luan · 14:02',
+    );
+    expect(said(pt, cardFailure(pt, reply)), 'Já respondido por Luan · 14:02');
   });
 
   test(
     'a refusal without the name or the time falls back to what the server said',
     () {
       final bare = _answered({'member': 'm-1a2b3c4d'});
-      expect(cardFailureText(en, bare), 'already answered by Luan at 14:02');
-      expect(cardFailureText(en, StateError('offline')), 'offline');
+      expect(
+        said(en, cardFailure(en, bare)),
+        'already answered by Luan at 14:02',
+      );
+      expect(said(en, cardFailure(en, StateError('offline'))), 'offline');
     },
   );
+}
+
+/// What a person reads: the sentence, or the sender's short reason under it.
+String said(AppLocalizations l, Object error) {
+  final p = Problem.brief(l, error);
+  return p.reason ?? p.message;
 }

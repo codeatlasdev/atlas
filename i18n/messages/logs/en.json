@@ -67,6 +67,7 @@
 	],
 	"logs_no_error_lines": "No error lines",
 	"logs_no_warning_lines": "No warning lines",
+	"logs_older_lines_dropped": "Older lines were dropped to save memory. The log file is {path}.",
 	"logs_range_all_time": "All time",
 	"logs_range_chip_apply": "Apply",
 	"logs_range_chip_clear_time_range": "Clear time range",

@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * ViewHeader — the header band every Crew view shares (Board, Needs you, Organization): the window's drag band at
-	 * the title row's height (app.css `--window-pad` + `--title-row`, the same as the IDE sidebar's first row), with the
+	 * the title row's height (app.css `--title-pad` + `--title-row`, the same as the IDE sidebar's first row), with the
 	 * full `ViewSwitcher` centred in it. Centred on the view's own pane, so it sits at the same x and y in every view
 	 * (Chat shows it on hover at the same spot: CrewViewBar). The Board, which hides the list, pads it back in so the x
 	 * is the same there too. A view puts its title in `start` and its own controls in
@@ -21,9 +21,9 @@
 
 <style>
 	.view-head {
-		height: calc(var(--window-pad) + var(--title-row));
+		height: calc(var(--title-pad) + var(--title-row));
 		box-sizing: border-box;
-		padding: var(--window-pad) var(--view-head-inset, 24px) 0;
+		padding: var(--title-pad) var(--view-head-inset, 24px) 0;
 		flex: none;
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;

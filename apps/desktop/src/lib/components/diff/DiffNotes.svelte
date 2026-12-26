@@ -34,13 +34,15 @@
 {#each notes as c (c.id)}
 	<tr class="note-row">
 		<td colspan={cols}>
-			<div class="note" class:resolved={c.resolved}>
-				<span>{c.text}</span>
-				{#if c.sent}<span class="dim">{m.git_diff_notes_sent()}</span>{/if}
-				<button onclick={() => onresolve(c.id, !c.resolved)}>
-					<Check size={11} />
-					{c.resolved ? m.git_diff_notes_reopen() : m.git_diff_notes_resolve()}
-				</button>
+			<div class="seen">
+				<div class="note" class:resolved={c.resolved}>
+					<span>{c.text}</span>
+					{#if c.sent}<span class="dim">{m.git_diff_notes_sent()}</span>{/if}
+					<button onclick={() => onresolve(c.id, !c.resolved)}>
+						<Check size={11} />
+						{c.resolved ? m.git_diff_notes_reopen() : m.git_diff_notes_resolve()}
+					</button>
+				</div>
 			</div>
 		</td>
 	</tr>
@@ -48,21 +50,35 @@
 {#if draft && draft.path === path && draft.line === line && draft.side === side}
 	<tr class="note-row">
 		<td colspan={cols}>
-			<!-- svelte-ignore a11y_autofocus -->
-			<textarea
-				autofocus
-				placeholder={m.git_diff_notes_placeholder({ key: kbd("cmd-enter"), escape: m.common_keys_escape() })}
-				bind:value={draft.text}
-				onkeydown={(e) => {
-					if (e.key === "Enter" && primaryKey(e)) onsave();
-					if (e.key === "Escape") draft = null;
-				}}></textarea>
+			<div class="seen">
+				<!-- svelte-ignore a11y_autofocus -->
+				<textarea
+					autofocus
+					placeholder={m.git_diff_notes_placeholder({
+						key: kbd("cmd-enter"),
+						escape: m.common_keys_escape(),
+					})}
+					bind:value={draft.text}
+					onkeydown={(e) => {
+						if (e.key === "Enter" && primaryKey(e)) onsave();
+						if (e.key === "Escape") draft = null;
+					}}></textarea>
+			</div>
 		</td>
 	</tr>
 {/if}
 
 <style>
 	.note-row td {
+		padding: 0;
+	}
+	/* The table is as wide as the longest line; a note keeps the width on screen (`100cqi` = the hunk's scroller). */
+	.seen {
+		position: sticky;
+		left: 0;
+		z-index: 2;
+		box-sizing: border-box;
+		width: 100cqi;
 		padding: 4px 10px 4px 110px;
 	}
 	.note {

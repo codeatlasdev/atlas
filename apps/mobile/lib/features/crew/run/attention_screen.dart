@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -175,13 +176,16 @@ class AttentionList extends StatelessWidget {
     final items = all.items;
     if (items.isEmpty) {
       if (all.error != null) {
-        return EmptyState(
-          title: l10n.mobile_crew_run_attention_error,
-          message: '${all.error}',
-          action: FilledButton(
-            onPressed: onRetry,
-            child: Text(l10n.mobile_crew_run_retry),
+        final why = Problem.brief(l10n, all.error!);
+        return ProblemView(
+          problem: Problem(
+            title: l10n.mobile_crew_run_attention_error,
+            message: why.message,
+            steps: why.steps,
+            reason: why.reason,
+            details: why.details,
           ),
+          onRetry: onRetry,
         );
       }
       if (all.loading) {

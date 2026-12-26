@@ -15,7 +15,11 @@
 		view,
 		props,
 		oncrash,
+		frame = "",
+		inside = [],
 	}: {
+		frame?: string;
+		inside?: string[];
 		view: Component<any>;
 		props: Record<string, unknown>;
 		oncrash: (e: unknown) => void;
@@ -28,16 +32,23 @@
 	}
 </script>
 
-<main id="scene">
+<main id="scene" class={frame}>
 	{#if shown}
 		<svelte:boundary onerror={oncrash}>
-			<View {...props} />
+			{@render wrapped(inside)}
 			{#snippet failed(error)}
 				<p role="alert">{String(error)}</p>
 			{/snippet}
 		</svelte:boundary>
 	{/if}
 </main>
+{#snippet wrapped(classes: string[])}
+	{#if classes.length}
+		<div class={classes[0]}>{@render wrapped(classes.slice(1))}</div>
+	{:else}
+		<View {...props} />
+	{/if}
+{/snippet}
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <CornerStack />
 
@@ -48,5 +59,22 @@
 		flex-direction: column;
 		min-height: 0;
 		overflow: auto;
+	}
+	/* A column of the workspace (the sidebar) is as tall as the window only inside a row, as in the app. */
+	main.frame-row {
+		flex-direction: row;
+	}
+	/* The chat column as CrewmateView lays it out: its ground, and its width centred in the pane. */
+	main.frame-chat {
+		background: var(--ca-surface-base);
+	}
+	main.frame-chat > div {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 1120px;
+		margin: 0 auto;
 	}
 </style>

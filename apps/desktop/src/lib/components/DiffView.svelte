@@ -15,9 +15,10 @@
 	import NotRepoState from "./NotRepoState.svelte";
 	import { classifyGitError } from "#lib/gitErrors.ts";
 	import { gitToast } from "#lib/gitToast.ts";
-	import { highlightFile } from "./diff/highlight.ts";
+	import { highlightFiles } from "./diff/highlight.ts";
 	import { diffRows, fileRowIndex, type DiffRow } from "./diff/diffRows.ts";
 	import VirtualList from "./VirtualList.svelte";
+	import { createHunkScroll } from "./diff/hunkScroll.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { statusText } from "#lib/gitText.ts";
 
@@ -35,7 +36,8 @@
 
 	const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
-	let files = $state<FileDiff[]>([]);
+	// Raw: replaced whole, never edited. Deep state copied every line of a large diff into a proxy (0.7 s for 400,000).
+	let files = $state.raw<FileDiff[]>([]);
 	let base = $state<string | null>(null);
 	let baseRef = $state("");
 	let curMode = $state<"working" | "staged" | "base">("base");
@@ -48,11 +50,12 @@
 	let notRepo = $state(false);
 	let selected = $state<string | null>(null);
 	let wrap = $state(false);
-	let tokens = $state<Record<string, string[]>>({});
+	let tokens = $state.raw<Record<string, string[]>>({});
 	let draft = $state<Draft | null>(null);
 	let commits = $state<string[]>([]);
 	let list: ReturnType<typeof VirtualList<DiffRow>> | undefined = $state();
 	let firstVisible = $state(0);
+	const hunkScroll = createHunkScroll(m.git_diff_table_scroll_sideways());
 
 	$effect(() => {
 		curMode = mode;
@@ -94,7 +97,11 @@
 			files = r.files;
 			base = r.base;
 			tokens = {};
-			for (const f of r.files) void highlightFile(f, tokens);
+			void highlightFiles(
+				r.files,
+				(batch) => (tokens = { ...tokens, ...batch }),
+				() => mine === asked,
+			);
 		} catch (e) {
 			if (mine !== asked) return;
 			const problem = classifyGitError(errText(e));
@@ -300,7 +307,7 @@
 				<VirtualList
 					bind:this={list}
 					bind:firstVisible
-					class="files"
+					class="files holds-scroll-x"
 					items={rows}
 					key={(r) => r.key}
 					estimate={20}
@@ -344,26 +351,37 @@
 									</button>
 								{/if}
 							</div>
-						{:else if view === "split"}
-							<SplitTable
-								path={r.f.path}
-								hunk={r.hunk}
-								tokens={r.tokens}
-								{comments}
-								bind:draft
-								onsave={addComment}
-								onresolve={setResolved}
-							/>
 						{:else}
-							<DiffTable
-								path={r.f.path}
-								hunk={r.hunk}
-								tokens={r.tokens}
-								{comments}
-								bind:draft
-								onsave={addComment}
-								onresolve={setResolved}
-							/>
+							<!-- `scroll-x`: the native swipe engine leaves a sideways gesture over it to the diff. -->
+							<div
+								class="hunk-scroll scroll-x"
+								class:side-by-side={view === "split"}
+								use:hunkScroll={`${r.f.path}#${r.hi}`}
+							>
+								{#if view === "split"}
+									<SplitTable
+										path={r.f.path}
+										hunk={r.hunk}
+										tokens={r.tokens}
+										cols={r.cols}
+										{comments}
+										bind:draft
+										onsave={addComment}
+										onresolve={setResolved}
+									/>
+								{:else}
+									<DiffTable
+										path={r.f.path}
+										hunk={r.hunk}
+										tokens={r.tokens}
+										cols={r.cols}
+										{comments}
+										bind:draft
+										onsave={addComment}
+										onresolve={setResolved}
+									/>
+								{/if}
+							</div>
 						{/if}
 					{/snippet}
 				</VirtualList>
@@ -399,6 +417,15 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	.hunk-scroll {
+		overflow-x: auto;
+		overflow-y: hidden;
+		overscroll-behavior-x: contain;
+		container-type: inline-size;
+	}
+	.wrap .hunk-scroll {
+		overflow: visible;
 	}
 	.send {
 		display: inline-flex;

@@ -17,6 +17,7 @@
 	"git_diff_notes_resolve": "Button of an open review note.",
 	"git_diff_notes_sent": "Text in a <span> element, in DiffNotes (apps/desktop/src/lib/components/diff/DiffNotes.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_diff_table_comment_c": "Tooltip (title attribute) of a <button> element, in DiffTable (apps/desktop/src/lib/components/diff/DiffTable.svelte). Extracted by i18n:extract: refine this description on review.",
+	"git_diff_table_scroll_sideways": "Accessible name of the sideways scroller around a diff hunk whose lines are longer than the view, read by screen readers on keyboard focus.",
 	"git_diff_view_binary_file": "Paragraph in a <p> element, in DiffView (apps/desktop/src/lib/components/DiffView.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_diff_view_branch_base": "Option of the base picker in the diff toolbar: the base recorded for the branch.",
 	"git_diff_view_compare": "Accessible name of the select that picks what the diff is against (base, unstaged, staged)",

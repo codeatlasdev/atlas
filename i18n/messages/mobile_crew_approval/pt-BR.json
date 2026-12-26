@@ -42,7 +42,7 @@
 	"mobile_crew_approval_condition_task_untrusted": "Esta tarefa começou de, ou leu, um texto que um desconhecido ou um usuário final pode escrever, então nunca passa por condições.",
 	"mobile_crew_approval_deny": "Negar",
 	"mobile_crew_approval_failed": "Não foi possível enviar a resposta: {reason}",
-	"mobile_crew_approval_held_by_rule": "Retida pela regra de política {rule}.",
+	"mobile_crew_approval_held_by_rule": "Retida pela regra de política: {rule}.",
 	"mobile_crew_approval_input_failed": "Não foi possível carregar a entrada inteira, então Permitir fica desligado. Você ainda pode negar.",
 	"mobile_crew_approval_input_large": "Entrada grande: {bytes} bytes, sha256 {digest}",
 	"mobile_crew_approval_input_loading": "Carregando a entrada inteira antes de você poder permitir…",

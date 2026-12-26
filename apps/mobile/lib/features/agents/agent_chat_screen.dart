@@ -33,6 +33,8 @@ import 'package:atlas_mobile/features/agents/chat/same_json.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_blocks.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_list.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// How often the timeline is re-read while the agent can still add to it.
 const historyPoll = Duration(seconds: 2);
@@ -76,7 +78,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
   late final _reader = ChatReader<ChatThread>(onChanged: () => setState(() {}));
   bool _sending = false;
   bool _stopping = false;
-  String? _error;
+  Object? _error;
 
   AgentHistory _history = const AgentHistory();
   bool _loaded = false;
@@ -262,7 +264,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     final ok = resp['ok'] == true;
     setState(() {
       _sending = false;
-      if (!ok) _error = resp['error'] as String? ?? 'error';
+      if (!ok) _error = HostRefusal.fromReply(resp, computer: true);
     });
     if (ok) {
       HapticFeedback.lightImpact();
@@ -299,9 +301,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     setState(() {
       _stopping = false;
       if (resp['ok'] != true) {
-        _error =
-            resp['error'] as String? ??
-            context.l10n.mobile_agents_agent_chat_screen_could_not_stop_agent;
+        _error = HostRefusal.fromReply(resp, computer: true);
       }
     });
   }
@@ -348,8 +348,10 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     );
     if (resp['ok'] != true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        // i18n-ignore: protocol, path or URL text, not prose
-        SnackBar(content: Text(resp['error'] as String? ?? 'error')),
+        problemSnackBar(
+          HostRefusal.fromReply(resp, computer: true),
+          computer: widget.device.name,
+        ),
       );
     }
   }
@@ -523,6 +525,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
             PendingZone(
               approval: approval,
               error: _error,
+              computer: widget.device.name,
               maxHeight: body.maxHeight * .25,
               onAnswer: _approve,
               loadInput: (pane, req) =>

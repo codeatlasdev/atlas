@@ -71,7 +71,7 @@ impl App {
         self.manager
             .services()
             .iter()
-            .filter(|s| s.state != ServiceState::Disabled)
+            .filter(|s| s.state != ServiceState::Disabled && self.manager.runs_process(&s.name))
             .filter(|s| !(s.state == ServiceState::Stopped && self.manager.completed_ok(&s.name)))
             .map(|s| s.name.clone())
             .collect()

@@ -1,0 +1,16 @@
+{
+	"crew_rules_destructive_label": "Comandos destrutivos esperam uma pessoa",
+	"crew_rules_destructive_reason": "este comando destrói dados (rm -r, um force push, git reset --hard, DROP TABLE ...) e esta tarefa não foi iniciada pelo dono",
+	"crew_rules_git_push_protected_label": "Sem push para main, master ou release/*, sem force push",
+	"crew_rules_git_push_protected_reason": "enviar para main, master ou release/*, ou forçar um push, é um passo de release feito por pessoas: envie sua branch e abra um pull request",
+	"crew_rules_nested_engine_label": "Iniciar um agente de dentro de outro espera uma pessoa",
+	"crew_rules_nested_engine_reason": "isto inicia outro agente de código dentro da chamada deste: as chamadas de ferramenta dele rodariam onde o gate do hostd não as vê. Peça ao crew que passe o trabalho a um crewmate (a ferramenta delegate), ou o dono decide",
+	"crew_rules_pr_merge_label": "Fazer merge de um pull request espera uma pessoa",
+	"crew_rules_pr_merge_reason": "fazer merge de um pull request é decisão do dono",
+	"crew_rules_pr_merge_unreadable_label": "Uma consulta GraphQL lida de um arquivo espera uma pessoa",
+	"crew_rules_pr_merge_unreadable_reason": "esta chamada gh api graphql lê a consulta de um arquivo ou da entrada padrão, que a política não consegue ler, e pode fazer merge de um pull request: o dono decide",
+	"crew_rules_secret_stranger_label": "A tarefa de um desconhecido nunca lê um segredo",
+	"crew_rules_secret_stranger_reason": "esta tarefa começou com um texto que um desconhecido pode escrever (GitHub, um webhook), então ela não lê os segredos do crew",
+	"crew_rules_stdin_interpreter_label": "Um shell ou interpretador que executaria o que é digitado nele espera uma pessoa",
+	"crew_rules_stdin_interpreter_reason": "isto inicia um programa que executa o que for digitado nele em seguida, e este engine tem uma ferramenta que digita em um processo em execução que o hostd não consegue ver: passe o script ou o texto do comando, ou o dono decide"
+}

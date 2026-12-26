@@ -18,5 +18,6 @@ pub mod registry;
 pub mod rpc;
 pub mod server;
 pub mod text;
+mod tools;
 
 pub use manager::{CatalogEntry, Config, Manager, OpenReply, Overrides, Push, ServerStatus, State};

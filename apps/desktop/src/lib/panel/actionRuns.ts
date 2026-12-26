@@ -8,6 +8,8 @@ import { Ring } from "#lib/logs/model.ts";
 
 /** Lines kept per run. */
 export const MAX_RUN_LINES = 5000;
+/** And the characters they may hold, 8 MB as UTF-16: with `MAX_RUNS` a project keeps at most 80 MB of output. */
+export const MAX_RUN_CHARS = 4 * 1024 * 1024;
 /** Runs kept per project. */
 export const MAX_RUNS = 10;
 /** A snapshot run and a local run of the same label this close in time are the same run. */
@@ -58,8 +60,10 @@ export function emptyRuns(): Runs {
 	return { list: [], next: 1, rev: 0 };
 }
 
+const runRing = () => new Ring<RunLine>(MAX_RUN_LINES, undefined, MAX_RUN_CHARS, (l) => l.text.length);
+
 function makeRun(id: number, label: string, start: number, status: RunStatus, end: number | null): Run {
-	return { id, label, status, start, end, lines: new Ring<RunLine>(MAX_RUN_LINES), truncated: 0 };
+	return { id, label, status, start, end, lines: runRing(), truncated: 0 };
 }
 
 function open(runs: Runs, label: string, start: number): Run {
@@ -131,7 +135,7 @@ export function mergeSnapshot(runs: Runs, snap: SnapshotRun[] | undefined, now: 
 		let run = runs.list.find((r) => r.label === s.label && Math.abs(r.start - start) < SAME_RUN_MS);
 		if (run) {
 			if (run.lines.items.length < lines.length) {
-				run.lines = new Ring<RunLine>(MAX_RUN_LINES);
+				run.lines = runRing();
 				run.lines.push(lines);
 			}
 			if (run.status === "running" && status !== "running") {

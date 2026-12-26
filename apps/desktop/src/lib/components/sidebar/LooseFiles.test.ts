@@ -21,7 +21,9 @@ tauriMock("@tauri-apps/api/event", () => ({
 	emitTo: async () => {},
 	TauriEvent: {},
 }));
-await (await import("../../../../test/uiKit.ts")).installUiKit();
+const kit = await import("../../../../test/uiKit.ts");
+await kit.installUiKit();
+await kit.useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "DropdownMenu/DropdownMenuSeparator");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { loose } = await import("#lib/stores/loose.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
@@ -128,4 +130,39 @@ test("the group folds, and the fold keeps the count", async () => {
 	await settle();
 	expect(rows(t)).toEqual([]);
 	expect(t.querySelector("[data-loose-group]").textContent).toContain("3");
+});
+
+const menuItem = (label) =>
+	[...document.querySelectorAll("[role=menu][data-state=open] [role=menuitem]")].find(
+		(el) => el.textContent.trim() === label,
+	);
+const rightClick = (el) =>
+	el.dispatchEvent(
+		new MouseEvent("contextmenu", {
+			bubbles: true,
+			cancelable: true,
+			clientX: 9,
+			clientY: 9,
+		}),
+	);
+
+test("right-click on a loose file offers the row's own actions", async () => {
+	loose.open(file(1));
+	loose.open(file(2));
+	ws.view = "worktree";
+	const t = render();
+	const second = () => t.querySelectorAll("[data-loose-row]")[1];
+	rightClick(second());
+	await settle();
+	await settle();
+	menuItem("Open").click();
+	await settle();
+	expect(loose.active).toBe(file(1));
+	rightClick(second());
+	await settle();
+	await settle();
+	menuItem("Close").click();
+	await settle();
+	// Open moved loose1 to the top, so the second row is now loose2.
+	expect(loose.files).toEqual([file(1)]);
 });

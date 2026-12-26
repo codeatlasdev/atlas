@@ -33,7 +33,11 @@ const git = (args, stdin) => {
 		env: env(),
 		stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
 	});
-	return { code: p.exitCode, stdout: decoder.decode(p.stdout), stderr: decoder.decode(p.stderr) };
+	return {
+		code: p.exitCode,
+		stdout: decoder.decode(p.stdout),
+		stderr: decoder.decode(p.stderr),
+	};
 };
 
 // What hostd's `git_status` rejects with outside a repository: the host's `git <args>: <stderr>`, git's real stderr.
@@ -66,7 +70,12 @@ function status() {
 		.stdout.split("\n")
 		.filter(Boolean);
 	const branch = (out.shift() ?? "").replace(/^## (No commits yet on )?/, "").split("...")[0] || "main";
-	const entries = out.map((l) => ({ x: l[0], y: l[1], path: l.slice(3), conflict: l.startsWith("UU") }));
+	const entries = out.map((l) => ({
+		x: l[0],
+		y: l[1],
+		path: l.slice(3),
+		conflict: l.startsWith("UU"),
+	}));
 	return {
 		branch,
 		upstream: null,
@@ -138,6 +147,7 @@ await (
 	"EmptyState",
 	"DropdownMenu",
 	"DropdownMenu/DropdownMenuItem",
+	"DropdownMenu/DropdownMenuSeparator",
 	"RadioGroup",
 );
 const { toast } = await import("@codeatlasdev/ui");
@@ -601,7 +611,13 @@ test("a message the AI finishes while the panel is away is in the box on return"
 	done();
 	done = undefined;
 	document.body.innerHTML = "";
-	commitListener({ payload: { kind: "done", request: "r1", message: "feat: written while away" } });
+	commitListener({
+		payload: {
+			kind: "done",
+			request: "r1",
+			message: "feat: written while away",
+		},
+	});
 	await switchTabAndBack();
 	expect(box().value).toBe("feat: written while away");
 });
@@ -633,7 +649,12 @@ test("Cmd+Enter twice commits once, and nothing else runs git meanwhile, also af
 	try {
 		const enter = () =>
 			box().dispatchEvent(
-				new KeyboardEvent("keydown", { key: "Enter", metaKey: true, ctrlKey: true, bubbles: true }),
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					metaKey: true,
+					ctrlKey: true,
+					bubbles: true,
+				}),
 			);
 		enter();
 		enter();
@@ -650,4 +671,18 @@ test("Cmd+Enter twice commits once, and nothing else runs git meanwhile, also af
 		held.resolve();
 	}
 	await until(() => box().value === "" && !document.body.querySelector('button[title="Unstage"]'), "the end");
+});
+
+test("right-click on a changed file offers the row's own actions, and Stage stages it", async () => {
+	const target = await open();
+	const row = () => target.querySelector(".entry");
+	const items = () => [...document.querySelectorAll("[role=menu][data-state=open] [role=menuitem]")];
+	row().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+	await until(() => items().length, "the file's menu");
+	expect(items().map((i) => i.textContent.trim())).toEqual(["Open", "Stage", "Discard"]);
+	click(items()[1]);
+	await until(
+		() => git(["diff", "--cached", "--name-only"]).stdout.trim() === "f.txt",
+		"the file to be staged",
+	);
 });

@@ -24,7 +24,8 @@ pub fn ssh_bin() -> String {
 /// on a terminal the TUI owns; `ExitOnForwardFailure` so a taken local port is
 /// an exit, not a silent no-op.
 pub fn ssh_args(cfg: &TunnelConfig) -> Vec<String> {
-    vec![
+    let mut args = atlas_core::ssh::SshTarget::new(cfg.ssh_host.clone(), None).refusal_options();
+    args.extend([
         "-N".into(),
         "-o".into(),
         "ExitOnForwardFailure=yes".into(),
@@ -37,7 +38,8 @@ pub fn ssh_args(cfg: &TunnelConfig) -> Vec<String> {
         "-L".into(),
         format!("{}:{}:{}", cfg.local_port, cfg.remote_host, cfg.remote_port),
         cfg.ssh_host.clone(),
-    ]
+    ]);
+    args
 }
 
 /// Next reconnect delay: 5s, then doubling, capped at `cooldown_secs`

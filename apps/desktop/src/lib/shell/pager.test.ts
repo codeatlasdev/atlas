@@ -8,6 +8,10 @@ const settle = async () => {
 };
 
 class Layer {
+	attrs = new Map();
+	getAttribute = (n) => this.attrs.get(n) ?? null;
+	setAttribute = (n, v) => void this.attrs.set(n, v);
+	removeAttribute = (n) => void this.attrs.delete(n);
 	style = {
 		transform: "",
 		removeProperty(p) {
@@ -226,4 +230,13 @@ test("a gesture that keeps reporting is never cut short, and a rest frame disarm
 		jest.useRealTimers();
 		warn.mockRestore();
 	}
+});
+
+// The bench's `layout-thrash`: the width was read on every engine frame, right after the last frame moved the layers.
+test("a gesture reads the page width once, not on every frame", async () => {
+	let reads = 0;
+	host.width = () => (reads++, 1000);
+	for (const amount of [0.1, 0.2, 0.3, 0.4])
+		spacePager.frame({ zone: "space", seq: 901, amount, stage: "track" });
+	expect(reads).toBe(1);
 });

@@ -22,7 +22,8 @@ export type ActionId =
 	| "retry"
 	| "restart-server"
 	| "open-log"
-	| "copy-command";
+	| "copy-command"
+	| "open-url";
 
 export interface Action {
 	id: ActionId;
@@ -94,32 +95,56 @@ const settings = (): Action => ({ id: "open-settings-languages", label: m.workbe
 const log = (): Action => ({ id: "open-log", label: m.workbench_lsp_action_log() });
 const docs = (): Action => ({ id: "docs", label: m.workbench_lsp_action_docs() });
 
-/** Install progress: the server sends free text (`Downloading… 42%`); keep it as is, trimmed. */
-const progressText = (srv: ServerStatus | undefined) => (srv?.progress || srv?.message || "").trim();
+/**
+ * Install progress. The daemon's own lines (`atlas-lsp` install.rs: `Downloading <what>`, `Installing <what>`) are said
+ * in the app's language; anything else (a language server's own progress) is its text, trimmed.
+ */
+function progressText(srv: ServerStatus | undefined): string {
+	const text = (srv?.progress || srv?.message || "").trim();
+	if (text === "Installing") return m.workbench_lsp_progress_installing_now();
+	const own = /^(Downloading|Installing) (\S+ \S+)$/.exec(text);
+	if (!own) return text;
+	const what = own[2]!;
+	return own[1] === "Downloading"
+		? m.workbench_lsp_progress_downloading({ what })
+		: m.workbench_lsp_progress_installing({ what });
+}
+
+function missingToolchain(server: string, reason: Reason, detail: string | undefined): LspUiState {
+	const actions: Action[] = [];
+	// No package manager the daemon knows: it sends the tool's download page instead of a command.
+	const url = typeof reason.args?.url === "string" ? reason.args.url : undefined;
+	if (reason.command)
+		actions.push({ id: "copy-command", label: m.viewers_devops_copy_command(), payload: reason.command });
+	else if (url)
+		actions.push({
+			id: "open-url",
+			label: m.workbench_lsp_action_download_page(),
+			payload: url,
+			primary: true,
+		});
+	actions.push(
+		{ id: "retry", label: m.crew_onboarding_check_again(), primary: !reason.command && !url },
+		settings(),
+	);
+	return {
+		kind: "missing-toolchain",
+		server,
+		command: reason.command,
+		label: m.workbench_lsp_needs_tool({ tool: reason.code === "no_go" ? "Go" : "curl" }),
+		tone: "warn",
+		summary: reason.message,
+		detail,
+		actions,
+	};
+}
 
 function fromReason(server: string, label: string, reason: Reason): LspUiState {
 	const detail = reason.hint;
 	switch (reason.code) {
 		case "no_go":
-		case "no_curl": {
-			const actions: Action[] = [];
-			if (reason.command)
-				actions.push({ id: "copy-command", label: m.viewers_devops_copy_command(), payload: reason.command });
-			actions.push(
-				{ id: "retry", label: m.crew_onboarding_check_again(), primary: !reason.command },
-				settings(),
-			);
-			return {
-				kind: "missing-toolchain",
-				server,
-				command: reason.command,
-				label: m.workbench_lsp_needs_tool({ tool: reason.code === "no_go" ? "Go" : "curl" }),
-				tone: "warn",
-				summary: reason.message,
-				detail,
-				actions,
-			};
-		}
+		case "no_curl":
+			return missingToolchain(server, reason, detail);
 		case "offline":
 			return {
 				kind: "offline",

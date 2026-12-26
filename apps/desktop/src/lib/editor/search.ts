@@ -437,8 +437,8 @@ export const findTheme = EditorView.theme({
 		color: "var(--ca-text-secondary)",
 		fontSize: "12px",
 	},
-	".cm-find-row": { display: "flex", alignItems: "center", gap: "4px" },
-	".cm-find-row .cm-textfield": { flex: "1 1 auto", minWidth: "120px", margin: 0, padding: "3px 6px" },
+	".cm-find-row": { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px" },
+	".cm-find-row .cm-textfield": { flex: "1 1 120px", minWidth: "0px", margin: 0, padding: "3px 6px" },
 	".cm-find-row .cm-textfield.cm-find-invalid": { outline: "1px solid var(--ca-semantic-error)" },
 	".cm-find-replace": { paddingLeft: "22px" },
 	".cm-find-btn": {

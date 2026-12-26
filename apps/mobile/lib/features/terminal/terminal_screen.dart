@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:xterm/xterm.dart';
 
+import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
@@ -20,6 +21,8 @@ import 'package:atlas_mobile/features/terminal/line_input.dart';
 import 'package:atlas_mobile/features/terminal/live_screen.dart';
 import 'package:atlas_mobile/features/terminal/terminal_feed.dart';
 import 'package:atlas_mobile/features/terminal/terminal_theme.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Full-screen terminal view for a single PTY session.
 ///
@@ -141,8 +144,15 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     // The link was replaced meanwhile: the new attempt owns the screen now.
     if (attempt != _attempt) return;
     if (resp['ok'] != true) {
+      final refused = Problem.brief(
+        context.l10n,
+        HostRefusal.fromReply(resp, computer: true),
+        computer: widget.device.name,
+      );
       _terminal.write(
-        '\x1b[31m${resp['error'] ?? context.l10n.mobile_terminal_screen_could_not_attach}\x1b[0m\r\n',
+        // The raw words stay in the terminal too, dimmed: it has no "Details" to open.
+        // i18n-ignore: terminal colour codes around the translated sentence
+        '\x1b[31m${refused.reason ?? refused.message}\x1b[0m\r\n${refused.details == null ? '' : '\x1b[2m${refused.details}\x1b[0m\r\n'}',
       );
     }
   }
@@ -218,13 +228,21 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       }
     } on Object catch (e) {
       if (!mounted) return;
-      _toast(context.l10n.mobile_terminal_screen_could_not_check(e));
+      _toast(
+        Explained(
+          context.l10n.mobile_terminal_screen_could_not_check(
+            context.l10n.mobile_problem_no_words,
+          ),
+          '$e',
+        ),
+      );
     }
   }
 
-  void _toast(String text) {
+  void _toast(Object problem) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(problemSnackBar(problem, computer: widget.device.name));
   }
 
   Future<void> _sendRaw(String data) async {
@@ -241,12 +259,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     });
     if (resp['ok'] != true) {
       if (!mounted) return;
-      final err =
-          resp['error'] as String? ?? context.l10n.mobile_terminal_screen_error;
       _toast(
-        err.startsWith('forbidden')
+        '${resp['error']}'.startsWith('forbidden')
             ? context.l10n.mobile_terminal_screen_may_not_type
-            : err,
+            : HostRefusal.fromReply(resp, computer: true),
       );
     }
   }

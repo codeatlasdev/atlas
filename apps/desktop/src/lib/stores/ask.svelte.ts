@@ -3,7 +3,6 @@
  * a desktop app and `prompt()` is unreliable in WKWebView). One dialog at a time;
  * `AskDialog.svelte` renders `ask.current`.
  */
-import "#lib/modalEscape.ts";
 
 interface AskRequest {
 	title: string;

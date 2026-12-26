@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/agent_registry.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
@@ -43,7 +44,7 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
   PermissionMode? _picked;
   late MacDevice _device;
   bool _submitting = false;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -106,11 +107,7 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        setState(
-          () => _error = e is HostRefusal && e.code != null
-              ? modeFailureText(context.l10n, e)
-              : errorText(e),
-        );
+        setState(() => _error = modeFailure(context.l10n, e));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -230,7 +227,7 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
 
           if (_error != null) ...[
             const SizedBox(height: Space.md),
-            Text(
+            ProblemLine(
               _error!,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.error),

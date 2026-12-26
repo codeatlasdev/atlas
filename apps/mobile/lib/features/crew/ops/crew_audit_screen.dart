@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class CrewAuditScreen extends ConsumerStatefulWidget {
   /// [crewmateId] null reads the crew-wide log.
@@ -281,7 +282,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
 
   /// What the dialog shows is what is accepted: a change that arrives while it is open waits for the next look.
   List<ChainChange> _snapshot = const [];
-  String? _acceptError;
+  Object? _acceptError;
 
   String _statusLabel(ChainChange x) {
     final l = context.l10n;
@@ -327,7 +328,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
       await acceptAuditHistory(ref, widget.scope, changes);
       if (mounted) setState(() => _confirming = false);
     } on Object catch (e) {
-      if (mounted) setState(() => _acceptError = '$e');
+      if (mounted) setState(() => _acceptError = e);
     }
   }
 
@@ -432,7 +433,10 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                       style: TextStyle(color: c.muted),
                     ),
                     if (_acceptError != null)
-                      Text(_acceptError!, style: TextStyle(color: c.error)),
+                      ProblemLine(
+                        _acceptError!,
+                        style: TextStyle(color: c.error),
+                      ),
                     Row(
                       children: [
                         TextButton(

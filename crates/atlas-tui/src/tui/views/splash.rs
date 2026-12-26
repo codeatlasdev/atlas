@@ -53,8 +53,18 @@ pub fn render(frame: &mut Frame, app: &App) {
     lines.push(Line::from(""));
     lines.push(Line::from(""));
 
-    // Logo — centred by Paragraph alignment
-    for i in 0..LOGO_LEFT.len() {
+    // Logo — centred by Paragraph alignment; a plain wordmark where it would be cut.
+    let logo_w = LOGO_LEFT[0].chars().count() + LOGO_RIGHT[0].chars().count();
+    let fits = area.width as usize >= logo_w;
+    if !fits {
+        lines.push(Line::from(vec![
+            // i18n-ignore: the product wordmark
+            Span::styled("code", Style::default().fg(t.primary).bold()),
+            // i18n-ignore: the product wordmark
+            Span::styled("atlas", Style::default().fg(t.secondary).bold()),
+        ]));
+    }
+    for i in 0..if fits { LOGO_LEFT.len() } else { 0 } {
         lines.push(Line::from(vec![
             Span::styled(LOGO_LEFT[i], Style::default().fg(t.primary).bold()),
             Span::styled(LOGO_RIGHT[i], Style::default().fg(t.secondary).bold()),

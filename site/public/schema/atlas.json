@@ -976,6 +976,7 @@
           ]
         },
         "health": {
+          "description": "http(s) URL used as the health probe instead of the port. Without it, a service with a web address (`open_url`\non http(s), or `open_key`) is `running` only once its port answered a request: any status, or the server\nclosing the connection (HTTPS, database, gRPC). One that accepts and stays silent stays `starting`.",
           "type": [
             "string",
             "null"
@@ -991,9 +992,12 @@
           ]
         },
         "hide_logs": {
-          "default": false,
-          "description": "When true, no dedicated log tab is created for this service.\nLogs still appear in the All tab. Use for infra/docker services\nthat should start silently as dependencies.",
-          "type": "boolean"
+          "default": null,
+          "description": "`true`: no dedicated log tab, and its lines are left out of the All tab.\nUnset: a service with a command has a tab; one without (a container) gets\na tab only once it has failed, to show why.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "host": {
           "description": "Replaces the service name in its hostname: `host: www` makes `www.shop.localhost`.",

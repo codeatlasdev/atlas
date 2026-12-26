@@ -6,6 +6,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -37,7 +38,7 @@ class CrewmateModeControl extends ConsumerStatefulWidget {
 
 class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   Future<void> _pick(PermissionMode mode) async {
     final l = context.l10n;
@@ -54,7 +55,7 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
       );
       if (mounted) widget.onChanged?.call(now);
     } catch (e) {
-      if (mounted) setState(() => _error = modeFailureText(l, e));
+      if (mounted) setState(() => _error = modeFailure(l, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -149,7 +150,7 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
             liveRegion: true,
             child: Padding(
               padding: const EdgeInsets.only(top: Space.sm),
-              child: Text(
+              child: ProblemLine(
                 _error!,
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.error, height: 1.4),

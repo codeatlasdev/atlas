@@ -12,6 +12,8 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/accounts/account_text.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/core/connection/require_mux.dart' show errorText;
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// Opens the sign-in terminal of [engine] on [device]. A refusal (read-only phone, engine not installed,
 /// server offline) is shown as the server's own message; nothing opens.
@@ -55,14 +57,16 @@ Future<void> openEngineSignin(
     // Back from the terminal: the row asks the engine again.
     ref.invalidate(engineStatusProvider(device));
   } catch (e) {
-    final why = e is StateError ? e.message : '$e';
+    final raw = errorText(e);
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          why.startsWith('forbidden')
-              ? l.mobile_crew_ops_engine_signin_phone_may_not_start
-              : l.mobile_crew_ops_engine_signin_couldn_t_open_sign(why),
-        ),
+      problemSnackBar(
+        raw.startsWith('forbidden')
+            ? l.mobile_crew_ops_engine_signin_phone_may_not_start
+            : explained(
+                l,
+                e,
+                l.mobile_crew_ops_engine_signin_couldn_t_open_sign,
+              ),
       ),
     );
   }

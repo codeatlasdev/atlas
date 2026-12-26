@@ -70,13 +70,21 @@ pub async fn loopback_listener(port: u16, timeout: Duration) -> Option<IpAddr> {
             .await
             .is_ok_and(|r| r.is_ok())
     };
-    let (v4, v6) = tokio::join!(connect(LOOPBACKS[0]), connect(LOOPBACKS[1]));
-    if v4 {
-        Some(LOOPBACKS[0])
-    } else if v6 {
-        Some(LOOPBACKS[1])
-    } else {
-        None
+    first_up(connect(LOOPBACKS[0]), connect(LOOPBACKS[1]))
+        .await
+        .map(|i| LOOPBACKS[i])
+}
+
+/// The first of two connections, tried at once, that is up. The second is waited for only when the first is down.
+async fn first_up(
+    first: impl Future<Output = bool>,
+    second: impl Future<Output = bool>,
+) -> Option<usize> {
+    tokio::pin!(first, second);
+    tokio::select! {
+        biased;
+        up = &mut first => if up { Some(0) } else { second.await.then_some(1) },
+        other = &mut second => if first.await { Some(0) } else { other.then_some(1) },
     }
 }
 
@@ -95,6 +103,31 @@ pub async fn probe(health_url: Option<&str>, port: Option<u16>, timeout: Duratio
     } else {
         None
     }
+}
+
+/// How long a web server has to say something before the connection counts as unanswered. Longer than a liveness
+/// probe: a dev server compiles its first page while the request waits.
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether the server on `port` answers a request: `None` when nothing listens, `Some(false)` when it accepts the
+/// connection and stays silent. Any bytes count, and so does the server closing: a `404`, a `500`, a TLS alert from an
+/// HTTPS-only server or a database hanging up on a request it cannot read are all a server that is serving.
+pub async fn answers(port: u16, connect: Duration, silent: impl FnOnce()) -> Option<bool> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ip = loopback_listener(port, connect).await?;
+    let mut stream = TcpStream::connect(SocketAddr::new(ip, port)).await.ok()?;
+    silent();
+    let request = format!("GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n");
+    Some(
+        tokio::time::timeout(ANSWER_WAIT, async {
+            // A write or read error is the server ending the connection: it answered.
+            if stream.write_all(request.as_bytes()).await.is_ok() {
+                let _ = stream.read(&mut [0u8; 1]).await;
+            }
+        })
+        .await
+        .is_ok(),
+    )
 }
 
 /// Poll `host:port` every 500 ms until it accepts a connection or `timeout` expires.
@@ -314,6 +347,18 @@ mod tests {
             Some(false),
             "closed again"
         );
+    }
+
+    // Windows takes about 2 s to refuse a connection to the family nobody listens on: every probe of a server on
+    // `127.0.0.1` waited for `::1` too, and a start timeout of 1 s passed before the answer it already had.
+    #[tokio::test]
+    async fn an_address_that_accepts_is_not_held_up_by_the_other() {
+        let slow = std::future::pending::<bool>;
+        let up = tokio::time::timeout(atlas_core::scaling::HANG, first_up(async { true }, slow()));
+        assert_eq!(up.await, Ok(Some(0)));
+        assert_eq!(first_up(async { false }, async { true }).await, Some(1));
+        assert_eq!(first_up(async { true }, async { true }).await, Some(0));
+        assert_eq!(first_up(async { false }, async { false }).await, None);
     }
 
     #[tokio::test]

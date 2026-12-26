@@ -13,8 +13,11 @@ final class PushOk<T> extends PushResult<T> {
 }
 
 final class PushFail<T> extends PushResult<T> {
-  const PushFail(this.reason);
+  const PushFail(this.reason, [this.details]);
 
   /// For the user: what went wrong and, when there is one, what to do.
   final String reason;
+
+  /// The sender's own words, for "Details".
+  final String? details;
 }

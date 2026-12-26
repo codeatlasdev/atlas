@@ -64,8 +64,25 @@ function hintAccent(dir: 1 | -1 | 0) {
 /** Generation counter of the DOM-wheel fallback (the native engine stamps its own). */
 let wheelSeq = 0;
 
+/**
+ * Content width for one gesture (`seq`), read on its first frame: the frames after it move layers, and a read then
+ * lays out the whole page inside the gesture.
+ */
+function gestureWidth() {
+	let seq = -1;
+	let width = 1;
+	return (next: number) => {
+		if (next !== seq) {
+			seq = next;
+			width = content()?.clientWidth || 1;
+		}
+		return width;
+	};
+}
+
 /** Space switching: two-finger swipe over the sidebar. */
 export function spaceSwipe(): SwipeOptions {
+	const widthOf = gestureWidth();
 	return {
 		commitFrac: 0.3,
 		// no wrap: past the first or last space a swipe only stretches
@@ -78,7 +95,7 @@ export function spaceSwipe(): SwipeOptions {
 				spacePager.frame({
 					zone: "space",
 					seq: wheelSeq + 1,
-					amount: -v.offset / (content()?.clientWidth || 1),
+					amount: -v.offset / widthOf(wheelSeq + 1),
 					stage: "track",
 				});
 			hintAccent(v.phase === "idle" ? 0 : v.dir);
@@ -171,6 +188,7 @@ let historyApplied = 0;
 
 /** Back / Forward: swipe over the content where nothing can scroll horizontally (Safari's gesture). */
 export function historySwipe(): SwipeOptions {
+	const widthOf = gestureWidth();
 	return {
 		commitFrac: 0.22,
 		respectScrollers: true,
@@ -182,7 +200,7 @@ export function historySwipe(): SwipeOptions {
 		native: {
 			zone: "history",
 			onFrame: (f) => {
-				mirror(historyView(f, content()?.clientWidth || 1), 72);
+				mirror(historyView(f, widthOf(f.seq)), 72);
 			},
 			onCommit: (c) => {
 				if (c.dir !== 0 && c.seq > historyApplied) {

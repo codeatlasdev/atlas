@@ -342,3 +342,28 @@ async fn an_absent_server_is_unreachable_and_a_lost_connection_is_not_a_removal(
         .unwrap();
     assert!(matches!(ended, Ended::Lost(_)), "{ended:?}");
 }
+
+// A crew server reached over iroh is as real as one over ssh. The child below is this test as an agent instance.
+#[tokio::test]
+async fn an_agent_instance_does_not_dial_a_server_it_was_not_given() {
+    if std::env::var_os("ATLAS_TEST_DIAL_CHILD").is_some() {
+        let link = PairLink::from_code(NODE, "012345").unwrap();
+        let dialer = Dialer::throwaway().offline();
+        let e = dialer.pair(&link, "test").await.map(|_| ()).unwrap_err();
+        println!("dial said: {}", e.detail);
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "--nocapture",
+            "mobile::dial_tests::an_agent_instance_does_not_dial_a_server_it_was_not_given",
+        ])
+        .env("ATLAS_TEST_DIAL_CHILD", "1")
+        .env("ATLAS_AGENT", "1")
+        .env_remove("ATLAS_AGENT_SSH_ALLOW")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("this is an agent instance"), "{said}");
+}

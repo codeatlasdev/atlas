@@ -1,11 +1,11 @@
 {
-	"fullbypass_allow_hint": "Desligado, oculta o Bypass total e leva de volta ao Ask todo crewmate que estiver nele.",
+	"fullbypass_allow_hint": "Desligado, oculta o Bypass total e leva de volta ao Perguntar todo crewmate que estiver nele.",
 	"fullbypass_allow_label": "Permitir Bypass total neste crew",
 	"fullbypass_confirm_action": "Ativar o Bypass total",
-	"fullbypass_confirm_body": "{name} nunca vai esperar por você. Pode ler e gravar arquivos protegidos como .env e .git/config, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que ler pode direcioná-lo. Suas regras de negação e os limites de orçamento continuam valendo, e cada chamada é gravada na auditoria.",
-	"fullbypass_confirm_body_new": "Os novos crewmates nunca vão esperar por você. Podem ler e gravar arquivos protegidos como .env e .git/config, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que lerem pode direcioná-los. Suas regras de negação e os limites de orçamento continuam valendo, e cada chamada é gravada na auditoria.",
+	"fullbypass_confirm_body": "{name} não vai esperar por você, exceto em tarefas do GitHub ou de webhook que a automação não liberou e antes de ler credenciais depois de uma ferramenta externa. Pode gravar arquivos protegidos como .env e .git/config, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que ler pode direcioná-lo. Suas regras de negação e os limites de orçamento continuam valendo, e cada chamada é gravada na auditoria.",
+	"fullbypass_confirm_body_new": "Novos crewmates não vão esperar por você, exceto em tarefas do GitHub ou de webhook que a automação não liberou e antes de ler credenciais depois de uma ferramenta externa. Podem gravar arquivos protegidos como .env e .git/config, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que lerem pode direcioná-los. Suas regras de negação e os limites de orçamento continuam valendo, e cada chamada é gravada na auditoria.",
 	"fullbypass_confirm_title": "Ativar o Bypass total para {name}?",
 	"fullbypass_confirm_title_new": "Tornar o Bypass total o padrão dos novos crewmates?",
-	"fullbypass_mode_hint": "Nunca espera por você: executa toda chamada de ferramenta, inclusive arquivos protegidos e chamadas retidas, e responde às próprias perguntas. Suas regras de negação e os limites de orçamento ainda o param.",
+	"fullbypass_mode_hint": "Roda sem perguntar, inclusive em arquivos protegidos, e responde às próprias perguntas. Ainda pergunta em tarefas do GitHub ou de webhook que a automação não liberou, e antes de ler credenciais depois de uma ferramenta externa. Suas regras de negação e os limites de orçamento ainda o param.",
 	"fullbypass_mode_name": "Bypass total"
 }

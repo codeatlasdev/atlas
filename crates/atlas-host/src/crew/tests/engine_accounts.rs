@@ -484,12 +484,15 @@ async fn a_parked_task_ends_cancelled_and_never_failed_when_the_owner_cancels() 
     r.set(&format!("limit-{second}"), true);
     let t = r.send(&id).await;
     wait_task_state(&r.client, &id, &t, "waiting_action", HANG).await;
+    // #667: a message sent while the card waits is queued, and cancelling the card is what lets it run.
+    let next = r.send(&id).await;
     r.client
         .call("crewmate_cancel", json!({"id": id, "task": t}))
         .await
         .unwrap();
     let ended = wait_task_state(&r.client, &id, &t, "cancelled", HANG).await;
     assert_ne!(ended["state"], "failed", "{ended}");
+    wait_task_state(&r.client, &id, &next, "waiting_action", HANG).await;
     r.stop().await;
 }
 

@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class AguiCard extends ConsumerWidget {
   const AguiCard({super.key, required this.device});
@@ -99,9 +100,7 @@ class _TokenRow extends ConsumerWidget {
         SnackBar(content: Text(l.mobile_crew_settings_agui_revoked)),
       );
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(e is StateError ? e.message : '$e')),
-      );
+      messenger.showSnackBar(problemSnackBar(e));
     }
   }
 

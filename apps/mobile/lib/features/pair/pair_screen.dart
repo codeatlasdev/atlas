@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
@@ -16,9 +17,11 @@ import 'package:atlas_mobile/core/protocol/invite_link.dart';
 import 'package:atlas_mobile/core/protocol/pair_info.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// State for the pairing flow.
 enum PairStatus { idle, connecting, success, error }
@@ -27,7 +30,7 @@ enum PairStatus { idle, connecting, success, error }
 class PairState {
   const PairState({this.status = PairStatus.idle, this.error});
   final PairStatus status;
-  final String? error;
+  final Object? error;
 }
 
 final pairNotifierProvider =
@@ -69,7 +72,7 @@ class PairNotifier extends Notifier<PairState> {
           'name': await deviceLabel(),
         });
         if (resp['ok'] != true) {
-          throw Exception(resp['error'] ?? 'Pairing failed');
+          throw HostRefusal.fromReply(resp, computer: true);
         }
       } finally {
         await mux.close();
@@ -77,7 +80,7 @@ class PairNotifier extends Notifier<PairState> {
       await storage.upsertDevice(device);
       report(const PairState(status: PairStatus.success));
     } catch (e) {
-      report(PairState(status: PairStatus.error, error: e.toString()));
+      report(PairState(status: PairStatus.error, error: e));
     }
   }
 
@@ -214,13 +217,23 @@ class _PairScreenState extends ConsumerState<PairScreen> {
         backgroundColor: live ? Colors.black : null,
         extendBodyBehindAppBar: live,
         appBar: AppBar(
-          title: Text(context.l10n.mobile_pairing_pair_screen_pair_computer),
+          // Shrinks before it cuts: a long translation beside the back button and Paste.
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(context.l10n.mobile_pairing_pair_screen_pair_computer),
+          ),
           backgroundColor: live ? Colors.transparent : null,
           foregroundColor: live ? Colors.white : null,
           actions: [
             // No camera (a simulator) or the code is on screen elsewhere: paste the link
             // printed under the QR.
-            if (barPaste)
+            if (barPaste && isNarrow(context))
+              IconButton(
+                tooltip: context.l10n.mobile_pairing_pair_screen_paste_link,
+                icon: const Icon(Icons.content_paste_rounded),
+                onPressed: _paste,
+              )
+            else if (barPaste)
               TextButton.icon(
                 style: live
                     ? TextButton.styleFrom(foregroundColor: Colors.white)
@@ -287,9 +300,10 @@ class _PairScreenState extends ConsumerState<PairScreen> {
               key: const ValueKey('err'),
               icon: Icon(Icons.link_off_rounded, size: 56, color: c.error),
               title: context.l10n.mobile_pairing_pair_screen_could_not_pair,
-              message:
-                  st.error ??
-                  context.l10n.mobile_pairing_pair_screen_unknown_error,
+              // "Copy error" keeps the raw text.
+              message: st.error == null
+                  ? context.l10n.mobile_pairing_pair_screen_unknown_error
+                  : explained(context.l10n, st.error!, (why) => why).message,
               action: Column(
                 children: [
                   FilledButton(
@@ -304,7 +318,9 @@ class _PairScreenState extends ConsumerState<PairScreen> {
                       context.l10n.mobile_pairing_pair_screen_copy_error,
                     ),
                     onPressed: () {
-                      Clipboard.setData(ClipboardData(text: st.error ?? ''));
+                      Clipboard.setData(
+                        ClipboardData(text: '${st.error ?? ''}'),
+                      );
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(

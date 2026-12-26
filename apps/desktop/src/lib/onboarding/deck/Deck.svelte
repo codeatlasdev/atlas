@@ -7,6 +7,7 @@
 	import type { Component } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { ArrowLeft, ArrowRight } from "@lucide/svelte";
+	import { docsPage } from "#lib/crew/onboarding/docsLinks.ts";
 	import { ACTIONS } from "../flow.ts";
 	import Phases from "../Phases.svelte";
 	import { welcome as w } from "../welcome.svelte.ts";
@@ -34,6 +35,8 @@
 		readonly body: string;
 		/** Two sky colours (top-left, bottom-right) behind the slide. */
 		sky: [string, string];
+		/** The docs page that explains the slide. */
+		docs: string;
 		scene?: Component;
 	}
 	const SLIDES: Slide[] = [
@@ -45,6 +48,7 @@
 				return m.onboarding_deck_intro_body();
 			},
 			sky: ["#c9d2ff", "#f3c9e8"],
+			docs: "introduction",
 		},
 		{
 			get title() {
@@ -54,6 +58,7 @@
 				return m.onboarding_deck_stack_body();
 			},
 			sky: ["#bfe6d8", "#cfe3ff"],
+			docs: "configuration",
 			scene: SceneStack,
 		},
 		{
@@ -64,6 +69,7 @@
 				return m.onboarding_deck_agents_body();
 			},
 			sky: ["#ffe0b3", "#ffd0c2"],
+			docs: "agents",
 			scene: SceneAgents,
 		},
 		{
@@ -74,6 +80,7 @@
 				return m.onboarding_deck_worktrees_body();
 			},
 			sky: ["#c6dcff", "#d9ccff"],
+			docs: "worktree-environments",
 			scene: SceneWorktrees,
 		},
 	];
@@ -117,14 +124,10 @@
 				</div>
 				<h1>{s.title}</h1>
 				<p class="lead">{s.body}</p>
-				<div class="actions">
-					<Button size="lg" onclick={() => go(i + 1)}>
-						{i === 0 ? m.onboarding_deck_get_started() : m.common_action_continue()}
-						{#snippet trailing()}<ArrowRight size={15} />{/snippet}
-					</Button>
-				</div>
+				<a class="docs" href={docsPage(s.docs)} target="_blank" rel="noreferrer">{m.crew_onboarding_docs()}</a
+				>
 			{:else}
-				<div class="phases">
+				<div class="phases" class:pinned={w.phase === "welcome"}>
 					{#if w.phase === "welcome"}<SceneScan />{/if}
 					<Phases {onfinish} />
 				</div>
@@ -132,6 +135,15 @@
 		</section>
 	{/key}
 
+	<!-- Outside the keyed slide and pinned from the bottom: the same button, in the same place, on every slide. -->
+	{#if i < LAST}
+		<div class="next">
+			<Button size="lg" onclick={() => go(i + 1)}>
+				{i === 0 ? m.onboarding_deck_get_started() : m.common_action_continue()}
+				{#snippet trailing()}<ArrowRight size={15} />{/snippet}
+			</Button>
+		</div>
+	{/if}
 	<nav class="dots" aria-label={m.onboarding_deck_steps()}>
 		{#each [...SLIDES, null] as _, k (k)}
 			<button
@@ -156,12 +168,14 @@
 
 <style>
 	.deck {
+		/* Where the primary button of every slide starts; the content above it takes what is left. */
+		--next-top: calc(100% - 122px);
 		position: absolute;
 		inset: 0;
 		overflow: hidden;
 		isolation: isolate;
 		display: grid;
-		place-items: center;
+		justify-items: center;
 		/* Follows the app's scheme (System by default, so the computer's light or dark): the kit tokens carry it. */
 		background: var(--ca-surface-base);
 		color: var(--ca-text-primary);
@@ -193,13 +207,20 @@
 		}
 	}
 	.slide {
+		position: absolute;
+		top: 0;
+		bottom: 0;
 		width: min(640px, calc(100% - 64px));
 		display: flex;
 		flex-direction: column;
 		align-items: center;
+		justify-content: safe center;
+		padding-bottom: 130px;
+		box-sizing: border-box;
 		text-align: center;
 		gap: 12px;
-		animation: enter 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		/* `backwards`: a filled transform would leave the slide as the pinned button's containing block. */
+		animation: enter 560ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 	}
 	@keyframes enter {
 		from {
@@ -207,15 +228,16 @@
 			transform: translateX(calc(var(--dir) * 28px));
 		}
 	}
+	/* One height for every slide's picture, smaller in a low window. */
 	.visual {
-		width: 100%;
-		aspect-ratio: 16 / 7.4;
+		--visual: clamp(110px, 100vh - 350px, 296px);
+		flex: none;
+		width: min(100%, var(--visual) * 16 / 7.4);
+		height: var(--visual);
 		margin-bottom: 18px;
 		animation: rise 700ms 80ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 	.visual.mark {
-		aspect-ratio: auto;
-		height: 150px;
 		display: grid;
 		place-items: center;
 	}
@@ -226,8 +248,7 @@
 		}
 	}
 	.slide > h1,
-	.slide > .lead,
-	.slide > .actions {
+	.slide > .lead {
 		animation: rise 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 	.slide > h1 {
@@ -235,9 +256,6 @@
 	}
 	.slide > .lead {
 		animation-delay: 210ms;
-	}
-	.slide > .actions {
-		animation-delay: 280ms;
 	}
 	h1 {
 		margin: 0;
@@ -255,8 +273,25 @@
 		color: var(--ca-text-secondary);
 		text-wrap: pretty;
 	}
-	.actions {
-		margin-top: 14px;
+	.docs {
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.next {
+		position: absolute;
+		top: var(--next-top);
+		left: 50%;
+		translate: -50% 0;
+		white-space: nowrap;
+	}
+	/* The project steps' first screen is where Continue leads: its primary button starts at the same height. */
+	.phases.pinned :global(.actions) {
+		position: absolute;
+		top: var(--next-top);
+		left: 0;
+		right: 0;
+		margin: 0;
+		gap: 6px;
 	}
 	.phases {
 		width: min(460px, 100%);

@@ -28,6 +28,7 @@ mod mem_tests;
 mod mem_watch;
 mod mirror;
 mod mobile;
+mod offloop;
 pub mod policy;
 mod port;
 mod reload;
@@ -48,6 +49,7 @@ pub(crate) use devices::{parse_devicectl_json, parse_simctl_json};
 pub(crate) use graph::addresses_of;
 pub use mem_watch::MemoryFacts;
 pub use mirror::{MirrorFacts, UnhealthyReport};
+pub use offloop::{Finished, Settled};
 pub use reload::ReloadReport;
 use types::{ManagedService, ManagedSession};
 pub use types::{ManagerEvent, MobileBuildPhase};
@@ -122,6 +124,21 @@ pub struct ServiceManager {
     pub(crate) addresses: HashMap<String, atlas_core::address::ServiceAddress>,
     /// Services written `port: auto`: their framework gets the leased port as flags (`runtime::frameworks`).
     pub(crate) auto_ports: std::collections::BTreeSet<String>,
+    /// Pids of the running actions, shared with their tasks.
+    pub(crate) action_procs: Arc<Mutex<actions::ActionProcs>>,
+    /// The live services and their pids, for the watchers to tell a sibling's listener from their own.
+    pub(crate) roots: Arc<Mutex<Vec<(String, i32)>>>,
+    /// Slow work runs off the caller's loop (`offloop.rs`). The TUI turns it on.
+    pub(crate) off_loop: bool,
+    /// Kills still running; each closes when done.
+    pub(crate) kills: Vec<tokio::sync::watch::Receiver<()>>,
+    /// Sessions being prepared off the loop, by label: the newest preparation's number.
+    pub(crate) starting_sessions: HashMap<String, u64>,
+    pub(crate) session_seq: u64,
+    /// A resource sample is out.
+    pub(crate) sampling: bool,
+    /// Services whose port holder is being looked up.
+    pub(crate) checking_holder: HashSet<String>,
 }
 
 impl ServiceManager {
@@ -150,6 +167,16 @@ impl ServiceManager {
         self.iter_svcs().map(|(_, s)| &s.status).collect()
     }
 
+    /// Whether atlas runs a process for `name`: only then is there something to restart.
+    pub fn runs_process(&self, name: &str) -> bool {
+        self.services.get(name).is_some_and(|s| s.command.is_some())
+    }
+
+    /// A session still waiting for what comes before its process.
+    pub fn session_starting(&self, label: &str) -> bool {
+        self.starting_sessions.contains_key(label)
+    }
+
     /// True if any service is mid-transition (Starting) — drives spinner
     /// animation, so the TUI keeps redrawing on tick while this is true.
     pub fn any_service_transitioning(&self) -> bool {
@@ -157,6 +184,7 @@ impl ServiceManager {
             .any(|(_, s)| s.status.state == ServiceState::Starting)
             || self.scheduling_pending()
             || self.tunnel_transitioning()
+            || self.services.values().any(|s| s.killing.is_some())
     }
 
     pub fn service_names(&self) -> Vec<&str> {
@@ -166,7 +194,15 @@ impl ServiceManager {
     /// Names of services that should have a dedicated log tab (hide_logs == false).
     pub fn app_service_names(&self) -> Vec<&str> {
         self.iter_svcs()
-            .filter(|(_, s)| !s.hide_logs)
+            .filter(|(_, s)| !s.hide_logs && !s.tab_on_failure)
+            .map(|(n, _)| n)
+            .collect()
+    }
+
+    /// Services with no tab of their own that failed: their tab holds the reason.
+    pub fn failed_tab_names(&self) -> Vec<&str> {
+        self.iter_svcs()
+            .filter(|(_, s)| s.tab_on_failure && s.status.state == ServiceState::Failed)
             .map(|(n, _)| n)
             .collect()
     }
@@ -188,6 +224,10 @@ impl ServiceManager {
 
     pub fn update_state(&mut self, name: &str, state: ServiceState) {
         if let Some(service) = self.services.get_mut(name) {
+            // Being stopped: `settle` decides the state once the processes are gone.
+            if service.killing.is_some() {
+                return;
+            }
             // A pending restart/gave-up service must not be revived or flipped by
             // a late event from a retired watcher.
             if service.sched.tracker.pending_at.is_some() || service.sched.gave_up {

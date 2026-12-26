@@ -34,14 +34,15 @@
 			"declarations": [
 				"input count",
 				"input shown",
+				"input path",
 				"local countPlural = count: plural"
 			],
 			"selectors": [
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{shown} linha anterior não foi mantida (o Atlas conectou depois do início da execução); a saída completa está em .logs/.",
-				"countPlural=*": "{shown} linhas anteriores não foram mantidas (o Atlas conectou depois do início da execução); a saída completa está em .logs/."
+				"countPlural=one": "{shown} linha anterior não aparece aqui; a saída completa está em {path}.",
+				"countPlural=*": "{shown} linhas anteriores não aparecem aqui; a saída completa está em {path}."
 			}
 		}
 	],

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
@@ -16,13 +17,15 @@ class PendingZone extends StatelessWidget {
     super.key,
     required this.approval,
     required this.error,
+    this.computer,
     required this.maxHeight,
     required this.onAnswer,
     this.loadInput,
   });
 
   final AgentApproval? approval;
-  final String? error;
+  final Object? error;
+  final String? computer;
   final double maxHeight;
   final void Function(AgentApproval approval, bool allow) onAnswer;
 
@@ -54,8 +57,9 @@ class PendingZone extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                           horizontal: Space.md,
                         ),
-                        child: Text(
+                        child: ProblemLine(
                           error!,
+                          computer: computer,
                           style: Theme.of(context).textTheme.bodySmall!
                               .copyWith(color: c.error),
                         ),

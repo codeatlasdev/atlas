@@ -1,3 +1,9 @@
+import { appLocale } from "#lib/i18n/locale.svelte.ts";
+
+/** A page of the published docs in the language the app speaks (the site has pt-BR under /pt-br/). */
+export const docsPage = (slug: string) =>
+	`https://atlas.codeatlas.com.br/${appLocale() === "pt-BR" ? "pt-br/" : ""}docs/${slug}/`;
+
 /**
  * Where the crew onboarding points the person for help: ONE map of URLs, every anchor a heading of `docs/crew.md`
  * (checked by `docsLinks.test.ts` against the file itself). The site publishes docs/crew.md at /docs/crew/.

@@ -11,6 +11,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// Whether the person at this phone is a member who can follow (`member_prefs` says so), and the state of [key].
 ({bool offered, bool following}) _followState(
@@ -35,9 +36,7 @@ Future<void> _toggle(
   try {
     await toggleFollow(ref, device, key);
   } on Object catch (e) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(e is StateError ? e.message : '$e')),
-    );
+    messenger.showSnackBar(problemSnackBar(e));
   }
 }
 

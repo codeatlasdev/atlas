@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "check:app-links": "bun scripts/check-app-links.ts",
     "preview": "astro preview",
     "check": "bun run i18n:compile && astro check && tsc -p scripts && tsc -p functions && tsc -p functions/tsconfig.test.json && bun test functions src",
     "i18n:compile": "bun scripts/i18n-compile.mjs"

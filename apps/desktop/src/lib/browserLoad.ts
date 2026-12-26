@@ -2,9 +2,10 @@
  * Load state of one embedded browser tab, driven by the `browser://<tab>` events of the native side
  * (`crates/atlas-desktop/src/browser.rs`). Pure: the component feeds events in, draws `state`.
  *
- * WKWebView reports a refused / unresolvable / untrusted load only as `didFailProvisionalNavigation`: wry emits no
- * page-load event for it, so `fail` (native) is the one real signal. `stall` is the frontend's own timer for a load
- * that neither finishes nor fails.
+ * wry reports no failure on any system, so `fail` comes from the webview itself (`browser_fail_*.rs`): WebKit's
+ * failed-navigation callbacks, WebKitGTK's `load-failed`, WebView2's `NavigationCompleted`. All use the NSURLError
+ * codes as their common vocabulary, or the `HTTP` domain for an error status with nothing to show. `stall` is the
+ * frontend's own timer for a load that neither finishes nor fails.
  */
 import { m } from "#lib/i18n/m.ts";
 
@@ -30,6 +31,8 @@ export interface LoadState {
 	failure: Failure | null;
 	/** URL of the navigation in flight: a failure of an older one (superseded) is dropped. */
 	url?: string;
+	/** The failure is the webview's own report (not the stall timer): a trailing `load` does not clear it. */
+	native?: boolean;
 }
 
 export const idle: LoadState = { loading: false, failure: null };
@@ -79,7 +82,8 @@ export function step(s: LoadState, e: LoadEvent): LoadState {
 		case "reload":
 			return { loading: true, failure: null, url: s.failure?.url ?? s.url };
 		case "load":
-			return idle;
+			// WebKitGTK and WebView2 also "finish" the navigation they just reported as failed.
+			return s.native ? s : idle;
 		case "stall":
 			// Only a load still waiting can stall; a finished or already failed one keeps what it has.
 			return s.loading
@@ -92,6 +96,6 @@ export function step(s: LoadState, e: LoadEvent): LoadState {
 		case "fail":
 			if (e.code === CANCELLED && e.domain === URL_ERROR_DOMAIN) return s;
 			if (s.url && e.url && e.url !== s.url) return s;
-			return { loading: false, failure: describeFailure(e), url: s.url ?? e.url };
+			return { loading: false, failure: describeFailure(e), url: s.url ?? e.url, native: true };
 	}
 }

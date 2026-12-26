@@ -367,6 +367,9 @@ impl Dialer {
 
     /// An open stream to `target`, before any request.
     async fn open(&self, target: &Target) -> Result<Link, DialError> {
+        if let Some(why) = atlas_core::ssh::refusal(&target.node) {
+            return Err(DialError::new(DialKind::Unreachable, why));
+        }
         let ep = self.endpoint().await?;
         let addr = target.endpoint_addr()?;
         let conn = tokio::time::timeout(self.deadline, ep.connect(addr, ALPN))

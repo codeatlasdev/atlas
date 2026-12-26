@@ -1,0 +1,9 @@
+[
+	{ "key": "Backspace", "meta": true, "alt": false, "send": "\u0015" },
+	{ "key": "ArrowLeft", "meta": true, "alt": false, "send": "\u0001" },
+	{ "key": "ArrowRight", "meta": true, "alt": false, "send": "\u0005" },
+	{ "key": "Backspace", "meta": false, "alt": true, "send": "\u001b\u007f" },
+	{ "key": "ArrowLeft", "meta": false, "alt": true, "send": "\u001bb" },
+	{ "key": "ArrowRight", "meta": false, "alt": true, "send": "\u001bf" },
+	{ "key": "Delete", "meta": false, "alt": true, "send": "\u001bd" }
+]

@@ -5,6 +5,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/links.dart';
 import 'package:atlas_mobile/core/protocol/crew_prs.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -23,7 +24,7 @@ class MergeReadyRows extends ConsumerStatefulWidget {
 
 class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
   /// What the last press said of each pull request, by url.
-  final _said = <String, String>{};
+  final _said = <String, Object>{};
 
   /// The urls whose last press could not ask GitHub.
   final _lost = <String>{};
@@ -42,7 +43,7 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
       }
     });
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(context).showSnackBar(problemSnackBar(error));
     }
     ref.invalidate(crewAttentionProvider(device));
   }
@@ -54,7 +55,7 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(context).showSnackBar(problemSnackBar(error));
     }
     ref.invalidate(crewAttentionProvider(device));
   }
@@ -72,7 +73,7 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
         () => _said[p.url] = switch (said.outcome) {
           'merged' => l10n.mobile_crew_prs_merged,
           'queued' => l10n.mobile_crew_prs_enqueued,
-          _ => prBlockedText(l10n, said.code, said.detail),
+          _ => said.error ?? prBlockedText(l10n, said.code, said.detail),
         },
       );
     }
@@ -109,7 +110,7 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
             if (_said[p.url] != null || p.blocker != null)
               Semantics(
                 liveRegion: true,
-                child: Text(
+                child: ProblemLine(
                   _said[p.url] ??
                       prBlockedText(l10n, p.blocker!, p.blockerDetail),
                   style: t.bodySmall!.copyWith(color: c.warning),

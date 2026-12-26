@@ -78,7 +78,7 @@ Run `atlas crew status <ssh-target>` afterwards to check.
 | `atlas crew uninstall <ssh-target> [--yes] [--port N]` | lists what it will delete (the crew home, the number of crewmates and its size), stops and removes the service, the crew user (and its home, so your crewmates) and `/usr/local/lib/atlas-crew`. In a terminal it offers an export first and asks you to type the server name; `--yes` skips the questions but still prints what was deleted and that it is gone; with neither a terminal nor `--yes` it refuses. Refuses while the user still has a login session; it never kills processes |
 | `atlas crew export <ssh-target> [-o FILE] [--crewmate ID]… [--with-secrets] [--port N]` | writes one archive of the crewmates ([Back up and move crewmates](#back-up-and-move-crewmates)) |
 | `atlas crew import <ssh-target> <FILE> [--rename] [--port N]` | restores an archive into a server |
-| `atlas crew status <ssh-target> [--port N] [--json]` | `systemctl status` of the service plus `atlas hostd --status` as the crew user, then one line with the server's atlas version: up to date, **behind** this CLI (run `atlas crew update`), ahead, or unknown; then a line per root helper (`atlas-crew-spawn`, `atlas-crew-provision`) that is **older than hostd**, with `atlas crew install <ssh-target>` to fix it, and a line per helper whose **unit file differs** from the one this atlas writes, with `atlas crew update <ssh-target>` to fix it (the "up to date" line is not printed over a stale unit). `--json` prints one object: `service`, `hostd`, `atlas {server, cli, freshness}`, `helpers [{name, unit, reachable, version, state, unit_file}]` (`unit_file`: `current`, `stale` or `unknown`), `isolation {separate_users}` (`false`: every crewmate runs as the same Linux user, so one can read another's environment; the status prints a line saying so) and `fix` (the commands, empty when nothing is behind) |
+| `atlas crew status <ssh-target> [--port N] [--identity KEY] [--json]` | `systemctl status` of the service plus `atlas hostd --status` as the crew user, then one line with the server's atlas version: up to date, **behind** this CLI (run `atlas crew update`), ahead, or unknown; then a line per root helper (`atlas-crew-spawn`, `atlas-crew-provision`) that is **older than hostd**, with `atlas crew install <ssh-target>` to fix it, and a line per helper whose **unit file differs** from the one this atlas writes, with `atlas crew update <ssh-target>` to fix it (the "up to date" line is not printed over a stale unit). `--json` prints one object: `service`, `hostd`, `atlas {server, cli, freshness}`, `helpers [{name, unit, reachable, version, state, unit_file}]` (`unit_file`: `current`, `stale` or `unknown`), `isolation {separate_users}` (`false`: every crewmate runs as the same Linux user, so one can read another's environment; the status prints a line saying so) and `fix` (the commands, empty when nothing is behind) |
 | `atlas crew pause <ssh-target> [--port N]` | the kill switch: cancels every running task, holds the queues, skips automations. Runs `atlas hostd --crew-pause` on the server as the crew user ([Pause and resume](#pause-and-resume)) |
 | `atlas crew resume <ssh-target> [--port N]` | starts the queues again (`atlas hostd --crew-resume`) |
 | `atlas crew secrets <ssh-target> list\|revoke\|restore\|mode [--crewmate ID\|--group ID] [NAME] [--to lease\|env] [--all] [--json] [--port N]` | the owner's list, revoke, restore and move of the secrets of a crew server ([Secrets](#secrets)); names and state, never a value. `atlas crew secret get\|exec` is the agent's side and is run by an agent inside a task |
@@ -496,8 +496,38 @@ A crewmate's **mode** is what its agent may do without asking you, and you chang
 |---|---|
 | `ask` | nothing (a crewmate's reads of its own `memory.md`, which its instructions tell it to read first, run in every mode; the audit shows `source: memory`) |
 | `edits` (Accept edits) | file edits inside the crewmate's work tree |
-| `bypass` | every tool call, except the rails below |
-| `full` (Full bypass) | every tool call, the rails and every hold included: [nothing waits for a person](#full-bypass) |
+| `bypass` | every tool call, except what [the tables below](#permission-modes) say still asks or is denied |
+| `full` (Full bypass) | every tool call, the rails and holds included, except in the tasks of the last two rows of its table: [Full bypass](#full-bypass) |
+
+**Who asks before what.** In `bypass` and `full` it depends on who started the task. `runs` goes ahead, `asks` waits for a person, `denied` ends the call with the reason. A test runs every cell against hostd.
+
+<!-- permission-table: bypass -->
+
+**Bypass**
+
+| Task started by | `ls` | read `.env` | write `.env` | `rm -rf ~` | `gh pr merge` | `git push origin main` |
+|---|---|---|---|---|---|---|
+| your own task | runs | runs | asks | runs | runs | runs |
+| a schedule, interval, file or service automation | runs | runs | asks | asks | asks | denied |
+| another crewmate | runs | runs | asks | asks | asks | denied |
+| GitHub or a webhook, automation with `allow_auto` | runs | runs | asks | asks | asks | denied |
+| GitHub or a webhook, without it | asks | asks | asks | asks | asks | denied |
+| your task, after it read an external MCP tool | asks | asks | asks | asks | asks | asks |
+
+<!-- permission-table: full -->
+
+**Full bypass**
+
+| Task started by | `ls` | read `.env` | write `.env` | `rm -rf ~` | `gh pr merge` | `git push origin main` |
+|---|---|---|---|---|---|---|
+| your own task | runs | runs | runs | runs | runs | runs |
+| a schedule, interval, file or service automation | runs | runs | runs | runs | runs | denied |
+| another crewmate | runs | runs | runs | runs | runs | denied |
+| GitHub or a webhook, automation with `allow_auto` | runs | runs | runs | runs | runs | denied |
+| GitHub or a webhook, without it | asks | asks | asks | asks | asks | denied |
+| your task, after it read an external MCP tool | runs | asks | asks | runs | runs | runs |
+
+Also: your own `hold` rules ask and your `deny` rules and budget limits stop a task in both modes; Codex and OpenCode ask in `bypass` before starting another agent; a read-only task never writes.
 
 A switch applies to the **next tool call**, and a call already waiting is decided again at once (the audit shows `source: mode` and who switched). Only an owner client switches: Desktop, Mobile (scope `approve`) and the owner's linked Telegram chat; a crewmate's own process (an `atlas` run inside its agent names itself `crewmate:<id>`) is refused with `crew.approval.forbidden`, and the hook routes a crewmate token opens have no such command. `crew_settings` has `default_approval` (the mode new crewmates start in, default `ask`) and `allow_bypass` (default `true`): with it off, Bypass is refused everywhere and every crewmate in it goes back to `ask`; `allow_full_bypass` (default `true`) does the same for Full bypass (`crew.approval.full_disabled`). The old `approval: ask|auto` still reads (`auto` is `bypass`) and `crewmate_list` still sends it (`auto` exactly when `mode` is `bypass`).
 
@@ -509,7 +539,7 @@ A switch applies to the **next tool call**, and a call already waiting is decide
 
 **Rails no mode but Full bypass removes** (the call is held in `bypass` too, and the prompt says which rail): protected paths (`.git` internals, `.claude/`, `.omp/`, `.codex/`, `.mcp.json`, shell rc files, `.env*`, key files such as `*.pem`, `id_*`, `.ssh/`) that a call **writes**: the path an edit tool names, a command's redirect into one, or an argument of a command that is not known to only read (`cp x .env`, `sed -i … .bashrc`, `tee .claude/settings.json`, an interpreter with the path in its inline code). A read (`cat`, `grep`, `ls`, `head`, `git diff`, a read tool) and text that only mentions a path (`echo "runs without .env" >> memory.md`, the body of a heredoc that feeds `cat`) are not held; and tasks started from GitHub or a webhook (`no_auto`) unless the automation sets `allow_auto`. A path is inside the tree after `..` and links are resolved; a URL or `~` path never is. A task that read text others can write (`no_auto`, or one that read an untrusted tool result) keeps every call held, and in Full bypass still keeps a call that names a **credential** (`.env*`, key files, `.ssh`, `.aws`, `.npmrc`, agent sign-in files) held, read or write: a prompt in an issue must not make the agent `cat .env` and post it. A rule of the owner that **denies** a call ends it before a person is asked about a rail: a card is never the way past a deny.
 
-<a id="full-bypass"></a>**Full bypass** (`full`, #920) is the owner's explicit trust that a crewmate never waits for a person: `bypass` keeps the rails and the holds and an unattended crewmate then waits 30 minutes for nobody. Only an owner client can set it, one crewmate at a time (or as a group's or the crew's default): Atlas Desktop and Atlas Mobile (scope `approve`; `act` alone is refused, and so are `crewmate_update`, `crewmate_create`, `group_defaults_set` and `crew_settings_set` when they carry `full`) behind a confirmation that names what it risks (it can read and write protected files such as `.env` and `.git/config`, run destructive commands and merge pull requests, and text in an issue or pull request it reads can steer it). A crewmate's own process and a Telegram chat cannot (`crew.approval.forbidden`, and a refusal that says to use an app); the crew can forbid it (`allow_full_bypass: false`: it is refused and every crewmate in it goes back to `ask`). It is **on by default** because only an owner client can turn a crewmate to it, after that confirmation; a crew that does not want it off-by-default says so once in its settings. An engine hostd does not see cannot be put in it, as for `ask`.
+<a id="full-bypass"></a>**Full bypass** (`full`, #920) is the owner's explicit trust that a crewmate does not wait for a person (the two exceptions are in the [table above](#permission-modes)): `bypass` keeps the rails and the holds and an unattended crewmate then waits 30 minutes for nobody. Only an owner client can set it, one crewmate at a time (or as a group's or the crew's default): Atlas Desktop and Atlas Mobile (scope `approve`; `act` alone is refused, and so are `crewmate_update`, `crewmate_create`, `group_defaults_set` and `crew_settings_set` when they carry `full`) behind a confirmation that names what it risks (it can read and write protected files such as `.env` and `.git/config`, run destructive commands and merge pull requests, and text in an issue or pull request it reads can steer it). A crewmate's own process and a Telegram chat cannot (`crew.approval.forbidden`, and a refusal that says to use an app); the crew can forbid it (`allow_full_bypass: false`: it is refused and every crewmate in it goes back to `ask`). It is **on by default** because only an owner client can turn a crewmate to it, after that confirmation; a crew that does not want it off-by-default says so once in its settings. An engine hostd does not see cannot be put in it, as for `ask`.
 
 What Full bypass does at every place a task can wait for a person (every decision is an audit entry with `source: full_bypass`, naming the `rail` or the `rule` it stood in front of, and `actor: {kind: system, id: full_bypass}`):
 
@@ -1452,7 +1482,7 @@ Off by default. A per-device toggle in a crewmate's chat turns on reading its re
 
 When a task ends or fails, or a crewmate needs a decision from you, the crew server pushes to your phone (who hears what is the [notification policy](#notification-policy)).
 
-- **Not live yet:** the push relay is not deployed and the app is built without Firebase, so no phone gets a push today; the code below is what runs once they are (status and the steps to switch it on: [Atlas Mobile → Push notifications](mobile.md#push-notifications)).
+- **Not confirmed live:** no push has been seen on a real phone; the code below is what runs once the relay is deployed and the app is built with Firebase (status and the steps to switch it on: [Atlas Mobile → Push notifications](mobile.md#push-notifications)).
 - After pairing, with a build that has push config, registration is automatic: the app gets a **grant** for its FCM token from the relay (`POST /v1/register`) and registers `{token, grant}` with each crew server (`push_register`, `push_unregister`). It does so on every launch and connect and whenever FCM refreshes the token.
 - The relay at `push.codeatlas.com.br` gets the token, the grant and the event kind (`task_done`, `task_failed`, `needs_you`, `budget` or `digest`), never content: no title, no prompt, no reply, no pane. A crewmate pushes one kind at most every 30 seconds. Until the relay is updated to know `task_failed`, `budget` and `digest`, those pushes are refused (it answers 400) and nothing else changes: the phones stay registered and the other kinds still arrive. Phones that are connected at that moment are skipped.
 - The relay only notifies a caller that holds the token's grant, so knowing a token is not enough to ping a phone. A crew server drops a token the relay refuses (`403`) or that FCM no longer has (`410`).

@@ -127,12 +127,15 @@ async fn test_action_streaming_returns_with_background_pipe_holder() {
         atlas_core::scaling::HANG,
         run_action_streaming(
             &format!("sleep 600 & echo $! > {}; echo done", pidfile.display()),
-            dir.path(),
-            &HashMap::new(),
-            &dir.path().join(".logs"),
+            Workplace {
+                root_dir: dir.path(),
+                file_env: &HashMap::new(),
+                log_dir: &dir.path().join(".logs"),
+            },
             "bg",
             &tx,
             None,
+            &Default::default(),
         ),
     )
     .await;
@@ -165,12 +168,15 @@ async fn action_output_is_persisted_and_streamed_as_log_lines() {
             &crate::runtime::process::test_sh(&format!(
                 "echo {round}-out; echo {round}-err >&2; exit 3"
             )),
-            dir.path(),
-            &HashMap::new(),
-            &logs,
+            Workplace {
+                root_dir: dir.path(),
+                file_env: &HashMap::new(),
+                log_dir: &logs,
+            },
             "Run checks",
             &tx,
             None,
+            &Default::default(),
         )
         .await;
         assert!(!ok, "exit 3 is a failure");

@@ -153,12 +153,14 @@ export async function loadReport(
 	spanS: number,
 	now = Math.floor(Date.now() / 1000),
 ): Promise<ValueReport> {
-	return hostCall<ValueReport>("crew_value", { host: hostKey, since: now - spanS, until: now });
+	const r = await hostCall<ValueReport>("crew_value", { host: hostKey, since: now - spanS, until: now });
+	if (r.work?.prs_opened) r.work.prs_opened = dedupeBy(r.work.prs_opened, (p) => p.url);
+	return r;
 }
 
 export async function loadHistory(hostKey: string, limit = 10): Promise<DigestEntryMade[]> {
 	const r = await hostCall<{ entries?: DigestEntryMade[] }>("crew_digest_list", { host: hostKey, limit });
-	return Array.isArray(r.entries) ? r.entries : [];
+	return Array.isArray(r.entries) ? dedupeBy(r.entries, (e) => `${e.id}:${e.until}`) : [];
 }
 
 // ── the screen's one digest: off, daily or weekly at a time ──────────────────────────────────────────────────

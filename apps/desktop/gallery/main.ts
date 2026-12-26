@@ -61,10 +61,22 @@ if (!load) {
 
 	const crashes: string[] = [];
 	probe.recordFrames(document.body);
+	// The system's file picker leaves nothing in the page: opening it is a call, like the host's, and none opens here.
+	document.addEventListener(
+		"click",
+		(e) => {
+			if (!(e.target instanceof HTMLInputElement) || e.target.type !== "file") return;
+			e.preventDefault();
+			fake.calls.push({ cmd: "picker:files", args: {} });
+		},
+		true,
+	);
 	const host = mount(Host, {
 		target: document.body,
 		props: {
 			view,
+			frame: scene.frame,
+			inside: scene.inside,
 			// A callback is the other way out of a component: a press that only calls one did something.
 			props: Object.fromEntries(
 				Object.entries(given).map(([k, v]) => [

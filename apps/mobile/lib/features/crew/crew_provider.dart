@@ -528,7 +528,7 @@ Future<List<PendingInvite>> _invitesOf(Ref ref, MacDevice device) async {
 }
 
 /// Turn the watch of one pull request on or off (`crewmate_pr_watch`); the server's words when it refuses.
-Future<String?> setPrWatch(
+Future<Object?> setPrWatch(
   WidgetRef ref,
   MacDevice device,
   String crewmateId,
@@ -544,10 +544,12 @@ Future<String?> setPrWatch(
       'number': number,
       'enabled': enabled,
     });
-    if (resp['ok'] != true) return '${resp['error']}';
+    if (resp['ok'] != true) {
+      return HostRefusal.fromReply(resp);
+    }
     ref.invalidate(crewProvider(device));
     return null;
   } catch (e) {
-    return '$e';
+    return e;
   }
 }

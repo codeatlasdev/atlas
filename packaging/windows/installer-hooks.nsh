@@ -132,6 +132,15 @@
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
+; The installer ends a running app, which is not a crash: its "still running" marker goes (run_marker.rs).
+!macro NSIS_HOOK_PREINSTALL
+  Delete "$PROFILE\.atlas\desktop\running"
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  Delete "$PROFILE\.atlas\desktop\running"
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   IfFileExists "$PROFILE\.atlas\bin\atlas.exe" 0 atlas_cli_first
   IfFileExists "$INSTDIR\atlas.exe" 0 atlas_cli_done

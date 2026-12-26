@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::control::{ControlCmd, ControlRequest, ControlResponse, Resolved, resolve};
 
+use super::messages::Effect;
 use super::{App, Message};
 
 impl App {
@@ -58,6 +59,16 @@ impl App {
     fn service_control_inner(&mut self, cmd: ControlCmd) -> ControlResponse {
         match resolve(cmd, &self.config) {
             Err(e) => ControlResponse::err(e),
+            // With no command there is nothing to restart; a start only looks at its port again.
+            Ok(Resolved::StartService(n)) if !self.manager.runs_process(&n) => {
+                self.effects.push_back(Effect::RestartService(n.clone()));
+                ControlResponse::ok(json!({ "service": n, "queued": true }))
+            }
+            Ok(Resolved::RestartService(n)) if !self.manager.runs_process(&n) => {
+                ControlResponse::err(format!(
+                    "'{n}' has no command, so atlas has no process to restart: restart its container with docker compose"
+                ))
+            }
             Ok(Resolved::StartService(n) | Resolved::RestartService(n)) => {
                 self.update(Message::RestartService(n.clone()));
                 ControlResponse::ok(json!({ "service": n, "queued": true }))

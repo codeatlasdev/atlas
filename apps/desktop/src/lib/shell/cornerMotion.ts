@@ -27,14 +27,20 @@ function slotOf(node: Element): HTMLElement | null {
 
 /**
  * A leaving card stops taking room at once (so the others glide into the gap while it fades) but stays where it is
- * until the fade ends.
+ * until the fade ends. It reads no layout: a card can leave in the frame a swipe commits, with the DOM just changed,
+ * where one `offsetTop` is a synchronous layout of the whole window. The column grows up from its bottom, so the
+ * height the card rested at (`rested`, recorded after each layout) is all it takes; the column's bleed is its sides.
  */
 function leaveFlow(slot: HTMLElement) {
 	slot.dataset.leaving = "";
-	slot.style.position = "absolute";
-	slot.style.top = `${slot.offsetTop}px`;
-	slot.style.left = `${slot.offsetLeft}px`;
-	slot.style.width = `${slot.offsetWidth}px`;
+	const bottom = rested.get(slot.dataset.cornerCard ?? "");
+	// A card that left before it was ever laid out has no place to hold: it fades where it is.
+	if (bottom !== undefined) {
+		slot.style.position = "absolute";
+		slot.style.bottom = `${bottom}px`;
+		slot.style.left = slot.style.right = "var(--corner-bleed)";
+		slot.style.width = "auto";
+	}
 	slot.style.pointerEvents = "none";
 }
 
@@ -54,6 +60,28 @@ export function cornerFlow(node: Element, { out = false }: { out?: boolean } = {
 /** Where each card rested the last time the corner was laid out: distance of its bottom edge from the corner. */
 const rested = new Map<string, number>();
 let queued = false;
+/** A card that grows moves the ones above it without a new order: the column's size changes, after layout. */
+let watched: { host: HTMLElement; sizes: ResizeObserver } | undefined;
+
+function watch(host: HTMLElement) {
+	if (watched?.host === host || typeof ResizeObserver !== "function") return;
+	watched?.sizes.disconnect();
+	const sizes = new ResizeObserver(() => {
+		for (const el of host.querySelectorAll<HTMLElement>(RESTING))
+			rested.set(el.dataset.cornerCard ?? "", bottomOf(host, el));
+		moved();
+	});
+	sizes.observe(host);
+	watched = { host, sizes };
+}
+
+/** Cards moved: a new order or a card that grows adds and removes no node, so the hit map has to be told. */
+const moved = () => document.dispatchEvent(new Event("cardsmoved"));
+
+/** The cards that take room in the column. */
+const RESTING = "[data-corner-card]:not([data-leaving])";
+
+const bottomOf = (host: HTMLElement, el: HTMLElement) => host.offsetHeight - (el.offsetTop + el.offsetHeight);
 
 /** Lay out is done (or about to be): glide whatever moved. Coalesced to once per microtask, before paint. */
 export function requestFlip() {
@@ -72,12 +100,14 @@ function flip() {
 	queued = false;
 	const host = document.getElementById(CORNER_ID);
 	if (!host) return rested.clear();
+	watch(host);
+	moved();
 	const animate = !reducedMotion();
 	const seen = new Set<string>();
-	for (const el of host.querySelectorAll<HTMLElement>("[data-corner-card]:not([data-leaving])")) {
+	for (const el of host.querySelectorAll<HTMLElement>(RESTING)) {
 		const id = el.dataset.cornerCard ?? "";
 		seen.add(id);
-		const bottom = host.offsetHeight - (el.offsetTop + el.offsetHeight);
+		const bottom = bottomOf(host, el);
 		const was = rested.get(id);
 		rested.set(id, bottom);
 		if (!animate || was === undefined || typeof el.animate !== "function") continue;

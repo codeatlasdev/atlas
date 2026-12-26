@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -179,14 +180,17 @@ void main() {
       final r = HostRefusal.fromReply(reply);
       expect(r.code, approvalBypassDisabled);
       expect(
-        modeFailureText(_en, r),
+        said(_en, modeFailure(_en, r)),
         _en.mobile_crew_mode_error_bypass_disabled,
       );
       expect(
-        modeFailureText(_pt, r),
+        said(_pt, modeFailure(_pt, r)),
         _pt.mobile_crew_mode_error_bypass_disabled,
       );
-      expect(modeFailureText(_en, r), isNot(modeFailureText(_pt, r)));
+      expect(
+        said(_en, modeFailure(_en, r)),
+        isNot(said(_pt, modeFailure(_pt, r))),
+      );
     });
 
     test('crew.approval.full_disabled is said in both languages and Full bypass is a mode of its own', () {
@@ -205,9 +209,18 @@ void main() {
         ..._modes('refusal_full'),
       });
       expect(r.code, approvalFullDisabled);
-      expect(modeFailureText(_en, r), _en.mobile_crew_mode_error_full_disabled);
-      expect(modeFailureText(_pt, r), _pt.mobile_crew_mode_error_full_disabled);
-      expect(modeFailureText(_en, r), isNot(modeFailureText(_pt, r)));
+      expect(
+        said(_en, modeFailure(_en, r)),
+        _en.mobile_crew_mode_error_full_disabled,
+      );
+      expect(
+        said(_pt, modeFailure(_pt, r)),
+        _pt.mobile_crew_mode_error_full_disabled,
+      );
+      expect(
+        said(_en, modeFailure(_en, r)),
+        isNot(said(_pt, modeFailure(_pt, r))),
+      );
     });
 
     test('unsupported_engine names the engine as the phone labels it', () {
@@ -217,8 +230,8 @@ void main() {
         'code': approvalUnsupportedEngine,
         'args': {'engine': 'codex', 'mode': 'ask'},
       });
-      expect(modeFailureText(_en, r), contains('Codex'));
-      expect(modeFailureText(_en, r), contains('Only Bypass applies'));
+      expect(said(_en, modeFailure(_en, r)), contains('Codex'));
+      expect(said(_en, modeFailure(_en, r)), contains('Only Bypass applies'));
     });
 
     test('forbidden (a crewmate token) and a phone paired without the approve scope', () {
@@ -229,7 +242,7 @@ void main() {
         'args': {},
       });
       expect(
-        modeFailureText(_en, forbidden),
+        said(_en, modeFailure(_en, forbidden)),
         _en.mobile_crew_mode_error_forbidden,
       );
       final noScope = HostRefusal.fromReply(const {
@@ -238,11 +251,11 @@ void main() {
       });
       expect(noScope.missingApproveScope, isTrue);
       expect(
-        modeFailureText(_en, noScope),
+        said(_en, modeFailure(_en, noScope)),
         _en.mobile_crew_mode_error_no_access,
       );
       expect(
-        approvalFailureText(_en, noScope),
+        said(_en, approvalFailure(_en, noScope)),
         _en.mobile_crew_mode_error_no_access,
       );
     });
@@ -254,11 +267,11 @@ void main() {
       });
       expect(r.code, isNull);
       expect(
-        modeFailureText(_en, r),
+        said(_en, modeFailure(_en, r)),
         _en.mobile_crew_mode_error_generic('crewmate x not found'),
       );
       expect(
-        approvalFailureText(_en, r),
+        said(_en, approvalFailure(_en, r)),
         _en.mobile_crew_approval_failed('crewmate x not found'),
       );
     });
@@ -372,4 +385,10 @@ void main() {
       expect(e.group, AuditGroup.approvals);
     });
   });
+}
+
+/// What a person reads: the sentence, or the sender's short reason under it.
+String said(AppLocalizations l, Object error) {
+  final p = Problem.brief(l, error);
+  return p.reason ?? p.message;
 }

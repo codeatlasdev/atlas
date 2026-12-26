@@ -48,6 +48,10 @@ class CrewmatePendingApproval {
   /// The policy rule that held the call, and whether it is a call a restart interrupted, asked again.
   final String? ruleId;
 
+  /// That rule's name and reason as hostd words them (English for a shipped one; `ruleWords` translates those).
+  final String? ruleLabel;
+  final String? ruleReason;
+
   /// The conditions of that rule (a merge that waits on evidence) that did not hold: the card words each from its `code`
   /// and `args` in the phone's language; `why` is hostd's English sentence, for the audit, never shown.
   final List<FailedCondition> failedConditions;
@@ -67,6 +71,8 @@ class CrewmatePendingApproval {
     this.rail,
     this.actionHash,
     this.ruleId,
+    this.ruleLabel,
+    this.ruleReason,
     this.failedConditions = const [],
     this.reaskedAfterRestart = false,
     this.suspended = false,
@@ -89,6 +95,8 @@ class CrewmatePendingApproval {
         rail: ApprovalRail.tryParse(j['rail']),
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,
+        ruleLabel: (j['rule'] as Map?)?['label'] as String?,
+        ruleReason: (j['rule'] as Map?)?['reason'] as String?,
         failedConditions: [
           for (final c in ((j['rule'] as Map?)?['conditions'] as List? ?? []))
             for (final f in ((c as Map?)?['failed'] as List? ?? []))

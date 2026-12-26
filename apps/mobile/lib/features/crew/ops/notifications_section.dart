@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// Whether [device]'s crew server has the rows of this section.
 bool hasNotifications(WidgetRef ref, MacDevice device) =>
@@ -156,7 +157,7 @@ class _QuietHoursCard extends ConsumerStatefulWidget {
 
 class _QuietHoursCardState extends ConsumerState<_QuietHoursCard> {
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   Future<void> _save(QuietHours? quiet) async {
     setState(() {
@@ -171,7 +172,7 @@ class _QuietHoursCardState extends ConsumerState<_QuietHoursCard> {
       );
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e is StateError ? e.message : '$e');
+        setState(() => _error = e);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -254,7 +255,7 @@ class _QuietHoursCardState extends ConsumerState<_QuietHoursCard> {
           ],
           if (_error != null) ...[
             const SizedBox(height: Space.xs),
-            Text(
+            ProblemLine(
               _error!,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.error),

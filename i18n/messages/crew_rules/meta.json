@@ -1,0 +1,18 @@
+{
+	"crew_rules_destructive_label": "Name of the shipped policy rule default.destructive, on an approval card",
+	"crew_rules_destructive_reason": "Why the shipped policy rule default.destructive holds or denies a call",
+	"crew_rules_git_push_protected_label": "Name of the shipped policy rule default.git-push-protected, on an approval card",
+	"crew_rules_git_push_protected_reason": "Why the shipped policy rule default.git-push-protected holds or denies a call",
+	"crew_rules_nested_engine_label": "Name of the shipped policy rule default.nested-engine, on an approval card",
+	"crew_rules_nested_engine_reason": {
+		"description": "Why the shipped policy rule default.nested-engine holds or denies a call"
+	},
+	"crew_rules_pr_merge_label": "Name of the shipped policy rule default.pr-merge, on an approval card",
+	"crew_rules_pr_merge_reason": "Why the shipped policy rule default.pr-merge holds or denies a call",
+	"crew_rules_pr_merge_unreadable_label": "Name of the shipped policy rule default.pr-merge-unreadable, on an approval card",
+	"crew_rules_pr_merge_unreadable_reason": "Why the shipped policy rule default.pr-merge-unreadable holds or denies a call",
+	"crew_rules_secret_stranger_label": "Name of the shipped policy rule default.secret-stranger, on an approval card",
+	"crew_rules_secret_stranger_reason": "Why the shipped policy rule default.secret-stranger holds or denies a call",
+	"crew_rules_stdin_interpreter_label": "Name of the shipped policy rule default.stdin-interpreter, on an approval card",
+	"crew_rules_stdin_interpreter_reason": "Why the shipped policy rule default.stdin-interpreter holds or denies a call"
+}

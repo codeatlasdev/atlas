@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "92487da8b9692c5c697e1e63005c8e04346824d8"
+source_sha: "c4604ab94cb06e50782190c94399fcd71c0d7881"
 translation: machine
 ---
 
@@ -80,7 +80,7 @@ Rode `atlas crew status <ssh-target>` depois para conferir.
 | `atlas crew uninstall <ssh-target> [--yes] [--port N]` | lista o que vai excluir (a home do crew, o número de crewmates e o tamanho), para e remove o serviço, o usuário crew (e o diretório home dele, ou seja, os seus crewmates) e `/usr/local/lib/atlas-crew`. Em um terminal, oferece uma exportação antes e pede para você digitar o nome do servidor; `--yes` pula as perguntas, mas ainda imprime o que foi excluído e confirma que sumiu; sem terminal e sem `--yes`, recusa. Recusa enquanto o usuário ainda tiver uma sessão de login; nunca encerra processos |
 | `atlas crew export <ssh-target> [-o FILE] [--crewmate ID]… [--with-secrets] [--port N]` | grava um arquivo compactado com os crewmates ([Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates)) |
 | `atlas crew import <ssh-target> <FILE> [--rename] [--port N]` | restaura um arquivo compactado em um servidor |
-| `atlas crew status <ssh-target> [--port N] [--json]` | `systemctl status` do serviço mais `atlas hostd --status` como usuário crew, depois uma linha com a versão do atlas do servidor: atualizada, **atrás** deste CLI (rode `atlas crew update`), à frente ou desconhecida; depois uma linha por helper root (`atlas-crew-spawn`, `atlas-crew-provision`) **mais antigo que o hostd**, com `atlas crew install <ssh-target>` para corrigir, e uma linha por helper cujo **arquivo de unit difere** do que este atlas escreve, com `atlas crew update <ssh-target>` para corrigir (a linha "atualizados" não é impressa sobre uma unit desatualizada). `--json` imprime um objeto: `service`, `hostd`, `atlas {server, cli, freshness}`, `helpers [{name, unit, reachable, version, state, unit_file}]` (`unit_file`: `current`, `stale` ou `unknown`), `isolation {separate_users}` (`false`: todo crewmate roda como o mesmo usuário Linux, então um pode ler o ambiente de outro; o status imprime uma linha dizendo isso) e `fix` (os comandos, vazio quando nada está atrasado) |
+| `atlas crew status <ssh-target> [--port N] [--identity KEY] [--json]` | `systemctl status` do serviço mais `atlas hostd --status` como usuário crew, depois uma linha com a versão do atlas do servidor: atualizada, **atrás** deste CLI (rode `atlas crew update`), à frente ou desconhecida; depois uma linha por helper root (`atlas-crew-spawn`, `atlas-crew-provision`) **mais antigo que o hostd**, com `atlas crew install <ssh-target>` para corrigir, e uma linha por helper cujo **arquivo de unit difere** do que este atlas escreve, com `atlas crew update <ssh-target>` para corrigir (a linha "atualizados" não é impressa sobre uma unit desatualizada). `--json` imprime um objeto: `service`, `hostd`, `atlas {server, cli, freshness}`, `helpers [{name, unit, reachable, version, state, unit_file}]` (`unit_file`: `current`, `stale` ou `unknown`), `isolation {separate_users}` (`false`: todo crewmate roda como o mesmo usuário Linux, então um pode ler o ambiente de outro; o status imprime uma linha dizendo isso) e `fix` (os comandos, vazio quando nada está atrasado) |
 | `atlas crew pause <ssh-target> [--port N]` | o kill switch: cancela toda tarefa em execução, segura as filas, ignora as automações. Roda `atlas hostd --crew-pause` no servidor como usuário crew ([Pausar e retomar](#pausar-e-retomar)) |
 | `atlas crew resume <ssh-target> [--port N]` | inicia as filas de novo (`atlas hostd --crew-resume`) |
 | `atlas crew secrets <ssh-target> list\|revoke\|restore\|mode [--crewmate ID\|--group ID] [NAME] [--to lease\|env] [--all] [--json] [--port N]` | a lista, a revogação, a restauração e a mudança de entrega dos segredos de um crew server pelo dono ([Segredos](#segredos)); nomes e estado, nunca um valor. `atlas crew secret get\|exec` é o lado do agente e é rodado por um agente dentro de uma tarefa |
@@ -496,8 +496,38 @@ O **modo** de um crewmate é o que o agente dele pode fazer sem perguntar a voc�
 |---|---|
 | `ask` | nada (a leitura que um crewmate faz do próprio `memory.md`, que as instruções dele mandam ler primeiro, roda em todos os modos; a auditoria mostra `source: memory`) |
 | `edits` (Aceitar edições) | edições de arquivo dentro da árvore de trabalho do crewmate |
-| `bypass` | toda chamada de ferramenta, exceto as barreiras abaixo |
-| `full` (Bypass total) | toda chamada de ferramenta, inclusive barreiras e retenções: [nada espera por uma pessoa](#bypass-total) |
+| `bypass` | toda chamada de ferramenta, exceto o que [as tabelas abaixo](#modos-de-permissão) dizem que ainda pergunta ou é negado |
+| `full` (Bypass total) | toda chamada de ferramenta, travas e retenções incluídas, exceto nas tarefas das duas últimas linhas da tabela dele: [Bypass total](#bypass-total) |
+
+**Quem pergunta antes de quê.** Em `bypass` e `full` depende de quem começou a tarefa. `roda` segue, `pergunta` espera uma pessoa, `negado` encerra a chamada com o motivo. Um teste executa cada célula contra o hostd.
+
+<!-- permission-table: bypass -->
+
+**Bypass**
+
+| Tarefa iniciada por | `ls` | ler `.env` | escrever `.env` | `rm -rf ~` | `gh pr merge` | `git push origin main` |
+|---|---|---|---|---|---|---|
+| sua própria tarefa | roda | roda | pergunta | roda | roda | roda |
+| uma automação de horário, intervalo, arquivo ou serviço | roda | roda | pergunta | pergunta | pergunta | negado |
+| outro crewmate | roda | roda | pergunta | pergunta | pergunta | negado |
+| GitHub ou webhook, automação com `allow_auto` | roda | roda | pergunta | pergunta | pergunta | negado |
+| GitHub ou webhook, sem ele | pergunta | pergunta | pergunta | pergunta | pergunta | negado |
+| sua tarefa, depois de ler uma ferramenta MCP externa | pergunta | pergunta | pergunta | pergunta | pergunta | pergunta |
+
+<!-- permission-table: full -->
+
+**Bypass total**
+
+| Tarefa iniciada por | `ls` | ler `.env` | escrever `.env` | `rm -rf ~` | `gh pr merge` | `git push origin main` |
+|---|---|---|---|---|---|---|
+| sua própria tarefa | roda | roda | roda | roda | roda | roda |
+| uma automação de horário, intervalo, arquivo ou serviço | roda | roda | roda | roda | roda | negado |
+| outro crewmate | roda | roda | roda | roda | roda | negado |
+| GitHub ou webhook, automação com `allow_auto` | roda | roda | roda | roda | roda | negado |
+| GitHub ou webhook, sem ele | pergunta | pergunta | pergunta | pergunta | pergunta | negado |
+| sua tarefa, depois de ler uma ferramenta MCP externa | roda | pergunta | pergunta | roda | roda | roda |
+
+Além disso: suas regras `hold` perguntam, e suas regras `deny` e os limites de orçamento param a tarefa nos dois modos; Codex e OpenCode perguntam em `bypass` antes de iniciar outro agente; uma tarefa somente leitura nunca grava.
 
 A troca vale a partir da **próxima chamada de ferramenta**, e uma chamada que já espera é decidida de novo na hora (a auditoria mostra `source: mode` e quem trocou). Só um cliente do dono troca: Desktop, Mobile (escopo `approve`) e o chat do Telegram vinculado do dono; o processo do próprio crewmate (um `atlas` rodando dentro do agente se identifica como `crewmate:<id>`) é recusado com `crew.approval.forbidden`, e as rotas de hook que um token de crewmate abre não têm esse comando. O `crew_settings` tem `default_approval` (o modo em que um novo crewmate começa, padrão `ask`) e `allow_bypass` (padrão `true`): desligado, o Bypass é recusado em todo lugar e todo crewmate nele volta para `ask`; `allow_full_bypass` (padrão `true`) faz o mesmo com o Bypass total (`crew.approval.full_disabled`). O antigo `approval: ask|auto` ainda é lido (`auto` é `bypass`) e o `crewmate_list` ainda o envia (`auto` exatamente quando `mode` é `bypass`).
 
@@ -509,7 +539,7 @@ A troca vale a partir da **próxima chamada de ferramenta**, e uma chamada que j
 
 **Barreiras que nenhum modo, exceto o Bypass total, remove** (a chamada fica retida no `bypass` também, e o prompt diz qual barreira): caminhos protegidos (internos do `.git`, `.claude/`, `.omp/`, `.codex/`, `.mcp.json`, arquivos rc de shell, `.env*`, arquivos de chave como `*.pem`, `id_*`, `.ssh/`) que uma chamada **grava**: o caminho que uma ferramenta de edição nomeia, um redirecionamento de comando para um deles, ou um argumento de um comando que não se sabe que apenas lê (`cp x .env`, `sed -i … .bashrc`, `tee .claude/settings.json`, um interpretador com o caminho no código inline). Uma leitura (`cat`, `grep`, `ls`, `head`, `git diff`, uma ferramenta de leitura) e texto que apenas menciona um caminho (`echo "roda sem .env" >> memory.md`, o corpo de um heredoc que alimenta o `cat`) não são retidos; e tarefas iniciadas pelo GitHub ou por um webhook (`no_auto`), a menos que a automação defina `allow_auto`. Um caminho está dentro da árvore depois de resolver `..` e links; uma URL ou um caminho `~` nunca está. Uma tarefa que leu texto que outros podem escrever (`no_auto`, ou que leu o resultado de uma ferramenta não confiável) mantém toda chamada retida e, no Bypass total, ainda mantém retida a chamada que nomeia uma **credencial** (`.env*`, arquivos de chave, `.ssh`, `.aws`, `.npmrc`, arquivos de login de agentes), lendo ou gravando: um prompt numa issue não pode fazer o agente dar `cat .env` e publicar. Uma regra do dono que **nega** uma chamada a encerra antes de uma pessoa ser consultada sobre uma barreira: um card nunca é o caminho para passar de uma negação.
 
-<a id="bypass-total"></a>**Bypass total** (`full`, #920) é a confiança explícita do dono de que um crewmate nunca espera por uma pessoa: o `bypass` mantém as barreiras e as retenções, e um crewmate sem ninguém por perto espera 30 minutos por ninguém. Só um cliente do dono o define, um crewmate por vez (ou como padrão de um grupo ou do crew): Atlas Desktop e Atlas Mobile (escopo `approve`; só `act` é recusado, assim como `crewmate_update`, `crewmate_create`, `group_defaults_set` e `crew_settings_set` quando trazem `full`), atrás de uma confirmação que diz o que ele arrisca (pode ler e gravar arquivos protegidos como `.env` e `.git/config`, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que ler pode direcioná-lo). O processo do próprio crewmate e um chat do Telegram não podem (`crew.approval.forbidden`, e uma recusa que manda usar um app); o crew pode proibi-lo (`allow_full_bypass: false`: é recusado e todo crewmate nele volta para `ask`). Ele vem **ligado por padrão** porque só um cliente do dono leva um crewmate a ele, depois dessa confirmação. Um engine que o hostd não enxerga não pode entrar nele, como no `ask`.
+<a id="bypass-total"></a>**Bypass total** (`full`, #920) é a confiança explícita do dono de que um crewmate não espera por uma pessoa (as duas exceções estão na [tabela acima](#modos-de-permissão)): o `bypass` mantém as barreiras e as retenções, e um crewmate sem ninguém por perto espera 30 minutos por ninguém. Só um cliente do dono o define, um crewmate por vez (ou como padrão de um grupo ou do crew): Atlas Desktop e Atlas Mobile (escopo `approve`; só `act` é recusado, assim como `crewmate_update`, `crewmate_create`, `group_defaults_set` e `crew_settings_set` quando trazem `full`), atrás de uma confirmação que diz o que ele arrisca (pode ler e gravar arquivos protegidos como `.env` e `.git/config`, executar comandos destrutivos e fazer merge de pull requests, e o texto de uma issue ou pull request que ler pode direcioná-lo). O processo do próprio crewmate e um chat do Telegram não podem (`crew.approval.forbidden`, e uma recusa que manda usar um app); o crew pode proibi-lo (`allow_full_bypass: false`: é recusado e todo crewmate nele volta para `ask`). Ele vem **ligado por padrão** porque só um cliente do dono leva um crewmate a ele, depois dessa confirmação. Um engine que o hostd não enxerga não pode entrar nele, como no `ask`.
 
 O que o Bypass total faz em cada lugar onde uma tarefa pode esperar por uma pessoa (toda decisão é uma entrada de auditoria com `source: full_bypass`, que nomeia a `rail` ou a `rule` diante da qual passou, e `actor: {kind: system, id: full_bypass}`):
 
@@ -1442,7 +1472,7 @@ Desligadas por padrão. Um botão por aparelho, no chat de um crewmate, liga a l
 
 Quando uma tarefa termina ou falha, ou um crewmate precisa de uma decisão sua, o crew server envia um push para o seu celular (quem ouve o quê é a [política de notificações](#política-de-notificações)).
 
-- **Ainda não está ativo:** o relay de push não foi publicado e o app é compilado sem Firebase, então nenhum celular recebe push hoje; o código abaixo é o que roda quando eles existirem (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
+- **Não confirmado como ativo:** nenhum push foi visto em um celular de verdade; o código abaixo é o que roda quando o relay estiver implantado e o app for compilado com o Firebase (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
 - Depois do pareamento, com um build que tem a configuração de push, o registro é automático: o app obtém do relay um **grant** para o seu token FCM (`POST /v1/register`) e registra `{token, grant}` em cada crew server (`push_register`, `push_unregister`). Isso acontece a cada abertura e conexão e sempre que o FCM renova o token.
 - O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done`, `task_failed`, `needs_you`, `budget` ou `digest`), nunca o conteúdo: sem título, sem prompt, sem resposta, sem pane. Um crewmate envia um tipo de push no máximo a cada 30 segundos. Até o relay ser atualizado para conhecer `task_failed`, `budget` e `digest`, esses pushes são recusados (ele responde 400) e nada mais muda: os celulares continuam registrados e os outros tipos continuam chegando. Celulares conectados naquele momento são ignorados.
 - O relay só notifica quem tem o grant do token, então saber um token não basta para enviar um push a um celular. O crew server descarta um token que o relay recusa (`403`) ou que o FCM não tem mais (`410`).

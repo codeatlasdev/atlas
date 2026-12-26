@@ -349,7 +349,11 @@ impl Recorder {
         unsafe { self.stream.stopCaptureWithCompletionHandler(Some(&block)) };
         rx.recv_timeout(WAIT)
             .map_err(|_| "ScreenCaptureKit did not stop in time".to_string())?
-            .map_err(|e| format!("stopping the capture: {e}"))?;
+            // A stream that died by itself answers "already stopped"; why it died is what the delegate was told.
+            .map_err(|e| match self.ivars.failed.lock().take() {
+                Some(why) => format!("the capture stopped by itself: {why}"),
+                None => format!("stopping the capture: {e}"),
+            })?;
         // The file is finalized after the stop callback; wait for the delegate's finish via size settling.
         std::thread::sleep(Duration::from_millis(300));
         let bytes = unsafe { self.output.recordedFileSize() }.max(0) as u64;

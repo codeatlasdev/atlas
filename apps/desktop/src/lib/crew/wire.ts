@@ -4,7 +4,7 @@
  */
 import { dedupeBy, joinDistinct } from "#lib/dedupe.ts";
 import { parseOrg } from "#lib/crew/org.ts";
-import type { Crewmate, CrewmateTask, TaskAction, AskOption } from "#lib/crew.ts";
+import type { AskOption, Crewmate, CrewmateTask, TaskAction, TaskReview } from "#lib/crew.ts";
 
 const toMs = (secs: number | undefined) => (secs != null ? secs * 1000 : secs);
 
@@ -46,6 +46,10 @@ function knownAction(a: TaskAction): TaskAction {
 			return { ...a, options: dedupeBy(a.options) };
 		case "refused":
 			return { ...a, reasons: dedupeBy(a.reasons) };
+		case "uncertain_call":
+			return { ...a, calls: dedupeBy(a.calls, (c) => c.call_id) };
+		case "engine_limit":
+			return { ...a, accounts: dedupeBy(a.accounts, (x) => x.id) };
 		default:
 			return a;
 	}
@@ -68,6 +72,13 @@ const askOptions = (options: AskOption[]): AskOption[] =>
 		}),
 	);
 
+/** The review's lists, one row per key of the views. */
+const oneRowEach = (r: TaskReview): TaskReview => ({
+	...r,
+	...(r.files ? { files: dedupeBy(r.files, (f) => f.path) } : {}),
+	...(r.captures ? { captures: dedupeBy(r.captures, (c) => c.name) } : {}),
+});
+
 /** A task with `ts`, `started_at`, `finished_at` and every step's `ts` in milliseconds. */
 export function normalizeTask(t: CrewmateTask): CrewmateTask {
 	return {
@@ -79,8 +90,21 @@ export function normalizeTask(t: CrewmateTask): CrewmateTask {
 		started_at: toMs(t.started_at),
 		finished_at: toMs(t.finished_at),
 		steps: t.steps?.map((s) => ({ ...s, ts: s.ts * 1000 })),
+		...(t.review ? { review: oneRowEach(t.review) } : {}),
+		...(t.needs ? { needs: dedupeBy(t.needs, (n) => `${n.kind}${n.what}`) } : {}),
 	};
 }
+
+/** How far along a task is: of two rows of one task, the later moment is the newer read of it. */
+const readAt = (t: CrewmateTask) => t.finished_at ?? t.started_at ?? t.ts;
+
+/** The tasks of a reply, normalised, one row per id (the views key by it): of two that differ, the one further along. */
+export const parseTasks = (tasks: CrewmateTask[]): CrewmateTask[] =>
+	dedupeBy(
+		tasks.map(normalizeTask),
+		(t) => t.id,
+		(a, b) => (readAt(b) > readAt(a) ? b : a),
+	);
 
 /**
  * A crewmate with `last.ts` in milliseconds, and its `state` as it really is.
@@ -101,6 +125,7 @@ export function normalizeCrewmate(c: Crewmate): Crewmate {
 	const org = parseOrg(c.org);
 	if (org) out.org = org;
 	else delete out.org;
+	if (c.triggers) out.triggers = dedupeBy(c.triggers, (t) => t.id);
 	if (c.waiting_task) out.waiting_task = { ...c.waiting_task, action: knownAction(c.waiting_task.action) };
 	if (c.last) {
 		out.last = { ...c.last, state: knownState(TASK_STATES, c.last.state), ts: c.last.ts * 1000 };

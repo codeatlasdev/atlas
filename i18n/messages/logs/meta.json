@@ -19,6 +19,7 @@
 	"logs_new_lines": "Pill at the bottom of the logs while scrolled up: lines arrived below. {count} picks the plural; {amount} is the formatted number (9999+ past that).",
 	"logs_no_error_lines": "Toast when jumping to the next or previous error line and the logs have none.",
 	"logs_no_warning_lines": "Toast when jumping to the next or previous warning line and the logs have none.",
+	"logs_older_lines_dropped": "Quiet line at the top of the Logs view once its buffer limits pushed lines out. {path} is the log file.",
 	"logs_range_all_time": "Text of the time range chip when no range is set.",
 	"logs_range_chip_apply": "Button label in a <button> element, in LogsRangeChip (apps/desktop/src/lib/components/logs/LogsRangeChip.svelte). Extracted by i18n:extract: refine this description on review.",
 	"logs_range_chip_clear_time_range": "Tooltip (title attribute) of a <button> element, in LogsRangeChip (apps/desktop/src/lib/components/logs/LogsRangeChip.svelte). Extracted by i18n:extract: refine this description on review.",

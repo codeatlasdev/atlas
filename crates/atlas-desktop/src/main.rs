@@ -14,8 +14,12 @@ mod browser;
 // Built only on the macOS WebKit hook (`browser_fail_mac`); kept everywhere so its test runs.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod browser_fail;
+#[cfg(target_os = "linux")]
+mod browser_fail_linux;
 #[cfg(target_os = "macos")]
 mod browser_fail_mac;
+#[cfg(windows)]
+mod browser_fail_win;
 mod id_migrate;
 // Pure decision code: macOS (AppKit monitor) drives the mac-keycode half, Windows (WebView2 accelerator hook) the
 // DOM-code half, Linux neither. Each host leaves the other half unused; all of it is built so its tests run.
@@ -56,6 +60,7 @@ mod live;
 mod live_server;
 mod menu;
 mod menu_model;
+mod run_marker;
 // Pure, tested decision code driven only by the AppKit side: unused outside macOS, still built so its tests run.
 mod crew;
 mod crew_iroh;
@@ -218,6 +223,7 @@ macro_rules! handlers {
             cmds::config_write,
             boot::boot_mark,
             boot::app_ready,
+            boot::app_loading,
             boot::theme_cache_write,
             boot::themes_user_read,
             diag::diag_frontend_error,
@@ -301,6 +307,7 @@ macro_rules! handlers {
             crew_iroh::crew_servers_take_removed,
             crew::install::crew_server_install,
             crew::install::crew_server_update,
+            crew::install::crew_server_units,
             crew::browsers::crew_browsers_status,
             crew::browsers::crew_browsers_install,
             crew::install::crew_toolchain_sync,
@@ -386,6 +393,8 @@ macro_rules! handlers {
             term::term_preedit,
             term::term_jump_prompt,
             term::term_scroll_to,
+            term::term_thumb,
+            term::term_ride_drawn,
             term::term_select_all,
             term::term_clear,
             term::term_click_move,
@@ -682,6 +691,7 @@ fn main() {
     // First, so GTK/WebKit messages printed while starting (and by every web process) are kept.
     stderr_log::install();
     diag::install_panic_hook();
+    run_marker::start();
     // Linux agent instance: before anything touches a display, the environment must point at its own private one.
     #[cfg(target_os = "linux")]
     if agent_mode::Mode::current() == agent_mode::Mode::Agent
@@ -755,6 +765,8 @@ fn main() {
             // First: WebKit's WebContent process spawns while the rest of setup runs. Nothing can
             // reach managed state before `setup` returns (the page's scripts need the event loop).
             create_main_window(app)?;
+            #[cfg(windows)]
+            run_marker::watch_session_end(app);
             // Before the page can die: a dead web process must reload or say so, never a blank window.
             webview_guard::install(app);
             let handle = app.handle().clone();
@@ -924,6 +936,7 @@ fn main() {
             if matches!(ev, tauri::RunEvent::Exit) {
                 host::on_exit(app);
                 workspace::finish_save();
+                run_marker::finish();
                 // An agent instance's virtual display is destroyed here, before the process ends by whichever
                 // route got us here (`app.exit` ends in `process::exit`, which never drops a static).
                 #[cfg(target_os = "macos")]

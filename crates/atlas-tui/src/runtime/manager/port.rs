@@ -4,21 +4,25 @@
 use super::ServiceManager;
 use crate::runtime::port_conflict::{Holder, PortConflict, holder_of};
 
+/// The foreign process on `port`, if any. The lookup shells out on macOS, so it runs off the async runtime.
+async fn foreign_holder(root: std::path::PathBuf, port: u16) -> Option<PortConflict> {
+    let holder = tokio::task::spawn_blocking(move || holder_of(&root, port))
+        .await
+        .ok()
+        .flatten();
+    match holder {
+        Some(Holder::Foreign(owner)) => Some(PortConflict::from_owner(&owner)),
+        Some(Holder::Own(_)) | None => None,
+    }
+}
+
 impl ServiceManager {
     /// Look up who holds `port` right now and record it for `name`: a **foreign** holder becomes
     /// `port_conflict`; a free port or one of our own leftovers clears it. Never signals
     /// anything. The lookup shells out on macOS, so it runs off the async runtime. Writes no log
     /// line: [`announce_port_conflict`](Self::announce_port_conflict) does, once per spawn.
     pub(crate) async fn detect_port_conflict(&mut self, name: &str, port: u16) {
-        let root = self.root_dir.clone();
-        let holder = tokio::task::spawn_blocking(move || holder_of(&root, port))
-            .await
-            .ok()
-            .flatten();
-        let conflict = match holder {
-            Some(Holder::Foreign(owner)) => Some(PortConflict::from_owner(&owner)),
-            Some(Holder::Own(_)) | None => None,
-        };
+        let conflict = foreign_holder(self.root_dir.clone(), port).await;
         self.set_port_conflict(name, conflict);
     }
 
@@ -67,7 +71,25 @@ impl ServiceManager {
             })
             .collect();
         for (name, port) in stale {
-            self.detect_port_conflict(&name, port).await;
+            if !self.off_loop {
+                self.detect_port_conflict(&name, port).await;
+                continue;
+            }
+            let Some(epoch) = self.services.get(&name).map(|s| s.epoch) else {
+                continue;
+            };
+            if !self.checking_holder.insert(name.clone()) {
+                continue;
+            }
+            let (root, tx) = (self.root_dir.clone(), self.event_tx.clone());
+            tokio::spawn(async move {
+                let conflict = foreign_holder(root, port).await;
+                let _ = tx.send(super::ManagerEvent::Offloop(super::Finished::PortHolder {
+                    name,
+                    epoch,
+                    conflict,
+                }));
+            });
         }
     }
 }

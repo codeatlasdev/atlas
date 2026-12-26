@@ -1,5 +1,6 @@
 use super::ServiceManager;
-use super::types::{INFRA_PORT_WAIT, ManagerEvent, STOP_GRACE};
+use super::offloop::After;
+use super::types::{INFRA_PORT_WAIT, ManagerEvent};
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
@@ -174,6 +175,7 @@ impl ServiceManager {
     /// Quit: stop every service, then apply the tunnel exit policy
     /// (`tunnel_kill_on_exit`: SIGTERM our ssh, or leave it + `.tunnel.pid`).
     pub async fn stop_all(&mut self) {
+        self.stop_actions();
         self.stop_everything().await;
         self.shutdown_tunnel().await;
     }
@@ -185,8 +187,10 @@ impl ServiceManager {
         for label in labels {
             self.stop_session(&label).await;
         }
+        // Kills already running off the loop finish first: quit never leaves one behind.
+        self.kills_done().await;
         let names: Vec<String> = self.order.iter().rev().cloned().collect();
-        self.stop_services(&names).await;
+        self.stop_services_now(&names).await;
         let _ = self.event_tx.send(ManagerEvent::AllStopped);
     }
 
@@ -194,55 +198,32 @@ impl ServiceManager {
     /// restarts / queued starts (a stop must never respawn), then kill every
     /// process tree together and mark each service Stopped.
     pub(crate) async fn stop_services(&mut self, names: &[String]) {
+        if self.off_loop {
+            self.kill_off_loop(names, After::Stopped);
+        } else {
+            self.stop_services_now(names).await;
+        }
+    }
+
+    /// [`Self::stop_services`] that returns only once the processes are gone.
+    async fn stop_services_now(&mut self, names: &[String]) {
+        let mut children = Vec::new();
         for name in names {
             if let Some(svc) = self.services.get_mut(name) {
                 svc.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
                 svc.sched.reset_for_user_action();
+                svc.killing = None;
+                svc.epoch += 1;
+                children.extend(svc.child.take());
             }
         }
+        let tags = names.iter().map(|n| self.session_tag(n)).collect();
+        super::offloop::kill_services(children, tags, self.hygiene.clone()).await;
 
-        // One process-table snapshot while every tree is still connected: turbo-style
-        // tasks live in new process groups, so group signals alone would miss them.
-        let table = crate::runtime::process::process_table_async().await;
-        let mut tree = crate::runtime::process::KillTree::default();
-        for name in names {
-            if let Some(pid) = self
-                .services
-                .get(name)
-                .and_then(|s| s.child.as_ref())
-                .and_then(|c| c.id())
-            {
-                tree.merge(crate::runtime::process::KillTree::collect(
-                    pid as i32,
-                    Some(pid as i32),
-                    &table,
-                ));
-            }
-        }
-
-        // SIGTERM everything simultaneously, shared grace, SIGKILL survivors.
-        if !tree.is_empty() {
-            let services = &mut self.services;
-            crate::runtime::process::kill_tree_gracefully(&tree, STOP_GRACE, || {
-                for name in names {
-                    if let Some(c) = services.get_mut(name).and_then(|s| s.child.as_mut()) {
-                        let _ = c.try_wait();
-                    }
-                }
-            })
-            .await;
-        }
-
-        // The tree kill follows parent links; a grandchild that daemonized (a browser, a dev
-        // server that forked away) left them and only its owner tag still names it.
-        self.reap_tags(names).await;
-
-        // Clear handles, mark Stopped. Pumps end on pipe EOF, but a grandchild
-        // holding the pipes would keep them (and their disk-log handles) alive
-        // forever, so abort them.
+        // Mark Stopped. Pumps end on pipe EOF, but a grandchild holding the pipes would
+        // keep them (and their disk-log handles) alive forever, so abort them.
         for name in names {
             if let Some(svc) = self.services.get_mut(name) {
-                svc.child = None;
                 svc.status.pid = None;
                 for pump in svc.pumps.drain(..) {
                     pump.abort();
@@ -258,6 +239,10 @@ impl ServiceManager {
 
     pub async fn restart_service(&mut self, name: &str) {
         if !self.services.contains_key(name) {
+            return;
+        }
+        if self.off_loop {
+            self.kill_off_loop(&[name.to_string()], After::Start);
             return;
         }
         self.stop_service(name).await;

@@ -1,0 +1,76 @@
+version: "1.5.0-alpha.32"
+locale: en
+title: "Atlas warns you before the computer does, and keeps what you typed"
+intro: |
+  This release is about the everyday: a computer running out of memory, a terminal that blinked empty, a text lost by switching screens. Atlas also learned to share a crew with other people, each with their own role.
+
+  **After updating:** if you have a crew server, run `atlas crew update <ssh-target>`. If your agents still run heavy commands directly, run `atlas setup claude-code --apply`, `atlas setup codex --apply` or `atlas setup omp --apply`; in Codex, open `/hooks` once to trust them again.
+
+  **Still true:** Atlas is in alpha. The phone fixes arrive with the next store version of Atlas Mobile. The Linux and Windows changes were not looked at on a real screen. The memory warning has not yet been seen during a real shortage, and clicking the system notification does nothing: use **Show** on the card in Atlas. Crew captures now use Chromium only, so problems that only Safari shows are no longer caught.
+highlights:
+  - id: warning
+    title: "Atlas no longer freezes, and warns you before the computer does"
+    body: |
+      Removing or reloading a project while files change can no longer freeze Atlas for good, and a very large diff opens without locking the window for long.
+
+      When memory stays short, one notification says what is using the most, and a quiet one says when it is over. The **Machine** drawer shows who is using the computer, with **Stop** for what Atlas started, after you confirm. Turn the warning off in Settings, Notifications & sounds.
+    art:
+      type: a32-pressure-warning
+      alt: "A warning card says the computer is running out of memory and names the heaviest user, with a Show button. Below, a list of what is using memory, with a Stop button on what Atlas started and none on another app. A last line says the computer has memory to spare again."
+      labels:
+        title: "This computer is running out of memory"
+        body: "bun test in shop is using 6.2 GB."
+        show: "Show"
+        who: "What is using this computer"
+        stop: "Stop"
+        other: "another app"
+        mem1: "6.2 GB"
+        mem2: "3.4 GB"
+        mem3: "1.9 GB"
+        over: "The computer has memory to spare again"
+  - id: queue
+    title: "One queue for heavy work, for you and your agents"
+    body: |
+      Builds and test suites wait their turn instead of piling up. The queue also waits while memory is under pressure, and agents that try a heavy command directly are told the queued form. `atlas machine why` shows what is slowing the computer, including work that skipped the queue. Mark an action `heavy: true` in `atlas.yaml` to include it.
+  - id: terminal
+    title: "The terminal stays on screen, even in a swipe"
+    body: |
+      Switching project or tab, splitting a pane, plugging in a display or updating the terminal host no longer leaves a terminal blank, and what you type goes to the terminal you see. On a Mac it scrolls like a native terminal and slides with its tab or project in a two-finger swipe. Cmd+Delete and Cmd+arrows work in remote and crew server terminals too, and you can paste a screenshot there.
+  - id: ways-back
+    title: "Right-click where you expect it, and a way back from every screen"
+    body: |
+      Worktrees, tabs, changed files, search results and service cards open a menu with their actions, and the file tree's menu works again. A zoomed pane, a hidden sidebar or the Crew workspace each show the button that undoes them, and a swipe no longer moves the app behind a dialog.
+  - id: text
+    title: "What you typed is not lost"
+    body: |
+      A commit message, a pull request comment or a draft survives switching screens and a failed send. Dialogs with unsaved input ask before closing, deleting worktrees names each one and leaves uncommitted work alone, and the editor keeps your undo history when a file changes outside.
+  - id: people
+    title: "A crew you can share, with roles"
+    body: |
+      Invite someone with a link, as **Operator** or **Viewer**, with no SSH. A viewer reads, an operator starts tasks and answers cards, and only the owner changes rules, secrets and members. Chats show who wrote each message and who answered each card.
+    art:
+      type: a32-crew-roles
+      alt: "An Invite someone button next to a single-use link, and three people on a crew server: you as Owner, who changes rules, secrets and members; Ana as Operator, who starts tasks and answers cards; and Luan as Viewer, who only reads."
+      labels:
+        invite: "Invite someone"
+        link: "a link, used once"
+        you: "You"
+        p1: "Ana"
+        p2: "Luan"
+        owner: "Owner"
+        operator: "Operator"
+        viewer: "Viewer"
+        owner_can: "Changes rules, secrets and members"
+        operator_can: "Starts tasks and answers cards"
+        viewer_can: "Reads"
+also:
+  - "On the phone: Portuguese everywhere, the same projects as on the computer, a reason when something is refused, and screens that hold up with large text."
+  - "The crew can watch a pull request until it merges, start a task when a deploy finishes, run read-only, and use more than one Claude or Codex account."
+  - "In a diff, a long line can be read to its end without turning Wrap on."
+  - "`atlas dev` no longer stalls while it checks or restarts services, and a server that never answers is no longer shown as running."
+  - "The app says when it was killed, links to the documentation on the first run, and has a Restart button for after you grant Screen Recording."
+  - "While recruiting, a job description no longer becomes the crewmate's name, and what you typed in a card stays when you leave the screen."
+  - "The download works on its own on Mac and Linux, and one install script does the whole job."
+  - "Releases are now signed by a maintainer. Atlas does not refuse unsigned ones yet."
+  - "Two Atlas windows no longer erase each other's tabs, and a damaged project list repairs itself."
+  - "After a computer runs out of memory, `atlas machine incidents` shows who was holding it."

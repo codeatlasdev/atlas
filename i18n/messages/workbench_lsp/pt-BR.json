@@ -1,6 +1,7 @@
 {
 	"workbench_lsp_action_cancel_install": "Cancelar instalação",
 	"workbench_lsp_action_docs": "Como funcionam os servidores de linguagem",
+	"workbench_lsp_action_download_page": "Abrir a página de download",
 	"workbench_lsp_action_failed": "{title} falhou: {error}",
 	"workbench_lsp_action_log": "Abrir log",
 	"workbench_lsp_action_restart_later": "Reiniciar depois",
@@ -81,6 +82,9 @@
 	"workbench_lsp_outside_detail": "Abra a pasta como worktree para ter os recursos de linguagem.",
 	"workbench_lsp_outside_project": "Fora de um projeto",
 	"workbench_lsp_outside_summary": "Este arquivo está fora de todas as worktrees abertas, então nenhum servidor de linguagem o atende.",
+	"workbench_lsp_progress_downloading": "Baixando {what}",
+	"workbench_lsp_progress_installing": "Instalando {what}",
+	"workbench_lsp_progress_installing_now": "Instalando",
 	"workbench_lsp_quick_fix": "Correção rápida…",
 	"workbench_lsp_rename_failed": "Não foi possível renomear: {error}",
 	"workbench_lsp_rename_no_changes": "O servidor não retornou alterações",

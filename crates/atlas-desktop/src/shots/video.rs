@@ -184,7 +184,7 @@ pub fn join(parts: &[std::path::PathBuf], out: &Path) -> Result<(), String> {
 /// requested instant (the edit list hides what precedes it) but the file holds the frames from the key frame before.
 pub fn trim(src: &Path, out: &Path, start: f64, end: f64) -> Result<(), String> {
     if end.partial_cmp(&start) != Some(std::cmp::Ordering::Greater) || start < 0.0 {
-        return Err("that trim keeps nothing".into());
+        return Err(atlas_i18n::t!("native_capture_trim_empty"));
     }
     let _ = std::fs::remove_file(out);
     let a = asset(src);

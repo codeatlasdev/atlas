@@ -17,6 +17,7 @@
 	"git_diff_notes_resolve": "Resolve",
 	"git_diff_notes_sent": "sent",
 	"git_diff_table_comment_c": "Comment (c)",
+	"git_diff_table_scroll_sideways": "Diff lines, scroll sideways",
 	"git_diff_view_binary_file": "Binary file",
 	"git_diff_view_branch_base": "branch base",
 	"git_diff_view_compare": "Compare",

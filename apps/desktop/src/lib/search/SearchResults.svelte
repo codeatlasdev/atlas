@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { tick } from "svelte";
 	import { ChevronRight, ChevronDown } from "@lucide/svelte";
+	import PointerMenu from "#lib/components/PointerMenu.svelte";
 	import { fileIcon } from "#lib/icons.ts";
 	import { openFile } from "#lib/stores/files.svelte.ts";
 	import type { SearchState } from "#lib/search/search.svelte.ts";
@@ -42,6 +44,23 @@
 		cursor = 0;
 		collapsed = {};
 	});
+
+	/** Right-click on a row: open its file, at the match's place for a match row. */
+	let menuFor = $state(0);
+	let pointerMenu: PointerMenu | undefined = $state();
+
+	async function openMenu(e: MouseEvent, i: number) {
+		e.preventDefault();
+		cursor = menuFor = i;
+		await tick();
+		pointerMenu?.openAt(e.clientX, e.clientY);
+	}
+
+	function openFrom(i: number) {
+		const r = rows[i];
+		if (r?.kind === "file") openFile(worktreeId, r.path);
+		else open(i);
+	}
 
 	function open(i: number) {
 		const r = rows[i];
@@ -109,6 +128,7 @@
 						aria-expanded={!collapsed[r.path]}
 						tabindex="-1"
 						onclick={() => ((cursor = i), open(i))}
+						oncontextmenu={(e) => openMenu(e, i)}
 						onkeydown={(e) => e.key === "Enter" && open(i)}
 					>
 						{#if collapsed[r.path]}<ChevronRight size={11} />{:else}<ChevronDown size={11} />{/if}
@@ -128,6 +148,7 @@
 						aria-selected={cursor === i}
 						tabindex="-1"
 						onclick={() => ((cursor = i), open(i))}
+						oncontextmenu={(e) => openMenu(e, i)}
 						onkeydown={(e) => e.key === "Enter" && open(i)}
 					>
 						<span class="ln">{r.match.line}</span>
@@ -147,6 +168,10 @@
 			<div class="end"></div>
 		{/snippet}
 	</VirtualList>
+	<PointerMenu
+		bind:this={pointerMenu}
+		items={[{ label: m.common_action_open(), run: () => openFrom(menuFor) }]}
+	/>
 </div>
 
 <style>

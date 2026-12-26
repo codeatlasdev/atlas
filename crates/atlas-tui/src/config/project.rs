@@ -612,6 +612,9 @@ pub struct ServiceDef {
     pub port: Option<u16>,
     /// Another variable that also carries the port, for servers that do not read `PORT` (`SERVER_PORT` for Laravel).
     pub port_env: Option<String>,
+    /// http(s) URL used as the health probe instead of the port. Without it, a service with a web address (`open_url`
+    /// on http(s), or `open_key`) is `running` only once its port answered a request: any status, or the server
+    /// closing the connection (HTTPS, database, gRPC). One that accepts and stays silent stays `starting`.
     pub health: Option<String>,
     pub critical: Option<bool>,
     /// Services this one waits for. List form (`[db, redis]`) = wait until each
@@ -627,11 +630,11 @@ pub struct ServiceDef {
     /// Example: `env: { PDF_SERVICE_PORT: "3873" }`
     #[serde(default)]
     pub env: std::collections::HashMap<String, String>,
-    /// When true, no dedicated log tab is created for this service.
-    /// Logs still appear in the All tab. Use for infra/docker services
-    /// that should start silently as dependencies.
+    /// `true`: no dedicated log tab, and its lines are left out of the All tab.
+    /// Unset: a service with a command has a tab; one without (a container) gets
+    /// a tab only once it has failed, to show why.
     #[serde(default)]
-    pub hide_logs: bool,
+    pub hide_logs: Option<bool>,
     /// JSON lock file (path relative to project root) holding `{"pid": N}`.
     /// Before the service starts, a live process from a previous run that
     /// still owns the lock (and lives inside the project root) is terminated

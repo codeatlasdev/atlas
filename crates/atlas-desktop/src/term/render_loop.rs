@@ -158,7 +158,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 let release_at = r.as_ref().and_then(|_| release.deadline());
                 let blink_at = blink.deadline(frame.cursor_blinks, hidden);
                 let bell = s.bell_until.filter(|_| !hidden);
-                let next = [blink_at, bell, release_at, dog.next_check(now)]
+                let thumb = s.thumb_until.filter(|_| !hidden);
+                let next = [blink_at, bell, thumb, release_at, dog.next_check(now)]
                     .into_iter()
                     .flatten()
                     .min();
@@ -173,6 +174,10 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 let mut owed = false;
                 if s.bell_until.is_some_and(|b| b <= now) {
                     s.bell_until = None;
+                    owed = true;
+                }
+                if s.thumb_until.is_some_and(|t| t <= now) {
+                    s.thumb_until = None;
                     owed = true;
                 }
                 if frame.cursor_blinks {
@@ -388,10 +393,12 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         frame.focused = focused;
         frame.blink_on = blink.on();
         // Smooth scrolling: the offset the wheel left, drawn with the row above and below the viewport.
-        let (frac, preedit) = {
+        let (frac, preedit, thumb) = {
             let s = sh.state.lock();
-            (s.scroll_frac, s.preedit.clone())
+            let scrolling = s.thumb_until.is_some_and(|t| Instant::now() < t);
+            (s.scroll_frac, s.preedit.clone(), s.thumb_held || scrolling)
         };
+        frame.thumb = thumb;
         frame.over = u32::from(frac != 0.0);
         frame.scroll_frac = frac;
         // Half a synchronized update is on the grid: the layer keeps the last frame, the update's end asks again. A

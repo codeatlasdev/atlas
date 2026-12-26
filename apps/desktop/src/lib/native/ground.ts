@@ -21,6 +21,7 @@
  * Overlays never touch a hole. Only the INPUT needs to know about them: that is the hit map (`hit.ts`).
  */
 
+import { RIDE_ATTR, riding, slid } from "./ride.ts";
 import { disjoint, type Box, type Rect } from "./geometry.ts";
 
 export { disjoint };
@@ -69,6 +70,15 @@ const ownGround = (slot: Element) => slot.closest(".space-layer")?.querySelector
 /** Every hole whose slot lies inside `layer`. */
 const inside = (layer: Element) => [...holes].filter(([slot]) => layer.contains(slot)).map(([, b]) => b);
 
+const shifted = (boxes: Box[], dx: number) =>
+	dx ? boxes.map((b) => ({ ...b, left: b.left + dx, right: b.right + dx })) : boxes;
+
+/** The window's hole for a slot: over a sliding space, the whole strip its view crosses (the ground there is behind). */
+function across([slot, box]: [Element, Box]): Box {
+	const ride = riding(slot);
+	return ride?.mark.zone === "space" ? { ...box, left: ride.clip.left, right: ride.clip.right } : box;
+}
+
 /**
  * The native view of `slot` occupies `box` (viewport CSS px), or none (`null`: hidden, parked, not placed yet): carve
  * or restore the grounds under it, now.
@@ -80,10 +90,12 @@ export function setHole(slot: Element, box: Box | null) {
 	const layer = slot.closest(".space-layer");
 	const layerGround = ownGround(slot);
 	const window = document.querySelector(".window-ground");
-	if (window) carve(window, [...holes.values()]);
-	if (layer && layerGround) carve(layerGround, inside(layer));
+	if (window) carve(window, [...holes].map(across));
+	// A layer in a slide carries its own ground: the holes in it move by as much as it did.
+	if (layer && layerGround) carve(layerGround, shifted(inside(layer), slid(layer)));
 	const fill = slot.querySelector(":scope > [data-native-fill]");
-	if (fill) carve(fill, box ? [box] : []);
+	const ride = slot.closest(`[${RIDE_ATTR}]`);
+	if (fill) carve(fill, box ? shifted([box], ride ? slid(ride) : 0) : []);
 }
 
 /** A slot is gone: forget its hole and restore the grounds under where it was. */

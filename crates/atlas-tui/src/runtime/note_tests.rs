@@ -31,6 +31,7 @@ fn samples() -> Vec<(&'static str, Value, String)> {
     vec![
         s("sched.stable", json!({"secs": 60}), "stable for 60s, restart counter reset"),
         s("sched.restarting", json!({}), "restarting"),
+        s("sched.stopping", json!({}), "stopping"),
         s("sched.dependency_failed", json!({"dep": "api"}), "dependency api failed"),
         s(
             "sched.waiting_dep",
@@ -61,6 +62,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
             "sched.waiting_port",
             json!({"port": 3000, "secs": 12}),
             "waiting for :3000 (12s)",
+        ),
+        s(
+            "sched.waiting_answer",
+            json!({"port": 3000, "secs": 12}),
+            "accepted the connection on :3000 but has not answered (12s)",
         ),
         s("sched.waiting_log", json!({"secs": 12}), "waiting for ready_log (12s)"),
         s(
@@ -243,6 +249,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
             "port.held_cwd",
             json!({"port": 3000, "pid": 4182, "cmd": "node", "cwd": "/work/app", "stop": "kill 4182"}),
             "port 3000 held by PID 4182 (node, cwd /work/app): stop it yourself (kill 4182) or change the service port".into(),
+        ),
+        s(
+            "port.held_sibling",
+            json!({"port": 3000, "pid": 4182, "service": "web"}),
+            "port 3000 is held by service `web` of this project (PID 4182), not by this one: free the port `web` is set to, or give the two different ports, then restart both",
         ),
         s(
             "tunnel.failed",

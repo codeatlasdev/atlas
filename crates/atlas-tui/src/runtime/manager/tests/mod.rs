@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::actions::{ActionGuard, end_action, run_action_streaming};
+use super::actions::{ActionGuard, Workplace, end_action, run_action_streaming};
 use super::graph::resolve_order;
 use super::*;
 use crate::config::{ProjectConfig, ServiceDef};
@@ -11,9 +11,11 @@ mod action_runs;
 mod infra_start;
 #[cfg(unix)]
 mod login_path;
+mod offloop;
 mod port_conflict;
 mod session_env;
 mod start_stop;
+mod web_ready;
 
 fn test_config() -> ProjectConfig {
     let mut services = HashMap::new();
@@ -29,7 +31,7 @@ fn test_config() -> ProjectConfig {
             critical: Some(true),
             depends_on: None,
             enabled: None,
-            hide_logs: false,
+            hide_logs: None,
             lock_file: None,
             open_url: None,
             critical_help: None,
@@ -48,7 +50,7 @@ fn test_config() -> ProjectConfig {
             critical: Some(true),
             depends_on: Some(crate::config::DependsOn::List(vec!["db".to_string()])),
             enabled: None,
-            hide_logs: false,
+            hide_logs: None,
             lock_file: None,
             open_url: None,
             critical_help: None,
@@ -67,7 +69,7 @@ fn test_config() -> ProjectConfig {
             critical: None,
             depends_on: Some(crate::config::DependsOn::List(vec!["api".to_string()])),
             enabled: None,
-            hide_logs: false,
+            hide_logs: None,
             lock_file: None,
             open_url: None,
             critical_help: None,
@@ -96,7 +98,7 @@ fn one_service_cfg(command: &str, port: Option<u16>) -> ProjectConfig {
             critical: None,
             depends_on: None,
             enabled: None,
-            hide_logs: false,
+            hide_logs: None,
             lock_file: None,
             open_url: None,
             critical_help: None,

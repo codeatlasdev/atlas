@@ -40,6 +40,7 @@ pub struct Note {
 pub const CODES: &[&str] = &[
     "sched.stable",
     "sched.restarting",
+    "sched.stopping",
     "sched.dependency_failed",
     "sched.waiting_dep",
     "sched.exited_restart",
@@ -51,6 +52,7 @@ pub const CODES: &[&str] = &[
     "sched.exited",
     "sched.exited_error",
     "sched.waiting_port",
+    "sched.waiting_answer",
     "sched.waiting_log",
     "sched.start_timeout_port",
     "sched.start_timeout_log",
@@ -95,6 +97,7 @@ pub const CODES: &[&str] = &[
     "deps.not_found",
     "port.held",
     "port.held_cwd",
+    "port.held_sibling",
     "tunnel.failed",
 ];
 
@@ -247,11 +250,49 @@ impl Args<'_> {
 }
 
 /// The sentence of `code` in `tag`, or `None` for a code this build does not know or an arg that is missing.
+/// The `port.*` sentences of [`text`].
+fn port_text(tag: &str, code: &str, a: &Args<'_>) -> Option<String> {
+    let (port, pid) = (a.n("port")?, a.n("pid")?);
+    if code == "port.held_sibling" {
+        let service = a.s("service")?;
+        return Some(t_in!(
+            tag,
+            "tui_engine_port_held_sibling",
+            port = port,
+            pid = pid,
+            service = service
+        ));
+    }
+    let (cmd, stop) = (a.s("cmd")?, a.s("stop")?);
+    Some(if code == "port.held_cwd" {
+        let cwd = a.s("cwd")?;
+        t_in!(
+            tag,
+            "tui_engine_port_held_cwd",
+            port = port,
+            pid = pid,
+            cmd = cmd,
+            cwd = cwd,
+            stop = stop
+        )
+    } else {
+        t_in!(
+            tag,
+            "tui_engine_port_held",
+            port = port,
+            pid = pid,
+            cmd = cmd,
+            stop = stop
+        )
+    })
+}
+
 fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
     let a = Args { tag, map: args };
     Some(match code {
         "sched.stable" => t_in!(tag, "tui_engine_sched_stable", secs = a.n("secs")?),
         "sched.restarting" => t_in!(tag, "tui_engine_sched_restarting"),
+        "sched.stopping" => t_in!(tag, "tui_engine_sched_stopping"),
         "sched.dependency_failed" => {
             t_in!(tag, "tui_engine_sched_dependency_failed", dep = a.s("dep")?)
         }
@@ -290,6 +331,12 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
         "sched.waiting_port" => t_in!(
             tag,
             "tui_engine_sched_waiting_port",
+            port = a.n("port")?,
+            secs = a.n("secs")?
+        ),
+        "sched.waiting_answer" => t_in!(
+            tag,
+            "tui_engine_sched_waiting_answer",
             port = a.n("port")?,
             secs = a.n("secs")?
         ),
@@ -455,23 +502,7 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
             bin = a.s("bin")?,
             path = a.s("path")?
         ),
-        "port.held" => t_in!(
-            tag,
-            "tui_engine_port_held",
-            port = a.n("port")?,
-            pid = a.n("pid")?,
-            cmd = a.s("cmd")?,
-            stop = a.s("stop")?
-        ),
-        "port.held_cwd" => t_in!(
-            tag,
-            "tui_engine_port_held_cwd",
-            port = a.n("port")?,
-            pid = a.n("pid")?,
-            cmd = a.s("cmd")?,
-            cwd = a.s("cwd")?,
-            stop = a.s("stop")?
-        ),
+        "port.held" | "port.held_cwd" | "port.held_sibling" => port_text(tag, code, &a)?,
         "tunnel.failed" => t_in!(
             tag,
             "tui_engine_tunnel_failed",

@@ -48,7 +48,7 @@
 	"settings_registry_crew_server_tab_overview_label": "Visão geral",
 	"settings_registry_crew_server_tab_people_description": "Quem está neste servidor, seus papéis e dispositivos, e quem pode ser convidado.",
 	"settings_registry_crew_server_tab_people_label": "Pessoas",
-	"settings_registry_crew_server_tab_permissions_description": "O que novos crewmates podem fazer sem perguntar, e se Bypass e Full bypass existem.",
+	"settings_registry_crew_server_tab_permissions_description": "O que novos crewmates podem fazer sem perguntar, e se Bypass e Bypass total existem.",
 	"settings_registry_crew_server_tab_permissions_label": "Permissões",
 	"settings_registry_crew_server_tab_resources_description": "Limites de memória, CPU e disco, navegadores de captura e toolchains deste servidor.",
 	"settings_registry_crew_server_tab_resources_label": "Recursos",

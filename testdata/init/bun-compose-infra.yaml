@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
+name: bun-compose-infra
+primary: web
+
+infra:
+  compose_file: packages/dev/local/compose.yml
+
+services:
+  postgres:
+    port: 5544
+  redis:
+    port: 6390
+  admin:
+    dir: apps/admin
+    command: bun run dev
+    port: 4101
+  api:
+    dir: apps/api
+    command: bun run dev
+    port: 4102
+  web:
+    dir: apps/web
+    command: bun run dev
+    port: 4100

@@ -4,6 +4,7 @@
 //! (`atlas_tui::mcp::tools`), so they behave exactly like an agent's `atlas_*` calls.
 //! Stacks run as detached `atlas dev` processes, so all of this works with the app closed.
 
+use atlas_core::project_root::is_project_root;
 use std::path::{Path, PathBuf};
 
 use atlas_core::state;
@@ -21,6 +22,12 @@ pub(crate) struct Entry {
     host: Option<String>,
     #[serde(default)]
     pinned: bool,
+    /// A linked worktree's main checkout.
+    #[serde(default)]
+    parent: Option<String>,
+    /// The user chose "Use as project" for a plain folder.
+    #[serde(default)]
+    project: bool,
 }
 
 pub(crate) fn entries(dir: &Path) -> Result<Vec<Entry>, String> {
@@ -89,7 +96,7 @@ pub async fn list(
                 "running": st["running"] == true,
                 "services": st["services"].as_array().cloned().unwrap_or_default(),
                 "agents": agents_in(&root, panes, agent_status),
-                "kind": if c.project { "project" } else { "folder" },
+                "kind": if c.project || e.parent.is_some() || e.project { "project" } else { "folder" },
                 "repo": c.repo,
                 "branch": c.branch,
                 "worktree": c.worktree,
@@ -103,7 +110,8 @@ pub async fn list(
 /// What a registered folder is on disk, from files alone (the list is polled every few
 /// seconds for every entry, so no `git` process).
 struct Checkout {
-    /// An `atlas.yaml`/`atlas.yml` or a git checkout: a real project, not a folder opened once.
+    /// The folder's own markers make it a project (an `atlas.yaml`, a git checkout, a manifest), not a folder
+    /// opened once; the same rule as Atlas Desktop's ([`is_project_root`]).
     project: bool,
     /// The main repository's root (a main checkout's own root); `None` when not git.
     repo: Option<String>,
@@ -132,7 +140,7 @@ impl Checkout {
         };
         let Some((gitdir, from_file)) = git else {
             return Self {
-                project: has_config || dotgit.exists(),
+                project: has_config || is_project_root(root),
                 repo: None,
                 branch: None,
                 worktree: false,
@@ -504,6 +512,43 @@ mod tests {
         );
         assert_eq!(ps[3]["branch"], "topic");
         assert_eq!(ps[3]["worktree"], true);
+    }
+
+    /// Regression (1.0.2): the phone filed a folder with a manifest, or one the user promoted, under "Other
+    /// folders" while Desktop showed it as a project.
+    #[tokio::test]
+    async fn a_folder_desktop_calls_a_project_is_one_on_the_phone_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = tmp.path();
+        for d in ["web", "promoted", "child", "Downloads"] {
+            std::fs::create_dir_all(t.join(d)).unwrap();
+        }
+        std::fs::write(t.join("web/package.json"), "{}").unwrap();
+        registry(
+            t,
+            json!([
+                {"id": "web", "root": t.join("web")},
+                {"id": "promoted", "root": t.join("promoted"), "project": true},
+                {"id": "child", "root": t.join("child"), "parent": "web"},
+                {"id": "dl", "root": t.join("Downloads")},
+            ]),
+        );
+        let v = list(t, &[], &json!({})).await.unwrap();
+        let kinds: Vec<_> = v["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["id"].as_str().unwrap(), p["kind"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("web", "project"),
+                ("promoted", "project"),
+                ("child", "project"),
+                ("dl", "folder")
+            ]
+        );
     }
 
     /// Stopping a project whose stack is not running is not an error (the phone's button can

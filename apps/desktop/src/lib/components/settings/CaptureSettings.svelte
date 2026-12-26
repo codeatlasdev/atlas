@@ -248,6 +248,10 @@
 			</span>
 			{#if !granted}
 				<Button size="sm" variant="filled" onclick={grant}>{m.settings_capture_permission_grant()}</Button>
+				<!-- macOS applies the grant to a new process only, and terminals and agents live in the host. -->
+				<Button size="sm" variant="outlined" onclick={() => run(() => invoke("relaunch"))}>
+					{m.settings_updates_restart_atlas()}
+				</Button>
 			{/if}
 			<Button size="sm" variant="outlined" onclick={() => run(() => invoke("shots_open_settings"))}>
 				{m.settings_capture_permission_open_settings()}

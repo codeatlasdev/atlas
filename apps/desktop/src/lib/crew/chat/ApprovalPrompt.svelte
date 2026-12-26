@@ -26,6 +26,7 @@
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { AnsweredApproval, ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
+	import { ruleText } from "./ruleText.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -44,7 +45,11 @@
 
 	let { approval: pa, answered, name, onanswer, chat, hostKey = "" }: Props = $props();
 
-	let note = $state("");
+	// The note is a draft of the chat, under its request; a prompt with no chat (none in the app) holds its own.
+	const ownDrafts = $state<Record<string, string | undefined>>({});
+	const drafts = $derived(chat?.cardDrafts ?? ownDrafts);
+	const noteKey = $derived(`approval:${pa.req}`);
+	const note = $derived(drafts[noteKey] ?? "");
 	/** The wording of a held merge's failed conditions (#1325): a card that has none never loads it. */
 	let conditionWords = $state<typeof import("./mergeConditions.ts")>();
 	$effect(() => {
@@ -112,7 +117,7 @@
 		(transcript) => chat.approvalVoice(pa.pane_key, pa.req, transcript),
 		(_, view) => {
 			if (view.decided && "allow" in view.decided) chat.approvedByVoice(pa.req, view.decided.allow);
-			else if (view.note) note = view.note.slice(0, COMMENT_MAX);
+			else if (view.note) drafts[noteKey] = view.note.slice(0, COMMENT_MAX);
 		},
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
@@ -209,9 +214,10 @@
 			<div class="approval-rail">{railText(pa.rail)}</div>
 		{/if}
 		{#if pa.rule}
-			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.label || pa.rule.id })}</div>
-			{#if pa.rule.reason}
-				<div class="approval-rail approval-rule-reason">{pa.rule.reason}</div>
+			{@const words = ruleText(pa.rule)}
+			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: words.label })}</div>
+			{#if words.reason}
+				<div class="approval-rail approval-rule-reason">{words.reason}</div>
 			{/if}
 			{#each conditionWords?.failedConditionLines(pa.rule.conditions) ?? [] as line}
 				<div class="approval-rail approval-condition">{line}</div>
@@ -227,19 +233,22 @@
 				})}
 			</div>
 		{/if}
-		<input
-			class="approval-note"
-			type="text"
-			maxlength="2000"
-			bind:value={note}
-			aria-label={m.crew_permission_comment_label({ name })}
-			placeholder={m.crew_permission_comment_placeholder()}
-		/>
-		{#if voice}
-			<div class="approval-voice">
-				<VoiceMic session={voice} unsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)} />
-			</div>
-		{/if}
+		<!-- The note and its microphone are one row: alone on a line of its own the button read as a stray control. -->
+		<div class="approval-note-row">
+			<input
+				class="approval-note"
+				type="text"
+				maxlength="2000"
+				bind:value={() => note, (v) => (drafts[noteKey] = v)}
+				aria-label={m.crew_permission_comment_label({ name })}
+				placeholder={m.crew_permission_comment_placeholder()}
+			/>
+			{#if voice}
+				<div class="approval-voice">
+					<VoiceMic session={voice} unsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)} />
+				</div>
+			{/if}
+		</div>
 		{#if noApprove}<p class="approval-off" role="note">{noApprove}</p>{/if}
 		<div class="approval-btns">
 			<Button
@@ -326,10 +335,17 @@
 		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
 		margin: 4px 0;
 	}
-	.approval-note {
-		width: 100%;
-		box-sizing: border-box;
+	.approval-note-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
 		margin-top: 6px;
+	}
+	.approval-note {
+		flex: 1;
+		min-width: 0;
+		box-sizing: border-box;
 		padding: 5px 8px;
 		border-radius: 8px;
 		border: 0.5px solid var(--ca-outline-subtle);

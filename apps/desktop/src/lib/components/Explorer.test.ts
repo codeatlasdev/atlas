@@ -49,6 +49,9 @@ afterAll(() => {
 
 const { host } = await import("#lib/host.ts");
 const fake = {
+	// Tests below swap these two; they go back with the rest (deleting them would take them from every later file).
+	fsRename: async () => {},
+	fsWrite: async () => {},
 	fsList: async (path) => folders[path.replace(/^\//, "")] ?? [],
 	fsWatch: async () => {},
 	fsUnwatch: async () => {},
@@ -186,7 +189,6 @@ test("renaming from the tree retargets the open tabs, also those under a renamed
 		expect(renamed).toEqual([["/w/src", "/w/lib"]]);
 		expect(ws.tab(tab.id).path).toBe("lib/in.ts");
 	} finally {
-		delete host.fsRename;
 		ws.doc.worktrees = worktrees;
 	}
 });
@@ -200,5 +202,30 @@ test("an empty folder can still get its first file and folder", async () => {
 		expect(t.querySelector('[role="tree"] input')).not.toBeNull();
 		done();
 		done = undefined;
+	}
+});
+
+// Enter on a typed name threw `null is not an object` out of Svelte's flush: the input's binding read the row being
+// edited after it had been committed.
+test("naming a new file and pressing Enter creates it without an error", async () => {
+	const written = [];
+	const errors = [];
+	const onError = (e) => errors.push(e.message);
+	window.addEventListener("error", onError);
+	host.fsWrite = async (path) => void written.push(path);
+	try {
+		const t = await open({ "": [] });
+		t.querySelector('button[aria-label="New file"]').click();
+		flushSync();
+		for (let i = 0; i < 4; i++) await tick();
+		const input = t.querySelector('[role="tree"] input');
+		input.value = "a.ts";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		for (let i = 0; i < 8; i++) await tick();
+		expect(written).toEqual(["/a.ts"]);
+		expect(errors).toEqual([]);
+	} finally {
+		window.removeEventListener("error", onError);
 	}
 });

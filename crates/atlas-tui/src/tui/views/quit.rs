@@ -116,6 +116,35 @@ pub fn render(frame: &mut Frame, selected: usize, mode: Mode, clicks: &ClickMap)
     );
 }
 
+/// Over the dashboard while quit stops things.
+pub fn render_stopping(frame: &mut Frame, left: usize, tick: usize) {
+    let t = theme::current();
+    let area = frame.area();
+    let title = format!(" {} ", t!("tui_runtime_views_quit_title_quit"));
+    let (_, inner) = Modal::new(&title, Message::HideQuit).frame(
+        frame,
+        50.min(area.width.saturating_sub(4)),
+        6.min(area.height.saturating_sub(2)),
+        &ClickMap::default(),
+    );
+    let lines = vec![
+        Line::from(""),
+        Line::from(Span::styled(
+            format!(
+                "{} {}",
+                crate::tui::widgets::spinner::frame(tick),
+                t!("tui_runtime_views_quit_stopping")
+            ),
+            Style::default().fg(t.text).bold(),
+        )),
+        Line::from(Span::styled(
+            t!("tui_runtime_views_quit_left", count = left),
+            Style::default().fg(t.text_dim),
+        )),
+    ];
+    frame.render_widget(Paragraph::new(lines).alignment(Alignment::Center), inner);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

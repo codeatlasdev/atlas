@@ -9,6 +9,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// The project's worktrees: each with its branch and whether it has changes, a button to make a new one and
 /// one to remove a linked one. Removal never forces: a worktree with unsaved work stays and says why.
@@ -28,7 +30,7 @@ class WorktreesSection extends ConsumerStatefulWidget {
 
 class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
   bool _busy = false;
-  String? _notice;
+  Object? _notice;
 
   ({MacDevice device, String projectId}) get _key =>
       (device: widget.device, projectId: widget.projectId);
@@ -55,8 +57,7 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
       setState(
         () => _notice =
             worktreeRefusal(context.l10n, resp) ??
-            resp['error'] as String? ??
-            context.l10n.mobile_crew_run_tool_failed,
+            HostRefusal.fromReply(resp, computer: true),
       );
       return null;
     }
@@ -148,7 +149,11 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
         if (list.hasError && rows.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: Space.md),
-            child: Text('${list.error}', style: TextStyle(color: c.error)),
+            child: ProblemLine(
+              list.error!,
+              computer: widget.device.name,
+              style: TextStyle(color: c.error),
+            ),
           )
         else if (rows.isEmpty)
           const Padding(
@@ -171,8 +176,9 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
         if (_notice != null)
           Padding(
             padding: const EdgeInsets.only(top: Space.sm),
-            child: Text(
+            child: ProblemLine(
               _notice!,
+              computer: widget.device.name,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.warning),
             ),

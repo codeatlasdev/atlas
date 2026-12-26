@@ -5,6 +5,7 @@
  * the `✗` marker, this reads what is left.
  */
 
+import { dedupeBy } from "#lib/dedupe.ts";
 import type { AdminAddress } from "#lib/crew.ts";
 import { m } from "#lib/i18n/m.ts";
 import type { ParsedTarget } from "#lib/crew/sshTarget.ts";
@@ -47,7 +48,7 @@ export const checkingView: BrowsersView = { phase: "checking" };
 
 export function viewOf(status: BrowsersStatus): BrowsersView {
 	if (status.ready) return { phase: "ready" };
-	return { phase: "missing", problems: status.problems.map(parseProblem) };
+	return { phase: "missing", problems: dedupeBy(status.problems).map(parseProblem) };
 }
 
 export const errorView = (error: string): BrowsersView => ({ phase: "error", error });

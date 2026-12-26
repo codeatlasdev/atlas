@@ -43,7 +43,7 @@ import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
 import type { ChainChange } from "#lib/crew/settings/auditChain.ts";
 import { errText } from "#lib/api.ts";
-import { normalizeTask, withParkedTask, withSettledTask } from "#lib/crew/wire.ts";
+import { normalizeTask, parseTasks, withParkedTask, withSettledTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
 import {
@@ -280,7 +280,13 @@ class CrewStore {
 		// run capabilities) is not what the servers answer now (#1190: runViews.test.ts left a crewmate of the same id
 		// on this computer's entry, so crewSync.test.ts's pushes were taken for it and never asked their server).
 		this.servers = [
-			{ key: "", name: "This computer", crewmates: [] as Crewmate[], ok: true, conn: "loading" },
+			{
+				key: "",
+				name: m.crew_access_this_computer(),
+				crewmates: [] as Crewmate[],
+				ok: true,
+				conn: "loading",
+			},
 			...remote.map((h) => ({
 				key: serverKey(h),
 				name: h.name,
@@ -722,7 +728,7 @@ class CrewStore {
 			id: crewmateId,
 			limit,
 		});
-		return r.tasks.map(normalizeTask);
+		return parseTasks(r.tasks);
 	}
 
 	/** The latest `loadTasks`: an answer to an older one is for a list nobody is waiting for. */
@@ -1086,11 +1092,12 @@ class CrewStore {
 		const byCrewmate = new Map<string, CrewmateTask[]>();
 		for (const t of d.tasks) {
 			const list = byCrewmate.get(t.crewmate_id) ?? [];
-			list.push(normalizeTask(t.task as unknown as CrewmateTask));
+			list.push(t.task as unknown as CrewmateTask);
 			byCrewmate.set(t.crewmate_id, list);
 		}
 		const selected = this.selected;
-		for (const [crewmateId, tasks] of byCrewmate) {
+		for (const [crewmateId, rows] of byCrewmate) {
+			const tasks = parseTasks(rows);
 			if (selected?.hostKey === key && selected.crewmateId === crewmateId) {
 				this.tasks = mergeTasks(this.tasks, tasks);
 				this.pruneTexts();

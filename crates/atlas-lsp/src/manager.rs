@@ -1338,12 +1338,11 @@ mod reason_contract_tests {
     #[test]
     fn lsp_reasons_json_contract() {
         let e = |m: &str| anyhow!("{m}");
+        // Fixed systems, so the file is the same wherever it is regenerated.
+        let brew = |p: &str| p == "brew";
         let reasons = vec![
-            install::no_go("gopls"),
-            Failure::from_install(
-                "rust-analyzer",
-                &e("curl not found - install it and try again"),
-            ),
+            crate::tools::no_go_on("gopls", "macos", &brew),
+            crate::tools::no_curl("rust-analyzer", "macos", &brew),
             Failure::from_install(
                 "rust-analyzer",
                 &e("no rust-analyzer build for freebsd/x86_64"),
@@ -1402,7 +1401,7 @@ mod reason_contract_tests {
     /// field must be the only addition, and the old four keys keep their types.
     #[test]
     fn args_is_the_only_key_added_to_a_failure() {
-        let f = install::no_go("gopls");
+        let f = crate::tools::no_go("gopls");
         let v = serde_json::to_value(&f).unwrap();
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();

@@ -446,3 +446,17 @@ test("history parsed after the terminal is closed does not touch the disposed te
 	for (const parsed of held.splice(0)) parsed();
 	expect(log.slice(before)).not.toContain("refresh");
 });
+
+// Incident (#1466): an xterm.js terminal hidden by a tab switch kept the keyboard when the new tab took none, so what
+// was typed ran in a terminal nobody saw.
+test("a terminal that is hidden gives the keyboard up", () => {
+	const { p, app, host } = setup({ focused: true });
+	const sink = document.createElement("textarea");
+	host().append(sink);
+	sink.focus();
+	expect(document.activeElement).toBe(sink);
+	p.visible = false;
+	flushSync();
+	expect(document.activeElement).not.toBe(sink);
+	unmount(app);
+});

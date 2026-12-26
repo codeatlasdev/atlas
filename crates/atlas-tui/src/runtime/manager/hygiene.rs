@@ -47,20 +47,6 @@ impl ServiceManager {
         self.hygiene = registry;
     }
 
-    /// End everything still belonging to `names` (a service stop, or the whole run on quit): the
-    /// grandchildren the process-tree kill could not see because they left the parent chain.
-    /// Runs the process-table scan and the short grace off the async runtime.
-    pub(crate) async fn reap_tags(&self, names: &[String]) {
-        let tags: Vec<String> = names.iter().map(|n| self.session_tag(n)).collect();
-        let reg = self.hygiene.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            for tag in &tags {
-                reg.reap_session(tag, std::time::Duration::from_secs(2));
-            }
-        })
-        .await;
-    }
-
     /// Record the descendants of every live root of this run (daemonized ones included, once
     /// seen), see `atlas_core::hygiene`. Off the async runtime: one process-table read.
     pub(crate) fn track_members(&self) {

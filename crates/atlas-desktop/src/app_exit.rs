@@ -13,6 +13,7 @@ use tauri::AppHandle;
     reason = "the one place that may end the app: it destroys the agent display first"
 )]
 pub fn exit(app: &AppHandle, code: i32) {
+    crate::run_marker::finish();
     #[cfg(target_os = "macos")]
     crate::agent_display::destroy();
     app.exit(code);

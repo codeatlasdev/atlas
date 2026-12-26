@@ -4,9 +4,13 @@ mod chrome_tests;
 mod control;
 mod input;
 #[cfg(test)]
+mod items_tests;
+#[cfg(test)]
 mod layout_i18n_tests;
 mod logview;
 mod messages;
+#[cfg(test)]
+mod offloop_tests;
 mod palette;
 mod remote;
 #[cfg(test)]
@@ -32,7 +36,7 @@ use tokio::sync::mpsc;
 
 use crate::config::ProjectConfig;
 use crate::event::{Event, EventHandler};
-use crate::runtime::manager::{ManagerEvent, ServiceManager};
+use crate::runtime::manager::{Finished, ManagerEvent, ServiceManager};
 use crate::runtime::service::ServiceState;
 
 use super::clicks::{ClickMap, ScrollbarGeometry};
@@ -79,6 +83,10 @@ pub struct App {
     /// Active session tabs and mobile build details.
     pub sessions: Sessions,
     effects: VecDeque<Effect>,
+    /// Number of the newest device listing; an older one that comes back is dropped.
+    detect_seq: u64,
+    /// Quit is stopping things: how many are left.
+    quitting: Option<usize>,
     pub dirty: bool,
     pub toast: Option<(String, ToastVariant, Instant)>,
     pub should_quit: bool,
@@ -171,6 +179,8 @@ impl App {
             logs: LogPane::default(),
             sessions: Sessions::default(),
             effects: VecDeque::new(),
+            detect_seq: 0,
+            quitting: None,
             dirty: true,
             toast: None,
             should_quit: false,
@@ -249,9 +259,55 @@ impl App {
         let result = self.run_loop(terminal).await;
         // Attached: the services belong to the runner and outlive this client.
         if self.remote.is_none() {
+            if result.is_ok() {
+                self.show_quit_progress(terminal).await;
+            }
             self.manager.stop_all().await;
         }
         result
+    }
+
+    /// Stop everything while the screen keeps drawing how much is left. A terminal that is gone
+    /// (SIGHUP) only ends the drawing; `stop_all` still finishes the stop.
+    async fn show_quit_progress<B: Backend>(&mut self, terminal: &mut Terminal<B>) {
+        self.manager.begin_quit().await;
+        self.toast = None;
+        self.layer = Layer::Dashboard;
+        self.splash_done = true;
+        let mut tick = tokio::time::interval(Duration::from_millis(100));
+        loop {
+            // Only the kills' own results: nothing that would start a service again.
+            while let Ok(event) = self.manager_rx.try_recv() {
+                match event {
+                    ManagerEvent::Offloop(finished @ Finished::Killed(_)) => {
+                        self.manager.settle(finished).await;
+                    }
+                    ManagerEvent::Offloop(_) => {}
+                    ManagerEvent::ActionCompleted { .. } => {}
+                    other => self.apply_manager_event(other),
+                }
+            }
+            self.effects.clear();
+            let left = self.manager.stops_left();
+            if left == 0 {
+                return;
+            }
+            self.quitting = Some(left);
+            if terminal.draw(|frame| self.view(frame)).is_err() {
+                return;
+            }
+            tick.tick().await;
+            self.tick_count += 1;
+        }
+    }
+
+    /// A service that had no tab failed: give it one, and keep it.
+    fn add_failed_tabs(&mut self) {
+        for name in self.manager.failed_tab_names() {
+            if !self.tabs.iter().any(|t| t == name) {
+                self.tabs.push(name.to_string());
+            }
+        }
     }
 
     /// Apply manager events until the channel is empty, the budget is spent, or Quit arrives.
@@ -354,6 +410,7 @@ impl App {
                 || !self.splash_done
                 || self.operation.is_some()
                 || sliding
+                || self.deps_pending
                 || self.manager.any_service_transitioning();
             if animated {
                 self.dirty = true;
@@ -369,8 +426,15 @@ impl App {
     {
         terminal.draw(|frame| self.view(frame))?;
         let mut last_draw = Instant::now();
+        let mut watchdog = None;
         if self.remote.is_none() {
+            // This loop reads keys and draws: nothing slow is awaited on it.
+            self.manager.set_off_loop();
             self.manager.start_all().await;
+            // The runner's watchdog: it only reports, it never touches the container runtime.
+            watchdog = Some(tokio::spawn(crate::runtime::docker::watch_daemon(
+                self.manager_sender(),
+            )));
             // start_all is now fire-and-forget: AllStarted event sets self.started
         }
 
@@ -465,6 +529,9 @@ impl App {
                 NextEvent::Wake => {}
             }
         }
+        if let Some(watchdog) = watchdog {
+            watchdog.abort();
+        }
         Ok(())
     }
 
@@ -535,6 +602,22 @@ impl App {
                 views::confirm::render(frame, title, body, &self.clicks)
             }
             Layer::Dashboard | Layer::SessionAttached(_) => {}
+        }
+
+        if let Some(left) = self.quitting {
+            views::quit::render_stopping(frame, left, self.tick_count as usize);
+        }
+
+        // Services wait for the install: say so, for as long as it takes.
+        if self.deps_pending && self.toast.is_none() && self.quitting.is_none() {
+            widgets::toast::render(
+                frame,
+                &atlas_i18n::t!("tui_runtime_views_dash_installing"),
+                &ToastVariant::Progress,
+                self.tick_count as usize,
+                u64::MAX,
+                &self.clicks,
+            );
         }
 
         // Toast

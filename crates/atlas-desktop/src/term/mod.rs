@@ -27,6 +27,10 @@ mod mouse;
 pub mod probe;
 mod release;
 mod render_loop;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod ride;
+#[cfg(target_os = "macos")]
+mod ride_mac;
 mod select;
 mod settings;
 mod shared;
@@ -55,6 +59,8 @@ pub use mouse::*;
 pub use native::install_system_observers;
 #[cfg(target_os = "linux")]
 pub use native::{set_window_clear, window_wanted};
+#[cfg(target_os = "macos")]
+pub(crate) use ride_mac::frame as ride_frame;
 pub use select::*;
 pub use settings::*;
 pub use wheel::*;

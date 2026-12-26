@@ -18,10 +18,19 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 	Channel: class {},
 }));
-tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, emit: async () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({
+	listen: async () => () => {},
+	emit: async () => {},
+}));
 await (
 	await import("../../../../test/uiKit.ts")
-).useRealKit("Button", "DropdownMenu", "DropdownMenu/DropdownMenuItem", "Tooltip");
+).useRealKit(
+	"Button",
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
+	"DropdownMenu/DropdownMenuSeparator",
+	"Tooltip",
+);
 const realHost = await import("#lib/host.ts");
 await mockModule("#lib/host.ts", () => ({
 	...realHost,
@@ -73,7 +82,14 @@ const split = async (g, dir) => {
 test("closing every tab of a split leaves the other panes working", async () => {
 	swipe.stopNativeSwipe(); // a file before this one may have asked, outside Tauri, and the answer is kept
 	await swipe.initNativeSwipe();
-	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
+	Object.assign(ws.doc, {
+		tabs: [],
+		groups: [],
+		layouts: {},
+		focusedGroup: {},
+		bottomGroup: {},
+		closed: {},
+	});
 	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];
 	ws.select("w");
 	app = mount(PaneTreeHarness, { target, props: { id: "w" } });
@@ -102,7 +118,14 @@ test("the Panel of a linked worktree shows that worktree's own project", async (
 		{ id: "shop", name: "shop", root: "/code/shop" },
 		{ id: "fix", name: "shop-fix", root: "/code/shop-fix", parent: "shop" },
 	];
-	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
+	Object.assign(ws.doc, {
+		tabs: [],
+		groups: [],
+		layouts: {},
+		focusedGroup: {},
+		bottomGroup: {},
+		closed: {},
+	});
 	ws.doc.worktrees = [{ id: "fix", repoId: "shop", path: "/code/shop-fix", name: "shop-fix" }];
 	ws.select("fix");
 	if (app) unmount(app);
@@ -111,4 +134,37 @@ test("the Panel of a linked worktree shows that worktree's own project", async (
 	await until(() => target.querySelector("[data-stub=panel]"), "the Panel to load");
 	expect(target.querySelector("[data-stub=panel]").textContent).toBe("/code/shop-fix");
 	store.projects = projects;
+});
+
+test("right-click on a tab offers that tab's actions, and Close closes it", async () => {
+	Object.assign(ws.doc, {
+		tabs: [],
+		groups: [],
+		layouts: {},
+		focusedGroup: {},
+		bottomGroup: {},
+		closed: {},
+	});
+	ws.doc.worktrees = [{ id: "m", repoId: "r", path: "/tmp/m", name: "m", isMain: true }];
+	ws.select("m");
+	const first = ws.openTab("m", {
+		kind: "editor",
+		label: "a.ts",
+		path: "a.ts",
+	});
+	ws.openTab("m", { kind: "editor", label: "b.ts", path: "b.ts" });
+	if (app) unmount(app);
+	app = mount(PaneTreeHarness, { target, props: { id: "m" } });
+	flushSync();
+
+	const tab = [...target.querySelectorAll("[role=tab]")].find((t) => t.textContent.includes("a.ts"));
+	tab.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+	const items = () => [...document.querySelectorAll("[role=menu][data-state=open] [role=menuitem]")];
+	await until(() => items().length, "the tab's menu");
+	const close = items().find((i) => i.textContent.trim() === "Close");
+	expect(items().map((i) => i.textContent.trim())).toContain("Close others");
+	close.click();
+	await until(() => !ws.tabsOf("m").some((t) => t.path === "a.ts"), "the tab to close");
+	expect(ws.tab(first.id)).toBeUndefined();
+	expect(ws.tabsOf("m").map((t) => t.path)).toContain("b.ts");
 });

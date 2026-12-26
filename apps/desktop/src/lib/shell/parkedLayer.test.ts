@@ -3,6 +3,10 @@ import "../../../test/setup.ts";
 import { afterEach, expect, test } from "bun:test";
 import { guardFocus, inParkedLayer } from "./parkedLayer.ts";
 
+// Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
+const { createRawSnippet, flushSync, mount, unmount } = await import("svelte");
+const { default: SpaceLayer } = await import("../../routes/(app)/SpaceLayer.svelte");
+
 // Incident (#121): a space switch restyled every node of two layers (57 ms per layer of 23k nodes) because the pager kept a
 // resting neighbour out of reach with `inert` and `pointer-events: none`. Both are inherited, so flipping either on a layer
 // root makes Chromium recompute the style of every descendant. Without them a parked layer must still be unreachable:
@@ -122,4 +126,27 @@ test("bouncing focus also undoes the scroll the browser did to reveal the parked
 	expect(pager.scrollLeft).toBe(0);
 	expect(near.l.scrollLeft).toBe(0);
 	stop();
+});
+
+// The neighbour project is off screen, not gone: without this a screen reader reads its whole file tree and header.
+test("a resting neighbour is hidden from the accessibility tree, the current layer is not", () => {
+	const children = createRawSnippet(() => ({ render: () => "<button>x</button>" }));
+	for (const current of [true, false]) {
+		const target = document.createElement("div");
+		const app = flushSync(() =>
+			mount(SpaceLayer, {
+				target,
+				props: {
+					id: "p",
+					current,
+					side: "next",
+					vars: { accent: "", text: "", onAccent: "", tint: "" },
+					layer: () => ({ destroy() {} }),
+					children,
+				},
+			}),
+		);
+		expect(target.querySelector(".space-layer").getAttribute("aria-hidden")).toBe(current ? null : "true");
+		unmount(app);
+	}
 });

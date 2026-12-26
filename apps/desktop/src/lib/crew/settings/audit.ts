@@ -3,6 +3,7 @@
  * grouping kinds into the filter, and the one-line summary / copy text of an entry. The entry shape is hostd's
  * (`crates/atlas-host/src/crew/audit`); `audit.test.ts` reads the real reply as a fixture.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import type { PermissionMode } from "#lib/crew.ts";
 import { PERMISSION_MODES, modeLabel } from "#lib/crew/permissionMode.ts";
 import { inputOmittedText } from "#lib/crew/chat/taskView.ts";
@@ -124,7 +125,7 @@ export function auditGroupLabel(group: AuditGroup): string {
 export function parseAudit(reply: unknown): AuditEntry[] {
 	const rows = (reply as { entries?: unknown } | undefined)?.entries;
 	if (!Array.isArray(rows)) return [];
-	return rows.filter(
+	const entries = rows.filter(
 		(r): r is AuditEntry =>
 			!!r &&
 			typeof r === "object" &&
@@ -132,6 +133,8 @@ export function parseAudit(reply: unknown): AuditEntry[] {
 			typeof r.ts === "number" &&
 			typeof r.kind === "string",
 	);
+	// `seq` numbers the lines of one log.
+	return dedupeBy(entries, (e) => e.seq);
 }
 
 export function auditKindLabel(kind: string): string {

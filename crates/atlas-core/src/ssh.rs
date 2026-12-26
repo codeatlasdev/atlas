@@ -95,10 +95,33 @@ impl SshTarget {
         valid_target(&self.target)
     }
 
+    /// Nothing, unless this process belongs to an agent instance of the desktop and was not given this host: then the
+    /// options that make `ssh` and `scp` fail on this machine, with the reason, before anything is contacted. They go
+    /// first (the first value of an option wins), so neither a config file nor a shared connection gets around them.
+    pub fn refusal_options(&self) -> Vec<String> {
+        refusal(&self.target).map_or_else(Vec::new, |why| {
+            vec![
+                "-o".to_string(),
+                if cfg!(windows) {
+                    // Windows OpenSSH starts it without a shell and does not search `PATH`.
+                    let cmd = std::env::var("ComSpec")
+                        .unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".to_string());
+                    format!("ProxyCommand={cmd} /d /c \"echo {why} 1>&2 & exit 1\"")
+                } else {
+                    format!("ProxyCommand=sh -c \"echo '{why}' >&2; exit 1\"")
+                },
+                "-o".to_string(),
+                "ControlMaster=no".to_string(),
+                "-o".to_string(),
+                "ControlPath=none".to_string(),
+            ]
+        })
+    }
+
     /// Everything before the remote command: `-o` options for `use_`, `-p <port>` when not 22 (a
     /// port set in `~/.ssh/config` still applies when there is none here), then the target.
     pub fn argv(&self, use_: Use) -> Vec<String> {
-        let mut a: Vec<String> = Vec::new();
+        let mut a = self.refusal_options();
         let mut o = |s: &str| a.extend(["-o".to_string(), s.to_string()]);
         match use_ {
             Use::Exec => {
@@ -179,11 +202,8 @@ impl SshTarget {
 
     /// `scp` argv (after `scp`) copying `src` to `<target>:<dest>`.
     pub fn scp_argv(&self, src: &std::path::Path, dest: &str) -> Vec<String> {
-        let mut a = vec![
-            "-q".to_string(),
-            "-o".to_string(),
-            "BatchMode=yes".to_string(),
-        ];
+        let mut a = self.refusal_options();
+        a.extend(["-q", "-o", "BatchMode=yes"].map(String::from));
         a.extend(self.identity_args());
         if let Some(p) = self.port {
             a.extend(["-P".to_string(), p.to_string()]);
@@ -201,6 +221,42 @@ impl SshTarget {
         a.push(remote_command(&with_path(command)));
         a
     }
+}
+
+/// The variable that names the hosts an agent instance may reach: comma separated, as they are written to ssh
+/// (`user@host`, an alias, an iroh node id). Tests name their fixtures; never a machine somebody works on.
+pub const AGENT_ALLOW_ENV: &str = "ATLAS_AGENT_SSH_ALLOW";
+
+/// Why this process may not reach `host`, when it belongs to an agent instance of the desktop
+/// (`atlas desktop --agent`) that was not given it. ssh finds the person's keys whatever `HOME` says, so an isolated
+/// instance that knows a real server would sign in to it as them.
+pub fn refusal(host: &str) -> Option<String> {
+    // The instance's terminals run coding agents, which set `ATLAS_AGENT` to their own id: its HOME still tells.
+    let flagged = std::env::var("ATLAS_AGENT").is_ok_and(|v| v == "1" || v == "true");
+    let in_instance_home = std::env::var_os("HOME").is_some_and(|h| {
+        let home = std::path::Path::new(&h);
+        home.ends_with("home")
+            && home
+                .parent()
+                .and_then(|p| p.file_name())
+                .is_some_and(|n| n.to_string_lossy().starts_with("atlas-agent-"))
+    });
+    if !flagged && !in_instance_home {
+        return None;
+    }
+    let allowed = std::env::var(AGENT_ALLOW_ENV).unwrap_or_default();
+    if allowed.split(',').any(|h| h.trim() == host) {
+        return None;
+    }
+    // It travels inside a quoted shell word and an ssh option: only characters a host is made of.
+    let host: String = host
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "@._-:".contains(*c))
+        .collect();
+    // i18n-ignore: developer message, only ever seen inside an agent instance
+    Some(format!(
+        "atlas: this is an agent instance and does not connect to {host}. Name a test fixture in {AGENT_ALLOW_ENV} to allow it."
+    ))
 }
 
 /// Connection sharing is used where `ssh` supports it.
@@ -668,6 +724,49 @@ mod tests {
         assert!(
             !plain.iter().any(|x| x.contains("StrictHostKeyChecking")),
             "only the first contact trusts a new key"
+        );
+    }
+
+    // Incident: an agent's scratch instance opened ssh to the owner's real crew server with his key. The child below
+    // is this test with an agent instance's environment; `.invalid` never resolves, so nothing is contacted either way.
+    #[test]
+    fn an_agent_instance_does_not_ssh_to_a_host_it_was_not_given() {
+        let host = "atlas-crew@fixture.invalid";
+        if std::env::var_os("ATLAS_TEST_SSH_CHILD").is_some() {
+            let st = SshTarget::new(host, None);
+            let out = std::process::Command::new("ssh")
+                .args(st.exec_argv("true"))
+                .output()
+                .expect("ssh");
+            println!("ssh said: {}", String::from_utf8_lossy(&out.stderr));
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let instance = home.path().join("atlas-agent-x/home");
+        let said = |flag: &str, home: &std::path::Path, allow: &str| {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg(concat!(
+                    "ssh::tests::",
+                    "an_agent_instance_does_not_ssh_to_a_host_it_was_not_given"
+                ))
+                .env("ATLAS_TEST_SSH_CHILD", "1")
+                .env("ATLAS_AGENT", flag)
+                .env("ATLAS_AGENT_SSH_ALLOW", allow)
+                .env("HOME", home)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let refused = |s: &str| s.contains("agent instance") && s.contains("ATLAS_AGENT_SSH_ALLOW");
+        let user = home.path();
+        assert!(refused(&said("1", user, "")), "{}", said("1", user, ""));
+        // Its terminals run coding agents, which set ATLAS_AGENT to their own id: the instance's HOME still tells.
+        assert!(refused(&said("claude", &instance, "other.invalid")));
+        assert!(!refused(&said("1", user, host)), "a host the caller named");
+        assert!(
+            !refused(&said("claude", user, "")),
+            "the user's own agent terminal"
         );
     }
 }

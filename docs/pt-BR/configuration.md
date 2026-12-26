@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "e5904e17da7d8a81fdd2d354ffb0faf71bd39d70"
+source_sha: "c649d1a259537426573a7690db8cdab176c0647b"
 translation: machine
 ---
 
@@ -23,6 +23,8 @@ Chaves desconhecidas são erros em qualquer profundidade (com uma dica "did you 
 | um workspace (`workspaces` do `package.json`, `pnpm-workspace.yaml`; turbo, nx e afins rodam por cima destes) | um serviço por pacote com script `dev` (senão `start`), com o nome do pacote sem o escopo (`@shop/web` → `web`), rodando na pasta dele (`dir: apps/web`, `<gerenciador de pacotes> run dev`) com `port: auto`, a menos que o script diga uma porta; o `dev` da raiz (`turbo dev`) não vira serviço. O app de frontend (Next, Astro, Vite + React/Vue/Svelte…; `web`, `app`, `site` primeiro) é o [`primary`](#hostnames). Uma chave do `.env.example` de um pacote que aponta para outro serviço, pela porta (`http://localhost:4000`) ou pelo nome (`API_URL`, `VITE_API_URL`, `NEXT_PUBLIC_API_URL`), vira `${api.url}` no `env:` dele |
 | `go.work` | um serviço `go run .` por módulo usado que tenha um `package main`, rodando na pasta dele |
 | um arquivo compose na raiz | oferecido como `infra.compose_file`, comentado: subir contêineres é decisão sua |
+| um pacote do workspace cujo script `dev` é `docker compose [-f <arquivo>] up` | não é um serviço: o arquivo dele é o `infra.compose_file`, e cada serviço do compose que publica uma porta é um serviço sem comando |
+| exemplos de env em um workspace | portas fixas: o `PORT` de um pacote; o `<SERVIÇO>_URL` da raiz em localhost, `APP_URL` para o principal, e `PORT` quando exatamente um app não é frontend |
 | `pyproject.toml` / `requirements.txt`, `Cargo.toml`, `go.mod` | o comando de execução usual da linguagem, quando um é detectado |
 | nada | nenhum serviço: a stack começa vazia, e `atlas -- <cmd>` adiciona [serviços ad hoc](cli.md#atlas----cmd) a ela |
 
@@ -113,7 +115,7 @@ services:
 | `port_env` | string | nenhum | Outra variável que também recebe a porta, para servidores que não leem `PORT` (`port_env: SERVER_PORT` no Laravel). `PORT` continua definida. |
 | `open_url` | string | `http://localhost:<port>` | URL aberta por `open_key` no lugar da padrão. |
 | `host` | string | o nome do serviço | Substitui o nome do serviço no seu [hostname](#hostnames): `host: www` gera `www.shop.localhost`. |
-| `hide_logs` | bool | `false` | Sem aba própria para este serviço, e as linhas dele ficam fora da aba **Tudo**. Use para infra silenciosa, como bancos de dados. Os logs continuam gravados em `.logs/<name>.log`. |
+| `hide_logs` | bool | não definido | `true`: sem aba própria para este serviço, e as linhas dele ficam fora da aba **Tudo**. Não definido: um serviço com `command` tem aba; um sem (um container) só ganha aba depois que falha, para mostrar o motivo. `false` sempre dá uma aba. Os logs continuam gravados em `.logs/<name>.log`. |
 | `lock_file` | string | nenhum | Caminho (relativo à raiz do projeto) de um arquivo JSON com `{"pid": N}`, por exemplo `apps/ai/.mastra/dev.lock`. O Atlas limpa locks obsoletos antes de o serviço iniciar, veja [lock files](runtime.md#arquivos-de-lock-lock_file). |
 | `max_memory` | tamanho (`512M`, `4G`) | nenhum | Teto rígido de memória para toda a árvore de processos do serviço. O Atlas mede memória e CPU a cada 5 s (no macOS, o physical footprint, com páginas comprimidas incluídas, como no Activity Monitor); acima do teto por duas medições seguidas, `on_memory_max` decide: `restart` (padrão) reinicia com um alerta e, depois de 3 reinícios numa execução, para o serviço e o marca como failed; `notify` só alerta. Uma proteção contra dev servers com vazamento. Veja [Memória](#memória). O uso aparece por serviço no Atlas Desktop e em `atlas_status` (`mem_mb`, `cpu`). |
 | `memory_warn` | tamanho (`512M`, `1.5GB`) | nenhum | Orçamento suave, abaixo de `max_memory`: acima dele por duas medições seguidas, o serviço passa a `degraded` com o motivo (`using 2.1 GB, over memory_warn 1.5 GB`) e nada é encerrado. Veja [Memória](#memória). |
@@ -128,7 +130,7 @@ Observações:
 
 - **Serviços sem comando** (serviços de "infra") com uma `port` são sondados depois de `docker compose up -d`: o Atlas espera até 30 s a porta aceitar conexões e então marca o serviço como `running` ou `failed`. Um serviço sem comando e sem porta nunca é sondado.
 - **Ambiente** de um serviço iniciado, da menor para a maior precedência: ambiente herdado < [`env_files`](#env_files) < o `env:` do serviço < variáveis que o Atlas injeta (`PORT` quando `port` está definida, `FORCE_COLOR=1`, `BROWSER=none`; `NO_COLOR` é removida). O stdin é `/dev/null`.
-- **Readiness** sem `ready_log`: um `GET` bem-sucedido na URL de `health`, senão uma conexão TCP a `port`, senão o processo estar vivo. Um comando sem porta, sem health e sem `ready_log` fica `running` depois de ficar vivo por **2 segundos** (um processo que cai dentro dessa janela, por exemplo num loop de reinício, nunca fica verde e nunca satisfaz um dependente `healthy`). `atlas config check` imprime um `warning:` não fatal (o código de saída continua `0`) quando uma dependência `healthy` aponta para um serviço assim.
+- **Readiness** sem `ready_log`: um `GET` bem-sucedido na URL de `health`, senão uma conexão TCP a `port`, senão o processo estar vivo. Um serviço com endereço web (`open_url` em `http(s)`, ou `open_key`) e sem `health` também precisa **responder** na porta antes de ficar `running`: o Atlas envia `GET /` e qualquer status vale, assim como o servidor fechar a conexão (um servidor só HTTPS, um banco, gRPC). Uma porta que aceita e fica muda, como a de um dev server ainda compilando a primeira página, mantém o serviço em `starting` com esse motivo; o `start_timeout` não o marca como falho. Um comando sem porta, sem health e sem `ready_log` fica `running` depois de ficar vivo por **2 segundos** (um processo que cai dentro dessa janela, por exemplo num loop de reinício, nunca fica verde e nunca satisfaz um dependente `healthy`). `atlas config check` imprime um `warning:` não fatal (o código de saída continua `0`) quando uma dependência `healthy` aponta para um serviço assim.
 - Comandos que começam com `docker` recebem um `DOCKER_HOST` apontado para o socket do OrbStack quando ele existe (a menos que `DOCKER_HOST` já esteja definido).
 - Os valores de `open_key` e de `key` das ações não podem colidir com as [teclas embutidas](tui.md#atalhos-de-teclado) nem entre si; `atlas config check` rejeita conflitos.
 

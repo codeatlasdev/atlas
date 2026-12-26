@@ -45,7 +45,12 @@
 	);
 </script>
 
-<div class="controls" role="group" aria-label={m.shell_chrome_window_controls_window()}>
+<div
+	class="controls"
+	data-native-cover="cut"
+	role="group"
+	aria-label={m.shell_chrome_window_controls_window()}
+>
 	<button
 		aria-label={m.shell_chrome_window_controls_minimize()}
 		title={m.shell_chrome_window_controls_minimize()}
@@ -89,7 +94,7 @@
 		right: 0;
 		z-index: 2000;
 		display: flex;
-		height: calc(var(--window-pad) + var(--title-row));
+		height: calc(var(--title-pad) + var(--title-row));
 		width: var(--caption-controls);
 	}
 	button {

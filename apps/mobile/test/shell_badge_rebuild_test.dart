@@ -38,7 +38,7 @@ Future<void> _pump(WidgetTester t) async {
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) =>
-            ShellScaffold(shell: shell, popups: ValueNotifier(false)),
+            ShellScaffold(shell: shell, covered: ValueNotifier(false)),
         branches: [
           for (final path in ['/', '/crew', '/inbox', '/settings'])
             StatefulShellBranch(

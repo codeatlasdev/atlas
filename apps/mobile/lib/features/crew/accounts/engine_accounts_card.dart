@@ -7,6 +7,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -70,7 +71,7 @@ class _EngineAccounts extends ConsumerWidget {
         SnackBar(content: Text(l.mobile_crew_accounts_removed(a.label))),
       );
     } on Object catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(accountRefusalText(l, e))));
+      messenger.showSnackBar(problemSnackBar(accountRefusal(l, e)));
     }
   }
 

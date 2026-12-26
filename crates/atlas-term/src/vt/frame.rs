@@ -111,6 +111,8 @@ pub struct Frame {
     pub clear: Rgba,
     /// 0 = at the bottom.
     pub display_offset: u32,
+    /// Set by the host: draw the scrollbar thumb at the live bottom too (a scroll under way, the pointer on it).
+    pub thumb: bool,
     /// Screen + scrollback lines (scrollbar).
     pub total_lines: u32,
     /// Set by the host before `snapshot`: highlight color for selected cells.

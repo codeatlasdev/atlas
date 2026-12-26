@@ -48,8 +48,8 @@ pub struct Decision {
 
 /// The terminal that takes a scroll event at `(x, y)`, with the point from its own top left corner; `None` leaves the
 /// event to the page. Terminals are not router targets (their clicks are the page's), only their scroll is taken:
-/// unless the page paints over the point (menu, dialog, palette, popover), or the event neither moves vertically
-/// (`dy`) nor ends a gesture (`ends`: the offset has to snap).
+/// unless the page paints over the point (menu, dialog, palette, popover), or the event neither moves
+/// (`dy`, the larger of the two axes) nor ends a gesture (`ends`: the offset has to snap).
 pub fn scroll_owner<'a>(
     terminals: impl IntoIterator<Item = (&'a str, Rect)>,
     overlays: &[Rect],

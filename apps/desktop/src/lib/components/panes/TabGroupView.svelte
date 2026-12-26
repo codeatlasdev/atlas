@@ -15,7 +15,7 @@
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { pinned } from "#lib/stores/tabs.ts";
 	import { docs } from "#lib/editor/docs.svelte.ts";
-	import { requestClose } from "#lib/shell/closeTab.ts";
+	import { closeGroup, requestClose } from "#lib/shell/closeTab.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
@@ -32,6 +32,8 @@
 	import Contain from "#lib/errors/Contain.svelte";
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
 	import NewTabMenu from "./NewTabMenu.svelte";
+	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
+	import { tick } from "svelte";
 	import TabStrip from "./TabStrip.svelte";
 	import PaneNotice from "./PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -96,6 +98,39 @@
 
 	const label = (t: Tab) => tabLabel(t, t.pty ? ws.titles[t.pty] : "");
 	const closeKey = $derived(shortcutFor("pane::CloseActiveItem"));
+
+	/** Right-click on a tab: the actions of its ✕, double click and of the tab menu, on that tab. */
+	let menuFor = $state("");
+	let pointerMenu: PointerMenu | undefined = $state();
+
+	async function openMenu(e: MouseEvent, id: string) {
+		e.preventDefault();
+		menuFor = id;
+		await tick();
+		pointerMenu?.openAt(e.clientX, e.clientY);
+	}
+
+	let menuItems = $derived.by((): PointerMenuItem[] => {
+		const t = tabs.find((x) => x.id === menuFor);
+		if (!t) return [];
+		const items: PointerMenuItem[] = [];
+		if (!pinned(t))
+			items.push(
+				{ label: m.common_action_close(), group: 0, run: () => void requestClose([t.id]) },
+				{
+					label: m.workbench_new_tab_menu_close_others(),
+					group: 0,
+					run: () => void closeGroup(groupId, t.id),
+				},
+				{ label: m.workbench_new_tab_menu_close_all(), group: 0, run: () => void closeGroup(groupId) },
+				{ label: m.workbench_new_tab_menu_rename_tab(), group: 1, run: () => (renaming = t.id) },
+			);
+		items.push(
+			{ label: m.workbench_new_tab_menu_split_right(), group: 2, run: () => ws.split(groupId, "h", t.id) },
+			{ label: m.workbench_new_tab_menu_split_down(), group: 2, run: () => ws.split(groupId, "v", t.id) },
+		);
+		return items;
+	});
 
 	function onDragOver(e: DragEvent) {
 		if (!e.dataTransfer?.types.includes("atlas/tab")) {
@@ -162,6 +197,7 @@
 						draggable={!pinned(t)}
 						ondragstart={(e) => e.dataTransfer?.setData("atlas/tab", t.id)}
 						onclick={() => ws.activate(t.id)}
+						oncontextmenu={(e) => openMenu(e, t.id)}
 						onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), ws.activate(t.id))}
 						onauxclick={(e) => e.button === 1 && void requestClose([t.id])}
 						ondblclick={() => !pinned(t) && (renaming = t.id)}
@@ -217,6 +253,7 @@
 				{/each}
 			{/snippet}
 		</TabStrip>
+		<PointerMenu bind:this={pointerMenu} items={menuItems} />
 		<div class="body">
 			{#each tabs as t (t.id)}
 				{#if mounted.has(t.id)}
@@ -256,6 +293,7 @@
 											worktreeId: t.worktreeId,
 											path: t.path,
 											focused: focused && t.id === g.activeTab,
+											visible: t.id === g.activeTab && space.live,
 										}}
 									/>
 								{/key}
@@ -411,6 +449,10 @@
 		flex: 1;
 		display: flex;
 		min-height: 0;
+	}
+	/* A page sliding in a tab swipe is cut at the pane's edge: unclipped, it was drawn over the file sidebar. */
+	.body:has(> :global([data-swiping])) {
+		overflow: clip;
 	}
 	.pane {
 		flex: 1;

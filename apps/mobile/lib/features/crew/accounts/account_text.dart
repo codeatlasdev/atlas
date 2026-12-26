@@ -46,7 +46,7 @@ String accountStateText(
 }
 
 /// Why an account was not added or saved: hostd's coded refusal in the app's language, else its own text.
-String accountRefusalText(AppLocalizations l, Object error) {
+Object accountRefusal(AppLocalizations l, Object error) {
   if (error is HostRefusal) {
     final engine =
         engineLabels[error.args['engine']] ??
@@ -74,7 +74,6 @@ String accountRefusalText(AppLocalizations l, Object error) {
             return l.mobile_crew_accounts_unsupported_isolated_codex;
         }
     }
-    return error.text;
   }
-  return '$error';
+  return error;
 }

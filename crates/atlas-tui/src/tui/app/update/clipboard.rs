@@ -1,8 +1,9 @@
 //! Copying log text to the clipboard (recent logs, AI prompt, errors only).
 
 use super::super::messages::Effect;
-use super::super::{App, ToastVariant};
+use super::super::{App, LevelFilter, SearchMode, ToastVariant};
 use crate::runtime::logs::{self, ClipboardContext, LogEntry};
+use atlas_i18n::t;
 
 /// "Copy logs": how far back the clipboard copy reaches.
 pub(super) const COPY_RECENT_SECS: u64 = 180;
@@ -58,6 +59,30 @@ impl App {
         let success = (copy.success)(entries.len());
         self.effects
             .push_back(Effect::CopyToClipboard { text, success });
+    }
+
+    /// A filter query, a level or a time range is hiding lines.
+    pub(super) fn view_narrowed(&self) -> bool {
+        self.logs.level_filter != LevelFilter::All
+            || !self.logs.time_range.is_all()
+            || (self.logs.search_mode == SearchMode::Filter
+                && !self.logs.log_search_input.is_empty())
+    }
+
+    /// Queue a copy of exactly the lines the pane shows.
+    pub(super) fn copy_view(&mut self) {
+        let entries = self.filtered_logs();
+        if entries.is_empty() {
+            self.set_toast(
+                t!("tui_runtime_app_toast_nothing_to_copy"),
+                ToastVariant::Info,
+            );
+            return;
+        }
+        let ctx = self.clipboard_ctx(self.tab_filter());
+        let text = logs::format_for_clipboard(&entries, &ctx);
+        let success = t!("tui_runtime_app_toast_lines_copied", count = entries.len());
+        self.copy_text(text, success);
     }
 
     /// Current tab filter: Some(service_name) when on a service tab, None on All.

@@ -226,7 +226,7 @@ test("a name said in a sentence is understood: the name is taken, the job it giv
 test("a sentence with no name in it keeps the question and says how to answer; a few words are a name", async () => {
 	const flow = await started({ hostKey: HOST, project: ide[0] });
 	await flow.answer({ option: "review" });
-	await flow.answer({ text: "não sei, escolhe um pra mim por favor" });
+	await flow.answer({ text: "cuida do projeto todo dia e revisa tudo" });
 	expect(flow.question.step).toBe("name");
 	expect(flow.draft.name).toBe("");
 	expect(flow.inputError).not.toBe("");

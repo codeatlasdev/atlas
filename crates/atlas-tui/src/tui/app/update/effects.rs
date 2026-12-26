@@ -3,10 +3,60 @@
 use super::super::messages::Effect;
 use super::super::{App, Message, Operation, ToastVariant};
 use crate::runtime::logs;
-use crate::runtime::manager::ServiceManager;
+use crate::runtime::manager::{Finished, ManagerEvent, ServiceManager};
 use atlas_i18n::t;
 
 impl App {
+    async fn settle(&mut self, finished: Finished) {
+        let settled = self.manager.settle(finished).await;
+        for name in settled.stopped {
+            self.toast_stopped(&name);
+        }
+        if settled.restarted > 1 {
+            self.toast_restarted(settled.restarted);
+        }
+        self.dirty = true;
+    }
+
+    /// A clipboard tool waiting on a stuck display must not hold the loop.
+    fn spawn_copy(&self, text: String, success: String) {
+        let tx = self.manager_sender();
+        tokio::spawn(async move {
+            let error = logs::copy_to_clipboard(&text)
+                .await
+                .err()
+                .map(|e| e.to_string());
+            let _ = tx.send(ManagerEvent::Copied { success, error });
+        });
+    }
+
+    fn spawn_device_listing(&mut self, action_key: char, platform: crate::config::SessionPlatform) {
+        self.detect_seq += 1;
+        let (seq, tx) = (self.detect_seq, self.manager_sender());
+        tokio::spawn(async move {
+            let devices = ServiceManager::detect_devices(&platform).await;
+            let _ = tx.send(ManagerEvent::DevicesDetected {
+                seq,
+                action_key,
+                devices,
+            });
+        });
+    }
+
+    fn toast_stopped(&mut self, name: &str) {
+        self.set_toast(
+            t!("tui_runtime_app_toast_stopped", name = name),
+            ToastVariant::Success,
+        );
+    }
+
+    fn toast_restarted(&mut self, count: usize) {
+        self.set_toast(
+            t!("tui_runtime_app_toast_restarted_n", count = count),
+            ToastVariant::Success,
+        );
+    }
+
     pub(in crate::tui::app) async fn execute_effects(&mut self) {
         while let Some(effect) = self.effects.pop_front() {
             // Attached: service actions go to the runner instead of a local manager.
@@ -18,19 +68,14 @@ impl App {
                     self.manager.start_app_services(&names).await;
                 }
                 Effect::RestartServices(names) => {
-                    for name in &names {
-                        self.manager.restart_service(name).await;
+                    self.manager.restart_services(&names).await;
+                    if !self.manager.off_loop {
+                        self.toast_restarted(names.len());
                     }
-                    self.set_toast(
-                        t!("tui_runtime_app_toast_restarted_n", count = names.len()),
-                        ToastVariant::Success,
-                    );
                 }
+                Effect::Settle(finished) => self.settle(*finished).await,
                 Effect::CheckHealth => self.manager.check_health().await,
-                Effect::CopyToClipboard { text, success } => {
-                    let ok = logs::copy_to_clipboard(&text).await.is_ok();
-                    self.update(Message::ClipboardResult { success, ok });
-                }
+                Effect::CopyToClipboard { text, success } => self.spawn_copy(text, success),
                 Effect::OpenUrl(url) => {
                     if !crate::runtime::opener::open_url(&url) {
                         self.set_toast(t!("tui_runtime_app_toast_no_browser"), ToastVariant::Error);
@@ -57,10 +102,9 @@ impl App {
                 }
                 Effect::StopService(name) => {
                     self.manager.stop_service_disabled(&name).await;
-                    self.set_toast(
-                        t!("tui_runtime_app_toast_stopped", name = name.as_str()),
-                        ToastVariant::Success,
-                    );
+                    if !self.manager.off_loop {
+                        self.toast_stopped(&name);
+                    }
                 }
                 Effect::RestartService(name) => {
                     self.manager.restart_service(&name).await;
@@ -123,21 +167,16 @@ impl App {
                     self.manager.stop_session(&label).await;
                 }
                 Effect::SendSessionInput { label, bytes } => {
-                    self.manager.send_session_input(&label, &bytes).await;
+                    self.manager.send_session_input(&label, &bytes);
                 }
                 Effect::DetectDevices {
                     action_key,
                     platform,
-                } => {
-                    let devices = ServiceManager::detect_devices(&platform).await;
-                    self.update(Message::DevicesDetected {
-                        action_key,
-                        devices,
-                    });
-                }
+                } => self.spawn_device_listing(action_key, platform),
                 Effect::RunSessionWithDevice { key, device_id } => {
                     if let Some(label) = self.manager.run_session_with_device(key, device_id).await
-                        && !self.manager.session_active(&label)
+                        && (self.manager.session_starting(&label)
+                            || !self.manager.session_active(&label))
                     {
                         self.set_toast(
                             t!("tui_runtime_app_toast_running", label = label.as_str()),
@@ -160,11 +199,7 @@ impl App {
                         .into_iter()
                         .find(|(k, _, _)| *k == key)
                     {
-                        ServiceManager::open_url(&self.service_open_url(&name, port));
-                        self.set_toast(
-                            t!("tui_runtime_app_toast_opening", name = name.as_str()),
-                            ToastVariant::Progress,
-                        );
+                        self.open_service(&name, port);
                     }
                 }
             }

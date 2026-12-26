@@ -65,8 +65,9 @@
 		worktreeId,
 		path,
 		focused = false,
+		visible = true,
 		tabId,
-	}: { worktreeId: string; path: string; focused?: boolean; tabId?: string } = $props();
+	}: { worktreeId: string; path: string; focused?: boolean; visible?: boolean; tabId?: string } = $props();
 
 	let el: HTMLDivElement | undefined = $state();
 	let view: EditorView | undefined = $state.raw();
@@ -477,7 +478,7 @@
 		{#if kind === "image"}
 			<ImageViewer {...media} {path} size={fileSize} {focused} />
 		{:else if kind === "pdf"}
-			<PdfViewer blob={media.blob} {path} {focused} onopen={openExternal} onreveal={reveal} />
+			<PdfViewer blob={media.blob} {path} {focused} shown={visible} onopen={openExternal} onreveal={reveal} />
 		{:else}
 			<MediaViewer url={media.url} {path} size={fileSize} video={kind === "video"} />
 		{/if}
@@ -493,7 +494,7 @@
 	{/if}
 	<div class="cm" class:hidden={!showCm} bind:this={el}></div>
 	{#if showCm}
-		<StatusBar input={status} onaction={statusAction}>
+		<StatusBar input={status} onaction={statusAction} shown={visible}>
 			{#snippet lsp()}
 				{#if lspDoc}<LspStatus doc={lspDoc} errors={0} warnings={0} />{/if}
 			{/snippet}

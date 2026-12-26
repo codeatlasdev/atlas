@@ -1,4 +1,5 @@
 /** Dry runs (R11, #708): the words and the commands of the "Preview a change" section. Pure, apart from the three calls. */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -90,7 +91,8 @@ export function parseReport(v: unknown): DryReport {
 		id: typeof r.id === "string" ? r.id : "",
 		crewmate: typeof r.crewmate === "string" ? r.crewmate : "",
 		engine: typeof r.engine === "string" ? r.engine : "",
-		steps,
+		// `n` numbers the steps of one run.
+		steps: dedupeBy(steps, (s) => s.n),
 		summary: {
 			changed: typeof sum.changed === "number" ? sum.changed : 0,
 			after_stop: typeof sum.after_stop === "number" ? sum.after_stop : 0,

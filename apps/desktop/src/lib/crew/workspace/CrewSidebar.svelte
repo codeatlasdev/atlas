@@ -47,6 +47,8 @@
 	const active = $derived(crew.activeCrewmates);
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
+	/** Nobody on the crew: the invitation is the whole list, so it stands in the middle of it, not over a hole. */
+	const alone = $derived(active.length === 0 && archived.length === 0);
 	const nonFavCrewmates = $derived(
 		favoriteEntry
 			? active.filter(
@@ -67,6 +69,16 @@
 	const sections = $derived(laidOut.sections);
 	const listed = $derived(visibleSections(sections, nonFavCrewmates));
 	const listedGroups = $derived(visibleGroups(laidOut.groups, nonFavCrewmates));
+	// Rows glide only when the list reorders. When one leaves or arrives, what follows the rows (the invitation, the
+	// "Archived" header) jumps to its place, so the rows jump with it instead of sliding under it.
+	let glide = 200;
+	let rowsBefore = -1;
+	$effect.pre(() => {
+		const rows = nonFavCrewmates.length;
+		glide = rows === rowsBefore ? 200 : 0;
+		rowsBefore = rows;
+	});
+	const slide = () => ({ duration: glide });
 
 	// A server that keeps the first mate takes over the pin this computer had for it.
 	$effect(() => {
@@ -118,9 +130,7 @@
 	// Below the deck's size the crew is the first mate alone (or nobody): invite the next one where the rows would be, as
 	// long as a crew server answers (one that does not has its can't-reach row instead).
 	const invite = $derived(
-		active.length > 0 &&
-			active.length < DECK_MIN &&
-			crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
+		active.length < DECK_MIN && crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
 	);
 	$effect(() => {
 		if (!list || !body) return;
@@ -160,10 +170,10 @@
 
 	<CrewPulse />
 
-	<!-- Crewmate list (non-favorite). With no crewmates the footer "Add a crew server" is the CTA; with only the hero
-	     there is nothing more to list. The deck is the last thing in the scroll area, pushed to its foot. -->
+	<!-- Crewmate list (non-favorite). With no crew server the footer "Add a crew server" is the CTA; with nobody or only
+	     the hero, the list invites the next one. The deck is the last thing in the scroll area, pushed to its foot. -->
 	<div class="crewmate-list" role="list" bind:this={list}>
-		<div class="list-body" bind:this={body}>
+		<div class="list-body" class:alone bind:this={body}>
 			{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
 				<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
 				     when it is tried again), never an empty list that looks like the crew is gone. -->
@@ -217,7 +227,7 @@
 					<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
 				{/if}
 				{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-					<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
+					<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
 				{/each}
 			{/each}
 			{#each listed as section (section.hostKey)}
@@ -229,7 +239,7 @@
 						<div class="project-hd"><span>{pg.projectName}</span></div>
 					{/if}
 					{#each pg.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-						<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
+						<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
 					{/each}
 				{/each}
 			{/each}
@@ -446,6 +456,17 @@
 	}
 	.list-body {
 		flex: none;
+	}
+	.list-body.alone {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.list-body.alone .invite {
+		flex-direction: column;
+		margin-block: auto;
+		text-align: center;
+		text-wrap: balance;
 	}
 	.deck-slot {
 		flex: none;

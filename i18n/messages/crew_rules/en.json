@@ -1,0 +1,16 @@
+{
+	"crew_rules_destructive_label": "Destructive commands wait for a person",
+	"crew_rules_destructive_reason": "this command destroys data (rm -r, a force push, git reset --hard, DROP TABLE ...) and this task was not started by the owner",
+	"crew_rules_git_push_protected_label": "No push to main, master or release/*, no force push",
+	"crew_rules_git_push_protected_reason": "pushing to main, master or release/*, or forcing a push, is a release step that people take: push your branch and open a pull request",
+	"crew_rules_nested_engine_label": "Starting another agent from an agent waits for a person",
+	"crew_rules_nested_engine_reason": "this starts another coding agent inside this one's call: its own tool calls would run where hostd's gate cannot see them. Ask the crew to give the work to a crewmate (the delegate tool), or the owner decides",
+	"crew_rules_pr_merge_label": "Merging a pull request waits for a person",
+	"crew_rules_pr_merge_reason": "merging a pull request is the owner's decision",
+	"crew_rules_pr_merge_unreadable_label": "A GraphQL query read from a file waits for a person",
+	"crew_rules_pr_merge_unreadable_reason": "this gh api graphql call takes its query from a file or stdin, which policy cannot read, and it may merge a pull request: the owner decides",
+	"crew_rules_secret_stranger_label": "A stranger's task never reads a secret",
+	"crew_rules_secret_stranger_reason": "this task was started by text a stranger can write (GitHub, a webhook), so it does not read the crew's secrets",
+	"crew_rules_stdin_interpreter_label": "A shell or interpreter that would run what is typed into it waits for a person",
+	"crew_rules_stdin_interpreter_reason": "this starts a program that executes whatever is typed into it next, and this engine has a tool that types into a running process which hostd cannot see: give it the script or the command text instead, or the owner decides"
+}

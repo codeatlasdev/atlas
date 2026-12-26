@@ -36,6 +36,7 @@
 	import { classifyGitError } from "#lib/gitErrors.ts";
 	import { commitErrorText, commitNotice } from "#lib/commitMessage.ts";
 	import PathText from "./PathText.svelte";
+	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
 	import NotRepoState from "./NotRepoState.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { operationText } from "#lib/gitText.ts";
@@ -227,6 +228,34 @@
 		(e.x === "?"
 			? run("discard", ["clean", "-f", "--", e.path])
 			: run("discard", ["checkout", "--", e.path]));
+
+	/** Right-click on a changed file: what the row and its buttons do. */
+	let menuFor = $state<{ e: GitEntry; group: string } | null>(null);
+	let pointerMenu: PointerMenu | undefined = $state();
+
+	async function openMenu(ev: MouseEvent, e: GitEntry, group: string) {
+		ev.preventDefault();
+		menuFor = { e, group };
+		await tick();
+		pointerMenu?.openAt(ev.clientX, ev.clientY);
+	}
+
+	let menuItems = $derived.by((): PointerMenuItem[] => {
+		if (!menuFor) return [];
+		const { e, group } = menuFor;
+		const items: PointerMenuItem[] = [
+			{ label: m.common_action_open(), run: () => openFile(worktreeId, e.path) },
+		];
+		if (busy) return items;
+		if (group === "staged")
+			items.push({ label: m.git_source_control_unstage(), run: () => void unstage([e.path]) });
+		else if (group !== "conflicts")
+			items.push(
+				{ label: m.git_source_control_stage(), run: () => void stage([e.path]) },
+				{ label: m.git_source_control_discard(), destructive: true, run: () => void discard(e) },
+			);
+		return items;
+	});
 
 	async function commit(amend = false) {
 		if (!message.trim() && !amend) return toast.error(m.git_commit_write_message());
@@ -565,6 +594,7 @@
 						tabindex="0"
 						data-key={r.key}
 						onclick={() => openFile(worktreeId, e.path)}
+						oncontextmenu={(ev) => openMenu(ev, e, r.group)}
 						onkeydown={(ev) => {
 							if (ev.key === "Enter") return openFile(worktreeId, e.path);
 							const to = ev.target === ev.currentTarget ? STEP[ev.key] : undefined;
@@ -604,6 +634,7 @@
 			{/snippet}
 		</VirtualList>
 	{/if}
+	<PointerMenu bind:this={pointerMenu} items={menuItems} />
 </aside>
 
 <style>

@@ -437,10 +437,9 @@ impl Renderer {
                 }
             }
         }
-        // Scrollbar thumb, macOS overlay style: only while the view is scrolled back into history (at the live
-        // bottom it says nothing and was a permanent grey bar), thin, inset from the edge and the corners, a neutral
+        // Scrollbar thumb, macOS overlay style (`thumb_shown`): thin, inset from the edge and the corners, a neutral
         // that contrasts with the background at low alpha (`thumb_color`).
-        if f.total_lines > f.rows && f.rows > 0 && f.display_offset > 0 {
+        if thumb_shown(f) {
             let s = self.scale;
             let inset = 3.0 * s;
             let max_off = (f.total_lines - f.rows) as f32;
@@ -586,6 +585,12 @@ pub(crate) fn grid_origin_y(over: u32, frac: f32, cell_h: f32) -> f32 {
         return 0.0;
     }
     (frac.clamp(-1.0, 1.0) - over as f32) * cell_h
+}
+
+/// Only with history, and while the view is in it, or the host asks (`Frame::thumb`): at the live bottom and at rest
+/// it says nothing and was a permanent grey bar.
+pub(crate) fn thumb_shown(f: &Frame) -> bool {
+    f.rows > 0 && f.total_lines > f.rows && (f.display_offset > 0 || f.thumb)
 }
 
 /// Scroll thumb colour: light on a dark background, dark on a light one, at low alpha.

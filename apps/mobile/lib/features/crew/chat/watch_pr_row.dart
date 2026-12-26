@@ -5,6 +5,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/crew_prs.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -57,7 +58,7 @@ class _WatchPrRowState extends ConsumerState<WatchPrRow> {
       if (error != null) _asked = null;
     });
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(context).showSnackBar(problemSnackBar(error));
     }
   }
 

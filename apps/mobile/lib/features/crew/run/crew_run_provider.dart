@@ -11,8 +11,8 @@ import 'package:atlas_mobile/core/protocol/crew_prs.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
-import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// The run state of every task of [device] this phone has seen, by task id. Filled by the `crew_run` pushes (the
 /// connection asks for them with `push_wants`); a number that skips, or a task that ran before the phone opened,
@@ -113,7 +113,7 @@ final crewAttentionProvider = FutureProvider.autoDispose
             isUnknownCommand(error, 'crew_attention')) {
           return (entries: const <AttentionEntry>[], readAt: DateTime.now());
         }
-        throw StateError(error ?? phoneL10n().mobile_app_server_refused);
+        throw HostRefusal.fromReply(resp);
       }
       final entries = parseAttention(resp['data']);
       if (entries == null) throw StateError('crew_attention: not a list');
@@ -156,7 +156,7 @@ final crewAttentionAllProvider =
     });
 
 /// Merge one pull request at the head the person was shown (`crew_prs_merge`, `approve` scope).
-Future<({String outcome, String code, String detail})> mergePr(
+Future<({String outcome, String code, String detail, Object? error})> mergePr(
   WidgetRef ref,
   MacDevice device,
   ReadyPr pr,
@@ -170,32 +170,38 @@ Future<({String outcome, String code, String detail})> mergePr(
       'dry_run': false,
     });
     if (resp['ok'] != true) {
-      return (outcome: 'blocked', code: 'error', detail: '${resp['error']}');
+      return (
+        outcome: 'blocked',
+        code: 'error',
+        detail: '',
+        error: HostRefusal.fromReply(resp),
+      );
     }
     final r = ((resp['data'] as Map)['results'] as List).first as Map;
     return (
       outcome: r['outcome'] as String? ?? 'blocked',
       code: r['code'] as String? ?? '',
       detail: r['detail'] as String? ?? '',
+      error: null,
     );
   } catch (e) {
-    return (outcome: 'blocked', code: 'error', detail: '$e');
+    return (outcome: 'blocked', code: 'error', detail: '', error: e);
   }
 }
 
 /// Have the server ask GitHub about every candidate again (`crew_prs_ready`); the server's words when it refuses.
-Future<String?> askPrsAgain(WidgetRef ref, MacDevice device) async {
+Future<Object?> askPrsAgain(WidgetRef ref, MacDevice device) async {
   try {
     final mux = await requireMuxOf(ref, device);
     final resp = await mux.call('crew_prs_ready', {});
-    return resp['ok'] == true ? null : '${resp['error']}';
+    return resp['ok'] == true ? null : HostRefusal.fromReply(resp);
   } catch (e) {
-    return '$e';
+    return e;
   }
 }
 
 /// Put the entry away: each of its tasks is acknowledged (`crew_attention_dismiss`); the server's words when it refuses.
-Future<String?> dismissPrs(
+Future<Object?> dismissPrs(
   WidgetRef ref,
   MacDevice device,
   List<ReadyPr> prs,
@@ -207,10 +213,12 @@ Future<String?> dismissPrs(
         'id': p.crewmateId,
         'task': p.taskId,
       });
-      if (resp['ok'] != true) return '${resp['error']}';
+      if (resp['ok'] != true) {
+        return HostRefusal.fromReply(resp);
+      }
     }
     return null;
   } catch (e) {
-    return '$e';
+    return e;
   }
 }

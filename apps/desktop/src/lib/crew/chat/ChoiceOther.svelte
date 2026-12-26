@@ -7,26 +7,30 @@
 	 */
 	import { Button } from "@codeatlasdev/ui";
 	import { m } from "#lib/i18n/m.ts";
+	import { tick } from "svelte";
 
 	interface Props {
 		/** The badge of this option: the letter after the agent's last one. */
 		letter: string;
 		disabled?: boolean;
 		onsubmit: (text: string) => void;
+		/** What is typed while the field is open, `undefined` while it is closed; the caller keeps it (bind). */
+		draft?: string;
 	}
 
-	let { letter, disabled = false, onsubmit }: Props = $props();
+	let { letter, disabled = false, onsubmit, draft = $bindable() }: Props = $props();
 
-	let open = $state(false);
-	let text = $state("");
+	const open = $derived(draft !== undefined);
 	let toggle: HTMLButtonElement | undefined = $state();
 	let input: HTMLInputElement | undefined = $state();
 
-	const answer = $derived(text.trim());
+	const answer = $derived(draft?.trim() ?? "");
 
-	function show() {
-		open = !open;
-		text = "";
+	async function show() {
+		draft = open ? undefined : "";
+		// Only on the press: a field that was left open does not take the focus when the screen comes back.
+		await tick();
+		input?.focus();
 	}
 	function submit() {
 		if (answer && !disabled) onsubmit(answer);
@@ -38,14 +42,10 @@
 		} else if (e.key === "Escape") {
 			// Only the field: Escape must not also close the dialog or panel the card sits in.
 			e.stopPropagation();
-			open = false;
-			text = "";
+			draft = undefined;
 			toggle?.focus();
 		}
 	}
-	$effect(() => {
-		if (open) input?.focus();
-	});
 </script>
 
 <button class="ask-option" aria-expanded={open} {disabled} bind:this={toggle} onclick={show}>
@@ -58,7 +58,7 @@
 	<div class="other-field">
 		<input
 			bind:this={input}
-			bind:value={text}
+			bind:value={() => draft ?? "", (v) => (draft = v)}
 			class="other-input"
 			type="text"
 			placeholder={m.crew_chat_ask_card_type_your_own_answer()}

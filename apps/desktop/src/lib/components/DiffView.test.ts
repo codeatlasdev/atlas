@@ -59,7 +59,12 @@ await mockModule("#lib/stores/prefs.svelte.ts", () => prefsMock({ diff: { view: 
 	real: false,
 });
 await mockModule("#lib/settings/savePref.ts", () => ({ savePref: () => {} }));
-await mockModule("#lib/components/diff/highlight.ts", () => ({ highlightFile: async () => {} }));
+await mockModule("#lib/components/diff/highlight.ts", () => ({ highlightFiles: async () => {} }));
+/** The hunks the unified table was given. */
+const seenHunks: { lines: unknown[] }[] = [];
+await mockModule("#lib/components/diff/DiffTable.svelte", async () => ({
+	default: (_anchor: unknown, props: { hunk: { lines: unknown[] } }) => void seenHunks.push(props.hunk),
+}));
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "EmptyState", "Spinner");
@@ -233,4 +238,23 @@ test("two clicks on a hunk's + apply the patch once", async () => {
 	} finally {
 		restore();
 	}
+});
+
+// Opening the diff of a 200,000-line file blocked the page for 0.5 to 0.9 s: deep `$state` copied every one of its
+// 400,000 line objects into a proxy, twice (live audit, 1.5.0-alpha.32).
+test("the lines of a large diff reach the table as git sent them, not copied one by one", async () => {
+	const lines = Array.from({ length: 200 }, (_, i) => ({ kind: "add", new_no: i + 1, text: `line ${i}` }));
+	diffFiles = [
+		{
+			path: "big.txt",
+			status: "modified",
+			staged: false,
+			binary: false,
+			hunks: [{ header: "@@ -0,0 +1,200 @@", old_start: 0, new_start: 1, lines }],
+		},
+	];
+	seenHunks.length = 0;
+	await setup("w-big");
+	expect(seenHunks.length).toBeGreaterThan(0);
+	expect(seenHunks[0].lines[0]).toBe(lines[0]);
 });

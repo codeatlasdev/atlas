@@ -50,6 +50,8 @@ export class ServerUpdate {
 	version = $state<string | null>(null);
 	/** The last read of the version failed or was refused (the row says "Can't read the version"). */
 	versionError = $state(false);
+	/** The server is at this version but runs under unit files of an older one: an update rewrites them. */
+	staleUnits = $state(false);
 	progress = $state<StageProgress>(initialStages(false));
 	log = $state<string[]>([]);
 	/** Why the run failed, as the CLI said it. */
@@ -116,6 +118,20 @@ export class ServerUpdate {
 		}
 	}
 
+	/** Ask over the admin address whether the unit files are behind; a server that cannot be asked says nothing. */
+	async readUnits(): Promise<void> {
+		const a = this.admin;
+		if (!a) return;
+		this.staleUnits = await invoke<boolean>("crew_server_units", {
+			target: a.target,
+			port: a.port && a.port !== 22 ? a.port : null,
+			...(a.identity ? { identity: a.identity } : {}),
+		}).then(
+			(stale) => stale === true,
+			() => false,
+		);
+	}
+
 	private args(rollback: boolean): Record<string, unknown> {
 		const a = this.admin;
 		if (!a) throw new Error("no admin address");
@@ -171,6 +187,7 @@ export class ServerUpdate {
 			if (rollback) delete rollbackPoints[this.hostKey];
 			else if (before && this.endedOn && before !== this.endedOn) rollbackPoints[this.hostKey] = before;
 			this.phase = "updated";
+			if (this.staleUnits) await this.readUnits();
 		} catch (e) {
 			this.error = errText(e);
 			this.needsPassword = needsSudoPassword(this.error);

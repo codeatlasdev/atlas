@@ -6,6 +6,8 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// Opens the agent's own terminal: the live pty whose scope is [paneKey]. Says why in a
 /// snack bar when the computer is out of reach or the agent has no open terminal.
@@ -16,8 +18,9 @@ Future<void> openAgentTerminal(
   required String paneKey,
   required String title,
 }) async {
-  void say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void say(Object problem) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(problemSnackBar(problem, computer: device.name));
   final Multiplexer mux;
   try {
     mux = await requireMuxOf(ref, device);
@@ -28,9 +31,7 @@ Future<void> openAgentTerminal(
   final resp = await mux.call('pty_list');
   if (!context.mounted) return;
   if (resp['ok'] != true) {
-    return say(
-      '${resp['error'] ?? context.l10n.mobile_agents_chat_open_agent_terminal_could_not_list}',
-    );
+    return say(HostRefusal.fromReply(resp, computer: true));
   }
   String? pty;
   for (final p in (resp['data']?['ptys'] as List?) ?? const []) {

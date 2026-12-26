@@ -14,6 +14,7 @@ import {
 	type GestureOptions,
 	type GestureView,
 } from "#lib/shell/gesture.ts";
+import { modalOpen } from "#lib/modalOpen.ts";
 import { scrollsHorizontally } from "#lib/shell/scrollable.ts";
 import { initNativeSwipe, nativeActive, registerZone, type NativeSwipe } from "#lib/shell/nativeSwipe.ts";
 
@@ -73,15 +74,20 @@ export function swipe(el: HTMLElement, options: SwipeOptions) {
 		} else if (g.active) raf = requestAnimationFrame(frame);
 	}
 
+	let width = 0;
+
 	function onwheel(e: WheelEvent) {
 		if (zone) return; // AppKit owns this surface's gestures
 		if (e.ctrlKey) return; // pinch-zoom arrives as a wheel event with ctrlKey set: never a swipe
+		if (modalOpen()) return; // a dialog mounted inside a surface bubbles its wheel up to it
 		const mine = g.active;
 		if (!mine && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; // vertical scroll: not ours
 		if (o.respectScrollers && !mine && scrollsHorizontally(e.target, el, e.deltaX)) return;
 		// Nested surfaces (tab strip inside the content) own their own events: the nearest zone must be this one.
 		if (!mine && zoneOf(e.target) !== el.closest("[data-gesture-zone]")) return;
-		const v = g.feed(e.deltaX, e.deltaY, e.timeStamp, el.clientWidth);
+		// Read while nothing is being dragged; during a gesture the surface has just been moved, and reading it lays out the page.
+		if (!mine) width = el.clientWidth;
+		const v = g.feed(e.deltaX, e.deltaY, e.timeStamp, width);
 		if (g.active) {
 			e.preventDefault(); // no overscroll or native history swipe underneath
 			e.stopPropagation(); // and no ancestor surface (history swipe) tracks the same fingers

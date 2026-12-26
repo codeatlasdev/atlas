@@ -8,6 +8,7 @@
  * Same contract as the space pager: frames of an older generation are dropped, each decision applies once
  * (`activate` is only called for `seq` above the last applied one), and the end pose is cleared on `rest`.
  */
+import { drewRide, markRide, restRide, unmarkRide } from "#lib/native/ride.ts";
 import { PAGER_WATCHDOG_MS, type CommitMsg, type FrameMsg } from "#lib/shell/pager.ts";
 
 export interface TabHost {
@@ -32,13 +33,15 @@ export function placeTabs(order: string[], active: string, amount: number, w: nu
 }
 
 /**
- * Native views (terminal, browser) cannot follow a CSS transform and nothing crosses IPC per frame, so every pane in
- * flight carries `data-swiping` for the generation: the surface parks the native view for it (`native/surface.ts`), and lifting the mark
- * makes `watchSlot` put the view back at the pane's untransformed rect.
+ * Native views cannot follow a CSS transform, so every pane in flight carries two
+ * marks for the generation: `data-ride`, with which a terminal travels on its own layer (`native/ride.ts`), and
+ * `data-swiping`, with which every other view is parked (`native/surface.ts`). Lifting them makes `watchSlot` put the
+ * view back at the pane's untransformed rect.
  */
 function release(el: HTMLElement) {
 	el.style.transform = el.style.visibility = "";
 	el.toggleAttribute("data-swiping", false);
+	unmarkRide(el);
 }
 
 /** The strip nudges a quarter of the drag, capped, so the finger reads as moving the whole group. */
@@ -49,6 +52,8 @@ interface GroupState {
 	applied: number;
 	/** Active tab when this generation began: the origin its amounts are relative to. */
 	origin: string | undefined;
+	/** Body width of the current gesture, read once when it starts. */
+	width: number;
 	moved: Set<string>;
 	active: boolean;
 	/** Lets go of the pose when the engine stops reporting (`PAGER_WATCHDOG_MS`). */
@@ -68,12 +73,13 @@ class TabPager {
 		if (!g)
 			this.#groups.set(
 				group,
-				(g = { seq: 0, applied: 0, origin: undefined, moved: new Set(), active: false }),
+				(g = { seq: 0, applied: 0, origin: undefined, width: 0, moved: new Set(), active: false }),
 			);
 		if (m.seq < g.seq) return;
 		if (m.seq > g.seq) {
 			g.seq = m.seq;
 			g.origin = h.active();
+			g.width = h.width();
 			this.#clear(g, h);
 		}
 		if (!g.origin) return;
@@ -83,7 +89,7 @@ class TabPager {
 			clearTimeout(g.watchdog);
 			return;
 		}
-		const next = placeTabs(h.order(), g.origin, m.amount, h.width());
+		const next = placeTabs(h.order(), g.origin, m.amount, g.width);
 		const keep = new Set(next.map((p) => p.id));
 		for (const id of g.moved) {
 			if (keep.has(id)) continue;
@@ -96,11 +102,14 @@ class TabPager {
 			if (!el) continue;
 			el.style.transform = `translate3d(${p.x}px,0,0)`;
 			el.style.visibility = i === 0 ? "" : "visible";
+			// After the transform: a surface that reads the mark measures the slot where it rests.
+			markRide(el, { zone: "tab", id: group, seq: m.seq, offset: i === 0 ? 0 : Math.sign(m.amount) });
 			el.toggleAttribute("data-swiping", true);
 		}
 		const strip = h.strip();
 		if (strip)
 			strip.style.transform = `translate3d(${-Math.max(-1, Math.min(1, m.amount)) * STRIP_NUDGE}px,0,0)`;
+		drewRide({ zone: "tab", id: group, seq: m.seq, amount: m.amount });
 		g.active = true;
 		clearTimeout(g.watchdog);
 		const seq = m.seq;
@@ -122,6 +131,7 @@ class TabPager {
 	}
 
 	#clear(g: GroupState, h: TabHost) {
+		restRide();
 		for (const id of g.moved) {
 			const el = h.pane(id);
 			if (el) release(el);

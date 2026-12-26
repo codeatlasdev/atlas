@@ -3,6 +3,7 @@
  * `crewmate_list` reply and the `crew_paused` push event. Pure (no Tauri/Svelte): the contract tests feed it the
  * fixtures hostd's own serializer wrote.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { normalizeCrewmate } from "#lib/crew/wire.ts";
 import type { Crewmate } from "#lib/crew.ts";
 
@@ -12,7 +13,14 @@ export function parseCrewList(r: { crewmates: Crewmate[]; paused?: unknown }): {
 	paused: boolean;
 } {
 	// Strictly a boolean `true`: a crew server older than the kill switch sends nothing, and must not look paused.
-	return { crewmates: r.crewmates.map(normalizeCrewmate), paused: r.paused === true };
+	// One row per id (every list of the crew is keyed by it). Two rows of one crewmate that differ: the one whose last
+	// task is newer is the later read of it.
+	const crewmates = dedupeBy(
+		r.crewmates.map(normalizeCrewmate),
+		(c) => c.id,
+		(a, b) => ((b.last?.ts ?? 0) > (a.last?.ts ?? 0) ? b : a),
+	);
+	return { crewmates, paused: r.paused === true };
 }
 
 /** The new state in a `crew_paused` event; `null` for any other event or a malformed one. */

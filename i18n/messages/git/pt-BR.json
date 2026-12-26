@@ -17,6 +17,7 @@
 	"git_diff_notes_resolve": "Resolver",
 	"git_diff_notes_sent": "enviada",
 	"git_diff_table_comment_c": "Comentar (c)",
+	"git_diff_table_scroll_sideways": "Linhas do diff, role para os lados",
 	"git_diff_view_binary_file": "Arquivo binário",
 	"git_diff_view_branch_base": "base da branch",
 	"git_diff_view_compare": "Comparar",

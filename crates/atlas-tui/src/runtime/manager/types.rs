@@ -3,9 +3,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use tokio::io::AsyncWriteExt;
 use tokio::process::Child;
-use tokio::process::ChildStdin;
 
 use crate::runtime::logs::LogStream;
 use crate::runtime::service::{ServiceState, ServiceStatus};
@@ -151,6 +149,19 @@ pub enum ManagerEvent {
     DepsFailed {
         reason: Note,
     },
+    /// Work that ran off the loop finished (`offloop.rs`): hand it to `ServiceManager::settle`.
+    Offloop(super::offloop::Finished),
+    /// A clipboard copy asked for by the dashboard ended (`error`: why it failed).
+    Copied {
+        success: String,
+        error: Option<String>,
+    },
+    /// The device listing asked for by the picker number `seq`.
+    DevicesDetected {
+        seq: u64,
+        action_key: char,
+        devices: Vec<(String, String)>,
+    },
     /// Infra port waits done; TUI should now start app services.
     InfraReady {
         app_names: Vec<String>,
@@ -201,6 +212,8 @@ pub(crate) struct ManagedService {
     pub(crate) open_key: Option<char>,
     pub(crate) last_log: Arc<Mutex<String>>,
     pub(crate) hide_logs: bool,
+    /// No command and no `hide_logs`: nothing ever prints there unless it fails.
+    pub(crate) tab_on_failure: bool,
     /// Set to true when the service is stopped — health watcher checks this
     /// before emitting StateChanged to avoid flipping Suspended → Failed.
     pub(crate) stopped: Arc<AtomicBool>,
@@ -228,6 +241,12 @@ pub(crate) struct ManagedService {
     pub(crate) deselected: bool,
     /// Scheduling/restart policy and bookkeeping (see `policy.rs`).
     pub(crate) sched: Sched,
+    /// Moves on every spawn and every stop off the loop: results of an older one are dropped.
+    pub(crate) epoch: u64,
+    /// A kill is running off the loop; what to do when it is done.
+    pub(super) killing: Option<super::offloop::After>,
+    /// Epoch of the probe in flight.
+    pub(crate) probing: Option<u64>,
 }
 
 /// Per-service orchestration state: restart policy, dependency gate, readiness.
@@ -256,6 +275,13 @@ pub(crate) struct Sched {
     /// The foreign process that held this service's port when it was last started (or
     /// re-checked while the conflict stood): `atlas_status` `port_conflict`, the sidebar note.
     pub(crate) port_conflict: Option<crate::runtime::port_conflict::PortConflict>,
+    /// The sibling service that this spawn's watcher found listening on the port.
+    pub(crate) held:
+        std::sync::Arc<std::sync::Mutex<Option<crate::runtime::port_conflict::PortConflict>>>,
+    /// `Some` for a service with a web address (`open_url` on `http(s)`, or `open_key`) and no `health:`: it is
+    /// Running only once its port answered a request. The flag says the port accepted a connection and has not
+    /// answered yet, which `start_timeout` does not fail.
+    pub(crate) unanswered: Option<Arc<AtomicBool>>,
     /// `start_timeout` in seconds: how long Starting may last before the service is `failed`.
     pub(crate) start_timeout: u64,
     /// When the current spawn entered Starting (waiting note + timeout clock).
@@ -417,6 +443,8 @@ impl Sched {
             gave_up: false,
             fail_reason: None,
             port_conflict: None,
+            held: Default::default(),
+            unanswered: web_address(def).then(Arc::default),
             start_timeout: def.start_timeout_secs(),
             starting_since: None,
             spawned_at: None,
@@ -431,20 +459,54 @@ impl Sched {
     }
 }
 
+/// A service whose port is opened in a browser and has nothing better to be judged by.
+fn web_address(def: &crate::config::ServiceDef) -> bool {
+    def.health.as_deref().is_none_or(str::is_empty)
+        && match def.open_url.as_deref() {
+            Some(url) => url.starts_with("http://") || url.starts_with("https://"),
+            None => def.open_key.is_some(),
+        }
+}
+
+impl Sched {
+    /// Who else has this service's port: a sibling found by the watcher, or a stranger found at the start.
+    pub(crate) fn conflict(&self) -> Option<crate::runtime::port_conflict::PortConflict> {
+        self.held().or_else(|| self.port_conflict.clone())
+    }
+
+    fn held(&self) -> Option<crate::runtime::port_conflict::PortConflict> {
+        self.held.lock().ok().and_then(|h| h.clone())
+    }
+
+    /// A sibling service is what answers on the port.
+    pub(crate) fn held_by_sibling(&self) -> bool {
+        self.held().is_some()
+    }
+
+    /// Failed because its port or `health:` did not come up within `start_timeout`.
+    pub(crate) fn timed_out(&self) -> bool {
+        self.fail_reason.as_ref().is_some_and(|n| {
+            matches!(
+                n.code.as_str(),
+                "sched.start_timeout_port" | "sched.start_timeout_health"
+            )
+        })
+    }
+
+    /// The port accepted a connection and no answer came yet.
+    pub(crate) fn waits_for_an_answer(&self) -> bool {
+        self.unanswered
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::Acquire))
+    }
+}
+
 /// A running interactive session spawned by a `session: true` action.
 pub(crate) struct ManagedSession {
     pub(crate) child: Child,
-    pub(crate) stdin: Option<ChildStdin>,
+    /// Keys typed at the session, written by their own task: a child that stops reading never blocks the loop.
+    pub(crate) stdin: Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>,
     pub(crate) resume: Vec<String>,
     /// stdout/stderr line pumps; aborted when the session ends.
     pub(crate) pumps: Vec<tokio::task::JoinHandle<()>>,
-}
-
-impl ManagedSession {
-    pub(crate) async fn send_input(&mut self, bytes: &[u8]) {
-        if let Some(stdin) = self.stdin.as_mut() {
-            let _ = stdin.write_all(bytes).await;
-            let _ = stdin.flush().await;
-        }
-    }
 }

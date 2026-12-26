@@ -12,6 +12,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
 /// A freshly launched agent: its pane key (and the agent id it runs).
 typedef LaunchedAgent = ({String pane, String agent});
@@ -46,7 +48,7 @@ class _LauncherState extends ConsumerState<_Launcher> {
   /// The worktree to start in (`null` = the project's main checkout).
   String? _worktree;
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   @override
   void dispose() {
@@ -82,9 +84,9 @@ class _LauncherState extends ConsumerState<_Launcher> {
     if (pane == null) {
       setState(() {
         _busy = false;
-        _error =
-            resp['error'] as String? ??
-            context.l10n.mobile_agents_agent_launcher_could_not_launch_agent;
+        _error = resp['ok'] == true
+            ? context.l10n.mobile_agents_agent_launcher_could_not_launch_agent
+            : HostRefusal.fromReply(resp, computer: true);
       });
       return;
     }
@@ -133,13 +135,12 @@ class _LauncherState extends ConsumerState<_Launcher> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        errorText(
-                          installed.error ??
-                              context
-                                  .l10n
-                                  .mobile_agents_agent_launcher_could_not_read_agents,
-                        ),
+                      ProblemLine(
+                        installed.error ??
+                            context
+                                .l10n
+                                .mobile_agents_agent_launcher_could_not_read_agents,
+                        computer: widget.device.name,
                         style: TextStyle(color: c.error, height: 1.4),
                       ),
                       const SizedBox(height: Space.md),
@@ -229,8 +230,9 @@ class _LauncherState extends ConsumerState<_Launcher> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: Space.md),
-                  child: Text(
+                  child: ProblemLine(
                     _error!,
+                    computer: widget.device.name,
                     style: Theme.of(context).textTheme.bodyMedium!
                         .copyWith(color: c.error),
                   ),

@@ -1,3 +1,4 @@
+import "#lib/crew/chat/chat.css";
 import { invoke } from "@tauri-apps/api/core";
 import { normalizeTask } from "#lib/crew/wire.ts";
 import { scene } from "../scene.ts";
@@ -27,4 +28,6 @@ export default scene({
 		onpick: (key: string) => void invoke("gallery:pick", { key }),
 	}),
 	backend,
+	frame: "frame-chat",
+	inside: ["chat-col", "thread", "msg-in", "msg-in-body"],
 });

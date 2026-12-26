@@ -1,3 +1,5 @@
+import { RIDE_ATTR } from "./ride.ts";
+
 /**
  * Keep a native view and its hole in step with its DOM slot. Returns the teardown.
  *
@@ -7,7 +9,7 @@
  *
  * What triggers it:
  *  - the slot resizing, and the window resizing (page zoom and the sidebar's glide move a slot without resizing it);
- *  - a tab swipe's `data-swiping` mark flipping (the view is parked for the swipe and put back when it lifts).
+ *  - a swipe's `data-swiping` or `data-ride` mark changing (the view is parked, or told to ride, and put back after).
  *
  * What does not: overlays. A menu, a dialog or a tooltip is ordinary DOM above the view and never moves it; the
  * input over it is the hit map's (`hit.ts`). Nothing loops and nothing runs per frame at rest.
@@ -17,7 +19,11 @@ export function watchSlot(slot: Element, sync: () => void): () => void {
 	ro.observe(slot);
 	// Only the swipe mark matters, anywhere above the slot: a narrow filter keeps unrelated DOM churn out.
 	const mo = new MutationObserver(sync);
-	mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-swiping"] });
+	mo.observe(document.body, {
+		subtree: true,
+		attributes: true,
+		attributeFilter: ["data-swiping", RIDE_ATTR],
+	});
 	window.addEventListener("resize", sync);
 	return () => {
 		ro.disconnect();

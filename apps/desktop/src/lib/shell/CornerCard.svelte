@@ -58,6 +58,7 @@
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			class="card"
+			data-native-cover="cut"
 			{role}
 			aria-label={label}
 			data-kind={kind}

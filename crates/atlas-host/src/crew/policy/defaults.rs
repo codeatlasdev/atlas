@@ -171,3 +171,31 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     }
     rules
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The apps translate these by id (`crew_rules_*`): they read the English from this file, so a rule added or reworded
+    // here fails their test until it is translated.
+    #[test]
+    fn the_shipped_rules_the_apps_translate_are_these() {
+        let now: Vec<_> = DEFAULTS
+            .iter()
+            .map(|r| serde_json::json!({"id": r.id, "label": r.label, "reason": r.reason}))
+            .collect();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/crew/crew_default_rules.json");
+        if std::env::var_os("UPDATE_FIXTURES").is_some() {
+            let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
+            std::fs::write(&fixture, text).unwrap();
+        }
+        let committed = std::fs::read_to_string(&fixture)
+            .expect("fixture missing: run with UPDATE_FIXTURES=1 to create it");
+        assert_eq!(
+            serde_json::from_str::<Vec<serde_json::Value>>(&committed).unwrap(),
+            now,
+            "stale fixture: re-run with UPDATE_FIXTURES=1"
+        );
+    }
+}

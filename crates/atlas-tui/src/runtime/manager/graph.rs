@@ -73,9 +73,17 @@ impl ServiceManager {
             sampled_at: None,
             tracked_at: None,
             hygiene: run_registry(),
+            roots: Default::default(),
             usage_every: super::types::USAGE_EVERY,
             addresses: addresses_of(config),
             auto_ports: config.auto_ports.clone(),
+            action_procs: Default::default(),
+            off_loop: false,
+            kills: Vec::new(),
+            starting_sessions: HashMap::new(),
+            session_seq: 0,
+            sampling: false,
+            checking_holder: Default::default(),
         }
     }
 
@@ -168,6 +176,9 @@ pub(super) fn managed_service(
     requested: bool,
 ) -> ManagedService {
     ManagedService {
+        epoch: 0,
+        killing: None,
+        probing: None,
         // Services without a command are externally managed (docker-compose, etc.).
         // We track their port for health display but never spawn a child.
         command: def.run_command(),
@@ -189,7 +200,8 @@ pub(super) fn managed_service(
         critical: def.critical.unwrap_or(false),
         open_key: def.open_key,
         last_log: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
-        hide_logs: def.hide_logs,
+        hide_logs: def.hide_logs == Some(true),
+        tab_on_failure: def.hide_logs.is_none() && def.run_command().is_none(),
         stopped: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         pumps: Vec::new(),
         exited_ok: false,

@@ -8,6 +8,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/explained.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
@@ -69,7 +71,7 @@ class ChatComposer extends ConsumerStatefulWidget {
 class _ChatComposerState extends ConsumerState<ChatComposer>
     with WidgetsBindingObserver {
   final List<PendingImage> _images = [];
-  String? _error;
+  Object? _error;
 
   late final DictationController _dictation = DictationController(
     ref.read(dictationProvider),
@@ -250,7 +252,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
   bool get online => widget.online;
   int get queued => widget.queued;
 
-  void _fail(String message) => setState(() => _error = message);
+  void _fail(Object message) => setState(() => _error = message);
 
   Future<void> _chooseSource() async {
     final source = await askPhotoSource(context);
@@ -263,10 +265,13 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       if (mounted) {
         final l = context.l10n;
         _fail(
-          l.mobile_crew_chat_composer_picker_failed(switch (source) {
-            PhotoSource.camera => l.mobile_crew_chat_composer_source_camera,
-            PhotoSource.gallery => l.mobile_crew_chat_composer_source_library,
-          }, '$e'),
+          Explained(
+            l.mobile_crew_chat_composer_picker_failed(switch (source) {
+              PhotoSource.camera => l.mobile_crew_chat_composer_source_camera,
+              PhotoSource.gallery => l.mobile_crew_chat_composer_source_library,
+            }, l.mobile_problem_no_words),
+            '$e',
+          ),
         );
       }
       return;
@@ -323,7 +328,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                   left: Space.lg,
                   bottom: Space.sm,
                 ),
-                child: Text(
+                child: ProblemLine(
                   _error!,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.error),

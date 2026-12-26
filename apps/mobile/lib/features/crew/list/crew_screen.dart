@@ -45,6 +45,7 @@ import 'package:atlas_mobile/features/crew/ops/crew_knowledge_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
 import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// A crew server with crewmates: what its pause control needs.
 typedef _Pausable = ({MacDevice device, String name, bool paused});
@@ -480,17 +481,13 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                                       comment: d.comment,
                                     ).catchError((Object err) {
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  approvalFailureText(
-                                                    context.l10n,
-                                                    err,
-                                                  ),
-                                                ),
-                                              ),
-                                            );
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          problemSnackBar(
+                                            approvalFailure(context.l10n, err),
+                                          ),
+                                        );
                                       }
                                     }),
                                 onAnswerTask: (value) =>
@@ -503,9 +500,7 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                                     ).catchError((Object err) {
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(content: Text('$err')),
-                                            );
+                                            .showSnackBar(problemSnackBar(err));
                                       }
                                     }),
                                 onTap: () => _openCrewmate(context, e),
@@ -683,7 +678,7 @@ class _ComputerFailed extends ConsumerWidget {
       ),
       _ => (
         context.l10n.mobile_crew_list_crew_screen_couldn_t_read_s(device.name),
-        errorText(error),
+        null,
         onRetry,
       ),
     };
@@ -693,6 +688,9 @@ class _ComputerFailed extends ConsumerWidget {
       title: title,
       body: body,
       actions: [
+        // No body means the failure has only its sender's words: our sentence, with those under "Details".
+        if (body == null && error is! DeviceProtocolMismatch)
+          ProblemLine(error, computer: device.name),
         if (retry != null)
           OutlinedButton(
             onPressed: retry,

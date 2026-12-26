@@ -1,11 +1,11 @@
 {
 	"cmd_crew_members_ability_answer": "responder cards e aprovações",
 	"cmd_crew_members_ability_budgets": "alterar ou aumentar um orçamento",
-	"cmd_crew_members_ability_bypass": "permitir Bypass ou Full bypass",
+	"cmd_crew_members_ability_bypass": "permitir Bypass ou Bypass total",
 	"cmd_crew_members_ability_computer": "usar terminais, arquivos e atualizações do servidor",
 	"cmd_crew_members_ability_crew": "gerenciar crewmates, grupos e automações",
 	"cmd_crew_members_ability_members": "gerenciar membros e seus dispositivos",
-	"cmd_crew_members_ability_mode": "alternar um crewmate entre Ask e Edits",
+	"cmd_crew_members_ability_mode": "alternar um crewmate entre Perguntar e Aceitar edições",
 	"cmd_crew_members_ability_policy": "alterar as regras sob as quais um crewmate trabalha",
 	"cmd_crew_members_ability_rails": "responder o que um rail ou uma proteção retém",
 	"cmd_crew_members_ability_secrets": "gerenciar segredos",

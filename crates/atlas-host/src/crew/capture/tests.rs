@@ -653,7 +653,10 @@ async fn every_detector_fixture_fails_and_its_fixed_twin_passes_in_every_engine(
         .await
         .unwrap();
     for (cell, f) in found {
-        let cls = f.iter().find(|f| f.detector == "cls").unwrap();
+        let cls = f
+            .iter()
+            .find(|f| f.detector == "cls")
+            .unwrap_or_else(|| panic!("{cell}: no layout shift reported, got {f:?}"));
         assert_eq!(
             cls.selector.as_deref(),
             Some("[data-testid=\"article\"]"),

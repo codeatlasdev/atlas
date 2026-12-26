@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_github.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
@@ -45,6 +46,7 @@ import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
 import 'package:atlas_mobile/features/crew/profile/tools_section.dart';
 import 'package:atlas_mobile/features/crew/profile/secrets_section.dart';
 import 'package:atlas_mobile/features/crew/widgets/github_device_login.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
 
 class CrewmateProfileScreen extends ConsumerStatefulWidget {
   const CrewmateProfileScreen({
@@ -139,7 +141,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
     try {
       await setCrewmateStatus(ref, widget.device, widget.crewmateId, a);
     } on Object catch (e) {
-      if (mounted) _toast(crewmateRefusalText(context.l10n, e));
+      if (mounted) _toast(crewmateRefusal(context.l10n, e));
     }
   }
 
@@ -153,12 +155,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       Navigator.of(context).pop();
       ref.invalidate(crewProvider(widget.device));
     } else {
-      _toast(
-        resp['error'] as String? ??
-            context
-                .l10n
-                .mobile_crew_profile_crewmate_profile_screen_could_not_delete_crewmate,
-      );
+      _toast(HostRefusal.fromReply(resp, computer: true));
     }
   }
 
@@ -261,12 +258,12 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       .firstOrNull;
 
   /// Saves the whole list; the error text hostd (or the connection) gave, or null when saved.
-  Future<String?> _saveRoutines(List<Routine> routines) async {
+  Future<Object?> _saveRoutines(List<Routine> routines) async {
     try {
       await saveRoutines(ref, widget.device, widget.crewmateId, routines);
       return null;
     } catch (e) {
-      return e is StateError ? e.message : e.toString();
+      return e;
     }
   }
 
@@ -328,17 +325,20 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
         });
       case GithubPoll.error:
         _toast(
-          data['error']?.toString() ??
-              context
-                  .l10n
-                  .mobile_crew_profile_crewmate_profile_screen_github_sign_failed,
+          Explained(
+            context
+                .l10n
+                .mobile_crew_profile_crewmate_profile_screen_github_sign_failed,
+            data['error']?.toString(),
+          ),
         );
       case GithubPoll.pending:
     }
   }
 
-  void _toast(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void _toast(Object problem) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(problemSnackBar(problem, computer: widget.device.name));
 
   Future<void> _logout() async {
     final mux = await _mux();

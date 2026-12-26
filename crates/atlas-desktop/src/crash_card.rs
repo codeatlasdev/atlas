@@ -2,12 +2,13 @@
 //! that the user has not acknowledged, for the card the page shows. Nothing is uploaded: the card offers the existing
 //! redacted report screen and a dismiss.
 //!
-//! Two sources, both written by [`crate::diag`] and `atlas_core::crash` long before this session started:
+//! Three sources, written by [`crate::diag`] and `atlas_core::crash` long before this session started:
 //! - a crash report (`crash-<unix_ms>-<pid>.toml`, #330) in `atlas_core::crash::crash_dir()`: a panic of the app,
 //!   `atlas hostd` or the CLI, already redacted by the writer;
 //! - a `hostd-exited` line of the app log (#438): the terminal host died with no shutdown, upgrade or restart from the
 //!   app, which leaves no crash file when it was killed (OOM, `kill -9`). A line that names a crash report is that
 //!   report's duplicate and is left to it.
+//! - an `app-killed` line of the app log: the app itself was ended from outside, with no crash file (`run_marker.rs`).
 //!
 //! The acknowledged stamp is `<base>/desktop/crash-ack` (unix ms of the newest event the user dismissed): anything
 //! newer than it shows, anything at or before it does not. With no stamp yet (first launch of a build that has this
@@ -30,6 +31,8 @@ pub enum Kind {
     Crash,
     /// The terminal host ended on its own (`hostd-exited` incident).
     HostdExited,
+    /// The app was ended without closing and left no crash report (`app-killed` incident).
+    AppKilled,
 }
 
 /// What the page shows. camelCase: `apps/desktop/src/lib/stores/crashCard.svelte.ts` reads it.
@@ -68,17 +71,23 @@ pub fn acknowledge(base: &Path, at_ms: u64) -> std::io::Result<()> {
     std::fs::write(p, at_ms.to_string())
 }
 
-/// The `hostd-exited` lines of an app log (`<unix secs> hostd-exited: <detail>`) as (unix ms, detail), skipping the ones
-/// that point at a crash report: that report is the better record.
-fn hostd_exits(app_log: &str) -> impl Iterator<Item = (u64, String)> + '_ {
+/// The incident lines of an app log (`<unix secs> hostd-exited: <detail>`, `<unix secs> app-killed: <detail>`) as
+/// (unix ms, kind, detail), skipping the ones that point at a crash report: that report is the better record.
+fn incidents(app_log: &str) -> impl Iterator<Item = (u64, Kind, String)> + '_ {
     app_log.lines().filter_map(|l| {
         let (secs, rest) = l.split_once(' ')?;
-        let detail = rest.strip_prefix("hostd-exited: ")?;
+        let (name, detail) = rest.split_once(": ")?;
+        let kind = match name {
+            "hostd-exited" => Kind::HostdExited,
+            "app-killed" => Kind::AppKilled,
+            _ => return None,
+        };
         if detail.contains("Crash report: crash-") {
             return None;
         }
         Some((
             secs.parse::<u64>().ok()?.checked_mul(1000)?,
+            kind,
             detail.to_string(),
         ))
     })
@@ -99,12 +108,13 @@ pub fn pending(base: &Path, crash_dir: &Path, started_ms: u64) -> Option<Card> {
             fingerprint: c.fingerprint,
         });
     let log = std::fs::read_to_string(atlas_host::paths::app_log(base)).unwrap_or_default();
-    let exit = hostd_exits(&log)
-        .filter(|(at, _)| earlier(at))
-        .max_by_key(|(at, _)| *at)
-        .map(|(at_ms, detail)| Card {
+    let exit = incidents(&log)
+        // An app-killed line is written by this very start, about the run before.
+        .filter(|(at, kind, _)| *at > floor && (*kind == Kind::AppKilled || *at < started_ms))
+        .max_by_key(|(at, ..)| *at)
+        .map(|(at_ms, kind, detail)| Card {
             at_ms,
-            kind: Kind::HostdExited,
+            kind,
             summary: atlas_core::redact::redact(&detail),
             fingerprint: None,
         });
@@ -182,6 +192,17 @@ mod tests {
         fn pending(&self) -> Option<Card> {
             pending(self.base.path(), self.crashes.path(), NOW)
         }
+    }
+
+    /// A force quit or the OOM killer leaves no crash file; `run_marker` logs it at the next start.
+    #[test]
+    fn a_killed_app_is_a_card() {
+        let h = home();
+        h.log(NOW / 1000 - 1, "app-killed: Atlas stopped without closing");
+        let card = h.pending().expect("the killed run shows");
+        assert_eq!(card.at_ms, NOW - 1000);
+        acknowledge(h.base.path(), card.at_ms).unwrap();
+        assert_eq!(h.pending(), None);
     }
 
     /// #322: a crash newer than the acknowledged stamp is the card; one at or before it is none.

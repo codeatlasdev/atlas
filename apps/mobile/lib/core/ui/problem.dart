@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/protocol/host_refusal_text.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -16,6 +17,7 @@ class Problem {
     required this.title,
     required this.message,
     this.steps = const [],
+    this.reason,
     this.details,
     this.icon = Icons.error_outline_rounded,
     this.tone = ProblemTone.error,
@@ -26,6 +28,9 @@ class Problem {
 
   /// What to do, in order. Text in backticks is shown as a command.
   final List<String> steps;
+
+  /// The sender's own short reason, shown under [message]: what is wrong with what the person typed or did.
+  final String? reason;
 
   /// The raw error, for "Details" (copyable). Null when there is nothing more than [message].
   final String? details;
@@ -41,25 +46,28 @@ class Problem {
   }) {
     final where = computer ?? l.mobile_ui_computer_state_computer;
     final raw = errorText(error);
-    if (error is DeviceOffline) {
-      return Problem(
-        icon: Icons.wifi_off_rounded,
-        tone: ProblemTone.warning,
-        title: l.mobile_problem_can_t_reach(where),
-        message: l.mobile_problem_phone_could_not_open,
-        steps: [
-          l.mobile_problem_step_check_awake(where),
-          l.mobile_problem_open_atlas_desktop_there,
-          l.mobile_problem_phone_needs_internet_same,
-        ],
-      );
-    }
+    if (error is DeviceOffline) return Problem._offline(l, where);
     if (error is DeviceProtocolMismatch) {
       return Problem(
         icon: Icons.system_update_alt_rounded,
         tone: ProblemTone.warning,
         title: error.mismatch.title,
         message: error.mismatch.message,
+      );
+    }
+    // The app's own words: a String it threw, why there is no connection, or "the computer refused" for a reply
+    // that gave no reason. [Explained] is one of them, with its sender's words for "Details".
+    if (error is String ||
+        error is DeviceUnavailable ||
+        error is Explained ||
+        _appWords(l, raw)) {
+      return Problem(
+        title: l.mobile_problem_couldn_t(doing),
+        message: _appWords(l, raw)
+            ? raw[0].toUpperCase() + raw.substring(1)
+            : raw,
+        steps: _appWords(l, raw) ? [l.mobile_problem_step_try_again] : const [],
+        details: error is Explained ? error.details : null,
       );
     }
     final unknown = RegExp(r'unknown variant `([a-z_]+)`').firstMatch(raw);
@@ -116,23 +124,159 @@ class Problem {
         details: raw,
       );
     }
+    return Problem._uncoded(l, raw, doing);
+  }
+
+  /// A failure in its sender's own words (the computer, the system, a library) and no code: a sentence of ours,
+  /// and those words shown under it when they are a short reason a person can read, else under "Details".
+  factory Problem._uncoded(AppLocalizations l, String raw, String doing) {
+    final blank = raw.trim().isEmpty;
+    final technical = !blank && _technical(raw);
     return Problem(
       title: l.mobile_problem_couldn_t(doing),
-      message: _firstSentence(l, raw),
+      message: blank
+          ? l.mobile_problem_something_went_wrong
+          : technical
+          ? l.mobile_problem_no_words
+          : l.mobile_problem_did_not_work,
       steps: [l.mobile_problem_step_try_again],
-      details: raw.length > 90 ? raw : null,
+      reason: blank || technical ? null : raw,
+      details: technical ? raw : null,
     );
   }
 
-  static String _firstSentence(AppLocalizations l, String s) {
-    final t = s.trim();
-    if (t.isEmpty) return l.mobile_problem_something_went_wrong;
-    final cut = t.indexOf(RegExp(r'[.:\n]'));
-    final first = cut > 12 && cut < 90 ? t.substring(0, cut) : t;
-    final one = first.length > 90 ? '${first.substring(0, 87)}…' : first;
-    return one[0].toUpperCase() + one.substring(1);
+  factory Problem._offline(AppLocalizations l, String where) => Problem(
+    icon: Icons.wifi_off_rounded,
+    tone: ProblemTone.warning,
+    title: l.mobile_problem_can_t_reach(where),
+    message: l.mobile_problem_phone_could_not_open,
+    steps: [
+      l.mobile_problem_step_check_awake(where),
+      l.mobile_problem_open_atlas_desktop_there,
+      l.mobile_problem_phone_needs_internet_same,
+    ],
+  );
+
+  /// [error] for a snack bar or an inline note, which have no title and no action of their own to name.
+  /// An unreachable or outdated computer is said by its name here: there is no title to carry it.
+  factory Problem.brief(AppLocalizations l, Object error, {String? computer}) {
+    final p = Problem.of(
+      l,
+      error,
+      doing: l.mobile_problem_do_that,
+      computer: computer,
+    );
+    return error is DeviceOffline
+        ? Problem(title: p.title, message: error.message)
+        : p;
   }
 }
+
+/// Whether [raw] is for whoever has to fix it, not for the person reading: long, or with a path, an identifier
+/// or a library's own wrapping.
+bool _technical(String raw) =>
+    raw.length > 160 || raw.contains('\n') || _jargon.hasMatch(raw);
+
+final _jargon = RegExp(
+  r'Exception|Error\b|^Bad state|^(fatal|error|panic)\b|errno|os error|'
+  r'[{}<>\[\]`]|::|\b[a-z]+_[a-z_]+\b|(^|\s)[.~]?[\w.-]*/[\w./-]+',
+);
+
+/// Whether [raw] is a sentence the app wrote itself for a call that got no reply or no reason.
+bool _appWords(AppLocalizations l, String raw) =>
+    raw == l.mobile_app_computer_refused ||
+    raw == l.mobile_app_server_refused ||
+    raw == l.mobile_app_connection_closed ||
+    RegExp(
+      '^${RegExp.escape(l.mobile_app_did_not_answer(-1)).replaceFirst('-1', r'\d+')}\$',
+    ).hasMatch(raw);
+
+/// [wrap] around the sentence for [error] ("Couldn't save: {why}"), keeping its raw words for "Details".
+Explained explained(
+  AppLocalizations l,
+  Object error,
+  String Function(String why) wrap, {
+  String? computer,
+}) {
+  final p = Problem.brief(l, error, computer: computer);
+  final raw = errorText(error);
+  final why = p.reason ?? (_appWords(l, raw) ? raw : p.message);
+  return Explained(wrap(why), p.details);
+}
+
+/// A failure in one place of a screen or a snack bar: its sentence, and the raw text behind "Details".
+class ProblemLine extends StatefulWidget {
+  const ProblemLine(
+    this.error, {
+    super.key,
+    this.computer,
+    this.style,
+    this.textAlign,
+  });
+
+  final Object error;
+  final String? computer;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+
+  @override
+  State<ProblemLine> createState() => _ProblemLineState();
+}
+
+class _ProblemLineState extends State<ProblemLine> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final p = Problem.brief(l, widget.error, computer: widget.computer);
+    final style = widget.style ?? DefaultTextStyle.of(context).style;
+    final said = Text(p.message, textAlign: widget.textAlign, style: style);
+    // With nothing more to show it lays out exactly as the text alone.
+    if (p.details == null && p.reason == null) return said;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: switch (widget.textAlign) {
+        TextAlign.end => CrossAxisAlignment.end,
+        TextAlign.center => CrossAxisAlignment.center,
+        _ => CrossAxisAlignment.start,
+      },
+      children: [
+        said,
+        if (p.reason != null)
+          Text(p.reason!, textAlign: widget.textAlign, style: style),
+        if (p.details != null)
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.sm),
+              child: Text(
+                _open ? l.mobile_problem_hide_details : l.common_details,
+                style: style.copyWith(
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ),
+        if (_open)
+          SelectableText(
+            p.details!,
+            style: style.copyWith(
+              fontFamily: monoFamily,
+              fontFamilyFallback: monoFallback,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A snack bar saying [error]: longer than the usual one when it may have "Details" to reach.
+SnackBar problemSnackBar(Object error, {String? computer}) => SnackBar(
+  duration: Duration(seconds: error is String ? 4 : 8),
+  content: ProblemLine(error, computer: computer),
+);
 
 enum ProblemTone { error, warning }
 
@@ -190,6 +334,13 @@ class _ProblemViewState extends State<ProblemView> {
                 p.message,
                 style: t.bodyLarge!.copyWith(color: c.muted, height: 1.45),
               ),
+              if (p.reason != null) ...[
+                const SizedBox(height: Space.xs),
+                Text(
+                  p.reason![0].toUpperCase() + p.reason!.substring(1),
+                  style: t.bodyLarge!.copyWith(color: c.text),
+                ),
+              ],
               if (p.steps.isNotEmpty) ...[
                 const SizedBox(height: Space.lg),
                 Container(

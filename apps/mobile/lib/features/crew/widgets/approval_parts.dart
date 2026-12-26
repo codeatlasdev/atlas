@@ -417,6 +417,53 @@ String conditionDetail(AppLocalizations l, FailedCondition f) {
   };
 }
 
+/// The name and reason of the rule that held a call. hostd sends its own English: a rule it ships (`default.*`, a prefix
+/// no owner's rule can take) is worded here by its id, a rule the owner wrote is shown as he wrote it.
+(String, String?) ruleWords(
+  AppLocalizations l,
+  String id,
+  String? label,
+  String? reason,
+) {
+  // One rule per package runner (`default.pr-merge-bun`, ...), all with the words of the merge rule.
+  final base = id.replaceFirst(RegExp(r'-(bun|npm|pnpm|yarn)$'), '');
+  final shipped = switch (base) {
+    'default.destructive' => (
+      l.crew_rules_destructive_label,
+      l.crew_rules_destructive_reason,
+    ),
+    'default.git-push-protected' => (
+      l.crew_rules_git_push_protected_label,
+      l.crew_rules_git_push_protected_reason,
+    ),
+    'default.pr-merge' => (
+      l.crew_rules_pr_merge_label,
+      l.crew_rules_pr_merge_reason,
+    ),
+    'default.pr-merge-unreadable' => (
+      l.crew_rules_pr_merge_unreadable_label,
+      l.crew_rules_pr_merge_unreadable_reason,
+    ),
+    'default.secret-stranger' => (
+      l.crew_rules_secret_stranger_label,
+      l.crew_rules_secret_stranger_reason,
+    ),
+    'default.stdin-interpreter' => (
+      l.crew_rules_stdin_interpreter_label,
+      l.crew_rules_stdin_interpreter_reason,
+    ),
+    'default.nested-engine' => (
+      l.crew_rules_nested_engine_label,
+      l.crew_rules_nested_engine_reason,
+    ),
+    _ => null,
+  };
+  if (shipped == null) return (label ?? id, reason);
+  // A shipped reason is a clause that starts a line of its own here.
+  final why = shipped.$2;
+  return (shipped.$1, why[0].toUpperCase() + why.substring(1));
+}
+
 /// What else the owner should know about a held call: the policy rule that held it, and that it is a call a restart
 /// interrupted, asked again. Nothing when it is neither.
 class ApprovalHeldNotes extends StatelessWidget {
@@ -427,9 +474,17 @@ class ApprovalHeldNotes extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final l = context.l10n;
+    final rule = approval.ruleId == null
+        ? null
+        : ruleWords(
+            l,
+            approval.ruleId!,
+            approval.ruleLabel,
+            approval.ruleReason,
+          );
     final notes = [
-      if (approval.ruleId != null)
-        l.mobile_crew_approval_held_by_rule(approval.ruleId!),
+      if (rule != null) l.mobile_crew_approval_held_by_rule(rule.$1),
+      ?rule?.$2,
       for (final f in approval.failedConditions)
         l.mobile_crew_approval_condition_failed(
           f.condition,

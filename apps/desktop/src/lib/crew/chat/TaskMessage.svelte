@@ -134,6 +134,7 @@
 		answering = true;
 		try {
 			await crew.crewmateAnswer(ask.id, opts);
+			delete chat.cardDrafts[`ask:${ask.id}`];
 			sentAnswer =
 				opts.key !== undefined
 					? { id: ask.id, kind: "key", value: opts.key }
@@ -403,6 +404,7 @@
 						<AskCard
 							ask={{ id: ask.id, question: ask.question, options: ask.options, allow_text: ask.allow_text }}
 							disabled={answering}
+							bind:draft={chat.cardDrafts[`ask:${ask.id}`]}
 							freeText={ask.allow_text !== false}
 							onpick={(key) => void answer({ key })}
 							onanswer={(text) => void answer({ text })}

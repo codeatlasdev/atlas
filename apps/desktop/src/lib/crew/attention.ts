@@ -3,6 +3,7 @@
  * person across every crewmate, oldest first, and what answering each means. Pure (no Svelte, no Tauri).
  */
 
+import { dedupeBy } from "#lib/dedupe.ts";
 import { parseAuthor, type Author } from "#lib/crew/chat/authors.ts";
 import { parsePrs, type ReadyPr } from "#lib/crew/prs/prs.ts";
 import type { TaskDelivery, TaskNeed } from "#lib/crew.ts";
@@ -59,7 +60,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 export function parseAttention(reply: unknown): AttentionEntry[] | null {
 	const entries = (reply as { entries?: unknown } | null)?.entries;
 	if (!Array.isArray(entries)) return null;
-	return entries.map((raw) => {
+	return dedupeBy(entries, (e) => str((e as { id?: unknown } | null)?.id)).map((raw) => {
 		const e = raw as Record<string, unknown>;
 		const kind = KINDS.includes(e.kind as string) ? (e.kind as AttentionKind) : "unknown";
 		return {

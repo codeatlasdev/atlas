@@ -5,6 +5,7 @@
  * `crewmate_secrets`, and the controls then stay hidden. The wire shapes are `testdata/crew/crew_secrets.json`,
  * written by a real hostd (`UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 
 export type SecretMode = "lease" | "env";
@@ -41,7 +42,10 @@ const asRow = (x: unknown): SecretRow | null => {
 /** The rows of a `secrets` array; `null` when the server did not send one (a hostd from before leases). */
 export function parseSecrets(list: unknown): SecretRow[] | null {
 	if (!Array.isArray(list)) return null;
-	return list.map(asRow).filter((r): r is SecretRow => r !== null);
+	return dedupeBy(
+		list.map(asRow).filter((r): r is SecretRow => r !== null),
+		(r) => r.scope + r.name,
+	);
 }
 
 /** What a crewmate sees: its own secrets, and the ones it also gets from its group. */

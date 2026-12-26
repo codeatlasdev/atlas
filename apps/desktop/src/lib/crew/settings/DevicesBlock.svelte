@@ -103,9 +103,15 @@
 	</Row>
 
 	{#if !list.loaded}
-		{#each [0, 1] as i (i)}
-			<Row label=""><Skeleton variant="rounded" width="100%" height={28} /></Row>
-		{/each}
+		<!-- As tall as the row with no phone yet, in this language and width: the button below holds still. -->
+		<div class="loading" aria-busy="true">
+			<div class="ghost" aria-hidden="true">
+				<Row label={m.crew_access_empty_title()} description={m.crew_access_empty_body()}>
+					{#snippet lead()}<span class="icon"></span>{/snippet}
+				</Row>
+			</div>
+			<div class="bones"><Skeleton variant="rounded" width="100%" height={28} /></div>
+		</div>
 	{:else}
 		{#if list.stale && list.readAt}
 			<Row label={m.crew_access_last_known({ time: relativeTime(list.readAt, clk.now) })} />
@@ -204,6 +210,18 @@
 	}
 	.icon.on {
 		color: var(--ca-text-primary);
+	}
+	.loading {
+		position: relative;
+	}
+	.ghost {
+		visibility: hidden;
+	}
+	.bones {
+		position: absolute;
+		inset: 0 16px;
+		display: flex;
+		align-items: center;
 	}
 	.replacing {
 		margin: 0 0 8px;

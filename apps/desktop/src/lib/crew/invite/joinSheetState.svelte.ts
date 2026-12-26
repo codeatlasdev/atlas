@@ -5,6 +5,7 @@
  * (`JoinSheet.svelte`); `show(link)` is what a launch with `atlas://crew/join?...`, a pasted link and the connect step
  * of Add a crew server all call.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { parseJoinError, type JoinError } from "#lib/crew/join/join.ts";
@@ -90,7 +91,7 @@ export class JoinSheet {
 				this.step = "already";
 				return;
 			}
-			this.preview = p;
+			this.preview = { ...p, crewmates: dedupeBy(p.crewmates, (c) => c.id) };
 			// The invite may carry the name the owner knows them by: it is a suggestion, they can change it.
 			if (this.name.trim() === "") this.name = p.name ?? "";
 			this.clearPending();

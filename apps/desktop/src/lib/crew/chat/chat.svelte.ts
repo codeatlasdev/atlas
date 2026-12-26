@@ -136,6 +136,12 @@ export class ChatState {
 	/** Task id flashing after a Board card opened it. */
 	flashTask = $state<string | null>(null);
 
+	/**
+	 * Words typed in a card that is not answered yet (`approval:<req>`, `ask:<ask id>`, `choose:<task>`): they survive
+	 * leaving the screen, as the composer's draft does, and go with the answer.
+	 */
+	cardDrafts = $state<Record<string, string | undefined>>({});
+
 	// action cards: taskId -> value (secrets are never logged)
 	actionInputs = $state<Record<string, string>>({});
 	actionSecrets = $state<Record<string, string>>({});
@@ -605,6 +611,7 @@ export class ChatState {
 			.approve(paneKey, req, answer)
 			.then(() => {
 				this.answeredReqs = { ...this.answeredReqs, [req]: { ...answer, at: Date.now() } };
+				delete this.cardDrafts[`approval:${req}`];
 			})
 			.catch((e) => toast.error(errText(e)));
 	}
@@ -631,6 +638,7 @@ export class ChatState {
 	/** hostd decided an approval from a voice answer: the card leaves its one line, as for a tap. */
 	approvedByVoice(req: string, allow: boolean): void {
 		this.answeredReqs = { ...this.answeredReqs, [req]: { allow, scope: "once", at: Date.now() } };
+		delete this.cardDrafts[`approval:${req}`];
 	}
 
 	// ─── replies: fold, full text ────────────────────────────
@@ -685,6 +693,7 @@ export class ChatState {
 		// there for the whole follow-up turn and answers `{}` to a second click it drops: the card of an answered
 		// task is hidden here until the task changes state (`TaskMessage`), so that second click cannot happen.
 		this.answeredActions = { ...this.answeredActions, [taskId]: value };
+		delete this.cardDrafts[`choose:${taskId}`];
 		const i = { ...this.actionInputs };
 		delete i[taskId];
 		this.actionInputs = i;

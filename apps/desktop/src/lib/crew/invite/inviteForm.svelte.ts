@@ -2,6 +2,7 @@
  * The owner's "Invite someone" dialog (`InviteDialog.svelte`): the choices, the call (`invite_create`) and what came
  * back. One form per dialog, never kept after it closes: the token is shown once and hostd keeps only its hash.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 import { messageOf } from "#lib/errors/report.ts";
 import { DEFAULT_EXPIRY, type Created, type InviteRole, inviteMessage } from "#lib/crew/invite/invite.ts";
@@ -48,7 +49,7 @@ export class InviteForm {
 	loadRoles = async () => {
 		try {
 			const r = await hostCall<{ roles: RoleRow[] }>("member_list", { host: this.server() });
-			this.roles = r.roles;
+			this.roles = dedupeBy(r.roles, (x) => x.role);
 		} catch {
 			// The hint is a courtesy: creating the invite does not need it, and the invite's own reply carries the table.
 			this.roles = [];

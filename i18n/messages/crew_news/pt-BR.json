@@ -39,6 +39,8 @@
 	"crew_news_join_a_crew_server_with_a_code_or_link_with_no_try": "Escolha Adicionar um crew server, depois Entrar com código ou link, e cole o que `atlas crew pair` imprime no servidor.",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_title": "Precisa de você lista os pull requests prontos, e você faz o merge ali",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Deixe um crewmate concluir uma tarefa que abre um pull request com checks verdes e abra **Precisa de você**.",
+	"crew_news_nothing_you_typed_is_lost_when_you_look_title": "Nada do que você digitou se perde quando você olha outra coisa, e uma linha repetida não derruba mais a tela",
+	"crew_news_nothing_you_typed_is_lost_when_you_look_try": "Digite uma nota num cartão de aprovação, abra o quadro e volte.",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_title": "Uma conversa por issue, pull request ou chat",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_try": "Abra as configurações de um crewmate, escolha Uma conversa por issue ou chat em Conversa e peça a ele duas issues diferentes: cada uma mantém a própria conversa.",
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_title": "Pessoas de fora do crew conversam com um crewmate por um app, cada uma com a própria identidade",

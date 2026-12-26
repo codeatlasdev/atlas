@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, Select, Switch } from "@codeatlasdev/ui";
-	import { api } from "#lib/api.ts";
+	import { Button, Select, Switch, toast } from "@codeatlasdev/ui";
+	import { api, errText } from "#lib/api.ts";
 	import { CREW_ANCHORS, CREW_DOCS_URL } from "#lib/crew/onboarding/docsLinks.ts";
 	import { modeLabel, selectableModes, type CrewPolicy } from "#lib/crew/permissionMode.ts";
 	import { savePolicy } from "#lib/crew/settings/serverPage/policy.ts";
@@ -75,7 +75,8 @@
 		<Button
 			size="sm"
 			variant="ghost"
-			onclick={() => void api.openUrl(`${CREW_DOCS_URL}#${CREW_ANCHORS.policy}`)}
+			onclick={() =>
+				void api.openUrl(`${CREW_DOCS_URL}#${CREW_ANCHORS.policy}`).catch((e) => toast.error(errText(e)))}
 		>
 			{m.settings_registry_crew_server_policy_open()}
 		</Button>

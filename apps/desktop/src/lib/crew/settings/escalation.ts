@@ -3,6 +3,7 @@
  * person of `order`, then to the owner. It is the `notify.escalation` of the crew's policy file (`crew_policy_get` /
  * `crew_policy_set`); every other field of `notify` and the rules are written back as they were read.
  */
+import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 
 export interface Escalation {
@@ -40,7 +41,7 @@ export function escalationOf(notify: Notify): Escalation | null {
 	if (!e || typeof e.after_min !== "number") return null;
 	return {
 		after_min: e.after_min,
-		order: Array.isArray(e.order) ? e.order.filter((x) => typeof x === "string") : [],
+		order: Array.isArray(e.order) ? dedupeBy(e.order.filter((x) => typeof x === "string")) : [],
 	};
 }
 
@@ -65,15 +66,18 @@ function reached(channels: unknown): boolean {
 export function parsePeople(r: unknown): Person[] {
 	const list = ((r ?? {}) as { members?: unknown }).members;
 	if (!Array.isArray(list)) return [];
-	return list
-		.map((m) => m as Record<string, unknown>)
-		.filter((m) => typeof m.id === "string" && typeof m.name === "string")
-		.map((m) => ({
-			id: m.id as string,
-			name: m.name as string,
-			role: String(m.role ?? ""),
-			reachable: reached(m.channels),
-		}));
+	return dedupeBy(
+		list
+			.map((m) => m as Record<string, unknown>)
+			.filter((m) => typeof m.id === "string" && typeof m.name === "string")
+			.map((m) => ({
+				id: m.id as string,
+				name: m.name as string,
+				role: String(m.role ?? ""),
+				reachable: reached(m.channels),
+			})),
+		(m) => (m as { id?: unknown } | null)?.id,
+	);
 }
 
 const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});

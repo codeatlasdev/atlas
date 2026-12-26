@@ -179,6 +179,7 @@
 				</button>
 			{/each}
 			<ChoiceOther
+				bind:draft={chat.cardDrafts[`choose:${taskId}`]}
 				letter={String.fromCharCode(65 + action.options.length)}
 				disabled={submitting}
 				onsubmit={answer}

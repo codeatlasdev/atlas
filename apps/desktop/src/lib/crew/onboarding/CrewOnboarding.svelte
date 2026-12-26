@@ -13,7 +13,8 @@
 	import ConnectArt from "./ConnectArt.svelte";
 	import JoinArt from "./JoinArt.svelte";
 	import { stepDocs } from "./docsLinks.ts";
-	import { api } from "#lib/api.ts";
+	import { toast } from "@codeatlasdev/ui";
+	import { api, errText } from "#lib/api.ts";
 	import EngineStep from "./EngineStep.svelte";
 	import EngineSignIn from "./EngineSignIn.svelte";
 	import EngineArt from "./EngineArt.svelte";
@@ -128,7 +129,10 @@
 						<p class="body-text" style:--stagger={2}>
 							{ob.meta.body}
 							<!-- One small docs link per step, in the header: the page of the docs that explains this step. -->
-							<button class="docs-link" onclick={() => api.openUrl(stepDocs(ob.step))}>
+							<button
+								class="docs-link"
+								onclick={() => api.openUrl(stepDocs(ob.step)).catch((e) => toast.error(errText(e)))}
+							>
 								{m.crew_onboarding_docs()}
 							</button>
 						</p>

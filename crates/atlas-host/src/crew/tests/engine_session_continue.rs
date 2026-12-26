@@ -856,3 +856,103 @@ async fn each_telegram_chat_carries_on_its_own_conversation() {
     assert_eq!(resumed(&four), Some(format!("sess-{two}-1")));
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A message that arrives while hostd still starts: the services the last hostd left running are being stopped, and recovery runs
+// only after that. The task it makes is this hostd's own, so recovery must not take it for one a restart interrupted: it ran
+// twice, the second time in a new session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_arrives_before_recovery_runs_once() {
+    use super::attachments::{daemon_with_telegram_chats, fake_telegram, wait_for};
+    use crate::crew::devenv::TEST_ATLAS;
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, work, fake) = (
+        tmp.path().join("hostd"),
+        tmp.path().join("work"),
+        tmp.path().join("fake"),
+    );
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&fake).unwrap();
+    let engine = fake_claude(&fake);
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some((
+        "claude".into(),
+        engine.to_string_lossy().into_owned(),
+    )));
+    // `atlas down` of the services left behind lasts until the test says so.
+    let (stopping, stopped) = (fake.join("stopping"), fake.join("stopped"));
+    let atlas = fake_agent(
+        &fake,
+        "atlas",
+        &format!(
+            "touch '{}'\nwhile [ ! -f '{}' ]; do sleep 0.05; done",
+            stopping.display(),
+            stopped.display()
+        ),
+    );
+    TEST_ATLAS.set(Some(atlas.to_string_lossy().into_owned()));
+
+    let first = daemon(&dir).await;
+    let id = first
+        .call(
+            "crewmate_create",
+            json!({"name": "Pat", "role": "r", "agent": "claude", "mode": "ask",
+                   "engine": {"kind": "claude"}, "workdir": work}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    first.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let record = dir.join("crew").join(&id).join("devenv/task-old.json");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(
+        &record,
+        json!({"crewmate_id": id, "task_id": "task-old", "work": work, "services": ["redis"],
+               "gate": null, "offset": 100, "used": true, "gate_run": null})
+        .to_string(),
+    )
+    .unwrap();
+
+    // The turn lasts until recovery has run.
+    let hold = fake.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let message =
+        json!([{"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42}, "text": "one"}}]);
+    let (base, _paths, _sent) = fake_telegram(message, vec![], 0).await;
+    let client = daemon_with_telegram_chats(&dir, &base, "en", &[42]).await;
+    let hub = hub_of(&dir).await;
+    let store = CrewStore::new(&dir);
+    wait_for("the services being stopped", || {
+        stopping.exists().then_some(())
+    })
+    .await;
+    let task = wait_for("the task of the message", || {
+        store.read_tasks(&id, usize::MAX).pop().map(|t| t.id)
+    })
+    .await;
+    // Long enough for a turn to start, were one allowed to.
+    for _ in 0..20 {
+        if fake.join(format!("started-{task}")).exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    std::fs::write(&stopped, "").unwrap();
+    wait_for("the end of the stop", || (!record.exists()).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    std::fs::remove_file(&hold).unwrap();
+
+    wait_for("the task done and nothing running", || {
+        let done = store.task(&id, &task)?.state == crate::crew::store::TaskState::Done;
+        (done && hub.crew.runners.running_tasks(&id).is_empty()).then_some(())
+    })
+    .await;
+    let runs = std::fs::read_to_string(fake.join(format!("n-{task}"))).unwrap();
+    assert_eq!(runs.trim(), "1", "the engine ran the task more than once");
+    assert_eq!(store.task(&id, &task).unwrap().restarts, 0);
+    client.call("shutdown", json!({})).await.ok();
+    TEST_ATLAS.set(None);
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
+}

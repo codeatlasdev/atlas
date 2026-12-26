@@ -401,6 +401,8 @@
 		flex-direction: column;
 		align-items: center;
 		gap: 6px;
+		/* Room for the empty nameplate from the start: it is wider than the face, and the title stepped aside for it. */
+		min-width: 150px;
 		max-width: 220px;
 	}
 	.stage {

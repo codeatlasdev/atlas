@@ -25,12 +25,14 @@
 	import type { PermissionMode } from "#lib/crew.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import type { RecruitFlow } from "./recruit.svelte.ts";
+	import type { OfferEdit } from "./recruitTypes.ts";
 
 	let { flow, oncancel }: { flow: RecruitFlow; oncancel?: () => void } = $props();
 
-	type Field = "name" | "role" | "project";
-	let editing = $state<Field | null>(null);
-	let text = $state("");
+	type Field = OfferEdit["field"];
+	// The open field and its words are the conversation's: leaving the panel does not lose them.
+	const editing = $derived(flow.edit?.field ?? null);
+	const text = $derived(flow.edit?.text ?? "");
 	let fieldError = $state("");
 	let lookOpen = $state(false);
 
@@ -40,9 +42,8 @@
 	const finishing = $derived(flow.kind === "finish");
 
 	function edit(field: Field) {
-		editing = field;
 		fieldError = "";
-		text =
+		const value =
 			field === "name"
 				? d.name
 				: field === "role"
@@ -50,6 +51,7 @@
 					: d.project?.kind === "path"
 						? d.project.path
 						: (d.project?.url ?? "");
+		flow.edit = { field, text: value };
 	}
 
 	async function commit() {
@@ -64,13 +66,13 @@
 				fieldError = flow.setRole(text) ? "" : m.crew_recruit_error_role();
 			}
 		}
-		if (!fieldError) editing = null;
+		if (!fieldError) flow.edit = null;
 	}
 
 	function key(e: KeyboardEvent) {
 		if (e.key === "Escape") {
 			e.stopPropagation();
-			editing = null;
+			flow.edit = null;
 		} else if (e.key === "Enter" && !(editing === "role" && e.shiftKey)) {
 			e.preventDefault();
 			void commit();
@@ -99,7 +101,7 @@
 				maxlength={max}
 				aria-label={labels[field]}
 				aria-invalid={fieldError ? "true" : undefined}
-				bind:value={text}
+				bind:value={() => text, (v) => flow.edit && (flow.edit.text = v)}
 				onkeydown={key}
 				onblur={() => void commit()}></textarea>
 		{:else}
@@ -111,7 +113,7 @@
 				maxlength={max}
 				aria-label={labels[field]}
 				aria-invalid={fieldError ? "true" : undefined}
-				bind:value={text}
+				bind:value={() => text, (v) => flow.edit && (flow.edit.text = v)}
 				onkeydown={key}
 				onblur={() => void commit()}
 			/>

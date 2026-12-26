@@ -319,8 +319,8 @@ const ON_TIME_S: u64 = 120;
 /// default) runs once now, `skip` runs only an occurrence that is on time and lets the rest go (audited), `catch_up`
 /// runs each one, the newest [`schedule::MAX_DUE`] at most. Every run goes through [`gate::gate`].
 pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
-    // Nothing fires before a successor of a live upgrade has recovered the tasks its agents left running: a fire would start a
-    // task on the work tree of one of them (`runner::handoff`).
+    // Nothing fires before hostd has recovered the tasks the last one left: after a live upgrade a fire would start a task on the
+    // work tree of one whose agent still runs (`runner::handoff`).
     if hub.crew.handoff.is_holding() {
         return;
     }
@@ -559,6 +559,11 @@ pub(crate) fn start(hub_weak: Weak<Hub>) {
             loop {
                 iv.tick().await;
                 let Some(hub) = w.upgrade() else { break };
+                // What came due while hostd was off runs as soon as recovery has, not at the tick after.
+                if hub.crew.handoff.is_holding() {
+                    iv.reset_after(std::time::Duration::from_millis(100));
+                    continue;
+                }
                 tick_schedule(&hub, now_s());
             }
         });

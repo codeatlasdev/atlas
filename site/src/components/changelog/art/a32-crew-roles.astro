@@ -1,0 +1,41 @@
+---
+// Labels: invite, link, owner, owner_can, operator, operator_can, viewer, viewer_can, you, p1, p2
+// Moment: the invite link goes out and the three people appear one after another.
+interface Props { labels: Record<string, string>; alt: string }
+const { labels, alt } = Astro.props;
+const people = [
+	{ name: labels.you, role: labels.owner, can: labels.owner_can },
+	{ name: labels.p1, role: labels.operator, can: labels.operator_can },
+	{ name: labels.p2, role: labels.viewer, can: labels.viewer_can },
+];
+---
+<div class="art art-a32-crew-roles" role="img" aria-label={alt}>
+	<div class="invite"><span class="btn">{labels.invite}</span><span class="link">{labels.link}</span></div>
+	<ul>
+		{people.map((p, i) => (
+			<li class="part" style={`--i:${i}`}>
+				<span class="face">{p.name.slice(0, 1)}</span>
+				<div><b>{p.name}</b><p>{p.can}</p></div>
+				<span class="pill">{p.role}</span>
+			</li>
+		))}
+	</ul>
+</div>
+
+<style>
+	.art { display: grid; gap: 0.85rem; font-family: var(--font); color: var(--ink); }
+	p { margin: 0; line-height: 1.4; font-size: 0.85rem; color: var(--ink-2); }
+	.invite { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+	.btn { border: 1.5px solid var(--blue); background: var(--blue); color: var(--white); border-radius: 0.4rem; padding: 0.4rem 0.8rem; font-size: 0.9rem; font-weight: 600; }
+	.link { border: 1.5px dashed var(--ink-2); border-radius: 0.4rem; padding: 0.35rem 0.6rem; font-size: 0.85rem; color: var(--ink-2); }
+	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+	li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; border: 1.5px solid var(--ink); border-radius: 0.5rem; padding: 0.6rem 0.75rem; background: var(--white); }
+	.face { flex: none; width: 2rem; height: 2rem; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--paper); display: grid; place-items: center; font-weight: 700; }
+	li div { flex: 1 1 7rem; min-width: 0; }
+	.pill { flex: none; border: 1px solid var(--ink); border-radius: 999px; padding: 0.1rem 0.65rem; font-size: 0.85rem; font-weight: 700; background: var(--paper); }
+
+	@keyframes rise { from { opacity: 0; transform: translateY(0.6rem); } }
+	@media (prefers-reduced-motion: no-preference) {
+		:global(html.js) .art.play .part { animation: rise 0.45s ease-out both; animation-delay: calc(0.3s + var(--i) * 0.35s); }
+	}
+</style>

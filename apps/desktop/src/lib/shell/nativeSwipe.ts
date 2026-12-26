@@ -265,7 +265,12 @@ function watchScrollers(signal: AbortSignal) {
 		"scroll",
 		(e) => {
 			const el = e.target;
-			if (!(el instanceof HTMLElement) || seen.get(el) === el.scrollLeft) return;
+			// A list scrolling vertically moves the sideways scrollers inside it (the diff's hunks): measure those again.
+			if (
+				!(el instanceof HTMLElement) ||
+				(seen.get(el) === el.scrollLeft && !el.classList.contains("holds-scroll-x"))
+			)
+				return;
 			seen.set(el, el.scrollLeft);
 			scrollSettled();
 		},

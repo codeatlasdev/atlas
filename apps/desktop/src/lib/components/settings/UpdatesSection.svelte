@@ -92,9 +92,11 @@
 				size={20}
 			/>{:else if status === "checking" || status === "installing"}<Spinner
 				size={20}
-			/>{:else if status === "restart"}<RotateCcw size={20} />{:else if status === "unknown" || status === "failed"}<CircleAlert
+			/>{:else if status === "restart"}<RotateCcw
 				size={20}
-			/>{:else}<CheckCircle2 size={20} />{/if}
+			/>{:else if status === "unknown" || status === "failed"}<CircleAlert size={20} />{:else}<CheckCircle2
+				size={20}
+			/>{/if}
 	</div>
 	<div class="htext">
 		<h2>{headline}</h2>

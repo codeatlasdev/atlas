@@ -29,6 +29,10 @@
 			<button class="link" onclick={() => open(ZENO)}>@zenorocha <ExternalLink size={11} /></button>
 			<!-- i18n-ignore: a GitHub handle -->
 			<button class="link" onclick={() => open(LUXONAUTA)}>@luxonauta <ExternalLink size={11} /></button>
+			<button class="link" onclick={() => open(PRO)}>
+				{m.settings_theme_credit_card_get_pro()}
+				<ExternalLink size={11} />
+			</button>
 		</p>
 		<p class="note">{m.settings_theme_credit_card_license_note()}</p>
 	</div>

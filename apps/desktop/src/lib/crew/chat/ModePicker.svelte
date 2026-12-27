@@ -6,8 +6,15 @@
 	 * fixed, with the reason next to it. While the crewmate works, the menu and a toast say the change applies from the
 	 * next tool call.
 	 */
-	import { Check, ChevronDown } from "@lucide/svelte";
-	import { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, toast } from "@codeatlasdev/ui";
+	import { Check, ChevronDown, Info } from "@lucide/svelte";
+	import {
+		Dialog,
+		DropdownMenu,
+		DropdownMenuItem,
+		DropdownMenuLabel,
+		DropdownMenuSeparator,
+		toast,
+	} from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 	import ModeBadge from "./ModeBadge.svelte";

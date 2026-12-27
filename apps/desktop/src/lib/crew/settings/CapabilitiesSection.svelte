@@ -92,7 +92,15 @@
 {#if !crew.servers.find((h) => h.key === hostKey)?.capabilitiesCap}
 	<p class="hint">{m.crew_capabilities_unsupported()}</p>
 {:else if !eff}
-	<p class="hint">{caps.error || m.common_state_loading()}</p>
+	{#if caps.error}
+		<LoadError
+			message={m.crew_capabilities_load_failed()}
+			detail={caps.error}
+			retry={() => void caps.load()}
+		/>
+	{:else}
+		<p class="hint">{m.common_state_loading()}</p>
+	{/if}
 {:else}
 	<p class="hint">{m.crew_capabilities_intro({ name: crewmate.name })}</p>
 

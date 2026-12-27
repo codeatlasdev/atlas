@@ -7,6 +7,7 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { CapabilitiesState } from "#lib/crew/capabilities.svelte.ts";
 	import { serverNotice, toolsByGroup, type Scope, type ServerView } from "#lib/crew/capabilities.ts";
+	import LoadError from "#lib/crew/LoadError.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { crewmate }: { crewmate: Crewmate } = $props();

@@ -17,6 +17,7 @@
 		modeLabel,
 		modeLocked,
 		modeOf,
+		modeShort,
 		needsRiskConfirmation,
 		selectableModes,
 	} from "#lib/crew/permissionMode.ts";
@@ -30,6 +31,7 @@
 	const modes = $derived(selectableModes(crew.policyOf(hostKey)));
 	const running = $derived(crewmate.state !== "idle");
 	let pending = $state(false);
+	let rules = $state(false);
 
 	async function pick(next: PermissionMode) {
 		if (pending || next === mode) return;
@@ -75,14 +77,27 @@
 							<ModeBadge mode={option} size={13} />
 							{#if option === mode}<Check size={12} aria-hidden="true" />{/if}
 						</span>
-						<span class="option-hint">{modeHint(option)}</span>
+						<span class="option-hint">{modeShort(option)}</span>
 					</span>
 				</DropdownMenuItem>
 			{/each}
+			<DropdownMenuSeparator />
+			<DropdownMenuItem onclick={() => (rules = true)}>
+				{#snippet icon()}<Info size={13} />{/snippet}
+				{m.crew_permission_details()}
+			</DropdownMenuItem>
 			{#if running}
 				<DropdownMenuLabel>{m.crew_permission_applies_next()}</DropdownMenuLabel>
 			{/if}
 		</DropdownMenu>
+		<Dialog bind:open={rules} title={m.crew_permission_details()}>
+			<dl class="rules">
+				{#each modes as option (option)}
+					<dt><ModeBadge mode={option} size={13} /></dt>
+					<dd>{modeHint(option)}</dd>
+				{/each}
+			</dl>
+		</Dialog>
 	{/if}
 </div>
 
@@ -149,6 +164,15 @@
 		justify-content: space-between;
 		gap: 8px;
 		color: var(--ca-text-primary);
+	}
+	.rules {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+	}
+	.rules dd {
+		margin: 4px 0 14px;
+		color: var(--ca-text-secondary);
 	}
 	.option-hint {
 		font-size: 11.5px;

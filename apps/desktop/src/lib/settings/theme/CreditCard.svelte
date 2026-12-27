@@ -3,7 +3,7 @@
 	 * Credit for the default themes. Links open in the system browser through `api.openUrl`, never as an
 	 * `<a target>` inside the webview. Carries no Pro colors, swatches or screenshots.
 	 */
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { toast } from "@codeatlasdev/ui";
 	import { ExternalLink, Heart } from "@lucide/svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -32,17 +32,11 @@
 		</p>
 		<p class="note">{m.settings_theme_credit_card_license_note()}</p>
 	</div>
-	<Button variant="filled" size="sm" onclick={() => open(PRO)}>
-		{m.settings_theme_credit_card_get_pro()}
-	</Button>
 </section>
 
 <style>
 	.credit {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
 		margin: 12px 14px 0;
 		padding: 12px 14px;
 		border-radius: 12px;

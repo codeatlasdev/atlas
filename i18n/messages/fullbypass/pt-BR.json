@@ -7,5 +7,6 @@
 	"fullbypass_confirm_title": "Ativar o Bypass total para {name}?",
 	"fullbypass_confirm_title_new": "Tornar o Bypass total o padrão dos novos crewmates?",
 	"fullbypass_mode_hint": "Roda sem perguntar, inclusive em arquivos protegidos, e responde às próprias perguntas. Ainda pergunta em tarefas do GitHub ou de webhook que a automação não liberou, e antes de ler credenciais depois de uma ferramenta externa. Suas regras de negação e os limites de orçamento ainda o param.",
-	"fullbypass_mode_name": "Bypass total"
+	"fullbypass_mode_name": "Bypass total",
+	"fullbypass_mode_short": "Quase nunca pergunta: pode mudar o .env, apagar coisas e fazer merge."
 }

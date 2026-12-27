@@ -150,11 +150,9 @@
 			label={m.settings_agents_agent_args_label({ label: a.label })}
 			description={m.settings_agents_agent_args_description({ label: a.label })}
 		>
-			<!-- i18n-ignore: a flag example, not prose -->
 			<TextInput
 				mono
 				label={m.settings_agents_agent_args_label({ label: a.label })}
-				placeholder="--model opus"
 				value={args[a.id] ?? ""}
 				onchange={(v) => {
 					args[a.id] = v;

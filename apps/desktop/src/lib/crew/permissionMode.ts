@@ -85,6 +85,20 @@ export function modeLabel(mode: PermissionMode): string {
 	}
 }
 
+/** One line per mode for the menu; [modeHint] keeps the full rules. */
+export function modeShort(mode: PermissionMode): string {
+	switch (mode) {
+		case "ask":
+			return m.crew_permission_hint_ask();
+		case "edits":
+			return m.crew_permission_short_edits();
+		case "bypass":
+			return m.crew_permission_short_bypass();
+		case "full":
+			return m.fullbypass_mode_short();
+	}
+}
+
 export function modeHint(mode: PermissionMode): string {
 	switch (mode) {
 		case "ask":

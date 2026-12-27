@@ -13,6 +13,7 @@
  *   already has open; no scene opens one piece and then a dialog.
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { resolveBase } from "../../../scripts/lib/base.ts";
@@ -54,9 +55,10 @@ export interface Finding {
 const app = join(import.meta.dirname, "..");
 const repo = join(app, "../..");
 const out = join(app, "ui-out");
-/** Pages at once, over all scenes. */
-/** Each page can hold a core: three leave the machine usable. */
-const PARALLEL = Number(process.env.GALLERY_PARALLEL) || 3;
+/** Pages at once, over all scenes. Each can hold a core: three leave a desk machine usable, CI's Mac has three in all. */
+const PARALLEL = Number(process.env.GALLERY_PARALLEL) || Math.max(1, Math.min(3, availableParallelism() - 1));
+/** Pages of its own a state gets before a browser that does not answer is a failure. */
+const ATTEMPTS = 3;
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
@@ -617,8 +619,8 @@ async function runScene(
 	const one = (state: State) =>
 		page(async () => {
 			const at = Date.now();
-			// Now and then WebKit never answers a new page (its first navigation, on a loaded machine): that says
-			// nothing about the scene, so the state is asked again, once, on a page of its own.
+			// Now and then WebKit stops answering, all its pages at once, on a loaded machine: that says nothing about the
+			// scene, so the state is asked again on a new page. A press that freezes the page is `Frozen`, not this.
 			for (let attempt = 1; ; attempt++) {
 				let tab: Tab | undefined;
 				let run: Run | undefined;
@@ -629,7 +631,7 @@ async function runScene(
 					await run.run();
 				} catch (e) {
 					const why = String(e).split("\n")[0];
-					silent = attempt === 1 && /did not (answer|appear)/.test(why);
+					silent = attempt < ATTEMPTS && /did not (answer|appear)/.test(why);
 					if (silent) console.error(`${scene} · ${state}: ${why}; asking again`);
 					else if (e instanceof Frozen) run!.frozen(e.target);
 					else failed.push(`${scene} · ${state}: ${why} ${run?.errors.join(" ").slice(0, 300) ?? ""}`);

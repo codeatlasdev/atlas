@@ -5,6 +5,7 @@
  * Look: a black stage; the real logo tiles lit as a sphere (key light, rim, specular), crisp radial beams and a ring
  * when a stack comes up.
  */
+import { STAGE_HEX } from "../legibility.ts";
 import { MARK, MARK_VIEW } from "./mark.ts";
 import { camera } from "./ribbon.ts";
 import { GLOBE, normalAt, shade } from "./shade.ts";
@@ -19,7 +20,7 @@ export interface Theme {
 	stage: string;
 }
 
-export const ATLAS: Theme = { light: "#BFD0FF", mid: "#3D5BFF", deep: "#1B33F0", stage: "#03040a" };
+export const ATLAS: Theme = { light: "#BFD0FF", mid: "#3D5BFF", deep: "#1B33F0", stage: STAGE_HEX };
 
 /** Path2D per tile id, built once (the data is static). */
 let paths: Map<number, Path2D> | null = null;

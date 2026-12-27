@@ -3,9 +3,9 @@
 	 * The standing empty state (no project yet, welcome already done): the Atlas globe as a night sky, with the project
 	 * steps (Phases) under it. The first run is the deck (deck/Deck.svelte), not this.
 	 */
+	import { untrack } from "svelte";
 	import { ACTIONS, testId } from "./flow.ts";
 	import { copyScrim, STAGE_HEX, STAGE_LAYOUT, STAGE_RGB } from "./legibility.ts";
-	import Globe from "./intro/Globe.svelte";
 	import Phases from "./Phases.svelte";
 	import { welcome as w } from "./welcome.svelte.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
@@ -22,7 +22,16 @@
 			: "",
 	);
 
-	let { onfinish, onskip }: { onfinish: () => void; onskip?: () => void } = $props();
+	let {
+		onfinish,
+		onskip,
+		// A test hands in a load that fails.
+		loadGlobe = () => import("./intro/Globe.svelte"),
+	}: {
+		onfinish: () => void;
+		onskip?: () => void;
+		loadGlobe?: () => Promise<typeof import("./intro/Globe.svelte")>;
+	} = $props();
 
 	/**
 	 * The scrim under the copy. Its strength comes from the brightest pixel the globe can put behind the subtitle, measured
@@ -31,7 +40,9 @@
 	 */
 	const scrim = copyScrim({ worstBackdrop: [125, 143, 220], subtitle: [166, 168, 171] });
 
-	let globe: ReturnType<typeof Globe> | undefined = $state();
+	// Decoration only, and with the logo's paths the largest thing here: fetched when this screen shows, not at startup.
+	const art = untrack(() => loadGlobe());
+	let globe: { now?: () => number } | undefined = $state();
 	let mode = $derived<"progress" | "calm">(w.phase === "welcome" ? "calm" : "progress");
 
 	$effect(() => {
@@ -42,12 +53,17 @@
 <div
 	class="hero dark"
 	style={darkVars}
+	style:background={STAGE_HEX}
 	data-contrast-bg={STAGE_HEX}
 	data-phase={w.phase}
 	data-testid={testId(w.phase)}
 	role="presentation"
 >
-	<Globe bind:this={globe} {mode} lit={w.choices.length} doneAt={w.upAt} />
+	{#await art then { default: Globe }}
+		<Globe bind:this={globe} {mode} lit={w.choices.length} doneAt={w.upAt} />
+	{:catch}
+		<!-- The stage and its copy stand without the art. -->
+	{/await}
 
 	<div
 		class="scrim"

@@ -151,6 +151,8 @@
 		white-space: nowrap;
 	}
 	.tick {
+		/* On the middle of the letters beside it (#1531). */
+		translate: 0 0.5px;
 		flex: none;
 		display: inline-grid;
 		place-items: center;

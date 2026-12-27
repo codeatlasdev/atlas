@@ -455,6 +455,8 @@
 		font-weight: 600;
 	}
 	.plate-icon {
+		/* On the middle of the letters beside it (#1531). */
+		translate: 0 0.5px;
 		display: inline-flex;
 		flex: none;
 	}

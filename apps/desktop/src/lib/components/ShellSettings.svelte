@@ -215,6 +215,10 @@
 		gap: 5px;
 		font-weight: 600;
 	}
+	/* On the middle of the letters beside it (#1531). */
+	.st :global(svg) {
+		translate: 0 0.5px;
+	}
 	.st.ok {
 		color: var(--ca-semantic-success);
 	}

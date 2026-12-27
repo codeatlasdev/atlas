@@ -10,9 +10,10 @@
 //!   ends each turn's process group before it leaves ([`end_turns`]), starts nothing and writes nothing from then on, and the
 //!   task stays `running`: the new hostd's recovery resumes it from the engine's session.
 //!
-//! The successor holds back what could touch a task before its recovery has looked at it ([`Handoff::is_holding`]): no worker
-//! starts and a cancel is kept for after. A plain restart has none of this: every agent died with hostd and every running task is
-//! resumed (`recover`).
+//! Every hostd holds back what could touch a task before its recovery has looked at it ([`Handoff::is_holding`]): no worker
+//! starts and a cancel is kept for after. A task that started before it would be `running` in the store, and recovery would take
+//! it for one the last hostd left and run it again. After a plain restart nothing else applies: every agent died with hostd and
+//! every running task is resumed (`recover`).
 
 #[cfg(unix)]
 use std::collections::HashSet;
@@ -50,7 +51,8 @@ pub(crate) static TEST_IN_DEFER: parking_lot::Mutex<Option<Arc<dyn Fn() + Send +
 pub(crate) struct Handoff {
     /// Set by the old hostd once the successor serves: it starts no turn and writes nothing from here on.
     over: AtomicBool,
-    /// Set in the successor from the moment it takes the handoff until its recovery has run: nothing starts a worker.
+    /// Set from the start of the crew (in a successor, from the moment it takes the handoff) until recovery has run: nothing
+    /// starts a worker.
     holding: AtomicBool,
     /// The terminal agents recovery found alive for a running task, by task id, until the worker takes them up.
     adopted: Mutex<std::collections::HashMap<String, Arc<Session>>>,
@@ -67,7 +69,7 @@ impl Handoff {
         self.over.load(Ordering::SeqCst)
     }
 
-    /// This is a successor whose recovery has not run yet.
+    /// The recovery of this hostd has not run yet.
     pub(crate) fn is_holding(&self) -> bool {
         self.holding.load(Ordering::SeqCst)
     }
@@ -77,10 +79,15 @@ impl Handoff {
         self.adopted.lock().remove(task)
     }
 
+    /// Nothing starts a worker until recovery has run ([`end_hold`]).
+    pub(crate) fn begin_hold(&self) {
+        self.holding.store(true, Ordering::SeqCst);
+    }
+
     /// Recovery waits for `released` before it looks at the store (the successor's side, until the old hostd has ended its turns).
     #[cfg(unix)]
     pub(crate) fn hold_recovery(&self, released: tokio::sync::oneshot::Receiver<()>) {
-        self.holding.store(true, Ordering::SeqCst);
+        self.begin_hold();
         *self.hold.lock() = Some(released);
     }
 

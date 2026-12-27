@@ -706,8 +706,7 @@
 				{/each}
 				<!-- i18n-ignore: hex color notation, not prose -->
 				<input
-					class="hex"
-					class:bad={hexBad}
+					class="atlas-field hex"
 					aria-label={m.capture_editor_page_custom_color_hex()}
 					aria-invalid={hexBad}
 					placeholder="#hex"
@@ -1121,24 +1120,12 @@
 		box-shadow: inset 0 -1px 0 var(--line);
 	}
 	.hex {
+		border-radius: var(--ca-radius-sm);
 		width: 64px;
 		height: 24px;
 		padding: 0 6px;
 		margin-left: 4px;
-		color: inherit;
-		font: inherit;
-		font-family: ui-monospace, monospace;
-		background: transparent;
-		border: 0;
-		border-radius: 6px;
-		box-shadow: inset 0 0 0 1px var(--line);
-	}
-	.hex:focus-visible {
-		outline: 2px solid var(--ca-brand-main);
-		outline-offset: 1px;
-	}
-	.hex.bad {
-		box-shadow: inset 0 0 0 1px var(--ca-semantic-error);
+		font-family: var(--mono);
 	}
 	.swatch {
 		width: 20px;

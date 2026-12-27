@@ -6,12 +6,11 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { useHold } from "#lib/settings/hold.ts";
-	import { Alert, Button, Select, Spinner, toast } from "@codeatlasdev/ui";
+	import { Alert, Button, Select, Spinner, toast, TextField } from "@codeatlasdev/ui";
 	import type { Snippet } from "svelte";
 	import { Check, ChevronRight, RefreshCw, X } from "@lucide/svelte";
 	import { api, errText, type ShellInfo } from "#lib/api.ts";
 	import { tilde } from "#lib/format.ts";
-	import FieldInput from "#lib/settings/FieldInput.svelte";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -99,13 +98,13 @@
 				}}
 			>
 				<!-- i18n-ignore: an example path, not prose -->
-				<FieldInput
-					class="text mono"
+				<TextField
+					class="mono"
+					size="sm"
 					aria-label={m.settings_terminal_shell_other_shell()}
 					placeholder="/usr/local/bin/nu"
 					spellcheck="false"
-					value={custom}
-					oninput={(e) => (custom = e.currentTarget.value)}
+					bind:value={custom}
 					disabled={busy}
 				/>
 				<Button variant="outlined" size="sm" type="submit" disabled={busy || !custom.trim()}>
@@ -194,7 +193,7 @@
 		align-items: center;
 		width: 360px;
 	}
-	.other :global(input) {
+	.other :global(.ca-tf) {
 		flex: 1;
 		min-width: 0;
 	}

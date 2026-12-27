@@ -459,7 +459,7 @@
 		{/if}
 
 		{#if showSearch(snap.projects.length) || query}
-			<label class="search">
+			<label class="atlas-field search">
 				<Search size={13} aria-hidden="true" />
 				<input
 					type="search"
@@ -895,13 +895,7 @@
 		gap: 6px;
 		margin: 4px 2px 2px;
 		padding: 0 8px;
-		border: 1px solid var(--line);
-		border-radius: 8px;
-		background: var(--card);
 		color: var(--ca-text-secondary);
-	}
-	.search:focus-within {
-		border-color: var(--ca-brand-main);
 	}
 	.search input {
 		flex: 1;

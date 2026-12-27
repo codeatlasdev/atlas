@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Button, Dialog, SegmentedControl, toast } from "@codeatlasdev/ui";
-	import { Check, ImageIcon, Search } from "@lucide/svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
+	import { Button, Dialog, SegmentedControl, toast, TextField } from "@codeatlasdev/ui";
+	import { Check, ImageIcon } from "@lucide/svelte";
 	import { fromOklch, readableOn } from "#lib/theme/color.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { lucideTable, LucideIcon, type IconNode } from "#lib/lucide.ts";
@@ -145,12 +146,13 @@
 
 		<div class="body">
 			{#if tab === "emoji"}
-				<input
-					class="field"
+				<TextField
+					size="sm"
+					aria-label={m.git_identity_dialog_emoji_placeholder()}
 					placeholder={m.git_identity_dialog_emoji_placeholder()}
 					value={emoji}
-					maxlength="16"
-					oninput={(e) => pickEmoji(e.currentTarget.value)}
+					maxlength={16}
+					oninput={pickEmoji}
 				/>
 				<div class="grid emojis">
 					{#each EMOJIS as e (e)}
@@ -164,14 +166,10 @@
 					{/each}
 				</div>
 			{:else if tab === "icons"}
-				<div class="search">
-					<Search size={13} />
-					<input
-						class="bare"
-						placeholder={m.git_identity_dialog_search_icons({ count: names.length })}
-						bind:value={query}
-					/>
-				</div>
+				<SearchField
+					placeholder={m.git_identity_dialog_search_icons({ count: names.length })}
+					bind:value={query}
+				/>
 				<div class="grid lucides">
 					{#each shown as n (n)}
 						<button
@@ -274,36 +272,6 @@
 		flex-direction: column;
 		gap: 8px;
 		min-height: 220px;
-	}
-	.field,
-	.search {
-		height: 30px;
-		padding: 0 10px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-text-primary) 5%, transparent);
-		color: var(--ca-text-primary);
-		font: inherit;
-		font-size: 13px;
-		user-select: text;
-		-webkit-user-select: text;
-	}
-	.search {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		color: var(--ca-text-secondary);
-	}
-	.bare {
-		flex: 1;
-		min-width: 0;
-		border: 0;
-		outline: none;
-		background: none;
-		font: inherit;
-		color: var(--ca-text-primary);
-		user-select: text;
-		-webkit-user-select: text;
 	}
 	.grid {
 		display: grid;

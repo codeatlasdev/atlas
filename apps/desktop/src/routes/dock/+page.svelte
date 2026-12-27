@@ -254,6 +254,7 @@
 				</button>
 			</div>
 			<textarea
+				class="atlas-field"
 				bind:this={input}
 				rows="3"
 				placeholder={m.tray_dock_page_composer_hint()}
@@ -493,20 +494,9 @@
 		color: var(--ca-text-secondary);
 	}
 	textarea {
-		box-sizing: border-box;
 		width: 100%;
 		resize: none;
 		padding: 8px 10px;
-		color: inherit;
-		font: inherit;
-		background: var(--ca-surface-sunken);
-		border: 0;
-		border-radius: 8px;
-		box-shadow: inset 0 0 0 1px var(--line);
-		outline: none;
-	}
-	textarea:focus-visible {
-		box-shadow: inset 0 0 0 1px var(--ca-brand-main);
 	}
 	.ask {
 		flex-wrap: wrap;

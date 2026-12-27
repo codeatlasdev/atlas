@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Play, ChevronRight, Search, Hammer, Star } from "@lucide/svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
+	import { Play, ChevronRight, Hammer, Star } from "@lucide/svelte";
 	import { parseJustfile, parseMakefile, type Target } from "#lib/viewers/rich/makefile.ts";
 	import { runInTerminal } from "#lib/viewers/rich/run.ts";
 	import type { RichCtx } from "#lib/viewers/rich/ctx.ts";
@@ -66,14 +67,13 @@
 			<h2>
 				{just ? m.viewers_devops_make_view_recipes() : m.viewers_devops_make_view_targets()}
 				<span class="sp"></span>
-				<label class="rv-search">
-					<Search size={12} />
-					<input
+				<div class="rv-search">
+					<SearchField
 						placeholder={m.viewers_devops_filter()}
-						bind:value={q}
 						aria-label={m.viewers_devops_make_view_filter_targets()}
+						bind:value={q}
 					/>
-				</label>
+				</div>
 			</h2>
 			<div class="rv-list">
 				{#each shown as t (key(t))}

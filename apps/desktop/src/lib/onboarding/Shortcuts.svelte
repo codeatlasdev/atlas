@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	import { Dialog, Kbd } from "@codeatlasdev/ui";
 	import { Search } from "@lucide/svelte";
 	import { bindingLabels, registeredCommands } from "#lib/keymap.svelte.ts";
@@ -26,15 +27,12 @@
 
 <Dialog bind:open={onboarding.helpOpen} size="lg" title={m.onboarding_shortcuts_keyboard_shortcuts()}>
 	<div class="sheet" data-testid="shortcuts-sheet">
-		<label class="search">
-			<Search size={13} />
-			<input
-				bind:this={input}
-				bind:value={query}
-				placeholder={m.onboarding_shortcuts_search_shortcuts()}
-				spellcheck="false"
-			/>
-		</label>
+		<SearchField
+			bind:ref={() => input ?? null, (el) => (input = el ?? undefined)}
+			bind:value={query}
+			placeholder={m.onboarding_shortcuts_search_shortcuts()}
+			spellcheck="false"
+		/>
 		<div class="cols">
 			{#each groups as g (g.title)}
 				<section>
@@ -62,28 +60,6 @@
 		flex-direction: column;
 		gap: 12px;
 		max-height: min(70vh, 560px);
-	}
-	.search {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 0 10px;
-		height: 32px;
-		border-radius: 9px;
-		border: 0.5px solid var(--atlas-control-border, var(--ca-outline-default));
-		background: color-mix(in oklab, var(--ca-text-primary) 5%, transparent);
-		color: var(--ca-text-secondary);
-	}
-	.search input {
-		flex: 1;
-		border: 0;
-		outline: 0;
-		background: none;
-		font: inherit;
-		color: var(--ca-text-primary);
-		user-select: text;
-		-webkit-user-select: text;
-		cursor: text;
 	}
 	.cols {
 		columns: 2 260px;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	/**
 	 * Native chat for an omp pipe-mode agent: reads the pty's JSONL stream into `ChatState`
 	 * (see `rpc.ts`) and writes commands back. The transcript and composer are in `chat/`.
@@ -204,7 +205,9 @@
 	</div>
 	{#if searchOpen}
 		<!-- svelte-ignore a11y_autofocus -->
-		<input class="search" autofocus placeholder={m.workbench_chat_search_transcript()} bind:value={search} />
+		<div class="search">
+			<SearchField autofocus placeholder={m.workbench_chat_search_transcript()} bind:value={search} />
+		</div>
 	{/if}
 	<Transcript bind:this={transcript} {chat} items={shown} onanswer={answer} />
 	<Composer
@@ -255,13 +258,7 @@
 		font-size: 11.5px;
 	}
 	.search {
+		display: flex;
 		margin: 6px 10px;
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: transparent;
-		color: inherit;
 	}
 </style>

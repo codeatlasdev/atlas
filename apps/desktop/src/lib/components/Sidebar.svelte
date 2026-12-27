@@ -195,7 +195,6 @@
 	</div>
 	<div class="filter">
 		<SearchField
-			compact
 			clearable
 			label={m.sidebar_clear_filter()}
 			placeholder={m.sidebar_filter_worktrees()}

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Eye, EyeOff, TriangleAlert, FileDiff, Search } from "@lucide/svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
+	import { Eye, EyeOff, TriangleAlert, FileDiff } from "@lucide/svelte";
 	import { host, b64bytes } from "#lib/host.ts";
 	import { diffEnv, ENV_EXAMPLES, looksSecret, parseEnv, type EnvEntry } from "#lib/viewers/rich/env.ts";
 	import type { RichCtx } from "#lib/viewers/rich/ctx.ts";
@@ -105,14 +106,13 @@
 			<h2>
 				{m.viewers_devops_variables()}
 				<span class="sp"></span>
-				<label class="rv-search">
-					<Search size={12} />
-					<input
+				<div class="rv-search">
+					<SearchField
 						placeholder={m.viewers_devops_filter()}
-						bind:value={q}
 						aria-label={m.viewers_devops_env_view_filter_variables()}
+						bind:value={q}
 					/>
-				</label>
+				</div>
 				<button class="rv-btn" class:on={all} onclick={() => (all = !all)} aria-pressed={all}>
 					{#if all}<EyeOff size={12} /> {m.viewers_devops_env_view_hide_values()}{:else}<Eye size={12} />
 						{m.viewers_devops_env_view_reveal_all()}{/if}

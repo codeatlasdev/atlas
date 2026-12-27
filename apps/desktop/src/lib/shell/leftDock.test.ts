@@ -12,6 +12,7 @@ await mockModule("@tauri-apps/api/webview", () => ({
 	getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
+await (await import("../../../test/uiKit.ts")).useRealKit("TextField");
 const { flushSync, mount, unmount } = await import("svelte");
 const { docks, toggleSidebar } = await import("#lib/stores/docks.svelte.ts");
 const { registeredCommands } = await import("#lib/keymap.svelte.ts");

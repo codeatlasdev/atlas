@@ -53,6 +53,8 @@
 
 <div class="search" class:bad={badRegex} role="search">
 	<input
+		class="atlas-field"
+		aria-invalid={badRegex || undefined}
 		bind:this={input}
 		bind:value={query}
 		placeholder={hideNonMatching ? m.logs_search_bar_filter() : m.logs_search_bar_find()}
@@ -123,20 +125,12 @@
 		gap: 4px;
 	}
 	.search input {
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--atlas-control-border, var(--ca-outline-default));
-		background: var(--ca-surface-raised, var(--ca-bg-default));
-		color: var(--ca-text-primary);
+		height: 26px;
+		border-radius: var(--ca-radius-sm);
 		width: 220px;
-		user-select: text;
-		-webkit-user-select: text;
-		cursor: text;
+		font-size: 12px;
 	}
 	.search.bad input {
-		border-color: var(--ca-semantic-error);
 		color: var(--ca-semantic-error);
 	}
 	.toggle {

@@ -423,8 +423,10 @@ pub(crate) mod codes {
     pub const NO_REPLY: &str = "crew.engine.no_reply";
     /// The engine could not continue the session the turn asked to resume (the runner starts a new one once).
     pub const SESSION_LOST: &str = "crew.engine.session_lost";
+    /// The turn was still running at hostd's hard limit and was ended.
+    pub const TIMEOUT: &str = "crew.engine.timeout";
 
-    pub(super) const ALL: [&str; 9] = [
+    pub(super) const ALL: [&str; 10] = [
         NEEDS_SIGNIN,
         BILLING,
         USAGE_LIMIT,
@@ -434,6 +436,7 @@ pub(crate) mod codes {
         NOT_STARTED,
         NO_REPLY,
         SESSION_LOST,
+        TIMEOUT,
     ];
 }
 

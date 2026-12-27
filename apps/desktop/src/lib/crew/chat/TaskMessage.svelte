@@ -302,7 +302,9 @@
 			</div>
 		{:else if t.state === "queued"}
 			<div class="msg-meta muted">
-				{updating ? m.crew_chat_waits_for_update({ server: updating }) : queuedLabel(t)}
+				{updating
+					? m.crew_chat_waits_for_update({ server: updating })
+					: queuedLabel(t, now) || m.crew_workspace_board_queued()}
 			</div>
 		{/if}
 		{#if t.state === "queued"}
@@ -320,6 +322,12 @@
 				<Button size="sm" variant="ghost" disabled={unqueuing} onclick={() => void editQueued()}>
 					{m.common_action_edit()}
 				</Button>
+				{#if t.stage?.after}
+					<!-- The task it waits behind, brought into view. -->
+					<Button size="sm" variant="ghost" onclick={() => (crew.focusTask = t.stage!.after!)}>
+						{m.crew_chat_task_message_show_previous()}
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</div>

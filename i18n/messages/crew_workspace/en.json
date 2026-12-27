@@ -156,6 +156,13 @@
 			}
 		}
 	],
+	"crew_workspace_queue_checking_engine": "Checking the agent",
+	"crew_workspace_queue_cleaning_previous": "Finishing the previous task",
+	"crew_workspace_queue_cleanup_stuck": "Previous task's services did not stop",
+	"crew_workspace_queue_getting_project": "Getting the project",
+	"crew_workspace_queue_group_busy": "Queued · group busy",
+	"crew_workspace_queue_preparing_workspace": "Preparing the work folder",
+	"crew_workspace_queue_previous_gate": "Checking the previous task",
 	"crew_workspace_row_last_task": "Last task {time}",
 	"crew_workspace_ssh_bad_port": "\"{port}\" is not a port. Use a number from 1 to 65535.",
 	"crew_workspace_ssh_close_ipv6": "Close the IPv6 address with ]. Use user@[::1] or user@[::1]:port.",

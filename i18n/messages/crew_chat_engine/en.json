@@ -10,6 +10,7 @@
 	"crew_chat_engine_failed_provider_error": "The model provider answered with an error, so the task stopped. Try again; if it keeps failing, the provider may be down.",
 	"crew_chat_engine_failed_rate_limited": "The provider kept limiting requests and the retries ran out. Try again in a few minutes.",
 	"crew_chat_engine_failed_session_lost": "The engine lost its conversation and a fresh start failed too. Try again.",
+	"crew_chat_engine_failed_timeout": "The agent was still running after 2 hours and was stopped.",
 	"crew_chat_engine_failed_usage_limit": "The engine's plan reached its usage limit, so the task stopped. Try again when the limit resets.",
 	"crew_chat_engine_install": "Install {engine}",
 	"crew_chat_engine_install_hint": "Run on {server}: {command}",

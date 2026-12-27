@@ -20,11 +20,35 @@ export function elapsed(startedAt: number | undefined, n: number): string {
 	return rem === 0 ? `${min}m` : `${min}m ${rem}s`;
 }
 
+/** hostd's `Stage::code` in words. `server_busy` also arrives as `waiting_for`, which every hostd sends. */
+const STAGES: Record<string, () => string> = {
+	cleaning_previous: () => m.crew_workspace_queue_cleaning_previous(),
+	cleanup_stuck: () => m.crew_workspace_queue_cleanup_stuck(),
+	previous_gate: () => m.crew_workspace_queue_previous_gate(),
+	checking_engine: () => m.crew_workspace_queue_checking_engine(),
+	getting_project: () => m.crew_workspace_queue_getting_project(),
+	preparing_workspace: () => m.crew_workspace_queue_preparing_workspace(),
+	server_busy: () => m.crew_workspace_board_queued_server_busy(),
+	group_busy: () => m.crew_workspace_queue_group_busy(),
+};
+
+/** How long a step lasts before its line also says for how long. */
+const STAGE_TICKS_MS = 10_000;
+
 /**
- * The line of a queued task: why it is not starting, nothing for a plain queue (the column already says Queued). `waiting_for` is hostd's own word for the
- * reason (`BUSY` in crates/atlas-host/src/crew/runner/slots.rs); a reason this build does not know shows as sent.
+ * The line of a queued task: why it is not starting, nothing for a plain queue (the column already says Queued). `stage` says
+ * what hostd waits on, with the time once that is long (`now` given); `waiting_for` is hostd's own word for the reason
+ * (`BUSY` in crates/atlas-host/src/crew/runner/slots.rs); a reason this build does not know shows as sent.
  */
-export function queuedLabel(task: { waiting_for?: string }): string {
+export function queuedLabel(
+	task: { waiting_for?: string; stage?: { code: string; since: number } },
+	now?: number,
+): string {
+	const stage = task.stage && STAGES[task.stage.code];
+	if (task.stage && stage) {
+		const ms = now === undefined ? 0 : now - task.stage.since * 1000;
+		return ms >= STAGE_TICKS_MS ? `${stage()} · ${elapsed(task.stage.since * 1000, now!)}` : stage();
+	}
 	if (!task.waiting_for) return "";
 	if (task.waiting_for === SERVER_BUSY) return m.crew_workspace_board_queued_server_busy();
 	return m.crew_workspace_board_queued_reason({ reason: task.waiting_for });

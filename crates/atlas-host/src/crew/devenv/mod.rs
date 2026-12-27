@@ -102,6 +102,24 @@ pub(crate) struct Devenv(Mutex<HashMap<String, Entry>>);
 pub(crate) static TEST_ATLAS: crate::crew::test_scope::PerRuntime<String> =
     crate::crew::test_scope::PerRuntime::new();
 
+/// How long one `atlas down` of an ended task may take before it is killed and tried again. It gives up on its own
+/// after 15 s; a start of the crewmate's next task must never wait on one that hangs.
+const DOWN_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// [`DOWN_LIMIT`], or what a test shortened it to. Also the pause before a stop that failed is tried again.
+pub(crate) fn down_limit() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(d) = TEST_DOWN_LIMIT.get() {
+        return d;
+    }
+    DOWN_LIMIT
+}
+
+/// Test-only: a shortened [`DOWN_LIMIT`].
+#[cfg(test)]
+pub(crate) static TEST_DOWN_LIMIT: crate::crew::test_scope::PerRuntime<std::time::Duration> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// The `atlas` hostd runs for `atlas down` and `atlas run --heavy`: its own executable.
 pub(crate) fn atlas_exe() -> String {
     #[cfg(test)]
@@ -253,6 +271,10 @@ impl Devenv {
         }
     }
 
+    fn get(&self, task_id: &str) -> Option<Entry> {
+        self.0.lock().get(task_id).cloned()
+    }
+
     fn take(&self, task_id: &str) -> Option<Entry> {
         self.0.lock().remove(task_id)
     }
@@ -302,27 +324,37 @@ async fn down(hub: &Hub, crewmate_id: &str, work: &str) -> Result<(), String> {
     }
 }
 
-/// A task's run is over (any end): stop what it started, forget its entry. Before the work tree goes.
-pub(crate) async fn release(hub: &Hub, task_id: &str) {
-    let Some(entry) = hub.crew.devenv.take(task_id) else {
-        return;
+/// A task's run is over (any end): stop what it started and forget its entry. Before the work tree goes. A stop that
+/// fails keeps the entry, so no other task is given its ports, and the caller tries again.
+pub(crate) async fn release(hub: &Hub, task_id: &str) -> Result<(), String> {
+    let Some(entry) = hub.crew.devenv.get(task_id) else {
+        return Ok(());
     };
-    stop(hub, &entry).await;
+    stop(hub, &entry).await?;
+    hub.crew.devenv.take(task_id);
+    let _ = std::fs::remove_file(record_path(hub, &entry.crewmate_id, &entry.task_id));
+    Ok(())
 }
 
-/// Stop the stack of `entry` when it started one, and drop its record. A stop that fails is audited
-/// (`devenv_stop_failed`).
-async fn stop(hub: &Hub, entry: &Entry) {
-    if entry.used
-        && let Err(error) = down(hub, &entry.crewmate_id, &entry.work).await
-    {
-        hub.crew.audit.record(
-            Some(&entry.crewmate_id),
-            "devenv_stop_failed",
-            json!({"task_id": entry.task_id, "error": error}),
-        );
+/// Stop the stack of `entry` when it started one.
+async fn stop(hub: &Hub, entry: &Entry) -> Result<(), String> {
+    if !entry.used {
+        return Ok(());
     }
-    let _ = std::fs::remove_file(record_path(hub, &entry.crewmate_id, &entry.task_id));
+    let limit = down_limit();
+    tokio::time::timeout(limit, down(hub, &entry.crewmate_id, &entry.work))
+        .await
+        // i18n-ignore: the audit's error detail
+        .unwrap_or_else(|_| Err(format!("atlas down: no end after {limit:?}")))
+}
+
+/// Audit a stop that failed (`devenv_stop_failed`).
+pub(crate) fn stop_failed(hub: &Hub, crewmate_id: &str, task_id: &str, error: &str) {
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "devenv_stop_failed",
+        json!({"task_id": task_id, "error": error}),
+    );
 }
 
 /// What a hostd that stopped left on disk.
@@ -355,12 +387,42 @@ pub(crate) fn has_leftovers(hub: &Hub) -> bool {
     !leftovers(hub).is_empty()
 }
 
-/// Start of hostd: stop every stack a previous hostd left running. A task that is resumed starts its services
-/// again, so none of them is kept across the restart, and none of a task that is not resumed (failed by the cap,
-/// cancelled meanwhile) outlives it.
+/// Start of hostd, before it takes any work: the stack a previous hostd left of a task that had ended holds that
+/// task's ports, and whatever would share its tree, until it stops (`runner::hold_cleanup`).
+pub(crate) fn hold_ended(hub: &std::sync::Arc<Hub>) {
+    for entry in leftovers(hub) {
+        let ended = hub
+            .crew
+            .store
+            .task(&entry.crewmate_id, &entry.task_id)
+            .is_some_and(|t| {
+                matches!(
+                    t.state,
+                    crate::crew::store::TaskState::Done
+                        | crate::crew::store::TaskState::Failed
+                        | crate::crew::store::TaskState::Cancelled
+                )
+            });
+        if ended {
+            let side = entry.work.ends_with(&entry.task_id);
+            let (crewmate, task) = (entry.crewmate_id.clone(), entry.task_id.clone());
+            hub.crew.devenv.0.lock().insert(task.clone(), entry);
+            crate::crew::runner::hold_cleanup(hub.clone(), crewmate, task, side);
+        }
+    }
+}
+
+/// Start of hostd: stop every other stack a previous hostd left running. A task that is resumed starts its services
+/// again, so none of them is kept across the restart.
 pub(crate) async fn sweep(hub: &Hub) {
     for entry in leftovers(hub) {
-        stop(hub, &entry).await;
+        if hub.crew.devenv.get(&entry.task_id).is_some() {
+            continue;
+        }
+        if let Err(error) = stop(hub, &entry).await {
+            stop_failed(hub, &entry.crewmate_id, &entry.task_id, &error);
+        }
+        let _ = std::fs::remove_file(record_path(hub, &entry.crewmate_id, &entry.task_id));
     }
 }
 

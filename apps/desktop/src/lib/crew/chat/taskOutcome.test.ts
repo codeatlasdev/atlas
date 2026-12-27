@@ -35,6 +35,11 @@ describe("what a failed task says", () => {
 			const bare = failureSentence({ error_code: code, error: "" });
 			expect(bare, code).not.toBe("Failed");
 			sentences.add(bare);
+			// The time limit is hostd's own doing: its English words add nothing to the sentence.
+			if (code === "crew.engine.timeout") {
+				expect(failureSentence({ error_code: code, error: "omp: timed out after 2 h" })).toBe(bare);
+				continue;
+			}
 			// The provider's own words stay: they name the model, the provider, the status.
 			expect(failureSentence({ error_code: code, error: said }), code).toBe(
 				`${bare} The engine said: ${said}`,

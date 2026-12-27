@@ -7,5 +7,6 @@
   "crew.engine.provider_error",
   "crew.engine.not_started",
   "crew.engine.no_reply",
-  "crew.engine.session_lost"
+  "crew.engine.session_lost",
+  "crew.engine.timeout"
 ]

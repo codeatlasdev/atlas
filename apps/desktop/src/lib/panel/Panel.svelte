@@ -122,8 +122,10 @@
 		return since && project.running ? Math.max(0, clk.now - since) : null;
 	});
 
-	/** The charts' height: with that much room left under the services, "Details" starts open. */
-	const CHARTS_PX = 300;
+	/** With room for both charts under the services, "Details" starts open: side by side from 700 px of content
+	 * (the two 340 px columns of `.cols2` and its gap), else one above the other. */
+	const BESIDE_PX = 300;
+	const STACKED_PX = 560;
 	let detailsEl = $state<HTMLElement | null>(null);
 	let roomy = $state(false);
 	// What is above "Details" changes with these (opening it moves only what is below). A string compares by value: the
@@ -136,7 +138,8 @@
 		void aboveKey;
 		const measure = () => {
 			const above = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-			roomy = box.clientHeight - above >= CHARTS_PX;
+			const beside = box.clientWidth - 40 >= 700;
+			roomy = box.clientHeight - above >= (beside ? BESIDE_PX : STACKED_PX);
 		};
 		measure();
 		const ro = new ResizeObserver(measure);

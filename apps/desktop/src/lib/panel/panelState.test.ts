@@ -147,3 +147,13 @@ test("a coded reason is told in the display language, an unknown one as the runn
 		expect(unknown.querySelector(".status li .what span").textContent).toBe("words of a newer runner");
 	});
 });
+
+// Seen at 700 px: the charts stack there, so the height that fits them side by side would open "Details" into a scroll.
+test("details stay closed where the stacked charts would not fit", () => {
+	tall(400);
+	metrics.sample(Date.now());
+	const t = open("short", [row("api")]);
+	metrics.sample(Date.now() + 3000);
+	flushSync();
+	expect(expanded(t)).toBe("false");
+});

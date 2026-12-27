@@ -57,7 +57,7 @@ export function problemText(s: StateRow, now: number = Date.now()): string | nul
 	switch (s.state) {
 		case "failed":
 			return (
-				s.note ??
+				note(s) ??
 				(s.exit_code != null ? m.panel_problem_exit({ code: s.exit_code }) : m.panel_problem_start())
 			);
 		case "unhealthy": {

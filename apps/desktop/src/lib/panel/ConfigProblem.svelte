@@ -61,8 +61,8 @@
 	</div>
 	{#if found.first}
 		<p class="said ca-selectable">
-			{#if found.first.path}<span class="mono">{found.first.path}</span>:
-			{/if}{found.first.message}
+			{#if found.first.path}<span class="mono">{found.first.path}:</span>{/if}
+			{found.first.message}
 		</p>
 	{/if}
 	<details>

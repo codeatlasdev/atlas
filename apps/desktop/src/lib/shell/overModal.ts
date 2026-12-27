@@ -2,7 +2,7 @@
  * Keeps an element of the page usable while a modal is open (#1525). `showModal()` paints over everything outside the
  * dialog and makes it inert, whatever its z-index: a toast raised from a dialog was under the scrim and could not be
  * pressed. The element moves into the topmost dialog, in the top layer (`popover="manual"`), and goes back to where it
- * was declared when the last one closes. Its CSS undoes what the browser gives a `[popover]`.
+ * was declared when the last one closes, staying in the top layer. Its CSS undoes what the browser gives a `[popover]`.
  *
  * The kit does the same for its own Toaster but does not export it (codeatlasdev/ui#3078): delete this when it does.
  */
@@ -28,9 +28,11 @@ export function overModal(node: HTMLElement) {
 			node.popover = "manual";
 			if (node.isConnected) node.showPopover();
 		} else if (home) {
-			node.removeAttribute("popover");
 			home.replaceWith(node);
 			home = undefined;
+			// The dialog stays painted in the top layer while it fades out: home, but still above it. Out of the top
+			// layer the card blinked behind the closing dialog. Moving a popover hides it, hence the show.
+			if (node.isConnected) node.showPopover();
 		}
 	};
 	untrack(sync);

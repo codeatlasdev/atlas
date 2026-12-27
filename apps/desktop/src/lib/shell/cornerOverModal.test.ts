@@ -68,7 +68,8 @@ test("the corner follows the topmost dialog, a press on a card closes nothing, a
 	h.open(false);
 	await settle();
 	expect(column().parentElement).toBe(home);
-	expect(column().hasAttribute("popover")).toBe(false);
+	// The closing dialog stays painted in the top layer while it fades: the column has to be up there too.
+	expect([column().popover, column().matches(":popover-open")]).toEqual(["manual", true]);
 	await press();
 	expect(presses).toBe(3);
 

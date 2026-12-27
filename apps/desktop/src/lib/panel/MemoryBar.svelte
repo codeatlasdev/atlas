@@ -36,7 +36,7 @@
 					style:background-color={s.kind === "free" ? undefined : KIND_COLOR[s.kind]}
 				></span>
 				{label(s.kind)}
-				<b>{bytes(s.bytes)}</b>
+				{#if !memory.swapped || s.kind === "free"}<b>{bytes(s.bytes)}</b>{/if}
 			</li>
 		{/each}
 	</ul>

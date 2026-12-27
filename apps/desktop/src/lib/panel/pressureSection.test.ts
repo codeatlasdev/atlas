@@ -143,3 +143,13 @@ test("Stop asks first, and stops only after a yes", async () => {
 		["service_cmd", { id: "p1", cmd: "stop_service", service: "web" }],
 	]);
 });
+
+// Seen on a real instance: a legend of 10 + 8.8 + 0.7 GB beside 14 GB free, on a 24 GB computer.
+test("when programs hold more than the memory in use the legend gives no sizes that pass the total", () => {
+	machine.why = report;
+	machine.report = { mem_total_bytes: 16 * 2 ** 30, mem_available_pct: 50, services: [] } as never;
+	const t = show();
+	const sizes = [...t.querySelectorAll(".legend b")].map(text);
+	machine.report = null;
+	expect(sizes).toEqual(["8.0 GB"]);
+});

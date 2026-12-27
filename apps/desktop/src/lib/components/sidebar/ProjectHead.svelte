@@ -13,6 +13,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import RowMenu from "./RowMenu.svelte";
 	import { sidebar } from "./state.svelte.ts";
+	import "#lib/shell/side/side.css";
 	import { twinHint } from "./model.ts";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -38,13 +39,14 @@
 </script>
 
 <div
-	class="project"
+	class="project side-row"
+	data-on={(active && solo && ws.view === "worktree" && store.selected === r.id) || undefined}
 	class:current={active}
 	class:missing={!!r.missing}
 	title={r.missing ? m.sidebar_not_found_at({ root: r.root }) : undefined}
 	class:selected={active && solo && ws.view === "worktree" && store.selected === r.id}
 	class:unread={w?.unread}
-	style:--c={shell.accent(r.id)}
+	style:--side-accent={shell.accent(r.id)}
 	role="button"
 	tabindex="0"
 	aria-current={active && ws.view === "worktree" && store.selected === r.id ? "true" : undefined}
@@ -125,29 +127,16 @@
 		height: 32px;
 		margin-top: 2px;
 		padding: 0 4px 0 2px;
-		border-radius: 8px;
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--ca-text-secondary);
-		outline: none;
-		transition:
-			background var(--dur-fast) var(--ease),
-			color var(--dur-fast) var(--ease);
 	}
 	.project:hover {
-		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
 	.project.current {
 		color: var(--ca-text-primary);
 		margin-top: 6px;
-	}
-	.project.selected {
-		background: color-mix(in oklab, var(--c) 16%, transparent);
-		box-shadow: inset 2px 0 0 var(--c);
-	}
-	.project:focus-visible {
-		box-shadow: 0 0 0 2px var(--ca-focus-ring);
 	}
 	.project.unread .pname {
 		font-weight: 750;

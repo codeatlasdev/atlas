@@ -1,6 +1,7 @@
 <script lang="ts">
 	/**
-	 * SidebarFooter — the crew server pill. With no crew server the pill is the "Add a crew server" call to action (it
+	 * SidebarFooter — the foot of the Crew sidebar, in the order of the projects one: the crew server pill, the crew's
+	 * strip (`CrewDeck`, with "New crewmate") and Settings at the bottom (`SideFooter`). With no crew server the pill is the "Add a crew server" call to action (it
 	 * opens the setup at the connect step); otherwise it opens a menu. The pill names the server, or counts them ("2
 	 * servers", one dot that is green only when all answer). The menu: the servers (each opens its own settings page;
 	 * an unreachable one keeps Retry) and Add a crew server; then the actions (one New group, which asks the server when
@@ -30,6 +31,11 @@
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import SideFooter from "#lib/shell/side/SideFooter.svelte";
+	import CrewDeck from "#lib/crew/workspace/CrewDeck.svelte";
+	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -76,6 +82,11 @@
 	const switchCount = $derived(sw.targets.length);
 	const canNewGroup = $derived(remoteServers.some((h) => crew.connOf(h) === "ok"));
 
+	/** With no server and nothing else on screen the empty chat offers "Add a crew server" itself: not twice. */
+	const centreOffers = $derived(
+		crewView.value === "chat" && !crewNav.panel && !crew.selectedCrewmate && crew.settled,
+	);
+
 	const statusText = (h: (typeof remoteServers)[number]) => {
 		const c = crew.connOf(h);
 		return c === "ok"
@@ -88,11 +99,10 @@
 	};
 </script>
 
-<!-- Footer: the crew server pill -->
-<div class="dm-footer">
+<SideFooter>
 	<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
 	<div class="footer-pill-wrap">
-		{#if remoteServers.length === 0}
+		{#if remoteServers.length === 0 && !centreOffers}
 			<button
 				class="footer-pill footer-pill--launch"
 				onclick={() => crewOnboarding.openAt("connect")}
@@ -101,7 +111,7 @@
 				<CrewFlag size={13} />
 				<span>{m.crew_workspace_sidebar_footer_add_a_crew_server()}</span>
 			</button>
-		{:else}
+		{:else if remoteServers.length > 0}
 			<DropdownMenu side="top" align="start">
 				{#snippet triggerChild(props)}
 					<button {...props} class="footer-pill" aria-label={pillText}>
@@ -184,26 +194,16 @@
 			</DropdownMenu>
 		{/if}
 	</div>
-</div>
+	<!-- With a crew server the strip is always there, for its "New crewmate" tile. -->
+	{#if remoteServers.length > 0 || crew.activeCrewmates.length > 0}
+		<CrewDeck onmore={() => (palettes.crew = true)} />
+	{/if}
+</SideFooter>
 <!-- The page of What's new in the Crew: its code is fetched the first time the item is opened. -->
 <LazyOpen when={whatsNew.pageOpen} load={() => import("#lib/crew/CrewNews.svelte")} />
 
 <style>
-	/* ─── Footer: user + crew server pill ────────────────────────────── */
-	.dm-footer {
-		flex: none;
-		display: flex;
-		flex-direction: column;
-		align-items: stretch;
-		justify-content: center;
-		gap: 4px;
-		padding: 8px var(--side-gutter);
-		min-height: 48px;
-		border-top: 1px solid var(--ca-border, rgba(255, 255, 255, 0.06));
-	}
-
 	.footer-pill-wrap {
-		flex: 1;
 		min-width: 0;
 		position: relative;
 	}
@@ -251,8 +251,6 @@
 		margin-left: auto;
 		font-size: 10px;
 		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
 		color: var(--ca-semantic-warning, #e8a33d);
 	}
 	.server-dot {

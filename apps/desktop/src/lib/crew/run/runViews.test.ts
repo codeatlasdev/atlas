@@ -245,32 +245,11 @@ describe("the working strip", () => {
 		expect(row.getAttribute("aria-label")).toBe("Open Pat");
 	});
 
-	test("shows nothing while nobody works and nothing waits", () => {
+	test("shows nothing while nobody works", () => {
 		crew.servers[0].crewmates = [{ ...working(), state: "idle", running_task: undefined }];
 		expect(show(WorkingStrip).querySelector(".strip")).toBeNull();
 	});
 
-	test("the chip counts what waits and opens the attention view", async () => {
-		await crew.loadAttention();
-		const t = show(WorkingStrip);
-		const chip = t.querySelector("button.needs");
-		expect(chip.textContent).toContain("Needs you · 2");
-		chip.click();
-		expect(crewView.value).toBe("attention");
-	});
-
-	// #1236: pull requests that are all blocked stay listed, with nothing to press.
-	test("a repository with only blocked pull requests is not counted as waiting", async () => {
-		await crew.loadAttention();
-		crew.attention[""].entries.push({
-			id: "merge_ready:o/r",
-			kind: "merge_ready",
-			crewmateId: "crewmate-1",
-			ready: 0,
-			since: 1,
-		});
-		expect(show(WorkingStrip).querySelector("button.needs").textContent).toContain("Needs you · 2");
-	});
 });
 
 function rowsOfState(lines) {

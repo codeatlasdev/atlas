@@ -2,6 +2,7 @@
 	"crew_workspace_sidebar_archived": "Heading of the collapsed list of archived crewmates at the foot of the sidebar; count is how many",
 	"crew_workspace_sidebar_cant_reach": "Message in the sidebar when a crew server did not answer; a Retry button follows. {server} is the server's name.",
 	"crew_workspace_sidebar_connecting": "Sidebar line while a crew server is being read or its tunnel is coming up",
+	"crew_workspace_sidebar_filter": "Placeholder of the field that filters the crewmate list",
 	"crew_workspace_sidebar_footer_add_a_crew_server": "Button of the sidebar footer: starts adding a crew server (opens the Atlas Crew setup).",
 	"crew_workspace_sidebar_footer_crew_server_settings": "Item of the footer menu and of the crew search: opens the crew server's settings. i18n-allow dnt:Crew",
 	"crew_workspace_sidebar_footer_help": "Item of the footer menu and subtitle of the shortcuts command in the crew search: opens the Atlas Crew help.",
@@ -29,6 +30,7 @@
 	"crew_workspace_sidebar_invite_sub": "Second line of the sidebar row that invites recruiting a second crewmate when the crew is only the first mate: what a crewmate can do",
 	"crew_workspace_sidebar_new_group": "Menu and palette item that creates a crew group",
 	"crew_workspace_sidebar_new_group_ellipsis": "Footer menu item that asks for a group name (and the server when there are several).",
+	"crew_workspace_sidebar_no_match": "Shown when the crewmate filter matches nobody",
 	"crew_workspace_sidebar_retrying_in": "Sidebar line under Can't reach: seconds until the crew server is read again by itself",
 	"crew_workspace_sidebar_updating": "Shown while a crew server is being updated",
 	"crew_workspace_sidebar_updating_back": "Shown while a crew server is being updated"

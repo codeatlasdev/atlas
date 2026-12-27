@@ -12,7 +12,6 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { attentionOf, boardColumns, entryFor } from "#lib/crew/board.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
-	import BackToProjects from "#lib/crew/workspace/BackToProjects.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
@@ -67,11 +66,9 @@
 	const FLIP_MS = reducedMotion ? 0 : 200;
 </script>
 
-<!-- Full window now (no crewmate list beside it): the shared header keeps the window movable, holds the view switcher
-     (the way back to the chat) centred, and leaves its left end, where the traffic lights sit, empty. -->
 <div class="board-wrap">
 	<ViewHeader>
-		{#snippet start()}<span class="back"><BackToProjects /></span>{/snippet}
+		{#snippet start()}<h2>{m.crew_workspace_view_bar_board()}</h2>{/snippet}
 	</ViewHeader>
 
 	<BoardToolbar {filters} />
@@ -162,14 +159,8 @@
 </div>
 
 <style>
-	/* Beside the traffic lights: the header pads the hidden list's width in, which left this button afloat. */
-	.back {
-		margin-left: calc(78px - var(--view-head-inset, 24px) - var(--crew-sidebar-w, 270px));
-	}
-	:global(html.opaque-window) .back {
-		margin-left: calc(12px - var(--view-head-inset, 24px) - var(--crew-sidebar-w, 270px));
-	}
 	.board-wrap {
+		min-width: 0;
 		flex: 1;
 		min-height: 0;
 		display: flex;
@@ -209,7 +200,8 @@
 		flex: 1;
 		min-height: 0;
 		gap: 0;
-		overflow: hidden;
+		overflow-x: auto;
+		overflow-y: hidden;
 	}
 
 	/* ─── Global empty state ──────────────────────────────────── */
@@ -241,7 +233,7 @@
 	/* ─── Column ──────────────────────────────────────────────── */
 	.column {
 		flex: 1;
-		min-width: 0;
+		min-width: 160px;
 		display: flex;
 		flex-direction: column;
 		border-right: 0.5px solid var(--ca-outline-subtle);
@@ -275,8 +267,6 @@
 	.col-label {
 		font-size: 11.5px;
 		font-weight: 600;
-		letter-spacing: 0.05em;
-		text-transform: uppercase;
 		color: var(--ca-text-secondary);
 	}
 

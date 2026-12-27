@@ -386,7 +386,7 @@ test("archived crewmates are out of the list, the first mate and ⌘1…⌘9, an
 	expect(target.querySelector(".hero-btn").getAttribute("aria-label")).toContain("Cy");
 	expect(crew.sidebarOrder.map((e) => e.crewmateId)).toEqual(["c1", "d1"]);
 	expect(rowOf(target, "Old")).toBeUndefined();
-	const head = target.querySelector(".archived-hd");
+	const head = target.querySelector(".archived-hd button");
 	expect(head.textContent).toContain("Archived (1)");
 	head.click();
 	await settle();
@@ -498,6 +498,10 @@ test("with no crew server the footer button starts the setup at the connect step
 	crewOnboarding.openAt = (step) => void steps.push(step);
 	try {
 		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+		// Over the empty chat the panel has this button itself: not twice on one screen.
+		expect((await render()).querySelector(".footer-pill--launch")).toBeNull();
+		done();
+		crewView.value = "board";
 		const target = await render();
 		target.querySelector(".footer-pill--launch").click();
 		expect(steps).toEqual(["connect"]);
@@ -533,7 +537,7 @@ test("with no crew server the empty panel asks for a server and its button opens
 	}
 });
 
-test("the + button stays on the tab order while recruiting and says why it does nothing", async () => {
+test("the + tile stays on the tab order while recruiting and says why it does nothing", async () => {
 	crew.servers = [
 		{ key: "", name: "This computer", crewmates: [], ok: true },
 		{
@@ -546,7 +550,7 @@ test("the + button stays on the tab order while recruiting and says why it does 
 	];
 	crewNav.openRecruit({ hostKey: "ssh:atlas-crew@one" });
 	const target = await render();
-	const plus = [...target.querySelectorAll(".icon-btn-round")].at(-1);
+	const plus = target.querySelector("[data-side='add']");
 	expect(plus.disabled).toBe(false);
 	expect(plus.getAttribute("aria-disabled")).toBe("true");
 	expect(plus.getAttribute("aria-label")).toBe("A crewmate is already being recruited");
@@ -602,7 +606,46 @@ test("a server with nobody on it invites the first crewmate and does not call an
 		mount(CrewSidebar, { target, props: { onintegrations() {}, onsettings() {}, onhelp() {} } }),
 	);
 	expect(target.textContent).toContain("Recruit a crewmate");
-	expect(target.textContent).not.toContain("All quiet");
+	expect(target.querySelector("[data-side='add']")).not.toBeNull();
 	unmount(app);
 	target.remove();
+});
+
+const place = (target, name) =>
+	[...target.querySelectorAll("[data-side='place']")].find((b) => b.textContent.includes(name));
+
+test("Needs you counts what waits for the person, a blocked pull request aside, and opens the list", async () => {
+	crew.servers = [{ key: "ssh:x", name: "x", ok: true, conn: "ok", crewmates: [loose("Ana", "a")] }];
+	const entry = (id, ready) => ({ id, kind: "merge_ready", crewmateId: "a", since: 1, ready });
+	crew.attention = { "ssh:x": { entries: [entry("one", 1), entry("two", 0)], readAt: 0 } };
+	try {
+		const target = await render();
+		const needs = place(target, "Needs you");
+		expect(needs.querySelector("[data-waiting]").textContent).toBe("1");
+		needs.click();
+		flushSync();
+		expect(crewView.value).toBe("attention");
+		// One thing is on at a time.
+		expect([...target.querySelectorAll("[data-on]")].map((e) => e.textContent.trim())).toEqual(["Needs you 1"]);
+	} finally {
+		crew.attention = {};
+	}
+});
+
+test("the filter keeps the crewmates it names and says when nobody matches", async () => {
+	crew.servers = [
+		{ key: "ssh:x", name: "x", ok: true, conn: "ok", crewmates: [loose("Aria", "a"), loose("Boris", "b")] },
+	];
+	const target = await render();
+	const field = target.querySelector("[data-side='search'] input");
+	const type = (value) => {
+		field.value = value;
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+	};
+	type("bor");
+	expect(target.textContent).toContain("Boris");
+	expect(target.textContent).not.toContain("Aria");
+	type("zzz");
+	expect(target.textContent).toContain('No crewmate matches "zzz"');
 });

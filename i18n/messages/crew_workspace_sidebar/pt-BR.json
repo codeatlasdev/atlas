@@ -2,6 +2,7 @@
 	"crew_workspace_sidebar_archived": "Arquivados ({count})",
 	"crew_workspace_sidebar_cant_reach": "Não foi possível conectar a {server}",
 	"crew_workspace_sidebar_connecting": "Conectando a {server}…",
+	"crew_workspace_sidebar_filter": "Filtrar crewmates",
 	"crew_workspace_sidebar_footer_add_a_crew_server": "Adicionar um crew server",
 	"crew_workspace_sidebar_footer_crew_server_settings": "Configurações do crew server",
 	"crew_workspace_sidebar_footer_help": "Ajuda",
@@ -29,6 +30,7 @@
 	"crew_workspace_sidebar_invite_sub": "Revisa PRs, conserta o CI, trabalha enquanto você está fora",
 	"crew_workspace_sidebar_new_group": "Novo grupo",
 	"crew_workspace_sidebar_new_group_ellipsis": "Novo grupo…",
+	"crew_workspace_sidebar_no_match": "Nenhum crewmate combina com \"{filter}\"",
 	"crew_workspace_sidebar_retrying_in": "Nova tentativa em {seconds}s",
 	"crew_workspace_sidebar_updating": "Atualizando {server}",
 	"crew_workspace_sidebar_updating_back": "Volta em instantes."

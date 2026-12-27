@@ -15,6 +15,7 @@
 		ExternalLink,
 	} from "@lucide/svelte";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
@@ -208,9 +209,8 @@
 	</div>
 	{#if tab === "agents"}
 		<div class="controls">
-			<input
+			<SearchField
 				placeholder={m.sidebar_right_search_sessions()}
-				aria-label={m.sidebar_right_search_sessions()}
 				bind:value={query}
 				oninput={onSearch}
 				onkeydown={(e) => e.key === "Enter" && (clearTimeout(typing), loadSessions())}
@@ -431,24 +431,6 @@
 	.list :global(.ca-empty__description),
 	.list :global(.ca-empty__title) {
 		overflow-wrap: anywhere;
-	}
-	.controls input {
-		flex: 1;
-		min-width: 0;
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-text-primary) 5%, transparent);
-		color: inherit;
-		outline: none;
-		user-select: text;
-		-webkit-user-select: text;
-		cursor: text;
-	}
-	.controls input:focus {
-		border-color: color-mix(in oklab, var(--ca-brand-main) 55%, var(--ca-outline-subtle));
 	}
 	.list {
 		flex: 1;

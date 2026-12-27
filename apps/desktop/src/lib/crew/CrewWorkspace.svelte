@@ -15,8 +15,8 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Contain from "#lib/errors/Contain.svelte";
 	import CrewPalette from "#lib/crew/CrewPalette.svelte";
-	import CrewViewBar from "#lib/crew/CrewViewBar.svelte";
 	import CrewBoard from "#lib/crew/CrewBoard.svelte";
+	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import PauseBanner from "#lib/crew/PauseBanner.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import CrewSidebar from "#lib/crew/workspace/CrewSidebar.svelte";
@@ -251,15 +251,11 @@
 
 	<Contain where="Crew sidebar" file="crew list" titlebar>
 		<CrewSidebar
-			hidden={crewView.value === "board"}
 			onintegrations={openCatalog}
 			onsettings={(hostKey) => crewNav.openSettings({ hostKey })}
 			onhelp={() => (crewOnboarding.open = true)}
 		/>
 	</Contain>
-
-	<!-- Top-edge view switcher (board ↔ chat): only in Crew mode -->
-	<CrewViewBar />
 
 	<!-- Right panel -->
 	<div class="col-right">
@@ -274,7 +270,6 @@
 			closeLabel={m.crew_workspace_view_bar_board_view()}
 		>
 			<PauseBanner />
-			<Lazy load={() => import("#lib/crew/run/WorkingStrip.svelte")} props={{}} />
 			{#if crewNav.panel?.kind === "profile"}
 				<!-- A crewmate's profile, over whatever view is up; closing returns to it. -->
 				<Lazy
@@ -306,6 +301,9 @@
 			{:else if crew.selectedCrewmate}
 				<CrewmateView />
 			{:else}
+				<ViewHeader>
+					{#snippet start()}<h2>{m.crew_workspace_view_bar_chat()}</h2>{/snippet}
+				</ViewHeader>
 				<WorkspaceEmpty />
 			{/if}
 		</Contain>

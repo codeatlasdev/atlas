@@ -3,13 +3,11 @@ import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 
-// The pulse and the deck on the real store: what the crew is doing is read from the crewmates themselves, and a click
-// goes where it says (Needs you, or that crewmate's chat).
+// The deck on the real store: a face per crewmate, and a click goes to that crewmate's chat.
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).useRealKit("Tooltip");
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: CrewPulse } = await import("./CrewPulse.svelte");
 const { default: CrewDeck } = await import("./CrewDeck.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
@@ -46,39 +44,6 @@ function render(Component) {
 	done = () => (unmount(app), target.remove());
 	return target;
 }
-
-describe("the crew pulse", () => {
-	test("says how many work and how many wait, and the waiting part opens Needs you", async () => {
-		serve([
-			mate("a", "Ana", "working", { running_task: { id: "t1" } }),
-			mate("b", "Bo", "working", { running_task: { id: "t2" } }),
-			mate("c", "Cy", "needs_you"),
-			mate("d", "Di"),
-		]);
-		const target = render(CrewPulse);
-		expect(target.textContent).toContain("2 working");
-		const needs = target.querySelector("button.needs");
-		expect(needs.textContent.trim()).toBe("1 needs you");
-		needs.click();
-		await tick();
-		expect(crewView.value).toBe("attention");
-	});
-
-	test("with everybody idle it says the crew is quiet and offers no button", () => {
-		serve([mate("a", "Ana"), mate("b", "Bo")]);
-		const target = render(CrewPulse);
-		expect(target.textContent.trim()).toBe("All quiet");
-		expect(target.querySelector("button")).toBeNull();
-	});
-
-	test("follows the crew live: a crewmate that starts to wait changes the line", async () => {
-		serve([mate("a", "Ana"), mate("b", "Bo")]);
-		const target = render(CrewPulse);
-		serve([mate("a", "Ana", "needs_you"), mate("b", "Bo", "needs_you")]);
-		await tick();
-		expect(target.querySelector("button.needs").textContent.trim()).toBe("2 need you");
-	});
-});
 
 describe("the deck", () => {
 	test("every crewmate stands on it with a face, and a click opens that crewmate's chat", async () => {

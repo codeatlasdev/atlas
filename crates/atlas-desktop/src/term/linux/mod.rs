@@ -78,10 +78,6 @@ pub fn set_frame(view: usize, x: f64, y: f64, w: f64, h: f64) {
     wl::set_frame(view, x, y, w, h);
 }
 
-pub fn slide_from(view: usize, dx: f64, ms: f64) {
-    wl::slide_from(view, dx, ms);
-}
-
 pub fn destroy(view: usize) {
     wl::destroy(view);
 }

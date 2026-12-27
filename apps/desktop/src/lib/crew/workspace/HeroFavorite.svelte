@@ -1,13 +1,12 @@
 <script lang="ts">
 	/**
-	 * HeroFavorite — the first mate: a compact card at the top of the sidebar, tinted with the crewmate's colour. Its
+	 * HeroFavorite — the first mate: the first row of the list, marked with a star, with two lines of what it says. Its
 	 * live face (the same one its row and the chat draw), name, the step it is on or its last line, and its presence.
 	 * It fidgets now and then (one gesture every 5-11 s, never while it works), paused while the window is hidden. It
 	 * has the crewmate's one menu, like a row (the "…" on hover and focus, a right-click).
 	 */
 	import { Star } from "@lucide/svelte";
 	import { ContextMenu } from "@codeatlasdev/ui";
-	import { normalizeLook } from "#lib/crew/look.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { Entry } from "#lib/crew/sidebar.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
@@ -19,10 +18,11 @@
 	import { plainText } from "#lib/plainText.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import "#lib/shell/side/side.css";
 
 	let { hero, active, onselect }: { hero: Entry; active: boolean; onselect: () => void } = $props();
 
-	const FACE = 56;
+	const FACE = 32;
 	const GESTURES = ["hop", "tilt", "wiggle"] as const;
 	let gesture = $state<(typeof GESTURES)[number] | "">("");
 	$effect(() => {
@@ -43,7 +43,6 @@
 		return () => clearTimeout(t);
 	});
 
-	const look = $derived(normalizeLook(hero.crewmate.look, hero.crewmate.id));
 	useNow(30_000);
 	const live = $derived(crewPresence(hero.hostKey, hero.crewmate));
 	const presence = $derived(live.presence);
@@ -59,9 +58,10 @@
 
 <ContextMenu focusable={false}>
 	{#snippet menu()}<CrewmateMenuItems hostKey={hero.hostKey} crewmate={hero.crewmate} />{/snippet}
-	<div class="hero-wrap" style:--hero-color={look.color}>
+	<div class="hero-wrap">
 		<button
-			class="hero-btn"
+			class="hero-btn side-row"
+			data-on={active || undefined}
 			class:active
 			onclick={onselect}
 			aria-label={m.crew_workspace_hero_favorite_label({ name: hero.crewmate.name })}
@@ -100,7 +100,7 @@
 	.hero-wrap {
 		position: relative;
 		flex: none;
-		margin: 4px var(--side-hit) 2px;
+		margin: 0 var(--side-hit) 1px;
 	}
 	.hero-btn {
 		display: flex;
@@ -108,26 +108,10 @@
 		gap: 10px;
 		width: 100%;
 		text-align: left;
-		/* The 0.5px border is part of the inset: the face still lands on the gutter. */
-		padding: 10px calc(var(--side-gutter) - var(--side-hit) - 0.5px);
-		background: color-mix(in oklab, var(--hero-color) 9%, transparent);
-		border: 0.5px solid color-mix(in oklab, var(--hero-color) 26%, var(--ca-outline-subtle));
-		border-radius: 14px;
+		padding: 8px calc(var(--side-gutter) - var(--side-hit));
+		background: none;
+		border: none;
 		cursor: default;
-		transition:
-			background 150ms,
-			border-color 150ms;
-	}
-	.hero-btn:hover {
-		background: color-mix(in oklab, var(--hero-color) 15%, transparent);
-	}
-	.hero-btn.active {
-		background: color-mix(in oklab, var(--hero-color) 21%, transparent);
-		border-color: color-mix(in oklab, var(--hero-color) 50%, var(--ca-outline-subtle));
-	}
-	.hero-btn:focus-visible {
-		outline: 2px solid var(--ca-brand-main);
-		outline-offset: 1px;
 	}
 	/* The globe is drawn inset in its box: pull the box out so the drawing, not the box, sits on the gutter. */
 	.hero-face {
@@ -208,7 +192,7 @@
 	.hero-name {
 		flex: 0 1 auto;
 		min-width: 0;
-		font-size: 15px;
+		font-size: 13px;
 		font-weight: 600;
 		color: var(--ca-text-primary);
 		overflow: hidden;

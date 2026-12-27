@@ -1,20 +1,20 @@
 <script lang="ts">
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
-	import { Checkbox, IconButton, Kbd, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
+	import { Checkbox, IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
-	import { Bot, ChevronRight, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
+	import { Bot, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
-	import SearchField from "#lib/components/SearchField.svelte";
 	import Tip from "#lib/components/Tip.svelte";
-	import { liveShortcut, named, register } from "#lib/keymap.svelte.ts";
+	import SidePlace from "#lib/shell/side/SidePlace.svelte";
+	import SideSection from "#lib/shell/side/SideSection.svelte";
+	import SideTop from "#lib/shell/side/SideTop.svelte";
+	import { named, register } from "#lib/keymap.svelte.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
-	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -161,7 +161,13 @@
 <svelte:window {onkeydown} />
 
 <aside class="sidebar" class:dropping data-tour="sidebar" bind:this={asideEl} use:swipe={spaceSwipe()}>
-	<div class="drag" data-tauri-drag-region>
+	<SideTop
+		bind:filter={sidebar.filter}
+		placeholder={m.sidebar_filter_worktrees()}
+		jumpLabel={m.shell_commands_jump()}
+		onjump={() => onJump?.()}
+	>
+		{#snippet actions()}
 		<Tip label={hideLabel} command="shell::ToggleSidebar" side="bottom">
 			{#snippet child(props)}
 				<IconButton
@@ -192,45 +198,22 @@
 				</IconButton>
 			{/snippet}
 		</Tip>
-	</div>
-	<div class="filter">
-		<SearchField
-			compact
-			clearable
-			label={m.sidebar_clear_filter()}
-			placeholder={m.sidebar_filter_worktrees()}
-			bind:value={sidebar.filter}
-			onkeydown={(e) => e.key === "Escape" && ((sidebar.filter = ""), e.currentTarget.blur())}
-		/>
-		<Tip label={m.shell_commands_jump()} command="atlas::Jump" side="bottom">
-			{#snippet child(props)}
-				<button
-					{...props}
-					class="jump"
-					data-tour="palette"
-					aria-label={m.shell_commands_jump()}
-					onclick={() => onJump?.()}
-				>
-					{#if liveShortcut("atlas::Jump")}<Kbd>{liveShortcut("atlas::Jump")}</Kbd>{/if}
-				</button>
-			{/snippet}
-		</Tip>
-	</div>
+		{/snippet}
+	</SideTop>
 	<nav class="list">
-		<button class="item fixed" class:active={ws.view === "agents"} onclick={() => (ws.view = "agents")}>
-			<Bot size={13} /><span class="name">{m.shell_commands_agents()}</span>
-			{#if workingCount}<span class="count">{workingCount}</span>{/if}
-		</button>
-		<button class="item fixed" class:active={ws.view === "dashboard"} onclick={() => (ws.view = "dashboard")}>
-			<LayoutDashboard size={13} /><span class="name">{m.shell_commands_dashboard()}</span>
-		</button>
-		<!-- Hidden, the sidebar owns the left edge and the rail's hot zone is off (WorkspaceRail): its way to the crew is here. -->
-		{#if !docks.sidebar}
-			<button class="item fixed" onclick={() => (ws.appMode = "crew")}>
-				<CrewFlag size={14} /><span class="name">{m.shell_chrome_workspace_rail_atlas_crew_workspace()}</span>
-				{#if crew.needsYouCount}<span class="count">{crew.needsYouCount}</span>{/if}
-			</button>
-		{/if}
+		<SidePlace
+			icon={Bot}
+			label={m.shell_commands_agents()}
+			active={ws.view === "agents"}
+			count={workingCount}
+			onclick={() => (ws.view = "agents")}
+		/>
+		<SidePlace
+			icon={LayoutDashboard}
+			label={m.shell_commands_dashboard()}
+			active={ws.view === "dashboard"}
+			onclick={() => (ws.view = "dashboard")}
+		/>
 		<LooseFiles />
 		{#if activeRepo}
 			<ProjectHead r={activeRepo} active {onAgent} />
@@ -240,11 +223,12 @@
 			{@render creating(activeRepo.id)}
 		{/if}
 		{#if others.length}
-			<button class="section" aria-expanded={listOpen} onclick={() => (allOpen = !allOpen)}>
-				<ChevronRight size={11} class="chev {listOpen ? 'open' : ''}" />
-				<span>{activeRepo ? m.sidebar_other_projects() : m.shell_chrome_space_dots_projects()}</span>
-				<span class="count">{others.length}</span>
-			</button>
+			<SideSection
+				label={activeRepo ? m.sidebar_other_projects() : m.shell_chrome_space_dots_projects()}
+				count={others.length}
+				open={listOpen}
+				ontoggle={() => (allOpen = !allOpen)}
+			/>
 			{#if listOpen}
 				{#each others as r (r.id)}{@render project(r)}{/each}
 			{/if}
@@ -288,7 +272,7 @@
 			<Checkbox bind:checked={sidebar.showArchived} label={m.sidebar_show_archived()} />
 		</div>
 	{/if}
-	<SidebarFooter onDiscover={showDiscover} />
+	<SidebarFooter />
 </aside>
 
 {#snippet project(r: ProjectView)}
@@ -301,11 +285,7 @@
 
 {#snippet group(key: "unused" | "gone", label: string, count: number)}
 	{@const open = sidebar.openGroups[key] || filtering}
-	<button class="section" aria-expanded={open} onclick={() => (sidebar.openGroups[key] = !open)}>
-		<ChevronRight size={11} class="chev {open ? 'open' : ''}" />
-		<span>{label}</span>
-		<span class="count">{count}</span>
-	</button>
+	<SideSection {label} {count} {open} ontoggle={() => (sidebar.openGroups[key] = !open)} />
 {/snippet}
 
 {#snippet creating(repoId: string)}
@@ -402,35 +382,6 @@
 		line-height: 1.45;
 		color: var(--ca-text-secondary);
 	}
-	.section {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		height: 24px;
-		margin-top: 10px;
-		padding: 0 6px;
-		border: 0;
-		border-radius: 6px;
-		background: none;
-		font: inherit;
-		font-size: 11px;
-		font-weight: 650;
-		letter-spacing: 0.02em;
-		color: var(--ca-text-secondary);
-		text-align: left;
-	}
-	.section:hover {
-		color: var(--ca-text-primary);
-	}
-	.section .count {
-		margin-left: auto;
-	}
-	.section :global(.chev) {
-		transition: transform var(--dur-fast) var(--ease);
-	}
-	.section :global(.chev.open) {
-		transform: rotate(90deg);
-	}
 	.clear {
 		align-self: flex-start;
 		margin: 0 8px 4px;
@@ -449,7 +400,7 @@
 		padding: 6px 18px;
 	}
 
-	/* Row base shared by the fixed views, "creating" placeholders and the worktree rows. */
+	/* Row base shared by the "creating" placeholders and the worktree rows (their hover and selection: side.css). */
 	.list :global(.item) {
 		position: relative;
 		display: flex;
@@ -457,28 +408,12 @@
 		gap: 9px;
 		height: 30px;
 		padding: 0 8px;
-		border-radius: 7px;
 		font-size: 13px;
 		color: var(--ca-text-primary);
-		outline: none;
-		transition: background 150ms ease-out;
-	}
-	.list :global(.item:hover) {
-		background: var(--ca-vibrancy-fill);
 	}
 	.list :global(.item.nested) {
 		margin-left: 22px;
 		height: 28px;
-	}
-	.item.fixed {
-		width: 100%;
-		border: 0;
-		background: none;
-		font: inherit;
-		text-align: left;
-	}
-	.item.fixed.active {
-		background: color-mix(in oklab, var(--ca-text-primary) 11%, transparent);
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);

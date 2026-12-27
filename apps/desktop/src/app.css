@@ -396,7 +396,8 @@ html.ground-holes .space-wash {
 	cursor: text;
 }
 
-.mono {
+.mono,
+.mono :where(input, textarea) {
 	font-family: var(--mono);
 }
 
@@ -492,6 +493,121 @@ html[data-resting] *::after {
 :root {
 	--ca-input-font-size: var(--atlas-ui-font-size, 13px);
 	--ca-input-font-size-sm: var(--atlas-ui-font-size, 13px);
+}
+
+/* One look for every field (#1533): the kit's `outlined` variant (app.html: `data-ca-field`), one edge on four sides
+   on a faint tint of the text colour. The edge is the theme's softest colour that still reads 3:1 (theme/derive.ts,
+   `FIELD_FILL` is the 3% below). Corner and heights are the kit's tokens, so buttons, selects, segmented controls and
+   number fields share them; a field 26px high or less takes the smaller corner, or it reads as a pill.
+   States: rest; hover, the same edge a little stronger; focus, the accent edge and a soft ring; error, one red edge. */
+:root {
+	--ca-radius-control: 10px;
+	--ca-control-height: 38px;
+	--ca-control-height-sm: 32px;
+	--ca-outline-control: var(
+		--atlas-control-border,
+		color-mix(in srgb, var(--ca-text-primary) 55%, transparent)
+	);
+	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 3%, transparent);
+	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
+	/* The kit adds a second red line under an error (codeatlasdev/ui#3067); public token, `TextField` only. */
+	--ca-tf-error-ring: 0 0 transparent;
+}
+/* Dialogs and menus are a lighter surface in dark themes: their edge is solved against it too. The three tokens are
+   said again because the kit resolves them where it declares them, not where they are read. */
+:where(dialog, [role="dialog"], [popover], .ca-floating) {
+	--ca-outline-control: var(
+		--atlas-control-border-overlay,
+		color-mix(in srgb, var(--ca-text-primary) 60%, transparent)
+	);
+	--ca-edge-boundary: var(--ca-outline-control);
+	--ca-field-border-color: var(--ca-edge-boundary);
+	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
+}
+/* A switch, checkbox or radio keeps the strong edge and knob: they are small marks, not boxes, and a translucent one
+   reads as disabled. */
+[role="switch"],
+[role="checkbox"],
+[role="radio"],
+input:is([type="checkbox"], [type="radio"]) {
+	--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
+	--ca-edge-boundary: var(--ca-outline-control);
+}
+@media (prefers-contrast: more) {
+	:root,
+	:where(dialog, [role="dialog"], [popover], .ca-floating) {
+		--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
+		--ca-edge-boundary: var(--ca-outline-control);
+		--ca-field-border-color: var(--ca-edge-boundary);
+	}
+}
+/* The other fields of the kit (text area, select) have no token for the doubled error line: the one rule here that names
+   the kit's inside. If it is renamed the second line comes back, nothing else breaks. */
+[data-ca-field-ring="error"] {
+	--ca-x-field-error-shadow: 0 0 transparent;
+}
+/* A value reads stronger than the example of one. */
+input::placeholder,
+textarea::placeholder {
+	color: color-mix(in srgb, var(--ca-text-hint) 80%, transparent) !important;
+	-webkit-text-fill-color: color-mix(in srgb, var(--ca-text-hint) 80%, transparent) !important;
+}
+/* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
+input,
+textarea {
+	user-select: text;
+	-webkit-user-select: text;
+}
+/* The box of a field the kit has no component for (a rename in a tree, a find box in a toolbar), on the control or on
+   the box around it, drawn with the same public tokens as the kit's fields. State: `aria-invalid` / `data-invalid`,
+   `:disabled` / `data-disabled`. `:where` lets a component size it. */
+.atlas-field {
+	border: var(--ca-border-width) solid var(--ca-field-border-color, var(--ca-edge-boundary));
+	border-radius: var(--ca-radius-control);
+	background: var(--ca-field-bg);
+	transition:
+		border-color var(--ca-paint-fast) var(--ca-ease-standard),
+		box-shadow var(--ca-paint-fast) var(--ca-ease-standard);
+}
+@media (hover: hover) {
+	.atlas-field:where(:hover) {
+		border-color: var(--ca-field-border-hover);
+	}
+}
+.atlas-field:is([aria-invalid="true"], [data-invalid]) {
+	border-color: var(--ca-edge-error);
+}
+.atlas-field:is(:focus-visible, :has(:is(input, textarea):focus-visible)) {
+	border-color: var(--ca-edge-focus);
+	box-shadow: 0 0 0 var(--ca-space-1) color-mix(in oklab, var(--ca-edge-focus) 18%, transparent);
+	outline: none;
+}
+.atlas-field :is(input, textarea):focus-visible {
+	outline: none;
+}
+.atlas-field:is(:disabled, [data-disabled]) {
+	border-color: transparent;
+	background: color-mix(in oklab, var(--ca-action-disabled-bg) 45%, transparent);
+	cursor: not-allowed;
+}
+@media (forced-colors: active) {
+	.atlas-field:is(:focus-visible, :has(:is(input, textarea):focus-visible)) {
+		outline: var(--ca-border-width-strong) solid Highlight;
+	}
+}
+:where(input, textarea).atlas-field {
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 0 var(--ca-space-2);
+	font: inherit;
+	font-size: var(--ca-input-font-size);
+	color: var(--ca-text-primary);
+}
+:where(input).atlas-field {
+	height: var(--ca-control-height-sm);
+}
+:where(textarea).atlas-field {
+	padding-block: var(--ca-space-2);
 }
 
 /* Scrollbars: thin pill thumb from the theme, transparent track (overrides the kit's). */

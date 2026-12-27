@@ -142,6 +142,8 @@ export function complete(input: ThemeStyle, appearance: Appearance): ThemeStyle 
 }
 
 /** The chrome surfaces UI text sits on: sidebar/chrome, editor, raised, overlay. */
+/** Share of the text colour a field is filled with (app.css `--ca-field-bg`). */
+export const FIELD_FILL = 0.03;
 const SURFACE_KEYS = ["background", "editor.background", "surface.background", "elevated_surface.background"];
 /**
  * Share of the sidebar the native window material shows through. 0: the ground is the theme's (`theme/ground.ts`),
@@ -187,6 +189,27 @@ export const CODE_PAINTS: [key: string, scale: number][] = [
 	["search.match_background", 1],
 	["search.active_match_background", 1],
 ];
+
+/**
+ * The edge a field is drawn with (#1533): the text colour at the weakest alpha that still reads 3:1 beside it, on the
+ * surface and on the field's own fill (solved at 3.1, so 8-bit rounding and blending never paint under 3). Translucent, so it keeps about the same ratio on every surface; dialogs and menus
+ * sit on a lighter one and get their own. `border.control` stays for `prefers-contrast: more` (app.css).
+ */
+function softEdges(s: ThemeStyle, surfaces: string[], sidebar: string) {
+	const ink = opaque(color(s.text)!);
+	const edge = (on: string[]) => {
+		let alpha = 0.3;
+		const reads = (under: string) => {
+			const fill = over(ink, under, FIELD_FILL);
+			const line = over(ink, fill, alpha);
+			return contrast(line, under) >= 3.1 && contrast(line, fill) >= 3.1;
+		};
+		while (alpha < 1 && !on.every(reads)) alpha += 0.005;
+		return withAlpha(ink, Math.min(alpha, 1));
+	};
+	s["border.control_soft"] = edge([...surfaces.slice(0, 3), sidebar]);
+	s["border.control_overlay"] = edge(surfaces);
+}
 
 /**
  * The legibility guarantee, for explicit theme values and derived ones alike (a theme file, a Ghostty import or a
@@ -255,6 +278,7 @@ function legible(s: ThemeStyle, dark: boolean) {
 	// The field boundary reads 3:1 on every surface AND on the 5% text tint a field is filled with, over each.
 	const fieldFills = text.flatMap((bg) => [bg, over(opaque(color(s.text)!), bg, 0.05)]);
 	lift("border.control", 3, fieldFills);
+	softEdges(s, surf, sidebar);
 	// Non-text UI (WCAG 2.2 1.4.11): the focus ring and the state indicators need 3:1 against the colours NEXT to
 	// them too: the hover and selected fills, the kit's vibrancy fill and the accent tint of a selected row, over every
 	// surface (the sidebar included).

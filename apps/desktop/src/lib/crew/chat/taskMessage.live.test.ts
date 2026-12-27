@@ -51,7 +51,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Avatar");
+await uiKit.useRealKit("Button", "Avatar", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: TaskMessage } = await import("./TaskMessage.svelte");
@@ -153,7 +153,7 @@ describe("the crewmate's own question (AGUI F1)", () => {
 		const t = show(asking());
 		button(t, "Other…").click();
 		await settle();
-		const field = t.querySelector("input.other-input");
+		const field = t.querySelector(".other-input input");
 		field.value = "the canary";
 		field.dispatchEvent(new Event("input", { bubbles: true }));
 		field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));

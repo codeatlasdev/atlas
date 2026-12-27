@@ -1,6 +1,6 @@
 <!-- Engine step right panel while an engine is being signed in: own-provider form, API key form or sign-in terminal. -->
 <script lang="ts">
-	import { Select, Skeleton } from "@codeatlasdev/ui";
+	import { Select, Skeleton, TextField } from "@codeatlasdev/ui";
 	import { Globe } from "@lucide/svelte";
 	import ModelPicker from "#lib/crew/ModelPicker.svelte";
 	import { AGENT_AUTH_TYPE } from "#lib/crew/remoteAgent.ts";
@@ -21,9 +21,8 @@
 			<p class="signin-hint">{m.crew_onboarding_engine_sign_in_provider_hint({ agentId })}</p>
 			<label class="field-label" for="prov-url">{m.crew_onboarding_engine_sign_in_base_url()}</label>
 			<!-- i18n-ignore: an example gateway URL, not prose -->
-			<input
+			<TextField
 				id="prov-url"
-				class="ssh-input"
 				type="url"
 				placeholder="https://openrouter.ai/api/v1"
 				bind:value={ob.provider.baseUrl}
@@ -51,9 +50,8 @@
 			{/if}
 			<label class="field-label" for="prov-key">{m.crew_onboarding_engine_sign_in_api_key()}</label>
 			<!-- i18n-ignore: the prefix of an API key, not prose -->
-			<input
+			<TextField
 				id="prov-key"
-				class="ssh-input"
 				type="password"
 				placeholder="sk-…"
 				bind:value={ob.provider.apiKey}
@@ -98,8 +96,7 @@
 			<p class="signin-title">{pasteKeyTitle(agentId)}</p>
 			<p class="signin-hint">{m.crew_onboarding_engine_sign_in_key_stays_on_server()}</p>
 			<!-- i18n-ignore: the prefix of an API key, not prose -->
-			<input
-				class="ssh-input"
+			<TextField
 				type="password"
 				placeholder="sk-…"
 				bind:value={ob.apiKeyValue}
@@ -137,7 +134,7 @@
 			</div>
 			<div class="signin-term-input-row">
 				<input
-					class="signin-term-input"
+					class="atlas-field signin-term-input"
 					type="text"
 					placeholder={m.crew_onboarding_engine_sign_in_type_here_and_press_enter()}
 					bind:value={ob.signinInput}
@@ -227,14 +224,8 @@
 	}
 	.signin-term-input {
 		width: 100%;
-		box-sizing: border-box;
-		padding: 8px 12px;
-		background: none;
-		border: none;
-		outline: none;
-		font-family: monospace;
+		font-family: var(--mono);
 		font-size: 12px;
-		color: var(--ca-text-primary);
 	}
 	.provider-form {
 		gap: 8px;

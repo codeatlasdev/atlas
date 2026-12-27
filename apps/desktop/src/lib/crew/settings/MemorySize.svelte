@@ -1,6 +1,6 @@
 <!-- How big the crewmate's notes are against the cap, a warning above it, and the move of the oldest notes to the archive. -->
 <script lang="ts">
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { Button, toast, TextArea } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -53,11 +53,13 @@
 	{#if info.archive_bytes > 0}
 		<details class="archive" ontoggle={(e) => void toggle(e)}>
 			<summary>{m.crew_settings_memory_archive_summary({ size: formatBytes(info.archive_bytes) })}</summary>
-			<textarea
-				class="archive-text"
+			<TextArea
+				class="mono"
 				readonly
+				rows={8}
 				aria-label={m.crew_settings_memory_archive_summary({ size: formatBytes(info.archive_bytes) })}
-				value={archive ?? ""}></textarea>
+				value={archive ?? ""}
+			/>
 		</details>
 	{/if}
 {/if}
@@ -84,13 +86,5 @@
 	}
 	.archive summary {
 		cursor: pointer;
-	}
-	.archive-text {
-		width: 100%;
-		min-height: 140px;
-		margin-top: 6px;
-		font-family: var(--ca-font-mono, monospace);
-		font-size: 12px;
-		resize: vertical;
 	}
 </style>

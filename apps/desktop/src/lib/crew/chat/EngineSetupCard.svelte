@@ -146,6 +146,7 @@
 						aria-live="polite"
 						aria-label={m.crew_onboarding_engine_sign_in_terminal_output()}>{output}</pre>
 					<input
+						class="atlas-field"
 						type="text"
 						placeholder={m.crew_onboarding_engine_sign_in_type_here_and_press_enter()}
 						aria-label={m.crew_onboarding_engine_sign_in_terminal_input()}
@@ -208,14 +209,7 @@
 	}
 	.term input {
 		width: 100%;
-		box-sizing: border-box;
-		padding: 7px 10px;
-		border: none;
-		border-top: 1px solid var(--ca-outline-subtle);
-		outline: none;
-		background: var(--ca-surface-base);
-		color: var(--ca-text-primary);
-		font-family: monospace;
+		font-family: var(--mono);
 		font-size: 12px;
 	}
 	.facts {

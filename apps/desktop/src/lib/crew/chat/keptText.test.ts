@@ -9,7 +9,7 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // Imported after the mocks above are registered, which a static import would run before.
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount } = await import("svelte");
 const { ChatState } = await import("./chat.svelte.ts");
@@ -48,7 +48,7 @@ const approval = (req) => ({ req, pane_key: "crew:c1:t1", tool_name: "Bash", too
 describe("an approval's note", () => {
 	const card = (chat, req) =>
 		show(ApprovalPrompt, { approval: approval(req), name: "Ana", onanswer: () => {}, hostKey: "", chat });
-	const note = (c) => c.target.querySelector("input.approval-note");
+	const note = (c) => c.target.querySelector(".approval-note input");
 
 	test("is still there after leaving, and belongs to its own request", () => {
 		const chat = new ChatState();

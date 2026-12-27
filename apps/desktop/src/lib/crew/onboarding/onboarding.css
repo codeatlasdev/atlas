@@ -80,27 +80,6 @@
 	text-transform: uppercase;
 }
 
-.crew-onboarding .ssh-input {
-	width: 100%;
-	box-sizing: border-box;
-	padding: 11px 14px;
-	border-radius: 8px;
-	border: 1.5px solid var(--ca-outline-subtle);
-	background: var(--ca-surface-base);
-	color: var(--ca-text-primary);
-	font-size: 15px;
-	outline: none;
-	transition: border-color 150ms;
-}
-
-.crew-onboarding .ssh-input:focus {
-	border-color: var(--ca-accent, #4f8ef7);
-}
-
-.crew-onboarding .ssh-input:disabled {
-	opacity: 0.5;
-}
-
 .crew-onboarding .field-error {
 	font-size: 13px;
 	color: var(--ca-danger, #ef4444);

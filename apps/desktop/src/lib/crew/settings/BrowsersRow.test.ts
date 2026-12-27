@@ -39,7 +39,7 @@ tauriMock("@tauri-apps/api/event", () => ({
 }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Spinner");
+await uiKit.useRealKit("Button", "Spinner", "TextField");
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts and the module mocks above must exist
 // before these modules load.

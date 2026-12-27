@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	/**
 	 * IntegrationsCatalog — full-catalog modal modelled on the Grok Crewmate integrations screen.
 	 *
@@ -134,26 +135,11 @@
 			{/if}
 
 			<div class="search-row">
-				<label class="search-label">
-					<svg
-						class="search-icon"
-						viewBox="0 0 16 16"
-						aria-hidden="true"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.5"
-					>
-						<circle cx="6.5" cy="6.5" r="4" />
-						<path d="M11 11l2.5 2.5" stroke-linecap="round" />
-					</svg>
-					<input
-						class="search-input"
-						type="search"
-						placeholder={m.crew_workspace_integrations_catalog_search_integrations()}
-						bind:value={query}
-						aria-label={m.crew_workspace_integrations_catalog_search_integrations()}
-					/>
-				</label>
+				<SearchField
+					clearable
+					placeholder={m.crew_workspace_integrations_catalog_search_integrations()}
+					bind:value={query}
+				/>
 			</div>
 
 			<div
@@ -335,47 +321,6 @@
 	.search-row {
 		padding: 12px 20px 0;
 		flex: none;
-	}
-
-	.search-label {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		height: 34px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-outline-subtle) 40%, transparent);
-		padding: 0 12px;
-		cursor: text;
-	}
-	.search-label:focus-within {
-		border-color: var(--ca-brand-main);
-		background: color-mix(in oklab, var(--ca-outline-subtle) 20%, transparent);
-	}
-
-	.search-icon {
-		width: 14px;
-		height: 14px;
-		color: var(--ca-text-disabled);
-		flex: none;
-	}
-
-	.search-input {
-		flex: 1;
-		border: none;
-		background: transparent;
-		color: var(--ca-text-primary);
-		font-size: 13px;
-		outline: none;
-		min-width: 0;
-	}
-	.search-input::placeholder {
-		color: var(--ca-text-disabled);
-	}
-	/* Reset browser default search input styling */
-	.search-input::-webkit-search-decoration,
-	.search-input::-webkit-search-cancel-button {
-		display: none;
 	}
 
 	/* ─── Category chips ─────────────────────────────────────────── */

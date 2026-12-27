@@ -7,7 +7,7 @@
   starts, and it is in no config file and not in the agent's environment.
 -->
 <script lang="ts">
-	import { Button, Switch, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Switch, TextField, toast, TextArea } from "@codeatlasdev/ui";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { CapabilitiesState } from "#lib/crew/capabilities.svelte.ts";
@@ -125,25 +125,25 @@
 				<small>{m.crew_capabilities_form_name_hint()}</small>
 				<TextField label={m.crew_capabilities_form_label()} bind:value={form.label} />
 				<TextField label={m.crew_capabilities_form_command()} bind:value={form.command} />
-				<label class="area">
-					<span>{m.crew_capabilities_form_args()}</span>
-					<textarea class="input" rows="3" bind:value={form.args}></textarea>
-				</label>
-				<label class="area">
-					<span>{m.crew_capabilities_form_env()}</span>
-					<textarea class="input" rows="2" bind:value={form.env}></textarea>
-					<small>{m.crew_capabilities_form_env_hint()}</small>
-				</label>
-				<label class="area">
-					<span>{m.crew_capabilities_form_secrets()}</span>
-					<textarea class="input" rows="2" bind:value={form.secrets}></textarea>
-					<small>{m.crew_capabilities_form_secrets_hint()}</small>
-				</label>
-				<label class="area">
-					<span>{m.crew_capabilities_form_tools()}</span>
-					<textarea class="input" rows="3" bind:value={form.tools}></textarea>
-					<small>{m.crew_capabilities_form_tools_hint()}</small>
-				</label>
+				<TextArea label={m.crew_capabilities_form_args()} rows={3} bind:value={form.args} />
+				<TextArea
+					label={m.crew_capabilities_form_env()}
+					rows={2}
+					bind:value={form.env}
+					description={m.crew_capabilities_form_env_hint()}
+				/>
+				<TextArea
+					label={m.crew_capabilities_form_secrets()}
+					rows={2}
+					bind:value={form.secrets}
+					description={m.crew_capabilities_form_secrets_hint()}
+				/>
+				<TextArea
+					label={m.crew_capabilities_form_tools()}
+					rows={3}
+					bind:value={form.tools}
+					description={m.crew_capabilities_form_tools_hint()}
+				/>
 				<label class="every">
 					<Switch aria-label={m.crew_capabilities_form_trusted()} bind:checked={form.trustedOutput} />
 					<span>{m.crew_capabilities_form_trusted()}</span>
@@ -174,13 +174,6 @@
 		gap: 12px;
 		padding: 13px 16px;
 	}
-	.area {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		font-size: 12px;
-	}
-	.area small,
 	.form > small {
 		color: var(--ca-text-secondary);
 	}

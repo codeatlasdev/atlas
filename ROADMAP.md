@@ -4,26 +4,29 @@ A short, honest list. It is a direction, not a promise; dates are not committed.
 
 ## Now
 
-- **Open the project up**: public repository, CI on every pull request, DCO, contributor docs.
-- **Release trust**: Developer ID signing and notarization for `Atlas.app` and the CLI (built into the release workflow, on once the repository secrets exist; ad-hoc until then), build provenance attestations, an independent signature for updates.
-- **Stability of the public surfaces**: the [versioning and channels policy](docs/versioning.md) and the [deprecation policy](docs/deprecation.md) are written; what is left is the tests that fail on an unintended break (the criteria are in the versioning policy).
+- **1.5.0-alpha.33**: a quick correction release for Atlas Desktop: the interface problems found in alpha.32, screens that are easier to read, and a faster start ([milestone](https://github.com/codeatlasdev/atlas/milestone/15)).
+- **1.5.0-alpha.34**: finish and prove what already ships: bugs first, then the crew proven on a real server, then what reaches people. The order is in [#1522](https://github.com/codeatlasdev/atlas/issues/1522).
+- **Ship every day**: a release prepared from a green main and published when a maintainer signs.
+- **Stability of the public surfaces**: the [versioning and channels policy](docs/versioning.md) and the [deprecation policy](docs/deprecation.md) are written; what is left is the tests that fail on an unintended break.
 
 ## Next
 
-- **More platforms**: releases ship the CLI and Atlas Desktop for macOS on Apple silicon, Linux x86_64 and Windows x64. Intel Macs and Atlas Desktop on Linux ARM are not there yet (the Linux ARM release has the CLI only).
-- **Homebrew** formula and cask next to the install script.
-- **Changelog automation** from conventional commits.
+Each line is a milestone on GitHub.
+
+- **atlas work**: one work pipeline per repository for people and parallel agents, and disk and worktree hygiene.
+- **Atlas Crew autonomous organizations**: teams, goals, memory, routing and more control over what a crewmate may do.
+- **Desktop worktrees, review and agents**: multi-repository work, fan-out, history, reviews and sandboxes.
+- **Deploy**: ship only what changed; status, history and rollback in the app and on the phone.
+- **Named URLs and agent-first `atlas dev`**.
+- **Native GPU terminal on Windows and Linux**.
+- **Desktop on Linux and Windows**.
+- **More platforms**: Intel Macs and Atlas Desktop on Linux ARM; a Homebrew formula and cask.
 
 ## Later / ideas
 
-- A non-TUI `atlas-runtime` crate split out of `atlas-tui`, so the desktop does not depend on the terminal UI crate.
-- One shared text/log module (ANSI stripping, level detection, link finding) between the TUI and the desktop, instead of parallel Rust and TypeScript copies. Today both sides are checked against one shared fixture (`testdata/log-levels.json`) so they cannot silently drift.
-- Narrower `pub` surface per crate (facade modules), consistent test layout.
-- SBOM per release, coverage tooling.
-
-## Structure follow-ups (mechanical)
-
-Splitting the largest files, behavior unchanged and test counts kept: `tui/app/logview.rs`, `runner.rs`, `tui/app/update.rs`, `runtime/logs.rs`, `atlas-host/src/pty.rs`, `atlas-desktop/src/term.rs`, `atlas-term/src/vt.rs`, `Logs.svelte`.
+- A non-TUI `atlas-runtime` crate split out of `atlas-tui`.
+- One shared text and log module between the TUI and the desktop.
+- Narrower `pub` surface per crate, consistent test layout, coverage tooling.
 
 ## Not planned
 

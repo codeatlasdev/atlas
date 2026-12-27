@@ -1,6 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { dirname, join } from "node:path";
+import { loadStyles, scrollsWithin } from "../../../../../test/motion.ts";
+import { realKitPath } from "../../../../../test/uiKit.ts";
 import { tauriMock } from "../../../../../test/tauri.ts";
 import plan from "../../../../../../../testdata/crew/crew_plan_usage.json" with { type: "json" };
 import { inLocale } from "../../../../../test/locale.ts";
@@ -505,4 +508,20 @@ test("every Settings page is named in the language shown", async () => {
 					expect(p.description).toBe(PAGE_TEXT[`${c.id}/${p.id}`].description());
 				}
 	});
+});
+
+// Regression #1525: no section scrolled. The kit's embedded settings leave scrolling to the page, and this page is a
+// fixed-height column: what was below the window could not be reached.
+test("the content of a section scrolls by itself, with the nav outside of what scrolls", async () => {
+	const src = (p: string) => new URL(p, import.meta.url).pathname;
+	const unload = await loadStyles([src("./ServerPageBody.svelte")]);
+	const kitCss = join(dirname(realKitPath("AppSettings")), "app-settings.css");
+	try {
+		const t = await render({ section: "permissions" });
+		const page = t.querySelector(".server-page")!;
+		expect(await scrollsWithin(t.querySelector("[data-setting]")!, page, kitCss)).toBe(true);
+		expect(await scrollsWithin(t.querySelector('[role="tab"]')!, page, kitCss)).toBe(false);
+	} finally {
+		unload();
+	}
 });

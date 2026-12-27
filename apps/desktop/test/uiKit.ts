@@ -84,6 +84,8 @@ const base = { ...kit };
 // The stub and the real components a file asked for end with the file: the next one starts from `base`, and the real
 // kit comes back (test/mockModule.ts).
 const publish = async () => {
+	// The corner column asks the real layer stack which dialog is on top (`overModal.ts`): it is a store, not a component.
+	kit.layers = (await realKitExports())?.layers ?? { modalOpen: false, blocks: () => false };
 	await stubKit(() => ({ ...kit }));
 	afterAll(() => {
 		for (const k of Object.keys(kit)) delete kit[k];

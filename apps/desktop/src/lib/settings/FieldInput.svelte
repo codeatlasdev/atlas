@@ -38,6 +38,8 @@
 		font-variant-numeric: tabular-nums;
 	}
 	input.unit {
+		/* The unit takes its own room: inside 72px its padding hid the value. */
+		width: calc(72px + var(--unit));
 		padding-right: calc(var(--unit) + 12px);
 	}
 	input.text {

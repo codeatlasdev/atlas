@@ -32,6 +32,11 @@ describe.skipIf(process.platform !== "darwin")("the button a row's menu hangs fr
 		const shown = await view.evaluate(
 			`Object.fromEntries([...document.querySelectorAll("button")].map((b) => [b.id, b.getClientRects().length > 0]))`,
 		);
-		expect(shown).toEqual({ "project-true": true, "project-false": false, "item-true": true, "item-false": false });
+		expect(shown).toEqual({
+			"project-true": true,
+			"project-false": false,
+			"item-true": true,
+			"item-false": false,
+		});
 	});
 });

@@ -27,6 +27,7 @@
 		type ScopeKind,
 		type WriteMode,
 	} from "#lib/crew/knowledge.ts";
+	import LoadError from "#lib/crew/LoadError.svelte";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -283,7 +284,7 @@
 				</div>
 			</Row>
 		{:else if k.error}
-			<p class="warn" role="alert">{k.error}</p>
+			<LoadError message={m.crew_knowledge_load_failed()} detail={k.error} retry={() => void k.load()} />
 		{/if}
 	</Group>
 {/if}

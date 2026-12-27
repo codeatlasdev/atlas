@@ -38,6 +38,12 @@
 	let tab = $derived(tabs?.find((t) => t.id === u.tab) ?? tabs?.[0]);
 	let Page = $derived(PAGE_COMPONENTS[(tab ? `${u.section}/${tab.id}` : u.section) as PageKey]);
 
+	// The pane is one scroller for every page: another one starts at its top, not where the last was left.
+	$effect(() => {
+		void [section, tab?.id, searching];
+		if (paneEl) paneEl.scrollTop = 0;
+	});
+
 	/** Scroll to the row a deep link or a search result names, and flash it once its page is shown. */
 	$effect(() => {
 		const id = u.open && !searching ? u.reveal : null;

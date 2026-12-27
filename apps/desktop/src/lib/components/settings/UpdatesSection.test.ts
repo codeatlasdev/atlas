@@ -7,11 +7,13 @@ import { tauriMock } from "../../../../test/tauri.ts";
 // Incident (first-user pass, shot 25): Settings > Updates showed "Atlas is up to date" and "Checking…" at once.
 // Real section, real store: what is asserted is the card a reader sees while the store is in each state.
 const calls = [];
+let reinstallFails = null;
 let network = Promise.resolve();
 tauriMock("@tauri-apps/api/core", () => ({
 	// The real serialization of `update_channels` (written by the Rust tests), so the channel cards render for real.
 	invoke: async (cmd) => {
 		calls.push(cmd);
+		if (cmd === "reinstall_app" && reinstallFails) throw reinstallFails;
 		if (cmd === "update_channels") return (await network, fixtureViews.views);
 		// What the app knows with no network: the same cards with nothing offered.
 		if (cmd === "update_channels_offline")
@@ -65,7 +67,11 @@ afterEach(() => {
 		relaunchNeeded: false,
 		checkedAt: null,
 		channelState: null,
+		outcome: "running",
+		failure: null,
+		log: [],
 	});
+	reinstallFails = null;
 });
 
 function card(state) {
@@ -197,4 +203,26 @@ test("a CLI a new terminal cannot find offers to add it to PATH", async () => {
 	button.click();
 	await Promise.resolve();
 	expect(calls[0]).toBe("cli_add_to_path");
+});
+
+// Regression: picture 139, the card said "Atlas is up to date" above a red Download step.
+test("a failed reinstall says it failed and why, and Retry runs the same command again", async () => {
+	reinstallFails = "download failed: connection reset";
+	u.whatsNewOpen = true; // the sheet words the failure itself: no toast
+	await u.reinstall();
+	u.whatsNewOpen = false;
+	const c = card({ release: release(), checkedAt: Date.now() });
+	expect(c.headline).not.toMatch(/up to date/i);
+	expect(c.headline).toBe("The update failed.");
+	expect(c.hero).toContain("download failed: connection reset");
+	calls.length = 0;
+	[...document.querySelectorAll(".hact button")].find((b) => b.textContent.trim() === "Retry").click();
+	await Promise.resolve();
+	expect(calls[0]).toBe("reinstall_app");
+});
+
+// Regression: picture 138, a green check sat beside "Updating".
+test("while installing, the badge is not the up-to-date check", () => {
+	card({ release: release(), checkedAt: Date.now(), running: "update" });
+	expect(document.querySelector(".badge .lucide-circle-check, .badge .lucide-check-circle-2")).toBeNull();
 });

@@ -198,7 +198,10 @@
 	{:else if empty.kind === "loading"}
 		<div class="hero"><Spinner size={16} /></div>
 	{:else if empty.kind === "broken"}
-		<div><Art scene="config-broken" size="lg" /></div>
+		<!-- The block above is the message. The scene gets what height is left, and only if that is enough for it. -->
+		<div class="room">
+			<div class="fit"><Art scene="config-broken" size="lg" /></div>
+		</div>
 	{:else if empty.kind === "services"}
 		<!-- A broken file cannot start anything: its own block above is the whole story while stopped. -->
 		{#if project.running || !project.error}
@@ -299,6 +302,24 @@
 		display: grid;
 		place-items: center;
 		min-height: 260px;
+	}
+	/* Basis 0, so it never pushes the block or the Setup line; the margin takes back the gap it would add. */
+	.room {
+		flex: 1 1 0;
+		min-height: 0;
+		margin-top: -20px;
+		overflow: hidden;
+		container-type: size;
+	}
+	.fit {
+		display: none;
+		max-width: 296px;
+		margin: 20px auto 0;
+	}
+	@container (min-height: 220px) {
+		.fit {
+			display: block;
+		}
 	}
 	.disclose {
 		display: inline-flex;

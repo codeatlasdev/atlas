@@ -27,12 +27,12 @@ describe("the deck", () => {
 		];
 		const { shown, more } = deckFaces(crowd(kinds));
 		expect(shown).toHaveLength(DECK_CAP);
-		expect(more).toBe(3);
+		expect(more).toBe(4);
 		const ids = shown.map((x) => x.id);
 		expect(ids).toContain(9);
 		expect(ids).toContain(10);
 		expect(ids).toEqual([...ids].sort((a, b) => a - b));
 		// The idle ones that make it are the first of the list.
-		expect(ids.slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5]);
+		expect(ids.slice(0, 5)).toEqual([0, 1, 2, 3, 4]);
 	});
 });

@@ -64,10 +64,10 @@ describe("the deck", () => {
 		expect(crewView.value).toBe("chat");
 	});
 
-	test("past eight crewmates it shows eight faces and +N for the rest", () => {
+	test("past seven crewmates it shows seven faces and +N for the rest", () => {
 		serve(Array.from({ length: 11 }, (_, i) => mate(`m${i}`, `Mate${i}`)));
 		const target = render(CrewDeck);
-		expect(target.querySelectorAll("button.mate")).toHaveLength(8);
-		expect(target.querySelector(".more").textContent.trim()).toBe("+3");
+		expect(target.querySelectorAll("button.mate")).toHaveLength(7);
+		expect(target.querySelector(".more").textContent.trim()).toBe("+4");
 	});
 });

@@ -26,7 +26,7 @@
 			: m.crew_workspace_sidebar_header_new_crewmate(),
 	);
 
-	const FACE = 26;
+	const FACE = 24;
 	/** One wave is `PERIOD` px wide; the water is drawn two widths wide and slides one period, so the loop is seamless. */
 	const WIDTH = 238;
 	const PERIOD = 34;
@@ -120,7 +120,6 @@
 	}
 	.crowd {
 		min-width: 0;
-		flex-wrap: wrap;
 		display: flex;
 		align-items: flex-end;
 		/* The globe is drawn inset in its box: pull the first box out so the drawing sits on the gutter. */

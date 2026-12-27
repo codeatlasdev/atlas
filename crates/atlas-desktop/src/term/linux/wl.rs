@@ -14,6 +14,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use tauri::Manager;

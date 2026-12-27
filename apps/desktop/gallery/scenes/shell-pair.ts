@@ -10,6 +10,7 @@ export default scene({
 	backend: crewBackend(crewOf(3), [], { fs_read: { data: "", truncated: false } }),
 	setup: async () => {
 		await loadProjects();
+		store.loaded = true;
 		store.selected = "shop";
 		await bootCrew();
 	},

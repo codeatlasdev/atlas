@@ -134,7 +134,7 @@ Projetos e Crew são a mesma tela com conteúdo diferente. Quem aprendeu uma enc
 |---|---|---|
 | Ir para o outro workspace | Uma troca de duas partes com nomes, **Projetos** e **Crew**, no topo. Sem trilho na borda da janela, sem "Voltar aos projetos" | Um só caminho, sempre na tela, que diz onde você está |
 | Encontrar | Um campo abaixo da troca filtra a lista; a tecla de atalho ao lado abre a paleta | Um campo com texto ensina; uma lupa sozinha não |
-| Lugares | Linhas com ícone e nome (Agentes, Dashboard; Chat, Quadro, Precisa de você, Organização) | Ícone sem nome não ensina nada |
+| Lugares | Linhas com ícone e nome (Agentes, Dashboard; Chat, Board, Precisa de você, Organização) | Ícone sem nome não ensina nada |
 | Adicionar | Um **+** tracejado no fim da faixa acima de Configurações (Adicionar projeto / Encontrar projetos; Novo crewmate) | Fica ao lado do que ele aumenta |
 | Configurações | Uma linha com nome, embaixo à esquerda. Abre as Configurações do app (no Crew, na página do Crew) | A mesma palavra abre o mesmo tipo de coisa. A página de um servidor do crew fica no menu do servidor |
 | Status | Na linha a que se refere, em palavras quando pede algo. Acima de Configurações só o que há para decidir (atualização, host de terminal, servidor do crew) | Cor ou ícone sozinho não se lê |

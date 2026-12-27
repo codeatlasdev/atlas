@@ -2,7 +2,7 @@
 import type { PresenceKind } from "#lib/crew/status/presence.ts";
 
 /** Most faces on the deck; the rest are a "+N". */
-export const DECK_CAP = 8;
+export const DECK_CAP = 7;
 
 /**
  * The faces on the deck: all of them up to `cap`; past it those that need a person or work come first, then the rest

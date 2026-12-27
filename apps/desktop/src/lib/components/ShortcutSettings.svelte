@@ -2,6 +2,7 @@
 	import { Button, Kbd, toast } from "@codeatlasdev/ui";
 	import { Undo2, X } from "@lucide/svelte";
 	import SearchField from "./SearchField.svelte";
+	import { undoAction } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import { DEFAULT_KEYMAP, kbd, label, strokeOf } from "#lib/keys.ts";
 	import { highlight, fuzzy } from "#lib/fuzzy.ts";
@@ -72,7 +73,7 @@
 		change().then(
 			() =>
 				toast.info(m.settings_general_shortcut_changed(), {
-					action: { label: m.common_action_undo(), onClick: () => void saveKeymap(before).catch(fail) },
+					action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), () => saveKeymap(before)),
 				}),
 			fail,
 		);

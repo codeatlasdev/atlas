@@ -46,10 +46,10 @@
 {#each errors.toasts as t (t.id)}
 	{#snippet act()}
 		{#if t.host}
-			<Button size="sm" onclick={() => errors.restartHost(t.id)}>{m.errors_toasts_restart_host()}</Button>
 			<Button size="sm" variant="glass" onclick={() => errors.showHost(t)}>
 				{m.errors_crash_card_report()}
 			</Button>
+			<Button size="sm" onclick={() => errors.restartHost(t.id)}>{m.errors_toasts_restart_host()}</Button>
 		{:else}
 			<Button size="sm" variant="glass" onclick={() => errors.show(t.report, t.id)}>
 				{m.common_details()}
@@ -64,6 +64,7 @@
 		body={t.host ? m.errors_toasts_host_help() : t.report.message}
 		count={t.repeats + 1}
 		actions={act}
+		pair={!!t.host}
 		ondismiss={() => errors.dismiss(t.id)}
 		onpause={() => (held[t.id] = true)}
 		onresume={() => (held[t.id] = false)}

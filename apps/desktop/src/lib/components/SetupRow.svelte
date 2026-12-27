@@ -102,7 +102,7 @@
 			</span>
 			<span class="title">{m.onboarding_setup_row_setup()}</span>
 			<code class="cmd mono" title={setup.command}>{setup.command}</code>
-			<Tooltip content="{schedule} {origin}" side="bottom" delay={200}>
+			<Tooltip content="{schedule} {origin}" side="bottom" delay={400}>
 				{#snippet triggerChild(props)}
 					<button {...props} class="info" aria-label={m.onboarding_setup_row_schedule_label({ schedule })}>
 						<Info size={12} />

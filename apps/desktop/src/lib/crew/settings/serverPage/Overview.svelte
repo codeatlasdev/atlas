@@ -3,6 +3,7 @@
 -->
 <script lang="ts">
 	import { Button, toast } from "@codeatlasdev/ui";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import type { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import ServerRow from "#lib/crew/settings/ServerRow.svelte";
@@ -48,7 +49,7 @@
 		if (!ok) return;
 		try {
 			await crew.removeServer(hostKey);
-			toast.success(m.settings_agents_crew_removed({ name: label }));
+			marked("removed").success(m.settings_agents_crew_removed({ name: label }));
 			crewNav.closePanel();
 		} catch (e) {
 			toast.error(errText(e));

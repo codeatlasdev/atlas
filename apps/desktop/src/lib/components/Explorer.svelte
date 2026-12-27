@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { gitToast, hostErrorToast } from "#lib/gitToast.ts";
 	import { onMount, tick } from "svelte";
 	import { primaryKey } from "#lib/keys.ts";
@@ -271,7 +272,7 @@
 	}
 
 	const copy = (t: string) =>
-		navigator.clipboard.writeText(t).then(() => toast.success(m.capture_quick_page_copied()));
+		navigator.clipboard.writeText(t).then(() => marked("copied").success(m.capture_quick_page_copied()));
 
 	/**
 	 * One menu for the `…` button, right-click and Shift+F10 / the menu key: `menuTarget` says what it is about,

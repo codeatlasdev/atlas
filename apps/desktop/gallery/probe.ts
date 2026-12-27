@@ -210,3 +210,31 @@ export function recordFrames(root: HTMLElement, max = 600) {
 	};
 	next();
 }
+
+/**
+ * A corner card with a strip nothing is in: a row of it (title and close, body, actions) that ends further from the
+ * card's right edge than the card's own padding. The close button takes its corner, never a column (#1525).
+ */
+export function cardStrips(): { selector: string; source: string; detail: string }[] {
+	return [...document.querySelectorAll<HTMLElement>("[data-corner-card] .notice")].flatMap((notice) => {
+		const pad = parseFloat(getComputedStyle(notice).paddingRight);
+		const right = notice.getBoundingClientRect().right;
+		const rows: { top: number; bottom: number; right: number }[] = [];
+		const parts = [...notice.querySelectorAll<HTMLElement>(".title, .body, button")]
+			.map((e) => e.getBoundingClientRect())
+			.sort((a, b) => a.top - b.top);
+		for (const r of parts) {
+			const row = rows.find((x) => r.top < x.bottom - 4 && r.bottom > x.top + 4);
+			if (!row) rows.push({ top: r.top, bottom: r.bottom, right: r.right });
+			else ((row.bottom = Math.max(row.bottom, r.bottom)), (row.right = Math.max(row.right, r.right)));
+		}
+		return rows
+			.map((row, i) => ({ i, gap: Math.round(right - row.right) }))
+			.filter((row) => row.gap > pad + 1)
+			.map((row) => ({
+				selector: describe(notice).selector,
+				source: source(notice),
+				detail: `row ${row.i + 1} of the card ends ${row.gap}px from its right edge, its padding is ${pad}px`,
+			}));
+	});
+}

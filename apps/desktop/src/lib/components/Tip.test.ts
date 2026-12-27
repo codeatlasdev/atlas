@@ -4,12 +4,12 @@ import { afterEach, expect, test } from "bun:test";
 import { mockModule } from "../../../test/mockModule.ts";
 import { resolve } from "node:path";
 
-// `Tip` is the kit's Tooltip plus the command's current key binding ("Toggle left dock  ⌘B"). It used to build the
+// `Tip` is the kit's Tooltip plus the command's current key binding drawn as a key. It used to build the
 // tooltip lazily on the first pointer/focus event, because a closed kit 0.7.1 tooltip cost an imperative root under
 // <body> (codeatlasdev/ui#27) and a space layer carries a dozen. Kit 2.2 renders nothing while closed (kitOverlays.test.ts),
 // so the control is the kit's own trigger from the first paint: never re-created, so keyboard focus can never be lost.
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
-await (await import("../../../test/uiKit.ts")).useRealKit("Tooltip");
+await (await import("../../../test/uiKit.ts")).useRealKit("Tooltip", "Kbd");
 let binding = "⌘B";
 await mockModule(resolve(import.meta.dir, "../keymap.svelte.ts"), () => ({ shortcutFor: () => binding }));
 
@@ -44,7 +44,8 @@ test("keyboard focus shows the label with the command's current key binding", as
 	target.querySelector(".ctl").dispatchEvent(new FocusEvent("focus"));
 	flushSync();
 	await tick();
-	expect(tooltip()?.textContent).toBe("Toggle left dock  ⌘B");
+	expect(tooltip()?.textContent.replace(/\s+/g, " ").trim()).toBe("Toggle left dock ⌘B");
+	expect(tooltip()?.querySelector("kbd")?.textContent).toBe("⌘B");
 	done();
 });
 

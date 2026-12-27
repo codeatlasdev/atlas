@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { invoke } from "@tauri-apps/api/core";
@@ -270,7 +271,7 @@
 							<button
 								onclick={() =>
 									navigator.clipboard.writeText(resumeCommandOf(s)).then(
-										() => toast.success(m.sidebar_right_copied()),
+										() => marked("copied").success(m.sidebar_right_copied()),
 										(e) => toast.error(errText(e)),
 									)}
 							>

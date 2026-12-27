@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "@codeatlasdev/ui";
+import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText, type ProjectView, type WorktreeProgress } from "#lib/api.ts";
 import { stash, unstash } from "#lib/stores/goneStash.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
@@ -172,7 +173,7 @@ class Worktrees {
 			if (store.selected === id) store.selected = null;
 			await store.refresh();
 			if (r.preserved_branch) toast.info(m.shell_toasts_branch_preserved({ branch: r.preserved_branch }));
-			else toast.success(m.shell_toasts_worktree_deleted());
+			else marked("removed").success(m.shell_toasts_worktree_deleted());
 		} catch (e) {
 			toast.error(errText(e));
 		} finally {

@@ -5,6 +5,7 @@
  * http(s) or mailto, and the app's `open_url` accepts no other.
  */
 import { toast } from "@codeatlasdev/ui";
+import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -22,7 +23,7 @@ function onclick(e: MouseEvent): void {
 	const code = copy.parentElement?.querySelector("code")?.textContent ?? "";
 	navigator.clipboard
 		.writeText(code)
-		.then(() => toast.success(m.crew_chat_code_copied()))
+		.then(() => marked("copied").success(m.crew_chat_code_copied()))
 		.catch((err) => toast.error(errText(err)));
 }
 

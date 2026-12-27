@@ -2,6 +2,7 @@
 <script lang="ts">
 	import { Skeleton, toast, TextField } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
+	import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 	import type { Crewmate } from "#lib/crew.ts";
 	import MemoryLine from "#lib/crew/profile/MemoryLine.svelte";
 	import { addMemoryItem, editMemoryItem, memoryItems, type MemoryItem } from "#lib/crew/profile/memory.ts";
@@ -29,18 +30,14 @@
 	async function forget(item: MemoryItem) {
 		const raw = await settings.forgetMemoryLine(item.line);
 		if (raw === null) return;
-		toast.info(m.crew_profile_learned_forgotten(), {
-			action: {
-				label: m.common_action_undo(),
-				onClick: () => {
-					// Saving writes to the crewmate that is selected: only put it back there.
-					if (crew.selected?.crewmateId !== crewmate.id) {
-						toast.error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
-						return;
-					}
-					void settings.restoreMemoryLine(item.line, raw);
-				},
-			},
+		marked("removed").info(m.crew_profile_learned_forgotten(), {
+			action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), () => {
+				// Saving writes to the crewmate that is selected: only put it back there.
+				if (crew.selected?.crewmateId !== crewmate.id) {
+					throw new Error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
+				}
+				return settings.restoreMemoryLine(item.line, raw);
+			}),
 		});
 	}
 

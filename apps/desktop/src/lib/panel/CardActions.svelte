@@ -110,7 +110,7 @@
 {#if asked}<PointerMenu bind:this={menu} items={menuItems} />{/if}
 <div class="btns">
 	{#each buttons as b (b.label)}
-		<Tooltip content={b.tip}>
+		<Tooltip content={b.tip} delay={400}>
 			{#snippet triggerChild(props)}
 				<!-- The kit's own wrapper button would nest this one; the control is the trigger. -->
 				<button

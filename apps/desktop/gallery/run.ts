@@ -30,6 +30,7 @@ export interface Finding {
 		| "destructive"
 		| "dead-control"
 		| "empty"
+		| "empty-strip"
 		| "moved";
 	selector: string;
 	/** `apps/desktop/…:line`, or empty when no element is to blame. */
@@ -139,6 +140,8 @@ class Run {
 			await this.add(rule, selector, source, f.detail + more);
 		}
 		if (!(await this.healthy("on load"))) return;
+		for (const f of await this.page.evaluate(() => window.__gallery.cardStrips()))
+			await this.add("empty-strip", f.selector, f.source, f.detail);
 		await this.translated();
 		await this.wayOut();
 		if (this.state === "never") return;

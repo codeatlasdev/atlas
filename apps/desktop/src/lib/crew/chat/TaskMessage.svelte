@@ -11,6 +11,7 @@
 	import { Button, CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
 	import { Copy, Ellipsis, Pencil, Square, Terminal, X } from "@lucide/svelte";
 	import type { Component } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { queuedLabel } from "#lib/crew/board/boardText.ts";
@@ -218,7 +219,7 @@
 	function copyId() {
 		void navigator.clipboard
 			.writeText(t.id)
-			.then(() => toast.success(m.crew_live_id_copied()))
+			.then(() => marked("copied").success(m.crew_live_id_copied()))
 			.catch((e) => toast.error(errText(e)));
 	}
 	function stop() {

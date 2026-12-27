@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { discardGuard } from "#lib/discardGuard.ts";
 	/**
 	 * The teams of one crew group and what the group is for (#698): add, rename, delete a team, give it a mission, set
@@ -128,7 +129,7 @@
 			if (Object.keys(plan.change).length) await org.updateTeam(hostKey, t.id, plan.change);
 			if (plan.policy) await org.setTeamPolicy(hostKey, t.id, plan.policy.rules, plan.policy.budget);
 			if (plan.policy) d.loaded = { rules: d.rules, budget: d.budget };
-			toast.success(m.crew_org_teams_saved({ name: d.name.trim() }));
+			marked("saved").success(m.crew_org_teams_saved({ name: d.name.trim() }));
 		});
 
 	/** The team the dialog was opened for: its section is open and the cursor is in its name once it is loaded. */

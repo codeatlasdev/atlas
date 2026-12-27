@@ -4,7 +4,7 @@
  * Exit 0 clean, 1 findings, 2 could not run.
  *
  * What the layout rules do NOT see, kept short so that a scene stays cheap:
- * - layers are not opened in `happy` and `pt-BR` (wide): only in `long`, `pseudo` (wide) and `narrow` (pt-BR);
+ * - layers are not opened in `happy` (English): only in `pt-BR`, `long`, `pseudo` (wide) and `narrow` (pt-BR);
  * - a button that does not say it opens something is pressed for a layer only in `narrow`;
  * - a tooltip is tried only where the kit marks its trigger (`data-state`), and one control speaks for all that the
  *   same line draws in the same third of the window;
@@ -193,9 +193,9 @@ class Run {
 		const count = () => this.page.evaluate(() => window.__gallery.layers());
 		await this.fresh();
 		await this.judgeLayout();
-		// Every language is judged as drawn. Layers are opened where the words are longest or the room smallest: the
-		// narrow window (pt-BR), the 45 letter word and the pseudo-locale.
-		if (this.state === "happy" || this.state === "pt-BR") return;
+		// Layers are opened in the languages a person reads long words in: pt-BR (wide and narrow), the 45 letter word
+		// and the pseudo-locale. English is judged as drawn.
+		if (this.state === "happy") return;
 		const total = await this.page.evaluate(() => window.__gallery.controls().length);
 		// A plain button may open a dialog: pressed once, in the narrow window.
 		const press = this.state === "narrow";

@@ -81,7 +81,7 @@
 			toast.success(m.crew_run_board_retry_sent({ name: card.crewmate.name }));
 		});
 
-	const queued = $derived(column === "queued" ? queuedLabel(card.task) : "");
+	const queued = $derived(column === "queued" ? queuedLabel(card.task, now) : "");
 </script>
 
 <div

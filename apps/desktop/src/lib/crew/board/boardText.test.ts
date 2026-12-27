@@ -62,6 +62,18 @@ describe("queuedLabel", () => {
 		expect(queuedLabel({ waiting_for: "server busy" })).toBe("Queued · server busy");
 	});
 
+	// The owner's message sat under a bare "x" while hostd cleaned up after the task before it.
+	test("a task held by a step says which, for how long once that is long, and an unknown step falls back", () => {
+		const since = 1_000;
+		const stage = { code: "cleaning_previous", since };
+		expect(queuedLabel({ stage }, since * 1000 + 3_000)).toBe("Finishing the previous task");
+		expect(queuedLabel({ stage }, since * 1000 + 80_000)).toBe("Finishing the previous task · 1m 20s");
+		expect(queuedLabel({ stage: { code: "a_newer_one", since }, waiting_for: "server busy" })).toBe(
+			"Queued · server busy",
+		);
+		expect(queuedLabel({ stage: { code: "a_newer_one", since } })).toBe("");
+	});
+
 	// hostd's `waiting_for` is its own English word, not a message: the one value it sends today (the `BUSY` constant,
 	// written to testdata/crew/crew_task_words.json by hostd's test) must be the catalog's message in the user's
 	// language, and a value this build has never heard of is shown as sent.

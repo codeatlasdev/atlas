@@ -1,5 +1,7 @@
 /** The presence of one crewmate as the crew store knows it: the glue between `presenceOf` and the surfaces. */
 import type { Crewmate } from "#lib/crew.ts";
+import { queuedLabel } from "#lib/crew/board/boardText.ts";
+import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import { stepPhrase } from "#lib/crew/stepPhrase.ts";
 import { liveOf } from "#lib/crew/status/live.ts";
 import { type Presence, presenceOf } from "#lib/crew/status/presence.ts";
@@ -33,6 +35,13 @@ export function crewPresence(
 		starting: opts.starting,
 		now: opts.now ?? clock.now,
 	});
+	if (presence.kind === "queued") {
+		// The task next in line says what holds it, where this build holds it (the open conversation or the board).
+		const open = crew.selected?.hostKey === hostKey && crew.selected.crewmateId === crewmate.id;
+		const tasks = open ? crew.tasks : (crew.boardTasks.get(crewmateKey(hostKey, crewmate.id)) ?? []);
+		const held = tasks.find((t) => t.state === "queued" && (t.stage || t.waiting_for));
+		if (held) return { presence, step: queuedLabel(held, opts.now ?? clock.now) };
+	}
 	return {
 		presence,
 		...(presence.kind === "working" && presence.step ? { step: stepPhrase(presence.step) } : {}),

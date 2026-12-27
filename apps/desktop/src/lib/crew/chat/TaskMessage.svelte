@@ -301,7 +301,9 @@
 			</div>
 		{:else if t.state === "queued"}
 			<div class="msg-meta muted">
-				{updating ? m.crew_chat_waits_for_update({ server: updating }) : queuedLabel(t)}
+				{updating
+					? m.crew_chat_waits_for_update({ server: updating })
+					: queuedLabel(t, now) || m.crew_workspace_board_queued()}
 			</div>
 		{/if}
 		{#if t.state === "queued"}

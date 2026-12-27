@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "750c013a87aa59f80a4fd211f7b4d08eb845951c"
+source_sha: "77b525229da5287757ba08c00dd732d22fec02f7"
 translation: machine
 ---
 
@@ -15,7 +15,7 @@ Conteúdo: [Navegação](#navegação) · [Instalação](#instalação) · [Atua
 
 ## Navegação
 
-**Espaços.** Cada projeto é um espaço: ele guarda as próprias worktrees, abas, painéis e docks, e tem o seu **ícone e cor**. A cor vem do projeto, a menos que você escolha uma, e tinge a seleção, o cabeçalho e os estados de foco, para você saber sempre em que projeto está. Escolha um espaço na barra lateral ou mude com ⌥⌘← / ⌥⌘→ e ⌃1…⌃9.
+**Espaços.** Cada projeto é um espaço: ele guarda as próprias worktrees, abas, painéis e docks, e tem o seu **ícone e cor**. A cor vem do projeto, a menos que você escolha uma, e tinge a seleção, o cabeçalho e os estados de foco, para você saber sempre em que projeto está. Escolha um espaço na barra lateral ou mude com ⌥⌘← / ⌥⌘→ e ⌃1…⌃9. A fileira de ícones no rodapé da barra lateral é uma linha só, que rola para os lados (um gesto lateral sobre ela rola a fileira), mostra acima dos ícones o nome do projeto apontado ou aberto e se recolhe com um clique nesse nome. Projetos não encontrados ou sem uso recente ficam fora da fileira, e os atalhos e o gesto passam só pelo que ela mostra.
 
 **Ícones de projeto.** Só com cores a identificação confunde, então cada projeto também mostra um ícone: o que você escolher; senão o logo do próprio repositório; senão um monograma (`my-app` → **MA**) sobre a cor do projeto. Clique com o botão direito num projeto (na lista ou na faixa inferior), ou use `⋯` → **Alterar ícone e cor…**: _Emoji_ (digite ou cole qualquer emoji, ou escolha um), _Ícones_ (pesquise entre os cerca de 1.900 ícones do Lucide), _Logo do projeto_ (aparece quando o Atlas achou um), mais amostras de cor (a primeira, tracejada, é a cor automática). **Redefinir** volta ao automático. O Atlas procura o logo em `package.json` `icon`, depois em `public/favicon.svg|png|ico`, `public/icon.*`, `public/logo.*`, `public/apple-touch-icon.png`, `static/favicon.*`, `app/icon.*` (e `src/app/`), `assets/logo.*`, `.github/logo.*` e em `logo.*` / `icon.*` / `favicon.ico` na raiz; imagens com mais de 256 KB são ignoradas. A leitura passa pelo host, então projetos SSH também ganham o logo. A escolha fica salva por projeto em `~/.atlas/desktop/projects.json` (`identity`). O ícone aparece na barra lateral e na faixa inferior dela, no breadcrumb do cabeçalho, no painel do projeto, na paleta de busca, no cabeçalho de Arquivos e no popover da bandeja.
 

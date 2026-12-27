@@ -29,6 +29,8 @@ interface DockState {
 	centered: boolean;
 	/** Spaces sidebar (window edge, left) pinned beside the content; false = hidden, peeks on hover. */
 	sidebar: boolean;
+	/** The project icons at the bottom of that sidebar are folded away (`SpaceDots`). */
+	spacesCollapsed: boolean;
 }
 
 const defaults: DockState = {
@@ -42,6 +44,7 @@ const defaults: DockState = {
 	zoomed: false,
 	centered: false,
 	sidebar: true,
+	spacesCollapsed: false,
 };
 
 function load(): DockState {

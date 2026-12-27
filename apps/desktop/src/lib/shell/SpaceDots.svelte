@@ -1,18 +1,27 @@
 <script lang="ts">
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { health, store } from "#lib/stores/projects.svelte.ts";
+	import { docks } from "#lib/stores/docks.svelte.ts";
+	import { liveShortcut } from "#lib/keymap.svelte.ts";
+	import { pushZones } from "#lib/shell/nativeSwipe.ts";
+	import { edgesOf } from "#lib/shell/scrollable.ts";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
 	import PointerMenu from "#lib/components/PointerMenu.svelte";
-	import Tip from "#lib/components/Tip.svelte";
+	import { ChevronDown, ChevronRight } from "@lucide/svelte";
 	import { tick } from "svelte";
+	import { revealAt } from "./dock.ts";
 	import { projectMenuItems } from "./projectMenu.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	/**
-	 * Arc's space strip: one icon per project at the bottom of the sidebar (its emoji, icon, logo
-	 * or monogram), with its name under it. The active one is ringed; a running stack breathes. Click to switch; ⌃1…⌃9
+	 * Arc's space strip: one icon per project in use (`shell.spaces`) at the bottom of the sidebar, on one line that
+	 * scrolls sideways, with the open one kept in view. The line above it names the pointed or open project in full,
+	 * so nothing floats over a neighbour, and pressing it folds the strip away (remembered). Click to switch; ⌃1…⌃9
 	 * and ⌥⌘←/→ do the same. Right-click opens the project's menu (icon, pin, reveal, remove): the
 	 * strip stays reachable with the sidebar collapsed, so Remove from Atlas lives here too (#98).
+	 *
+	 * A sideways swipe that starts on the strip is the strip's while it has something to scroll, also at its ends
+	 * (`data-gesture="own"`): overshooting the line never switches project.
 	 */
 	let menuFor = $state<string | null>(null);
 	let pointerMenu: PointerMenu | undefined = $state();
@@ -24,46 +33,213 @@
 		await tick();
 		await pointerMenu?.openAt(e.clientX, e.clientY);
 	}
+
+	let pointed = $state<string | null>(null);
+	/** The tab the arrows are on; the only one in the Tab order. */
+	let roving = $state<string | null>(null);
+	const open = $derived(!docks.spacesCollapsed);
+	const named = $derived(shell.spaces.find((s) => s.id === pointed) ?? shell.active);
+	const namedKeys = $derived.by(() => {
+		const i = named ? shell.spaceIds.indexOf(named.id) : -1;
+		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
+	});
+	const inTabOrder = $derived(
+		[roving, shell.activeId].find((id) => id && shell.spaceIds.includes(id)) ?? shell.spaceIds[0],
+	);
+
+	let scroller: HTMLElement | undefined = $state();
+	let more = $state({ left: false, right: false });
+	let overflows = $state(false);
+
+	function measure(el: HTMLElement) {
+		const { scrollLeft, scrollWidth, clientWidth } = el;
+		more = edgesOf({ scrollLeft, scrollWidth, clientWidth, overflowX: "auto", own: false });
+		const next = scrollWidth - clientWidth > 1;
+		if (next === overflows) return;
+		overflows = next;
+		// The native engine reads what scrolls by itself from the zones it was last told.
+		pushZones(true);
+	}
+
+	function reveal(el: HTMLElement, tab: HTMLElement | null, behavior: ScrollBehavior = "auto") {
+		if (tab) el.scrollTo({ left: revealAt(el, tab), behavior });
+		measure(el);
+	}
+
+	const activeTab = (el: HTMLElement) => el.querySelector<HTMLElement>("[aria-selected='true']");
+
+	$effect(() => {
+		void [shell.activeId, shell.spaces];
+		if (scroller) reveal(scroller, activeTab(scroller));
+	});
+
+	function strip(el: HTMLElement) {
+		scroller = el;
+		reveal(el, activeTab(el), "instant");
+		// Also fires when a hidden sidebar is shown and the strip gets its width.
+		const sized = new ResizeObserver(() => reveal(el, activeTab(el), "instant"));
+		sized.observe(el);
+		const wheel = (e: WheelEvent) => {
+			if (!overflows || e.ctrlKey) return;
+			// Sideways scrolls natively; the sidebar's swipe between projects must not see it.
+			if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return e.stopPropagation();
+			e.preventDefault(); // a mouse wheel only goes up and down: it walks the line
+			el.scrollBy({ left: e.deltaY, behavior: "instant" });
+		};
+		el.addEventListener("wheel", wheel, { passive: false });
+		return {
+			destroy() {
+				sized.disconnect();
+				el.removeEventListener("wheel", wheel);
+				scroller = undefined;
+				overflows = false;
+				pushZones(true);
+			},
+		};
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		const el = e.currentTarget as HTMLElement;
+		const tabs = [...el.querySelectorAll<HTMLElement>("[role=tab]")];
+		const i = tabs.indexOf(e.target as HTMLElement);
+		const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
+		if (i < 0 || to === undefined) return;
+		e.preventDefault();
+		const tab = tabs[Math.max(0, Math.min(tabs.length - 1, to))]!;
+		tab.focus({ preventScroll: true });
+		reveal(el, tab);
+	}
 </script>
 
 {#if shell.spaces.length > 1}
-	<div class="spaces" role="tablist" aria-label={m.shell_chrome_space_dots_projects()} data-tour="spaces">
-		{#each shell.spaces as s, i (s.id)}
-			{@const on = s.id === shell.activeId}
-			<Tip label={s.name} command={i < 9 ? `shell::Space${i + 1}` : undefined} side="top">
-				{#snippet child(props)}
+	<div class="dock" data-tour="spaces">
+		<button
+			class="head"
+			aria-expanded={open}
+			aria-label={open ? m.shell_chrome_space_dots_hide() : m.shell_chrome_space_dots_show()}
+			onclick={() => (docks.spacesCollapsed = open)}
+		>
+			{#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+			{#if named && !open}<ProjectIcon id={named.id} size={14} />{/if}
+			<span class="title">{named?.name ?? m.shell_chrome_space_dots_projects()}</span>
+			{#if namedKeys}<span class="keys">{namedKeys}</span>{/if}
+		</button>
+		{#if open}
+			<!-- The tabs take the focus, not the list: arrows move between them. -->
+			<div
+				class="spaces"
+				class:more-left={more.left}
+				class:more-right={more.right}
+				role="tablist"
+				tabindex="-1"
+				aria-label={m.shell_chrome_space_dots_projects()}
+				data-gesture={overflows ? "own" : undefined}
+				use:strip
+				{onkeydown}
+				onscroll={(e) => measure(e.currentTarget)}
+				onfocusout={(e) => {
+					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) roving = pointed = null;
+				}}
+			>
+				{#each shell.spaces as s (s.id)}
+					{@const on = s.id === shell.activeId}
 					<button
-						{...props}
 						class="space"
 						class:on
 						class:up={health(s, store.live[s.id]) === "ok"}
 						role="tab"
+						tabindex={s.id === inTabOrder ? 0 : -1}
 						aria-selected={on}
 						aria-label={s.name}
 						onclick={() => shell.switchTo(s.id)}
 						oncontextmenu={(e) => openMenu(e, s.id)}
+						onpointerenter={() => (pointed = s.id)}
+						onpointerleave={() => (pointed = null)}
+						onfocus={() => (roving = pointed = s.id)}
 					>
 						<ProjectIcon id={s.id} size={22} ring={on} />
 						<span class="name">{s.name}</span>
 					</button>
-				{/snippet}
-			</Tip>
-		{/each}
+				{/each}
+			</div>
+		{/if}
 	</div>
 	<PointerMenu bind:this={pointerMenu} items={menuProject ? projectMenuItems(menuProject) : []} />
 {/if}
 
 <style>
-	.spaces {
+	.dock {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		padding-bottom: 2px;
+	}
+	.head {
 		display: flex;
 		align-items: center;
-		justify-content: center;
-		flex-wrap: wrap;
+		gap: 6px;
+		min-width: 0;
+		height: 22px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--ca-text-secondary);
+		font-size: 11px;
+		text-align: left;
+	}
+	.head:hover {
+		background: var(--ca-action-hover);
+		color: var(--ca-text-primary);
+	}
+	.head :global(svg) {
+		flex: none;
+	}
+	.title {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.keys {
+		flex: none;
+		font-variant-numeric: tabular-nums;
+		opacity: 0.7;
+	}
+	.spaces {
+		--fade-left: 0px;
+		--fade-right: 0px;
+		position: relative;
+		display: flex;
 		gap: 4px;
-		padding: 4px 4px 6px;
+		/* Room for the hover lift and the focus ring, which a scroller would clip. */
+		padding: 3px 4px;
+		overflow-x: auto;
+		overflow-y: hidden;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			#000 var(--fade-left),
+			#000 calc(100% - var(--fade-right)),
+			transparent
+		);
+	}
+	.spaces::-webkit-scrollbar {
+		display: none;
+	}
+	/* The same width as `EDGE` (dock.ts): a tab brought into view stays clear of it. */
+	.spaces.more-left {
+		--fade-left: 24px;
+	}
+	.spaces.more-right {
+		--fade-right: 24px;
 	}
 	.space {
 		display: grid;
+		flex: none;
 		justify-items: center;
 		gap: 2px;
 		width: 48px;
@@ -75,6 +251,13 @@
 		transition:
 			opacity var(--dur) var(--ease),
 			transform var(--dur) var(--ease);
+	}
+	/* Centred while everything fits; auto margins give way once it scrolls. */
+	.space:first-child {
+		margin-left: auto;
+	}
+	.space:last-child {
+		margin-right: auto;
 	}
 	.name {
 		max-width: 100%;
@@ -89,6 +272,7 @@
 		color: var(--ca-text-primary);
 	}
 	.space:hover,
+	.space:focus-visible,
 	.space.on {
 		opacity: 1;
 	}
@@ -98,5 +282,10 @@
 	/* A running stack keeps its icon at near full strength (still: a settled state does not loop). */
 	.space.up:not(.on) {
 		opacity: 0.9;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.spaces {
+			scroll-behavior: smooth;
+		}
 	}
 </style>

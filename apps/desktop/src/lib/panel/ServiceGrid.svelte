@@ -129,7 +129,7 @@
 	bind:this={grid}
 	role="group"
 	aria-label={m.panel_kpis_services()}
-	style:grid-template-columns="repeat(auto-fill, minmax(min(300px, 100%), 1fr))"
+	style:grid-template-columns="repeat(auto-fill, minmax(min(260px, 100%), 1fr))"
 	data-tour="service-card"
 >
 	{#each services as s, i (s.name)}
@@ -159,14 +159,11 @@
 <style>
 	.grid {
 		display: grid;
-		gap: 12px;
+		gap: 8px;
+		/* Opening one row's details leaves its neighbours as they were. */
+		align-items: start;
 	}
 	.cell {
 		min-width: 0;
-		display: flex;
-		flex-direction: column;
-	}
-	.cell > :global(.card) {
-		flex: 1;
 	}
 </style>

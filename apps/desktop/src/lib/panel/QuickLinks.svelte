@@ -1,36 +1,40 @@
 <script lang="ts">
-	import { Kbd } from "@codeatlasdev/ui";
+	import { Button, Kbd } from "@codeatlasdev/ui";
 	import { ExternalLink } from "@lucide/svelte";
 	import type { ServiceDef } from "#lib/api.ts";
 	import { openService } from "#lib/actions.svelte.ts";
+	import { m } from "#lib/i18n/m.ts";
 
-	/** One button per browser-openable service; lit while the service runs. */
+	/** The way into the app: one button per browser-openable service, the web one first and filled. */
 	let {
 		services,
-		running,
 		upNames,
 	}: {
 		services: ServiceDef[];
-		/** The stack is up: buttons are enabled. */
-		running: boolean;
 		/** Names of the services currently running. */
 		upNames: Set<string>;
 	} = $props();
+
+	/** The rest stay one press away on their own rows. */
+	const SHOWN = 4;
+	let ordered = $derived(
+		[...services].sort((a, b) => Number(b.kind === "web") - Number(a.kind === "web")).slice(0, SHOWN),
+	);
 </script>
 
 <div class="quick">
-	{#each services as q (q.name)}
-		<button
-			class="qbtn"
-			class:up={upNames.has(q.name)}
-			disabled={!running}
-			onclick={() => openService(q)}
+	{#each ordered as q, i (q.name)}
+		<Button
+			size="sm"
+			variant={i === 0 ? "filled" : "glass"}
+			disabled={!upNames.has(q.name)}
 			title={q.target?.url}
+			onclick={() => openService(q)}
 		>
-			<span class="qname">{q.name}</span>
-			<span class="qurl mono">{q.target?.url.replace(/^https?:\/\/(localhost)?/, "")}</span>
-			{#if q.open_key}<Kbd>{q.open_key}</Kbd>{:else}<ExternalLink size={12} />{/if}
-		</button>
+			{#snippet leading()}<ExternalLink size={13} />{/snippet}
+			{m.panel_status_open({ name: q.name })}
+			{#snippet trailing()}{#if q.open_key}<Kbd>{q.open_key}</Kbd>{/if}{/snippet}
+		</Button>
 	{/each}
 </div>
 
@@ -39,36 +43,5 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
-	}
-	.qbtn {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		height: 32px;
-		padding: 0 10px;
-		border-radius: 9px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-raised);
-		color: var(--ca-text-primary);
-		font: inherit;
-		transition:
-			border-color 120ms ease-out,
-			background 120ms ease-out;
-	}
-	.qbtn:hover:not(:disabled) {
-		border-color: color-mix(in oklab, var(--space-accent, var(--ca-brand-main)) 60%, transparent);
-		background: color-mix(in oklab, var(--space-accent, var(--ca-brand-main)) 6%, var(--ca-surface-raised));
-	}
-	.qbtn:disabled,
-	.qbtn:disabled .qurl {
-		color: var(--ca-text-disabled);
-	}
-	.qname {
-		font-weight: 600;
-		font-size: 12.5px;
-	}
-	.qurl {
-		font-size: 11px;
-		color: var(--ca-text-secondary);
 	}
 </style>

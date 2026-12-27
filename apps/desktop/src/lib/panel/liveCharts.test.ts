@@ -28,7 +28,7 @@ await mockModule("@codeatlasdev/ui/charts", () => ({
 	BarChart: probe("bar"),
 	Sparkline: probe("spark"),
 }));
-for (const f of ["PanelHeader", "PanelKpis", "QuickLinks", "StartInvite"])
+for (const f of ["PanelHeader", "PanelKpis", "PanelStatus"])
 	await mockModule(resolve(import.meta.dir, `./${f}.svelte`), () => stub(f));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Spinner", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
@@ -87,6 +87,9 @@ function open() {
 	document.body.append(target);
 	const host = flushSync(() => mount(PanelHost, { target, props: { project } }));
 	done.push(() => (unmount(host), target.remove(), delete globalThis.__draws));
+	// Charts and sparklines live one press away: open the panel's details and each service's.
+	for (const b of target.querySelectorAll(".disclose, .card [aria-expanded=false]")) b.click();
+	flushSync();
 	tick(1);
 	return host;
 }

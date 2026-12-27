@@ -50,6 +50,7 @@
 	import { diff } from "#lib/diff.ts";
 	import { tilde } from "#lib/format.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { configSeek } from "#lib/panel/configSeek.svelte.ts";
 
 	let { project, tabId }: { project: ProjectView; tabId: string } = $props();
 
@@ -59,7 +60,7 @@
 	docs.set(tabId, doc);
 
 	let host: HTMLDivElement | undefined = $state();
-	let view: EditorView | undefined;
+	let view: EditorView | undefined = $state.raw();
 	let path = $state("");
 	let problems = $state<Problem[]>([]);
 	let validating = $state(false);
@@ -157,6 +158,16 @@
 				setDoc(r.text);
 			}
 		});
+	});
+
+	// "Open atlas.yaml at line N" from the panel or the banner: taken once, when the editor is there.
+	$effect(() => {
+		const to = configSeek.value;
+		if (!view || to?.project !== project.id) return;
+		const line = view.state.doc.line(Math.min(to.line, view.state.doc.lines));
+		view.dispatch({ selection: { anchor: line.from, head: line.to }, scrollIntoView: true });
+		view.focus();
+		configSeek.value = null;
 	});
 
 	function jump(p: Problem) {

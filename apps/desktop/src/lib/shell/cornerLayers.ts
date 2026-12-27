@@ -56,7 +56,10 @@ export function followModals() {
 			});
 		}
 	};
-	untrack(sync);
-	document.addEventListener("layerchange", sync);
-	return () => document.removeEventListener("layerchange", sync);
+	// The kit says `layerchange` from inside its own effect: what a listener reads there becomes that effect's
+	// dependency, and the effect that opens a layer would run again on every change it makes, for ever (#1531).
+	const follow = () => untrack(sync);
+	follow();
+	document.addEventListener("layerchange", follow);
+	return () => document.removeEventListener("layerchange", follow);
 }

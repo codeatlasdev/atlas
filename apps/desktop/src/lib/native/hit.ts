@@ -16,6 +16,7 @@
  * the order a click needs: it can never be routed against something the user cannot see yet.
  */
 
+import { untrack } from "svelte";
 import { nativeRect } from "#lib/zoom.ts";
 import { layoutBox, type Box, type Rect } from "./geometry.ts";
 
@@ -103,10 +104,13 @@ export function startHitMap(invoke: Invoke): () => void {
 	const schedule = () => {
 		if (!raf) raf = requestAnimationFrame(measure);
 	};
-	const changed = () => {
-		follow = FOLLOW_FRAMES;
-		schedule();
-	};
+	// `untrack`: the kit says `layerchange` from inside an effect of its own, which must not come to depend on what a
+	// listener reads.
+	const changed = () =>
+		untrack(() => {
+			follow = FOLLOW_FRAMES;
+			schedule();
+		});
 	const mo = new MutationObserver(changed);
 	mo.observe(document.body, {
 		subtree: true,

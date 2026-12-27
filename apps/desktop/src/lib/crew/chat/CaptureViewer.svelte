@@ -94,7 +94,8 @@
 	.viewer {
 		position: fixed;
 		inset: 0;
-		z-index: 100;
+		/* A modal: over the rail and the corner cards, as the crew setup is. */
+		z-index: 1800;
 		display: grid;
 		grid-template-columns: auto 1fr auto;
 		grid-template-rows: auto 1fr;

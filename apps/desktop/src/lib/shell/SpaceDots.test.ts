@@ -5,8 +5,28 @@ import { tauriMock } from "../../../test/tauri.ts";
 
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../test/uiKit.ts")).useRealKit("Tooltip");
+await (
+	await import("../../../test/uiKit.ts")
+).useRealKit(
+	"Tooltip",
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
+	"DropdownMenu/DropdownMenuSeparator",
+);
 
+const { projectsMock } = await import("../../../test/projectsMock.ts");
+let added = 0;
+let found = 0;
+await (
+	await import("../../../test/mockModule.ts")
+).mockModule(
+	"#lib/components/sidebar/projects.ts",
+	() => projectsMock({ addProject: async () => void added++, showDiscover: async () => void found++ }),
+	{
+		real: false,
+	},
+);
+const { until } = await import("../../../test/until.ts");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { default: SpaceDots } = await import("./SpaceDots.svelte");
@@ -176,6 +196,98 @@ test("one press collapses the strip, another opens it, and the choice is kept", 
 		expect(JSON.parse(localStorage.getItem("atlas.docks")!).spacesCollapsed).toBe(true);
 		flushSync(() => toggle().click());
 		expect(t.tabs().length).toBe(2);
+	} finally {
+		t.done();
+	}
+});
+
+// #1527: the soft edge fell between two icons and the line looked like it started there. A side with more has a mark.
+test("every scroll position with more on a side has a mark on that side, and no other", () => {
+	const t = strip([project("a"), project("b")], { selected: "a", width: 200, content: 800 });
+	const mark = (side) => !!t.target.querySelector(`button[data-more="${side}"]`);
+	try {
+		const scroller = t.target.querySelector<HTMLElement>("[role=tablist]")!;
+		for (const at of [0, 1, 2, 24, 52, 133, 300, 598, 599, 600]) {
+			scroller.scrollLeft = at;
+			flushSync(() => scroller.dispatchEvent(new Event("scroll")));
+			expect({ at, left: mark("left"), right: mark("right") }).toEqual({ at, left: at > 1, right: at < 599 });
+		}
+	} finally {
+		t.done();
+	}
+});
+
+test("pressing a mark moves one page that way", () => {
+	const t = strip([project("a"), project("b")], { selected: "a", width: 200, content: 800 });
+	const press = (side) => flushSync(() => t.target.querySelector(`button[data-more="${side}"]`).click());
+	try {
+		const scroller = t.target.querySelector<HTMLElement>("[role=tablist]")!;
+		scroller.scrollLeft = 0;
+		flushSync(() => scroller.dispatchEvent(new Event("scroll")));
+		press("right");
+		expect(scroller.scrollLeft).toBe(152);
+		flushSync(() => scroller.dispatchEvent(new Event("scroll")));
+		press("left");
+		expect(scroller.scrollLeft).toBe(0);
+	} finally {
+		t.done();
+	}
+});
+
+// The owner asked for a "+" tile in the line instead of a line of its own: it must stay one press away.
+const addTile = (t) => t.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Add project…"]');
+
+/** Press the tile and choose an entry of its menu (the menu lives on `<body>`). */
+async function choose(tile: HTMLButtonElement, label: string) {
+	flushSync(() => tile.click());
+	await until(() => entry(label), `the ${label} entry`);
+	flushSync(() => entry(label)!.click());
+}
+const entry = (label: string) =>
+	[...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent.trim() === label);
+
+test.each([0, 1, 2, 15, 40].flatMap((n) => [false, true].map((collapsed) => [n, collapsed])))(
+	"with %i projects (collapsed: %p) the + tile is there, outside the scrolling line",
+	(n, collapsed) => {
+		docks.spacesCollapsed = collapsed;
+		const t = strip(
+			Array.from({ length: n }, (_, i) => project(`p${i}`)),
+			{ selected: n ? "p0" : null, width: 200, content: n * 52 },
+		);
+		try {
+			const [button, ...more] = addTile(t);
+			expect(more).toEqual([]);
+			expect(button.closest("[role=tablist]")).toBeNull();
+		} finally {
+			t.done();
+		}
+	},
+);
+
+// Find projects lost its magnifier in the footer: the + tile offers both ways in.
+test("the + tile offers adding a folder and finding projects", async () => {
+	const t = strip([project("a")], { selected: "a" });
+	try {
+		const before = [added, found];
+		await choose(addTile(t)[0], "Add project…");
+		expect([added, found]).toEqual([before[0] + 1, before[1]]);
+		await choose(addTile(t)[0], "Find projects");
+		expect([added, found]).toEqual([before[0] + 1, before[1] + 1]);
+	} finally {
+		t.done();
+	}
+});
+
+test("the name line says what the + tile does while it is pointed or focused", () => {
+	const t = strip([project("a"), project("b")], { selected: "a" });
+	const head = () => t.target.querySelector("button[aria-expanded]").textContent;
+	try {
+		flushSync(() => addTile(t)[0].dispatchEvent(new PointerEvent("pointerenter")));
+		expect(head()).toContain("Add project");
+		flushSync(() => addTile(t)[0].dispatchEvent(new PointerEvent("pointerleave")));
+		expect(head()).not.toContain("Add project");
+		flushSync(() => addTile(t)[0].focus());
+		expect(head()).toContain("Add project");
 	} finally {
 		t.done();
 	}

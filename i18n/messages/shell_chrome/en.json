@@ -65,6 +65,8 @@
 	"shell_chrome_right_toggle_show": "Show right sidebar",
 	"shell_chrome_show_sidebar": "Show sidebar",
 	"shell_chrome_space_dots_hide": "Hide project icons",
+	"shell_chrome_space_dots_next": "Show more projects",
+	"shell_chrome_space_dots_previous": "Show previous projects",
 	"shell_chrome_space_dots_projects": "Projects",
 	"shell_chrome_space_dots_show": "Show project icons",
 	"shell_chrome_tab_switcher_recent_tabs": "Recent tabs",

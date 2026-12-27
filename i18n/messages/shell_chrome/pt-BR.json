@@ -65,6 +65,8 @@
 	"shell_chrome_right_toggle_show": "Mostrar barra lateral direita",
 	"shell_chrome_show_sidebar": "Mostrar barra lateral",
 	"shell_chrome_space_dots_hide": "Ocultar ícones dos projetos",
+	"shell_chrome_space_dots_next": "Mostrar mais projetos",
+	"shell_chrome_space_dots_previous": "Mostrar projetos anteriores",
 	"shell_chrome_space_dots_projects": "Projetos",
 	"shell_chrome_space_dots_show": "Mostrar ícones dos projetos",
 	"shell_chrome_tab_switcher_recent_tabs": "Abas recentes",

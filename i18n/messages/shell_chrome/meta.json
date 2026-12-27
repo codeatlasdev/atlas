@@ -31,6 +31,8 @@
 	"shell_chrome_right_toggle_show": "Tooltip and accessible name of the header button while the right sidebar is hidden.",
 	"shell_chrome_show_sidebar": "Header button shown while the projects sidebar is hidden",
 	"shell_chrome_space_dots_hide": "Accessible name of the button over the row of project icons that folds it away",
+	"shell_chrome_space_dots_next": "Accessible name of the small arrow at the right edge of the row of project icons; pressing it scrolls the row one page forward",
+	"shell_chrome_space_dots_previous": "Accessible name of the small arrow at the left edge of the row of project icons; pressing it scrolls the row one page back",
 	"shell_chrome_space_dots_projects": "Accessible name of the row of project dots (one per space) in the title bar.",
 	"shell_chrome_space_dots_show": "Accessible name of the button that opens the folded row of project icons again",
 	"shell_chrome_tab_switcher_recent_tabs": "Accessible name of the recent tabs list that the tab switcher chord opens.",

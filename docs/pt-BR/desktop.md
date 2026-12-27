@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "77b525229da5287757ba08c00dd732d22fec02f7"
+source_sha: "02a7ec087495db54353fb1ea89b91ea6c7795f98"
 translation: machine
 ---
 
@@ -167,7 +167,7 @@ O WebKitGTK no Wayland nunca informa que uma janela sem foco, ou em outra área 
 
 ## Projetos e worktrees
 
-Os projetos (checkouts principais) ficam em `~/.atlas/desktop/projects.json`. Adicione-os com **Adicionar projeto…**, com o botão de pesquisa (varre `~/Projetos`, `~/Projects`, `~/code`, `~/dev`) ou com a varredura da primeira execução.
+Os projetos (checkouts principais) ficam em `~/.atlas/desktop/projects.json`. Adicione-os pelo bloco **+** no fim dos ícones de projeto (**Adicionar projeto…**), pela opção de procurar projetos do mesmo bloco (varre `~/Projetos`, `~/Projects`, `~/code`, `~/dev`) ou com a varredura da primeira execução.
 
 Cada projeto agrupa as suas **worktrees do git** na barra lateral. **Nova worktree** (⌘N, ou `+` no projeto) pede um nome (em branco = aleatório), um agente e um primeiro prompt opcional; uma URL de PR ou de issue do GitHub serve como nome. Avançado: nome da branch e ref base. Então o Atlas:
 

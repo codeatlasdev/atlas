@@ -165,7 +165,7 @@ WebKitGTK on Wayland never reports an unfocused window, or one on another worksp
 
 ## Projects and worktrees
 
-Projects (main checkouts) are stored in `~/.atlas/desktop/projects.json`. Add them with **Add project…**, the search button (scans `~/Projetos`, `~/Projects`, `~/code`, `~/dev`), or the first-run scan.
+Projects (main checkouts) are stored in `~/.atlas/desktop/projects.json`. Add them from the **+** tile at the end of the project icons (**Add project…**), its **Find projects** entry (scans `~/Projetos`, `~/Projects`, `~/code`, `~/dev`), or the first-run scan.
 
 Each project groups its **git worktrees** in the sidebar. **New worktree** (⌘N, or `+` on the project) asks for a name (blank = random), an agent and an optional first prompt; a GitHub PR or issue URL works as the name. Advanced: branch name and base ref. Atlas then:
 

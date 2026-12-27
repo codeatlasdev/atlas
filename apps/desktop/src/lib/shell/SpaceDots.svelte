@@ -6,11 +6,12 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { edgesOf } from "#lib/shell/scrollable.ts";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
-	import PointerMenu from "#lib/components/PointerMenu.svelte";
-	import { ChevronDown, ChevronRight } from "@lucide/svelte";
+	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
+	import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "@lucide/svelte";
 	import { tick } from "svelte";
-	import { revealAt } from "./dock.ts";
+	import { EDGE, revealAt } from "./dock.ts";
 	import { projectMenuItems } from "./projectMenu.ts";
+	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	/**
@@ -20,21 +21,39 @@
 	 * and ⌥⌘←/→ do the same. Right-click opens the project's menu (icon, pin, reveal, remove): the
 	 * strip stays reachable with the sidebar collapsed, so Remove from Atlas lives here too (#98).
 	 *
+	 * The "+" tile offers "Add project…" and "Find projects": it ends the line, outside the scroller, so it never has to be scrolled to; folded,
+	 * it stays beside the name line.
+	 *
+	 * A side with more has a soft edge and a small arrow over it (press: one page), wherever the icons happen to fall.
+	 *
 	 * A sideways swipe that starts on the strip is the strip's while it has something to scroll, also at its ends
 	 * (`data-gesture="own"`): overshooting the line never switches project.
 	 */
-	let menuFor = $state<string | null>(null);
+	let menuItems = $state<PointerMenuItem[]>([]);
 	let pointerMenu: PointerMenu | undefined = $state();
-	const menuProject = $derived(shell.spaces.find((s) => s.id === menuFor));
 
-	async function openMenu(e: MouseEvent, id: string) {
-		e.preventDefault();
-		menuFor = id;
+	async function openMenu(items: PointerMenuItem[], x: number, y: number) {
+		menuItems = items;
 		await tick();
-		await pointerMenu?.openAt(e.clientX, e.clientY);
+		pointerMenu?.openAt(x, y);
+	}
+
+	function openAddMenu(e: MouseEvent) {
+		adding = false;
+		const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		void openMenu(
+			[
+				{ label: m.shell_home_no_project_add_project(), run: () => void addProject() },
+				{ label: m.sidebar_discover_dialog_find_projects(), run: () => void showDiscover() },
+			],
+			at.left,
+			at.top,
+		);
 	}
 
 	let pointed = $state<string | null>(null);
+	/** The "+" tile is pointed or focused: the name line says what it does. */
+	let adding = $state(false);
 	/** The tab the arrows are on; the only one in the Tab order. */
 	let roving = $state<string | null>(null);
 	const open = $derived(!docks.spacesCollapsed);
@@ -43,6 +62,10 @@
 		const i = named ? shell.spaceIds.indexOf(named.id) : -1;
 		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
 	});
+	const title = $derived(
+		adding ? m.shell_home_no_project_add_project() : (named?.name ?? m.shell_chrome_space_dots_projects()),
+	);
+	const titleKeys = $derived(adding ? liveShortcut("atlas::AddProject") : namedKeys);
 	const inTabOrder = $derived(
 		[roving, shell.activeId].find((id) => id && shell.spaceIds.includes(id)) ?? shell.spaceIds[0],
 	);
@@ -79,6 +102,8 @@
 		// Also fires when a hidden sidebar is shown and the strip gets its width.
 		const sized = new ResizeObserver(() => reveal(el, activeTab(el), "instant"));
 		sized.observe(el);
+		// The line, not the scroller: the arrows over its edges scroll and swipe like the icons under them.
+		const line = el.parentElement!;
 		const wheel = (e: WheelEvent) => {
 			if (!overflows || e.ctrlKey) return;
 			// Sideways scrolls natively; the sidebar's swipe between projects must not see it.
@@ -86,17 +111,19 @@
 			e.preventDefault(); // a mouse wheel only goes up and down: it walks the line
 			el.scrollBy({ left: e.deltaY, behavior: "instant" });
 		};
-		el.addEventListener("wheel", wheel, { passive: false });
+		line.addEventListener("wheel", wheel, { passive: false });
 		return {
 			destroy() {
 				sized.disconnect();
-				el.removeEventListener("wheel", wheel);
+				line.removeEventListener("wheel", wheel);
 				scroller = undefined;
 				overflows = false;
 				pushZones(true);
 			},
 		};
 	}
+
+	const page = (dir: 1 | -1) => scroller?.scrollBy({ left: dir * (scroller.clientWidth - 2 * EDGE) });
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -112,61 +139,112 @@
 	}
 </script>
 
-{#if shell.spaces.length > 1}
-	<div class="dock" data-tour="spaces">
-		<button
-			class="head"
-			aria-expanded={open}
-			aria-label={open ? m.shell_chrome_space_dots_hide() : m.shell_chrome_space_dots_show()}
-			onclick={() => (docks.spacesCollapsed = open)}
-		>
-			{#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
-			{#if named && !open}<ProjectIcon id={named.id} size={14} />{/if}
-			<span class="title">{named?.name ?? m.shell_chrome_space_dots_projects()}</span>
-			{#if namedKeys}<span class="keys">{namedKeys}</span>{/if}
-		</button>
-		{#if open}
-			<!-- The tabs take the focus, not the list: arrows move between them. -->
-			<div
-				class="spaces"
-				class:more-left={more.left}
-				class:more-right={more.right}
-				role="tablist"
-				tabindex="-1"
-				aria-label={m.shell_chrome_space_dots_projects()}
-				data-gesture={overflows ? "own" : undefined}
-				use:strip
-				{onkeydown}
-				onscroll={(e) => measure(e.currentTarget)}
-				onfocusout={(e) => {
-					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) roving = pointed = null;
-				}}
+{#snippet add(small: boolean)}
+	<button
+		class="add"
+		class:small
+		aria-label={m.shell_home_no_project_add_project()}
+		aria-haspopup="menu"
+		onclick={openAddMenu}
+		onpointerenter={() => (adding = true)}
+		onpointerleave={() => (adding = false)}
+		onfocus={() => (adding = true)}
+		onblur={() => (adding = false)}
+	>
+		<span class="plus"><Plus size={small ? 12 : 14} /></span>
+		{#if !shell.spaces.length}<span class="name">{m.shell_home_no_project_add_project()}</span>{/if}
+	</button>
+{/snippet}
+
+<div class="dock" data-tour="spaces">
+	{#if !shell.spaces.length}
+		<div class="row">{@render add(false)}</div>
+	{:else}
+		<div class="bar">
+			<button
+				class="head"
+				aria-expanded={open}
+				aria-label={open ? m.shell_chrome_space_dots_hide() : m.shell_chrome_space_dots_show()}
+				onclick={() => (docks.spacesCollapsed = open)}
 			>
-				{#each shell.spaces as s (s.id)}
-					{@const on = s.id === shell.activeId}
-					<button
-						class="space"
-						class:on
-						class:up={health(s, store.live[s.id]) === "ok"}
-						role="tab"
-						tabindex={s.id === inTabOrder ? 0 : -1}
-						aria-selected={on}
-						aria-label={s.name}
-						onclick={() => shell.switchTo(s.id)}
-						oncontextmenu={(e) => openMenu(e, s.id)}
-						onpointerenter={() => (pointed = s.id)}
-						onpointerleave={() => (pointed = null)}
-						onfocus={() => (roving = pointed = s.id)}
+				{#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+				{#if named && !open && !adding}<ProjectIcon id={named.id} size={14} />{/if}
+				<span class="title">{title}</span>
+				{#if titleKeys}<span class="keys">{titleKeys}</span>{/if}
+			</button>
+			{#if !open}{@render add(true)}{/if}
+		</div>
+		{#if open}
+			<div class="row">
+				<div class="line" data-gesture={overflows ? "own" : undefined}>
+					<!-- The tabs take the focus, not the list: arrows move between them. -->
+					<div
+						class="spaces"
+						class:more-left={more.left}
+						class:more-right={more.right}
+						role="tablist"
+						tabindex="-1"
+						aria-label={m.shell_chrome_space_dots_projects()}
+						use:strip
+						{onkeydown}
+						onscroll={(e) => measure(e.currentTarget)}
+						onfocusout={(e) => {
+							if (!e.currentTarget.contains(e.relatedTarget as Node | null)) roving = pointed = null;
+						}}
 					>
-						<ProjectIcon id={s.id} size={22} ring={on} />
-						<span class="name">{s.name}</span>
-					</button>
-				{/each}
+						{#each shell.spaces as s (s.id)}
+							{@const on = s.id === shell.activeId}
+							<button
+								class="space"
+								class:on
+								class:up={health(s, store.live[s.id]) === "ok"}
+								role="tab"
+								tabindex={s.id === inTabOrder ? 0 : -1}
+								aria-selected={on}
+								aria-label={s.name}
+								onclick={() => shell.switchTo(s.id)}
+								oncontextmenu={(e) => {
+									e.preventDefault();
+									void openMenu(projectMenuItems(s), e.clientX, e.clientY);
+								}}
+								onpointerenter={() => (pointed = s.id)}
+								onpointerleave={() => (pointed = null)}
+								onfocus={() => (roving = pointed = s.id)}
+							>
+								<ProjectIcon id={s.id} size={22} ring={on} />
+								<span class="name">{s.name}</span>
+							</button>
+						{/each}
+					</div>
+					{#if more.left}
+						<button
+							class="more left"
+							data-more="left"
+							tabindex="-1"
+							aria-label={m.shell_chrome_space_dots_previous()}
+							onclick={() => page(-1)}
+						>
+							<ChevronLeft size={12} />
+						</button>
+					{/if}
+					{#if more.right}
+						<button
+							class="more right"
+							data-more="right"
+							tabindex="-1"
+							aria-label={m.shell_chrome_space_dots_next()}
+							onclick={() => page(1)}
+						>
+							<ChevronRight size={12} />
+						</button>
+					{/if}
+				</div>
+				{@render add(false)}
 			</div>
 		{/if}
-	</div>
-	<PointerMenu bind:this={pointerMenu} items={menuProject ? projectMenuItems(menuProject) : []} />
-{/if}
+	{/if}
+</div>
+<PointerMenu bind:this={pointerMenu} items={menuItems} />
 
 <style>
 	.dock {
@@ -174,8 +252,14 @@
 		grid-template-columns: minmax(0, 1fr);
 		padding-bottom: 2px;
 	}
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
 	.head {
 		display: flex;
+		flex: 1;
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
@@ -206,6 +290,76 @@
 		flex: none;
 		font-variant-numeric: tabular-nums;
 		opacity: 0.7;
+	}
+	/* The projects and the "+" sit together in the middle; a full line shrinks and leaves the "+" at its end. */
+	.row {
+		display: flex;
+		justify-content: center;
+		align-items: flex-start;
+		min-width: 0;
+	}
+	.line {
+		position: relative;
+		flex: 0 1 auto;
+		min-width: 0;
+	}
+	.add {
+		display: grid;
+		flex: none;
+		justify-items: center;
+		gap: 2px;
+		min-width: 48px;
+		/* Level with the project tiles beside it. */
+		padding: 6px 1px 3px;
+		border: 0;
+		border-radius: 9px;
+		background: none;
+		color: var(--ca-text-secondary);
+	}
+	.plus {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border: 1px dashed var(--ca-outline-subtle);
+		border-radius: 7px;
+		box-sizing: border-box;
+	}
+	.add:hover,
+	.add:focus-visible {
+		color: var(--ca-text-primary);
+	}
+	.add:hover .plus {
+		border-color: var(--ca-text-secondary);
+		background: var(--ca-action-hover);
+	}
+	.add.small {
+		min-width: 22px;
+		padding: 0;
+	}
+	/* Over the faded edge, level with the icons: takes no room in the line. */
+	.more {
+		position: absolute;
+		top: 6px;
+		display: grid;
+		place-items: center;
+		width: 16px;
+		height: 22px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--ca-text-secondary);
+	}
+	.more:hover {
+		background: var(--ca-action-hover);
+		color: var(--ca-text-primary);
+	}
+	.more.left {
+		left: 0;
+	}
+	.more.right {
+		right: 0;
 	}
 	.spaces {
 		--fade-left: 0px;
@@ -251,13 +405,6 @@
 		transition:
 			opacity var(--dur) var(--ease),
 			transform var(--dur) var(--ease);
-	}
-	/* Centred while everything fits; auto margins give way once it scrolls. */
-	.space:first-child {
-		margin-left: auto;
-	}
-	.space:last-child {
-		margin-right: auto;
 	}
 	.name {
 		max-width: 100%;

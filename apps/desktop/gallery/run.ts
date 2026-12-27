@@ -577,8 +577,8 @@ function limiter(size: number) {
 	};
 }
 
-/** The rules on their fixtures (`fixtures.ts`): what went wrong, if anything. */
-async function selfTest(browser: Browser, base: string): Promise<string[]> {
+/** The rules on their fixtures (`fixtures.ts`): what went wrong, if anything, and whether this is a Retina screen. */
+async function selfTest(browser: Browser, base: string): Promise<{ failed: string[]; retina: boolean }> {
 	const tab = await browser.open(WIDE);
 	await tab.goto(`${base}?fixtures`);
 	await tab.waitForGlobal("__fixtures", 60_000);
@@ -596,10 +596,14 @@ async function selfTest(browser: Browser, base: string): Promise<string[]> {
 				then ?? "",
 			] as const);
 			const rules = [...new Set(found.map((f) => f.rule))].join();
-			if (rules !== want) failed.push(`rule ${rule}: its ${kind} reads "${rules}", not "${want}"`);
+			if (rules !== want)
+				failed.push(
+					`rule ${rule}: its ${kind} reads "${rules}", not "${want}" ${found.map((f) => f.detail).join("; ")}`,
+				);
 		}
+	const retina = await tab.evaluate(() => devicePixelRatio >= 2);
 	await tab.close();
-	return failed;
+	return { failed, retina };
 }
 
 interface SceneResult {
@@ -692,8 +696,16 @@ function pickScenes(positionals: string[], values: { changed?: boolean; shard?: 
 	return scenes;
 }
 
-/** `findings` split into what is open and what a waiver covers; a waiver that matches nothing joins `failed`. */
-function applyWaivers(findings: Finding[], scenes: string[], waive: boolean, failed: string[]) {
+/**
+ * `findings` split into what is open and what a waiver covers; a waiver that matches nothing joins `failed`, except an
+ * `off-line` one on a 1x screen, where that rule sees less (`layout.ts`).
+ */
+function applyWaivers(
+	findings: Finding[],
+	scenes: string[],
+	{ waive, retina }: { waive: boolean; retina: boolean },
+	failed: string[],
+) {
 	const waived: (Finding & { reason: string })[] = [];
 	const used = new Set<Waiver>();
 	const open = findings.filter((f) => {
@@ -713,7 +725,7 @@ function applyWaivers(findings: Finding[], scenes: string[], waive: boolean, fai
 	});
 	if (waive)
 		for (const w of WAIVERS)
-			if (scenes.includes(w.scene) && !used.has(w))
+			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
 				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
 	return { open, waived };
 }
@@ -742,6 +754,7 @@ async function main() {
 	mkdirSync(out, { recursive: true });
 	const findings: Finding[] = [];
 	const failed: string[] = [];
+	let retina = true;
 	const started = Date.now();
 	if (scenes.length) {
 		const configFile = join(import.meta.dirname, "vite.config.ts");
@@ -752,7 +765,9 @@ async function main() {
 		const base = `${server.resolvedUrls!.local[0]}gallery/`;
 		const browser = await launch();
 		try {
-			failed.push(...(await selfTest(browser, base)));
+			const self = await selfTest(browser, base);
+			failed.push(...self.failed);
+			retina = self.retina;
 			const page = limiter(PARALLEL);
 			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {
 				findings.push(...r.findings);
@@ -763,7 +778,7 @@ async function main() {
 			await server.close();
 		}
 	}
-	const { open, waived } = applyWaivers(findings, scenes, !values["no-waivers"], failed);
+	const { open, waived } = applyWaivers(findings, scenes, { waive: !values["no-waivers"], retina }, failed);
 	const status = failed.length ? 2 : open.length ? 1 : 0;
 	const seconds = Math.round((Date.now() - started) / 1000);
 	const report = { status, seconds, scenes, findings: open, waived, failed };

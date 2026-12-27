@@ -2,11 +2,10 @@
 import { describe, expect, test } from "bun:test";
 import fixture from "../__fixtures__/machine-report.json";
 import {
-	agentRows,
 	bytes,
 	cacheView,
-	gauge,
 	hygieneView,
+	loadGauge,
 	runTrend,
 	serviceNote,
 	type MachineReport,
@@ -67,48 +66,21 @@ describe("the real machine_report payload", () => {
 	});
 });
 
-describe("gauge", () => {
-	test("load is a fraction of the cores and its threshold is where a heavy job waits", () => {
-		const g = gauge.load(report);
-		expect(g.value).toBeCloseTo(4.0 / 12);
-		// One job runs on this 12-core machine: the line sits past its cores (9 + 6), drawn at the end.
-		expect(g.limit).toBe(1);
-		const alone = { ...report, gates: { ...report.gates, max_load: 9 } };
-		expect(gauge.load(alone).limit).toBeCloseTo(9 / 12);
-		expect(g.label).toBe("4.0 of 12 cores");
-		expect(g.over).toBe(false);
+describe("loadGauge", () => {
+	test("says the load against the cores", () => {
+		expect(loadGauge(report)).toEqual({ over: false, label: "4.0 of 12 cores" });
 	});
 
-	test("load at or above the gate is over, memory under its floor is over", () => {
-		const at = (one: number, five: number) => gauge.load({ ...report, load: { one, five, fifteen: 1 } }).over;
+	test("is over only when both loads are at the gate, as the queue judges it", () => {
+		const at = (one: number, five: number) => loadGauge({ ...report, load: { one, five, fifteen: 1 } }).over;
 		expect(at(15, 15)).toBe(true);
 		expect(at(15, 14.99)).toBe(false);
 		// The build behind the 5-minute figure is over: nothing waits.
 		expect(at(2, 20)).toBe(false);
-		const low = gauge.memory({ ...report, mem_available_pct: 19 });
-		expect(low.over).toBe(true);
-		expect(gauge.memory({ ...report, mem_available_pct: 20 }).over).toBe(false);
 	});
 
-	test("memory shows the USED share, with the free floor as the line", () => {
-		const g = gauge.memory(report);
-		expect(g.value).toBeCloseTo(0.58);
-		expect(g.limit).toBeCloseTo(0.8);
-		expect(g.label).toBe("42% free · 24 GB");
-	});
-
-	test("a gate that is off has no line, a reading the OS cannot give has no value", () => {
-		const off = { ...report, gates: { ...report.gates, max_load: null, min_mem_pct: null } };
-		expect(gauge.load(off).limit).toBeNull();
-		expect(gauge.memory(off).limit).toBeNull();
-		const blind = { ...report, load: null, mem_available_pct: null, mem_total_bytes: null };
-		expect(gauge.load(blind)).toMatchObject({ value: null, over: false, label: "no reading" });
-		expect(gauge.memory(blind)).toMatchObject({ value: null, over: false, label: "no reading" });
-	});
-
-	test("a load above the core count still draws (clamped) and a fraction never leaves 0..1", () => {
-		expect(gauge.load({ ...report, load: { one: 0, five: 30, fifteen: 0 } }).value).toBe(1);
-		expect(gauge.load({ ...report, cores: 0 }).value).toBe(1);
+	test("a reading the OS cannot give says so", () => {
+		expect(loadGauge({ ...report, load: null })).toEqual({ over: false, label: "no reading" });
 	});
 });
 
@@ -141,43 +113,6 @@ describe("serviceNote", () => {
 			tone: "warn",
 			text: "Rising +40 MB/min",
 		});
-	});
-});
-
-describe("agentRows", () => {
-	const tabs = [
-		{ id: "tab-1", pty: "p1", agent: "omp", label: "omp", worktreeId: "w1" },
-		{ id: "tab-2", pty: "p2", label: "zsh", worktreeId: "w1" },
-	];
-	const status = { "tab-1": { state: "working", agent: "omp", model: "opus", prompt: "fix the flake" } };
-
-	test("joins each terminal to its tab and agent status; an agent tab is named for the agent", () => {
-		const rows = agentRows(report.terminals, tabs, status);
-		expect(rows[0]).toMatchObject({
-			pty: "p1",
-			title: "omp",
-			agent: "omp",
-			state: "working",
-			detail: "fix the flake",
-			mem: 943718400,
-			cpu: 85.5,
-		});
-		// A plain shell is listed too (it may run a build), without an agent or state.
-		expect(rows[1]).toMatchObject({ pty: "p2", title: "zsh", agent: null, state: null });
-	});
-
-	test("agents come before plain shells, then by memory", () => {
-		const rows = agentRows(
-			[{ ...report.terminals[1], pty: "big-shell", mem: 5_000_000_000 }, ...report.terminals],
-			[...tabs, { id: "tab-9", pty: "big-shell", label: "zsh", worktreeId: "w1" }],
-			status,
-		);
-		expect(rows.map((r) => r.pty)).toEqual(["p1", "big-shell", "p2"]);
-	});
-
-	test("a terminal the app has no tab for (another window, a restored pty) still lists, by its command", () => {
-		const [row] = agentRows([report.terminals[0]], [], {});
-		expect(row).toMatchObject({ pty: "p1", title: "omp --auto-approve", agent: null, state: null });
 	});
 });
 

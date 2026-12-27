@@ -6,18 +6,23 @@ import fixture from "../__fixtures__/machine-report.json";
 
 // Regression: two registered folders with the same name, each running `web`, threw `each_key_duplicate` outside any
 // error boundary and froze the window.
-const services = ["e1", "e2"].map((project_id) => ({
-	...fixture.services[0],
-	project_id,
-	project: "app",
+const owners = ["e1", "e2"].map((project_id) => ({
+	kind: "service",
 	name: "web",
+	project: "app",
+	outside: false,
+	suspected: false,
+	mem: 1 << 30,
+	cpu: 0,
+	stop: { kind: "service", project_id, service: "web" },
 }));
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (cmd) => (cmd === "machine_report" ? { ...fixture, services, terminals: [] } : null),
+	invoke: async (cmd) =>
+		cmd === "machine_report" ? fixture : cmd === "machine_why" ? { short: null, known: true, owners } : null,
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
-await (await import("../../../test/uiKit.ts")).useRealKit("Button", "EmptyState", "Drawer");
+await (await import("../../../test/uiKit.ts")).useRealKit("Button", "EmptyState", "Drawer", "Collapsible");
 const { flushSync, mount, unmount } = await import("svelte");
 const { machine } = await import("./machine.svelte.ts");
 const { default: Body } = await import("./MachineDrawerBody.svelte");
@@ -28,12 +33,14 @@ afterAll(() => {
 	machine.open = false;
 	machine.report = null;
 	machine.hygiene = null;
+	machine.why = null;
 	document.body.innerHTML = "";
 });
 
 test("services of two folders with one name are both listed", async () => {
 	machine.open = true;
 	await machine.refresh();
+	await machine.refreshWhy();
 	const target = document.body.appendChild(document.createElement("div"));
 	const app = mount(Body, { target });
 	done = () => unmount(app);

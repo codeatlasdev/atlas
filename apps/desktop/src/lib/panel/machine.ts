@@ -95,54 +95,24 @@ export function bytes(n: number): string {
 	return g < 10 ? `${g.toFixed(1)} GB` : `${Math.round(g)} GB`;
 }
 
-export interface Gauge {
-	/** 0..1 of the bar, null when the OS gave no reading. */
-	value: number | null;
-	/** 0..1 position of the heavy gate's line, null when that gate is off. */
-	limit: number | null;
-	/** Past the gate: a heavy job waits. */
-	over: boolean;
-	label: string;
-}
-
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
-export const gauge = {
-	/**
-	 * The 5-minute load against the cores; the gate (`max_load`) is where a heavy job starts waiting, judged on the lower
-	 * of the 1 and 5-minute loads as the queue does (`heavy::gate_load`).
-	 */
-	load(r: MachineReport): Gauge {
-		if (!r.load) return { value: null, limit: null, over: false, label: m.panel_machine_no_reading() };
-		const { one, five } = r.load;
-		const max = r.gates.max_load;
-		const cores = Math.max(r.cores, 0);
-		return {
-			value: cores ? clamp(five / cores) : 1,
-			limit: max != null && cores ? clamp(max / cores) : null,
-			over: max != null && Math.min(one, five) >= max,
-			label: m.panel_machine_load_cores({
-				load: formatNumber(five, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-				cores: r.cores,
-			}),
-		};
-	},
-	/** Memory in use, with the free floor (`min_mem_pct`) drawn as the line a heavy job waits at. */
-	memory(r: MachineReport): Gauge {
-		const free = r.mem_available_pct;
-		if (free == null) return { value: null, limit: null, over: false, label: m.panel_machine_no_reading() };
-		const floor = r.gates.min_mem_pct;
-		const total = r.mem_total_bytes != null ? bytes(r.mem_total_bytes) : null;
-		return {
-			value: clamp((100 - free) / 100),
-			limit: floor != null ? clamp((100 - floor) / 100) : null,
-			over: floor != null && free < floor,
-			label: total
-				? m.panel_machine_memory_free_total({ free, total })
-				: m.panel_machine_memory_free({ free }),
-		};
-	},
-};
+/**
+ * The 5-minute load against the cores; past the gate (`max_load`) a heavy job waits, judged on the lower of the 1 and
+ * 5-minute loads as the queue does (`heavy::gate_load`).
+ */
+export function loadGauge(r: MachineReport): { over: boolean; label: string } {
+	if (!r.load) return { over: false, label: m.panel_machine_no_reading() };
+	const { one, five } = r.load;
+	const max = r.gates.max_load;
+	return {
+		over: max != null && Math.min(one, five) >= max,
+		label: m.panel_machine_load_cores({
+			load: formatNumber(five, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+			cores: r.cores,
+		}),
+	};
+}
 
 export interface Note {
 	tone: "warn" | "error";
@@ -170,69 +140,6 @@ export function serviceNote(s: MachineService): Note | null {
 			text: rate ? m.panel_machine_over_warn_rising({ rate }) : m.panel_memory_over_warn(),
 		};
 	return rate ? { tone: "warn", text: m.panel_memory_rising({ rate }) } : null;
-}
-
-/** What the app knows about a terminal: its tab, and the agent status the hooks reported for that tab. */
-interface TabLike {
-	id: string;
-	pty?: string;
-	agent?: string;
-	label: string;
-}
-interface StatusLike {
-	state: string;
-	agent: string;
-	prompt?: string | null;
-	model?: string | null;
-}
-
-export interface AgentRow {
-	pty: string;
-	/** Tab label for a known terminal, else the command line. */
-	title: string;
-	/** The agent id (`omp`, `claude`), null for a plain shell. */
-	agent: string | null;
-	/** `working` | `idle` | …, null without an agent. */
-	state: string | null;
-	/** What the agent is doing (its prompt), else the command and folder. */
-	detail: string;
-	cwd: string;
-	mem: number | null;
-	cpu: number | null;
-}
-
-/**
- * The terminals of the report joined to the app's tabs and agent statuses. Agents first, then plain shells
- * (a shell may run a build, so it stays listed); inside each group the heaviest first, a terminal that could
- * not be sampled last. The Rust side cannot know tabs or agents, so the join is here.
- */
-export function agentRows(
-	terminals: MachineTerminal[],
-	tabs: TabLike[],
-	status: Record<string, StatusLike>,
-): AgentRow[] {
-	const byPty = new Map(tabs.filter((t) => t.pty).map((t) => [t.pty!, t]));
-	const rows = terminals.map((t): AgentRow => {
-		const tab = byPty.get(t.pty);
-		const st = tab ? status[tab.id] : undefined;
-		const agent = tab?.agent ?? null;
-		return {
-			pty: t.pty,
-			title: tab?.label ?? t.command,
-			agent,
-			state: agent ? (st?.state ?? "idle") : null,
-			detail: st?.prompt?.trim() || `${t.command} · ${t.cwd}`,
-			cwd: t.cwd,
-			mem: t.mem,
-			cpu: t.cpu,
-		};
-	});
-	const rank = (r: AgentRow) => [r.agent ? 0 : 1, -(r.mem ?? -1)];
-	return rows.sort((a, b) => {
-		const [ga, ma] = rank(a);
-		const [gb, mb] = rank(b);
-		return ga - gb || ma - mb;
-	});
 }
 
 const pct = (r: number | null) => (r == null ? "–" : `${r}%`);

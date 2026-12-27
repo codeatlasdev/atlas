@@ -44,7 +44,7 @@ function show() {
 }
 const text = (t) => t.textContent.replace(/\s+/g, " ").trim();
 const said = (t) => t.querySelector('[role="status"], [role="alert"]');
-const stops = (t) => [...t.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+const stops = (t) => [...t.querySelectorAll("button[aria-label]")].map((b) => b.getAttribute("aria-label"));
 const settle = async () => {
 	for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 	flushSync();
@@ -90,9 +90,36 @@ test("a sentence comes first, then the owners; Stop is only on what Atlas starte
 	machine.why = report;
 	ws.doc.tabs = [{ id: "tab-1", pty: "pty-1", worktreeId: "w", groupId: "g", kind: "terminal" }];
 	const t = show();
-	expect([...t.querySelectorAll("li .name")].map(text)).toEqual(["omp", "web", "chrome", "guessed", "Xcode"]);
+	expect([...t.querySelectorAll("li .name")].map(text)).toEqual([
+		"omp",
+		"web",
+		"chrome",
+		"guessed",
+		"Xcode",
+		"Atlas",
+	]);
 	expect(stops(t)).toEqual(["Stop omp", "Stop web"]);
-	expect(text(t)).toContain("outside Atlas");
+	expect(text(t)).toContain("Without a Stop button");
+});
+
+test("Atlas itself is never said to be outside Atlas, and has nothing to close", () => {
+	const atlas = { ...report.owners.at(-1), kind: "atlas", name: "Atlas", outside: false, project: null };
+	machine.why = { short: null, known: true, owners: [atlas] };
+	const t = show();
+	expect([...t.querySelectorAll("li .name")].map(text)).toEqual(["Atlas"]);
+	expect(text(t)).not.toContain("outside Atlas");
+	expect(text(t)).not.toContain("Without a Stop button");
+});
+
+test("twenty owners show the heaviest and the rest one press away", () => {
+	const owners = Array.from({ length: 20 }, (_, i) => ({ ...report.owners[4], name: `p${i}` }));
+	machine.why = { short: null, known: true, owners };
+	const t = show();
+	expect(t.querySelectorAll("li .name")).toHaveLength(5);
+	const more = [...t.querySelectorAll("button")].find((b) => b.textContent.includes("15"));
+	more.click();
+	flushSync();
+	expect(t.querySelectorAll("li .name")).toHaveLength(20);
 });
 
 test("Stop asks first, and stops only after a yes", async () => {
@@ -102,7 +129,7 @@ test("Stop asks first, and stops only after a yes", async () => {
 	// The terminal has no tab here: only the service can be stopped.
 	expect(stops(t)).toEqual(["Stop web"]);
 	const press = async (answer) => {
-		t.querySelector("button").click();
+		t.querySelector("button[aria-label]").click();
 		await settle();
 		expect(calls.filter(([c]) => c === "service_cmd")).toEqual([]);
 		ask.current.resolve(answer);

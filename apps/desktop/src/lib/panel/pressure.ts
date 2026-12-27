@@ -9,7 +9,7 @@ import { bytes } from "./machine.ts";
 export interface PressureCause {
 	name: string;
 	project: string | null;
-	/** Null: outside Atlas. */
+	/** Null: nothing Atlas recorded (outside Atlas, or Atlas itself). */
 	session: string | null;
 	mem: number;
 }
@@ -21,7 +21,10 @@ export type PressureEvent =
 export type StopTarget =
 	{ kind: "terminal"; pty: string } | { kind: "service"; project_id: string; service: string };
 
+export type OwnerKind = "agent" | "service" | "atlas" | "app";
+
 export interface OwnerUse {
+	kind: OwnerKind;
 	name: string;
 	project: string | null;
 	/** Atlas did not start it. */

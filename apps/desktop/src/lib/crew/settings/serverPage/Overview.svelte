@@ -1,12 +1,10 @@
 <!--
-  Overview of a crew server: its status and version (with Update), the kill switch, and, apart, removing it from this
-  computer. Removing stays available while the server does not answer: a dead server is the one people remove.
+  Overview of a crew server: how it is and what to do (the version and its update), then pause and remove. Removing stays available while the server does not answer: a dead server is the one people remove.
 -->
 <script lang="ts">
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import type { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
-	import OwnerOnlyRow from "#lib/crew/join/OwnerOnlyRow.svelte";
 	import ServerRow from "#lib/crew/settings/ServerRow.svelte";
 	import Frozen from "#lib/crew/settings/serverPage/Frozen.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
@@ -58,14 +56,12 @@
 	}
 </script>
 
-<Frozen frozen={!online} {ownerOnly}>
-	<Group title={m.settings_registry_crew_server_group_status()}>
-		<!-- A server joined with a code has no ssh: the version and its update are the owner's, and the row says so. -->
-		{#if crew.isJoined(hostKey)}
-			<OwnerOnlyRow {hostKey} {name} id="crew-server-version" />
-		{:else}
-			<ServerRow {hostKey} {name} {update} />
-		{/if}
+<!-- Not inside `Frozen`: its Retry is what a server that does not answer needs. -->
+<ServerRow {hostKey} {name} {update} {ownerOnly} />
+
+<!-- Rarely needed: quiet rows under the state of the server. Removing stays on while it does not answer. -->
+<Group>
+	<Frozen frozen={!online} {ownerOnly}>
 		<Row
 			id="crew-paused"
 			label={paused ? m.crew_workspace_sidebar_footer_paused() : m.settings_agents_crew_pause_label()}
@@ -81,10 +77,7 @@
 				{paused ? m.crew_server_page_resume_this() : m.crew_server_page_pause_this()}
 			</Button>
 		</Row>
-	</Group>
-</Frozen>
-
-<Group title={m.settings_registry_crew_server_group_danger()}>
+	</Frozen>
 	<Row
 		id="crew-remove"
 		label={m.settings_agents_crew_remove_server()}

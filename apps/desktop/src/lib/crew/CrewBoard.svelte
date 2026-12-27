@@ -12,7 +12,6 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { attentionOf, boardColumns, entryFor } from "#lib/crew/board.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
-	import BackToProjects from "#lib/crew/workspace/BackToProjects.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
@@ -21,6 +20,7 @@
 	import type { BoardCard as Card } from "#lib/crew/board.ts";
 	import { lookupOf } from "#lib/crew/delegation.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	// ─── clock ────────────────────────────────────────────────────────────────
 
@@ -66,11 +66,9 @@
 	const FLIP_MS = reducedMotion ? 0 : 200;
 </script>
 
-<!-- Full window now (no crewmate list beside it): the shared header keeps the window movable, holds the view switcher
-     (the way back to the chat) centred, and leaves its left end, where the traffic lights sit, empty. -->
 <div class="board-wrap">
 	<ViewHeader>
-		{#snippet start()}<span class="back"><BackToProjects /></span>{/snippet}
+		{#snippet start()}<h2>{m.crew_workspace_view_bar_board()}</h2>{/snippet}
 	</ViewHeader>
 
 	<BoardToolbar {filters} />
@@ -87,13 +85,15 @@
 
 	{#if nobody}
 		<div class="board-empty board-empty--big">
+			<Art scene="no-agents" size="lg" />
 			{m.crew_run_board_empty_nobody()}
 			<Button size="sm" onclick={() => void recruit.start()}>
 				{m.crew_workspace_empty_recruit_a_crewmate()}
 			</Button>
 		</div>
 	{:else if noTasks}
-		<div class="board-empty">
+		<div class="board-empty board-empty--big">
+			<Art scene="empty-board" />
 			{m.crew_run_board_empty_no_tasks()}
 		</div>
 	{/if}
@@ -102,6 +102,7 @@
 	     e.g. after turning off Show done. -->
 	{#if showGlobalEmpty}
 		<div class="board-empty">
+			<span class="mark"><Art scene="filtered" size="sm" /></span>
 			{m.crew_workspace_board_no_tasks_match_these_filters()}
 			<button class="empty-clear" onclick={() => filters.clear()}>
 				{m.crew_workspace_board_clear_filters()}
@@ -158,14 +159,8 @@
 </div>
 
 <style>
-	/* Beside the traffic lights: the header pads the hidden list's width in, which left this button afloat. */
-	.back {
-		margin-left: calc(78px - var(--view-head-inset, 24px) - var(--crew-sidebar-w, 270px));
-	}
-	:global(html.opaque-window) .back {
-		margin-left: calc(12px - var(--view-head-inset, 24px) - var(--crew-sidebar-w, 270px));
-	}
 	.board-wrap {
+		min-width: 0;
 		flex: 1;
 		min-height: 0;
 		display: flex;
@@ -205,7 +200,8 @@
 		flex: 1;
 		min-height: 0;
 		gap: 0;
-		overflow: hidden;
+		overflow-x: auto;
+		overflow-y: hidden;
 	}
 
 	/* ─── Global empty state ──────────────────────────────────── */
@@ -221,6 +217,9 @@
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 
+	.mark {
+		width: 56px;
+	}
 	.empty-clear {
 		font-size: 12px;
 		color: var(--ca-accent, var(--ca-text-secondary));
@@ -234,7 +233,7 @@
 	/* ─── Column ──────────────────────────────────────────────── */
 	.column {
 		flex: 1;
-		min-width: 0;
+		min-width: 160px;
 		display: flex;
 		flex-direction: column;
 		border-right: 0.5px solid var(--ca-outline-subtle);
@@ -268,8 +267,6 @@
 	.col-label {
 		font-size: 11.5px;
 		font-weight: 600;
-		letter-spacing: 0.05em;
-		text-transform: uppercase;
 		color: var(--ca-text-secondary);
 	}
 

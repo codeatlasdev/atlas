@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "02a7ec087495db54353fb1ea89b91ea6c7795f98"
+source_sha: "4a5fc89dcd88725640792f9e7db861cee3fa97d9"
 translation: machine
 ---
 
@@ -125,6 +125,25 @@ Quando o host de terminais não pode ser alcançado, um toast (com contagem se r
 - uma atualização é uma troca. Um daemon na versão do app **ou mais nova** está atualizado: um app mais antigo que a CLI instalada (o app ainda não reiniciou depois do `atlas update`) nunca substitui um host que já está à frente dele. Chamadas `upgrade` concorrentes (o `atlas update` e o app ao mesmo tempo) são serializadas pelo daemon: a primeira move os terminais, e uma posterior recebe `handed_off: 0` e só reconecta.
 - o toast de queda só fica enquanto o host está realmente inacessível: uma falha de menos de 3 segundos (o momento de uma troca ao vivo) não mostra nada, e `host://reconnected` ou uma listagem de terminais bem-sucedida dispensa o toast e o aviso do painel _Host de terminais inacessível_.
 - os códigos de saída dos programas adotados por uma troca vêm do kqueue (`NOTE_EXITSTATUS`) no macOS, registrado na adoção; onde isso não existe, a saída ainda é detectada, mas o código dela é informado como desconhecido.
+
+### A moldura: uma lógica para os dois workspaces
+
+Projetos e Crew são a mesma tela com conteúdo diferente. Quem aprendeu uma encontra tudo na outra sem procurar. As duas barras são montadas com `apps/desktop/src/lib/shell/side/`; o `shell.test.ts` de lá e a cena `shell-pair` da galeria as prendem a esta tabela.
+
+| O quê | Onde e em que forma, nas duas | Por quê |
+|---|---|---|
+| Ir para o outro workspace | Uma troca de duas partes com nomes, **Projetos** e **Crew**, no topo. Sem trilho na borda da janela, sem "Voltar aos projetos" | Um só caminho, sempre na tela, que diz onde você está |
+| Encontrar | Um campo abaixo da troca filtra a lista; a tecla de atalho ao lado abre a paleta | Um campo com texto ensina; uma lupa sozinha não |
+| Lugares | Linhas com ícone e nome (Agentes, Dashboard; Chat, Quadro, Precisa de você, Organização) | Ícone sem nome não ensina nada |
+| Adicionar | Um **+** tracejado no fim da faixa acima de Configurações (Adicionar projeto / Encontrar projetos; Novo crewmate) | Fica ao lado do que ele aumenta |
+| Configurações | Uma linha com nome, embaixo à esquerda. Abre as Configurações do app (no Crew, na página do Crew) | A mesma palavra abre o mesmo tipo de coisa. A página de um servidor do crew fica no menu do servidor |
+| Status | Na linha a que se refere, em palavras quando pede algo. Acima de Configurações só o que há para decidir (atualização, host de terminal, servidor do crew) | Cor ou ícone sozinho não se lê |
+| Notificações | O sino, primeira das ações de todo cabeçalho da coluna principal | Um lugar só para olhar |
+| Cabeçalho | O que é, seu estado, depois as ações | Lido da esquerda para a direita |
+
+**Peças.** Uma linha tem 30 px (13 px, peso 500); a de um crewmate ganha um rosto e uma segunda linha, a de uma worktree, a branch. Um título de seção tem 11 px, peso 650, caixa normal, com seta e contagem à direita. Há um só estado selecionado: um tom da cor de destaque com uma barra de 2 px à esquerda (a cor do projeto; a da marca no Crew). A contagem fica à direita da linha; a do que espera por você é âmbar. O texto nunca fica abaixo de 10 px, não se usam versaletes, e linhas não viram cartões.
+
+**Uma vez por tela.** "Precisa de você" é contado no lugar que o lista e dito na linha ou no cartão onde se responde. Nenhuma outra pílula, faixa ou linha repete a contagem. A troca em Projetos mostra a contagem do crew, e um ponto no botão que mostra a barra oculta também, porque nesses casos o lugar não está na tela.
 
 ### Inicialização
 

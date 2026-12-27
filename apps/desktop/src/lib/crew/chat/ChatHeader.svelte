@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * ChatHeader — who you are talking to and what it is doing, in the same presence vocabulary as the sidebar and the
-	 * board. The pill opens the crewmate's profile; its "…" is the crewmate's one menu (also on right-click). From the
+	 * board, in the order of every header of the main column (who, its state, then actions, notifications among them).
+	 * The pill opens the crewmate's profile; its "…" is the crewmate's one menu (also on right-click). From the
 	 * moment a message is sent the face nods and the header says "Starting…" until the task exists, then the work;
 	 * with no sign of the run for 10 seconds it says it is still starting, never silent. Terminal / Stop show while a
 	 * task runs, and the offline banner of its crew server.
@@ -27,6 +28,7 @@
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { isShared } from "./authors.ts";
 	import PresenceFaces from "./PresenceFaces.svelte";
+	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
 	import { roomPresence } from "./presence.svelte.ts";
 	import { fmtElapsed } from "./taskView.ts";
 	import { taskHasTerminal } from "./taskOutcome.ts";
@@ -102,7 +104,7 @@
 
 <ContextMenu focusable={false}>
 	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
-	<div class="header">
+	<div class="header" data-tauri-drag-region>
 		<button
 			class="header-pill"
 			onclick={() => crewNav.openProfile(hostKey, crewmate.id)}
@@ -129,13 +131,14 @@
 					{:else}
 						<PresenceChip {presence} step={live.step} {elapsed} quietIdle={false} />
 					{/if}
-					<ModeBadge mode={modeOf(crewmate)} size={11} />
+					<!-- "Ask" is the normal mode, and the composer says it: only the others are marked here. -->
+					{#if modeOf(crewmate) !== "ask"}<ModeBadge mode={modeOf(crewmate)} size={11} />{/if}
 				</span>
 			</span>
 		</button>
-		<!-- Who else is here sits on the free side of the centred name, cut to the room beside it. -->
-		<div class="header-left"><PresenceFaces {here} {people} /></div>
-		<div class="header-right">
+		<div class="header-here"><PresenceFaces {here} {people} /></div>
+		<div class="header-right" data-side="header-actions">
+			<NotificationsBell />
 			<!-- Shown only while there is a task to watch or stop. -->
 			{#if crewmate.running_task}
 				<!-- A headless engine has no terminal at all (no button); a terminal task that has not started its pty yet says so. -->
@@ -186,12 +189,17 @@
 		flex: none;
 		display: flex;
 		align-items: center;
-		justify-content: center;
-		padding: 0 12px;
-		height: 44px;
+		gap: 8px;
+		box-sizing: content-box;
+		padding: var(--title-pad) 16px 0 8px;
+		min-height: 44px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
-		position: relative;
-		flex-shrink: 0;
+	}
+	:global(html.opaque-window) .header {
+		padding-top: 0;
+	}
+	:global(html.custom-chrome) .header {
+		padding-right: max(16px, var(--caption-controls, 0px));
 	}
 	.header-pill {
 		display: flex;
@@ -243,22 +251,15 @@
 		padding-left: 8px;
 		border-left: 0.5px solid var(--ca-outline-subtle);
 	}
-	.header-left {
-		position: absolute;
-		left: 12px;
-		top: 50%;
-		transform: translateY(-50%);
+	.header-here {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		align-items: center;
-		min-width: 0;
-		max-width: calc(50% - 150px);
 		overflow: hidden;
 	}
 	.header-right {
-		position: absolute;
-		right: 12px;
-		top: 50%;
-		transform: translateY(-50%);
+		flex: none;
 		display: flex;
 		align-items: center;
 		gap: 6px;

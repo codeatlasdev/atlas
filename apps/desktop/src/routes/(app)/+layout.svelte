@@ -46,7 +46,6 @@
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import WorkspaceRail from "#lib/shell/WorkspaceRail.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { children }: { children: Snippet } = $props();
@@ -102,7 +101,6 @@
 	layer, and every layer carries all four itself (`shell.layerVars`, SpacePager).
 -->
 <div class="app">
-	<WorkspaceRail />
 	{#if ws.appMode === "crew"}
 		<!-- The crew workspace loads when it is first opened, not at startup (bundle-budget.json): until it arrives,
 		     an empty box of its size and ground holds its place, so the rail does not shift and nothing flashes. -->

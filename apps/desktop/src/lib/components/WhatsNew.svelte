@@ -38,6 +38,7 @@
 		type GroupKind,
 	} from "#lib/updates.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	const CHANGELOG_URL = "https://atlas.codeatlas.com.br/changelog";
 	const REPO_URL = "https://github.com/codeatlasdev/atlas";
@@ -327,6 +328,11 @@
 		<footer>
 			{#if installing}
 				<div class="install" aria-live="polite">
+					{#if u.outcome === "done" || u.outcome === "failed"}
+						<div class="result">
+							<Art scene={u.outcome === "done" ? "update-done" : "update-failed"} size="lg" />
+						</div>
+					{/if}
 					<ol class="steps">
 						{#each u.steps as s (s.id)}
 							<li class={s.state}>
@@ -879,6 +885,12 @@
 		display: grid;
 		gap: 8px;
 		margin-bottom: 12px;
+	}
+	/* In a sheet the steps and the notes keep their room: the scene stays small. */
+	.result {
+		max-width: 280px;
+		width: 100%;
+		margin-inline: auto;
 	}
 	.steps {
 		display: flex;

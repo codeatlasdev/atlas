@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		Braces,
+		ChevronDown,
 		Cog,
 		Copy,
 		Database,
@@ -13,6 +14,7 @@
 	import type { ServiceDef, ServiceKind } from "#lib/api.ts";
 	import type { Service } from "#lib/stores/projects.svelte.ts";
 	import StatusRing from "#lib/components/StatusRing.svelte";
+	import { memoryNote } from "./memoryFacts.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { stateLabel } from "./stateLabel.ts";
 
@@ -25,15 +27,31 @@
 		task: ListChecks,
 	} satisfies Record<ServiceKind, unknown>;
 
-	/** Identity row of a service card: status ring, name, state line and the port/target button. */
+	/** Identity row of a service card: status ring, name, what it has to say, open, and the details toggle. */
 	let {
 		service,
 		def,
 		busy,
+		open,
+		errors,
+		ontoggle,
 		onopen,
-	}: { service: Service; def: ServiceDef | undefined; busy: boolean; onopen: () => void } = $props();
+	}: {
+		service: Service;
+		def: ServiceDef | undefined;
+		busy: boolean;
+		/** The details under this row are showing. */
+		open: boolean;
+		/** Error lines in the last 5 minutes. */
+		errors: number;
+		ontoggle: () => void;
+		onopen: () => void;
+	} = $props();
 
 	let K = $derived(def ? KIND_ICON[def.kind] : Server);
+	let note = $derived(memoryNote(service));
+	/** A healthy service says nothing: its green ring already did. */
+	let quiet = $derived(service.state === "running" && !busy);
 </script>
 
 <div class="top">
@@ -50,33 +68,54 @@
 				</span>
 			{/if}
 		</div>
-		<div class="meta">
-			<span class="state state-{service.state}">
-				{stateLabel(service.state)}{service.completed_ok ? " ✓" : ""}
-			</span>
-			{#if service.paused_by}<span class="dim">
-					{m.panel_card_head_paused_by({ paused_by: service.paused_by })}
-				</span>{/if}
-			{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
-		</div>
+		{#if !quiet || errors || note || service.completed_ok || service.paused_by || service.deselected}
+			<div class="meta">
+				{#if !quiet}
+					<span class="state state-{service.state}">
+						{stateLabel(service.state)}{service.completed_ok ? " ✓" : ""}
+					</span>
+				{/if}
+				{#if errors}<span class="state-failed">{m.panel_status_errors_short({ count: errors })}</span>{/if}
+				{#if note && !open}<span class="note-{note.tone}" title={note.title}>{note.text}</span>{/if}
+				{#if service.paused_by}<span class="dim">
+						{m.panel_card_head_paused_by({ paused_by: service.paused_by })}
+					</span>{/if}
+				{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
+			</div>
+		{/if}
 	</div>
-	{#if def?.target && !(service.url && def.target.how === "browser")}
+	<button
+		class="ico"
+		aria-expanded={open}
+		aria-label={m.panel_card_details({ name: service.name })}
+		title={m.panel_card_details({ name: service.name })}
+		onclick={(e) => {
+			e.stopPropagation();
+			ontoggle();
+		}}
+		ondblclick={(e) => e.stopPropagation()}
+	>
+		<ChevronDown size={14} />
+	</button>
+	{#if def?.target}
 		{@const t = def.target}
+		{@const address = service.url && t.how === "browser" ? service.url : t.url}
 		<button
-			class="port mono"
+			class="ico"
+			aria-label={t.how === "browser"
+				? m.panel_card_head_open_url({ url: address })
+				: m.panel_card_head_copy_url({ url: address })}
 			title={t.how === "browser"
-				? m.panel_card_head_open_url({ url: t.url })
-				: m.panel_card_head_copy_url({ url: t.url })}
+				? m.panel_card_head_open_url({ url: address })
+				: m.panel_card_head_copy_url({ url: address })}
 			onclick={(e) => {
 				e.stopPropagation();
 				onopen();
 			}}
+			ondblclick={(e) => e.stopPropagation()}
 		>
-			{#if def.port}:{def.port}{/if}
-			{#if t.how === "browser"}<ExternalLink size={11} />{:else}<Copy size={11} />{/if}
+			{#if t.how === "browser"}<ExternalLink size={14} />{:else}<Copy size={14} />{/if}
 		</button>
-	{:else if def?.port}
-		<span class="port plain mono">:{def.port}</span>
 	{/if}
 </div>
 
@@ -157,26 +196,31 @@
 	.dim {
 		color: var(--ca-text-secondary);
 	}
-	.port {
+	.note-warn {
+		color: var(--ca-semantic-warning);
+	}
+	.note-error {
+		color: var(--ca-semantic-error);
+	}
+	.ico {
 		flex: none;
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 3px 6px;
+		display: grid;
+		place-items: center;
+		width: 26px;
+		height: 26px;
+		padding: 0;
 		border: 0;
 		border-radius: 6px;
 		background: none;
-		font-size: 11.5px;
-		/* Not the space accent: a project whose identity color is red drew its healthy port in the failure color
-		   (1.5.0-alpha.26). The state line owns green / amber / red on this card; the port is a plain link. */
-		color: var(--ca-text-primary);
+		color: var(--ca-text-secondary);
 		transition: background 120ms ease-out;
 	}
-	.port:hover {
+	.ico:hover {
 		background: color-mix(in oklab, var(--space-accent, var(--ca-brand-main)) 14%, transparent);
+		color: var(--ca-text-primary);
 	}
-	.port.plain {
-		color: var(--ca-text-secondary);
+	.ico[aria-expanded="true"] :global(svg) {
+		rotate: 180deg;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.ring.pulse::after {

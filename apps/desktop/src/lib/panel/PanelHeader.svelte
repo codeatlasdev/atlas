@@ -2,70 +2,23 @@
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { Network } from "@lucide/svelte";
 	import { Spinner } from "@codeatlasdev/ui";
-	import { api, type ProjectConfig, type ProjectView } from "#lib/api.ts";
-	import { tilde } from "#lib/format.ts";
-	import { revealLabel } from "#lib/keys.ts";
+	import type { ProjectView } from "#lib/api.ts";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
-	import SetupRow from "#lib/components/SetupRow.svelte";
-	import { store, type Live } from "#lib/stores/projects.svelte.ts";
-	import { upLabel } from "./metrics.ts";
-	import { hasNamedUrls, portsLabel } from "./overview.ts";
+	import type { Live } from "#lib/stores/projects.svelte.ts";
 	import { stateLabel } from "./stateLabel.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	/** Title, facts line, setup row and the in-flight operation/tunnel strip of the panel. */
-	let {
-		project,
-		cfg,
-		live,
-		uptime,
-	}: {
-		project: ProjectView;
-		cfg: ProjectConfig | undefined;
-		live: Live | undefined;
-		/** Milliseconds since the stack came up, or null. */
-		uptime: number | null;
-	} = $props();
+	/** Which project this is, and the operation or tunnel in flight. */
+	let { project, live }: { project: ProjectView; live: Live | undefined } = $props();
 
-	let ports = $derived(portsLabel(cfg?.services ?? []));
-	/** Named URLs make the port shift invisible to the user: the chip only explains ports. */
-	let shifted = $derived(
-		project.port_offset && !(!project.host && hasNamedUrls(live?.services, cfg?.services)),
-	);
-	let modeLabel = $derived(live?.mode ?? project.mode ?? "running");
 	const space = useSpace();
 </script>
 
-<div class="ident">
-	<div class="title">
-		<ProjectIcon id={project.parent ?? project.id} size={30} />
-		<h1>{project.parent ? (space.worktree?.name ?? project.name) : project.name}</h1>
-	</div>
-	<div class="facts">
-		{#if project.running}<span title={m.panel_header_time_since_the_stack_came()}>
-				{upLabel(uptime)}
-			</span>{/if}
-		{#if project.running && live?.mode}<span>
-				{modeLabel}{live.version ? ` · v${live.version}` : ""}
-			</span>{/if}
-		{#if project.branch}<span class="mono">
-				{project.branch}{shifted ? ` · ${m.panel_header_ports_offset({ offset: project.port_offset })}` : ""}
-			</span>{/if}
-		{#if ports}
-			<span class="mono" title={m.panel_header_ports_of_the_services()}>{ports}</span>
-		{/if}
-		<button
-			class="root mono"
-			title={revealLabel()}
-			onclick={() => store.run("reveal", () => api.reveal(project.id))}
-		>
-			{tilde(project.root)}
-		</button>
-	</div>
+<div class="title">
+	<ProjectIcon id={project.parent ?? project.id} size={22} />
+	<h1>{project.parent ? (space.worktree?.name ?? project.name) : project.name}</h1>
+	{#if project.branch}<span class="branch mono">{project.branch}</span>{/if}
 </div>
-{#if cfg?.setup.command}
-	<SetupRow id={project.id} setup={cfg.setup} />
-{/if}
 
 {#if live?.tunnel || live?.operation}
 	<div class="strip">
@@ -91,55 +44,26 @@
 {/if}
 
 <style>
-	.ident {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-		margin-bottom: -4px;
-	}
 	.title {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 8px;
 		min-width: 0;
+		margin-bottom: -8px;
 	}
 	h1 {
 		margin: 0;
-		font-size: 20px;
-		font-weight: 700;
-		letter-spacing: -0.02em;
-		line-height: 1.2;
+		font-size: 14px;
+		font-weight: 650;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--space-accent-text, var(--ca-text-primary));
 	}
-	.facts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		column-gap: 12px;
-		row-gap: 2px;
-		min-width: 0;
+	.branch {
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
-	}
-	.root {
-		border: 0;
-		background: transparent;
-		color: var(--ca-text-secondary);
-		font-size: 11.5px;
-		padding: 1px 0;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-	.root:hover {
-		color: var(--ca-text-primary);
-		text-decoration: underline;
-		text-underline-offset: 2px;
 	}
 	.strip {
 		display: flex;

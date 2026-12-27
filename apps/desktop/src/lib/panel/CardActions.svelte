@@ -133,7 +133,8 @@
 <style>
 	.btns {
 		position: absolute;
-		top: 8px;
+		/* Floats on the row's top edge: it covers neither the name nor the row's own two buttons. */
+		top: -15px;
 		right: 8px;
 		display: flex;
 		gap: 2px;

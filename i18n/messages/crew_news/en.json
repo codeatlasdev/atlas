@@ -1,6 +1,8 @@
 {
 	"crew_news_a_call_another_person_answered_stays_on_your_title": "A call another person answered stays on your card as \"Answered by Ana · 14:02 · Allowed\"",
 	"crew_news_a_call_another_person_answered_stays_on_your_try": "Answer a crewmate's approval card from your phone, then look at the same card on your computer: it says who answered and when.",
+	"crew_news_a_crew_server_s_overview_answers_in_one_look_title": "A crew server's Overview answers in one look",
+	"crew_news_a_crew_server_s_overview_answers_in_one_look_try": "Open a crew server's settings and read the Overview.",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_title": "A crew server's settings are a page of the Crew workspace, one server at a time",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_try": "Open the Crew footer menu and choose a server to see its settings page.",
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_title": "A crew server that is updating says Updating, not Can't reach",
@@ -47,6 +49,8 @@
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_try": "In Crew settings, turn the AG-UI endpoint on and create a token with **For end users**; call it twice with two different `end_user` ids: each person gets a thread of their own, and the team sees \"<name> (via <token name>)\" on the task.",
 	"crew_news_people_with_a_role_on_one_server_title": "People with a role on one server",
 	"crew_news_people_with_a_role_on_one_server_try": "Open the settings of a crew server, choose People and read what each role can do.",
+	"crew_news_projects_and_crew_are_one_screen_with_one_logic_title": "Projects and Crew are one screen with one logic",
+	"crew_news_projects_and_crew_are_one_screen_with_one_logic_try": "Press the Crew switch at the top of the sidebar.",
 	"crew_news_read_only_runs_enforced_by_hostd_title": "Read-only runs, enforced by hostd",
 	"crew_news_read_only_runs_enforced_by_hostd_try": "In a crewmate's chat press the Read-only chip under the message box and ask it to push a branch: it reads, says what it would have changed, and the card offers Run again with changes allowed.",
 	"crew_news_see_how_much_of_each_engine_plan_is_used_title": "See how much of each engine plan is used",

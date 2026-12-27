@@ -2,25 +2,28 @@
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { Button, EmptyState, Spinner } from "@codeatlasdev/ui";
-	import { FileCog } from "@lucide/svelte";
+	import { ChevronRight } from "@lucide/svelte";
 	import { api, type ProjectView } from "#lib/api.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Charts from "./Charts.svelte";
+	import ConfigProblem from "./ConfigProblem.svelte";
+	import PanelStatus from "./PanelStatus.svelte";
 	import PanelHeader from "./PanelHeader.svelte";
 	import PanelKpis from "./PanelKpis.svelte";
-	import QuickLinks from "./QuickLinks.svelte";
 	import ServiceGrid from "./ServiceGrid.svelte";
-	import StartInvite from "./StartInvite.svelte";
+	import Art from "#lib/art/Art.svelte";
+	import SetupRow from "#lib/components/SetupRow.svelte";
 	import StateTimeline from "./StateTimeline.svelte";
 	import { hex } from "./color.ts";
 	import { metrics } from "./metrics.svelte.ts";
 	import { activity } from "./activity.svelte.ts";
 	import { provideLiveRev } from "./liveRev.svelte.ts";
 	import { windowFocus } from "#lib/stores/windowFocus.svelte.ts";
-	import { emptyPanel, lastLines, serviceRows } from "./overview.ts";
-	import { isGreen, needsAttention } from "./serviceState.ts";
+	import { confirmRestart } from "./confirmRestart.ts";
+	import { emptyPanel, explainingLines, lastLines, serviceRows, verdict } from "./overview.ts";
+	import { isGreen } from "./serviceState.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	/** `visible`: this panel's tab is the one on screen (a mounted tab behind another keeps its component alive). */
@@ -33,15 +36,12 @@
 	let root = $state<HTMLElement | null>(null);
 	const clk = useNow(15_000);
 
-	let quick = $derived((cfg?.services ?? []).filter((s) => s.target?.how === "browser"));
 	let services = $derived(serviceRows(cfg?.services ?? [], live?.services, project.running));
 	// The names as one string first: the runner re-sends every row every few seconds (a new `services` array with the same
 	// names), and an array of names that is new each time rebuilt the charts' series and the timeline's lanes for nothing
 	// (a canvas redraw per chart, ~6 ms of the web process per event, docs/perf/linux-webkit-study.md). A string compares by value.
 	let nameKey = $derived(services.map((s) => s.name).join("\0"));
 	let names = $derived(nameKey ? nameKey.split("\0") : []);
-	let upNames = $derived(new Set(live?.services.filter(isGreen).map((s) => s.name)));
-
 	// ── KPIs: recomputed once per published metrics revision (≤1/s) ──
 	let kpi = $derived.by(() => {
 		void revision.rev;
@@ -53,14 +53,19 @@
 			errors: metrics.errorsLast(project.id, 5 * 60_000),
 		};
 	});
-	let upCount = $derived(services.filter(isGreen).length);
-	// Failed, hung (unhealthy) or degraded: the KPI tile must not read green over any of them.
-	let failedCount = $derived(services.filter(needsAttention).length);
+	let status = $derived(verdict(services, project.running));
 
 	// Last log line per service, read once per log revision (the ring is append-only).
 	let tickers = $derived.by(() => {
 		void live?.logRev;
 		return lastLines(store.logs(project.id).items, names);
+	});
+	let reasons = $derived.by(() => {
+		void live?.logRev;
+		return explainingLines(
+			store.logs(project.id).items,
+			status.problems.map((s) => s.name),
+		);
 	});
 
 	// Segments mutate in place (no reactivity inside the history): copy per revision so the
@@ -102,30 +107,50 @@
 	}
 
 	// Live rows (a running stack) keep the grid even before the config has loaded.
+	let apps = $derived((cfg?.services ?? []).filter((s) => s.target?.how === "browser"));
 	let empty = $derived(
 		services.length
 			? ({ kind: "services" } as const)
 			: emptyPanel(project, cfg, !!store.configFailed[project.id]),
 	);
 	let stackBusy = $derived(!!store.busy[`stack:${project.id}`]);
+	// `upSince` is a plain field: the revision is what says a sample may have set or cleared it.
 	let uptime = $derived.by(() => {
+		void revision.rev;
 		const since = metrics.upSince(project.id);
-		return since ? Math.max(0, clk.now - since) : null;
+		return since && project.running ? Math.max(0, clk.now - since) : null;
 	});
+
+	/** Numbers, charts, timeline and folder: one press away, and nothing of it is drawn until then. */
+	let details = $state(false);
+
+	const start = (profiles?: string[]) =>
+		store.run(`stack:${project.id}`, () => api.start(project.id, profiles));
+
+	async function restart(name: string) {
+		// A hung or degraded service still has a process to interrupt; a failed one does not.
+		const alive = status.problems.some((s) => s.name === name && s.state !== "failed");
+		if (alive && !(await confirmRestart(name))) return;
+		void store.run(`svc:${project.id}:${name}`, () => api.service(project.id, "restart_service", name));
+	}
 </script>
 
 <div class="scroll" bind:this={root}>
-	<PanelHeader {project} {cfg} {live} {uptime} />
+	<PanelHeader {project} {live} />
+
+	{#if project.error}
+		<ConfigProblem {project} />
+	{/if}
 
 	{#if empty.kind === "detected" || empty.kind === "nothing"}
 		<div class="hero">
 			<EmptyState
-				icon={FileCog}
 				title={m.panel_no_services_yet()}
 				description={empty.kind === "detected"
 					? m.panel_atlas_recognized_this_folder_but()
 					: m.panel_atlas_did_not_recognize_a()}
 			>
+				{#snippet art()}<Art scene={empty.kind === "detected" ? "no-services" : "unknown-folder"} />{/snippet}
 				{#snippet actions()}
 					<Button variant="glass" onclick={openConfig}>{m.panel_set_up_services()}</Button>
 				{/snippet}
@@ -133,11 +158,8 @@
 		</div>
 	{:else if empty.kind === "empty-file"}
 		<div class="hero">
-			<EmptyState
-				icon={FileCog}
-				title={m.panel_no_services_yet()}
-				description={m.panel_the_atlas_yaml_in_this()}
-			>
+			<EmptyState title={m.panel_no_services_yet()} description={m.panel_the_atlas_yaml_in_this()}>
+				{#snippet art()}<Art scene="empty-config" />{/snippet}
 				{#snippet actions()}
 					<Button variant="glass" onclick={openConfig}>{m.panel_edit_atlas_yaml()}</Button>
 				{/snippet}
@@ -146,35 +168,29 @@
 	{:else if empty.kind === "loading"}
 		<div class="hero"><Spinner size={16} /></div>
 	{:else if empty.kind === "broken"}
-		<div class="hero"></div>
-	{:else}
-		<PanelKpis
-			running={project.running}
-			up={upCount}
-			total={services.length}
-			failed={failedCount}
-			restarts={kpi.restarts}
-			errors={kpi.errors}
-			mem={kpi.mem}
-			cpu={kpi.cpu}
-		/>
-
-		{#if !project.running}
-			<StartInvite
-				{names}
-				startable={services.filter((s) => s.state !== "disabled").length}
+		<div class="hero"><Art scene="config-broken" size="lg" /></div>
+	{:else if empty.kind === "services"}
+		<!-- A broken file cannot start anything: its own block above is the whole story while stopped. -->
+		{#if project.running || !project.error}
+			<PanelStatus
+				verdict={status}
+				{services}
+				{apps}
+				lines={reasons}
+				{uptime}
+				restarts={kpi.restarts}
+				errors={kpi.errors}
 				busy={stackBusy}
 				disabled={!!project.error}
-				onstart={() => store.run(`stack:${project.id}`, () => api.start(project.id))}
+				profiles={project.profiles}
+				onstart={start}
+				onlogs={showLogs}
+				onrestart={restart}
 			/>
 		{/if}
 
-		{#if quick.length}
-			<QuickLinks services={quick} running={project.running} {upNames} />
-		{/if}
-
 		<section>
-			<h2>{m.panel_kpis_services()} <span class="n">{services.length}</span></h2>
+			<h3>{m.panel_kpis_services()} <span class="n">{services.length}</span></h3>
 			<ServiceGrid
 				projectId={project.id}
 				{services}
@@ -185,20 +201,43 @@
 			/>
 		</section>
 
-		{#if project.running && bands}
-			<div class="cols2">
-				<section>
-					<h2>{m.panel_resources()}</h2>
-					<div class="box"><Charts projectId={project.id} {names} /></div>
-				</section>
-				<section>
-					<h2>{m.panel_health_over_time()}</h2>
-					<div class="box">
-						<StateTimeline lanes={timelineData.lanes} end={timelineData.end} onpick={showLogs} />
+		<section class="details">
+			<button class="disclose" aria-expanded={details} onclick={() => (details = !details)}>
+				<ChevronRight size={14} />
+				{m.common_details()}
+			</button>
+			{#if details}
+				<PanelKpis
+					{project}
+					{cfg}
+					{live}
+					running={project.running}
+					restarts={kpi.restarts}
+					errors={kpi.errors}
+					mem={kpi.mem}
+					cpu={kpi.cpu}
+				/>
+				{#if project.running && bands}
+					<div class="cols2">
+						<section>
+							<h3>{m.panel_resources()}</h3>
+							<div class="box"><Charts projectId={project.id} {names} /></div>
+						</section>
+						<section>
+							<h3>{m.panel_health_over_time()}</h3>
+							<div class="box">
+								<StateTimeline lanes={timelineData.lanes} end={timelineData.end} onpick={showLogs} />
+							</div>
+						</section>
 					</div>
-				</section>
-			</div>
-		{/if}
+				{/if}
+			{/if}
+		</section>
+	{/if}
+
+	{#if cfg?.setup?.command}
+		<!-- Quiet at the bottom when fine; SetupRow says when it is running or failed, and then it comes first. -->
+		<div class="setup"><SetupRow id={project.id} setup={cfg.setup} /></div>
 	{/if}
 </div>
 
@@ -212,7 +251,7 @@
 		flex-direction: column;
 		gap: 20px;
 	}
-	h2 {
+	h3 {
 		display: flex;
 		align-items: baseline;
 		gap: 6px;
@@ -230,6 +269,39 @@
 		display: grid;
 		place-items: center;
 		min-height: 260px;
+	}
+	.disclose {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 6px 4px 0;
+		border: 0;
+		background: none;
+		color: var(--ca-text-secondary);
+		font: inherit;
+		font-size: 13px;
+		font-weight: 600;
+	}
+	.disclose[aria-expanded="true"] :global(svg) {
+		rotate: 90deg;
+	}
+	.details {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 12px;
+	}
+	.details > .disclose {
+		align-self: flex-start;
+	}
+	/* A setup that is running or failed needs you: it moves up, right under the name. */
+	.scroll > :global(.title),
+	.scroll > :global(.strip) {
+		order: -2;
+	}
+	.setup:has(:global([data-setup="running"])),
+	.setup:has(:global([data-setup="failed"])) {
+		order: -1;
 	}
 	.cols2 {
 		display: grid;

@@ -21,7 +21,7 @@
 		Smartphone,
 		Users,
 	} from "@lucide/svelte";
-	import { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
+	import { keptUpdates, ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import Agents from "#lib/crew/settings/serverPage/Agents.svelte";
 	import DevicesBlock from "#lib/crew/settings/DevicesBlock.svelte";
 	import Frozen from "#lib/crew/settings/serverPage/Frozen.svelte";
@@ -44,6 +44,7 @@
 	import Row from "#lib/settings/Row.svelte";
 	import { REGISTRY } from "#lib/settings/index.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 
@@ -65,7 +66,8 @@
 	});
 
 	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
-	const update = new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
+	const update =
+		keptUpdates[hostKey] ?? new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
 	$effect(() => {
 		if (online) untrack(() => void update.readVersion());
 	});
@@ -218,7 +220,8 @@
 	<AppSettings {tabs} activeTab={section} onTabChange={(v) => crewNav.openSettings({ hostKey, section: v })}>
 		{#snippet children()}
 			<div class="pane" bind:this={paneEl}>
-				{#if !online && conn !== "updating"}
+				<!-- The Overview says it itself, in its own picture. -->
+				{#if !online && conn !== "updating" && section !== "overview"}
 					<Alert
 						severity={conn === "unreachable" ? "warning" : "info"}
 						title={conn === "unreachable"
@@ -251,7 +254,9 @@
 						<EmptyState
 							title={m.crew_server_page_not_read_title()}
 							description={m.crew_server_page_not_read_hint({ name })}
-						/>
+						>
+							{#snippet art()}<Art scene="server-unread" />{/snippet}
+						</EmptyState>
 					{:else if section === "overview"}
 						<Overview {hostKey} name={server.name} {update} {ownerOnly} />
 					{:else if section === "people"}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { EmptyState, Card, Select } from "@codeatlasdev/ui";
-	import { Bot, LayoutDashboard } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
@@ -115,7 +115,6 @@
 {#snippet none(title: string, filtered = false)}
 	<div class="none">
 		<EmptyState
-			icon={mode === "agents" ? Bot : LayoutDashboard}
 			{title}
 			description={filtered
 				? m.workbench_agents_empty_filtered()
@@ -125,6 +124,9 @@
 						? m.workbench_agents_empty_no_worktree()
 						: m.workbench_agents_empty_no_activity_here()}
 		>
+			{#snippet art()}
+				<Art scene={filtered ? "filtered" : !store.projects.length ? "no-project" : "no-agents"} size="lg" />
+			{/snippet}
 			{#snippet actions()}
 				{#if filtered}
 					<button class="start" onclick={() => ((repo = "all"), (stateFilter = "all"))}>

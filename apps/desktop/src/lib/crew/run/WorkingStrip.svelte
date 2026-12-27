@@ -1,11 +1,10 @@
 <!--
-	"Working · N" across every crewmate of every crew server: who is working right now and what each is in the middle of
-	(the call that runs, from the run events), plus a chip with how many things wait for a person. It is the answer to
-	"what is my crew doing", and the way to the attention list.
+	"Working · N" in the Crew sidebar, across every crewmate of every crew server: who is working right now and, opened,
+	what each is in the middle of (the call that runs, from the run events). What waits for a person is counted by the
+	"Needs you" place above it.
 -->
 <script lang="ts">
 	import { ChevronDown, ChevronRight } from "@lucide/svelte";
-	import { showView } from "#lib/crew/crewViews.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -14,39 +13,28 @@
 	const MAX_ROWS = 4;
 	let open = $state(false);
 	const working = $derived(crew.working);
-	/** What the Needs you view lists and the board's column holds: one list, one count. */
-	const waiting = $derived(crew.attentionEntries.filter((x) => x.entry.ready !== 0).length);
 
 	function openCrewmate(hostKey: string, id: string) {
 		void crewNav.openChat(hostKey, id);
 	}
 </script>
 
-{#if working.length > 0 || waiting > 0}
+{#if working.length > 0}
 	<div class="strip" role="region" aria-label={m.crew_run_working_group()}>
-		<div class="bar">
-			{#if working.length > 0}
-				<button
-					class="head"
-					aria-expanded={open}
-					aria-label={m.crew_run_working_expand()}
-					onclick={() => (open = !open)}
-				>
-					<span class="dot" aria-hidden="true"></span>
-					<span class="label">{m.crew_run_working_label({ count: working.length })}</span>
-					{#if open}<ChevronDown size={13} aria-hidden="true" />{:else}<ChevronRight
-							size={13}
-							aria-hidden="true"
-						/>{/if}
-				</button>
-			{/if}
-			{#if waiting > 0}
-				<button class="needs" onclick={() => showView("attention")}>
-					{m.crew_run_needs_you_count({ count: waiting })}
-				</button>
-			{/if}
-		</div>
-		{#if open && working.length > 0}
+		<button
+			class="head"
+			aria-expanded={open}
+			aria-label={m.crew_run_working_expand()}
+			onclick={() => (open = !open)}
+		>
+			<span class="dot" aria-hidden="true"></span>
+			<span class="label">{m.crew_run_working_label({ count: working.length })}</span>
+			{#if open}<ChevronDown size={13} aria-hidden="true" />{:else}<ChevronRight
+					size={13}
+					aria-hidden="true"
+				/>{/if}
+		</button>
+		{#if open}
 			<ul>
 				{#each working.slice(0, MAX_ROWS) as w (w.hostKey + ":" + w.crewmate.id)}
 					<li>
@@ -79,17 +67,13 @@
 	.strip {
 		display: flex;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: 4px;
-		padding: 6px 16px;
-		border-bottom: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
-		font-size: 12.5px;
-		z-index: 1;
+		padding: 8px var(--side-gutter, 16px) 0;
+		font-size: 12px;
 	}
-	.bar {
-		display: flex;
-		align-items: center;
-		gap: 12px;
+	ul {
+		align-self: stretch;
 	}
 	button {
 		all: unset;
@@ -124,14 +108,6 @@
 		.dot {
 			animation: none;
 		}
-	}
-	.needs {
-		margin-left: auto;
-		padding: 1px 8px;
-		border-radius: 10px;
-		font-weight: 600;
-		color: var(--ca-semantic-error, #e03131);
-		background: color-mix(in oklab, var(--ca-semantic-error, #e03131) 12%, transparent);
 	}
 	ul {
 		list-style: none;

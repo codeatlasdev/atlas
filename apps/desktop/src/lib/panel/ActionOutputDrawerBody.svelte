@@ -2,7 +2,8 @@
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { Button, EmptyState, toast } from "@codeatlasdev/ui";
-	import { Copy, RotateCw, Terminal } from "@lucide/svelte";
+	import { Copy, RotateCw } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { onMount } from "svelte";
 	import type { ProjectView } from "#lib/api.ts";
 	import { runAction } from "#lib/actions.svelte.ts";
@@ -65,10 +66,11 @@
 	{#if !runs.length}
 		<div class="empty">
 			<EmptyState
-				icon={Terminal}
 				title={m.panel_action_output_drawer_no_action_output_yet()}
 				description={m.panel_action_output_drawer_run_an_action_from_the()}
-			/>
+			>
+				{#snippet art()}<Art scene="no-output" />{/snippet}
+			</EmptyState>
 		</div>
 	{:else}
 		<div class="runs" role="listbox" aria-label={m.panel_action_output_drawer_action_runs()}>

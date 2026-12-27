@@ -1,26 +1,38 @@
+<!--
+  Is my computer fine, who is using it, what can I do (#1463, #1528): the verdict, memory as one whole, then who holds
+  it, with Stop only on what Atlas started.
+-->
 <script lang="ts">
-	/** Who is using the computer: a sentence first, then the owners, with Stop only on what Atlas started (#1463). */
 	import { Button, toast } from "@codeatlasdev/ui";
-	import { CircleCheck, TriangleAlert } from "@lucide/svelte";
+	import { CircleCheck, CircleHelp, Cpu, TriangleAlert } from "@lucide/svelte";
 	import { api, errText } from "#lib/api.ts";
+	import { agentStateLabel } from "#lib/agentState.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import { bytes } from "./machine.ts";
+	import { bytes, serviceNote } from "./machine.ts";
 	import { machine } from "./machine.svelte.ts";
+	import MemoryBar from "./MemoryBar.svelte";
+	import OwnerIcon from "./OwnerIcon.svelte";
+	import { culprit, KIND_COLOR, kindLabel, memoryParts, ownerIcon, ownerName } from "./owners.ts";
 	import type { OwnerUse } from "./pressure.ts";
 
-	const SHOWN = 6;
+	const SHOWN = 5;
 
+	let all = $state(false);
 	let why = $derived(machine.why);
-	let owners = $derived(why?.owners.slice(0, SHOWN) ?? []);
-	let sentence = $derived(
-		why?.short === "memory"
-			? m.panel_pressure_short_memory()
-			: why?.short === "load"
-				? m.panel_pressure_overloaded()
-				: m.panel_pressure_fine(),
+	let report = $derived(machine.report);
+	let owners = $derived(why?.owners ?? []);
+	// A button that hides a single row is worth less than the row.
+	let folded = $derived(owners.length > SHOWN + 1);
+	let shown = $derived(all || !folded ? owners : owners.slice(0, SHOWN));
+	let memory = $derived(
+		memoryParts(owners, report?.mem_total_bytes ?? null, report?.mem_available_pct ?? null),
 	);
+	let top = $derived(why ? culprit(why) : null);
+	let verdict = $derived(why?.short ?? (why?.busy ? "busy" : "fine"));
+	let peak = $derived(Math.max(1, ...owners.map((o) => o.mem)));
 
 	/** A terminal is stopped by closing its tab, so one without a tab here has no Stop. */
 	const tabOf = (o: OwnerUse) =>
@@ -29,10 +41,55 @@
 			: undefined;
 	const stoppable = (o: OwnerUse) => o.stop?.kind === "service" || !!tabOf(o);
 
+	const headline = $derived(
+		verdict === "memory"
+			? m.panel_pressure_short_memory()
+			: verdict === "load"
+				? m.panel_pressure_overloaded()
+				: verdict === "busy"
+					? m.panel_pressure_busy()
+					: m.panel_pressure_fine(),
+	);
+
+	/** The one thing to do about the heaviest owner while the computer is short. */
+	function advice(o: OwnerUse): string {
+		const name = ownerName(o);
+		const what =
+			verdict === "load"
+				? m.panel_pressure_advice_load({ name })
+				: m.panel_pressure_advice_memory({ name, mem: bytes(o.mem) });
+		const todo = stoppable(o)
+			? m.panel_pressure_do_stop()
+			: o.outside && o.kind === "agent"
+				? m.panel_pressure_do_agent()
+				: m.panel_pressure_do_app();
+		return `${what} ${todo}`;
+	}
+
+	/** Under the name: what it is and where, what an agent is doing, what is wrong with a service. */
+	function about(o: OwnerUse): { text: string; warn: boolean } {
+		const stop = o.stop;
+		if (stop?.kind === "service") {
+			const s = report?.services.find((s) => s.project_id === stop.project_id && s.name === stop.service);
+			const note = s && serviceNote(s);
+			if (note) return { text: note.text, warn: true };
+		}
+		const tab = tabOf(o);
+		const state = tab?.agent ? agents.status[tab.id]?.state : undefined;
+		if (o.kind === "atlas") return { text: m.panel_pressure_this_app(), warn: false };
+		const parts = [
+			kindLabel(o.kind),
+			o.project && o.suspected ? m.panel_pressure_probably_in({ project: o.project }) : o.project,
+			state ? agentStateLabel(state) : null,
+			o.outside && o.kind === "agent" ? m.panel_pressure_outside() : null,
+		];
+		return { text: parts.filter(Boolean).join(" · "), warn: false };
+	}
+
 	async function stop(o: OwnerUse) {
 		const target = o.stop;
 		if (!target) return;
-		const ok = await confirmDialog(m.panel_pressure_stop_title({ name: o.name }), {
+		const ok = await confirmDialog(m.panel_pressure_stop_title({ name: ownerName(o) }), {
 			description:
 				target.kind === "service" ? m.panel_pressure_stop_service() : m.panel_pressure_stop_terminal(),
 			confirmLabel: m.panel_pressure_stop(),
@@ -50,77 +107,136 @@
 	}
 </script>
 
+{#snippet stopButton(o: OwnerUse, strong: boolean)}
+	<Button
+		size="sm"
+		variant={strong ? "filled" : "ghost"}
+		aria-label={m.panel_pressure_stop_label({ name: ownerName(o) })}
+		onclick={() => void stop(o)}
+	>
+		{m.panel_pressure_stop()}
+	</Button>
+{/snippet}
+
 <section aria-label={m.panel_pressure_title()}>
-	<h3 class="gl">{m.panel_pressure_title()}</h3>
 	{#if !why}
-		<p class="say" role={machine.whyFailed ? "alert" : "status"}>
+		<p class="quiet" role={machine.whyFailed ? "alert" : "status"}>
 			{machine.whyFailed ? m.panel_pressure_error() : m.panel_pressure_loading()}
 		</p>
-	{:else if !why.known && !why.owners.length}
-		<p class="say" role="status">{m.panel_pressure_no_data()}</p>
+	{:else if !why.known && !owners.length}
+		<div class="verdict" data-state="unknown">
+			<span class="sign" aria-hidden="true"><CircleHelp size={22} /></span>
+			<div class="said" role="status"><p class="headline">{m.panel_pressure_no_data()}</p></div>
+		</div>
 	{:else}
-		<p class="say" class:short={why.short} role="status">
-			{#if why.short}<TriangleAlert size={14} aria-hidden="true" />{:else}<CircleCheck
-					size={14}
-					aria-hidden="true"
-				/>{/if}
-			<span>
-				{sentence}
-				{#if why.short && owners[0]}
-					{m.panel_pressure_top({ name: owners[0].name, mem: bytes(owners[0].mem) })}
-				{/if}
+		<div class="verdict" data-state={verdict}>
+			<span class="sign" aria-hidden="true">
+				{#if verdict === "memory"}<TriangleAlert
+						size={22}
+					/>{:else if verdict === "load" || verdict === "busy"}<Cpu size={22} />{:else}<CircleCheck
+						size={22}
+					/>{/if}
 			</span>
-		</p>
-		<ul>
-			{#each owners as o, i (i)}
-				<li>
-					<span class="name">{o.name}</span>
-					<span class="of">
-						{[
-							o.project,
-							o.outside ? m.panel_pressure_outside() : null,
-							o.suspected ? m.panel_pressure_suspected() : null,
-						]
-							.filter(Boolean)
-							.join(" · ")}
-					</span>
-					<span class="mem mono">{bytes(o.mem)}</span>
-					{#if stoppable(o)}
-						<Button
-							size="sm"
-							variant="ghost"
-							aria-label={m.panel_pressure_stop_label({ name: o.name })}
-							onclick={() => void stop(o)}
-						>
-							{m.panel_pressure_stop()}
-						</Button>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+			<div class="said" role="status">
+				<p class="headline">{headline}</p>
+				{#if top}<p class="advice">{advice(top)}</p>{/if}
+			</div>
+		</div>
+
+		<MemoryBar {memory} short={verdict === "memory"} />
+
+		<div>
+			<h3>{m.panel_pressure_title()}</h3>
+			<ul>
+				{#each shown as o, i (i)}
+					{@const note = about(o)}
+					<li>
+						<OwnerIcon icon={ownerIcon(o)} agent={tabOf(o)?.agent ?? o.name} color={KIND_COLOR[o.kind]} />
+						<div class="who">
+							<div class="line">
+								<span class="name">{ownerName(o)}</span>
+								<span class="mem">{bytes(o.mem)}</span>
+							</div>
+							<div class="share">
+								<span style:width="{(o.mem / peak) * 100}%" style:background={KIND_COLOR[o.kind]}></span>
+							</div>
+							<span class="about" class:warn={note.warn}>{note.text}</span>
+						</div>
+						<div class="act">
+							{#if stoppable(o)}{@render stopButton(o, o === top)}{/if}
+						</div>
+					</li>
+				{/each}
+			</ul>
+			{#if folded}
+				<Button size="sm" variant="ghost" onclick={() => (all = !all)}>
+					{all ? m.panel_pressure_fewer() : m.panel_pressure_more({ count: owners.length - SHOWN })}
+				</Button>
+			{/if}
+		</div>
 	{/if}
 </section>
 
 <style>
-	.gl {
+	section {
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
+		padding: 4px 6px;
+	}
+	.quiet {
 		margin: 0;
-		padding: 8px 6px 3px;
-		font-size: 10.5px;
-		font-weight: 650;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		font-size: 13px;
 		color: var(--ca-text-secondary);
 	}
-	.say {
+	.verdict {
+		--tone: var(--ca-semantic-success);
 		display: flex;
+		gap: 12px;
 		align-items: flex-start;
-		gap: 6px;
-		margin: 0;
-		padding: 2px 6px 6px;
-		font-size: 12.5px;
+		padding: 14px;
+		border-radius: 12px;
+		background: color-mix(in oklab, var(--tone) 12%, transparent);
 	}
-	.short {
-		color: var(--ca-semantic-error);
+	.verdict[data-state="unknown"] {
+		--tone: var(--ca-text-secondary);
+	}
+	.verdict[data-state="busy"] {
+		--tone: var(--ca-semantic-info);
+	}
+	.verdict[data-state="load"] {
+		--tone: var(--ca-semantic-warning);
+	}
+	.verdict[data-state="memory"] {
+		--tone: var(--ca-semantic-error);
+	}
+	/* As tall as the headline's first line, so the icon sits on it however much text follows. */
+	.sign {
+		display: grid;
+		place-content: center;
+		height: 20.8px;
+		flex: none;
+		color: var(--tone);
+	}
+	.said p {
+		margin: 0;
+	}
+	.headline {
+		font-size: 16px;
+		font-weight: 650;
+		line-height: 1.3;
+		text-wrap: balance;
+	}
+	.said .advice {
+		margin-top: 4px;
+		font-size: 12.5px;
+		line-height: 1.45;
+		color: var(--ca-text-secondary);
+	}
+	h3 {
+		margin: 0 0 6px;
+		font-size: 13px;
+		font-weight: 600;
 	}
 	ul {
 		margin: 0;
@@ -130,26 +246,58 @@
 	li {
 		display: flex;
 		align-items: center;
+		gap: 10px;
+		padding: 6px 0;
+	}
+	.who {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
 		gap: 8px;
-		min-height: 28px;
-		padding: 0 6px;
-		font-size: 12.5px;
+		font-size: 13px;
 	}
 	.name,
-	.of {
-		min-width: 0;
+	.about {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.of {
-		font-size: 11px;
-		color: var(--ca-text-secondary);
+	.name {
+		min-width: 0;
+		font-weight: 550;
 	}
 	.mem {
-		margin-left: auto;
 		flex: none;
-		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+	.share {
+		height: 4px;
+		border-radius: 2px;
+		background: var(--ca-surface-sunken);
+	}
+	.share span {
+		display: block;
+		height: 100%;
+		border-radius: 2px;
+	}
+	.about {
+		font-size: 11.5px;
 		color: var(--ca-text-secondary);
+	}
+	.about.warn {
+		color: var(--ca-semantic-warning);
+	}
+	/* Every row keeps the column, so the sizes line up whether or not there is a button. */
+	.act {
+		display: flex;
+		flex: none;
+		width: 64px;
+		justify-content: flex-end;
 	}
 </style>

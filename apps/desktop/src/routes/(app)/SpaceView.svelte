@@ -3,8 +3,9 @@
 	 * One space's page: header, drawers, banners and the workbench. Mounted for the current space
 	 * and its neighbours; everything below reads its worktree/project from `useSpace()`.
 	 */
-	import { Alert, Button } from "@codeatlasdev/ui";
+	import { Button } from "@codeatlasdev/ui";
 	import Contain from "#lib/errors/Contain.svelte";
+	import ConfigProblem from "#lib/panel/ConfigProblem.svelte";
 	import ActivityDrawer from "#lib/panel/ActivityDrawer.svelte";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import ConfirmAction from "./ConfirmAction.svelte";
@@ -19,6 +20,8 @@
 
 	const space = useSpace();
 	let p = $derived(space.project);
+	// The Panel says it in its own top block and the config editor lists every problem: elsewhere, this banner does.
+	let tab = $derived(space.worktree ? ws.focusedTab(space.worktree.id)?.kind : undefined);
 	// One agent's integration at a time. "Not now" hides it on this computer; Settings → Integrations → Agent hooks
 	// still turns it on.
 	let hidden = $state(new Set<string>());
@@ -43,12 +46,8 @@
 		</Contain>
 	{/if}
 
-	{#if p.error}
-		<div class="banner">
-			<Alert severity="error" title={m.shell_space_view_config_problems()}>
-				<pre class="mono ca-selectable">{p.error}</pre>
-			</Alert>
-		</div>
+	{#if p.error && tab !== "services" && tab !== "config"}
+		<div class="banner"><ConfigProblem project={p} /></div>
 	{/if}
 
 	<div class="rule"></div>
@@ -99,11 +98,6 @@
 <style>
 	.banner {
 		padding: 0 20px 10px;
-	}
-	.banner pre {
-		margin: 4px 0 0;
-		font-size: 11.5px;
-		white-space: pre-wrap;
 	}
 	.rule {
 		border-bottom: 0.5px solid var(--ca-outline-subtle);

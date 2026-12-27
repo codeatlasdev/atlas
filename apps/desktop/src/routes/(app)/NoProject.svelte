@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Alert, Button, EmptyState, Skeleton } from "@codeatlasdev/ui";
-	import { FolderPlus } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
@@ -43,10 +43,10 @@
 		{:else if showFirstProject(onboarding.state, onboarding.ready, store.projects.length, onboarding.firstRun)}
 			<!-- No overlay and no Hero (agent instances, a dismissed welcome): never a blank pane for a new user. -->
 			<EmptyState
-				icon={FolderPlus}
 				title={m.shell_home_no_project_first_title()}
 				description={m.shell_home_no_project_first_hint()}
 			>
+				{#snippet art()}<Art scene="no-project" size="lg" />{/snippet}
 				{#snippet actions()}
 					<Button onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
 					<Button variant="glass" onclick={showDiscover}>{m.shell_home_no_project_discover()}</Button>
@@ -55,12 +55,12 @@
 		{/if}
 	{:else}
 		<EmptyState
-			icon={FolderPlus}
 			title={m.shell_home_no_project_none_title()}
 			description={m.shell_home_no_project_pick_a_worktree({
 				key: shortcutFor("atlas::Jump") ?? kbd("cmd-k"),
 			})}
 		>
+			{#snippet art()}<Art scene="pick-worktree" size="lg" />{/snippet}
 			{#snippet actions()}
 				<Button variant="glass" onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
 			{/snippet}

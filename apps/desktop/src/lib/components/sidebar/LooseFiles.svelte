@@ -4,7 +4,8 @@
 	 * latest few shown, each closable (the x, or a middle click). Nothing here is saved: they are forgotten with the window.
 	 */
 	import { tick } from "svelte";
-	import { ChevronRight, FileText, X } from "@lucide/svelte";
+	import { FileText, X } from "@lucide/svelte";
+	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import PointerMenu from "#lib/components/PointerMenu.svelte";
 	import { baseName } from "#lib/openPath.ts";
 	import { requestCloseLoose } from "#lib/shell/closeTab.ts";
@@ -33,11 +34,12 @@
 
 {#if loose.recent.length}
 	<div class="group" data-loose-group>
-		<button class="head" aria-expanded={open} onclick={() => (open = !open)}>
-			<ChevronRight size={11} class="chev {open ? 'open' : ''}" />
-			<span>{m.sidebar_loose_files_files()}</span>
-			<span class="count">{loose.recent.length}</span>
-		</button>
+		<SideSection
+			label={m.sidebar_loose_files_files()}
+			count={loose.recent.length}
+			{open}
+			ontoggle={() => (open = !open)}
+		/>
 		{#if open}
 			{#each shown as f (f)}
 				<div
@@ -89,7 +91,6 @@
 		flex-direction: column;
 		margin: 2px 0;
 	}
-	.head,
 	.more,
 	.name,
 	.x {
@@ -97,28 +98,6 @@
 		background: none;
 		color: inherit;
 		font: inherit;
-	}
-	.head {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 4px 6px;
-		font-size: 11.5px;
-		font-weight: 600;
-		color: var(--ca-text-secondary);
-		text-align: left;
-	}
-	.head :global(.chev) {
-		transition: transform var(--dur-fast) var(--ease);
-	}
-	.head :global(.chev.open) {
-		transform: rotate(90deg);
-	}
-	.count {
-		margin-left: auto;
-		font-weight: 500;
-		font-size: 11px;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
 	}
 	.row {
 		display: flex;

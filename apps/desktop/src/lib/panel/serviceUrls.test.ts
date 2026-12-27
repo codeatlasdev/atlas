@@ -81,6 +81,9 @@ function grid(worktree, rows) {
 		}),
 	);
 	mounted.push({ app, target });
+	// Addresses and ports are in each row's details.
+	for (const b of target.querySelectorAll(".card [aria-expanded=false]")) b.click();
+	flushSync();
 	return target;
 }
 const settle = async () => {
@@ -140,15 +143,24 @@ test("the system-browser button hands the named URL to the OS, and copy puts it 
 	expect(browserTabs("coral")).toEqual([]);
 });
 
+test("a closed row's open button goes to the service's named URL in the app's browser", async () => {
+	const t = grid(ws.worktree("main"), [live(MAIN_URL, "web.shop.localhost")]);
+	t.querySelector(".card [aria-expanded=true]").click();
+	flushSync();
+	byLabel(t, new RegExp(`^open ${MAIN_URL.replaceAll(".", "\\.")}$`, "i")).click();
+	await settle();
+	expect(browserTabs("main")).toEqual([MAIN_URL]);
+});
+
 // `*.localhost` resolves to the viewer's own machine, so an SSH worktree shows neither the name nor the URL buttons:
-// it keeps the port button, which goes through the same ssh -L forward the Ports tab uses.
+// it keeps the open button on the port, which goes through the same ssh -L forward the Ports tab uses.
 test("a remote worktree hides the .localhost name and opens its port through the ssh forward", async () => {
 	const t = grid(ws.worktree("box"), [live(MAIN_URL, "web.shop.localhost")]);
 	expect(t.textContent).not.toContain("localhost:7980");
 	expect(t.textContent).not.toContain("web.shop");
 	expect(byLabel(t, /system browser|in atlas|copy/i)).toBeUndefined();
 	expect(t.textContent).toContain(":3000");
-	t.querySelector("button.port").click();
+	byLabel(t, /^open http:\/\/localhost:3000$/i).click();
 	await settle();
 	expect(calls.filter((c) => c.cmd === "ssh_forward").map((c) => c.args)).toEqual([
 		{ alias: "devbox", port: 3000 },

@@ -44,7 +44,6 @@
 	"crew_run_board_empty_nobody": "Board empty state when there is no crewmate on any server",
 	"crew_run_board_retry_sent": "Toast after Retry on a board card",
 	"crew_run_board_tasks_error": "Banner above the board when one crew server's tasks could not be read; followed by the reason and a Retry button",
-	"crew_run_needs_you_count": "Chip of the working strip that opens the attention list; {count} is how many entries it has.",
 	"crew_run_plan_progress": "Progress of the agent's checklist, e.g. 2 of 5 steps done; placeholders are the counts",
 	"crew_run_plan_title": "Accessible name of the agent's live checklist in the thread of a running task",
 	"crew_run_tool_running": "Status of a tool call that started and has not ended, in the tool list of a task.",

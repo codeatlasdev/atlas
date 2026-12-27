@@ -14,8 +14,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
-
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use tauri::Manager;
@@ -321,10 +319,8 @@ pub struct Sub {
     surface: WlSurface,
     subsurface: WlSubsurface,
     viewport: WpViewport,
-    /// The rect last placed (without a slide in flight), in the toplevel's units.
+    /// The rect last placed, in the toplevel's units.
     rect: Mutex<Rect>,
-    /// A slide in flight; a new placement cancels it.
-    slide: Mutex<Option<gtk::glib::SourceId>>,
 }
 
 impl Sub {
@@ -395,7 +391,6 @@ pub fn create(w: f64, h: f64) -> Result<usize, String> {
             w: w.round().max(1.0) as i32,
             h: h.round().max(1.0) as i32,
         }),
-        slide: Mutex::new(None),
     };
     sub.place(wl, *lock(&sub.rect));
     LIVE.fetch_add(1, Ordering::AcqRel);
@@ -416,7 +411,6 @@ pub fn set_frame(view: usize, x: f64, y: f64, w: f64, h: f64) {
     let Ok(wl) = wl() else { return };
     // SAFETY: the registry hands out live views only.
     let s = unsafe { sub(view) };
-    cancel_slide(s);
     let parked = x <= f64::from(OFFSCREEN) / 2.0;
     let r = if parked {
         Rect {
@@ -435,52 +429,10 @@ pub fn set_frame(view: usize, x: f64, y: f64, w: f64, h: f64) {
     s.place(wl, r);
 }
 
-fn cancel_slide(s: &Sub) {
-    if let Some(id) = lock(&s.slide).take() {
-        id.remove();
-    }
-}
-
-/// The pane slid right by `dx` over `ms`: the child is already at its final rect; play the page's slide on it, from `dx`
-/// to the left of it, with the page's own easing, one placement per display frame. Main thread.
-pub fn slide_from(view: usize, dx: f64, ms: f64) {
-    let Ok(wl) = wl() else { return };
-    // SAFETY: the registry hands out live views only.
-    let s = unsafe { sub(view) };
-    cancel_slide(s);
-    let end = *lock(&s.rect);
-    if end.x <= OFFSCREEN / 2 || ms < 1.0 || dx.abs() < 0.5 {
-        return;
-    }
-    let t0 = Instant::now();
-    let addr = view;
-    let id = gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
-        // SAFETY: the source is removed by `cancel_slide` before `destroy` frees the view.
-        let s = unsafe { sub(addr) };
-        let t = (t0.elapsed().as_secs_f64() * 1000.0 / ms).min(1.0);
-        let left = dx * (1.0 - geometry::ease_out(t));
-        s.place(
-            wl,
-            Rect {
-                x: end.x - left.round() as i32,
-                ..end
-            },
-        );
-        if t >= 1.0 {
-            lock(&s.slide).take();
-            gtk::glib::ControlFlow::Break
-        } else {
-            gtk::glib::ControlFlow::Continue
-        }
-    });
-    *lock(&s.slide) = Some(id);
-}
-
 /// Destroy the child surface. The renderer drawing into it must already be dropped. Main thread.
 pub fn destroy(view: usize) {
     // SAFETY: balances `Box::into_raw` in `create`; the caller passes each view once.
     let s = unsafe { Box::from_raw(view as *mut Sub) };
-    cancel_slide(&s);
     s.viewport.destroy();
     s.subsurface.destroy();
     s.surface.destroy();

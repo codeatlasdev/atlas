@@ -2,7 +2,7 @@
 	import { useNow, usePoll } from "#lib/clock.svelte.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { EmptyState, ToggleGroup } from "@codeatlasdev/ui";
-	import { Activity } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { onMount } from "svelte";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -89,10 +89,11 @@
 	{#if groups.length === 0}
 		<div class="empty">
 			<EmptyState
-				icon={Activity}
 				title={rows.length ? m.panel_activity_nothing_matches() : m.panel_activity_no_activity_yet()}
 				description={rows.length ? m.panel_activity_try_another_filter() : m.panel_activity_empty_hint()}
-			/>
+			>
+				{#snippet art()}<Art scene={rows.length ? "filtered" : "no-activity"} />{/snippet}
+			</EmptyState>
 		</div>
 	{:else}
 		<div class="list">

@@ -19,9 +19,6 @@ const { errors } = await import("#lib/errors/errors.svelte.ts");
 const { corner } = await import("#lib/shell/corner.svelte.ts");
 const { keepClearOfCorner } = await import("#lib/shell/cornerClear.ts");
 const { docks } = await import("#lib/stores/docks.svelte.ts");
-const { default: WorkspaceRail } = await import("#lib/shell/WorkspaceRail.svelte");
-const { default: CrewViewBar } = await import("#lib/crew/CrewViewBar.svelte");
-
 const realMatchMedia = window.matchMedia;
 const mounted = [];
 function show(Component, props) {
@@ -86,29 +83,6 @@ test("every corner card is the page's to click: toast, error toast, alert and su
 	// The suggestion waits behind the alerts; the kit toast, the error toast and the alert are up.
 	expect(cards.length).toBeGreaterThanOrEqual(3);
 	expect(cards.map(sent)).toEqual(cards.map(() => true));
-});
-
-test("the workspace rail's edge strip and first-run hint are sent, the rail itself only while it is out", async () => {
-	docks.sidebar = true;
-	show(WorkspaceRail);
-	await settle();
-	expect(sent(document.querySelector(".hot-zone"))).toBe(true);
-	expect(sent(document.querySelector(".edge-hint"))).toBe(true);
-	expect(sent(document.querySelector(".rail"))).toBe(false);
-	document.querySelector(".edge-hint").click();
-	await settle();
-	expect(sent(document.querySelector(".rail"))).toBe(true);
-});
-
-test("the crew view switcher and its hint are sent while they can be clicked", async () => {
-	show(CrewViewBar);
-	await settle();
-	expect(sent(document.querySelector(".bar"))).toBe(false);
-	const hint = document.querySelector(".edge-hint");
-	expect(sent(hint)).toBe(true);
-	hint.click();
-	await settle();
-	expect(sent(document.querySelector(".bar"))).toBe(true);
 });
 
 test("a card the column moves is sent again at its new place", async () => {

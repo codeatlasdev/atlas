@@ -18,6 +18,7 @@ fn root(session: &str, kind: Kind, pid: u32, label: &str) -> Root {
 fn group(session: Option<&str>, name: &str, suspected: bool) -> Group {
     Group {
         session: session.map(Into::into),
+        atlas: false,
         name: name.into(),
         pid: None,
         project: Some("shop".into()),
@@ -55,6 +56,11 @@ fn stop_is_offered_only_for_what_atlas_started_and_the_view_reads_this_report() 
             group(Some("b"), "chrome", false),
             group(Some("t"), "guessed", true),
             group(None, "Xcode", false),
+            Group {
+                atlas: true,
+                project: None,
+                ..group(None, "Atlas", false)
+            },
         ],
         outside_queue: Vec::new(),
     };
@@ -69,7 +75,15 @@ fn stop_is_offered_only_for_what_atlas_started_and_the_view_reads_this_report() 
         project_id: "p1".into(),
         service: "web".into(),
     };
-    assert_eq!(stops, [Some(&terminal), Some(&service), None, None, None]);
+    assert_eq!(
+        stops,
+        [Some(&terminal), Some(&service), None, None, None, None]
+    );
+    use What::{Agent, App, Atlas, Service};
+    let kinds: Vec<&What> = got.owners.iter().map(|o| &o.kind).collect();
+    assert_eq!(kinds, [&Agent, &Service, &Agent, &Agent, &App, &Atlas]);
+    let outside: Vec<bool> = got.owners.iter().map(|o| o.outside).collect();
+    assert_eq!(outside, [false, false, false, false, true, false]);
     let fresh = serde_json::to_value(&got).unwrap();
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

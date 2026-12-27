@@ -91,7 +91,7 @@ pub(crate) use guard::{OVERRIDE as REFUSAL_OVERRIDE, RETRY as REFUSAL_RETRY};
 pub(crate) use outcome::finish_task as finish_task_for_test;
 #[cfg(all(test, unix))]
 pub(crate) use outcome::store_step as store_step_for_test;
-use outcome::{audit_task, broadcast_task, persist, update_task};
+use outcome::{audit_task, broadcast_task, update_task};
 // Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]
 pub(crate) use pty::launch_argv;

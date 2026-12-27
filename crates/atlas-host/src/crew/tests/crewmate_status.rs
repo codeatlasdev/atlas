@@ -591,18 +591,23 @@ async fn resuming_the_crew_does_not_resume_a_paused_crewmate() {
 #[tokio::test(flavor = "multi_thread")]
 async fn start_path_routine() {
     let r = Rig::new().await;
+    // hostd's own ticker runs beside the test, and its first tick (retried while hostd recovers) falls inside this setup:
+    // a routine it found due fired before the pause, or a second time beside the tick below. A yearly one that just ran
+    // is due only for the clock the test chooses.
+    let now = crate::crew::now_s();
     for id in [&r.held, &r.free] {
         r.client
             .call(
                 "crewmate_routine_set",
                 json!({"id": id, "routines": [
-                    {"id": "r1", "cron": "* * * * *", "prompt": "routine", "enabled": true}]}),
+                    {"id": "r1", "cron": "0 0 1 1 *", "prompt": "routine", "enabled": true,
+                     "last_run": now}]}),
             )
             .await
             .unwrap();
     }
     r.pause_held().await;
-    crate::crew::triggers::tick_schedule(&r.hub, crate::crew::now_s());
+    crate::crew::triggers::tick_schedule(&r.hub, now + 366 * 86_400);
     r.only_free_started(1).await;
     r.client.call("shutdown", json!({})).await.ok();
 }

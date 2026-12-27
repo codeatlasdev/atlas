@@ -88,13 +88,15 @@
 				  u.phase === "rolledBack" ||
 				  (u.phase === "failed" && !(ver === "current" && !stale))
 				? "failed"
-				: !online
-					? "offline"
-					: stale
-						? "files"
-						: u.version === null && !u.versionError
-							? "checking"
-							: ver,
+				: !online && crew.servers.find((h) => h.key === hostKey)?.conn === "loading"
+					? "checking"
+					: !online
+						? "offline"
+						: stale
+							? "files"
+							: u.version === null && !u.versionError
+								? "checking"
+								: ver,
 	);
 	const server = $derived(crewServerLabel(name));
 	const headline = $derived(

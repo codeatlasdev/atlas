@@ -183,6 +183,14 @@ test("Update asks first, then ends on 'Updated to' on the page and offers the ro
 	expect(button(t, "Roll back to 1.5.0-alpha.25")).toBeTruthy();
 });
 
+// Seen on a real instance: "not answering" under a header that said "Connecting…".
+test("a server still being connected to is being checked, not 'not answering'", async () => {
+	server({ ok: false, conn: "loading" });
+	const t = await render();
+	expect(headline(t)).toBe("Checking srv");
+	expect(button(t, "Retry")).toBeUndefined();
+});
+
 // Until hostd answers, the page is not the page of a version nobody can read.
 test("before the server says its version the page says it is checking", async () => {
 	const answer = Promise.withResolvers<void>();

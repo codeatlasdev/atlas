@@ -1,8 +1,8 @@
 //! WebKit side of `browser_fail`: reports a failed navigation of a browser tab.
 //!
 //! wry installs its own `WKNavigationDelegate` and implements neither failure callback. WebKit asks the delegate
-//! `respondsToSelector:` at call time, so the two optional methods are added to wry's delegate class once with
-//! `class_addMethod`: nothing of wry is replaced or swizzled, it only learns two selectors it never had. The
+//! `respondsToSelector:` when the delegate is set, so the two optional methods are added to wry's delegate class once with
+//! `class_addMethod` (and that first view's delegate is set again): nothing of wry is replaced or swizzled, it only learns two selectors it never had. The
 //! callback finds its tab by the `WKWebView*` it is given (`track`).
 //!
 //! The failing URL comes from the error (`NSURLErrorFailingURLStringErrorKey`, whose string value is `NSErrorFailingURLStringKey`): on a provisional failure
@@ -36,7 +36,14 @@ pub fn track(app: &AppHandle, v: &tauri::Webview, tab: String) {
             unsafe { msg_send![view as *mut AnyObject, navigationDelegate] };
         if let Some(d) = unsafe { delegate.as_ref() } {
             let cls = d.class();
-            HOOK.call_once(|| install(cls as *const _ as *mut _));
+            HOOK.call_once(|| {
+                install(cls as *const _ as *mut _);
+                // WebKit reads which callbacks a delegate has when it is set, and this view's already was: without
+                // setting it again the first browser tab of a run stayed blank on a failed load (#1525).
+                // SAFETY: the same live delegate, on the main thread.
+                let _: () =
+                    unsafe { msg_send![view as *mut AnyObject, setNavigationDelegate: delegate] };
+            });
         }
     });
 }

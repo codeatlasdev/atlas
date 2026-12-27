@@ -1468,6 +1468,18 @@ class CrewStore {
 		return this.allCrewmates.filter((b) => b.crewmate.state === "needs_you").length;
 	}
 
+	/**
+	 * What waits for the person, one number wherever it is shown: what the Needs you view lists (a blocked pull request
+	 * with nothing ready aside), and for a server that keeps no such list, its crewmates that need you.
+	 */
+	get waitingCount(): number {
+		const unlisted = new Set(this.servers.filter((h) => !h.runCap).map((h) => h.key));
+		return (
+			this.attentionEntries.filter((x) => x.entry.ready !== 0).length +
+			this.allCrewmates.filter((b) => b.crewmate.state === "needs_you" && unlisted.has(b.hostKey)).length
+		);
+	}
+
 	/** Returns true when a crewmate has tasks newer than last seen. */
 	hasUnread(hostKey: string, crewmateId: string): boolean {
 		const crewmate = this.servers.find((h) => h.key === hostKey)?.crewmates.find((b) => b.id === crewmateId);

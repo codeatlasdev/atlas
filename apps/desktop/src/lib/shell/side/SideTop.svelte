@@ -56,14 +56,14 @@
 					{#if w.mode === "ide"}<CodeXml size={14} />{:else}<CrewFlag size={14} />{/if}
 					<span>{w.label()}</span>
 					<!-- What waits in the other workspace; the crew's own sidebar counts it on "Needs you". -->
-					{#if w.mode === "crew" && ws.appMode !== "crew" && crew.needsYouCount}
+					{#if w.mode === "crew" && ws.appMode !== "crew" && crew.waitingCount}
 						<span
 							class="side-count"
 							data-waiting
 							role="img"
-							aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.needsYouCount })}
+							aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.waitingCount })}
 						>
-							{crew.needsYouCount}
+							{crew.waitingCount}
 						</span>
 					{/if}
 				</button>

@@ -25,11 +25,11 @@
 			</IconButton>
 		{/snippet}
 	</Tip>
-	{#if crew.needsYouCount}
+	{#if crew.waitingCount}
 		<span
 			class="waits"
 			role="img"
-			aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.needsYouCount })}
+			aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.waitingCount })}
 		></span>
 	{/if}
 {/if}

@@ -5,6 +5,7 @@
 		DropdownMenu,
 		DropdownMenuItem,
 		DropdownMenuLabel,
+		DropdownMenuSeparator,
 		Spinner,
 	} from "@codeatlasdev/ui";
 	import {
@@ -172,6 +173,7 @@
 				{p.pinned ? m.shell_project_header_unpin() : m.shell_project_header_pin_to_top()}
 			</DropdownMenuItem>
 			{#if !p.parent}
+				<DropdownMenuSeparator />
 				<DropdownMenuItem variant="destructive" onclick={() => removeProject(p.id)}>
 					{#snippet icon()}<Trash2 size={14} />{/snippet}
 					{m.shell_project_header_remove_from_atlas()}

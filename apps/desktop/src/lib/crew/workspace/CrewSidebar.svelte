@@ -38,7 +38,6 @@
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
-	import WorkingStrip from "#lib/crew/run/WorkingStrip.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
@@ -66,8 +65,8 @@
 		[crewmate.name, crewmate.role, crewmate.project?.url ?? ""].some((t) =>
 			t?.toLocaleLowerCase().includes(needle),
 		);
-	/** What waits for the person: the count of the "Needs you" place, the one place of this column that says it. */
-	const waiting = $derived(crew.attentionEntries.filter((x) => x.entry.ready !== 0).length);
+	/** The count of the "Needs you" place, the same number the workspace switch shows from the projects. */
+	const waiting = $derived(crew.waitingCount);
 	// Archived crewmates are kept out of the list, the deck, the first mate and ⌘1…⌘9: they wait in their own section.
 	const active = $derived(crew.activeCrewmates);
 	const archived = $derived(crew.archivedCrewmates);
@@ -218,9 +217,6 @@
 			onclick={() => place("organization")}
 		/>
 	</nav>
-
-	<!-- What the crew is doing now, and the call each one is in the middle of. -->
-	<WorkingStrip />
 
 	<!-- Crewmate list, the first mate first. With no crew server the footer "Add a crew server" is the CTA; with nobody
 	     or only the first mate, the list invites the next one. -->

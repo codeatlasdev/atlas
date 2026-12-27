@@ -55,7 +55,6 @@ await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ToolRows } = await import("./ToolRows.svelte");
-const { default: WorkingStrip } = await import("./WorkingStrip.svelte");
 const { default: AttentionView } = await import("./AttentionView.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
@@ -231,31 +230,6 @@ describe("the store folds the pushes of a task", () => {
 		expect(calls.filter((c) => c.cmd === "crew_run_since")).toEqual([]);
 	});
 });
-
-describe("the working strip", () => {
-	test("says how many crewmates work and, opened, which call each is in the middle of", async () => {
-		crew.runs = { "task-1": rowsOfState(headless.slice(0, 2)) };
-		const t = show(WorkingStrip);
-		expect(t.textContent).toContain("Working · 1");
-		t.querySelector("button.head").click();
-		await settle();
-		const row = t.querySelector("button.row");
-		expect(row.textContent).toContain("Pat");
-		expect(row.textContent).toContain("ls missing-dir");
-		expect(row.getAttribute("aria-label")).toBe("Open Pat");
-	});
-
-	test("shows nothing while nobody works", () => {
-		crew.servers[0].crewmates = [{ ...working(), state: "idle", running_task: undefined }];
-		expect(show(WorkingStrip).querySelector(".strip")).toBeNull();
-	});
-});
-
-function rowsOfState(lines) {
-	let state;
-	for (const raw of lines) state = applyRun(state, parseRunLine(raw)).state;
-	return state;
-}
 
 describe("the attention view", () => {
 	test("lists what waits oldest first, each with what it is and what answering means", async () => {

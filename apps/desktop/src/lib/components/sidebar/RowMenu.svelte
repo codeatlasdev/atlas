@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** The "…" menu of a project head or worktree row. */
-	import { DropdownMenuItem } from "@codeatlasdev/ui";
+	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { revealLabel } from "#lib/keys.ts";
 	import { locateProject, removeProject } from "./projects.ts";
@@ -72,9 +72,6 @@
 	<DropdownMenuItem onclick={() => (identities.editing = p.id)}>
 		{m.shell_commands_project_menu_change_icon()}
 	</DropdownMenuItem>
-	<DropdownMenuItem variant="destructive" onclick={() => removeProject(p.id)}>
-		{m.shell_project_header_remove_from_atlas()}
-	</DropdownMenuItem>
 {/if}
 {#if w}
 	<DropdownMenuItem onclick={() => (w.unread = !w.unread)}>
@@ -86,6 +83,16 @@
 	<DropdownMenuItem onclick={() => (w.archived = !w.archived)}>
 		{w.archived ? m.sidebar_row_menu_unarchive() : m.sidebar_row_menu_archive()}
 	</DropdownMenuItem>
+{/if}
+<!-- What destroys goes last, on its own. -->
+{#if !p.parent || w}
+	<DropdownMenuSeparator />
+{/if}
+{#if !p.parent}
+	<DropdownMenuItem variant="destructive" onclick={() => removeProject(p.id)}>
+		{m.shell_project_header_remove_from_atlas()}
+	</DropdownMenuItem>
+{:else if w}
 	<DropdownMenuItem variant="destructive" onclick={() => sidebar.askDelete([p.id])}>
 		{m.sidebar_row_menu_delete()}
 	</DropdownMenuItem>

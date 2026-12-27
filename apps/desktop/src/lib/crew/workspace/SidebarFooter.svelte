@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * SidebarFooter — the foot of the Crew sidebar, in the order of the projects one: the crew server pill, the crew's
-	 * strip (`CrewDeck`, with "New crewmate") and Settings at the bottom (`SideFooter`). With no crew server the pill is the "Add a crew server" call to action (it
+	 * "New crewmate" tile beside it and Settings at the bottom (`SideFooter`). With no crew server the pill is the "Add a crew server" call to action (it
 	 * opens the setup at the connect step); otherwise it opens a menu. The pill names the server, or counts them ("2
 	 * servers", one dot that is green only when all answer). The menu: the servers (each opens its own settings page;
 	 * an unreachable one keeps Retry) and Add a crew server; then the actions (one New group, which asks the server when
@@ -32,10 +32,10 @@
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import SideFooter from "#lib/shell/side/SideFooter.svelte";
-	import CrewDeck from "#lib/crew/workspace/CrewDeck.svelte";
+	import AddTile from "#lib/shell/side/AddTile.svelte";
+	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
-	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -100,110 +100,127 @@
 </script>
 
 <SideFooter>
-	<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
-	<div class="footer-pill-wrap">
-		{#if remoteServers.length === 0 && !centreOffers}
-			<button
-				class="footer-pill footer-pill--launch"
-				onclick={() => crewOnboarding.openAt("connect")}
-				aria-label={m.crew_workspace_sidebar_footer_add_a_crew_server()}
-			>
-				<CrewFlag size={13} />
-				<span>{m.crew_workspace_sidebar_footer_add_a_crew_server()}</span>
-			</button>
-		{:else if remoteServers.length > 0}
-			<DropdownMenu side="top" align="start">
-				{#snippet triggerChild(props)}
-					<button {...props} class="footer-pill" aria-label={pillText}>
-						<CrewFlag size={13} />
-						<span class="server-dot" class:online={allOnline} aria-hidden="true"></span>
-						<span class="footer-server-name">{pillText}</span>
-						{#if paused}<span class="paused-tag">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
-						{#if whatsNew.unseen}<span class="news-dot" aria-hidden="true"></span>{/if}
-					</button>
-				{/snippet}
-				<DropdownMenuLabel>{m.crew_workspace_sidebar_footer_servers()}</DropdownMenuLabel>
-				{#each remoteServers as h (h.key)}
-					<DropdownMenuItem onclick={() => onsettings(h.key)}>
-						{#snippet icon()}
-							<span class="server-dot" class:online={crew.connOf(h) === "ok"} aria-hidden="true"></span>
-						{/snippet}
-						{crewServerLabel(h.name)}
-						<span class="integration-status">{statusText(h)}</span>
+	<div class="server-row">
+		<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
+		<div class="footer-pill-wrap">
+			{#if remoteServers.length === 0 && !centreOffers}
+				<button
+					class="footer-pill footer-pill--launch"
+					onclick={() => crewOnboarding.openAt("connect")}
+					aria-label={m.crew_workspace_sidebar_footer_add_a_crew_server()}
+				>
+					<CrewFlag size={13} />
+					<span>{m.crew_workspace_sidebar_footer_add_a_crew_server()}</span>
+				</button>
+			{:else if remoteServers.length > 0}
+				<DropdownMenu side="top" align="start">
+					{#snippet triggerChild(props)}
+						<button {...props} class="footer-pill" aria-label={pillText}>
+							<CrewFlag size={13} />
+							<span class="server-dot" class:online={allOnline} aria-hidden="true"></span>
+							<span class="footer-server-name">{pillText}</span>
+							{#if paused}<span class="paused-tag">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
+							{#if whatsNew.unseen}<span class="news-dot" aria-hidden="true"></span>{/if}
+						</button>
+					{/snippet}
+					<DropdownMenuLabel>{m.crew_workspace_sidebar_footer_servers()}</DropdownMenuLabel>
+					{#each remoteServers as h (h.key)}
+						<DropdownMenuItem onclick={() => onsettings(h.key)}>
+							{#snippet icon()}
+								<span class="server-dot" class:online={crew.connOf(h) === "ok"} aria-hidden="true"></span>
+							{/snippet}
+							{crewServerLabel(h.name)}
+							<span class="integration-status">{statusText(h)}</span>
+						</DropdownMenuItem>
+						{#if crew.connOf(h) === "unreachable"}
+							<DropdownMenuItem onclick={() => void crew.retryServer(h.key)}>
+								{#snippet icon()}<RotateCw size={13} />{/snippet}
+								{m.common_action_retry()}
+							</DropdownMenuItem>
+						{/if}
+					{/each}
+					<DropdownMenuItem onclick={() => crewOnboarding.openAt("connect")}>
+						{#snippet icon()}<Plus size={13} />{/snippet}
+						{m.crew_workspace_sidebar_footer_add_a_crew_server()}
 					</DropdownMenuItem>
-					{#if crew.connOf(h) === "unreachable"}
-						<DropdownMenuItem onclick={() => void crew.retryServer(h.key)}>
-							{#snippet icon()}<RotateCw size={13} />{/snippet}
-							{m.common_action_retry()}
+					<DropdownMenuSeparator />
+					{#if !several}
+						<DropdownMenuItem onclick={() => onsettings(remoteServers[0].key)}>
+							{#snippet icon()}<Settings size={13} />{/snippet}
+							{m.crew_workspace_sidebar_footer_crew_server_settings()}
 						</DropdownMenuItem>
 					{/if}
-				{/each}
-				<DropdownMenuItem onclick={() => crewOnboarding.openAt("connect")}>
-					{#snippet icon()}<Plus size={13} />{/snippet}
-					{m.crew_workspace_sidebar_footer_add_a_crew_server()}
-				</DropdownMenuItem>
-				<DropdownMenuSeparator />
-				{#if !several}
-					<DropdownMenuItem onclick={() => onsettings(remoteServers[0].key)}>
-						{#snippet icon()}<Settings size={13} />{/snippet}
-						{m.crew_workspace_sidebar_footer_crew_server_settings()}
-					</DropdownMenuItem>
-				{/if}
-				{#if canNewGroup}
-					<DropdownMenuItem onclick={() => void newGroup()}>
-						{#snippet icon()}<FolderPlus size={13} />{/snippet}
-						{m.crew_workspace_sidebar_new_group_ellipsis()}
-					</DropdownMenuItem>
-				{/if}
-				<DropdownMenuItem disabled={switchCount === 0} onclick={() => void togglePauseAll()}>
-					{#snippet icon()}
-						{#if paused}<Play size={13} />{:else}<Pause size={13} />{/if}
-					{/snippet}
-					{#if several}
-						{paused
-							? m.crew_workspace_sidebar_footer_resume_all_servers({ count: switchCount })
-							: m.crew_workspace_sidebar_footer_pause_all_servers({ count: switchCount })}
-					{:else}
-						{paused
-							? m.crew_workspace_sidebar_footer_resume_all()
-							: m.crew_workspace_sidebar_footer_pause_all()}
+					{#if canNewGroup}
+						<DropdownMenuItem onclick={() => void newGroup()}>
+							{#snippet icon()}<FolderPlus size={13} />{/snippet}
+							{m.crew_workspace_sidebar_new_group_ellipsis()}
+						</DropdownMenuItem>
 					{/if}
-					{#if switchCount === 0}
-						<span class="integration-status">{m.crew_workspace_sidebar_footer_pause_owner_only()}</span>
-					{/if}
-				</DropdownMenuItem>
-				<DropdownMenuSeparator />
-				<DropdownMenuItem onclick={onintegrations}>
-					{#snippet icon()}<Plug2 size={13} />{/snippet}
-					{m.crew_workspace_integrations_catalog_integrations()}
-					<span class="integration-status" class:integration-status--on={connectedCount > 0}>
-						{connectedCount > 0
-							? m.crew_workspace_integrations_connected_count({ count: connectedCount })
-							: m.crew_workspace_sidebar_footer_manage()}
-					</span>
-				</DropdownMenuItem>
-				<DropdownMenuItem onclick={() => whatsNew.open()}>
-					{#snippet icon()}<Sparkles size={13} />{/snippet}
-					{m.crew_workspace_sidebar_footer_whats_new()}
-					{#if whatsNew.unseen}<span class="news-dot news-dot--item" aria-hidden="true"></span>{/if}
-				</DropdownMenuItem>
-				<DropdownMenuItem onclick={onhelp}>
-					{#snippet icon()}<CircleHelp size={13} />{/snippet}
-					{m.crew_workspace_sidebar_footer_help()}
-				</DropdownMenuItem>
-			</DropdownMenu>
+					<DropdownMenuItem disabled={switchCount === 0} onclick={() => void togglePauseAll()}>
+						{#snippet icon()}
+							{#if paused}<Play size={13} />{:else}<Pause size={13} />{/if}
+						{/snippet}
+						{#if several}
+							{paused
+								? m.crew_workspace_sidebar_footer_resume_all_servers({ count: switchCount })
+								: m.crew_workspace_sidebar_footer_pause_all_servers({ count: switchCount })}
+						{:else}
+							{paused
+								? m.crew_workspace_sidebar_footer_resume_all()
+								: m.crew_workspace_sidebar_footer_pause_all()}
+						{/if}
+						{#if switchCount === 0}
+							<span class="integration-status">{m.crew_workspace_sidebar_footer_pause_owner_only()}</span>
+						{/if}
+					</DropdownMenuItem>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem onclick={onintegrations}>
+						{#snippet icon()}<Plug2 size={13} />{/snippet}
+						{m.crew_workspace_integrations_catalog_integrations()}
+						<span class="integration-status" class:integration-status--on={connectedCount > 0}>
+							{connectedCount > 0
+								? m.crew_workspace_integrations_connected_count({ count: connectedCount })
+								: m.crew_workspace_sidebar_footer_manage()}
+						</span>
+					</DropdownMenuItem>
+					<DropdownMenuItem onclick={() => whatsNew.open()}>
+						{#snippet icon()}<Sparkles size={13} />{/snippet}
+						{m.crew_workspace_sidebar_footer_whats_new()}
+						{#if whatsNew.unseen}<span class="news-dot news-dot--item" aria-hidden="true"></span>{/if}
+					</DropdownMenuItem>
+					<DropdownMenuItem onclick={onhelp}>
+						{#snippet icon()}<CircleHelp size={13} />{/snippet}
+						{m.crew_workspace_sidebar_footer_help()}
+					</DropdownMenuItem>
+				</DropdownMenu>
+			{/if}
+		</div>
+		<!-- With a crew server the tile is where the projects sidebar has its own "add". -->
+		{#if remoteServers.length > 0 || crew.activeCrewmates.length > 0}
+			<AddTile
+				label={recruit.creating
+					? m.crew_workspace_sidebar_header_recruit_open()
+					: m.crew_workspace_sidebar_header_new_crewmate()}
+				aria-disabled={recruit.creating}
+				onclick={() => {
+					if (!recruit.creating) void recruit.start();
+				}}
+			/>
 		{/if}
 	</div>
-	<!-- With a crew server the strip is always there, for its "New crewmate" tile. -->
-	{#if remoteServers.length > 0 || crew.activeCrewmates.length > 0}
-		<CrewDeck onmore={() => (palettes.crew = true)} />
-	{/if}
 </SideFooter>
 <!-- The page of What's new in the Crew: its code is fetched the first time the item is opened. -->
 <LazyOpen when={whatsNew.pageOpen} load={() => import("#lib/crew/CrewNews.svelte")} />
 
 <style>
+	.server-row {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 4px;
+	}
 	.footer-pill-wrap {
+		flex: 1;
 		min-width: 0;
 		position: relative;
 	}

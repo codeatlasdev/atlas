@@ -20,6 +20,10 @@ Atlas is a chart of your work: globe, route, harbour, ship, light and crew. The 
 | badge, bottom right | how it ends: `+` add it, check done, `?` unknown or lost, `!` broken, cross failed |
 | crewmate head | the agents and the crew |
 
+## Two levels
+
+The line drawings below are for small places: panels, cards, rows. A state that owns a whole screen (`size="lg"`) may have a **scene** instead (`art/big/`): 340 x 230, filled shapes, sky, land and three planes of water (`Stage.svelte`), one light, the crew (`Mate.svelte`) and the ship where they belong. The scene answers the state by itself, with no badge: an empty berth for no agent, the ship cut off from its port by fog for an unreachable server. Today there are two, `no-agents` and `server-unreachable`; every other `lg` state draws its line stage. Scene colours are mixed from theme tokens; only the white of sails and eyes and the warmth of a flame are fixed.
+
 ## Line, shape, colour
 
 - Line art, 1.75px that does not scale with the drawing, round caps and joins. Shapes are simple and closed; a subject fits a 64 x 64 box inside a 160 x 112 stage.

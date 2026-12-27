@@ -1,7 +1,7 @@
 ---
 title: "Ilustrações do desktop"
 source: desktop-art.md
-source_sha: "f420ca147449f4ed320b2ebed154250c18ec4642"
+source_sha: "7f877d017b56f961b95c9ea4ba05bbec2fab209d"
 translation: machine
 ---
 
@@ -21,6 +21,10 @@ O Atlas é uma carta náutica do seu trabalho: globo, rota, porto, navio, luz e 
 | contorno tracejado | a coisa não está ali |
 | selo, embaixo à direita | como termina: `+` adicionar, visto feito, `?` desconhecido ou perdido, `!` quebrado, xis falhou |
 | cabeça de crewmate | os agentes e o crew |
+
+## Dois níveis
+
+Os desenhos de linha abaixo são para lugares pequenos: painéis, cartões, linhas. Um estado que ocupa a tela inteira (`size="lg"`) pode ter uma **cena** (`art/big/`): 340 x 230, formas preenchidas, céu, terra e três planos de água (`Stage.svelte`), uma luz, o crew (`Mate.svelte`) e o navio onde fizerem sentido. A cena responde pelo estado sozinha, sem selo: um atracadouro vazio para nenhum agente, o navio separado do porto pela neblina para um servidor inalcançável. Hoje são duas, `no-agents` e `server-unreachable`; os outros estados `lg` desenham o palco de linha. As cores das cenas são misturas de tokens do tema; só o branco das velas e dos olhos e o calor de uma chama são fixos.
 
 ## Linha, forma, cor
 

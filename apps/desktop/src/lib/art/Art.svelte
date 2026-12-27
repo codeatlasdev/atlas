@@ -4,8 +4,16 @@
   place narrower than 280px it draws the small mark instead of the scene.
 -->
 <script lang="ts" module>
+	import type { Component } from "svelte";
+
 	let loading: Promise<[typeof import("./scenes.ts"), typeof import("./Drawing.svelte")]> | undefined;
 	const load = () => (loading ??= Promise.all([import("./scenes.ts"), import("./Drawing.svelte")]));
+
+	/** The states a whole screen can be: they get a scene with planes and light instead of the line drawing. */
+	const BIG: Partial<Record<string, () => Promise<{ default: Component }>>> = {
+		"no-agents": () => import("./big/NoAgents.svelte"),
+		"server-unreachable": () => import("./big/Unreachable.svelte"),
+	};
 </script>
 
 <script lang="ts">
@@ -17,14 +25,30 @@
 	// Not `{#await}`: the box is there at once and the drawing fills it in.
 	let parts = $state.raw<Awaited<ReturnType<typeof load>>>();
 	void load().then((loaded) => (parts = loaded));
+
+	const whole = $derived(size === "lg" && scene in BIG);
+	let big = $state.raw<{ scene: string; view: Component }>();
+	$effect(() => {
+		const wanted = scene;
+		if (whole) void BIG[wanted]!().then((mod) => (big = { scene: wanted, view: mod.default }));
+	});
 </script>
 
-<span class="atlas-art {size}" data-art={scene}>
+<span class="atlas-art {size}" class:whole data-art={scene}>
 	<!-- A caller whose state just left its picture hands over nothing for an instant, before its block goes. -->
 	{#if parts && parts[0].SCENES[scene]}
 		{@const drawn = parts[0].SCENES[scene]}
 		{@const Drawing = parts[1].default}
-		{#if size !== "sm"}<span class="wide"><Drawing scene={drawn} part="stage" /></span>{/if}
+		{#if whole}
+			<span class="wide">
+				{#if big?.scene === scene}
+					{@const View = big.view}
+					<View />
+				{/if}
+			</span>
+		{:else if size !== "sm"}
+			<span class="wide"><Drawing scene={drawn} part="stage" /></span>
+		{/if}
 		<span class="narrow"><Drawing scene={drawn} part="mark" /></span>
 	{/if}
 </span>
@@ -44,6 +68,10 @@
 	}
 	.lg .wide {
 		max-width: 248px;
+	}
+	.whole .wide {
+		max-width: 340px;
+		aspect-ratio: 340 / 230;
 	}
 	.narrow {
 		display: none;

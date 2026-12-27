@@ -133,13 +133,17 @@ Projects and Crew are the same screen with different content. Someone who learne
 | Go to the other workspace | A two-part switch with names, **Projects** and **Crew**, at the top. No rail at the window's edge, no "Back to projects" | One way, always on screen, that says where you are |
 | Find | A field under the switch filters the list below; the jump key beside it opens the palette | A labelled field teaches; a lone magnifier does not |
 | Places | Rows with icon and name (Agents, Dashboard; Chat, Board, Needs you, Organization) | An icon without a name teaches nothing |
-| Add | A dashed **+** tile at the end of the strip above Settings (Add project / Find projects; New crewmate) | It sits beside what it adds to |
+| Add | A dashed **+** tile at the end of the strip above Settings (Add project / Find projects, at the end of the project icons; New crewmate, beside the crew server) | It sits beside what it adds to |
 | Settings | A named row, bottom left. It opens the app's Settings (in the Crew, on its Crew page) | The same word opens the same kind of thing. A crew server's own page stays in the server menu |
 | Status | On the row it is about, in words when it asks for something. Above Settings only what there is to decide (update, terminal host, crew server) | A colour or an icon alone is not read |
 | Notifications | The bell, first of the actions of every header of the main column | One place to look |
 | Header | What this is, its state, then actions | Read left to right |
 
 **Parts.** A row is 30 px (13 px, weight 500); a crewmate's row adds a face and a second line, a worktree's a branch. A section title is 11 px, weight 650, normal case, with a chevron and a count at the right. There is one selected state: a tint of the accent with a 2 px bar on the left (the project's colour; the brand colour in the Crew). A count is at the right of its row; a count of what waits for you is amber. Text never goes below 10 px, small capitals are not used, and rows are not boxed in cards.
+
+**The first mate** is the first row of the crew, marked with a star and two lines of what it says. It has no card of its own: a tinted card reads as selected, and the shell has one selected state.
+
+**Order.** The crew keeps the person's order, and ⌘1…⌘9 follow it: a crewmate that starts to wait does not jump to the top. The count on **Needs you** says how many wait, and that place lists them all.
 
 **Once per view.** "Needs you" is counted on the place that lists it, and said on the row or card where it is answered. No second pill, strip or line repeats the count. The projects switch shows the crew's count, and a dot on the button that shows a hidden sidebar does, because neither has the place on screen.
 

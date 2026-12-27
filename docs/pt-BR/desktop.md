@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "f4b77fd835a063b692c9eff11f14b1536f3e2c56"
+source_sha: "36b9b844a338111531e1ae6b6756fafa96d5f258"
 translation: machine
 ---
 
@@ -135,13 +135,17 @@ Projetos e Crew são a mesma tela com conteúdo diferente. Quem aprendeu uma enc
 | Ir para o outro workspace | Uma troca de duas partes com nomes, **Projetos** e **Crew**, no topo. Sem trilho na borda da janela, sem "Voltar aos projetos" | Um só caminho, sempre na tela, que diz onde você está |
 | Encontrar | Um campo abaixo da troca filtra a lista; a tecla de atalho ao lado abre a paleta | Um campo com texto ensina; uma lupa sozinha não |
 | Lugares | Linhas com ícone e nome (Agentes, Dashboard; Chat, Board, Precisa de você, Organização) | Ícone sem nome não ensina nada |
-| Adicionar | Um **+** tracejado no fim da faixa acima de Configurações (Adicionar projeto / Encontrar projetos; Novo crewmate) | Fica ao lado do que ele aumenta |
+| Adicionar | Um **+** tracejado no fim da faixa acima de Configurações (Adicionar projeto / Encontrar projetos, no fim dos ícones de projeto; Novo crewmate, ao lado do servidor do crew) | Fica ao lado do que ele aumenta |
 | Configurações | Uma linha com nome, embaixo à esquerda. Abre as Configurações do app (no Crew, na página do Crew) | A mesma palavra abre o mesmo tipo de coisa. A página de um servidor do crew fica no menu do servidor |
 | Status | Na linha a que se refere, em palavras quando pede algo. Acima de Configurações só o que há para decidir (atualização, host de terminal, servidor do crew) | Cor ou ícone sozinho não se lê |
 | Notificações | O sino, primeira das ações de todo cabeçalho da coluna principal | Um lugar só para olhar |
 | Cabeçalho | O que é, seu estado, depois as ações | Lido da esquerda para a direita |
 
 **Peças.** Uma linha tem 30 px (13 px, peso 500); a de um crewmate ganha um rosto e uma segunda linha, a de uma worktree, a branch. Um título de seção tem 11 px, peso 650, caixa normal, com seta e contagem à direita. Há um só estado selecionado: um tom da cor de destaque com uma barra de 2 px à esquerda (a cor do projeto; a da marca no Crew). A contagem fica à direita da linha; a do que espera por você é âmbar. O texto nunca fica abaixo de 10 px, não se usam versaletes, e linhas não viram cartões.
+
+**O primeiro imediato** é a primeira linha do crew, marcada com uma estrela e duas linhas do que diz. Não tem cartão próprio: um cartão colorido parece selecionado, e a moldura tem um só estado selecionado.
+
+**Ordem.** O crew mantém a ordem da pessoa, e ⌘1…⌘9 a seguem: um crewmate que passa a esperar não pula para o topo. A contagem em **Precisa de você** diz quantos esperam, e esse lugar lista todos.
 
 **Uma vez por tela.** "Precisa de você" é contado no lugar que o lista e dito na linha ou no cartão onde se responde. Nenhuma outra pílula, faixa ou linha repete a contagem. A troca em Projetos mostra a contagem do crew, e um ponto no botão que mostra a barra oculta também, porque nesses casos o lugar não está na tela.
 

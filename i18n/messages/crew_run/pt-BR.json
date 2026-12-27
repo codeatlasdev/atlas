@@ -63,10 +63,5 @@
 		}
 	],
 	"crew_run_tools_show_fewer": "Mostrar menos",
-	"crew_run_tools_title": "Chamadas de ferramentas",
-	"crew_run_working_expand": "Mostrar quem está trabalhando",
-	"crew_run_working_group": "Crewmates trabalhando agora",
-	"crew_run_working_label": "Trabalhando · {count}",
-	"crew_run_working_more": "mais {count}",
-	"crew_run_working_open": "Abrir {name}"
+	"crew_run_tools_title": "Chamadas de ferramentas"
 }

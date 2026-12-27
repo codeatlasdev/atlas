@@ -120,6 +120,28 @@ pub(crate) fn down_limit() -> std::time::Duration {
 pub(crate) static TEST_DOWN_LIMIT: crate::crew::test_scope::PerRuntime<std::time::Duration> =
     crate::crew::test_scope::PerRuntime::new();
 
+/// How long the clean-up of an ended task may fail to stop its services before the next task stops waiting for it.
+pub(crate) const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// [`GIVE_UP`], or what a test shortened it to.
+pub(crate) fn give_up() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(d) = TEST_GIVE_UP.get() {
+        return d;
+    }
+    GIVE_UP
+}
+
+/// Test-only: a shortened [`GIVE_UP`].
+#[cfg(test)]
+pub(crate) static TEST_GIVE_UP: crate::crew::test_scope::PerRuntime<std::time::Duration> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// Test-only: the process registry hostd reads instead of the machine's.
+#[cfg(test)]
+pub(crate) static TEST_HYGIENE: crate::crew::test_scope::PerRuntime<std::path::PathBuf> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// The `atlas` hostd runs for `atlas down` and `atlas run --heavy`: its own executable.
 pub(crate) fn atlas_exe() -> String {
     #[cfg(test)]
@@ -341,11 +363,87 @@ async fn stop(hub: &Hub, entry: &Entry) -> Result<(), String> {
     if !entry.used {
         return Ok(());
     }
+    // `atlas down` asks the stack through what is in `<work>/.logs`: with the folder gone nothing can be asked.
+    if matches!(std::fs::metadata(&entry.work), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return if stack_may_live(hub, entry) {
+            // i18n-ignore: the audit's error detail
+            Err("the work folder is gone and a service of it may still run".to_string())
+        } else {
+            Ok(())
+        };
+    }
+    // A task that stopped waiting for this one runs in the same folder: `atlas down` there would take its services.
+    if folder_in_use(hub, entry) {
+        // i18n-ignore: the audit's error detail
+        return Err("a later task is running in the work folder".to_string());
+    }
     let limit = down_limit();
     tokio::time::timeout(limit, down(hub, &entry.crewmate_id, &entry.work))
         .await
         // i18n-ignore: the audit's error detail
         .unwrap_or_else(|_| Err(format!("atlas down: no end after {limit:?}")))
+}
+
+/// Whether another task that has not ended works in the folder of `entry`.
+fn folder_in_use(hub: &Hub, entry: &Entry) -> bool {
+    let others: Vec<String> = hub
+        .crew
+        .devenv
+        .0
+        .lock()
+        .values()
+        .filter(|e| e.task_id != entry.task_id && e.work == entry.work)
+        .map(|e| e.task_id.clone())
+        .collect();
+    others.iter().any(|id| {
+        hub.crew
+            .store
+            .task(&entry.crewmate_id, id)
+            .is_some_and(|t| {
+                !matches!(
+                    t.state,
+                    crate::crew::store::TaskState::Done
+                        | crate::crew::store::TaskState::Failed
+                        | crate::crew::store::TaskState::Cancelled
+                )
+            })
+    })
+}
+
+/// Whether a service started in the (gone) folder of `entry` may still run: the machine's process registry says so.
+/// An isolated crewmate's registry is its own user's and hostd cannot read it, so it may.
+fn stack_may_live(hub: &Hub, entry: &Entry) -> bool {
+    use atlas_core::hygiene::{Owner, Registry};
+    if hub.crew.store.isolated(&entry.crewmate_id).is_some() {
+        return true;
+    }
+    #[cfg(test)]
+    let registry = TEST_HYGIENE
+        .get()
+        .map_or_else(Registry::open, |d| Registry::at(&d));
+    #[cfg(not(test))]
+    let registry = Registry::open();
+    let work = resolved(&entry.work);
+    registry.roots().iter().any(|r| {
+        let root = Owner {
+            pid: r.pid,
+            start: r.start,
+        };
+        r.project.as_deref().is_some_and(|p| resolved(p) == work)
+            && (root.alive() || r.owner.alive())
+    })
+}
+
+/// `path` with the links of its existing part resolved: a gone folder cannot be resolved whole.
+fn resolved(path: &str) -> std::path::PathBuf {
+    let path = std::path::Path::new(path);
+    path.ancestors()
+        .find_map(|a| {
+            let real = a.canonicalize().ok()?;
+            Some(real.join(path.strip_prefix(a).ok()?))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Audit a stop that failed (`devenv_stop_failed`).

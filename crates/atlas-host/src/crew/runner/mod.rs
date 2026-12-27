@@ -805,6 +805,7 @@ fn set_closing(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) 
 /// Stop what an ended task started, trying until it stops: nothing that would share its tree starts before that.
 /// `false` when this hostd gave up (it is stopping or handing over, or the crewmate was deleted): the services may run.
 async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
+    let began = std::time::Instant::now();
     let mut told = false;
     while let Err(error) = crate::crew::devenv::release(hub, task_id).await {
         if hub.is_closing()
@@ -823,9 +824,51 @@ async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
             set_closing(hub, crewmate_id, task_id, CLEANUP_STUCK);
             hub.broadcast(events::crewmate_updated(crewmate_id));
         }
+        if began.elapsed() >= crate::crew::devenv::give_up() {
+            stop_holding(hub, crewmate_id, task_id);
+        }
         tokio::time::sleep(crate::crew::devenv::down_limit()).await;
     }
     true
+}
+
+/// The services of an ended task would not stop for [`devenv::GIVE_UP`](crate::crew::devenv::GIVE_UP): the next task
+/// no longer waits (its ports differ, the ended task's entry stays), the retries go on. Once: afterwards it is `side`.
+fn stop_holding(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    let held = hub
+        .crew
+        .runners
+        .0
+        .lock()
+        .get_mut(crewmate_id)
+        .is_some_and(|r| {
+            let Some(c) = r.closing.get_mut(task_id).filter(|c| !c.side) else {
+                return false;
+            };
+            c.side = true;
+            if r.main.as_deref() == Some(task_id) {
+                r.main = None;
+            }
+            r.notify.notify_one();
+            true
+        });
+    if !held {
+        return;
+    }
+    let minutes = crate::crew::devenv::GIVE_UP.as_secs() / 60;
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "devenv_stop_gave_up",
+        serde_json::json!({"task_id": task_id, "minutes": minutes}),
+    );
+    let text = atlas_i18n::t_in!(
+        hub.crew.telegram.lang(),
+        "cmd_hostd_cleanup_gave_up",
+        minutes = minutes
+    );
+    if let Some(mut task) = hub.crew.store.task(crewmate_id, task_id) {
+        outcome::push_step(hub, crewmate_id, &mut task, &text);
+    }
 }
 
 /// A stack a previous hostd left of a task that had ended: it is stopped here, and what would share

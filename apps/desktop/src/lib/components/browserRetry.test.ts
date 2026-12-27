@@ -36,7 +36,9 @@ test("Retry after a first load that failed goes to the address again", async () 
 	page({ payload: { event: "fail", url, code: -1004, domain: "NSURLErrorDomain", message: "x" } });
 	flushSync();
 	calls.length = 0;
-	[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === m.common_action_retry()).click();
+	[...document.querySelectorAll("button")]
+		.find((b) => b.textContent.trim() === m.common_action_retry())
+		.click();
 	await until(() => calls.some(([c]) => c === "browser_navigate" || c === "browser_nav"), "a load");
 	expect(calls.find(([c]) => c === "browser_navigate" || c === "browser_nav")).toEqual([
 		"browser_navigate",

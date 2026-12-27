@@ -39,10 +39,17 @@ export const WAIVERS: Waiver[] = [
 		reason: '"Add a project" runs a command the sidebar registers, and this scene does not mount it',
 	},
 	{
-		scene: "settings-mobile",
-		rule: "crash",
-		file: "MobileSettings.svelte",
-		reason: "`mobile_devices` answers one row per node id, the key of hostd's device table",
+		scene: "checklist",
+		rule: "dead-control",
+		file: "Checklist.svelte",
+		selector: "Adicionar um projeto",
+		reason: "the same button in pt-BR (the narrow window)",
+	},
+	{
+		scene: "settings-capture",
+		rule: "overlap",
+		file: "NumInput.svelte",
+		reason: "the unit is drawn inside its number field, in room the field keeps for it, and takes no pointer",
 	},
 	{
 		scene: "settings-shell",
@@ -74,6 +81,14 @@ export const WAIVERS: Waiver[] = [
 		rule: "dead-control",
 		file: "ComposeView.svelte",
 		reason: "the empty state also empties the project list, so there is no worktree to run compose in",
+	},
+	{
+		scene: "files",
+		rule: "off-line",
+		file: "Explorer.svelte",
+		selector: '"src"',
+		reason:
+			"the icon theme's `folder-src` hangs a mark below the folder (to y=15 of 16); the folder itself is centred on the name",
 	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];

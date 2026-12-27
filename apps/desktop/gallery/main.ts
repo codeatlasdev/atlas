@@ -20,7 +20,14 @@ const state = (query.get("state") ?? "happy") as State;
 const name = query.get("scene") ?? "";
 const load = scenes[`./scenes/${name}.ts`];
 
-if (!load) {
+if (query.has("fixtures")) {
+	// The rules' own test: the runner puts each fixture in the page and asks.
+	window.__fixtures = (html) => {
+		document.body.innerHTML = html;
+		document.querySelector("dialog")?.showModal();
+		return probe.layout();
+	};
+} else if (!load) {
 	document.body.innerHTML = Object.keys(scenes)
 		.map((f) => f.slice("./scenes/".length, -".ts".length))
 		.flatMap((s) =>
@@ -31,7 +38,8 @@ if (!load) {
 	localStorage.clear();
 	// The fake answers the module graph's first calls too, so it is there before any app module loads.
 	const handlers: Record<string, unknown> = {};
-	const fake = installBackend(handlers, state, state === "pt-BR" ? "pt-BR" : "en");
+	const locale = state === "pseudo" ? "en-XA" : state === "pt-BR" || state === "narrow" ? "pt-BR" : "en";
+	const fake = installBackend(handlers, state, locale);
 	const { default: scene } = await load();
 	Object.assign(handlers, scene.backend);
 
@@ -50,6 +58,8 @@ if (!load) {
 			import("./Host.svelte"),
 			scene.component(),
 		]);
+	const { openExternalLinks } = await import("#lib/nativeUi.ts");
+	openExternalLinks(document);
 	followLocale(setKitLocale);
 	await bootLocale();
 	// What the app had loaded before this screen could be opened answers, whatever the screen's own calls then do.
@@ -125,6 +135,7 @@ if (!load) {
 
 declare global {
 	interface Window {
+		__fixtures(html: string): ReturnType<typeof probe.layout>;
 		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;
 			crashes: string[];

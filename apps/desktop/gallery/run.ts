@@ -3,13 +3,15 @@
  * the same rules. Writes `ui-out/report.json` and a picture per state and per finding.
  * Exit 0 clean, 1 findings, 2 could not run.
  */
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { resolveBase } from "../../../scripts/lib/base.ts";
 import { build, preview } from "vite";
 import { launch, type Browser, type Tab } from "./browser.ts";
 import { changedScenes } from "./changed.ts";
+import { FIXTURES } from "./fixtures.ts";
+import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
 import { destructive, judgeFrames, STATES, type State } from "./states.ts";
@@ -30,7 +32,8 @@ export interface Finding {
 		| "destructive"
 		| "dead-control"
 		| "empty"
-		| "moved";
+		| "moved"
+		| LayoutFinding["rule"];
 	selector: string;
 	/** `apps/desktop/…:line`, or empty when no element is to blame. */
 	source: string;
@@ -42,10 +45,11 @@ const app = join(import.meta.dirname, "..");
 const repo = join(app, "../..");
 const out = join(app, "ui-out");
 /** Pages at once, over all scenes. */
-const PARALLEL = 4;
+const PARALLEL = Number(process.env.GALLERY_PARALLEL) || 4;
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
+const LAYOUT_RULES = new Set<string>(["spill", "offscreen", "overlap", "cut", "off-line", "under-scrim"]);
 
 async function open(page: Tab, url: string) {
 	await page.goto(url);
@@ -146,6 +150,7 @@ class Run {
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
 		// timing change none of that.
 		if (["happy", "empty", "reject", "narrow"].includes(this.state)) await this.controls();
+		if (["happy", "long", "pt-BR", "pseudo", "narrow"].includes(this.state)) await this.layout();
 	}
 
 	/** A sentence the English page shows too, that no data put there, was never translated. */
@@ -420,6 +425,25 @@ function limiter(size: number) {
 	};
 }
 
+/** The rules on their fixtures (`fixtures.ts`): what went wrong, if anything. */
+async function selfTest(browser: Browser, base: string): Promise<string[]> {
+	const tab = await browser.open(WIDE);
+	await tab.goto(`${base}?fixtures`);
+	await tab.waitForGlobal("__fixtures", 60_000);
+	const failed: string[] = [];
+	for (const { rule, fault, clean } of FIXTURES)
+		for (const [kind, html, want] of [
+			["fault", fault, rule],
+			["clean twin", clean, ""],
+		] as const) {
+			const found = await tab.evaluate((html) => window.__fixtures(html), html);
+			const rules = [...new Set(found.map((f) => f.rule))].join();
+			if (rules !== want) failed.push(`rule ${rule}: its ${kind} reads "${rules}", not "${want}"`);
+		}
+	await tab.close();
+	return failed;
+}
+
 interface SceneResult {
 	findings: Finding[];
 	failed: string[];
@@ -440,22 +464,30 @@ async function runScene(
 	const one = (state: State) =>
 		page(async () => {
 			const at = Date.now();
-			let tab: Tab | undefined;
-			let run: Run | undefined;
-			try {
-				tab = await browser.open(state === "narrow" ? NARROW : WIDE);
-				run = new Run(tab, base, scene, state, pressed, english);
-				await run.run();
-			} catch (e) {
-				failed.push(
-					`${scene} · ${state}: ${String(e).split("\n")[0]} ${run?.errors.join(" ").slice(0, 300) ?? ""}`,
-				);
+			// Now and then WebKit never answers a new page (its first navigation, on a loaded machine): that says
+			// nothing about the scene, so the state is asked again, once, on a page of its own.
+			for (let attempt = 1; ; attempt++) {
+				let tab: Tab | undefined;
+				let run: Run | undefined;
+				let silent = false;
+				try {
+					tab = await browser.open(state === "narrow" ? NARROW : WIDE);
+					run = new Run(tab, base, scene, state, pressed, english);
+					await run.run();
+				} catch (e) {
+					const why = String(e).split("\n")[0];
+					silent = attempt === 1 && /did not (answer|appear)/.test(why);
+					if (silent) console.error(`${scene} · ${state}: ${why}; asking again`);
+					else failed.push(`${scene} · ${state}: ${why} ${run?.errors.join(" ").slice(0, 300) ?? ""}`);
+				}
+				// A dead browser has nothing to close, and its failure is already said.
+				await tab?.close().catch(() => {});
+				if (silent) continue;
+				findings.push(...(run?.findings ?? []));
+				for (const c of run?.unmocked ?? []) unmocked.add(c);
+				break;
 			}
 			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
-			findings.push(...(run?.findings ?? []));
-			for (const c of run?.unmocked ?? []) unmocked.add(c);
-			// A dead browser has nothing to close, and its failure is already said.
-			await tab?.close().catch(() => {});
 		});
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");
@@ -463,7 +495,7 @@ async function runScene(
 	findings.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
 	for (const c of unmocked)
 		failed.push(`${scene}: no answer for the command ${c}; add it to the scene's backend`);
-	return { findings, failed };
+	return { findings: once, failed };
 }
 
 /** The scenes this run is for: the named ones, the ones the change touches, one shard of them. */
@@ -475,15 +507,9 @@ function pickScenes(positionals: string[], values: { changed?: boolean; shard?: 
 	const unknown = positionals.filter((p) => !all.includes(p));
 	if (unknown.length) throw new Error(`no such scene: ${unknown.join(", ")} (there are: ${all.join(", ")})`);
 	let scenes = positionals.length ? positionals : all;
-	if (values.changed) {
-		const git = (...args: string[]) =>
-			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" })
-				.split("\n")
-				.filter(Boolean);
-		const [from] = git("merge-base", "HEAD", "origin/main");
-		const files = [...git("diff", "--name-only", from), ...git("ls-files", "--others", "--exclude-standard")];
-		scenes = changedScenes(app, repo, scenes, files);
-	}
+	// In CI the merge's first parent, locally where the branch left `origin/main`; no base (main) means everything.
+	const base = values.changed ? resolveBase(repo) : undefined;
+	if (base) scenes = changedScenes(app, repo, scenes, base.touched);
 	if (values.shard) {
 		const [i, n] = values.shard.split("/").map(Number);
 		if (!(i >= 1 && i <= n)) throw new Error(`--shard wants i/n, like 1/3, not ${values.shard}`);
@@ -552,6 +578,7 @@ async function main() {
 		const base = `${server.resolvedUrls!.local[0]}gallery/`;
 		const browser = await launch();
 		try {
+			failed.push(...(await selfTest(browser, base)));
 			const page = limiter(PARALLEL);
 			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {
 				findings.push(...r.findings);

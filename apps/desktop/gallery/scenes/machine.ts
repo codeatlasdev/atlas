@@ -9,6 +9,7 @@ export default scene({
 	backend: {
 		...backend,
 		machine_report: report,
+		machine_why: { short: null, known: true, owners: [] },
 		hygiene_report: hygiene,
 		cache_clear: { entries: 1, blobs: 1, bytes: 1024 },
 	},

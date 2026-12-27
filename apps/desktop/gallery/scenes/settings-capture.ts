@@ -10,6 +10,7 @@ export default scene({
 	component: () => import("#lib/settings/PageGate.svelte"),
 	props: { page: CaptureSettings },
 	backend: {
+		relaunch: null,
 		...backend,
 		shots_prefs: () => prefs,
 		shots_prefs_set: ({ prefs: next }: { prefs: typeof prefs }) => (prefs = next),

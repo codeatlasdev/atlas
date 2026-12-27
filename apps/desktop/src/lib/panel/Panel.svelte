@@ -53,7 +53,7 @@
 			errors: metrics.errorsLast(project.id, 5 * 60_000),
 		};
 	});
-	let state = $derived(verdict(services, project.running));
+	let status = $derived(verdict(services, project.running));
 
 	// Last log line per service, read once per log revision (the ring is append-only).
 	let tickers = $derived.by(() => {
@@ -64,7 +64,7 @@
 		void live?.logRev;
 		return explainingLines(
 			store.logs(project.id).items,
-			state.problems.map((s) => s.name),
+			status.problems.map((s) => s.name),
 		);
 	});
 
@@ -129,7 +129,7 @@
 
 	async function restart(name: string) {
 		// A hung or degraded service still has a process to interrupt; a failed one does not.
-		const alive = state.problems.some((s) => s.name === name && s.state !== "failed");
+		const alive = status.problems.some((s) => s.name === name && s.state !== "failed");
 		if (alive && !(await confirmRestart(name))) return;
 		void store.run(`svc:${project.id}:${name}`, () => api.service(project.id, "restart_service", name));
 	}
@@ -173,7 +173,7 @@
 		<!-- A broken file cannot start anything: its own block above is the whole story while stopped. -->
 		{#if project.running || !project.error}
 			<PanelStatus
-				verdict={state}
+				verdict={status}
 				{services}
 				{apps}
 				lines={reasons}

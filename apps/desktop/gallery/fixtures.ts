@@ -22,6 +22,8 @@ const two = (margin: number) =>
 const layer = (left: number) =>
 	`<div class="ca-floating" data-state="open" style="position:fixed;top:10px;left:${left}px;width:200px;height:20px"></div>`;
 const TOAST = '<p role="status" style="position:fixed;bottom:8px;left:8px">saved</p>';
+/** Arrives once the dialog is open, in `into`. */
+const later = (into: "body" | "dialog") => `<template data-into="${into}">${TOAST}</template>`;
 const card = (again: boolean) =>
 	`<div popover="manual" ${again ? "data-raise" : ""} style="inset:auto 8px 8px auto">update ready</div>`;
 
@@ -31,15 +33,15 @@ export const FIXTURES: Fixture[] = [
 	{ rule: "overlap", fault: two(30), clean: two(0) },
 	{
 		rule: "cut",
-		fault: card("white-space:nowrap;overflow:hidden"),
-		clean: card("white-space:nowrap;overflow:auto"),
+		fault: box("white-space:nowrap;overflow:hidden"),
+		clean: box("white-space:nowrap;overflow:auto"),
 	},
 	{ rule: "off-line", fault: row(1.5), clean: row(0) },
 	// Raised while the dialog is open: beside it is the fault, inside it the twin.
 	{
 		rule: "under-scrim",
-		fault: `<dialog>question</dialog>${TOAST}`,
-		clean: `<dialog>question${TOAST}</dialog>`,
+		fault: `<dialog>question</dialog>${later("body")}`,
+		clean: `<dialog>question</dialog>${later("dialog")}`,
 	},
 	// On screen before the dialog: put back into the top layer it covers the dialog; left alone it stays under it.
 	{ rule: "over-modal", fault: card(true), clean: card(false), then: "<dialog>settings</dialog>" },

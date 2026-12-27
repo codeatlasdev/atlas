@@ -34,6 +34,8 @@ if (query.has("fixtures")) {
 			piece.hidePopover();
 			piece.showPopover();
 		}
+		for (const t of document.querySelectorAll<HTMLTemplateElement>("template[data-into]"))
+			document.querySelector(t.dataset.into!)!.append(t.content);
 		return probe.layout();
 	};
 } else if (!load) {

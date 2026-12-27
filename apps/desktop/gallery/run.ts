@@ -42,6 +42,7 @@ export interface Finding {
 		| "dead-control"
 		| "empty"
 		| "moved"
+		| "frozen"
 		| LayoutFinding["rule"];
 	selector: string;
 	/** `apps/desktop/…:line`, or empty when no element is to blame. */
@@ -59,6 +60,14 @@ const PARALLEL = Number(process.env.GALLERY_PARALLEL) || 3;
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
+/** A press answered later than this is a page that stopped answering. A healthy one answers within a second. */
+const PRESS_MS = 20_000;
+
+class Frozen extends Error {
+	constructor(readonly target: Target) {
+		super(`the browser did not answer after pressing ${target.selector}`);
+	}
+}
 const LAYOUT_RULES = new Set<string>([
 	"spill",
 	"offscreen",
@@ -117,6 +126,35 @@ class Run {
 			source: file,
 			detail,
 			picture: pictured,
+		});
+	}
+
+	/** A press (click, focus, right click) and then an answer from the page, within `PRESS_MS`. */
+	private async answered<R>(target: Target, press: () => Promise<R>): Promise<R> {
+		const late = Promise.withResolvers<never>();
+		const timer = setTimeout(() => late.reject(new Frozen(target)), PRESS_MS);
+		const answer = async () => {
+			const result = await press();
+			await this.page.evaluate(() => 1);
+			return result;
+		};
+		try {
+			return await Promise.race([answer(), late.promise]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	/** Said twice, by two pages: the app's, not the browser's. No picture: a frozen page gives none. */
+	frozen({ selector, source }: Target) {
+		this.findings.push({
+			scene: this.scene,
+			state: this.state,
+			rule: "frozen",
+			selector,
+			source: source && `apps/desktop/${source.replace(/^\.\.\//, "")}`,
+			detail: `the page stopped answering after pressing ${selector}`,
+			picture: "",
 		});
 	}
 
@@ -218,6 +256,7 @@ class Run {
 				tried.add(`${how} ${kinds[i]}`);
 				const element = await this.press(i, "controls");
 				if (!element) continue;
+				const target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 				const [opens, disabled, tip] = await element.evaluate((e) => [
 					e.hasAttribute("aria-haspopup") || e.hasAttribute("aria-expanded"),
 					e.matches(":disabled, [aria-disabled='true']"),
@@ -230,24 +269,30 @@ class Run {
 				const page = await this.page.evaluate(() => window.__gallery.signature());
 				// No focus before a right click: the pointer leaves the row for the menu, and what shows only on hover is
 				// gone again, which is when a menu hanging from it lands outside the window.
-				if (how === "focus") await element.evaluate((e) => (e as HTMLElement).focus());
+				if (how === "focus")
+					await this.answered(target, () => element.evaluate((e) => (e as HTMLElement).focus()));
 				else if (how === "context") {
-					const taken = await element.evaluate((e) => {
-						const r = e.getBoundingClientRect();
-						return !e.dispatchEvent(
-							new MouseEvent("contextmenu", {
-								bubbles: true,
-								cancelable: true,
-								clientX: r.x + r.width / 2,
-								clientY: r.y + r.height / 2,
-							}),
-						);
-					});
+					const taken = await this.answered(target, () =>
+						element.evaluate((e) => {
+							const r = e.getBoundingClientRect();
+							return !e.dispatchEvent(
+								new MouseEvent("contextmenu", {
+									bubbles: true,
+									cancelable: true,
+									clientX: r.x + r.width / 2,
+									clientY: r.y + r.height / 2,
+								}),
+							);
+						}),
+					);
 					// Nobody took the right click: there is no menu to wait for.
 					if (!taken) continue;
 				}
 				// What cannot be pressed is `dead-control`'s to say.
-				else if (how === "press") await element.click(2000).catch(() => {});
+				else if (how === "press")
+					await this.answered(target, () => element.click(2000)).catch((e) => {
+						if (e instanceof Frozen) throw e;
+					});
 				await settle();
 				if ((await count()) > before) {
 					await this.judgeLayout();
@@ -464,8 +509,9 @@ class Run {
 				toast: window.__gallery.toasts(),
 			}));
 			try {
-				await element.click(2000);
+				await this.answered(target, () => element.click(2000));
 			} catch (e) {
+				if (e instanceof Frozen) throw e;
 				await this.add(
 					"dead-control",
 					target.selector,
@@ -592,6 +638,7 @@ async function runScene(
 					const why = String(e).split("\n")[0];
 					silent = attempt === 1 && /did not (answer|appear)/.test(why);
 					if (silent) console.error(`${scene} · ${state}: ${why}; asking again`);
+					else if (e instanceof Frozen) run!.frozen(e.target);
 					else failed.push(`${scene} · ${state}: ${why} ${run?.errors.join(" ").slice(0, 300) ?? ""}`);
 				}
 				// A dead browser has nothing to close, and its failure is already said.

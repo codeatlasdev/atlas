@@ -7,5 +7,6 @@
 	"fullbypass_confirm_title": "Turn on Full bypass for {name}?",
 	"fullbypass_confirm_title_new": "Make Full bypass the default for new crewmates?",
 	"fullbypass_mode_hint": "Runs without asking, protected files included, and answers its own questions. It still asks in GitHub or webhook tasks an automation did not allow, and before reading credentials after an external tool. Your deny rules and budget limits still stop it.",
-	"fullbypass_mode_name": "Full bypass"
+	"fullbypass_mode_name": "Full bypass",
+	"fullbypass_mode_short": "Rarely asks: it can change .env, delete things and merge."
 }

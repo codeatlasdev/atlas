@@ -24,6 +24,7 @@
 	"crew_capabilities_group_project": "Ambiente de desenvolvimento do projeto",
 	"crew_capabilities_group_ui": "Capturas e trabalho de interface",
 	"crew_capabilities_intro": "O que {name} pode usar. Uma ferramenta desligada é recusada pelo servidor, mesmo que o agente peça direto.",
+	"crew_capabilities_load_failed": "Não foi possível carregar as ferramentas.",
 	"crew_capabilities_nav": "Ferramentas",
 	"crew_capabilities_notice_definition": "A definição deste servidor não pôde ser lida, então ele não é iniciado.",
 	"crew_capabilities_notice_engine": "{engine} ainda não pode usar servidores externos: as chamadas dele não passam pela checagem do servidor, então nenhum é dado a ele.",

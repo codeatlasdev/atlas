@@ -160,7 +160,9 @@ test("an unreachable server says so in the chat with a Retry, and the panel stay
 	offline = true;
 	const { target, closed } = open();
 	await until_(() => target.querySelector("[role=alert]"), "the crewmate's message");
-	expect(target.querySelector("[role=alert]").textContent).toContain("Operation timed out");
+	// Regression: picture 105, the raw English error was the message itself.
+	expect(target.querySelector("[role=alert]").textContent).not.toContain("Operation timed out");
+	expect(target.querySelector("details").textContent).toContain("Operation timed out");
 	expect(closed, "the panel did not close").toHaveLength(0);
 	expect(document.querySelector("[data-testid=crew-onboarding]")).toBeNull();
 

@@ -59,7 +59,7 @@
 	"settings_agents_crew_description": "Crew servers rodam crewmates 24 h por dia no seu próprio servidor. Adicione um crew server depois de rodar `atlas crew install user@host`.",
 	"settings_agents_crew_display_name": "Nome de exibição",
 	"settings_agents_crew_display_name_optional": "Nome de exibição (opcional)",
-	"settings_agents_crew_enabled": "Ativado",
+	"settings_agents_crew_enabled": "Resumir respostas longas",
 	"settings_agents_crew_memory_hint": "Os limites de memória dos agentes que podem rodar ao mesmo tempo, somados, ao lado da memória deste servidor.",
 	"settings_agents_crew_memory_label": "Limites de memória dos agentes",
 	"settings_agents_crew_memory_none": "Nenhum crewmate tem limite de memória",
@@ -83,7 +83,7 @@
 	"settings_agents_crew_status_online": "Online",
 	"settings_agents_crew_summary_model": "Modelo de resumo",
 	"settings_agents_crew_target": "Destino SSH",
-	"settings_agents_crew_target_description": "Rode `atlas crew install user@host` primeiro e depois adicione o servidor aqui.",
+	"settings_agents_crew_target_description": "Rode \"atlas crew install user@host\" primeiro e depois adicione o servidor aqui.",
 	"settings_agents_mobile_description": [
 		{
 			"declarations": [

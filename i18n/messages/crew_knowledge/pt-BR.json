@@ -26,6 +26,7 @@
 	"crew_knowledge_kind_crewmate": "Um crewmate",
 	"crew_knowledge_kind_project": "Um repositório",
 	"crew_knowledge_kind_team": "Uma equipe",
+	"crew_knowledge_load_failed": "Não foi possível carregar o conhecimento compartilhado.",
 	"crew_knowledge_loading": "Lendo os registros…",
 	"crew_knowledge_mode_allow": "Lido na hora",
 	"crew_knowledge_mode_deny": "Não permitido",

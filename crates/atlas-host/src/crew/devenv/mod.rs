@@ -387,32 +387,39 @@ pub(crate) fn has_leftovers(hub: &Hub) -> bool {
     !leftovers(hub).is_empty()
 }
 
-/// Start of hostd: stop every stack a previous hostd left running. A task that is resumed starts its services
-/// again, so none of them is kept across the restart, and none of a task that is not resumed (failed by the cap,
-/// cancelled meanwhile) outlives it.
+/// Start of hostd, before it takes any work: the stack a previous hostd left of a task that had ended holds that
+/// task's ports, and whatever would share its tree, until it stops (`runner::hold_cleanup`).
+pub(crate) fn hold_ended(hub: &std::sync::Arc<Hub>) {
+    for entry in leftovers(hub) {
+        let ended = hub
+            .crew
+            .store
+            .task(&entry.crewmate_id, &entry.task_id)
+            .is_some_and(|t| {
+                matches!(
+                    t.state,
+                    crate::crew::store::TaskState::Done
+                        | crate::crew::store::TaskState::Failed
+                        | crate::crew::store::TaskState::Cancelled
+                )
+            });
+        if ended {
+            let side = entry.work.ends_with(&entry.task_id);
+            let (crewmate, task) = (entry.crewmate_id.clone(), entry.task_id.clone());
+            hub.crew.devenv.0.lock().insert(task.clone(), entry);
+            crate::crew::runner::hold_cleanup(hub.clone(), crewmate, task, side);
+        }
+    }
+}
+
+/// Start of hostd: stop every other stack a previous hostd left running. A task that is resumed starts its services
+/// again, so none of them is kept across the restart.
 pub(crate) async fn sweep(hub: &Hub) {
     for entry in leftovers(hub) {
+        if hub.crew.devenv.get(&entry.task_id).is_some() {
+            continue;
+        }
         if let Err(error) = stop(hub, &entry).await {
-            // A task that had ended holds its ports and its tree until this stops; one that resumes adopts its stack.
-            let ended = hub
-                .crew
-                .store
-                .task(&entry.crewmate_id, &entry.task_id)
-                .is_some_and(|t| {
-                    matches!(
-                        t.state,
-                        crate::crew::store::TaskState::Done
-                            | crate::crew::store::TaskState::Failed
-                            | crate::crew::store::TaskState::Cancelled
-                    )
-                });
-            if ended && let Some(arc) = hub.crew.hub_arc() {
-                let side = entry.work.ends_with(&entry.task_id);
-                let (crewmate, task) = (entry.crewmate_id.clone(), entry.task_id.clone());
-                hub.crew.devenv.0.lock().insert(task.clone(), entry);
-                crate::crew::runner::hold_cleanup(arc, crewmate, task, side);
-                continue;
-            }
             stop_failed(hub, &entry.crewmate_id, &entry.task_id, &error);
         }
         let _ = std::fs::remove_file(record_path(hub, &entry.crewmate_id, &entry.task_id));

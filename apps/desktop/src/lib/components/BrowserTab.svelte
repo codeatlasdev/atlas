@@ -4,11 +4,20 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
-	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick, WifiOff } from "@lucide/svelte";
+	import {
+		ArrowLeft,
+		ArrowRight,
+		RotateCw,
+		ExternalLink,
+		MousePointerClick,
+		WifiOff,
+		Hourglass,
+		Square,
+	} from "@lucide/svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
 	import { browserSurface } from "#lib/browserSync.ts";
-	import { failureHint, idle, step, type LoadEvent } from "#lib/browserLoad.ts";
+	import { createWaiting, failureHint, idle, step, type LoadEvent } from "#lib/browserLoad.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { tabLabel } from "#lib/stores/tabLabel.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -27,11 +36,20 @@
 	/** Load state from the native events (`browserLoad.ts`): a failed load draws the tab's own screen. */
 	let load = $state(idle);
 	const failure = $derived(load.failure);
+	/** Nothing drawn yet and no answer: the tab says so instead of a white page. */
+	let waiting = $state(false);
+	// svelte-ignore state_referenced_locally
+	const wait = createWaiting(tab.id, (v) => {
+		waiting = v;
+		sync();
+	});
 	/** The page's load events drive the failure model here and the core's loading strip there. */
 	function feed(e: LoadEvent) {
 		load = step(load, e);
+		wait.follow(load, e);
 		if (e.event === "nav" || e.event === "reload") pane.loading.start();
-		else if (e.event === "load") pane.loading.finish();
+		else if (e.event === "commit") pane.loading.progress();
+		else if (e.event === "load" || e.event === "stop") pane.loading.finish();
 		else if (e.event === "fail") pane.loading.fail();
 		sync();
 	}
@@ -56,8 +74,8 @@
 		invoke,
 		slot: () => area,
 		shown: () => visible,
-		// A failed page is parked behind the tab's own error screen, never a white rectangle.
-		failed: () => !!failure,
+		// A failed or silent page is parked behind the tab's own screen, never a white rectangle.
+		failed: () => !!failure || waiting,
 		url: () => tab.url,
 		onError: (e) => toast.error(errText(e)),
 		// A load that neither finishes nor fails ends as a timeout.
@@ -93,6 +111,7 @@
 		return () => {
 			browserPanes.delete(tab.id);
 			unwatch();
+			wait.dispose();
 			void off.then((u) => u());
 			// Parked, not closed: the tab may only be re-parented (split/move). closeTab closes it.
 			void pane.dispose();
@@ -123,6 +142,11 @@
 			url ? invoke("browser_navigate", { tab: tab.id, url }) : invoke("browser_nav", { tab: tab.id, action })
 		).catch((e) => toast.error(errText(e)));
 	};
+
+	function stop() {
+		feed({ event: "stop" });
+		void invoke("browser_nav", { tab: tab.id, action: "stop" }).catch((e) => toast.error(errText(e)));
+	}
 
 	/** Screenshot of the picked element (window capture cropped to its rect). */
 	async function screenshot(g: Grab): Promise<string | null> {
@@ -231,6 +255,23 @@
 			<div class="state">
 				<p class="title">{m.workbench_new_tab_menu_new_tab()}</p>
 				<p class="dim">{m.workbench_browser_empty_hint({ key: kbd("cmd-l") })}</p>
+			</div>
+		{:else if waiting}
+			<div class="state" role="status">
+				<Hourglass size={28} strokeWidth={1.5} />
+				<p class="title">{m.workbench_browser_waiting_title()}</p>
+				<p class="dim url">{load.url || tab.url}</p>
+				<p class="dim">{m.workbench_browser_waiting_hint()}</p>
+				<div class="actions">
+					<button class="primary" onclick={stop}>
+						<Square size={13} />
+						{m.workbench_browser_stop_loading()}
+					</button>
+					<button onclick={() => tab.url && api.openUrl(tab.url)}>
+						<ExternalLink size={13} />
+						{m.workbench_browser_open_in_browser()}
+					</button>
+				</div>
 			</div>
 		{:else if failure}
 			<div class="state">

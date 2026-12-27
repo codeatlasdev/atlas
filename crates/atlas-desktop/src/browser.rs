@@ -285,12 +285,15 @@ pub async fn browser_open(
             ok
         })
         .on_page_load(move |_, p| {
-            if matches!(p.event(), PageLoadEvent::Finished) {
-                let _ = a2.emit(
-                    &format!("browser://{t2}"),
-                    json!({"event": "load", "url": p.url().as_str()}),
-                );
-            }
+            // `Started` is the engine's commit: the new document has taken the view.
+            let event = match p.event() {
+                PageLoadEvent::Started => "commit",
+                PageLoadEvent::Finished => "load",
+            };
+            let _ = a2.emit(
+                &format!("browser://{t2}"),
+                json!({"event": event, "url": p.url().as_str()}),
+            );
         })
         .on_document_title_changed(move |_, title| {
             let _ = a3.emit(
@@ -398,7 +401,7 @@ pub fn browser_navigate(app: AppHandle, tab: String, url: String) -> Result<(), 
         .map_err(|e| e.to_string())
 }
 
-/// `back` | `forward` | `reload`
+/// `back` | `forward` | `reload` | `stop`
 #[tauri::command]
 pub fn browser_nav(app: AppHandle, tab: String, action: String) -> Result<(), String> {
     let v = webview(&app, &tab)?;
@@ -406,6 +409,14 @@ pub fn browser_nav(app: AppHandle, tab: String, action: String) -> Result<(), St
         "reload" => v.reload(),
         "back" => v.eval("history.back()"),
         "forward" => v.eval("history.forward()"),
+        // A page that has not answered runs no script: WebKit is told directly.
+        #[cfg(target_os = "macos")]
+        "stop" => v.with_webview(|pw| {
+            // SAFETY: wry's live WKWebView on the main thread.
+            let _: () = unsafe { objc2::msg_send![pw.inner() as *mut objc2::runtime::AnyObject, stopLoading] };
+        }),
+        #[cfg(not(target_os = "macos"))]
+        "stop" => v.eval("window.stop()"),
         other => return Err(format!("unknown action {other}")),
     }
     .map_err(|e| e.to_string())

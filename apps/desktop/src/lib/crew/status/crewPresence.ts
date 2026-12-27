@@ -35,12 +35,15 @@ export function crewPresence(
 		starting: opts.starting,
 		now: opts.now ?? clock.now,
 	});
-	if (presence.kind === "queued") {
-		// The task next in line says what holds it, where this build holds it (the open conversation or the board).
+	// Header, lists and thread say one thing: with no turn running, the task next in line says what holds it, where this
+	// build holds it (the open conversation or the board). hostd says `working` already while a start is under way.
+	if (presence.kind === "queued" || presence.kind === "working") {
 		const open = crew.selected?.hostKey === hostKey && crew.selected.crewmateId === crewmate.id;
 		const tasks = open ? crew.tasks : (crew.boardTasks.get(crewmateKey(hostKey, crewmate.id)) ?? []);
 		const held = tasks.find((t) => t.state === "queued" && (t.stage || t.waiting_for));
-		if (held) return { presence, step: queuedLabel(held, opts.now ?? clock.now) };
+		if (held && !tasks.some((t) => t.state === "running")) {
+			return { presence, step: queuedLabel(held, opts.now ?? clock.now) };
+		}
 	}
 	return {
 		presence,

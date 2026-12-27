@@ -76,6 +76,7 @@
 	"settings_terminal_tab_the_background_process_that_keeps": "O processo em segundo plano que mantém os terminais vivos. Reinicie para usar uma nova versão do Atlas; os terminais em execução terminam.",
 	"settings_terminal_tab_the_running_terminal_host_is": "O host de terminais em execução é de uma versão mais antiga do Atlas, então os terminais usam o renderizador clássico.",
 	"settings_terminal_tab_thicken_glyphs": "Engrossar glifos",
+	"settings_terminal_tab_unit_lines": "linhas",
 	"settings_terminal_tab_vertical_padding": "Margem interna vertical",
 	"settings_terminal_worktree_preview_caption": "As novas worktrees ficam aqui, na branch {#code}{branch}{/code}.",
 	"settings_terminal_worktree_preview_git_name": "<seu-nome-no-git>",

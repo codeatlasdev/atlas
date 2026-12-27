@@ -73,7 +73,7 @@
 	"crew_recruit_server_unusable": "{server} não pode recrutar agora: {reason}",
 	"crew_recruit_title": "Recrutar um crewmate",
 	"crew_recruit_unnamed": "Escolha um nome",
-	"crew_recruit_unreachable": "Não consigo falar com {server}: {reason}",
+	"crew_recruit_unreachable": "Não consigo falar com {server}. Veja se ele está ligado e tente de novo.",
 	"crew_recruit_unreachable_offline": "ele está offline",
 	"crew_recruit_waking": "Acordando…"
 }

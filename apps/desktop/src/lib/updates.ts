@@ -892,7 +892,7 @@ export function laneStates(followed: Channel, pending: Channel | null): Record<C
 
 /** What the Settings ▸ Updates card says, one at a time. */
 export type UpdateStatus =
-	"restart" | "dev" | "installing" | "checking" | "available" | "current" | "unknown";
+	"restart" | "dev" | "installing" | "checking" | "failed" | "available" | "current" | "unknown";
 
 /**
  * The single state of the Updates card. A verdict ("up to date", "X is available") is about the last finished check,
@@ -908,11 +908,14 @@ export function updateStatus(s: {
 	failed: boolean;
 	available: boolean;
 	checked: boolean;
+	/** The last install ended in an error that has not been dismissed. */
+	installFailed?: boolean;
 }): UpdateStatus {
 	if (s.relaunchNeeded) return "restart";
 	if (s.linked) return "dev";
 	if (s.installing) return "installing";
 	if (s.checking) return "checking";
+	if (s.installFailed) return "failed";
 	if (s.failed) return "unknown";
 	if (s.available) return "available";
 	return s.checked ? "current" : "unknown";
@@ -923,6 +926,8 @@ export function updateHeadline(status: UpdateStatus, version: string | null | un
 	switch (status) {
 		case "restart":
 			return m.settings_updates_headline_restart();
+		case "failed":
+			return m.settings_updates_whats_new_update_failed();
 		case "dev":
 			return m.settings_updates_headline_dev();
 		case "checking":

@@ -24,6 +24,7 @@
 	"crew_capabilities_group_project": "Heading of the group of atlas_status, atlas_start_service and the other project tools",
 	"crew_capabilities_group_ui": "Heading of the group of capture, locate, ui_gate and set_ui tools",
 	"crew_capabilities_intro": "Intro of the crewmate Tools section. {name} is the crewmate's name",
+	"crew_capabilities_load_failed": "Tools section of a crewmate when the read failed",
 	"crew_capabilities_nav": "Navigation label of the crewmate settings section that lists what the crewmate can use (hostd's tools and external MCP servers)",
 	"crew_capabilities_notice_definition": "Hint under an external server whose definition file is unreadable",
 	"crew_capabilities_notice_engine": "Hint under an external server when the crewmate's engine does not route every call through hostd's decision (codex, opencode). {engine} is the engine",

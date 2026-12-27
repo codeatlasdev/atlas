@@ -6,7 +6,7 @@
 	import TabGroupView from "#lib/components/panes/TabGroupView.svelte";
 	import SourceControl from "#lib/components/SourceControl.svelte";
 	import Welcome from "#lib/components/Welcome.svelte";
-	import SearchPanel from "#lib/search/SearchPanel.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import RightDock from "#lib/shell/RightDock.svelte";
 	import { docks, showExplorerOnce } from "#lib/stores/docks.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
@@ -53,7 +53,10 @@
 		>
 			{#if docks.leftPanel === "explorer"}<Explorer
 					worktreeId={id}
-				/>{:else if docks.leftPanel === "search"}<SearchPanel worktreeId={id} />{:else if folder}
+				/>{:else if docks.leftPanel === "search"}<!-- Opened by a press: its chunk is not part of a start. --><Lazy
+					load={() => import("#lib/search/SearchPanel.svelte")}
+					props={{ worktreeId: id }}
+				/>{:else if folder}
 				<div class="notgit" role="status">
 					<b>{m.shell_workbench_not_a_git_repository()}</b>
 					<span>{m.shell_workbench_this_folder_has_no_version()}</span>

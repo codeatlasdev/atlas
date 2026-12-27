@@ -125,9 +125,6 @@
 		margin: 0;
 		line-height: 1.5;
 	}
-	.hint code {
-		font-family: monospace;
-	}
 	.state {
 		display: flex;
 		align-items: center;

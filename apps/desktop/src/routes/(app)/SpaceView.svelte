@@ -5,11 +5,10 @@
 	 */
 	import { Button } from "@codeatlasdev/ui";
 	import Contain from "#lib/errors/Contain.svelte";
-	import ConfigProblem from "#lib/panel/ConfigProblem.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import ActivityDrawer from "#lib/panel/ActivityDrawer.svelte";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import ConfirmAction from "./ConfirmAction.svelte";
-	import MissingProject from "./MissingProject.svelte";
 	import ProjectHeader from "./ProjectHeader.svelte";
 	import Workbench from "./Workbench.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -35,7 +34,8 @@
 </script>
 
 {#if p?.missing}
-	<MissingProject {p} />
+	<!-- A folder that is gone and a broken atlas.yaml are not what a start draws: each loads when it shows. -->
+	<Lazy load={() => import("./MissingProject.svelte")} props={{ p }} />
 {:else if p}
 	<Contain where="Project header" file={p.name} identity={p.id} variant="bar">
 		<ProjectHeader {p} />
@@ -47,7 +47,11 @@
 	{/if}
 
 	{#if p.error && tab !== "services" && tab !== "config"}
-		<div class="banner"><ConfigProblem project={p} /></div>
+		<div class="banner">
+			<Lazy load={() => import("#lib/panel/ConfigProblem.svelte")} props={{ project: p }}>
+				{#snippet pending()}<div class="problem-pending"></div>{/snippet}
+			</Lazy>
+		</div>
 	{/if}
 
 	<div class="rule"></div>
@@ -100,6 +104,10 @@
 <style>
 	.banner {
 		padding: 0 20px 10px;
+	}
+	/* The height of the card with one line of detail, so the workbench below does not move when it arrives. */
+	.problem-pending {
+		height: 104px;
 	}
 	.rule {
 		border-bottom: 0.5px solid var(--ca-outline-subtle);

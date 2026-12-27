@@ -142,7 +142,7 @@
 			var(--ca-shadow-md);
 	}
 	/* The list and the "+N more" row keep the column's width, and so does every card of a narrow window's sheet. */
-	.card:is([data-kind="checklist"], [aria-expanded]) {
+	.card[data-kind="checklist"] {
 		width: 100%;
 	}
 	@media (max-width: 520px) {

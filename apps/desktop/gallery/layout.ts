@@ -206,8 +206,11 @@ const OFF_LINE = 0.5;
 /** Per font: how far below the top of a text's rectangle its baseline is, and how tall its capitals are. */
 const fonts = new Map<string, { baseline: number; cap: number }>();
 
-/** An edge as it is painted: on the screen's pixel grid. */
-const onGrid = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio;
+/**
+ * An edge as a Retina screen paints it, on half pixels, whatever screen this runs on: CI's Mac has a 1x one, where the
+ * same page would read a whole pixel off.
+ */
+const onGrid = (v: number) => Math.round(v * 2) / 2;
 
 /** The middle of the capital letters of a one line text: what an icon beside it is centred on. */
 function middle(node: Text, line: DOMRect) {

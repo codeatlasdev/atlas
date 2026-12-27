@@ -59,19 +59,10 @@ test("the room kept for the lights covers them at every zoom step", () => {
 });
 
 test("every first row is built from the shared title band, not its own number", () => {
-	// Sidebar top row: same band as the header, so the toggle/refresh buttons share the lights' centre.
-	const sidebar = read1("./components/Sidebar.svelte");
-	const drag = sidebar.slice(
-		sidebar.indexOf("\t.drag {"),
-		sidebar.indexOf("}", sidebar.indexOf("\t.drag {")),
-	);
-	expect(drag).toContain("height: calc(var(--title-pad) + var(--title-row))");
-	expect(drag).toContain("padding-top: var(--title-pad)");
-	// Crew workspace sidebar: its first row (`.band`, search and add) is the same band, so the lights have nothing under
-	// them; the views are in the row below. The Board's header (`ViewHeader`, nothing left of centre but a title) is the
-	// same band too, over the window's left end where the lights sit once the list is hidden.
+	// Both sidebars' first row (`SideTop` `.band`, its buttons right of the lights) is that band, and so is the header of
+	// the Crew views.
 	for (const [file, selector] of [
-		["./crew/workspace/SidebarHeader.svelte", "\t.band {"],
+		["./shell/side/SideTop.svelte", "\t.band {"],
 		["./crew/ViewHeader.svelte", "\t.view-head {"],
 	]) {
 		const src = read1(file);

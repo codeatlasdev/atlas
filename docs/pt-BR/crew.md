@@ -1665,7 +1665,7 @@ Um arquivo de replay é uma linha de cabeçalho e o stream, `{"atlas_replay": 1,
 
 ## Atlas Desktop
 
-Abra o workspace do Atlas Crew com **⌘⇧B** (comando *Atlas Crew*, atalho reconfigurável). Duas visões, alternadas com **⌘⇧C** ou pela barra na borda superior:
+Abra o workspace do Atlas Crew com **⌘⇧B** (comando *Atlas Crew*, atalho reconfigurável). A coluna da esquerda é montada como a dos projetos ([a moldura](desktop.md#a-moldura-uma-lógica-para-os-dois-workspaces)): a troca entre Projetos e Crew, o campo que filtra os crewmates, depois **Chat**, **Quadro**, **Precisa de você** e **Organização** como linhas com nome, os crewmates e **Configurações** embaixo. **⌘⇧C** alterna entre Chat e Quadro. As duas visões mais usadas:
 
 - **Chat**: a lista de crewmates (pesquisa, ⌘1…⌘9 para alternar, estado do servidor no rodapé) e a conversa do crewmate selecionado: tarefas, passos ao vivo, cards de aprovação e de ação embutidos, e um campo de mensagem que enfileira enquanto outra tarefa roda. Uma janela de configurações (Geral, Automações, Engine, Memória, Uso, Auditoria) salva cada campo separadamente. Um servidor pausado mostra um banner (**Crew pausado** ou **Pausado: …** com o nome do servidor) sobre o workspace com um botão **Retomar**; o menu do rodapé tem **Pausar tudo** / **Retomar tudo**.
 - **Board**: colunas Na fila, Trabalhando, Precisa de você e Concluídas com todos os crewmates, com filtros por crewmate, origem e texto, um intervalo para as concluídas e um clique que abre o chat naquela tarefa.

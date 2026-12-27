@@ -110,7 +110,9 @@
 	{/if}
 	<div class="board" aria-label={m.crew_workspace_board_crew_board()}>
 		{#each columns as col (col.id)}
-			<div class="column" data-col={col.id}>
+			<!-- Beside columns with cards, an empty one is a strip with its name. -->
+			{@const strip = !loading && col.cards.length === 0 && columns.some((c) => c.cards.length > 0)}
+			<div class="column" class:strip data-col={col.id}>
 				<div class="col-header">
 					<span class="col-label">{col.label}</span>
 					{#if col.cards.length > 0}
@@ -133,7 +135,7 @@
 							<Skeleton variant="rounded" height={74} />
 							<Skeleton variant="rounded" height={74} />
 						</div>
-					{:else if col.cards.length === 0 && !nobody && !noTasks}
+					{:else if col.cards.length === 0 && !strip && !nobody && !noTasks}
 						<p class="col-empty" aria-live="polite">{m.common_state_empty()}</p>
 					{/if}
 
@@ -238,6 +240,18 @@
 		border-right: 0.5px solid var(--ca-outline-subtle);
 	}
 
+	.column.strip {
+		flex: 0 0 40px;
+	}
+	.strip .col-header {
+		justify-content: center;
+		padding-inline: 0;
+		border-bottom: none;
+	}
+	.strip .col-label {
+		writing-mode: vertical-rl;
+		white-space: nowrap;
+	}
 	.column:last-child {
 		border-right: none;
 	}

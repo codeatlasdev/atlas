@@ -42,9 +42,13 @@ interface Markup extends Node {
 	alternate?: { nodes: Markup[] };
 }
 
+/** The kit controls with a slot of their own for an icon. */
+const ICON_SLOTS = new Set(["Button", "DropdownMenuItem", "TabsTrigger"]);
+
 /**
- * The lines of each kit `<Button>` that draws an icon beside its text as `children`: inside the label it sits off the
- * text's centre line (codeatlasdev/ui#3077). A button that is only an icon has nothing to sit off.
+ * The lines of each of those controls that draws an icon beside its text as `children`: inside a `<Button>` label it sits
+ * off the text's centre line (codeatlasdev/ui#3077), and the others give it a fixed box only in their slot. A control
+ * that is only an icon has nothing to sit off.
  */
 export function iconChildren(source: string): number[] {
 	const icons = new Set(["Spinner"]);
@@ -58,7 +62,7 @@ export function iconChildren(source: string): number[] {
 		if (Array.isArray(v)) return v.forEach(visit);
 		if (typeof v !== "object" || v === null) return;
 		const n = v as Markup;
-		if (n.type === "Component" && n.name === "Button") {
+		if (n.type === "Component" && ICON_SLOTS.has(n.name!)) {
 			const kids = n.fragment!.nodes.filter((c) => c.type !== "Comment" && c.type !== "SnippetBlock" && !(c.type === "Text" && !c.data!.trim()));
 			if (kids.length > 1 && kids.some(isIcon)) lines.push(source.slice(0, n.start).split("\n").length);
 		}

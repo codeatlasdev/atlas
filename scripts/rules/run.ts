@@ -47,7 +47,7 @@ interface Measure {
 const LIMITS = "scripts/rules/limits.json";
 const FN_RULES = ["fn-span-rust", "fn-span-ts", "fn-span-bash"];
 const GENERATED = /(^|\/)(node_modules|target|testdata|fixtures|__fixtures__|icon-data)\/|^apps\/mobile\/lib\/src\/rust\/|frb_generated|(agent_registry_data|logo_data)\.dart$|\.g\.dart$|\.d\.ts$|^(site\/public|studio\/assets)\//;
-const ICON_CHILD = "an icon passed as a child of Button sits off the text's line: put it in {#snippet leading()} or {#snippet trailing()}";
+const ICON_CHILD = "an icon passed as a child sits outside the control's icon slot: {#snippet leading()} or {#snippet trailing()} on Button, {#snippet icon()} on DropdownMenuItem and TabsTrigger";
 const TEST = /\.test\.ts$|(^|\/)(tests|test|integration_test)\/|(^|\/|_)tests\.rs$/;
 const AGENT_DART = "a list of built-in agents was typed again: read builtinAgents (apps/mobile/lib/core/protocol/agent_registry.dart)";
 

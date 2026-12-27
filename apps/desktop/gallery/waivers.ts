@@ -14,6 +14,12 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "notices",
+		rule: "way-out",
+		file: "",
+		reason: "the cards stand alone: there is no refused screen behind them to retry or leave",
+	},
+	{
 		scene: "changes",
 		rule: "crash",
 		file: "DiffView.svelte",

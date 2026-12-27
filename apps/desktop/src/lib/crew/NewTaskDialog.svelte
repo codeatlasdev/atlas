@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { discardGuard } from "#lib/discardGuard.ts";
 	/**
 	 * NewTaskDialog: a task for a crewmate, started from the palette with nobody chosen. The recipient defaults to the first
@@ -50,7 +51,7 @@
 		busy = true;
 		try {
 			await crew.sendTask(text, [], false, false, { hostKey: to.hostKey, crewmateId: to.crewmate.id });
-			toast.info(m.crew_first_mate_new_task_sent({ name: to.crewmate.name }));
+			marked("sent").info(m.crew_first_mate_new_task_sent({ name: to.crewmate.name }));
 			onclose();
 			prompt = "";
 			void crewNav.openChat(to.hostKey, to.crewmate.id);

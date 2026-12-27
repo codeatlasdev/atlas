@@ -1,5 +1,6 @@
 /** Runs the buttons of the LSP status popover and hints (`ActionId`s from `status.ts`). */
 import { toast } from "@codeatlasdev/ui";
+import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import {
 	cancelInstall,
@@ -71,7 +72,7 @@ export async function runAction(id: ActionId, path: string, payload?: string): P
 		case "copy-command":
 			if (payload) {
 				await navigator.clipboard.writeText(payload).catch(() => {});
-				toast.success(m.workbench_lsp_command_copied());
+				marked("copied").success(m.workbench_lsp_command_copied());
 			}
 			return;
 	}

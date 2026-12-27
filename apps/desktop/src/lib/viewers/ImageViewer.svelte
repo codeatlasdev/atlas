@@ -2,6 +2,7 @@
 	import { onMount } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { ZoomIn, ZoomOut, Maximize, Copy } from "@lucide/svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import Tip from "#lib/components/Tip.svelte";
 	import { formatBytes, extOf } from "#lib/viewers/kind.ts";
 	import { clampZoom, fitScale, wheelZoomFactor, zoomAt } from "#lib/viewers/zoom.ts";
@@ -102,7 +103,7 @@
 				png = await c.convertToBlob({ type: "image/png" });
 			}
 			await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-			toast.success(m.viewers_files_image_viewer_copied());
+			marked("copied").success(m.viewers_files_image_viewer_copied());
 		} catch {
 			toast.error(m.viewers_files_image_viewer_copy_failed());
 		}

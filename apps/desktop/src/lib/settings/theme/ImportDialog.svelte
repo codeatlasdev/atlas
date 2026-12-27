@@ -7,6 +7,7 @@
 	import { Button, Checkbox, Dialog, Select, TextArea, TextField, toast } from "@codeatlasdev/ui";
 	import { TriangleAlert, Upload } from "@lucide/svelte";
 	import { homeDir } from "@tauri-apps/api/path";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { b64decode, host } from "#lib/host.ts";
 	import { aroundSlot } from "#lib/i18n/slot.ts";
@@ -138,7 +139,7 @@
 		await host.fsMkdir(dir).catch(() => {});
 		await host.fsWrite(`${dir}/${base || "theme"}.json`, text);
 		await themes.reload();
-		toast.success(m.settings_theme_import_dialog_file_added());
+		marked("added").success(m.settings_theme_import_dialog_file_added());
 	}
 
 	async function run() {

@@ -57,11 +57,11 @@
 	{#if offer && space.current}
 		{@const o = offer}
 		{#snippet act()}
-			<Button size="sm" onclick={() => agents.enableIntegration(o.id)}>
-				{m.shell_space_view_integration_enable()}
-			</Button>
 			<Button size="sm" variant="ghost" onclick={() => dismiss(o.id)}>
 				{m.shell_space_view_integration_not_now()}
+			</Button>
+			<Button size="sm" onclick={() => agents.enableIntegration(o.id)}>
+				{m.shell_space_view_integration_enable()}
 			</Button>
 		{/snippet}
 		<CornerNotice
@@ -71,6 +71,8 @@
 			title={m.shell_space_view_integration_title({ label: o.label })}
 			body={m.shell_space_view_integration_body({ label: o.label })}
 			actions={act}
+			mark={{ agent: o.id }}
+			pair
 			ondismiss={() => dismiss(o.id)}
 		/>
 	{/if}

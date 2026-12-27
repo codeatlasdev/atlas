@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
@@ -186,7 +187,7 @@
 			if (!sent) return;
 		} else if (!(await agents.launch(tab.worktreeId, agents.defaultAgent, { prompt: text }))) return;
 		grabbed = null;
-		toast.success(m.workbench_browser_sent_to_agent());
+		marked("sent").success(m.workbench_browser_sent_to_agent());
 	}
 
 	function onkeydown(e: KeyboardEvent) {

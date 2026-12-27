@@ -341,7 +341,7 @@
 
 			<div class="tools">
 				<div class="history">
-					<Tooltip content={m.crew_workspace_editor_undo_tip({ key: kbd("cmd-z") })} side="top">
+					<Tooltip content={m.crew_workspace_editor_undo_tip({ key: kbd("cmd-z") })} side="top" delay={400}>
 						{#snippet triggerChild(props)}
 							<IconButton
 								{...props}
@@ -355,7 +355,11 @@
 							</IconButton>
 						{/snippet}
 					</Tooltip>
-					<Tooltip content={m.crew_workspace_editor_redo_tip({ key: kbd("shift-cmd-z") })} side="top">
+					<Tooltip
+						content={m.crew_workspace_editor_redo_tip({ key: kbd("shift-cmd-z") })}
+						side="top"
+						delay={400}
+					>
 						{#snippet triggerChild(props)}
 							<IconButton
 								{...props}

@@ -8,6 +8,7 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { Button, Select, Spinner, StatusChip, TextField, toast } from "@codeatlasdev/ui";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -98,7 +99,7 @@
 			await invoke("projects_add_remote", { alias: addHost, root: addPath.trim() });
 			await store.refresh();
 			addPath = "";
-			toast.success(m.settings_agents_ssh_project_added());
+			marked("added").success(m.settings_agents_ssh_project_added());
 		} catch (e) {
 			toast.error(errText(e));
 		} finally {

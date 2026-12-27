@@ -631,6 +631,59 @@ textarea {
 	padding-block: var(--ca-space-2);
 }
 
+/* Button sides follow the height and the label (codeatlasdev/ui#3104): 1.3 times the space above the capitals
+   (their height is 0.705 of the size). A card's buttons are 28px, rounded as the card minus the 8px between them. */
+:root {
+	--atlas-btn-ratio: 1.3;
+	--ca-btn-sm-padding-x: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-font-size-body2)) / 2
+	);
+	--ca-btn-md-padding-x: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-font-size-button)) / 2
+	);
+}
+/* A Select's sides follow the same rule. */
+.ca-sel__trigger.ca-sel__trigger {
+	padding-inline: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-input-font-size)) / 2
+	);
+}
+.ca-sel--sm .ca-sel__trigger.ca-sel__trigger {
+	padding-inline: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-input-font-size-sm)) / 2
+	);
+}
+/* Chips, segmented controls and tabs never read under 11px (the kit's caption came to 9.75px here). */
+.ca-chip,
+.ca-seg__item,
+.ca-tabs-trigger {
+	--ca-font-size-caption: 11px;
+	--ca-tabs-trigger-font-size: max(11px, var(--ca-font-size-body2));
+}
+/* The side with an icon is 2px tighter: the icon carries space of its own. */
+.ca-btn--sm:has(> .ca-btn__leading) {
+	padding-inline-start: calc(var(--ca-btn-sm-padding-x) - 2px);
+}
+.ca-btn--md:has(> .ca-btn__leading) {
+	padding-inline-start: calc(var(--ca-btn-md-padding-x) - 2px);
+}
+/* The corner's cards are rounded at 14px (the kit's large radius is 11px under this theme). */
+.corner-column {
+	--ca-radius-lg: 14px;
+}
+[data-corner-card] .actions {
+	--ca-btn-sm-height: 28px;
+	--ca-btn-sm-font-size: 12px;
+	--ca-btn-sm-padding-x: calc(var(--atlas-btn-ratio) * (28px - 0.705 * 12px) / 2);
+	--ca-radius-control: calc(var(--ca-radius-lg) - 8px);
+}
+
+/* One tooltip everywhere: 12px (the kit's caption follows the 13px root and came to under 10px). Delay 400ms (Tip),
+   6px from its control (the kit). */
+.ca-tooltip-content.ca-tooltip-content {
+	font-size: 12px;
+}
+
 /* Scrollbars: thin pill thumb from the theme, transparent track (overrides the kit's). */
 * {
 	scrollbar-width: thin;

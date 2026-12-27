@@ -75,7 +75,8 @@ const KIT_COMPONENTS = [
 ];
 const Stub = () => {};
 const kit = {
-	toast: { error() {}, info() {}, success() {} },
+	// The corner draws the queue (`KitToasts`): the real one always has it, empty at rest.
+	toast: { items: [], error() {}, info() {}, success() {} },
 	// The shell store reads the theme from it at import time (steadyMotionProject.test.ts mounts sidebar rows).
 	colorScheme: { preset: "", setPreset() {} },
 	...Object.fromEntries(KIT_COMPONENTS.map((n) => [n, Stub])),

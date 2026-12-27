@@ -156,4 +156,10 @@
 			0 0 0 0.5px color-mix(in oklab, var(--ca-semantic-error) 45%, var(--ca-outline-subtle)),
 			var(--ca-shadow-md);
 	}
+	/* A warning's hairline is the warning's colour, not the error's. */
+	.card[data-kind="alert"]:has(:global([data-tone="warning"])) {
+		box-shadow:
+			0 0 0 0.5px color-mix(in oklab, var(--ca-semantic-warning) 45%, var(--ca-outline-subtle)),
+			var(--ca-shadow-md);
+	}
 </style>

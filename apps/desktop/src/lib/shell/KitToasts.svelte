@@ -31,7 +31,12 @@
 		toast.pause(t.id);
 		try {
 			if ((await (action as notice.UndoAction).onClick()) === false) toast.remove(t.id);
-			else toast.success((action as notice.UndoAction).done, { id: t.id, duration: ANSWER_MS });
+			else {
+				toast.success((action as notice.UndoAction).done, { id: t.id, duration: ANSWER_MS });
+				// The press stopped the clock. Under the pointer it stays stopped until the pointer leaves.
+				if (!document.querySelector(`[data-corner-card="toast:${t.id}"]`)?.matches(":hover"))
+					toast.resume(t.id);
+			}
 		} catch (e) {
 			toast.remove(t.id);
 			toast.error(errText(e));

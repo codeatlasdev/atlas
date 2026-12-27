@@ -1,4 +1,4 @@
-<!-- The corner's cards as the app draws them: `?c=removed|error|saved|omp|long|stack` (stack is what the states read). -->
+<!-- The corner's cards as the app draws them: `?c=removed|error|warning|saved|omp|long|stack` (stack is what the states read). -->
 <script lang="ts">
 	import { Button, toast } from "@codeatlasdev/ui";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
@@ -28,6 +28,21 @@
 		title={pt ? "Não foi possível iniciar web" : "Could not start web"}
 		body={pt ? "A porta 5173 já está em uso." : "Port 5173 is already in use."}
 		actions={details}
+		ondismiss={() => {}}
+	/>
+{:else if c === "warning"}
+	{#snippet report()}
+		<Button size="sm" variant="ghost">{pt ? "Dispensar" : "Dismiss"}</Button>
+		<Button size="sm">{pt ? "Relatar" : "Report"}</Button>
+	{/snippet}
+	<CornerNotice
+		id="warning"
+		kind="alert"
+		tone="warning"
+		title={pt ? "O Atlas fechou sozinho" : "Atlas closed by itself"}
+		body={pt ? "A última sessão terminou sem aviso." : "The last session ended without warning."}
+		actions={report}
+		pair
 		ondismiss={() => {}}
 	/>
 {:else if c === "omp"}

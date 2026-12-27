@@ -429,8 +429,7 @@ html.ground-holes .space-wash {
 	translate: 0 0.5px;
 }
 /* A list item made of one long name (an agent, an SSH host) breaks instead of running out of the list (#1531). */
-.ca-sel__item-label {
-	min-width: 0;
+.ca-sel__item {
 	overflow-wrap: anywhere;
 }
 

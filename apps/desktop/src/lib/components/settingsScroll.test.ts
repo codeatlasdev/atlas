@@ -10,7 +10,11 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 const { mockModule } = await import("../../../test/mockModule.ts");
 await mockModule("#lib/settings/PageGate.svelte", () => ({ default: () => {} }), { real: false });
-await mockModule(new URL("./settings/pageComponents.ts", import.meta.url).pathname, () => ({ PAGE_COMPONENTS: {} }), { real: false });
+await mockModule(
+	new URL("./settings/pageComponents.ts", import.meta.url).pathname,
+	() => ({ PAGE_COMPONENTS: {} }),
+	{ real: false },
+);
 await (
 	await import("../../../test/uiKit.ts")
 ).useRealKit("Dialog", "Button/IconButton", "Tabs", "Tabs/TabsList", "Tabs/TabsTrigger", "Tabs/TabsContent");

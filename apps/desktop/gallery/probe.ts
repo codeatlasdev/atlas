@@ -172,6 +172,11 @@ export async function settle(pending: () => number, quiet = 150, max = 4000) {
 }
 
 export const frames: Frame[] = [];
+let framesRead = false;
+/** Once judged: reading every frame of a page that keeps drawing would keep a core busy. */
+export function stopFrames() {
+	framesRead = true;
+}
 export function recordFrames(root: HTMLElement, max = 600) {
 	// Read after the paint: a frame callback runs before layout and resize observers, and would report what they are
 	// about to put right (a dialog footer drawn stacked that nobody ever sees).
@@ -201,7 +206,7 @@ export function recordFrames(root: HTMLElement, max = 600) {
 		}
 		const content = !!root.innerText.trim() || !!root.querySelector("input, button, svg, img, canvas");
 		frames.push({ content: content || dialogs() > 0, anchors });
-		if (frames.length < max) next();
+		if (frames.length < max && !framesRead) next();
 	};
 	next();
 }

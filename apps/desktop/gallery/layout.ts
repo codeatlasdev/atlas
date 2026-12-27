@@ -4,7 +4,8 @@
  */
 import { source } from "./source.ts";
 
-export type LayoutRule = "spill" | "offscreen" | "overlap" | "cut" | "off-line" | "under-scrim";
+export type LayoutRule =
+	"spill" | "offscreen" | "overlap" | "cut" | "off-line" | "under-scrim" | "over-modal";
 
 export interface LayoutFinding {
 	rule: LayoutRule;
@@ -296,11 +297,54 @@ function offLine(add: (f: LayoutFinding) => void) {
 	}
 }
 
-function underScrim(add: (f: LayoutFinding) => void) {
+/*
+ * The order pieces came in, which the layer rules are about: a floating piece belongs to the layer that was on top
+ * when it was born. What was there before a modal stays under it; what is born after is over it and can be pressed.
+ */
+const NOTICES = '[role="status"], [role="alert"]';
+let seq = 0;
+const born = new WeakMap<Node, number>();
+/** When an element last entered the browser's top layer. */
+const raised = new WeakMap<Element, number>();
+
+function stamp(records: MutationRecord[]) {
+	for (const r of records) {
+		for (const node of r.addedNodes) born.set(node, ++seq);
+		// A notice that says something new (the same toast again, a count) is born now.
+		const at = r.target instanceof Element ? r.target : r.target.parentElement;
+		const notice = at?.closest(NOTICES);
+		if (notice) born.set(notice, ++seq);
+	}
+}
+const arrivals = new MutationObserver(stamp);
+arrivals.observe(document, { subtree: true, childList: true, characterData: true });
+for (const [proto, method] of [
+	[globalThis.HTMLDialogElement?.prototype, "showModal"],
+	[globalThis.HTMLElement?.prototype, "showPopover"],
+] as const) {
+	const original = (proto as unknown as Record<string, ((...args: unknown[]) => unknown) | undefined>)?.[
+		method
+	];
+	if (!original) continue;
+	(proto as unknown as Record<string, unknown>)[method] = function (this: Element, ...args: unknown[]) {
+		// What is already in the page came before.
+		stamp(arrivals.takeRecords());
+		raised.set(this, ++seq);
+		return original.apply(this, args);
+	};
+}
+
+const bornAt = (el: Node | null): number => (el ? (born.get(el) ?? bornAt(el.parentNode)) : 0);
+
+/** A notice born under an open modal is over it; a piece older than the modal is under it. */
+function layers(add: (f: LayoutFinding) => void) {
+	stamp(arrivals.takeRecords());
 	const modals = [...document.querySelectorAll("dialog:modal")];
 	if (!modals.length) return;
-	for (const notice of document.querySelectorAll('[role="status"], [role="alert"]')) {
-		if (!shown(notice) || !floats(notice) || modals.some((d) => d.contains(notice))) continue;
+	const since = Math.max(...modals.map((d) => raised.get(d) ?? 0));
+	const outside = (el: Element) => shown(el) && !modals.some((d) => d.contains(el) || el.contains(d));
+	for (const notice of document.querySelectorAll(NOTICES)) {
+		if (!outside(notice) || !floats(notice) || bornAt(notice) < since) continue;
 		const r = notice.getBoundingClientRect();
 		if (r.width < 2 || r.height < 2 || !notice.textContent?.trim()) continue;
 		const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
@@ -309,7 +353,18 @@ function underScrim(add: (f: LayoutFinding) => void) {
 			rule: "under-scrim",
 			selector: name(notice),
 			source: source(notice),
-			detail: "the notice is under a dialog's scrim: nobody can read it or press it",
+			detail: "a notice raised while this dialog is open is under its scrim: nobody can read it or press it",
+		});
+	}
+	// Only the top layer is over a modal, in the order things entered it.
+	for (const piece of document.querySelectorAll("[popover]:popover-open")) {
+		if (!outside(piece) || (raised.get(piece) ?? 0) < since || bornAt(piece) > since) continue;
+		if (!piece.textContent?.trim()) continue;
+		add({
+			rule: "over-modal",
+			selector: name(piece),
+			source: source(piece),
+			detail: "it was on screen before the dialog opened and is painted over it",
 		});
 	}
 }
@@ -317,6 +372,6 @@ function underScrim(add: (f: LayoutFinding) => void) {
 export function layout(): LayoutFinding[] {
 	const found = new Map<string, LayoutFinding>();
 	const add = (f: LayoutFinding) => void found.set(`${f.rule}|${f.selector}|${f.source}`, f);
-	for (const rule of [escaped, offscreen, overlapping, offLine, underScrim]) rule(add);
+	for (const rule of [escaped, offscreen, overlapping, offLine, layers]) rule(add);
 	return [...found.values()];
 }

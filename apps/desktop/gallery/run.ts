@@ -1,7 +1,16 @@
 /**
  * `bun run ui:check [scene...|--changed] [--shard i/n] [--json] [--dry-run]`: every scene in every state, in headless WebKit, against
- * the same rules. Writes `ui-out/report.json` and a picture per state and per finding.
+ * the same rules. Writes `ui-out/report.json` and a picture per finding (`GALLERY_PICTURES=1`: per state too).
  * Exit 0 clean, 1 findings, 2 could not run.
+ *
+ * What the layout rules do NOT see, kept short so that a scene stays cheap:
+ * - layers are not opened in `happy` and `pt-BR` (wide): only in `long`, `pseudo` (wide) and `narrow` (pt-BR);
+ * - a button that does not say it opens something is pressed for a layer only in `narrow`;
+ * - a tooltip is tried only where the kit marks its trigger (`data-state`), and one control speaks for all that the
+ *   same line draws in the same third of the window;
+ * - motion: scenes rest (reduced motion, no CSS animation) once their first frames are judged;
+ * - the order of layers (a card or notice already there, then a dialog) is judged on fixtures and on whatever a scene
+ *   already has open; no scene opens one piece and then a dialog.
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -45,11 +54,20 @@ const app = join(import.meta.dirname, "..");
 const repo = join(app, "../..");
 const out = join(app, "ui-out");
 /** Pages at once, over all scenes. */
-const PARALLEL = Number(process.env.GALLERY_PARALLEL) || 4;
+/** Each page can hold a core: three leave the machine usable. */
+const PARALLEL = Number(process.env.GALLERY_PARALLEL) || 3;
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
-const LAYOUT_RULES = new Set<string>(["spill", "offscreen", "overlap", "cut", "off-line", "under-scrim"]);
+const LAYOUT_RULES = new Set<string>([
+	"spill",
+	"offscreen",
+	"overlap",
+	"cut",
+	"off-line",
+	"under-scrim",
+	"over-modal",
+]);
 
 async function open(page: Tab, url: string) {
 	await page.goto(url);
@@ -84,7 +102,11 @@ class Run {
 		if (this.reported.has(key)) return;
 		this.reported.add(key);
 		const picture = `${this.scene}/${this.state}.${this.findings.length + 1}-${rule}.png`;
-		await this.page.screenshot(join(out, picture));
+		// A WebKit page on a loaded machine may not give a picture: the finding stands without one.
+		const pictured = await this.page.screenshot(join(out, picture)).then(
+			() => picture,
+			() => "",
+		);
 		const file =
 			source && !source.startsWith("apps/") ? `apps/desktop/${source.replace(/^\.\.\//, "")}` : source;
 		this.findings.push({
@@ -94,7 +116,7 @@ class Run {
 			selector,
 			source: file,
 			detail,
-			picture,
+			picture: pictured,
 		});
 	}
 
@@ -123,16 +145,23 @@ class Run {
 
 	private async fresh() {
 		await open(this.page, this.url());
+		// CSS motion too, once nothing judges the frames.
+		await this.page.evaluate(() => window.__gallery.still());
 	}
 
 	private press = async (i: number, list: "controls" | "fields") =>
 		(await this.page.element(([i, list]) => window.__gallery[list]()[i], [i, list] as const))!;
 
 	async run() {
-		await this.fresh();
-		await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
+		// Not `fresh`: the frames of this first load are judged with their motion.
+		await open(this.page, this.url());
+		if (process.env.GALLERY_PICTURES) await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
 		// One shift moves everything under it: the first of each kind speaks for all.
 		const jumps = judgeFrames(await this.page.evaluate(() => window.__gallery.frames));
+		await this.page.evaluate(() => {
+			window.__gallery.stopFrames();
+			window.__gallery.still();
+		});
 		for (const rule of ["empty", "moved"] as const) {
 			const all = jumps.filter((f) => f.rule === rule);
 			if (!all.length) continue;
@@ -160,18 +189,16 @@ class Run {
 
 	/** The layout rules on the page as it opens, then with every layer a focus, a right click or a press can open. */
 	private async layout() {
-		const load = async () => {
-			await this.fresh();
-			await this.page.evaluate(() => window.__gallery.still());
-			await this.page.evaluate(() => window.__gallery.settle());
-		};
 		const settle = () => this.page.evaluate(() => window.__gallery.settle());
 		const count = () => this.page.evaluate(() => window.__gallery.layers());
-		await load();
+		await this.fresh();
 		await this.judgeLayout();
+		// Every language is judged as drawn. Layers are opened where the words are longest or the room smallest: the
+		// narrow window (pt-BR), the 45 letter word and the pseudo-locale.
+		if (this.state === "happy" || this.state === "pt-BR") return;
 		const total = await this.page.evaluate(() => window.__gallery.controls().length);
-		// A plain button may open a dialog; the words that make one spill are pt-BR's, in a wide and a narrow window.
-		const press = this.state === "pt-BR" || this.state === "narrow";
+		// A plain button may open a dialog: pressed once, in the narrow window.
+		const press = this.state === "narrow";
 		let dirty = false;
 		/** Controls one line of code draws (the rows of a list) open the same layer: the first speaks for them. */
 		const tried = new Set<string>();
@@ -185,22 +212,26 @@ class Run {
 		);
 		for (let i = 0; i < total; i++)
 			for (const how of ["focus", "context", "press"] as const) {
-				if (dirty) await load();
+				if (dirty) await this.fresh();
 				dirty = false;
 				if (tried.has(`${how} ${kinds[i]}`)) continue;
 				tried.add(`${how} ${kinds[i]}`);
 				const element = await this.press(i, "controls");
 				if (!element) continue;
-				const [opens, disabled] = await element.evaluate((e) => [
+				const [opens, disabled, tip] = await element.evaluate((e) => [
 					e.hasAttribute("aria-haspopup") || e.hasAttribute("aria-expanded"),
 					e.matches(":disabled, [aria-disabled='true']"),
+					// The kit marks what a tooltip hangs from.
+					e.hasAttribute("data-state"),
 				]);
+				if (how === "focus" && !tip) continue;
 				if (how === "press" && (disabled || !(press || opens))) continue;
 				const before = await count();
 				const page = await this.page.evaluate(() => window.__gallery.signature());
-				// A right click hovers its row first, which is what shows a row's own buttons: focus stands for it.
-				if (how !== "press") await element.evaluate((e) => (e as HTMLElement).focus());
-				if (how === "context") {
+				// No focus before a right click: the pointer leaves the row for the menu, and what shows only on hover is
+				// gone again, which is when a menu hanging from it lands outside the window.
+				if (how === "focus") await element.evaluate((e) => (e as HTMLElement).focus());
+				else if (how === "context") {
 					const taken = await element.evaluate((e) => {
 						const r = e.getBoundingClientRect();
 						return !e.dispatchEvent(
@@ -508,12 +539,18 @@ async function selfTest(browser: Browser, base: string): Promise<string[]> {
 	await tab.goto(`${base}?fixtures`);
 	await tab.waitForGlobal("__fixtures", 60_000);
 	const failed: string[] = [];
-	for (const { rule, fault, clean } of FIXTURES)
+	for (const { rule, fault, clean, then } of FIXTURES)
 		for (const [kind, html, want] of [
 			["fault", fault, rule],
 			["clean twin", clean, ""],
 		] as const) {
-			const found = await tab.evaluate((html) => window.__fixtures(html), html);
+			// Each pair on a page of its own: the order things arrive in is part of the fixture.
+			await tab.goto(`${base}?fixtures`);
+			await tab.waitForGlobal("__fixtures", 60_000);
+			const found = await tab.evaluate(([html, then]) => window.__fixtures(html, then), [
+				html,
+				then ?? "",
+			] as const);
 			const rules = [...new Set(found.map((f) => f.rule))].join();
 			if (rules !== want) failed.push(`rule ${rule}: its ${kind} reads "${rules}", not "${want}"`);
 		}

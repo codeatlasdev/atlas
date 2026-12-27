@@ -147,7 +147,7 @@ export async function launch(): Promise<Browser> {
 				press,
 				onError: (to) => (report = to),
 				screenshot: async (path) =>
-					void (await Bun.write(path, await answered("screenshot", view.screenshot()))),
+					void (await Bun.write(path, await answered("screenshot", view.screenshot(), 20_000))),
 				close: async () => view.close(),
 			};
 		},

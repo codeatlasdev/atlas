@@ -22,9 +22,18 @@ const load = scenes[`./scenes/${name}.ts`];
 
 if (query.has("fixtures")) {
 	// The rules' own test: the runner puts each fixture in the page and asks.
-	window.__fixtures = (html) => {
+	window.__fixtures = async (html, then) => {
 		document.body.innerHTML = html;
+		// A popover in the page before the dialog, as a card that was already on screen.
+		const older = [...document.querySelectorAll<HTMLElement>("[popover]")];
+		for (const piece of older) piece.showPopover();
+		if (then) document.body.insertAdjacentHTML("beforeend", then);
 		document.querySelector("dialog")?.showModal();
+		// Shown again, it is over the dialog.
+		for (const piece of older.filter((p) => p.hasAttribute("data-raise"))) {
+			piece.hidePopover();
+			piece.showPopover();
+		}
 		return probe.layout();
 	};
 } else if (!load) {
@@ -36,6 +45,12 @@ if (query.has("fixtures")) {
 		.join("");
 } else {
 	localStorage.clear();
+	// What draws on a loop in script (a crewmate's face) rests under reduced motion: a page left moving keeps a core busy.
+	const media = window.matchMedia.bind(window);
+	window.matchMedia = (q) =>
+		q.includes("prefers-reduced-motion")
+			? Object.defineProperty(media(q), "matches", { value: !q.includes("no-preference") })
+			: media(q);
 	// The fake answers the module graph's first calls too, so it is there before any app module loads.
 	const handlers: Record<string, unknown> = {};
 	const locale = state === "pseudo" ? "en-XA" : state === "pt-BR" || state === "narrow" ? "pt-BR" : "en";
@@ -135,7 +150,7 @@ if (query.has("fixtures")) {
 
 declare global {
 	interface Window {
-		__fixtures(html: string): ReturnType<typeof probe.layout>;
+		__fixtures(html: string, then?: string): Promise<ReturnType<typeof probe.layout>>;
 		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;
 			crashes: string[];

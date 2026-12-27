@@ -505,22 +505,16 @@ html[data-resting] *::after {
 	--ca-radius-control: 10px;
 	--ca-control-height: 38px;
 	--ca-control-height-sm: 32px;
-	--ca-outline-control: var(
-		--atlas-control-border,
-		color-mix(in srgb, var(--ca-text-primary) 55%, transparent)
-	);
+	--ca-outline-control: var(--atlas-control-border, var(--ca-text-secondary));
 	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 3%, transparent);
-	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
-	/* The kit adds a second red line under an error (codeatlasdev/ui#3067); public token, `TextField` only. */
-	--ca-tf-error-ring: 0 0 transparent;
 }
-/* Dialogs and menus are a lighter surface in dark themes: their edge is solved against it too. The three tokens are
-   said again because the kit resolves them where it declares them, not where they are read. */
+/* Dialogs and menus are a lighter surface in dark themes: their edge is solved against it too. */
 :where(dialog, [role="dialog"], [popover], .ca-floating) {
-	--ca-outline-control: var(
-		--atlas-control-border-overlay,
-		color-mix(in srgb, var(--ca-text-primary) 60%, transparent)
-	);
+	--ca-outline-control: var(--atlas-control-border-overlay, var(--ca-text-secondary));
+}
+/* Said on both, because the kit resolves these where it declares them, not where they are read. */
+:root,
+:where(dialog, [role="dialog"], [popover], .ca-floating) {
 	--ca-edge-boundary: var(--ca-outline-control);
 	--ca-field-border-color: var(--ca-edge-boundary);
 	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
@@ -538,12 +532,10 @@ input:is([type="checkbox"], [type="radio"]) {
 	:root,
 	:where(dialog, [role="dialog"], [popover], .ca-floating) {
 		--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
-		--ca-edge-boundary: var(--ca-outline-control);
-		--ca-field-border-color: var(--ca-edge-boundary);
 	}
 }
-/* The other fields of the kit (text area, select) have no token for the doubled error line: the one rule here that names
-   the kit's inside. If it is renamed the second line comes back, nothing else breaks. */
+/* The kit adds a second red line under an error (codeatlasdev/ui#3067) and has a public token for it on `TextField`
+   only: the one rule here that names the kit's inside. If renamed, the second line comes back, nothing else breaks. */
 [data-ca-field-ring="error"] {
 	--ca-x-field-error-shadow: 0 0 transparent;
 }
@@ -551,7 +543,7 @@ input:is([type="checkbox"], [type="radio"]) {
 input::placeholder,
 textarea::placeholder {
 	color: color-mix(in srgb, var(--ca-text-hint) 80%, transparent) !important;
-	-webkit-text-fill-color: color-mix(in srgb, var(--ca-text-hint) 80%, transparent) !important;
+	-webkit-text-fill-color: currentColor !important;
 }
 /* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
 input,
@@ -566,9 +558,6 @@ textarea {
 	border: var(--ca-border-width) solid var(--ca-field-border-color, var(--ca-edge-boundary));
 	border-radius: var(--ca-radius-control);
 	background: var(--ca-field-bg);
-	transition:
-		border-color var(--ca-paint-fast) var(--ca-ease-standard),
-		box-shadow var(--ca-paint-fast) var(--ca-ease-standard);
 }
 @media (hover: hover) {
 	.atlas-field:where(:hover) {
@@ -581,7 +570,8 @@ textarea {
 .atlas-field:is(:focus-visible, :has(:is(input, textarea):focus-visible)) {
 	border-color: var(--ca-edge-focus);
 	box-shadow: 0 0 0 var(--ca-space-1) color-mix(in oklab, var(--ca-edge-focus) 18%, transparent);
-	outline: none;
+	/* Unseen, except with forced colours, which paint it: they drop the shadow. */
+	outline: var(--ca-border-width-strong) solid transparent;
 }
 .atlas-field :is(input, textarea):focus-visible {
 	outline: none;
@@ -590,11 +580,6 @@ textarea {
 	border-color: transparent;
 	background: color-mix(in oklab, var(--ca-action-disabled-bg) 45%, transparent);
 	cursor: not-allowed;
-}
-@media (forced-colors: active) {
-	.atlas-field:is(:focus-visible, :has(:is(input, textarea):focus-visible)) {
-		outline: var(--ca-border-width-strong) solid Highlight;
-	}
 }
 :where(input, textarea).atlas-field {
 	box-sizing: border-box;

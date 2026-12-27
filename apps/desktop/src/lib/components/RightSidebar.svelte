@@ -11,7 +11,6 @@
 		RefreshCw,
 		PanelRightClose,
 		Pin,
-		Bot,
 		ExternalLink,
 	} from "@lucide/svelte";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
@@ -31,6 +30,7 @@
 	import { openPort } from "#lib/openPort.ts";
 	import { host } from "#lib/host.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	interface Session {
 		agent: string;
@@ -301,12 +301,12 @@
 					</p>
 				{:else}
 					<EmptyState
-						icon={Bot}
 						title={m.sidebar_right_empty_title()}
 						description={scope === "workspace"
 							? m.sidebar_right_empty_body_hint()
 							: m.sidebar_right_empty_body()}
 					>
+						{#snippet art()}<Art scene="no-agents" />{/snippet}
 						{#snippet actions()}
 							<button class="start" onclick={() => runCommand("atlas::NewAgentSession")}>
 								{m.shell_commands_new_agent_session()}
@@ -340,11 +340,9 @@
 				</div>
 			{:else}
 				{#if ports}
-					<EmptyState
-						icon={Globe}
-						title={m.sidebar_right_no_ports_title()}
-						description={m.sidebar_right_no_ports_body()}
-					/>
+					<EmptyState title={m.sidebar_right_no_ports_title()} description={m.sidebar_right_no_ports_body()}>
+						{#snippet art()}<Art scene="no-ports" />{/snippet}
+					</EmptyState>
 				{:else if !portsError}
 					<div class="skel" aria-busy="true">
 						{#each [0, 1, 2] as i (i)}<Skeleton variant="rounded" height={26} />{/each}

@@ -2,15 +2,24 @@
 // "Removed Revisor" with an Undo used to vanish on press, saying nothing (#1525). The card now answers once the thing is
 // back, says nothing false when putting it back failed, and draws the time it has left.
 import "../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { until } from "../../../test/until.ts";
 
-// The kit is mocked by other suites of the same process: the real queue and button before the components import them.
-await (await import("../../../test/uiKit.ts")).useRealKit("Button");
+// The real kit, queue included: these tests press a real toast's button. No stub of it may be installed here.
 const { toast } = await import("@codeatlasdev/ui");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: CornerStack } = await import("./CornerStack.svelte");
 const { marked, undoAction } = await import("./notice.svelte.ts");
+
+// Reduced motion: cards come and go at once, so none is mid-flight when the column is unmounted.
+const realMatchMedia = window.matchMedia;
+window.matchMedia = (q) => ({
+	matches: q.includes("reduce"),
+	addEventListener() {},
+	removeEventListener() {},
+	media: q,
+});
+afterAll(() => (window.matchMedia = realMatchMedia));
 
 let app;
 function show(run) {
@@ -38,7 +47,9 @@ test("Undo answers on the same card once it has worked, and the line of time goe
 	expect(document.querySelectorAll("[data-corner-card]").length).toBe(1);
 	expect(undo()).toBeUndefined();
 	expect(card().querySelector(".life")).toBeNull();
-});
+	// The answer has its own short time: the press had stopped the toast's clock, and nothing else starts it again.
+	await until(() => !toast.items.length, "the answer to leave");
+}, 45_000);
 
 test("an Undo that failed says why and never claims the thing is back", async () => {
 	show(async () => {

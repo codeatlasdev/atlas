@@ -122,7 +122,7 @@
 					class="life"
 					aria-hidden="true"
 					class:paused
-					style:animation-duration="{life.total}ms"
+					style:--life="{life.total}ms"
 					style:animation-delay="-{life.gone()}ms"
 				></i>
 			{/key}
@@ -271,7 +271,7 @@
 	}
 	/* The quiet action of a card (Undo, Details): a real button, brand text on a quiet fill. */
 	.actions :global(.ca-btn--glass) {
-		color: var(--space-accent-text, var(--ca-brand-main));
+		color: var(--ca-brand-main);
 		font-weight: 600;
 		background: color-mix(in oklab, var(--space-accent, var(--ca-brand-main)) 14%, transparent);
 		border-color: transparent;
@@ -306,7 +306,7 @@
 		height: 2px;
 		background: var(--space-accent, var(--ca-brand-main));
 		transform-origin: left;
-		animation: life linear both;
+		animation: life var(--life) linear both;
 	}
 	.life.paused {
 		animation-play-state: paused;
@@ -320,10 +320,11 @@
 		.mark {
 			animation: none;
 		}
-		/* The time left is a state, not a flourish: it stays, in steps. */
+		/* The time left is a state, not a flourish: it stays, in steps. app.css ends every animation at once here
+		   (`!important`), which would empty the line. */
 		.life {
+			animation-duration: var(--life) !important;
 			animation-timing-function: steps(8, end);
-			animation-duration: inherit;
 		}
 	}
 </style>

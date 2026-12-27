@@ -828,7 +828,7 @@ async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
     true
 }
 
-/// A stack a previous hostd left, of a task that had ended, did not stop: it is tried again here, and what would share
+/// A stack a previous hostd left of a task that had ended: it is stopped here, and what would share
 /// its tree waits as it does behind any stuck clean-up. `side`: it has a tree of its own.
 pub(crate) fn hold_cleanup(hub: Arc<Hub>, crewmate_id: String, task_id: String, side: bool) {
     hub.crew
@@ -847,7 +847,7 @@ pub(crate) fn hold_cleanup(hub: Arc<Hub>, crewmate_id: String, task_id: String, 
         crewmate_id: crewmate_id.clone(),
         task_id: task_id.clone(),
     };
-    set_closing(&hub, &crewmate_id, &task_id, CLEANUP_STUCK);
+    set_closing(&hub, &crewmate_id, &task_id, "cleaning_previous");
     tokio::spawn(async move {
         let _running = guard;
         stop_services(&hub, &crewmate_id, &task_id).await;

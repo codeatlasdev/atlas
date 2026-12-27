@@ -1269,6 +1269,44 @@ async fn services_that_will_not_stop_hold_the_next_task_out_of_the_tree_and_say_
     devenv::TEST_DOWN_LIMIT.set(None);
 }
 
+// hostd restarted while the services of an ended task would not stop: the new one holds the tree from its first moment,
+// not only once a stop of its own has failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_during_a_stop_that_fails_still_holds_the_next_task_out_of_the_tree() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let go = tmp.path().join("go");
+    atlas_that_stops(tmp.path(), &format!("[ -f {} ] || sleep 600", go.display()));
+    devenv::TEST_DOWN_LIMIT.set(Some(Duration::from_millis(300)));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().shell(&start_redis()).done("Done.").script(),
+    ));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = crewmate_on(&client, &proj).await;
+    let first = send(&client, &id, "work").await;
+    wait_task_state(&client, &id, &first, "done", HANG).await;
+    super::fixture::stop_daemon(client, &dir).await;
+
+    let client = daemon(&dir).await;
+    // Sent before the new hostd's first stop can have failed.
+    let next = send(&client, &id, "oi").await;
+    let held = at_stage(&client, &id, &next, "cleanup_stuck").await;
+    assert_eq!(held["stage"]["after"], json!(first));
+    assert!(held.get("started_at").is_none(), "{held}");
+    assert_eq!(crewmate_state_of(&client, &id).await, "idle");
+
+    std::fs::write(&go, "").unwrap();
+    wait_task_state(&client, &id, &next, "done", HANG).await;
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+    devenv::TEST_DOWN_LIMIT.set(None);
+}
+
 // A tree of its own for each task (`concurrency`): the next one has nothing to wait for, and takes other ports while
 // the first one's services are still stopping.
 #[tokio::test(flavor = "multi_thread")]

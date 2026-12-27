@@ -11,16 +11,24 @@ let serverVersion: string | null = "1.5.0-alpha.25";
 let lineHandler;
 /** Whether the server's unit files are older than its atlas (`crew_server_units`). */
 let staleUnits = false;
+/** An update waits for this before it ends, or fails with `failure`. */
+let hold: Promise<void> | null = null;
+let failure = "";
+/** `info` waits for this before it answers. */
+let asked: Promise<void> | null = null;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: Args) => {
 		calls.push({ cmd, args: a });
 		if (cmd === "crew_server_units") return staleUnits;
 		if (cmd === "system_info") return { app: { version: "1.5.0-alpha.28" }, cli: {} };
+		if (cmd === "host_call" && a.cmd === "info") await asked;
 		if (cmd === "host_call" && a.cmd === "info")
 			return serverVersion ? { version: serverVersion, caps: [] } : {};
 		if (cmd === "crew_server_update") {
 			for (const line of ["step: download", "step: swap"])
 				lineHandler?.({ payload: { line, is_err: false } });
+			await hold;
+			if (failure) throw failure;
 			staleUnits = false;
 			serverVersion = a.rollback ? "1.5.0-alpha.25" : "1.5.0-alpha.28";
 			return null;
@@ -43,7 +51,7 @@ const { default: ServerRow } = await import("./ServerRow.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
-const { rollbackPoints } = await import("#lib/crew/access/serverUpdate.svelte.ts");
+const { keptUpdates, rollbackPoints } = await import("#lib/crew/access/serverUpdate.svelte.ts");
 
 const HOST = "ssh:atlas-crew@srv";
 const admin = { target: "ubuntu@srv" };
@@ -55,8 +63,12 @@ beforeEach(() => {
 	server();
 	serverVersion = "1.5.0-alpha.25";
 	staleUnits = false;
+	hold = null;
+	failure = "";
+	asked = null;
 	updates.info = { app: { version: "1.5.0-alpha.28" }, cli: {} };
 	delete rollbackPoints[HOST];
+	delete keptUpdates[HOST];
 });
 afterEach(() => {
 	crewNav.closePanel();
@@ -77,32 +89,24 @@ async function render() {
 	await settle();
 	return target;
 }
-/** The label/value pairs of the status block, in the order shown. */
-const facts = (root: ParentNode) =>
-	Object.fromEntries(
-		[...root.querySelectorAll("[data-testid=crew-server] dt")].map((dt) => [
-			dt.textContent.trim(),
-			dt.nextElementSibling.textContent.replace(/\s+/g, " ").trim(),
-		]),
-	);
+/** The version under each end of the line. */
+const versions = (root: ParentNode) =>
+	["app-version", "server-version"].map((id) => root.querySelector(`[data-testid=${id}]`).textContent.trim());
+const headline = (root: ParentNode) => root.querySelector("h2").textContent.trim();
 const button = (root: ParentNode, text: string) =>
 	[...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
 
 test("an older server says so, with both versions, and offers the update to this app's version", async () => {
 	const t = await render();
-	expect(facts(t)).toEqual({
-		"Server version": "1.5.0-alpha.25",
-		"This app": "1.5.0-alpha.28",
-		Status: "Online Update available",
-	});
-	expect(t.textContent).toContain("Update available");
+	expect(versions(t)).toEqual(["1.5.0-alpha.28", "1.5.0-alpha.25"]);
+	expect(headline(t)).toBe("srv has an update");
 	expect(button(t, "Update to 1.5.0-alpha.28")).toBeTruthy();
 });
 
 test("an up to date server has nothing to update; a newer one says to update the app instead", async () => {
 	serverVersion = "1.5.0-alpha.28";
 	let t = await render();
-	expect(t.textContent).toContain("Up to date");
+	expect(headline(t)).toBe("srv is up to date");
 	expect(t.querySelector("button")).toBeNull();
 	done();
 	serverVersion = "1.6.0";
@@ -115,9 +119,8 @@ test("an up to date server has nothing to update; a newer one says to update the
 test("a server that does not report its version is 'Can't read the version', not up to date", async () => {
 	serverVersion = null;
 	const t = await render();
-	expect(facts(t)["Server version"]).toBe("Unknown");
-	expect(t.textContent).toContain("Can't read the version");
-	expect(t.textContent).not.toContain("Up to date");
+	expect(versions(t)[1]).toBe("Unknown");
+	expect(headline(t)).toBe("Can't read the version");
 });
 
 test("no admin address: the update is explained and not offered, with a way to set it", async () => {
@@ -148,11 +151,19 @@ test("a server that went offline is explained and its update is disabled", async
 	const t = await render();
 	server({ ok: false });
 	await settle();
-	expect(t.textContent).toContain("The server is offline");
-	expect(button(t, "Update to 1.5.0-alpha.28").disabled).toBe(true);
+	expect(headline(t)).toBe("srv is not answering");
+	expect(t.textContent).toContain("Check that it is on");
+	expect(button(t, "Update to 1.5.0-alpha.28")).toBeUndefined();
 });
 
-test("Update opens the sheet, runs through the stages, ends on 'Updated to' and offers the roll back", async () => {
+async function until(t: HTMLElement, words: string) {
+	for (let i = 0; i < 40 && !t.textContent.includes(words); i++) {
+		await new Promise((r) => setTimeout(r, 25));
+		await settle();
+	}
+}
+
+test("Update asks first, then ends on 'Updated to' on the page and offers the roll back", async () => {
 	const t = await render();
 	button(t, "Update to 1.5.0-alpha.28").click();
 	await settle();
@@ -160,20 +171,59 @@ test("Update opens the sheet, runs through the stages, ends on 'Updated to' and 
 	expect(sheet.textContent).toContain("Update srv");
 	expect(sheet.textContent).toContain("Crewmates keep their memory, tasks and settings");
 	expect(sheet.textContent).toContain("Pause the crew while updating");
+	expect(calls.some((c) => c.cmd === "crew_server_update")).toBe(false);
 	button(sheet, "Update now").click();
-	await settle();
-	for (let i = 0; i < 40 && !sheet.textContent.includes("Updated to"); i++) {
-		await new Promise((r) => setTimeout(r, 25));
-		await settle();
-	}
+	await until(t, "Updated to");
 	expect(calls.find((c) => c.cmd === "crew_server_update").args).toEqual({
 		target: "ubuntu@srv",
 		port: null,
 	});
-	expect(sheet.textContent).toContain("Updated to 1.5.0-alpha.28");
-	expect(sheet.textContent).toContain("Checking that hostd answers");
-	expect(t.textContent).toContain("Up to date");
+	expect(t.textContent).toContain("Updated to 1.5.0-alpha.28");
+	expect(headline(t)).toBe("srv is up to date");
 	expect(button(t, "Roll back to 1.5.0-alpha.25")).toBeTruthy();
+});
+
+// Until hostd answers, the page is not the page of a version nobody can read.
+test("before the server says its version the page says it is checking", async () => {
+	const answer = Promise.withResolvers<void>();
+	asked = answer.promise;
+	const t = await render();
+	expect(headline(t)).toBe("Checking srv");
+	answer.resolve();
+	await settle();
+	expect(headline(t)).toBe("srv has an update");
+});
+
+// Regression (#1526): the update ran inside a dialog and the page only counted seconds.
+test("while an update runs the page shows its step, and leaving and coming back shows the same run", async () => {
+	const release = Promise.withResolvers<void>();
+	hold = release.promise;
+	let t = await render();
+	button(t, "Update to 1.5.0-alpha.28").click();
+	await settle();
+	button(document, "Update now").click();
+	await until(t, "Installing and restarting");
+	const current = () => t.querySelector('[aria-current="step"]').textContent.trim();
+	expect(headline(t)).toBe("Updating srv");
+	expect(current()).toBe("Installing and restarting");
+	expect(t.textContent).toContain("You can leave this page");
+	done();
+	t = await render();
+	expect(current()).toBe("Installing and restarting");
+	expect(button(t, "Update to 1.5.0-alpha.28")).toBeUndefined();
+	release.resolve();
+	await until(t, "Updated to");
+});
+
+test("a failed update says why on the page and offers to try again", async () => {
+	failure = "ssh: connection refused";
+	const t = await render();
+	button(t, "Update to 1.5.0-alpha.28").click();
+	await settle();
+	button(document, "Update now").click();
+	await until(t, "connection refused");
+	expect(headline(t)).toBe("The update failed");
+	expect(button(t, "Retry")).toBeTruthy();
 });
 
 // Regression (audit 1.5.0-alpha.32, L5-039): a server at this app's version but with unit files of an older install
@@ -182,13 +232,13 @@ test("a current server whose system files are older offers the update, and is up
 	serverVersion = "1.5.0-alpha.28";
 	staleUnits = true;
 	const t = await render();
-	expect(t.textContent).not.toContain("Up to date");
-	expect(t.textContent).toContain("Needs update");
+	expect(headline(t)).toBe("srv has an update");
 	expect(calls.find((c) => c.cmd === "crew_server_units").args).toEqual({ target: "ubuntu@srv", port: null });
 	button(t, "Update the server files").click();
 	await settle();
 	button(document, "Update now").click();
 	await settle();
+	await until(t, "Updated to");
 	expect(calls.some((c) => c.cmd === "crew_server_update")).toBe(true);
-	expect(t.textContent).toContain("Up to date");
+	expect(headline(t)).toBe("srv is up to date");
 });

@@ -21,7 +21,7 @@
 		Smartphone,
 		Users,
 	} from "@lucide/svelte";
-	import { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
+	import { keptUpdates, ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import Agents from "#lib/crew/settings/serverPage/Agents.svelte";
 	import DevicesBlock from "#lib/crew/settings/DevicesBlock.svelte";
 	import Frozen from "#lib/crew/settings/serverPage/Frozen.svelte";
@@ -65,7 +65,8 @@
 	});
 
 	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
-	const update = new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
+	const update =
+		keptUpdates[hostKey] ?? new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
 	$effect(() => {
 		if (online) untrack(() => void update.readVersion());
 	});
@@ -217,7 +218,8 @@
 	>
 		{#snippet children()}
 			<div class="pane" bind:this={paneEl}>
-				{#if !online && conn !== "updating"}
+				<!-- The Overview says it itself, in its own picture. -->
+				{#if !online && conn !== "updating" && section !== "overview"}
 					<Alert
 						severity={conn === "unreachable" ? "warning" : "info"}
 						title={conn === "unreachable"

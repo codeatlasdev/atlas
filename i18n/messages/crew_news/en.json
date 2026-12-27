@@ -1,6 +1,8 @@
 {
 	"crew_news_a_call_another_person_answered_stays_on_your_title": "A call another person answered stays on your card as \"Answered by Ana · 14:02 · Allowed\"",
 	"crew_news_a_call_another_person_answered_stays_on_your_try": "Answer a crewmate's approval card from your phone, then look at the same card on your computer: it says who answered and when.",
+	"crew_news_a_crew_server_s_overview_answers_in_one_look_title": "A crew server's Overview answers in one look",
+	"crew_news_a_crew_server_s_overview_answers_in_one_look_try": "Open a crew server's settings and read the Overview.",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_title": "A crew server's settings are a page of the Crew workspace, one server at a time",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_try": "Open the Crew footer menu and choose a server to see its settings page.",
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_title": "A crew server that is updating says Updating, not Can't reach",

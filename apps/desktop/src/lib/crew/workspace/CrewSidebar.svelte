@@ -67,7 +67,7 @@
 		);
 	/** The count of the "Needs you" place, the same number the workspace switch shows from the projects. */
 	const waiting = $derived(crew.waitingCount);
-	// Archived crewmates are kept out of the list, the deck, the first mate and ⌘1…⌘9: they wait in their own section.
+	// Archived crewmates are kept out of the list, the first mate and ⌘1…⌘9: they wait in their own section.
 	const active = $derived(crew.activeCrewmates);
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
@@ -374,9 +374,6 @@
 {/if}
 
 <style>
-	.col-left[hidden] {
-		display: none;
-	}
 	.col-left {
 		width: 260px;
 		flex: none;

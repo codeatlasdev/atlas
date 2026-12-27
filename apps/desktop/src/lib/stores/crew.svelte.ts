@@ -1464,10 +1464,6 @@ class CrewStore {
 		return this.allCrewmates.filter((e) => this.statusOf(e.hostKey, e.crewmate) === "archived");
 	}
 
-	get needsYouCount(): number {
-		return this.allCrewmates.filter((b) => b.crewmate.state === "needs_you").length;
-	}
-
 	/**
 	 * What waits for the person, one number wherever it is shown: what the Needs you view lists (a blocked pull request
 	 * with nothing ready aside), and for a server that keeps no such list, its crewmates that need you.

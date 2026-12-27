@@ -369,7 +369,7 @@ test("an unreachable crew server names itself and the reason, counts down to its
 	}
 });
 
-// Archived crewmates took ⌘n slots, stood on the deck and could become the hero.
+// Archived crewmates took ⌘n slots and could become the hero.
 test("archived crewmates are out of the list, the first mate and ⌘1…⌘9, and wait in a collapsed Archived section", async () => {
 	crew.servers = [
 		{ key: "", name: "This computer", crewmates: [], ok: true },

@@ -250,3 +250,17 @@ test("a current server whose system files are older offers the update, and is up
 	expect(calls.some((c) => c.cmd === "crew_server_update")).toBe(true);
 	expect(headline(t)).toBe("srv is up to date");
 });
+
+// Regression: after a failed update on a server that stopped answering, Retry was drawn disabled with no reason.
+test("a failed update on a server that stopped answering says why and keeps a button that can be pressed", async () => {
+	failure = "ssh: connection reset";
+	const t = await render();
+	button(t, "Update to 1.5.0-alpha.28").click();
+	await settle();
+	button(document, "Update now").click();
+	await until(t, "connection reset");
+	server({ ok: false });
+	await settle();
+	expect(t.textContent).toContain("srv is not answering");
+	expect(button(t, "Retry").disabled).toBe(false);
+});

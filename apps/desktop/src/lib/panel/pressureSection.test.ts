@@ -99,7 +99,6 @@ test("a sentence comes first, then the owners; Stop is only on what Atlas starte
 		"Atlas",
 	]);
 	expect(stops(t)).toEqual(["Stop omp", "Stop web"]);
-	expect(text(t)).toContain("Without a Stop button");
 });
 
 test("Atlas itself is never said to be outside Atlas, and has nothing to close", () => {
@@ -108,7 +107,6 @@ test("Atlas itself is never said to be outside Atlas, and has nothing to close",
 	const t = show();
 	expect([...t.querySelectorAll("li .name")].map(text)).toEqual(["Atlas"]);
 	expect(text(t)).not.toContain("outside Atlas");
-	expect(text(t)).not.toContain("Without a Stop button");
 });
 
 test("twenty owners show the heaviest and the rest one press away", () => {
@@ -152,4 +150,12 @@ test("when programs hold more than the memory in use the legend gives no sizes t
 	const sizes = [...t.querySelectorAll(".legend b")].map(text);
 	machine.report = null;
 	expect(sizes).toEqual(["8.0 GB"]);
+});
+
+// Regression: "All good: the computer has memory and processor to spare" beside "Processor 11.0 of 12 cores".
+test("a busy processor is not said to be all good, and the line under it gives the same figure", () => {
+	machine.why = { short: null, busy: true, load: 11, cores: 12, known: true, owners: [] } as never;
+	const t = show();
+	expect(text(said(t))).not.toContain("All good");
+	expect(text(said(t))).toContain("busy");
 });

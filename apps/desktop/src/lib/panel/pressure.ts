@@ -39,6 +39,11 @@ export interface OwnerUse {
 
 export interface WhyReport {
 	short: "memory" | "load" | null;
+	/** At the heavy queue's limit and not yet overloaded. */
+	busy: boolean;
+	/** The load the verdict is judged on (the lower of the 1 and 5-minute ones), null when the system says none. */
+	load: number | null;
+	cores: number;
 	/** False when the system says neither how pressed it is nor how much memory is free. */
 	known: boolean;
 	/** Heaviest memory first. */

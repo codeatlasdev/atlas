@@ -8,8 +8,9 @@
 	import DrawerRow from "./DrawerRow.svelte";
 	import DrawerShell from "./DrawerShell.svelte";
 	import PressureSection from "./PressureSection.svelte";
+	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { describe, human } from "./heavy.ts";
-	import { bytes, cacheView, hygieneView, loadGauge, runTrend } from "./machine.ts";
+	import { bytes, cacheView, hygieneView, runTrend } from "./machine.ts";
 	import { machine } from "./machine.svelte.ts";
 	import { namesSomething, pastRuns } from "./owners.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -26,7 +27,8 @@
 
 	let r = $derived(machine.report);
 	let jobs = $derived(r ? [...r.heavy.running, ...r.heavy.queued] : []);
-	let load = $derived(r ? loadGauge(r) : null);
+	// The same reading the verdict above was judged on.
+	let why = $derived(machine.why);
 	let runs = $derived(r ? pastRuns(r.history) : []);
 	let hygiene = $derived(hygieneView(machine.hygiene));
 	let cache = $derived(r ? cacheView(r.cache) : null);
@@ -62,12 +64,22 @@
 		<div class="body">
 			<PressureSection />
 
-			{#if r && load}
+			{#if r}
 				<dl class="small">
-					<div title={load.over ? m.panel_machine_past_heavy_gate() : undefined}>
-						<dt>{m.panel_machine_processor()}</dt>
-						<dd class:over={load.over}>{load.label}</dd>
-					</div>
+					{#if why}
+						{@const over = why.short === "load" || why.busy}
+						<div title={over ? m.panel_machine_past_heavy_gate() : undefined}>
+							<dt>{m.panel_machine_processor()}</dt>
+							<dd class:over>
+								{why.load == null
+									? m.panel_machine_no_reading()
+									: m.panel_machine_load_cores({
+											load: formatNumber(why.load, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+											cores: why.cores,
+										})}
+							</dd>
+						</div>
+					{/if}
 					<div>
 						<dt>{m.panel_machine_queue()}</dt>
 						<dd>

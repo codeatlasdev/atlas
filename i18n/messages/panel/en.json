@@ -84,7 +84,7 @@
 	"panel_owner_web_pages": "Web pages",
 	"panel_pressure_advice_load": "{name} is keeping the processor busy.",
 	"panel_pressure_advice_memory": "{name} is using the most: {mem}.",
-	"panel_pressure_close_hint": "Without a Stop button, close it in its own window.",
+	"panel_pressure_busy": "The processor is busy: things may feel slower.",
 	"panel_pressure_do_agent": "It was started outside Atlas: end it where it is running.",
 	"panel_pressure_do_app": "Close it when you can.",
 	"panel_pressure_do_stop": "Stop it if you don't need it now.",

@@ -87,7 +87,7 @@
 	"panel_owner_web_pages": "Páginas web",
 	"panel_pressure_advice_load": "{name} está ocupando o processador.",
 	"panel_pressure_advice_memory": "{name} é quem mais usa: {mem}.",
-	"panel_pressure_close_hint": "Sem botão Parar, feche na própria janela.",
+	"panel_pressure_busy": "O processador está ocupado: as coisas podem ficar mais lentas.",
 	"panel_pressure_do_agent": "Foi aberto fora do Atlas: encerre onde está rodando.",
 	"panel_pressure_do_app": "Feche quando puder.",
 	"panel_pressure_do_stop": "Pare se não precisar disso agora.",

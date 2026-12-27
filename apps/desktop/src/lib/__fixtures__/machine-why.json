@@ -1,5 +1,8 @@
 {
 	"short": "memory",
+	"busy": false,
+	"load": null,
+	"cores": 8,
 	"known": true,
 	"owners": [
 		{

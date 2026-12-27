@@ -1,4 +1,3 @@
-import { formatNumber } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { human, type HeavyStatus } from "./heavy.ts";
 
@@ -96,23 +95,6 @@ export function bytes(n: number): string {
 }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
-
-/**
- * The 5-minute load against the cores; past the gate (`max_load`) a heavy job waits, judged on the lower of the 1 and
- * 5-minute loads as the queue does (`heavy::gate_load`).
- */
-export function loadGauge(r: MachineReport): { over: boolean; label: string } {
-	if (!r.load) return { over: false, label: m.panel_machine_no_reading() };
-	const { one, five } = r.load;
-	const max = r.gates.max_load;
-	return {
-		over: max != null && Math.min(one, five) >= max,
-		label: m.panel_machine_load_cores({
-			load: formatNumber(five, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-			cores: r.cores,
-		}),
-	};
-}
 
 export interface Note {
 	tone: "warn" | "error";

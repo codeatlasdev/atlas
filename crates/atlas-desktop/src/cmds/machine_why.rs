@@ -46,6 +46,11 @@ pub struct Owner {
 #[derive(Debug, Serialize)]
 pub struct Report {
     short: Option<&'static str>,
+    /// Between calm and overloaded.
+    busy: bool,
+    /// The load `short` and `busy` are judged on, against `cores`.
+    load: Option<f64>,
+    cores: usize,
     /// The system says how pressed it is or how much memory is free.
     known: bool,
     owners: Vec<Owner>,
@@ -104,6 +109,9 @@ fn report(
             Short::Memory => "memory",
             Short::Load => "load",
         }),
+        busy: why.facts.busy(),
+        load: why.facts.judged_load(),
+        cores: why.facts.cores,
         known: why.facts.pressure.is_some() || why.facts.mem_available_pct.is_some(),
         owners: why
             .groups

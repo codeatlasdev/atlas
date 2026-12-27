@@ -202,7 +202,9 @@
 		<p class="hint">{m.crew_access_keep_open()} · {m.crew_access_elapsed({ time: mmss(elapsed) })}</p>
 	{/if}
 
-	{#if mode === "failed" && u.phase === "failed" && !u.needsPassword}
+	{#if mode === "failed" && !online}
+		<p class="hint">{m.crew_access_hero_offline({ server })}</p>
+	{:else if mode === "failed" && u.phase === "failed" && !u.needsPassword}
 		<p class="hint">{m.crew_access_failed_next()}</p>
 	{/if}
 
@@ -239,6 +241,14 @@
 				</Button>
 			{:else if mode === "files"}
 				<Button disabled={!u.canRun} onclick={() => openSheet(false)}>{m.crew_access_update_files()}</Button>
+			{:else if mode === "failed" && !online}
+				<!-- The update cannot run until the server answers: the press asks it again. -->
+				<Button
+					disabled={crew.servers.find((h) => h.key === hostKey)?.retrying}
+					onclick={() => void crew.retryServer(hostKey)}
+				>
+					{m.common_action_retry()}
+				</Button>
 			{:else if mode === "failed"}
 				<Button
 					disabled={!u.canRun || (u.needsPassword && !u.password)}

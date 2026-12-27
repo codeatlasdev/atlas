@@ -1,15 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
 import fixture from "../__fixtures__/machine-report.json";
-import {
-	bytes,
-	cacheView,
-	hygieneView,
-	loadGauge,
-	runTrend,
-	serviceNote,
-	type MachineReport,
-} from "./machine.ts";
+import { bytes, cacheView, hygieneView, runTrend, serviceNote, type MachineReport } from "./machine.ts";
 
 const report = fixture as MachineReport;
 
@@ -63,24 +55,6 @@ describe("the real machine_report payload", () => {
 			"name",
 			"saved_ms",
 		]);
-	});
-});
-
-describe("loadGauge", () => {
-	test("says the load against the cores", () => {
-		expect(loadGauge(report)).toEqual({ over: false, label: "4.0 of 12 cores" });
-	});
-
-	test("is over only when both loads are at the gate, as the queue judges it", () => {
-		const at = (one: number, five: number) => loadGauge({ ...report, load: { one, five, fifteen: 1 } }).over;
-		expect(at(15, 15)).toBe(true);
-		expect(at(15, 14.99)).toBe(false);
-		// The build behind the 5-minute figure is over: nothing waits.
-		expect(at(2, 20)).toBe(false);
-	});
-
-	test("a reading the OS cannot give says so", () => {
-		expect(loadGauge({ ...report, load: null })).toEqual({ over: false, label: "no reading" });
 	});
 });
 

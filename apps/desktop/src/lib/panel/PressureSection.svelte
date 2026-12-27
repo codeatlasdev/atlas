@@ -30,10 +30,9 @@
 	let memory = $derived(
 		memoryParts(owners, report?.mem_total_bytes ?? null, report?.mem_available_pct ?? null),
 	);
-	let verdict = $derived(why?.short ?? "fine");
 	let top = $derived(why ? culprit(why) : null);
+	let verdict = $derived(why?.short ?? (why?.busy ? "busy" : "fine"));
 	let peak = $derived(Math.max(1, ...owners.map((o) => o.mem)));
-	let closedByHand = $derived(shown.some((o) => o.kind !== "atlas" && !stoppable(o)));
 
 	/** A terminal is stopped by closing its tab, so one without a tab here has no Stop. */
 	const tabOf = (o: OwnerUse) =>
@@ -47,7 +46,9 @@
 			? m.panel_pressure_short_memory()
 			: verdict === "load"
 				? m.panel_pressure_overloaded()
-				: m.panel_pressure_fine(),
+				: verdict === "busy"
+					? m.panel_pressure_busy()
+					: m.panel_pressure_fine(),
 	);
 
 	/** The one thing to do about the heaviest owner while the computer is short. */
@@ -130,9 +131,11 @@
 	{:else}
 		<div class="verdict" data-state={verdict}>
 			<span class="sign" aria-hidden="true">
-				{#if verdict === "memory"}<TriangleAlert size={22} />{:else if verdict === "load"}<Cpu
+				{#if verdict === "memory"}<TriangleAlert
 						size={22}
-					/>{:else}<CircleCheck size={22} />{/if}
+					/>{:else if verdict === "load" || verdict === "busy"}<Cpu size={22} />{:else}<CircleCheck
+						size={22}
+					/>{/if}
 			</span>
 			<div class="said" role="status">
 				<p class="headline">{headline}</p>
@@ -170,7 +173,6 @@
 					{all ? m.panel_pressure_fewer() : m.panel_pressure_more({ count: owners.length - SHOWN })}
 				</Button>
 			{/if}
-			{#if closedByHand}<p class="hint">{m.panel_pressure_close_hint()}</p>{/if}
 		</div>
 	{/if}
 </section>
@@ -198,6 +200,9 @@
 	}
 	.verdict[data-state="unknown"] {
 		--tone: var(--ca-text-secondary);
+	}
+	.verdict[data-state="busy"] {
+		--tone: var(--ca-semantic-info);
 	}
 	.verdict[data-state="load"] {
 		--tone: var(--ca-semantic-warning);
@@ -291,11 +296,5 @@
 		flex: none;
 		width: 64px;
 		justify-content: flex-end;
-	}
-	.hint {
-		margin: 6px 0 0;
-		font-size: 11.5px;
-		line-height: 1.45;
-		color: var(--ca-text-secondary);
 	}
 </style>

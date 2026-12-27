@@ -53,7 +53,7 @@
 	"panel_owner_web_pages": "Machine drawer: plain name for the web engine processes",
 	"panel_pressure_advice_load": "Machine drawer: who uses the most processor",
 	"panel_pressure_advice_memory": "Machine drawer: who holds the most memory",
-	"panel_pressure_close_hint": "Machine drawer: note under the list",
+	"panel_pressure_busy": "Machine drawer: verdict between calm and overloaded",
 	"panel_pressure_do_agent": "Machine drawer: advice for an agent Atlas did not start",
 	"panel_pressure_do_app": "Machine drawer: advice for a program Atlas did not start",
 	"panel_pressure_do_stop": "Machine drawer: advice, Atlas can stop it",

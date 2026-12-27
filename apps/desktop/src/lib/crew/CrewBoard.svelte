@@ -21,6 +21,7 @@
 	import type { BoardCard as Card } from "#lib/crew/board.ts";
 	import { lookupOf } from "#lib/crew/delegation.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	// ─── clock ────────────────────────────────────────────────────────────────
 
@@ -87,13 +88,15 @@
 
 	{#if nobody}
 		<div class="board-empty board-empty--big">
+			<Art scene="no-agents" />
 			{m.crew_run_board_empty_nobody()}
 			<Button size="sm" onclick={() => void recruit.start()}>
 				{m.crew_workspace_empty_recruit_a_crewmate()}
 			</Button>
 		</div>
 	{:else if noTasks}
-		<div class="board-empty">
+		<div class="board-empty board-empty--big">
+			<Art scene="empty-board" />
 			{m.crew_run_board_empty_no_tasks()}
 		</div>
 	{/if}
@@ -102,6 +105,7 @@
 	     e.g. after turning off Show done. -->
 	{#if showGlobalEmpty}
 		<div class="board-empty">
+			<span class="mark"><Art scene="filtered" size="sm" /></span>
 			{m.crew_workspace_board_no_tasks_match_these_filters()}
 			<button class="empty-clear" onclick={() => filters.clear()}>
 				{m.crew_workspace_board_clear_filters()}
@@ -221,6 +225,9 @@
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 
+	.mark {
+		width: 56px;
+	}
 	.empty-clear {
 		font-size: 12px;
 		color: var(--ca-accent, var(--ca-text-secondary));

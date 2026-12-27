@@ -32,8 +32,9 @@ const themeInit: Plugin = {
 export const SITE = `${app}node_modules/.vite-gallery-site`;
 
 export default defineConfig(() => {
-	generateMessages(false);
-	const paraglide = paraglideOptions(false);
+	// With the pseudo-locale: the longest words the app can show are on trial.
+	generateMessages(true);
+	const paraglide = paraglideOptions(true);
 	return {
 		// The app is the root, so its packages are found and compiled as for the app; the page is `/gallery/`.
 		root: app,

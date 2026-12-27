@@ -30,9 +30,10 @@ const { clearAttachmentCache } = await import("../attachmentCache.ts");
 const { captureParts } = await import("./taskReview.ts");
 
 const { createObjectURL, revokeObjectURL } = URL;
+const realObserver = globalThis.IntersectionObserver;
 afterAll(() => {
 	Object.assign(URL, { createObjectURL, revokeObjectURL });
-	delete globalThis.IntersectionObserver;
+	globalThis.IntersectionObserver = realObserver;
 });
 const revoked: string[] = [];
 let n = 0;

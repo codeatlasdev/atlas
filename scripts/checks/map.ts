@@ -296,7 +296,7 @@ export const CHECKS: Check[] = [
 		area: "desktop",
 		ci: ["ui-gallery"],
 		ciRun: "bun run ui:check",
-		why: "every gallery scene in a headless browser; reporting only, and on Linux it needs an installed Chrome",
+		why: "every gallery scene in a headless browser (a pull request: the ones it reaches); a finding fails CI (macOS runners: WebKit, as the app; elsewhere it needs an installed Chrome)",
 	},
 	{
 		id: "desktop-one-process",

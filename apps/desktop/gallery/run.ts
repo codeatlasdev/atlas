@@ -1,15 +1,26 @@
 /**
  * `bun run ui:check [scene...|--changed] [--shard i/n] [--json] [--dry-run]`: every scene in every state, in headless WebKit, against
- * the same rules. Writes `ui-out/report.json` and a picture per state and per finding.
+ * the same rules. Writes `ui-out/report.json` and a picture per finding (`GALLERY_PICTURES=1`: per state too).
  * Exit 0 clean, 1 findings, 2 could not run.
+ *
+ * What the layout rules do NOT see, kept short so that a scene stays cheap:
+ * - layers are not opened in `happy` (English): only in `pt-BR`, `long`, `pseudo` (wide) and `narrow` (pt-BR);
+ * - a button that does not say it opens something is pressed for a layer only in `narrow`;
+ * - a tooltip is tried only where the kit marks its trigger (`data-state`), and one control speaks for all that the
+ *   same line draws in the same third of the window;
+ * - motion: scenes rest (reduced motion, no CSS animation) once their first frames are judged;
+ * - the order of layers (a card or notice already there, then a dialog) is judged on fixtures and on whatever a scene
+ *   already has open; no scene opens one piece and then a dialog.
  */
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { resolveBase } from "../../../scripts/lib/base.ts";
 import { build, preview } from "vite";
 import { launch, type Browser, type Tab } from "./browser.ts";
 import { changedScenes } from "./changed.ts";
+import { FIXTURES } from "./fixtures.ts";
+import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
 import { destructive, judgeFrames, STATES, type State } from "./states.ts";
@@ -30,7 +41,9 @@ export interface Finding {
 		| "destructive"
 		| "dead-control"
 		| "empty"
-		| "moved";
+		| "moved"
+		| "frozen"
+		| LayoutFinding["rule"];
 	selector: string;
 	/** `apps/desktop/…:line`, or empty when no element is to blame. */
 	source: string;
@@ -42,10 +55,28 @@ const app = join(import.meta.dirname, "..");
 const repo = join(app, "../..");
 const out = join(app, "ui-out");
 /** Pages at once, over all scenes. */
-const PARALLEL = 4;
+/** Each page can hold a core: three leave the machine usable. */
+const PARALLEL = Number(process.env.GALLERY_PARALLEL) || 3;
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
+/** A press answered later than this is a page that stopped answering. A healthy one answers within a second. */
+const PRESS_MS = 20_000;
+
+class Frozen extends Error {
+	constructor(readonly target: Target) {
+		super(`the browser did not answer after pressing ${target.selector}`);
+	}
+}
+const LAYOUT_RULES = new Set<string>([
+	"spill",
+	"offscreen",
+	"overlap",
+	"cut",
+	"off-line",
+	"under-scrim",
+	"over-modal",
+]);
 
 async function open(page: Tab, url: string) {
 	await page.goto(url);
@@ -80,7 +111,11 @@ class Run {
 		if (this.reported.has(key)) return;
 		this.reported.add(key);
 		const picture = `${this.scene}/${this.state}.${this.findings.length + 1}-${rule}.png`;
-		await this.page.screenshot(join(out, picture));
+		// A WebKit page on a loaded machine may not give a picture: the finding stands without one.
+		const pictured = await this.page.screenshot(join(out, picture)).then(
+			() => picture,
+			() => "",
+		);
 		const file =
 			source && !source.startsWith("apps/") ? `apps/desktop/${source.replace(/^\.\.\//, "")}` : source;
 		this.findings.push({
@@ -90,7 +125,36 @@ class Run {
 			selector,
 			source: file,
 			detail,
-			picture,
+			picture: pictured,
+		});
+	}
+
+	/** A press (click, focus, right click) and then an answer from the page, within `PRESS_MS`. */
+	private async answered<R>(target: Target, press: () => Promise<R>): Promise<R> {
+		const late = Promise.withResolvers<never>();
+		const timer = setTimeout(() => late.reject(new Frozen(target)), PRESS_MS);
+		const answer = async () => {
+			const result = await press();
+			await this.page.evaluate(() => 1);
+			return result;
+		};
+		try {
+			return await Promise.race([answer(), late.promise]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	/** Said twice, by two pages: the app's, not the browser's. No picture: a frozen page gives none. */
+	frozen({ selector, source }: Target) {
+		this.findings.push({
+			scene: this.scene,
+			state: this.state,
+			rule: "frozen",
+			selector,
+			source: source && `apps/desktop/${source.replace(/^\.\.\//, "")}`,
+			detail: `the page stopped answering after pressing ${selector}`,
+			picture: "",
 		});
 	}
 
@@ -119,16 +183,23 @@ class Run {
 
 	private async fresh() {
 		await open(this.page, this.url());
+		// CSS motion too, once nothing judges the frames.
+		await this.page.evaluate(() => window.__gallery.still());
 	}
 
 	private press = async (i: number, list: "controls" | "fields") =>
 		(await this.page.element(([i, list]) => window.__gallery[list]()[i], [i, list] as const))!;
 
 	async run() {
-		await this.fresh();
-		await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
+		// Not `fresh`: the frames of this first load are judged with their motion.
+		await open(this.page, this.url());
+		if (process.env.GALLERY_PICTURES) await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
 		// One shift moves everything under it: the first of each kind speaks for all.
 		const jumps = judgeFrames(await this.page.evaluate(() => window.__gallery.frames));
+		await this.page.evaluate(() => {
+			window.__gallery.stopFrames();
+			window.__gallery.still();
+		});
 		for (const rule of ["empty", "moved"] as const) {
 			const all = jumps.filter((f) => f.rule === rule);
 			if (!all.length) continue;
@@ -146,6 +217,93 @@ class Run {
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
 		// timing change none of that.
 		if (["happy", "empty", "reject", "narrow"].includes(this.state)) await this.controls();
+		if (["happy", "long", "pt-BR", "pseudo", "narrow"].includes(this.state)) await this.layout();
+	}
+
+	private async judgeLayout() {
+		for (const f of await this.page.evaluate(() => window.__gallery.layout()))
+			await this.add(f.rule, f.selector, f.source, f.detail);
+	}
+
+	/** The layout rules on the page as it opens, then with every layer a focus, a right click or a press can open. */
+	private async layout() {
+		const settle = () => this.page.evaluate(() => window.__gallery.settle());
+		const count = () => this.page.evaluate(() => window.__gallery.layers());
+		await this.fresh();
+		await this.judgeLayout();
+		// Layers are opened in the languages a person reads long words in: pt-BR (wide and narrow), the 45 letter word
+		// and the pseudo-locale. English is judged as drawn.
+		if (this.state === "happy") return;
+		const total = await this.page.evaluate(() => window.__gallery.controls().length);
+		// A plain button may open a dialog: pressed once, in the narrow window.
+		const press = this.state === "narrow";
+		let dirty = false;
+		/** Controls one line of code draws (the rows of a list) open the same layer: the first speaks for them. */
+		const tried = new Set<string>();
+		const kinds = await this.page.evaluate(() =>
+			window.__gallery.controls().map((e) => {
+				const d = window.__gallery.describe(e);
+				// One per third of the window: a menu that fits from the top row may not fit from a middle one.
+				const band = Math.floor((3 * e.getBoundingClientRect().y) / innerHeight);
+				return `${e.tagName} ${e.className} ${d.source} ${band}`;
+			}),
+		);
+		for (let i = 0; i < total; i++)
+			for (const how of ["focus", "context", "press"] as const) {
+				if (dirty) await this.fresh();
+				dirty = false;
+				if (tried.has(`${how} ${kinds[i]}`)) continue;
+				tried.add(`${how} ${kinds[i]}`);
+				const element = await this.press(i, "controls");
+				if (!element) continue;
+				const target = await element.evaluate((e) => window.__gallery.describe(e as Element));
+				const [opens, disabled, tip] = await element.evaluate((e) => [
+					e.hasAttribute("aria-haspopup") || e.hasAttribute("aria-expanded"),
+					e.matches(":disabled, [aria-disabled='true']"),
+					// The kit marks what a tooltip hangs from.
+					e.hasAttribute("data-state"),
+				]);
+				if (how === "focus" && !tip) continue;
+				if (how === "press" && (disabled || !(press || opens))) continue;
+				const before = await count();
+				const page = await this.page.evaluate(() => window.__gallery.signature());
+				// No focus before a right click: the pointer leaves the row for the menu, and what shows only on hover is
+				// gone again, which is when a menu hanging from it lands outside the window.
+				if (how === "focus")
+					await this.answered(target, () => element.evaluate((e) => (e as HTMLElement).focus()));
+				else if (how === "context") {
+					const taken = await this.answered(target, () =>
+						element.evaluate((e) => {
+							const r = e.getBoundingClientRect();
+							return !e.dispatchEvent(
+								new MouseEvent("contextmenu", {
+									bubbles: true,
+									cancelable: true,
+									clientX: r.x + r.width / 2,
+									clientY: r.y + r.height / 2,
+								}),
+							);
+						}),
+					);
+					// Nobody took the right click: there is no menu to wait for.
+					if (!taken) continue;
+				}
+				// What cannot be pressed is `dead-control`'s to say.
+				else if (how === "press")
+					await this.answered(target, () => element.click(2000)).catch((e) => {
+						if (e instanceof Frozen) throw e;
+					});
+				await settle();
+				if ((await count()) > before) {
+					await this.judgeLayout();
+					await this.page.press("Escape");
+				}
+				await element.evaluate((e) => (e as HTMLElement).blur());
+				await settle();
+				dirty =
+					(await count()) !== before ||
+					(await this.page.evaluate(() => window.__gallery.signature())) !== page;
+			}
 	}
 
 	/** A sentence the English page shows too, that no data put there, was never translated. */
@@ -317,6 +475,10 @@ class Run {
 					);
 	}
 
+	private dead(target: { selector: string; source: string }, why: string) {
+		return this.add("dead-control", target.selector, target.source, why);
+	}
+
 	/** Rules 4 and 5: every control does something, and none destroys without a question or an Undo. */
 	private async controls() {
 		await this.fresh();
@@ -351,14 +513,10 @@ class Run {
 				toast: window.__gallery.toasts(),
 			}));
 			try {
-				await element.click(2000);
+				await this.answered(target, () => element.click(2000));
 			} catch (e) {
-				await this.add(
-					"dead-control",
-					target.selector,
-					target.source,
-					`cannot be pressed: ${String(e).split("\n")[0]}`,
-				);
+				if (e instanceof Frozen) throw e;
+				await this.dead(target, `cannot be pressed: ${String(e).split("\n")[0]}`);
 				dirty = true;
 				continue;
 			}
@@ -384,13 +542,7 @@ class Run {
 				after = await read();
 			}
 			await this.judge(target, before.dialogs, after, row, ticked);
-			if (still(after))
-				await this.add(
-					"dead-control",
-					target.selector,
-					target.source,
-					"pressing it changes nothing and calls nothing",
-				);
+			if (still(after)) await this.dead(target, "pressing it changes nothing and calls nothing");
 			else {
 				dirty = true;
 				this.pressed.add(key);
@@ -420,6 +572,31 @@ function limiter(size: number) {
 	};
 }
 
+/** The rules on their fixtures (`fixtures.ts`): what went wrong, if anything. */
+async function selfTest(browser: Browser, base: string): Promise<string[]> {
+	const tab = await browser.open(WIDE);
+	await tab.goto(`${base}?fixtures`);
+	await tab.waitForGlobal("__fixtures", 60_000);
+	const failed: string[] = [];
+	for (const { rule, fault, clean, then } of FIXTURES)
+		for (const [kind, html, want] of [
+			["fault", fault, rule],
+			["clean twin", clean, ""],
+		] as const) {
+			// Each pair on a page of its own: the order things arrive in is part of the fixture.
+			await tab.goto(`${base}?fixtures`);
+			await tab.waitForGlobal("__fixtures", 60_000);
+			const found = await tab.evaluate(([html, then]) => window.__fixtures(html, then), [
+				html,
+				then ?? "",
+			] as const);
+			const rules = [...new Set(found.map((f) => f.rule))].join();
+			if (rules !== want) failed.push(`rule ${rule}: its ${kind} reads "${rules}", not "${want}"`);
+		}
+	await tab.close();
+	return failed;
+}
+
 interface SceneResult {
 	findings: Finding[];
 	failed: string[];
@@ -440,30 +617,54 @@ async function runScene(
 	const one = (state: State) =>
 		page(async () => {
 			const at = Date.now();
-			let tab: Tab | undefined;
-			let run: Run | undefined;
-			try {
-				tab = await browser.open(state === "narrow" ? NARROW : WIDE);
-				run = new Run(tab, base, scene, state, pressed, english);
-				await run.run();
-			} catch (e) {
-				failed.push(
-					`${scene} · ${state}: ${String(e).split("\n")[0]} ${run?.errors.join(" ").slice(0, 300) ?? ""}`,
-				);
+			// Now and then WebKit never answers a new page (its first navigation, on a loaded machine): that says
+			// nothing about the scene, so the state is asked again, once, on a page of its own.
+			for (let attempt = 1; ; attempt++) {
+				let tab: Tab | undefined;
+				let run: Run | undefined;
+				let silent = false;
+				try {
+					tab = await browser.open(state === "narrow" ? NARROW : WIDE);
+					run = new Run(tab, base, scene, state, pressed, english);
+					await run.run();
+				} catch (e) {
+					const why = String(e).split("\n")[0];
+					silent = attempt === 1 && /did not (answer|appear)/.test(why);
+					if (silent) console.error(`${scene} · ${state}: ${why}; asking again`);
+					else if (e instanceof Frozen) run!.frozen(e.target);
+					else failed.push(`${scene} · ${state}: ${why} ${run?.errors.join(" ").slice(0, 300) ?? ""}`);
+				}
+				// A dead browser has nothing to close, and its failure is already said.
+				await tab?.close().catch(() => {});
+				if (silent) continue;
+				findings.push(...(run?.findings ?? []));
+				for (const c of run?.unmocked ?? []) unmocked.add(c);
+				break;
 			}
 			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
-			findings.push(...(run?.findings ?? []));
-			for (const c of run?.unmocked ?? []) unmocked.add(c);
-			// A dead browser has nothing to close, and its failure is already said.
-			await tab?.close().catch(() => {});
 		});
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");
 	await Promise.all(STATES.filter((s) => s !== "happy").map(one));
-	findings.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
+	findings.sort(
+		(a, b) =>
+			STATES.indexOf(a.state) - STATES.indexOf(b.state) ||
+			`${a.rule}${a.source}${a.selector}`.localeCompare(`${b.rule}${b.source}${b.selector}`),
+	);
+	// The same element in another language is the same fault: the first state speaks, and names the others.
+	const seen = new Map<string, Finding>();
+	const once = findings.filter((f) => {
+		if (!LAYOUT_RULES.has(f.rule)) return true;
+		const key = `${f.rule}|${f.source}|${f.selector.split(" ")[0]}`;
+		const first = seen.get(key);
+		if (!first) seen.set(key, f);
+		else if (first.state !== f.state && !first.detail.includes(` ${f.state}`))
+			first.detail += ` (also ${f.state})`;
+		return !first;
+	});
 	for (const c of unmocked)
 		failed.push(`${scene}: no answer for the command ${c}; add it to the scene's backend`);
-	return { findings, failed };
+	return { findings: once, failed };
 }
 
 /** The scenes this run is for: the named ones, the ones the change touches, one shard of them. */
@@ -475,15 +676,9 @@ function pickScenes(positionals: string[], values: { changed?: boolean; shard?: 
 	const unknown = positionals.filter((p) => !all.includes(p));
 	if (unknown.length) throw new Error(`no such scene: ${unknown.join(", ")} (there are: ${all.join(", ")})`);
 	let scenes = positionals.length ? positionals : all;
-	if (values.changed) {
-		const git = (...args: string[]) =>
-			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" })
-				.split("\n")
-				.filter(Boolean);
-		const [from] = git("merge-base", "HEAD", "origin/main");
-		const files = [...git("diff", "--name-only", from), ...git("ls-files", "--others", "--exclude-standard")];
-		scenes = changedScenes(app, repo, scenes, files);
-	}
+	// In CI the merge's first parent, locally where the branch left `origin/main`; no base (main) means everything.
+	const base = values.changed ? resolveBase(repo) : undefined;
+	if (base) scenes = changedScenes(app, repo, scenes, base.touched);
 	if (values.shard) {
 		const [i, n] = values.shard.split("/").map(Number);
 		if (!(i >= 1 && i <= n)) throw new Error(`--shard wants i/n, like 1/3, not ${values.shard}`);
@@ -552,6 +747,7 @@ async function main() {
 		const base = `${server.resolvedUrls!.local[0]}gallery/`;
 		const browser = await launch();
 		try {
+			failed.push(...(await selfTest(browser, base)));
 			const page = limiter(PARALLEL);
 			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {
 				findings.push(...r.findings);

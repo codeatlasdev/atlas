@@ -56,8 +56,9 @@ export function installBackend(handlers: Record<string, unknown>, state: State, 
 			// `gallery:` is a scene saying something happened outside itself (a command ran).
 			if (cmd.startsWith("plugin:") || cmd.startsWith("gallery:")) return null;
 			if (fake.state === "never") return Promise.withResolvers<never>().promise;
-			// A native panel is closed by the person, never refused.
-			if (fake.state === "reject" && cmd !== "pick_path") return Promise.reject(REFUSED);
+			// A native panel is closed by the person, never refused; the system browser opens what it is handed.
+			if (fake.state === "reject" && cmd !== "pick_path" && cmd !== "open_url")
+				return Promise.reject(REFUSED);
 			if (!(cmd in handlers)) {
 				if (!fake.unmocked.includes(cmd)) fake.unmocked.push(cmd);
 				return Promise.reject(`gallery: no answer for ${cmd}`);

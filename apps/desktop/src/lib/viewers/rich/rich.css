@@ -37,6 +37,10 @@
 	gap: 10px;
 	flex-wrap: wrap;
 }
+/* The row aligns words on their baseline; an icon has none and sat above the title. */
+.rv-title > svg {
+	align-self: center;
+}
 .rv-title h1 {
 	margin: 0;
 	font-size: 20px;

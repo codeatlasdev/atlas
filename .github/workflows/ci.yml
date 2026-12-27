@@ -964,18 +964,24 @@ jobs:
       - name: cargo deny check
         run: cargo deny check
 
-  # Every screen with a scene in apps/desktop/gallery, in headless WebKit, against the same rules in every state.
-  # Reporting only at first: the step may fail, the job does not.
+  # Every screen with a scene in apps/desktop/gallery, in headless WebKit (the app's engine and its system font: the layout rules measure real pixels), against the same rules in every state: a finding
+  # fails CI. A pull request runs the scenes its change reaches, a push to main all of them, each over the shards.
   ui-gallery:
-    name: UI gallery
+    name: UI gallery (${{ matrix.shard }}/2)
     needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # `--changed` compares a pull request's merge commit with its first parent.
+          fetch-depth: 2
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -987,22 +993,18 @@ jobs:
         working-directory: apps/desktop
         run: bun install --frozen-lockfile
 
-      # The runner image ships Chrome, which `gallery/browser.ts` drives on Linux.
-      - name: Chrome of the runner
-        run: google-chrome --version
-
-      # Its own limit, under the job's: a step that runs out of time only reports, a job that does is cancelled and fails CI.
-      - name: ui:check (reporting only)
-        continue-on-error: true
-        timeout-minutes: 15
+      - name: ui:check
         working-directory: apps/desktop
-        run: bun run ui:check
+        env:
+          SHARD: ${{ matrix.shard }}/2
+          CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
+        run: bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"}
 
       - name: Keep the report and pictures
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ui-gallery
+          name: ui-gallery-${{ matrix.shard }}
           path: apps/desktop/ui-out
           if-no-files-found: ignore
           retention-days: 7

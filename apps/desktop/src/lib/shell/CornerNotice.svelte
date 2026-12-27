@@ -113,7 +113,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		padding-top: 3px;
+		/* The title's letters on the middle of the icon (#1531). */
+		padding-top: 4px;
 		font-size: 12.5px;
 		line-height: 1.35;
 	}

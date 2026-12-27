@@ -18,7 +18,7 @@
 	import { fmtMem } from "#lib/format.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { stateLabel } from "./stateLabel.ts";
-	import { isAlive } from "./serviceState.ts";
+	import { isAlive, offersBrowser } from "./serviceState.ts";
 
 	const KIND_ICON = {
 		web: Globe,
@@ -111,7 +111,7 @@
 	>
 		<ChevronDown size={14} />
 	</button>
-	{#if def?.target && (def.target.how === "copy" || def.http)}
+	{#if def?.target && (def.target.how === "copy" || offersBrowser(def))}
 		{@const t = def.target}
 		{@const address = service.url && t.how === "browser" ? service.url : t.url}
 		<button

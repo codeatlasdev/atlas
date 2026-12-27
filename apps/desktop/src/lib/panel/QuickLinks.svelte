@@ -5,7 +5,7 @@
 	import { openService } from "#lib/actions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	/** The way into the app: one button per browser-openable service, the web one first and filled. */
+	/** The way into the app: one button per browser-openable service, the first filled. Known HTTP first, then web. */
 	let {
 		services,
 		upNames,
@@ -17,9 +17,8 @@
 
 	/** The rest stay one press away on their own rows. */
 	const SHOWN = 4;
-	let ordered = $derived(
-		[...services].sort((a, b) => Number(b.kind === "web") - Number(a.kind === "web")).slice(0, SHOWN),
-	);
+	const rank = (s: ServiceDef) => (s.http ? 2 : 0) + (s.kind === "web" ? 1 : 0);
+	let ordered = $derived([...services].sort((a, b) => rank(b) - rank(a)).slice(0, SHOWN));
 </script>
 
 <div class="quick">

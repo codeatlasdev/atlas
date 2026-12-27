@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { mockModule } from "../../../test/mockModule.ts";
 import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
+import rows from "../__fixtures__/project-config-services.json";
 import { inLocale } from "../../../test/locale.ts";
 
 // The real Panel and everything on its first screen; only the canvas charts are a probe.
@@ -158,25 +159,31 @@ test("details stay closed where the stacked charts would not fit", () => {
 	expect(expanded(t)).toBe("false");
 });
 
-// "Open banco" offered a database port to the browser: a port alone says nothing about HTTP. `http` is the backend's
-// word for "the config says this answers a browser" (project_config).
-test("only a service known to answer HTTP is offered to the browser, at the top and on its row", () => {
-	const t = open("apps", [row("banco"), row("web")]);
-	const def = (name: string, port: number, http: boolean) => ({
-		name,
-		port,
-		enabled: true,
-		kind: "web",
-		depends_on: [],
-		target: { how: "browser", url: `http://localhost:${port}` },
-		http,
-	});
-	store.configs.apps = { services: [def("banco", 5499, false), def("web", 3000, true)], setup: {} };
+// What `project_config` really sends (written by atlas-desktop's `project_config_service_rows_fixture_is_the_real_output`):
+// a port alone does not say a service is HTTP, and neither does it say it is not.
+function configured(id: string, defs) {
+	const t = open(
+		id,
+		defs.map((d) => row(d.name)),
+	);
+	store.configs[id] = { services: defs, setup: {} };
 	flushSync();
-	expect([...t.querySelectorAll(".status .quick button")].map((b) => b.textContent.trim())).toEqual([
-		"Open web",
-	]);
-	const opens = (name: string) => t.querySelector(`[data-service="${name}"] [aria-label^="Open http"]`);
-	expect(opens("web")).not.toBeNull();
-	expect(opens("banco")).toBeNull();
+	return {
+		top: [...t.querySelectorAll(".status .quick button")].map((b) => b.textContent.trim()),
+		rows: defs
+			.filter((d) => t.querySelector(`[data-service="${d.name}"] [aria-label^="Open http"]`))
+			.map((d) => d.name),
+	};
+}
+
+test("a project the detector recognised keeps its way into the app", () => {
+	expect(configured("detected", rows.detected)).toEqual({ top: ["Open dev"], rows: ["dev"] });
+});
+
+// "Open banco" offered a database port to the browser.
+test("what answers HTTP is offered first, a plain port after it, a database or cache not at all", () => {
+	expect(configured("written", rows.written)).toEqual({
+		top: ["Open zed", "Open site"],
+		rows: ["site", "zed"],
+	});
 });

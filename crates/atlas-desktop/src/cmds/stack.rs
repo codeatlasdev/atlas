@@ -184,10 +184,8 @@ pub async fn action_run(id: String, target: String, confirmed: bool) -> Result<V
     .await
 }
 
-/// Services (with ports) and actions from the config, for the overview.
-#[tauri::command]
-pub fn project_config(id: String) -> Result<Value, String> {
-    let (root, cfg) = load_for(&id)?;
+/// The `services` rows of [`project_config`].
+fn service_rows(cfg: &config::ProjectConfig) -> Vec<Value> {
     let scope = cfg.address_scope();
     let mut services: Vec<Value> = cfg
         .services
@@ -208,6 +206,14 @@ pub fn project_config(id: String) -> Result<Value, String> {
         })
         .collect();
     services.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    services
+}
+
+/// Services (with ports) and actions from the config, for the overview.
+#[tauri::command]
+pub fn project_config(id: String) -> Result<Value, String> {
+    let (root, cfg) = load_for(&id)?;
+    let services = service_rows(&cfg);
     let actions: Vec<Value> = cfg
         .actions
         .iter()
@@ -251,5 +257,63 @@ mod tests {
         assert_eq!(detected_label(t.path()), None);
         let empty = tempfile::tempdir().unwrap();
         assert_eq!(detected_label(empty.path()), None);
+    }
+
+    // Contract: `apps/desktop/src/lib/__fixtures__/project-config-services.json` is what `project_config` really sends
+    // for a project the detector recognised and for a written atlas.yaml; `panelState.test.ts` renders it.
+    // `UPDATE_FIXTURES=1` regenerates it. The addresses are left out and the
+    // detected port is fixed: they depend on the folder, not on the rule.
+    #[test]
+    fn project_config_service_rows_fixture_is_the_real_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows = |name: &str, file: &str, text: &str| {
+            let root = dir.path().join(name);
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join(file), text).unwrap();
+            let (cfg, _) = config::load_or_detect_in(&root, atlas_core::lang::DEFAULT).unwrap();
+            let mut rows = service_rows(&cfg);
+            for row in &mut rows {
+                let row = row.as_object_mut().unwrap();
+                row.remove("url");
+                row.remove("hostname");
+                // A port Atlas picked itself follows the folder's path, which is a temporary one here.
+                if row["command"] == "vite" {
+                    row.insert("port".into(), 4321.into());
+                    row["target"]["url"] = "http://localhost:4321".into();
+                }
+            }
+            rows
+        };
+        let fresh = json!({
+            "detected": rows("shop", "package.json", r#"{ "name": "shop", "scripts": { "dev": "vite" } }"#),
+            "written": rows("written", "atlas.yaml", concat!(
+                "name: written\nservices:\n",
+                "  site: { command: x, port: 3000 }\n",
+                "  zed: { command: x, port: 3001, health: 'http://localhost:3001/up' }\n",
+                "  sessions: { command: x, port: 6379 }\n",
+                "  store: { command: x, port: 5432 }\n",
+            )),
+        });
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/desktop/src/lib/__fixtures__/project-config-services.json");
+        if std::env::var_os("UPDATE_FIXTURES").is_some() {
+            // Tab-indented, as `bun fmt --check src` wants the committed file.
+            let mut buf = Vec::new();
+            let mut ser = serde_json::Serializer::with_formatter(
+                &mut buf,
+                serde_json::ser::PrettyFormatter::with_indent(b"\t"),
+            );
+            serde::Serialize::serialize(&fresh, &mut ser).unwrap();
+            std::fs::write(&path, String::from_utf8(buf).unwrap() + "\n").unwrap();
+        }
+        let committed: Value = serde_json::from_str(
+            &std::fs::read_to_string(&path)
+                .expect("fixture missing: run with UPDATE_FIXTURES=1 to create it"),
+        )
+        .unwrap();
+        assert_eq!(
+            committed, fresh,
+            "stale fixture: re-run with UPDATE_FIXTURES=1"
+        );
     }
 }

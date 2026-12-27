@@ -46,10 +46,13 @@
 
 	// A card that moves on to another id gives its place back and takes one for the new one. The claim itself reads the
 	// claim list: untracked, or the effect would re-run on every change it makes.
+	// Derived, so a parent that re-renders with the same id does not claim again (that would be a birth in a new layer).
+	let name = $derived(id);
+	let as = $derived(kind);
 	$effect(() => {
 		if (!claim) return;
-		const [name, as] = [id, kind];
-		return untrack(() => corner.claim(name, as));
+		const [of, type] = [name, as];
+		return untrack(() => corner.claim(of, type));
 	});
 
 	let told = untrack(() => rev);

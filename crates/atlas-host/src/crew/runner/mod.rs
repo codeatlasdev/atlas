@@ -782,7 +782,6 @@ fn set_closing(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) 
             .insert(task_id.to_string(), Closing { code, side });
         r.notify.notify_one();
     }
-    hub.broadcast(events::crewmate_updated(crewmate_id));
 }
 
 /// Stop what an ended task started, trying until it stops: nothing that would share its tree starts before that.
@@ -803,6 +802,7 @@ async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) {
                 outcome::push_step(hub, crewmate_id, &mut task, &text);
             }
             set_closing(hub, crewmate_id, task_id, CLEANUP_STUCK);
+            hub.broadcast(events::crewmate_updated(crewmate_id));
         }
         tokio::time::sleep(crate::crew::devenv::down_limit()).await;
     }
@@ -965,23 +965,39 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     }
                     // A gate the agent left running outlives its turn (hostd records it, `devenv::gate`): the tree it checks
                     // stays as it is, and the crewmate's next task waits, until it ends.
-                    let gate = crate::crew::devenv::gate::running(&hub, &task_id);
-                    set_closing(
-                        &hub,
-                        &crewmate.id,
-                        &task_id,
-                        if gate { "previous_gate" } else { "cleaning_previous" },
-                    );
-                    crate::crew::devenv::gate::settle(&hub, &task_id).await;
-                    if gate {
-                        set_closing(&hub, &crewmate.id, &task_id, "cleaning_previous");
-                    }
-                    // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
-                    // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
-                    stop_services(&hub, &crewmate.id, &task_id).await;
-                    if !parked {
-                        // The worktree a task of its own had goes with it, before the next one may take its place.
-                        tree::release(&hub, &crewmate, &task_id).await;
+                    let cleanup = async {
+                        let gate = crate::crew::devenv::gate::running(&hub, &task_id);
+                        set_closing(
+                            &hub,
+                            &crewmate.id,
+                            &task_id,
+                            if gate {
+                                "previous_gate"
+                            } else {
+                                "cleaning_previous"
+                            },
+                        );
+                        crate::crew::devenv::gate::settle(&hub, &task_id).await;
+                        if gate {
+                            set_closing(&hub, &crewmate.id, &task_id, "cleaning_previous");
+                        }
+                        // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
+                        // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
+                        stop_services(&hub, &crewmate.id, &task_id).await;
+                        if !parked {
+                            // The worktree a task of its own had goes with it, before the next one may take its place.
+                            tree::release(&hub, &crewmate, &task_id).await;
+                        }
+                    };
+                    tokio::pin!(cleanup);
+                    // A clean-up over before anybody could read it is not announced; a slow one says the crewmate
+                    // stopped working.
+                    tokio::select! {
+                        () = &mut cleanup => {}
+                        () = tokio::time::sleep(SLOW_START) => {
+                            hub.broadcast(events::crewmate_updated(&crewmate.id));
+                            cleanup.await;
+                        }
                     }
                 });
             }

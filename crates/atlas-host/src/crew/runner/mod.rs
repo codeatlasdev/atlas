@@ -306,14 +306,18 @@ fn push(hub: &Hub, crewmate: &Crewmate, task: Task, front: bool, audited: bool) 
         let runner = map
             .entry(crewmate_id.clone())
             .or_insert_with(CrewmateRunner::new);
+        // Recovery can read a new task in the store before the one that made it queues it: it is queued once.
+        if runner.queue.iter().any(|t| t.id == task.id) {
+            return;
+        }
         if front {
             runner.queue.push_front(task);
         } else {
             runner.queue.push_back(task);
         }
         notify = runner.notify.clone();
-        // A successor that has not recovered yet starts no worker: it could take the tree of a task whose agent is running
-        // (`handoff`); `end_hold` starts them.
+        // A hostd that has not recovered yet starts no worker: recovery would take the task for an interrupted one, or it could
+        // take the tree of a task whose agent is running (`handoff`); `end_hold` starts them.
         should_spawn = hub.crew.may_start(&crewmate_id).is_ok()
             && !runner.worker_active
             && !hub.crew.handoff.is_holding();
@@ -507,7 +511,7 @@ fn cancelled(t: &mut Task, reason: Option<&str>) {
     }
 }
 
-/// A cancel of a task no runner knows while a successor of a live upgrade has not recovered yet (it is queued, on a card, or its
+/// A cancel of a task no runner knows while hostd has not recovered yet (it is queued, on a card, or its
 /// agent runs): the store takes the cancel at once, and recovery then leaves the task alone. The kill of a running agent waits for
 /// recovery (`handoff`). `false` when nothing is held back or the task is not one the store holds as unfinished.
 fn cancel_held(

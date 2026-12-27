@@ -317,6 +317,9 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        // Telegram, the triggers and the clients can make a task from here on, and recovery runs at the end of this start (later
+        // still when services are stopped first): what they make waits in the queue until recovery has looked at the store.
+        self.handoff.begin_hold();
         // A crewmate left with containers on by a build that offered them before the containers unit, on a server that has no unit,
         // has them off, with a line, so none of its tasks fails on it.
         super::containers::clear_unavailable(&self.store, &self.audit);

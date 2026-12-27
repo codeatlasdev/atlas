@@ -38,11 +38,11 @@
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
-	import WorkingStrip from "#lib/crew/run/WorkingStrip.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
+	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
@@ -66,9 +66,9 @@
 		[crewmate.name, crewmate.role, crewmate.project?.url ?? ""].some((t) =>
 			t?.toLocaleLowerCase().includes(needle),
 		);
-	/** What waits for the person: the count of the "Needs you" place, the one place of this column that says it. */
-	const waiting = $derived(crew.attentionEntries.filter((x) => x.entry.ready !== 0).length);
-	// Archived crewmates are kept out of the list, the deck, the first mate and ⌘1…⌘9: they wait in their own section.
+	/** The count of the "Needs you" place, the same number the workspace switch shows from the projects. */
+	const waiting = $derived(crew.waitingCount);
+	// Archived crewmates are kept out of the list, the first mate and ⌘1…⌘9: they wait in their own section.
 	const active = $derived(crew.activeCrewmates);
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
@@ -190,37 +190,36 @@
 		onjump={() => (palettes.crew = true)}
 	/>
 
-	<nav class="places">
-		<SidePlace
-			icon={MessageSquare}
-			label={m.crew_workspace_view_bar_chat()}
-			active={chatUp && !crew.selectedCrewmate}
-			onclick={() => place("chat")}
-		/>
-		<SidePlace
-			icon={Columns3}
-			label={m.crew_workspace_view_bar_board()}
-			active={onPlace("board")}
-			onclick={() => place("board")}
-		/>
-		<SidePlace
-			icon={BellRing}
-			label={m.crew_chat_header_needs_you()}
-			active={onPlace("attention")}
-			count={waiting}
-			waiting
-			onclick={() => place("attention")}
-		/>
-		<SidePlace
-			icon={Network}
-			label={m.crew_org_title()}
-			active={onPlace("organization")}
-			onclick={() => place("organization")}
-		/>
-	</nav>
-
-	<!-- What the crew is doing now, and the call each one is in the middle of. -->
-	<WorkingStrip />
+	<div class="places">
+		<SidePlaces>
+			<SidePlace
+				icon={MessageSquare}
+				label={m.crew_workspace_view_bar_chat()}
+				active={chatUp && !crew.selectedCrewmate}
+				onclick={() => place("chat")}
+			/>
+			<SidePlace
+				icon={Columns3}
+				label={m.crew_workspace_view_bar_board()}
+				active={onPlace("board")}
+				onclick={() => place("board")}
+			/>
+			<SidePlace
+				icon={BellRing}
+				label={m.crew_chat_header_needs_you()}
+				active={onPlace("attention")}
+				count={waiting}
+				waiting
+				onclick={() => place("attention")}
+			/>
+			<SidePlace
+				icon={Network}
+				label={m.crew_org_title()}
+				active={onPlace("organization")}
+				onclick={() => place("organization")}
+			/>
+		</SidePlaces>
+	</div>
 
 	<!-- Crewmate list, the first mate first. With no crew server the footer "Add a crew server" is the CTA; with nobody
 	     or only the first mate, the list invites the next one. -->
@@ -378,9 +377,6 @@
 {/if}
 
 <style>
-	.col-left[hidden] {
-		display: none;
-	}
 	.col-left {
 		width: 260px;
 		flex: none;
@@ -395,9 +391,6 @@
 	}
 	.places {
 		flex: none;
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
 		padding: 0 var(--side-hit);
 	}
 

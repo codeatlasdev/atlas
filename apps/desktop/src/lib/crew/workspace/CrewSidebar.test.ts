@@ -369,7 +369,7 @@ test("an unreachable crew server names itself and the reason, counts down to its
 	}
 });
 
-// Archived crewmates took ⌘n slots, stood on the deck and could become the hero.
+// Archived crewmates took ⌘n slots and could become the hero.
 test("archived crewmates are out of the list, the first mate and ⌘1…⌘9, and wait in a collapsed Archived section", async () => {
 	crew.servers = [
 		{ key: "", name: "This computer", crewmates: [], ok: true },
@@ -615,19 +615,29 @@ const place = (target, name) =>
 	[...target.querySelectorAll("[data-side='place']")].find((b) => b.textContent.includes(name));
 
 test("Needs you counts what waits for the person, a blocked pull request aside, and opens the list", async () => {
-	crew.servers = [{ key: "ssh:x", name: "x", ok: true, conn: "ok", crewmates: [loose("Ana", "a")] }];
+	crew.servers = [
+		{ key: "ssh:x", name: "x", ok: true, conn: "ok", runCap: true, crewmates: [loose("Ana", "a")] },
+		// An older server keeps no list: its waiting crewmate still counts.
+		{
+			key: "ssh:old",
+			name: "old",
+			ok: true,
+			conn: "ok",
+			crewmates: [{ ...loose("Bo", "b"), state: "needs_you" }],
+		},
+	];
 	const entry = (id, ready) => ({ id, kind: "merge_ready", crewmateId: "a", since: 1, ready });
 	crew.attention = { "ssh:x": { entries: [entry("one", 1), entry("two", 0)], readAt: 0 } };
 	try {
 		const target = await render();
 		const needs = place(target, "Needs you");
-		expect(needs.querySelector("[data-waiting]").textContent).toBe("1");
+		expect(needs.querySelector("[data-waiting]").textContent).toBe("2");
 		needs.click();
 		flushSync();
 		expect(crewView.value).toBe("attention");
 		// One thing is on at a time.
 		expect([...target.querySelectorAll("[data-on]")].map((e) => e.textContent.trim())).toEqual([
-			"Needs you 1",
+			"Needs you 2",
 		]);
 	} finally {
 		crew.attention = {};

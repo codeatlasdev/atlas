@@ -2,5 +2,5 @@
 section: Changed
 areas: desktop, crew
 ---
-**Projects and Crew are one screen with one logic.** Both sidebars have the same switch between the two at the top, the same filter field, places with their names, the + tile and Settings at the bottom left. The rail at the window's edge and "Back to projects" are gone, and every header of the main column has the notifications bell.
+**Projects and Crew are one screen with one logic.** What moved: a switch at the top goes between Projects and Crew, so the rail at the window's edge and "Back to projects" are gone. Chat, Board, Needs you and Organization are rows with their names. "Find projects" is in the + tile's menu and in the command palette. Settings is at the bottom left in both, and every header of the main column has the notifications bell. The Crew's row of faces and "Working" line, which repeated the list, are gone.
 Try: Press the Crew switch at the top of the sidebar.

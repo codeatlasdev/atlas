@@ -8,11 +8,11 @@
 	outline: none;
 	transition: background var(--dur-fast, 120ms) var(--ease, ease-out);
 }
-.side-row:hover {
+/* The class twice: a part's own reset (`background: none` on a button) must not beat the state. */
+.side-row.side-row:hover {
 	background: var(--ca-vibrancy-fill);
 }
-.side-row[data-on],
-.side-row[data-on]:hover {
+.side-row.side-row[data-on] {
 	background: color-mix(in oklab, var(--side-accent, var(--ca-brand-main)) 16%, transparent);
 	box-shadow: inset 2px 0 0 var(--side-accent, var(--ca-brand-main));
 }

@@ -63,10 +63,5 @@
 		}
 	],
 	"crew_run_tools_show_fewer": "Show fewer",
-	"crew_run_tools_title": "Tool calls",
-	"crew_run_working_expand": "Show who is working",
-	"crew_run_working_group": "Crewmates working now",
-	"crew_run_working_label": "Working · {count}",
-	"crew_run_working_more": "{count} more",
-	"crew_run_working_open": "Open {name}"
+	"crew_run_tools_title": "Tool calls"
 }

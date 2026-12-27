@@ -1,7 +1,7 @@
 /** The project strip at the bottom of the sidebar: one line that scrolls (`SpaceDots.svelte`). */
 
 /** Width of the soft edge that says there is more on that side. */
-export const EDGE = 24;
+export const EDGE = 28;
 
 /** `scrollLeft` that shows `item` clear of both soft edges, moving only as far as needed. */
 export function revealAt(

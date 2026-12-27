@@ -150,8 +150,7 @@
 	.backdrop {
 		position: fixed;
 		inset: 0;
-		/* A modal: over the rail (1700) and the corner cards (1500), which were on screen before it. */
-		z-index: 1800;
+		z-index: var(--cover-z);
 	}
 	.palette {
 		position: fixed;
@@ -162,7 +161,7 @@
 		max-height: 60vh;
 		display: flex;
 		flex-direction: column;
-		z-index: 1801;
+		z-index: calc(var(--cover-z) + 1);
 		border-radius: 12px;
 		background: var(--ca-surface-raised, var(--ca-surface-base));
 		border: 0.5px solid var(--ca-outline-subtle);

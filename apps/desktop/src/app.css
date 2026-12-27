@@ -74,6 +74,9 @@ html.custom-chrome.tiling-wm {
 	   `trafficLightPosition.y` MUST be 28 + 2: tao leaves each 14 px button 9 px above its title-bar container's
 	   bottom, so the lights' centre is y - 2. lib/trafficLights.test.ts pins it. */
 	--app-zoom: 1;
+	/* A cover the app draws itself (palette, viewers, crew setup): over the corner cards (1500) and the rail (1700),
+	   under the window controls (2000). */
+	--cover-z: 1800;
 	--window-pad: 8px;
 	--title-row: min(40px, calc(56px / var(--app-zoom)));
 	--title-pad: max(0px, calc(28px / var(--app-zoom) - 20px));

@@ -94,7 +94,7 @@
 	.viewer {
 		position: fixed;
 		inset: 0;
-		z-index: 100;
+		z-index: var(--cover-z);
 		display: grid;
 		grid-template-columns: auto 1fr auto;
 		grid-template-rows: auto 1fr;

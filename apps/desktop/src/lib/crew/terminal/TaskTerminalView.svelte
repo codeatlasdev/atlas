@@ -47,7 +47,7 @@
 <div class="task-terminal" data-testid="crew-task-terminal" data-pty={pty.pty}>
 	<div class="bar">
 		<Button size="sm" variant="ghost" onclick={onback}>
-			<ArrowLeft size={14} aria-hidden="true" />
+			{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
 			{m.crew_chat_terminal_back()}
 		</Button>
 		<div class="what">

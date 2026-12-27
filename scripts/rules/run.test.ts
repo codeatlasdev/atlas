@@ -57,6 +57,7 @@ describe("bun run rules", () => {
 		["a new long function", "crates/a/src/new.rs", fn("fresh", 101), "fresh: 101 lines, 1 over the limit of 100: split it"],
 		["a long Dart method", "apps/mobile/lib/b.dart", `class B {\n  void go() {\n${"    a();\n".repeat(100)}  }\n}\n`, "go: 102 lines, 2 over the limit of 100"],
 		["a timer in a component's event handler", "apps/desktop/src/lib/a.svelte", '<p>x</p>\n<button onclick={() => setInterval(tick, 1000)}>go</button>\n', "apps/desktop/src/lib/a.svelte:2: [raw-set-interval]"],
+		["an icon as a child of a kit Button", "apps/desktop/src/lib/b.svelte", '<script lang="ts">\n  import { ArrowLeft } from "@lucide/svelte";\n</script>\n<Button leading={back}><ArrowLeft /></Button>\n<Button><ArrowLeft size={14} />\n  {label}</Button>\n', "apps/desktop/src/lib/b.svelte:5: [button-icon-child]"],
 		["an agent list in a component's markup", "apps/desktop/src/lib/a.svelte", '<script lang="ts">\n  let n = 0;\n</script>\n{#each ["omp", "claude"] as id}<b>{id}</b>{/each}\n', "apps/desktop/src/lib/a.svelte:4: [agent-id-list-ts]"],
 		["a suppression without a reason", "crates/a/src/new.rs", "fn p() {\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n", "[ignore-without-reason-rust]"],
 		["a Dart agent list", "apps/mobile/lib/b.dart", "const a = ['omp', 'claude'];\n", "[agent-id-list-dart]"],

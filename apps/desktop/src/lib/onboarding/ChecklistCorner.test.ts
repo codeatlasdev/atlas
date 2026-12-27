@@ -137,3 +137,18 @@ test("the open card changes language live: title, close button and every item", 
 	await settle();
 	expect(head().textContent).toContain("Getting started");
 });
+
+// Regression #1525: a step pressed from the Agents view or above Settings did its work where nobody could see it.
+test("a step shows where it happens: the project's page, with Settings out of the way", async () => {
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	const { updates } = await import("#lib/stores/updates.svelte.ts");
+	ws.view = "agents";
+	updates.open = true;
+	await settle();
+	// "Add a project", the one step that needs nothing first.
+	onboarding.state = { done: true, toured: true, checklist: { done: [], dismissed: false } };
+	await settle();
+	card().querySelector("ul button").click();
+	await settle();
+	expect([ws.view, updates.open]).toEqual(["worktree", false]);
+});

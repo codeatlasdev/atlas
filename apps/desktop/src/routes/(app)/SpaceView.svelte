@@ -6,7 +6,6 @@
 	import { Alert, Button } from "@codeatlasdev/ui";
 	import Contain from "#lib/errors/Contain.svelte";
 	import ActivityDrawer from "#lib/panel/ActivityDrawer.svelte";
-	import MachineDrawer from "#lib/panel/MachineDrawer.svelte";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import ConfirmAction from "./ConfirmAction.svelte";
 	import MissingProject from "./MissingProject.svelte";
@@ -40,7 +39,7 @@
 	</Contain>
 	{#if space.current && p.kind !== "folder"}
 		<Contain where="Drawers" identity={p.id} variant="overlay">
-			<ActivityDrawer projectId={p.id} /><MachineDrawer />
+			<ActivityDrawer projectId={p.id} />
 		</Contain>
 	{/if}
 

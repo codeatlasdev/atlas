@@ -124,6 +124,11 @@
 	let paneEl = $state<HTMLElement>();
 	let revealing: { off: () => void } | undefined;
 	const stopRevealing = () => revealing?.off();
+	// The kit's content keeps its place between tabs: another section starts at its top.
+	$effect(() => {
+		void section;
+		paneEl?.scrollIntoView({ block: "start" });
+	});
 	// `crewNav.revealed()` clears the item, which re-runs this effect: the watch outlives the run and ends with its time
 	// or the next link (or the page).
 	$effect(() => {
@@ -173,7 +178,7 @@
 <section class="server-page" aria-label={m.crew_server_page_label({ name })} onkeydown={keydown}>
 	<header class="bar">
 		<Button size="sm" variant="ghost" onclick={() => crewNav.closePanel()}>
-			<ArrowLeft size={14} aria-hidden="true" />
+			{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
 			{m.common_action_back()}
 		</Button>
 	</header>
@@ -209,12 +214,8 @@
 		{/if}
 	</div>
 
-	<AppSettings
-		embedded
-		{tabs}
-		activeTab={section}
-		onTabChange={(v) => crewNav.openSettings({ hostKey, section: v })}
-	>
+	<!-- Not `embedded`: the kit then keeps the nav in place and scrolls the content itself (#1525). -->
+	<AppSettings {tabs} activeTab={section} onTabChange={(v) => crewNav.openSettings({ hostKey, section: v })}>
 		{#snippet children()}
 			<div class="pane" bind:this={paneEl}>
 				{#if !online && conn !== "updating"}
@@ -236,7 +237,7 @@
 								disabled={server.retrying}
 								onclick={() => void crew.retryServer(hostKey)}
 							>
-								<RotateCw size={13} aria-hidden="true" />
+								{#snippet leading()}<RotateCw size={13} aria-hidden="true" />{/snippet}
 								{m.common_action_retry()}
 							</Button>
 						{/if}
@@ -309,6 +310,8 @@
 		display: flex;
 		flex-direction: column;
 		background: var(--ca-surface-base);
+		/* The gutter the kit's settings read: the content's edge sits under the server's name. */
+		--ca-page-px: 28px;
 	}
 	.bar {
 		flex: none;
@@ -366,10 +369,11 @@
 	.pane {
 		max-width: 780px;
 		width: 100%;
-		padding: 0 28px;
 		display: flex;
 		flex-direction: column;
 		gap: 22px;
+		/* Brought to its start, the padding above the pane shows too. */
+		scroll-margin-top: var(--ca-space-6);
 	}
 	.pane > :global(*) {
 		flex-shrink: 0;

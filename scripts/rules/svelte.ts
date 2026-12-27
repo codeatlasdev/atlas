@@ -33,3 +33,37 @@ export function asTypeScript(source: string): string {
 	}
 	return out.join("");
 }
+
+interface Markup extends Node {
+	name?: string;
+	data?: string;
+	fragment?: { nodes: Markup[] };
+	consequent?: { nodes: Markup[] };
+	alternate?: { nodes: Markup[] };
+}
+
+/**
+ * The lines of each kit `<Button>` that draws an icon beside its text as `children`: inside the label it sits off the
+ * text's centre line (codeatlasdev/ui#3077). A button that is only an icon has nothing to sit off.
+ */
+export function iconChildren(source: string): number[] {
+	const icons = new Set(["Spinner"]);
+	for (const [, names] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@lucide\/svelte"/g))
+		for (const n of names!.split(",")) icons.add(n.trim().split(/\s+as\s+/).pop()!);
+	const isIcon = (n: Markup): boolean =>
+		(n.type === "Component" && icons.has(n.name!)) ||
+		(n.type === "IfBlock" && [...(n.consequent?.nodes ?? []), ...(n.alternate?.nodes ?? [])].some(isIcon));
+	const lines: number[] = [];
+	const visit = (v: unknown) => {
+		if (Array.isArray(v)) return v.forEach(visit);
+		if (typeof v !== "object" || v === null) return;
+		const n = v as Markup;
+		if (n.type === "Component" && n.name === "Button") {
+			const kids = n.fragment!.nodes.filter((c) => c.type !== "Comment" && c.type !== "SnippetBlock" && !(c.type === "Text" && !c.data!.trim()));
+			if (kids.length > 1 && kids.some(isIcon)) lines.push(source.slice(0, n.start).split("\n").length);
+		}
+		Object.values(n).forEach(visit);
+	};
+	visit(parse(source, { modern: true }).fragment);
+	return lines;
+}

@@ -1,4 +1,5 @@
-// bun run rules [--all] [--base <ref>]: the structural rules (scripts/rules/rules, ast-grep) and the length limits
+// bun run rules [--all] [--base <ref>]: the structural rules (scripts/rules/rules, ast-grep; the two that need a Svelte
+// or Dart parser are here) and the length limits
 // (scripts/rules/limits.json). Offenders already in the tree are allowed what they are at the merge base
 // (scripts/lib/base.ts), never more: there is no baseline file to conflict on or to raise. Only the changed files are
 // read, since no other file can have gained anything. --all lists every offender of the tree and fails nothing.
@@ -13,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { type DiffBase, resolveBase, showAt } from "../lib/base.ts";
 import { tokenize } from "../i18n/hardcoded/dart.ts";
 import { agentLists, functions } from "./dart.ts";
-import { asTypeScript } from "./svelte.ts";
+import { asTypeScript, iconChildren } from "./svelte.ts";
 
 type Lang = "rust" | "ts" | "svelte" | "dart" | "script";
 interface Limits {
@@ -46,6 +47,7 @@ interface Measure {
 const LIMITS = "scripts/rules/limits.json";
 const FN_RULES = ["fn-span-rust", "fn-span-ts", "fn-span-bash"];
 const GENERATED = /(^|\/)(node_modules|target|testdata|fixtures|__fixtures__|icon-data)\/|^apps\/mobile\/lib\/src\/rust\/|frb_generated|(agent_registry_data|logo_data)\.dart$|\.g\.dart$|\.d\.ts$|^(site\/public|studio\/assets)\//;
+const ICON_CHILD = "an icon passed as a child of Button sits off the text's line: put it in {#snippet leading()} or {#snippet trailing()}";
 const TEST = /\.test\.ts$|(^|\/)(tests|test|integration_test)\/|(^|\/|_)tests\.rs$/;
 const AGENT_DART = "a list of built-in agents was typed again: read builtinAgents (apps/mobile/lib/core/protocol/agent_registry.dart)";
 
@@ -105,7 +107,10 @@ function measure(dir: string, files: string[], astGrep: string): Measure {
 		if (!lang) continue;
 		const text = readFileSync(join(dir, file), "utf8");
 		out.files.set(file, text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
-		if (lang === "svelte") components.set(`${file}.ts`, asTypeScript(text));
+		if (lang === "svelte") {
+			components.set(`${file}.ts`, asTypeScript(text));
+			for (const line of iconChildren(text)) out.hits.push({ rule: "button-icon-child", file, line, text: text.split("\n")[line - 1]!.trim(), message: ICON_CHILD });
+		}
 		else if (lang !== "dart") source.push(file);
 		else {
 			const toks = tokenize(text);

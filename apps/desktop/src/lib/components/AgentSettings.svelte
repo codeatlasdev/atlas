@@ -209,7 +209,9 @@
 		/>
 		{#if formError}<p class="err" role="alert">{formError}</p>{/if}
 		<div>
-			<Button size="sm" onclick={addCustom}><Plus size={14} /> {m.settings_agents_agent_add_agent()}</Button>
+			<Button size="sm" onclick={addCustom}
+				>{#snippet leading()}<Plus size={14} />{/snippet} {m.settings_agents_agent_add_agent()}</Button
+			>
 		</div>
 	</div>
 </Group>

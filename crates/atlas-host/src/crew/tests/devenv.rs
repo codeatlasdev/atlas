@@ -1307,6 +1307,160 @@ async fn a_restart_during_a_stop_that_fails_still_holds_the_next_task_out_of_the
     devenv::TEST_DOWN_LIMIT.set(None);
 }
 
+/// A first task done whose services will not stop (until `go` exists), and a second one held behind it.
+struct Held {
+    _bin: tokio::sync::MutexGuard<'static, ()>,
+    tmp: tempfile::TempDir,
+    client: HostClient,
+    id: String,
+    first: String,
+    next: String,
+}
+
+impl Held {
+    async fn new() -> Self {
+        let bin = lock_agent_bin().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = repo_with_profile(tmp.path(), ZELVO);
+        let go = tmp.path().join("go");
+        atlas_that_stops(tmp.path(), &format!("[ -f {} ] || sleep 600", go.display()));
+        devenv::TEST_DOWN_LIMIT.set(Some(Duration::from_millis(300)));
+        devenv::TEST_HYGIENE.set(Some(tmp.path().join("registry")));
+        use_agent_bin(&fake_agent(
+            tmp.path(),
+            "claude",
+            &Hooks::new()
+                .shell(&start_redis())
+                .shell(&format!(
+                    "echo \"$ATLAS_PORT_OFFSET\" >> '{}'",
+                    tmp.path().join("ports").display()
+                ))
+                .done("Done.")
+                .script(),
+        ));
+        let client = daemon(&tmp.path().join("hostd")).await;
+        let id = crewmate_on(&client, &proj).await;
+        let first = send(&client, &id, "work").await;
+        wait_task_state(&client, &id, &first, "done", HANG).await;
+        let next = send(&client, &id, "oi").await;
+        Self {
+            _bin: bin,
+            tmp,
+            client,
+            id,
+            first,
+            next,
+        }
+    }
+
+    /// The work folder of the first task, as its record names it.
+    async fn work(&self) -> PathBuf {
+        let hub = hub_of(&self.tmp.path().join("hostd")).await;
+        let record = hub
+            .crew
+            .store
+            .crewmate_dir(&self.id)
+            .join("devenv")
+            .join(format!("{}.json", self.first));
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(record).unwrap()).unwrap();
+        PathBuf::from(v["work"].as_str().unwrap())
+    }
+
+    async fn end(self) {
+        std::fs::write(self.tmp.path().join("go"), "").unwrap();
+        self.client.call("shutdown", json!({})).await.ok();
+        crate::crew::runner::set_test_agent_bin(None);
+        TEST_ATLAS.set(None);
+        devenv::TEST_DOWN_LIMIT.set(None);
+        devenv::TEST_GIVE_UP.set(None);
+        devenv::TEST_HYGIENE.set(None);
+    }
+}
+
+// The task deleted its own folder: `atlas down` cannot even start there, and the queue was stuck behind it for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_work_folder_that_is_gone_with_nothing_of_it_alive_counts_as_stopped() {
+    let r = Held::new().await;
+    at_stage(&r.client, &r.id, &r.next, "cleanup_stuck").await;
+    std::fs::remove_dir_all(r.work().await).unwrap();
+    // The folder was the project itself: the next task leaves the queue and says the project is gone.
+    let next = wait_task_state(&r.client, &r.id, &r.next, "failed", HANG).await;
+    assert!(
+        next["error"].as_str().unwrap().contains("project"),
+        "{next}"
+    );
+    r.end().await;
+}
+
+// Gone folder, but the machine's process registry still knows a live service of it: it is not said to have stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_work_folder_that_is_gone_with_a_service_still_alive_does_not_count_as_stopped() {
+    use atlas_core::hygiene::{Kind, Owner, Registry, Root};
+    let r = Held::new().await;
+    at_stage(&r.client, &r.id, &r.next, "cleanup_stuck").await;
+    let work = r.work().await;
+    let me = Owner::current();
+    Registry::at(&r.tmp.path().join("registry"))
+        .add_root(Root {
+            session: "s".into(),
+            owner: me,
+            pid: me.pid,
+            start: me.start,
+            kind: Kind::Service,
+            label: "redis".into(),
+            project: Some(work.to_string_lossy().into_owned()),
+            started_at: 0,
+        })
+        .unwrap();
+    std::fs::remove_dir_all(&work).unwrap();
+    // Several stop attempts later it is still held.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let t = task_of(&r.client, &r.id, &r.next).await;
+    assert_eq!(t["state"], "queued", "{t}");
+    r.end().await;
+}
+
+// Services that never stop do not hold the person's queue for ever: after the bound the next task runs on other ports.
+#[tokio::test(flavor = "multi_thread")]
+async fn services_that_never_stop_stop_holding_the_next_task_after_a_while() {
+    devenv::TEST_GIVE_UP.set(Some(Duration::from_secs(1)));
+    let r = Held::new().await;
+    wait_task_state(&r.client, &r.id, &r.next, "done", HANG).await;
+    let ended = task_of(&r.client, &r.id, &r.first).await;
+    assert!(
+        ended["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["text"].as_str().unwrap().contains("on other ports")),
+        "{ended}"
+    );
+    assert!(
+        !audit_of(&r.client, &r.id, "devenv_stop_gave_up")
+            .await
+            .is_empty()
+    );
+    let ports = std::fs::read_to_string(r.tmp.path().join("ports")).unwrap();
+    let ports: Vec<&str> = ports.lines().collect();
+    assert_eq!(ports.len(), 2, "{ports:?}");
+    assert_ne!(ports[0], ports[1], "the ended task keeps its ports");
+    // The retries go on, and end once the services stop.
+    std::fs::write(r.tmp.path().join("go"), "").unwrap();
+    let hub = hub_of(&r.tmp.path().join("hostd")).await;
+    let record = hub
+        .crew
+        .store
+        .crewmate_dir(&r.id)
+        .join("devenv")
+        .join(format!("{}.json", r.first));
+    let start = std::time::Instant::now();
+    while record.exists() {
+        assert!(start.elapsed() < HANG, "the retries stopped");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    r.end().await;
+}
+
 // A tree of its own for each task (`concurrency`): the next one has nothing to wait for, and takes other ports while
 // the first one's services are still stopping.
 #[tokio::test(flavor = "multi_thread")]

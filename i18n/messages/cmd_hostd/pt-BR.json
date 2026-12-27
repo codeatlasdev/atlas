@@ -87,6 +87,7 @@
 		}
 	],
 	"cmd_hostd_check_running_terminals": "Terminais rodando:",
+	"cmd_hostd_cleanup_gave_up": "Os serviços desta tarefa continuam sem parar depois de {minutes} minutos. A próxima tarefa começa em outras portas, e o Atlas continua tentando pará-los.",
 	"cmd_hostd_cleanup_stuck": "Os serviços desta tarefa não pararam. A próxima tarefa espera enquanto o Atlas tenta de novo.",
 	"cmd_hostd_crew_paused": "crew pausado",
 	"cmd_hostd_crew_resumed": "crew retomado",

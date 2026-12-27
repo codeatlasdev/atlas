@@ -34,6 +34,7 @@
 	"cmd_hostd_check_older": "First line of `atlas hostd --check` when the host is older than this Atlas but nothing the app needs is missing. {uptime} is a compact duration such as 40h or 4d 4h.",
 	"cmd_hostd_check_older_features": "First line of `atlas hostd --check` when the host lacks a capability the app needs. {features} is the list of what is off (cmd_hostd_features_list).",
 	"cmd_hostd_check_running_terminals": "Heading of the list of running terminals (working directory and command per line) in `atlas hostd --check`.",
+	"cmd_hostd_cleanup_gave_up": "A step on an ended task whose local services would not stop; the next task no longer waits. i18n-allow pt-zero: minutes is a constant 10",
 	"cmd_hostd_cleanup_stuck": "A step on an ended task whose local services hostd could not stop; the crewmate's next task starts once they stop",
 	"cmd_hostd_crew_paused": "Output of `atlas hostd --crew-pause`: the crew stops starting new tasks.",
 	"cmd_hostd_crew_resumed": "Output of `atlas hostd --crew-resume`: the crew starts new tasks again.",

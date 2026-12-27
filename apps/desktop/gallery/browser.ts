@@ -59,11 +59,11 @@ export interface Browser {
 /** No answer for this long is a browser that died or hangs. */
 const DEADLINE_MS = 90_000;
 
-async function answered<T>(what: string, call: Promise<T>): Promise<T> {
+async function answered<T>(what: string, call: Promise<T>, within = DEADLINE_MS): Promise<T> {
 	const late = Promise.withResolvers<never>();
 	const timer = setTimeout(
-		() => late.reject(new Error(`the browser did not answer (${what}) in ${DEADLINE_MS / 1000} s`)),
-		DEADLINE_MS,
+		() => late.reject(new Error(`the browser did not answer (${what}) in ${within / 1000} s`)),
+		within,
 	);
 	try {
 		return await Promise.race([call, late.promise]);
@@ -128,7 +128,8 @@ export async function launch(): Promise<Browser> {
 			};
 
 			return {
-				goto: (url) => answered("goto", view.navigate(url)),
+				// The page is served from this machine: a load this long is a navigation WebKit dropped (`run.ts` asks again).
+				goto: (url) => answered("goto", view.navigate(url), 20_000),
 				async waitForGlobal(name, timeoutMs) {
 					const deadline = Date.now() + timeoutMs;
 					while (!(await run<boolean>(`${JSON.stringify(name)} in window`))) {

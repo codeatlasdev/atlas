@@ -153,6 +153,83 @@ class Run {
 		if (["happy", "long", "pt-BR", "pseudo", "narrow"].includes(this.state)) await this.layout();
 	}
 
+	private async judgeLayout() {
+		for (const f of await this.page.evaluate(() => window.__gallery.layout()))
+			await this.add(f.rule, f.selector, f.source, f.detail);
+	}
+
+	/** The layout rules on the page as it opens, then with every layer a focus, a right click or a press can open. */
+	private async layout() {
+		const load = async () => {
+			await this.fresh();
+			await this.page.evaluate(() => window.__gallery.still());
+			await this.page.evaluate(() => window.__gallery.settle());
+		};
+		const settle = () => this.page.evaluate(() => window.__gallery.settle());
+		const count = () => this.page.evaluate(() => window.__gallery.layers());
+		await load();
+		await this.judgeLayout();
+		const total = await this.page.evaluate(() => window.__gallery.controls().length);
+		// A plain button may open a dialog; the words that make one spill are pt-BR's, in a wide and a narrow window.
+		const press = this.state === "pt-BR" || this.state === "narrow";
+		let dirty = false;
+		/** Controls one line of code draws (the rows of a list) open the same layer: the first speaks for them. */
+		const tried = new Set<string>();
+		const kinds = await this.page.evaluate(() =>
+			window.__gallery.controls().map((e) => {
+				const d = window.__gallery.describe(e);
+				// One per third of the window: a menu that fits from the top row may not fit from a middle one.
+				const band = Math.floor((3 * e.getBoundingClientRect().y) / innerHeight);
+				return `${e.tagName} ${e.className} ${d.source} ${band}`;
+			}),
+		);
+		for (let i = 0; i < total; i++)
+			for (const how of ["focus", "context", "press"] as const) {
+				if (dirty) await load();
+				dirty = false;
+				if (tried.has(`${how} ${kinds[i]}`)) continue;
+				tried.add(`${how} ${kinds[i]}`);
+				const element = await this.press(i, "controls");
+				if (!element) continue;
+				const [opens, disabled] = await element.evaluate((e) => [
+					e.hasAttribute("aria-haspopup") || e.hasAttribute("aria-expanded"),
+					e.matches(":disabled, [aria-disabled='true']"),
+				]);
+				if (how === "press" && (disabled || !(press || opens))) continue;
+				const before = await count();
+				const page = await this.page.evaluate(() => window.__gallery.signature());
+				// A right click hovers its row first, which is what shows a row's own buttons: focus stands for it.
+				if (how !== "press") await element.evaluate((e) => (e as HTMLElement).focus());
+				if (how === "context") {
+					const taken = await element.evaluate((e) => {
+						const r = e.getBoundingClientRect();
+						return !e.dispatchEvent(
+							new MouseEvent("contextmenu", {
+								bubbles: true,
+								cancelable: true,
+								clientX: r.x + r.width / 2,
+								clientY: r.y + r.height / 2,
+							}),
+						);
+					});
+					// Nobody took the right click: there is no menu to wait for.
+					if (!taken) continue;
+				}
+				// What cannot be pressed is `dead-control`'s to say.
+				else if (how === "press") await element.click(2000).catch(() => {});
+				await settle();
+				if ((await count()) > before) {
+					await this.judgeLayout();
+					await this.page.press("Escape");
+				}
+				await element.evaluate((e) => (e as HTMLElement).blur());
+				await settle();
+				dirty =
+					(await count()) !== before ||
+					(await this.page.evaluate(() => window.__gallery.signature())) !== page;
+			}
+	}
+
 	/** A sentence the English page shows too, that no data put there, was never translated. */
 	private async translated() {
 		if (this.state !== "happy" && this.state !== "pt-BR") return;
@@ -492,7 +569,22 @@ async function runScene(
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");
 	await Promise.all(STATES.filter((s) => s !== "happy").map(one));
-	findings.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
+	findings.sort(
+		(a, b) =>
+			STATES.indexOf(a.state) - STATES.indexOf(b.state) ||
+			`${a.rule}${a.source}${a.selector}`.localeCompare(`${b.rule}${b.source}${b.selector}`),
+	);
+	// The same element in another language is the same fault: the first state speaks, and names the others.
+	const seen = new Map<string, Finding>();
+	const once = findings.filter((f) => {
+		if (!LAYOUT_RULES.has(f.rule)) return true;
+		const key = `${f.rule}|${f.source}|${f.selector.split(" ")[0]}`;
+		const first = seen.get(key);
+		if (!first) seen.set(key, f);
+		else if (first.state !== f.state && !first.detail.includes(` ${f.state}`))
+			first.detail += ` (also ${f.state})`;
+		return !first;
+	});
 	for (const c of unmocked)
 		failed.push(`${scene}: no answer for the command ${c}; add it to the scene's backend`);
 	return { findings: once, failed };

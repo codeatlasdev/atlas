@@ -73,7 +73,7 @@
 	"crew_recruit_server_unusable": "{server} cannot recruit right now: {reason}",
 	"crew_recruit_title": "Recruit a crewmate",
 	"crew_recruit_unnamed": "Pick a name",
-	"crew_recruit_unreachable": "I can't reach {server}: {reason}",
+	"crew_recruit_unreachable": "I can't reach {server}. Check that it is on, then try again.",
 	"crew_recruit_unreachable_offline": "it is offline",
 	"crew_recruit_waking": "Waking up…"
 }

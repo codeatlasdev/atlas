@@ -56,6 +56,7 @@
 			failed: !!u.error,
 			available: u.available,
 			checked: !!u.release,
+			installFailed: u.outcome === "failed",
 		}),
 	);
 	let headline = $derived(updateHeadline(status, u.release?.version));
@@ -84,18 +85,24 @@
 	class:avail={status === "available"}
 	class:dev={status === "dev"}
 	class:quiet={status === "checking" || status === "unknown"}
+	class:failed={status === "failed"}
 >
 	<div class="badge">
 		{#if status === "dev"}<FlaskConical size={20} />{:else if status === "available"}<Sparkles
 				size={20}
-			/>{:else if status === "checking"}<Spinner size={20} />{:else if status === "unknown"}<CircleAlert
+			/>{:else if status === "checking" || status === "installing"}<Spinner
 				size={20}
-			/>{:else}<CheckCircle2 size={20} />{/if}
+			/>{:else if status === "restart"}<RotateCcw
+				size={20}
+			/>{:else if status === "unknown" || status === "failed"}<CircleAlert size={20} />{:else}<CheckCircle2
+				size={20}
+			/>{/if}
 	</div>
 	<div class="htext">
 		<h2>{headline}</h2>
 		<p>
-			{#if status === "checking"}{m.settings_updates_looking_newest()}{:else if checked}{checked}{/if}
+			{#if status === "failed"}<span class="why ca-selectable" role="alert">{u.failure}</span
+				>{:else if status === "checking"}{m.settings_updates_looking_newest()}{:else if checked}{checked}{/if}
 			<span class="chip mono">{u.info?.app.version ?? "—"}</span>
 			<span class="chip">{channelLabel}</span>
 			{#if u.release}
@@ -118,6 +125,11 @@
 							size={14}
 						/>{/if}{/snippet}
 				{m.settings_updates_unlink_dev()}
+			</Button>
+		{:else if status === "failed"}
+			<Button disabled={!!u.running} onclick={u.retry}>
+				{#snippet leading()}<RotateCcw size={14} />{/snippet}
+				{m.common_action_retry()}
 			</Button>
 		{:else if status === "available" || status === "installing"}
 			<Button disabled={!!u.running} onclick={u.updateAll}>
@@ -331,6 +343,13 @@
 	}
 	.hero.dev {
 		--tone: var(--ca-semantic-warning);
+	}
+	.hero.failed {
+		--tone: var(--ca-semantic-error);
+	}
+	.why {
+		flex: 1 1 100%;
+		overflow-wrap: anywhere;
 	}
 	.hero.quiet {
 		--tone: var(--ca-text-secondary);

@@ -249,7 +249,7 @@
 	>
 		<NumInput
 			label={m.settings_terminal_tab_scrollback()}
-			unit="lines"
+			unit={m.settings_terminal_tab_unit_lines()}
 			value={t.max_scroll_history_lines}
 			onchange={(v) => save({ max_scroll_history_lines: v })}
 		/>

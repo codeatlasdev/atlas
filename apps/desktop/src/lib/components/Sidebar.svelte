@@ -168,36 +168,36 @@
 		onjump={() => onJump?.()}
 	>
 		{#snippet actions()}
-		<Tip label={hideLabel} command="shell::ToggleSidebar" side="bottom">
-			{#snippet child(props)}
-				<IconButton
-					{...props}
-					class="hide-btn"
-					data-tour="sidebar-toggle"
-					variant="ghost"
-					size="sm"
-					aria-label={hideLabel}
-					onclick={toggleSidebar}
-				>
-					{#if docks.sidebar}<PanelLeftClose size={15} />{:else}<Pin size={14} />{/if}
-				</IconButton>
-			{/snippet}
-		</Tip>
-		<Tip label={m.sidebar_refresh_projects()} command="atlas::RefreshProjects" side="bottom">
-			{#snippet child(props)}
-				<IconButton
-					{...props}
-					class="refresh-btn"
-					variant="ghost"
-					size="sm"
-					aria-label={m.sidebar_refresh_projects()}
-					disabled={refreshing}
-					onclick={refresh}
-				>
-					{#if refreshing}<Spinner size={13} />{:else}<RefreshCw size={14} />{/if}
-				</IconButton>
-			{/snippet}
-		</Tip>
+			<Tip label={hideLabel} command="shell::ToggleSidebar" side="bottom">
+				{#snippet child(props)}
+					<IconButton
+						{...props}
+						class="hide-btn"
+						data-tour="sidebar-toggle"
+						variant="ghost"
+						size="sm"
+						aria-label={hideLabel}
+						onclick={toggleSidebar}
+					>
+						{#if docks.sidebar}<PanelLeftClose size={15} />{:else}<Pin size={14} />{/if}
+					</IconButton>
+				{/snippet}
+			</Tip>
+			<Tip label={m.sidebar_refresh_projects()} command="atlas::RefreshProjects" side="bottom">
+				{#snippet child(props)}
+					<IconButton
+						{...props}
+						class="refresh-btn"
+						variant="ghost"
+						size="sm"
+						aria-label={m.sidebar_refresh_projects()}
+						disabled={refreshing}
+						onclick={refresh}
+					>
+						{#if refreshing}<Spinner size={13} />{:else}<RefreshCw size={14} />{/if}
+					</IconButton>
+				{/snippet}
+			</Tip>
 		{/snippet}
 	</SideTop>
 	<nav class="list">

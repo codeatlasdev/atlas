@@ -35,7 +35,8 @@ const sidebars = () => [
 	["ide", () => show(Sidebar)],
 	["crew", () => show(CrewSidebar, { onintegrations() {}, onsettings() {}, onhelp() {} })],
 ];
-const order = (el) => [...el.querySelectorAll("[data-side]")].map((e) => e.dataset.side).filter((s) => s !== "place");
+const order = (el) =>
+	[...el.querySelectorAll("[data-side]")].map((e) => e.dataset.side).filter((s) => s !== "place");
 
 test("both sidebars read in one order: the switch, the search, the places, then Settings", () => {
 	for (const [mode, render] of sidebars()) {

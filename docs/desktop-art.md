@@ -34,7 +34,7 @@ Atlas is a chart of your work: globe, route, harbour, ship, light and crew. The 
 | `md` (default) | a pane or a popover | the stage, up to 184px |
 | `sm` | a row, a card, a settings line | the 56px mark: the subject alone |
 
-A place narrower than 240px draws the mark by itself (a container query), so a 260px side panel never holds a squeezed scene. The mark is a different drawing, not the large one scaled down.
+A place narrower than 280px draws the mark by itself (a container query), so a 260px side panel never holds a squeezed scene. The mark is a different drawing, not the large one scaled down.
 
 ## Movement
 

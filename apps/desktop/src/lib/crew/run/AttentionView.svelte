@@ -188,7 +188,8 @@
 	.state {
 		display: flex;
 		flex-direction: column;
-		align-items: flex-start;
+		align-items: center;
+		text-align: center;
 		gap: 8px;
 		color: var(--ca-text-secondary);
 		font-size: 14px;

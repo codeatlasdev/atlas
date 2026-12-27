@@ -39,7 +39,7 @@
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
 	import NotRepoState from "./NotRepoState.svelte";
 	import { m } from "#lib/i18n/m.ts";
-	import Art from "#lib/art/Art.svelte";
+	import ArtNote from "#lib/art/ArtNote.svelte";
 	import { operationText } from "#lib/gitText.ts";
 
 	/** Porcelain status letter → `.code` class (anything else reads as modified). */
@@ -560,9 +560,7 @@
 		{/if}
 
 		<!-- Only once git has answered: before that the list is not known to be empty. -->
-		{#if st && !rows.length}<p class="dim none">
-				<Art scene="tree-clean" />{m.git_diff_view_no_changes()}
-			</p>{/if}
+		{#if st && !rows.length}<ArtNote scene="tree-clean" text={m.git_diff_view_no_changes()} />{/if}
 
 		<VirtualList bind:this={vl} bind:scroller class="lists" items={rows} key={(r) => r.key} estimate={24}>
 			{#snippet item(r)}
@@ -789,10 +787,6 @@
 		border-radius: 6px;
 		background: transparent;
 		color: var(--ca-text-primary);
-	}
-	.none {
-		margin: 0;
-		padding: 0 10px 8px;
 	}
 	.dim {
 		color: var(--ca-text-secondary);

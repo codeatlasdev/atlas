@@ -403,7 +403,9 @@ test("a failed install keeps Retry, and is forgotten once the sheet closes", asy
 	flushSync();
 	const buttons = () => [...body.querySelectorAll(".actions button")].map((b) => b.textContent.trim());
 	expect(buttons()).toEqual(["Retry"]);
-	const closing = [...body.querySelectorAll("button")].find((b) => /close/i.test(b.getAttribute("aria-label") ?? ""));
+	const closing = [...body.querySelectorAll("button")].find((b) =>
+		/close/i.test(b.getAttribute("aria-label") ?? ""),
+	);
 	closing.click();
 	await tick();
 	flushSync();

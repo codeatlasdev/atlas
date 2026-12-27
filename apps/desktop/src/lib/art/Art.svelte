@@ -46,8 +46,8 @@
 	.sm .narrow {
 		display: flex;
 	}
-	/* A narrow place (a 260px panel leaves 212px) gets the mark, never a squeezed scene. */
-	@container (max-width: 239.98px) {
+	/* A narrow place (a 260px side panel) gets the mark, never a squeezed scene. */
+	@container (max-width: 279.98px) {
 		.atlas-art:not(.sm) .wide {
 			display: none;
 		}

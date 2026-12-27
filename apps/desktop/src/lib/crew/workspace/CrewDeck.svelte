@@ -54,49 +54,44 @@
 	}
 </script>
 
-<div
-	class="deck"
-	role="group"
-	aria-label={m.crew_workspace_deck_label()}
-	style:--face="{FACE}px"
->
+<div class="deck" role="group" aria-label={m.crew_workspace_deck_label()} style:--face="{FACE}px">
 	<div class="line">
-	<div class="crowd">
-		{#each standing.shown as { hostKey, crewmate, live }, i (hostKey + "/" + crewmate.id)}
-			{@const face = crewFace(hostKey, crewmate, live.presence)}
-			<Tooltip content={crewmate.name} side="top" delay={250}>
-				{#snippet triggerChild(props)}
-					<button
-						{...props}
-						class="mate"
-						style:--i={i}
-						aria-label={m.crew_workspace_deck_open_chat({ name: crewmate.name })}
-						onclick={() => void crewNav.openChat(hostKey, crewmate.id)}
-					>
-						<CrewmateFace
-							seed={crewmate.id}
-							look={crewmate.look}
-							state={face.state}
-							size={FACE}
-							ack={face.ack}
-							cheer={face.cheer}
-						/>
-					</button>
-				{/snippet}
-			</Tooltip>
-		{/each}
-		{#if standing.more > 0}
-			<!-- Opens ⌘K: the crew that did not fit, by name. -->
-			<button
-				class="more"
-				title={m.crew_workspace_deck_more({ count: standing.more })}
-				aria-label={m.crew_workspace_deck_more({ count: standing.more })}
-				onclick={onmore}
-			>
-				+{standing.more}
-			</button>
-		{/if}
-	</div>
+		<div class="crowd">
+			{#each standing.shown as { hostKey, crewmate, live }, i (hostKey + "/" + crewmate.id)}
+				{@const face = crewFace(hostKey, crewmate, live.presence)}
+				<Tooltip content={crewmate.name} side="top" delay={250}>
+					{#snippet triggerChild(props)}
+						<button
+							{...props}
+							class="mate"
+							style:--i={i}
+							aria-label={m.crew_workspace_deck_open_chat({ name: crewmate.name })}
+							onclick={() => void crewNav.openChat(hostKey, crewmate.id)}
+						>
+							<CrewmateFace
+								seed={crewmate.id}
+								look={crewmate.look}
+								state={face.state}
+								size={FACE}
+								ack={face.ack}
+								cheer={face.cheer}
+							/>
+						</button>
+					{/snippet}
+				</Tooltip>
+			{/each}
+			{#if standing.more > 0}
+				<!-- Opens ⌘K: the crew that did not fit, by name. -->
+				<button
+					class="more"
+					title={m.crew_workspace_deck_more({ count: standing.more })}
+					aria-label={m.crew_workspace_deck_more({ count: standing.more })}
+					onclick={onmore}
+				>
+					+{standing.more}
+				</button>
+			{/if}
+		</div>
 		<AddTile
 			label={addLabel}
 			aria-disabled={recruit.creating}

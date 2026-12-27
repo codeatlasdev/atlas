@@ -626,7 +626,9 @@ test("Needs you counts what waits for the person, a blocked pull request aside, 
 		flushSync();
 		expect(crewView.value).toBe("attention");
 		// One thing is on at a time.
-		expect([...target.querySelectorAll("[data-on]")].map((e) => e.textContent.trim())).toEqual(["Needs you 1"]);
+		expect([...target.querySelectorAll("[data-on]")].map((e) => e.textContent.trim())).toEqual([
+			"Needs you 1",
+		]);
 	} finally {
 		crew.attention = {};
 	}

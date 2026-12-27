@@ -429,8 +429,8 @@
 						{busy
 							? m.settings_updates_updating()
 							: size
-									? m.settings_updates_whats_new_update_relaunch_size({ version: latest ?? "", size })
-									: m.settings_updates_whats_new_update_relaunch({ version: latest ?? "" })}
+								? m.settings_updates_whats_new_update_relaunch_size({ version: latest ?? "", size })
+								: m.settings_updates_whats_new_update_relaunch({ version: latest ?? "" })}
 					</Button>
 				{/if}
 			</div>

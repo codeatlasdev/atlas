@@ -1,7 +1,7 @@
 ---
 title: "Ilustrações do desktop"
 source: desktop-art.md
-source_sha: "c196e347c4d7310c281f085b94d314726604143c"
+source_sha: "f420ca147449f4ed320b2ebed154250c18ec4642"
 translation: machine
 ---
 
@@ -36,7 +36,7 @@ O Atlas é uma carta náutica do seu trabalho: globo, rota, porto, navio, luz e 
 | `md` (padrão) | um painel ou popover | o palco, até 184px |
 | `sm` | uma linha, um cartão, uma linha de ajustes | a marca de 56px: só o assunto |
 
-Um lugar mais estreito que 240px desenha a marca sozinho (container query), então um painel lateral de 260px nunca recebe uma cena espremida. A marca é outro desenho, não o grande reduzido.
+Um lugar mais estreito que 280px desenha a marca sozinho (container query), então um painel lateral de 260px nunca recebe uma cena espremida. A marca é outro desenho, não o grande reduzido.
 
 ## Movimento
 

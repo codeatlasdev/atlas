@@ -2,6 +2,7 @@
 import type { ProjectConfig, ProjectView, ServiceDef } from "#lib/api.ts";
 import type { Service } from "#lib/stores/projects.svelte.ts";
 import { byAttention } from "./panel.ts";
+import { needsAttention } from "./serviceState.ts";
 
 export type ServiceRow = Service & { def: ServiceDef | undefined };
 
@@ -97,4 +98,41 @@ export function emptyPanel(
 	if (cfg.services.length) return { kind: "services" };
 	if (project.config_source === "file") return { kind: "empty-file" };
 	return { kind: cfg.detected ? "detected" : "nothing" };
+}
+
+/** What the top of the panel says. `up` of `total` counts what is meant to stay running. */
+export interface Verdict {
+	kind: "problem" | "starting" | "up" | "partial" | "stopped";
+	/** Failed, hung or degraded services, most urgent first. */
+	problems: ServiceRow[];
+	up: number;
+	total: number;
+}
+
+export function verdict(rows: ServiceRow[], running: boolean): Verdict {
+	const meant = rows.filter((s) => s.state !== "disabled" && !s.deselected && !s.completed_ok);
+	const problems = running ? rows.filter(needsAttention) : [];
+	const up = meant.filter((s) => s.state === "running").length;
+	const kind = !running
+		? "stopped"
+		: problems.length
+			? "problem"
+			: meant.some((s) => s.state === "starting")
+				? "starting"
+				: up === meant.length && up > 0
+					? "up"
+					: "partial";
+	return { kind, problems, up, total: meant.length };
+}
+
+/** For each of `names`, its last error line, else its last line (markers skipped). */
+export function explainingLines(
+	items: readonly { name: string; line: string; level?: string | null; mark?: unknown }[],
+	names: string[],
+): Record<string, string> {
+	const errors = lastLines(
+		items.filter((l) => l.level === "error"),
+		names,
+	);
+	return { ...lastLines(items, names), ...errors };
 }

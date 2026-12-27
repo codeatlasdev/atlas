@@ -1,3 +1,5 @@
+import { m } from "#lib/i18n/m.ts";
+
 /**
  * What a runner service state means for the panel. One place for the strings the runner sends
  * (`ServiceState::name` in Rust): `unhealthy` (process alive, liveness probe not answering) and
@@ -33,15 +35,19 @@ export const needsAttention = (s: Pick<StateRow, "state">): boolean =>
 export function problemText(s: StateRow, now: number = Date.now()): string | null {
 	switch (s.state) {
 		case "failed":
-			return s.note ?? (s.exit_code != null ? `Exited with code ${s.exit_code}` : "Failed to start");
+			return (
+				s.note ??
+				(s.exit_code != null ? m.panel_problem_exit({ code: s.exit_code }) : m.panel_problem_start())
+			);
 		case "unhealthy": {
-			const secs =
+			const seconds =
 				s.unhealthy_since != null ? Math.max(0, Math.floor((now - s.unhealthy_since * 1000) / 1000)) : 0;
-			const misses = s.unhealthy_misses != null ? `, ${s.unhealthy_misses} probes missed` : "";
-			return `Not responding for ${secs}s${misses}`;
+			return s.unhealthy_misses != null
+				? m.panel_problem_silent_missed({ seconds, misses: s.unhealthy_misses })
+				: m.panel_problem_silent({ seconds });
 		}
 		case "degraded":
-			return s.probe_error ?? s.note ?? "Degraded";
+			return s.probe_error ?? s.note ?? m.panel_problem_degraded();
 		default:
 			return null;
 	}

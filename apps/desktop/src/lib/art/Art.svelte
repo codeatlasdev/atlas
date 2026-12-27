@@ -17,8 +17,12 @@
 
 <span class="atlas-art {size}" data-art={scene}>
 	{#await load() then [{ SCENES }, { default: Drawing }]}
-		{#if size !== "sm"}<span class="wide"><Drawing scene={SCENES[scene]} part="stage" /></span>{/if}
-		<span class="narrow"><Drawing scene={SCENES[scene]} part="mark" /></span>
+		<!-- A caller whose state just left its picture hands over nothing for an instant, before its block goes. -->
+		{@const drawn = SCENES[scene]}
+		{#if drawn}
+			{#if size !== "sm"}<span class="wide"><Drawing scene={drawn} part="stage" /></span>{/if}
+			<span class="narrow"><Drawing scene={drawn} part="mark" /></span>
+		{/if}
 	{/await}
 </span>
 

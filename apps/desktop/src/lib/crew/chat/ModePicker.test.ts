@@ -10,7 +10,7 @@ const kit = await import("../../../../test/uiKit.ts");
 await kit.installUiKit();
 await kit.useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "Dialog");
 const { flushSync, mount, tick, unmount } = await import("svelte");
-const { modeShort } = await import("#lib/crew/permissionMode.ts");
+const { modeShort } = await import("./modeShort.ts");
 const { default: ModePicker } = await import("./ModePicker.svelte");
 
 // The kit's layer stack is process-wide: a dialog left open would take the focus of the next file's tests.

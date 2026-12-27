@@ -44,8 +44,13 @@
 		children,
 	}: Props = $props();
 
-	// The claim itself reads the claim list: untracked, or the effect would re-run on every change it makes.
-	$effect(() => (claim ? untrack(() => corner.claim(id, kind)) : undefined));
+	// A card that moves on to another id gives its place back and takes one for the new one. The claim itself reads the
+	// claim list: untracked, or the effect would re-run on every change it makes.
+	$effect(() => {
+		if (!claim) return;
+		const [name, as] = [id, kind];
+		return untrack(() => corner.claim(name, as));
+	});
 
 	let told = untrack(() => rev);
 	$effect(() => {

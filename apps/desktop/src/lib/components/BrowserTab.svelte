@@ -116,8 +116,12 @@
 	}
 
 	const nav = (action: "back" | "forward" | "reload") => {
+		// After a failed or stopped load the engine has no document to reload (`reload()` does nothing): go there again.
+		const url = action === "reload" ? failure?.url || (failure && tab.url) : undefined;
 		if (action === "reload") feed({ event: "reload" });
-		return invoke("browser_nav", { tab: tab.id, action }).catch((e) => toast.error(errText(e)));
+		return (
+			url ? invoke("browser_navigate", { tab: tab.id, url }) : invoke("browser_nav", { tab: tab.id, action })
+		).catch((e) => toast.error(errText(e)));
 	};
 
 	/** Screenshot of the picked element (window capture cropped to its rect). */

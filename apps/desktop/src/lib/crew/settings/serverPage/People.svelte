@@ -243,7 +243,7 @@
 					: m.crew_people_owner_only({ server: label })}
 		>
 			<Button size="sm" disabled={!owner || !online || !store.canInvite} onclick={() => (inviting = true)}>
-				<UserPlus size={14} aria-hidden="true" />
+				{#snippet leading()}<UserPlus size={14} aria-hidden="true" />{/snippet}
 				{m.crew_people_invite_action()}
 			</Button>
 		</Row>

@@ -28,7 +28,7 @@
 			{#snippet art()}<Art scene="server-gone" />{/snippet}
 			{#snippet actions()}
 				<Button variant="outlined" onclick={() => crewNav.closePanel()}>
-					<ArrowLeft size={14} aria-hidden="true" />
+					{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
 					{m.common_action_back()}
 				</Button>
 			{/snippet}

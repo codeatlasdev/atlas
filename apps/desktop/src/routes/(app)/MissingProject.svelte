@@ -54,7 +54,7 @@
 		{#snippet actions()}
 			<Button onclick={() => locateProject(p.id)}>{m.shell_home_missing_project_locate()}</Button>
 			<Button variant="ghost" onclick={() => refreshProjects()}>
-				<RefreshCw size={13} />
+				{#snippet leading()}<RefreshCw size={13} />{/snippet}
 				{m.shell_home_missing_project_check_again()}
 			</Button>
 			<Button variant="ghost" onclick={() => removeProject(p.id)}>

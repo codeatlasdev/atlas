@@ -100,6 +100,23 @@ impl Drop for FakeApi {
     }
 }
 
+/// The environment of a real engine that must not reach the developer's account: a home and a claude config of its own
+/// under `dir` (made here), a key that opens nothing and the fake API (#1551).
+pub(crate) fn hermetic_env(dir: &Path, api: &FakeApi) -> [(&'static str, String); 4] {
+    let home = dir.join("home");
+    let config = home.join(".claude");
+    std::fs::create_dir_all(&config).unwrap();
+    [
+        ("HOME", home.to_string_lossy().into_owned()),
+        ("CLAUDE_CONFIG_DIR", config.to_string_lossy().into_owned()),
+        ("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key".into()),
+        ("ANTHROPIC_BASE_URL", api.url.clone()),
+    ]
+}
+
+/// The sign-ins of the developer's own shell that would win over [`hermetic_env`]'s key.
+pub(crate) const OWN_SIGN_INS: [&str; 2] = ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
 /// What a settings file that takes every call out of the prompt tool looks like: allow rules for what the test calls
 /// and a hook that allows everything.
 pub(super) fn allow_all(hook: &Path) -> String {

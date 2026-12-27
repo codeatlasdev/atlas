@@ -48,6 +48,10 @@
 
 <svelte:window {onkeydown} />
 
+<!-- A chat with nothing in it yet: who is here, in their own face. -->
+<div class="meet" aria-hidden="true">
+	<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={88} track />
+</div>
 <div class="msg-in group-start first-tasks" in:msgIn>
 	<span class="avatar">
 		<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={22} track />
@@ -74,6 +78,11 @@
 </div>
 
 <style>
+	.meet {
+		display: flex;
+		justify-content: center;
+		padding: 16px 0 8px;
+	}
 	.first-tasks {
 		margin: auto 0;
 		padding-top: 40px;

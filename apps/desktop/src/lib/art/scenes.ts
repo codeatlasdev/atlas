@@ -97,21 +97,8 @@ export const SCENES = {
 	},
 	"nothing-needs-you": {
 		tone: "success",
-		subject: [
-			...head(fill),
-			line("M22 35q3.5-4 7 0M35 35q3.5-4 7 0M27 42q5 4 10 0"),
-			...check,
-		],
+		subject: [...head(fill), line("M22 35q3.5-4 7 0M35 35q3.5-4 7 0M27 42q5 4 10 0"), ...check],
 		world: [...sea, faint(circle(136, 24, 9))],
-	},
-	"new-chat": {
-		subject: [
-			...head(fill),
-			line("M25 33v3M39 33v3M27 42q5 4 10 0"),
-			["badge", "M40 2h18a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-9l-6 5v-5h-3a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z"],
-			["cut", "M44 10.5h.1m6 0h.1m6 0h.1"],
-		],
-		world: [...sea, ...routeIn],
 	},
 	"empty-board": {
 		subject: [
@@ -151,7 +138,12 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"no-phone": {
-		subject: [fill(box(20, 4, 26, 52, 6)), line("M29 10h8"), accent("M3 20a16 16 0 0 0 0 20M10 25a9 9 0 0 0 0 10"), ...plus],
+		subject: [
+			fill(box(20, 4, 26, 52, 6)),
+			line("M29 10h8"),
+			accent("M3 20a16 16 0 0 0 0 20M10 25a9 9 0 0 0 0 10"),
+			...plus,
+		],
 		world: [...sea],
 	},
 
@@ -173,7 +165,13 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"no-activity": {
-		subject: [line("M12 6v52"), ghost(circle(12, 14, 5)), ghost(circle(12, 32, 5)), ghost(circle(12, 50, 5)), faint("M24 14h32M24 32h24M24 50h28")],
+		subject: [
+			line("M12 6v52"),
+			ghost(circle(12, 14, 5)),
+			ghost(circle(12, 32, 5)),
+			ghost(circle(12, 50, 5)),
+			faint("M24 14h32M24 32h24M24 50h28"),
+		],
 		world: [...sea],
 	},
 
@@ -184,7 +182,13 @@ export const SCENES = {
 		world: [...sea, ...routeOn],
 	},
 	"no-pr": {
-		subject: [...trunk, line("M20 46c0-10 18-8 18-18"), fill(circle(38, 24, 4)), ghost("M38 20c0-8-8-6-18-10"), ...plus],
+		subject: [
+			...trunk,
+			line("M20 46c0-10 18-8 18-18"),
+			fill(circle(38, 24, 4)),
+			ghost("M38 20c0-8-8-6-18-10"),
+			...plus,
+		],
 		world: [...sea],
 	},
 	"default-branch": {
@@ -192,16 +196,29 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"no-commits": {
-		subject: [ghost("M32 58V6"), ghost(circle(32, 14, 6)), ghost(circle(32, 34, 6)), accent(circle(32, 52, 6))],
+		subject: [
+			ghost("M32 58V6"),
+			ghost(circle(32, 14, 6)),
+			ghost(circle(32, 34, 6)),
+			accent(circle(32, 52, 6)),
+		],
 		world: [...sea],
 	},
 	"not-pushed": {
-		subject: [fill("M18 34a10 10 0 0 1 1-20 15 15 0 0 1 28 3 9 9 0 0 1-1 17z"), accent("M32 60V28m-9 9l9-9 9 9")],
+		subject: [
+			fill("M18 34a10 10 0 0 1 1-20 15 15 0 0 1 28 3 9 9 0 0 1-1 17z"),
+			accent("M32 60V28m-9 9l9-9 9 9"),
+		],
 		world: [...sea],
 	},
 	"no-remote": {
 		tone: "warning",
-		subject: [ghost("M18 30a10 10 0 0 1 1-20 15 15 0 0 1 28 3 9 9 0 0 1-1 17z"), line("M32 58V48"), fill(circle(32, 58, 3.5)), tone("M27 36l10 8m0-8l-10 8")],
+		subject: [
+			ghost("M18 30a10 10 0 0 1 1-20 15 15 0 0 1 28 3 9 9 0 0 1-1 17z"),
+			line("M32 58V48"),
+			fill(circle(32, 58, 3.5)),
+			tone("M27 36l10 8m0-8l-10 8"),
+		],
 		world: [...sea],
 	},
 	"gh-missing": {
@@ -273,7 +290,12 @@ export const SCENES = {
 	/* The machine and updates */
 	"machine-unavailable": {
 		tone: "warning",
-		subject: [fill("M6 48a26 26 0 1 1 52 0z"), line("M14 40l4 2M32 22v5M50 40l-4 2"), ghost("M32 48L22 32"), ...question],
+		subject: [
+			fill("M6 48a26 26 0 1 1 52 0z"),
+			line("M14 40l4 2M32 22v5M50 40l-4 2"),
+			ghost("M32 48L22 32"),
+			...question,
+		],
 		world: [...sea],
 	},
 	updating: {
@@ -293,4 +315,3 @@ export const SCENES = {
 } satisfies Record<string, Scene>;
 
 export type SceneName = keyof typeof SCENES;
-

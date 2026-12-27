@@ -1,3 +1,4 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
 // The picture tells the state: with the words covered, two situations must not look the same.
 import { expect, test } from "bun:test";
 import { SCENES } from "./scenes.ts";

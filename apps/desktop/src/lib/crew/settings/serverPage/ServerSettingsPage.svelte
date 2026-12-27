@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 	import { ArrowLeft } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { Button, EmptyState } from "@codeatlasdev/ui";
 	import ServerPageBody from "#lib/crew/settings/serverPage/ServerPageBody.svelte";
 	import type { CrewPanel } from "#lib/crew/workspace/navigate.svelte.ts";
@@ -24,6 +25,7 @@
 {:else}
 	<div class="gone">
 		<EmptyState title={m.crew_server_page_gone_title()} description={m.crew_server_page_gone_hint()}>
+			{#snippet art()}<Art scene="server-gone" />{/snippet}
 			{#snippet actions()}
 				<Button variant="outlined" onclick={() => crewNav.closePanel()}>
 					<ArrowLeft size={14} aria-hidden="true" />

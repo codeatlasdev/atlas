@@ -4,7 +4,8 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
-	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick, WifiOff } from "@lucide/svelte";
+	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
 	import { browserSurface } from "#lib/browserSync.ts";
@@ -230,7 +231,7 @@
 			</div>
 		{:else if failure}
 			<div class="state">
-				<WifiOff size={28} strokeWidth={1.5} />
+				<Art scene="browser-down" size="lg" />
 				<p class="title">{m.workbench_browser_failure_title()}</p>
 				<p class="dim url">{failure.url || tab.url}</p>
 				<p class="dim">{failureHint(failure)}</p>

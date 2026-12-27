@@ -8,7 +8,8 @@
  * world around the subject; `route` the dashed way to it; `accent` the one thing that asks for the person; `wash` soft accent area; `tone` edge in the
  * state colour; `badge` solid state colour; `cut` a symbol cut out of a badge.
  */
-export type Paint = "line" | "fill" | "ghost" | "faint" | "route" | "accent" | "wash" | "tone" | "badge" | "cut";
+export type Paint =
+	"line" | "fill" | "ghost" | "faint" | "route" | "accent" | "wash" | "tone" | "badge" | "cut";
 export type Shape = [paint: Paint, d: string];
 
 export const line = (d: string): Shape => ["line", d];

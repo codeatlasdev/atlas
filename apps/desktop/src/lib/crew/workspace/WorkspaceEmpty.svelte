@@ -10,6 +10,7 @@
 	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	// A crewmate lives on a crew server: with none, Recruit could only open the setup, so the panel says what is missing
 	// and its one button adds a server.
@@ -22,37 +23,8 @@
 </script>
 
 <div class="panel-empty" class:crewed>
-	{#if !crewed}
-		<svg
-			class="horizon-art"
-			width="120"
-			height="64"
-			viewBox="0 0 120 64"
-			fill="none"
-			xmlns="http://www.w3.org/2000/svg"
-			aria-hidden="true"
-		>
-			<path
-				d="M0 46 Q30 42 60 46 Q90 50 120 46"
-				stroke="currentColor"
-				stroke-width="1"
-				opacity="0.2"
-				fill="none"
-			/>
-			<path
-				d="M0 52 Q30 48 60 52 Q90 56 120 52"
-				stroke="currentColor"
-				stroke-width="1"
-				opacity="0.12"
-				fill="none"
-			/>
-			<line x1="0" y1="44" x2="120" y2="44" stroke="currentColor" stroke-width="1.5" opacity="0.28" />
-			<g transform="translate(46, 8)">
-				<line x1="14" y1="8" x2="14" y2="36" stroke="currentColor" stroke-width="1.5" opacity="0.38" />
-				<path d="M14 10 L24 28 L14 28 Z" fill="currentColor" opacity="0.28" />
-				<path d="M2 36 Q14 40 26 36 L24 34 L4 34 Z" fill="currentColor" opacity="0.32" />
-			</g>
-		</svg>
+	{#if !crewed && crew.settled}
+		<Art scene={!hasServer ? "no-server" : silent.length ? "server-unreachable" : "no-agents"} size="lg" />
 	{/if}
 	{#if !crew.settled}
 		<!-- The first read of the crew servers has not answered: it is not known yet whether there is a crew to choose from. -->
@@ -118,11 +90,6 @@
 		opacity: 0.4;
 	}
 
-	/* Horizon empty state art */
-	.horizon-art {
-		color: var(--ca-text-secondary);
-		margin-bottom: 4px;
-	}
 	.empty-calm {
 		font-size: 14px;
 		font-weight: 500;

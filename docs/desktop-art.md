@@ -1,0 +1,58 @@
+---
+title: "Desktop illustrations"
+description: "The one language of Atlas Desktop's pictures: the world, the parts, the three sizes, what moves, and what never gets a picture."
+---
+
+# Desktop illustrations
+
+A picture tells a state: a person knows where they are with the words covered. It never pushes work out of the way, and two different situations never share a drawing.
+
+## The world
+
+Atlas is a chart of your work: globe, route, harbour, ship, light and crew. The first run has the globe, the Crew introduction has the ship. State pictures are the chart's small notes: **the thing itself** (a folder, a server, a crewmate, a bell), standing on the sea, with a dashed route when something is on its way or was expected from somewhere.
+
+| Part | Means |
+|---|---|
+| sea (two waves) | the ground of every scene |
+| dashed route | something comes from, or goes to, somewhere else |
+| quay | a place where something could dock: nobody or nothing is there yet |
+| dashed outline | the thing is not there |
+| badge, bottom right | how it ends: `+` add it, check done, `?` unknown or lost, `!` broken, cross failed |
+| crewmate head | the agents and the crew |
+
+## Line, shape, colour
+
+- Line art, 1.75px that does not scale with the drawing, round caps and joins. Shapes are simple and closed; a subject fits a 64 x 64 box inside a 160 x 112 stage.
+- Colours are theme tokens only (`--ca-text-secondary`, `--ca-surface-raised`, `--ca-brand-main`, `--ca-semantic-*`), so light, dark and imported editor themes work with no file of their own.
+- One state colour per scene: accent to start something, green done, amber unknown, red failed. Colour never says it alone: the badge symbol does too.
+
+## Three sizes
+
+| `size` | Where | Draws |
+|---|---|---|
+| `lg` | a whole screen | the stage, up to 248px |
+| `md` (default) | a pane or a popover | the stage, up to 184px |
+| `sm` | a row, a card, a settings line | the 56px mark: the subject alone |
+
+A place narrower than 240px draws the mark by itself (a container query), so a 260px side panel never holds a squeezed scene. The mark is a different drawing, not the large one scaled down.
+
+## Movement
+
+One arrival of 360ms when the state appears, then still. Nothing loops (a looping picture costs CPU on an idle screen, `docs/perf/linux-webkit-study.md`), and reduced motion shows the final frame. The drawings are fetched on first use.
+
+## Using it
+
+```svelte
+<EmptyState title={…} description={…}>
+	{#snippet art()}<Art scene="folder-missing" size="lg" />{/snippet}
+	{#snippet actions()}<Button>…</Button>{/snippet}
+</EmptyState>
+```
+
+`Art` is `apps/desktop/src/lib/art/Art.svelte`; scenes are in `scenes.ts`, the shared pieces in `parts.ts`. A new scene needs a subject of its own (`scenes.test.ts` fails on a twin). `bun run rules` reports a new `EmptyState` with no `art`; when it should have none, say why right above it: `<!-- art: none, <why> -->`.
+
+## Never drawn
+
+Generic blobs, stock people, glow that means nothing, an emoji as decoration, a picture on a loading spinner.
+
+**No picture on screens full of work**: terminal, editor, diff, log lines, board cards, lists with rows. There the visuals are the data: faces, bars, routes, state colours.

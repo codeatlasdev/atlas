@@ -16,6 +16,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { fmtElapsed } from "../chat/taskView.ts";
 	import { answerMeaning, attentionTitle, whoLine } from "./attentionText.ts";
@@ -73,11 +74,15 @@
 		{/if}
 		{#if error && entries.length === 0}
 			<div class="state" role="alert">
+				<Art scene="server-unreachable" />
 				<p>{m.crew_run_attention_error()}</p>
 				<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
 			</div>
 		{:else if !supported}
-			<div class="state"><p>{m.crew_run_attention_unsupported()}</p></div>
+			<div class="state">
+				<Art scene="server-old" />
+				<p>{m.crew_run_attention_unsupported()}</p>
+			</div>
 		{:else if loading}
 			<ul aria-busy="true" aria-label={m.common_state_loading()}>
 				{#each [0, 1, 2] as i (i)}
@@ -87,9 +92,11 @@
 		{:else if entries.length === 0}
 			<div class="state" role="status">
 				{#if owned && scope === "mine"}
+					<Art scene="filtered" />
 					<p class="empty">{m.crew_chat_people_filter_mine_empty()}</p>
 					<p class="hint">{m.crew_chat_people_filter_mine_empty_hint()}</p>
 				{:else}
+					<Art scene="nothing-needs-you" />
 					<p class="empty">{m.crew_run_attention_empty()}</p>
 					<p class="hint">{m.crew_run_attention_empty_hint()}</p>
 				{/if}

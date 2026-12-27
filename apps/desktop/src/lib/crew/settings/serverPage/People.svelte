@@ -8,6 +8,7 @@
 	import { untrack } from "svelte";
 	import { Alert, Button, Dialog, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
 	import { UserPlus } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import InviteDialog from "#lib/crew/invite/InviteDialog.svelte";
 	import { PeopleStore } from "#lib/crew/people/people.svelte.ts";
@@ -193,6 +194,7 @@
 		title={m.crew_people_unsupported_title()}
 		description={m.crew_people_unsupported_hint({ name: label })}
 	>
+		{#snippet art()}<Art scene="server-old" />{/snippet}
 		{#snippet actions()}
 			<Button variant="outlined" onclick={() => crewNav.openSettings({ hostKey, section: "overview" })}>
 				{m.crew_people_unsupported_action()}

@@ -8,6 +8,7 @@
 	import { dirOf, flatRows, nameOf, navKey, previewRuns, type Row } from "#lib/search/rows.ts";
 	import VirtualList from "#lib/components/VirtualList.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 	import { kbd } from "#lib/keys.ts";
 
 	/** Result tree (files with their matches) and its keyboard navigation. */
@@ -100,6 +101,7 @@
 		{#snippet header()}
 			{#if s.phase === "idle"}
 				<div class="hint">
+					<Art scene="search-idle" />
 					<p>{m.search_results_search_every_file_in_this()}</p>
 					<p class="sub">
 						{m.search_results_type_to_search_use_to({
@@ -111,6 +113,7 @@
 				</div>
 			{:else if s.phase === "done" && !s.files.length}
 				<div class="hint">
+					<Art scene="search-none" />
 					<p>{m.search_results_nothing_matches_query({ query: s.query })}</p>
 					<p class="sub">{m.search_results_try_fewer_words_turn_off()}</p>
 				</div>

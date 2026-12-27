@@ -1,0 +1,62 @@
+<!--
+  The picture of a state (docs/desktop-art.md): `<Art scene="folder-missing" />`, usually as the `art` of an
+  `EmptyState`. The drawings are fetched on first use; the box is reserved so nothing moves when they arrive. In a
+  place narrower than 280px it draws the small mark instead of the scene.
+-->
+<script lang="ts" module>
+	let loading: Promise<[typeof import("./scenes.ts"), typeof import("./Drawing.svelte")]> | undefined;
+	const load = () => (loading ??= Promise.all([import("./scenes.ts"), import("./Drawing.svelte")]));
+</script>
+
+<script lang="ts">
+	import type { SceneName } from "./scenes.ts";
+
+	/** `lg` a whole screen, `md` a pane, `sm` the mark alone (a row, a popover, a narrow sidebar). */
+	let { scene, size = "md" }: { scene: SceneName; size?: "lg" | "md" | "sm" } = $props();
+</script>
+
+<span class="atlas-art {size}" data-art={scene}>
+	{#await load() then [{ SCENES }, { default: Drawing }]}
+		{#if size !== "sm"}<span class="wide"><Drawing scene={SCENES[scene]} part="stage" /></span>{/if}
+		<span class="narrow"><Drawing scene={SCENES[scene]} part="mark" /></span>
+	{/await}
+</span>
+
+<style>
+	.atlas-art {
+		display: block;
+		container-type: inline-size;
+		width: 100%;
+		flex: none;
+	}
+	.wide {
+		display: block;
+		max-width: 184px;
+		margin-inline: auto;
+		aspect-ratio: 160 / 112;
+	}
+	.lg .wide {
+		max-width: 248px;
+	}
+	.narrow {
+		display: none;
+		justify-content: center;
+		height: 56px;
+	}
+	.sm .narrow {
+		display: flex;
+	}
+	/* A narrow place (a 260px panel leaves 212px) gets the mark, never a squeezed scene. */
+	@container (max-width: 239.98px) {
+		.atlas-art:not(.sm) .wide {
+			display: none;
+		}
+		.atlas-art:not(.sm) .narrow {
+			display: flex;
+		}
+	}
+	/* The kit sizes its own scenes; ours carry their own width and follow the slot. */
+	:global(.ca-empty__scene:has(> .atlas-art)) {
+		inline-size: 100%;
+	}
+</style>

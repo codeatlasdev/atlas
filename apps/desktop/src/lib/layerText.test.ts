@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inWebKit } from "../../test/webkit.ts";
 
 const app = join(import.meta.dir, "../..");
 const css = [
@@ -23,18 +24,18 @@ const page = `<style>:root { --ca-text-primary: rgb(5, 5, 5); } ${css.join("\n")
 
 describe.skipIf(process.platform !== "darwin")("a layer declared inside a styled row", () => {
 	test("starts from plain text, and keeps what it sets on purpose", async () => {
-		await using view = new Bun.WebView({ width: 400, height: 300, backend: "webkit" });
-		await view.navigate(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
-		const got =
-			await view.evaluate(`Object.fromEntries(["popover", "native", "dialog", "tooltip"].map((id) => {
-			const s = getComputedStyle(document.getElementById(id));
-			return [id, [s.whiteSpace, s.textTransform, s.letterSpacing, s.textAlign, s.color, s.fontSize, s.fontWeight]];
-		}))`);
+		const got = await inWebKit(
+			page,
+			`Object.fromEntries(["popover", "native", "dialog", "tooltip"].map((id) => {
+				const s = getComputedStyle(document.getElementById(id));
+				return [id, [s.whiteSpace, s.textTransform, s.letterSpacing, s.textAlign, s.color, s.fontSize, s.fontWeight]];
+			}))`,
+		);
 		const plain = ["normal", "none", "normal", "start"];
 		for (const id of ["popover", "native", "dialog"]) {
 			expect(got[id].slice(0, 4)).toEqual(plain);
 			expect(got[id][4]).toBe("rgb(5, 5, 5)");
 		}
 		expect(got.tooltip).toEqual([...plain, "rgb(1, 2, 3)", "11px", "700"]);
-	});
+	}, 60_000); // A silent page is asked again (test/webkit.ts).
 });

@@ -43,10 +43,17 @@
 	.info {
 		--mate: var(--ca-semantic-info);
 	}
+	/* A light theme's accents are inks: lifted, or a face is a dark blot and closed eyes are not seen. */
 	.body {
-		fill: var(--mate);
+		fill: color-mix(in oklab, var(--mate) 58%, white);
 	}
 	.shell {
+		fill: color-mix(in oklab, var(--mate) 72%, white);
+	}
+	:global(.dark) .body {
+		fill: var(--mate);
+	}
+	:global(.dark) .shell {
 		fill: color-mix(in oklab, var(--mate) 62%, black);
 	}
 	.white {

@@ -161,6 +161,9 @@
 		fill: var(--ca-semantic-success);
 	}
 	svg :global(.flame) {
+		fill: #ffce54;
+	}
+	:global(.dark) svg :global(.flame) {
 		fill: color-mix(in oklab, var(--ca-semantic-warning) 45%, #ffe9a8);
 	}
 	svg :global(.shine) {

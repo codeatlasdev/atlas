@@ -105,9 +105,9 @@
 	.banner {
 		padding: 0 20px 10px;
 	}
-	/* The height of the card with one line of detail, so the workbench below does not move when it arrives. */
+	/* The height of the card as it first draws (its line of detail comes later), so the workbench does not move. */
 	.problem-pending {
-		height: 104px;
+		height: 87px;
 	}
 	.rule {
 		border-bottom: 0.5px solid var(--ca-outline-subtle);

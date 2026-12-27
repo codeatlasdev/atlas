@@ -393,6 +393,26 @@ pub(crate) fn has_leftovers(hub: &Hub) -> bool {
 pub(crate) async fn sweep(hub: &Hub) {
     for entry in leftovers(hub) {
         if let Err(error) = stop(hub, &entry).await {
+            // A task that had ended holds its ports and its tree until this stops; one that resumes adopts its stack.
+            let ended = hub
+                .crew
+                .store
+                .task(&entry.crewmate_id, &entry.task_id)
+                .is_some_and(|t| {
+                    matches!(
+                        t.state,
+                        crate::crew::store::TaskState::Done
+                            | crate::crew::store::TaskState::Failed
+                            | crate::crew::store::TaskState::Cancelled
+                    )
+                });
+            if ended && let Some(arc) = hub.crew.hub_arc() {
+                let side = entry.work.ends_with(&entry.task_id);
+                let (crewmate, task) = (entry.crewmate_id.clone(), entry.task_id.clone());
+                hub.crew.devenv.0.lock().insert(task.clone(), entry);
+                crate::crew::runner::hold_cleanup(arc, crewmate, task, side);
+                continue;
+            }
             stop_failed(hub, &entry.crewmate_id, &entry.task_id, &error);
         }
         let _ = std::fs::remove_file(record_path(hub, &entry.crewmate_id, &entry.task_id));

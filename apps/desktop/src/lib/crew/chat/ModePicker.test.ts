@@ -10,6 +10,7 @@ const kit = await import("../../../../test/uiKit.ts");
 await kit.installUiKit();
 await kit.useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "Dialog");
 const { flushSync, mount, tick, unmount } = await import("svelte");
+const { modeShort } = await import("#lib/crew/permissionMode.ts");
 const { default: ModePicker } = await import("./ModePicker.svelte");
 
 // The kit's layer stack is process-wide: a dialog left open would take the focus of the next file's tests.
@@ -39,7 +40,8 @@ test("the menu gives one line per mode and the full rules, warnings included, ar
 	await settle();
 	const hints = [...document.querySelectorAll(".option-hint")].map((e) => e.textContent);
 	expect(hints.length).toBeGreaterThan(2);
-	for (const h of hints) expect(h.length, h).toBeLessThanOrEqual(60);
+	// The full rules run past 200 characters; a line of the menu stays about half of that.
+	for (const h of hints) expect(h.length, h).toBeLessThanOrEqual(120);
 	const more = [...document.querySelectorAll("[role=menuitem]")].find((e) =>
 		e.textContent.includes("What each mode allows"),
 	);
@@ -48,4 +50,29 @@ test("the menu gives one line per mode and the full rules, warnings included, ar
 	const rules = document.querySelector(".rules").textContent;
 	expect(rules).toContain(m.crew_permission_hint_bypass());
 	expect(rules).toContain(m.fullbypass_mode_hint());
+});
+
+// The short Bypass line once read as if Bypass asked before deleting or merging. The facts are the tables of
+// docs/crew.md, which hostd's own test (crew/tests/permission_table.rs) checks cell by cell.
+test("the short lines of Bypass and Full bypass say what the person's own task may do without asking", async () => {
+	const page = await Bun.file(`${import.meta.dir}/../../../../../../docs/crew.md`).text();
+	const own = (mode) => {
+		const rows = page
+			.split(`<!-- permission-table: ${mode} -->`)[1]
+			.split("\n")
+			.filter((l) => l.startsWith("|"));
+		const cells = (l) =>
+			l
+				.split("|")
+				.slice(2, -1)
+				.map((c) => c.trim().replaceAll("`", ""));
+		const values = cells(rows.find((l) => l.startsWith("| your own task")));
+		return Object.fromEntries(cells(rows[0]).map((call, i) => [call, values[i]]));
+	};
+	const bypass = own("bypass");
+	expect([bypass["rm -rf ~"], bypass["gh pr merge"], bypass["write .env"]]).toEqual(["runs", "runs", "asks"]);
+	expect(modeShort("bypass")).toMatch(/delete.*merge.*without asking/i);
+	expect(modeShort("bypass")).toMatch(/asks to change protected files/i);
+	expect(own("full")["write .env"]).toBe("runs");
+	expect(modeShort("full")).toMatch(/not even to change protected files/i);
 });

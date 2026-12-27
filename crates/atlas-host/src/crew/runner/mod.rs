@@ -464,6 +464,24 @@ pub(crate) fn cancel_with(
     if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
         return Ok(());
     }
+    // A task whose turn ended and is only being cleaned up after keeps the end it had.
+    let closing = hub
+        .crew
+        .runners
+        .0
+        .lock()
+        .get(crewmate_id)
+        .is_some_and(|r| r.closing.contains_key(task_id));
+    if closing
+        && store.task(crewmate_id, task_id).is_some_and(|t| {
+            matches!(
+                t.state,
+                TaskState::Done | TaskState::Failed | TaskState::Cancelled
+            )
+        })
+    {
+        return Ok(());
+    }
     let is_running;
     let decided_in_queue;
     // No runner has the task: unless a successor of a live upgrade holds recovery back (see `cancel_held`), there is nothing to
@@ -785,14 +803,15 @@ fn set_closing(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) 
 }
 
 /// Stop what an ended task started, trying until it stops: nothing that would share its tree starts before that.
-async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) {
+/// `false` when this hostd gave up (it is stopping or handing over, or the crewmate was deleted): the services may run.
+async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
     let mut told = false;
     while let Err(error) = crate::crew::devenv::release(hub, task_id).await {
         if hub.is_closing()
             || hub.crew.handoff.is_over()
             || hub.crew.store.load_crewmate(crewmate_id).is_err()
         {
-            return;
+            return false;
         }
         if !told {
             told = true;
@@ -806,6 +825,33 @@ async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) {
         }
         tokio::time::sleep(crate::crew::devenv::down_limit()).await;
     }
+    true
+}
+
+/// A stack a previous hostd left, of a task that had ended, did not stop: it is tried again here, and what would share
+/// its tree waits as it does behind any stuck clean-up. `side`: it has a tree of its own.
+pub(crate) fn hold_cleanup(hub: Arc<Hub>, crewmate_id: String, task_id: String, side: bool) {
+    hub.crew
+        .runners
+        .0
+        .lock()
+        .entry(crewmate_id.clone())
+        .or_insert_with(CrewmateRunner::new)
+        .running
+        .push(task_id.clone());
+    if let Some(r) = hub.crew.runners.0.lock().get_mut(&crewmate_id) {
+        r.decided.insert(task_id.clone(), side);
+    }
+    let guard = Running {
+        hub: hub.clone(),
+        crewmate_id: crewmate_id.clone(),
+        task_id: task_id.clone(),
+    };
+    set_closing(&hub, &crewmate_id, &task_id, CLEANUP_STUCK);
+    tokio::spawn(async move {
+        let _running = guard;
+        stop_services(&hub, &crewmate_id, &task_id).await;
+    });
 }
 
 /// What the worker does next.
@@ -983,8 +1029,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                         }
                         // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
                         // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
-                        stop_services(&hub, &crewmate.id, &task_id).await;
-                        if !parked {
+                        let stopped = stop_services(&hub, &crewmate.id, &task_id).await;
+                        if !parked && stopped {
                             // The worktree a task of its own had goes with it, before the next one may take its place.
                             tree::release(&hub, &crewmate, &task_id).await;
                         }

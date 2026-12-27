@@ -1216,10 +1216,7 @@ async fn services_that_will_not_stop_hold_the_next_task_out_of_the_tree_and_say_
     let tmp = tempfile::tempdir().unwrap();
     let proj = repo_with_profile(tmp.path(), ZELVO);
     let go = tmp.path().join("go");
-    atlas_that_stops(
-        tmp.path(),
-        &format!("[ -f {} ] || sleep 600", go.display()),
-    );
+    atlas_that_stops(tmp.path(), &format!("[ -f {} ] || sleep 600", go.display()));
     devenv::TEST_DOWN_LIMIT.set(Some(Duration::from_millis(300)));
     use_agent_bin(&fake_agent(
         tmp.path(),
@@ -1237,13 +1234,26 @@ async fn services_that_will_not_stop_hold_the_next_task_out_of_the_tree_and_say_
     assert_eq!(held["stage"]["after"], json!(first));
     let ended = task_of(&client, &id, &first).await;
     assert_eq!(
-        ended["steps"].as_array().unwrap().iter().filter(|s| {
-            s["text"].as_str().unwrap().contains("did not stop")
-        }).count(),
+        ended["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| { s["text"].as_str().unwrap().contains("did not stop") })
+            .count(),
         1,
         "the first task says it once: {ended}"
     );
-    assert!(!audit_of(&client, &id, "devenv_stop_failed").await.is_empty());
+    assert!(
+        !audit_of(&client, &id, "devenv_stop_failed")
+            .await
+            .is_empty()
+    );
+    // A late cancel of the ended task does not rewrite how it ended.
+    client
+        .call("crewmate_cancel", json!({"id": id, "task": first}))
+        .await
+        .unwrap();
+    assert_eq!(task_of(&client, &id, &first).await["state"], "done");
     // Past several limits it is still out of the tree.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     let still = task_of(&client, &id, &next).await;
@@ -1282,7 +1292,10 @@ async fn a_crewmate_with_a_tree_per_task_starts_the_next_one_during_cleanup_on_o
         "claude",
         &Hooks::new()
             .shell(&start_redis())
-            .shell(&format!("echo \"$ATLAS_PORT_OFFSET\" >> '{}'", ports.display()))
+            .shell(&format!(
+                "echo \"$ATLAS_PORT_OFFSET\" >> '{}'",
+                ports.display()
+            ))
             .done("Done.")
             .script(),
     ));

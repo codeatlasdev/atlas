@@ -10,9 +10,16 @@
 	const load = () => (loading ??= Promise.all([import("./scenes.ts"), import("./Drawing.svelte")]));
 
 	/** The states a whole screen can be: they get a scene with planes and light instead of the line drawing. */
-	const BIG: Partial<Record<string, () => Promise<{ default: Component }>>> = {
+	const BIG: Partial<Record<import("./scenes.ts").SceneName, () => Promise<{ default: Component }>>> = {
+		"no-project": () => import("./big/NoProject.svelte"),
 		"no-agents": () => import("./big/NoAgents.svelte"),
+		"folder-missing": () => import("./big/FolderMissing.svelte"),
+		"config-broken": () => import("./big/ConfigBroken.svelte"),
+		"no-server": () => import("./big/NoServer.svelte"),
 		"server-unreachable": () => import("./big/Unreachable.svelte"),
+		"nothing-needs-you": () => import("./big/NothingNeedsYou.svelte"),
+		"update-done": () => import("./big/UpdateDone.svelte"),
+		"update-failed": () => import("./big/UpdateFailed.svelte"),
 	};
 </script>
 
@@ -69,8 +76,9 @@
 	.lg .wide {
 		max-width: 248px;
 	}
+	/* As tall as the window allows, 220px to 350px high: the screen is this state's. */
 	.whole .wide {
-		max-width: 340px;
+		max-width: calc(clamp(220px, 44vh, 350px) * 340 / 230);
 		aspect-ratio: 340 / 230;
 	}
 	.narrow {

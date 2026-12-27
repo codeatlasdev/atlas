@@ -1,7 +1,7 @@
 ---
 title: "Ilustrações do desktop"
 source: desktop-art.md
-source_sha: "7f877d017b56f961b95c9ea4ba05bbec2fab209d"
+source_sha: "2f2c97c43a39913448dcbf807ea667856ba3cdc5"
 translation: machine
 ---
 
@@ -24,7 +24,7 @@ O Atlas é uma carta náutica do seu trabalho: globo, rota, porto, navio, luz e 
 
 ## Dois níveis
 
-Os desenhos de linha abaixo são para lugares pequenos: painéis, cartões, linhas. Um estado que ocupa a tela inteira (`size="lg"`) pode ter uma **cena** (`art/big/`): 340 x 230, formas preenchidas, céu, terra e três planos de água (`Stage.svelte`), uma luz, o crew (`Mate.svelte`) e o navio onde fizerem sentido. A cena responde pelo estado sozinha, sem selo: um atracadouro vazio para nenhum agente, o navio separado do porto pela neblina para um servidor inalcançável. Hoje são duas, `no-agents` e `server-unreachable`; os outros estados `lg` desenham o palco de linha. As cores das cenas são misturas de tokens do tema; só o branco das velas e dos olhos e o calor de uma chama são fixos.
+Os desenhos de linha abaixo são para lugares pequenos: painéis, cartões, linhas. Um estado que ocupa a tela inteira (`size="lg"`) pode ter uma **cena** (`art/big/`): 340 x 230, formas preenchidas, céu, terra e três planos de água (`Stage.svelte`), uma luz, o crew (`Mate.svelte`) e o navio onde fizerem sentido. A cena responde pelo estado sozinha, sem selo: um atracadouro vazio para nenhum agente, o navio separado do porto pela neblina para um servidor inalcançável. Há cenas para nenhum projeto, nenhum agente, pasta que sumiu, configuração quebrada, nenhum crew server, servidor que não responde, nada precisando de você, e atualização concluída ou com falha; os outros estados `lg` desenham o palco de linha. A cena cresce com a janela, de 220 a 350px de altura, e à luz do dia (tema claro) tem uma luz pálida e nenhuma estrela. As cores das cenas são misturas de tokens do tema; só o branco das velas e dos olhos e o calor de uma chama são fixos.
 
 ## Linha, forma, cor
 

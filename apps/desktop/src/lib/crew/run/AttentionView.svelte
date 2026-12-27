@@ -18,6 +18,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import Art from "#lib/art/Art.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { fmtElapsed } from "../chat/taskView.ts";
 	import { answerMeaning, attentionTitle, whoLine } from "./attentionText.ts";
 
@@ -45,6 +46,8 @@
 	);
 	const supported = $derived(crew.servers.some((h) => h.runCap));
 	const error = $derived(crew.attentionError);
+	/** Servers that do not answer at all: named, each with its own Retry. */
+	const down = $derived(crew.servers.filter((h) => crew.connOf(h) === "unreachable"));
 	/** Nothing was read yet from any server that has the list. */
 	const loading = $derived(supported && Object.keys(crew.attention).length === 0);
 
@@ -74,9 +77,13 @@
 		{/if}
 		{#if error && entries.length === 0}
 			<div class="state" role="alert">
-				<Art scene="server-unreachable" size="lg" />
-				<p>{m.crew_run_attention_error()}</p>
-				<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
+				<Art scene={down.length ? "server-unreachable" : "server-unread"} size="lg" />
+				{#each down as server (server.key)}
+					<ServerStatus {server} />
+				{:else}
+					<p>{m.crew_run_attention_error()}</p>
+					<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
+				{/each}
 			</div>
 		{:else if !supported}
 			<div class="state">
@@ -96,7 +103,7 @@
 					<p class="empty">{m.crew_chat_people_filter_mine_empty()}</p>
 					<p class="hint">{m.crew_chat_people_filter_mine_empty_hint()}</p>
 				{:else}
-					<Art scene="nothing-needs-you" />
+					<Art scene="nothing-needs-you" size="lg" />
 					<p class="empty">{m.crew_run_attention_empty()}</p>
 					<p class="hint">{m.crew_run_attention_empty_hint()}</p>
 				{/if}
@@ -185,7 +192,9 @@
 		display: flex;
 		justify-content: flex-end;
 	}
+	/* A state that owns the screen sits in its middle, picture, words and button as one group. */
 	.state {
+		margin-block: auto;
 		display: flex;
 		flex-direction: column;
 		align-items: center;

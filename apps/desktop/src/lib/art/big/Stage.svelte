@@ -49,19 +49,27 @@
 		display: block;
 		width: 100%;
 	}
+	/* Daylight by default: a pale warm light and no stars. A glow on a pale sky reads as a stain. */
 	.sky-top {
 		stop-color: color-mix(in oklab, var(--ca-semantic-info) 30%, var(--ca-surface-base));
 	}
 	.sky-low {
-		stop-color: color-mix(in oklab, var(--ca-brand-main) 16%, var(--ca-surface-base));
+		stop-color: color-mix(in oklab, var(--ca-brand-main) 12%, var(--ca-surface-base));
 	}
 	.glow {
-		stop-color: color-mix(in oklab, var(--ca-semantic-warning) 50%, #ffd873);
+		stop-color: #fff3c4;
 	}
 	.star {
+		display: none;
 		stroke: color-mix(in oklab, var(--ca-text-primary) 55%, transparent);
 		stroke-width: 2;
 		stroke-linecap: round;
+	}
+	:global(.dark) .glow {
+		stop-color: color-mix(in oklab, var(--ca-semantic-warning) 50%, #ffd873);
+	}
+	:global(.dark) .star {
+		display: inline;
 	}
 	.land {
 		fill: color-mix(in oklab, var(--ca-semantic-info) 26%, var(--ca-surface-raised));
@@ -81,6 +89,87 @@
 		stroke-width: 2;
 		stroke-linecap: round;
 	}
+
+	/* The paint every scene and piece shares. */
+	svg :global(.wood) {
+		fill: color-mix(in oklab, var(--ca-semantic-warning) 40%, var(--ca-surface-raised));
+	}
+	svg :global(.timber) {
+		fill: none;
+		stroke: color-mix(in oklab, var(--ca-semantic-warning) 30%, var(--ca-text-secondary));
+		stroke-width: 5;
+		stroke-linecap: round;
+	}
+	svg :global(.post) {
+		fill: none;
+		stroke: color-mix(in oklab, var(--ca-semantic-warning) 30%, var(--ca-surface-base));
+		stroke-width: 9;
+	}
+	svg :global(.seam) {
+		fill: none;
+		stroke: color-mix(in oklab, var(--ca-semantic-warning) 26%, var(--ca-surface-base));
+		stroke-width: 1.5;
+	}
+	svg :global(.rail) {
+		fill: none;
+		stroke: color-mix(in oklab, var(--ca-semantic-warning) 65%, var(--ca-surface-raised));
+		stroke-width: 6;
+		stroke-linecap: round;
+	}
+	svg :global(.sail) {
+		fill: color-mix(in oklab, white 85%, var(--ca-surface-base));
+	}
+	svg :global(.paper) {
+		fill: color-mix(in oklab, #fff6dd 82%, var(--ca-surface-base));
+	}
+	svg :global(.ink) {
+		fill: none;
+		stroke: #6b5d45;
+		stroke-width: 3;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	svg :global(.rope) {
+		fill: none;
+		stroke: color-mix(in oklab, var(--ca-semantic-warning) 45%, var(--ca-text-primary));
+		stroke-width: 3;
+		stroke-linecap: round;
+	}
+	svg :global(.stone) {
+		fill: color-mix(in oklab, var(--ca-text-secondary) 55%, var(--ca-surface-base));
+	}
+	svg :global(.brand) {
+		fill: var(--ca-brand-main);
+	}
+	svg :global(.trim) {
+		fill: none;
+		stroke: var(--ca-brand-main);
+		stroke-width: 3;
+		stroke-linecap: round;
+	}
+	svg :global(.alarm) {
+		fill: var(--ca-semantic-error);
+	}
+	svg :global(.tear) {
+		fill: none;
+		stroke: var(--ca-semantic-error);
+		stroke-width: 4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	svg :global(.good) {
+		fill: var(--ca-semantic-success);
+	}
+	svg :global(.flame) {
+		fill: color-mix(in oklab, var(--ca-semantic-warning) 45%, #ffe9a8);
+	}
+	svg :global(.shine) {
+		fill: none;
+		stroke: color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
+		stroke-width: 3;
+		stroke-linecap: round;
+	}
+
 	.arrive {
 		animation: arrive 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}

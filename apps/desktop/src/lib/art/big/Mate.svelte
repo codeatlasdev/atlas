@@ -15,17 +15,21 @@
 		y: number;
 		size: number;
 		tone?: "brand" | "success" | "info";
-		mood?: "calm" | "worried";
+		mood?: "calm" | "worried" | "resting";
 	} = $props();
 </script>
 
 <g class={tone} transform="translate({x} {y}) scale({size / 428}) translate(-214 -208)">
 	<circle class="body" cx="214" cy="208" r="196" />
 	{#each SHELL_PATHS as d, i (i)}<path class="shell" {d} />{/each}
-	<circle class="white" cx="170" cy="195" r="36" />
-	<circle class="white" cx="258" cy="195" r="36" />
-	<circle class="pupil" cx={mood === "worried" ? 182 : 172} cy="198" r="18" />
-	<circle class="pupil" cx={mood === "worried" ? 270 : 256} cy="198" r="18" />
+	{#if mood === "resting"}
+		<path class="mouth" d="M140 196q30 22 60 0M228 196q30 22 60 0" />
+	{:else}
+		<circle class="white" cx="170" cy="195" r="36" />
+		<circle class="white" cx="258" cy="195" r="36" />
+		<circle class="pupil" cx={mood === "worried" ? 182 : 172} cy="198" r="18" />
+		<circle class="pupil" cx={mood === "worried" ? 270 : 256} cy="198" r="18" />
+	{/if}
 	<path class="mouth" d={mood === "worried" ? "M184 290q30-28 60 0" : "M186 268q28 28 56 0"} />
 </g>
 

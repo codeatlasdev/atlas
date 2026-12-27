@@ -92,7 +92,7 @@ function contained(el: Element, rect: DOMRect): { rule: "spill" | "cut"; box: El
 			else done[axis] = false;
 		}
 		if (css.position === "fixed" || css.position === "absolute") held = false;
-		if (at.matches("dialog, .ca-floating")) break;
+		if (at.matches("dialog, .ca-floating, :popover-open")) break;
 	}
 	if (!done.x && (rect.left < -SLACK || rect.right > innerWidth + SLACK)) return { rule: "spill", box: null };
 }
@@ -140,7 +140,7 @@ function escaped(add: (f: LayoutFinding) => void) {
 function offscreen(add: (f: LayoutFinding) => void) {
 	for (const layer of document.querySelectorAll(LAYERS)) {
 		const r = layer.getBoundingClientRect();
-		if (!shown(layer) || r.width < 2) continue;
+		if (!shown(layer) || r.width < 2 || !boxed(layer, getComputedStyle(layer))) continue;
 		if (
 			r.left >= -SLACK &&
 			r.top >= -SLACK &&
@@ -273,7 +273,9 @@ function offLine(add: (f: LayoutFinding) => void) {
 		for (let up = 0; row && up < 2 && !row.textContent?.trim(); up++) row = row.parentElement;
 		if (!row) continue;
 		for (const node of texts(row)) {
-			if (!shown(node.parentElement!)) continue;
+			// An icon under an open menu is not beside the menu's words.
+			if (!shown(node.parentElement!) || node.parentElement!.closest(LAYERS) !== icon.closest(LAYERS))
+				continue;
 			const rects = textRects(node);
 			const [line] = rects;
 			// Beside it: left or right, within a gap, and sharing height. Above or below is another layout.

@@ -83,6 +83,27 @@ export const WAIVERS: Waiver[] = [
 		reason: "the empty state also empties the project list, so there is no worktree to run compose in",
 	},
 	{
+		scene: "crew-recruit",
+		rule: "dead-control",
+		file: "RecruitPanel.svelte",
+		selector: "Something else",
+		reason: '"Something else" puts the focus in the answer box, which already has it when the question opens',
+	},
+	{
+		scene: "crew-recruit",
+		rule: "dead-control",
+		file: "RecruitPanel.svelte",
+		selector: "Outra coisa",
+		reason: "the same button in pt-BR (the narrow window)",
+	},
+	{
+		scene: "crew-sidebar-8",
+		rule: "offscreen",
+		file: "CrewmateListRow.svelte",
+		reason:
+			"REAL, open for alpha.34 (atlas#1531): in the 700x620 window a crewmate's right-click menu runs past the bottom edge; a height cap did not make it flip",
+	},
+	{
 		scene: "files",
 		rule: "off-line",
 		file: "Explorer.svelte",

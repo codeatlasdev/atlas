@@ -59,9 +59,17 @@
 	);
 	/** Kinds the row says in words; working and idle are the face, the dot and the preview. */
 	const tagged = $derived(
-		["needs_you", "paused", "archived", "failed", "stale", "offline", "updating", "queued", "unknown"].includes(
-			presence.kind,
-		),
+		[
+			"needs_you",
+			"paused",
+			"archived",
+			"failed",
+			"stale",
+			"offline",
+			"updating",
+			"queued",
+			"unknown",
+		].includes(presence.kind),
 	);
 
 	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */
@@ -161,7 +169,11 @@
 						</span>
 					{/if}
 					<!-- "Ask" is the normal mode: a mark on every row would say nothing. -->
-					{#if modeOf(crewmate) !== "ask"}<ModeBadge mode={modeOf(crewmate)} showLabel={false} size={11} />{/if}
+					{#if modeOf(crewmate) !== "ask"}<ModeBadge
+							mode={modeOf(crewmate)}
+							showLabel={false}
+							size={11}
+						/>{/if}
 					{#if unread}
 						<span class="unread-badge" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}
 						></span>

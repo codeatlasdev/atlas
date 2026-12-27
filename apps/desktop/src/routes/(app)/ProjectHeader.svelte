@@ -67,7 +67,7 @@
 	] as const;
 
 	/** The project's own panel offers the one Start of a stopped stack: the header does not say it twice. */
-	let onPanel = $derived(ws.focusedTab(p.id)?.kind === "panel");
+	let onPanel = $derived(ws.focusedTab(p.id)?.kind === "services");
 
 	/** Write the detected config as atlas.yaml; the project then reloads as file-backed. */
 	async function saveConfig(id: string) {

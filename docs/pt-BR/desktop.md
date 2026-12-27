@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "02a7ec087495db54353fb1ea89b91ea6c7795f98"
+source_sha: "f4b77fd835a063b692c9eff11f14b1536f3e2c56"
 translation: machine
 ---
 

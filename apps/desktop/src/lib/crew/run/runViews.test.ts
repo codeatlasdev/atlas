@@ -249,7 +249,6 @@ describe("the working strip", () => {
 		crew.servers[0].crewmates = [{ ...working(), state: "idle", running_task: undefined }];
 		expect(show(WorkingStrip).querySelector(".strip")).toBeNull();
 	});
-
 });
 
 function rowsOfState(lines) {

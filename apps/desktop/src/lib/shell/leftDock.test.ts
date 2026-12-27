@@ -11,7 +11,10 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await mockModule("@tauri-apps/api/webview", () => ({
 	getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
-await (await import("../../../test/uiKit.ts")).installUiKit();
+const uiKit = await import("../../../test/uiKit.ts");
+await uiKit.installUiKit();
+// The switch's buttons are a Tooltip's trigger.
+await uiKit.useRealKit("Tooltip");
 const { flushSync, mount, unmount } = await import("svelte");
 const { docks, toggleSidebar } = await import("#lib/stores/docks.svelte.ts");
 const { registeredCommands } = await import("#lib/keymap.svelte.ts");
@@ -62,17 +65,16 @@ test("hiding and pinning keeps one sidebar, with its filter, its place in the li
 	}
 });
 
-// UX audit row 7: the rail's edge is off while the sidebar is hidden, so the peek carries the way to the crew.
-test("the hidden sidebar's panel has the way to the crew; pinned it does not repeat the rail", async () => {
+// UX audit row 7: the way to the crew is in the sidebar, so it is in the peek of a hidden one too.
+test("hidden or pinned, the sidebar has the switch to the crew", async () => {
 	const { ws } = await import("#lib/stores/workspace.svelte.ts");
-	const crew = () =>
-		[...target.querySelectorAll("aside.sidebar button")].find((b) => b.textContent.includes("Atlas Crew"));
-	expect(crew()).toBeUndefined();
-	toggle();
-	crew().click();
-	expect(ws.appMode).toBe("crew");
-	ws.appMode = "ide";
-	toggle();
+	const crew = () => target.querySelector("aside.sidebar [data-side='switch']").lastElementChild;
+	for (let i = 0; i < 2; i++) {
+		crew().click();
+		expect(ws.appMode).toBe("crew");
+		ws.appMode = "ide";
+		toggle();
+	}
 });
 
 // UX audit row 8: the column's width and the content's margin were animated, so every frame of hide/show laid the

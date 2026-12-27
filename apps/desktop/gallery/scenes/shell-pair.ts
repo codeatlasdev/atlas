@@ -6,7 +6,8 @@ import { loadProjects } from "./common.ts";
 /** The projects sidebar and the Crew sidebar side by side (docs/desktop.md "The shell"). */
 export default scene({
 	component: () => import("../ShellPair.svelte"),
-	backend: crewBackend(crewOf(3)),
+	props: { onJump: () => {} },
+	backend: crewBackend(crewOf(3), [], { fs_read: { data: "", truncated: false } }),
 	setup: async () => {
 		await loadProjects();
 		store.selected = "shop";

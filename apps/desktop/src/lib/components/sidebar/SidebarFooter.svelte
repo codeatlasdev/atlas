@@ -1,22 +1,20 @@
 <script lang="ts">
-	/** Sidebar footer: update pill, terminal-host chip, the project strip (which adds projects), find project, settings. */
-	import { IconButton, Kbd, Spinner } from "@codeatlasdev/ui";
-	import { Search, Settings, Sparkles, TerminalSquare } from "@lucide/svelte";
+	/** Sidebar footer: update pill, terminal-host chip, the project strip (which adds and finds projects), Settings. */
+	import { Spinner } from "@codeatlasdev/ui";
+	import { Sparkles, TerminalSquare } from "@lucide/svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { chipFor } from "#lib/hostStatus.ts";
-	import { liveShortcut } from "#lib/keymap.svelte.ts";
+	import SideFooter from "#lib/shell/side/SideFooter.svelte";
 	import SpaceDots from "#lib/shell/SpaceDots.svelte";
 	import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
-
-	let { onDiscover }: { onDiscover: () => void } = $props();
 	let chip = $derived(chipFor(hostState));
 	/** Something to decide opens the restart prompt; the calm "version differs" chip opens Settings. */
 	const openChip = () => (chip?.tone === "warn" ? openHostPrompt() : updates.show("updates"));
 </script>
 
-<footer>
+<SideFooter>
 	{#if updates.pill}
 		<button
 			class="pill"
@@ -44,45 +42,9 @@
 		</Tip>
 	{/if}
 	<SpaceDots />
-	<div class="tools">
-		<Tip label={m.sidebar_discover_dialog_find_projects()} side="top">
-			{#snippet child(props)}
-				<IconButton
-					{...props}
-					variant="ghost"
-					size="sm"
-					aria-label={m.sidebar_discover_dialog_find_projects()}
-					onclick={onDiscover}
-				>
-					<Search size={14} />
-				</IconButton>
-			{/snippet}
-		</Tip>
-		<Tip label={m.sidebar_footer_settings()} command="zed::OpenSettings" side="top">
-			{#snippet child(props)}
-				<IconButton
-					{...props}
-					variant="ghost"
-					size="sm"
-					aria-label={m.sidebar_footer_settings()}
-					onclick={() => updates.show()}
-				>
-					<Settings size={14} />
-				</IconButton>
-			{/snippet}
-		</Tip>
-		{#if liveShortcut("atlas::Jump")}<Kbd>{liveShortcut("atlas::Jump")}</Kbd>{/if}
-	</div>
-</footer>
+</SideFooter>
 
 <style>
-	footer {
-		padding: 10px;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		border-top: 0.5px solid var(--ca-vibrancy-separator);
-	}
 	.pill {
 		position: relative;
 		display: flex;
@@ -173,14 +135,5 @@
 	}
 	.host.busy {
 		cursor: default;
-	}
-	.tools {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		padding: 0 4px;
-	}
-	.tools :global(.ca-kbd) {
-		margin-left: auto;
 	}
 </style>

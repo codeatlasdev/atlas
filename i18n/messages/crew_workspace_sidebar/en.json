@@ -26,7 +26,6 @@
 	"crew_workspace_sidebar_group_resume": "Resume group {name}",
 	"crew_workspace_sidebar_header_new_crewmate": "New crewmate",
 	"crew_workspace_sidebar_header_recruit_open": "A crewmate is already being recruited",
-	"crew_workspace_sidebar_header_search": "Search ({key})",
 	"crew_workspace_sidebar_invite_sub": "Reviews PRs, fixes CI, works while you're away",
 	"crew_workspace_sidebar_new_group": "New group",
 	"crew_workspace_sidebar_new_group_ellipsis": "New group…",

@@ -20,7 +20,9 @@ const { flushSync, mount, unmount } = await import("svelte");
 const { default: Sidebar } = await import("#lib/components/Sidebar.svelte");
 const { default: CrewSidebar } = await import("#lib/crew/workspace/CrewSidebar.svelte");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
+const { registeredCommands } = await import("#lib/keymap.svelte.ts");
 
 let done = [];
 afterEach(() => (done.forEach((f) => f()), (done = []), (ws.appMode = "ide"), (updates.open = false)));
@@ -35,13 +37,16 @@ const sidebars = () => [
 	["ide", () => show(Sidebar)],
 	["crew", () => show(CrewSidebar, { onintegrations() {}, onsettings() {}, onhelp() {} })],
 ];
-const order = (el) => [...el.querySelectorAll("[data-side]")].map((e) => e.dataset.side).filter((s) => s !== "place");
+const order = (el) =>
+	[...el.querySelectorAll("[data-side]")]
+		.map((e) => e.dataset.side)
+		.filter((s) => s !== "place" && s !== "add");
 
 test("both sidebars read in one order: the switch, the search, the places, then Settings", () => {
 	for (const [mode, render] of sidebars()) {
 		ws.appMode = mode;
 		const el = render();
-		expect(order(el).filter((s) => s !== "add")).toEqual(["switch", "search", "settings"]);
+		expect(order(el)).toEqual(["switch", "search", "settings"]);
 		const places = [...el.querySelectorAll("[data-side='place']")];
 		expect(places.length).toBeGreaterThanOrEqual(2);
 		// Every place says its name.
@@ -60,4 +65,25 @@ test("Settings opens the app's Settings from both, the Crew one on its Crew page
 		expect(updates.open).toBe(true);
 		if (mode === "crew") expect(updates.section).toBe("crew");
 	}
+});
+
+test("each has one + tile, after the list and before Settings", () => {
+	for (const [mode, render] of sidebars()) {
+		ws.appMode = mode;
+		if (mode === "crew")
+			crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [] }];
+		const el = render();
+		const adds = el.querySelectorAll("[data-side='add'], .dock button.add");
+		expect(adds).toHaveLength(1);
+		const before = adds[0].compareDocumentPosition(el.querySelector("[data-side='settings']"));
+		expect(before & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	}
+	crew.servers = [];
+});
+
+// The footer's magnifier is gone: finding projects stays in the + tile's menu (SpaceDots.test.ts), with no project at
+// all (noProject.test.ts) and in the command palette.
+test("the projects sidebar keeps Find projects in the command palette", () => {
+	show(Sidebar);
+	expect(registeredCommands().map((c) => c.id)).toContain("atlas::DiscoverProjects");
 });

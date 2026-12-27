@@ -3,7 +3,6 @@
     "shell_chrome_agent_state_idle": "713fb8989d85",
     "shell_chrome_agent_state_needs_you": "3170b2592cb3",
     "shell_chrome_agent_state_working": "8effc76aa208",
-    "shell_chrome_back_to_projects": "c755f653aa46",
     "shell_chrome_corner_notice_dismiss": "a2bd204e93e9",
     "shell_chrome_corner_stack_hidden_count": "38fd12d1d31d",
     "shell_chrome_corner_stack_more_notifications": "af172e97b7d5",
@@ -42,12 +41,7 @@
     "shell_chrome_window_controls_minimize": "10b864586198",
     "shell_chrome_window_controls_restore": "9fb92d5ac48a",
     "shell_chrome_window_controls_window": "aa3c35ed33e1",
-    "shell_chrome_workspace_rail_atlas_crew_shortcut": "c9f5f9c7adce",
-    "shell_chrome_workspace_rail_atlas_crew_workspace": "caf35ede494a",
     "shell_chrome_workspace_rail_crewmates_need_you": "9b995f571512",
-    "shell_chrome_workspace_rail_ide_shortcut": "6a95d4931acb",
-    "shell_chrome_workspace_rail_ide_workspace": "2b557e5eaa7e",
-    "shell_chrome_workspace_rail_workspace_switcher": "f8db771e8bea",
-    "shell_chrome_workspace_rail_workspaces": "b62bd97d8cd8"
+    "shell_chrome_workspace_rail_workspace_switcher": "f8db771e8bea"
   }
 }

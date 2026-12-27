@@ -2,7 +2,6 @@
 	"shell_chrome_agent_state_idle": "Idle",
 	"shell_chrome_agent_state_needs_you": "Needs you",
 	"shell_chrome_agent_state_working": "Working",
-	"shell_chrome_back_to_projects": "Back to projects",
 	"shell_chrome_corner_notice_dismiss": "Dismiss",
 	"shell_chrome_corner_stack_hidden_count": "+{count} more",
 	"shell_chrome_corner_stack_more_notifications": "More notifications",
@@ -75,8 +74,6 @@
 	"shell_chrome_window_controls_minimize": "Minimize",
 	"shell_chrome_window_controls_restore": "Restore",
 	"shell_chrome_window_controls_window": "Window",
-	"shell_chrome_workspace_rail_atlas_crew_shortcut": "Atlas Crew {shortcut}",
-	"shell_chrome_workspace_rail_atlas_crew_workspace": "Atlas Crew workspace",
 	"shell_chrome_workspace_rail_crewmates_need_you": [
 		{
 			"declarations": [
@@ -95,8 +92,5 @@
 			}
 		}
 	],
-	"shell_chrome_workspace_rail_ide_shortcut": "IDE {shortcut}",
-	"shell_chrome_workspace_rail_ide_workspace": "IDE workspace",
-	"shell_chrome_workspace_rail_workspace_switcher": "Workspace switcher",
-	"shell_chrome_workspace_rail_workspaces": "Workspaces"
+	"shell_chrome_workspace_rail_workspace_switcher": "Workspace switcher"
 }

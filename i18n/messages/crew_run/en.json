@@ -44,7 +44,6 @@
 	"crew_run_board_empty_nobody": "Your crew has no crewmates yet.",
 	"crew_run_board_retry_sent": "Sent the task to {name} again.",
 	"crew_run_board_tasks_error": "Couldn't read tasks from {server}",
-	"crew_run_needs_you_count": "Needs you · {count}",
 	"crew_run_plan_progress": "{done} of {total}",
 	"crew_run_plan_title": "Plan",
 	"crew_run_tool_running": "Running",

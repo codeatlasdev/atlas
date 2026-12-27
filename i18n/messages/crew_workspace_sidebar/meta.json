@@ -26,7 +26,6 @@
 	"crew_workspace_sidebar_group_resume": "Accessible label and tooltip of the button in a paused crew group's header in the Crew sidebar that resumes the whole group (#685).",
 	"crew_workspace_sidebar_header_new_crewmate": "Accessible name of the + button of the sidebar and name of the New crewmate command of the crew search.",
 	"crew_workspace_sidebar_header_recruit_open": "Tooltip of the + button while the recruit panel is open",
-	"crew_workspace_sidebar_header_search": "Accessible name of the magnifier button of the sidebar; {key} is the shortcut that opens the crew search, spelled for the platform.",
 	"crew_workspace_sidebar_invite_sub": "Second line of the sidebar row that invites recruiting a second crewmate when the crew is only the first mate: what a crewmate can do",
 	"crew_workspace_sidebar_new_group": "Menu and palette item that creates a crew group",
 	"crew_workspace_sidebar_new_group_ellipsis": "Footer menu item that asks for a group name (and the server when there are several).",

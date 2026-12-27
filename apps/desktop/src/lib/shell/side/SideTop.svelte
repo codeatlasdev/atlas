@@ -47,26 +47,26 @@
 	{#each WORKSPACES as w (w.mode)}
 		<Tip label={w.label()} command="atlas::ToggleCrewWorkspace" side="bottom">
 			{#snippet child(props)}
-			<button
-				{...props}
-				class="seg"
-				aria-current={ws.appMode === w.mode ? "page" : undefined}
-				onclick={() => (ws.appMode = w.mode)}
-			>
-				{#if w.mode === "ide"}<CodeXml size={14} />{:else}<CrewFlag size={14} />{/if}
-				<span>{w.label()}</span>
-				<!-- What waits in the other workspace; the crew's own sidebar counts it on "Needs you". -->
-				{#if w.mode === "crew" && ws.appMode !== "crew" && crew.needsYouCount}
-					<span
-						class="side-count"
-						data-waiting
-						role="img"
-						aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.needsYouCount })}
-					>
-						{crew.needsYouCount}
-					</span>
-				{/if}
-			</button>
+				<button
+					{...props}
+					class="seg"
+					aria-current={ws.appMode === w.mode ? "page" : undefined}
+					onclick={() => (ws.appMode = w.mode)}
+				>
+					{#if w.mode === "ide"}<CodeXml size={14} />{:else}<CrewFlag size={14} />{/if}
+					<span>{w.label()}</span>
+					<!-- What waits in the other workspace; the crew's own sidebar counts it on "Needs you". -->
+					{#if w.mode === "crew" && ws.appMode !== "crew" && crew.needsYouCount}
+						<span
+							class="side-count"
+							data-waiting
+							role="img"
+							aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.needsYouCount })}
+						>
+							{crew.needsYouCount}
+						</span>
+					{/if}
+				</button>
 			{/snippet}
 		</Tip>
 	{/each}

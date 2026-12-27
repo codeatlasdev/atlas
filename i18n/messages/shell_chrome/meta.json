@@ -2,7 +2,6 @@
 	"shell_chrome_agent_state_idle": "State of an agent in the right sidebar list: it is open and doing nothing.",
 	"shell_chrome_agent_state_needs_you": "State of an agent in the right sidebar list: it waits for the person (approval or an answer).",
 	"shell_chrome_agent_state_working": "State of an agent in the right sidebar list: it is working.",
-	"shell_chrome_back_to_projects": "Button in the Crew workspace that returns to the projects workspace",
 	"shell_chrome_corner_notice_dismiss": "Accessible name of the × on a notification card in the corner: closes that card.",
 	"shell_chrome_corner_stack_hidden_count": "Visible label of the fold row's button: how many notifications are hidden. {count} is a number.",
 	"shell_chrome_corner_stack_more_notifications": "Accessible name of the row that folds the toasts that do not fit in the corner.",
@@ -41,11 +40,6 @@
 	"shell_chrome_window_controls_minimize": "Tooltip and accessible name of the caption button that minimizes the window.",
 	"shell_chrome_window_controls_restore": "Tooltip and accessible name of the caption button that restores a maximized window.",
 	"shell_chrome_window_controls_window": "Accessible name of the group of caption buttons (minimize, maximize, close) on Windows and Linux.",
-	"shell_chrome_workspace_rail_atlas_crew_shortcut": "Tooltip of the rail button for Atlas Crew. {shortcut} is the key chord, spelled by the platform.",
-	"shell_chrome_workspace_rail_atlas_crew_workspace": "Accessible name of the rail button that opens the Atlas Crew workspace.",
 	"shell_chrome_workspace_rail_crewmates_need_you": "Accessible name of the red badge on the Atlas Crew rail button. {count} is how many crewmates wait for the person.",
-	"shell_chrome_workspace_rail_ide_shortcut": "Tooltip of the rail button for the IDE. {shortcut} is the key chord, spelled by the platform.",
-	"shell_chrome_workspace_rail_ide_workspace": "Accessible name of the rail button that opens the IDE workspace.",
-	"shell_chrome_workspace_rail_workspace_switcher": "Accessible name of the rail at the window's left edge that switches between the IDE and Atlas Crew.",
-	"shell_chrome_workspace_rail_workspaces": "First-run hint beside the rail's handle; the shortcut that opens the rail follows it."
+	"shell_chrome_workspace_rail_workspace_switcher": "Accessible name of the rail at the window's left edge that switches between the IDE and Atlas Crew."
 }

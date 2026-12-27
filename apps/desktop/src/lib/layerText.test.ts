@@ -37,5 +37,5 @@ describe.skipIf(process.platform !== "darwin")("a layer declared inside a styled
 			expect(got[id][4]).toBe("rgb(5, 5, 5)");
 		}
 		expect(got.tooltip).toEqual([...plain, "rgb(1, 2, 3)", "11px", "700"]);
-	}, 60_000); // A silent page is asked again (test/webkit.ts).
+	}, 20_000); // Longer than the deadline of test/webkit.ts, whose error names the step.
 });

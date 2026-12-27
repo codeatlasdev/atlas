@@ -38,5 +38,5 @@ describe.skipIf(process.platform !== "darwin")("the button a row's menu hangs fr
 			"item-true": true,
 			"item-false": false,
 		});
-	}, 60_000); // A silent page is asked again (test/webkit.ts).
+	}, 20_000); // Longer than the deadline of test/webkit.ts, whose error names the step.
 });

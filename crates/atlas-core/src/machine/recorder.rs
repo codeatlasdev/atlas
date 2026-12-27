@@ -45,8 +45,11 @@ pub struct Program {
 /// One owner at one moment (a [`Group`] without its counts).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Consumer {
-    /// `null`: outside Atlas.
+    /// `null`: nothing Atlas recorded; outside Atlas unless `atlas`.
     pub session: Option<String>,
+    /// Atlas itself. Absent in what an older Atlas saved.
+    #[serde(default)]
+    pub atlas: bool,
     pub name: String,
     pub pid: Option<u32>,
     pub project: Option<String>,
@@ -97,6 +100,7 @@ pub fn consumers(groups: Vec<Group>) -> Vec<Consumer> {
         .take(TOP_OWNERS)
         .map(|g| Consumer {
             session: g.session,
+            atlas: g.atlas,
             name: short(g.name),
             pid: g.pid,
             project: g.project.map(short),
@@ -452,6 +456,7 @@ mod tests {
     fn owner(name: &str, mem: u64) -> Vec<Consumer> {
         vec![Consumer {
             session: Some("s1".into()),
+            atlas: false,
             name: name.into(),
             pid: None,
             project: Some("atlas".into()),

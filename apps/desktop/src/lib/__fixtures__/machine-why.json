@@ -1,58 +1,73 @@
 {
+	"short": "memory",
 	"known": true,
 	"owners": [
 		{
-			"cpu": 50.0,
-			"mem": 3221225472,
+			"kind": "agent",
 			"name": "omp",
-			"outside": false,
 			"project": "shop",
+			"outside": false,
+			"suspected": false,
+			"mem": 3221225472,
+			"cpu": 50.0,
 			"stop": {
 				"kind": "terminal",
 				"pty": "pty-1"
-			},
-			"suspected": false
+			}
 		},
 		{
-			"cpu": 50.0,
-			"mem": 3221225472,
+			"kind": "service",
 			"name": "web",
-			"outside": false,
 			"project": "shop",
+			"outside": false,
+			"suspected": false,
+			"mem": 3221225472,
+			"cpu": 50.0,
 			"stop": {
 				"kind": "service",
 				"project_id": "p1",
 				"service": "web"
-			},
-			"suspected": false
+			}
 		},
 		{
-			"cpu": 50.0,
-			"mem": 3221225472,
+			"kind": "agent",
 			"name": "chrome",
-			"outside": false,
 			"project": "shop",
-			"stop": null,
-			"suspected": false
+			"outside": false,
+			"suspected": false,
+			"mem": 3221225472,
+			"cpu": 50.0,
+			"stop": null
 		},
 		{
-			"cpu": 50.0,
-			"mem": 3221225472,
+			"kind": "agent",
 			"name": "guessed",
-			"outside": false,
 			"project": "shop",
-			"stop": null,
-			"suspected": true
+			"outside": false,
+			"suspected": true,
+			"mem": 3221225472,
+			"cpu": 50.0,
+			"stop": null
 		},
 		{
-			"cpu": 50.0,
-			"mem": 3221225472,
+			"kind": "app",
 			"name": "Xcode",
-			"outside": true,
 			"project": "shop",
-			"stop": null,
-			"suspected": false
+			"outside": true,
+			"suspected": false,
+			"mem": 3221225472,
+			"cpu": 50.0,
+			"stop": null
+		},
+		{
+			"kind": "atlas",
+			"name": "Atlas",
+			"project": null,
+			"outside": false,
+			"suspected": false,
+			"mem": 3221225472,
+			"cpu": 50.0,
+			"stop": null
 		}
-	],
-	"short": "memory"
+	]
 }

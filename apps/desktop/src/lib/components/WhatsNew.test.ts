@@ -393,3 +393,20 @@ test("an old entry without areas shows in the Crew sheet by its prefix", async (
 	]);
 	expect(titles(body)).toEqual(["Crew: an entry from before the marker"]);
 });
+
+// Regression: picture 140, the sheet kept showing an install that had failed long ago.
+test("a failed install keeps Retry, and is forgotten once the sheet closes", async () => {
+	u.outcome = "failed";
+	u.failure = "download failed";
+	const body = await open([release("1.5.0-alpha.25")]);
+	u.release = { ...u.release, cli_behind: false, app_behind: false };
+	flushSync();
+	const buttons = () => [...body.querySelectorAll(".actions button")].map((b) => b.textContent.trim());
+	expect(buttons()).toEqual(["Retry"]);
+	const closing = [...body.querySelectorAll("button")].find((b) => /close/i.test(b.getAttribute("aria-label") ?? ""));
+	closing.click();
+	await tick();
+	flushSync();
+	expect(u.outcome).not.toBe("failed");
+	expect(u.failure).toBeNull();
+});

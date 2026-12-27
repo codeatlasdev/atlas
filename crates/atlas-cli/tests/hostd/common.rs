@@ -101,6 +101,14 @@ pub fn spawn_with(dir: &Path, env: &[(&str, &str)]) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // A crew server looks for its engines in `$HOME/.local/bin` and friends before `PATH`: left with the developer's
+    // home, it asks their real `claude` whether it is signed in, not the test's fake (#1551).
+    if env.iter().any(|(k, _)| *k == "ATLAS_CREW_HOST") {
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        cmd.env("HOME", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"));
+    }
     for (k, v) in env {
         cmd.env(k, v);
     }

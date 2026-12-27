@@ -47,7 +47,7 @@
 		</Contain>
 	{/if}
 
-	{#if p.error && tab !== "panel" && tab !== "config"}
+	{#if p.error && tab !== "services" && tab !== "config"}
 		<div class="banner"><ConfigProblem project={p} /></div>
 	{/if}
 

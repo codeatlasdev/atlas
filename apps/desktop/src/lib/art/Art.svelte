@@ -13,17 +13,20 @@
 
 	/** `lg` a whole screen, `md` a pane, `sm` the mark alone (a row, a popover, a narrow sidebar). */
 	let { scene, size = "md" }: { scene: SceneName; size?: "lg" | "md" | "sm" } = $props();
+
+	// Not `{#await}`: the box is there at once and the drawing fills it in.
+	let parts = $state.raw<Awaited<ReturnType<typeof load>>>();
+	void load().then((loaded) => (parts = loaded));
 </script>
 
 <span class="atlas-art {size}" data-art={scene}>
-	{#await load() then [{ SCENES }, { default: Drawing }]}
-		<!-- A caller whose state just left its picture hands over nothing for an instant, before its block goes. -->
-		{@const drawn = SCENES[scene]}
-		{#if drawn}
-			{#if size !== "sm"}<span class="wide"><Drawing scene={drawn} part="stage" /></span>{/if}
-			<span class="narrow"><Drawing scene={drawn} part="mark" /></span>
-		{/if}
-	{/await}
+	<!-- A caller whose state just left its picture hands over nothing for an instant, before its block goes. -->
+	{#if parts && parts[0].SCENES[scene]}
+		{@const drawn = parts[0].SCENES[scene]}
+		{@const Drawing = parts[1].default}
+		{#if size !== "sm"}<span class="wide"><Drawing scene={drawn} part="stage" /></span>{/if}
+		<span class="narrow"><Drawing scene={drawn} part="mark" /></span>
+	{/if}
 </span>
 
 <style>

@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compile } from "svelte/compiler";
+import { inWebKit } from "../../../../test/webkit.ts";
 
 /** A component's compiled styles and the class that scopes them. */
 function styles(file: string) {
@@ -27,9 +28,8 @@ describe.skipIf(process.platform !== "darwin")("the button a row's menu hangs fr
 				.join("");
 		const page = `<style>${[sidebar, ...Object.values(rows)].map((s) => s.code).join("\n")}</style>
 			<div class="list ${sidebar.scope}">${Object.entries(rows).map(row).join("")}</div>`;
-		await using view = new Bun.WebView({ width: 400, height: 300, backend: "webkit" });
-		await view.navigate(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
-		const shown = await view.evaluate(
+		const shown = await inWebKit(
+			page,
 			`Object.fromEntries([...document.querySelectorAll("button")].map((b) => [b.id, b.getClientRects().length > 0]))`,
 		);
 		expect(shown).toEqual({
@@ -38,5 +38,5 @@ describe.skipIf(process.platform !== "darwin")("the button a row's menu hangs fr
 			"item-true": true,
 			"item-false": false,
 		});
-	});
+	}, 20_000); // Longer than the deadline of test/webkit.ts, whose error names the step.
 });

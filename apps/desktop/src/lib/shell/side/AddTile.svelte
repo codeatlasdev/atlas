@@ -10,7 +10,7 @@
 </script>
 
 <button type="button" title={label} {...rest} class="side-add {className}" data-side="add" aria-label={label}>
-	<span class="box"><Plus size={13} /></span>
+	<span class="box"><Plus size={14} /></span>
 </button>
 
 <style>
@@ -22,7 +22,7 @@
 		height: 32px;
 		padding: 0;
 		border: 0;
-		border-radius: 8px;
+		border-radius: 9px;
 		background: none;
 		color: var(--ca-text-secondary);
 	}
@@ -31,12 +31,16 @@
 		place-items: center;
 		width: 22px;
 		height: 22px;
-		border: 1px dashed currentColor;
+		box-sizing: border-box;
+		border: 1px dashed var(--ca-outline-subtle);
 		border-radius: 7px;
 	}
 	.side-add:hover {
 		color: var(--ca-text-primary);
-		background: var(--ca-vibrancy-fill);
+	}
+	.side-add:hover .box {
+		border-color: var(--ca-text-secondary);
+		background: var(--ca-action-hover);
 	}
 	.side-add:focus-visible {
 		outline: 2px solid var(--atlas-focus-ring, var(--ca-action-focus));

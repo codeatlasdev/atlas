@@ -44,7 +44,6 @@
 	"crew_run_board_empty_nobody": "Sua crew ainda não tem crewmates.",
 	"crew_run_board_retry_sent": "Tarefa enviada de novo para {name}.",
 	"crew_run_board_tasks_error": "Não foi possível ler as tarefas de {server}",
-	"crew_run_needs_you_count": "Precisa de você · {count}",
 	"crew_run_plan_progress": "{done} de {total}",
 	"crew_run_plan_title": "Plano",
 	"crew_run_tool_running": "Executando",

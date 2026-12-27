@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** What the filter field holds: kept while the person is in the other workspace, like the projects one. */
+	const query = $state({ filter: "" });
+</script>
+
 <script lang="ts">
 	/**
 	 * CrewSidebar — the Crew workspace's left column, built from the same parts as the projects sidebar (shell/side):
@@ -55,8 +60,7 @@
 	} = $props();
 
 	const favoriteEntry = $derived(firstMate.hero);
-	let filter = $state("");
-	const needle = $derived(filter.trim().toLocaleLowerCase());
+	const needle = $derived(query.filter.trim().toLocaleLowerCase());
 	const matches = ({ crewmate }: { crewmate: Crewmate }) =>
 		!needle ||
 		[crewmate.name, crewmate.role, crewmate.project?.url ?? ""].some((t) =>
@@ -180,7 +184,7 @@
 
 <div class="col-left" style:--face-pad={FACE_PAD}>
 	<SideTop
-		bind:filter
+		bind:filter={query.filter}
 		placeholder={m.crew_workspace_sidebar_filter()}
 		jumpLabel={m.common_action_search()}
 		onjump={() => (palettes.crew = true)}
@@ -324,7 +328,7 @@
 				{/if}
 			{/if}
 			{#if needle && !hero && found.length === 0 && listedArchived.length === 0}
-				<p class="empty-sub no-match">{m.crew_workspace_sidebar_no_match({ filter: filter.trim() })}</p>
+				<p class="empty-sub no-match">{m.crew_workspace_sidebar_no_match({ filter: query.filter.trim() })}</p>
 			{/if}
 		</div>
 	</div>

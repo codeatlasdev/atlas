@@ -650,4 +650,11 @@ test("the filter keeps the crewmates it names and says when nobody matches", asy
 	expect(target.textContent).not.toContain("Aria");
 	type("zzz");
 	expect(target.textContent).toContain('No crewmate matches "zzz"');
+	// It is still there after a visit to the other workspace (the sidebar mounts again).
+	done();
+	const again = await render();
+	expect(again.querySelector("[data-side='search'] input").value).toBe("zzz");
+	const back = again.querySelector("[data-side='search'] input");
+	back.value = "";
+	back.dispatchEvent(new Event("input", { bubbles: true }));
 });

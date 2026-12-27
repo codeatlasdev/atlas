@@ -114,9 +114,6 @@
 	"crew_workspace_pause_banner_resume": "Button of the pause banner: resumes the crew server.",
 	"crew_workspace_pause_banner_resuming": "Label of the pause banner's button while the crew server resumes.",
 	"crew_workspace_provider_connected_models": "Result of testing a custom gateway: it answered and lists {count} models.",
-	"crew_workspace_pulse_needs_you": "Crew pulse under the first mate: a button to Needs you with how many crewmates wait for the person. i18n-allow pt-zero: only called with a count of 1 or more (CrewPulse)",
-	"crew_workspace_pulse_quiet": "The crew pulse line under the first mate when nobody works and nobody waits for you",
-	"crew_workspace_pulse_working": "Crew pulse under the first mate: how many crewmates are on a task now. i18n-allow pt-zero: only called with a count of 1 or more (CrewPulse)",
 	"crew_workspace_row_last_task": "Second line of an offline crewmate row in the sidebar: when its last task was; time is a relative string like 2 hr ago, already worded",
 	"crew_workspace_ssh_bad_port": "Error of the crew server address field: the part after the colon is not a TCP port.",
 	"crew_workspace_ssh_close_ipv6": "Error of the crew server address field: an IPv6 address opened with [ and never closed.",
@@ -135,6 +132,5 @@
 	"crew_workspace_view_bar_board": "Segment and hint of the crew view switcher: the board of tasks. 'Board' stays English, as in the docs.",
 	"crew_workspace_view_bar_board_view": "Accessible name of the Board segment of the view switcher.",
 	"crew_workspace_view_bar_chat": "Segment of the crew view switcher: the chat with a crewmate.",
-	"crew_workspace_view_bar_chat_view": "Accessible name of the Chat segment of the view switcher.",
-	"crew_workspace_view_bar_crew_view_switcher": "Accessible name of the Chat / Board switcher (a toolbar)."
+	"crew_workspace_view_bar_chat_view": "Accessible name of the Chat segment of the view switcher."
 }

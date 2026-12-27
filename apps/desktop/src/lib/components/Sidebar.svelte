@@ -311,55 +311,17 @@
 	.sidebar.dropping {
 		box-shadow: inset 0 0 0 2px var(--ca-brand-main);
 	}
-	.drag {
-		height: calc(var(--title-pad) + var(--title-row));
-		box-sizing: border-box;
-		padding-top: var(--title-pad);
-		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		padding-right: 10px;
-	}
-	/* Windows and Linux: the page's own title row above, no traffic lights to clear. */
-	:global(html.opaque-window) .drag {
-		height: 36px;
-		padding-top: 0;
-	}
 	/* Hidden until the sidebar is hovered, like Arc's chrome. */
-	.drag :global(.hide-btn),
-	.drag :global(.refresh-btn) {
+	.sidebar :global(.hide-btn),
+	.sidebar :global(.refresh-btn) {
 		opacity: 0;
 		transition: opacity var(--dur) var(--ease);
 	}
-	.sidebar:hover .drag :global(.hide-btn),
-	.sidebar:hover .drag :global(.refresh-btn),
-	.drag :global(.hide-btn:focus-visible),
-	.drag :global(.refresh-btn:focus-visible) {
+	.sidebar:hover :global(.hide-btn),
+	.sidebar:hover :global(.refresh-btn),
+	.sidebar :global(.hide-btn:focus-visible),
+	.sidebar :global(.refresh-btn:focus-visible) {
 		opacity: 1;
-	}
-	.filter {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 0 12px 8px;
-	}
-	.jump {
-		border: 0;
-		background: none;
-		padding: 0;
-	}
-	/* The keycap is a label of this button: trim its line box to the caps and give the leading back on both sides, as the
-	   kit does for its own controls (base.css), and keep its edges equal. Else the label rides above or below the middle
-	   by a font-dependent half pixel, which the kit's optical-center audit reports. */
-	.jump :global(.ca-kbd) {
-		border-bottom-width: var(--ca-border-width);
-	}
-	@supports (text-box: trim-both cap alphabetic) {
-		.jump :global(.ca-kbd) {
-			text-box: trim-both cap alphabetic;
-			padding-block: 4px;
-		}
 	}
 	.list {
 		flex: 1;

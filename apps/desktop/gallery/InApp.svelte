@@ -11,6 +11,7 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import { updates } from "#lib/stores/updates.svelte.ts";
 
 	let {
 		part,
@@ -61,3 +62,7 @@
 	onclose={() => (palettes.crew = false)}
 	onSelectCrewmate={() => {}}
 />
+<!-- What the app answers "Settings" with. -->
+{#if updates.open}
+	<p>Settings</p>
+{/if}

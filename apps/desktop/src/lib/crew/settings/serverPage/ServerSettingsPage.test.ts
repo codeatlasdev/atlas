@@ -121,8 +121,9 @@ const settle = async () => {
 	await new Promise((r) => setTimeout(r, 20));
 	flushSync();
 };
-async function render(opts: { hostKey?: string; section?: string } = {}) {
-	crewNav.openSettings({ hostKey: opts.hostKey ?? A, section: opts.section });
+/** Mounts the page without waiting for it. */
+function open(opts: { hostKey?: string; section?: string; item?: string } = {}) {
+	crewNav.openSettings({ hostKey: opts.hostKey ?? A, section: opts.section, item: opts.item });
 	const target = document.createElement("div");
 	document.body.append(target);
 	// The page reads the panel the workspace holds: switching server is `openSettings` again.
@@ -137,6 +138,10 @@ async function render(opts: { hostKey?: string; section?: string } = {}) {
 		}),
 	);
 	done = () => unmount(app);
+	return target;
+}
+async function render(opts: Parameters<typeof open>[0] = {}) {
+	const target = open(opts);
 	await settle();
 	return target;
 }
@@ -269,21 +274,7 @@ test("a server removed while its page is open leaves a way back, not a page of a
 });
 
 test("a deep link to a row opens its section and flashes the row once", async () => {
-	crewNav.openSettings({ hostKey: B, section: "permissions", item: "crew-allow-full-bypass" });
-	const target = document.createElement("div");
-	document.body.append(target);
-	const app = flushSync(() =>
-		mount(Page, {
-			target,
-			props: {
-				get panel() {
-					return crewNav.panel;
-				},
-			},
-		}),
-	);
-	done = () => unmount(app);
-	await settle();
+	const target = await render({ hostKey: B, section: "permissions", item: "crew-allow-full-bypass" });
 	await new Promise((r) => setTimeout(r, 40));
 	const row = target.querySelector('[data-setting="crew-allow-full-bypass"]');
 	expect(row).not.toBeNull();
@@ -295,20 +286,7 @@ test("a deep link to a row opens its section and flashes the row once", async ()
 // budgets) flashed the "loading" row, which the loaded row then replaced: the person arrived and saw nothing marked.
 test("a deep link to a row that is still loading flashes the row that replaces it", async () => {
 	infoDelay = 400;
-	crewNav.openSettings({ hostKey: A, section: "notifications", item: "crew-digest" });
-	const target = document.createElement("div");
-	document.body.append(target);
-	const app = flushSync(() =>
-		mount(Page, {
-			target,
-			props: {
-				get panel() {
-					return crewNav.panel;
-				},
-			},
-		}),
-	);
-	done = () => unmount(app);
+	const target = open({ section: "notifications", item: "crew-digest" });
 	const first = () => target.querySelector('[data-setting="crew-digest"]');
 	// The row is on screen from the first frame, as the "loading" one.
 	for (let i = 0; i < 10 && !first(); i++) await tick();

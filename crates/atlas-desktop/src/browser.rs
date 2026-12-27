@@ -413,7 +413,9 @@ pub fn browser_nav(app: AppHandle, tab: String, action: String) -> Result<(), St
         #[cfg(target_os = "macos")]
         "stop" => v.with_webview(|pw| {
             // SAFETY: wry's live WKWebView on the main thread.
-            let _: () = unsafe { objc2::msg_send![pw.inner() as *mut objc2::runtime::AnyObject, stopLoading] };
+            let _: () = unsafe {
+                objc2::msg_send![pw.inner() as *mut objc2::runtime::AnyObject, stopLoading]
+            };
         }),
         #[cfg(not(target_os = "macos"))]
         "stop" => v.eval("window.stop()"),

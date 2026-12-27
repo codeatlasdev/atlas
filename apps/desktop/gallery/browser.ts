@@ -72,6 +72,10 @@ async function answered<T>(what: string, call: Promise<T>, within = DEADLINE_MS)
 	}
 }
 
+/** What a page logged: Chrome hands over protocol objects, WebKit the values themselves. */
+const logged = (args: unknown[]) =>
+	args.map((a) => (a && typeof a === "object" && "value" in a ? String(a.value) : String(a))).join(" ");
+
 export async function launch(): Promise<Browser> {
 	const chrome = process.env.GALLERY_BACKEND === "chrome" || process.platform !== "darwin";
 	return {
@@ -82,12 +86,7 @@ export async function launch(): Promise<Browser> {
 				...size,
 				backend: chrome ? { type: "chrome", url: false } : "webkit",
 				console: (type, ...args) => {
-					if (type !== "error") return;
-					// Chrome hands over protocol objects, WebKit the values themselves.
-					const text = args.map((a) =>
-						a && typeof a === "object" && "value" in a ? String(a.value) : String(a),
-					);
-					report(Promise.resolve(text.join(" ")));
+					if (type === "error") report(Promise.resolve(logged(args)));
 				},
 			});
 			const run = <R>(expression: string) => answered("evaluate", view.evaluate(expression)) as Promise<R>;

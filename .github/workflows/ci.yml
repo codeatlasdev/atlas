@@ -998,7 +998,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/2
           CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
-        run: bun run ui:check --shard "$SHARD" $CHANGED
+        run: bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"}
 
       - name: Keep the report and pictures
         if: ${{ always() }}

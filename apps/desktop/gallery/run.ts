@@ -475,6 +475,10 @@ class Run {
 					);
 	}
 
+	private dead(target: { selector: string; source: string }, why: string) {
+		return this.add("dead-control", target.selector, target.source, why);
+	}
+
 	/** Rules 4 and 5: every control does something, and none destroys without a question or an Undo. */
 	private async controls() {
 		await this.fresh();
@@ -512,12 +516,7 @@ class Run {
 				await this.answered(target, () => element.click(2000));
 			} catch (e) {
 				if (e instanceof Frozen) throw e;
-				await this.add(
-					"dead-control",
-					target.selector,
-					target.source,
-					`cannot be pressed: ${String(e).split("\n")[0]}`,
-				);
+				await this.dead(target, `cannot be pressed: ${String(e).split("\n")[0]}`);
 				dirty = true;
 				continue;
 			}
@@ -543,13 +542,7 @@ class Run {
 				after = await read();
 			}
 			await this.judge(target, before.dialogs, after, row, ticked);
-			if (still(after))
-				await this.add(
-					"dead-control",
-					target.selector,
-					target.source,
-					"pressing it changes nothing and calls nothing",
-				);
+			if (still(after)) await this.dead(target, "pressing it changes nothing and calls nothing");
 			else {
 				dirty = true;
 				this.pressed.add(key);

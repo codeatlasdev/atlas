@@ -3,6 +3,7 @@
 	import "@codeatlasdev/ui/styles/materials.css";
 	import "../../app.css";
 	import CornerStack from "#lib/shell/CornerStack.svelte";
+	import MachineDrawer from "#lib/panel/MachineDrawer.svelte";
 	import { bootMark } from "#lib/boot.ts";
 	import { ChevronLeft, ChevronRight } from "@lucide/svelte";
 	import { onMount, type Snippet } from "svelte";
@@ -158,6 +159,8 @@
 {#if ws.appMode !== "crew"}<Onboarding />{/if}
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
+<!-- Here, not in a space: the memory warning opens it from the Crew and from any other view (#1525). -->
+<MachineDrawer />
 <TabSwitcher />
 <CornerStack />
 <ErrorToasts />

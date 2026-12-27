@@ -24,6 +24,7 @@
 	"crew_capabilities_group_project": "The project's dev environment",
 	"crew_capabilities_group_ui": "Screenshots and UI work",
 	"crew_capabilities_intro": "What {name} can use. A tool switched off is refused by the server, even if the agent asks for it directly.",
+	"crew_capabilities_load_failed": "Could not load the tools.",
 	"crew_capabilities_nav": "Tools",
 	"crew_capabilities_notice_definition": "This server's definition cannot be read, so it is not started.",
 	"crew_capabilities_notice_engine": "{engine} cannot use external servers yet: its calls are not checked by the server, so none is given to it.",

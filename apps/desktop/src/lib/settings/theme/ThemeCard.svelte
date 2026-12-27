@@ -72,9 +72,13 @@
 		<div class="meta">
 			<Icon size={12} aria-hidden="true" />
 			<span class="name">{theme.name}</span>
-			{#if isDefault}<span class="badge">{m.settings_theme_card_default()}</span>{/if}
+			{#if isDefault && !selected}<span class="badge">{m.settings_theme_card_default()}</span>{/if}
 			{#if theme.source === "user"}<span class="badge yours">{m.settings_theme_card_yours()}</span>{/if}
-			{#if selected}<Check size={13} class="tick" aria-hidden="true" />{/if}
+			{#if selected}<span class="badge picked">{appearanceLabel(theme.appearance)}</span><Check
+					size={13}
+					class="tick"
+					aria-hidden="true"
+				/>{/if}
 		</div>
 		{#if byline}<span class="by">{m.settings_theme_card_byline()}</span>{/if}
 	</div>
@@ -168,6 +172,10 @@
 		line-height: 15px;
 		color: var(--ca-text-secondary);
 		box-shadow: inset 0 0 0 0.5px var(--ca-outline-subtle);
+	}
+	.badge.picked {
+		color: var(--ca-text-primary);
+		font-weight: 600;
 	}
 	.badge.yours {
 		color: var(--ca-brand-main);

@@ -411,6 +411,8 @@
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 	.toolbar button {
+		display: inline-flex;
+		align-items: center;
 		border: 0;
 		background: none;
 		color: var(--ca-text-secondary);

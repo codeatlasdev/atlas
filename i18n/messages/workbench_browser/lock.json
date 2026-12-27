@@ -16,6 +16,10 @@
     "workbench_browser_pick_hint": "77574ba73e26",
     "workbench_browser_reload": "854555777b69",
     "workbench_browser_sent_to_agent": "dc7001e758ea",
+    "workbench_browser_stop_loading": "cad8689639c2",
+    "workbench_browser_stopped": "41c3374539e1",
+    "workbench_browser_waiting_hint": "fb40be5cef0d",
+    "workbench_browser_waiting_title": "31c24bf09434",
     "workbench_browser_with_screenshot": "fe9079685744"
   }
 }

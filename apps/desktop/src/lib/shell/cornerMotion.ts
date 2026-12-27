@@ -7,7 +7,7 @@
 import { cubicIn, cubicOut } from "svelte/easing";
 import type { TransitionConfig } from "svelte/transition";
 import { flipStart } from "./cornerPlan.ts";
-import { CORNER_ID } from "./cornerStack.ts";
+import { COLUMN_CLASS, CORNER_ID } from "./cornerStack.ts";
 
 export const ENTER_MS = 220;
 export const LEAVE_MS = 150;
@@ -33,7 +33,7 @@ function slotOf(node: Element): HTMLElement | null {
  */
 function leaveFlow(slot: HTMLElement) {
 	slot.dataset.leaving = "";
-	const bottom = rested.get(slot.dataset.cornerCard ?? "");
+	const bottom = rested.get(slot);
 	// A card that left before it was ever laid out has no place to hold: it fades where it is.
 	if (bottom !== undefined) {
 		slot.style.position = "absolute";
@@ -58,21 +58,23 @@ export function cornerFlow(node: Element, { out = false }: { out?: boolean } = {
 }
 
 /** Where each card rested the last time the corner was laid out: distance of its bottom edge from the corner. */
-const rested = new Map<string, number>();
+const rested = new WeakMap<Element, number>();
 let queued = false;
-/** A card that grows moves the ones above it without a new order: the column's size changes, after layout. */
-let watched: { host: HTMLElement; sizes: ResizeObserver } | undefined;
+/** A card that grows moves the ones above it without a new order: a column's size changes, after layout. */
+const watched = new WeakSet<HTMLElement>();
+let sizes: ResizeObserver | undefined;
 
 function watch(host: HTMLElement) {
-	if (watched?.host === host || typeof ResizeObserver !== "function") return;
-	watched?.sizes.disconnect();
-	const sizes = new ResizeObserver(() => {
-		for (const el of host.querySelectorAll<HTMLElement>(RESTING))
-			rested.set(el.dataset.cornerCard ?? "", bottomOf(host, el));
+	if (watched.has(host) || typeof ResizeObserver !== "function") return;
+	watched.add(host);
+	sizes ??= new ResizeObserver((changed) => {
+		for (const { target } of changed) {
+			const column = target as HTMLElement;
+			for (const el of column.querySelectorAll<HTMLElement>(RESTING)) rested.set(el, bottomOf(column, el));
+		}
 		moved();
 	});
 	sizes.observe(host);
-	watched = { host, sizes };
 }
 
 /** Cards moved: a new order or a card that grows adds and removes no node, so the hit map has to be told. */
@@ -98,26 +100,24 @@ function shownOffset(el: HTMLElement): number {
 
 function flip() {
 	queued = false;
-	const host = document.getElementById(CORNER_ID);
-	if (!host) return rested.clear();
-	watch(host);
+	const hosts = document.querySelectorAll<HTMLElement>(`#${CORNER_ID}, .${COLUMN_CLASS}`);
+	if (!hosts.length) return;
 	moved();
 	const animate = !reducedMotion();
-	const seen = new Set<string>();
-	for (const el of host.querySelectorAll<HTMLElement>(RESTING)) {
-		const id = el.dataset.cornerCard ?? "";
-		seen.add(id);
-		const bottom = bottomOf(host, el);
-		const was = rested.get(id);
-		rested.set(id, bottom);
-		if (!animate || was === undefined || typeof el.animate !== "function") continue;
-		const from = flipStart(was, bottom, shownOffset(el));
-		if (from === 0) continue;
-		for (const a of el.getAnimations?.() ?? []) a.cancel();
-		el.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], {
-			duration: GLIDE_MS,
-			easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
-		});
+	for (const host of hosts) {
+		watch(host);
+		for (const el of host.querySelectorAll<HTMLElement>(RESTING)) {
+			const bottom = bottomOf(host, el);
+			const was = rested.get(el);
+			rested.set(el, bottom);
+			if (!animate || was === undefined || typeof el.animate !== "function") continue;
+			const from = flipStart(was, bottom, shownOffset(el));
+			if (from === 0) continue;
+			for (const a of el.getAnimations?.() ?? []) a.cancel();
+			el.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], {
+				duration: GLIDE_MS,
+				easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+			});
+		}
 	}
-	for (const id of rested.keys()) if (!seen.has(id)) rested.delete(id);
 }

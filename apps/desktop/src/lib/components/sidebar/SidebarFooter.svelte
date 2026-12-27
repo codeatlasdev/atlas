@@ -1,14 +1,13 @@
 <script lang="ts">
-	/** Sidebar footer: update pill, terminal-host chip, space dots, add/find project, settings. */
+	/** Sidebar footer: update pill, terminal-host chip, the project strip (which adds projects), find project, settings. */
 	import { IconButton, Kbd, Spinner } from "@codeatlasdev/ui";
-	import { Plus, Search, Settings, Sparkles, TerminalSquare } from "@lucide/svelte";
+	import { Search, Settings, Sparkles, TerminalSquare } from "@lucide/svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { chipFor } from "#lib/hostStatus.ts";
 	import { liveShortcut } from "#lib/keymap.svelte.ts";
 	import SpaceDots from "#lib/shell/SpaceDots.svelte";
 	import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
-	import { addProject } from "./projects.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { onDiscover }: { onDiscover: () => void } = $props();
@@ -45,7 +44,6 @@
 		</Tip>
 	{/if}
 	<SpaceDots />
-	<button class="add" onclick={addProject}><Plus size={14} /> {m.shell_home_no_project_add_project()}</button>
 	<div class="tools">
 		<Tip label={m.sidebar_discover_dialog_find_projects()} side="top">
 			{#snippet child(props)}
@@ -175,24 +173,6 @@
 	}
 	.host.busy {
 		cursor: default;
-	}
-	.add {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		height: 30px;
-		padding: 0 8px;
-		border: 0;
-		border-radius: 7px;
-		background: transparent;
-		color: var(--ca-text-secondary);
-		font: inherit;
-		font-size: 13px;
-		cursor: pointer;
-	}
-	.add:hover {
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-primary);
 	}
 	.tools {
 		display: flex;

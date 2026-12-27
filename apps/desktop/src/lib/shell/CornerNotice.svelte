@@ -26,6 +26,8 @@
 		ondismiss?: () => void;
 		onpause?: () => void;
 		onresume?: () => void;
+		/** What changing means "it happened again" (default: the count): see `CornerCard`. */
+		rev?: unknown;
 		children?: Snippet;
 		actions?: Snippet;
 	}
@@ -41,6 +43,7 @@
 		ondismiss,
 		onpause,
 		onresume,
+		rev,
 		children,
 		actions,
 	}: Props = $props();
@@ -51,7 +54,7 @@
 		"alert" | "status" | "group";
 </script>
 
-<CornerCard {id} {kind} {role} label={title} {ondismiss} {onpause} {onresume}>
+<CornerCard {id} {kind} {role} label={title} {ondismiss} {onpause} {onresume} rev={rev ?? count}>
 	<div class="notice" data-tone={tone}>
 		{#if Icon}<span class="icon" aria-hidden="true"><Icon size={15} strokeWidth={1.9} /></span>{/if}
 		<div class="text">
@@ -110,7 +113,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		padding-top: 3px;
+		/* The title's letters on the middle of the icon (#1531). */
+		padding-top: 4px;
 		font-size: 12.5px;
 		line-height: 1.35;
 	}

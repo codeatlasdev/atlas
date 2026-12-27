@@ -97,7 +97,7 @@
 	.lightbox {
 		position: fixed;
 		inset: 0;
-		z-index: 100;
+		z-index: var(--cover-z);
 		display: flex;
 		align-items: center;
 		justify-content: center;

@@ -26,7 +26,7 @@
 		<EmptyState title={m.crew_server_page_gone_title()} description={m.crew_server_page_gone_hint()}>
 			{#snippet actions()}
 				<Button variant="outlined" onclick={() => crewNav.closePanel()}>
-					<ArrowLeft size={14} aria-hidden="true" />
+					{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
 					{m.common_action_back()}
 				</Button>
 			{/snippet}

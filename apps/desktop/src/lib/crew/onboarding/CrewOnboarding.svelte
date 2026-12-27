@@ -235,8 +235,7 @@
 	.overlay {
 		position: fixed;
 		inset: 0;
-		/* Above the shell's rail (1700) and below the window controls (2000), which stay usable. */
-		z-index: 1800;
+		z-index: var(--cover-z);
 		background: var(--ca-surface-base);
 		display: flex;
 		flex-direction: column;

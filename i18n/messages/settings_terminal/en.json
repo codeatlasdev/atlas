@@ -76,6 +76,7 @@
 	"settings_terminal_tab_the_background_process_that_keeps": "The background process that keeps terminals alive. Restart it to pick up a new Atlas version; running terminals end.",
 	"settings_terminal_tab_the_running_terminal_host_is": "The running terminal host is from an older Atlas, so terminals use the classic renderer.",
 	"settings_terminal_tab_thicken_glyphs": "Thicken glyphs",
+	"settings_terminal_tab_unit_lines": "lines",
 	"settings_terminal_tab_vertical_padding": "Vertical padding",
 	"settings_terminal_worktree_preview_caption": "New worktrees go here, on the branch {#code}{branch}{/code}.",
 	"settings_terminal_worktree_preview_git_name": "<your-git-name>",

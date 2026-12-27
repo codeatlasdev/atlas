@@ -67,7 +67,7 @@
 	"crew_settings_audit_tool_result": "Resultado de {tool}: sha256 {digest}…",
 	"crew_settings_automations_section_add_automation": "Adicionar automação",
 	"crew_settings_automations_section_add_one_below_or_just": "Adicione uma abaixo ou peça a {name} no chat: \"todo dia útil às 9h, revise os PRs abertos\".",
-	"crew_settings_automations_section_automation_on": "Automação ativada",
+	"crew_settings_automations_section_automation_on": "Rodar esta automação",
 	"crew_settings_automations_section_deleted": "Automação excluída",
 	"crew_settings_automations_section_edit_automation_named": "Editar automação: {what}",
 	"crew_settings_automations_section_newer_atlas": "Criada por um Atlas mais novo: atualize o Atlas para editá-la.",

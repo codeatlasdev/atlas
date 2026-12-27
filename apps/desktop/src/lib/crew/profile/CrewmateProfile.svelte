@@ -165,7 +165,7 @@
 >
 	<header class="bar">
 		<Button size="sm" variant="ghost" onclick={onclose}>
-			<ArrowLeft size={14} aria-hidden="true" />
+			{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
 			{m.common_action_back()}
 		</Button>
 		{#if crewmate}
@@ -174,7 +174,7 @@
 					{m.crew_profile_open_chat()}
 				</Button>
 				<Button size="sm" variant="outlined" onclick={() => openSettings()}>
-					<Settings size={14} aria-hidden="true" />
+					{#snippet leading()}<Settings size={14} aria-hidden="true" />{/snippet}
 					{m.crew_settings_crewmate_dialog_settings()}
 				</Button>
 			</span>

@@ -7,6 +7,7 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { CapabilitiesState } from "#lib/crew/capabilities.svelte.ts";
 	import { serverNotice, toolsByGroup, type Scope, type ServerView } from "#lib/crew/capabilities.ts";
+	import LoadError from "#lib/crew/LoadError.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { crewmate }: { crewmate: Crewmate } = $props();
@@ -91,7 +92,15 @@
 {#if !crew.servers.find((h) => h.key === hostKey)?.capabilitiesCap}
 	<p class="hint">{m.crew_capabilities_unsupported()}</p>
 {:else if !eff}
-	<p class="hint">{caps.error || m.common_state_loading()}</p>
+	{#if caps.error}
+		<LoadError
+			message={m.crew_capabilities_load_failed()}
+			detail={caps.error}
+			retry={() => void caps.load()}
+		/>
+	{:else}
+		<p class="hint">{m.common_state_loading()}</p>
+	{/if}
 {:else}
 	<p class="hint">{m.crew_capabilities_intro({ name: crewmate.name })}</p>
 

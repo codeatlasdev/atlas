@@ -136,7 +136,7 @@
 			<div class="actions">
 				{#if u.running}
 					<Button size="sm" variant="ghost" onclick={() => (open = true)}>
-						<Spinner size={12} />
+						{#snippet leading()}<Spinner size={12} />{/snippet}
 						{m.crew_access_elapsed({ time: mmss(elapsed) })}
 					</Button>
 				{:else}

@@ -178,7 +178,7 @@
 
 	{#snippet actions()}
 		<Button variant="ghost" onclick={addRoot}>
-			<FolderPlus size={13} />
+			{#snippet leading()}<FolderPlus size={13} />{/snippet}
 			{m.sidebar_discover_dialog_add_root()}
 		</Button>
 		<span class="spacer"></span>

@@ -219,7 +219,9 @@
 		display: none;
 	}
 	.project:hover :global(.hover-btn),
-	.project:focus-within :global(.hover-btn) {
+	.project:focus-within :global(.hover-btn),
+	/* An open menu is anchored here: hidden, the menu is placed against nothing, partly outside the window (#1531). */
+	.project :global(.hover-btn[aria-expanded="true"]) {
 		display: inline-flex;
 	}
 	.project :global(.chev) {

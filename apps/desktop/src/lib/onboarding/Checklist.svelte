@@ -10,6 +10,7 @@
 	import { onboarding } from "./state.svelte.ts";
 	import { blocked, checklistItems, nextItem, progress } from "./checklist.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -25,6 +26,15 @@
 	);
 	// The coordinator folds it to this header while a toast is up and opens it again after (when the user had it open).
 	let open = $derived(!(corner.plan.checklist?.collapsed ?? true));
+
+	/** A step does its work on the project's page: bring it up, from another view or from above Settings (#1525). */
+	function run(command: string) {
+		if (command !== "command_palette::Toggle") {
+			ws.view = "worktree";
+			updates.open = false;
+		}
+		runCommand(command);
+	}
 
 	// Finished: leave a moment for the last check to register, then step aside.
 	$effect(() => {
@@ -74,7 +84,7 @@
 								class:done
 								class:next={next?.id === c.id}
 								disabled={done || !!why}
-								onclick={() => c.command && runCommand(c.command)}
+								onclick={() => c.command && run(c.command)}
 							>
 								<span class="box">
 									{#if done}<Check size={10} strokeWidth={3} />{/if}

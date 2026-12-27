@@ -92,11 +92,11 @@
 		description={m.settings_theme_tab_import_description()}
 	>
 		<Button size="sm" variant="outlined" onclick={() => (importing = true)}>
-			<Upload size={13} />
+			{#snippet leading()}<Upload size={13} />{/snippet}
 			{m.settings_theme_tab_import()}
 		</Button>
 		<Button size="sm" variant="ghost" onclick={revealThemesFolder}>
-			<FolderOpen size={13} />
+			{#snippet leading()}<FolderOpen size={13} />{/snippet}
 			{m.settings_theme_tab_reveal_themes_folder()}
 		</Button>
 	</Row>

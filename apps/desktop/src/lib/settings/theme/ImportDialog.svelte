@@ -183,7 +183,7 @@
 		{#if !packaged}
 			<div class="pick">
 				<Button variant="outlined" onclick={choose}>
-					<Upload size={13} />
+					{#snippet leading()}<Upload size={13} />{/snippet}
 					{m.settings_theme_import_dialog_choose_file()}
 				</Button>
 				<span class="hint">{m.settings_theme_import_dialog_drop_hint()}</span>

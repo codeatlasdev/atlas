@@ -5,6 +5,8 @@
 import { spacePager } from "#lib/shell/pager.ts";
 import { colorScheme } from "@codeatlasdev/ui";
 import { store } from "#lib/stores/projects.svelte.ts";
+import { placeOf } from "#lib/components/sidebar/model.ts";
+import type { ProjectView } from "#lib/api.ts";
 import { themes } from "#lib/stores/theme.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import {
@@ -25,13 +27,34 @@ class Shell {
 	/** Entry a back/forward step is landing on; the next recorded visit for it is not new history. */
 	#arriving: Visit | null = null;
 
-	/** Repos in sidebar order: the spaces. */
-	spaces = $derived(store.sorted.filter((p) => !p.parent));
+	/** Every repo in sidebar order. */
+	#repos = $derived(store.sorted.filter((p) => !p.parent));
+	/**
+	 * The spaces: the strip, ⌃1…⌃9, ⌥⌘←/→ and the swipe walk this one list. A repo that is missing or not used lately
+	 * (`placeOf`, the sidebar's rule) is left out unless it is the open one. The same array while nothing changes.
+	 */
+	#shown: ProjectView[] = [];
+	spaces = $derived.by(() => {
+		const now = Date.now();
+		/** Latest activity of each repo, its worktrees included. */
+		const last = new Map<string, number>();
+		for (const p of store.projects) {
+			if (p.parent && p.missing) continue;
+			const repo = p.parent ?? p.id;
+			last.set(repo, Math.max(last.get(repo) ?? 0, ws.worktree(p.id)?.lastActivityAt ?? now));
+		}
+		const next = this.#repos.filter(
+			(p) => p.id === this.activeId || placeOf(p, last.get(p.id)!, now) === "live",
+		);
+		if (next.length !== this.#shown.length || next.some((p, i) => p !== this.#shown[i])) this.#shown = next;
+		return this.#shown;
+	});
 	spaceIds = $derived(this.spaces.map((s) => s.id));
 	/** Spread derived hues, overridden by the user's color choice (`ProjectView.identity.hue`). */
 	hues = $derived.by(() => {
-		const spread = spreadHues(this.spaceIds);
-		return Object.fromEntries(this.spaces.map((s) => [s.id, hueFor(s.id, s.identity, spread[s.id])]));
+		// Over every repo: a colour never moves because another project fell out of use.
+		const spread = spreadHues(this.#repos.map((s) => s.id));
+		return Object.fromEntries(this.#repos.map((s) => [s.id, hueFor(s.id, s.identity, spread[s.id])]));
 	});
 
 	/** Repo id of the selected worktree (the active space). */

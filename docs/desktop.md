@@ -13,7 +13,7 @@ Contents: [Getting around](#getting-around) · [Install](#install) · [Updates](
 
 ## Getting around
 
-**Spaces.** Every project is a space: it keeps its own worktrees, tabs, panes and docks, and has its own **icon and color**. The color is derived from the project unless you pick one, and tints the selection, the header and focus states, so you always know which project you are in. Pick a space in the sidebar, or move with ⌥⌘← / ⌥⌘→ and ⌃1…⌃9.
+**Spaces.** Every project is a space: it keeps its own worktrees, tabs, panes and docks, and has its own **icon and color**. The color is derived from the project unless you pick one, and tints the selection, the header and focus states, so you always know which project you are in. Pick a space in the sidebar, or move with ⌥⌘← / ⌥⌘→ and ⌃1…⌃9. The strip of icons at the bottom of the sidebar is one line that scrolls sideways (a sideways swipe on it scrolls it), names the pointed or open project above the icons and folds away with a press on that name. Projects that are missing or not used lately stay out of the strip, and the shortcuts and the swipe walk only what it shows.
 
 **Project icons.** Colors alone get confusing, so each project also shows an icon: your choice, else the repo's own logo, else a monogram (`my-app` → **MA**) on its color. Right-click a project (in the list or the bottom strip), or `⋯` → **Change icon and color…**: _Emoji_ (type or paste any emoji, or pick one), _Icons_ (search the ~1,900 Lucide icons), _Project logo_ (shown when Atlas found one), plus color swatches (the first one, dashed, is the automatic color). **Reset** goes back to automatic. Atlas looks for the logo in `package.json` `icon`, then `public/favicon.svg|png|ico`, `public/icon.*`, `public/logo.*`, `public/apple-touch-icon.png`, `static/favicon.*`, `app/icon.*` (and `src/app/`), `assets/logo.*`, `.github/logo.*`, and `logo.*` / `icon.*` / `favicon.ico` at the root; images over 256 KB are skipped. It is read through the host, so SSH projects get their logo too. The choice is saved per project in `~/.atlas/desktop/projects.json` (`identity`). The icon appears in the sidebar and its bottom strip, the header breadcrumb, the project panel, the jump palette, the Files header and the tray popover.
 
@@ -165,7 +165,7 @@ WebKitGTK on Wayland never reports an unfocused window, or one on another worksp
 
 ## Projects and worktrees
 
-Projects (main checkouts) are stored in `~/.atlas/desktop/projects.json`. Add them with **Add project…**, the search button (scans `~/Projetos`, `~/Projects`, `~/code`, `~/dev`), or the first-run scan.
+Projects (main checkouts) are stored in `~/.atlas/desktop/projects.json`. Add them from the **+** tile at the end of the project icons (**Add project…**), its **Find projects** entry (scans `~/Projetos`, `~/Projects`, `~/code`, `~/dev`), or the first-run scan.
 
 Each project groups its **git worktrees** in the sidebar. **New worktree** (⌘N, or `+` on the project) asks for a name (blank = random), an agent and an optional first prompt; a GitHub PR or issue URL works as the name. Advanced: branch name and base ref. Atlas then:
 

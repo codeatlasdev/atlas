@@ -391,6 +391,36 @@ html.ground-holes .space-wash {
 	animation: arrive var(--dur) var(--ease) both;
 }
 
+/* Every layer (a popover, menu, tooltip or list of the kit, `[popover]`, `<dialog>`) is drawn above the page but
+   inherits its text from wherever it is declared: the header's `nowrap` ran the Notifications panel's text across the
+   window (#1531). It starts from the body's text instead. In `ca.base`, under the kit's component styles and ours, so
+   a size, weight or colour a layer sets on purpose still wins.
+   Delete when the kit does it itself: codeatlasdev/ui#3084. */
+@layer ca.base {
+	:where(.ca-floating, [popover], dialog) {
+		font-family: var(--atlas-ui-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--ca-font-sans));
+		font-size: var(--atlas-ui-font-size, 13px);
+		font-style: normal;
+		font-weight: var(--ca-font-weight-regular);
+		line-height: var(--ca-line-height-body);
+		letter-spacing: var(--ca-text-body-tracking, normal);
+		text-transform: none;
+		text-align: start;
+		text-indent: 0;
+		white-space: normal;
+		overflow-wrap: normal;
+		word-break: normal;
+		color: var(--ca-text-primary);
+	}
+}
+/* The kit's own `.ca-floating { color: inherit }` is a component style, so the colour is said again beside it. A tooltip
+   keeps the ink of its inverse surface. Same issue. */
+@layer ca.components {
+	.ca-floating.ca-floating:not(.ca-tooltip-content) {
+		color: var(--ca-text-primary);
+	}
+}
+
 /* Selection and the context menu come from the kit's `.ca-selectable` (base.css, `nativeFeel`); the I-beam is ours. */
 .ca-selectable {
 	cursor: text;

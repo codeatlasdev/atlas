@@ -63,6 +63,32 @@ describe("queuedLabel", () => {
 	});
 
 	// The owner's message sat under a bare "x" while hostd cleaned up after the task before it.
+	// Every reason hostd sends (`Stage` codes) reads as words in both languages, never an empty or English line in pt-BR.
+	test("each step hostd can name has its own line in both languages", async () => {
+		const codes = [
+			"cleaning_previous",
+			"cleanup_stuck",
+			"previous_gate",
+			"checking_engine",
+			"getting_project",
+			"preparing_workspace",
+			"server_busy",
+			"group_busy",
+		];
+		const lines = () => codes.map((code) => queuedLabel({ stage: { code, since: 0 } }));
+		let en: string[] = [];
+		await inLocale("en", () => {
+			en = lines();
+		});
+		await inLocale("pt-BR", () => {
+			for (const [i, line] of lines().entries()) {
+				expect(line, codes[i]).toBeTruthy();
+				expect(line, codes[i]).not.toBe(en[i]);
+			}
+		});
+		expect(new Set(en).size).toBe(codes.length);
+	});
+
 	test("a task held by a step says which, for how long once that is long, and an unknown step falls back", () => {
 		const since = 1_000;
 		const stage = { code: "cleaning_previous", since };

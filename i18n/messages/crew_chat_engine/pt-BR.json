@@ -10,6 +10,7 @@
 	"crew_chat_engine_failed_provider_error": "O provedor do modelo respondeu com um erro, então a tarefa parou. Tente de novo; se continuar falhando, o provedor pode estar fora do ar.",
 	"crew_chat_engine_failed_rate_limited": "O provedor continuou limitando as requisições e as novas tentativas acabaram. Tente de novo em alguns minutos.",
 	"crew_chat_engine_failed_session_lost": "A engine perdeu a conversa e um novo começo também falhou. Tente de novo.",
+	"crew_chat_engine_failed_timeout": "O agente ainda rodava depois de 2 horas e foi parado.",
 	"crew_chat_engine_failed_usage_limit": "O plano da engine atingiu o limite de uso, então a tarefa parou. Tente de novo quando o limite renovar.",
 	"crew_chat_engine_install": "Instalar {engine}",
 	"crew_chat_engine_install_hint": "Rode em {server}: {command}",

@@ -11,6 +11,7 @@
     "crew_chat_engine_failed_provider_error": "0d2fd98e8469",
     "crew_chat_engine_failed_rate_limited": "862b2ccd2d6b",
     "crew_chat_engine_failed_session_lost": "1cb29f38525e",
+    "crew_chat_engine_failed_timeout": "ceb046e31580",
     "crew_chat_engine_failed_usage_limit": "311026e455bb",
     "crew_chat_engine_install": "38496cc84139",
     "crew_chat_engine_install_hint": "e913673d9c58",

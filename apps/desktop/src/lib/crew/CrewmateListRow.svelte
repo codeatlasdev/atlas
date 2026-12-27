@@ -297,6 +297,7 @@
 	}
 
 	.preview-icon {
+		display: flex;
 		font-size: 10px;
 		color: var(--ca-text-secondary);
 		flex: none;

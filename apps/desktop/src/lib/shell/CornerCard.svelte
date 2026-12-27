@@ -2,12 +2,13 @@
 	/**
 	 * The one card shell of the bottom-right corner: a claim in the coordinator while mounted, drawn only when the
 	 * plan says so (a suggestion that waits, a toast folded into "+N more" render nothing), moved into the corner
-	 * column, placed by its slot, same width, radius and elevation as every other card. Esc inside it calls
-	 * `ondismiss`; hovering or focusing it calls `onpause`/`onresume` so a timer never runs out under the pointer.
+	 * column of its layer, placed by its slot, same width, radius and elevation as every other card. Esc inside it calls
+	 * `ondismiss`; hovering or focusing it, or a modal covering it, calls `onpause` (and `onresume` after), so a timer
+	 * never runs out under the pointer or behind a dialog.
 	 */
 	import { untrack, type Snippet } from "svelte";
 	import { corner as inCorner } from "./cornerStack.ts";
-	import { corner } from "./corner.svelte.ts";
+	import { corner, type Layer } from "./corner.svelte.ts";
 	import { cornerFlow } from "./cornerMotion.ts";
 	import type { CardKind } from "./cornerPlan.ts";
 
@@ -22,22 +23,67 @@
 		ondismiss?: () => void;
 		onpause?: () => void;
 		onresume?: () => void;
+		/** What it says; when it changes the card counts as born now, in the layer on top. */
+		rev?: unknown;
+		/** The layer of a card that is not a claim. */
+		of?: Layer;
 		children: Snippet;
 	}
 
-	let { id, kind, claim = true, role, label, ondismiss, onpause, onresume, children }: Props = $props();
+	let {
+		id,
+		kind,
+		claim = true,
+		role,
+		label,
+		ondismiss,
+		onpause,
+		onresume,
+		rev,
+		of = null,
+		children,
+	}: Props = $props();
 
-	// The claim itself reads the claim list: untracked, or the effect would re-run on every change it makes.
-	$effect(() => (claim ? untrack(() => corner.claim(id, kind)) : undefined));
+	// A card that moves on to another id gives its place back and takes one for the new one. The claim itself reads the
+	// claim list: untracked, or the effect would re-run on every change it makes.
+	// Derived, so a parent that re-renders with the same id does not claim again (that would be a birth in a new layer).
+	let name = $derived(id);
+	let as = $derived(kind);
+	$effect(() => {
+		if (!claim) return;
+		const [of, type] = [name, as];
+		return untrack(() => corner.claim(of, type));
+	});
 
-	let slot = $derived(corner.slot(id));
+	let told = untrack(() => rev);
+	$effect(() => {
+		if (rev === told) return;
+		told = rev;
+		untrack(() => corner.bump(id));
+	});
+
+	let layer = $derived(claim ? corner.layerOf(id) : of);
+	let slot = $derived(corner.slot(id, layer));
+	/** A modal opened over it: out of reach, and its time does not run. */
+	let covered = $derived(layer !== corner.modal);
 
 	let hovered = false;
 	let focused = false;
 	function hold() {
-		if (hovered || focused) onpause?.();
+		if (covered || hovered || focused) onpause?.();
 		else onresume?.();
 	}
+
+	let wasCovered = false;
+	$effect(() => {
+		const now = covered;
+		untrack(() => {
+			// No `mouseleave` or `focusout` can be trusted across a dialog opening under the pointer.
+			if (now) ((hovered = focused = false), onpause?.());
+			else if (wasCovered) onresume?.();
+			wasCovered = now;
+		});
+	});
 
 	// A card folded away under the pointer gets no `mouseleave`: its time must not stay held.
 	$effect(() => {
@@ -54,7 +100,7 @@
 </script>
 
 {#if slot >= 0}
-	<div use:inCorner class="slot" data-corner-card={id} style:order={slot}>
+	<div use:inCorner={layer} class="slot" data-corner-card={id} style:order={slot}>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			class="card"

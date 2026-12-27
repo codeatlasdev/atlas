@@ -133,9 +133,15 @@
 		active = version;
 	}
 
+	/** The sheet was closed: what it reported (an update, a failed one) has been seen. */
+	function dismissed() {
+		u.dismissUpdated();
+		u.dismissFailure();
+	}
+
 	function close() {
 		u.whatsNewOpen = false;
-		u.dismissUpdated();
+		dismissed();
 	}
 
 	/** Release notes are our own CHANGELOG, but links must open in the browser, not navigate the app. */
@@ -163,7 +169,7 @@
 	side="right"
 	width="520px"
 	title={scope === "crew" ? m.crew_workspace_sidebar_footer_whats_new() : m.shell_commands_whats_new()}
-	onOpenChange={(o) => !o && u.dismissUpdated()}
+	onOpenChange={(o) => !o && dismissed()}
 >
 	<div class="sheet">
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -406,6 +412,8 @@
 						{#snippet leading()}<RotateCcw size={14} />{/snippet}
 						{m.settings_updates_whats_new_relaunch()}
 					</Button>
+				{:else if u.outcome === "failed"}
+					<Button onclick={u.retry}>{m.common_action_retry()}</Button>
 				{:else if upToDate}
 					<Button onclick={close}>{m.common_action_done()}</Button>
 				{:else if managed?.installable}
@@ -420,11 +428,9 @@
 						{#snippet leading()}{#if busy}<Spinner size={14} />{/if}{/snippet}
 						{busy
 							? m.settings_updates_updating()
-							: u.outcome === "failed"
-								? m.common_action_retry()
-								: size
-									? m.settings_updates_whats_new_update_relaunch_size({ version: latest ?? "", size })
-									: m.settings_updates_whats_new_update_relaunch({ version: latest ?? "" })}
+							: size
+								? m.settings_updates_whats_new_update_relaunch_size({ version: latest ?? "", size })
+								: m.settings_updates_whats_new_update_relaunch({ version: latest ?? "" })}
 					</Button>
 				{/if}
 			</div>

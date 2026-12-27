@@ -20,6 +20,7 @@
 //
 // The root is only ever the cwd of git, never compared with a path git printed (Windows 8.3 short names, drive letters
 // and symlinks make those differ for the same directory).
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 export type BaseMode = "explicit" | "pull_request" | "push" | "origin/main" | "main";
@@ -66,12 +67,8 @@ export function parseChanged(
 
 /** git with an argument array (no shell), never throwing: a missing git or a failing command is `ok: false`. */
 function git(root: string, args: string[]): { ok: boolean; out: string } {
-	try {
-		const r = Bun.spawnSync(["git", "-c", "core.quotepath=false", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
-		return { ok: r.exitCode === 0, out: r.stdout.toString() };
-	} catch {
-		return { ok: false, out: "" };
-	}
+	const r = spawnSync("git", ["-c", "core.quotepath=false", ...args], { cwd: root, encoding: "utf8", maxBuffer: 256 << 20 });
+	return { ok: r.status === 0, out: r.stdout ?? "" };
 }
 
 const ZEROS = /^0+$/;

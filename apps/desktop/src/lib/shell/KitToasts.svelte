@@ -33,6 +33,7 @@
 		title={t.message}
 		body={t.description}
 		count={t.count}
+		rev={`${t.count}\n${t.variant}\n${t.message}\n${t.description}`}
 		actions={t.action ? act : undefined}
 		ondismiss={() => toast.remove(t.id)}
 		onpause={() => toast.pause(t.id)}

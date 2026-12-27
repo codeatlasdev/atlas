@@ -217,3 +217,30 @@ export function delayOf(el: Element, prop: string): string | undefined {
 	const parts = text.split(/,(?![^(]*\))/).map((t) => t.trim().split(/\s+(?![^(]*\))/));
 	return parts.find(([name]) => name === prop)?.[3];
 }
+
+/**
+ * Whether an element between `el` and `top` scrolls vertically by the loaded styles (happy-dom has no layout), with the
+ * kit's sheet `css` (which it imports beside the component, inside `@layer`) added.
+ */
+export async function scrollsWithin(el: Element, top: Element, css: string) {
+	const sheet = Object.assign(document.createElement("style"), {
+		textContent: unlayer(await Bun.file(css).text()),
+	});
+	document.head.prepend(sheet);
+	const rules = [...document.styleSheets].flatMap((s) => [...rulesOf(s.cssRules)]);
+	let found = false;
+	for (let e = el.parentElement; e && e !== top && !found; e = e.parentElement) {
+		let win = { spec: -1, value: "" };
+		for (const rule of rules) {
+			const value = rule.style.getPropertyValue("overflow-y") || rule.style.getPropertyValue("overflow");
+			if (!value) continue;
+			for (const sel of rule.selectorText.split(/,(?![^(]*\))/).map((x) => x.trim())) {
+				const spec = specificity(sel);
+				if (!PSEUDO.test(sel) && spec >= win.spec && e.matches(sel)) win = { spec, value };
+			}
+		}
+		found = /^(auto|scroll)/.test(win.value);
+	}
+	sheet.remove();
+	return found;
+}

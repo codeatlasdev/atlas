@@ -15,5 +15,9 @@
 	"workbench_browser_pick_hint": "Clique em um elemento da página. {key} cancela.",
 	"workbench_browser_reload": "Recarregar",
 	"workbench_browser_sent_to_agent": "Enviado ao agente",
+	"workbench_browser_stop_loading": "Parar de carregar",
+	"workbench_browser_stopped": "Você parou o carregamento desta página.",
+	"workbench_browser_waiting_hint": "Este endereço ainda não respondeu. Um servidor que está iniciando pode demorar um pouco.",
+	"workbench_browser_waiting_title": "Ainda carregando",
 	"workbench_browser_with_screenshot": "+ captura de tela"
 }

@@ -102,7 +102,7 @@
 				/>
 			</div>
 			<Button size="sm" variant="ghost" disabled={loading} onclick={() => void load()}>
-				<RefreshCw size={13} />
+				{#snippet leading()}<RefreshCw size={13} />{/snippet}
 				{m.crew_settings_audit_section_refresh()}
 			</Button>
 			<Button
@@ -111,7 +111,7 @@
 				disabled={!shown.length}
 				onclick={() => copy(shown.map(auditCopyText).join("\n\n"))}
 			>
-				<Copy size={13} />
+				{#snippet leading()}<Copy size={13} />{/snippet}
 				{m.crew_settings_audit_section_copy_everything_shown()}
 			</Button>
 			{#if server?.auditChainCap}

@@ -64,7 +64,8 @@ export async function stubKit(factory: () => unknown) {
 }
 
 export async function mockModule(specifier: string, factory: () => unknown, { real: restore = true } = {}) {
-	const file = Bun.resolveSync(specifier, import.meta.dir);
+	// SvelteKit's `$app/*` exists only under Vite: nothing to resolve, and nothing to put back.
+	const file = specifier.startsWith("$app/") ? specifier : Bun.resolveSync(specifier, import.meta.dir);
 	if (file === KIT) await seedKit();
 	else if (restore && !baseline.has(file)) baseline.set(file, { ...(await import(file)) });
 	put(specifier, file, factory);

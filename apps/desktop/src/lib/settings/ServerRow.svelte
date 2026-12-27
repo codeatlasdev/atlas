@@ -141,7 +141,7 @@
 						aria-label={m.settings_editor_server_row_copy_command()}
 						onclick={() => oncopy(blocked.command ?? "")}
 					>
-						<Copy size={12} />
+						{#snippet leading()}<Copy size={12} />{/snippet}
 						{m.common_action_copy()}
 					</Button>
 				</span>

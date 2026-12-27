@@ -3,7 +3,7 @@
  * commands destroy something (`destructive`) and what a run of animation frames says (`judgeFrames`).
  */
 
-/** `pt-BR` and `narrow` answer like `happy`; they change the language and the width. */
+/** `pt-BR`, `pseudo` and `narrow` answer like `happy`; they change the language and (`narrow`, in pt-BR) the width. */
 export const STATES = [
 	"happy",
 	"empty",
@@ -13,6 +13,7 @@ export const STATES = [
 	"duplicate",
 	"long",
 	"pt-BR",
+	"pseudo",
 	"narrow",
 ] as const;
 export type State = (typeof STATES)[number];
@@ -36,7 +37,8 @@ const TEXT: Record<string, true> = Object.fromEntries(
 		"kind_label",
 	].map((k) => [k, true]),
 );
-const LONG = "a-very-long-segment-with-no-space-to-break-on-".repeat(4);
+/** A word of 45 letters, with nothing to break on, then a path that breaks only at its hyphens. */
+const LONG = `incomprehensibilidadeextraordinariamentelonga ${"a-very-long-segment-".repeat(4)}`;
 
 /** A string inside a list (a git ref, a log line) counts as text too. */
 function walk(

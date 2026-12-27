@@ -1,4 +1,6 @@
 /** What the runner asks the page: which controls and fields there are, where they come from, and what each frame held. */
+import { layout, LAYERS } from "./layout.ts";
+import { source } from "./source.ts";
 import type { Frame } from "./states.ts";
 
 const CONTROLS =
@@ -34,6 +36,17 @@ export const toasts = () =>
 		.map((e) => e.innerText)
 		.join("\n");
 
+/** The layers showing: a new one is what a press, a focus or a right click opened. */
+export const layers = () => [...document.querySelectorAll(LAYERS)].filter(visible).length;
+
+/** No motion while boxes are measured: a layer half way through its entrance is nowhere. */
+export function still() {
+	const style = document.createElement("style");
+	style.textContent =
+		"*, *::before, *::after, ::backdrop { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; }";
+	document.head.append(style);
+}
+
 export const controls = () => all(CONTROLS).filter((e) => !e.parentElement?.closest("button, a[href]"));
 export const fields = () => all(FIELDS).filter((e) => !(e as HTMLInputElement).readOnly);
 export const dialogs = () => all(DIALOGS).length;
@@ -47,25 +60,7 @@ const nameOf = (el: Element): string => {
 		.slice(0, 60);
 };
 
-interface Loc {
-	file?: string;
-	line?: number;
-	parent?: Loc | null;
-}
-
-/**
- * The line of this repository that put the element there, from what Svelte's development build remembers: the element
- * itself, or for one drawn inside the kit, the `<Button>` or `<Checkbox>` that asked for it.
- */
-export function source(el: Element | null): string {
-	for (; el; el = el.parentElement) {
-		const meta = (el as Element & { __svelte_meta?: { loc: Loc; parent?: Loc | null } }).__svelte_meta;
-		for (let at: Loc | null | undefined = meta && { ...meta.loc, parent: meta.parent }; at; at = at.parent)
-			if (at.file && !at.file.includes("node_modules") && !at.file.includes("gallery/"))
-				return `${at.file}:${at.line}`;
-	}
-	return "";
-}
+export { source, layout, LAYERS };
 
 export interface Target {
 	selector: string;
@@ -177,6 +172,11 @@ export async function settle(pending: () => number, quiet = 150, max = 4000) {
 }
 
 export const frames: Frame[] = [];
+let framesRead = false;
+/** Once judged: reading every frame of a page that keeps drawing would keep a core busy. */
+export function stopFrames() {
+	framesRead = true;
+}
 export function recordFrames(root: HTMLElement, max = 600) {
 	// Read after the paint: a frame callback runs before layout and resize observers, and would report what they are
 	// about to put right (a dialog footer drawn stacked that nobody ever sees).
@@ -206,7 +206,7 @@ export function recordFrames(root: HTMLElement, max = 600) {
 		}
 		const content = !!root.innerText.trim() || !!root.querySelector("input, button, svg, img, canvas");
 		frames.push({ content: content || dialogs() > 0, anchors });
-		if (frames.length < max) next();
+		if (frames.length < max && !framesRead) next();
 	};
 	next();
 }

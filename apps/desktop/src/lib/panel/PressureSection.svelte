@@ -119,6 +119,11 @@
 		padding: 2px 6px 6px;
 		font-size: 12.5px;
 	}
+	/* On the first line, however many the sentence takes. */
+	.say > :global(svg) {
+		flex: none;
+		margin-top: calc((1lh - 14px) / 2);
+	}
 	.short {
 		color: var(--ca-semantic-error);
 	}

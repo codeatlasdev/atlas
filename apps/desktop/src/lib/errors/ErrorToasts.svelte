@@ -10,25 +10,35 @@
 	/** Longer than the stock toast (4 s): there is something to read and act on. */
 	const LIFETIME_MS = 12_000;
 
-	/** Cards under the pointer or holding focus: their time does not run. */
+	/** Cards under the pointer, holding focus or behind a dialog: their time does not run. */
 	let held = $state<Record<number, boolean>>({});
 	/** One timer per card, so another card arriving does not restart it. */
-	const timers = new Map<number, { repeats: number; timer: number }>();
+	const timers = new Map<number, { repeats: number; timer: number; until: number }>();
 	const stop = (id: number) => (clearTimeout(timers.get(id)?.timer), timers.delete(id));
+	/** The time a held card had left. */
+	const left = new Map<number, { repeats: number; ms: number }>();
 
 	$effect(() => {
 		const live = new Set<number>();
 		for (const t of errors.toasts) {
 			live.add(t.id);
-			if (held[t.id]) stop(t.id);
+			if (held[t.id]) {
+				const running = timers.get(t.id);
+				if (running) left.set(t.id, { repeats: running.repeats, ms: running.until - Date.now() });
+				stop(t.id);
+			}
 			// The same error firing again starts its card's time over, so a live problem stays visible.
 			else if (timers.get(t.id)?.repeats !== t.repeats) {
 				stop(t.id);
-				const timer = window.setTimeout(() => errors.dismiss(t.id), LIFETIME_MS);
-				timers.set(t.id, { repeats: t.repeats, timer });
+				const was = left.get(t.id);
+				left.delete(t.id);
+				const ms = was?.repeats === t.repeats ? was.ms : LIFETIME_MS;
+				const timer = window.setTimeout(() => errors.dismiss(t.id), ms);
+				timers.set(t.id, { repeats: t.repeats, timer, until: Date.now() + ms });
 			}
 		}
 		for (const id of timers.keys()) if (!live.has(id)) stop(id);
+		for (const id of left.keys()) if (!live.has(id)) left.delete(id);
 	});
 	$effect(() => () => [...timers.keys()].forEach(stop));
 </script>

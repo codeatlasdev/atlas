@@ -8,15 +8,20 @@
  * frontend's own timer for a load that neither finishes nor fails.
  */
 import { m } from "#lib/i18n/m.ts";
+import type { Timers } from "#lib/native/loading.ts";
 
 export type LoadEvent =
 	| { event: "nav"; url?: string }
+	/** The new document replaced what the view showed: from here the page has something of its own to draw. */
+	| { event: "commit"; url?: string }
+	/** The person pressed Stop on a page that had not answered. */
+	| { event: "stop" }
 	| { event: "load"; url?: string }
 	| { event: "fail"; url?: string; code: number; domain: string; message: string }
 	| { event: "stall"; url?: string }
 	| { event: "reload" };
 
-export type FailureKind = "refused" | "host" | "tls" | "offline" | "timeout" | "other";
+export type FailureKind = "refused" | "host" | "tls" | "offline" | "timeout" | "stopped" | "other";
 
 /** What failed, not how it reads: the words are made at display time (`failureHint`), so a language switch reaches a screen that is already showing. */
 export interface Failure {
@@ -63,6 +68,7 @@ const HINTS: Record<Exclude<FailureKind, "other">, () => string> = {
 	tls: () => m.workbench_browser_failure_tls(),
 	offline: () => m.workbench_browser_failure_offline(),
 	timeout: () => m.workbench_browser_failure_timeout(),
+	stopped: () => m.workbench_browser_stopped(),
 };
 
 export function describeFailure(e: { url?: string; code: number; domain: string; message: string }): Failure {
@@ -81,6 +87,15 @@ export function step(s: LoadState, e: LoadEvent): LoadState {
 			return { loading: true, failure: null, url: e.url };
 		case "reload":
 			return { loading: true, failure: null, url: s.failure?.url ?? s.url };
+		case "commit":
+			return s;
+		case "stop":
+			return {
+				loading: false,
+				failure: { url: s.url ?? "", kind: "stopped", message: "" },
+				url: s.url,
+				native: true,
+			};
 		case "load":
 			// WebKitGTK and WebView2 also "finish" the navigation they just reported as failed.
 			return s.native ? s : idle;
@@ -98,4 +113,40 @@ export function step(s: LoadState, e: LoadEvent): LoadState {
 			if (s.url && e.url && e.url !== s.url) return s;
 			return { loading: false, failure: describeFailure(e), url: s.url ?? e.url, native: true };
 	}
+}
+
+/** A first navigation that has drawn nothing for this long says it is still loading (the stall timer ends it later). */
+export const WAIT_AFTER_MS = 3000;
+
+/** Tabs whose view has committed a document: it stays on screen while the next one loads, also across a remount. */
+const painted = new Set<string>();
+
+const clock: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as number) };
+
+/**
+ * When a browser tab with nothing on screen yet says it is waiting. `follow` takes each event after `step`; `onChange`
+ * turns the waiting screen on and off.
+ */
+export function createWaiting(tab: string, onChange: (waiting: boolean) => void, timers: Timers = clock) {
+	let timer: unknown;
+	let waiting = false;
+	const set = (v: boolean) => {
+		if (v !== waiting) onChange((waiting = v));
+	};
+	const disarm = () => timers.clear(timer);
+	return {
+		follow(s: LoadState, e: LoadEvent) {
+			// A failed load also "finishes" on some engines: that is not a page.
+			if (e.event === "commit" || (e.event === "load" && !s.failure)) painted.add(tab);
+			if (painted.has(tab) || !s.loading) {
+				disarm();
+				set(false);
+			} else if (e.event === "nav" && !waiting) {
+				// A navigation that replaces one not yet shown gets its own time.
+				disarm();
+				timer = timers.set(() => set(true), WAIT_AFTER_MS);
+			}
+		},
+		dispose: disarm,
+	};
 }

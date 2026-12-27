@@ -1074,6 +1074,7 @@ mod tests {
             c.args(["config", "get", "mcp.shared"])
                 .current_dir(&proj)
                 .env("PI_CODING_AGENT_DIR", &agent)
+                .env("HOME", t.path())
                 .env_remove("PI_CONFIG_FILES");
             if let Some(o) = overlays {
                 c.env("PI_CONFIG_FILES", o);

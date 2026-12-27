@@ -1265,8 +1265,7 @@ async fn codex_records_the_tokens_of_the_vendors_published_sample() {
 // (`testdata/env_dump_mcp.mjs`) writes what it was started with. Skipped where `claude` or `node` is not installed.
 #[test]
 fn the_real_claude_hands_its_own_env_to_its_mcp_server() {
-    use std::io::{BufRead, BufReader};
-    use std::process::{Command, Stdio};
+    use std::process::Command;
     let have = |p: &str| {
         Command::new(p)
             .arg("--version")
@@ -1279,16 +1278,7 @@ fn the_real_claude_hands_its_own_env_to_its_mcp_server() {
     }
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/crew/engine/testdata");
     let tmp = tempfile::tempdir().unwrap();
-    let mut api = Command::new("node")
-        .arg(data.join("fake_anthropic.mjs"))
-        .arg("[]")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut port = String::new();
-    BufReader::new(api.stdout.take().unwrap())
-        .read_line(&mut port)
-        .unwrap();
+    let api = claude_settings_tests::FakeApi::start(tmp.path(), &serde_json::json!([]));
     let dump = tmp.path().join("dump.json");
     let config = serde_json::json!({"mcpServers": {"atlas": {
         "command": "node",
@@ -1296,22 +1286,20 @@ fn the_real_claude_hands_its_own_env_to_its_mcp_server() {
         "env": {"FROM_CONFIG": "the-config"},
     }}});
     std::fs::write(tmp.path().join("mcp.json"), config.to_string()).unwrap();
-    let out = Command::new("claude")
+    let mut claude = Command::new("claude");
+    for own in claude_settings_tests::OWN_SIGN_INS {
+        claude.env_remove(own);
+    }
+    let out = claude
         .current_dir(tmp.path())
         .args(["-p", "--output-format", "stream-json", "--verbose"])
         .arg("--mcp-config")
         .arg(tmp.path().join("mcp.json"))
         .args(["--strict-mcp-config", "--permission-mode", "default", "hi"])
-        .env(
-            "ANTHROPIC_BASE_URL",
-            format!("http://127.0.0.1:{}", port.trim()),
-        )
-        .env("ANTHROPIC_API_KEY", "dummy")
+        .envs(claude_settings_tests::hermetic_env(tmp.path(), &api))
         .env("ATLAS_TURN_SECRET", "from-the-engines-env")
         .output()
         .unwrap();
-    let _ = api.kill();
-    let _ = api.wait();
     let seen: serde_json::Value = serde_json::from_slice(
         &std::fs::read(&dump).unwrap_or_else(|e| panic!("the server never started: {e}\n{out:?}")),
     )

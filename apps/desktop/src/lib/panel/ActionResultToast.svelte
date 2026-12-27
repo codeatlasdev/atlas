@@ -15,19 +15,23 @@
 	/** Run ids dismissed or already looked at. */
 	let dismissed = $state<number[]>([]);
 	let now = $state(Date.now());
+	/** The time of a run's card stops under the pointer or behind a dialog: since when, and how long so far. */
+	let pause = $state<{ id: number; at: number } | null>(null);
+	let held = $state({ id: 0, ms: 0 });
+	const heldFor = (id: number) => (held.id === id ? held.ms : 0);
 
 	// The newest finished run, while fresh and unseen. Opening the drawer counts as seen.
 	let run = $derived.by(() => {
 		void live?.runs.rev;
 		const r = live?.runs.list.findLast((x) => x.status !== "running");
 		if (!r || r.end === null || dismissed.includes(r.id)) return null;
-		return now - r.end < SHOW_MS ? r : null;
+		return pause?.id === r.id || now - r.end - heldFor(r.id) < SHOW_MS ? r : null;
 	});
 
 	$effect(() => {
 		const r = run;
-		if (!r || r.end === null) return;
-		const left = SHOW_MS - (Date.now() - r.end);
+		if (!r || r.end === null || pause?.id === r.id) return;
+		const left = SHOW_MS + heldFor(r.id) - (Date.now() - r.end);
 		now = Date.now();
 		const t = setTimeout(() => (now = Date.now()), left + 50);
 		return () => clearTimeout(t);
@@ -36,6 +40,17 @@
 	$effect(() => {
 		if (actionOutput.open && run) dismissed.push(run.id);
 	});
+
+	function onpause() {
+		if (run && pause?.id !== run.id) pause = { id: run.id, at: Date.now() };
+	}
+
+	function onresume() {
+		if (!pause) return;
+		held = { id: pause.id, ms: heldFor(pause.id) + Date.now() - pause.at };
+		pause = null;
+		now = Date.now();
+	}
 
 	function view() {
 		if (!run) return;
@@ -56,6 +71,9 @@
 			? m.panel_action_result_toast_finished({ label: run.label })
 			: m.panel_action_result_toast_failed({ label: run.label })}
 		actions={act}
+		rev={run.id}
+		{onpause}
+		{onresume}
 		ondismiss={() => dismissed.push(run!.id)}
 	/>
 {/if}

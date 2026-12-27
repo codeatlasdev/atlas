@@ -1,7 +1,7 @@
 /**
  * The bottom-right corner of the window holds transient cards (toasts, error toasts, the action-result chip, the
- * Getting started checklist, suggestions). They are children of ONE fixed flex column (`#atlas-corner`,
- * `CornerStack.svelte`); what is in it, in which order and which card folds is decided by `planCorner`
+ * Getting started checklist, suggestions). They are children of one fixed flex column per layer: the page's
+ * (`#atlas-corner`, `CornerStack.svelte`) and one inside each modal that has cards of its own. What is in them, in which order and which card folds is decided by `planCorner`
  * (`cornerPlan.ts`, state in `corner.svelte.ts`), and every card is a `CornerCard`.
  */
 
@@ -19,13 +19,44 @@ export const CORNER_BLEED = 20;
 /** Id of the container every corner card mounts into. */
 export const CORNER_ID = "atlas-corner";
 
+/** The class of every column, the page's and a modal's. */
+export const COLUMN_CLASS = "corner-column";
+
+const columns = new WeakMap<HTMLElement, HTMLElement>();
+
 /**
- * Svelte action: moves the node into the corner column (the node keeps its component, reactivity and transitions;
- * only its DOM parent changes) and out again on destroy. Without a corner (tests, the tray page) it stays in place.
+ * The column of a layer; a modal's is made the first time a card needs it, inside the dialog (outside it everything is
+ * inert) and in the top layer (`popover`), where no transform or clipping of the dialog reaches it. Without a corner
+ * (tests of a card alone, the tray page) there is none and a card stays where it is.
  */
-export function corner(node: HTMLElement) {
-	const host = document.getElementById(CORNER_ID);
+export function columnFor(layer: HTMLElement | null): HTMLElement | null {
+	const page = document.getElementById(CORNER_ID);
+	if (!layer || !page) return page;
+	let column = columns.get(layer);
+	if (column?.parentElement !== layer) {
+		column = document.createElement("div");
+		column.className = page.className;
+		column.style.cssText = page.style.cssText;
+		column.setAttribute("role", "region");
+		column.setAttribute("aria-label", page.getAttribute("aria-label")!);
+		column.popover = "manual";
+		layer.append(column);
+		column.showPopover();
+		columns.set(layer, column);
+	}
+	return column;
+}
+
+/**
+ * Svelte action: moves the node into its layer's column (the node keeps its component, reactivity and transitions;
+ * only its DOM parent changes) and out again on destroy. Without a corner it stays in place.
+ */
+export function corner(node: HTMLElement, layer: HTMLElement | null = null) {
+	const host = columnFor(layer);
 	if (!host) return;
 	host.append(node);
-	return { destroy: () => node.remove() };
+	return {
+		update: (to: HTMLElement | null) => void columnFor(to)?.append(node),
+		destroy: () => node.remove(),
+	};
 }

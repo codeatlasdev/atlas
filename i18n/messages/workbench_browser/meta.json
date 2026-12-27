@@ -17,5 +17,9 @@
 	"workbench_browser_sent_to_agent": {
 		"description": "Toast after the picked page element reached an agent."
 	},
+	"workbench_browser_stop_loading": "Button of a browser tab that has not answered yet: stops the load",
+	"workbench_browser_stopped": "Browser tab error screen after the person pressed Stop",
+	"workbench_browser_waiting_hint": "Browser tab, under the address of a page that has not answered after a few seconds",
+	"workbench_browser_waiting_title": "Heading of a browser tab whose page has not answered after a few seconds",
 	"workbench_browser_with_screenshot": "Browser tab: the picked element goes to the agent together with a screenshot"
 }

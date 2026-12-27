@@ -1,9 +1,10 @@
 <script lang="ts">
 	/**
-	 * The one bottom-right column every transient card lives in. It is a flex column growing upward from the
+	 * The bottom-right column every transient card lives in (a modal with cards of its own has one like it inside,
+	 * `cornerStack.ts`). It is a flex column growing upward from the
 	 * corner, so two cards can never cover each other whatever their heights; each card sets its own `order` from
 	 * the coordinator's plan (`corner.svelte.ts`, `cornerPlan.ts`): nearest the corner first. The column itself
-	 * takes no pointer events, only its cards do. While a modal is open it lives inside it (`overModal.ts`). In a window under 520px wide it is a full-width bottom sheet.
+	 * takes no pointer events, only its cards do. It stays in the page: a modal that opens covers it. In a window under 520px wide it is a full-width bottom sheet.
 	 */
 	import { tick } from "svelte";
 	import CornerCard from "./CornerCard.svelte";
@@ -12,6 +13,7 @@
 	import { requestFlip } from "./cornerMotion.ts";
 	import { MORE_ID } from "./cornerPlan.ts";
 	import {
+		COLUMN_CLASS,
 		CORNER_BLEED,
 		CORNER_GAP,
 		CORNER_ID,
@@ -19,22 +21,21 @@
 		CORNER_MARGIN_NARROW,
 		CORNER_WIDTH,
 	} from "./cornerStack.ts";
-	import { overModal } from "./overModal.ts";
+	import { followModals } from "./cornerLayers.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	// A new order is a layout jump: glide every card that moved once the DOM has caught up with the plan.
 	$effect(() => {
+		for (const layer of corner.layers) void corner.planOf(layer).order.join("\n");
 		void corner.plan.order.join("\n");
 		void tick().then(requestFlip);
 	});
-
-	let more = $derived(corner.plan.moreRow);
-	let hidden = $derived(corner.plan.hiddenToasts);
 </script>
 
 <div
 	id={CORNER_ID}
-	{@attach overModal}
+	class={COLUMN_CLASS}
+	{@attach followModals}
 	style:--corner-margin="{CORNER_MARGIN}px"
 	style:--corner-margin-narrow="{CORNER_MARGIN_NARROW}px"
 	style:--corner-gap="{CORNER_GAP}px"
@@ -46,34 +47,38 @@
 
 <KitToasts />
 
-<CornerCard
-	id={MORE_ID}
-	kind="toast"
-	claim={false}
-	role="group"
-	label={m.shell_chrome_corner_stack_more_notifications()}
->
-	<button
-		class="more"
-		type="button"
-		aria-expanded={more === "less"}
-		aria-label={more === "less"
-			? m.shell_chrome_corner_stack_show_fewer()
-			: m.shell_chrome_corner_stack_show_more({ count: hidden })}
-		onclick={() => corner.toggleMore()}
+{#each [null, ...corner.layers] as layer (layer)}
+	{@const { moreRow: more, hiddenToasts: hidden } = corner.planOf(layer)}
+	<CornerCard
+		id={MORE_ID}
+		kind="toast"
+		claim={false}
+		of={layer}
+		role="group"
+		label={m.shell_chrome_corner_stack_more_notifications()}
 	>
-		{more === "less"
-			? m.shell_chrome_corner_stack_show_less()
-			: m.shell_chrome_corner_stack_hidden_count({ count: hidden })}
-	</button>
-</CornerCard>
+		<button
+			class="more"
+			type="button"
+			aria-expanded={more === "less"}
+			aria-label={more === "less"
+				? m.shell_chrome_corner_stack_show_fewer()
+				: m.shell_chrome_corner_stack_show_more({ count: hidden })}
+			onclick={() => corner.toggleMore()}
+		>
+			{more === "less"
+				? m.shell_chrome_corner_stack_show_less()
+				: m.shell_chrome_corner_stack_hidden_count({ count: hidden })}
+		</button>
+	</CornerCard>
+{/each}
 
 <style>
 	/* The column scrolls when a window is too short for every card, which would clip the cards' shadows at its
 	   edges: it carries a bleed of padding the same size as its negative offset, so the cards sit exactly on the margin. */
-	#atlas-corner {
+	:global(.corner-column) {
 		position: fixed;
-		/* Over a modal it is a `[popover]`: none of the browser's box, centering or colours for one. */
+		/* In a modal it is a `[popover]`: none of the browser's box, centering or colours for one. */
 		inset: auto;
 		margin: 0;
 		border: 0;
@@ -102,21 +107,21 @@
 		scrollbar-width: none;
 		pointer-events: none;
 	}
-	#atlas-corner::-webkit-scrollbar {
+	:global(.corner-column::-webkit-scrollbar) {
 		display: none;
 	}
-	#atlas-corner > :global(*) {
+	:global(.corner-column > *) {
 		position: relative;
 		pointer-events: auto;
 		flex: none;
 	}
 	/* an empty column must not draw or catch anything */
-	#atlas-corner:not(:has(*)) {
+	:global(.corner-column:not(:has(*))) {
 		display: none;
 	}
 	/* a narrow window: a full-width bottom sheet, clear of the home indicator where there is one */
 	@media (max-width: 520px) {
-		#atlas-corner {
+		:global(.corner-column) {
 			left: calc(var(--corner-margin-narrow) - var(--corner-bleed));
 			right: calc(var(--corner-margin-narrow) - var(--corner-bleed));
 			bottom: calc(

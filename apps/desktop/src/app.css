@@ -416,7 +416,7 @@ html.ground-holes .space-wash {
 /* The kit's own `.ca-floating { color: inherit }` is a component style, so the colour is said again beside it. A tooltip
    keeps the ink of its inverse surface. Same issue. */
 @layer ca.components {
-	.ca-floating.ca-floating:not(.ca-tooltip-content) {
+	.ca-floating:not(.ca-tooltip-content) {
 		color: var(--ca-text-primary);
 	}
 }

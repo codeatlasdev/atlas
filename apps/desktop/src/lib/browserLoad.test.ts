@@ -1,6 +1,14 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import { describeFailure, failureHint, idle, step, type LoadEvent } from "./browserLoad.ts";
+import {
+	createWaiting,
+	describeFailure,
+	failureHint,
+	idle,
+	step,
+	WAIT_AFTER_MS,
+	type LoadEvent,
+} from "./browserLoad.ts";
 import { m } from "#lib/i18n/m.ts";
 
 // Incident (2026-10-26): http://localhost:1 left a blank white rectangle. WKWebView reports a refused connection only
@@ -131,4 +139,120 @@ test("a finish that trails a native failure keeps the error screen", () => {
 	expect(step(step(failed, { event: "reload" }), { event: "load", url }).failure).toBeNull();
 	const stalled = step(step(idle, { event: "nav", url }), { event: "stall", url });
 	expect(step(stalled, { event: "load", url }).failure).toBeNull();
+});
+
+// Regression #1525: a server that takes the connection and stays silent left a white page with no words for 15 s.
+/** A tab's load model and waiting state on a clock the test moves. */
+function silent(tab: string) {
+	let now = 0;
+	const due = new Map<number, { at: number; fn: () => void }>();
+	let ids = 0;
+	const timers = {
+		set: (fn: () => void, ms: number) => (due.set(++ids, { at: now + ms, fn }), ids),
+		clear: (id: unknown) => void due.delete(id as number),
+	};
+	let load = idle;
+	let waiting = false;
+	const w = createWaiting(tab, (v) => (waiting = v), timers);
+	return {
+		send: (e: LoadEvent) => {
+			load = step(load, e);
+			w.follow(load, e);
+		},
+		to(ms: number) {
+			now = ms;
+			for (const [id, t] of due) if (t.at <= now) (due.delete(id), t.fn());
+		},
+		dispose: () => w.dispose(),
+		get waiting() {
+			return waiting;
+		},
+		get load() {
+			return load;
+		},
+	};
+}
+const A = "http://127.0.0.1:1/";
+const B = "http://127.0.0.1:2/";
+
+test("a silent server: nothing at 2 s, still loading at 5 s, the timeout error at 18 s", () => {
+	const t = silent("silent");
+	t.send({ event: "nav", url: A });
+	t.to(2000);
+	expect([t.waiting, t.load.failure]).toEqual([false, null]);
+	t.to(5000);
+	expect([t.waiting, t.load.failure]).toEqual([true, null]);
+	t.to(15_000);
+	t.send({ event: "stall", url: A });
+	t.to(18_000);
+	expect([t.waiting, t.load.failure?.kind]).toEqual([false, "timeout"]);
+});
+
+test("a server that answers at 6 s was only slow: the words go at the commit, before the page finished", () => {
+	const t = silent("slow");
+	t.send({ event: "nav", url: A });
+	t.to(5000);
+	expect(t.waiting).toBe(true);
+	t.to(6000);
+	t.send({ event: "commit", url: A });
+	expect([t.waiting, t.load.loading, t.load.failure]).toEqual([false, true, null]);
+});
+
+test("a page that commits in time never shows it, and neither does a reload or a link from that page", () => {
+	const t = silent("fast");
+	t.send({ event: "nav", url: A });
+	t.to(WAIT_AFTER_MS - 1);
+	t.send({ event: "commit", url: A });
+	t.to(10_000);
+	expect(t.waiting).toBe(false);
+	// The old page stays on screen while the new one loads: nothing may replace it.
+	t.send({ event: "reload" });
+	t.send({ event: "nav", url: A });
+	t.to(20_000);
+	t.send({ event: "nav", url: B });
+	t.to(30_000);
+	expect(t.waiting).toBe(false);
+	// The same tab moved to another group mounts a new component: its page is still there.
+	const moved = silent("fast");
+	moved.send({ event: "nav", url: B });
+	moved.to(10_000);
+	expect(moved.waiting).toBe(false);
+});
+
+test("a navigation replaced by another starts its own 3 s; once shown it does not blink", () => {
+	const t = silent("replaced");
+	t.send({ event: "nav", url: A });
+	t.to(2000);
+	t.send({ event: "nav", url: B });
+	// The engine reports the one it dropped as cancelled.
+	t.send(fail(-999, NS, A));
+	t.to(4000);
+	expect(t.waiting).toBe(false);
+	t.to(5000);
+	expect([t.waiting, t.load.url]).toEqual([true, B]);
+	t.send({ event: "nav", url: A });
+	expect(t.waiting).toBe(true);
+});
+
+test("Stop ends the wait with a screen that says so, which a trailing finish does not clear", () => {
+	const t = silent("stopped");
+	t.send({ event: "nav", url: A });
+	t.to(4000);
+	t.send({ event: "stop" });
+	t.send({ event: "load", url: A });
+	expect([t.waiting, t.load.loading, t.load.failure?.kind, t.load.failure?.url]).toEqual([
+		false,
+		false,
+		"stopped",
+		A,
+	]);
+	expect(failureHint(t.load.failure)).toBe(m.workbench_browser_stopped());
+});
+
+test("a closed tab's timer says nothing", () => {
+	const t = silent("closed");
+	t.send({ event: "nav", url: A });
+	t.dispose();
+	t.to(10_000);
+	expect(t.waiting).toBe(false);
 });

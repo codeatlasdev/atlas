@@ -72,7 +72,7 @@ function open(project) {
 	document.body.append(target);
 	const app = flushSync(() => mount(Panel, { target, props: { project } }));
 	done.push(() => (unmount(app), target.remove(), delete globalThis.__chartNames));
-	target.querySelector(".disclose")?.click();
+	target.querySelector(".disclose[aria-expanded=false]")?.click();
 	flushSync();
 	return target;
 }

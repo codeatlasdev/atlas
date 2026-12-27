@@ -154,15 +154,12 @@
 			<div class="ticker mono" title={ticker}>{ticker}</div>
 		{/if}
 
-		{#if def?.port || def?.depends_on?.length}
+		{#if def?.depends_on?.length}
 			<div class="deps">
-				{#if def.port}<span class="chip mono">:{def.port}</span>{/if}
-				{#if def.depends_on?.length}
-					<span class="waits" title={m.panel_service_card_waits_for({ names: def.depends_on.join(", ") })}>
-						<CornerDownRight size={11} />
-						{#each def.depends_on as d (d)}<span class="chip">{d}</span>{/each}
-					</span>
-				{/if}
+				<span class="waits" title={m.panel_service_card_waits_for({ names: def.depends_on.join(", ") })}>
+					<CornerDownRight size={11} />
+					{#each def.depends_on as d (d)}<span class="chip">{d}</span>{/each}
+				</span>
 			</div>
 		{/if}
 	{/if}

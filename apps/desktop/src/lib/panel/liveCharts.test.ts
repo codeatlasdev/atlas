@@ -88,7 +88,8 @@ function open() {
 	const host = flushSync(() => mount(PanelHost, { target, props: { project } }));
 	done.push(() => (unmount(host), target.remove(), delete globalThis.__draws));
 	// Charts and sparklines live one press away: open the panel's details and each service's.
-	for (const b of target.querySelectorAll(".disclose, .card [aria-expanded=false]")) b.click();
+	for (const b of target.querySelectorAll(".disclose[aria-expanded=false], .card [aria-expanded=false]"))
+		b.click();
 	flushSync();
 	tick(1);
 	return host;

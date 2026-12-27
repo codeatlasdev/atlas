@@ -1,0 +1,95 @@
+/** The project panel's gallery scenes (`scenes/panel-*.ts`): one project, its services and what the runner said. */
+import views from "#lib/__fixtures__/project-views.json";
+import { metrics } from "#lib/panel/metrics.svelte.ts";
+import { store } from "#lib/stores/projects.svelte.ts";
+import { scene } from "./scene.ts";
+import { backend } from "./scenes/common.ts";
+
+const APPS = ["api", "banco", "pagamentos", "web", "worker"];
+
+export function panel(kind: "failed" | "running" | "broken" | "twenty") {
+	const extra = kind === "twenty" ? Array.from({ length: 15 }, (_, i) => `servico-${i + 1}`) : [];
+	// A file that does not load gives no config, so no services either.
+	const names = kind === "broken" ? [] : [...APPS, ...extra];
+	const failed = (name: string) => (kind === "failed" || kind === "twenty") && name === "pagamentos";
+	const defs = names.map((name, i) => ({
+		name,
+		kind: name === "web" ? "web" : name === "worker" ? "worker" : "api",
+		enabled: true,
+		port: 24310 + i,
+		hostname: null,
+		url: null,
+		target: { how: "browser", url: `http://localhost:${24310 + i}` },
+		open_key: null,
+		command: "bun dev",
+		dir: null,
+		depends_on: name === "api" ? ["banco"] : [],
+	}));
+	const running = kind !== "broken";
+	const project = {
+		...views.detected,
+		id: "loja",
+		name: "loja-orbita",
+		root: "/projects/loja-orbita",
+		branch: "main",
+		running,
+		config_source: "file",
+		error: running ? null : "atlas.yaml: services.web.porta: unknown field (did you mean 'port'?)",
+	};
+
+	return scene({
+		component: () => import("#lib/panel/Panel.svelte"),
+		props: { project },
+		backend: {
+			...backend,
+			projects_list: [project],
+			config_read: { text: "services:\n  web:\n    porta: 3000\n", path: "/projects/loja-orbita/atlas.yaml" },
+			config_validate: [{ path: "services.web.porta", message: "unknown field (did you mean 'port'?)" }],
+			setup_status: { status: null, output: "" },
+			reveal: null,
+			host_call: null,
+			start: null,
+			service_cmd: null,
+		},
+		setup: () => {
+			store.projects = [project as never];
+			store.configs.loja = {
+				name: "loja-orbita",
+				services: defs,
+				actions: [],
+				setup: { command: "bun install", when: "lockfile", auto: false },
+				detected: null,
+			} as never;
+			if (!running) return;
+			store.live.loja = {
+				services: names.map((name, i) => ({
+					name,
+					state: failed(name) ? "failed" : "running",
+					exit_code: failed(name) ? 1 : null,
+					restarts: 0,
+					note: failed(name) ? "exited with error" : null,
+					note_code: failed(name) ? "sched.exited_error" : null,
+					note_args: failed(name) ? {} : null,
+					cpu: failed(name) ? null : 1 + i,
+					mem_mb: failed(name) ? null : 42 + i,
+				})),
+				mode: "runner",
+				version: "1.5.0",
+				tunnel: null,
+				events: [],
+				operation: null,
+				logRev: 1,
+			} as never;
+			store.logs("loja").push(
+				names.map((name) => ({
+					name,
+					line: failed(name) ? "connection refused at 127.0.0.1:5432" : "GET /api/orders 200 in 17ms",
+					level: failed(name) ? "error" : "info",
+					seq: 0,
+					ts: 0,
+				})) as never,
+			);
+			for (let t = 180_000; t >= 0; t -= 3000) metrics.sample(Date.now() - t);
+		},
+	});
+}

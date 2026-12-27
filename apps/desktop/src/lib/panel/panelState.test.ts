@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { mockModule } from "../../../test/mockModule.ts";
 import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
+import { inLocale } from "../../../test/locale.ts";
 
 // The real Panel and everything on its first screen; only the canvas charts are a probe.
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
@@ -20,9 +21,15 @@ const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { metrics } = await import("./metrics.svelte.ts");
 const { default: Panel } = await import("./Panel.svelte");
+const { detailsChoice } = await import("./detailsChoice.svelte.ts");
 
 let done: (() => void)[] = [];
-afterEach(() => (done.forEach((f) => f()), (done = [])));
+afterEach(() => {
+	done.forEach((f) => f());
+	done = [];
+	detailsChoice.value = null;
+	localStorage.removeItem("atlas.panel.details");
+});
 
 const row = (name: string, state = "running") => ({
 	name,
@@ -93,4 +100,50 @@ test("a stopped project has exactly one Start", () => {
 	const starts = [...target.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Start");
 	expect(starts).toHaveLength(1);
 	expect(target.querySelector("h2").textContent).toBe("Everything is stopped");
+});
+
+/** Gives the panel's scroll box a height, which this DOM does not lay out. */
+function tall(px: number) {
+	const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+	Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => px });
+	done.push(() =>
+		own
+			? Object.defineProperty(HTMLElement.prototype, "clientHeight", own)
+			: delete HTMLElement.prototype.clientHeight,
+	);
+}
+const expanded = (t) => t.querySelector(".disclose").getAttribute("aria-expanded");
+
+test("details start open with room and nothing failed, closed after a failure, and the person's choice wins", () => {
+	tall(900);
+	metrics.sample(Date.now());
+	const ok = open("roomy", [row("api"), row("web")]);
+	metrics.sample(Date.now() + 3000);
+	flushSync();
+	expect(expanded(ok)).toBe("true");
+	const bad = open("roomy-failed", [row("api"), row("web", "failed")]);
+	expect(expanded(bad)).toBe("false");
+	ok.querySelector(".disclose").click();
+	flushSync();
+	expect(localStorage.getItem("atlas.panel.details")).toBe("closed");
+	const next = open("roomy-next", [row("api")]);
+	metrics.sample(Date.now() + 6000);
+	flushSync();
+	expect(expanded(next)).toBe("false");
+});
+
+test("a running row says its port and measures on its second line", () => {
+	const t = open("facts", [{ ...row("api"), port: 24310, cpu: 1, mem_mb: 42 }]);
+	expect(t.querySelector('[data-service="api"] .meta').textContent.trim()).toBe(":24310 · 1% · 42 MB");
+});
+
+// The runner's row carries `note` in English plus its code: the person reads their own language; an unknown code stays.
+test("a coded reason is told in the display language, an unknown one as the runner wrote it", async () => {
+	const coded = (code, note) => ({ ...row("pay", "failed"), note, note_code: code, note_args: {} });
+	await inLocale("pt-BR", () => {
+		const known = open("pt-known", [coded("sched.exited_error", "exited with error")]);
+		expect(known.querySelector(".status li .what span").textContent).toBe("encerrou com erro");
+		const unknown = open("pt-unknown", [coded("sched.from_the_future", "words of a newer runner")]);
+		expect(unknown.querySelector(".status li .what span").textContent).toBe("words of a newer runner");
+	});
 });

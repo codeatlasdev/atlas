@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from "@codeatlasdev/ui";
 	import { CircleAlert, FileCog } from "@lucide/svelte";
-	import { api, type ProjectView } from "#lib/api.ts";
+	import { api, type Problem, type ProjectView } from "#lib/api.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { configSeek } from "./configSeek.svelte.ts";
@@ -11,7 +11,11 @@
 	let { project }: { project: ProjectView } = $props();
 
 	const space = useSpace();
-	let found = $state<{ line: number | null; count: number }>({ line: null, count: 1 });
+	let found = $state<{ line: number | null; count: number; first: Problem | null }>({
+		line: null,
+		count: 1,
+		first: null,
+	});
 
 	// The same loader that filled `project.error` says where; a new error text asks again.
 	$effect(() => {
@@ -23,7 +27,8 @@
 				import("./configProblem.ts"),
 			]);
 			const problems = await api.configValidate(id, text);
-			if (problems.length) found = { line: problemLine(text, problems[0]), count: problems.length };
+			if (problems.length)
+				found = { line: problemLine(text, problems[0]), count: problems.length, first: problems[0] };
 		})().catch(() => {
 			// No line to point at: the sentence and the button to open the file stay.
 		});
@@ -54,6 +59,12 @@
 			{found.line == null ? m.panel_config_open() : m.panel_config_open_line({ line: found.line })}
 		</Button>
 	</div>
+	{#if found.first}
+		<p class="said ca-selectable">
+			{#if found.first.path}<span class="mono">{found.first.path}</span>:
+			{/if}{found.first.message}
+		</p>
+	{/if}
 	<details>
 		<summary>{m.panel_config_what()}</summary>
 		<pre class="mono ca-selectable">{project.error}</pre>
@@ -85,6 +96,11 @@
 		flex: 1;
 		min-width: 220px;
 		font-size: 16px;
+	}
+	.said {
+		margin: 0;
+		font-size: 13px;
+		overflow-wrap: anywhere;
 	}
 	summary {
 		font-size: 12px;

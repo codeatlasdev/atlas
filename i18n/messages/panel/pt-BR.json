@@ -38,7 +38,7 @@
 	"panel_config_mistake": "O atlas.yaml tem um erro",
 	"panel_config_open": "Abrir o atlas.yaml",
 	"panel_config_open_line": "Abrir o atlas.yaml na linha {line}",
-	"panel_config_what": "O que está errado",
+	"panel_config_what": "Mostrar o texto completo",
 	"panel_edit_atlas_yaml": "Editar atlas.yaml",
 	"panel_facts_branch": "Branch",
 	"panel_facts_folder": "Pasta",
@@ -110,6 +110,32 @@
 	"panel_problem_silent": "Sem resposta há {seconds}s",
 	"panel_problem_silent_missed": "Sem resposta há {seconds}s, {misses} verificações perdidas",
 	"panel_problem_start": "Não conseguiu iniciar",
+	"panel_reason_dependency_failed": "a dependência {dep} falhou",
+	"panel_reason_empty_command": "não foi possível iniciar: o comando do serviço está vazio",
+	"panel_reason_exited": "encerrou",
+	"panel_reason_exited_error": "encerrou com erro",
+	"panel_reason_gave_up": [
+		{
+			"declarations": [
+				"input attempts",
+				"local attemptsExact = attempts",
+				"local attemptsPlural = attempts: plural"
+			],
+			"selectors": [
+				"attemptsExact",
+				"attemptsPlural"
+			],
+			"match": {
+				"attemptsExact=0, attemptsPlural=*": "desistiu sem reiniciar",
+				"attemptsExact=*, attemptsPlural=one": "desistiu após {attempts} reinício",
+				"attemptsExact=*, attemptsPlural=*": "desistiu após {attempts} reinícios"
+			}
+		}
+	],
+	"panel_reason_spawn_failed": "não foi possível iniciar `{command}` em {dir}: {error}",
+	"panel_reason_timeout_health": "tempo de início esgotado: {url} não respondeu 2xx/3xx em {secs}s. Confira a URL ou aumente start_timeout",
+	"panel_reason_timeout_log": "tempo de início esgotado: nenhuma linha de saída casou com ready_log em {secs}s. Confira a regex com a saída do serviço ou aumente start_timeout",
+	"panel_reason_timeout_port": "tempo de início esgotado: nada aceitou conexões em :{port} (127.0.0.1 ou ::1) em {secs}s. Confira se o serviço escuta nessa porta ou aumente start_timeout",
 	"panel_resources": "Recursos",
 	"panel_service_card_name_state": "{name}, {state}",
 	"panel_service_card_view_logs": "Ver logs",

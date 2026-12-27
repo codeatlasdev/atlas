@@ -15,8 +15,10 @@
 	import type { Service } from "#lib/stores/projects.svelte.ts";
 	import StatusRing from "#lib/components/StatusRing.svelte";
 	import { memoryNote } from "./memoryFacts.ts";
+	import { fmtMem } from "#lib/format.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { stateLabel } from "./stateLabel.ts";
+	import { isAlive } from "./serviceState.ts";
 
 	const KIND_ICON = {
 		web: Globe,
@@ -50,8 +52,20 @@
 
 	let K = $derived(def ? KIND_ICON[def.kind] : Server);
 	let note = $derived(memoryNote(service));
-	/** A healthy service says nothing: its green ring already did. */
+	/** A healthy service does not say its state: its green ring already did. */
 	let quiet = $derived(service.state === "running" && !busy);
+	/** `:3000 · 1% · 42 MB`: the port, and the measures once there are any. */
+	let facts = $derived.by(() => {
+		const port = service.port ?? def?.port;
+		const measured = isAlive(service) && service.mem_mb != null;
+		return [
+			port ? `:${port}` : "",
+			measured ? `${service.cpu ?? 0}%` : "",
+			measured ? fmtMem(service.mem_mb ?? 0) : "",
+		]
+			.filter(Boolean)
+			.join(" · ");
+	});
 </script>
 
 <div class="top">
@@ -68,21 +82,21 @@
 				</span>
 			{/if}
 		</div>
-		{#if !quiet || errors || note || service.completed_ok || service.paused_by || service.deselected}
-			<div class="meta">
-				{#if !quiet}
-					<span class="state state-{service.state}">
-						{stateLabel(service.state)}{service.completed_ok ? " ✓" : ""}
-					</span>
-				{/if}
-				{#if errors}<span class="state-failed">{m.panel_status_errors_short({ count: errors })}</span>{/if}
-				{#if note && !open}<span class="note-{note.tone}" title={note.title}>{note.text}</span>{/if}
-				{#if service.paused_by}<span class="dim">
-						{m.panel_card_head_paused_by({ paused_by: service.paused_by })}
-					</span>{/if}
-				{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
-			</div>
-		{/if}
+		<!-- Always there, one line: a row is as tall running as failed, so nothing jumps. -->
+		<div class="meta">
+			{#if !quiet}
+				<span class="state state-{service.state}">
+					{stateLabel(service.state)}{service.completed_ok ? " ✓" : ""}
+				</span>
+			{/if}
+			{#if errors}<span class="state-failed">{m.panel_status_errors_short({ count: errors })}</span>{/if}
+			{#if note && !open}<span class="note-{note.tone}" title={note.title}>{note.text}</span>{/if}
+			{#if service.paused_by}<span class="dim">
+					{m.panel_card_head_paused_by({ paused_by: service.paused_by })}
+				</span>{/if}
+			{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
+			{#if facts}<span class="dim mono">{facts}</span>{/if}
+		</div>
 	</div>
 	<button
 		class="ico"
@@ -177,7 +191,12 @@
 	.meta {
 		display: flex;
 		gap: 8px;
+		min-width: 0;
+		height: 16px;
+		overflow: hidden;
+		white-space: nowrap;
 		font-size: 11.5px;
+		line-height: 16px;
 	}
 	.state {
 		color: var(--ca-text-secondary);

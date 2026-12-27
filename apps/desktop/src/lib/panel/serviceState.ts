@@ -11,6 +11,9 @@ import { m } from "#lib/i18n/m.ts";
 export interface StateRow {
 	state: string;
 	note?: string | null;
+	/** The runner's id for `note` and the values behind it; a runner that predates them sends neither. */
+	note_code?: string | null;
+	note_args?: Record<string, unknown> | null;
 	exit_code?: number | null;
 	probe_error?: string | null;
 	unhealthy_since?: number | null;
@@ -27,6 +30,24 @@ export const isAlive = (s: Pick<StateRow, "state">): boolean =>
 /** Failed, hung or degraded: something a human should look at. */
 export const needsAttention = (s: Pick<StateRow, "state">): boolean =>
 	s.state === "failed" || s.state === "unhealthy" || s.state === "degraded";
+
+/** Reasons this app says in its own language, by the runner's code; any other shows as the runner wrote it. */
+const REASONS: Record<string, (args: never) => string> = {
+	"sched.exited": () => m.panel_reason_exited(),
+	"sched.exited_error": () => m.panel_reason_exited_error(),
+	"sched.gave_up": (a: { attempts: number }) => m.panel_reason_gave_up(a),
+	"sched.dependency_failed": (a: { dep: string }) => m.panel_reason_dependency_failed(a),
+	"sched.start_timeout_port": (a: { port: number; secs: number }) => m.panel_reason_timeout_port(a),
+	"sched.start_timeout_log": (a: { secs: number }) => m.panel_reason_timeout_log(a),
+	"sched.start_timeout_health": (a: { url: string; secs: number }) => m.panel_reason_timeout_health(a),
+	"spawn.empty_command": () => m.panel_reason_empty_command(),
+	"spawn.failed": (a: { command: string; dir: string; error: string }) => m.panel_reason_spawn_failed(a),
+};
+
+function note(s: StateRow): string | null {
+	const code = s.note_code ?? "";
+	return Object.hasOwn(REASONS, code) ? REASONS[code]((s.note_args ?? {}) as never) : (s.note ?? null);
+}
 
 /**
  * The card banner: why the service needs attention, or null. `now` (ms) is injectable so the
@@ -47,7 +68,7 @@ export function problemText(s: StateRow, now: number = Date.now()): string | nul
 				: m.panel_problem_silent({ seconds });
 		}
 		case "degraded":
-			return s.probe_error ?? s.note ?? m.panel_problem_degraded();
+			return s.probe_error ?? note(s) ?? m.panel_problem_degraded();
 		default:
 			return null;
 	}

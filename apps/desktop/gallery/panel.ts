@@ -47,13 +47,17 @@ export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 	const failed = (name: string) => (kind === "failed" || kind === "twenty") && name === "pagamentos";
 	const defs = names.map((name, i) => ({
 		name,
-		kind: name === "web" ? "web" : name === "worker" ? "worker" : "api",
+		kind: name === "web" ? "web" : name === "worker" ? "worker" : name === "banco" ? "database" : "api",
 		enabled: true,
 		port: 24310 + i,
 		hostname: null,
 		url: null,
-		target: { how: "browser", url: `http://localhost:${24310 + i}` },
+		target:
+			name === "banco"
+				? { how: "copy", url: `postgresql://localhost:${24310 + i}` }
+				: { how: "browser", url: `http://localhost:${24310 + i}` },
 		open_key: null,
+		http: name === "web",
 		command: "bun dev",
 		dir: null,
 		depends_on: name === "api" ? ["banco"] : [],

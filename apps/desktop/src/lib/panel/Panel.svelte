@@ -24,7 +24,7 @@
 	import { confirmRestart } from "./confirmRestart.ts";
 	import { chooseDetails, detailsChoice } from "./detailsChoice.svelte.ts";
 	import { emptyPanel, explainingLines, lastLines, serviceRows, verdict } from "./overview.ts";
-	import { isGreen } from "./serviceState.ts";
+	import { isGreen, offersBrowser } from "./serviceState.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	/** `visible`: this panel's tab is the one on screen (a mounted tab behind another keeps its component alive). */
@@ -108,7 +108,7 @@
 	}
 
 	// Live rows (a running stack) keep the grid even before the config has loaded.
-	let apps = $derived((cfg?.services ?? []).filter((s) => s.target?.how === "browser"));
+	let apps = $derived((cfg?.services ?? []).filter(offersBrowser));
 	let empty = $derived(
 		services.length
 			? ({ kind: "services" } as const)

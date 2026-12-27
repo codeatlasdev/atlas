@@ -46,6 +46,7 @@ const def = (port = 3000) => ({
 	enabled: true,
 	kind: "web",
 	open_key: null,
+	http: true,
 	target: { how: "browser", url: `http://localhost:${port}` },
 	command: null,
 	dir: null,

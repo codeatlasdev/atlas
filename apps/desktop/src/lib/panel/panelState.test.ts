@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { mockModule } from "../../../test/mockModule.ts";
 import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
+import rows from "../__fixtures__/project-config-services.json";
 import { inLocale } from "../../../test/locale.ts";
 
 // The real Panel and everything on its first screen; only the canvas charts are a probe.
@@ -156,4 +157,33 @@ test("details stay closed where the stacked charts would not fit", () => {
 	metrics.sample(Date.now() + 3000);
 	flushSync();
 	expect(expanded(t)).toBe("false");
+});
+
+// What `project_config` really sends (written by atlas-desktop's `project_config_service_rows_fixture_is_the_real_output`):
+// a port alone does not say a service is HTTP, and neither does it say it is not.
+function configured(id: string, defs) {
+	const t = open(
+		id,
+		defs.map((d) => row(d.name)),
+	);
+	store.configs[id] = { services: defs, setup: {} };
+	flushSync();
+	return {
+		top: [...t.querySelectorAll(".status .quick button")].map((b) => b.textContent.trim()),
+		rows: defs
+			.filter((d) => t.querySelector(`[data-service="${d.name}"] [aria-label^="Open http"]`))
+			.map((d) => d.name),
+	};
+}
+
+test("a project the detector recognised keeps its way into the app", () => {
+	expect(configured("detected", rows.detected)).toEqual({ top: ["Open dev"], rows: ["dev"] });
+});
+
+// "Open banco" offered a database port to the browser.
+test("what answers HTTP is offered first, a plain port after it, a database or cache not at all", () => {
+	expect(configured("written", rows.written)).toEqual({
+		top: ["Open zed", "Open site"],
+		rows: ["site", "zed"],
+	});
 });

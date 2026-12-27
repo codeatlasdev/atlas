@@ -1,3 +1,4 @@
+import type { ServiceDef } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
 
 /**
@@ -48,6 +49,13 @@ function note(s: StateRow): string | null {
 	const code = s.note_code ?? "";
 	return Object.hasOwn(REASONS, code) ? REASONS[code]((s.note_args ?? {}) as never) : (s.note ?? null);
 }
+
+/**
+ * Whether to offer the service to a browser. Known HTTP (the config says so): yes. Known not HTTP (the kinds that
+ * draw the database and cache icons): no. A port that says neither stays offered: most are web servers.
+ */
+export const offersBrowser = (d: Pick<ServiceDef, "target" | "http" | "kind">): boolean =>
+	d.target?.how === "browser" && (!!d.http || (d.kind !== "database" && d.kind !== "cache"));
 
 /**
  * The card banner: why the service needs attention, or null. `now` (ms) is injectable so the

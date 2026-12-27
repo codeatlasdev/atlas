@@ -3,7 +3,7 @@
 	 * ActionTextAnswer — the free-text answer block of an action card: one input, Submit and Cancel. Written once
 	 * for the secret (password), the labelled input and the generic "response needed" kinds.
 	 */
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, TextField } from "@codeatlasdev/ui";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -37,16 +37,16 @@
 	}
 </script>
 
-<input
+<TextField
 	{type}
-	class="action-input"
+	size="sm"
+	aria-label={label}
 	{placeholder}
 	{value}
-	oninput={(e) => onchange((e.currentTarget as HTMLInputElement).value)}
+	oninput={onchange}
 	onkeydown={(e) => {
 		if (submitOnEnter && e.key === "Enter") submit();
 	}}
-	aria-label={label}
 />
 <div class="action-btns">
 	<Button size="sm" disabled={!value.trim() || submitting} onclick={submit}>
@@ -54,29 +54,3 @@
 	</Button>
 	<Button variant="ghost" size="sm" onclick={oncancel}>{m.common_action_cancel()}</Button>
 </div>
-
-<style>
-	.action-input {
-		background: var(--ca-surface-base);
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 8px;
-		padding: 6px 10px;
-		font-size: 13px;
-		color: var(--ca-text-primary);
-		outline: none;
-		width: 100%;
-		box-sizing: border-box;
-	}
-	.action-input:focus {
-		border-color: var(--ca-brand-main);
-	}
-	.action-btns {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-	}
-	.action-btns :global(button) {
-		white-space: nowrap;
-	}
-</style>

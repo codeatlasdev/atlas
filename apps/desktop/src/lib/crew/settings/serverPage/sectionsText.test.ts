@@ -43,7 +43,7 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 const uiKit = await import("../../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Switch", "EmptyState", "Skeleton", "Spinner");
+await uiKit.useRealKit("Button", "Switch", "EmptyState", "Skeleton", "Spinner", "TextField");
 
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Resources } = await import("./Resources.svelte");

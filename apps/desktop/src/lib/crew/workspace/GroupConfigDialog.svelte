@@ -5,7 +5,7 @@
 	 * created in the group starts from. Instructions and defaults are saved with the button, a secret on its own
 	 * row. Existing members keep their own settings: the defaults only apply to a crewmate created later.
 	 */
-	import { Button, Dialog, Select, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, Select, TextField, toast, TextArea } from "@codeatlasdev/ui";
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
@@ -178,12 +178,12 @@
 		<section>
 			<h4>{m.crew_group_config_instructions()}</h4>
 			<p class="hint">{m.crew_group_config_instructions_hint()}</p>
-			<textarea
-				class="field"
-				rows="8"
+			<TextArea
+				rows={8}
 				maxlength={MAX_GROUP_INSTRUCTIONS}
 				aria-label={m.crew_group_config_instructions()}
-				bind:value={instructions}></textarea>
+				bind:value={instructions}
+			/>
 			<div class="actions">
 				<span class="hint">
 					{m.crew_group_config_instructions_count({
@@ -318,12 +318,20 @@
 			</div>
 			<label class="row">
 				<span>{m.crew_group_config_model()}</span>
-				<input class="field compact" bind:value={model} disabled={!engineKind} autocomplete="off" />
+				<TextField
+					class="compact"
+					size="sm"
+					width="220px"
+					aria-label={m.crew_group_config_model()}
+					bind:value={model}
+					disabled={!engineKind}
+					autocomplete="off"
+				/>
 			</label>
 			<label class="row">
 				<span>{m.crew_group_config_authors()}</span>
 				<input
-					class="field compact"
+					class="atlas-field compact"
 					bind:value={authors}
 					placeholder={authorKinds}
 					aria-invalid={!authorsOk}
@@ -370,34 +378,9 @@
 		line-height: 1.4;
 		color: var(--ca-text-secondary);
 	}
-	.field {
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 13px;
-		padding: 8px 10px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
-		color: var(--ca-text-primary);
-	}
-	textarea.field {
-		resize: vertical;
-		line-height: 1.4;
-	}
-	.field:focus {
-		outline: none;
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
-	}
-	.field.compact {
+	.compact {
 		width: 220px;
 		flex: none;
-		/* As tall as the small kit Selects in the rows around it. */
-		height: var(--ca-control-height-sm);
-		padding-block: 0;
-	}
-	.field[aria-invalid="true"] {
-		border-color: var(--ca-semantic-danger, var(--ca-semantic-warning));
 	}
 	.row {
 		display: flex;

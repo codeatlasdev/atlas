@@ -1,5 +1,5 @@
 <script lang="ts">
-	import FieldInput from "./FieldInput.svelte";
+	import { TextField } from "@codeatlasdev/ui";
 
 	/**
 	 * Small number box with a unit. Commits on change/blur; an empty or invalid entry
@@ -15,34 +15,26 @@
 	let text = $derived(String(value));
 </script>
 
-<!-- The unit sits inside the box: beside it, a field with a unit ended short of the edge every other control ends on. -->
-<label style:--unit="{unit?.length ?? 0}ch">
-	<FieldInput
-		class={unit ? "num unit" : "num"}
-		inputmode="decimal"
-		aria-label={label}
-		value={text}
-		onchange={(e) => {
-			const v = e.currentTarget.value.trim();
-			onchange(v === "" ? NaN : Number(v));
-		}}
-	/>
-	{#if unit}<span>{unit}</span>{/if}
-</label>
+<!-- The unit sits inside the box, after the value: the box grows by the unit, so the digits always fit. -->
+<TextField
+	class="num"
+	size="sm"
+	width="calc(72px + {unit?.length ?? 0}ch)"
+	inputmode="decimal"
+	aria-label={label}
+	value={text}
+	onchange={(v) => onchange(v.trim() === "" ? NaN : Number(v.trim()))}
+>
+	{#snippet trailing()}{#if unit}<span class="unit">{unit}</span>{/if}{/snippet}
+</TextField>
 
 <style>
-	label {
-		display: inline-grid;
-		align-items: center;
+	:global(.ca-tf.num input) {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.unit {
 		font-size: 12px;
-		color: var(--ca-text-secondary);
-	}
-	label > :global(*) {
-		grid-area: 1 / 1;
-	}
-	span {
-		justify-self: end;
-		margin-right: 8px;
-		pointer-events: none;
+		line-height: 1;
 	}
 </style>

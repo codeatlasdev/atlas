@@ -12,6 +12,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type DiffBase, resolveBase, showAt } from "../lib/base.ts";
+import { fieldHits } from "./fields.ts";
 import { tokenize } from "../i18n/hardcoded/dart.ts";
 import { agentLists, functions } from "./dart.ts";
 import { bareEmptyStates } from "./emptyState.ts";
@@ -127,6 +128,11 @@ function measure(dir: string, files: string[], astGrep: string): Measure {
 	}
 	scan(dir, source, astGrep, out);
 	if (components.size > 0) inScratch(dir, components, (scratch) => scan(scratch, [...components.keys()], astGrep, out));
+	for (const name of components.keys()) {
+		const file = name.slice(0, -3);
+		const lines = readFileSync(join(dir, file), "utf8").split("\n");
+		for (const h of fieldHits(file, lines.join("\n"))) out.hits.push({ rule: "raw-field", file, ...h, text: lines[h.line - 1]!.trim() });
+	}
 	return out;
 }
 

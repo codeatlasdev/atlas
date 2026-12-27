@@ -6,7 +6,7 @@
 	 * member on top of their own; hostd checks it whole when it is saved. Which crewmate is in which team is set on the
 	 * crewmate (its Organization settings), never here.
 	 */
-	import { Button, Dialog, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, TextField, toast, TextArea } from "@codeatlasdev/ui";
 	import { tick } from "svelte";
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
@@ -162,12 +162,12 @@
 		<section>
 			<h4>{m.crew_org_teams_mission()}</h4>
 			<p class="hint">{m.crew_org_teams_mission_hint()}</p>
-			<textarea
-				class="field"
-				rows="3"
+			<TextArea
+				rows={3}
 				maxlength={MAX_MISSION}
 				aria-label={m.crew_org_teams_mission()}
-				bind:value={mission}></textarea>
+				bind:value={mission}
+			/>
 			<div class="actions">
 				<span class="hint">{mission.length}/{MAX_MISSION}</span>
 				<Button size="sm" onclick={saveMission} disabled={busy || mission.trim() === (group.mission ?? "")}>
@@ -187,42 +187,40 @@
 						<span class="hint">{m.crew_org_teams_members({ count: t.members.length })}</span>
 					</summary>
 					{#if d}
-						<label class="row">
-							<span>{m.crew_org_teams_name()}</span>
-							<input
-								id="team-name-{t.id}"
-								class="field compact"
-								maxlength={MAX_TEAM_NAME}
-								bind:value={d.name}
-								autocomplete="off"
-							/>
-						</label>
-						<label class="col">
-							<span>{m.crew_org_teams_team_mission()}</span>
-							<textarea class="field" rows="2" maxlength={MAX_MISSION} bind:value={d.mission}></textarea>
-						</label>
-						<label class="col">
-							<span>{m.crew_org_teams_rules()}</span>
-							<textarea
-								class="field code"
-								rows="6"
-								spellcheck="false"
-								placeholder={EXAMPLE}
-								disabled={d.loaded === null}
-								bind:value={d.rules}></textarea>
-							<span class="hint">{m.crew_org_teams_rules_hint()}</span>
-						</label>
-						<label class="col">
-							<span>{m.crew_org_teams_budget()}</span>
-							<textarea
-								class="field code"
-								rows="3"
-								spellcheck="false"
-								placeholder={'{"tasks_per_day": 10}'}
-								disabled={d.loaded === null}
-								bind:value={d.budget}></textarea>
-							<span class="hint">{m.crew_org_teams_budget_hint()}</span>
-						</label>
+						<TextField
+							id="team-name-{t.id}"
+							size="sm"
+							label={m.crew_org_teams_name()}
+							maxlength={MAX_TEAM_NAME}
+							bind:value={d.name}
+							autocomplete="off"
+						/>
+						<TextArea
+							label={m.crew_org_teams_team_mission()}
+							rows={2}
+							bind:value={d.mission}
+							maxlength={MAX_MISSION}
+						/>
+						<TextArea
+							label={m.crew_org_teams_rules()}
+							rows={6}
+							bind:value={d.rules}
+							class="mono-value"
+							spellcheck="false"
+							placeholder={EXAMPLE}
+							disabled={d.loaded === null}
+							description={m.crew_org_teams_rules_hint()}
+						/>
+						<TextArea
+							label={m.crew_org_teams_budget()}
+							rows={3}
+							bind:value={d.budget}
+							class="mono-value"
+							spellcheck="false"
+							placeholder={'{"tasks_per_day": 10}'}
+							disabled={d.loaded === null}
+							description={m.crew_org_teams_budget_hint()}
+						/>
 						{#if d.loaded === null}
 							<p class="hint">{m.crew_org_teams_policy_locked()}</p>
 							<Button size="sm" variant="ghost" onclick={() => void loadDraft(t)}>
@@ -303,33 +301,6 @@
 		font-size: 12px;
 		color: var(--ca-semantic-danger, var(--ca-semantic-warning));
 	}
-	.field {
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 13px;
-		padding: 8px 10px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
-		color: var(--ca-text-primary);
-	}
-	textarea.field {
-		resize: vertical;
-		line-height: 1.4;
-	}
-	.field.code {
-		font-family: var(--ca-font-mono, ui-monospace, monospace);
-		font-size: 12px;
-	}
-	.field:focus {
-		outline: none;
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
-	}
-	.field.compact {
-		width: 220px;
-		flex: none;
-	}
 	.team {
 		display: flex;
 		flex-direction: column;
@@ -350,19 +321,6 @@
 	.team-name {
 		font-weight: 600;
 		color: var(--ca-text-primary);
-	}
-	.row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		font-size: 13px;
-	}
-	.col {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		font-size: 13px;
 	}
 	.actions {
 		display: flex;

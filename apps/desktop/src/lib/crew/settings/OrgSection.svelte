@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { toast } from "@codeatlasdev/ui";
+	import { toast, TextArea } from "@codeatlasdev/ui";
 	import SavedSelect from "#lib/settings/SavedSelect.svelte";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate } from "#lib/crew.ts";
@@ -183,23 +183,21 @@
 	<section class="card">
 		<span class="row-label">{m.crew_org_charter()}</span>
 		<p class="row-hint">{m.crew_org_charter_hint()}</p>
-		<label class="field">
-			<span class="row-hint">{m.crew_org_charter_mission()}</span>
-			<textarea class="field-textarea" rows="2" maxlength={MAX_MISSION} bind:value={mission}></textarea>
-		</label>
-		<label class="field">
-			<span class="row-hint">{m.crew_org_charter_owns()}</span>
-			<textarea
-				class="field-textarea"
-				rows="3"
-				spellcheck="false"
-				placeholder={"apps/mobile/**"}
-				bind:value={owns}></textarea>
-		</label>
-		<label class="field">
-			<span class="row-hint">{m.crew_org_charter_escalation()}</span>
-			<textarea class="field-textarea" rows="2" maxlength={MAX_ESCALATION} bind:value={escalation}></textarea>
-		</label>
+		<TextArea label={m.crew_org_charter_mission()} rows={2} maxlength={MAX_MISSION} bind:value={mission} />
+		<TextArea
+			label={m.crew_org_charter_owns()}
+			rows={3}
+			class="mono-value"
+			spellcheck="false"
+			placeholder={"apps/mobile/**"}
+			bind:value={owns}
+		/>
+		<TextArea
+			label={m.crew_org_charter_escalation()}
+			rows={2}
+			maxlength={MAX_ESCALATION}
+			bind:value={escalation}
+		/>
 		<div class="pane-actions">
 			<button class="btn primary" disabled={busy || !charterDirty} onclick={() => void saveCharter()}>
 				{m.common_action_save()}
@@ -233,11 +231,6 @@
 {/if}
 
 <style>
-	.field {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
 	.buttons {
 		display: flex;
 		flex-direction: column;

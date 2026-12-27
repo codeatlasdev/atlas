@@ -383,7 +383,7 @@
 		<div class="row editing" style:padding-left="{8 + r.depth * prefs.value.project_panel.indent_size}px">
 			<span class="sp"></span>
 			<input
-				class="edit"
+				class="atlas-field edit"
 				bind:this={editInput}
 				bind:value={() => editing?.value ?? "", (v) => editing && (editing.value = v)}
 				onkeydown={onEditKey}
@@ -433,7 +433,7 @@
 			{/if}
 			{#if editing?.mode === "rename" && editing.rel === rel}
 				<input
-					class="edit"
+					class="atlas-field edit"
 					bind:this={editInput}
 					bind:value={() => editing?.value ?? "", (v) => editing && (editing.value = v)}
 					onkeydown={onEditKey}
@@ -646,16 +646,10 @@
 		outline: none;
 	}
 	.edit {
+		border-radius: var(--ca-radius-sm);
 		flex: 1;
-		min-width: 0;
 		height: 18px;
 		padding: 0 4px;
-		border: 1px solid var(--space-accent, var(--ca-brand-main));
-		border-radius: 4px;
-		outline: 0;
-		background: var(--ca-surface-overlay, transparent);
-		color: var(--ca-text-primary);
-		font: inherit;
 	}
 	.row.active {
 		background: color-mix(in oklab, var(--space-accent, var(--ca-brand-main)) 16%, transparent);

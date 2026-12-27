@@ -74,7 +74,6 @@
 		onsend,
 	}: Props = $props();
 
-	let focused = $state(false);
 	let picker: HTMLInputElement | undefined = $state();
 	let box: HTMLTextAreaElement | undefined = $state();
 
@@ -246,7 +245,7 @@
 	{/if}
 	<!-- Start, stop, auto-stop and the insertion, said once each for a screen reader. -->
 	<div class="sr-only" role="status" aria-live="polite">{dictation?.announce ?? ""}</div>
-	<div class="box" class:focused role="group">
+	<div class="atlas-field box" data-disabled={disabled ? "" : undefined} role="group">
 		{#if onfiles}
 			<button
 				class="box-add"
@@ -301,9 +300,7 @@
 					onfiles?.(files);
 				}
 			}}
-			{@attach autoGrow}
-			onfocus={() => (focused = true)}
-			onblur={() => (focused = false)}></textarea>
+			{@attach autoGrow}></textarea>
 		{#if dictation}
 			<button
 				class="box-mic"
@@ -435,20 +432,11 @@
 	.box {
 		display: flex;
 		align-items: flex-end;
-		/* Raised, like Grok's composer: a sunken (darker than the page) pill read as a hole with faded edges. */
-		background: color-mix(in oklab, var(--ca-text-primary) 6%, var(--ca-surface-raised, var(--ca-surface)));
-		/* Half the one-line height: a pill with one line, a rounded box once the text wraps. 999px kept the pill shape
-		   at any height and its round ends cut into the second line. */
-		border-radius: 26px;
-		border: 1px solid color-mix(in oklab, var(--ca-text-primary) 12%, transparent);
+		border-radius: var(--ca-radius-control);
 		min-height: 52px;
 		padding: 8px 8px 8px 6px;
 		gap: 4px;
-		transition: border-color 120ms;
 		--composer-max-h: 192;
-	}
-	.box.focused {
-		border-color: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 60%, transparent);
 	}
 	.box-add {
 		flex: none;

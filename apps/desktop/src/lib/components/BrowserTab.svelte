@@ -3,7 +3,7 @@
 	import { kbd } from "#lib/keys.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
-	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
+	import { DropdownMenu, DropdownMenuItem, toast, TextField } from "@codeatlasdev/ui";
 	import {
 		ArrowLeft,
 		ArrowRight,
@@ -203,13 +203,16 @@
 			<ArrowRight size={14} />
 		</button>
 		<button title={m.workbench_browser_reload()} onclick={() => nav("reload")}><RotateCw size={13} /></button>
-		<input
+		<TextField
+			class="address"
+			size="sm"
 			id="addr-{tab.id}"
 			list="hist-{tab.id}"
 			bind:value={address}
+			aria-label={m.workbench_browser_address_placeholder({ key: kbd("cmd-l") })}
 			onfocus={(e) => {
 				editing = true;
-				(e.currentTarget as HTMLInputElement).select();
+				(e.target as HTMLInputElement).select();
 			}}
 			onblur={() => (editing = false)}
 			onkeydown={(e) => e.key === "Enter" && go()}
@@ -322,16 +325,8 @@
 		color: var(--ca-brand-contrast);
 		background: var(--ca-brand-fill);
 	}
-	input {
+	:global(.ca-tf.address) {
 		flex: 1;
-		min-width: 0;
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 10px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-text-primary) 4%, transparent);
-		color: inherit;
 	}
 	.grabbed,
 	.hint {

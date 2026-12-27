@@ -17,7 +17,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (
 	await import("../../../test/uiKit.ts")
-).useRealKit("Button", "Select", "Spinner", "StatusChip", "SettingItem");
+).useRealKit("Button", "Select", "Spinner", "StatusChip", "SettingItem", "TextField");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: TextInput } = await import("./TextInput.svelte");
 const { default: SshSettings } = await import("#lib/components/SshSettings.svelte");

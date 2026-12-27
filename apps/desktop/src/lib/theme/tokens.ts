@@ -30,9 +30,12 @@ export const UI_TOKENS: Record<string, string[]> = {
 	"border.variant": ["--ca-outline-subtle"],
 	border: ["--ca-outline-default"],
 	"border.focused": ["--ca-outline-strong"],
-	/** The boundary of a text field / select / control: 3:1 on every surface it sits on (WCAG 2.2 1.4.11). The kit draws
-	 * its fields, checkboxes and radios from `--ca-outline-control`; `--atlas-control-border` is the app's own fields. */
-	"border.control": ["--ca-outline-control", "--atlas-control-border"],
+	/** The boundary of a text field / select / checkbox / radio, 3:1 everywhere (WCAG 2.2 1.4.11; theme/derive.ts). app.css
+	 * picks one for the kit's `--ca-outline-control`: the soft one on a page, the overlay one in dialogs and menus, and the
+	 * strong `border.control` under `prefers-contrast: more`. */
+	"border.control": ["--atlas-control-border-strong"],
+	"border.control_soft": ["--atlas-control-border"],
+	"border.control_overlay": ["--atlas-control-border-overlay"],
 	/** Label on the destructive button's fill (the error colour): black or white by contrast. */
 	"error.on_fill": ["--ca-semantic-error-contrast"],
 	/** The tooltip is inverted (text colour as fill, surface as ink): 7:1+ on any theme. */

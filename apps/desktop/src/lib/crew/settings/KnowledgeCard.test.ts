@@ -27,7 +27,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Spinner", "Select", "NumberField");
+await uiKit.useRealKit("Button", "Spinner", "Select", "NumberField", "TextArea", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: KnowledgeCard } = await import("./KnowledgeCard.svelte");

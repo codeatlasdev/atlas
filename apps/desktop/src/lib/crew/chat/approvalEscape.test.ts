@@ -9,7 +9,7 @@ tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: ApprovalPrompt } = await import("./ApprovalPrompt.svelte");
@@ -32,7 +32,7 @@ describe("Escape in an approval prompt", () => {
 	test("in the note never denies the call, and leaves the field", () => {
 		const answers = [];
 		const t = show((...a) => answers.push(a));
-		const note = t.querySelector("input.approval-note");
+		const note = t.querySelector(".approval-note input");
 		note.focus();
 		expect(document.activeElement).toBe(note);
 		escape(note);

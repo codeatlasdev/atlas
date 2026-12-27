@@ -30,7 +30,7 @@
 		</p>
 		<MemorySize {settings} />
 		<textarea
-			class="field-textarea memory-textarea"
+			class="atlas-field memory-textarea"
 			bind:value={settings.memory}
 			placeholder={m.crew_settings_memory_section_nothing_yet_it_learns_as()}
 			aria-label={m.crew_settings_memory_section_crewmate_memory()}

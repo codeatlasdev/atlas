@@ -13,8 +13,8 @@ await mockModule("@tauri-apps/api/webview", () => ({
 }));
 const uiKit = await import("../../../test/uiKit.ts");
 await uiKit.installUiKit();
-// The switch's buttons are a Tooltip's trigger.
-await uiKit.useRealKit("Tooltip");
+// The switch's buttons are a Tooltip's trigger; the file search is a TextField.
+await uiKit.useRealKit("Tooltip", "TextField");
 const { flushSync, mount, unmount } = await import("svelte");
 const { docks, toggleSidebar } = await import("#lib/stores/docks.svelte.ts");
 const { registeredCommands } = await import("#lib/keymap.svelte.ts");

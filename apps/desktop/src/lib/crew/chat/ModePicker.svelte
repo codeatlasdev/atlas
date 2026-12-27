@@ -18,13 +18,13 @@
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 	import ModeBadge from "./ModeBadge.svelte";
+	import { modeShort } from "./modeShort.ts";
 	import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
 	import {
 		modeHint,
 		modeLabel,
 		modeLocked,
 		modeOf,
-		modeShort,
 		needsRiskConfirmation,
 		selectableModes,
 	} from "#lib/crew/permissionMode.ts";

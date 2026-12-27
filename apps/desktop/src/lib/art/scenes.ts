@@ -92,7 +92,7 @@ export const SCENES = {
 
 	/* Agents and crew */
 	"no-agents": {
-		subject: [...head(ghost), ...plus],
+		subject: [...head(ghost), ghost("M25 33v3M39 33v3M27 43h10"), ...plus],
 		world: [...quay, ...sea],
 	},
 	"nothing-needs-you": {
@@ -134,7 +134,7 @@ export const SCENES = {
 		world: [...sea, ...routeIn],
 	},
 	"server-gone": {
-		subject: [...rack(ghost, 8), line("M6 58L58 6")],
+		subject: [...rack(ghost, 8), ["badge", circle(50, 50, 11)], ["cut", "M44.5 50h11"]],
 		world: [...sea],
 	},
 	"no-phone": {
@@ -165,13 +165,7 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"no-activity": {
-		subject: [
-			line("M12 6v52"),
-			ghost(circle(12, 14, 5)),
-			ghost(circle(12, 32, 5)),
-			ghost(circle(12, 50, 5)),
-			faint("M24 14h32M24 32h24M24 50h28"),
-		],
+		subject: [ghost(circle(32, 32, 24)), line("M32 18v14l10 7"), faint("M2 32h6M56 32h6")],
 		world: [...sea],
 	},
 
@@ -192,7 +186,7 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"default-branch": {
-		subject: [...trunk, fill(circle(20, 32, 4)), ghost("M20 40c6-2 20-4 20-12V18"), ghost(circle(40, 14, 4))],
+		subject: [line("M18 58V6"), fill(circle(18, 50, 4)), ["badge", "M22 8h30l-8 9 8 9H22z"]],
 		world: [...sea],
 	},
 	"no-commits": {
@@ -226,12 +220,12 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"signed-out": {
-		subject: [fill(circle(20, 32, 13)), line(circle(16, 32, 3)), line("M33 32h26M51 32v10M59 32v8")],
+		subject: [line("M20 28v-8a12 12 0 0 1 24 0v8"), fill(box(12, 28, 40, 30, 6)), accent("M32 40v8"), fill(circle(32, 39, 3))],
 		world: [...sea, ...routeIn],
 	},
 	"repo-unreadable": {
 		tone: "error",
-		subject: [...trunk, fill(circle(20, 32, 4)), ghost("M26 50h16M26 32h22M26 14h16"), ...cross],
+		subject: [folder(fill), line("M23 26v22"), fill(circle(23, 31, 3)), fill(circle(23, 43, 3)), ...cross],
 		world: [...sea],
 	},
 	"remote-other": {
@@ -262,10 +256,10 @@ export const SCENES = {
 	},
 	"no-ports": {
 		subject: [
-			fill(box(4, 18, 56, 28, 6)),
-			ghost(box(11, 26, 11, 12, 2)),
-			ghost(box(27, 26, 11, 12, 2)),
-			ghost(box(43, 26, 11, 12, 2)),
+			fill(box(36, 14, 24, 36, 6)),
+			line("M44 26v4m8-4v4M44 38h8"),
+			fill(box(8, 24, 14, 16, 4)),
+			line("M22 28h7m-7 8h7M8 32H1"),
 		],
 		world: [...sea],
 	},

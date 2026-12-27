@@ -193,7 +193,7 @@
 		--tone: var(--ca-semantic-success);
 		display: flex;
 		gap: 12px;
-		align-items: center;
+		align-items: flex-start;
 		padding: 14px;
 		border-radius: 12px;
 		background: color-mix(in oklab, var(--tone) 12%, transparent);
@@ -210,8 +210,11 @@
 	.verdict[data-state="memory"] {
 		--tone: var(--ca-semantic-error);
 	}
+	/* As tall as the headline's first line, so the icon sits on it however much text follows. */
 	.sign {
 		display: grid;
+		place-content: center;
+		height: 20.8px;
 		flex: none;
 		color: var(--tone);
 	}

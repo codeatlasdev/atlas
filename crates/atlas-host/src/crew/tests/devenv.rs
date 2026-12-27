@@ -1136,3 +1136,186 @@ async fn a_review_left_running_by_a_hostd_that_stopped_is_failed_at_the_next_sta
     assert_eq!(gate.command, "bun run check");
     client.call("shutdown", json!({})).await.ok();
 }
+
+// ── what the next message says while a task that ended is being cleaned up (#1543) ────────────
+
+/// An `atlas` whose `down` is `down`, a shell body: the services of a task that is over take that long to stop.
+fn atlas_that_stops(root: &Path, down: &str) {
+    let script = format!(
+        "case \"$1\" in\n  down) {down} ;;\n  run) while [ \"$1\" != \"--\" ]; do shift; done; shift; exec \"$@\" ;;\nesac\nexit 0"
+    );
+    let bin = fake_agent(root, "atlas", &script);
+    TEST_ATLAS.set(Some(bin.to_string_lossy().into_owned()));
+}
+
+/// The task once it says `code` in `stage`.
+async fn at_stage(client: &HostClient, id: &str, task: &str, code: &str) -> Value {
+    let start = std::time::Instant::now();
+    loop {
+        let t = task_of(client, id, task).await;
+        if t["stage"]["code"] == code {
+            return t;
+        }
+        assert!(start.elapsed() < HANG, "never said {code}: {t}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn crewmate_state_of(client: &HostClient, id: &str) -> Value {
+    client.call("crewmate_list", json!({})).await.unwrap()["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap()["state"]
+        .clone()
+}
+
+// The owner sent "oi" and the thread showed only "x Edit" under it, the header said Working: the task before it had
+// ended and hostd was still stopping what it started.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_message_says_the_previous_task_is_being_cleaned_up_and_nobody_reads_working() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let go = tmp.path().join("go");
+    atlas_that_stops(
+        tmp.path(),
+        &format!("while [ ! -f {} ]; do sleep 0.05; done", go.display()),
+    );
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().shell(&start_redis()).done("Done.").script(),
+    ));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let first = send(&client, &id, "work").await;
+    wait_task_state(&client, &id, &first, "done", HANG).await;
+
+    let next = send(&client, &id, "oi").await;
+    let waiting = at_stage(&client, &id, &next, "cleaning_previous").await;
+    assert_eq!(waiting["state"], "queued");
+    assert_eq!(waiting["stage"]["after"], json!(first));
+    assert!(waiting["stage"]["since"].as_u64().unwrap() > 0, "{waiting}");
+    assert_eq!(crewmate_state_of(&client, &id).await, "idle");
+
+    std::fs::write(&go, "").unwrap();
+    let done = wait_task_state(&client, &id, &next, "done", HANG).await;
+    assert!(done.get("stage").is_none(), "{done}");
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+}
+
+// One tree for the crewmate: services that will not stop hold the next task out of it, and both tasks say so. A time
+// limit alone would start it beside them.
+#[tokio::test(flavor = "multi_thread")]
+async fn services_that_will_not_stop_hold_the_next_task_out_of_the_tree_and_say_so() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let go = tmp.path().join("go");
+    atlas_that_stops(
+        tmp.path(),
+        &format!("[ -f {} ] || sleep 600", go.display()),
+    );
+    devenv::TEST_DOWN_LIMIT.set(Some(Duration::from_millis(300)));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().shell(&start_redis()).done("Done.").script(),
+    ));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let first = send(&client, &id, "work").await;
+    wait_task_state(&client, &id, &first, "done", HANG).await;
+    let next = send(&client, &id, "oi").await;
+
+    let held = at_stage(&client, &id, &next, "cleanup_stuck").await;
+    assert_eq!(held["state"], "queued");
+    assert_eq!(held["stage"]["after"], json!(first));
+    let ended = task_of(&client, &id, &first).await;
+    assert_eq!(
+        ended["steps"].as_array().unwrap().iter().filter(|s| {
+            s["text"].as_str().unwrap().contains("did not stop")
+        }).count(),
+        1,
+        "the first task says it once: {ended}"
+    );
+    assert!(!audit_of(&client, &id, "devenv_stop_failed").await.is_empty());
+    // Past several limits it is still out of the tree.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let still = task_of(&client, &id, &next).await;
+    assert_eq!(still["state"], "queued", "{still}");
+    assert!(still.get("started_at").is_none(), "{still}");
+
+    // They stop: the next try of hostd's lets it in.
+    std::fs::write(&go, "").unwrap();
+    wait_task_state(&client, &id, &next, "done", HANG).await;
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+    devenv::TEST_DOWN_LIMIT.set(None);
+}
+
+// A tree of its own for each task (`concurrency`): the next one has nothing to wait for, and takes other ports while
+// the first one's services are still stopping.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_with_a_tree_per_task_starts_the_next_one_during_cleanup_on_other_ports() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let url = super::clean_tree::remote(tmp.path());
+    let src = tmp.path().join("src");
+    std::fs::create_dir_all(src.join(".atlas")).unwrap();
+    std::fs::write(src.join(".atlas/crew.yaml"), ZELVO).unwrap();
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-q", "-m", "profile"]);
+    let go = tmp.path().join("go");
+    atlas_that_stops(
+        tmp.path(),
+        &format!("while [ ! -f {} ]; do sleep 0.05; done", go.display()),
+    );
+    let ports = tmp.path().join("ports");
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new()
+            .shell(&start_redis())
+            .shell(&format!("echo \"$ATLAS_PORT_OFFSET\" >> '{}'", ports.display()))
+            .done("Done.")
+            .script(),
+    ));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Many", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    for prompt in ["one", "two", "three"] {
+        let task = send(&client, &id, prompt).await;
+        // Each ends while every earlier one still stops its services.
+        wait_task_state(&client, &id, &task, "done", HANG).await;
+    }
+    let seen: Vec<String> = std::fs::read_to_string(&ports)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let distinct: std::collections::BTreeSet<_> = seen.iter().collect();
+    assert_eq!(distinct.len(), 3, "{seen:?}");
+    std::fs::write(&go, "").unwrap();
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+}

@@ -91,7 +91,7 @@ pub(crate) use guard::{OVERRIDE as REFUSAL_OVERRIDE, RETRY as REFUSAL_RETRY};
 pub(crate) use outcome::finish_task as finish_task_for_test;
 #[cfg(all(test, unix))]
 pub(crate) use outcome::store_step as store_step_for_test;
-use outcome::{audit_task, update_task};
+use outcome::{audit_task, broadcast_task, persist, update_task};
 // Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]
 pub(crate) use pty::launch_argv;
@@ -103,8 +103,8 @@ pub(crate) use recover::interrupted_for_fixture;
 pub(crate) use recover::recover;
 pub(crate) use tape::{FAILURE_MARK, Tape, observe as observe_tape};
 
-use crate::crew::store::{CrewStore, Crewmate, Task, TaskState};
-use crate::crew::{now_s, pane};
+use crate::crew::store::{CrewStore, Crewmate, Stage, Task, TaskState};
+use crate::crew::{events, now_s, pane};
 use crate::pty::Session;
 use crate::server::Hub;
 
@@ -145,6 +145,10 @@ struct CrewmateRunner {
     /// For each task the worker took from the queue that has not ended: whether it gets a worktree of its own, decided when it was
     /// taken (`tree::gets_own_tree`) and never again (#1004, N6).
     decided: std::collections::HashMap<String, bool>,
+    /// Those of `running` whose turn has ended and are being cleaned up after.
+    closing: std::collections::HashMap<String, Closing>,
+    /// The step of its start each task of `running` is on (`Stage::code`), for `tell_start` to publish when it is slow.
+    doing: std::collections::HashMap<String, &'static str>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -163,11 +167,28 @@ impl CrewmateRunner {
             holds: vec![],
             main: None,
             decided: std::collections::HashMap::new(),
+            closing: std::collections::HashMap::new(),
+            doing: std::collections::HashMap::new(),
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
             #[cfg(test)]
             pretend: vec![],
         }
+    }
+}
+
+/// The clean-up of a task whose turn has ended.
+struct Closing {
+    /// What the next task is told it waits for (`Stage::code`).
+    code: &'static str,
+    /// It had a tree of its own: the next task starts beside this clean-up.
+    side: bool,
+}
+
+impl CrewmateRunner {
+    /// The tasks of `running` another one has to wait for: all but the clean-ups that run beside it.
+    fn in_the_way(&self) -> usize {
+        self.running.len() - self.closing.values().filter(|c| c.side).count()
     }
 }
 
@@ -193,9 +214,22 @@ impl RunnerMap {
         Self(Mutex::new(HashMap::new()))
     }
 
-    /// Return the task_id currently running for `crewmate_id`, if any (the oldest, with several running).
-    pub fn running_task(&self, crewmate_id: &str) -> Option<String> {
-        self.0.lock().get(crewmate_id)?.running.first().cloned()
+    /// The tasks of `crewmate_id` whose turn has not ended, oldest first: what a client calls working.
+    pub fn active_tasks(&self, crewmate_id: &str) -> Vec<String> {
+        let mut tasks = self.running_tasks(crewmate_id);
+        if let Some(r) = self.0.lock().get(crewmate_id) {
+            tasks.retain(|t| !r.closing.contains_key(t));
+        }
+        tasks
+    }
+
+    /// Whether a task of `crewmate_id` will end by itself: running its turn, or a clean-up that is not stuck.
+    pub fn busy(&self, crewmate_id: &str) -> bool {
+        self.0.lock().get(crewmate_id).is_some_and(|r| {
+            r.running
+                .iter()
+                .any(|t| r.closing.get(t).is_none_or(|c| c.code != CLEANUP_STUCK))
+        })
     }
 
     /// Test-only: `task_id` is held for `crewmate_id` as far as `running_tasks` says, without a worker and without taking
@@ -602,6 +636,8 @@ impl Drop for Running {
                     runner.main = None;
                 }
                 runner.decided.remove(&self.task_id);
+                runner.closing.remove(&self.task_id);
+                runner.doing.remove(&self.task_id);
                 runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
@@ -659,6 +695,117 @@ fn take_overlap(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
     let was = r.overlapped.iter().any(|t| t == task_id);
     r.overlapped.retain(|t| t != task_id);
     was
+}
+
+/// [`Closing::code`] of a clean-up that failed and is tried again.
+const CLEANUP_STUCK: &str = "cleanup_stuck";
+
+/// Set what a queued task is waiting on (`Stage`); the time it began stays while the code does.
+fn set_stage(task: &mut Task, code: &str, after: Option<&str>) -> bool {
+    if task.state != TaskState::Queued
+        || task
+            .stage
+            .as_ref()
+            .is_some_and(|s| s.code == code && s.after.as_deref() == after)
+    {
+        return false;
+    }
+    let since = task
+        .stage
+        .as_ref()
+        .filter(|s| s.code == code)
+        .map_or_else(now_s, |s| s.since);
+    task.stage = Some(Stage {
+        code: code.to_string(),
+        since,
+        after: after.map(str::to_string),
+    });
+    true
+}
+
+/// A step of a start that takes this long is told: a quick one is over before anybody could read it.
+const SLOW_START: Duration = Duration::from_secs(1);
+
+/// Note the step of its start `task` is on (`Stage::code`).
+pub(super) fn say_stage(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) {
+    if let Some(r) = hub.crew.runners.0.lock().get_mut(crewmate_id) {
+        r.doing.insert(task_id.to_string(), code);
+    }
+}
+
+/// Beside a run, publish the step its start is stuck on. Never ends: the run it stands beside does.
+async fn tell_start(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    loop {
+        tokio::time::sleep(SLOW_START).await;
+        let code = hub
+            .crew
+            .runners
+            .0
+            .lock()
+            .get(crewmate_id)
+            .and_then(|r| r.doing.get(task_id).copied());
+        if let Some(code) = code {
+            publish_stage(hub, crewmate_id, task_id, code, None);
+        }
+    }
+}
+
+/// [`set_stage`] on the stored task, told when it changed.
+fn publish_stage(hub: &Hub, crewmate_id: &str, task_id: &str, code: &str, after: Option<&str>) {
+    if let Ok(Some((task, true))) = hub
+        .crew
+        .store
+        .update_task(crewmate_id, task_id, |t| Ok(set_stage(t, code, after)))
+    {
+        broadcast_task(hub, crewmate_id, &task);
+    }
+}
+
+/// Tell the task next in the queue which clean-up it waits for.
+fn say_held(hub: &Hub, crewmate_id: &str) {
+    let held = hub.crew.runners.0.lock().get(crewmate_id).and_then(|r| {
+        let next = r.queue.front()?.id.clone();
+        let (after, c) = r.closing.iter().find(|(_, c)| !c.side)?;
+        Some((next, after.clone(), c.code))
+    });
+    if let Some((next, after, code)) = held {
+        publish_stage(hub, crewmate_id, &next, code, Some(&after));
+    }
+}
+
+/// Note that `task_id` is being cleaned up after, and wake the worker: what waits behind it says so, and what does
+/// not have to wait starts.
+fn set_closing(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) {
+    if let Some(r) = hub.crew.runners.0.lock().get_mut(crewmate_id) {
+        let side = r.decided.get(task_id) == Some(&true);
+        r.closing
+            .insert(task_id.to_string(), Closing { code, side });
+        r.notify.notify_one();
+    }
+    hub.broadcast(events::crewmate_updated(crewmate_id));
+}
+
+/// Stop what an ended task started, trying until it stops: nothing that would share its tree starts before that.
+async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    let mut told = false;
+    while let Err(error) = crate::crew::devenv::release(hub, task_id).await {
+        if hub.is_closing()
+            || hub.crew.handoff.is_over()
+            || hub.crew.store.load_crewmate(crewmate_id).is_err()
+        {
+            return;
+        }
+        if !told {
+            told = true;
+            crate::crew::devenv::stop_failed(hub, crewmate_id, task_id, &error);
+            let text = atlas_i18n::t_in!(hub.crew.telegram.lang(), "cmd_hostd_cleanup_stuck");
+            if let Some(mut task) = hub.crew.store.task(crewmate_id, task_id) {
+                outcome::push_step(hub, crewmate_id, &mut task, &text);
+            }
+            set_closing(hub, crewmate_id, task_id, CLEANUP_STUCK);
+        }
+        tokio::time::sleep(crate::crew::devenv::down_limit()).await;
+    }
 }
 
 /// What the worker does next.
@@ -732,13 +879,13 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             // A task in the crewmate's own tree is not confined (its tree is the clone), so it never runs beside another task
             // and nothing starts beside it: whatever it plants, no task that is confined can run it (#1004).
             let head_changed = runner.queue.front().map(|t| &t.id) != head.as_ref().map(|t| &t.id);
-            let alone = runner.running.is_empty();
+            let alone = runner.in_the_way() == 0;
             let beside_ok = alone || (runner.main.is_none() && !head_main);
             if head_changed && !runner.queue.is_empty() {
                 continue;
             }
             if !runner.queue.is_empty()
-                && runner.running.len() < at_once
+                && runner.in_the_way() < at_once
                 && runner.holds.is_empty()
                 && beside_ok
             {
@@ -770,7 +917,10 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
         };
         match next {
             Next::Done => return,
-            Next::Wait(n) => n.notified().await,
+            Next::Wait(n) => {
+                say_held(&hub, &crewmate.id);
+                n.notified().await;
+            }
             Next::Start(task) => {
                 let task = *task;
                 let guard = Running {
@@ -815,10 +965,20 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     }
                     // A gate the agent left running outlives its turn (hostd records it, `devenv::gate`): the tree it checks
                     // stays as it is, and the crewmate's next task waits, until it ends.
+                    let gate = crate::crew::devenv::gate::running(&hub, &task_id);
+                    set_closing(
+                        &hub,
+                        &crewmate.id,
+                        &task_id,
+                        if gate { "previous_gate" } else { "cleaning_previous" },
+                    );
                     crate::crew::devenv::gate::settle(&hub, &task_id).await;
+                    if gate {
+                        set_closing(&hub, &crewmate.id, &task_id, "cleaning_previous");
+                    }
                     // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
                     // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
-                    crate::crew::devenv::release(&hub, &task_id).await;
+                    stop_services(&hub, &crewmate.id, &task_id).await;
                     if !parked {
                         // The worktree a task of its own had goes with it, before the next one may take its place.
                         tree::release(&hub, &crewmate, &task_id).await;
@@ -835,6 +995,7 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, task: Task) {
     tokio::select! {
         () = run_task(hub, crewmate, task) => {}
         () = watchdog::tell_stalls(hub, &crewmate_id, &task_id) => {}
+        () = tell_start(hub, &crewmate_id, &task_id) => {}
     }
     hub.crew.runs.forget_activity(&task_id);
 }
@@ -849,6 +1010,7 @@ async fn run_task(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         run_one_pty(hub, crewmate, task, Some(agent)).await;
         return;
     }
+    say_stage(hub, &crewmate.id, &task.id, "checking_engine");
     if !admit_start(hub, crewmate, &mut task).await {
         return;
     }

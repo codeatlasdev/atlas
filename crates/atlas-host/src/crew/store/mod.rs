@@ -762,6 +762,19 @@ pub struct Step {
     pub group: Option<String>,
 }
 
+/// Why a queued task has no agent yet, for the client to put in words.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Stage {
+    /// `cleaning_previous`, `cleanup_stuck`, `previous_gate`, `checking_engine`, `getting_project`,
+    /// `preparing_workspace`, `server_busy` or `group_busy`.
+    pub code: String,
+    /// When it began, unix seconds.
+    pub since: u64,
+    /// The ended task it waits for, when it waits for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -815,6 +828,9 @@ pub struct Task {
     /// says so instead of a bare "Queued". Cleared when the agent starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// What a queued task is waiting on, or what hostd is doing to start it ([`Stage`]). Absent once it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
     /// What the task's turns used, added up as each turn ends (`UsageRecord::add`). Absent for a task whose engine
     /// reports none (a terminal agent). A task that ended before the total existed holds its last turn only, so a sum
     /// of this field over old tasks undercounts: `usage.jsonl` is the record of spend.
@@ -1069,6 +1085,7 @@ impl Task {
             title: None,
             preparing: None,
             waiting_for: None,
+            stage: None,
             ask: None,
             trigger_id: None,
             usage: None,

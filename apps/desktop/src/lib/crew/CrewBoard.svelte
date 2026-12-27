@@ -85,7 +85,7 @@
 
 	{#if nobody}
 		<div class="board-empty board-empty--big">
-			<Art scene="no-agents" />
+			<Art scene="no-agents" size="lg" />
 			{m.crew_run_board_empty_nobody()}
 			<Button size="sm" onclick={() => void recruit.start()}>
 				{m.crew_workspace_empty_recruit_a_crewmate()}

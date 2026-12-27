@@ -74,7 +74,7 @@
 		{/if}
 		{#if error && entries.length === 0}
 			<div class="state" role="alert">
-				<Art scene="server-unreachable" />
+				<Art scene="server-unreachable" size="lg" />
 				<p>{m.crew_run_attention_error()}</p>
 				<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
 			</div>

@@ -125,15 +125,7 @@
 						: m.workbench_agents_empty_no_activity_here()}
 		>
 			{#snippet art()}
-				<Art
-					scene={filtered
-						? "filtered"
-						: !store.projects.length
-							? "no-project"
-							: !ws.selected
-								? "pick-worktree"
-								: "no-agents"}
-				/>
+				<Art scene={filtered ? "filtered" : !store.projects.length ? "no-project" : "no-agents"} size="lg" />
 			{/snippet}
 			{#snippet actions()}
 				{#if filtered}

@@ -7,6 +7,39 @@ import { backend } from "./scenes/common.ts";
 
 const APPS = ["api", "banco", "pagamentos", "web", "worker"];
 
+/** What the runner of a started project said: states, its last lines and three minutes of samples. */
+function seedLive(names: string[], failed: (name: string) => boolean) {
+	store.live.loja = {
+		services: names.map((name, i) => ({
+			name,
+			state: failed(name) ? "failed" : "running",
+			exit_code: failed(name) ? 1 : null,
+			restarts: 0,
+			note: failed(name) ? "exited with error" : null,
+			note_code: failed(name) ? "sched.exited_error" : null,
+			note_args: failed(name) ? {} : null,
+			cpu: failed(name) ? null : 1 + i,
+			mem_mb: failed(name) ? null : 42 + i,
+		})),
+		mode: "runner",
+		version: "1.5.0",
+		tunnel: null,
+		events: [],
+		operation: null,
+		logRev: 1,
+	} as never;
+	store.logs("loja").push(
+		names.map((name) => ({
+			name,
+			line: failed(name) ? "connection refused at 127.0.0.1:5432" : "GET /api/orders 200 in 17ms",
+			level: failed(name) ? "error" : "info",
+			seq: 0,
+			ts: 0,
+		})) as never,
+	);
+	for (let t = 180_000; t >= 0; t -= 3000) metrics.sample(Date.now() - t);
+}
+
 export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 	const extra = kind === "twenty" ? Array.from({ length: 15 }, (_, i) => `servico-${i + 1}`) : [];
 	// A file that does not load gives no config, so no services either.
@@ -60,36 +93,7 @@ export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 				setup: { command: "bun install", when: "lockfile", auto: false },
 				detected: null,
 			} as never;
-			if (!running) return;
-			store.live.loja = {
-				services: names.map((name, i) => ({
-					name,
-					state: failed(name) ? "failed" : "running",
-					exit_code: failed(name) ? 1 : null,
-					restarts: 0,
-					note: failed(name) ? "exited with error" : null,
-					note_code: failed(name) ? "sched.exited_error" : null,
-					note_args: failed(name) ? {} : null,
-					cpu: failed(name) ? null : 1 + i,
-					mem_mb: failed(name) ? null : 42 + i,
-				})),
-				mode: "runner",
-				version: "1.5.0",
-				tunnel: null,
-				events: [],
-				operation: null,
-				logRev: 1,
-			} as never;
-			store.logs("loja").push(
-				names.map((name) => ({
-					name,
-					line: failed(name) ? "connection refused at 127.0.0.1:5432" : "GET /api/orders 200 in 17ms",
-					level: failed(name) ? "error" : "info",
-					seq: 0,
-					ts: 0,
-				})) as never,
-			);
-			for (let t = 180_000; t >= 0; t -= 3000) metrics.sample(Date.now() - t);
+			if (running) seedLive(names, failed);
 		},
 	});
 }

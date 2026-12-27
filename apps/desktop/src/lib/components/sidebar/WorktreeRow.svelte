@@ -136,7 +136,9 @@
 		color: var(--ca-text-secondary);
 	}
 	.item:hover :global(.hover-btn),
-	.item:focus-within :global(.hover-btn) {
+	.item:focus-within :global(.hover-btn),
+	/* An open menu is anchored here: hidden, the menu is placed against nothing, partly outside the window (#1531). */
+	.item :global(.hover-btn[aria-expanded="true"]) {
 		display: inline-flex;
 	}
 	.item:hover .meta,

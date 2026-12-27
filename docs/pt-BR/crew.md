@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "80b74bfc3f27d895119097ac441880eac8c43c7d"
+source_sha: "4e067ebc50284f57a342c1dde28a79404f35e453"
 translation: machine
 ---
 
@@ -527,7 +527,7 @@ O **modo** de um crewmate é o que o agente dele pode fazer sem perguntar a voc�
 | GitHub ou webhook, sem ele | pergunta | pergunta | pergunta | pergunta | pergunta | negado |
 | sua tarefa, depois de ler uma ferramenta MCP externa | roda | pergunta | pergunta | roda | roda | roda |
 
-Além disso: suas regras `hold` perguntam, e suas regras `deny` e os limites de orçamento param a tarefa nos dois modos; Codex e OpenCode perguntam em `bypass` antes de iniciar outro agente; uma tarefa somente leitura nunca grava.
+Além disso: suas regras `hold` perguntam em `bypass` (em `full` elas rodam, exceto em uma tarefa do GitHub ou de webhook sem `allow_auto`), e suas regras `deny` e os limites de orçamento param a tarefa nos dois modos; Codex e OpenCode perguntam em `bypass` antes de iniciar outro agente; uma tarefa somente leitura nunca grava.
 
 A troca vale a partir da **próxima chamada de ferramenta**, e uma chamada que já espera é decidida de novo na hora (a auditoria mostra `source: mode` e quem trocou). Só um cliente do dono troca: Desktop, Mobile (escopo `approve`) e o chat do Telegram vinculado do dono; o processo do próprio crewmate (um `atlas` rodando dentro do agente se identifica como `crewmate:<id>`) é recusado com `crew.approval.forbidden`, e as rotas de hook que um token de crewmate abre não têm esse comando. O `crew_settings` tem `default_approval` (o modo em que um novo crewmate começa, padrão `ask`) e `allow_bypass` (padrão `true`): desligado, o Bypass é recusado em todo lugar e todo crewmate nele volta para `ask`; `allow_full_bypass` (padrão `true`) faz o mesmo com o Bypass total (`crew.approval.full_disabled`). O antigo `approval: ask|auto` ainda é lido (`auto` é `bypass`) e o `crewmate_list` ainda o envia (`auto` exatamente quando `mode` é `bypass`).
 

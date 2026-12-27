@@ -150,11 +150,9 @@
 			label={m.settings_agents_agent_args_label({ label: a.label })}
 			description={m.settings_agents_agent_args_description({ label: a.label })}
 		>
-			<!-- i18n-ignore: a flag example, not prose -->
 			<TextInput
 				mono
 				label={m.settings_agents_agent_args_label({ label: a.label })}
-				placeholder="--model opus"
 				value={args[a.id] ?? ""}
 				onchange={(v) => {
 					args[a.id] = v;
@@ -209,7 +207,9 @@
 		/>
 		{#if formError}<p class="err" role="alert">{formError}</p>{/if}
 		<div>
-			<Button size="sm" onclick={addCustom}><Plus size={14} /> {m.settings_agents_agent_add_agent()}</Button>
+			<Button size="sm" onclick={addCustom}
+				>{#snippet leading()}<Plus size={14} />{/snippet} {m.settings_agents_agent_add_agent()}</Button
+			>
 		</div>
 	</div>
 </Group>

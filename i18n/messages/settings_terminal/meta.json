@@ -79,6 +79,7 @@
 	"settings_terminal_tab_the_background_process_that_keeps": "description prop (help line) of a <Row> component, in TerminalTab (apps/desktop/src/lib/settings/TerminalTab.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_terminal_tab_the_running_terminal_host_is": "Text in a <span> element, in TerminalTab (apps/desktop/src/lib/settings/TerminalTab.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_terminal_tab_thicken_glyphs": "label prop of a <Row> component, in TerminalTab (apps/desktop/src/lib/settings/TerminalTab.svelte). Extracted by i18n:extract: refine this description on review.",
+	"settings_terminal_tab_unit_lines": "Unit after the terminal scrollback number",
 	"settings_terminal_tab_vertical_padding": "label prop of a <Row> component, in TerminalTab (apps/desktop/src/lib/settings/TerminalTab.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_terminal_worktree_preview_caption": "Caption of the folder tree under Worktree folder in Settings > Workspaces. The code tag wraps the branch name.",
 	"settings_terminal_worktree_preview_git_name": "Placeholder shown in the branch preview where the git user name goes.",

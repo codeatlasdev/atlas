@@ -225,7 +225,7 @@ test("pressing a mark moves one page that way", () => {
 		scroller.scrollLeft = 0;
 		flushSync(() => scroller.dispatchEvent(new Event("scroll")));
 		press("right");
-		expect(scroller.scrollLeft).toBe(152);
+		expect(scroller.scrollLeft).toBe(144);
 		flushSync(() => scroller.dispatchEvent(new Event("scroll")));
 		press("left");
 		expect(scroller.scrollLeft).toBe(0);

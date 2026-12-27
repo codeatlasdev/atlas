@@ -527,7 +527,7 @@ A crewmate's **mode** is what its agent may do without asking you, and you chang
 | GitHub or a webhook, without it | asks | asks | asks | asks | asks | denied |
 | your task, after it read an external MCP tool | runs | asks | asks | runs | runs | runs |
 
-Also: your own `hold` rules ask and your `deny` rules and budget limits stop a task in both modes; Codex and OpenCode ask in `bypass` before starting another agent; a read-only task never writes.
+Also: your own `hold` rules ask in `bypass` (in `full` they run, except in a GitHub or webhook task without `allow_auto`), and your `deny` rules and budget limits stop a task in both modes; Codex and OpenCode ask in `bypass` before starting another agent; a read-only task never writes.
 
 A switch applies to the **next tool call**, and a call already waiting is decided again at once (the audit shows `source: mode` and who switched). Only an owner client switches: Desktop, Mobile (scope `approve`) and the owner's linked Telegram chat; a crewmate's own process (an `atlas` run inside its agent names itself `crewmate:<id>`) is refused with `crew.approval.forbidden`, and the hook routes a crewmate token opens have no such command. `crew_settings` has `default_approval` (the mode new crewmates start in, default `ask`) and `allow_bypass` (default `true`): with it off, Bypass is refused everywhere and every crewmate in it goes back to `ask`; `allow_full_bypass` (default `true`) does the same for Full bypass (`crew.approval.full_disabled`). The old `approval: ask|auto` still reads (`auto` is `bypass`) and `crewmate_list` still sends it (`auto` exactly when `mode` is `bypass`).
 

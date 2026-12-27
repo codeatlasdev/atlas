@@ -3,7 +3,7 @@
 	 * The one bottom-right column every transient card lives in. It is a flex column growing upward from the
 	 * corner, so two cards can never cover each other whatever their heights; each card sets its own `order` from
 	 * the coordinator's plan (`corner.svelte.ts`, `cornerPlan.ts`): nearest the corner first. The column itself
-	 * takes no pointer events, only its cards do. In a window under 520px wide it is a full-width bottom sheet.
+	 * takes no pointer events, only its cards do. While a modal is open it lives inside it (`overModal.ts`). In a window under 520px wide it is a full-width bottom sheet.
 	 */
 	import { tick } from "svelte";
 	import CornerCard from "./CornerCard.svelte";
@@ -19,6 +19,7 @@
 		CORNER_MARGIN_NARROW,
 		CORNER_WIDTH,
 	} from "./cornerStack.ts";
+	import { overModal } from "./overModal.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	// A new order is a layout jump: glide every card that moved once the DOM has caught up with the plan.
@@ -33,6 +34,7 @@
 
 <div
 	id={CORNER_ID}
+	{@attach overModal}
 	style:--corner-margin="{CORNER_MARGIN}px"
 	style:--corner-margin-narrow="{CORNER_MARGIN_NARROW}px"
 	style:--corner-gap="{CORNER_GAP}px"
@@ -71,6 +73,12 @@
 	   edges: it carries a bleed of padding the same size as its negative offset, so the cards sit exactly on the margin. */
 	#atlas-corner {
 		position: fixed;
+		/* Over a modal it is a `[popover]`: none of the browser's box, centering or colours for one. */
+		inset: auto;
+		margin: 0;
+		border: 0;
+		background: transparent;
+		color: var(--ca-text-primary);
 		right: calc(var(--corner-margin) - var(--corner-bleed));
 		/* `--corner-lift`: a control under the column (`cornerClear.ts`) it has to stay above. */
 		bottom: calc(max(var(--corner-margin), var(--corner-lift, 0px)) - var(--corner-bleed));

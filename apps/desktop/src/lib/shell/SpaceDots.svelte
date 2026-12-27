@@ -158,7 +158,7 @@
 
 <div class="dock" data-tour="spaces">
 	{#if !shell.spaces.length}
-		<div class="row">{@render add(false)}</div>
+		<div class="row empty">{@render add(false)}</div>
 	{:else}
 		<div class="bar">
 			<button
@@ -291,12 +291,15 @@
 		font-variant-numeric: tabular-nums;
 		opacity: 0.7;
 	}
-	/* The projects and the "+" sit together in the middle; a full line shrinks and leaves the "+" at its end. */
+	/* The line starts at the left, under its name, whatever it holds; a full one shrinks and leaves the "+" at its end. */
 	.row {
 		display: flex;
-		justify-content: center;
 		align-items: flex-start;
 		min-width: 0;
+	}
+	/* No project yet: the "+" and its words are all there is. */
+	.row.empty {
+		justify-content: center;
 	}
 	.line {
 		position: relative;
@@ -321,7 +324,7 @@
 		place-items: center;
 		width: 22px;
 		height: 22px;
-		border: 1px dashed var(--ca-outline-subtle);
+		border: 1px dashed var(--ca-outline-control);
 		border-radius: 7px;
 		box-sizing: border-box;
 	}
@@ -375,10 +378,10 @@
 		scrollbar-width: none;
 		mask-image: linear-gradient(
 			to right,
-			transparent,
+			transparent calc(var(--fade-left) / 2),
 			#000 var(--fade-left),
 			#000 calc(100% - var(--fade-right)),
-			transparent
+			transparent calc(100% - var(--fade-right) / 2)
 		);
 	}
 	.spaces::-webkit-scrollbar {
@@ -386,10 +389,10 @@
 	}
 	/* The same width as `EDGE` (dock.ts): a tab brought into view stays clear of it. */
 	.spaces.more-left {
-		--fade-left: 24px;
+		--fade-left: 28px;
 	}
 	.spaces.more-right {
-		--fade-right: 24px;
+		--fade-right: 28px;
 	}
 	.space {
 		display: grid;

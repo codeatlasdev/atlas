@@ -111,7 +111,7 @@
 	>
 		<ChevronDown size={14} />
 	</button>
-	{#if def?.target}
+	{#if def?.target && (def.target.how === "copy" || def.http)}
 		{@const t = def.target}
 		{@const address = service.url && t.how === "browser" ? service.url : t.url}
 		<button

@@ -21,6 +21,7 @@ export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 		url: null,
 		target: { how: "browser", url: `http://localhost:${24310 + i}` },
 		open_key: null,
+		http: name === "web",
 		command: "bun dev",
 		dir: null,
 		depends_on: name === "api" ? ["banco"] : [],

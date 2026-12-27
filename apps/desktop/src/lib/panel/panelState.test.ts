@@ -157,3 +157,26 @@ test("details stay closed where the stacked charts would not fit", () => {
 	flushSync();
 	expect(expanded(t)).toBe("false");
 });
+
+// "Open banco" offered a database port to the browser: a port alone says nothing about HTTP. `http` is the backend's
+// word for "the config says this answers a browser" (project_config).
+test("only a service known to answer HTTP is offered to the browser, at the top and on its row", () => {
+	const t = open("apps", [row("banco"), row("web")]);
+	const def = (name: string, port: number, http: boolean) => ({
+		name,
+		port,
+		enabled: true,
+		kind: "web",
+		depends_on: [],
+		target: { how: "browser", url: `http://localhost:${port}` },
+		http,
+	});
+	store.configs.apps = { services: [def("banco", 5499, false), def("web", 3000, true)], setup: {} };
+	flushSync();
+	expect([...t.querySelectorAll(".status .quick button")].map((b) => b.textContent.trim())).toEqual([
+		"Open web",
+	]);
+	const opens = (name: string) => t.querySelector(`[data-service="${name}"] [aria-label^="Open http"]`);
+	expect(opens("web")).not.toBeNull();
+	expect(opens("banco")).toBeNull();
+});

@@ -108,7 +108,7 @@
 	}
 
 	// Live rows (a running stack) keep the grid even before the config has loaded.
-	let apps = $derived((cfg?.services ?? []).filter((s) => s.target?.how === "browser"));
+	let apps = $derived((cfg?.services ?? []).filter((s) => s.target?.how === "browser" && s.http));
 	let empty = $derived(
 		services.length
 			? ({ kind: "services" } as const)

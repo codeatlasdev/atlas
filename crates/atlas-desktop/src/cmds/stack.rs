@@ -10,7 +10,7 @@ use atlas_tui::{control, runner};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
-use super::services::{open_target, service_kind};
+use super::services::{answers_http, open_target, service_kind};
 use super::setup::setup_info;
 use super::{load_for, notify_changed, root_of};
 use crate::host::HostHub;
@@ -200,6 +200,8 @@ pub fn project_config(id: String) -> Result<Value, String> {
                 "hostname": scope.hostname(n), "url": scope.address(n, s.port).url,
                 "kind": kind, "open_key": s.open_key.map(|k| k.to_string()),
                 "target": open_target(kind, s),
+                // Whether "open in the browser" is offered at all.
+                "http": answers_http(s),
                 "command": s.command, "dir": s.dir,
                 "depends_on": s.deps().into_iter().map(|(d, _)| d).collect::<Vec<_>>(),
             })

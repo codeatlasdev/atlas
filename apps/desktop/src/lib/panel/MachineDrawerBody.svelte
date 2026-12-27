@@ -3,7 +3,7 @@
 	import { errText } from "#lib/api.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { Button, Collapsible, EmptyState, toast } from "@codeatlasdev/ui";
-	import { Gauge } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { onMount } from "svelte";
 	import DrawerRow from "./DrawerRow.svelte";
 	import DrawerShell from "./DrawerShell.svelte";
@@ -55,10 +55,14 @@
 	{#if !r && !machine.why}
 		<div class="empty">
 			<EmptyState
-				icon={Gauge}
 				title={machine.failed ? m.panel_machine_report_unavailable() : m.panel_machine_reading()}
 				description={machine.failed ? m.panel_machine_report_retry_hint() : ""}
-			/>
+			>
+				<!-- No picture while reading: only the failure has one. -->
+				{#snippet art()}
+					{#if machine.failed}<Art scene="machine-unavailable" />{/if}
+				{/snippet}
+			</EmptyState>
 		</div>
 	{:else}
 		<div class="body">

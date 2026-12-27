@@ -25,7 +25,8 @@ describe.skipIf(process.platform !== "darwin")("a layer declared inside a styled
 	test("starts from plain text, and keeps what it sets on purpose", async () => {
 		await using view = new Bun.WebView({ width: 400, height: 300, backend: "webkit" });
 		await view.navigate(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
-		const got = await view.evaluate(`Object.fromEntries(["popover", "native", "dialog", "tooltip"].map((id) => {
+		const got =
+			await view.evaluate(`Object.fromEntries(["popover", "native", "dialog", "tooltip"].map((id) => {
 			const s = getComputedStyle(document.getElementById(id));
 			return [id, [s.whiteSpace, s.textTransform, s.letterSpacing, s.textAlign, s.color, s.fontSize, s.fontWeight]];
 		}))`);

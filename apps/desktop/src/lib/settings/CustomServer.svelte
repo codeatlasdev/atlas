@@ -83,7 +83,7 @@
 
 <div class="custom">
 	<TextField
-		class="mono"
+		class="mono-value"
 		size="sm"
 		label={m.settings_agents_agent_command()}
 		aria-label={m.settings_editor_custom_command_aria({ language: label })}
@@ -97,7 +97,7 @@
 
 	<!-- i18n-ignore: an example flag, not prose -->
 	<TextField
-		class="mono"
+		class="mono-value"
 		size="sm"
 		label={m.settings_editor_custom_args()}
 		aria-label={m.settings_editor_custom_args_aria({ language: label })}
@@ -111,7 +111,7 @@
 	/>
 
 	<TextArea
-		class="mono"
+		class="mono-value"
 		label={m.settings_editor_custom_init()}
 		aria-label={m.settings_editor_custom_init_aria({ language: label })}
 		rows={4}
@@ -131,7 +131,7 @@
 	/>
 
 	<TextArea
-		class="mono"
+		class="mono-value"
 		label={m.settings_editor_custom_settings()}
 		aria-label={m.settings_editor_custom_settings_aria({ language: label })}
 		rows={4}

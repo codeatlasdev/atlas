@@ -27,7 +27,7 @@
 </script>
 
 <TextField
-	class={mono ? "mono" : ""}
+	class={mono ? "mono-value" : ""}
 	size="sm"
 	{width}
 	aria-label={label}

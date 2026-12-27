@@ -397,7 +397,8 @@ html.ground-holes .space-wash {
 }
 
 .mono,
-.mono :where(input, textarea) {
+/* A kit field takes the class on its root: only what is typed is monospace, not the label and the hint. */
+.mono-value :where(input, textarea) {
 	font-family: var(--mono);
 }
 

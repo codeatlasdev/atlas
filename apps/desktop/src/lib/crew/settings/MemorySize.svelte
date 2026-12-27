@@ -54,7 +54,7 @@
 		<details class="archive" ontoggle={(e) => void toggle(e)}>
 			<summary>{m.crew_settings_memory_archive_summary({ size: formatBytes(info.archive_bytes) })}</summary>
 			<TextArea
-				class="mono"
+				class="mono-value"
 				readonly
 				rows={8}
 				aria-label={m.crew_settings_memory_archive_summary({ size: formatBytes(info.archive_bytes) })}

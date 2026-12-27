@@ -205,7 +205,7 @@
 							label={m.crew_org_teams_rules()}
 							rows={6}
 							bind:value={d.rules}
-							class="mono"
+							class="mono-value"
 							spellcheck="false"
 							placeholder={EXAMPLE}
 							disabled={d.loaded === null}
@@ -215,7 +215,7 @@
 							label={m.crew_org_teams_budget()}
 							rows={3}
 							bind:value={d.budget}
-							class="mono"
+							class="mono-value"
 							spellcheck="false"
 							placeholder={'{"tasks_per_day": 10}'}
 							disabled={d.loaded === null}

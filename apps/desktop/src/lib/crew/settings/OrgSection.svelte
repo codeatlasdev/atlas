@@ -187,7 +187,7 @@
 		<TextArea
 			label={m.crew_org_charter_owns()}
 			rows={3}
-			class="mono"
+			class="mono-value"
 			spellcheck="false"
 			placeholder={"apps/mobile/**"}
 			bind:value={owns}

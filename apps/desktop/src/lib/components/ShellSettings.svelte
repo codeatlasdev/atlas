@@ -99,7 +99,7 @@
 			>
 				<!-- i18n-ignore: an example path, not prose -->
 				<TextField
-					class="mono"
+					class="mono-value"
 					size="sm"
 					aria-label={m.settings_terminal_shell_other_shell()}
 					placeholder="/usr/local/bin/nu"

@@ -572,8 +572,8 @@ input:is([type="checkbox"], [type="radio"]) {
 /* A value reads stronger than the example of one. */
 input::placeholder,
 textarea::placeholder {
-	color: color-mix(in srgb, var(--ca-text-hint) 80%, transparent) !important;
-	-webkit-text-fill-color: currentColor !important;
+	color: var(--ca-text-hint);
+	opacity: 0.8;
 }
 /* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
 input,

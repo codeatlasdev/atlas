@@ -10,7 +10,6 @@
 		Spinner,
 		TextArea,
 		toast,
-		TextField,
 	} from "@codeatlasdev/ui";
 	import { Plus, Minus, Undo2, Sparkles, Ellipsis, GitPullRequest, Square, RefreshCw } from "@lucide/svelte";
 	import { git, errText, type GitEntry, type GitStatus } from "#lib/api.ts";
@@ -440,8 +439,8 @@
 			{/if}
 			{#if hint.show}
 				{#if showInstruction || instruction}
-					<TextField
-						size="sm"
+					<input
+						class="atlas-field"
 						aria-label={m.git_source_control_instruction_for_the_commit_message()}
 						placeholder={m.git_source_control_e_g_mention_issue_72()}
 						bind:value={() => instruction, (v) => commitMessages.write(worktreeId, { instruction: v })}
@@ -499,22 +498,26 @@
 			>
 				<b>{m.git_source_control_who_is_committing()}</b>
 				<span class="dim">{m.git_source_control_git_puts_a_name_and()}</span>
-				<TextField
-					size="sm"
-					label={m.git_new_worktree_dialog_name()}
-					autocomplete="name"
-					placeholder={m.git_source_control_ada_lovelace()}
-					bind:value={who.name}
-				/>
-				<!-- i18n-ignore: an example address, not prose -->
-				<TextField
-					size="sm"
-					label={m.git_source_control_e_mail()}
-					type="email"
-					autocomplete="email"
-					placeholder="you@example.com"
-					bind:value={who.email}
-				/>
+				<label>
+					{m.git_new_worktree_dialog_name()}
+					<input
+						class="atlas-field"
+						autocomplete="name"
+						placeholder={m.git_source_control_ada_lovelace()}
+						bind:value={who.name}
+					/>
+				</label>
+				<label>
+					{m.git_source_control_e_mail()}
+					<!-- i18n-ignore: an example address, not prose -->
+					<input
+						class="atlas-field"
+						type="email"
+						autocomplete="email"
+						placeholder="you@example.com"
+						bind:value={who.email}
+					/>
+				</label>
 				<span class="dim" id="who-scope-label">{m.git_source_control_save_it_for()}</span>
 				<Lazy
 					load={() => import("./WhoScope.svelte")}
@@ -776,5 +779,12 @@
 		color: var(--ca-text-secondary);
 		font-weight: 400;
 		font-size: 11.5px;
+	}
+	.who label {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
 	}
 </style>

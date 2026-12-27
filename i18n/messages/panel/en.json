@@ -38,7 +38,7 @@
 	"panel_config_mistake": "atlas.yaml has a mistake",
 	"panel_config_open": "Open atlas.yaml",
 	"panel_config_open_line": "Open atlas.yaml at line {line}",
-	"panel_config_what": "What is wrong",
+	"panel_config_what": "Show the full text",
 	"panel_edit_atlas_yaml": "Edit atlas.yaml",
 	"panel_facts_branch": "Branch",
 	"panel_facts_folder": "Folder",
@@ -126,6 +126,29 @@
 	"panel_problem_silent": "Not responding for {seconds}s",
 	"panel_problem_silent_missed": "Not responding for {seconds}s, {misses} probes missed",
 	"panel_problem_start": "Failed to start",
+	"panel_reason_dependency_failed": "dependency {dep} failed",
+	"panel_reason_empty_command": "could not start: the service command is empty",
+	"panel_reason_exited": "exited",
+	"panel_reason_exited_error": "exited with error",
+	"panel_reason_gave_up": [
+		{
+			"declarations": [
+				"input attempts",
+				"local attemptsPlural = attempts: plural"
+			],
+			"selectors": [
+				"attemptsPlural"
+			],
+			"match": {
+				"attemptsPlural=one": "gave up after {attempts} restarts",
+				"attemptsPlural=*": "gave up after {attempts} restarts"
+			}
+		}
+	],
+	"panel_reason_spawn_failed": "could not start `{command}` in {dir}: {error}",
+	"panel_reason_timeout_health": "start timeout: {url} did not answer 2xx/3xx within {secs}s. Check the URL, or raise start_timeout",
+	"panel_reason_timeout_log": "start timeout: no output line matched ready_log within {secs}s. Check the regex against the service output, or raise start_timeout",
+	"panel_reason_timeout_port": "start timeout: nothing accepted connections on :{port} (127.0.0.1 or ::1) within {secs}s. Check the service listens on that port, or raise start_timeout",
 	"panel_resources": "Resources",
 	"panel_service_card_name_state": "{name}, {state}",
 	"panel_service_card_view_logs": "View logs",

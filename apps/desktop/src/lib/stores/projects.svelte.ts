@@ -25,6 +25,8 @@ export interface Service extends MemoryRow {
 	exit_code: number | null;
 	restarts: number;
 	note: string | null;
+	note_code?: string | null;
+	note_args?: Record<string, unknown> | null;
 	/** Where the service answers: `hostname` (`web.shop.localhost`), `url` (its proxy URL, else `http://localhost:<port>`; null without a port). */
 	hostname?: string | null;
 	url?: string | null;

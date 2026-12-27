@@ -22,6 +22,7 @@
 	import { provideLiveRev } from "./liveRev.svelte.ts";
 	import { windowFocus } from "#lib/stores/windowFocus.svelte.ts";
 	import { confirmRestart } from "./confirmRestart.ts";
+	import { chooseDetails, detailsChoice } from "./detailsChoice.svelte.ts";
 	import { emptyPanel, explainingLines, lastLines, serviceRows, verdict } from "./overview.ts";
 	import { isGreen } from "./serviceState.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -121,8 +122,37 @@
 		return since && project.running ? Math.max(0, clk.now - since) : null;
 	});
 
-	/** Numbers, charts, timeline and folder: one press away, and nothing of it is drawn until then. */
-	let details = $state(false);
+	/** With room for both charts under the services, "Details" starts open: side by side from 700 px of content
+	 * (the two 340 px columns of `.cols2` and its gap), else one above the other. */
+	const BESIDE_PX = 300;
+	const STACKED_PX = 560;
+	let detailsEl = $state<HTMLElement | null>(null);
+	let roomy = $state(false);
+	// What is above "Details" changes with these (opening it moves only what is below). A string compares by value: the
+	// rows the runner re-sends every few seconds force no new layout read.
+	let aboveKey = $derived(`${services.length}:${status.kind}:${status.problems.length}`);
+	$effect(() => {
+		const el = detailsEl;
+		const box = root;
+		if (!el || !box) return;
+		void aboveKey;
+		const measure = () => {
+			const above = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+			const beside = box.clientWidth - 40 >= 700;
+			roomy = box.clientHeight - above >= (beside ? BESIDE_PX : STACKED_PX);
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(box);
+		return () => ro.disconnect();
+	});
+	// The person's own choice wins. Without one: open when nothing needs them and it costs no scrolling; nothing of it
+	// is drawn while closed.
+	let details = $derived(
+		detailsChoice.value
+			? detailsChoice.value === "open"
+			: roomy && bands && (status.kind === "up" || status.kind === "partial"),
+	);
 
 	const start = (profiles?: string[]) =>
 		store.run(`stack:${project.id}`, () => api.start(project.id, profiles));
@@ -168,7 +198,7 @@
 	{:else if empty.kind === "loading"}
 		<div class="hero"><Spinner size={16} /></div>
 	{:else if empty.kind === "broken"}
-		<div class="hero"><Art scene="config-broken" size="lg" /></div>
+		<div><Art scene="config-broken" size="lg" /></div>
 	{:else if empty.kind === "services"}
 		<!-- A broken file cannot start anything: its own block above is the whole story while stopped. -->
 		{#if project.running || !project.error}
@@ -201,22 +231,12 @@
 			/>
 		</section>
 
-		<section class="details">
-			<button class="disclose" aria-expanded={details} onclick={() => (details = !details)}>
+		<section class="details" bind:this={detailsEl}>
+			<button class="disclose" aria-expanded={details} onclick={() => chooseDetails(!details)}>
 				<ChevronRight size={14} />
 				{m.common_details()}
 			</button>
 			{#if details}
-				<PanelKpis
-					{project}
-					{cfg}
-					{live}
-					running={project.running}
-					restarts={kpi.restarts}
-					errors={kpi.errors}
-					mem={kpi.mem}
-					cpu={kpi.cpu}
-				/>
 				{#if project.running && bands}
 					<div class="cols2">
 						<section>
@@ -231,6 +251,16 @@
 						</section>
 					</div>
 				{/if}
+				<PanelKpis
+					{project}
+					{cfg}
+					{live}
+					running={project.running}
+					restarts={kpi.restarts}
+					errors={kpi.errors}
+					mem={kpi.mem}
+					cpu={kpi.cpu}
+				/>
 			{/if}
 		</section>
 	{/if}

@@ -7,6 +7,7 @@
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
+	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
 	import { named, register } from "#lib/keymap.svelte.ts";
@@ -201,19 +202,21 @@
 		{/snippet}
 	</SideTop>
 	<nav class="list">
-		<SidePlace
-			icon={Bot}
-			label={m.shell_commands_agents()}
-			active={ws.view === "agents"}
-			count={workingCount}
-			onclick={() => (ws.view = "agents")}
-		/>
-		<SidePlace
-			icon={LayoutDashboard}
-			label={m.shell_commands_dashboard()}
-			active={ws.view === "dashboard"}
-			onclick={() => (ws.view = "dashboard")}
-		/>
+		<SidePlaces>
+			<SidePlace
+				icon={Bot}
+				label={m.shell_commands_agents()}
+				active={ws.view === "agents"}
+				count={workingCount}
+				onclick={() => (ws.view = "agents")}
+			/>
+			<SidePlace
+				icon={LayoutDashboard}
+				label={m.shell_commands_dashboard()}
+				active={ws.view === "dashboard"}
+				onclick={() => (ws.view = "dashboard")}
+			/>
+		</SidePlaces>
 		<LooseFiles />
 		{#if activeRepo}
 			<ProjectHead r={activeRepo} active {onAgent} />
@@ -330,6 +333,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1px;
+	}
+	/* The gap under the places is theirs; the project that follows adds none of its own. */
+	.list :global(.side-places + .project) {
+		margin-top: 0;
 	}
 	.skeleton {
 		display: flex;

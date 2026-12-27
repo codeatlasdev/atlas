@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "36b9b844a338111531e1ae6b6756fafa96d5f258"
+source_sha: "765a812be50b7d8198ab6bc008ddfaf8e72e633d"
 translation: machine
 ---
 
@@ -141,7 +141,7 @@ Projetos e Crew são a mesma tela com conteúdo diferente. Quem aprendeu uma enc
 | Notificações | O sino, primeira das ações de todo cabeçalho da coluna principal | Um lugar só para olhar |
 | Cabeçalho | O que é, seu estado, depois as ações | Lido da esquerda para a direita |
 
-**Peças.** Uma linha tem 30 px (13 px, peso 500); a de um crewmate ganha um rosto e uma segunda linha, a de uma worktree, a branch. Um título de seção tem 11 px, peso 650, caixa normal, com seta e contagem à direita. Há um só estado selecionado: um tom da cor de destaque com uma barra de 2 px à esquerda (a cor do projeto; a da marca no Crew). A contagem fica à direita da linha; a do que espera por você é âmbar. O texto nunca fica abaixo de 10 px, não se usam versaletes, e linhas não viram cartões.
+**Peças.** Uma linha tem 30 px (13 px, peso 500); a de um crewmate ganha um rosto e uma segunda linha, a de uma worktree, a branch. Um título de seção tem 11 px, peso 650, caixa normal, com seta e contagem à direita. Há um só estado selecionado: um tom com uma barra de 2 px à esquerda. A cor segue uma regra, não a tela: a linha que é de um projeto (o projeto e suas worktrees) usa a cor do projeto; um lugar e um crewmate usam a cor de destaque. Os lugares terminam com um espaço e um fio antes do que vem listado abaixo. A contagem fica à direita da linha; a do que espera por você é âmbar. O texto nunca fica abaixo de 10 px, não se usam versaletes, e linhas não viram cartões.
 
 **O primeiro imediato** é a primeira linha do crew, marcada com uma estrela e duas linhas do que diz. Não tem cartão próprio: um cartão colorido parece selecionado, e a moldura tem um só estado selecionado.
 

@@ -139,7 +139,7 @@ Projects and Crew are the same screen with different content. Someone who learne
 | Notifications | The bell, first of the actions of every header of the main column | One place to look |
 | Header | What this is, its state, then actions | Read left to right |
 
-**Parts.** A row is 30 px (13 px, weight 500); a crewmate's row adds a face and a second line, a worktree's a branch. A section title is 11 px, weight 650, normal case, with a chevron and a count at the right. There is one selected state: a tint of the accent with a 2 px bar on the left (the project's colour; the brand colour in the Crew). A count is at the right of its row; a count of what waits for you is amber. Text never goes below 10 px, small capitals are not used, and rows are not boxed in cards.
+**Parts.** A row is 30 px (13 px, weight 500); a crewmate's row adds a face and a second line, a worktree's a branch. A section title is 11 px, weight 650, normal case, with a chevron and a count at the right. There is one selected state: a tint with a 2 px bar on the left. Its colour is the rule, not the screen: a row that belongs to a project (the project, its worktrees) takes that project's colour; a place and a crewmate take the accent. The places end with one gap and a hairline before what is listed under them. A count is at the right of its row; a count of what waits for you is amber. Text never goes below 10 px, small capitals are not used, and rows are not boxed in cards.
 
 **The first mate** is the first row of the crew, marked with a star and two lines of what it says. It has no card of its own: a tinted card reads as selected, and the shell has one selected state.
 

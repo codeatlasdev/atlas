@@ -6,8 +6,9 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { edgesOf } from "#lib/shell/scrollable.ts";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
+	import AddTile from "#lib/shell/side/AddTile.svelte";
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
-	import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "@lucide/svelte";
+	import { ChevronDown, ChevronLeft, ChevronRight } from "@lucide/svelte";
 	import { tick } from "svelte";
 	import { EDGE, revealAt } from "./dock.ts";
 	import { projectMenuItems } from "./projectMenu.ts";
@@ -140,20 +141,19 @@
 </script>
 
 {#snippet add(small: boolean)}
-	<button
-		class="add"
-		class:small
-		aria-label={m.shell_home_no_project_add_project()}
+	<!-- The line above names it on hover and focus, so no tooltip over it. -->
+	<AddTile
+		{small}
+		text={!shell.spaces.length}
+		title={undefined}
+		label={m.shell_home_no_project_add_project()}
 		aria-haspopup="menu"
 		onclick={openAddMenu}
 		onpointerenter={() => (adding = true)}
 		onpointerleave={() => (adding = false)}
 		onfocus={() => (adding = true)}
 		onblur={() => (adding = false)}
-	>
-		<span class="plus"><Plus size={small ? 12 : 14} /></span>
-		{#if !shell.spaces.length}<span class="name">{m.shell_home_no_project_add_project()}</span>{/if}
-	</button>
+	/>
 {/snippet}
 
 <div class="dock" data-tour="spaces">
@@ -305,40 +305,6 @@
 		position: relative;
 		flex: 0 1 auto;
 		min-width: 0;
-	}
-	.add {
-		display: grid;
-		flex: none;
-		justify-items: center;
-		gap: 2px;
-		min-width: 48px;
-		/* Level with the project tiles beside it. */
-		padding: 6px 1px 3px;
-		border: 0;
-		border-radius: 9px;
-		background: none;
-		color: var(--ca-text-secondary);
-	}
-	.plus {
-		display: grid;
-		place-items: center;
-		width: 22px;
-		height: 22px;
-		border: 1px dashed var(--ca-outline-control);
-		border-radius: 7px;
-		box-sizing: border-box;
-	}
-	.add:hover,
-	.add:focus-visible {
-		color: var(--ca-text-primary);
-	}
-	.add:hover .plus {
-		border-color: var(--ca-text-secondary);
-		background: var(--ca-action-hover);
-	}
-	.add.small {
-		min-width: 22px;
-		padding: 0;
 	}
 	/* Over the faded edge, level with the icons: takes no room in the line. */
 	.more {

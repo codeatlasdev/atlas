@@ -73,7 +73,7 @@ test("each has one + tile, after the list and before Settings", () => {
 		if (mode === "crew")
 			crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [] }];
 		const el = render();
-		const adds = el.querySelectorAll("[data-side='add'], .dock button.add");
+		const adds = el.querySelectorAll("[data-side='add']");
 		expect(adds).toHaveLength(1);
 		const before = adds[0].compareDocumentPosition(el.querySelector("[data-side='settings']"));
 		expect(before & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

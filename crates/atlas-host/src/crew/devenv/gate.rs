@@ -660,6 +660,11 @@ pub(crate) fn reconciled(
     hub.crew.gates.reconciled(task)
 }
 
+/// Whether a run of the gate of `task_id` has not ended.
+pub(crate) fn running(hub: &Hub, task_id: &str) -> bool {
+    hub.crew.gates.running_of(task_id).is_some()
+}
+
 /// Wait until the runs of `task_id` have ended. The crewmate's worker calls it after the task ended and before the work
 /// tree is released: a gate checks the tree it started in, and the next task of the crewmate must not change it.
 pub(crate) async fn settle(hub: &Hub, task_id: &str) {

@@ -55,6 +55,7 @@ pub(super) async fn run_one_conversational(
     };
 
     // How this crewmate runs: its own Linux user or the crew user. One answer for the whole task.
+    super::say_stage(hub, &crewmate.id, &task.id, "preparing_workspace");
     let ctx = Ctx::of(hub, &crewmate.id);
     if let Err(e) = ctx.prepare(hub, &crewmate.id) {
         let msg = format!("cannot prepare the crewmate's runtime files: {e}");

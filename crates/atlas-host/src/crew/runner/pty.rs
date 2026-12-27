@@ -310,6 +310,7 @@ async fn run_pty_inner(
     if let Some(session) = adopted {
         return wait_adopted(hub, crewmate, task, pane_key, session).await;
     }
+    super::say_stage(hub, &crewmate.id, &task.id, "preparing_workspace");
     let ctx = super::isolation::Ctx::of(hub, &crewmate.id);
     if let Err(e) = ctx.prepare(hub, &crewmate.id) {
         return (

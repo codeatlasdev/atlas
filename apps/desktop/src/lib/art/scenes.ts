@@ -134,6 +134,7 @@ export const SCENES = {
 		world: [...sea, ...routeIn],
 	},
 	"server-gone": {
+		tone: "warning",
 		subject: [...rack(ghost, 8), ["badge", circle(50, 50, 11)], ["cut", "M44.5 50h11"]],
 		world: [...sea],
 	},
@@ -220,7 +221,12 @@ export const SCENES = {
 		world: [...sea],
 	},
 	"signed-out": {
-		subject: [line("M20 28v-8a12 12 0 0 1 24 0v8"), fill(box(12, 28, 40, 30, 6)), accent("M32 40v8"), fill(circle(32, 39, 3))],
+		subject: [
+			line("M20 28v-8a12 12 0 0 1 24 0v8"),
+			fill(box(12, 28, 40, 30, 6)),
+			accent("M32 40v8"),
+			fill(circle(32, 39, 3)),
+		],
 		world: [...sea, ...routeIn],
 	},
 	"repo-unreadable": {
@@ -239,7 +245,7 @@ export const SCENES = {
 	},
 	"gh-error": {
 		tone: "error",
-		subject: [fill(box(8, 28, 48, 28, 5)), line("M20 42h24"), tone("M32 4v12m0 6v.4")],
+		subject: [...windowFrame, line("M12 30h24M12 39h12"), ...alert],
 		world: [...sea],
 	},
 	"logs-stopped": {

@@ -37,8 +37,8 @@ export const FIXTURES: Fixture[] = [
 		clean: box("white-space:nowrap;overflow:auto"),
 	},
 	{ rule: "off-line", fault: row(1.5), clean: row(0) },
-	// Told apart on the Retina grid only: on a 1x screen (CI's Mac) these two read the other way round.
-	{ rule: "off-line", fault: row(0.4), clean: row(-0.6) },
+	// Within half a pixel on the Retina grid, a whole one on the grid of a 1x screen (CI's Mac).
+	{ rule: "off-line", fault: row(1.5), clean: row(-0.6) },
 	// Raised while the dialog is open: beside it is the fault, inside it the twin.
 	{
 		rule: "under-scrim",

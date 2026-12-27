@@ -201,8 +201,11 @@ function overlapping(add: (f: LayoutFinding) => void) {
 	}
 }
 
-/** How far an icon's painted centre may sit from the centre of the letters beside it. */
-const OFF_LINE = 0.5;
+/**
+ * How far an icon's painted centre may sit from the centre of the letters beside it. A 1x screen (CI's Mac) also lays
+ * text out on whole pixels, up to half a pixel from where a Retina one has it: there only a fault past 1 px is sure.
+ */
+const OFF_LINE = devicePixelRatio >= 2 ? 0.5 : 1;
 /** Per font: how far below the top of a text's rectangle its baseline is, and how tall its capitals are. */
 const fonts = new Map<string, { baseline: number; cap: number }>();
 

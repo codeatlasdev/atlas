@@ -86,7 +86,7 @@ impl Episode {
 pub struct Cause {
     pub name: String,
     pub project: Option<String>,
-    /// `null`: outside Atlas.
+    /// `null`: nothing Atlas recorded (outside Atlas, or Atlas itself).
     pub session: Option<String>,
     /// Bytes.
     pub mem: u64,

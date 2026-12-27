@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "d858011af5eb4f5fe6b0de1dbce07249c30e27d8"
+source_sha: "16d78b57f870f40f324bd800b55d5b7f1ae23439"
 translation: machine
 ---
 
@@ -341,7 +341,7 @@ atlas machine incidents [--json]
 Por que o computador está lento? Todos funcionam sem `atlas dev`.
 
 - `status`: núcleos, carga, memória livre, disco e a fila de jobs pesados, sob uma frase que diz o que está faltando: memória (o sistema informa pressão, ou há menos de 10% livre) ou processador (carga acima do número de núcleos). A fila de jobs pesados começa a esperar antes disso.
-- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. Todo o resto aparece como `fora do Atlas`, por aplicativo, então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um agente de código iniciado fora do Atlas é uma linha por árvore de processos (com o pid e o que ele abriu), com o nome do projeto do diretório de trabalho. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
+- `why`: CPU e memória agrupadas por **dono**: sessão de agente, projeto e o que ele roda (agente, testes, build, servidor de desenvolvimento, navegador). Dono é o que o Atlas registrou para os processos que ele iniciou (terminais, serviços, instâncias de agente), inclusive depois que eles se desligam do pai. O próprio Atlas (o app, os processos em segundo plano e as visualizações web) aparece como `Atlas`. Todo o resto aparece como `fora do Atlas`, por aplicativo (visualizações web e outros auxiliares contam para o app para o qual trabalham), então os grupos somam a máquina inteira; os aplicativos mais leves são somados como `other`. Um agente de código iniciado fora do Atlas é uma linha por árvore de processos (com o pid e o que ele abriu), com o nome do projeto do diretório de trabalho. Um dono ou projeto lido de uma linha de comando, e não de um registro, é marcado como `suspeita`.
 
 - `why` também lista **testes e builds rodando sem vaga** na fila pesada (`outside_queue[]` no `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, builds do vite e do astro, go, flutter, gradle e xcodebuild, o processo mais alto de cada um com o que ele iniciou. Cada linha traz o projeto, há quanto tempo roda, CPU e memória, o comando pela fila e a linha de action para o `atlas.yaml` desse projeto. O que um job com vaga iniciou não conta como fora, nem o que um servidor de linguagem roda.
 

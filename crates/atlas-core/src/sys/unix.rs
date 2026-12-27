@@ -87,6 +87,26 @@ pub fn load_avg() -> Option<(f64, f64, f64)> {
     (unsafe { libc::getloadavg(l.as_mut_ptr(), 3) } == 3).then_some((l[0], l[1], l[2]))
 }
 
+/// The process the system holds responsible for `pid` (macOS): the app behind a web view or an XPC service, whose
+/// parent is launchd. `None` where the system does not say.
+#[cfg(target_os = "macos")]
+pub fn responsible_pid(pid: u32) -> Option<u32> {
+    type Responsible = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
+    static F: std::sync::OnceLock<Option<Responsible>> = std::sync::OnceLock::new();
+    let f = F.get_or_init(|| {
+        // Private but long-standing in libSystem: looked up so a system without it just answers None.
+        let name = c"responsibility_get_pid_responsible_for_pid";
+        // SAFETY: `name` is NUL-terminated; RTLD_DEFAULT searches the images already loaded.
+        let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+        // SAFETY: a non-null answer is that function, of this signature.
+        (!at.is_null())
+            .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, Responsible>(at) })
+    });
+    // SAFETY: takes a pid by value and only reads the kernel's records.
+    let app = unsafe { (*f)?(libc::pid_t::try_from(pid).ok()?) };
+    u32::try_from(app).ok().filter(|&app| app > 1)
+}
+
 /// `sysctlbyname` of a fixed-size integer (`u32` or `u64`), `None` when the name is unknown.
 #[cfg(target_os = "macos")]
 fn sysctl_int<T: Default>(name: &std::ffi::CStr) -> Option<T> {

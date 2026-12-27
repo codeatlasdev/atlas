@@ -56,7 +56,7 @@ pub const ENV_MAX_RUN: &str = "ATLAS_HEAVY_MAX_RUN";
 pub const EXIT_LIMIT: i32 = 124;
 
 /// Default of the load gate, as a fraction of the cores.
-const LOAD_PER_CORE: f64 = 0.75;
+pub(crate) const LOAD_PER_CORE: f64 = 0.75;
 /// Default of [`ENV_LOAD_WAIT`].
 const LOAD_WAIT_S: u64 = 120;
 /// Default of the memory gate: percent of memory that must be free.

@@ -113,7 +113,7 @@ fn owner(g: &why::Group) -> String {
         &g.name,
         g.project.as_deref(),
         g.pid,
-        g.session.is_none(),
+        g.session.is_none() && !g.atlas,
         g.suspected,
     )
 }
@@ -195,8 +195,9 @@ fn render_why(w: &Why) -> String {
     // Every session is listed; of the rest, the heaviest.
     let mut outside = 0;
     for g in &w.groups {
-        outside += usize::from(g.session.is_none());
-        if g.session.is_none() && outside > GROUPS_SHOWN {
+        let other = g.session.is_none() && !g.atlas;
+        outside += usize::from(other);
+        if other && outside > GROUPS_SHOWN {
             continue;
         }
         s.push_str(&format!(
@@ -246,7 +247,7 @@ fn render_incidents(found: &Incidents) -> String {
                         &c.name,
                         c.project.as_deref(),
                         c.pid,
-                        c.session.is_none(),
+                        c.session.is_none() && !c.atlas,
                         c.suspected
                     ),
                     num(c.cpu, 0),
@@ -280,6 +281,7 @@ mod tests {
 
     fn group(session: Option<&str>, name: &str, suspected: bool) -> why::Group {
         why::Group {
+            atlas: false,
             session: session.map(Into::into),
             name: name.into(),
             pid: None,
@@ -372,6 +374,7 @@ mod tests {
                 before: vec![recorder::Frame {
                     at: 0,
                     consumers: vec![recorder::Consumer {
+                        atlas: false,
                         session: None,
                         name: "omp".into(),
                         pid: Some(77),

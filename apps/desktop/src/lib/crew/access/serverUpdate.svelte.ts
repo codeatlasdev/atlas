@@ -35,6 +35,12 @@ const CHECK_GAP_MS = 2000;
 /** What the last update replaced, by server key, for the "Roll back to X" button: kept for this session only. */
 export const rollbackPoints = $state<Record<string, string>>({});
 
+/**
+ * The updater of each server that ran one in this session, so leaving its page and coming back shows the same run (and
+ * cannot start a second one).
+ */
+export const keptUpdates: Record<string, ServerUpdate> = {};
+
 export type UpdatePhase = "idle" | "running" | "updated" | "rolledBack" | "down" | "failed";
 
 export interface UpdateOptions {
@@ -159,6 +165,7 @@ export class ServerUpdate {
 	async run(rollback = false) {
 		if (!this.canRun) return;
 		const before = this.version;
+		keptUpdates[this.hostKey] = this;
 		this.phase = "running";
 		this.error = "";
 		this.endedOn = null;

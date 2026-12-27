@@ -80,6 +80,20 @@ impl Facts {
     }
 }
 
+impl Facts {
+    /// The load a verdict is judged on: the lower of the 1 and 5-minute ones.
+    pub fn judged_load(&self) -> Option<f64> {
+        let load = self.load.as_ref()?;
+        Some(heavy::gate_load((load.one, load.five, load.fifteen)))
+    }
+
+    /// Between calm and overloaded: at the load where the heavy queue starts to hold jobs, with nothing short.
+    pub fn busy(&self) -> bool {
+        let gate = self.cores as f64 * heavy::LOAD_PER_CORE;
+        self.short_of().is_none() && self.judged_load().is_some_and(|l| l >= gate)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Short {
     Memory,
@@ -144,5 +158,34 @@ pub fn why() -> Why {
         total,
         groups: why::fold(groups, TOP_APPS),
         outside_queue,
+    }
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+
+    // Regression: the drawer said "All good … processor to spare" beside "Processor 11.0 of 12 cores".
+    #[test]
+    fn a_processor_at_the_queue_gate_is_busy_before_it_is_overloaded() {
+        let at = |one: f64, five: f64| Facts {
+            at: 0,
+            cores: 12,
+            load: Some(Load {
+                one,
+                five,
+                fifteen: 1.0,
+            }),
+            mem_available_pct: Some(60),
+            mem_total_bytes: None,
+            pressure: None,
+            swap_used_bytes: None,
+            disk: None,
+        };
+        let of = |f: Facts| (f.busy(), f.short_of());
+        assert_eq!(of(at(11.0, 11.0)), (true, None));
+        assert_eq!(of(at(9.0, 9.0)), (true, None));
+        assert_eq!(of(at(8.9, 11.0)), (false, None));
+        assert_eq!(of(at(13.0, 13.0)), (false, Some(Short::Load)));
     }
 }

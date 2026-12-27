@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from "svelte";
-	import FieldInput from "./FieldInput.svelte";
+	import { TextField } from "@codeatlasdev/ui";
 
 	let {
 		value,
@@ -26,19 +26,20 @@
 	onDestroy(() => typed !== null && onchange(typed));
 </script>
 
-<FieldInput
-	class={mono ? "text mono" : "text"}
-	style="width: {width}"
+<TextField
+	class={mono ? "mono" : ""}
+	size="sm"
+	{width}
 	aria-label={label}
 	{placeholder}
 	{value}
 	spellcheck="false"
-	oninput={(e) => {
-		typed = e.currentTarget.value;
-		oninput?.(typed);
+	oninput={(v) => {
+		typed = v;
+		oninput?.(v);
 	}}
-	onchange={(e) => {
+	onchange={(v) => {
 		typed = null;
-		onchange(e.currentTarget.value);
+		onchange(v);
 	}}
 />

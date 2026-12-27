@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, TextArea, TextField } from "@codeatlasdev/ui";
 	import type { LspLanguagePref } from "#lib/prefs.ts";
 	import { formatArgs, parseArgs } from "./args.ts";
-	import FieldInput from "./FieldInput.svelte";
 	import { commandProblem, hasCustom, jsonText, parseJsonObject } from "./languages.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -83,98 +82,73 @@
 </script>
 
 <div class="custom">
-	<label class="field">
-		<span class="name">{m.settings_agents_agent_command()}</span>
-		<FieldInput
-			class="text mono"
-			style="width: 100%"
-			aria-label={m.settings_editor_custom_command_aria({ language: label })}
-			placeholder={m.settings_editor_custom_command_placeholder()}
-			spellcheck="false"
-			value={command}
-			onchange={(e) => commitCommand(e.currentTarget.value)}
-		/>
-		<span class="help" class:bad={!!cmdProblem}>
-			{cmdProblem ?? m.settings_editor_custom_command_help()}
-		</span>
-	</label>
+	<TextField
+		class="mono"
+		size="sm"
+		label={m.settings_agents_agent_command()}
+		aria-label={m.settings_editor_custom_command_aria({ language: label })}
+		placeholder={m.settings_editor_custom_command_placeholder()}
+		spellcheck="false"
+		value={command}
+		description={m.settings_editor_custom_command_help()}
+		error={cmdProblem ?? undefined}
+		onchange={commitCommand}
+	/>
 
-	<label class="field">
-		<span class="name">{m.settings_editor_custom_args()}</span>
-		<!-- i18n-ignore: an example flag, not prose -->
-		<FieldInput
-			class="text mono"
-			style="width: 100%"
-			aria-label={m.settings_editor_custom_args_aria({ language: label })}
-			placeholder="--stdio"
-			spellcheck="false"
-			value={argsDraft ?? argsText}
-			aria-invalid={argsError !== ""}
-			oninput={(e) => {
-				argsDraft = e.currentTarget.value;
-			}}
-			onchange={(e) => commitArgs(e.currentTarget.value)}
-		/>
-		<span class="help" class:bad={argsError !== ""}>
-			{argsError || m.settings_editor_custom_args_help()}
-		</span>
-	</label>
+	<!-- i18n-ignore: an example flag, not prose -->
+	<TextField
+		class="mono"
+		size="sm"
+		label={m.settings_editor_custom_args()}
+		aria-label={m.settings_editor_custom_args_aria({ language: label })}
+		placeholder="--stdio"
+		spellcheck="false"
+		value={argsDraft ?? argsText}
+		description={m.settings_editor_custom_args_help()}
+		error={argsError || undefined}
+		oninput={(v) => (argsDraft = v)}
+		onchange={commitArgs}
+	/>
 
-	<label class="field">
-		<span class="name">{m.settings_editor_custom_init()}</span>
-		<textarea
-			class="json"
-			class:invalid={initError !== ""}
-			rows="4"
-			spellcheck="false"
-			aria-label={m.settings_editor_custom_init_aria({ language: label })}
-			aria-invalid={initError !== ""}
-			placeholder={'{ "preferences": { "importModuleSpecifier": "relative" } }'}
-			value={initDraft ?? initText}
-			oninput={(e) => {
-				initDraft = e.currentTarget.value;
-			}}
-			onchange={(e) =>
-				commitJson(
-					"initialization_options",
-					e.currentTarget.value,
-					(msg) => (initError = msg),
-					(d) => (initDraft = d),
-				)}></textarea>
-		<span class="help" class:bad={initError !== ""}>
-			{initError
-				? m.settings_editor_custom_last_valid_kept({ error: initError })
-				: m.settings_editor_custom_init_help()}
-		</span>
-	</label>
+	<TextArea
+		class="mono"
+		label={m.settings_editor_custom_init()}
+		aria-label={m.settings_editor_custom_init_aria({ language: label })}
+		rows={4}
+		spellcheck="false"
+		placeholder={'{ "preferences": { "importModuleSpecifier": "relative" } }'}
+		value={initDraft ?? initText}
+		description={m.settings_editor_custom_init_help()}
+		error={initError ? m.settings_editor_custom_last_valid_kept({ error: initError }) : undefined}
+		oninput={(v) => (initDraft = v)}
+		onchange={(v) =>
+			commitJson(
+				"initialization_options",
+				v,
+				(msg) => (initError = msg),
+				(d) => (initDraft = d),
+			)}
+	/>
 
-	<label class="field">
-		<span class="name">{m.settings_editor_custom_settings()}</span>
-		<textarea
-			class="json"
-			class:invalid={settingsError !== ""}
-			rows="4"
-			spellcheck="false"
-			aria-label={m.settings_editor_custom_settings_aria({ language: label })}
-			aria-invalid={settingsError !== ""}
-			placeholder={'{ "gopls": { "staticcheck": true } }'}
-			value={settingsDraft ?? settingsText}
-			oninput={(e) => {
-				settingsDraft = e.currentTarget.value;
-			}}
-			onchange={(e) =>
-				commitJson(
-					"settings",
-					e.currentTarget.value,
-					(msg) => (settingsError = msg),
-					(d) => (settingsDraft = d),
-				)}></textarea>
-		<span class="help" class:bad={settingsError !== ""}>
-			{settingsError
-				? m.settings_editor_custom_last_valid_kept({ error: settingsError })
-				: m.settings_editor_custom_settings_help()}
-		</span>
-	</label>
+	<TextArea
+		class="mono"
+		label={m.settings_editor_custom_settings()}
+		aria-label={m.settings_editor_custom_settings_aria({ language: label })}
+		rows={4}
+		spellcheck="false"
+		placeholder={'{ "gopls": { "staticcheck": true } }'}
+		value={settingsDraft ?? settingsText}
+		description={m.settings_editor_custom_settings_help()}
+		error={settingsError ? m.settings_editor_custom_last_valid_kept({ error: settingsError }) : undefined}
+		oninput={(v) => (settingsDraft = v)}
+		onchange={(v) =>
+			commitJson(
+				"settings",
+				v,
+				(msg) => (settingsError = msg),
+				(d) => (settingsDraft = d),
+			)}
+	/>
 
 	<div class="actions">
 		<Button
@@ -194,48 +168,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-	}
-	.field {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-	}
-	.name {
-		font-size: 12px;
-		font-weight: 500;
-		color: var(--ca-text-primary);
-	}
-	.help {
-		font-size: 11.5px;
-		line-height: 1.4;
-		color: var(--ca-text-hint);
-	}
-	.help.bad {
-		color: var(--ca-semantic-error);
-	}
-	.json {
-		box-sizing: border-box;
-		width: 100%;
-		min-height: 64px;
-		padding: 7px 8px;
-		resize: vertical;
-		font-family: ui-monospace, monospace;
-		font-size: 12px;
-		line-height: 1.45;
-		border-radius: 7px;
-		border: 0.5px solid var(--atlas-control-border, var(--ca-outline-default));
-		background: var(--ca-surface-sunken);
-		color: var(--ca-text-primary);
-		user-select: text;
-		-webkit-user-select: text;
-	}
-	.json:focus {
-		outline: none;
-		border-color: color-mix(in oklab, var(--ca-brand-main) 55%, var(--ca-outline-subtle));
-	}
-	.json.invalid {
-		border-color: var(--ca-semantic-error);
 	}
 	.actions {
 		display: flex;

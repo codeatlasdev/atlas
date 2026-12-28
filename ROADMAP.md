@@ -4,7 +4,7 @@ A short, honest list. It is a direction, not a promise; dates are not committed.
 
 ## Now
 
-- **1.5.0-alpha.33**: a quick correction release for Atlas Desktop: the interface problems found in alpha.32, screens that are easier to read, and a faster start ([milestone](https://github.com/codeatlasdev/atlas/milestone/15)).
+- **1.5.0-alpha.33**: a live chat for the coding agents of a project and for the crew, the interface problems found in alpha.32, and screens that are easier to read ([milestone](https://github.com/codeatlasdev/atlas/milestone/15)).
 - **1.5.0-alpha.34**: finish and prove what already ships: bugs first, then the crew proven on a real server, then what reaches people. The order is in [#1522](https://github.com/codeatlasdev/atlas/issues/1522).
 - **Ship every day**: a release prepared from a green main and published when a maintainer signs.
 - **Stability of the public surfaces**: the [versioning and channels policy](docs/versioning.md) and the [deprecation policy](docs/deprecation.md) are written; what is left is the tests that fail on an unintended break.

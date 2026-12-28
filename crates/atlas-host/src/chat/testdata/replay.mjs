@@ -39,7 +39,6 @@ for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean
     process.stderr.write("engine fell over\n");
     process.exit(1);
   }
-  // An engine that stops answering, and does not end when its stdin does.
   // It goes, and something it started keeps its stderr open.
   if (line === "!orphan") {
     spawn("sleep", ["30"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }).unref();
@@ -49,9 +48,11 @@ for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean
     await new Promise((r) => setTimeout(r, Number(line.slice(7))));
     continue;
   }
+  // An engine that stops answering, and does not end when its stdin does.
   if (line === "!hang") {
-    setInterval(() => {}, 1000);
-    await new Promise(() => {});
+    // Longer than any test waits, and not for ever: a test that is killed ends nothing.
+    await new Promise((r) => setTimeout(r, 120_000));
+    process.exit(0);
   }
   if (line.startsWith(">")) {
     const want = JSON.parse(line.slice(1));

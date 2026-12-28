@@ -44,16 +44,10 @@
 	"crew_run_board_empty_nobody": "Board empty state when there is no crewmate on any server",
 	"crew_run_board_retry_sent": "Toast after Retry on a board card",
 	"crew_run_board_tasks_error": "Banner above the board when one crew server's tasks could not be read; followed by the reason and a Retry button",
-	"crew_run_needs_you_count": "Chip of the working strip that opens the attention list; {count} is how many entries it has.",
 	"crew_run_plan_progress": "Progress of the agent's checklist, e.g. 2 of 5 steps done; placeholders are the counts",
 	"crew_run_plan_title": "Accessible name of the agent's live checklist in the thread of a running task",
 	"crew_run_tool_running": "Status of a tool call that started and has not ended, in the tool list of a task.",
 	"crew_run_tools_earlier": "Button in a task's tool list that opens the calls before the latest ones. i18n-allow pt-zero: shown only when at least one call is hidden.",
 	"crew_run_tools_show_fewer": "Button that folds the tool list of a task back to its latest calls.",
-	"crew_run_tools_title": "Heading and accessible name of the list of tool calls a task made (a row per call, with its status).",
-	"crew_run_working_expand": "Accessible name of the button that opens the working strip's list.",
-	"crew_run_working_group": "Accessible name of the strip that lists the crewmates working right now.",
-	"crew_run_working_label": "Label of the strip across the crew server: how many crewmates are working right now.",
-	"crew_run_working_more": "Last line of the working strip when more crewmates work than it lists; {count} is how many are left out.",
-	"crew_run_working_open": "Accessible name of a row of the working strip: opens that crewmate's chat."
+	"crew_run_tools_title": "Heading and accessible name of the list of tool calls a task made (a row per call, with its status)."
 }

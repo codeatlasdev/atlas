@@ -2,6 +2,7 @@
 	import { Button, Spinner, toast } from "@codeatlasdev/ui";
 	import { homeDir } from "@tauri-apps/api/path";
 	import { onMount } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import { host, hostCall } from "#lib/host.ts";
 	import {
@@ -99,7 +100,7 @@
 	async function copy(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
-			toast.success(m.settings_editor_languages_tab_command_copied());
+			marked("copied").success(m.settings_editor_languages_tab_command_copied());
 		} catch (e) {
 			toast.error(errText(e));
 		}
@@ -107,7 +108,7 @@
 
 	/** Persist the `lsp` map, then have open documents re-send their overrides to the host. */
 	function save(next: Record<string, LspLanguagePref>) {
-		setPref("lsp", next).then(reopenAll, (e) => toast.error(errText(e)));
+		return setPref("lsp", next).then(reopenAll, (e) => (toast.error(errText(e)), false));
 	}
 
 	/** `<worktree>/.atlas/settings.json`, created as `{ "lsp": {} }` when it does not exist yet. */

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use super::why::{Sample, program};
+use super::why::{Sample, is_helper, program};
 use crate::{agents, procs, project_root, sys};
 
 /// Every process this user can see. Empty when the OS refuses.
@@ -32,6 +32,7 @@ pub fn samples() -> Vec<Sample> {
             }
         })
         .collect();
+    adopt_helpers(&mut samples, sys::responsible_pid);
     name_projects(&mut samples);
     samples
 }
@@ -94,8 +95,18 @@ impl Quiet {
             })
             .collect();
         self.cpu_ms = seen;
+        adopt_helpers(&mut samples, sys::responsible_pid);
         name_projects(&mut samples);
         samples
+    }
+}
+
+/// Hand each XPC helper to the app the system holds responsible for it, as if that app had started it.
+fn adopt_helpers(samples: &mut [Sample], responsible: impl Fn(u32) -> Option<u32>) {
+    for s in samples.iter_mut().filter(|s| s.ppid <= 1 && is_helper(s)) {
+        if let Some(app) = responsible(s.pid).filter(|&app| app != s.pid) {
+            s.ppid = app;
+        }
     }
 }
 
@@ -208,6 +219,26 @@ mod tests {
             .min()
             .unwrap();
         assert!(best.as_millis() < 100, "{best:?}");
+    }
+
+    #[test]
+    fn a_helper_of_launchd_goes_under_the_app_responsible_for_it() {
+        let web =
+            "/System/X/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent";
+        let sample = |pid, ppid, command: &str| Sample {
+            pid,
+            ppid,
+            command: command.into(),
+            ..Sample::default()
+        };
+        let mut samples = [
+            sample(11, 1, web),
+            sample(12, 1, "node server.js"),
+            sample(13, 1, web),
+        ];
+        adopt_helpers(&mut samples, |pid| (pid != 13).then_some(10));
+        // Only helpers move, and one the system says nothing about stays where it was.
+        assert_eq!(samples.map(|s| s.ppid), [10, 1, 1]);
     }
 
     #[test]

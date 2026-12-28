@@ -84,6 +84,8 @@
 		}
 	],
 	"cmd_hostd_check_running_terminals": "Running terminals:",
+	"cmd_hostd_cleanup_gave_up": "Services of this task still did not stop after {minutes} minutes. The next task starts on other ports, and Atlas keeps trying to stop them.",
+	"cmd_hostd_cleanup_stuck": "Services of this task did not stop. The next task waits while Atlas tries again.",
 	"cmd_hostd_crew_paused": "crew paused",
 	"cmd_hostd_crew_resumed": "crew resumed",
 	"cmd_hostd_ctx_handoff": "handoff",

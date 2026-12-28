@@ -31,7 +31,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ApprovalPrompt } = await import("./ApprovalPrompt.svelte");
@@ -128,7 +128,7 @@ describe("an approval card", () => {
 		const { target, chat } = card("approval");
 		await settle();
 		await speak(target);
-		expect(target.querySelector(".approval-note").value).toBe(fx.approve.comment.comment);
+		expect(target.querySelector(".approval-note input").value).toBe(fx.approve.comment.comment);
 		expect(chat.answeredReqs.r1).toBeUndefined();
 		expect(target.querySelector("[data-voice-message]").textContent).toContain("Tap Allow or Deny");
 	});

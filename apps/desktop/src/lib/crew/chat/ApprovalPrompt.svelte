@@ -8,7 +8,7 @@
 	 * stop typing has not decided anything); Cmd/Ctrl+Enter allows once (also from the note field).
 	 */
 	import { Check, X } from "@lucide/svelte";
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, TextField } from "@codeatlasdev/ui";
 	import type { PendingApproval } from "#lib/crew.ts";
 	import { embedIn, msgIn } from "#lib/crew/motion.ts";
 	import {
@@ -235,10 +235,11 @@
 		{/if}
 		<!-- The note and its microphone are one row: alone on a line of its own the button read as a stray control. -->
 		<div class="approval-note-row">
-			<input
+			<TextField
 				class="approval-note"
+				size="sm"
 				type="text"
-				maxlength="2000"
+				maxlength={2000}
 				bind:value={() => note, (v) => (drafts[noteKey] = v)}
 				aria-label={m.crew_permission_comment_label({ name })}
 				placeholder={m.crew_permission_comment_placeholder()}
@@ -342,21 +343,8 @@
 		gap: 6px;
 		margin-top: 6px;
 	}
-	.approval-note {
+	:global(.ca-tf.approval-note) {
 		flex: 1;
-		min-width: 0;
-		box-sizing: border-box;
-		padding: 5px 8px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-surface-raised, var(--ca-surface-base)) 80%, transparent);
-		color: var(--ca-text-primary);
-		font: inherit;
-		font-size: 12px;
-	}
-	.approval-note:focus-visible {
-		outline: 2px solid color-mix(in oklab, var(--crew, var(--ca-brand-main)) 60%, transparent);
-		outline-offset: 1px;
 	}
 	.approval-voice {
 		margin-top: 8px;

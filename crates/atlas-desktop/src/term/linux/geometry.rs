@@ -45,27 +45,6 @@ pub fn scale_from_120(v: u32) -> f64 {
     f64::from(v) / 120.0
 }
 
-/// `cubic-bezier(0, 0, 0.58, 1)`, the page slide's CSS `ease-out`, at `t` in 0..1 (time -> progress), by bisection on x.
-pub fn ease_out(t: f64) -> f64 {
-    const P1: (f64, f64) = (0.0, 0.0);
-    const P2: (f64, f64) = (0.58, 1.0);
-    let bez = |u: f64, a: f64, b: f64| {
-        let v = 1.0 - u;
-        3.0 * v * v * u * a + 3.0 * v * u * u * b + u * u * u
-    };
-    let t = t.clamp(0.0, 1.0);
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..24 {
-        let mid = (lo + hi) / 2.0;
-        if bez(mid, P1.0, P2.0) < t {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    bez((lo + hi) / 2.0, P1.1, P2.1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,19 +105,5 @@ mod tests {
         assert_eq!(scale_from_120(120), 1.0);
         assert_eq!(scale_from_120(180), 1.5);
         assert_eq!(scale_from_120(240), 2.0);
-    }
-
-    #[test]
-    fn ease_out_starts_at_zero_ends_at_one_and_never_goes_back() {
-        assert!(ease_out(0.0).abs() < 1e-6);
-        assert!((ease_out(1.0) - 1.0).abs() < 1e-6);
-        let mut prev = 0.0;
-        for i in 1..=100 {
-            let p = ease_out(f64::from(i) / 100.0);
-            assert!(p >= prev, "monotone at {i}");
-            prev = p;
-        }
-        // ease-out is front-loaded: more than half done at half the time.
-        assert!(ease_out(0.5) > 0.6);
     }
 }

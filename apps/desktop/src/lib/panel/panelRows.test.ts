@@ -20,7 +20,7 @@ const { default: NamedStub } = await import("../../../test/NamedStub.svelte");
 const { default: ChartsProbe } = await import("../../../test/ChartsProbe.svelte");
 const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, { ...props, name }) });
 await mockModule(resolve(import.meta.dir, "./Charts.svelte"), () => ({ default: ChartsProbe }));
-for (const f of ["PanelHeader", "PanelKpis", "QuickLinks", "ServiceGrid", "StartInvite"])
+for (const f of ["PanelHeader", "PanelKpis", "PanelStatus", "ServiceGrid"])
 	await mockModule(resolve(import.meta.dir, `./${f}.svelte`), () => stub(f));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Spinner", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
@@ -72,6 +72,8 @@ function open(project) {
 	document.body.append(target);
 	const app = flushSync(() => mount(Panel, { target, props: { project } }));
 	done.push(() => (unmount(app), target.remove(), delete globalThis.__chartNames));
+	target.querySelector(".disclose[aria-expanded=false]")?.click();
+	flushSync();
 	return target;
 }
 

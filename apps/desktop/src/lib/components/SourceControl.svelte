@@ -39,6 +39,7 @@
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
 	import NotRepoState from "./NotRepoState.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import ArtNote from "#lib/art/ArtNote.svelte";
 	import { operationText } from "#lib/gitText.ts";
 
 	/** Porcelain status letter → `.code` class (anything else reads as modified). */
@@ -440,7 +441,7 @@
 			{#if hint.show}
 				{#if showInstruction || instruction}
 					<input
-						class="instr"
+						class="atlas-field"
 						aria-label={m.git_source_control_instruction_for_the_commit_message()}
 						placeholder={m.git_source_control_e_g_mention_issue_72()}
 						bind:value={() => instruction, (v) => commitMessages.write(worktreeId, { instruction: v })}
@@ -501,7 +502,7 @@
 				<label>
 					{m.git_new_worktree_dialog_name()}
 					<input
-						class="instr"
+						class="atlas-field"
 						autocomplete="name"
 						placeholder={m.git_source_control_ada_lovelace()}
 						bind:value={who.name}
@@ -511,7 +512,7 @@
 					{m.git_source_control_e_mail()}
 					<!-- i18n-ignore: an example address, not prose -->
 					<input
-						class="instr"
+						class="atlas-field"
 						type="email"
 						autocomplete="email"
 						placeholder="you@example.com"
@@ -559,7 +560,7 @@
 		{/if}
 
 		<!-- Only once git has answered: before that the list is not known to be empty. -->
-		{#if st && !rows.length}<p class="dim none">{m.git_diff_view_no_changes()}</p>{/if}
+		{#if st && !rows.length}<ArtNote scene="tree-clean" text={m.git_diff_view_no_changes()} />{/if}
 
 		<VirtualList bind:this={vl} bind:scroller class="lists" items={rows} key={(r) => r.key} estimate={24}>
 			{#snippet item(r)}
@@ -674,13 +675,6 @@
 	.who {
 		gap: 8px;
 	}
-	.who label {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		font-size: 11.5px;
-		color: var(--ca-text-secondary);
-	}
 	.conflict {
 		padding-top: 8px;
 		background: color-mix(in oklab, var(--ca-semantic-warning) 10%, transparent);
@@ -778,22 +772,16 @@
 		color: var(--ca-text-secondary);
 		text-decoration: underline;
 	}
-	.instr {
-		font: inherit;
-		font-size: 12px;
-		padding: 5px 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 6px;
-		background: transparent;
-		color: var(--ca-text-primary);
-	}
-	.none {
-		margin: 0;
-		padding: 0 10px 8px;
-	}
 	.dim {
 		color: var(--ca-text-secondary);
 		font-weight: 400;
 		font-size: 11.5px;
+	}
+	.who label {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
 	}
 </style>

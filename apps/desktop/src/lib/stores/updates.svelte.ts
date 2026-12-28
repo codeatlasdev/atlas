@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "@codeatlasdev/ui";
+import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
 import {
@@ -176,6 +177,8 @@ class Updates {
 	pill = $derived(showPill(this.available, this.dev, this.prefs, this.release?.version));
 	steps = $derived(stepsFrom(this.progress, this.outcome, this.relaunchNeeded));
 
+	/** The last install asked for, to run it again after a failure. */
+	#last: [Run, string, Record<string, unknown>?] | null = null;
 	#started = false;
 	#unlisten: UnlistenFn[] = [];
 	#timer: number | null = null;
@@ -226,7 +229,7 @@ class Updates {
 	addToPath = async () => {
 		try {
 			await invoke("cli_add_to_path");
-			toast.success(m.settings_updates_path_added());
+			marked("added").success(m.settings_updates_path_added());
 			this.info = await invoke<SystemInfo>("system_info");
 		} catch (e) {
 			toast.error(errText(e));
@@ -429,7 +432,20 @@ class Updates {
 		else toast.info(m.settings_updates_toast_available_skipped({ version: this.release?.version ?? "" }));
 	};
 
-	async #run(kind: Run, cmd: string, args?: Record<string, unknown>) {
+	/** Run the failed install again, with the same arguments. */
+	retry = () => (this.#last ? this.run(...this.#last) : undefined);
+
+	/** Forget a failed install once the person has seen it: the next look starts clean. */
+	dismissFailure = () => {
+		if (this.outcome !== "failed") return;
+		this.outcome = "running";
+		this.failure = null;
+		this.log = [];
+		this.progress = { ...EMPTY_PROGRESS };
+	};
+
+	private async run(kind: Run, cmd: string, args?: Record<string, unknown>) {
+		this.#last = [kind, cmd, args];
 		this.running = kind;
 		this.outcome = "running";
 		this.failure = null;
@@ -464,13 +480,13 @@ class Updates {
 		}
 	}
 
-	updateAll = () => this.#run("update", "update_all");
+	updateAll = () => this.run("update", "update_all");
 	/** "Install now" on a managed package: the click is the confirmation, `pkexec` asks for the password. */
-	installPackage = () => this.#run("update", "update_all", { confirmed: true });
+	installPackage = () => this.run("update", "update_all", { confirmed: true });
 	/** Explicit "Install X now (downgrade)": the CLI is told `--downgrade --yes`; the channel stays as persisted. */
-	downgrade = () => this.#run("update", "update_all", { downgrade: true });
-	reinstall = () => this.#run("reinstall", "reinstall_app");
-	unlink = () => this.#run("unlink", "unlink");
+	downgrade = () => this.run("update", "update_all", { downgrade: true });
+	reinstall = () => this.run("reinstall", "reinstall_app");
+	unlink = () => this.run("unlink", "unlink");
 	relaunch = () => invoke("relaunch").catch((e) => toast.error(errText(e)));
 }
 

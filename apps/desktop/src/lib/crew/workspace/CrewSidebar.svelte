@@ -1,11 +1,28 @@
+<script module lang="ts">
+	/** What the filter field holds: kept while the person is in the other workspace, like the projects one. */
+	const query = $state({ filter: "" });
+</script>
+
 <script lang="ts">
 	/**
-	 * CrewSidebar — the Crew workspace's left column: header, the first mate (hero), the crewmate list grouped by crew
-	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
+	 * CrewSidebar — the Crew workspace's left column, built from the same parts as the projects sidebar (shell/side):
+	 * the top (workspace switch, filter), the places, the first mate and the crewmates by crew server and project, and
+	 * the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { untrack } from "svelte";
 	import { flip } from "svelte/animate";
-	import { ChevronRight, Ellipsis, Pause, Play, Plus, Settings2, Users } from "@lucide/svelte";
+	import {
+		BellRing,
+		Columns3,
+		Ellipsis,
+		MessageSquare,
+		Network,
+		Pause,
+		Play,
+		Plus,
+		Settings2,
+		Users,
+	} from "@lucide/svelte";
 	import { DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
@@ -21,29 +38,37 @@
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
-	import CrewPulse from "#lib/crew/workspace/CrewPulse.svelte";
-	import CrewDeck from "#lib/crew/workspace/CrewDeck.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
-	import { DECK_MIN, deckRoom } from "#lib/crew/workspace/deck.ts";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
-	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
+	import SidePlace from "#lib/shell/side/SidePlace.svelte";
+	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
+	import SideSection from "#lib/shell/side/SideSection.svelte";
+	import SideTop from "#lib/shell/side/SideTop.svelte";
+	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { showView } from "#lib/crew/crewViews.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
-		hidden = false,
 		onintegrations,
 		onsettings,
 		onhelp,
 	}: {
-		hidden?: boolean;
 		onintegrations: () => void;
 		onsettings: (hostKey: string) => void;
 		onhelp: () => void;
 	} = $props();
 
 	const favoriteEntry = $derived(firstMate.hero);
-	// Archived crewmates are kept out of the list, the deck, the first mate and ⌘1…⌘9: they wait in their own section.
+	const needle = $derived(query.filter.trim().toLocaleLowerCase());
+	const matches = ({ crewmate }: { crewmate: Crewmate }) =>
+		!needle ||
+		[crewmate.name, crewmate.role, crewmate.project?.url ?? ""].some((t) =>
+			t?.toLocaleLowerCase().includes(needle),
+		);
+	/** The count of the "Needs you" place, the same number the workspace switch shows from the projects. */
+	const waiting = $derived(crew.waitingCount);
+	// Archived crewmates are kept out of the list, the first mate and ⌘1…⌘9: they wait in their own section.
 	const active = $derived(crew.activeCrewmates);
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
@@ -67,8 +92,13 @@
 		),
 	);
 	const sections = $derived(laidOut.sections);
-	const listed = $derived(visibleSections(sections, nonFavCrewmates));
-	const listedGroups = $derived(visibleGroups(laidOut.groups, nonFavCrewmates));
+	const found = $derived(nonFavCrewmates.filter(matches));
+	const listed = $derived(visibleSections(sections, found));
+	const listedGroups = $derived(
+		visibleGroups(laidOut.groups, found).filter((g) => !needle || g.crewmates.length > 0),
+	);
+	const hero = $derived(favoriteEntry && matches(favoriteEntry) ? favoriteEntry : undefined);
+	const listedArchived = $derived(archived.filter(matches));
 	// Rows glide only when the list reorders. When one leaves or arrives, what follows the rows (the invitation, the
 	// "Archived" header) jumps to its place, so the rows jump with it instead of sliding under it.
 	let glide = 200;
@@ -118,29 +148,26 @@
 		void crewNav.openChat(hostKey, crewmateId);
 	}
 
+	/** One thing is on at a time: the crewmate whose chat is up, else the place that is up. */
+	const chatUp = $derived(crewView.value === "chat" && crewNav.panel === null);
+
 	function isActive(hostKey: string, crewmateId: string): boolean {
-		return crew.selected?.hostKey === hostKey && crew.selected?.crewmateId === crewmateId;
+		return chatUp && crew.selected?.hostKey === hostKey && crew.selected?.crewmateId === crewmateId;
 	}
 
-	// The deck stands at the foot of the list only when the rows leave room for it: measured on the rows alone (the
-	// deck would change the scroll height it is judged by), and again whenever the column or the rows change size.
-	let list = $state<HTMLElement>();
-	let body = $state<HTMLElement>();
-	let room = $state(false);
-	// Below the deck's size the crew is the first mate alone (or nobody): invite the next one where the rows would be, as
-	// long as a crew server answers (one that does not has its can't-reach row instead).
+	function place(view: Parameters<typeof showView>[0]) {
+		crewNav.closePanel();
+		showView(view);
+	}
+	const onPlace = (view: string) => crewView.value === view && crewNav.panel === null;
+
+	// The crew is the first mate alone (or nobody): invite the next one where the rows would be, as long as a crew server
+	// answers (one that does not has its can't-reach row instead).
 	const invite = $derived(
-		active.length < DECK_MIN && crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
+		!needle &&
+			active.length < 2 &&
+			crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
 	);
-	$effect(() => {
-		if (!list || !body) return;
-		const measure = () => (room = deckRoom(list!.clientHeight, body!.offsetHeight, active.length));
-		const ro = new ResizeObserver(measure);
-		ro.observe(list);
-		ro.observe(body);
-		measure();
-		return () => ro.disconnect();
-	});
 </script>
 
 <!-- One row for the grouped and the ungrouped lists: they drifted apart when each had its own copy (a paused crewmate in a
@@ -155,32 +182,63 @@
 	/>
 {/snippet}
 
-<!-- Hidden (not removed: scroll and list state survive) while the Board is up: it covers every crewmate,
-     so picking one there meant nothing. -->
-<div class="col-left" {hidden} style:--face-pad={FACE_PAD}>
-	<SidebarHeader />
+<div class="col-left" style:--face-pad={FACE_PAD}>
+	<SideTop
+		bind:filter={query.filter}
+		placeholder={m.crew_workspace_sidebar_filter()}
+		jumpLabel={m.common_action_search()}
+		onjump={() => (palettes.crew = true)}
+	/>
 
-	{#if favoriteEntry}
-		<HeroFavorite
-			hero={favoriteEntry}
-			active={isActive(favoriteEntry.hostKey, favoriteEntry.crewmate.id)}
-			onselect={() => open(favoriteEntry.hostKey, favoriteEntry.crewmate.id)}
-		/>
-	{/if}
+	<div class="places">
+		<SidePlaces>
+			<SidePlace
+				icon={MessageSquare}
+				label={m.crew_workspace_view_bar_chat()}
+				active={chatUp && !crew.selectedCrewmate}
+				onclick={() => place("chat")}
+			/>
+			<SidePlace
+				icon={Columns3}
+				label={m.crew_workspace_view_bar_board()}
+				active={onPlace("board")}
+				onclick={() => place("board")}
+			/>
+			<SidePlace
+				icon={BellRing}
+				label={m.crew_chat_header_needs_you()}
+				active={onPlace("attention")}
+				count={waiting}
+				waiting
+				onclick={() => place("attention")}
+			/>
+			<SidePlace
+				icon={Network}
+				label={m.crew_org_title()}
+				active={onPlace("organization")}
+				onclick={() => place("organization")}
+			/>
+		</SidePlaces>
+	</div>
 
-	<CrewPulse />
-
-	<!-- Crewmate list (non-favorite). With no crew server the footer "Add a crew server" is the CTA; with nobody or only
-	     the hero, the list invites the next one. The deck is the last thing in the scroll area, pushed to its foot. -->
-	<div class="crewmate-list" role="list" bind:this={list}>
-		<div class="list-body" class:alone bind:this={body}>
+	<!-- Crewmate list, the first mate first. With no crew server the footer "Add a crew server" is the CTA; with nobody
+	     or only the first mate, the list invites the next one. -->
+	<div class="crewmate-list" role="list">
+		<div class="list-body" class:alone>
+			{#if hero}
+				<HeroFavorite
+					{hero}
+					active={isActive(hero.hostKey, hero.crewmate.id)}
+					onselect={() => open(hero.hostKey, hero.crewmate.id)}
+				/>
+			{/if}
 			{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
 				<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
 				     when it is tried again), never an empty list that looks like the crew is gone. -->
 				<ServerStatus server={h} />
 			{/each}
 			{#each listedGroups as g (g.hostKey + g.id)}
-				<div class="host-hd group-hd" data-status={g.status}>
+				<div class="side-title host-hd group-hd" data-status={g.status}>
 					<span class="group-name">{g.name}</span>
 					{#if g.status === "paused"}
 						<span class="status-tag">{m.crew_status_paused()}</span>
@@ -232,11 +290,11 @@
 			{/each}
 			{#each listed as section (section.hostKey)}
 				{#if sections.length > 1 || laidOut.groups.length > 0}
-					<div class="host-hd">{section.hostName}</div>
+					<div class="side-title host-hd">{section.hostName}</div>
 				{/if}
 				{#each section.projects as pg (pg.projectName ?? "__none__")}
 					{#if pg.projectName}
-						<div class="project-hd"><span>{pg.projectName}</span></div>
+						<div class="side-title project-hd"><span>{pg.projectName}</span></div>
 					{/if}
 					{#each pg.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
 						<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
@@ -253,26 +311,25 @@
 					</span>
 				</button>
 			{/if}
-			{#if archived.length > 0}
+			{#if listedArchived.length > 0}
 				<!-- Archived crewmates, collapsed: out of the list and the shortcuts, one click from restoring. -->
-				<button
-					class="archived-hd"
-					aria-expanded={archivedOpen}
-					onclick={() => (archivedOpen = !archivedOpen)}
-				>
-					<ChevronRight size={12} class={archivedOpen ? "chev open" : "chev"} aria-hidden="true" />
-					<span>{m.crew_workspace_sidebar_archived({ count: archived.length })}</span>
-				</button>
-				{#if archivedOpen}
-					{#each archived as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+				<div class="archived-hd">
+					<SideSection
+						label={m.crew_workspace_sidebar_archived({ count: listedArchived.length })}
+						open={archivedOpen || !!needle}
+						ontoggle={() => (archivedOpen = !archivedOpen)}
+					/>
+				</div>
+				{#if archivedOpen || needle}
+					{#each listedArchived as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
 						{@render crewmateRow(hostKey, crewmate)}
 					{/each}
 				{/if}
 			{/if}
+			{#if needle && !hero && found.length === 0 && listedArchived.length === 0}
+				<p class="empty-sub no-match">{m.crew_workspace_sidebar_no_match({ filter: query.filter.trim() })}</p>
+			{/if}
 		</div>
-		{#if room}
-			<div class="deck-slot"><CrewDeck onmore={() => (palettes.crew = true)} /></div>
-		{/if}
 	</div>
 
 	<SidebarFooter {onintegrations} {onsettings} {onhelp} />
@@ -320,30 +377,27 @@
 {/if}
 
 <style>
-	.col-left[hidden] {
-		display: none;
-	}
 	.col-left {
-		width: var(--crew-sidebar-w, 270px);
+		width: 260px;
 		flex: none;
 		display: flex;
 		flex-direction: column;
 		background: var(--ca-surface-sunken);
 		border-right: 0.5px solid var(--ca-outline-subtle);
-		/* One gutter for the whole column: the left and right edge of every piece of content (section headers, the
-		   first mate, the pulse, the faces, the times and the menus). A full-width hit area (a row, the card) is
-		   inset by --side-hit and pads the rest, so its content still lands on the gutter. */
-		--side-gutter: 16px;
-		--side-hit: 6px;
+		/* One gutter for the whole column, the projects sidebar's: the left and right edge of every piece of content. A
+		   row is inset by --side-hit and pads the rest, so its content still lands on the gutter. */
+		--side-gutter: 18px;
+		--side-hit: 10px;
+	}
+	.places {
+		flex: none;
+		padding: 0 var(--side-hit);
 	}
 
 	/* Host header (multi-host only) */
 	.host-hd {
-		font-size: 10.5px;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		color: var(--ca-text-secondary);
 		padding: 10px var(--side-gutter) 2px;
+		margin-top: 4px;
 	}
 
 	/* A crew group (#804): its name, and the crew server it lives on as a property of the group. */
@@ -352,7 +406,6 @@
 		align-items: baseline;
 		justify-content: space-between;
 		gap: 8px;
-		text-transform: none;
 	}
 	.group-name {
 		overflow: hidden;
@@ -408,29 +461,7 @@
 		opacity: 1;
 	}
 	.archived-hd {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		width: 100%;
-		padding: 10px var(--side-gutter) 4px;
-		border: none;
-		background: none;
-		font: inherit;
-		font-size: 10.5px;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		color: var(--ca-text-secondary);
-		cursor: default;
-		text-align: left;
-	}
-	.archived-hd:hover {
-		color: var(--ca-text-primary);
-	}
-	.archived-hd :global(.chev) {
-		transition: transform 120ms ease;
-	}
-	.archived-hd :global(.chev.open) {
-		transform: rotate(90deg);
+		padding: 0 var(--side-hit);
 	}
 	.group-empty {
 		padding: 2px var(--side-gutter) 6px;
@@ -438,12 +469,7 @@
 
 	/* Project sub-header within a host section */
 	.project-hd {
-		font-size: 10.5px;
-		font-weight: 600;
-		letter-spacing: 0.05em;
-		color: var(--ca-text-secondary);
-		padding: 8px var(--side-gutter) 2px;
-		text-transform: uppercase;
+		padding: 10px var(--side-gutter) 4px;
 	}
 
 	/* Crewmate list */
@@ -468,9 +494,8 @@
 		text-align: center;
 		text-wrap: balance;
 	}
-	.deck-slot {
-		flex: none;
-		margin-top: auto;
+	.no-match {
+		padding: 12px var(--side-gutter);
 	}
 
 	/* The invitation to a second crewmate: a row in the list's geometry, its face a dashed outline still to fill. */

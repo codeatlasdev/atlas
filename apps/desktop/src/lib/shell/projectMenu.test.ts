@@ -107,7 +107,7 @@ test("the space dots right-click opens the project menu instead of jumping to th
 test("the project header removes through the shared flow, for top-level projects only", () => {
 	const header = src("../../routes/(app)/ProjectHeader.svelte");
 	expect(header).toMatch(
-		/\{#if !p\.parent\}\s*<DropdownMenuItem[^>]*onclick=\{\(\) => removeProject\(p\.id\)\}/,
+		/\{#if !p\.parent\}\s*<DropdownMenuSeparator \/>\s*<DropdownMenuItem[^>]*onclick=\{\(\) => removeProject\(p\.id\)\}/,
 	);
 	expect(header).not.toContain("api.remove");
 });

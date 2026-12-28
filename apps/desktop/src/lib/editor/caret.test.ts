@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 // but no caret blinked. The window sets `user-select: none` on html/body (app.css) so chrome is not selectable;
 // `-webkit-user-select` inherits, and WKWebView will not put a caret or a selection in an editable element that
 // inherits `none` (Chromium does, which is why the dev checks in a browser never showed it). Every other text surface
-// of the app opts back in (FieldInput, SearchField, Logs…); the editor did not. Layout is not computed in happy-dom,
+// of the app opts back in (the app fields, SearchField, Logs…); the editor did not. Layout is not computed in happy-dom,
 // so this pins the stylesheet, like layout.test.ts.
 // Dynamic on purpose (as in layout.test.ts): the DOM setup must exist before CodeMirror loads; static imports hoist above it.
 const { EditorView } = await import("codemirror");

@@ -5,6 +5,7 @@
 		DropdownMenu,
 		DropdownMenuItem,
 		DropdownMenuLabel,
+		DropdownMenuSeparator,
 		Spinner,
 	} from "@codeatlasdev/ui";
 	import {
@@ -25,12 +26,10 @@
 	import { removeProject } from "#lib/components/sidebar/projects.ts";
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
-	import InboxBell from "#lib/shell/InboxBell.svelte";
+	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
 	import LayoutChip from "#lib/shell/LayoutChip.svelte";
 	import RightToggle from "#lib/shell/RightToggle.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
-	import { updates } from "#lib/stores/updates.svelte.ts";
-	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -68,15 +67,8 @@
 		},
 	] as const;
 
-	function openInbox(id: string) {
-		const n = agents.inbox.find((x) => x.id === id);
-		if (!n) return;
-		n.read = true;
-		ws.view = "worktree";
-		store.selected = n.worktreeId;
-		ws.select(n.worktreeId);
-		if (ws.tab(n.tabId)) ws.activate(n.tabId);
-	}
+	/** The project's own panel offers the one Start of a stopped stack: the header does not say it twice. */
+	let onPanel = $derived(ws.focusedTab(p.id)?.kind === "services");
 
 	/** Write the detected config as atlas.yaml; the project then reloads as file-backed. */
 	async function saveConfig(id: string) {
@@ -128,20 +120,7 @@
 	{/if}
 	<div class="grow" data-tauri-drag-region></div>
 	<div class="actions">
-		<InboxBell
-			items={agents.inbox.map((n) => ({
-				id: n.id,
-				title: n.title,
-				body: agents.inboxBody(n),
-				read: n.read,
-				time: new Date(n.ts).toLocaleTimeString(),
-				variant: n.state === "needs_you" ? "warning" : "success",
-			}))}
-			onRead={openInbox}
-			onReadAll={() => agents.inbox.forEach((n) => (n.read = true))}
-			onClear={() => (agents.inbox = [])}
-			onSettings={() => updates.show("notifications")}
-		/>
+		<NotificationsBell />
 		{#if docks.zoomed}
 			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
 			<LayoutChip />
@@ -179,23 +158,24 @@
 				</button>
 			{/snippet}
 			<DropdownMenuItem onclick={() => store.run("ed", () => api.openEditor(p.id))}>
-				<Code size={14} />
+				{#snippet icon()}<Code size={14} />{/snippet}
 				{m.shell_project_header_open_in_external_editor()}
 			</DropdownMenuItem>
 			<!-- The header drops its own button when it is narrow. -->
 			{#if !folder && p.config_source === "detected"}
 				<DropdownMenuItem onclick={() => saveConfig(p.id)}>
-					<Save size={14} />
+					{#snippet icon()}<Save size={14} />{/snippet}
 					{m.shell_project_header_save_as_atlas_yaml()}
 				</DropdownMenuItem>
 			{/if}
 			<DropdownMenuItem onclick={() => store.run("pin", () => api.pin(p.id, !p.pinned))}>
-				{#if p.pinned}<PinOff size={14} /> {m.shell_project_header_unpin()}{:else}<Pin size={14} />
-					{m.shell_project_header_pin_to_top()}{/if}
+				{#snippet icon()}{#if p.pinned}<PinOff size={14} />{:else}<Pin size={14} />{/if}{/snippet}
+				{p.pinned ? m.shell_project_header_unpin() : m.shell_project_header_pin_to_top()}
 			</DropdownMenuItem>
 			{#if !p.parent}
+				<DropdownMenuSeparator />
 				<DropdownMenuItem variant="destructive" onclick={() => removeProject(p.id)}>
-					<Trash2 size={14} />
+					{#snippet icon()}<Trash2 size={14} />{/snippet}
 					{m.shell_project_header_remove_from_atlas()}
 				</DropdownMenuItem>
 			{/if}
@@ -217,7 +197,7 @@
 						/>{/if}{/snippet}
 				{m.shell_project_header_stop()}
 			</Button>
-		{:else}
+		{:else if !onPanel}
 			<div class="split" class:has-menu={p.profiles.length > 0}>
 				<Button
 					size="sm"

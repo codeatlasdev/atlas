@@ -1,7 +1,7 @@
 <!-- CPU, disk and heavy-job limits of one crew server and of each of its crewmates (cap `crew_resources`, #710). -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { Button, toast, TextField } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import Row from "#lib/settings/Row.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -168,7 +168,13 @@
 	>
 		{#if server.applies.cpu.available}
 			<span class="unit">
-				<input class="input" inputmode="decimal" bind:value={cpu} aria-label={m.crew_resources_cpu_label()} />
+				<TextField
+					size="sm"
+					width="80px"
+					inputmode="decimal"
+					bind:value={cpu}
+					aria-label={m.crew_resources_cpu_label()}
+				/>
 				{m.crew_resources_unit_cores()}
 			</span>
 		{/if}
@@ -182,8 +188,9 @@
 	>
 		{#if server.applies.io.available}
 			<span class="unit">
-				<input
-					class="input"
+				<TextField
+					size="sm"
+					width="80px"
 					inputmode="decimal"
 					bind:value={ioRead}
 					aria-label={m.crew_resources_io_read()}
@@ -191,8 +198,9 @@
 				{m.crew_resources_io_read()}
 			</span>
 			<span class="unit">
-				<input
-					class="input"
+				<TextField
+					size="sm"
+					width="80px"
 					inputmode="decimal"
 					bind:value={ioWrite}
 					aria-label={m.crew_resources_io_write()}
@@ -208,8 +216,9 @@
 	>
 		<span class="inline">
 			<span class="unit">
-				<input
-					class="input"
+				<TextField
+					size="sm"
+					width="80px"
 					inputmode="numeric"
 					placeholder={String(server.heavy_hold_minutes.value)}
 					bind:value={hold}
@@ -304,22 +313,22 @@
 				<div class="edit">
 					{#if r.applies.cpu.available}
 						<label class="unit">
-							<input class="input" inputmode="decimal" bind:value={draft.cpu} />
+							<TextField size="sm" width="80px" inputmode="decimal" bind:value={draft.cpu} />
 							{m.crew_resources_unit_cores()}
 						</label>
 					{/if}
 					{#if r.applies.io.available}
 						<label class="unit">
-							<input class="input" inputmode="decimal" bind:value={draft.ioRead} />
+							<TextField size="sm" width="80px" inputmode="decimal" bind:value={draft.ioRead} />
 							{m.crew_resources_io_read()}
 						</label>
 						<label class="unit">
-							<input class="input" inputmode="decimal" bind:value={draft.ioWrite} />
+							<TextField size="sm" width="80px" inputmode="decimal" bind:value={draft.ioWrite} />
 							{m.crew_resources_io_write()}
 						</label>
 					{/if}
 					<label class="unit">
-						<input class="input" inputmode="numeric" bind:value={draft.hold} />
+						<TextField size="sm" width="80px" inputmode="numeric" bind:value={draft.hold} />
 						{m.crew_resources_unit_minutes()}
 					</label>
 					<Button size="sm" variant="ghost" disabled={saving} onclick={() => void saveCrewmate(c.id)}>
@@ -350,9 +359,6 @@
 		color: var(--ca-text-secondary);
 		margin-right: 8px;
 	}
-	.unit .input {
-		width: 72px;
-	}
 	.facts {
 		margin: 0;
 		padding-left: 16px;
@@ -364,14 +370,5 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
-	}
-	.input {
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 8px;
-		border-radius: 6px;
-		border: 1px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base);
-		color: var(--ca-text-primary);
 	}
 </style>

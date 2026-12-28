@@ -10,17 +10,9 @@
 		StatusChip,
 		TextArea,
 	} from "@codeatlasdev/ui";
-	import {
-		CircleAlert,
-		CloudUpload,
-		ExternalLink,
-		GitBranch,
-		GitPullRequest,
-		LogIn,
-		RefreshCw,
-		Unplug,
-		Wrench,
-	} from "@lucide/svelte";
+	import { ExternalLink, GitPullRequest, RefreshCw, Wrench } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
+	import type { SceneName } from "#lib/art/scenes.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { pr, rollup, type Check } from "#lib/stores/pr.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -152,16 +144,16 @@
 		return off;
 	});
 
-	const ICON: Record<string, typeof GitBranch> = {
-		"no-commits": GitBranch,
-		"no-remote": Unplug,
-		"remote-not-github": Unplug,
-		"gh-missing": LogIn,
-		"gh-signed-out": LogIn,
-		"gh-error": CircleAlert,
-		"default-branch": GitBranch,
-		"not-pushed": CloudUpload,
-		ready: GitPullRequest,
+	const SCENE: Record<string, SceneName> = {
+		"no-commits": "no-commits",
+		"no-remote": "no-remote",
+		"remote-not-github": "remote-other",
+		"gh-missing": "gh-missing",
+		"gh-signed-out": "signed-out",
+		"gh-error": "gh-error",
+		"default-branch": "default-branch",
+		"not-pushed": "not-pushed",
+		ready: "no-pr",
 	};
 
 	async function act(id: RepoAction) {
@@ -226,12 +218,8 @@
 	{#if !v}
 		<div class="pad">
 			{#if failed}
-				<EmptyState
-					icon={CircleAlert}
-					title={m.git_pr_tab_could_not_read_the_repository()}
-					description={failed}
-					bare
-				>
+				<EmptyState title={m.git_pr_tab_could_not_read_the_repository()} description={failed} bare>
+					{#snippet art()}<Art scene="repo-unreadable" />{/snippet}
 					{#snippet actions()}<Button size="sm" onclick={refresh}>
 							{m.git_pr_tab_try_again()}
 						</Button>{/snippet}
@@ -242,7 +230,9 @@
 				<NotRepoState {worktreeId} onInit={refresh} />
 			{:else}
 				{@const t = describeState(repo)}
-				<EmptyState icon={ICON[repo.kind]} title={t.title} description={t.description} bare>
+				{@const scene = SCENE[repo.kind]}
+				<EmptyState title={t.title} description={t.description} bare>
+					{#snippet art()}<Art {scene} />{/snippet}
 					{#snippet actions()}
 						{#if t.action}
 							{@const a = t.action}

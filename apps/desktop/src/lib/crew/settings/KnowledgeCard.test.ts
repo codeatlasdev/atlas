@@ -11,19 +11,23 @@ import conflicts from "../../../../../../testdata/crew/knowledge_list_conflicts.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let caps = ["crew", "crew_knowledge"];
 let listed = fixture;
+let listFails: string | null = null;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		if (cmd !== "host_call") return null;
 		calls.push({ cmd: args.cmd, args: args.args });
 		if (args.cmd === "info") return { caps };
-		if (args.cmd === "knowledge_list") return listed;
+		if (args.cmd === "knowledge_list") {
+			if (listFails) throw listFails;
+			return listed;
+		}
 		return {};
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Spinner", "Select", "NumberField");
+await uiKit.useRealKit("Button", "Spinner", "Select", "NumberField", "TextArea", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: KnowledgeCard } = await import("./KnowledgeCard.svelte");
@@ -35,6 +39,7 @@ let done: (() => void) | undefined;
 beforeEach(() => {
 	ask.current = null;
 	listed = fixture;
+	listFails = null;
 	calls.length = 0;
 	caps = ["crew", "crew_knowledge"];
 	crew.servers = [
@@ -193,4 +198,17 @@ describe("the organization memory card", () => {
 		expect(t.textContent).toBe("");
 		expect(calls.map((c) => c.cmd)).toEqual(["info"]);
 	});
+});
+
+// The same fault as picture 105: the raw text of a failed read was all the card said.
+test("a failed read says it in plain words, keeps the raw text under Details, and Retry reads again", async () => {
+	listFails = "ssh: connect to host srv port 22: Operation timed out";
+	const t = await render();
+	const alert = t.querySelector("[role=alert]");
+	expect(alert.querySelector("p").textContent).toBe("Could not load the shared knowledge.");
+	expect(alert.querySelector("details").textContent).toContain("Operation timed out");
+	listFails = null;
+	button(t, "Retry").click();
+	await settle();
+	expect(t.querySelector("[role=alert]")).toBeNull();
 });

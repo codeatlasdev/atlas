@@ -22,6 +22,7 @@
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import "#lib/shell/side/side.css";
 
 	let {
 		hostKey = "",
@@ -56,11 +57,19 @@
 			? m.crew_workspace_row_last_task({ time: relativeTime(crewmate.last.ts) })
 			: null,
 	);
-	/** Kinds the row says in words; working and needs you are the face and the dot. */
+	/** Kinds the row says in words; working and idle are the face, the dot and the preview. */
 	const tagged = $derived(
-		["paused", "archived", "failed", "stale", "offline", "updating", "queued", "unknown"].includes(
-			presence.kind,
-		),
+		[
+			"needs_you",
+			"paused",
+			"archived",
+			"failed",
+			"stale",
+			"offline",
+			"updating",
+			"queued",
+			"unknown",
+		].includes(presence.kind),
 	);
 
 	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */
@@ -78,7 +87,8 @@
 <ContextMenu focusable={false}>
 	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
 	<div
-		class="row-wrap"
+		class="row-wrap side-row"
+		data-on={active || undefined}
 		class:active
 		class:unread
 		class:archived={presence.kind === "archived"}
@@ -158,7 +168,12 @@
 									: "")}
 						</span>
 					{/if}
-					<ModeBadge mode={modeOf(crewmate)} showLabel={false} size={11} />
+					<!-- "Ask" is the normal mode: a mark on every row would say nothing. -->
+					{#if modeOf(crewmate) !== "ask"}<ModeBadge
+							mode={modeOf(crewmate)}
+							showLabel={false}
+							size={11}
+						/>{/if}
 					{#if unread}
 						<span class="unread-badge" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}
 						></span>
@@ -178,15 +193,7 @@
 		position: relative;
 		display: flex;
 		align-items: center;
-		border-radius: 10px;
 		margin: 0 var(--side-hit) 1px;
-		transition: background 80ms;
-	}
-	.row-wrap:hover {
-		background: var(--ca-vibrancy-fill);
-	}
-	.row-wrap.active {
-		background: color-mix(in oklab, var(--ca-brand-main) 15%, transparent);
 	}
 
 	.row {
@@ -195,11 +202,11 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 10px calc(var(--side-gutter) - var(--side-hit));
+		padding: 7px calc(var(--side-gutter) - var(--side-hit));
 		text-align: left;
 		background: none;
 		border: none;
-		border-radius: 10px;
+		border-radius: 8px;
 		cursor: default;
 	}
 
@@ -234,7 +241,7 @@
 	}
 
 	.name {
-		font-size: 15px;
+		font-size: 13px;
 		font-weight: 600;
 		color: var(--ca-text-primary);
 		flex: none;
@@ -297,6 +304,7 @@
 	}
 
 	.preview-icon {
+		display: flex;
 		font-size: 10px;
 		color: var(--ca-text-secondary);
 		flex: none;

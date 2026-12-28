@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { FileCog, TriangleAlert, ArrowDown, Search } from "@lucide/svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
+	import { FileCog, TriangleAlert, ArrowDown } from "@lucide/svelte";
 	import { host, b64bytes } from "#lib/host.ts";
 	import { openFile } from "#lib/stores/files.svelte.ts";
 	import {
@@ -112,14 +113,13 @@
 				<h2>
 					{m.viewers_files_tsconfig_view_compiler_options()}
 					<span class="sp"></span>
-					<label class="rv-search">
-						<Search size={12} />
-						<input
+					<div class="rv-search">
+						<SearchField
 							placeholder={m.viewers_files_tsconfig_view_filter_options()}
-							bind:value={q}
 							aria-label={m.viewers_files_tsconfig_view_filter_options()}
+							bind:value={q}
 						/>
-					</label>
+					</div>
 				</h2>
 				<div class="rv-list">
 					{#each opts as o (o.key)}

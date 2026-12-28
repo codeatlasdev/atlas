@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 	import type { CustomAgentEntry } from "#lib/settings/customAgents.ts";
 
 	/** Shared by every mount: an Undo pressed after Settings was closed and reopened writes over the same list. */
@@ -33,22 +34,24 @@
 
 	async function saveCustom(next: CustomAgentEntry[]) {
 		custom = next;
-		await api
-			.settingsPatch({ customAgents: next.length ? next : null })
-			.catch((e) => toast.error(errText(e)));
+		const saved = await api.settingsPatch({ customAgents: next.length ? next : null }).then(
+			() => true,
+			(e) => (toast.error(errText(e)), false),
+		);
 		await agents.refresh();
+		return saved;
 	}
 
-	function removed(name: string, undo: () => void) {
-		toast.info(m.settings_agents_agent_removed({ name }), {
-			action: { label: m.common_action_undo(), onClick: undo },
+	function removed(name: string, undo: () => Promise<boolean>) {
+		marked("removed").info(m.settings_agents_agent_removed({ name }), {
+			action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), undo),
 		});
 	}
 
 	function removeCustom(c: CustomAgentEntry) {
 		const at = custom.indexOf(c);
 		void saveCustom(custom.filter((x) => x !== c));
-		removed(c.label, () => void saveCustom(custom.toSpliced(at, 0, c)));
+		removed(c.label, () => saveCustom(custom.toSpliced(at, 0, c)));
 	}
 
 	function removeQuick(id: string) {
@@ -57,7 +60,7 @@
 		void saveQuick();
 		removed(q.label, () => {
 			quick.list.splice(at, 0, q);
-			void saveQuick();
+			return saveQuick();
 		});
 	}
 
@@ -92,7 +95,11 @@
 
 	const save = (patch: Record<string, unknown>) =>
 		api.settingsPatch(patch).catch((e) => toast.error(errText(e)));
-	const saveQuick = () => quick.save().catch((e) => toast.error(errText(e)));
+	const saveQuick = () =>
+		quick.save().then(
+			() => true,
+			(e) => (toast.error(errText(e)), false),
+		);
 </script>
 
 {#if loadError}
@@ -150,11 +157,9 @@
 			label={m.settings_agents_agent_args_label({ label: a.label })}
 			description={m.settings_agents_agent_args_description({ label: a.label })}
 		>
-			<!-- i18n-ignore: a flag example, not prose -->
 			<TextInput
 				mono
 				label={m.settings_agents_agent_args_label({ label: a.label })}
-				placeholder="--model opus"
 				value={args[a.id] ?? ""}
 				onchange={(v) => {
 					args[a.id] = v;
@@ -209,7 +214,9 @@
 		/>
 		{#if formError}<p class="err" role="alert">{formError}</p>{/if}
 		<div>
-			<Button size="sm" onclick={addCustom}><Plus size={14} /> {m.settings_agents_agent_add_agent()}</Button>
+			<Button size="sm" onclick={addCustom}
+				>{#snippet leading()}<Plus size={14} />{/snippet} {m.settings_agents_agent_add_agent()}</Button
+			>
 		</div>
 	</div>
 </Group>

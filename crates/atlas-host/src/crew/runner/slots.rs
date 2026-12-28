@@ -185,6 +185,13 @@ pub(super) async fn take(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> Opt
             told = Some(busy);
             task.state = TaskState::Queued;
             task.waiting_for = Some(busy.to_string());
+            let code = if busy == GROUP_BUSY {
+                "group_busy"
+            } else {
+                "server_busy"
+            };
+            super::set_stage(task, code, None);
+            super::say_stage(hub, &crewmate.id, &task.id, code);
             let _ = persist(hub, &crewmate.id, task);
             broadcast_task(hub, &crewmate.id, task);
         }

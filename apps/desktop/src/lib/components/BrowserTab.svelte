@@ -1,14 +1,24 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
-	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
-	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick, WifiOff } from "@lucide/svelte";
+	import { DropdownMenu, DropdownMenuItem, toast, TextField } from "@codeatlasdev/ui";
+	import {
+		ArrowLeft,
+		ArrowRight,
+		RotateCw,
+		ExternalLink,
+		MousePointerClick,
+		Hourglass,
+		Square,
+	} from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
 	import { browserSurface } from "#lib/browserSync.ts";
-	import { failureHint, idle, step, type LoadEvent } from "#lib/browserLoad.ts";
+	import { createWaiting, failureHint, idle, step, type LoadEvent } from "#lib/browserLoad.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { tabLabel } from "#lib/stores/tabLabel.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -27,11 +37,20 @@
 	/** Load state from the native events (`browserLoad.ts`): a failed load draws the tab's own screen. */
 	let load = $state(idle);
 	const failure = $derived(load.failure);
+	/** Nothing drawn yet and no answer: the tab says so instead of a white page. */
+	let waiting = $state(false);
+	// svelte-ignore state_referenced_locally
+	const wait = createWaiting(tab.id, (v) => {
+		waiting = v;
+		sync();
+	});
 	/** The page's load events drive the failure model here and the core's loading strip there. */
 	function feed(e: LoadEvent) {
 		load = step(load, e);
+		wait.follow(load, e);
 		if (e.event === "nav" || e.event === "reload") pane.loading.start();
-		else if (e.event === "load") pane.loading.finish();
+		else if (e.event === "commit") pane.loading.progress();
+		else if (e.event === "load" || e.event === "stop") pane.loading.finish();
 		else if (e.event === "fail") pane.loading.fail();
 		sync();
 	}
@@ -56,8 +75,8 @@
 		invoke,
 		slot: () => area,
 		shown: () => visible,
-		// A failed page is parked behind the tab's own error screen, never a white rectangle.
-		failed: () => !!failure,
+		// A failed or silent page is parked behind the tab's own screen, never a white rectangle.
+		failed: () => !!failure || waiting,
 		url: () => tab.url,
 		onError: (e) => toast.error(errText(e)),
 		// A load that neither finishes nor fails ends as a timeout.
@@ -93,6 +112,7 @@
 		return () => {
 			browserPanes.delete(tab.id);
 			unwatch();
+			wait.dispose();
 			void off.then((u) => u());
 			// Parked, not closed: the tab may only be re-parented (split/move). closeTab closes it.
 			void pane.dispose();
@@ -116,9 +136,18 @@
 	}
 
 	const nav = (action: "back" | "forward" | "reload") => {
+		// After a failed or stopped load the engine has no document to reload (`reload()` does nothing): go there again.
+		const url = action === "reload" ? failure?.url || (failure && tab.url) : undefined;
 		if (action === "reload") feed({ event: "reload" });
-		return invoke("browser_nav", { tab: tab.id, action }).catch((e) => toast.error(errText(e)));
+		return (
+			url ? invoke("browser_navigate", { tab: tab.id, url }) : invoke("browser_nav", { tab: tab.id, action })
+		).catch((e) => toast.error(errText(e)));
 	};
+
+	function stop() {
+		feed({ event: "stop" });
+		void invoke("browser_nav", { tab: tab.id, action: "stop" }).catch((e) => toast.error(errText(e)));
+	}
 
 	/** Screenshot of the picked element (window capture cropped to its rect). */
 	async function screenshot(g: Grab): Promise<string | null> {
@@ -158,7 +187,7 @@
 			if (!sent) return;
 		} else if (!(await agents.launch(tab.worktreeId, agents.defaultAgent, { prompt: text }))) return;
 		grabbed = null;
-		toast.success(m.workbench_browser_sent_to_agent());
+		marked("sent").success(m.workbench_browser_sent_to_agent());
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -175,13 +204,16 @@
 			<ArrowRight size={14} />
 		</button>
 		<button title={m.workbench_browser_reload()} onclick={() => nav("reload")}><RotateCw size={13} /></button>
-		<input
+		<TextField
+			class="address"
+			size="sm"
 			id="addr-{tab.id}"
 			list="hist-{tab.id}"
 			bind:value={address}
+			aria-label={m.workbench_browser_address_placeholder({ key: kbd("cmd-l") })}
 			onfocus={(e) => {
 				editing = true;
-				(e.currentTarget as HTMLInputElement).select();
+				(e.target as HTMLInputElement).select();
 			}}
 			onblur={() => (editing = false)}
 			onkeydown={(e) => e.key === "Enter" && go()}
@@ -228,9 +260,26 @@
 				<p class="title">{m.workbench_new_tab_menu_new_tab()}</p>
 				<p class="dim">{m.workbench_browser_empty_hint({ key: kbd("cmd-l") })}</p>
 			</div>
+		{:else if waiting}
+			<div class="state" role="status">
+				<Hourglass size={28} strokeWidth={1.5} />
+				<p class="title">{m.workbench_browser_waiting_title()}</p>
+				<p class="dim url">{load.url || tab.url}</p>
+				<p class="dim">{m.workbench_browser_waiting_hint()}</p>
+				<div class="actions">
+					<button class="primary" onclick={stop}>
+						<Square size={13} />
+						{m.workbench_browser_stop_loading()}
+					</button>
+					<button onclick={() => tab.url && api.openUrl(tab.url)}>
+						<ExternalLink size={13} />
+						{m.workbench_browser_open_in_browser()}
+					</button>
+				</div>
+			</div>
 		{:else if failure}
 			<div class="state">
-				<WifiOff size={28} strokeWidth={1.5} />
+				<Art scene="browser-down" size="lg" />
 				<p class="title">{m.workbench_browser_failure_title()}</p>
 				<p class="dim url">{failure.url || tab.url}</p>
 				<p class="dim">{failureHint(failure)}</p>
@@ -277,16 +326,8 @@
 		color: var(--ca-brand-contrast);
 		background: var(--ca-brand-fill);
 	}
-	input {
+	:global(.ca-tf.address) {
 		flex: 1;
-		min-width: 0;
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 10px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-text-primary) 4%, transparent);
-		color: inherit;
 	}
 	.grabbed,
 	.hint {

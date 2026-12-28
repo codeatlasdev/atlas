@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Settings ▸ General ▸ Updates: release status, CLI/app versions, dev link, install progress. */
-	import { Alert, Button, Kbd, Spinner, Switch, toast } from "@codeatlasdev/ui";
+	import { Alert, Button, Kbd, Spinner, Switch } from "@codeatlasdev/ui";
 	import {
 		AppWindow,
 		ArrowRight,
@@ -16,10 +16,12 @@
 		Terminal,
 		Unlink,
 	} from "@lucide/svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api } from "#lib/api.ts";
 	import { tilde } from "#lib/format.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 	import { updates as u } from "#lib/stores/updates.svelte.ts";
 	import {
 		DEFAULT_CHANNEL,
@@ -56,9 +58,20 @@
 			failed: !!u.error,
 			available: u.available,
 			checked: !!u.release,
+			installFailed: u.outcome === "failed",
 		}),
 	);
 	let headline = $derived(updateHeadline(status, u.release?.version));
+	/** The states of an update itself have a picture; the rest keep their small icon. */
+	let scene = $derived(
+		status === "installing"
+			? ("updating" as const)
+			: status === "restart"
+				? ("update-done" as const)
+				: status === "failed"
+					? ("update-failed" as const)
+					: null,
+	);
 
 	let checked = $derived(
 		u.checkedAt
@@ -74,7 +87,7 @@
 
 	async function copy(text: string) {
 		await navigator.clipboard.writeText(text);
-		toast.success(m.viewers_files_copy_copied());
+		marked("copied").success(m.viewers_files_copy_copied());
 	}
 </script>
 
@@ -84,18 +97,24 @@
 	class:avail={status === "available"}
 	class:dev={status === "dev"}
 	class:quiet={status === "checking" || status === "unknown"}
+	class:failed={status === "failed"}
 >
-	<div class="badge">
-		{#if status === "dev"}<FlaskConical size={20} />{:else if status === "available"}<Sparkles
-				size={20}
-			/>{:else if status === "checking"}<Spinner size={20} />{:else if status === "unknown"}<CircleAlert
-				size={20}
-			/>{:else}<CheckCircle2 size={20} />{/if}
-	</div>
+	{#if scene}
+		<span class="art"><Art {scene} size="sm" /></span>
+	{:else}
+		<div class="badge">
+			{#if status === "dev"}<FlaskConical size={20} />{:else if status === "available"}<Sparkles
+					size={20}
+				/>{:else if status === "checking"}<Spinner size={20} />{:else if status === "unknown"}<CircleAlert
+					size={20}
+				/>{:else}<CheckCircle2 size={20} />{/if}
+		</div>
+	{/if}
 	<div class="htext">
 		<h2>{headline}</h2>
 		<p>
-			{#if status === "checking"}{m.settings_updates_looking_newest()}{:else if checked}{checked}{/if}
+			{#if status === "failed"}<span class="why ca-selectable" role="alert">{u.failure}</span
+				>{:else if status === "checking"}{m.settings_updates_looking_newest()}{:else if checked}{checked}{/if}
 			<span class="chip mono">{u.info?.app.version ?? "—"}</span>
 			<span class="chip">{channelLabel}</span>
 			{#if u.release}
@@ -118,6 +137,11 @@
 							size={14}
 						/>{/if}{/snippet}
 				{m.settings_updates_unlink_dev()}
+			</Button>
+		{:else if status === "failed"}
+			<Button disabled={!!u.running} onclick={u.retry}>
+				{#snippet leading()}<RotateCcw size={14} />{/snippet}
+				{m.common_action_retry()}
 			</Button>
 		{:else if status === "available" || status === "installing"}
 			<Button disabled={!!u.running} onclick={u.updateAll}>
@@ -332,6 +356,13 @@
 	.hero.dev {
 		--tone: var(--ca-semantic-warning);
 	}
+	.hero.failed {
+		--tone: var(--ca-semantic-error);
+	}
+	.why {
+		flex: 1 1 100%;
+		overflow-wrap: anywhere;
+	}
 	.hero.quiet {
 		--tone: var(--ca-text-secondary);
 	}
@@ -376,6 +407,10 @@
 		border-radius: 999px;
 		color: var(--ca-text-primary);
 		background: color-mix(in oklab, var(--tone) 12%, transparent);
+	}
+	.art {
+		flex: none;
+		width: 56px;
 	}
 	.badge {
 		width: 38px;

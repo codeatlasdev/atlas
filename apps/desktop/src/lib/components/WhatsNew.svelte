@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Drawer, Spinner, toast } from "@codeatlasdev/ui";
+	import { Button, Drawer, Spinner } from "@codeatlasdev/ui";
 	import {
 		ArrowRightLeft,
 		ChevronDown,
@@ -13,6 +13,7 @@
 		Wrench,
 	} from "@lucide/svelte";
 	import type { Component, Snippet } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api } from "#lib/api.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
@@ -38,6 +39,7 @@
 		type GroupKind,
 	} from "#lib/updates.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	const CHANGELOG_URL = "https://atlas.codeatlas.com.br/changelog";
 	const REPO_URL = "https://github.com/codeatlasdev/atlas";
@@ -105,7 +107,7 @@
 
 	async function copy(text: string) {
 		await navigator.clipboard.writeText(text);
-		toast.success(m.viewers_files_copy_copied());
+		marked("copied").success(m.viewers_files_copy_copied());
 	}
 
 	$effect(() => {
@@ -133,9 +135,15 @@
 		active = version;
 	}
 
+	/** The sheet was closed: what it reported (an update, a failed one) has been seen. */
+	function dismissed() {
+		u.dismissUpdated();
+		u.dismissFailure();
+	}
+
 	function close() {
 		u.whatsNewOpen = false;
-		u.dismissUpdated();
+		dismissed();
 	}
 
 	/** Release notes are our own CHANGELOG, but links must open in the browser, not navigate the app. */
@@ -163,7 +171,7 @@
 	side="right"
 	width="520px"
 	title={scope === "crew" ? m.crew_workspace_sidebar_footer_whats_new() : m.shell_commands_whats_new()}
-	onOpenChange={(o) => !o && u.dismissUpdated()}
+	onOpenChange={(o) => !o && dismissed()}
 >
 	<div class="sheet">
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -321,6 +329,11 @@
 		<footer>
 			{#if installing}
 				<div class="install" aria-live="polite">
+					{#if u.outcome === "done" || u.outcome === "failed"}
+						<div class="result">
+							<Art scene={u.outcome === "done" ? "update-done" : "update-failed"} size="lg" />
+						</div>
+					{/if}
 					<ol class="steps">
 						{#each u.steps as s (s.id)}
 							<li class={s.state}>
@@ -406,6 +419,8 @@
 						{#snippet leading()}<RotateCcw size={14} />{/snippet}
 						{m.settings_updates_whats_new_relaunch()}
 					</Button>
+				{:else if u.outcome === "failed"}
+					<Button onclick={u.retry}>{m.common_action_retry()}</Button>
 				{:else if upToDate}
 					<Button onclick={close}>{m.common_action_done()}</Button>
 				{:else if managed?.installable}
@@ -420,11 +435,9 @@
 						{#snippet leading()}{#if busy}<Spinner size={14} />{/if}{/snippet}
 						{busy
 							? m.settings_updates_updating()
-							: u.outcome === "failed"
-								? m.common_action_retry()
-								: size
-									? m.settings_updates_whats_new_update_relaunch_size({ version: latest ?? "", size })
-									: m.settings_updates_whats_new_update_relaunch({ version: latest ?? "" })}
+							: size
+								? m.settings_updates_whats_new_update_relaunch_size({ version: latest ?? "", size })
+								: m.settings_updates_whats_new_update_relaunch({ version: latest ?? "" })}
 					</Button>
 				{/if}
 			</div>
@@ -873,6 +886,12 @@
 		display: grid;
 		gap: 8px;
 		margin-bottom: 12px;
+	}
+	/* In a sheet the steps and the notes keep their room: the scene stays small. */
+	.result {
+		max-width: 280px;
+		width: 100%;
+		margin-inline: auto;
 	}
 	.steps {
 		display: flex;

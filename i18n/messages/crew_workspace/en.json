@@ -80,23 +80,6 @@
 	"crew_workspace_crewmate_view_empty": "Select a crewmate from the sidebar.",
 	"crew_workspace_crewmate_view_message_placeholder": "Message {name}…",
 	"crew_workspace_crewmate_view_task_prompt_label": "Task prompt",
-	"crew_workspace_deck_label": "Your crew",
-	"crew_workspace_deck_more": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} more crewmate",
-				"countPlural=*": "{count} more crewmates"
-			}
-		}
-	],
-	"crew_workspace_deck_open_chat": "Open the chat with {name}",
 	"crew_workspace_demo_page_back_to_the_crew": "Back to the crew",
 	"crew_workspace_demo_page_build_a_crewmate": "Build a crewmate",
 	"crew_workspace_demo_page_state": "State",
@@ -173,37 +156,13 @@
 			}
 		}
 	],
-	"crew_workspace_pulse_needs_you": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} needs you",
-				"countPlural=*": "{count} need you"
-			}
-		}
-	],
-	"crew_workspace_pulse_quiet": "All quiet",
-	"crew_workspace_pulse_working": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} working",
-				"countPlural=*": "{count} working"
-			}
-		}
-	],
+	"crew_workspace_queue_checking_engine": "Checking the agent",
+	"crew_workspace_queue_cleaning_previous": "Finishing the previous task",
+	"crew_workspace_queue_cleanup_stuck": "Previous task's services did not stop",
+	"crew_workspace_queue_getting_project": "Getting the project",
+	"crew_workspace_queue_group_busy": "Queued · group busy",
+	"crew_workspace_queue_preparing_workspace": "Preparing the work folder",
+	"crew_workspace_queue_previous_gate": "Checking the previous task",
 	"crew_workspace_row_last_task": "Last task {time}",
 	"crew_workspace_ssh_bad_port": "\"{port}\" is not a port. Use a number from 1 to 65535.",
 	"crew_workspace_ssh_close_ipv6": "Close the IPv6 address with ]. Use user@[::1] or user@[::1]:port.",
@@ -256,6 +215,5 @@
 	"crew_workspace_view_bar_board": "Board",
 	"crew_workspace_view_bar_board_view": "Board view",
 	"crew_workspace_view_bar_chat": "Chat",
-	"crew_workspace_view_bar_chat_view": "Chat view",
-	"crew_workspace_view_bar_crew_view_switcher": "Crew view switcher"
+	"crew_workspace_view_bar_chat_view": "Chat view"
 }

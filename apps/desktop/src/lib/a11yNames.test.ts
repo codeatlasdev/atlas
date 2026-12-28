@@ -15,7 +15,9 @@ window.__TAURI_INTERNALS__ = { invoke: async () => [], transformCallback: () => 
 tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
-await (await import("../../test/uiKit.ts")).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem");
+await (
+	await import("../../test/uiKit.ts")
+).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "TextField");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { a11yTree } = await import("./debug/agent.ts");
 

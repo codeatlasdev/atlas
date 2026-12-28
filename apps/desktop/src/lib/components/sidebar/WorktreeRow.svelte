@@ -14,6 +14,7 @@
 	import { hasNamedUrls } from "#lib/panel/overview.ts";
 	import { prChip, strongest, branchHint } from "./model.ts";
 	import { sidebar } from "./state.svelte.ts";
+	import "#lib/shell/side/side.css";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { Spinner } from "@codeatlasdev/ui";
 	import type { ProjectView } from "#lib/api.ts";
@@ -56,8 +57,10 @@
 
 {#if sidebar.matches(p, w)}
 	<div
-		class="item nested"
+		class="item nested side-row"
 		class:active
+		data-on={active || undefined}
+		style:--side-accent={active ? shell.accent(p.parent ?? p.id) : undefined}
 		style:--space-accent={active ? shell.accent(p.parent ?? p.id) : undefined}
 		class:multi={sidebar.multi[p.id]}
 		class:unread={w?.unread}
@@ -119,13 +122,6 @@
 		margin-left: 22px;
 		height: 28px;
 	}
-	.item.active {
-		background: color-mix(in oklab, var(--space-accent) 16%, transparent);
-		box-shadow: inset 2px 0 0 var(--space-accent);
-	}
-	.item:focus-visible {
-		box-shadow: 0 0 0 2px var(--atlas-focus-ring, var(--ca-action-focus));
-	}
 	.item.unread .name {
 		font-weight: 750;
 	}
@@ -140,7 +136,9 @@
 		color: var(--ca-text-secondary);
 	}
 	.item:hover :global(.hover-btn),
-	.item:focus-within :global(.hover-btn) {
+	.item:focus-within :global(.hover-btn),
+	/* An open menu is anchored here: hidden, the menu is placed against nothing, partly outside the window (#1531). */
+	.item :global(.hover-btn[aria-expanded="true"]) {
 		display: inline-flex;
 	}
 	.item:hover .meta,

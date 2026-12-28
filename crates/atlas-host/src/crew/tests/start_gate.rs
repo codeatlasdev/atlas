@@ -19,10 +19,11 @@ use crate::crew::store::{CrewStore, Routine, TaskState};
 use crate::crew::triggers::tick_schedule;
 use crate::server::Hub;
 
-/// 2026-03-01T09:00:00Z, a daily 09:00 job's last run in the downtime tests.
-const NINE_AM: u64 = 1_772_355_600;
 const HOUR: u64 = 3600;
 const DAY: u64 = 24 * HOUR;
+/// 2036-02-27T09:00:00Z, a daily 09:00 job's last run in the downtime tests. Ahead of the real clock: hostd's own ticker
+/// runs beside every test, and a date in the past is one it finds due.
+const NINE_AM: u64 = 1_772_355_600 + 3650 * DAY;
 
 struct Rig {
     _bin: tokio::sync::MutexGuard<'static, ()>,

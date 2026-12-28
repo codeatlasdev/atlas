@@ -341,7 +341,7 @@
 
 			<div class="tools">
 				<div class="history">
-					<Tooltip content={m.crew_workspace_editor_undo_tip({ key: kbd("cmd-z") })} side="top">
+					<Tooltip content={m.crew_workspace_editor_undo_tip({ key: kbd("cmd-z") })} side="top" delay={400}>
 						{#snippet triggerChild(props)}
 							<IconButton
 								{...props}
@@ -355,7 +355,11 @@
 							</IconButton>
 						{/snippet}
 					</Tooltip>
-					<Tooltip content={m.crew_workspace_editor_redo_tip({ key: kbd("shift-cmd-z") })} side="top">
+					<Tooltip
+						content={m.crew_workspace_editor_redo_tip({ key: kbd("shift-cmd-z") })}
+						side="top"
+						delay={400}
+					>
 						{#snippet triggerChild(props)}
 							<IconButton
 								{...props}
@@ -370,21 +374,21 @@
 						{/snippet}
 					</Tooltip>
 					<Button variant="ghost" size="sm" onclick={resetColors} disabled={!hasPaint}>
-						<RotateCcw size={13} />
+						{#snippet leading()}<RotateCcw size={13} />{/snippet}
 						{m.crew_workspace_editor_reset_all()}
 					</Button>
 				</div>
 				<div class="dice">
 					<Button variant="outlined" size="sm" onclick={surprise}>
-						<Sparkles size={13} />
+						{#snippet leading()}<Sparkles size={13} />{/snippet}
 						{m.crew_workspace_editor_surprise()}
 					</Button>
 					<Button variant="ghost" size="sm" onclick={remix}>
-						<WandSparkles size={13} />
+						{#snippet leading()}<WandSparkles size={13} />{/snippet}
 						{m.crew_workspace_editor_remix()}
 					</Button>
 					<Button variant="ghost" size="sm" onclick={randomize}>
-						<Shuffle size={13} />
+						{#snippet leading()}<Shuffle size={13} />{/snippet}
 						{m.crew_workspace_crewmate_editor_randomize()}
 					</Button>
 				</div>

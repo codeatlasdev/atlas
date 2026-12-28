@@ -43,6 +43,17 @@ pub(super) fn service_kind(name: &str, s: &config::ServiceDef) -> &'static str {
     }
 }
 
+/// The config says this service answers a browser: an http(s) `health` or `open_url`, a `ready.http` probe, or an
+/// `open_key` (the runner's own "web address"). A port alone says nothing: a database has one too.
+pub(super) fn answers_http(s: &config::ServiceDef) -> bool {
+    let http =
+        |u: Option<&str>| u.is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
+    http(s.health.as_deref())
+        || http(s.open_url.as_deref())
+        || s.ready.as_ref().is_some_and(|r| r.http.is_some())
+        || s.open_key.is_some()
+}
+
 /// `{ how: "browser" | "copy", url }`, or null when there is nothing to open.
 pub(super) fn open_target(kind: &str, s: &config::ServiceDef) -> Value {
     if let Some(url) = s.open_url.as_deref().filter(|u| !u.is_empty()) {
@@ -72,6 +83,25 @@ mod tests {
 
     fn svc(yaml: &str) -> config::ServiceDef {
         serde_norway::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn only_a_config_that_says_http_answers_a_browser() {
+        for yaml in [
+            "{ port: 3000, health: 'http://localhost:3000/up' }",
+            "{ port: 3000, open_url: 'https://app.localhost' }",
+            "{ port: 3000, ready: { http: /ready } }",
+            "{ port: 3000, open_key: o }",
+        ] {
+            assert!(answers_http(&svc(yaml)), "{yaml}");
+        }
+        for yaml in [
+            "{ command: x, port: 3000 }",
+            "{ port: 5499, open_url: 'postgresql://localhost:5499' }",
+            "{ port: 3000, ready: { command: pg_isready } }",
+        ] {
+            assert!(!answers_http(&svc(yaml)), "{yaml}");
+        }
     }
 
     #[test]

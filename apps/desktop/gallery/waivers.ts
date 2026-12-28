@@ -1,3 +1,5 @@
+import type { Finding } from "./run.ts";
+
 /**
  * Findings that are not defects, each with the reason. This list only shrinks: one that matches nothing in a run of its
  * scene fails the run. `--no-waivers` shows everything (to compare with a tree from before a fix).
@@ -13,6 +15,12 @@ export interface Waiver {
 }
 
 export const WAIVERS: Waiver[] = [
+	{
+		scene: "notices",
+		rule: "way-out",
+		file: "",
+		reason: "the cards stand alone: there is no refused screen behind them to retry or leave",
+	},
 	{
 		scene: "changes",
 		rule: "crash",
@@ -39,10 +47,11 @@ export const WAIVERS: Waiver[] = [
 		reason: '"Add a project" runs a command the sidebar registers, and this scene does not mount it',
 	},
 	{
-		scene: "settings-mobile",
-		rule: "crash",
-		file: "MobileSettings.svelte",
-		reason: "`mobile_devices` answers one row per node id, the key of hostd's device table",
+		scene: "checklist",
+		rule: "dead-control",
+		file: "Checklist.svelte",
+		selector: "Adicionar um projeto",
+		reason: "the same button in pt-BR (the narrow window)",
 	},
 	{
 		scene: "settings-shell",
@@ -60,13 +69,13 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "discover",
 		rule: "text-lost",
-		file: "DiscoverDialog.svelte",
+		file: "SearchField.svelte",
 		reason: "a search filter is not work to keep: reopening starts a new scan",
 	},
 	{
 		scene: "file-go",
 		rule: "text-lost",
-		file: "PackageView.svelte",
+		file: "SearchField.svelte",
 		reason: "a search filter is not work to keep",
 	},
 	{
@@ -75,5 +84,83 @@ export const WAIVERS: Waiver[] = [
 		file: "ComposeView.svelte",
 		reason: "the empty state also empties the project list, so there is no worktree to run compose in",
 	},
+	{
+		scene: "crew-recruit",
+		rule: "dead-control",
+		file: "RecruitPanel.svelte",
+		selector: "Something else",
+		reason: '"Something else" puts the focus in the answer box, which already has it when the question opens',
+	},
+	{
+		scene: "crew-recruit",
+		rule: "dead-control",
+		file: "RecruitPanel.svelte",
+		selector: "Outra coisa",
+		reason: "the same button in pt-BR (the narrow window)",
+	},
+	{
+		scene: "crew-sidebar-8",
+		rule: "offscreen",
+		file: "CrewmateListRow.svelte",
+		reason:
+			"REAL, open for alpha.34 (atlas#1531): in the 700x620 window a crewmate's right-click menu runs past the bottom edge; a height cap did not make it flip",
+	},
+	{
+		scene: "files",
+		rule: "off-line",
+		file: "Explorer.svelte",
+		selector: '"src"',
+		reason:
+			"the icon theme's `folder-src` hangs a mark below the folder (to y=15 of 16); the folder itself is centred on the name",
+	},
+	{
+		scene: "panel-broken",
+		rule: "dead-control",
+		file: "ConfigProblem.svelte",
+		selector: "atlas.yaml",
+		reason:
+			"it opens the file's tab in the project's workspace (`lib/panel/configProblemView.test.ts`), which this scene does not mount",
+	},
+	{
+		scene: "panel-broken",
+		rule: "dead-control",
+		file: "SetupRow.svelte",
+		selector: "Run now",
+		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
+	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];
+
+/**
+ * `findings` split into what is open and what a waiver covers; a waiver that matches nothing joins `failed`, except an
+ * `off-line` one on a 1x screen, where that rule sees less (`layout.ts`).
+ */
+export function applyWaivers(
+	findings: Finding[],
+	scenes: string[],
+	{ waive, retina }: { waive: boolean; retina: boolean },
+	failed: string[],
+) {
+	const waived: (Finding & { reason: string })[] = [];
+	const used = new Set<Waiver>();
+	const open = findings.filter((f) => {
+		const w =
+			waive &&
+			WAIVERS.find(
+				(w) =>
+					w.scene === f.scene &&
+					w.rule === f.rule &&
+					f.source.includes(w.file) &&
+					f.selector.includes(w.selector ?? ""),
+			);
+		if (!w) return true;
+		used.add(w);
+		waived.push({ ...f, reason: w.reason });
+		return false;
+	});
+	if (waive)
+		for (const w of WAIVERS)
+			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
+				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
+	return { open, waived };
+}

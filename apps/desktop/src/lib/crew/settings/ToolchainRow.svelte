@@ -1,7 +1,7 @@
 <!-- A crew server's shared Rust toolchain: what is installed, what the crew's projects pin that it lacks, and the Install button that runs `atlas crew toolchain sync`. Hidden on a server with no shared home. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, Spinner } from "@codeatlasdev/ui";
+	import { Button, Spinner, TextField } from "@codeatlasdev/ui";
 	import Row from "#lib/settings/Row.svelte";
 	import { CrewToolchain, pinKey } from "#lib/crew/toolchain/toolchain.svelte.ts";
 	import { missingParts } from "#lib/crew/toolchain/wire.ts";
@@ -46,21 +46,22 @@
 
 			{#if unmet.length > 0}
 				<!-- i18n-ignore: an example user@host, not prose -->
-				<input
-					class="input"
-					type="text"
-					placeholder="ubuntu@my-server.com"
+				<TextField
+					class="grow"
+					size="sm"
 					aria-label={m.crew_settings_toolchain_row_admin_ssh_address()}
+					placeholder="ubuntu@my-server.com"
 					bind:value={ct.address}
 					disabled={ct.installing}
 				/>
 				<p class="hint">{m.crew_settings_toolchain_row_address_hint()}</p>
 				{#if ct.needsPassword}
-					<input
-						class="input"
+					<TextField
+						class="grow"
+						size="sm"
 						type="password"
-						placeholder={m.crew_settings_toolchain_row_sudo_password()}
 						aria-label={m.crew_settings_toolchain_row_sudo_password()}
+						placeholder={m.crew_settings_toolchain_row_sudo_password()}
 						bind:value={ct.password}
 						disabled={ct.installing}
 					/>
@@ -104,19 +105,8 @@
 		align-items: center;
 		flex-wrap: wrap;
 	}
-	.input {
+	:global(.ca-tf.grow) {
 		min-width: 160px;
-		height: 28px;
-		padding: 0 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base, transparent);
-		color: var(--ca-text-primary);
-		font-size: 12px;
-		outline: none;
-	}
-	.input:focus {
-		border-color: var(--ca-brand-main);
 	}
 	.hint,
 	.state {

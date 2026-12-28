@@ -150,7 +150,7 @@
 	.backdrop {
 		position: fixed;
 		inset: 0;
-		z-index: 90;
+		z-index: var(--cover-z);
 	}
 	.palette {
 		position: fixed;
@@ -161,7 +161,7 @@
 		max-height: 60vh;
 		display: flex;
 		flex-direction: column;
-		z-index: 91;
+		z-index: calc(var(--cover-z) + 1);
 		border-radius: 12px;
 		background: var(--ca-surface-raised, var(--ca-surface-base));
 		border: 0.5px solid var(--ca-outline-subtle);

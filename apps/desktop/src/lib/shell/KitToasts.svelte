@@ -6,7 +6,9 @@
 	 * plain toasts and are announced at once.
 	 */
 	import { Button, toast, type ToastItem } from "@codeatlasdev/ui";
+	import { errText } from "#lib/api.ts";
 	import CornerNotice from "./CornerNotice.svelte";
+	import * as notice from "./notice.svelte.ts";
 
 	const TONE = {
 		error: "error",
@@ -16,15 +18,48 @@
 		default: "neutral",
 	} as const;
 
-	function run(t: ToastItem) {
-		t.action?.onClick();
-		toast.remove(t.id);
+	/** How long "it is back" stays. */
+	const ANSWER_MS = 2200;
+
+	/** Its time stays stopped while an Undo is under way: the card leaves with the answer, not before. */
+	let busy: Record<string, boolean> = $state({});
+
+	async function run(t: ToastItem) {
+		const action = t.action!;
+		if (!("done" in action)) return (action.onClick(), toast.remove(t.id));
+		busy[t.id] = true;
+		toast.pause(t.id);
+		try {
+			if ((await (action as notice.UndoAction).onClick()) === false) toast.remove(t.id);
+			else {
+				toast.success((action as notice.UndoAction).done, { id: t.id, duration: ANSWER_MS });
+				// The press stopped the clock. Under the pointer it stays stopped until the pointer leaves.
+				if (!document.querySelector(`[data-corner-card="toast:${t.id}"]`)?.matches(":hover"))
+					toast.resume(t.id);
+			}
+		} catch (e) {
+			toast.remove(t.id);
+			toast.error(errText(e));
+		} finally {
+			delete busy[t.id];
+		}
 	}
+
+	// A card that left takes its mark and its clock with it.
+	let had: string[] = [];
+	$effect(() => {
+		const now = toast.items.map((t) => t.id);
+		for (const id of had) if (!now.includes(id)) notice.forget(id);
+		had = now;
+	});
 </script>
 
 {#each toast.items as t (t.id)}
+	{@const key = `${t.count}\n${t.variant}\n${t.message}\n${t.description}`}
 	{#snippet act()}
-		{#if t.action}<Button size="sm" variant="glass" onclick={() => run(t)}>{t.action.label}</Button>{/if}
+		{#if t.action}<Button size="sm" variant="glass" disabled={busy[t.id]} onclick={() => void run(t)}>
+				{t.action.label}
+			</Button>{/if}
 	{/snippet}
 	<CornerNotice
 		id="toast:{t.id}"
@@ -32,10 +67,15 @@
 		tone={TONE[t.variant]}
 		title={t.message}
 		body={t.description}
+		mark={notice.marks.get(t.id)}
 		count={t.count}
+		rev={key}
+		life={t.action && !t.sticky ? { total: t.duration, gone: () => notice.elapsed(t.id, key) } : undefined}
 		actions={t.action ? act : undefined}
 		ondismiss={() => toast.remove(t.id)}
-		onpause={() => toast.pause(t.id)}
-		onresume={() => toast.resume(t.id)}
+		onpause={() => (toast.pause(t.id), notice.hold(t.id))}
+		onresume={() => {
+			if (!busy[t.id]) (toast.resume(t.id), notice.release(t.id));
+		}}
 	/>
 {/each}

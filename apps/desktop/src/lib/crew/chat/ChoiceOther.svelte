@@ -5,7 +5,7 @@
 	 * only when it has something in it, and Escape closes the field and returns to the options. Rendered right after
 	 * the card's own options so it takes the next letter and the same look.
 	 */
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, TextField } from "@codeatlasdev/ui";
 	import { m } from "#lib/i18n/m.ts";
 	import { tick } from "svelte";
 
@@ -56,10 +56,11 @@
 </button>
 {#if open}
 	<div class="other-field">
-		<input
-			bind:this={input}
-			bind:value={() => draft ?? "", (v) => (draft = v)}
+		<TextField
 			class="other-input"
+			size="sm"
+			bind:ref={() => input ?? null, (el) => (input = el ?? undefined)}
+			bind:value={() => draft ?? "", (v) => (draft = v)}
 			type="text"
 			placeholder={m.crew_chat_ask_card_type_your_own_answer()}
 			aria-label={m.crew_chat_ask_card_type_your_own_answer()}
@@ -78,19 +79,7 @@
 		gap: 8px;
 		padding: 8px 18px 12px;
 	}
-	.other-input {
+	:global(.ca-tf.other-input) {
 		flex: 1;
-		min-width: 0;
-		background: var(--ca-surface-base);
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 8px;
-		padding: 6px 10px;
-		font-size: 13px;
-		color: var(--ca-text-primary);
-		outline: none;
-		box-sizing: border-box;
-	}
-	.other-input:focus {
-		border-color: var(--ca-brand-main);
 	}
 </style>

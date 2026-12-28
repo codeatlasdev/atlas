@@ -35,6 +35,7 @@ const ENGINE_FAILURES: Record<string, () => string> = {
 	"crew.engine.not_started": m.crew_chat_engine_failed_not_started,
 	"crew.engine.no_reply": m.crew_chat_engine_failed_no_reply,
 	"crew.engine.session_lost": m.crew_chat_engine_failed_session_lost,
+	"crew.engine.timeout": m.crew_chat_engine_failed_timeout,
 };
 
 const clip = (text: string) => (text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text);
@@ -44,6 +45,8 @@ export function failureSentence(t: Pick<CrewmateTask, "error" | "error_code" | "
 	if (t.error_code === APPROVAL_EXPIRED) return m.crew_live_failed_approval_expired();
 	if (t.error_code === CARD_EXPIRED) return m.crew_live_failed_card_expired();
 	if (t.error_code === SESSION_GONE) return m.crew_live_failed_session_gone();
+	// The limit's own words are all there is to it: no detail follows.
+	if (t.error_code === "crew.engine.timeout") return m.crew_chat_engine_failed_timeout();
 	const engine = t.error_code ? ENGINE_FAILURES[t.error_code] : undefined;
 	const text = taskError(t)?.trim();
 	if (engine) return text ? `${engine()} ${m.crew_chat_engine_said({ text: clip(text) })}` : engine();

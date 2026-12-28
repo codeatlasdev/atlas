@@ -2,6 +2,9 @@
  * The corner coordinator's state. Cards (`CornerCard.svelte`) claim a place while they are mounted; `plan` is
  * `planCorner` over the live claims and the user's choices, and every card draws only what the plan says.
  * Nothing here knows about the DOM.
+ *
+ * A card belongs to the layer that was on top when it was born: the page (`null`) or a modal. A modal that opens later
+ * covers it; it never moves up. Each layer is planned on its own (`cornerLayers.ts` follows the dialogs).
  */
 import { MAX_TOASTS, planCorner, type CardKind, type Claim } from "./cornerPlan.ts";
 
@@ -16,21 +19,54 @@ function savedOpen(): boolean {
 	}
 }
 
+/** A layer a card can live in: an open modal's element, or `null` for the page. */
+export type Layer = HTMLElement | null;
+
 class Corner {
 	#seq = 0;
 	/** How many live cards hold each id: a card that re-mounts claims before the old one releases. */
 	#holds = new Map<string, number>();
-	claims = $state<Claim[]>([]);
+	claims = $state<(Claim & { layer: Layer })[]>([]);
+	/** The topmost open modal: the layer what happens now is born in. */
+	modal = $state.raw<Layer>(null);
 	checklistOpen = $state(savedOpen());
 	checklistPinned = $state(false);
 	toastsExpanded = $state(false);
 	crowded = $state(false);
-	plan = $derived(planCorner(this.claims, this));
+	/** The page's plan; the checklist and the suggestions only ever live there. */
+	plan = $derived(this.planOf(null));
+
+	planOf(layer: Layer) {
+		return planCorner(
+			this.claims.filter((c) => c.layer === layer),
+			this,
+		);
+	}
+
+	/** Cards nobody asked for wait in the page's layer, never over a modal. */
+	#born = (kind: CardKind): Layer => (kind === "alert" || kind === "toast" ? this.modal : null);
+
+	layerOf(id: string): Layer {
+		return this.claims.find((c) => c.id === id)?.layer ?? null;
+	}
+
+	/** The card said something new (the same error again, a toast replaced by id): it counts as born now. */
+	bump(id: string) {
+		const c = this.claims.find((x) => x.id === id);
+		if (c) c.layer = this.#born(c.kind);
+	}
+
+	/** A modal is gone: its cards go to the layer under it. */
+	fold(from: Layer, to: Layer) {
+		for (const c of this.claims) if (c.layer === from) c.layer = to;
+		this.#settle();
+	}
 
 	/** Take a place in the corner; returns the release. A claim made later is newer. */
 	claim(id: string, kind: CardKind): () => void {
 		this.#holds.set(id, (this.#holds.get(id) ?? 0) + 1);
-		if (!this.claims.some((c) => c.id === id)) this.claims.push({ id, kind, seq: ++this.#seq });
+		if (!this.claims.some((c) => c.id === id))
+			this.claims.push({ id, kind, seq: ++this.#seq, layer: this.#born(kind) });
 		let released = false;
 		return () => {
 			if (released) return;
@@ -51,9 +87,12 @@ class Corner {
 	}
 
 	/** Distance from the corner in the plan (0 = nearest); -1 when the card is not on screen. */
-	slot(id: string): number {
-		return this.plan.order.indexOf(id);
+	slot(id: string, layer: Layer = this.layerOf(id)): number {
+		return this.planOf(layer).order.indexOf(id);
 	}
+
+	/** The modals that hold cards: each folds its own toasts into its own "+N more" row. */
+	layers = $derived([...new Set(this.claims.map((c) => c.layer))].filter((l) => l !== null));
 
 	shown(id: string): boolean {
 		return this.slot(id) >= 0;
@@ -87,6 +126,7 @@ class Corner {
 	reset() {
 		this.#holds.clear();
 		this.claims = [];
+		this.modal = null;
 		this.checklistOpen = true;
 		this.checklistPinned = false;
 		this.toastsExpanded = false;

@@ -8,6 +8,8 @@
 	import { untrack } from "svelte";
 	import { Alert, Button, Dialog, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
 	import { UserPlus } from "@lucide/svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
+	import Art from "#lib/art/Art.svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import InviteDialog from "#lib/crew/invite/InviteDialog.svelte";
 	import { PeopleStore } from "#lib/crew/people/people.svelte.ts";
@@ -108,7 +110,7 @@
 		if (!ok) return;
 		const failed = await store.remove(p.id);
 		if (failed) fail(failed);
-		else toast.success(m.crew_people_removed({ name: p.name }));
+		else marked("removed").success(m.crew_people_removed({ name: p.name }));
 	}
 
 	async function revokeDevice(p: Person, d: PersonDevice) {
@@ -158,7 +160,7 @@
 		if ("error" in r) return fail(r.error);
 		try {
 			await navigator.clipboard.writeText(r.link);
-			toast.success(m.crew_people_invite_copied());
+			marked("copied").success(m.crew_people_invite_copied());
 		} catch {
 			// The clipboard is closed to this window: show the link so it can still be copied by hand.
 			toast.error(m.crew_people_invite_copy_failed({ link: r.link }));
@@ -193,6 +195,7 @@
 		title={m.crew_people_unsupported_title()}
 		description={m.crew_people_unsupported_hint({ name: label })}
 	>
+		{#snippet art()}<Art scene="server-old" />{/snippet}
 		{#snippet actions()}
 			<Button variant="outlined" onclick={() => crewNav.openSettings({ hostKey, section: "overview" })}>
 				{m.crew_people_unsupported_action()}
@@ -241,7 +244,7 @@
 					: m.crew_people_owner_only({ server: label })}
 		>
 			<Button size="sm" disabled={!owner || !online || !store.canInvite} onclick={() => (inviting = true)}>
-				<UserPlus size={14} aria-hidden="true" />
+				{#snippet leading()}<UserPlus size={14} aria-hidden="true" />{/snippet}
 				{m.crew_people_invite_action()}
 			</Button>
 		</Row>

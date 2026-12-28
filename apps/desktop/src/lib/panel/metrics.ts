@@ -164,10 +164,8 @@ export function fmtUptime(ms: number | null): string {
  * The header's uptime fact for a running project: `Up 12s`, or `Starting…` until the first sample says a service is up
  * (`uptime` is null for those first seconds, which printed a bare "Up —").
  */
-export function upLabel(uptime: number | null): string {
-	return uptime == null || !Number.isFinite(uptime) || uptime < 0
-		? m.panel_uptime_starting()
-		: m.panel_uptime_up({ time: fmtUptime(uptime) });
+export function upLabel(uptime: number): string {
+	return m.panel_uptime_up({ time: fmtUptime(uptime) });
 }
 
 /** `HH:MM` labels for the x axis of the last `n` slots ending at `end`. */

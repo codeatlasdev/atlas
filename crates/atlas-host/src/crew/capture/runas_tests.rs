@@ -267,18 +267,27 @@ async fn a_runtime_without_its_own_node_is_not_run_with_the_servers_node() {
 async fn a_runner_over_its_time_is_stopped_and_does_not_outlive_the_capture() {
     let _lock = TEST_LOCK.lock().await;
     let (r, reach) = world(r#"echo $$ > "$OUT/../pid"; sleep 60"#);
-    *TEST_RUNNER.lock() = Some((PathBuf::new(), Duration::from_millis(700)));
     let tmp = tempfile::tempdir().unwrap();
     own_server(5173, &reach);
-    let e = run(tmp.path(), &spec_for(5173, &reach), tmp.path())
-        .await
-        .unwrap_err();
+    // On a busy machine the first limit can end before the script has written its pid: that run says nothing about a
+    // runner that was working, so it is given longer.
+    let mut pid = None;
+    for limit in [700, 5_000, 20_000] {
+        *TEST_RUNNER.lock() = Some((PathBuf::new(), Duration::from_millis(limit)));
+        let e = run(tmp.path(), &spec_for(5173, &reach), tmp.path())
+            .await
+            .unwrap_err();
+        assert!(e.contains("was stopped"), "{e}");
+        pid = std::fs::read_to_string(r.work().join(".atlas/capture/pid"))
+            .ok()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty());
+        if pid.is_some() {
+            break;
+        }
+    }
     *TEST_RUNNER.lock() = None;
-    assert!(e.contains("was stopped"), "{e}");
-    let pid = std::fs::read_to_string(r.work().join(".atlas/capture/pid"))
-        .unwrap()
-        .trim()
-        .to_string();
+    let pid = pid.expect("the runner started");
     let alive = || {
         std::process::Command::new("kill")
             .args(["-0", &pid])

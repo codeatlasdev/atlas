@@ -1,6 +1,8 @@
 {
 	"crew_news_a_call_another_person_answered_stays_on_your_title": "Uma chamada que outra pessoa respondeu fica no seu card como \"Respondido por Ana · 14:02 · Permitido\"",
 	"crew_news_a_call_another_person_answered_stays_on_your_try": "Responda o card de aprovação de um crewmate pelo celular e veja o mesmo card no computador: ele diz quem respondeu e quando.",
+	"crew_news_a_crew_server_s_overview_answers_in_one_look_title": "A Visão geral do crew server responde num olhar",
+	"crew_news_a_crew_server_s_overview_answers_in_one_look_try": "Abra as configurações de um crew server e veja a Visão geral.",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_title": "As configurações de um crew server são uma página do workspace do Crew, um servidor por vez",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_try": "Abra o menu do rodapé do Crew e escolha um servidor para ver a página de configurações dele.",
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_title": "Um crew server em atualização diz Atualizando, e não que está fora de alcance",
@@ -47,6 +49,8 @@
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_try": "Nas configurações do Crew, ligue o endpoint AG-UI e crie um token **Para usuários finais**; chame duas vezes com dois ids `end_user` diferentes: cada pessoa ganha uma conversa própria, e o time vê \"<nome> (via <nome do token>)\" na tarefa.",
 	"crew_news_people_with_a_role_on_one_server_title": "Pessoas com um papel em um servidor",
 	"crew_news_people_with_a_role_on_one_server_try": "Abra as configurações de um crew server, escolha Pessoas e leia o que cada papel pode fazer.",
+	"crew_news_projects_and_crew_are_one_screen_with_one_logic_title": "Projetos e Crew são uma tela só, com uma lógica só",
+	"crew_news_projects_and_crew_are_one_screen_with_one_logic_try": "Aperte o botão Crew no topo da barra lateral.",
 	"crew_news_read_only_runs_enforced_by_hostd_title": "Execuções somente leitura, garantidas pelo hostd",
 	"crew_news_read_only_runs_enforced_by_hostd_try": "No chat de um crewmate, ative o chip Somente leitura sob a caixa de mensagem e peça para ele fazer push de uma branch: ele lê, diz o que teria alterado, e o cartão oferece Executar de novo com alterações permitidas.",
 	"crew_news_see_how_much_of_each_engine_plan_is_used_title": "Veja quanto de cada plano de engine já foi usado",

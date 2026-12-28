@@ -11,6 +11,7 @@
 	import { Button, CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
 	import { Copy, Ellipsis, Pencil, Square, Terminal, X } from "@lucide/svelte";
 	import type { Component } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { queuedLabel } from "#lib/crew/board/boardText.ts";
@@ -218,7 +219,7 @@
 	function copyId() {
 		void navigator.clipboard
 			.writeText(t.id)
-			.then(() => toast.success(m.crew_live_id_copied()))
+			.then(() => marked("copied").success(m.crew_live_id_copied()))
 			.catch((e) => toast.error(errText(e)));
 	}
 	function stop() {
@@ -301,7 +302,9 @@
 			</div>
 		{:else if t.state === "queued"}
 			<div class="msg-meta muted">
-				{updating ? m.crew_chat_waits_for_update({ server: updating }) : queuedLabel(t)}
+				{updating
+					? m.crew_chat_waits_for_update({ server: updating })
+					: queuedLabel(t, now) || m.crew_workspace_board_queued()}
 			</div>
 		{/if}
 		{#if t.state === "queued"}
@@ -319,6 +322,12 @@
 				<Button size="sm" variant="ghost" disabled={unqueuing} onclick={() => void editQueued()}>
 					{m.common_action_edit()}
 				</Button>
+				{#if t.stage?.after}
+					<!-- The task it waits behind, brought into view. -->
+					<Button size="sm" variant="ghost" onclick={() => (crew.focusTask = t.stage!.after!)}>
+						{m.crew_chat_task_message_show_previous()}
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</div>

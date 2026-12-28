@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	import PathText from "../PathText.svelte";
 	/**
 	 * "Find projects": results stream in from the Rust scan. Grouped by scan root, filterable,
@@ -7,7 +8,7 @@
 	 */
 	import { Button, Checkbox, Dialog, Spinner, Switch } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
-	import { FolderPlus, Search, TriangleAlert, X } from "@lucide/svelte";
+	import { FolderPlus, TriangleAlert } from "@lucide/svelte";
 	import { tilde } from "#lib/format.ts";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
@@ -113,17 +114,13 @@
 	size="xl"
 >
 	<div class="bar">
-		<label class="search">
-			<Search size={13} />
-			<input
-				placeholder={m.sidebar_discover_dialog_filter_placeholder()}
-				aria-label={m.sidebar_discover_dialog_filter_results()}
-				bind:value={query}
-			/>
-			{#if query}
-				<button aria-label={m.sidebar_clear_filter()} onclick={() => (query = "")}><X size={12} /></button>
-			{/if}
-		</label>
+		<SearchField
+			clearable
+			placeholder={m.sidebar_discover_dialog_filter_placeholder()}
+			aria-label={m.sidebar_discover_dialog_filter_results()}
+			label={m.sidebar_clear_filter()}
+			bind:value={query}
+		/>
 		<Switch
 			label={m.sidebar_discover_dialog_candidates_switch()}
 			checked={discovery.candidates}
@@ -181,7 +178,7 @@
 
 	{#snippet actions()}
 		<Button variant="ghost" onclick={addRoot}>
-			<FolderPlus size={13} />
+			{#snippet leading()}<FolderPlus size={13} />{/snippet}
 			{m.sidebar_discover_dialog_add_root()}
 		</Button>
 		<span class="spacer"></span>
@@ -264,34 +261,6 @@
 		align-items: center;
 		gap: 16px;
 		margin-bottom: 8px;
-	}
-	.search {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		height: 30px;
-		padding: 0 8px;
-		border: 0.5px solid var(--atlas-control-border, var(--ca-outline-default));
-		border-radius: 8px;
-		color: var(--ca-text-secondary);
-	}
-	.search input {
-		flex: 1;
-		min-width: 0;
-		border: 0;
-		outline: none;
-		background: none;
-		font: inherit;
-		font-size: 12.5px;
-		color: var(--ca-text-primary);
-	}
-	.search button {
-		display: inline-grid;
-		place-items: center;
-		border: 0;
-		background: none;
-		color: inherit;
 	}
 	.status {
 		display: flex;

@@ -34,6 +34,7 @@
 	);
 </script>
 
-{#if opened}
+<!-- One drawer: every mounted space has this door, and a modal in a hidden one would cover the app. -->
+{#if opened && space.current}
 	<Lazy load={() => import("./ActionOutputDrawerBody.svelte")} props={{ project }} />
 {/if}

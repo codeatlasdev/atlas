@@ -1,3 +1,5 @@
+import { untrack } from "svelte";
+
 /**
  * Is a modal layer (a kit Dialog, Drawer, Sheet) open? The kit announces every layer change as a `layerchange`
  * event on `document` with `detail.modal` (documented on `onLayerChange`), which also covers dialogs opened by code
@@ -13,7 +15,8 @@ export const modalOpen = () => open;
 
 /** Start following the kit's layers; returns the teardown, which also reopens the gate (hot reload). */
 export function startModalWatch(): () => void {
-	const on = (e: Event) => (open = !!(e as CustomEvent<{ modal?: boolean }>).detail?.modal);
+	// `untrack`: the kit says it from inside an effect of its own, which must not come to depend on what a listener reads.
+	const on = (e: Event) => untrack(() => (open = !!(e as CustomEvent<{ modal?: boolean }>).detail?.modal));
 	document.addEventListener("layerchange", on);
 	return () => {
 		document.removeEventListener("layerchange", on);
@@ -27,7 +30,7 @@ export function startModalWatch(): () => void {
  * appear behind a dialog (the edge peek).
  */
 export function onModalChange(fn: (modal: boolean) => void): () => void {
-	const on = (e: Event) => fn(!!(e as CustomEvent<{ modal?: boolean }>).detail?.modal);
+	const on = (e: Event) => untrack(() => fn(!!(e as CustomEvent<{ modal?: boolean }>).detail?.modal));
 	document.addEventListener("layerchange", on);
 	return () => document.removeEventListener("layerchange", on);
 }

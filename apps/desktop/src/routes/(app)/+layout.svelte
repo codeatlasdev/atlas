@@ -3,6 +3,7 @@
 	import "@codeatlasdev/ui/styles/materials.css";
 	import "../../app.css";
 	import CornerStack from "#lib/shell/CornerStack.svelte";
+	import MachineDrawer from "#lib/panel/MachineDrawer.svelte";
 	import { bootMark } from "#lib/boot.ts";
 	import { ChevronLeft, ChevronRight } from "@lucide/svelte";
 	import { onMount, type Snippet } from "svelte";
@@ -45,7 +46,6 @@
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import WorkspaceRail from "#lib/shell/WorkspaceRail.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { children }: { children: Snippet } = $props();
@@ -101,7 +101,6 @@
 	layer, and every layer carries all four itself (`shell.layerVars`, SpacePager).
 -->
 <div class="app">
-	<WorkspaceRail />
 	{#if ws.appMode === "crew"}
 		<!-- The crew workspace loads when it is first opened, not at startup (bundle-budget.json): until it arrives,
 		     an empty box of its size and ground holds its place, so the rail does not shift and nothing flashes. -->
@@ -158,6 +157,8 @@
 {#if ws.appMode !== "crew"}<Onboarding />{/if}
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
+<!-- Here, not in a space: the memory warning opens it from the Crew and from any other view (#1525). -->
+<MachineDrawer />
 <TabSwitcher />
 <CornerStack />
 <ErrorToasts />

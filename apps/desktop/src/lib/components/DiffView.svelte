@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { Checkbox, DropdownMenu, DropdownMenuItem, Select, toast } from "@codeatlasdev/ui";
+	import { Checkbox, DropdownMenu, DropdownMenuItem, Select } from "@codeatlasdev/ui";
 	import { Plus, Minus, Send, RefreshCw } from "@lucide/svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { git, errText, type FileDiff, type DiffHunk } from "#lib/api.ts";
 	import { hunkPatch, reviewPrompt } from "#lib/review.ts";
 	import { uid, ws, type DiffComment } from "#lib/stores/workspace.svelte.ts";
@@ -186,7 +187,7 @@
 		ws.doc.diffComments[worktreeId] = comments.map((c) =>
 			notes.some((n) => n.id === c.id) ? { ...c, sent: true } : c,
 		);
-		toast.success(m.git_diff_view_sent_notes({ count: notes.length }));
+		marked("sent").success(m.git_diff_view_sent_notes({ count: notes.length }));
 	}
 
 	function jump(delta: 1 | -1) {
@@ -411,6 +412,8 @@
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 	.toolbar button {
+		display: inline-flex;
+		align-items: center;
 		border: 0;
 		background: none;
 		color: var(--ca-text-secondary);

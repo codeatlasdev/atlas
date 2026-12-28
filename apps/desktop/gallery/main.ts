@@ -20,7 +20,25 @@ const state = (query.get("state") ?? "happy") as State;
 const name = query.get("scene") ?? "";
 const load = scenes[`./scenes/${name}.ts`];
 
-if (!load) {
+if (query.has("fixtures")) {
+	// The rules' own test: the runner puts each fixture in the page and asks.
+	window.__fixtures = async (html, then) => {
+		document.body.innerHTML = html;
+		// A popover in the page before the dialog, as a card that was already on screen.
+		const older = [...document.querySelectorAll<HTMLElement>("[popover]")];
+		for (const piece of older) piece.showPopover();
+		if (then) document.body.insertAdjacentHTML("beforeend", then);
+		document.querySelector("dialog")?.showModal();
+		// Shown again, it is over the dialog.
+		for (const piece of older.filter((p) => p.hasAttribute("data-raise"))) {
+			piece.hidePopover();
+			piece.showPopover();
+		}
+		for (const t of document.querySelectorAll<HTMLTemplateElement>("template[data-into]"))
+			document.querySelector(t.dataset.into!)!.append(t.content);
+		return probe.layout();
+	};
+} else if (!load) {
 	document.body.innerHTML = Object.keys(scenes)
 		.map((f) => f.slice("./scenes/".length, -".ts".length))
 		.flatMap((s) =>
@@ -29,9 +47,16 @@ if (!load) {
 		.join("");
 } else {
 	localStorage.clear();
+	// What draws on a loop in script (a crewmate's face) rests under reduced motion: a page left moving keeps a core busy.
+	const media = window.matchMedia.bind(window);
+	window.matchMedia = (q) =>
+		q.includes("prefers-reduced-motion")
+			? Object.defineProperty(media(q), "matches", { value: !q.includes("no-preference") })
+			: media(q);
 	// The fake answers the module graph's first calls too, so it is there before any app module loads.
 	const handlers: Record<string, unknown> = {};
-	const fake = installBackend(handlers, state, state === "pt-BR" ? "pt-BR" : "en");
+	const locale = state === "pseudo" ? "en-XA" : state === "pt-BR" || state === "narrow" ? "pt-BR" : "en";
+	const fake = installBackend(handlers, state, locale);
 	const { default: scene } = await load();
 	Object.assign(handlers, scene.backend);
 
@@ -50,6 +75,8 @@ if (!load) {
 			import("./Host.svelte"),
 			scene.component(),
 		]);
+	const { openExternalLinks } = await import("#lib/nativeUi.ts");
+	openExternalLinks(document);
 	followLocale(setKitLocale);
 	await bootLocale();
 	// What the app had loaded before this screen could be opened answers, whatever the screen's own calls then do.
@@ -125,6 +152,7 @@ if (!load) {
 
 declare global {
 	interface Window {
+		__fixtures(html: string, then?: string): Promise<ReturnType<typeof probe.layout>>;
 		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;
 			crashes: string[];

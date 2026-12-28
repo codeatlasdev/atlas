@@ -382,6 +382,7 @@ impl CrewHub {
             tokio::task::spawn_blocking(move || super::engine::sealed_home::repair(&for_codex));
             // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
             // its services again, on ports the old stack would still hold.
+            super::devenv::hold_ended(&hub_arc);
             if super::devenv::has_leftovers(&hub_arc) {
                 tokio::spawn(async move {
                     super::devenv::sweep(&hub_arc).await;

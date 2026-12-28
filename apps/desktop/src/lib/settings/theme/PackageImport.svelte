@@ -160,11 +160,11 @@
 
 <div class="pick">
 	<Button variant="outlined" loading={scanning} disabled={importing} onclick={() => choose("archive")}>
-		<Archive size={13} />
+		{#snippet leading()}<Archive size={13} />{/snippet}
 		{m.settings_theme_import_package_archive()}
 	</Button>
 	<Button variant="outlined" disabled={scanning || importing} onclick={() => choose("folder")}>
-		<FolderOpen size={13} />
+		{#snippet leading()}<FolderOpen size={13} />{/snippet}
 		{m.settings_theme_import_package_folder()}
 	</Button>
 </div>

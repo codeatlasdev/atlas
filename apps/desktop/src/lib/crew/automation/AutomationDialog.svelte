@@ -4,7 +4,7 @@
 	 * Follows the CrewmateEditor.svelte pattern: kit Dialog + Button, CSS vars. The form state is `AutomationForm`,
 	 * the per-kind fields are `AutomationFields`.
 	 */
-	import { Dialog, Button } from "@codeatlasdev/ui";
+	import { Dialog, Button, TextArea } from "@codeatlasdev/ui";
 	import { discardGuard } from "#lib/discardGuard.ts";
 	import type { Trigger, TriggerKind } from "#lib/crew.ts";
 	import { AutomationForm } from "#lib/crew/automation/automationForm.svelte.ts";
@@ -160,18 +160,16 @@
 
 		<!-- Prompt (all kinds) -->
 		<div class="prompt-section">
-			<label class="field-label" for="auto-prompt">
-				{crewmateName
+			<TextArea
+				id="auto-prompt"
+				label={crewmateName
 					? m.crew_automation_dialog_prompt_label({ crewmate: crewmateName })
 					: m.crew_automation_dialog_prompt_label_default()}
-			</label>
-			<textarea
-				id="auto-prompt"
-				class="prompt-area"
+				aria-label={m.crew_automation_dialog_automation_prompt()}
 				bind:value={form.prompt}
 				rows={3}
 				{placeholder}
-				aria-label={m.crew_automation_dialog_automation_prompt()}></textarea>
+			/>
 		</div>
 	</div>
 
@@ -235,13 +233,6 @@
 		color: var(--ca-text-primary);
 	}
 
-	.field-label {
-		width: 80px;
-		flex: none;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
-	}
-
 	/* ── Prompt ──────────────────────────────────────────────────────────────── */
 	.prompt-section {
 		display: flex;
@@ -250,28 +241,6 @@
 	}
 
 	/* A sentence ("O que reviewer deve fazer?"), not a short field name: it takes the row, not the 80px label column. */
-	.prompt-section .field-label {
-		width: auto;
-	}
-
-	.prompt-area {
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 13px;
-		padding: 9px 10px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
-		color: var(--ca-text-primary);
-		resize: vertical;
-		line-height: 1.4;
-	}
-
-	.prompt-area:focus {
-		outline: none;
-		border-color: var(--ca-focus-ring);
-	}
 
 	/* ── Delete action (left-aligned in actions snippet) ─────────────────────── */
 	:global(.delete-action) {

@@ -17,8 +17,23 @@ pub enum Stop {
     Service { project_id: String, service: String },
 }
 
+/// What an owner is, for the view's colour and icon.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    /// A coding agent or a terminal and all it runs.
+    Agent,
+    /// A service of a project.
+    Service,
+    /// Atlas itself.
+    Atlas,
+    /// Any other program.
+    App,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Owner {
+    kind: What,
     name: String,
     project: Option<String>,
     outside: bool,
@@ -31,6 +46,11 @@ pub struct Owner {
 #[derive(Debug, Serialize)]
 pub struct Report {
     short: Option<&'static str>,
+    /// Between calm and overloaded.
+    busy: bool,
+    /// The load `short` and `busy` are judged on, against `cores`.
+    load: Option<f64>,
+    cores: usize,
     /// The system says how pressed it is or how much memory is free.
     known: bool,
     owners: Vec<Owner>,
@@ -65,6 +85,19 @@ fn stop_for(
     }
 }
 
+fn what(group: &Group, roots: &[Root]) -> What {
+    match group.session.as_deref() {
+        _ if group.atlas => What::Atlas,
+        Some(id) => match roots.iter().find(|r| r.session == id).map(|r| r.kind) {
+            Some(Kind::Service) => What::Service,
+            _ => What::Agent,
+        },
+        // An agent started outside Atlas has the pid a person ends; an app has none.
+        None if group.pid.is_some() => What::Agent,
+        None => What::App,
+    }
+}
+
 fn report(
     why: machine::Why,
     roots: &[Root],
@@ -76,13 +109,17 @@ fn report(
             Short::Memory => "memory",
             Short::Load => "load",
         }),
+        busy: why.facts.busy(),
+        load: why.facts.judged_load(),
+        cores: why.facts.cores,
         known: why.facts.pressure.is_some() || why.facts.mem_available_pct.is_some(),
         owners: why
             .groups
             .into_iter()
             .map(|g| Owner {
                 stop: stop_for(&g, roots, ptys, projects),
-                outside: g.session.is_none(),
+                kind: what(&g, roots),
+                outside: g.session.is_none() && !g.atlas,
                 name: g.name,
                 project: g.project,
                 suspected: g.suspected,

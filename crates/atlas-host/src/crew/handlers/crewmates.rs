@@ -206,7 +206,8 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
 /// [`crewmate_json`] with the organization already read (`list` reads it once for every crewmate).
 fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value {
     {
-        let running_task = hub.crew.runners.running_task(&b.id);
+        let active = hub.crew.runners.active_tasks(&b.id);
+        let running_task = active.first().cloned();
         let pending_approval = hub.agents.pending_approvals().into_iter().find(|v| {
             v["pane_key"]
                 .as_str()
@@ -287,10 +288,9 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             v["running_task"] = json!({ "id": task_id, "pane": pane_key });
         }
         // Several tasks at once (`concurrency` above 1, #802): all of them, oldest first, as `running_task` is.
-        let running_tasks = hub.crew.runners.running_tasks(&b.id);
-        if running_tasks.len() > 1 {
+        if active.len() > 1 {
             v["running_tasks"] = json!(
-                running_tasks
+                active
                     .iter()
                     .map(|t| json!({ "id": t, "pane": pane::key(&b.id, t) }))
                     .collect::<Vec<_>>()
@@ -777,7 +777,7 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
     }
     // The cancelled turn ends asynchronously: its process group is killed and its last write lands.
     let waited = tokio::time::timeout(DELETE_WAITS, async {
-        while hub.crew.runners.running_task(&id).is_some() {
+        while hub.crew.runners.busy(&id) {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
     })

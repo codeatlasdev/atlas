@@ -59,11 +59,11 @@ export interface Browser {
 /** No answer for this long is a browser that died or hangs. */
 const DEADLINE_MS = 90_000;
 
-async function answered<T>(what: string, call: Promise<T>): Promise<T> {
+async function answered<T>(what: string, call: Promise<T>, within = DEADLINE_MS): Promise<T> {
 	const late = Promise.withResolvers<never>();
 	const timer = setTimeout(
-		() => late.reject(new Error(`the browser did not answer (${what}) in ${DEADLINE_MS / 1000} s`)),
-		DEADLINE_MS,
+		() => late.reject(new Error(`the browser did not answer (${what}) in ${within / 1000} s`)),
+		within,
 	);
 	try {
 		return await Promise.race([call, late.promise]);
@@ -71,6 +71,10 @@ async function answered<T>(what: string, call: Promise<T>): Promise<T> {
 		clearTimeout(timer);
 	}
 }
+
+/** What a page logged: Chrome hands over protocol objects, WebKit the values themselves. */
+const logged = (args: unknown[]) =>
+	args.map((a) => (a && typeof a === "object" && "value" in a ? String(a.value) : String(a))).join(" ");
 
 export async function launch(): Promise<Browser> {
 	const chrome = process.env.GALLERY_BACKEND === "chrome" || process.platform !== "darwin";
@@ -82,12 +86,7 @@ export async function launch(): Promise<Browser> {
 				...size,
 				backend: chrome ? { type: "chrome", url: false } : "webkit",
 				console: (type, ...args) => {
-					if (type !== "error") return;
-					// Chrome hands over protocol objects, WebKit the values themselves.
-					const text = args.map((a) =>
-						a && typeof a === "object" && "value" in a ? String(a.value) : String(a),
-					);
-					report(Promise.resolve(text.join(" ")));
+					if (type === "error") report(Promise.resolve(logged(args)));
 				},
 			});
 			const run = <R>(expression: string) => answered("evaluate", view.evaluate(expression)) as Promise<R>;
@@ -117,6 +116,8 @@ export async function launch(): Promise<Browser> {
 								const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
 								const hit = document.elementFromPoint(x, y);
 								if (hit && (e === hit || e.contains(hit) || e.labels?.[0]?.contains(hit))) return [x, y];
+								// A row's actions that show under the pointer or with the focus inside the row: reach them by focus.
+								if (getComputedStyle(e).pointerEvents === "none") e.focus({ preventScroll: true });
 								return "covered by " + (hit?.outerHTML.slice(0, 80) ?? "nothing");
 							})(${element})`);
 							if (Array.isArray(at)) return answered("click", view.click(at[0], at[1]));
@@ -128,7 +129,8 @@ export async function launch(): Promise<Browser> {
 			};
 
 			return {
-				goto: (url) => answered("goto", view.navigate(url)),
+				// The page is served from this machine: a load this long is a navigation WebKit dropped (`run.ts` asks again).
+				goto: (url) => answered("goto", view.navigate(url), 20_000),
 				async waitForGlobal(name, timeoutMs) {
 					const deadline = Date.now() + timeoutMs;
 					while (!(await run<boolean>(`${JSON.stringify(name)} in window`))) {
@@ -146,7 +148,7 @@ export async function launch(): Promise<Browser> {
 				press,
 				onError: (to) => (report = to),
 				screenshot: async (path) =>
-					void (await Bun.write(path, await answered("screenshot", view.screenshot()))),
+					void (await Bun.write(path, await answered("screenshot", view.screenshot(), 20_000))),
 				close: async () => view.close(),
 			};
 		},

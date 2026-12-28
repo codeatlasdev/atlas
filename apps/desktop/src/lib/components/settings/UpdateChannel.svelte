@@ -81,7 +81,7 @@
 <section class="chan" aria-labelledby="chan-title" data-setting="update-channel">
 	<div class="head">
 		<h3 id="chan-title">{m.settings_registry_general_update_channel_label()}</h3>
-		<Tooltip content={m.settings_updates_channel_tooltip()} side="top">
+		<Tooltip content={m.settings_updates_channel_tooltip()} side="top" delay={400}>
 			<Info size={13} aria-label={m.settings_updates_channel_about_aria()} />
 		</Tooltip>
 		{#if u.channelsLoading}<span class="busy">

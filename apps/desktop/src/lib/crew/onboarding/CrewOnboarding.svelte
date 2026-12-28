@@ -235,8 +235,7 @@
 	.overlay {
 		position: fixed;
 		inset: 0;
-		/* Above the shell's rail (1700) and below the window controls (2000), which stay usable. */
-		z-index: 1800;
+		z-index: var(--cover-z);
 		background: var(--ca-surface-base);
 		display: flex;
 		flex-direction: column;
@@ -407,10 +406,6 @@
 		font-weight: 600;
 		color: var(--ca-accent, #4f8ef7);
 		margin-bottom: clamp(12px, 1.6cqi, 22px);
-	}
-
-	.step-label.setup {
-		color: var(--ca-text-secondary);
 	}
 
 	.headline {

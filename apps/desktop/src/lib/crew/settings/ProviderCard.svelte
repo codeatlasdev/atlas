@@ -6,7 +6,8 @@
 -->
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { Button, Select, Skeleton, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Select, Skeleton, TextField } from "@codeatlasdev/ui";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { errText } from "#lib/api.ts";
 	import ModelPicker from "#lib/crew/ModelPicker.svelte";
@@ -39,7 +40,7 @@
 
 	async function save() {
 		if (await form.save(hostKey, agentId))
-			toast.success(m.crew_settings_provider_saved({ engine: label(agentId), server: serverName }));
+			marked("saved").success(m.crew_settings_provider_saved({ engine: label(agentId), server: serverName }));
 	}
 </script>
 

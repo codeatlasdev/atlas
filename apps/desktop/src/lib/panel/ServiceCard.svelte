@@ -9,6 +9,9 @@
 	import { isAlive, problemText } from "./serviceState.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { stateLabel } from "./stateLabel.ts";
+	import { metrics } from "./metrics.svelte.ts";
+	import { liveRev } from "./liveRev.svelte.ts";
+	import { windowSum } from "./metrics.ts";
 
 	let {
 		projectId,
@@ -57,6 +60,12 @@
 	let showSpark = $derived(up && service.mem_mb != null);
 	let reason = $derived(problemText(service));
 	let actions: CardActions | undefined = $state();
+	let open = $state(false);
+	const revision = liveRev();
+	let errors = $derived.by(() => {
+		void revision.rev;
+		return windowSum(metrics.service(projectId, service.name).errors, 5 * 60_000, metrics.end(projectId));
+	});
 	let addressItems = $derived.by(() => {
 		const url = service.url;
 		if (!url) return [];
@@ -69,7 +78,10 @@
 
 	function press(e: KeyboardEvent) {
 		if (e.target !== e.currentTarget) return;
-		if (e.key === "Enter") {
+		if (e.key === " ") {
+			e.preventDefault();
+			open = !open;
+		} else if (e.key === "Enter") {
 			e.preventDefault();
 			onlogs();
 		} else if ((e.key === "r" || e.key === "R") && running && up && !e.metaKey && !e.ctrlKey) {
@@ -97,45 +109,59 @@
 	onkeydown={press}
 	{onfocus}
 >
-	<CardHead {service} {def} {busy} {onopen} />
+	<CardHead
+		{service}
+		{def}
+		{busy}
+		{open}
+		{errors}
+		ontoggle={() => (open = !open)}
+		onopen={() => (service.url && def?.target?.how === "browser" ? onopenurl(false) : onopen())}
+	/>
 
-	{#if service.url}
-		<CardUrl url={service.url} onopen={onopenurl} oncopy={oncopyurl} />
-	{/if}
-
-	{#if reason}
-		<div class="reason" title={reason}>
-			<TriangleAlert size={13} />
-			<span>{reason}</span>
-			<button
-				class="link"
-				aria-label={m.panel_service_card_view_logs_of_name({ name: service.name })}
-				onclick={(e) => {
-					e.stopPropagation();
-					onlogs();
-				}}
-			>
-				{m.panel_service_card_view_logs()}
-			</button>
-		</div>
-		{#if up && service.memory_leak}
-			<div class="memnote" title={service.memory_leak}>{service.memory_leak}</div>
+	{#if open}
+		{#if service.url}
+			<CardUrl url={service.url} onopen={onopenurl} oncopy={oncopyurl} />
 		{/if}
-	{:else if showSpark}
-		<CardSpark {projectId} {service} {colors} />
-	{:else if def?.command}
-		<div class="cmd mono" title={def.command}>{def.dir ? `${def.dir} $ ` : "$ "}{def.command}</div>
-	{/if}
 
-	{#if ticker && up}
-		<div class="ticker mono" title={ticker}>{ticker}</div>
-	{/if}
+		{#if reason}
+			<div class="reason" title={reason}>
+				<TriangleAlert size={13} />
+				<span>{reason}</span>
+				<button
+					class="link"
+					aria-label={m.panel_service_card_view_logs_of_name({ name: service.name })}
+					onclick={(e) => {
+						e.stopPropagation();
+						onlogs();
+					}}
+				>
+					{m.panel_service_card_view_logs()}
+				</button>
+			</div>
+			{#if up && service.memory_leak}
+				<div class="memnote" title={service.memory_leak}>{service.memory_leak}</div>
+			{/if}
+		{:else if showSpark}
+			<CardSpark {projectId} {service} {colors} />
+		{/if}
 
-	{#if def?.depends_on.length}
-		<div class="deps" title={m.panel_service_card_waits_for({ names: def.depends_on.join(", ") })}>
-			<CornerDownRight size={11} />
-			{#each def.depends_on as d (d)}<span class="chip">{d}</span>{/each}
-		</div>
+		{#if def?.command}
+			<div class="cmd mono" title={def.command}>{def.dir ? `${def.dir} $ ` : "$ "}{def.command}</div>
+		{/if}
+
+		{#if ticker && up}
+			<div class="ticker mono" title={ticker}>{ticker}</div>
+		{/if}
+
+		{#if def?.depends_on?.length}
+			<div class="deps">
+				<span class="waits" title={m.panel_service_card_waits_for({ names: def.depends_on.join(", ") })}>
+					<CornerDownRight size={11} />
+					{#each def.depends_on as d (d)}<span class="chip">{d}</span>{/each}
+				</span>
+			</div>
+		{/if}
 	{/if}
 
 	<CardActions
@@ -157,7 +183,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 12px 12px 10px;
+		padding: 8px 8px 8px 10px;
+		min-height: 52px;
+		justify-content: center;
 		border-radius: 12px;
 		background: var(--ca-surface-raised);
 		box-shadow:
@@ -257,6 +285,12 @@
 		flex-wrap: wrap;
 		gap: 4px;
 		color: var(--ca-text-secondary);
+	}
+	.waits {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
 	}
 	.chip {
 		font-size: 10.5px;

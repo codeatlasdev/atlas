@@ -647,6 +647,12 @@ impl Inner {
         let allowed = answer.allows(ask.question);
         let decision = if allowed { "allow" } else { "deny" };
         let mut extra = map("by", by.into());
+        // Kept only where it reached the engine with the no.
+        if let Some(why) = answer.why()
+            && ask.show["takes_reason"] == true
+        {
+            extra.insert("reason".into(), why.into());
+        }
         // What a question was answered with, for who opens the chat later.
         if allowed && ask.question {
             extra.insert("answers".into(), Value::Object(answer.answers));

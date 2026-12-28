@@ -439,6 +439,8 @@ impl Claude {
             json!({
                 "title": r["description"].as_str().map(Into::into).or_else(|| summary_of(input)),
                 "input": input,
+                "call_id": r["tool_use_id"],
+                "takes_reason": true,
                 "always": !rules(r).is_empty(),
                 "rules": rules(r).iter().flat_map(|s| {
                     s["rules"].as_array().into_iter().flatten().map(|rule| {
@@ -624,7 +626,11 @@ impl Driver for Claude {
             }
             r
         } else {
-            json!({"behavior": "deny", "message": "The person said no."})
+            let message = answer.why().map_or_else(
+                || "The person said no.".to_string(),
+                |why| format!("The person said no: {why}"),
+            );
+            json!({"behavior": "deny", "message": message})
         };
         write(
             out,

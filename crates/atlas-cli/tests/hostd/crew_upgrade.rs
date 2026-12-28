@@ -35,18 +35,7 @@ fn crew_hostd(dir: &Path, bin: &Path, script: &str) -> Daemon {
     // A terminal agent starts with the login shell's `PATH`, not hostd's: the per-agent env file is what overrides it.
     std::fs::create_dir_all(dir.join("agent-env")).unwrap();
     std::fs::write(dir.join("agent-env/claude.env"), format!("PATH={path}\n")).unwrap();
-    // hostd looks for an engine in the home's own directories (`~/.local/bin`) before `PATH`: with the real home it asked
-    // the developer's own claude whether it was signed in, and the test failed on a computer where it was not.
-    let home = bin.with_file_name("home");
-    std::fs::create_dir_all(&home).unwrap();
-    spawn_with(
-        dir,
-        &[
-            ("ATLAS_CREW_HOST", "1"),
-            ("PATH", &path),
-            ("HOME", &home.display().to_string()),
-        ],
-    )
+    spawn_with(dir, &[("ATLAS_CREW_HOST", "1"), ("PATH", &path)])
 }
 
 async fn new_task(c: &HostClient, engine: Option<Value>) -> (String, String) {

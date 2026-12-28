@@ -85,9 +85,11 @@
 	$effect(() => {
 		void win;
 		untrack(() => {
-			if (!guessed.size) return;
-			if (!following) remember(keys);
+			if (guessed.size && !following) remember(keys);
 			if (measureNew()) rev++;
+			// The rows and the space above them do not change in one step: the browser may have cut the position to what
+			// was there in between. A scroll of the person's own has been heard by now (`lastTop`).
+			else if (following && el && Math.abs(el.scrollTop - lastTop) > 1) toEnd();
 		});
 	});
 	// A view that changed height holds the end; a reader elsewhere is left where the browser has them.

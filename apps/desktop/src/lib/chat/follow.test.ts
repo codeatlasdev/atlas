@@ -79,13 +79,13 @@ function tall(check) {
 	}
 }
 /** A person who scrolls with the wheel, in a pane of 600 px. */
-function reader() {
+function reader(rows = 200) {
 	const el = document.querySelector("[role=log]");
-	let top = 5000;
+	let top = rows * 152 - 600;
 	Object.defineProperties(el, {
 		clientHeight: { value: 600 },
-		scrollHeight: { value: 200 * 152 },
-		scrollTop: { get: () => top, set: (v) => (top = Math.max(0, Math.min(v, 200 * 152 - 600))) },
+		scrollHeight: { value: rows * 152 },
+		scrollTop: { get: () => top, set: (v) => (top = Math.max(0, Math.min(v, rows * 152 - 600))) },
 	});
 	const to = (next) => {
 		el.dispatchEvent(new WheelEvent("wheel", { deltaY: next - top, bubbles: true }));
@@ -93,8 +93,8 @@ function reader() {
 		el.dispatchEvent(new Event("scroll"));
 		flushSync();
 	};
-	to(5000);
-	to(4000);
+	// Up by the wheel: from here on the thread is the reader's.
+	to(rows * 152 - 900);
 	return to;
 }
 const space = () => document.querySelector("[role=log] .space");
@@ -144,5 +144,54 @@ test("rows drawn because the reader moved are measured at once, and the reader s
 		expect(at).toBeGreaterThanOrEqual(60 * 48);
 		to(at);
 		expect(document.querySelector("[role=log]").scrollTop).toBe(at);
+	});
+});
+
+// Seen in the app on 2026-12-28 (crew chat, nothing touched): the rows and the space above them changed one after the
+// other, the browser cut the position to what was there in between, and the live row stayed 75 px under the edge.
+test("a position the browser cut while the rows were being drawn goes back to the end", () => {
+	tall(() => {
+		view = mount(Harness, { target: document.body, props: { turns: turns(30) } });
+		flushSync();
+		const to = reader(30);
+		const el = document.querySelector("[role=log]");
+		const end = 30 * 152 - 600;
+		for (let top = 0; top <= end; top += 300) to(top);
+		to(end - 1500);
+		// Every row there is measured by now: no new height will put the position right.
+		let cut = 0;
+		const gone = spyOn(Element.prototype, "remove").mockImplementation(function () {
+			this.parentNode?.removeChild(this);
+			if (this.classList.contains("row") && !cut++) el.scrollTop -= 75;
+		});
+		try {
+			to(end);
+		} finally {
+			gone.mockRestore();
+		}
+		expect(cut).toBeGreaterThan(0);
+		expect(el.scrollTop).toBe(end);
+	});
+});
+
+test("a scroll of the person's own that no wheel or key announced is not undone", () => {
+	// A screen reader scrolls without either.
+	tall(() => {
+		view = mount(Harness, { target: document.body, props: { turns: turns(30) } });
+		flushSync();
+		const to = reader(30);
+		const el = document.querySelector("[role=log]");
+		const end = 30 * 152 - 600;
+		for (let top = 0; top <= end; top += 300) to(top);
+		to(end);
+		const now = spyOn(performance, "now").mockReturnValue(performance.now() + 10_000);
+		try {
+			el.scrollTop = end - 900;
+			el.dispatchEvent(new Event("scroll"));
+			flushSync();
+			expect(el.scrollTop).toBe(end - 900);
+		} finally {
+			now.mockRestore();
+		}
 	});
 });

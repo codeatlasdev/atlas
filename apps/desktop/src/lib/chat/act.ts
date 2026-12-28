@@ -176,6 +176,17 @@ export function actOf(call: {
 	return { kind: "other", tool: call.tool, detail };
 }
 
+/** The most of one text a card shows before it is asked to show all: ten lines of a narrow card. */
+const TEXT_LINES = 10;
+const TEXT_CHARS = 600;
+
+/** `text`, or its beginning when it is too long to be read where it stands. */
+export function beginning(text: string): string {
+	const lines = text.split("\n", TEXT_LINES + 1);
+	const first = lines.length > TEXT_LINES ? lines.slice(0, TEXT_LINES).join("\n") : text;
+	return first.slice(0, TEXT_CHARS);
+}
+
 /** What a rule of "for this session" lets through, read from the engine's own spelling of it. */
 export type Allowed =
 	| { kind: "exact"; command: string }

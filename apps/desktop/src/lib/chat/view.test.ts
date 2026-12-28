@@ -401,3 +401,26 @@ test("who answered is you on this computer, the device elsewhere, a name only fo
 	]);
 	expect(blocks.find((b) => b.kind === "approval")).toMatchObject({ item: { by: "phone:abc" } });
 });
+
+test("a denied call is its receipt alone, and only that call's row goes", () => {
+	const call = (id, ok) => [
+		{ type: "tool_started", call_id: id, tool: "Bash", summary: id },
+		{ type: "tool_ended", call_id: id, tool: "Bash", ok },
+	];
+	const events = [
+		{ type: "phase", phase: "running" },
+		{ type: "tool_started", call_id: "push", tool: "Bash", summary: "git push" },
+		{ type: "tool_started", call_id: "test", tool: "Bash", summary: "bun test" },
+		{ type: "approval_held", req: "r", tool: "Bash", ask: { id: "r", call_id: "push" } },
+		{ type: "approval_resolved", req: "r", decision: "deny", source: "person" },
+		{ type: "tool_ended", call_id: "push", tool: "Bash", ok: false },
+		{ type: "tool_ended", call_id: "test", tool: "Bash", ok: false },
+	];
+	let thread = emptyThread();
+	events.forEach((event, i) => {
+		thread = applyLine(thread, parseLine({ turn: "t", seq: i + 1, ts: 100 + i, event })).thread;
+	});
+	const { blocks } = viewTurn(thread.turns[0], { id: "t" });
+	expect(blocks.flatMap((b) => (b.kind === "call" ? [b.call.callId] : b.kind))).toEqual(["test", "approval"]);
+	expect(blocks[1].subject).toBe("git push");
+});

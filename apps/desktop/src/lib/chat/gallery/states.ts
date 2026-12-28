@@ -268,6 +268,21 @@ export const STATES: Record<string, () => Props> = {
 			new_string:
 				"export const total = (items, coupon) => {\n  const full = items.reduce(sum, 0);\n  return coupon ? apply(coupon, full) : full;\n};",
 		}),
+	"needs-long-diff": () =>
+		held("Write", {
+			file_path: "/projects/shop/src/cart/table.ts",
+			content: Array.from({ length: 450 }, (_, i) => `export const coupon${i} = ${i};`).join("\n"),
+		}),
+	"needs-plan-partial": () =>
+		held(
+			"bash",
+			{},
+			{
+				plan: "Plan: coupons\n\n1. Add coupon.ts with the expiry rule.",
+				plan_partial: true,
+				plan_file: "/Users/ana/.omp/plans/coupons.md",
+			},
+		),
 	"needs-compound": () =>
 		held("Bash", {
 			command:

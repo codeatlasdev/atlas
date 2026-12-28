@@ -66,6 +66,8 @@ export type ApprovalItem = Base & {
 	heldAt: number;
 	/** What "allow for this session" would allow, in the engine's words; absent when it offers no such choice. */
 	rule?: string;
+	/** The call that waits, when the engine names it. */
+	callId?: string;
 	decision?: string;
 	source?: string;
 	/** hostd's name for who answered: the client, or the person on a shared server. */
@@ -280,6 +282,7 @@ function approval(t: Turn, e: Of<"approval_held" | "approval_resolved">, line: L
 			expiresAt: e.expiresAt,
 			heldAt: line.ts,
 			...(e.rule ? { rule: e.rule } : {}),
+			...(e.callId ? { callId: e.callId } : {}),
 		};
 		return { ...t, items: put(t.items, item, -1) };
 	}

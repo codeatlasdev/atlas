@@ -22,6 +22,8 @@
 		deny: (req: string, reason: string, images: Attachment[]) => unknown;
 		reply: (ask: string, answers: Record<string, string[]>) => unknown;
 		dismiss: (ask: string) => unknown;
+		/** Opens the file of a plan the card holds only the beginning of. */
+		openFile?: ((path: string) => unknown) | undefined;
 		/** Set while another chat waits for the person: goes to it. */
 		next?: (() => void) | undefined;
 	}
@@ -38,10 +40,11 @@
 	import ApprovalCard from "./ApprovalCard.svelte";
 	import type Composer from "./Composer.svelte";
 	import type { Attachment } from "./draft.ts";
-	import type { ApprovalItem, ToolItem } from "./model.ts";
+	import type { ApprovalItem } from "./model.ts";
 	import { ownsKey } from "./ownKey.ts";
 	import QuestionCard from "./QuestionCard.svelte";
 	import type { TurnData } from "./rows.ts";
+	import { heldCall } from "./view.ts";
 
 	/** How long a new card ignores keys: what was being pressed was meant for something else. */
 	const DEAF_MS = 300;
@@ -61,12 +64,7 @@
 			const items = turns[i]!.turn?.items ?? [];
 			const item = items.find((x): x is ApprovalItem => x.kind === "approval" && x.id === head.id);
 			if (!item) continue;
-			const call = items.findLast(
-				(x): x is ToolItem =>
-					x.kind === "tool" &&
-					(head.call_id ? x.callId === head.call_id : x.tool === item.tool && x.ord <= item.ord),
-			);
-			return { item, call };
+			return { item, call: heldCall(items, item.tool, item.ord, head.call_id) };
 		}
 	});
 	/** The card even when its line was not replayed. */
@@ -165,6 +163,7 @@
 	}
 
 	let root = $state<HTMLDivElement>();
+	let card = $state<ApprovalCard>();
 	/** Whether this press is for the card: in this conversation, on purpose, and not text for some field. */
 	function takes(e: KeyboardEvent): boolean {
 		if (e.isComposing || e.keyCode === 229 || e.repeat || e.altKey || e.shiftKey) return false;
@@ -196,7 +195,11 @@
 		}
 		if (!takes(e)) return;
 		const plain = !e.metaKey && !e.ctrlKey;
-		if (enter || (plain && e.key === "1")) allow();
+		// What is not all on screen is never allowed by a key: it takes the button that says so.
+		if (card?.unseen() && (enter || (plain && (e.key === "1" || e.key === "2")))) {
+			e.preventDefault();
+			e.stopPropagation();
+		} else if (enter || (plain && e.key === "1")) allow();
 		else if (plain && e.key === "2" && head.always && !isPlan) allow(true);
 		else if (plain && e.key === "3") {
 			if (isPlan) back();
@@ -232,6 +235,7 @@
 		{#key head.id}
 			{#if item}
 				<ApprovalCard
+					bind:this={card}
 					{item}
 					subject={found?.call?.summary}
 					held={{ ...head, input: head.input ?? found?.call?.input }}
@@ -242,6 +246,7 @@
 					onalways={head.always ? () => allow(true) : undefined}
 					ondeny={() => void deny().catch(() => {})}
 					onchanges={back}
+					onopenfile={decisions.openFile}
 				/>
 			{:else if at}
 				<div class="form">

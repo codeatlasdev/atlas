@@ -77,6 +77,7 @@ function show(asks, { draft } = {}) {
 				deny: record("deny"),
 				reply: record("reply"),
 				dismiss: record("dismiss"),
+				openFile: record("open"),
 			},
 		},
 	});
@@ -229,6 +230,70 @@ describe("a held call above the box", () => {
 		press("Enter");
 		await settle();
 		expect(calls).toEqual([["deny", "p", "skip the second step", []]]);
+	});
+});
+
+const edit = (lines) =>
+	approval("a", {
+		tool: "Write",
+		input: { file_path: "/w/a.ts", content: Array.from({ length: lines }, (_, i) => `line ${i}`).join("\n") },
+	});
+
+describe("what is not all on screen", () => {
+	test.each([
+		["a diff over 400 lines", edit(450), "Show all 450 lines", "Allow without seeing 50 lines", "line 449"],
+		[
+			"a long command",
+			approval("a", { input: { command: `echo ${"x".repeat(700)}; rm -rf /` } }),
+			"Show all of it",
+			"Allow without seeing all of it",
+			"rm -rf /",
+		],
+	])("%s is not allowed by a key until it was opened", async (_, ask, show_, label, end) => {
+		show([ask]);
+		later();
+		const shown = () => document.querySelector("[data-card]").textContent;
+		const thing = () => document.querySelector("[data-card] .thing").textContent;
+		expect(thing()).not.toContain(end);
+		expect(button(label)).toBeDefined();
+		expect(button("Allow for this session").disabled).toBe(true);
+		for (const [key, mods] of [
+			["1", {}],
+			["2", {}],
+			["Enter", primary],
+		])
+			expect(press(key, mods).defaultPrevented).toBe(true);
+		expect(calls).toEqual([]);
+		button(show_).click();
+		flushSync();
+		expect(thing()).toContain(end);
+		expect(shown()).not.toContain(label);
+		press("1");
+		expect(calls).toEqual([["allow", "a", false]]);
+	});
+
+	test("allowing it unseen is the button that says so", () => {
+		show([edit(401)]);
+		later();
+		button("Allow without seeing 1 line").click();
+		expect(calls).toEqual([["allow", "a", false]]);
+	});
+
+	test("a plan of which only the beginning is held says so and opens its file", () => {
+		const plan = { tool: "bash", plan: "# Start", plan_partial: true, plan_file: "/x/plan.md", rules: [] };
+		show([approval("p", plan)]);
+		later();
+		expect(document.body.textContent).toContain("only the beginning of the plan");
+		press("1");
+		press("Enter", primary);
+		expect(calls).toEqual([]);
+		button("Open the plan file").click();
+		flushSync();
+		press("1");
+		expect(calls).toEqual([
+			["open", "/x/plan.md"],
+			["allow", "p", false],
+		]);
 	});
 });
 

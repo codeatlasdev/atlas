@@ -1,6 +1,23 @@
 {
 	"chat_decision_allow_key": "{key} permite",
+	"chat_decision_allow_unseen_lines": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Permitir sem ver {count} linha",
+				"countPlural=*": "Permitir sem ver {count} linhas"
+			}
+		}
+	],
+	"chat_decision_allow_unseen_rest": "Permitir sem ver tudo",
 	"chat_decision_approve": "Aprovar",
+	"chat_decision_approve_unseen_plan": "Aprovar sem ver o plano inteiro",
 	"chat_decision_change_many": "Alterar {count} arquivos?",
 	"chat_decision_changes": "Pedir mudanças",
 	"chat_decision_delete": "Excluir {target}?",
@@ -13,10 +30,11 @@
 	"chat_decision_force_branch": "Forçar o envio de {branch} para {remote}?",
 	"chat_decision_force_remote": "Forçar o envio para {remote}?",
 	"chat_decision_force_risk": "Isto pode sobrescrever commits que já estão no remoto.",
-	"chat_decision_more_lines": "Mais {count} linhas não mostradas",
 	"chat_decision_next_command": "Ir ao próximo chat que precisa de você",
 	"chat_decision_next_waiting": "Outro chat está esperando",
+	"chat_decision_open_plan": "Abrir o arquivo do plano",
 	"chat_decision_plan": "Seguir com este plano?",
+	"chat_decision_plan_partial": "Este é só o começo do plano.",
 	"chat_decision_position": "{at} de {total}",
 	"chat_decision_push": "Enviar seus commits?",
 	"chat_decision_push_branch": "Enviar {branch} para {remote}?",
@@ -25,6 +43,7 @@
 	"chat_decision_reason_follows": "{engine} não recebe o motivo: o que você escrever vai como sua próxima mensagem.",
 	"chat_decision_reason_plan": "Para pedir mudanças, escreva abaixo e tecle {key}.",
 	"chat_decision_receipt_why": "{text}: \"{reason}\"",
+	"chat_decision_receipt_you": "Você negou {tool}",
 	"chat_decision_region": "Esperando por você",
 	"chat_decision_review": "Confira suas respostas",
 	"chat_decision_rule_domain": "Nesta sessão permite qualquer página de {host}",
@@ -39,6 +58,8 @@
 	"chat_decision_says_queues": "{key}: pôr na fila. Seu rascunho não responde ao cartão.",
 	"chat_decision_says_reason": "{key}: negar, com este texto como motivo",
 	"chat_decision_send_answers": "Enviar respostas",
+	"chat_decision_show_lines": "Mostrar todas as {count} linhas",
+	"chat_decision_show_rest": "Mostrar tudo",
 	"chat_decision_web": "Abrir {host}?",
 	"chat_decision_write": "Gravar {file}?"
 }

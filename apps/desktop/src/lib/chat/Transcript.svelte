@@ -201,12 +201,14 @@
 		bind:clientHeight={viewH}
 		{onscroll}
 	>
-		<div class="space" class:tail style:height={tail ? undefined : `${total}px`}>
-			<div
-				class="win"
-				style:transform={tail ? undefined : `translateY(${offset}px)`}
-				style:margin-top={tail ? `${offset}px` : undefined}
-			>
+		<!-- Padding, not a margin of the rows: WebKit of macOS 15 left the margin out of the height while rows changed. -->
+		<div
+			class="space"
+			class:tail
+			style:height={tail ? undefined : `${total}px`}
+			style:padding-top={tail ? `${offset}px` : undefined}
+		>
+			<div class="win" style:transform={tail ? undefined : `translateY(${offset}px)`}>
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
 						class="row"

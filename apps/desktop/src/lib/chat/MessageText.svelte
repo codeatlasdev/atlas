@@ -1,6 +1,6 @@
 <!--
 	What an agent wrote. Drawn block by block with the app's safe renderer, so only the open block is parsed again while
-	it streams. New words arrive whole, paced over at most 350 ms in steps of 50 ms. There is no fade on them: a highlight
+	it streams. New words arrive whole, paced over at most 350 ms in steps of 120 ms. There is no fade on them: a highlight
 	over the new words cost a third of the chat's streaming processor time. Reduced motion shows them at once; a message
 	scrolled back into view is never replayed.
 -->

@@ -8,6 +8,7 @@ import { toast } from "@codeatlasdev/ui";
 import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
+import { tableCopy, writeClipboard } from "#lib/chat/copy.ts";
 
 function onclick(e: MouseEvent): void {
 	const from = e.target instanceof Element ? e.target : null;
@@ -17,13 +18,25 @@ function onclick(e: MouseEvent): void {
 		api.openUrl(link.href).catch((err) => toast.error(errText(err)));
 		return;
 	}
-	const copy = from?.closest(".md-result .code-copy");
+	const wrap = from?.closest(".md-result .code-wrap");
+	if (wrap) {
+		const on = wrap.closest(".code-block")!.classList.toggle("wrapped");
+		wrap.setAttribute("aria-pressed", String(on));
+		return;
+	}
+	const copy = from?.closest(".md-result :is(.code-copy, .table-copy)");
 	if (!copy) return;
 	e.preventDefault();
-	const code = copy.parentElement?.querySelector("code")?.textContent ?? "";
-	navigator.clipboard
-		.writeText(code)
-		.then(() => marked("copied").success(m.crew_chat_code_copied()))
+	const table = copy.parentElement!.querySelector("table");
+	const what = copy.classList.contains("table-copy")
+		? tableCopy(table!)
+		: { plain: copy.closest(".code-block")!.querySelector("code")?.textContent ?? "" };
+	writeClipboard(what)
+		.then(() =>
+			marked("copied").success(
+				copy.classList.contains("table-copy") ? m.chat_copied() : m.crew_chat_code_copied(),
+			),
+		)
 		.catch((err) => toast.error(errText(err)));
 }
 

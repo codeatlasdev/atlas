@@ -41,6 +41,8 @@ const REASONS: Record<string, (args: never) => string> = {
 	"sched.start_timeout_port": (a: { port: number; secs: number }) => m.panel_reason_timeout_port(a),
 	"sched.start_timeout_log": (a: { secs: number }) => m.panel_reason_timeout_log(a),
 	"sched.start_timeout_health": (a: { url: string; secs: number }) => m.panel_reason_timeout_health(a),
+	"docker.daemon_down": () => m.panel_reason_docker_down(),
+	"docker.not_found": () => m.panel_reason_docker_missing(),
 	"spawn.empty_command": () => m.panel_reason_empty_command(),
 	"spawn.failed": (a: { command: string; dir: string; error: string }) => m.panel_reason_spawn_failed(a),
 };
@@ -48,6 +50,28 @@ const REASONS: Record<string, (args: never) => string> = {
 function note(s: StateRow): string | null {
 	const code = s.note_code ?? "";
 	return Object.hasOwn(REASONS, code) ? REASONS[code]((s.note_args ?? {}) as never) : (s.note ?? null);
+}
+
+/** Failed only because no Docker daemon can be used: the panel says it once, with one way to try again. */
+export const lacksDocker = (s: StateRow): boolean =>
+	s.state === "failed" &&
+	(s.note_code === "docker.daemon_down" || s.note_code === "docker.not_found" || s.note_code === "docker.permission");
+
+/** The rows that wait on Docker, and the problems that are still their own (not merely waiting on those). */
+export function splitDocker<T extends StateRow & { name: string }>(problems: T[]): { docker: T[]; others: T[] } {
+	const docker = problems.filter(lacksDocker);
+	const down = new Set(docker.map((s) => s.name));
+	// In topological order or not: keep adding until nothing new depends on the ones already down.
+	for (let grew = down.size > 0; grew; ) {
+		grew = false;
+		for (const s of problems) {
+			if (!down.has(s.name) && s.note_code === "sched.dependency_failed" && down.has(String(s.note_args?.dep))) {
+				down.add(s.name);
+				grew = true;
+			}
+		}
+	}
+	return { docker, others: problems.filter((s) => !down.has(s.name)) };
 }
 
 /**

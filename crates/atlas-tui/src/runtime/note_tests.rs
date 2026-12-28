@@ -437,17 +437,14 @@ fn only_the_first_line_of_a_failure_is_the_card_note() {
     // The bytes the engine wrote before the codes: the hint, then the compose failure with stderr's lines as they came.
     assert_eq!(
         two.message,
-        format!("{}\ncompose up failed (exit 1): first\nsecond", daemon_down())
+        format!(
+            "{}\ncompose up failed (exit 1): first\nsecond",
+            daemon_down()
+        )
     );
-    assert_eq!(
-        two.line(),
-        daemon_down()
-    );
+    assert_eq!(two.line(), daemon_down());
     let pt = two.render_in("pt-BR");
-    assert!(
-        pt.starts_with("O Docker não está em execução."),
-        "{pt}"
-    );
+    assert!(pt.starts_with("O Docker não está em execução."), "{pt}");
     assert_eq!(
         pt.lines().count(),
         3,

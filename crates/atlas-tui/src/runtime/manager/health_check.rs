@@ -145,14 +145,7 @@ impl ServiceManager {
             {
                 continue;
             }
-            // Its `compose up` is still running: a closed port says nothing yet. A compose service with
-            // nothing to probe is what compose said it is.
-            if svc.compose.is_some()
-                || (self.docker.is_some()
-                    && svc.command.is_none()
-                    && svc.status.port.is_none()
-                    && svc.status.health_url.is_none())
-            {
+            if super::compose::left_to_compose(svc, self.docker.is_some()) {
                 continue;
             }
             let child_alive = svc.child.is_some();

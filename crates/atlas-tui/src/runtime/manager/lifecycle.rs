@@ -58,8 +58,8 @@ impl ServiceManager {
         // behavior, since nothing says who needs it.
         let narrowed = self.services.values().any(|s| s.deselected);
         let infra_modelled = self.services.values().any(|s| s.command.is_none());
-        let compose = self.docker.is_some()
-            && (!narrowed || !infra_modelled || !infra_checks.is_empty());
+        let compose =
+            self.docker.is_some() && (!narrowed || !infra_modelled || !infra_checks.is_empty());
         if infra_checks.is_empty() && !compose {
             // No infra to wait for — signal immediately
             let _ = self.event_tx.send(ManagerEvent::InfraReady { app_names });

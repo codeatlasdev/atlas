@@ -12,7 +12,7 @@
 	import type { ServiceDef } from "#lib/api.ts";
 	import { stateLabel } from "./stateLabel.ts";
 	import { namesLabel, type ServiceRow, type Verdict } from "./overview.ts";
-	import { problemText } from "./serviceState.ts";
+	import { problemText, splitDocker } from "./serviceState.ts";
 	import { upLabel } from "./metrics.ts";
 	import QuickLinks from "./QuickLinks.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -81,6 +81,8 @@
 		if (p.state === "unhealthy") return m.panel_status_unhealthy({ name: p.name });
 		return m.panel_status_degraded({ name: p.name });
 	});
+
+	let split = $derived(splitDocker(verdict.problems));
 
 	let signals = $derived(
 		[
@@ -151,7 +153,21 @@
 
 	{#if verdict.problems.length}
 		<ul class="problems">
-			{#each verdict.problems.slice(0, SHOWN) as p (p.name)}
+			{#if split.docker.length}
+				<li class="s-failed" data-docker>
+					<div class="what">
+						<b>{split.docker.map((s) => s.name).join(", ")}</b>
+						<span>{problemText(split.docker[0])}</span>
+						<div class="acts">
+							<Button size="sm" onclick={() => split.docker.forEach((s) => onrestart(s.name))}>
+								{#snippet leading()}<RotateCw size={13} />{/snippet}
+								{m.panel_status_try_again()}
+							</Button>
+						</div>
+					</div>
+				</li>
+			{/if}
+			{#each split.others.slice(0, SHOWN) as p (p.name)}
 				<li class="s-{p.state}">
 					<div class="what">
 						<b>{p.name}</b>
@@ -178,8 +194,8 @@
 				</li>
 			{/each}
 		</ul>
-		{#if verdict.problems.length > SHOWN}
-			<p class="more">{m.panel_status_more({ count: verdict.problems.length - SHOWN })}</p>
+		{#if split.others.length > SHOWN}
+			<p class="more">{m.panel_status_more({ count: split.others.length - SHOWN })}</p>
 		{/if}
 	{:else if apps.length && verdict.kind !== "stopped"}
 		<QuickLinks

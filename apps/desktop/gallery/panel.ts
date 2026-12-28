@@ -8,16 +8,22 @@ import { backend } from "./scenes/common.ts";
 const APPS = ["api", "banco", "pagamentos", "web", "worker"];
 
 /** What the runner of a started project said: states, its last lines and three minutes of samples. */
-function seedLive(names: string[], failed: (name: string) => boolean) {
+/** A project whose Docker is off: the database says so, what waits for it is blocked. */
+const NO_DOCKER: Record<string, { code: string; args: Record<string, unknown>; note: string }> = {
+	banco: { code: "docker.daemon_down", args: {}, note: "Docker is not running" },
+	api: { code: "sched.dependency_failed", args: { dep: "banco" }, note: "dependency banco failed" },
+};
+
+function seedLive(names: string[], failed: (name: string) => boolean, docker: boolean) {
 	store.live.loja = {
 		services: names.map((name, i) => ({
 			name,
 			state: failed(name) ? "failed" : "running",
 			exit_code: failed(name) ? 1 : null,
 			restarts: 0,
-			note: failed(name) ? "exited with error" : null,
-			note_code: failed(name) ? "sched.exited_error" : null,
-			note_args: failed(name) ? {} : null,
+			note: failed(name) ? ((docker && NO_DOCKER[name]?.note) || "exited with error") : null,
+			note_code: failed(name) ? ((docker && NO_DOCKER[name]?.code) || "sched.exited_error") : null,
+			note_args: failed(name) ? ((docker && NO_DOCKER[name]?.args) || {}) : null,
 			cpu: failed(name) ? null : 1 + i,
 			mem_mb: failed(name) ? null : 42 + i,
 		})),
@@ -43,11 +49,12 @@ function seedLive(names: string[], failed: (name: string) => boolean) {
 /** The last line of each service: what the runner sends as events, which no command answers. */
 const SAID = { fine: "GET /api/orders 200 in 17ms", failed: "connection refused at 127.0.0.1:5432" };
 
-export function panel(kind: "failed" | "running" | "broken" | "twenty") {
+export function panel(kind: "failed" | "running" | "broken" | "twenty" | "docker") {
 	const extra = kind === "twenty" ? Array.from({ length: 15 }, (_, i) => `servico-${i + 1}`) : [];
 	// A file that does not load gives no config, so no services either.
 	const names = kind === "broken" ? [] : [...APPS, ...extra];
-	const failed = (name: string) => (kind === "failed" || kind === "twenty") && name === "pagamentos";
+	const failed = (name: string) =>
+		kind === "docker" ? name in NO_DOCKER : (kind === "failed" || kind === "twenty") && name === "pagamentos";
 	const defs = names.map((name, i) => ({
 		name,
 		kind: name === "web" ? "web" : name === "worker" ? "worker" : name === "banco" ? "database" : "api",
@@ -105,7 +112,7 @@ export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 		setup: () => {
 			store.projects = [project as never];
 			store.configs.loja = config as never;
-			if (running) seedLive(names, failed);
+			if (running) seedLive(names, failed, kind === "docker");
 		},
 	});
 }

@@ -7,9 +7,9 @@ use std::sync::atomic::Ordering;
 use serde_json::json;
 use tokio::sync::watch;
 
-use super::ServiceManager;
 use super::offloop::Finished;
 use super::types::{INFRA_PORT_WAIT, ManagerEvent};
+use super::{ManagedService, ServiceManager};
 use crate::runtime::docker::UpError;
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
@@ -67,30 +67,8 @@ impl ServiceManager {
             };
             match up {
                 Ok(()) => {
-                    let waits: Vec<_> = wanted
-                        .iter()
-                        .map(|&(_, _, port)| {
-                            let mut cancel = cancel.clone();
-                            tokio::spawn(async move {
-                                let Some(port) = port else { return None };
-                                let open = tokio::select! {
-                                    open = crate::runtime::health::wait_for_port(
-                                        "127.0.0.1", port, INFRA_PORT_WAIT,
-                                    ) => open,
-                                    _ = cancel.changed() => return None,
-                                };
-                                (!open).then(|| {
-                                    Note::new(
-                                        "infra.port_closed",
-                                        json!({"port": port, "secs": INFRA_PORT_WAIT.as_secs()}),
-                                    )
-                                })
-                            })
-                        })
-                        .collect();
-                    for ((name, epoch, _), wait) in wanted.iter().zip(waits) {
-                        let closed = wait.await.ok().flatten();
-                        done(name, *epoch, closed.map(|n| (n, false)));
+                    for (name, epoch, closed) in port_waits(&wanted, &cancel).await {
+                        done(name, epoch, closed.map(|n| (n, false)));
                     }
                 }
                 Err(UpError::Cancelled) => {}
@@ -191,12 +169,9 @@ impl ServiceManager {
     /// What the watcher saw of the daemon (`ManagerEvent::DockerSeen`). Down: the compose services that were
     /// up fail with that reason. Up: those that failed only for it are started again.
     pub fn docker_seen(&mut self, up: bool) {
-        if self.docker.is_none() {
-            return;
-        }
-        let changed = self.docker_down == up;
-        self.docker_down = !up;
-        if changed {
+        let before = self.docker_up.replace(up);
+        // Said for every project: a service `command:` may run docker too.
+        if before == Some(!up) {
             let code = if up {
                 "docker.recovered"
             } else {
@@ -206,6 +181,9 @@ impl ServiceManager {
                 service: "docker".into(),
                 note: Note::new(code, json!({})),
             });
+        }
+        if self.docker.is_none() {
+            return;
         }
         let names: Vec<String> = self
             .order
@@ -219,7 +197,7 @@ impl ServiceManager {
                         } else {
                             // `Failed` with no reason: the probe saw its port close before the
                             // watcher saw the daemon go.
-                            changed
+                            before != Some(false)
                                 && (matches!(
                                     s.status.state,
                                     ServiceState::Running
@@ -248,4 +226,49 @@ impl ServiceManager {
             self.set_state_if_changed(name, ServiceState::Failed);
         }
     }
+}
+
+/// Whether the health tick has nothing to say about `svc`: its start or Docker's return decides.
+pub(super) fn left_to_compose(svc: &ManagedService, compose: bool) -> bool {
+    // No daemon: whatever answers on its port is not this container, and turning it green there would leave
+    // its dependents failed. `docker_seen` or a start by hand brings it back.
+    (svc.sched.lost_docker && svc.status.state == ServiceState::Failed)
+        // Its `compose up` is still running: a closed port says nothing yet.
+        || svc.compose.is_some()
+        // Nothing to probe: it is what compose said it is.
+        || (compose
+            && svc.command.is_none()
+            && svc.status.port.is_none()
+            && svc.status.health_url.is_none())
+}
+
+/// Wait for every port at once; why each one never opened. A stop of them all ends the wait.
+async fn port_waits<'a>(
+    wanted: &'a [(String, u64, Option<u16>)],
+    cancel: &watch::Receiver<()>,
+) -> Vec<(&'a str, u64, Option<Note>)> {
+    let waits: Vec<_> = wanted
+        .iter()
+        .map(|&(_, _, port)| {
+            let mut cancel = cancel.clone();
+            tokio::spawn(async move {
+                let port = port?;
+                let open = tokio::select! {
+                    open = crate::runtime::health::wait_for_port("127.0.0.1", port, INFRA_PORT_WAIT) => open,
+                    _ = cancel.changed() => return None,
+                };
+                (!open).then(|| {
+                    Note::new(
+                        "infra.port_closed",
+                        json!({"port": port, "secs": INFRA_PORT_WAIT.as_secs()}),
+                    )
+                })
+            })
+        })
+        .collect();
+    let mut out = Vec::with_capacity(wanted.len());
+    for ((name, epoch, _), wait) in wanted.iter().zip(waits) {
+        out.push((name.as_str(), *epoch, wait.await.ok().flatten()));
+    }
+    out
 }

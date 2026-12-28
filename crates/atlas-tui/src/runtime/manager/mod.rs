@@ -96,8 +96,8 @@ pub struct ServiceManager {
     /// Exit policy: SIGTERM our ssh on stop_all (true) or leave it for reuse.
     pub(crate) tunnel_kill_on_exit: bool,
     pub(crate) docker: Option<crate::runtime::docker::DockerManager>,
-    /// The watcher's last word on the daemon.
-    pub(crate) docker_down: bool,
+    /// The watcher's last word on the daemon; `None` before its first.
+    pub(crate) docker_up: Option<bool>,
     /// Compose start tasks, so quit leaves none behind (`compose.rs`).
     pub(crate) composing: Vec<tokio::task::JoinHandle<()>>,
     /// Holds a `compose up` no modelled service asked for.
@@ -176,9 +176,11 @@ impl ServiceManager {
         self.iter_svcs().map(|(_, s)| &s.status).collect()
     }
 
-    /// Whether atlas runs a process for `name`: only then is there something to restart.
-    pub fn runs_process(&self, name: &str) -> bool {
-        self.services.get(name).is_some_and(|s| s.command.is_some())
+    /// Whether there is something to start or restart: a process atlas runs, or a compose service.
+    pub fn can_restart(&self, name: &str) -> bool {
+        self.services
+            .get(name)
+            .is_some_and(|s| s.command.is_some() || self.docker.is_some())
     }
 
     /// A session still waiting for what comes before its process.

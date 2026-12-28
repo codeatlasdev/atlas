@@ -18,7 +18,7 @@ struct Stack {
     project: tempfile::TempDir,
     fake: tempfile::TempDir,
     port: Option<TcpListener>,
-    env: Option<Installed>,
+    _env: Option<Installed>,
 }
 
 fn fake_docker(dir: &Path) -> Installed {
@@ -63,7 +63,11 @@ exit 0
             ),
         )
     };
-    let program = dir.join(if cfg!(windows) { "docker.cmd" } else { "docker" });
+    let program = dir.join(if cfg!(windows) {
+        "docker.cmd"
+    } else {
+        "docker"
+    });
     std::fs::write(&program, script).unwrap();
     #[cfg(unix)]
     {
@@ -108,7 +112,7 @@ fn stack(flags: &[&str]) -> Stack {
         project,
         fake,
         port: Some(port),
-        env: Some(env),
+        _env: Some(env),
     }
 }
 
@@ -178,6 +182,11 @@ async fn docker_down_is_said_at_once_and_holds_back_nothing_that_does_not_need_i
 
     let note = s.mgr.service_note("postgres").unwrap_or_default();
     assert!(note.contains("Docker is not running"), "{note}");
+    // Something else answers on its port (the test's listener): still not this container.
+    s.mgr.check_health().await;
+    s.mgr.check_health().await;
+    s.until("quiet", |_| true).await;
+    assert_eq!(s.state("postgres"), ServiceState::Failed);
     assert!(
         !s.calls().contains(" up "),
         "no compose up without a daemon: {}",
@@ -195,6 +204,8 @@ async fn start_and_restart_of_a_compose_service_run_compose_up_and_bring_its_dep
         .await;
     s.flag("up", true);
 
+    // What the TUI asks before it offers Start and Restart.
+    assert!(s.mgr.can_restart("postgres"));
     s.mgr.start_service("postgres").await;
     s.until("postgres and api up", |s| {
         s.state("postgres") == ServiceState::Running && alive(s.state("api"))
@@ -311,8 +322,9 @@ async fn docker_installed_later_starts_what_it_was_missing_for() {
     let mut s = stack(&["up"]);
     // A PATH without `/usr/bin`, where a CI machine keeps a real docker; `sh` stays for the other tests.
     std::os::unix::fs::symlink("/bin/sh", s.fake.path().join("sh")).unwrap();
-    s.env = None;
-    s.env = Some(only_path(s.fake.path()));
+    std::os::unix::fs::symlink("/bin/sleep", s.fake.path().join("sleep")).unwrap();
+    s._env = None;
+    s._env = Some(only_path(s.fake.path()));
     let (program, away) = (s.fake.path().join("docker"), s.fake.path().join("away"));
     std::fs::rename(&program, &away).unwrap();
     s.mgr.start_all().await;

@@ -59,7 +59,7 @@ impl ServiceManager {
             tunnel: None,
             tunnel_leases: Arc::default(),
             tunnel_kill_on_exit: true,
-            docker_down: false,
+            docker_up: None,
             composing: Vec::new(),
             compose_whole: None,
             abandoned: Default::default(),

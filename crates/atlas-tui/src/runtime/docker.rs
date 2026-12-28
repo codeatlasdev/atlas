@@ -377,7 +377,9 @@ mod tests {
             assert_eq!(hint(said), Some("docker.daemon_down"), "{said}");
         }
         assert_eq!(
-            hint("permission denied while trying to connect to the docker API at unix:///var/run/docker.sock"),
+            hint(
+                "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock"
+            ),
             Some("docker.permission")
         );
     }

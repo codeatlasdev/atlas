@@ -60,11 +60,11 @@ impl App {
         match resolve(cmd, &self.config) {
             Err(e) => ControlResponse::err(e),
             // With no command there is nothing to restart; a start only looks at its port again.
-            Ok(Resolved::StartService(n)) if !self.manager.runs_process(&n) => {
+            Ok(Resolved::StartService(n)) if !self.manager.can_restart(&n) => {
                 self.effects.push_back(Effect::RestartService(n.clone()));
                 ControlResponse::ok(json!({ "service": n, "queued": true }))
             }
-            Ok(Resolved::RestartService(n)) if !self.manager.runs_process(&n) => {
+            Ok(Resolved::RestartService(n)) if !self.manager.can_restart(&n) => {
                 ControlResponse::err(format!(
                     "'{n}' has no command, so atlas has no process to restart: restart its container with docker compose"
                 ))

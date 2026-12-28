@@ -36,6 +36,7 @@ describe.skipIf(process.platform !== "darwin")("a layer declared inside a styled
 			expect(got[id].slice(0, 4)).toEqual(plain);
 			expect(got[id][4]).toBe("rgb(5, 5, 5)");
 		}
-		expect(got.tooltip).toEqual([...plain, "rgb(1, 2, 3)", "11px", "700"]);
+		// The size is app.css's one tooltip size; colour and weight stay what the layer set.
+		expect(got.tooltip).toEqual([...plain, "rgb(1, 2, 3)", "12px", "700"]);
 	}, 20_000); // Longer than the deadline of test/webkit.ts, whose error names the step.
 });

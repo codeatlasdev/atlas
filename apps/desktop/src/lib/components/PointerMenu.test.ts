@@ -147,3 +147,16 @@ test("opens to the left of a point in the right half of the window", async () =>
 	expect(menu().dataset.align).toBe("start");
 	done();
 });
+
+// A card half below the fold gives its centre as the point: the menu opened from there ran past the window.
+test("a point outside the window is brought inside it", async () => {
+	const { api, done } = await setup([{ label: "Restart", run() {} }]);
+	await api.openAt(window.innerWidth + 50, window.innerHeight + 55);
+	await tick();
+	const marker = [...document.querySelectorAll(".ca-dropdown__point")].at(-1);
+	expect([
+		marker.style.getPropertyValue("--ca-point-x"),
+		marker.style.getPropertyValue("--ca-point-y"),
+	]).toEqual([`${window.innerWidth}px`, `${window.innerHeight}px`]);
+	done();
+});

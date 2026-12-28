@@ -53,10 +53,6 @@ html.ground-holes.opaque-window body {
 html.opaque-window .peek-panel {
 	top: 8px;
 }
-/* Windows and Linux: no traffic lights, so the Crew views' header is the compact 36 px row (ViewHeader, SidebarHeader). */
-html.opaque-window {
-	--crew-head-centre: 18px;
-}
 /* Windows and Linux: the page's own caption buttons (lib/shell/WindowControls.svelte) sit over the title row's right
    end. A Linux tiling WM owns the window: no buttons, and no band reserved for them (#269). */
 html.custom-chrome {
@@ -86,9 +82,6 @@ html.custom-chrome.tiling-wm {
 	--title-pad: max(0px, calc(28px / var(--app-zoom) - 20px));
 	/* Width the lights take from the left edge. */
 	--lights-inset: max(70px, calc(70px / var(--app-zoom)));
-	/* Where the Crew views' switcher sits, from the window top: the title band's centre (the lights' centre). The
-	   header of every view (crew/ViewHeader.svelte) and the hover bar over the chat (crew/CrewViewBar.svelte) read it. */
-	--crew-head-centre: calc(var(--title-pad) + var(--title-row) / 2);
 
 	/* Motion: one vocabulary for the whole shell. Spring-ish ease-out, fast. */
 	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -438,7 +431,9 @@ html.ground-holes .space-wash {
 	cursor: text;
 }
 
-.mono {
+.mono,
+/* A kit field takes the class on its root: only what is typed is monospace, not the label and the hint. */
+.mono-value :where(input, textarea) {
 	font-family: var(--mono);
 }
 
@@ -534,6 +529,161 @@ html[data-resting] *::after {
 :root {
 	--ca-input-font-size: var(--atlas-ui-font-size, 13px);
 	--ca-input-font-size-sm: var(--atlas-ui-font-size, 13px);
+}
+
+/* One look for every field (#1533): the kit's `outlined` variant (app.html: `data-ca-field`), one edge on four sides
+   on a faint tint of the text colour. The edge is the theme's softest colour that still reads 3:1 (theme/derive.ts,
+   `FIELD_FILL` is the 3% below). Corner and heights are the kit's tokens, so buttons, selects, segmented controls and
+   number fields share them; a field 26px high or less takes the smaller corner, or it reads as a pill.
+   States: rest; hover, the same edge a little stronger; focus, the accent edge and a soft ring; error, one red edge. */
+:root {
+	--ca-radius-control: 10px;
+	--ca-control-height: 38px;
+	--ca-control-height-sm: 32px;
+	--ca-outline-control: var(--atlas-control-border, var(--ca-text-secondary));
+	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 3%, transparent);
+}
+/* Dialogs and menus are a lighter surface in dark themes: their edge is solved against it too. */
+:where(dialog, [role="dialog"], [popover], .ca-floating) {
+	--ca-outline-control: var(--atlas-control-border-overlay, var(--ca-text-secondary));
+}
+/* Said on both, because the kit resolves these where it declares them, not where they are read. */
+:root,
+:where(dialog, [role="dialog"], [popover], .ca-floating) {
+	--ca-edge-boundary: var(--ca-outline-control);
+	--ca-field-border-color: var(--ca-edge-boundary);
+	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
+}
+/* A switch, checkbox or radio keeps the strong edge and knob: they are small marks, not boxes, and a translucent one
+   reads as disabled. */
+[role="switch"],
+[role="checkbox"],
+[role="radio"],
+input:is([type="checkbox"], [type="radio"]) {
+	--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
+	--ca-edge-boundary: var(--ca-outline-control);
+}
+@media (prefers-contrast: more) {
+	:root,
+	:where(dialog, [role="dialog"], [popover], .ca-floating) {
+		--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
+	}
+}
+/* The kit adds a second red line under an error (codeatlasdev/ui#3067) and has a public token for it on `TextField`
+   only: the one rule here that names the kit's inside. If renamed, the second line comes back, nothing else breaks. */
+[data-ca-field-ring="error"] {
+	--ca-x-field-error-shadow: 0 0 transparent;
+}
+/* A value reads stronger than the example of one. */
+input::placeholder,
+textarea::placeholder {
+	color: var(--ca-text-hint);
+	opacity: 0.8;
+}
+/* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
+input,
+textarea {
+	user-select: text;
+	-webkit-user-select: text;
+}
+/* The box of a field the kit has no component for (a rename in a tree, a find box in a toolbar), on the control or on
+   the box around it, drawn with the same public tokens as the kit's fields. State: `aria-invalid` / `data-invalid`,
+   `:disabled` / `data-disabled`. `:where` lets a component size it. */
+.atlas-field {
+	border: var(--ca-border-width) solid var(--ca-field-border-color, var(--ca-edge-boundary));
+	border-radius: var(--ca-radius-control);
+	background: var(--ca-field-bg);
+}
+@media (hover: hover) {
+	.atlas-field:where(:hover) {
+		border-color: var(--ca-field-border-hover);
+	}
+}
+.atlas-field:is([aria-invalid="true"], [data-invalid]) {
+	border-color: var(--ca-edge-error);
+}
+.atlas-field:is(:focus-visible, :has(:is(input, textarea):focus-visible)) {
+	border-color: var(--ca-edge-focus);
+	box-shadow: 0 0 0 var(--ca-space-1) color-mix(in oklab, var(--ca-edge-focus) 18%, transparent);
+	/* Unseen, except with forced colours, which paint it: they drop the shadow. */
+	outline: var(--ca-border-width-strong) solid transparent;
+}
+.atlas-field :is(input, textarea):focus-visible {
+	outline: none;
+}
+.atlas-field:is(:disabled, [data-disabled]) {
+	border-color: transparent;
+	background: color-mix(in oklab, var(--ca-action-disabled-bg) 45%, transparent);
+	cursor: not-allowed;
+}
+:where(input, textarea).atlas-field {
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 0 var(--ca-space-2);
+	font: inherit;
+	font-size: var(--ca-input-font-size);
+	color: var(--ca-text-primary);
+}
+:where(input).atlas-field {
+	height: var(--ca-control-height-sm);
+}
+:where(textarea).atlas-field {
+	padding-block: var(--ca-space-2);
+}
+
+/* Button sides follow the height and the label (codeatlasdev/ui#3104): 1.3 times the space above the capitals
+   (their height is 0.705 of the size). A card's buttons are 28px, rounded as the card minus the 8px between them. */
+:root {
+	--atlas-btn-ratio: 1.3;
+	/* The kit's sizes follow the 13px root and came to 10.6 and 11.4px: a button never reads smaller than its text. */
+	--ca-btn-sm-font-size: 12px;
+	--ca-btn-md-font-size: 13px;
+	--ca-btn-sm-padding-x: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-btn-sm-font-size)) / 2
+	);
+	--ca-btn-md-padding-x: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-btn-md-font-size)) / 2
+	);
+}
+/* A Select's sides follow the same rule. */
+.ca-sel__trigger {
+	padding-inline: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-input-font-size)) / 2
+	);
+}
+.ca-sel--sm .ca-sel__trigger {
+	padding-inline: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-input-font-size-sm)) / 2
+	);
+}
+/* Chips, segmented controls and tabs never read under 11px (the kit's caption came to 9.75px here). */
+.ca-chip,
+.ca-seg__item,
+.ca-tabs-trigger {
+	--ca-font-size-caption: 11px;
+	--ca-tabs-trigger-font-size: max(11px, var(--ca-font-size-body2));
+}
+/* The side with an icon is 2px tighter: the icon carries space of its own. */
+.ca-btn--sm:has(> .ca-btn__leading) {
+	padding-inline-start: calc(var(--ca-btn-sm-padding-x) - 2px);
+}
+.ca-btn--md:has(> .ca-btn__leading) {
+	padding-inline-start: calc(var(--ca-btn-md-padding-x) - 2px);
+}
+/* The corner's cards are rounded at 14px (the kit's large radius is 11px under this theme). */
+.corner-column {
+	--ca-radius-lg: 14px;
+}
+[data-corner-card] .actions {
+	--ca-btn-sm-height: 28px;
+	--ca-btn-sm-padding-x: calc(var(--atlas-btn-ratio) * (28px - 0.705 * 12px) / 2);
+	--ca-radius-control: calc(var(--ca-radius-lg) - 8px);
+}
+
+/* One tooltip everywhere: 12px (the kit's caption follows the 13px root and came to under 10px). Delay 400ms (Tip),
+   6px from its control (the kit). */
+.ca-tooltip-content {
+	font-size: 12px;
 }
 
 /* Scrollbars: thin pill thumb from the theme, transparent track (overrides the kit's). */

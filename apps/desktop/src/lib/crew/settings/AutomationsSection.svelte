@@ -1,6 +1,7 @@
 <!-- Automations: the crewmate's triggers (toggle / edit from the list) and the add / edit dialog. -->
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 	import { clock } from "#lib/clock.svelte.ts";
 	import { Button, Switch, toast } from "@codeatlasdev/ui";
 	import type { Crewmate, Trigger, TriggerKind } from "#lib/crew.ts";
@@ -61,18 +62,14 @@
 	async function remove(trig: Trigger): Promise<boolean> {
 		if (!(await settings.deleteTrigger(triggers, trig.id))) return false;
 		const owner = { hostKey, id: crewmate.id };
-		toast.info(m.crew_settings_automations_section_deleted(), {
-			action: {
-				label: m.common_action_undo(),
-				onClick: () => {
-					// Saving writes to the crewmate that is open: only put it back there.
-					if (crew.selected?.hostKey !== owner.hostKey || crew.selected.crewmateId !== owner.id) {
-						toast.error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
-						return;
-					}
-					void settings.saveTrigger(crewmate.triggers ?? [], trig);
-				},
-			},
+		marked("removed").info(m.crew_settings_automations_section_deleted(), {
+			action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), () => {
+				// Saving writes to the crewmate that is open: only put it back there.
+				if (crew.selected?.hostKey !== owner.hostKey || crew.selected.crewmateId !== owner.id) {
+					throw new Error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
+				}
+				return settings.saveTrigger(crewmate.triggers ?? [], trig);
+			}),
 		});
 		return true;
 	}

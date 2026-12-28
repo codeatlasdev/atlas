@@ -75,37 +75,6 @@ dialog.ca-dialog.crewmate-settings {
 	gap: 8px;
 }
 
-/* ── Inputs ─────────────────────────────────────────────────────────── */
-.crewmate-settings .field-textarea {
-	width: 100%;
-	font-size: 13px;
-	padding: 9px 10px;
-	border-radius: 8px;
-	border: 0.5px solid var(--ca-outline-subtle);
-	background: var(--ca-surface-sunken);
-	color: var(--ca-text-primary);
-	resize: vertical;
-	box-sizing: border-box;
-	line-height: 1.4;
-	font-family: inherit;
-}
-.crewmate-settings .field-input {
-	width: 100%;
-	font: inherit;
-	font-size: 13px;
-	padding: 8px 10px;
-	border-radius: 8px;
-	border: 0.5px solid var(--ca-outline-subtle);
-	background: var(--ca-surface-sunken);
-	color: var(--ca-text-primary);
-	box-sizing: border-box;
-}
-.crewmate-settings .field-textarea:focus,
-.crewmate-settings .field-input:focus {
-	outline: none;
-	border-color: var(--ca-action-focus, var(--ca-brand-main));
-}
-
 /* A row led by a round icon chip (project, automations). */
 .crewmate-settings .auto-icon {
 	flex: none;

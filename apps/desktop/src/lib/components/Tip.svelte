@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { Tooltip } from "@codeatlasdev/ui";
+	import { Kbd, Tooltip } from "@codeatlasdev/ui";
 	import type { Snippet } from "svelte";
 	import { liveShortcut } from "#lib/keymap.svelte.ts";
 
 	/**
 	 * Tooltip for an interactive control; appends the command's current key binding
-	 * (it follows user remaps), e.g. "Toggle left dock  ⌘B".
+	 * (it follows user remaps), drawn as a key: "Toggle left dock [⌘B]".
 	 */
 	let {
 		label,
@@ -25,10 +25,12 @@
 	} = $props();
 
 	let keys = $derived(command ? liveShortcut(command) : undefined);
-	let name = $derived(keys ? `${label}  ${keys}` : label);
 </script>
 
-<Tooltip content={hint ? `${name} · ${hint}` : name} {side} delay={400}>
+{#snippet keyed()}{label}
+	<Kbd>{keys}</Kbd>{#if hint}
+		· {hint}{/if}{/snippet}
+<Tooltip content={keys ? keyed : hint ? `${label} · ${hint}` : label} {side} delay={400}>
 	{#snippet triggerChild(props)}
 		{@render child(props)}
 	{/snippet}

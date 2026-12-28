@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Spinner, StatusChip, Switch, toast } from "@codeatlasdev/ui";
 	import { Copy } from "@lucide/svelte";
+	import { undoAction } from "#lib/shell/notice.svelte.ts";
 	import type { LspLanguagePref } from "#lib/prefs.ts";
 	import type { CatalogEntry, ServerStatus } from "#lib/lsp/types.ts";
 	import CustomServer from "./CustomServer.svelte";
@@ -42,7 +43,7 @@
 		onrestart: () => void;
 		onlog: () => void;
 		oncopy: (text: string) => void;
-		onsave: (next: Record<string, LspLanguagePref>) => void;
+		onsave: (next: Record<string, LspLanguagePref>) => unknown;
 	} = $props();
 
 	function resetCustom(language: string, name: string) {
@@ -56,11 +57,11 @@
 			}),
 		);
 		toast.info(m.settings_editor_custom_was_reset({ name }), {
-			action: {
-				label: m.common_action_undo(),
-				// The map as it is now: what changed for other languages since stays.
-				onClick: () => previous && onsave(patchLanguage(prefs.value.lsp, language, previous)),
-			},
+			action: undoAction(
+				m.common_action_undo(),
+				m.shell_toasts_undone(),
+				() => previous && onsave(patchLanguage(prefs.value.lsp, language, previous)),
+			),
 		});
 	}
 

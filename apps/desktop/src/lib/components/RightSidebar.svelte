@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { invoke } from "@tauri-apps/api/core";
@@ -11,10 +12,10 @@
 		RefreshCw,
 		PanelRightClose,
 		Pin,
-		Bot,
 		ExternalLink,
 	} from "@lucide/svelte";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
@@ -30,6 +31,7 @@
 	import { openPort } from "#lib/openPort.ts";
 	import { host } from "#lib/host.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	interface Session {
 		agent: string;
@@ -208,9 +210,8 @@
 	</div>
 	{#if tab === "agents"}
 		<div class="controls">
-			<input
+			<SearchField
 				placeholder={m.sidebar_right_search_sessions()}
-				aria-label={m.sidebar_right_search_sessions()}
 				bind:value={query}
 				oninput={onSearch}
 				onkeydown={(e) => e.key === "Enter" && (clearTimeout(typing), loadSessions())}
@@ -270,7 +271,7 @@
 							<button
 								onclick={() =>
 									navigator.clipboard.writeText(resumeCommandOf(s)).then(
-										() => toast.success(m.sidebar_right_copied()),
+										() => marked("copied").success(m.sidebar_right_copied()),
 										(e) => toast.error(errText(e)),
 									)}
 							>
@@ -301,12 +302,12 @@
 					</p>
 				{:else}
 					<EmptyState
-						icon={Bot}
 						title={m.sidebar_right_empty_title()}
 						description={scope === "workspace"
 							? m.sidebar_right_empty_body_hint()
 							: m.sidebar_right_empty_body()}
 					>
+						{#snippet art()}<Art scene="no-agents" />{/snippet}
 						{#snippet actions()}
 							<button class="start" onclick={() => runCommand("atlas::NewAgentSession")}>
 								{m.shell_commands_new_agent_session()}
@@ -340,11 +341,9 @@
 				</div>
 			{:else}
 				{#if ports}
-					<EmptyState
-						icon={Globe}
-						title={m.sidebar_right_no_ports_title()}
-						description={m.sidebar_right_no_ports_body()}
-					/>
+					<EmptyState title={m.sidebar_right_no_ports_title()} description={m.sidebar_right_no_ports_body()}>
+						{#snippet art()}<Art scene="no-ports" />{/snippet}
+					</EmptyState>
 				{:else if !portsError}
 					<div class="skel" aria-busy="true">
 						{#each [0, 1, 2] as i (i)}<Skeleton variant="rounded" height={26} />{/each}
@@ -431,24 +430,6 @@
 	.list :global(.ca-empty__description),
 	.list :global(.ca-empty__title) {
 		overflow-wrap: anywhere;
-	}
-	.controls input {
-		flex: 1;
-		min-width: 0;
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-text-primary) 5%, transparent);
-		color: inherit;
-		outline: none;
-		user-select: text;
-		-webkit-user-select: text;
-		cursor: text;
-	}
-	.controls input:focus {
-		border-color: color-mix(in oklab, var(--ca-brand-main) 55%, var(--ca-outline-subtle));
 	}
 	.list {
 		flex: 1;

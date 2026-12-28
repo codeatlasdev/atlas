@@ -22,6 +22,7 @@ await (
 	"Tabs/TabsList",
 	"Tabs/TabsTrigger",
 	"Tabs/TabsContent",
+	"TextArea",
 );
 const animate = Element.prototype.animate;
 afterAll(() => void (Element.prototype.animate = animate));

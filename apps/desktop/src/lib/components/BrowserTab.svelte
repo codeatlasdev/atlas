@@ -1,19 +1,20 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
-	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
+	import { DropdownMenu, DropdownMenuItem, toast, TextField } from "@codeatlasdev/ui";
 	import {
 		ArrowLeft,
 		ArrowRight,
 		RotateCw,
 		ExternalLink,
 		MousePointerClick,
-		WifiOff,
 		Hourglass,
 		Square,
 	} from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
 	import { browserSurface } from "#lib/browserSync.ts";
@@ -186,7 +187,7 @@
 			if (!sent) return;
 		} else if (!(await agents.launch(tab.worktreeId, agents.defaultAgent, { prompt: text }))) return;
 		grabbed = null;
-		toast.success(m.workbench_browser_sent_to_agent());
+		marked("sent").success(m.workbench_browser_sent_to_agent());
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -203,13 +204,16 @@
 			<ArrowRight size={14} />
 		</button>
 		<button title={m.workbench_browser_reload()} onclick={() => nav("reload")}><RotateCw size={13} /></button>
-		<input
+		<TextField
+			class="address"
+			size="sm"
 			id="addr-{tab.id}"
 			list="hist-{tab.id}"
 			bind:value={address}
+			aria-label={m.workbench_browser_address_placeholder({ key: kbd("cmd-l") })}
 			onfocus={(e) => {
 				editing = true;
-				(e.currentTarget as HTMLInputElement).select();
+				(e.target as HTMLInputElement).select();
 			}}
 			onblur={() => (editing = false)}
 			onkeydown={(e) => e.key === "Enter" && go()}
@@ -275,7 +279,7 @@
 			</div>
 		{:else if failure}
 			<div class="state">
-				<WifiOff size={28} strokeWidth={1.5} />
+				<Art scene="browser-down" size="lg" />
 				<p class="title">{m.workbench_browser_failure_title()}</p>
 				<p class="dim url">{failure.url || tab.url}</p>
 				<p class="dim">{failureHint(failure)}</p>
@@ -322,16 +326,8 @@
 		color: var(--ca-brand-contrast);
 		background: var(--ca-brand-fill);
 	}
-	input {
+	:global(.ca-tf.address) {
 		flex: 1;
-		min-width: 0;
-		font: inherit;
-		font-size: 12px;
-		padding: 4px 10px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: color-mix(in oklab, var(--ca-text-primary) 4%, transparent);
-		color: inherit;
 	}
 	.grabbed,
 	.hint {

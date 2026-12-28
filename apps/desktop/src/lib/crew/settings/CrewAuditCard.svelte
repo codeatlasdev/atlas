@@ -7,6 +7,7 @@
 	import { onMount } from "svelte";
 	import { Button, Select, Spinner, toast } from "@codeatlasdev/ui";
 	import { Copy, RefreshCw, ShieldAlert, ShieldCheck } from "@lucide/svelte";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import {
 		AUDIT_GROUPS,
@@ -72,7 +73,7 @@
 
 	function copy(text: string) {
 		navigator.clipboard.writeText(text).then(
-			() => toast.success(m.crew_settings_audit_section_copied()),
+			() => marked("copied").success(m.crew_settings_audit_section_copied()),
 			() => toast.error(m.crew_settings_audit_section_could_not_copy()),
 		);
 	}

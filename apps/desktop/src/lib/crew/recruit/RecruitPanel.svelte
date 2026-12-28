@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	/**
 	 * RecruitPanel — hiring a crewmate as a short chat with the big living face: asleep until it can think, nodding at
 	 * every answer, dressing up as you answer, with a nameplate that fills as the conversation settles name, job and
@@ -244,13 +245,13 @@
 				<div class="msg-in-body">
 					<div class="bubble in">{q.text}</div>
 					{#if filterable}
-						<input
-							class="filter"
-							type="search"
-							placeholder={m.crew_recruit_filter_projects()}
-							aria-label={m.crew_recruit_filter_projects()}
-							bind:value={filter}
-						/>
+						<div class="filter">
+							<SearchField
+								placeholder={m.crew_recruit_filter_projects()}
+								aria-label={m.crew_recruit_filter_projects()}
+								bind:value={filter}
+							/>
+						</div>
 						{#if noMatch}<p class="hint">{m.crew_recruit_filter_no_match()}</p>{/if}
 					{/if}
 					{#if q.options && q.step !== "look"}
@@ -343,7 +344,7 @@
 		{@const used = charCount(flow.input)}
 		<div class="composer">
 			<!-- One box like the chat's: focus and errors show on the box itself, never as a ring around the text. -->
-			<div class="box" class:invalid={!!flow.inputError} class:busy={flow.busy}>
+			<div class="atlas-field box" data-invalid={flow.inputError ? "" : undefined} class:busy={flow.busy}>
 				<textarea
 					bind:this={box}
 					rows="1"
@@ -553,20 +554,7 @@
 	}
 	.filter {
 		margin-top: 8px;
-		width: 100%;
 		max-width: 420px;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 14px;
-		padding: 6px 12px;
-		border-radius: 10px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
-		color: var(--ca-text-primary);
-	}
-	.filter:focus-visible {
-		outline: 2px solid var(--ca-brand-main);
-		outline-offset: 1px;
 	}
 	.hint {
 		margin: 6px 0 0;
@@ -661,26 +649,12 @@
 	/* The chat composer's box (crew/chat/Composer.svelte): raised pill, the border takes the crewmate's colour on focus with
 	   a soft halo, the error colour when the answer was refused. */
 	.box {
-		--ring: var(--crew, var(--ca-brand-main));
 		display: flex;
 		align-items: flex-end;
 		gap: 6px;
 		min-height: 52px;
-		padding: 8px 8px 8px 18px;
-		border-radius: 26px;
-		border: 1px solid color-mix(in oklab, var(--ca-text-primary) 12%, transparent);
-		background: color-mix(in oklab, var(--ca-text-primary) 6%, var(--ca-surface-raised, var(--ca-surface)));
-		transition:
-			border-color 140ms ease,
-			box-shadow 180ms ease;
-	}
-	.box:focus-within {
-		border-color: color-mix(in oklab, var(--ring) 65%, transparent);
-		box-shadow: 0 0 0 4px color-mix(in oklab, var(--ring) 16%, transparent);
-	}
-	.box.invalid {
-		--ring: var(--ca-semantic-error, #ef4444);
-		border-color: color-mix(in oklab, var(--ring) 65%, transparent);
+		padding: 8px 8px 8px 14px;
+		border-radius: var(--ca-radius-control);
 	}
 	.box.busy {
 		opacity: 0.85;

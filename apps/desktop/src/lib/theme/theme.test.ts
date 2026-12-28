@@ -558,7 +558,10 @@ describe("kit surfaces: destructive button, tooltip, overlay", () => {
  */
 describe("kit tokens: the theme drives the kit's own contrast tokens", () => {
 	const KIT_VARS = {
-		"border.control": "--ca-outline-control",
+		// app.css picks which of these three the kit draws with (`--ca-outline-control`).
+		"border.control": "--atlas-control-border-strong",
+		"border.control_soft": "--atlas-control-border",
+		"border.control_overlay": "--atlas-control-border-overlay",
 		"error.on_fill": "--ca-semantic-error-contrast",
 		"tooltip.background": "--ca-tooltip-bg",
 		"overlay.background": "--ca-overlay-bg",

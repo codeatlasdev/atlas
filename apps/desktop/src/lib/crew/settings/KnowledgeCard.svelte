@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, NumberField, Select, Spinner } from "@codeatlasdev/ui";
+	import { Button, NumberField, Select, Spinner, TextArea } from "@codeatlasdev/ui";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { CrewKnowledge } from "#lib/crew/knowledge.svelte.ts";
@@ -138,8 +138,7 @@
 					<li class="record" class:stranger={r.taint !== undefined} data-testid="knowledge-record">
 						<div class="scope">{scopeLabel(r.scope, data.scopes)}</div>
 						{#if editing === r.id}
-							<textarea class="text-field" bind:value={draft} aria-label={m.crew_knowledge_text_label()}
-							></textarea>
+							<TextArea aria-label={m.crew_knowledge_text_label()} bind:value={draft} />
 							<span class="meta">
 								{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(draft) })}
 							</span>
@@ -228,11 +227,11 @@
 						aria-label={m.crew_knowledge_add_scope()}
 						options={data.scopes.map((s) => ({ value: s.scope, label: scopeLabel(s.scope, data.scopes) }))}
 					/>
-					<textarea
-						class="text-field"
-						bind:value={newText}
+					<TextArea
+						aria-label={m.crew_knowledge_add_text()}
 						placeholder={m.crew_knowledge_add_text()}
-						aria-label={m.crew_knowledge_add_text()}></textarea>
+						bind:value={newText}
+					/>
 					<div class="actions">
 						<span class="meta">
 							{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(newText) })}
@@ -389,16 +388,5 @@
 		flex-direction: column;
 		gap: 8px;
 		width: 100%;
-	}
-	.text-field {
-		width: 100%;
-		min-height: 64px;
-		resize: vertical;
-		font-size: 13px;
-		padding: 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base, transparent);
-		color: var(--ca-text-primary);
 	}
 </style>

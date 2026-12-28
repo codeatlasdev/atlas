@@ -201,9 +201,10 @@
 			<!-- Custom cron input -->
 			<div class="field-row">
 				<label class="field-label" for="custom-cron">{m.crew_automation_fields_cron()}</label>
-				<input
+				<TextField
 					id="custom-cron"
-					class="cron-input"
+					class="cron mono"
+					size="sm"
 					bind:value={form.customCron}
 					placeholder="0 9 * * 1-5"
 					aria-label={m.crew_automation_fields_cron_expression()}
@@ -245,16 +246,15 @@
 		<div class="field-row">
 			<label class="field-label" for="gh-repo">{m.crew_automation_fields_repo()}</label>
 			<!-- i18n-ignore: an example owner/repo name, not prose -->
-			<input
+			<TextField
 				id="gh-repo"
-				class="text-input"
+				size="sm"
 				bind:value={form.githubRepo}
 				placeholder="owner/repo"
 				aria-label={m.crew_automation_fields_github_repo()}
-				aria-invalid={form.problem === "repo"}
+				error={form.problem === "repo" ? m.crew_automation_problem_repo() : undefined}
 			/>
 		</div>
-		{#if form.problem === "repo"}<p class="problem" role="status">{m.crew_automation_problem_repo()}</p>{/if}
 		<div class="field-row">
 			<span class="field-label">{m.crew_automation_fields_events()}</span>
 			<div class="check-list">
@@ -313,18 +313,15 @@
 			<div class="field-row">
 				<label class="field-label" for="gh-assignee">{m.crew_automation_fields_assignee()}</label>
 				<!-- i18n-ignore: an example GitHub login, not prose -->
-				<input
+				<TextField
 					id="gh-assignee"
-					class="text-input"
+					size="sm"
 					bind:value={form.githubAssignee}
 					placeholder="octocat"
+					error={form.problem === "assignee" ? m.crew_automation_problem_assignee() : undefined}
 					autocomplete="off"
-					aria-invalid={form.problem === "assignee"}
 				/>
 			</div>
-			{#if form.problem === "assignee"}
-				<p class="problem" role="status">{m.crew_automation_problem_assignee()}</p>
-			{/if}
 		{/if}
 		<div class="field-row top">
 			<span class="field-label">{m.crew_automation_fields_filters()}</span>
@@ -355,11 +352,10 @@
 							<TextField
 								size="sm"
 								width="100%"
-								hideLabel
 								bind:value={row.value}
 								placeholder={VALUE_PLACEHOLDERS[row.field] ?? m.crew_automation_filters_value_placeholder()}
 								autocomplete="off"
-								label={m.crew_automation_fields_filters()}
+								aria-label={m.crew_automation_fields_filters()}
 								aria-invalid={form.problem === "filters" && !row.value.trim()}
 							/>
 						</div>
@@ -385,22 +381,21 @@
 		<div class="field-row">
 			<label class="field-label" for="file-path">{m.crew_automation_fields_path()}</label>
 			<!-- i18n-ignore: an example path, not prose -->
-			<input
+			<TextField
 				id="file-path"
-				class="text-input"
+				size="sm"
 				bind:value={form.filePath}
 				placeholder="/path/to/dir"
 				aria-label={m.crew_automation_fields_watch_path()}
-				aria-invalid={form.problem === "path"}
+				error={form.problem === "path" ? m.crew_automation_problem_path() : undefined}
 			/>
 		</div>
-		{#if form.problem === "path"}<p class="problem" role="status">{m.crew_automation_problem_path()}</p>{/if}
 		<div class="field-row">
 			<label class="field-label" for="file-glob">{m.crew_automation_fields_glob()}</label>
 			<!-- i18n-ignore: an example glob pattern, not prose -->
-			<input
+			<TextField
 				id="file-glob"
-				class="text-input"
+				size="sm"
 				bind:value={form.fileGlob}
 				placeholder="**/*.ts"
 				aria-label={m.crew_automation_fields_file_glob()}
@@ -442,24 +437,21 @@
 	{:else if form.kind === "service"}
 		<div class="field-row">
 			<label class="field-label" for="svc-name">{m.crew_automation_fields_service()}</label>
-			<input
+			<TextField
 				id="svc-name"
-				class="text-input"
+				size="sm"
 				bind:value={form.serviceName}
 				placeholder={m.crew_automation_fields_service_name()}
 				aria-label={m.crew_automation_fields_service_name()}
-				aria-invalid={form.problem === "service"}
+				error={form.problem === "service" ? m.crew_automation_problem_service() : undefined}
 			/>
 		</div>
-		{#if form.problem === "service"}<p class="problem" role="status">
-				{m.crew_automation_problem_service()}
-			</p>{/if}
 		<div class="field-row">
 			<label class="field-label" for="svc-dir">{m.crew_automation_fields_project_dir()}</label>
 			<!-- i18n-ignore: an example path, not prose -->
-			<input
+			<TextField
 				id="svc-dir"
-				class="text-input"
+				size="sm"
 				bind:value={form.serviceProjectDir}
 				placeholder="/path/to/project"
 				aria-label={m.crew_automation_fields_project_directory()}
@@ -730,35 +722,9 @@
 	}
 
 	/* ── Inputs ─────────────────────────────────────────────────────────────── */
-	.cron-input,
-	.text-input {
-		/* As tall as the kit's small Select and NumberField beside them. */
-		height: var(--ca-control-height-sm);
-		padding: 0 8px;
-		border-radius: 7px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
-		color: var(--ca-text-primary);
-		font: inherit;
-		font-size: 13px;
-		outline: none;
-	}
 
-	.cron-input:focus,
-	.text-input:focus {
-		border-color: var(--ca-focus-ring);
-	}
-
-	.cron-input {
+	:global(.ca-tf.cron) {
 		width: 160px;
-		font-family: var(--ca-font-mono, monospace);
-		font-size: 12px;
-	}
-
-	.text-input {
-		flex: 1;
-		min-width: 0;
-		width: 100%;
 	}
 
 	/* ── GitHub events ───────────────────────────────────────────────────────── */

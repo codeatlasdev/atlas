@@ -122,12 +122,16 @@
 {/if}
 
 <style>
+	/* A card takes the size of what it says; their right edges line up. */
 	.slot {
-		display: block;
+		display: flex;
+		justify-content: flex-end;
 		width: 100%;
 	}
 	.card {
-		width: 100%;
+		width: fit-content;
+		min-width: 220px;
+		max-width: 100%;
 		box-sizing: border-box;
 		border-radius: var(--ca-radius-lg, 14px);
 		color: var(--ca-text-primary);
@@ -137,10 +141,25 @@
 			0 0 0 0.5px var(--ca-outline-subtle),
 			var(--ca-shadow-md);
 	}
+	/* The list and the "+N more" row keep the column's width, and so does every card of a narrow window's sheet. */
+	.card[data-kind="checklist"] {
+		width: 100%;
+	}
+	@media (max-width: 520px) {
+		.card {
+			width: 100%;
+		}
+	}
 	/* Only what needs you now carries a colour: a tinted hairline, the same on every card. */
 	.card[data-kind="alert"] {
 		box-shadow:
 			0 0 0 0.5px color-mix(in oklab, var(--ca-semantic-error) 45%, var(--ca-outline-subtle)),
+			var(--ca-shadow-md);
+	}
+	/* A warning's hairline is the warning's colour, not the error's. */
+	.card[data-kind="alert"]:has(:global([data-tone="warning"])) {
+		box-shadow:
+			0 0 0 0.5px color-mix(in oklab, var(--ca-semantic-warning) 45%, var(--ca-outline-subtle)),
 			var(--ca-shadow-md);
 	}
 </style>

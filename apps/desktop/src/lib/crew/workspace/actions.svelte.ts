@@ -3,6 +3,7 @@
  * accepted) and the row menu's actions.
  */
 import { toast } from "@codeatlasdev/ui";
+import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 import { errText } from "#lib/api.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { pickCrewServer, type RecruitSeed } from "#lib/crew/recruit/recruit.svelte.ts";
@@ -99,18 +100,19 @@ export async function handleContextAction(hostKey: string, crewmateId: string, a
 			)
 				return;
 			const label = name();
+			const look = crew.servers
+				.find((h) => h.key === hostKey)
+				?.crewmates.find((c) => c.id === crewmateId)?.look;
 			try {
 				await crew.setStatus(hostKey, crewmateId, "archive");
 			} catch (e) {
 				toast.error(errText(e));
 				return;
 			}
-			toast.info(m.crew_nav_archived({ name: label }), {
-				action: {
-					label: m.common_action_undo(),
-					onClick: () =>
-						void crew.setStatus(hostKey, crewmateId, "restore").catch((e) => toast.error(errText(e))),
-				},
+			marked({ crewmate: { id: crewmateId, name: label, look } }).info(m.crew_nav_archived({ name: label }), {
+				action: undoAction(m.common_action_undo(), m.shell_toasts_is_back({ name: label }), () =>
+					crew.setStatus(hostKey, crewmateId, "restore"),
+				),
 			});
 			return;
 		}

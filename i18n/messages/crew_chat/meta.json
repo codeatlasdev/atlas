@@ -108,6 +108,7 @@
 	"crew_chat_task_message_downloading_preparing": "Line under a task's prompt while the crew server downloads the repository; {preparing} is what is downloading.",
 	"crew_chat_task_message_failed": "Message in the failed task's bubble when hostd gave no error text.",
 	"crew_chat_task_message_open_terminal": "Tooltip of the hover button of a running task that opens its terminal.",
+	"crew_chat_task_message_show_previous": "Button on a queued crew task that scrolls to the task it waits behind",
 	"crew_chat_task_remove_from_queue": "Icon button on a queued task in the crew chat thread: takes the task out of the crewmate's queue",
 	"crew_chat_task_removed_from_queue": "Toast after a queued crew task was removed from the queue",
 	"crew_chat_task_reply_automation_added": "Note under a reply: the proposed automation was added.",

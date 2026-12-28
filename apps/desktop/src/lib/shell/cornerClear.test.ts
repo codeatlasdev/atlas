@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { keepClearOfCorner } from "./cornerClear.ts";
 import { CORNER_ID, CORNER_MARGIN } from "./cornerStack.ts";
 
@@ -9,9 +9,18 @@ const W = 1200;
 const H = 800;
 const realRO = globalThis.ResizeObserver;
 let column;
+/** What is watched for a change of size, and what to call then. */
+let watched;
+const resized = (el) => watched.filter((w) => w.el === el).forEach((w) => w.cb());
 beforeEach(() => {
+	watched = [];
 	globalThis.ResizeObserver = class {
-		observe() {}
+		constructor(cb) {
+			this.cb = cb;
+		}
+		observe(el) {
+			watched.push({ el, cb: this.cb });
+		}
 		disconnect() {}
 	};
 	Object.defineProperty(window, "innerWidth", { value: W, configurable: true });
@@ -58,3 +67,43 @@ test("a button the column does not reach (a pane on the left, or higher up) move
 	keepClearOfCorner(button(W - 24, 300), true);
 	expect(cardBottom()).toBe(CORNER_MARGIN);
 });
+
+// Seen in the app on 2026-12-27: a notice sat on the Send button and the microphone of the crew chat.
+test.each(["#lib/crew/chat/Composer.svelte", "#lib/components/chat/Composer.svelte"])(
+	"the cards stay above the message box, also when a long message makes it taller: %s",
+	async (file) => {
+		const { flushSync, mount, unmount } = await import("svelte");
+		const { default: Composer } = await import(file);
+		let height = 90;
+		const real = Element.prototype.getBoundingClientRect;
+		const rect = spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
+			if (!this.classList.contains("composer")) return real.call(this);
+			return { left: 300, right: W - 40, top: H - height, bottom: H, width: W - 340, height };
+		});
+		const target = document.createElement("div");
+		document.body.append(target);
+		const props = {
+			value: "",
+			draft: "",
+			images: [],
+			commands: [],
+			files: [],
+			placeholder: "Message",
+			label: "Message",
+			onsend: () => {},
+			onstop: () => {},
+		};
+		const app = flushSync(() => mount(Composer, { target, props }));
+		try {
+			expect(cardBottom()).toBeGreaterThanOrEqual(height);
+			height = 200;
+			resized(target.querySelector(".composer"));
+			expect(cardBottom()).toBeGreaterThanOrEqual(height);
+		} finally {
+			unmount(app);
+			target.remove();
+			rect.mockRestore();
+		}
+		expect(cardBottom()).toBe(CORNER_MARGIN);
+	},
+);

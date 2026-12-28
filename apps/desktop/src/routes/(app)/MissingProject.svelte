@@ -2,7 +2,8 @@
 	/** What a project shows when its folder is gone: why, the last known path and the ways out. */
 	import { onDestroy } from "svelte";
 	import { Button, EmptyState, Spinner } from "@codeatlasdev/ui";
-	import { FolderSearch, RefreshCw } from "@lucide/svelte";
+	import { RefreshCw } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { api, type ProjectView } from "#lib/api.ts";
 	import {
 		locateProject,
@@ -46,10 +47,10 @@
 <div class="drag-strip" data-tauri-drag-region></div>
 <div class="wrap">
 	<EmptyState
-		icon={FolderSearch}
 		title={m.shell_home_missing_project_title({ name: p.name })}
 		description={m.shell_home_missing_project_why()}
 	>
+		{#snippet art()}<Art scene="folder-missing" size="lg" />{/snippet}
 		{#snippet actions()}
 			<Button onclick={() => locateProject(p.id)}>{m.shell_home_missing_project_locate()}</Button>
 			<Button variant="ghost" onclick={() => refreshProjects()}>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
-	import { Button, Spinner, Tooltip, toast } from "@codeatlasdev/ui";
+	import { Button, Popover, Spinner, toast } from "@codeatlasdev/ui";
 	import { Check, CircleAlert, Download, Info, RotateCw } from "@lucide/svelte";
 	import { listen } from "@tauri-apps/api/event";
 	import { onMount } from "svelte";
@@ -102,13 +102,14 @@
 			</span>
 			<span class="title">{m.onboarding_setup_row_setup()}</span>
 			<code class="cmd mono" title={setup.command}>{setup.command}</code>
-			<Tooltip content="{schedule} {origin}" side="bottom" delay={200}>
+			<Popover side="bottom">
 				{#snippet triggerChild(props)}
 					<button {...props} class="info" aria-label={m.onboarding_setup_row_schedule_label({ schedule })}>
 						<Info size={12} />
 					</button>
 				{/snippet}
-			</Tooltip>
+				<p class="when">{schedule} {origin}</p>
+			</Popover>
 			<span class="state">
 				<!-- The dot travels with the state: left behind when the row wraps, it dangled after the info button. -->
 				<span class="sep">·</span>
@@ -222,6 +223,11 @@
 		background: none;
 		color: var(--ca-text-secondary);
 		flex: none;
+	}
+	.when {
+		margin: 0;
+		max-width: 260px;
+		font-size: 12px;
 	}
 	.info:hover {
 		color: var(--ca-text-primary);

@@ -115,7 +115,7 @@ pub(super) async fn wait_for_outcome(
             biased;
             _ = &mut deadline => {
                 session.kill().await;
-                return (Err("timed out after 2h".to_string()), steps);
+                return (Err("timed out after 2 h".to_string()), steps);
             }
             ev = agent_rx.recv() => {
                 if let Ok(v) = &ev
@@ -327,6 +327,11 @@ pub(crate) fn finish_task(
                             crate::crew::budget::wall::message(hub, minutes)
                         }
                         None => {
+                            // Every engine and terminal run ends its hard limit with these words; a client says its own.
+                            if task.error_code.is_none() && e.ends_with("timed out after 2 h") {
+                                task.error_code =
+                                    Some(crate::crew::engine::codes::TIMEOUT.to_string());
+                            }
                             // A kernel kill of a crewmate that runs several tasks at once is not known to be this
                             // task's: the report says so and names the others (`cgroup::oom_reason`).
                             let others: Vec<String> = hub

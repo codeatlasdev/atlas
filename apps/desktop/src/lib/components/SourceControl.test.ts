@@ -149,6 +149,7 @@ await (
 	"DropdownMenu/DropdownMenuItem",
 	"DropdownMenu/DropdownMenuSeparator",
 	"RadioGroup",
+	"TextField",
 );
 const { toast } = await import("@codeatlasdev/ui");
 const { flushSync, mount, tick, unmount } = await import("svelte");
@@ -206,9 +207,7 @@ const text = () => document.body.textContent.replace(/\s+/g, " ");
 const button = (label) =>
 	[...document.body.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
 const field = (label) =>
-	[...document.body.querySelectorAll("label")]
-		.find((l) => l.textContent.trim().startsWith(label))
-		?.querySelector("input");
+	[...document.body.querySelectorAll("label")].find((l) => l.textContent.trim().startsWith(label))?.control;
 const type = (input, value) => {
 	input.value = value;
 	input.dispatchEvent(new Event("input", { bubbles: true }));

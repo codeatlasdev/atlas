@@ -17,3 +17,8 @@ t-doc = "test --workspace --locked --doc"
 #   cargo +nightly build -Zunstable-options --jobs-frontend=4
 # Cranelift is not usable for `cargo test` on macOS (panic=abort only) and objc2 statics are open
 # (rustc_codegen_cranelift#1689): do not enable it for atlas-desktop / atlas-term.
+
+[env]
+# Every terminal of the desktop app carries the address of the real hostd, and a hook reads it before the port a test
+# gives it. Run from there, the suite asked the developer's own hostd for approvals (#1551): what cargo runs never sees it.
+ATLAS_HOOK_ENDPOINT = { value = "", force = true }

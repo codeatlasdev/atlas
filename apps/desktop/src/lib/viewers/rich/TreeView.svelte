@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ChevronRight, Search, TriangleAlert, ChevronsDownUp, ChevronsUpDown } from "@lucide/svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
+	import { ChevronRight, TriangleAlert, ChevronsDownUp, ChevronsUpDown } from "@lucide/svelte";
 	import { fileType } from "#lib/viewers/fileType.ts";
 	import { fileTypeLabel } from "#lib/viewers/fileTypeLabel.ts";
 	import { formatOf, parseData } from "#lib/viewers/rich/data.ts";
@@ -99,14 +100,13 @@
 					{m.viewers_files_tree_view_matches({ count: flat.matches })}
 				</span>{/if}
 			<span class="sp"></span>
-			<label class="rv-search">
-				<Search size={12} />
-				<input
+			<div class="rv-search">
+				<SearchField
 					placeholder={m.viewers_files_tree_view_search_keys_and_values()}
-					bind:value={q}
 					aria-label={m.common_action_search()}
+					bind:value={q}
 				/>
-			</label>
+			</div>
 			<button
 				class="rv-btn icon"
 				title={m.viewers_files_tree_view_expand_all()}

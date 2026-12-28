@@ -82,6 +82,7 @@
 			</button>
 			<div class="custom">
 				<input
+					class="atlas-field"
 					bind:value={customText}
 					placeholder={m.logs_range_chip_custom_placeholder()}
 					aria-label={m.logs_range_chip_custom_time_range_today()}
@@ -178,18 +179,10 @@
 		margin-top: 3px;
 	}
 	.custom input {
+		height: 26px;
+		border-radius: var(--ca-radius-sm);
 		flex: 1;
-		min-width: 0;
-		font: inherit;
 		font-size: 12px;
-		padding: 3px 6px;
-		border-radius: 5px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: transparent;
-		color: inherit;
-	}
-	.custom input[aria-invalid="true"] {
-		border-color: var(--ca-semantic-error);
 	}
 	.rangeerr {
 		padding: 2px 8px 4px;

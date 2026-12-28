@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Button, EmptyState, Spinner } from "@codeatlasdev/ui";
-	import { GitBranch } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { initRepository } from "#lib/stores/repoInit.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -19,11 +19,11 @@
 </script>
 
 <EmptyState
-	icon={GitBranch}
 	title={m.git_not_repo_state_this_folder_is_not_a()}
 	description={m.git_not_repo_state_description()}
 	bare
 >
+	{#snippet art()}<Art scene="not-repo" />{/snippet}
 	{#snippet actions()}
 		<Button size="sm" disabled={busy} onclick={init}>
 			{#snippet leading()}{#if busy}<Spinner size={12} />{/if}{/snippet}

@@ -145,6 +145,8 @@ export interface ServiceDef {
 	open_key: string | null;
 	/** Browser URL for web/api, connection URL (copied) for database/cache. */
 	target: { how: "browser" | "copy"; url: string } | null;
+	/** The config says it answers HTTP (`health`, `open_url`, `ready.http`, `open_key`): offered first. */
+	http?: boolean;
 	command: string | null;
 	dir: string | null;
 	/** Services this one waits for, in declaration order. */

@@ -17,7 +17,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: TaskActionCard } = await import("./TaskActionCard.svelte");

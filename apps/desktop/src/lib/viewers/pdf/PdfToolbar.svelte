@@ -108,6 +108,7 @@
 		<div class="find">
 			<Search size={13} />
 			<input
+				class="atlas-field"
 				bind:this={findInput}
 				bind:value={search.query}
 				oninput={() => search.schedule()}
@@ -160,6 +161,7 @@
 			{#if editingPage}
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
+					class="atlas-field"
 					autofocus
 					size="3"
 					bind:value={pageDraft}
@@ -318,16 +320,11 @@
 	}
 	.pageno input,
 	.find input {
-		border: 0;
-		outline: none;
-		background: color-mix(in oklab, var(--ca-text-primary) 10%, transparent);
-		color: var(--ca-text-primary);
-		border-radius: 6px;
-		font: inherit;
-		font-family: var(--mono);
-		text-align: center;
-		height: 22px;
-		width: 36px;
+		border-radius: var(--ca-radius-sm);
+		width: 200px;
+		padding: 0 8px;
+		text-align: left;
+		font-family: inherit;
 	}
 	.pct {
 		min-width: 46px !important;

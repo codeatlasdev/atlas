@@ -354,7 +354,6 @@ macro_rules! handlers {
             term::term_open,
             term::term_capability,
             term::term_bounds,
-            term::term_slide,
             term::term_close,
             term::term_list,
             term::term_reload,

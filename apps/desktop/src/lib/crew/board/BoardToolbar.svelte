@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	/** BoardToolbar — the board's filters: crewmate chips, source, search, and the done column's range. */
 	import { Checkbox } from "@codeatlasdev/ui";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
@@ -52,13 +53,14 @@
 			{/each}
 		</div>
 
-		<input
-			class="toolbar-search"
-			type="search"
-			placeholder={m.common_action_search()}
-			bind:value={filters.query}
-			aria-label={m.crew_workspace_board_toolbar_search_tasks()}
-		/>
+		<div class="toolbar-search">
+			<SearchField
+				clearable
+				placeholder={m.common_action_search()}
+				bind:value={filters.query}
+				aria-label={m.crew_workspace_board_toolbar_search_tasks()}
+			/>
+		</div>
 
 		<Checkbox bind:checked={filters.showDone} label={m.crew_workspace_board_toolbar_show_done()} />
 
@@ -182,22 +184,6 @@
 	}
 
 	.toolbar-search {
-		height: 24px;
-		padding: 0 7px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: transparent;
-		font-size: 11.5px;
-		color: var(--ca-text-primary);
-		width: 130px;
-		outline: none;
-	}
-
-	.toolbar-search:focus {
-		border-color: var(--ca-accent, var(--ca-outline-subtle));
-	}
-
-	.toolbar-search::placeholder {
-		color: var(--ca-text-disabled);
+		width: 160px;
 	}
 </style>

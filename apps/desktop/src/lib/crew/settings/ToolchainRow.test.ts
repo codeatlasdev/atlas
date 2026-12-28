@@ -39,7 +39,7 @@ tauriMock("@tauri-apps/api/event", () => ({
 }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Spinner");
+await uiKit.useRealKit("Button", "Spinner", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ToolchainRow } = await import("./ToolchainRow.svelte");

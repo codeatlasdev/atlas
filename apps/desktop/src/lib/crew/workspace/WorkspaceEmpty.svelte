@@ -3,6 +3,7 @@
 	 * WorkspaceEmpty — the right panel when no crewmate is selected: the crew itself (`CrewGlance`) and the recruit
 	 * button; with no crewmate, no server or nothing read yet, a calm horizon that says which.
 	 */
+	import { Button } from "@codeatlasdev/ui";
 	import CrewGlance from "#lib/crew/workspace/CrewGlance.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
@@ -10,6 +11,7 @@
 	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	// A crewmate lives on a crew server: with none, Recruit could only open the setup, so the panel says what is missing
 	// and its one button adds a server.
@@ -22,46 +24,19 @@
 </script>
 
 <div class="panel-empty" class:crewed>
-	{#if !crewed}
-		<svg
-			class="horizon-art"
-			width="120"
-			height="64"
-			viewBox="0 0 120 64"
-			fill="none"
-			xmlns="http://www.w3.org/2000/svg"
-			aria-hidden="true"
-		>
-			<path
-				d="M0 46 Q30 42 60 46 Q90 50 120 46"
-				stroke="currentColor"
-				stroke-width="1"
-				opacity="0.2"
-				fill="none"
-			/>
-			<path
-				d="M0 52 Q30 48 60 52 Q90 56 120 52"
-				stroke="currentColor"
-				stroke-width="1"
-				opacity="0.12"
-				fill="none"
-			/>
-			<line x1="0" y1="44" x2="120" y2="44" stroke="currentColor" stroke-width="1.5" opacity="0.28" />
-			<g transform="translate(46, 8)">
-				<line x1="14" y1="8" x2="14" y2="36" stroke="currentColor" stroke-width="1.5" opacity="0.38" />
-				<path d="M14 10 L24 28 L14 28 Z" fill="currentColor" opacity="0.28" />
-				<path d="M2 36 Q14 40 26 36 L24 34 L4 34 Z" fill="currentColor" opacity="0.32" />
-			</g>
-		</svg>
+	{#if !crewed && crew.settled}
+		<Art scene={!hasServer ? "no-server" : silent.length ? "server-unreachable" : "no-agents"} size="lg" />
 	{/if}
 	{#if !crew.settled}
 		<!-- The first read of the crew servers has not answered: it is not known yet whether there is a crew to choose from. -->
 		<p class="empty-calm" role="status" aria-busy="true">{m.crew_workspace_empty_connecting()}</p>
 	{:else if !hasServer}
 		<p class="empty-calm">{m.crew_workspace_empty_no_server()}</p>
-		<button class="btn-primary-pill" onclick={() => crewOnboarding.openAt("connect")}>
-			{m.crew_workspace_sidebar_footer_add_a_crew_server()}
-		</button>
+		<div class="act">
+			<Button onclick={() => crewOnboarding.openAt("connect")}>
+				{m.crew_workspace_sidebar_footer_add_a_crew_server()}
+			</Button>
+		</div>
 	{:else}
 		{#if crewed}
 			<p class="empty-calm">{m.crew_workspace_empty_choose_or_recruit_another()}</p>
@@ -72,9 +47,11 @@
 		{#each silent as server (server.key)}
 			<ServerStatus {server} />
 		{/each}
-		<button class="btn-primary-pill" onclick={() => void recruit.start()} disabled={recruit.creating}>
-			{m.crew_workspace_empty_recruit_a_crewmate()}
-		</button>
+		<div class="act">
+			<Button onclick={() => void recruit.start()} disabled={recruit.creating}>
+				{m.crew_workspace_empty_recruit_a_crewmate()}
+			</Button>
+		</div>
 	{/if}
 </div>
 
@@ -99,30 +76,10 @@
 	.panel-empty > :global(*) {
 		flex-shrink: 0;
 	}
-	.btn-primary-pill {
+	.act {
 		margin-top: 8px;
-		height: 48px;
-		padding: 0 24px;
-		border-radius: 999px;
-		border: none;
-		background: var(--ca-brand-main);
-		color: var(--ca-surface-base);
-		font-size: 13px;
-		font-weight: 500;
-		cursor: default;
-	}
-	.btn-primary-pill:hover {
-		opacity: 0.85;
-	}
-	.btn-primary-pill:disabled {
-		opacity: 0.4;
 	}
 
-	/* Horizon empty state art */
-	.horizon-art {
-		color: var(--ca-text-secondary);
-		margin-bottom: 4px;
-	}
 	.empty-calm {
 		font-size: 14px;
 		font-weight: 500;

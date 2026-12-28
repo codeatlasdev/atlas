@@ -4,7 +4,8 @@
 	 * connected-as, disconnect.
 	 */
 	import { untrack } from "svelte";
-	import { Button, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
+	import { Button, Skeleton, Spinner } from "@codeatlasdev/ui";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
@@ -29,7 +30,7 @@
 		});
 		if (!ok) return;
 		if (await githubCrew.logout(hostKey))
-			toast.success(m.crew_workspace_github_accounts_disconnected({ server: name }));
+			marked("removed").success(m.crew_workspace_github_accounts_disconnected({ server: name }));
 	}
 </script>
 

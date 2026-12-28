@@ -408,10 +408,6 @@
 		margin-bottom: clamp(12px, 1.6cqi, 22px);
 	}
 
-	.step-label.setup {
-		color: var(--ca-text-secondary);
-	}
-
 	.headline {
 		font-size: clamp(34px, 5.4cqi, 76px);
 		font-weight: 700;

@@ -115,7 +115,7 @@
 					disabled={!!a.disabled}
 					onclick={() => runAction(project.id, a.key)}
 				>
-					<Tooltip content={a.disabled ?? a.confirm ?? a.label} side="left" delay={250}>
+					<Tooltip content={a.disabled ?? a.confirm ?? a.label} side="left" delay={400}>
 						{#snippet triggerChild(props)}
 							<span {...props} class="item">
 								{#if a.busy}<Spinner size={13} />{:else if a.confirm}<TriangleAlert size={13} />{:else}<Zap

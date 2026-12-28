@@ -18,7 +18,7 @@ let showLogs: (name: string) => void;
 await mockModule(resolve(import.meta.dir, "../panel/ServiceGrid.svelte"), () => ({
 	default: (_anchor, props) => void (showLogs = props.onlogs),
 }));
-for (const f of ["Charts", "PanelHeader", "PanelKpis", "QuickLinks", "StartInvite"])
+for (const f of ["Charts", "PanelHeader", "PanelKpis", "QuickLinks"])
 	await mockModule(resolve(import.meta.dir, `../panel/${f}.svelte`), () => stub(f));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Chip", "Spinner", "EmptyState");
 const { flushSync, mount, unmount, tick } = await import("svelte");

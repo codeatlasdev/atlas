@@ -19,10 +19,10 @@
 
 {#if card && text}
 	{#snippet act()}
-		<Button size="sm" onclick={report}>{m.errors_crash_card_report()}</Button>
 		<Button size="sm" variant="glass" onclick={() => crashCards.dismiss()}>
 			{m.errors_crash_card_dismiss()}
 		</Button>
+		<Button size="sm" onclick={report}>{m.errors_crash_card_report()}</Button>
 	{/snippet}
 	<CornerNotice
 		id="crash-card"
@@ -31,6 +31,7 @@
 		title={text.title}
 		body={text.body}
 		actions={act}
+		pair
 		ondismiss={() => crashCards.dismiss()}
 	/>
 {/if}

@@ -53,8 +53,10 @@ pub struct Run {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Group {
-    /// `null`: outside Atlas.
+    /// `null`: nothing Atlas recorded; outside Atlas unless `atlas`.
     pub session: Option<String>,
+    /// Atlas itself: its app, its own services and the helpers they started.
+    pub atlas: bool,
     /// The session's label, or the app's name.
     pub name: String,
     /// The first process of an agent tree started outside Atlas: what a person ends.
@@ -79,6 +81,7 @@ pub struct Total {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Who<'a> {
     session: Option<&'a str>,
+    atlas: bool,
     name: String,
     project: Option<String>,
     suspected: bool,
@@ -141,6 +144,7 @@ impl<'a> Records<'a> {
         let root = self.roots.iter().find(|r| r.session == id);
         Who {
             session: Some(id),
+            atlas: false,
             name: root.map_or_else(|| id.to_string(), |r| base(&r.label).to_string()),
             project: root
                 .and_then(|r| r.project.as_deref())
@@ -157,7 +161,19 @@ impl<'a> Records<'a> {
             .rev()
             .copied()
             .find(|&j| agents::by_bin(&program(&samples[j])).is_some());
-        let at = &samples[agent.unwrap_or(chain[0])];
+        if agent.is_none() && chain.iter().any(|&j| is_atlas(&samples[j])) {
+            return Who {
+                session: None,
+                atlas: true,
+                name: "Atlas".into(),
+                project: None,
+                suspected: false,
+                pid: None,
+            };
+        }
+        // A helper (a web view, an XPC service) counts for the app it works for.
+        let app = || chain.iter().copied().find(|&j| !is_helper(&samples[j]));
+        let at = &samples[agent.or_else(app).unwrap_or(chain[0])];
         let mentioned = || {
             self.projects
                 .iter()
@@ -168,6 +184,7 @@ impl<'a> Records<'a> {
         let project = at.project.clone().or_else(mentioned);
         Who {
             session: None,
+            atlas: false,
             name: program(at),
             // Read from a working directory or a command line, never recorded.
             suspected: project.is_some(),
@@ -218,6 +235,7 @@ pub fn groups(
             runs.sort_by_key(|r| std::cmp::Reverse(r.mem));
             let g = Group {
                 session: who.session.map(str::to_string),
+                atlas: who.atlas,
                 name: who.name,
                 pid: who.pid,
                 project: who.project,
@@ -243,13 +261,15 @@ pub fn fold(groups: Vec<Group>, keep: usize) -> Vec<Group> {
     let mut rest: Option<Group> = None;
     let mut out = Vec::new();
     for g in groups {
-        outside += usize::from(g.session.is_none());
-        if g.session.is_some() || outside <= keep {
+        let other = g.session.is_none() && !g.atlas;
+        outside += usize::from(other);
+        if !other || outside <= keep {
             out.push(g);
             continue;
         }
         let r = rest.get_or_insert_with(|| Group {
             session: None,
+            atlas: false,
             name: "other".into(),
             pid: None,
             project: None,
@@ -298,6 +318,25 @@ fn base(path: &str) -> &str {
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
+}
+
+/// Atlas's own programs: the desktop app, `atlas hostd`, runners. Another tool may be called `atlas` too.
+fn is_atlas(s: &Sample) -> bool {
+    let name = program(s);
+    match name.strip_suffix(".exe").unwrap_or(&name) {
+        "Atlas" | "Atlas Dev" | "atlas-desktop" => true,
+        "atlas" => {
+            let mut args = s.command.split_whitespace();
+            args.next().is_some_and(|a| a.contains(".atlas"))
+                || matches!(args.next(), Some("hostd" | "dev" | "mcp" | "run" | "hook"))
+        }
+        _ => false,
+    }
+}
+
+/// A macOS XPC service: a web view's process, say. Its parent in the table is launchd.
+pub(super) fn is_helper(s: &Sample) -> bool {
+    s.command.contains(".xpc/Contents/MacOS/")
 }
 
 /// The macOS app a command runs from (`/Applications/Safari.app/…`), the outermost one. Xcode's bundled tools
@@ -507,6 +546,40 @@ mod tests {
         assert_eq!(by("claude", None).processes, 2);
         assert!(by("node", Some("atlas")).suspected);
         assert!(!by("Safari", None).suspected);
+    }
+
+    // Regression: alpha.32 listed "Atlas" and its web views ("com.apple.WebKit.WebContent") as outside Atlas.
+    #[test]
+    fn atlas_itself_and_what_it_runs_is_never_outside_atlas() {
+        let web = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent";
+        let samples = [
+            p(
+                10,
+                1,
+                "/Applications/Atlas.app/Contents/MacOS/atlas-desktop",
+            ),
+            // The sampler hands a web view to the app responsible for it.
+            p(11, 10, web),
+            p(20, 1, "/Users/x/.atlas/bin/atlas hostd"),
+            p(21, 20, "git status"),
+            p(30, 1, "/Applications/WhatsApp.app/Contents/MacOS/WhatsApp"),
+            p(31, 30, web),
+            // Another tool of the same name is not ours.
+            p(40, 1, "atlas migrate apply"),
+        ];
+        let (_, groups) = groups(&samples, &[], &[], &[]);
+        let ours: Vec<&Group> = groups.iter().filter(|g| g.atlas).collect();
+        assert_eq!(ours.len(), 1, "{groups:#?}");
+        assert_eq!((ours[0].name.as_str(), ours[0].processes), ("Atlas", 4));
+        let mut outside: Vec<(&str, usize)> = groups
+            .iter()
+            .filter(|g| !g.atlas)
+            .map(|g| (g.name.as_str(), g.processes))
+            .collect();
+        outside.sort_unstable();
+        assert_eq!(outside, [("WhatsApp", 2), ("atlas", 1)]);
+        // Folding the small apps never swallows Atlas.
+        assert!(fold(groups, 0).iter().any(|g| g.atlas));
     }
 
     // Twelve sessions of several projects read as one `omp` row answered nothing (#1459).

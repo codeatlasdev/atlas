@@ -1675,9 +1675,9 @@ A replay file is a header line and the stream, `{"atlas_replay": 1, "body": "cla
 
 ## Atlas Desktop
 
-Open the Atlas Crew workspace with **⌘⇧B** (command *Atlas Crew*, remappable). Two views, switched with **⌘⇧C** or the bar at the top edge:
+Open the Atlas Crew workspace with **⌘⇧B** (command *Atlas Crew*, remappable). The column on the left is built like the projects one ([the shell](desktop.md#the-shell-one-logic-for-both-workspaces)): the switch between Projects and Crew, the field that filters the crewmates, then **Chat**, **Board**, **Needs you** and **Organization** as named rows, the crewmates, and **Settings** at the bottom. **⌘⇧C** switches between Chat and Board. The two views used most:
 
-- **Chat**: the crewmate list (search, ⌘1…⌘9 to switch, server status in the footer) and the selected crewmate's thread: tasks, live steps, inline approval and action cards, and a composer that queues while another task runs. A settings window (General, Automations, Engine, Memory, Usage, Audit) saves each field on its own. A paused server shows a **Paused** banner over the workspace with a **Resume** button; the footer menu has **Pause all** / **Resume all**.
+- **Chat**: the crewmate list (filter, ⌘1…⌘9 to switch, server status in the footer) and the selected crewmate's thread: tasks, live steps, inline approval and action cards, and a composer that queues while another task runs. A settings window (General, Automations, Engine, Memory, Usage, Audit) saves each field on its own. A paused server shows a **Paused** banner over the workspace with a **Resume** button; the footer menu has **Pause all** / **Resume all**.
 - **Board**: Queued, Working, Needs you and Done columns across every crewmate, with filters by crewmate, origin and text, a Done range, and a click that opens the chat at that task.
 
 Settings → Atlas Crew holds the crew servers (SSH target + name, listed in `~/.atlas/desktop/crew-servers.json`). The desktop reaches each server over SSH and an `ssh -L` tunnel to its `hostd.sock`. The server must already have `atlas crew install` done; Atlas Desktop can run the install for you and asks for the sudo password on stdin (never on argv).

@@ -2,6 +2,7 @@
 	import { Badge, Popover } from "@codeatlasdev/ui";
 	import { Bell } from "@lucide/svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import Art from "#lib/art/Art.svelte";
 
 	export interface InboxItem {
 		id: string;
@@ -63,6 +64,7 @@
 			</div>
 			{#if items.length === 0}
 				<div class="empty">
+					<Art scene="inbox-empty" />
 					<p class="lead">{m.shell_chrome_inbox_bell_empty_title()}</p>
 					<p>
 						{m.shell_chrome_inbox_bell_empty_hint()}

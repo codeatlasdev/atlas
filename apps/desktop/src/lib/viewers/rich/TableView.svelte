@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArrowUp, ArrowDown, Search, Table2, TriangleAlert } from "@lucide/svelte";
+	import SearchField from "#lib/components/SearchField.svelte";
+	import { ArrowUp, ArrowDown, Table2, TriangleAlert } from "@lucide/svelte";
 	import { compareCells, readTable } from "#lib/viewers/rich/csv.ts";
 	import type { RichCtx } from "#lib/viewers/rich/ctx.ts";
 	import Copy from "#lib/viewers/rich/Copy.svelte";
@@ -102,14 +103,13 @@
 						: m.viewers_files_table_view_delimiter_pipe()}
 		</span>
 		<span class="sp"></span>
-		<label class="rv-search">
-			<Search size={12} />
-			<input
+		<div class="rv-search">
+			<SearchField
 				placeholder={m.viewers_files_table_view_filter_rows()}
-				bind:value={q}
 				aria-label={m.viewers_files_table_view_filter_rows()}
+				bind:value={q}
 			/>
-		</label>
+		</div>
 	</div>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div

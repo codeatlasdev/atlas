@@ -75,7 +75,8 @@ const KIT_COMPONENTS = [
 ];
 const Stub = () => {};
 const kit = {
-	toast: { error() {}, info() {}, success() {} },
+	// The corner draws the queue (`KitToasts`): the real one always has it, empty at rest.
+	toast: { items: [], error() {}, info() {}, success() {} },
 	// The shell store reads the theme from it at import time (steadyMotionProject.test.ts mounts sidebar rows).
 	colorScheme: { preset: "", setPreset() {} },
 	...Object.fromEntries(KIT_COMPONENTS.map((n) => [n, Stub])),
@@ -84,7 +85,7 @@ const base = { ...kit };
 // The stub and the real components a file asked for end with the file: the next one starts from `base`, and the real
 // kit comes back (test/mockModule.ts).
 const publish = async () => {
-	// The corner column asks the real layer stack which dialog is on top (`overModal.ts`): it is a store, not a component.
+	// The corner column asks the real layer stack which dialog is on top (`cornerLayers.ts`): it is a store, not a component.
 	kit.layers = (await realKitExports())?.layers ?? { modalOpen: false, blocks: () => false };
 	await stubKit(() => ({ ...kit }));
 	afterAll(() => {

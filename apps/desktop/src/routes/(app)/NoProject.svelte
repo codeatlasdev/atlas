@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Alert, Button, EmptyState, Skeleton } from "@codeatlasdev/ui";
-	import { FolderPlus } from "@lucide/svelte";
+	import { Button, EmptyState, Skeleton } from "@codeatlasdev/ui";
+	import Art from "#lib/art/Art.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
@@ -28,14 +29,7 @@
 		</div>
 	{:else if store.listError}
 		<!-- An unreadable registry is not an empty one: say why, with the path in the message, and offer a re-read. -->
-		<Alert severity="error" title={m.shell_home_no_project_error_title()}>
-			<div class="err">
-				<span>{store.listError}</span>
-				<Button size="sm" variant="glass" onclick={() => store.refresh()}>
-					{m.shell_home_no_project_retry()}
-				</Button>
-			</div>
-		</Alert>
+		<Lazy load={() => import("./ProjectsUnreadable.svelte")} props={{ error: store.listError }} />
 	{:else if store.projects.length === 0}
 		<!-- First run: the full-window overlay owns the screen; this pane waits for it to be over. -->
 		{#if showStanding(onboarding.state, onboarding.ready, store.projects.length)}
@@ -43,10 +37,10 @@
 		{:else if showFirstProject(onboarding.state, onboarding.ready, store.projects.length, onboarding.firstRun)}
 			<!-- No overlay and no Hero (agent instances, a dismissed welcome): never a blank pane for a new user. -->
 			<EmptyState
-				icon={FolderPlus}
 				title={m.shell_home_no_project_first_title()}
 				description={m.shell_home_no_project_first_hint()}
 			>
+				{#snippet art()}<Art scene="no-project" size="lg" />{/snippet}
 				{#snippet actions()}
 					<Button onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
 					<Button variant="glass" onclick={showDiscover}>{m.shell_home_no_project_discover()}</Button>
@@ -55,12 +49,12 @@
 		{/if}
 	{:else}
 		<EmptyState
-			icon={FolderPlus}
 			title={m.shell_home_no_project_none_title()}
 			description={m.shell_home_no_project_pick_a_worktree({
 				key: shortcutFor("atlas::Jump") ?? kbd("cmd-k"),
 			})}
 		>
+			{#snippet art()}<Art scene="pick-worktree" size="lg" />{/snippet}
 			{#snippet actions()}
 				<Button variant="glass" onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
 			{/snippet}
@@ -77,15 +71,6 @@
 		flex: 1;
 		display: grid;
 		place-items: center;
-	}
-	.err {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 8px;
-		max-width: 520px;
-		overflow-wrap: anywhere;
-		user-select: text;
 	}
 	.loading {
 		display: flex;

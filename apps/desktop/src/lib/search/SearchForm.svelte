@@ -26,7 +26,7 @@
 </script>
 
 <div class="form">
-	<div class="field">
+	<div class="atlas-field field">
 		<Search size={13} />
 		<input
 			bind:this={input}
@@ -102,6 +102,7 @@
 	{#if s.showFilters}
 		<div class="globs">
 			<input
+				class="atlas-field"
 				bind:value={s.include}
 				oninput={change}
 				placeholder={m.search_form_include_src_ts()}
@@ -109,6 +110,7 @@
 				aria-label={m.search_form_files_to_include()}
 			/>
 			<input
+				class="atlas-field"
 				bind:value={s.exclude}
 				oninput={change}
 				placeholder={m.search_form_skip_dist_min_js()}
@@ -148,25 +150,13 @@
 		gap: 6px;
 		padding: 8px;
 	}
-	.field,
-	.globs input {
+	.field {
 		display: flex;
 		align-items: center;
 		gap: 2px;
-		height: 28px;
+		height: var(--ca-control-height-sm);
 		padding: 0 4px 0 8px;
-		border: 0.5px solid var(--atlas-control-border, var(--ca-outline-default));
-		border-radius: 8px;
-		background: color-mix(in oklab, var(--ca-text-primary) 4%, transparent);
 		color: var(--ca-text-secondary);
-		transition:
-			border-color 140ms ease-out,
-			background 140ms ease-out;
-	}
-	.field:focus-within,
-	.globs input:focus {
-		border-color: var(--space-accent, var(--ca-brand-main));
-		background: transparent;
 	}
 	.field input {
 		flex: 1;
@@ -185,11 +175,7 @@
 		gap: 6px;
 	}
 	.globs input {
-		padding: 0 8px;
-		font: inherit;
 		font-size: 12px;
-		outline: 0;
-		color: var(--ca-text-primary);
 	}
 	.tog {
 		display: inline-grid;

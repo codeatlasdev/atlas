@@ -26,8 +26,6 @@ export type Presence =
 	| { kind: "queued"; count: number }
 	| { kind: "idle" };
 
-export type PresenceKind = Presence["kind"];
-
 export interface PresenceInput {
 	state: CrewmateState;
 	status?: CrewmateStatus;
@@ -94,7 +92,7 @@ export function presenceLabel(p: Presence, step?: string): string {
 		case "failed":
 			return m.crew_nav_presence_failed();
 		case "queued":
-			return m.crew_nav_presence_queued({ count: p.count });
+			return step || m.crew_nav_presence_queued({ count: p.count });
 		case "idle":
 			return m.crew_workspace_status_idle();
 	}

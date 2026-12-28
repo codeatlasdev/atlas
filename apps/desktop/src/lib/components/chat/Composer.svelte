@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { TextArea } from "@codeatlasdev/ui";
 	/** Chat composer: slash/@file suggestions, image chips, attach button, textarea, stop button. */
 	import { Paperclip, Square, X } from "@lucide/svelte";
 	import { b64encode } from "#lib/host.ts";
@@ -7,6 +8,7 @@
 	import { atHits as findAtHits, completeAt, slashHits } from "./composer.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd } from "#lib/keys.ts";
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
 
 	export interface Pasted {
 		name: string;
@@ -68,7 +70,7 @@
 	}
 </script>
 
-<div class="composer">
+<div class="composer" use:keepClearOfCorner={true}>
 	{#if slash.length || atHits.length}
 		<div class="suggest">
 			{#each slash as c (c.name)}
@@ -106,15 +108,19 @@
 				onchange={(e) => attach((e.currentTarget as HTMLInputElement).files)}
 			/>
 		</label>
-		<textarea
-			bind:this={input}
-			rows="2"
+		<TextArea
+			class="grow"
+			rows={2}
+			resize="none"
+			bind:ref={() => input ?? null, (el) => (input = el ?? undefined)}
 			value={draft}
-			oninput={(e) => (draft = (e.currentTarget as HTMLTextAreaElement).value)}
+			oninput={(v) => (draft = v)}
 			{onkeydown}
+			aria-label={m.workbench_chat_composer_placeholder()}
 			placeholder={busy
 				? m.workbench_chat_composer_busy_placeholder({ key: kbd("escape") })
-				: m.workbench_chat_composer_placeholder()}></textarea>
+				: m.workbench_chat_composer_placeholder()}
+		/>
 		{#if busy}
 			<button class="stop" title={m.workbench_chat_stop({ key: kbd("escape") })} onclick={onabort}>
 				<Square size={12} fill="currentColor" />
@@ -179,10 +185,9 @@
 		gap: 6px;
 	}
 	/* The field takes the row: at its intrinsic width (~160px) a longer placeholder, in any language, was cut off. */
-	.row textarea {
+	.row :global(.ca-ta.grow) {
 		flex: 1;
 		min-width: 0;
-		resize: none;
 	}
 	.attach {
 		display: inline-flex;

@@ -210,7 +210,7 @@
 						{#if renaming === t.id}
 							<!-- svelte-ignore a11y_autofocus -->
 							<input
-								class="rename"
+								class="atlas-field rename"
 								autofocus
 								value={label(t)}
 								onblur={() => (renaming = null)}
@@ -402,8 +402,10 @@
 		white-space: nowrap;
 	}
 	.rename {
-		font: inherit;
+		border-radius: var(--ca-radius-sm);
 		width: 120px;
+		height: 20px;
+		padding: 0 4px;
 	}
 	.x {
 		display: inline-flex;

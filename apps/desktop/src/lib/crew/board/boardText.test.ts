@@ -62,6 +62,44 @@ describe("queuedLabel", () => {
 		expect(queuedLabel({ waiting_for: "server busy" })).toBe("Queued · server busy");
 	});
 
+	// The owner's message sat under a bare "x" while hostd cleaned up after the task before it.
+	// Every reason hostd sends (`Stage` codes) reads as words in both languages, never an empty or English line in pt-BR.
+	test("each step hostd can name has its own line in both languages", async () => {
+		const codes = [
+			"cleaning_previous",
+			"cleanup_stuck",
+			"previous_gate",
+			"checking_engine",
+			"getting_project",
+			"preparing_workspace",
+			"server_busy",
+			"group_busy",
+		];
+		const lines = () => codes.map((code) => queuedLabel({ stage: { code, since: 0 } }));
+		let en: string[] = [];
+		await inLocale("en", () => {
+			en = lines();
+		});
+		await inLocale("pt-BR", () => {
+			for (const [i, line] of lines().entries()) {
+				expect(line, codes[i]).toBeTruthy();
+				expect(line, codes[i]).not.toBe(en[i]);
+			}
+		});
+		expect(new Set(en).size).toBe(codes.length);
+	});
+
+	test("a task held by a step says which, for how long once that is long, and an unknown step falls back", () => {
+		const since = 1_000;
+		const stage = { code: "cleaning_previous", since };
+		expect(queuedLabel({ stage }, since * 1000 + 3_000)).toBe("Finishing the previous task");
+		expect(queuedLabel({ stage }, since * 1000 + 80_000)).toBe("Finishing the previous task · 1m 20s");
+		expect(queuedLabel({ stage: { code: "a_newer_one", since }, waiting_for: "server busy" })).toBe(
+			"Queued · server busy",
+		);
+		expect(queuedLabel({ stage: { code: "a_newer_one", since } })).toBe("");
+	});
+
 	// hostd's `waiting_for` is its own English word, not a message: the one value it sends today (the `BUSY` constant,
 	// written to testdata/crew/crew_task_words.json by hostd's test) must be the catalog's message in the user's
 	// language, and a value this build has never heard of is shown as sent.

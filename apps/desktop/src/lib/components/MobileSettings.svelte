@@ -4,7 +4,7 @@
 	import { useHold } from "#lib/settings/hold.ts";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import { EmptyState, toast } from "@codeatlasdev/ui";
-	import { Smartphone } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
 	import Group from "#lib/settings/Group.svelte";
@@ -105,10 +105,13 @@
 	{:else}
 		<div data-setting="mobile-devices">
 			<EmptyState
-				icon={Smartphone}
 				title={loaded ? m.settings_agents_mobile_empty_title() : m.settings_agents_mobile_empty_loading()}
 				description={loaded ? m.settings_agents_mobile_empty_body() : undefined}
-			/>
+			>
+				{#snippet art()}
+					{#if loaded}<Art scene="no-phone" size="sm" />{/if}
+				{/snippet}
+			</EmptyState>
 		</div>
 	{/each}
 </Group>

@@ -38,7 +38,15 @@ tauriMock("@tauri-apps/api/window", () => ({
 // these modules load, which hoisted static imports cannot do.
 await (
 	await import("../../../test/uiKit.ts")
-).useRealKit("Kbd", "Tooltip", "Spinner", "Button", "DropdownMenu", "DropdownMenu/DropdownMenuItem");
+).useRealKit(
+	"Kbd",
+	"Tooltip",
+	"Spinner",
+	"Button",
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
+	"TextField",
+);
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { register, dispatchStroke, keymap, recent } = await import("../keymap.svelte.ts");
 const { shellCommands } = await import("./commands.svelte.ts");

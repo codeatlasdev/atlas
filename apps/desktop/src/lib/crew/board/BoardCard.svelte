@@ -4,6 +4,7 @@
 	 * focus, always for a task that needs you): Cancel a queued or working task, Retry a failed or cancelled one, and the
 	 * answers of its attention entry (Allow / Deny, Dismiss...), so nothing needs the chat just to say yes.
 	 */
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { causeText } from "#lib/crew/chat/taskNotes.ts";
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
@@ -78,10 +79,10 @@
 				undefined,
 				!!card.task.read_only,
 			);
-			toast.success(m.crew_run_board_retry_sent({ name: card.crewmate.name }));
+			marked("sent").success(m.crew_run_board_retry_sent({ name: card.crewmate.name }));
 		});
 
-	const queued = $derived(column === "queued" ? queuedLabel(card.task) : "");
+	const queued = $derived(column === "queued" ? queuedLabel(card.task, now) : "");
 </script>
 
 <div

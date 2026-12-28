@@ -6,6 +6,7 @@
 	 * titles the page "Atlas Crew": there is no second title here.
 	 */
 	import { Button, Select, Switch, TextField, toast } from "@codeatlasdev/ui";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
@@ -49,7 +50,7 @@
 			await crew.addServer(target, name);
 			addServer = "";
 			addName = "";
-			toast.success(m.settings_agents_crew_added({ name }));
+			marked("added").success(m.settings_agents_crew_added({ name }));
 		} catch (e) {
 			toast.error(errText(e));
 		} finally {

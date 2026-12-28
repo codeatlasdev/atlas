@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { TextArea } from "@codeatlasdev/ui";
 	/** Review notes under one diff line plus the draft box, as table rows spanning `cols` columns (shared by the unified and split tables). */
 	import { Check } from "@lucide/svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
@@ -52,8 +53,13 @@
 		<td colspan={cols}>
 			<div class="seen">
 				<!-- svelte-ignore a11y_autofocus -->
-				<textarea
+				<TextArea
 					autofocus
+					rows={2}
+					aria-label={m.git_diff_notes_placeholder({
+						key: kbd("cmd-enter"),
+						escape: m.common_keys_escape(),
+					})}
 					placeholder={m.git_diff_notes_placeholder({
 						key: kbd("cmd-enter"),
 						escape: m.common_keys_escape(),
@@ -62,7 +68,8 @@
 					onkeydown={(e) => {
 						if (e.key === "Enter" && primaryKey(e)) onsave();
 						if (e.key === "Escape") draft = null;
-					}}></textarea>
+					}}
+				/>
 			</div>
 		</td>
 	</tr>
@@ -104,17 +111,6 @@
 		font: inherit;
 		font-size: 11px;
 		color: var(--ca-text-secondary);
-	}
-	textarea {
-		width: 100%;
-		min-height: 56px;
-		font: inherit;
-		font-family: system-ui;
-		padding: 6px 8px;
-		border-radius: 6px;
-		border: 1px solid var(--ca-brand-main);
-		background: var(--ca-surface-base);
-		color: inherit;
 	}
 	.dim {
 		color: var(--ca-text-secondary);

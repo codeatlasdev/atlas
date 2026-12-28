@@ -1,6 +1,7 @@
 /** Export, remove and reveal actions for themes, shared by the Appearance tab. */
 import { toast } from "@codeatlasdev/ui";
 import { homeDir } from "@tauri-apps/api/path";
+import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -53,7 +54,7 @@ export const saveTheme = (name: string, format: ExportFormat) =>
 		});
 		if (!path) return;
 		await host.fsWrite(path, text);
-		toast.success(m.settings_theme_actions_saved({ file: path.split("/").pop() ?? path }));
+		marked("saved").success(m.settings_theme_actions_saved({ file: path.split("/").pop() ?? path }));
 	});
 
 export const removeTheme = (name: string) =>

@@ -1,7 +1,8 @@
 <!-- What the crewmate has learned: its memory as lines that can be edited, forgotten or added to in place. -->
 <script lang="ts">
-	import { Skeleton, toast } from "@codeatlasdev/ui";
+	import { Skeleton, toast, TextField } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
+	import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 	import type { Crewmate } from "#lib/crew.ts";
 	import MemoryLine from "#lib/crew/profile/MemoryLine.svelte";
 	import { addMemoryItem, editMemoryItem, memoryItems, type MemoryItem } from "#lib/crew/profile/memory.ts";
@@ -29,18 +30,14 @@
 	async function forget(item: MemoryItem) {
 		const raw = await settings.forgetMemoryLine(item.line);
 		if (raw === null) return;
-		toast.info(m.crew_profile_learned_forgotten(), {
-			action: {
-				label: m.common_action_undo(),
-				onClick: () => {
-					// Saving writes to the crewmate that is selected: only put it back there.
-					if (crew.selected?.crewmateId !== crewmate.id) {
-						toast.error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
-						return;
-					}
-					void settings.restoreMemoryLine(item.line, raw);
-				},
-			},
+		marked("removed").info(m.crew_profile_learned_forgotten(), {
+			action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), () => {
+				// Saving writes to the crewmate that is selected: only put it back there.
+				if (crew.selected?.crewmateId !== crewmate.id) {
+					throw new Error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
+				}
+				return settings.restoreMemoryLine(item.line, raw);
+			}),
 		});
 	}
 
@@ -95,12 +92,11 @@
 				{all ? m.crew_profile_learned_show_less() : m.crew_profile_learned_show_all({ count: items.length })}
 			</button>
 		{/if}
-		<input
-			class="add"
-			type="text"
+		<TextField
+			size="sm"
 			bind:value={draft}
-			placeholder={m.crew_profile_learned_add_placeholder({ name: crewmate.name })}
 			aria-label={m.crew_profile_learned_add_placeholder({ name: crewmate.name })}
+			placeholder={m.crew_profile_learned_add_placeholder({ name: crewmate.name })}
 			onkeydown={(e) => {
 				if (e.key === "Enter" && !e.isComposing) {
 					e.preventDefault();
@@ -192,21 +188,5 @@
 		font-size: 12px;
 		color: var(--ca-brand-main);
 		cursor: default;
-	}
-	.add {
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 13px;
-		padding: 8px 10px;
-		border-radius: 8px;
-		border: 0.5px dashed var(--ca-outline-subtle);
-		background: transparent;
-		color: var(--ca-text-primary);
-	}
-	.add:focus {
-		outline: none;
-		border-style: solid;
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
 	}
 </style>

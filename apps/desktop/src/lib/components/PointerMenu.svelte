@@ -28,7 +28,8 @@
 
 	/** Open the menu with its corner at viewport point (x, y). */
 	export function openAt(x: number, y: number) {
-		at = { x, y };
+		// A row half below the fold hands over its own middle, which is outside the window.
+		at = { x: Math.min(x, window.innerWidth), y: Math.min(y, window.innerHeight) };
 		open = true;
 	}
 </script>

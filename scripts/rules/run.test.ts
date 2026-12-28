@@ -63,10 +63,19 @@ describe("bun run rules", () => {
 		["a suppression without a reason", "crates/a/src/new.rs", "fn p() {\n    // ast-grep-ignore: libc-outside-sys\n    unsafe { libc::geteuid() };\n}\n", "[ignore-without-reason-rust]"],
 		["a Dart agent list", "apps/mobile/lib/b.dart", "const a = ['omp', 'claude'];\n", "[agent-id-list-dart]"],
 		["a suppression that suppresses nothing", "crates/a/src/new.rs", "// ast-grep-ignore: libc-outside-sys\nfn f() {}\n", "unused-suppression"],
+		["a new empty state with only an icon", "apps/desktop/src/lib/a.svelte", '<div>\n  <EmptyState icon={Bot} title="x">\n    {#snippet actions()}<b>go</b>{/snippet}\n  </EmptyState>\n</div>\n', "apps/desktop/src/lib/a.svelte:2: [empty-state-art]"],
 	])("%s is red and says how to fix it", (_what, file, text, message) => {
 		const r = changed({ [file]: text });
 		expect(r.out).toContain(message);
 		expect(r.code).toBe(1);
+	});
+
+	test.each([
+		["a picture", '<EmptyState title="x">\n  {#snippet art()}<Art scene="no-ports" />{/snippet}\n</EmptyState>\n'],
+		["a named exemption", '<!-- art: none, a spinner is the picture here -->\n<EmptyState title="x" />\n'],
+	])("an empty state with %s passes", (_what, text) => {
+		const r = changed({ "apps/desktop/src/lib/a.svelte": text });
+		expect(r.out).toContain("✓ rules");
 	});
 
 	test("a suppression with its reason passes", () => {

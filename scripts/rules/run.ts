@@ -12,8 +12,10 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type DiffBase, resolveBase, showAt } from "../lib/base.ts";
+import { fieldHits } from "./fields.ts";
 import { tokenize } from "../i18n/hardcoded/dart.ts";
 import { agentLists, functions } from "./dart.ts";
+import { bareEmptyStates } from "./emptyState.ts";
 import { asTypeScript, iconChildren } from "./svelte.ts";
 
 type Lang = "rust" | "ts" | "svelte" | "dart" | "script";
@@ -49,6 +51,7 @@ const FN_RULES = ["fn-span-rust", "fn-span-ts", "fn-span-bash"];
 const GENERATED = /(^|\/)(node_modules|target|testdata|fixtures|__fixtures__|icon-data)\/|^apps\/mobile\/lib\/src\/rust\/|frb_generated|(agent_registry_data|logo_data)\.dart$|\.g\.dart$|\.d\.ts$|^(site\/public|studio\/assets)\//;
 const ICON_CHILD = "an icon passed as a child sits outside the control's icon slot: {#snippet leading()} or {#snippet trailing()} on Button, {#snippet icon()} on DropdownMenuItem and TabsTrigger";
 const TEST = /\.test\.ts$|(^|\/)(tests|test|integration_test)\/|(^|\/|_)tests\.rs$/;
+const NO_ART = 'an EmptyState without a picture: give it {#snippet art()}<Art scene="…" />{/snippet} (docs/desktop-art.md), or say why not in a comment right above it: <!-- art: none, <why> -->';
 const AGENT_DART = "a list of built-in agents was typed again: read builtinAgents (apps/mobile/lib/core/protocol/agent_registry.dart)";
 
 /** The language whose limits `file` is held to; undefined: not hand-written source. */
@@ -109,6 +112,9 @@ function measure(dir: string, files: string[], astGrep: string): Measure {
 		out.files.set(file, text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
 		if (lang === "svelte") {
 			components.set(`${file}.ts`, asTypeScript(text));
+			if (file.startsWith("apps/desktop/src/"))
+				for (const line of bareEmptyStates(text))
+					out.hits.push({ rule: "empty-state-art", file, line, text: text.split("\n")[line - 1]!.trim(), message: NO_ART });
 			for (const line of iconChildren(text)) out.hits.push({ rule: "button-icon-child", file, line, text: text.split("\n")[line - 1]!.trim(), message: ICON_CHILD });
 		}
 		else if (lang !== "dart") source.push(file);
@@ -122,6 +128,11 @@ function measure(dir: string, files: string[], astGrep: string): Measure {
 	}
 	scan(dir, source, astGrep, out);
 	if (components.size > 0) inScratch(dir, components, (scratch) => scan(scratch, [...components.keys()], astGrep, out));
+	for (const name of components.keys()) {
+		const file = name.slice(0, -3);
+		const lines = readFileSync(join(dir, file), "utf8").split("\n");
+		for (const h of fieldHits(file, lines.join("\n"))) out.hits.push({ rule: "raw-field", file, ...h, text: lines[h.line - 1]!.trim() });
+	}
 	return out;
 }
 

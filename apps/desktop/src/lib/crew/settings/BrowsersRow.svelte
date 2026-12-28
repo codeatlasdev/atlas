@@ -1,6 +1,6 @@
 <!-- A crew server's capture browsers: what is missing, and the Install button that runs `atlas crew browsers install`. -->
 <script lang="ts">
-	import { Button, Spinner } from "@codeatlasdev/ui";
+	import { Button, Spinner, TextField } from "@codeatlasdev/ui";
 	import Row from "#lib/settings/Row.svelte";
 	import { CrewBrowsers } from "#lib/crew/browsers.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -31,11 +31,11 @@
 	<div class="browsers" data-testid="crew-browsers">
 		<div class="line">
 			<!-- i18n-ignore: an example user@host, not prose -->
-			<input
-				class="input"
-				type="text"
-				placeholder="ubuntu@my-server.com"
+			<TextField
+				class="grow"
+				size="sm"
 				aria-label={m.crew_settings_browsers_row_admin_ssh_address()}
+				placeholder="ubuntu@my-server.com"
 				bind:value={cb.address}
 				disabled={cb.busy}
 				onblur={() => void cb.saveAddress()}
@@ -73,11 +73,12 @@
 		{/if}
 
 		{#if cb.needsPassword}
-			<input
-				class="input"
+			<TextField
+				class="grow"
+				size="sm"
 				type="password"
-				placeholder={m.crew_settings_browsers_row_sudo_password()}
 				aria-label={m.crew_settings_browsers_row_sudo_password()}
+				placeholder={m.crew_settings_browsers_row_sudo_password()}
 				bind:value={cb.password}
 				disabled={cb.busy}
 			/>
@@ -112,20 +113,9 @@
 		gap: 8px;
 		align-items: center;
 	}
-	.input {
+	:global(.ca-tf.grow) {
 		flex: 1;
 		min-width: 160px;
-		height: 28px;
-		padding: 0 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base, transparent);
-		color: var(--ca-text-primary);
-		font-size: 12px;
-		outline: none;
-	}
-	.input:focus {
-		border-color: var(--ca-brand-main);
 	}
 	.hint,
 	.state,
@@ -134,9 +124,6 @@
 		color: var(--ca-text-secondary);
 		margin: 0;
 		line-height: 1.5;
-	}
-	.hint code {
-		font-family: monospace;
 	}
 	.state {
 		display: flex;

@@ -3,12 +3,12 @@
 	 * One space's page: header, drawers, banners and the workbench. Mounted for the current space
 	 * and its neighbours; everything below reads its worktree/project from `useSpace()`.
 	 */
-	import { Alert, Button } from "@codeatlasdev/ui";
+	import { Button } from "@codeatlasdev/ui";
 	import Contain from "#lib/errors/Contain.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import ActivityDrawer from "#lib/panel/ActivityDrawer.svelte";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import ConfirmAction from "./ConfirmAction.svelte";
-	import MissingProject from "./MissingProject.svelte";
 	import ProjectHeader from "./ProjectHeader.svelte";
 	import Workbench from "./Workbench.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -19,6 +19,8 @@
 
 	const space = useSpace();
 	let p = $derived(space.project);
+	// The Panel says it in its own top block and the config editor lists every problem: elsewhere, this banner does.
+	let tab = $derived(space.worktree ? ws.focusedTab(space.worktree.id)?.kind : undefined);
 	// One agent's integration at a time. "Not now" hides it on this computer; Settings → Integrations → Agent hooks
 	// still turns it on.
 	let hidden = $state(new Set<string>());
@@ -32,7 +34,8 @@
 </script>
 
 {#if p?.missing}
-	<MissingProject {p} />
+	<!-- A folder that is gone and a broken atlas.yaml are not what a start draws: each loads when it shows. -->
+	<Lazy load={() => import("./MissingProject.svelte")} props={{ p }} />
 {:else if p}
 	<Contain where="Project header" file={p.name} identity={p.id} variant="bar">
 		<ProjectHeader {p} />
@@ -43,11 +46,11 @@
 		</Contain>
 	{/if}
 
-	{#if p.error}
+	{#if p.error && tab !== "services" && tab !== "config"}
 		<div class="banner">
-			<Alert severity="error" title={m.shell_space_view_config_problems()}>
-				<pre class="mono ca-selectable">{p.error}</pre>
-			</Alert>
+			<Lazy load={() => import("#lib/panel/ConfigProblem.svelte")} props={{ project: p }}>
+				{#snippet pending()}<div class="problem-pending"></div>{/snippet}
+			</Lazy>
 		</div>
 	{/if}
 
@@ -58,11 +61,11 @@
 	{#if offer && space.current}
 		{@const o = offer}
 		{#snippet act()}
-			<Button size="sm" onclick={() => agents.enableIntegration(o.id)}>
-				{m.shell_space_view_integration_enable()}
-			</Button>
 			<Button size="sm" variant="ghost" onclick={() => dismiss(o.id)}>
 				{m.shell_space_view_integration_not_now()}
+			</Button>
+			<Button size="sm" onclick={() => agents.enableIntegration(o.id)}>
+				{m.shell_space_view_integration_enable()}
 			</Button>
 		{/snippet}
 		<CornerNotice
@@ -72,6 +75,8 @@
 			title={m.shell_space_view_integration_title({ label: o.label })}
 			body={m.shell_space_view_integration_body({ label: o.label })}
 			actions={act}
+			mark={{ agent: o.id }}
+			pair
 			ondismiss={() => dismiss(o.id)}
 		/>
 	{/if}
@@ -100,10 +105,9 @@
 	.banner {
 		padding: 0 20px 10px;
 	}
-	.banner pre {
-		margin: 4px 0 0;
-		font-size: 11.5px;
-		white-space: pre-wrap;
+	/* The height of the card as it first draws (its line of detail comes later), so the workbench does not move. */
+	.problem-pending {
+		height: 87px;
 	}
 	.rule {
 		border-bottom: 0.5px solid var(--ca-outline-subtle);

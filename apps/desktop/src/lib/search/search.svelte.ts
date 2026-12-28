@@ -60,6 +60,11 @@ const timers: Record<string, number> = {};
 /** Input element of the mounted panel, for ⌘⇧F. */
 let input: HTMLInputElement | undefined;
 export const registerSearchInput = (el: HTMLInputElement | undefined) => (input = el);
+/** Worktrees whose query was typed while the panel's code was on its way (`SearchDock.svelte`). */
+const typed = new Set<string>();
+export const keptTyping = (id: string) => void typed.add(id);
+/** Once: was `id`'s query typed before the panel arrived? */
+export const takeTyped = (id: string) => typed.delete(id);
 export function focusSearch() {
 	queueMicrotask(() => {
 		input?.focus();

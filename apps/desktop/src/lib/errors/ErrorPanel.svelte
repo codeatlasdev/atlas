@@ -35,6 +35,7 @@
 		type ErrorReport,
 	} from "./report.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import Art from "#lib/art/Art.svelte";
 	// Type only: the lookup and the "already reported" card load when "Report issue" is pressed (startup bundle budget).
 	import type { FoundIssue } from "./issueLookup.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -197,9 +198,11 @@
 	{:else}
 		<div class="card">
 			<div class="top">
-				<span class="icon" aria-hidden="true">
-					<OctagonAlert size={variant === "fullscreen" ? 22 : 18} strokeWidth={1.75} />
-				</span>
+				{#if variant === "pane" || variant === "fullscreen"}
+					<span class="art"><Art scene="tab-crashed" size="sm" /></span>
+				{:else}
+					<span class="icon" aria-hidden="true"><OctagonAlert size={18} strokeWidth={1.75} /></span>
+				{/if}
 				<div class="head">
 					<h2 id="ep-title">{heading}</h2>
 					{#if calm}<p class="hint">{calm}</p>{/if}
@@ -320,6 +323,10 @@
 </div>
 
 <style>
+	.art {
+		flex: none;
+		width: 56px;
+	}
 	.wrap {
 		flex: 1;
 		min-width: 0;

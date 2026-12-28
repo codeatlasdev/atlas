@@ -1,6 +1,7 @@
 <script lang="ts">
+	import SearchField from "#lib/components/SearchField.svelte";
 	import { onMount } from "svelte";
-	import { Play, ExternalLink, Package, Boxes, Search, TriangleAlert } from "@lucide/svelte";
+	import { Play, ExternalLink, Package, Boxes, TriangleAlert } from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { toast } from "@codeatlasdev/ui";
@@ -154,14 +155,13 @@
 						<span class="n">{g.deps.length}</span>
 						<span class="sp"></span>
 						{#if gi === 0}
-							<label class="rv-search">
-								<Search size={12} />
-								<input
+							<div class="rv-search">
+								<SearchField
 									placeholder={m.viewers_files_package_view_filter_dependencies()}
-									bind:value={q}
 									aria-label={m.viewers_files_package_view_filter_dependencies()}
+									bind:value={q}
 								/>
-							</label>
+							</div>
 						{/if}
 					</h2>
 					{#if list.length}

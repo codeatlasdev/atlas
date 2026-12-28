@@ -80,23 +80,6 @@
 	"crew_workspace_crewmate_view_empty": "Selecione um crewmate na barra lateral.",
 	"crew_workspace_crewmate_view_message_placeholder": "Enviar mensagem para {name}…",
 	"crew_workspace_crewmate_view_task_prompt_label": "Prompt da tarefa",
-	"crew_workspace_deck_label": "Sua crew",
-	"crew_workspace_deck_more": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "mais {count} crewmate",
-				"countPlural=*": "mais {count} crewmates"
-			}
-		}
-	],
-	"crew_workspace_deck_open_chat": "Abrir a conversa com {name}",
 	"crew_workspace_demo_page_back_to_the_crew": "Voltar ao crew",
 	"crew_workspace_demo_page_build_a_crewmate": "Montar um crewmate",
 	"crew_workspace_demo_page_state": "Estado",
@@ -173,37 +156,13 @@
 			}
 		}
 	],
-	"crew_workspace_pulse_needs_you": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} precisa de você",
-				"countPlural=*": "{count} precisam de você"
-			}
-		}
-	],
-	"crew_workspace_pulse_quiet": "Tudo calmo",
-	"crew_workspace_pulse_working": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} trabalhando",
-				"countPlural=*": "{count} trabalhando"
-			}
-		}
-	],
+	"crew_workspace_queue_checking_engine": "Conferindo o agente",
+	"crew_workspace_queue_cleaning_previous": "Encerrando a tarefa anterior",
+	"crew_workspace_queue_cleanup_stuck": "Os serviços da tarefa anterior não pararam",
+	"crew_workspace_queue_getting_project": "Buscando o projeto",
+	"crew_workspace_queue_group_busy": "Na fila · grupo ocupado",
+	"crew_workspace_queue_preparing_workspace": "Preparando a pasta de trabalho",
+	"crew_workspace_queue_previous_gate": "Conferindo a tarefa anterior",
 	"crew_workspace_row_last_task": "Última tarefa {time}",
 	"crew_workspace_ssh_bad_port": "\"{port}\" não é uma porta. Use um número de 1 a 65535.",
 	"crew_workspace_ssh_close_ipv6": "Feche o endereço IPv6 com ]. Use user@[::1] ou user@[::1]:port.",
@@ -256,6 +215,5 @@
 	"crew_workspace_view_bar_board": "Board",
 	"crew_workspace_view_bar_board_view": "Visualização em board",
 	"crew_workspace_view_bar_chat": "Chat",
-	"crew_workspace_view_bar_chat_view": "Visualização em chat",
-	"crew_workspace_view_bar_crew_view_switcher": "Seletor de visualização do Crew"
+	"crew_workspace_view_bar_chat_view": "Visualização em chat"
 }

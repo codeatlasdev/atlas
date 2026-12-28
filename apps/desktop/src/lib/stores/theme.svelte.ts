@@ -287,7 +287,9 @@ class Themes {
 	private apply() {
 		const root = document.documentElement;
 		const t = this.current;
-		for (const v of [...this.applied, ...allVars()]) root.style.removeProperty(v);
+		// `--ca-outline-control`: set inline by themes before #1533; the cache replayed at launch may still carry it, and
+		// inline it would beat the edge app.css picks.
+		for (const v of [...this.applied, ...allVars(), "--ca-outline-control"]) root.style.removeProperty(v);
 		this.applied = [];
 		if (!t) return;
 		// The kit owns the `.dark` class and the layout pins the native window theme to its preference.

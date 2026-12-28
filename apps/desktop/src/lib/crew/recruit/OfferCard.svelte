@@ -95,7 +95,7 @@
 		{#if field === "role"}
 			<!-- svelte-ignore a11y_autofocus -->
 			<textarea
-				class="input"
+				class="atlas-field input"
 				rows="3"
 				autofocus
 				maxlength={max}
@@ -107,7 +107,7 @@
 		{:else}
 			<!-- svelte-ignore a11y_autofocus -->
 			<input
-				class="input"
+				class="atlas-field input"
 				class:big={field === "name"}
 				autofocus
 				maxlength={max}
@@ -422,32 +422,15 @@
 		min-width: 0;
 	}
 	.input {
-		font: inherit;
 		font-size: 14px;
+		height: auto;
 		padding: 7px 10px;
-		border-radius: 10px;
-		border: 1px solid color-mix(in oklab, var(--ca-text-primary) 12%, transparent);
-		background: color-mix(in oklab, var(--ca-text-primary) 4%, var(--ca-surface-base));
-		color: var(--ca-text-primary);
 		width: 100%;
 		resize: vertical;
-		box-sizing: border-box;
-		outline: none;
-		transition:
-			border-color 140ms ease,
-			box-shadow 180ms ease;
 	}
 	.input.big {
 		font-size: 18px;
 		font-weight: 600;
-	}
-	.input:focus-visible {
-		border-color: color-mix(in oklab, var(--ring) 65%, transparent);
-		box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 16%, transparent);
-	}
-	.input[aria-invalid="true"] {
-		--ring: var(--ca-semantic-error, #ef4444);
-		border-color: color-mix(in oklab, var(--ring) 65%, transparent);
 	}
 
 	/* ── facts: project, server, engine ────────────────────────── */

@@ -37,7 +37,6 @@ const UNSUPPORTED: &str =
 unsupported!(
     term_open,
     term_bounds,
-    term_slide,
     term_close,
     term_reload,
     term_stats,

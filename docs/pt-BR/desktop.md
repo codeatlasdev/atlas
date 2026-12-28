@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "89c6f7db8a8867acd65862e53effef43444388c2"
+source_sha: "c3ddce4c96a5e4eede40c38978211bb7a853f98f"
 translation: machine
 ---
 
@@ -126,6 +126,15 @@ Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd
 3. Pressione Option-Command-Escape, ou clique com Option no ícone do Dock, e escolha **Forçar Encerrar** no Atlas.
 4. Em outro app de terminal, `ps -p <número>` ainda precisa mostrar `sleep`.
 5. Abra o Atlas de novo: a aba está lá, com o mesmo programa rodando.
+
+### Conferir as permissões
+
+Com Acesso Total ao Disco dado ao Atlas em Ajustes do Sistema > Privacidade e Segurança e `"run_by":"service"`:
+
+1. Abra um terminal novo e rode `ls ~/Library/Mail`: ele lista, sem pedido e sem um item chamado "atlas" em Privacidade e Segurança.
+2. Ajustes do Sistema > Geral > Itens de Início chama o item em segundo plano de Atlas.
+3. O celular continua alcançando o computador na mesma rede, sem um novo item em Rede Local.
+4. Feche o Atlas e abra de novo pelo Dock: a janela abre como sempre.
 
 ### Informar um problema
 

@@ -60,6 +60,8 @@ pub struct Service {
     pub log: PathBuf,
     /// The folder the definition file is in.
     pub folder: PathBuf,
+    /// macOS: the app this job belongs to, for the name Login Items shows (`AssociatedBundleIdentifiers`).
+    pub bundle: Option<String>,
 }
 
 impl Service {
@@ -92,6 +94,9 @@ impl Service {
             .map(|(k, v)| format!("\t\t<key>{}</key>{}\n", xml(k), s(v)))
             .collect();
         let log = s(&self.log.to_string_lossy());
+        let bundle = self.bundle.as_ref().map_or_else(String::new, |b| {
+            format!("\t<key>AssociatedBundleIdentifiers</key>{}\n", s(b))
+        });
         // `Interactive`: without it launchd throttles the CPU and disk of the job and of every terminal under it.
         // `NumberOfFiles`: launchd's default of 256 is too low for the dev servers that run in those terminals.
         format!(
@@ -100,7 +105,7 @@ impl Service {
 <plist version="1.0">
 <dict>
 	<key>Label</key>{label}
-	<key>ProgramArguments</key>
+{bundle}	<key>ProgramArguments</key>
 	<array>
 {args}	</array>
 	<key>EnvironmentVariables</key>
@@ -155,27 +160,31 @@ impl Service {
         self.file().is_file()
     }
 
-    /// The program the installed definition names.
-    pub fn installed_program(&self) -> Option<PathBuf> {
+    /// The program and arguments the installed definition names (systemd: the program alone).
+    pub fn installed_command(&self) -> Option<Vec<String>> {
         let text = std::fs::read_to_string(self.file()).ok()?;
-        let program = match self.manager {
+        let command = match self.manager {
             Manager::Launchd => {
                 let after = text.split_once("<key>ProgramArguments</key>")?.1;
-                let s = after.split_once("<string>")?.1.split_once("</string>")?.0;
-                s.replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&amp;", "&")
+                let array = after.split_once("</array>")?.0;
+                array
+                    .split("<string>")
+                    .skip(1)
+                    .filter_map(|s| s.split_once("</string>"))
+                    .map(|(s, _)| {
+                        s.replace("&lt;", "<")
+                            .replace("&gt;", ">")
+                            .replace("&amp;", "&")
+                    })
+                    .collect()
             }
             Manager::Systemd => {
                 let after = text.split_once("ExecStart=\"")?.1;
-                after
-                    .split_once('"')?
-                    .0
-                    .replace("$$", "$")
-                    .replace("%%", "%")
+                let program = after.split_once('"')?.0;
+                vec![program.replace("$$", "$").replace("%%", "%")]
             }
         };
-        Some(program.into())
+        Some(command)
     }
 
     pub fn disabled(&self) -> bool {
@@ -446,13 +455,11 @@ mod tests {
                 env: vec![("K".into(), "v&v".into())],
                 log: tmp.path().join("log"),
                 folder: tmp.path().into(),
+                bundle: Some("br.com.codeatlas.atlas".into()),
             };
             std::fs::write(svc.file(), svc.definition()).unwrap();
-            assert_eq!(
-                svc.installed_program(),
-                Some(svc.program.clone()),
-                "{manager:?}"
-            );
+            let command = svc.installed_command().unwrap();
+            assert_eq!(Path::new(&command[0]), svc.program, "{manager:?}");
             if cfg!(target_os = "macos") && manager == Manager::Launchd {
                 let lint = Command::new("/usr/bin/plutil")
                     .arg("-lint")

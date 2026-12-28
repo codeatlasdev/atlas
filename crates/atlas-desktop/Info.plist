@@ -39,6 +39,10 @@
 			</array>
 		</dict>
 	</array>
+	<!-- This executable knows --supervise-hostd: launchd may run it to keep the terminal host, so that terminals keep
+	     what macOS allowed Atlas (crates/atlas-host/src/service/hostd.rs). -->
+	<key>AtlasSupervisesHostd</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Atlas records your microphone only when you turn on Microphone in Settings › Capture and start a screen recording.</string>
 </dict>

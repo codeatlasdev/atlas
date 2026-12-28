@@ -202,6 +202,9 @@ async fn a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_termin
     let theirs = coalitions(pid as u32).unwrap();
     assert_eq!(theirs, job, "the successor is the job's");
     assert!(theirs[0] != mine[0] && theirs[1] != mine[1], "{theirs:?}");
+    // What macOS allows follows the responsible process: the job's, for hostd and for what runs in its terminals.
+    let responsible = atlas_core::sys::responsible_pid;
+    assert_eq!(responsible(pid as u32), s.job_pid());
     assert!(atlas_core::sys::pid_alive(shell), "the program ended");
     let first = lines_are_whole(&c, &pty).await;
     let check = s.check();
@@ -232,6 +235,25 @@ async fn a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_termin
     assert!(atlas_core::sys::pid_alive(shell));
     wait_for("the job to stay", || s.job_pid().is_some()).await;
     assert!(lines_are_whole(&c, &pty).await >= first);
+
+    // A supervisor that restarted is not who the hostd answers to: the next upgrade starts the successor under it.
+    let supervisor = s.job_pid().unwrap();
+    assert!(atlas_core::sys::force_kill(supervisor));
+    wait_for("a new supervisor", || {
+        s.job_pid().is_some_and(|p| p != supervisor)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    eprintln!(
+        "responsible after its supervisor died: {:?} (supervisor was {supervisor}, hostd {next})",
+        responsible(next as u32)
+    );
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c = connect_retry(&s.dir, next).await;
+    let (_, next, _) = s.info().await;
+    assert_eq!(responsible(next as u32), s.job_pid());
+    assert!(atlas_core::sys::pid_alive(shell));
+    lines_are_whole(&c, &pty).await;
 
     // Removing the service stops the job's own process only.
     s.ok(&["hostd", "--remove-service"]);

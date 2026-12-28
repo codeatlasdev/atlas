@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "c11bd95cea58ed913d5e5639e57f4c67734b5f47"
+source_sha: "6fb10027f87d855fd221cbfca44bed4877899adf"
 translation: machine
 ---
 
@@ -87,7 +87,7 @@ O `atlas-tui/src/mcp` é um servidor MCP stdio escrito à mão (JSON-RPC 2.0). A
 
 O `atlas hostd` sobrevive ao app, então os terminais continuam depois de você fechar, de um crash ou de uma atualização. Quem o executa é o gerenciador de serviços do sistema, não o app: um LaunchAgent (`~/Library/LaunchAgents/dev.atlas.hostd.plist`) no macOS, uma unidade `systemd --user` (`atlas-hostd.service`) no Linux. Só o hostd do seu próprio `~/.atlas`, iniciado por uma versão instalada, registra um; instâncias com `ATLAS_HOSTD_DIR`, outro `HOME`, um build de depuração, root e um servidor crew nunca registram (`ATLAS_HOSTD_SERVICE=0` desliga). Onde ele não pode ser registrado ou iniciado, o hostd é iniciado pelo cliente como antes e o `atlas doctor` diz por quê.
 
-O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e inicia outro quando ele morre. Uma atualização ao vivo troca o hostd por um filho do antigo, que continua no job; um hostd iniciado do jeito antigo entrega os terminais a um sucessor que o supervisor inicia, por meio do filho do antigo, que só os repassa.
+O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e inicia outro quando ele morre. No macOS, onde o Atlas Desktop está instalado, o programa do job é o próprio executável do app (`atlas-desktop --supervise-hostd`, que não inicia nada do app): o macOS dá o que você permitiu ao Atlas (Acesso Total ao Disco, Documentos, Rede Local...) aos processos pelos quais esse executável é responsável, então o hostd e os terminais continuam com isso. Sem o app, é a CLI. Depois que o app é atualizado, o supervisor reinicia a partir do novo e a próxima atualização do hostd o move para baixo dele; terminais abertos antes da atualização passam a responder por si, como hoje depois que o app que os iniciou fecha. Uma atualização ao vivo troca o hostd por um filho do antigo, que continua no job; um hostd iniciado do jeito antigo entrega os terminais a um sucessor que o supervisor inicia, por meio do filho do antigo, que só os repassa.
 
 | O que acontece | Terminais e seus programas | hostd | Test |
 |---|---|---|---|

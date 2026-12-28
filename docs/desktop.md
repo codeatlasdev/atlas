@@ -125,6 +125,15 @@ Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, t
 4. In another terminal app, `ps -p <number>` must still show `sleep`.
 5. Reopen Atlas: the tab is there, with the same program running.
 
+### Checking permissions
+
+With Full Disk Access given to Atlas in System Settings > Privacy & Security and `"run_by":"service"`:
+
+1. Open a new terminal and run `ls ~/Library/Mail`: it lists, with no prompt and no entry called "atlas" in Privacy & Security.
+2. System Settings > General > Login Items names the background item Atlas.
+3. The phone still reaches the computer on the same network, with no new Local Network entry.
+4. Quit Atlas, then open it again from the Dock: its window opens as usual.
+
 ### Reporting a problem
 
 When the terminal host cannot be reached, one toast (with a count if it repeats) offers **Restart terminal host** and **Report**. Restarting ends the terminals it hosts (their tabs stay; use Restart on each) and works even when the host does not answer: the app ends the daemon named in `hostd.pid`, only if that process is an `atlas hostd`, and starts a clean one. **Report** opens the error screen with a diagnostics block built by the backend (`host_diagnostics`): versions of the app, the installed CLI and the running host, the OS, the last 40 lines of `hostd.log` and of `~/.atlas/desktop/app.log` (Rust panics, host incidents), and the newest crash report (`atlas_core::crash`, message and location only). **Copy details** and **Copy as Markdown** carry it; **Report issue** opens the bug form with its fields prefilled. Secrets (tokens, passwords, API keys, URL credentials) and home directories are redacted in the backend and again before anything is copied or sent. For the host's own state from a shell, `atlas hostd --check` is the doctor.

@@ -25,6 +25,13 @@ pub const TEST_PREFIX: &str = "dev.atlas.test.";
 /// Tests: the label and the folder of a throwaway service.
 pub const ENV_LABEL: &str = "ATLAS_SERVICE_LABEL";
 pub const ENV_DIR: &str = "ATLAS_SERVICE_DIR";
+/// Tests: the app bundle of a throwaway service (the real one uses the installed Atlas Desktop).
+pub const ENV_APP: &str = "ATLAS_SERVICE_APP";
+/// The first argument that makes Atlas Desktop's executable the job's own process and nothing else.
+pub const APP_FLAG: &str = "--supervise-hostd";
+/// In the app's `Info.plist` when its executable knows [`APP_FLAG`]. An older one would open a window instead.
+const APP_MARKER: &str = "<key>AtlasSupervisesHostd</key>";
+const APP_ID: &str = "br.com.codeatlas.atlas";
 /// `0`: never register hostd with the service manager.
 pub const ENV_OFF: &str = "ATLAS_HOSTD_SERVICE";
 /// Settings that change how one hostd behaves and that a service would not have.
@@ -170,23 +177,64 @@ pub fn for_dir(dir: &Path, program: &Path) -> Option<Service> {
     let manager = Manager::here()?;
     let s = Surroundings::here();
     let t = target(&s, manager, dir)?;
+    let app = (manager == Manager::Launchd)
+        .then(|| match s.var(ENV_LABEL) {
+            Some(_) => s.var(ENV_APP).map(PathBuf::from),
+            None => atlas_core::paths::installed_app(),
+        })
+        .flatten()
+        .and_then(|a| app_exe(&a));
     let mut svc = Service {
         manager,
         label: t.label,
         program: PathBuf::new(),
-        args: vec![
-            "hostd".into(),
-            "--supervise".into(),
-            "--dir".into(),
-            dir.to_string_lossy().into_owned(),
-        ],
+        args: Vec::new(),
         env: t.env,
         log: paths::log(dir),
         folder: t.folder,
+        bundle: app.as_ref().map(|_| APP_ID.to_string()),
     };
     let home = s.account_home.unwrap_or_default();
-    svc.program = program_of(svc.installed_program(), program, &home)?;
+    let cli = program_of(installed_cli(&svc), program, &home)?;
+    run_by(&mut svc, app, cli, dir);
     Some(svc)
+}
+
+/// The app's executable, when the app can be the job's own process. macOS gives what the person allowed Atlas (Full
+/// Disk Access, Documents, Local Network...) to the processes its executable is responsible for, so hostd and the
+/// terminals keep it only when the job's process is that executable.
+fn app_exe(app: &Path) -> Option<PathBuf> {
+    let info = std::fs::read(app.join("Contents/Info.plist")).ok()?;
+    let exe = app.join("Contents/MacOS/atlas-desktop");
+    (String::from_utf8_lossy(&info).contains(APP_MARKER) && atlas_core::paths::is_executable(&exe))
+        .then_some(exe)
+}
+
+/// The job's command: the app's executable running the CLI's hostd where it can, else the CLI itself.
+fn run_by(svc: &mut Service, app: Option<PathBuf>, cli: PathBuf, dir: &Path) {
+    let dir = dir.to_string_lossy().into_owned();
+    let (program, args) = match app {
+        Some(app) => {
+            let cli = cli.to_string_lossy().into_owned();
+            (app, vec![APP_FLAG.into(), cli, "--dir".into(), dir])
+        }
+        None => (
+            cli,
+            vec!["hostd".into(), "--supervise".into(), "--dir".into(), dir],
+        ),
+    };
+    (svc.program, svc.args) = (program, args);
+}
+
+/// The `atlas` the installed definition runs hostd with.
+fn installed_cli(svc: &Service) -> Option<PathBuf> {
+    let command = svc.installed_command()?;
+    let at = if command.get(1).is_some_and(|a| a == APP_FLAG) {
+        2
+    } else {
+        0
+    };
+    command.get(at).map(PathBuf::from)
 }
 
 /// The real definition file under `home`, installed or not.
@@ -306,12 +354,24 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// leaves cleanly (idle, `--stop`: it removes its pid file). The pid lock stays the judge of who serves.
 pub async fn supervise(dir: &Path, program: &Path) -> anyhow::Result<()> {
     let mut children: Vec<std::process::Child> = Vec::new();
-    // The last pid found to be a hostd of `dir`, so that it is not looked up with `ps` four times a second.
-    let mut known = None;
+    // The last pid found to be a hostd of `dir` and when it started (a pid is reused, also across a sleep), so that
+    // it is not looked up with `ps` four times a second.
+    let mut known: Option<(u32, Option<u64>)> = None;
+    let own = std::env::current_exe().ok();
+    let started_as = own.as_deref().and_then(identity);
     let mut spawned: Option<Instant> = None;
     let mut crashes = 0u32;
     let mut succeeded = false;
     loop {
+        // An update replaced this program: leave with a failure, and the service manager starts the new one. The
+        // hostd, in a session of its own, stays. An app that no longer knows the flag is left alone: it would open.
+        if let Some(own) = own.as_deref()
+            && identity(own).is_some_and(|now| Some(now) != started_as)
+            && restartable(own)
+        {
+            // i18n-ignore: log (hostd.log)
+            anyhow::bail!("{} was replaced: restarting", own.display());
+        }
         if let Ok(request) = std::fs::read_to_string(takeover_request(dir)) {
             let _ = std::fs::remove_file(takeover_request(dir));
             // The successor is the program the upgrade named, which need not be this job's own.
@@ -329,20 +389,27 @@ pub async fn supervise(dir: &Path, program: &Path) -> anyhow::Result<()> {
         });
         let holder = pid_in_file(dir).filter(|&pid| {
             atlas_core::sys::pid_alive(pid)
-                && (known == Some(pid)
+                && (known == Some((pid, atlas_core::procs::start_time(pid)))
                     || children.iter().any(|c| c.id() == pid)
                     || crate::client::live_hostd_pid(dir) == Some(pid))
         });
         if holder.is_some() {
-            known = holder;
+            known = holder.map(|pid| (pid, atlas_core::procs::start_time(pid)));
         } else if children.is_empty() {
             if !paths::pid(dir).exists() && (known.is_some() || succeeded) {
                 return Ok(());
             }
             match spawned {
                 Some(at) if at.elapsed() < CRASH_LOOP => {
-                    tokio::time::sleep(Duration::from_secs(1 << crashes.min(3))).await;
+                    // Looked at meanwhile: an old hostd asking for its successor does not wait for the back-off.
+                    let until = Instant::now() + Duration::from_secs(1 << crashes.min(3));
+                    while Instant::now() < until && !takeover_request(dir).exists() {
+                        tokio::time::sleep(LOOK_EVERY).await;
+                    }
                     crashes += 1;
+                    if takeover_request(dir).exists() {
+                        continue;
+                    }
                 }
                 _ => crashes = 0,
             }
@@ -352,6 +419,49 @@ pub async fn supervise(dir: &Path, program: &Path) -> anyhow::Result<()> {
         }
         tokio::time::sleep(LOOK_EVERY).await;
     }
+}
+
+fn identity(program: &Path) -> Option<(u64, u64)> {
+    atlas_core::sys::file_identity(&std::fs::File::open(program).ok()?)
+}
+
+fn restartable(program: &Path) -> bool {
+    match program.ancestors().nth(3) {
+        Some(app) if app.extension().is_some_and(|e| e == "app") => app_exe(app).is_some(),
+        _ => true,
+    }
+}
+
+/// Atlas Desktop's executable as the job's own process (`atlas-desktop --supervise-hostd <atlas> --dir <dir>`):
+/// `Some(exit code)` when asked, before anything of the app starts. Never falls through to the app.
+pub fn supervise_if_asked() -> Option<i32> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != APP_FLAG {
+        return None;
+    }
+    let (Some(cli), Some(flag), Some(dir)) = (args.next(), args.next(), args.next()) else {
+        return Some(2);
+    };
+    if flag != "--dir" {
+        return Some(2);
+    }
+    for marker in atlas_core::agents::agent_markers() {
+        // SAFETY: called first thing in `main`, before any other thread exists.
+        unsafe { std::env::remove_var(marker) };
+    }
+    let done = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(anyhow::Error::from)
+        .and_then(|rt| rt.block_on(supervise(Path::new(&dir), Path::new(&cli))));
+    Some(match done {
+        Ok(()) => 0,
+        Err(e) => {
+            // i18n-ignore: log (hostd.log)
+            eprintln!("atlas hostd supervisor: {e:#}");
+            1
+        }
+    })
 }
 
 fn start_hostd(
@@ -376,6 +486,17 @@ fn start_hostd(
 #[cfg(unix)]
 const SUCCESSOR_WAIT: Duration = Duration::from_secs(8);
 
+/// Whether this hostd is where the service wants it: under the definition it would write now, in the job, and with
+/// the job's live process responsible for it (macOS). A hostd kept across a restart of that process has a dead one,
+/// which only a successor started by the new one repairs.
+#[cfg(unix)]
+fn placed(svc: &Service) -> bool {
+    let me = std::process::id();
+    std::fs::read_to_string(svc.file()).is_ok_and(|t| t == svc.definition())
+        && svc.contains(me)
+        && atlas_core::sys::responsible_pid(me).is_none_or(|r| svc.pid() == Some(r))
+}
+
 /// Run by the child an old hostd started to take over (`--takeover`), when this hostd should run in the service and
 /// this child does not: have the service start the successor and forward the hand-over to it. `false`: nothing was
 /// consumed, so this process takes over itself, as before.
@@ -389,7 +510,7 @@ pub async fn relay(dir: &Path, old: &Path) -> bool {
         let Some(svc) = for_dir(&dir, &program) else {
             return false;
         };
-        if svc.contains(std::process::id()) {
+        if placed(&svc) {
             return false;
         }
         relay_to(&svc, &dir, &old).unwrap_or_else(|e| {
@@ -498,7 +619,10 @@ pub fn report(dir: &Path, program: &Path, pid: Option<u32>) -> Report {
     r.installed = svc.installed();
     r.loaded = svc.loaded();
     r.disabled = svc.disabled();
-    r.program = svc.installed_program();
+    r.program = svc
+        .installed_command()
+        .and_then(|c| c.first().map(PathBuf::from));
+    let cli = installed_cli(&svc);
     if pid.is_some_and(|p| svc.contains(p)) {
         r.run_by = Some("service");
     }
@@ -510,10 +634,9 @@ pub fn report(dir: &Path, program: &Path, pid: Option<u32>) -> Report {
         (Some("disabled"), Some(fix))
     } else if !r.installed {
         (Some("not_installed"), Some(FIX.into()))
-    } else if r
-        .program
-        .as_deref()
-        .is_none_or(|p| !atlas_core::paths::is_executable(p))
+    } else if [r.program.as_deref(), cli.as_deref()]
+        .iter()
+        .any(|p| p.is_none_or(|p| !atlas_core::paths::is_executable(p)))
     {
         (Some("program_missing"), Some(FIX.into()))
     } else if r.run_by == Some("detached") {
@@ -613,6 +736,43 @@ mod tests {
             None
         );
         assert_eq!(at("dev.atlas.test.x", o, &a.join(".atlas")), None);
+    }
+
+    // An app that does not know the flag would open a window at every login.
+    #[cfg(unix)]
+    #[test]
+    fn the_app_is_the_jobs_process_only_when_it_says_it_can() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("Atlas.app");
+        let exe = app.join("Contents/MacOS/atlas-desktop");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+        let info = app.join("Contents/Info.plist");
+        std::fs::write(&info, "<dict></dict>").unwrap();
+        assert_eq!(app_exe(&app), None);
+        assert!(!restartable(&exe), "a downgraded app");
+        std::fs::write(&info, format!("<dict>{APP_MARKER}<true/></dict>")).unwrap();
+        assert_eq!(app_exe(&app), Some(exe.clone()));
+        assert!(restartable(&exe));
+
+        // The CLI stays what runs hostd, and is read back from the definition.
+        let mut svc = Service {
+            manager: Manager::Launchd,
+            label: "dev.atlas.test.unit".into(),
+            program: PathBuf::new(),
+            args: Vec::new(),
+            env: Vec::new(),
+            log: tmp.path().join("log"),
+            folder: tmp.path().into(),
+            bundle: Some(APP_ID.into()),
+        };
+        let cli = PathBuf::from("/Users/a & b/.atlas/bin/atlas");
+        for app in [Some(exe.clone()), None] {
+            run_by(&mut svc, app.clone(), cli.clone(), tmp.path());
+            std::fs::write(svc.file(), svc.definition()).unwrap();
+            assert_eq!(svc.program, app.unwrap_or(cli.clone()));
+            assert_eq!(installed_cli(&svc), Some(cli.clone()));
+        }
     }
 
     #[test]

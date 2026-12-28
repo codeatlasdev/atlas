@@ -19,10 +19,11 @@ use crate::crew::store::{CrewStore, Routine, TaskState};
 use crate::crew::triggers::tick_schedule;
 use crate::server::Hub;
 
-/// 2026-03-01T09:00:00Z, a daily 09:00 job's last run in the downtime tests.
-const NINE_AM: u64 = 1_772_355_600;
 const HOUR: u64 = 3600;
 const DAY: u64 = 24 * HOUR;
+/// 2036-02-27T09:00:00Z, a daily 09:00 job's last run in the downtime tests. Ahead of the real clock: hostd's own ticker
+/// runs beside every test, and a date in the past is one it finds due.
+const NINE_AM: u64 = 1_772_355_600 + 3650 * DAY;
 
 struct Rig {
     _bin: tokio::sync::MutexGuard<'static, ()>,
@@ -415,11 +416,9 @@ async fn missed_skip_does_not_fire_on_boot_after_downtime() {
     let id = r.crewmate("Missed").await;
     r.set_triggers(&id, json!([daily("skip", json!({"missed": "skip"}))]))
         .await;
-    // hostd's own ticker runs beside the test on the real clock: dates ahead of it are ones it finds nothing due in.
-    let nine = NINE_AM + 3650 * DAY;
-    r.last_fired(&id, "skip", nine);
+    r.last_fired(&id, "skip", NINE_AM);
 
-    let boot = nine + DAY + 12 * HOUR;
+    let boot = NINE_AM + DAY + 12 * HOUR;
     tick_schedule(&r.hub, boot);
     assert!(
         r.fired(&id, "skip").await.is_empty(),
@@ -428,7 +427,7 @@ async fn missed_skip_does_not_fire_on_boot_after_downtime() {
     assert_eq!(r.skips(&id, "skip").await, ["missed"]);
 
     // Not the policy refusing to fire: the next 09:00, on time, runs.
-    tick_schedule(&r.hub, nine + 2 * DAY + 30);
+    tick_schedule(&r.hub, NINE_AM + 2 * DAY + 30);
     assert_eq!(r.fired(&id, "skip").await.len(), 1);
     r.client.call("shutdown", json!({})).await.ok();
 }

@@ -78,6 +78,7 @@ const decisions = (asks: Asks, extra: Partial<NonNullable<Props["decisions"]>> =
 	deny: said("deny"),
 	reply: said("reply"),
 	dismiss: said("dismiss"),
+	openFile: said("open-file"),
 	...extra,
 });
 /** A call held for the person, above the box. */

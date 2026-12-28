@@ -3,17 +3,19 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
-	import { tick, type ComponentProps, type Snippet } from "svelte";
+	import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { b64encode } from "#lib/b64.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { makeRoomForCorner } from "#lib/shell/cornerClear.ts";
 	import type { Attachment } from "./draft.ts";
+	import { provideFiles } from "./paths.ts";
 	import { conversationPictures } from "./pictures.ts";
 	import { providePictures, type PictureSource } from "./pictureSource.ts";
 	import PictureViewer from "./PictureViewer.svelte";
 	import type { PictureRef } from "./wire.ts";
+	import ChatTools from "./ChatTools.svelte";
 	import Composer from "./Composer.svelte";
 	import Dock, { type Decisions } from "./Dock.svelte";
 	import { prefs } from "./prefs.svelte.ts";
@@ -43,6 +45,7 @@
 		box = $bindable(),
 		empty,
 		decisions,
+		files,
 	}: Pick<
 		ComponentProps<typeof Thread>,
 		"turns" | "options" | "actions" | "snippets" | "answeredBy" | "place"
@@ -69,10 +72,18 @@
 		empty?: Snippet | undefined;
 		/** What waits for the person, drawn above the box instead of in the thread. */
 		decisions?: Decisions | undefined;
+		/** How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. */
+		files?: { root: string | undefined; open: (path: string, line?: number) => void } | undefined;
 	} = $props();
 
 	let dock = $state<ReturnType<typeof Dock>>();
 	const docked = $derived(!!decisions?.asks.length && !options.offline && !composer.blocked?.readOnly);
+	untrack(() => files) &&
+		provideFiles({
+			list: () => composer.files ?? [],
+			root: () => files?.root,
+			open: (path, line) => files?.open(path, line),
+		});
 
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
@@ -173,6 +184,15 @@
 	data-chat
 	tabindex="-1"
 >
+	{#if turns.length}
+		<ChatTools
+			{root}
+			{turns}
+			options={reading}
+			{transcript}
+			onquote={composer.blocked?.readOnly ? undefined : (words) => void box?.quote(words)}
+		/>
+	{/if}
 	<!-- Behind the open viewer nothing takes focus or a press. -->
 	<div class="behind" inert={viewing !== undefined}>
 		{#if turns.length === 0 && empty}

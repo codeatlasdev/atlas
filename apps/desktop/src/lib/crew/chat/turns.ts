@@ -224,6 +224,7 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 
 	const reply = ctx.full && task.reply_full ? task.reply_full : (task.result ?? task.reply);
 	if (task.state === "done") input.reply = reply ?? m.crew_chat_task_reply_done();
+	if (task.reply_full) input.whole = task.reply_full;
 
 	const ask = task.ask;
 	const answered = ask?.answered ?? (ask ? ctx.sentAnswer : undefined);

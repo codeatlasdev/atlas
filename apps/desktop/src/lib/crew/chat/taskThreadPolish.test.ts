@@ -174,7 +174,7 @@ describe("what a crewmate writes is shown as untrusted text", () => {
 	test("every code block has a Copy that puts its code on the clipboard", async () => {
 		const t = show(doneTask());
 		await settle();
-		const copy = t.querySelector("pre.code button");
+		const copy = t.querySelector(".code-block .code-copy");
 		expect(copy).not.toBeNull();
 		expect(copy.getAttribute("aria-label")).toBe("Copy code");
 		copy.click();
@@ -234,7 +234,7 @@ describe("one Copy and one Retry per task, and no silent re-run", () => {
 		const t = show(finished);
 		await settle();
 		expect(!!button(t, "Retry")).toBe(false);
-		const copies = [...t.querySelectorAll("button")].filter((b) => /copy/i.test(b.textContent + b.ariaLabel));
+		const copies = [...t.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Copy");
 		expect(copies).toHaveLength(1);
 		copies[0].click();
 		await until(() => written.length === 1, "the reply being copied");

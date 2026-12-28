@@ -52,6 +52,23 @@ export const engines: Engine[] = [
 export const selection: Selection = { engine: "claude", model: "claude-opus-5-6", effort: "medium" };
 
 const PEDIDO = "Adicione cupom de desconto ao carrinho e abra um PR.";
+const LONG_ANSWER = `The coupon is applied **before tax**, in \`src/cart/coupon.ts:12\`.
+
+1. an expired code is refused
+2. an unknown code says so
+   - in the cart, not in a toast
+
+- [x] tests written
+- [ ] two coupons at once
+
+\`\`\`ts
+export const total = (items: Item[], coupon?: Coupon) => withTax(sum(items) * (1 - (coupon && !expired(coupon) ? coupon.rate : 0)));
+\`\`\`
+
+| Case | Before | After |
+|---|---|---|
+| R$ 200,00 with \`WELCOME10\` | R$ 220,00 | R$ 198,00 |
+| expired code | accepted | refused with a message |`;
 const ask = {
 	question: "Which database should the shop use for coupons?",
 	options: [
@@ -660,6 +677,15 @@ export const STATES: Record<string, () => Props> = {
 				},
 			}),
 			composer: composer({ working: true }),
+		}),
+	answer: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [...fx.WORK, fx.say("m1", LONG_ANSWER, true), fx.done],
+			}),
+			composer: composer({ files: ["src/cart/coupon.ts", "src/cart/total.ts"] }),
+			files: { root: "/w/loja-orbita", open: said("open-file") },
 		}),
 	long: () => base({ turns: fx.turns(...fx.history(40)) }),
 	session: () => base({ turns: fx.turns(...SESSION) }),

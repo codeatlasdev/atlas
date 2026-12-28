@@ -26,10 +26,10 @@
     "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "material-icon-theme": "^5.41.0",
-    "svelte": "^5.61.1",
+    "svelte": "^5.63.0",
     "svelte-check": "^4.8.1",
     "typescript": "^6",
-    "vite": "^8.4.4"
+    "vite": "^8.4.5"
   },
   "dependencies": {
     "@codeatlasdev/ui": "^5.3.1",
@@ -55,7 +55,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
-    "@lucide/svelte": "^1.93.0",
+    "@lucide/svelte": "^1.94.0",
     "@tauri-apps/api": "^2.13.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",

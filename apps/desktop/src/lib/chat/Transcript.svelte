@@ -126,7 +126,7 @@
 	function measureNew() {
 		let moved = false;
 		for (const node of guessed) {
-			const h = (node as HTMLElement).offsetHeight;
+			const h = ((window as any).__rect ? node.getBoundingClientRect().height : (node as HTMLElement).offsetHeight);
 			if (h > 0 && heights.set(els.get(node)!, h)) moved = true;
 		}
 		guessed.clear();
@@ -138,7 +138,7 @@
 		let moved = false;
 		for (const { target } of entries) {
 			const i = els.get(target);
-			const h = (target as HTMLElement).offsetHeight;
+			const h = ((window as any).__rect ? target.getBoundingClientRect().height : (target as HTMLElement).offsetHeight);
 			if (i !== undefined && h > 0 && heights.set(i, h)) moved = true;
 		}
 		if (!moved) return;

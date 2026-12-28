@@ -351,6 +351,7 @@ impl Containers {
                 leaf: procs,
                 tty: false,
                 cwd: &home,
+                then: None,
                 max_file: None,
                 #[cfg(target_os = "linux")]
                 sandbox: None,

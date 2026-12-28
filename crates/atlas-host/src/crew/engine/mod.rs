@@ -425,8 +425,10 @@ pub(crate) mod codes {
     pub const SESSION_LOST: &str = "crew.engine.session_lost";
     /// The turn was still running at hostd's hard limit and was ended.
     pub const TIMEOUT: &str = "crew.engine.timeout";
+    /// The server's spawn helper is older than hostd and cannot start this engine the way hostd starts it.
+    pub const HELPER_OUTDATED: &str = "crew.engine.helper_outdated";
 
-    pub(super) const ALL: [&str; 10] = [
+    pub(super) const ALL: [&str; 11] = [
         NEEDS_SIGNIN,
         BILLING,
         USAGE_LIMIT,
@@ -437,6 +439,7 @@ pub(crate) mod codes {
         NO_REPLY,
         SESSION_LOST,
         TIMEOUT,
+        HELPER_OUTDATED,
     ];
 }
 

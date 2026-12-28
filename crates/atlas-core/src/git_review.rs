@@ -852,7 +852,6 @@ impl From<&Digest> for DigestInfo {
 /// Resolves to the final cleaned message, or an error; `cancel` firing kills the child and resolves `Cancelled`.
 pub async fn run_provider(
     argv: &[String],
-    cwd: &std::path::Path,
     env: &[(String, String)],
     prompt: &str,
     mut cancel: tokio::sync::oneshot::Receiver<()>,
@@ -864,9 +863,18 @@ pub async fn run_provider(
             message: "no provider command".into(),
         };
     };
+    // The prompt carries all the agent needs: it starts in an empty folder of its own.
+    let empty = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(e) => {
+            return Event::Error {
+                message: format!("{bin}: {e}"),
+            };
+        }
+    };
     let mut child = match tokio::process::Command::new(bin)
         .args(args)
-        .current_dir(cwd)
+        .current_dir(empty.path())
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1781,6 +1789,24 @@ mod commit_msg_tests {
         vec!["sh".into(), p.to_string_lossy().into_owned()]
     }
 
+    /// The commit message's agent starts in an empty folder of its own.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_commit_message_agent_starts_in_an_empty_folder() {
+        let argv = [
+            "sh",
+            "-c",
+            "cat >/dev/null; echo \"seen=$(ls -a | tr '\\n' ' ')\"",
+        ]
+        .map(String::from);
+        let (_tx, rx) = tokio::sync::oneshot::channel();
+        let done = run_provider(&argv, &[], "x", rx, |_| {}).await;
+        let Event::Done { message } = done else {
+            panic!("{done:?}");
+        };
+        assert_eq!(message, "seen=. ..");
+    }
+
     #[cfg(unix)]
     fn run(argv: Vec<String>, prompt: &str) -> (Event, Vec<Event>) {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -1789,14 +1815,9 @@ mod commit_msg_tests {
             .unwrap();
         let events = std::sync::Mutex::new(Vec::new());
         let (_tx, rx) = tokio::sync::oneshot::channel();
-        let done = rt.block_on(run_provider(
-            &argv,
-            Path::new("/tmp"),
-            &[],
-            prompt,
-            rx,
-            |e| events.lock().unwrap().push(e),
-        ));
+        let done = rt.block_on(run_provider(&argv, &[], prompt, rx, |e| {
+            events.lock().unwrap().push(e)
+        }));
         (done, events.into_inner().unwrap())
     }
 
@@ -1933,7 +1954,7 @@ mod commit_msg_tests {
             let run = tokio::spawn({
                 let argv = argv.clone();
                 async move {
-                    run_provider(&argv, Path::new("/tmp"), &[], "x", rx, move |e| {
+                    run_provider(&argv, &[], "x", rx, move |e| {
                         if matches!(e, Event::Chunk { .. }) {
                             s2.store(true, std::sync::atomic::Ordering::SeqCst)
                         }

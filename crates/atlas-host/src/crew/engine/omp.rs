@@ -256,7 +256,10 @@ impl End<RpcOut> {
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("omp"));
-    cmd.arg("--mode")
+    launch::start_outside(&mut cmd.env, ctx.crewmate_dir)?;
+    cmd.arg("--cwd")
+        .arg(ctx.work_dir)
+        .arg("--mode")
         .arg("rpc")
         // No extension discovery: a dialog of one found in the user's or the project's folders would wait for an answer no one gives
         // (`extension_ui_request`). hostd's own package below is explicit (`--extension`), which loads under this flag.

@@ -351,23 +351,25 @@ async fn run_pty_inner(
     // The bypass flags of an agent that cannot ask follow the narrowest mode of the lineage a delegated task came down.
     let mode = crate::crew::delegation::lineage::narrow_mode(crewmate.mode, Some(&*task));
     // In tests a fake binary can be injected; production always uses the agent def.
+    let own_argv = || {
+        let mut argv = launch_argv(agent_def, mode, task, &prompt);
+        if crewmate.agent == "omp" {
+            let mut extra =
+                crate::crew::engine::omp::overlay_args(&ctx.runtime_dir(hub, &crewmate.id));
+            extra.extend(["--cwd".into(), work_dir.to_string()]);
+            argv.splice(1..1, extra);
+        }
+        argv
+    };
     #[cfg(test)]
     let argv = match TEST_AGENT_BIN.get().filter(|_| ctx.isolated().is_none()) {
         // An isolated agent is an engine by name, found by the helper in its own directories. The fake gets the prompt
         // as its argument, as the real agent does, so a test can read what the agent was told.
         Some(bin) => vec![bin, prompt.clone()],
-        None => launch_argv(agent_def, mode, task, &prompt),
+        None => own_argv(),
     };
     #[cfg(not(test))]
-    let argv = {
-        let mut argv = launch_argv(agent_def, mode, task, &prompt);
-        if crewmate.agent == "omp" {
-            let overlay =
-                crate::crew::engine::omp::overlay_args(&ctx.runtime_dir(hub, &crewmate.id));
-            argv.splice(1..1, overlay);
-        }
-        argv
-    };
+    let argv = own_argv();
 
     // Build PtyCreate, started in the crewmate's project (prepare_work_dir), never in hostd's own directory.
     let mut req = PtyCreate {
@@ -383,6 +385,13 @@ async fn run_pty_inner(
         title: Some(format!("crew:{}", crewmate.name)),
         mode: Mode::Pty,
     };
+
+    if crewmate.agent == "omp" {
+        let dir = ctx.runtime_dir(hub, &crewmate.id);
+        if let Err(e) = crate::crew::engine::launch::start_outside(&mut req.env, &dir) {
+            return (Err(e), vec![]);
+        }
+    }
 
     // Per-agent env overrides from <dir>/agent-env/<agent>.env.
     req.env.extend(load_agent_env(&hub.dir, &crewmate.agent));

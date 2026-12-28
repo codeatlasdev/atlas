@@ -3,6 +3,7 @@
 	"crew_chat_engine_connected": "Line of the not-signed-in card once the engine reports it is signed in",
 	"crew_chat_engine_connecting": "Line under the connect button while the sign-in terminal is open",
 	"crew_chat_engine_failed_billing": "Failed task: the provider refused for billing (no credit, account on hold)",
+	"crew_chat_engine_failed_helper_outdated": "Failed task: the server's spawn helper must be updated before omp can run; keep the command as it is",
 	"crew_chat_engine_failed_model_unavailable": "Failed task: the configured model does not exist or the account cannot use it",
 	"crew_chat_engine_failed_needs_signin": "Failed task: the crewmate's engine has no sign-in on the crew server",
 	"crew_chat_engine_failed_no_reply": "Failed task: the engine finished its turn with no text",

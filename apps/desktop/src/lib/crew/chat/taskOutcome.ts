@@ -36,6 +36,7 @@ const ENGINE_FAILURES: Record<string, () => string> = {
 	"crew.engine.no_reply": m.crew_chat_engine_failed_no_reply,
 	"crew.engine.session_lost": m.crew_chat_engine_failed_session_lost,
 	"crew.engine.timeout": m.crew_chat_engine_failed_timeout,
+	"crew.engine.helper_outdated": m.crew_chat_engine_failed_helper_outdated,
 };
 
 const clip = (text: string) => (text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text);

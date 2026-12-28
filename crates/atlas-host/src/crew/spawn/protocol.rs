@@ -211,6 +211,9 @@ pub const CAP_WRITE_SANDBOX: &str = "write_sandbox";
 pub const CAP_NO_LANDLOCK: &str = "no_landlock";
 /// See [`CAP_NO_LANDLOCK`].
 pub const CAP_NO_CGROUP: &str = "no_cgroup_v2";
+/// The helper knows `ATLAS_START_IN` (`engine::launch::START_IN`): a process marked with it starts in the helper's
+/// empty folder. hostd starts no such process through a helper that does not say so.
+pub const CAP_START_IN: &str = "start_in";
 
 /// A task of a crewmate, as the helper knows it from the spawn that started its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

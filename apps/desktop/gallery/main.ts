@@ -102,6 +102,7 @@ if (query.has("fixtures")) {
 	const variant = String(import.meta.env.VITE_VARIANT ?? "base");
 	(window as any).__notail = variant.includes("notail");
 	(window as any).__rect = variant.includes("rect");
+	(window as any).__style = variant.includes("text") ? "text" : "attr";
 	if (variant.includes("notrans"))
 		document.head.append(
 			Object.assign(document.createElement("style"), {

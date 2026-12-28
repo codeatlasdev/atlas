@@ -117,6 +117,14 @@
 		seen = new Set(keys);
 	}
 
+	/** PROBE: the whole style at once: as an attribute, or as text. */
+	function whole(node: HTMLElement, style: string) {
+		const mode = (window as any).__style ?? "attr";
+		const put = (v: string) => (mode === "text" ? (node.style.cssText = v) : node.setAttribute("style", v));
+		put(style);
+		return { update: put };
+	}
+
 	const els = new Map<Element, number>();
 	/** Rows still drawn at a guessed height. */
 	const guessed = new Set<Element>();
@@ -205,14 +213,8 @@
 		bind:clientHeight={viewH}
 		{onscroll}
 	>
-		<!-- Padding, not a margin of the rows: WebKit of macOS 15 left the margin out of the height while rows changed. -->
-		<div
-			class="space"
-			class:tail
-			style:height={tail ? undefined : `${total}px`}
-			style:padding-top={tail ? `${offset}px` : undefined}
-		>
-			<div class="win" style:transform={tail ? undefined : `translateY(${offset}px)`}>
+		<div class="space" class:tail use:whole={tail ? `padding-top: ${offset}px` : `height: ${total}px`}>
+			<div class="win" use:whole={tail ? "" : `transform: translateY(${offset}px)`}>
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
 						class="row"

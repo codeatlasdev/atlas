@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1]
-        variant: [base, rect, notrans, late]
+        variant: [attr, text, attr-late]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +64,7 @@ jobs:
           SHARD: ${{ matrix.shard }}/2
           VITE_VARIANT: ${{ matrix.variant }}
           CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
-        run: bun run ui:check chat-next-notices-split chat-next-stopped-call
+        run: bun run ui:check chat-next-notices-split chat-next-notices chat-next-stopped-call chat-next-stopped
 
       - name: Keep the report and pictures
         if: ${{ always() }}

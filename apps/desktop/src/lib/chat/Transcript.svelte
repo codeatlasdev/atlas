@@ -111,6 +111,11 @@
 		else if (rest < 4) following = true;
 	}
 
+	/** The page moves smoothly after a turn of the wheel: words that come before it does must not take it back. */
+	function onwheel(e: WheelEvent) {
+		if (e.deltaY < 0 && el && el.scrollTop > 0) letGo();
+	}
+
 	function letGo() {
 		if (!following) return;
 		following = false;
@@ -200,6 +205,7 @@
 		bind:this={el}
 		bind:clientHeight={viewH}
 		{onscroll}
+		{onwheel}
 	>
 		<!-- Padding, not a margin of the rows: WebKit of macOS 15 left the margin out of the height while rows changed. -->
 		<div

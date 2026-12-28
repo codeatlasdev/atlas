@@ -53,6 +53,24 @@ test("scrolling up lets go of the end, with a wheel or without one, and what arr
 	expect(size.top).toBe(size.height - size.client);
 });
 
+// Seen in the app on 2026-12-28: a turn of the wheel scrolls smoothly, so words that came 80 ms after it, before the
+// first scroll event, put the thread back at its end and the person's scroll was lost.
+test("a turn of the wheel upwards lets go before the page has moved", () => {
+	const { el, size, grow } = opened();
+	const before = size.top;
+	el.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+	grow(4);
+	expect(size.top).toBe(before);
+});
+
+test("a turn of the wheel downwards, or sideways over code, at the end keeps following", () => {
+	const { el, size, grow } = opened();
+	el.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true }));
+	el.dispatchEvent(new WheelEvent("wheel", { deltaX: -120, bubbles: true }));
+	grow(4);
+	expect(size.top).toBe(size.height - size.client);
+});
+
 /** Rows of 152 px where 48 were guessed, and an observer that never comes. */
 function tall(check) {
 	const height = spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(152);

@@ -25,7 +25,7 @@ import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
 import { destructive, judgeFrames, STATES, type State } from "./states.ts";
-import { WAIVERS, type Waiver } from "./waivers.ts";
+import { applyWaivers } from "./waivers.ts";
 
 export interface Finding {
 	scene: string;
@@ -694,40 +694,6 @@ function pickScenes(positionals: string[], values: { changed?: boolean; shard?: 
 		scenes = scenes.filter((_, at) => at % n === i - 1);
 	}
 	return scenes;
-}
-
-/**
- * `findings` split into what is open and what a waiver covers; a waiver that matches nothing joins `failed`, except an
- * `off-line` one on a 1x screen, where that rule sees less (`layout.ts`).
- */
-function applyWaivers(
-	findings: Finding[],
-	scenes: string[],
-	{ waive, retina }: { waive: boolean; retina: boolean },
-	failed: string[],
-) {
-	const waived: (Finding & { reason: string })[] = [];
-	const used = new Set<Waiver>();
-	const open = findings.filter((f) => {
-		const w =
-			waive &&
-			WAIVERS.find(
-				(w) =>
-					w.scene === f.scene &&
-					w.rule === f.rule &&
-					f.source.includes(w.file) &&
-					f.selector.includes(w.selector ?? ""),
-			);
-		if (!w) return true;
-		used.add(w);
-		waived.push({ ...f, reason: w.reason });
-		return false;
-	});
-	if (waive)
-		for (const w of WAIVERS)
-			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
-				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
-	return { open, waived };
 }
 
 async function main() {

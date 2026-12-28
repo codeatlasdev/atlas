@@ -1,3 +1,5 @@
+import type { Finding } from "./run.ts";
+
 /**
  * Findings that are not defects, each with the reason. This list only shrinks: one that matches nothing in a run of its
  * scene fails the run. `--no-waivers` shows everything (to compare with a tree from before a fix).
@@ -128,3 +130,37 @@ export const WAIVERS: Waiver[] = [
 	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];
+
+/**
+ * `findings` split into what is open and what a waiver covers; a waiver that matches nothing joins `failed`, except an
+ * `off-line` one on a 1x screen, where that rule sees less (`layout.ts`).
+ */
+export function applyWaivers(
+	findings: Finding[],
+	scenes: string[],
+	{ waive, retina }: { waive: boolean; retina: boolean },
+	failed: string[],
+) {
+	const waived: (Finding & { reason: string })[] = [];
+	const used = new Set<Waiver>();
+	const open = findings.filter((f) => {
+		const w =
+			waive &&
+			WAIVERS.find(
+				(w) =>
+					w.scene === f.scene &&
+					w.rule === f.rule &&
+					f.source.includes(w.file) &&
+					f.selector.includes(w.selector ?? ""),
+			);
+		if (!w) return true;
+		used.add(w);
+		waived.push({ ...f, reason: w.reason });
+		return false;
+	});
+	if (waive)
+		for (const w of WAIVERS)
+			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
+				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
+	return { open, waived };
+}

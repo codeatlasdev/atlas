@@ -40,7 +40,12 @@
 	</button>
 	<DropdownMenu align="start">
 		{#snippet triggerChild(props)}
-			<button {...props} type="button" aria-label={m.chat_answer_copy_more()} title={m.chat_answer_copy_more()}>
+			<button
+				{...props}
+				type="button"
+				aria-label={m.chat_answer_copy_more()}
+				title={m.chat_answer_copy_more()}
+			>
 				<Ellipsis size={14} aria-hidden="true" />
 			</button>
 		{/snippet}

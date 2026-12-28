@@ -11,17 +11,15 @@ export default scene({
 	setup: () => void (document.documentElement.dataset.caNative = ""),
 	open: () =>
 		requestAnimationFrame(() => {
-			document
-				.querySelector("[data-chat] textarea")
-				?.dispatchEvent(
-					new KeyboardEvent("keydown", {
-						key: "f",
-						code: "KeyF",
-						metaKey: true,
-						ctrlKey: false,
-						bubbles: true,
-					}),
-				);
+			document.querySelector("[data-chat] textarea")?.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "f",
+					code: "KeyF",
+					metaKey: true,
+					ctrlKey: false,
+					bubbles: true,
+				}),
+			);
 			requestAnimationFrame(() => {
 				const input = document.querySelector<HTMLInputElement>("[role=search] input");
 				// Words already there are the person's: find keeps them.

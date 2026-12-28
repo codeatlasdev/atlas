@@ -639,6 +639,20 @@ fn omps_approval_stop_and_session_are_read_from_its_frames() {
 }
 
 #[test]
+fn omps_plan_approval_names_the_plan_and_its_file() {
+    let mut out = driver::Outs::new();
+    omp().line(
+        &json!({"type": "extension_ui_request", "id": "p", "method": "select", "approval": true,
+                "title": "Plan: coupons", "options": ["Approve and execute", "Refine plan"],
+                "planFilePath": "/work/plan.md"}),
+        &mut out,
+    );
+    let ask = asked(&Vec::from(out));
+    assert_eq!(ask.show["plan"], "Plan: coupons");
+    assert_eq!(ask.show["plan_file"], "/work/plan.md");
+}
+
+#[test]
 fn omps_long_frames_arrive_in_chunks_after_it_takes_protocol_two() {
     use base64::Engine;
     let mut d = omp();

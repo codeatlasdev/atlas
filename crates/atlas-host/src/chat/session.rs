@@ -580,7 +580,9 @@ impl Inner {
         format!("{}-{id}", self.epoch)
     }
 
-    fn ask(&mut self, hub: &Hub, ask: Ask) {
+    fn ask(&mut self, hub: &Hub, mut ask: Ask) {
+        // Kept on the card itself, so a client that opens the chat later reads the same.
+        super::plan::fill(&self.record.cwd, &mut ask.show);
         let id = self.card(&ask.id);
         let mut card = ask.show.clone();
         card["id"] = id.clone().into();

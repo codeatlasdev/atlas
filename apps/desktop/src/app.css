@@ -507,6 +507,13 @@ html.linux .ca-progress * {
 	animation-iteration-count: 6;
 }
 
+/* The working dot of a chat blinks here instead of breathing: smooth, it painted 60 frames a second for as long as a turn
+   ran (318 % of a core on llvmpipe while an answer streamed, 82 % blinking; atlas#815). One element more than the chat's
+   own scoped selector, so it wins without `!important`. */
+html.linux .live[data-tone="work"] .mark i {
+	animation-timing-function: steps(1);
+}
+
 /* A resting window (hidden, or blurred past `blurGraceMs`: lib/clock.svelte.ts sets `data-resting`) runs no CSS motion: WebKitGTK
    never reports a window on another workspace or behind another as hidden, and one running animation keeps the whole
    web process -> UI process -> compositor pipeline at 60 fps (docs/perf/linux-webkit-study.md). */

@@ -576,7 +576,7 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         }
         // The prompt carries the tool input (a shell command, a file path).
         "agent_approval" | "agent_approval_done" => Scope::Approve,
-        "agent_status" => Scope::Read,
+        "agent_status" | "agent_session" => Scope::Read,
         "atlas_update" => Scope::Read,
         "computer_invite" => Scope::Read,
         _ => return None,
@@ -623,7 +623,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
         | C::AgentTree { .. }
-        | C::AgentHistory { .. } => Scope::Read,
+        | C::AgentHistory { .. }
+        | C::AgentsOverview { .. } => Scope::Read,
         C::ProjectList {} | C::ProjectDetail { .. } | C::ProjectLogs { .. } | C::Info {} => {
             Scope::Read
         }

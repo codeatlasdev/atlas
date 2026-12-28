@@ -15,8 +15,14 @@ pub(crate) use launch::plan as launch_plan;
 #[cfg(all(test, unix))]
 pub(crate) use launch::{TEST_BIN_LOCK as LAUNCH_TEST_BIN_LOCK, set_test_bin as launch_test_bin};
 pub mod push;
+pub(crate) mod reader;
+#[cfg(test)]
+mod reader_tests;
+pub(crate) mod serve;
+mod summary;
 #[cfg(test)]
 mod tests;
+mod timeline;
 pub mod tree;
 
 use std::collections::HashMap;
@@ -235,6 +241,8 @@ impl Prompt {
 type CrewmateAnswerFn = Box<dyn Fn(&str) -> bool + Send>;
 
 pub struct AgentHub {
+    /// The session readers every client shares, and who watches what ([`serve`]).
+    pub(crate) sessions: serve::Sessions,
     panes: Mutex<HashMap<String, AgentStatus>>,
     /// The panes whose agent said its session is over: what they last reported is no longer running there.
     ended: Mutex<std::collections::HashSet<String>>,
@@ -270,6 +278,7 @@ const SETTLED_KEPT: usize = 256;
 impl Default for AgentHub {
     fn default() -> Self {
         Self {
+            sessions: serve::Sessions::default(),
             panes: Mutex::default(),
             ended: Mutex::default(),
             by_cwd: Mutex::default(),
@@ -554,6 +563,8 @@ impl AgentHub {
         st.state_started_at = now_ms();
         let st = st.clone();
         drop(panes);
+        // Its program is gone: the overview lists it no more (a new hook brings it back).
+        self.ended.lock().insert(pane.to_string());
         self.push_status(pane, &st, now_ms());
         Some(st)
     }
@@ -969,6 +980,17 @@ impl AgentHub {
 
     pub fn all(&self) -> HashMap<String, AgentStatus> {
         self.panes.lock().clone()
+    }
+
+    /// The panes whose agent still runs: neither its session ended nor its program exited.
+    pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
+        let ended = self.ended.lock().clone();
+        self.panes
+            .lock()
+            .iter()
+            .filter(|(pane, _)| !ended.contains(*pane))
+            .map(|(pane, st)| (pane.clone(), st.clone()))
+            .collect()
     }
 
     pub fn set_crewmate_pane_can_answer(&self, f: CrewmateAnswerFn) {

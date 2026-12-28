@@ -181,6 +181,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::AgentIntegrations {}
         | C::AgentTree { .. }
         | C::AgentHistory { .. }
+        | C::AgentsOverview { .. }
         | C::WorktreeList { .. }
         | C::ProjectList {}
         | C::ProjectDetail { .. }

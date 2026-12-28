@@ -145,6 +145,16 @@ fn common_dir(root: &Path) -> Option<PathBuf> {
     common.canonicalize().ok()
 }
 
+/// The main checkout of the repository `root` is a checkout of; `root` itself for the main one.
+pub(super) fn main_checkout(root: &Path) -> Option<PathBuf> {
+    let common = common_dir(root)?;
+    let main = common.parent()?;
+    match root.canonicalize() {
+        Ok(r) if r == main => Some(root.to_path_buf()),
+        _ => Some(main.to_path_buf()),
+    }
+}
+
 /// The branch checked out at `root`, read from its `HEAD`; none while detached or outside a repository.
 pub fn branch(root: &Path) -> Option<String> {
     // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)

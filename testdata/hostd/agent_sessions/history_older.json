@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "agents": [
+        {
+          "agent": "scout",
+          "name": "Scout",
+          "task": "Map it"
+        }
+      ],
+      "detail": null,
+      "id": "t",
+      "intent": null,
+      "kind": "tool",
+      "name": "task",
+      "status": "running"
+    }
+  ],
+  "messages": [],
+  "rev": "rev-1",
+  "start": 1,
+  "title": "Fix the sheet",
+  "total": 4,
+  "truncated": true
+}

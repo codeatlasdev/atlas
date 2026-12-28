@@ -1,0 +1,10 @@
+{
+  "args": {
+    "pane": "p1",
+    "sub": "Nobody"
+  },
+  "code": "agent.session_missing",
+  "error": "no such subagent",
+  "id": 1,
+  "ok": false
+}

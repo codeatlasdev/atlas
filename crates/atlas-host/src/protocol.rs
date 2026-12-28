@@ -100,6 +100,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "pty_attach_raw",
         "lsp",
         "agents",
+        // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
+        "agent_sessions",
         "push",
         "update",
         "push_wants",
@@ -679,6 +681,9 @@ pub enum HostCmd {
     /// tool_count, now, report, updated_at}]}` (`agents::tree`). The root is `id: ""`.
     AgentTree {
         pane: String,
+        /// Of a previous reply (cap `agent_sessions`): unchanged answers `{unchanged: true, rev}`.
+        #[serde(default)]
+        rev: Option<String>,
     },
     /// The agent's conversation from its session file as a timeline:
     /// `{items, messages, title, truncated, subagents}` (`agents::history`). Takes the pane,
@@ -690,6 +695,21 @@ pub enum HostCmd {
         limit: usize,
         #[serde(default)]
         sub: Option<String>,
+        /// Of a previous reply (cap `agent_sessions`): answers `{unchanged: true, rev}`, or `{rev, from, items,
+        /// total}` when only items from `from` on changed. Sending it, even empty, also asks for `agent_session`
+        /// pushes of this session.
+        #[serde(default)]
+        rev: Option<String>,
+        /// The `limit` items before this index, for scrolling back.
+        #[serde(default)]
+        before: Option<usize>,
+    },
+    /// Every live agent of this computer (cap `agent_sessions`): `{rev, agents: [{pane, agent, title, project,
+    /// worktree, state, since_ms, model, now, last, needs, subs: {running, waiting, done, failed}, figures?,
+    /// reading?}]}`, or `{unchanged: true, rev}`.
+    AgentsOverview {
+        #[serde(default)]
+        rev: Option<String>,
     },
     /// Interrupt the agent's running turn: Escape into its terminal, as a person would.
     AgentInterrupt {
@@ -2490,6 +2510,9 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::invites::GITHUB,
     crate::mobile::FORBIDDEN,
     atlas_core::worktree_lock::LOCKED,
+    crate::agents::serve::SESSION_MISSING,
+    crate::agents::serve::SESSION_UNREADABLE,
+    crate::agents::serve::BUSY,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2898,6 +2921,7 @@ mod tests {
             serde_json::json!({ "max": MAX_LINE_BYTES }),
             "too large",
         ));
+        chats.extend(crate::agents::serve::samples());
         let errors: Vec<Value> = samples
             .iter()
             .chain(&chats)

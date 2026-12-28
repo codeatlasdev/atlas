@@ -104,6 +104,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::AtlasUpdateCheck {}
         | C::AgentTree { .. }
         | C::AgentHistory { .. }
+        | C::AgentsOverview { .. }
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
         | C::WorktreeList { .. }

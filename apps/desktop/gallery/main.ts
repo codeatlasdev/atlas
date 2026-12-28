@@ -103,21 +103,64 @@ if (query.has("fixtures")) {
 	(window as any).__notail = variant.includes("notail");
 	(window as any).__rect = variant.includes("rect");
 	if (variant.includes("notrans"))
-		document.head.append(Object.assign(document.createElement("style"), { textContent: "*, *::before, *::after { transition: none !important; animation: none !important }" }));
+		document.head.append(
+			Object.assign(document.createElement("style"), {
+				textContent: "*, *::before, *::after { transition: none !important; animation: none !important }",
+			}),
+		);
 	if (variant.includes("late")) await new Promise((r) => setTimeout(r, 1500));
 	if (variant.includes("block"))
-		document.head.append(Object.assign(document.createElement("style"), { textContent: "[data-corner-scroll] { display: block !important } [data-corner-scroll] > .space { margin-top: 0 !important }" }));
+		document.head.append(
+			Object.assign(document.createElement("style"), {
+				textContent:
+					"[data-corner-scroll] { display: block !important } [data-corner-scroll] > .space { margin-top: 0 !important }",
+			}),
+		);
 	// PROBE: every move of a conversation's position, who made it, and what the box was then.
 	const W: unknown[] = ((window as any).__W = []);
 	const native = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
 	const is = (e: any) => e?.matches?.("[data-corner-scroll]");
 	const which = (e: Element) => [...document.querySelectorAll("[data-corner-scroll]")].indexOf(e);
-	const box = (e: any) => [native.get!.call(e), e.clientHeight, e.scrollHeight, e.querySelectorAll(".row").length, e.querySelector(".space")?.className.includes("tail"), e.querySelector(".win")?.getAttribute("style"), e.closest("[data-corner-room]")?.style.getPropertyValue("--corner-room")];
-	const say = (k: string, e: any, x: unknown = "") => W.length < 260 && which(e) < 1 && W.push([Math.round(performance.now()), k, x, ...box(e)]);
+	const box = (e: any) => [
+		native.get!.call(e),
+		e.clientHeight,
+		e.scrollHeight,
+		e.querySelectorAll(".row").length,
+		e.querySelector(".space")?.className.includes("tail"),
+		e.querySelector(".win")?.getAttribute("style"),
+		e.closest("[data-corner-room]")?.style.getPropertyValue("--corner-room"),
+	];
+	const say = (k: string, e: any, x: unknown = "") =>
+		W.length < 260 && which(e) < 1 && W.push([Math.round(performance.now()), k, x, ...box(e)]);
 	const shape = (e: any) => {
-		const s = e.querySelector(".space"), w = e.querySelector(".win"), r = (x: any) => { const b = x.getBoundingClientRect(); return [Math.round(b.top - e.getBoundingClientRect().top + native.get!.call(e)), Math.round(b.height)]; };
+		const s = e.querySelector(".space"),
+			w = e.querySelector(".win"),
+			r = (x: any) => {
+				const b = x.getBoundingClientRect();
+				return [
+					Math.round(b.top - e.getBoundingClientRect().top + native.get!.call(e)),
+					Math.round(b.height),
+				];
+			};
 		const c = getComputedStyle(s);
-		return { space: r(s), win: r(w), pad: c.paddingTop, h: c.height, mt: c.marginTop, attr: s.getAttribute("style"), anim: s.getAnimations({ subtree: true }).map((a: any) => `${a.constructor.name}:${a.transitionProperty ?? a.animationName}:${a.playState}`).slice(0, 4), tr: `${c.transitionProperty}/${c.transitionDuration}`, ready: document.readyState, links: [...document.querySelectorAll("link[rel=stylesheet]")].map((l: any) => (l.sheet ? 1 : 0)).join(""), sum: [...e.querySelectorAll(".row")].reduce((n: number, x: any) => n + x.offsetHeight, 0) };
+		return {
+			space: r(s),
+			win: r(w),
+			pad: c.paddingTop,
+			h: c.height,
+			mt: c.marginTop,
+			attr: s.getAttribute("style"),
+			anim: s
+				.getAnimations({ subtree: true })
+				.map((a: any) => `${a.constructor.name}:${a.transitionProperty ?? a.animationName}:${a.playState}`)
+				.slice(0, 4),
+			tr: `${c.transitionProperty}/${c.transitionDuration}`,
+			ready: document.readyState,
+			links: [...document.querySelectorAll("link[rel=stylesheet]")]
+				.map((l: any) => (l.sheet ? 1 : 0))
+				.join(""),
+			sum: [...e.querySelectorAll(".row")].reduce((n: number, x: any) => n + x.offsetHeight, 0),
+		};
 	};
 	Object.defineProperty(Element.prototype, "scrollTop", {
 		configurable: true,
@@ -125,7 +168,17 @@ if (query.has("fixtures")) {
 		set(v) {
 			const before = is(this) ? native.get!.call(this) : 0;
 			native.set!.call(this, v);
-			if (is(this)) say("set", this, [before, v, JSON.stringify(shape(this)), (new Error().stack ?? "").split("\n").slice(1, 6).map((l) => l.split("@")[0]!.slice(0, 24)).join("<")]);
+			if (is(this))
+				say("set", this, [
+					before,
+					v,
+					JSON.stringify(shape(this)),
+					(new Error().stack ?? "")
+						.split("\n")
+						.slice(1, 6)
+						.map((l) => l.split("@")[0]!.slice(0, 24))
+						.join("<"),
+				]);
 		},
 	});
 	for (const name of ["scrollIntoView", "focus", "scrollTo", "scrollBy"] as const) {
@@ -139,8 +192,15 @@ if (query.has("fixtures")) {
 		};
 	}
 	document.addEventListener("scroll", (e) => is(e.target) && say("event", e.target, shape(e.target)), true);
-	document.addEventListener("wheel", (e) => say("wheel", document.querySelector("[data-corner-scroll]")), true);
-	(window as any).__say = (k: string) => { const s = document.querySelector("[data-corner-scroll]"); if (s) say(k, s); };
+	document.addEventListener(
+		"wheel",
+		(e) => say("wheel", document.querySelector("[data-corner-scroll]")),
+		true,
+	);
+	(window as any).__say = (k: string) => {
+		const s = document.querySelector("[data-corner-scroll]");
+		if (s) say(k, s);
+	};
 	const host = mount(Host, {
 		target: document.body,
 		props: {

@@ -227,7 +227,8 @@ class Run {
 				await this.add("moved-by-notice", f.selector, "", f.detail);
 			if (this.state === "narrow") {
 				console.log("WK", await this.page.evaluate(() => `${navigator.userAgent} dpr=${devicePixelRatio}`));
-				for (const l of (await this.page.evaluate(() => (window as any).__W)) ?? []) console.log("W", JSON.stringify(l));
+				for (const l of (await this.page.evaluate(() => (window as any).__W)) ?? [])
+					console.log("W", JSON.stringify(l));
 			}
 		}
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and

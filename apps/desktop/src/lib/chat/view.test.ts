@@ -275,7 +275,7 @@ describe("a cut turn (amendment 1, C)", () => {
 });
 
 describe("a folder not trusted yet (amendment 3)", () => {
-	test("the message waits under a card that lists what would run, and the turn needs the person", () => {
+	test("the message waits under a card that lists what would run, and only the card says it waits", () => {
 		const trust = { folder: "/p/shop", runs: [{ kind: "hook", name: "PreToolUse", command: "./x.sh" }] };
 		const v = viewTurn(undefined, {
 			id: "t1",
@@ -284,8 +284,28 @@ describe("a folder not trusted yet (amendment 3)", () => {
 			trust,
 		});
 		expect(kinds(v.blocks)).toEqual(["sent", "trust"]);
-		expect(v.live).toEqual({ kind: "needs", what: "trust" });
-		expect(liveText(v.live!, 0)).toBe("Waiting for you to trust the folder");
+		expect(v.live).toBeUndefined();
+	});
+
+	test("a later message behind the same trust has no second card", () => {
+		const trust = { folder: "/p/shop", runs: [] };
+		const v = viewTurn(undefined, { id: "t1", sent: { text: "oi" }, trust, trustBelow: true });
+		expect(kinds(v.blocks)).toEqual(["sent"]);
+	});
+});
+
+describe("before the first word", () => {
+	test("a first message with nothing ahead starts the engine, it is not queued", () => {
+		for (const input of [
+			{ stage: { code: "checking_engine" }, sent: { text: "oi", state: "queued" as const } },
+			{ sent: { text: "oi", state: "sending" as const } },
+		]) {
+			const v = viewTurn(undefined, { id: "t1", phase: "queued", engine: "Claude Code", ...input });
+			expect(v.live).toEqual({ kind: "starting", engine: "Claude Code" });
+			expect(liveText(v.live!, 0)).toBe("Starting Claude Code");
+			const bubble = v.blocks.find((b) => b.kind === "sent");
+			expect(bubble?.kind === "sent" && bubble.sent.state).not.toBe("queued");
+		}
 	});
 });
 

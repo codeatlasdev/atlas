@@ -90,7 +90,6 @@ const STAGES: Record<string, () => string> = {
 export function liveText(live: Live, now: number): string {
 	switch (live.kind) {
 		case "needs":
-			if (live.what === "trust") return m.chat_needs_trust();
 			return live.what === "approval"
 				? m.chat_needs_approval()
 				: live.what === "question"

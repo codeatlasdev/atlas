@@ -1,0 +1,17 @@
+{
+  "pt-BR": {
+    "chat_fact_ahead": "df0a23729283",
+    "chat_fact_changes": "1e1a61493a5d",
+    "chat_fact_check": "8ddc618a6b86",
+    "chat_fact_check_words": "cc2cc3f74dc0",
+    "chat_fact_fix": "8c15323f2fe9",
+    "chat_fact_fix_words": "0fefd33737db",
+    "chat_fact_fix_words_bare": "40b9b4b3cbeb",
+    "chat_fact_pr": "92f1095bf4ae",
+    "chat_fact_push": "73c5198d880b",
+    "chat_fact_push_words": "65503e6b23f4",
+    "chat_fact_review": "b2a61d906132",
+    "chat_fact_review_words": "61c614f705cd",
+    "chat_fact_service": "72144b6ce764"
+  }
+}

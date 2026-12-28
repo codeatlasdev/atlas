@@ -188,7 +188,8 @@ describe.skipIf(!existsSync(bin))("project chat over hostd", () => {
 		const chat = await start("trust", { ".mcp.json": mcp });
 		await chat.send("go");
 		let view = viewTurn(chat.turns[0]!.turn, chat.turns[0]!.input);
-		expect(view.live).toEqual({ kind: "needs", what: "trust" });
+		expect(view.blocks.map((b) => b.kind)).toContain("trust");
+		expect(view.live).toBeUndefined();
 		expect(chat.running).toBeUndefined();
 		expect((await chat.trust(false))?.text).toBe("go");
 		expect(chat.turns).toEqual([]);

@@ -197,6 +197,11 @@ export class Conversation extends ConversationThread {
 				const at = this.turns.findIndex((t) => t.input.id === id);
 				this.turns[at] = { ...this.turns[at]!, input: { ...this.turns[at]!.input, trust: card } };
 			}
+		// One card says it: the newest message that waits carries it.
+		const lowest = this.turns.findLastIndex((t) => t.input.trust);
+		for (let i = 0; i < lowest; i++)
+			if (this.turns[i]!.input.trust)
+				this.turns[i] = { ...this.turns[i]!, input: { ...this.turns[i]!.input, trustBelow: true } };
 		this.onchange();
 	}
 

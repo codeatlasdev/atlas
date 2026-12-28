@@ -39,6 +39,9 @@
 		type ChatSummary,
 	} from "#lib/projectChat/chats.svelte.ts";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
+	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import { factsOf } from "#lib/projectChat/facts.ts";
+	import { chatWords, FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { toast } from "@codeatlasdev/ui";
 	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
@@ -67,7 +70,12 @@
 	// The live row names who is at work.
 	const turns = $derived(
 		v(() =>
-			c.turns.map((t) => (t.input.id === c.running ? { ...t, input: { ...t.input, engine: label } } : t)),
+			c.turns.map((t) =>
+				// The first message of all: the engine it waits for is named before it says anything.
+				t.input.id === c.running || (c.turns.length === 1 && t.input.sent?.state === "sending")
+					? { ...t, input: { ...t.input, engine: label } }
+					: t,
+			),
 		),
 	);
 	const working = $derived(v(() => c.running !== undefined));
@@ -127,11 +135,14 @@
 					images: await c.attachments(kept.images ?? []).catch(() => []),
 				});
 			ready = true;
-			if (!c.turns.length && c.cwd)
+			if (c.turns.length || gone) return;
+			folder = new FolderFacts(tab.worktreeId);
+			if (c.cwd)
 				void listChats(c.cwd).then(
-					(all) => (past = all.filter((p) => p.conversation !== c.id && !p.unreadable).slice(0, 3)),
-					() => {},
+					(all) => (past = all.find((p) => p.conversation !== c.id && !p.unreadable) ?? null),
+					() => (past = null),
 				);
+			else past = null;
 		});
 		void loadEngines();
 	});
@@ -140,16 +151,49 @@
 		if (!working) void worktreeFiles(tab.worktreeId).then((f) => (files = f));
 	});
 
-	/** The other conversations of this folder: what an empty one can truthfully offer. */
-	let past = $state<ChatSummary[]>([]);
-	const starters = $derived(
-		past.map((p) => ({
-			id: p.conversation,
-			label: m.project_chat_past({ time: ago(p.updated_ms / 1000) }),
-			detail: builtinAgent(p.agent)?.label ?? p.agent,
-			onpick: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
-		})),
+	/** The last other conversation of this folder; `undefined` while hostd is asked. */
+	let past = $state<ChatSummary | null>();
+	/** What the folder says, watched only for a conversation with no messages. */
+	let folder = $state<FolderFacts>();
+	let gone = false;
+	onDestroy(() => {
+		gone = true;
+		folder?.stop();
+	});
+	$effect(() => {
+		if (!turns.length) return;
+		folder?.stop();
+		folder = undefined;
+	});
+	function lastChat(p: ChatSummary) {
+		const engine = builtinAgent(p.agent)?.label ?? p.agent;
+		return {
+			words: chatWords(p.conversation, engine),
+			when: ago(p.updated_ms / 1000),
+			engine,
+			open: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
+		};
+	}
+	const facts = $derived(
+		folder && !turns.length
+			? factsOf(
+					{
+						failed: folder.failed,
+						status: folder.status,
+						numstat: folder.numstat,
+						pr: folder.pr,
+						past: past ? lastChat(past) : undefined,
+					},
+					// In the box, to be read and sent by the person.
+					(text) => chat?.write(text),
+				)
+			: [],
 	);
+	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
+	const rules = $derived.by(() => {
+		const meaning = modeNow && modeMeaning(modeNow);
+		return meaning ? { name: modeName(modeNow!), meaning } : undefined;
+	});
 
 	let typed: ReturnType<typeof setTimeout> | undefined;
 	/** hostd was told of the first words of this message: it starts the engine then, so the send does not wait for it. */
@@ -356,8 +400,10 @@
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
+				facts,
+				quiet: !!folder?.settled && past !== undefined,
+				rules,
 			}}
-			{starters}
 			files={{
 				root: ws.worktree(tab.worktreeId)?.path,
 				open: (path, line) => openFile(tab.worktreeId, path, line),
@@ -409,7 +455,7 @@
 							onfix: (e) => void fix(e),
 						}
 					: undefined,
-				pills: v(() => c.options.mode && c.options.modes?.length) ? modes : undefined,
+				pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
 				onsend: send,
 				ondraft: keep,
 				onstop: () => void c.stop(),
@@ -449,7 +495,8 @@
 
 {#snippet modes()}
 	<ModePill
-		mode={v(() => c.options.mode ?? "")}
+		mode={modeNow!}
+		isDefault={v(() => !c.options.mode)}
 		modes={v(() => c.options.modes ?? [])}
 		onchange={(mode) => void c.setOptions({ mode })}
 	/>

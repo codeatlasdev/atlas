@@ -1,10 +1,12 @@
 <!--
 	A conversation with no messages yet, in the middle of the pane: who or where it is, and things to start from that the
-	place knows to be true (the last conversation of the folder, what git says changed). Never an invented suggestion.
+	place knows to be true (a failed service, what git says, the last conversation). Never an invented suggestion.
 -->
 <script lang="ts">
+	import { ShieldCheck } from "@lucide/svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import StartFacts, { type Fact } from "./StartFacts.svelte";
 
 	export interface Starter {
 		id: string;
@@ -22,7 +24,17 @@
 	}: {
 		crewmate?: { seed: string; name: string; look?: unknown; detail?: string } | undefined;
 		/** A project chat has no crewmate: the folder it works in. */
-		project?: { name: string; detail?: string } | undefined;
+		project?:
+			| {
+					name: string;
+					detail?: string | undefined;
+					facts?: Fact[];
+					/** Nothing true to show: say once what the box takes. */
+					quiet?: boolean;
+					/** The permission mode and what it means, before the first message. */
+					rules?: { name: string; meaning: string } | undefined;
+			  }
+			| undefined;
 		offline?: boolean | undefined;
 		starters?: Starter[] | undefined;
 	} = $props();
@@ -52,6 +64,17 @@
 		<h2>{title}</h2>
 		{#if detail}<p>{detail}</p>{/if}
 	</div>
+	{#if project?.facts?.length}
+		<StartFacts facts={project.facts} />
+	{:else if project?.quiet}
+		<p class="hint">{m.chat_start_hint()}</p>
+	{/if}
+	{#if project?.rules}
+		<p class="rules">
+			<ShieldCheck size={13} aria-hidden="true" />
+			<span><b>{project.rules.name}.</b> {project.rules.meaning}</span>
+		</p>
+	{/if}
 	{#if starters.length}
 		<ul>
 			{#each starters as starter (starter.id)}
@@ -71,7 +94,7 @@
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		justify-content: center;
+		justify-content: safe center;
 		align-items: center;
 		gap: 20px;
 		min-height: 0;
@@ -100,6 +123,17 @@
 		font-size: 12.5px;
 		overflow-wrap: anywhere;
 		color: var(--ca-text-secondary);
+	}
+	.rules {
+		display: flex;
+		align-items: flex-start;
+		gap: 6px;
+		max-width: 560px;
+		text-align: left;
+	}
+	.rules :global(svg) {
+		flex: none;
+		margin-top: 3.5px;
 	}
 	ul {
 		display: flex;

@@ -207,6 +207,7 @@
 	"chat_signed_out": "{engine} is not signed in",
 	"chat_silent": "No word from the engine",
 	"chat_silent_engine": "No word from {engine}",
+	"chat_start_hint": "Paste a picture, type @ for a file or / for a command.",
 	"chat_start_project": "What should we do in {name}?",
 	"chat_starting": "Starting {engine}",
 	"chat_state_done": "Done",

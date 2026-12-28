@@ -4,6 +4,8 @@
  * `AskDialog.svelte` renders `ask.current`.
  */
 
+import type { Component } from "svelte";
+
 interface AskRequest {
 	title: string;
 	description?: string;
@@ -14,6 +16,8 @@ interface AskRequest {
 	/** What "no" is called when it is a choice of its own. */
 	cancelLabel?: string;
 	destructive: boolean;
+	/** A drawing above the buttons, loaded by the caller. */
+	art?: Component;
 	/** Closing it (Escape, a press outside) is no answer at all: resolves `null`. */
 	dismissable?: boolean;
 	resolve: (v: string | boolean | null) => void;
@@ -46,7 +50,7 @@ export function confirmDialog(
 /** A question whose "no" is a choice of its own: `null` when it is closed without choosing. */
 export function choiceDialog(
 	title: string,
-	opts: { description?: string; confirmLabel: string; cancelLabel: string },
+	opts: { description?: string; confirmLabel: string; cancelLabel: string; art?: Component },
 ): Promise<boolean | null> {
 	return open<boolean | null>({ title, ...opts, destructive: false, dismissable: true });
 }

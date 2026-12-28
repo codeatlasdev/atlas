@@ -10,6 +10,9 @@ let log = [];
 let options = {};
 let capabilities = {};
 let release;
+/** A folder with nothing to say, as git answers it. */
+const CLEAN = { branch: "main", upstream: null, ab: null, entries: [] };
+let status = CLEAN;
 const line = (seq, turn, event, extra = {}) => ({
 	ev: "chat_run",
 	conversation: extra.conversation,
@@ -22,6 +25,7 @@ const line = (seq, turn, event, extra = {}) => ({
 });
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name, raw = {}) => {
+		if (name === "git_status") return status;
 		if (name !== "host_call") return {};
 		const { cmd, args } = raw;
 		calls.push([cmd, args]);
@@ -167,4 +171,21 @@ test("signed out before the first message is said by the box, which signs in", a
 	expect(target.querySelector(".error")).toBeNull();
 	expect(signIns()).toHaveLength(1);
 	expect(signIns()[0].closest(".blocked")).not.toBeNull();
+});
+
+test("an empty chat says the mode and what is true of the folder; pressing a row writes and never sends", async () => {
+	status = { branch: "feat/x", upstream: "origin/feat/x", ab: "+2 -0", entries: [] };
+	options = { modes: ["manual", "plan"] };
+	target = document.createElement("div");
+	document.body.append(target);
+	const tab = { id: "empty", kind: "chat", agent: "claude", conversation: "empty", worktreeId: "w" };
+	log = [];
+	mounted = mount(ChatTab, { target, props: { tab } });
+	await until(() => target.textContent.includes("2 commits not pushed"), "the fact");
+	expect(target.textContent).toContain("Asks before acting.");
+	button("Ask it to push").click();
+	await until(() => target.querySelector("textarea").value.includes("feat/x"), "the words in the box");
+	expect(calls.map((c) => c[0])).not.toContain("chat_send");
+	status = CLEAN;
+	options = {};
 });

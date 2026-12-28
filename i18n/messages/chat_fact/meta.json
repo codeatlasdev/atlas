@@ -1,0 +1,15 @@
+{
+	"chat_fact_ahead": "First screen of a chat: how many commits were not pushed. i18n-allow pt-zero: the row exists only when the count is above 0 (projectChat/facts.ts)",
+	"chat_fact_changes": "First screen of a chat: how many files have uncommitted changes. i18n-allow pt-zero: the row exists only when the count is above 0 (projectChat/facts.ts)",
+	"chat_fact_check": "First contact with a chat: fact check",
+	"chat_fact_check_words": "First contact with a chat: fact check words",
+	"chat_fact_fix": "First contact with a chat: fact fix",
+	"chat_fact_fix_words": "First contact with a chat: fact fix words",
+	"chat_fact_fix_words_bare": "First contact with a chat: fact fix words bare",
+	"chat_fact_pr": "First contact with a chat: fact pr",
+	"chat_fact_push": "First contact with a chat: fact push",
+	"chat_fact_push_words": "First contact with a chat: fact push words",
+	"chat_fact_review": "First contact with a chat: fact review",
+	"chat_fact_review_words": "First contact with a chat: fact review words",
+	"chat_fact_service": "First contact with a chat: fact service"
+}

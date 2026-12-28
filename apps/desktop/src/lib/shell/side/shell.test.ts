@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { mockModule } from "../../../../test/mockModule.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 
@@ -23,6 +23,9 @@ const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
 const { registeredCommands } = await import("#lib/keymap.svelte.ts");
+const { stopNativeSwipe } = await import("#lib/shell/nativeSwipe.ts");
+// The sidebar's swipe asked a shell that never answers here: the next file asks its own.
+afterAll(stopNativeSwipe);
 
 let done = [];
 afterEach(() => (done.forEach((f) => f()), (done = []), (ws.appMode = "ide"), (updates.open = false)));

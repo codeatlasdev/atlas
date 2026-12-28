@@ -241,6 +241,8 @@
 		void put(text);
 	}
 	export const focus = () => box?.focus();
+	/** A quote after what is written, ready for the person's words. */
+	export const quote = (words: string) => put(`${text.trim() ? `${text.trimEnd()}\n\n` : ""}${words}\n\n`);
 
 	async function edit(q: Queued) {
 		const of = key;

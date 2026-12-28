@@ -10,6 +10,8 @@
 	import { SvelteSet } from "svelte/reactivity";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import AnswerRow from "./AnswerRow.svelte";
+	import { answerKeys, createKept } from "./answers.ts";
 	import ApprovalCard from "./ApprovalCard.svelte";
 	import CallRow from "./CallRow.svelte";
 	import ChildRow from "./ChildRow.svelte";
@@ -86,6 +88,10 @@
 
 	const rowsOf = createRows();
 	const rows = $derived(rowsOf(turns, options));
+	const answers = $derived(answerKeys(rows));
+	const lastAnswer = $derived([...answers].at(-1));
+	const keptOf = createKept();
+	const kept = $derived(keptOf(rows));
 	const open = new SvelteSet<string>();
 	function toggle(key: string) {
 		transcript?.hold();
@@ -127,7 +133,7 @@
 	}
 </script>
 
-<Transcript bind:this={transcript} items={rows} {place}>
+<Transcript bind:this={transcript} items={rows} {place} keep={kept}>
 	{#snippet row(r)}
 		{@render drawn(r)}
 	{/snippet}
@@ -147,6 +153,13 @@
 {#snippet block(b: Block, turn: string, key: string)}
 	{#if b.kind === "message"}
 		<MessageText text={b.item.text} streaming={!b.item.settled} />
+		{#if answers.has(key)}
+			<AnswerRow
+				text={turns.find((t) => t.input.id === turn)?.input.whole ?? b.item.text}
+				{turns}
+				last={key === lastAnswer}
+			/>
+		{/if}
 	{:else if b.kind === "group"}
 		<WorkGroup id={key} calls={b.calls} counts={b.counts} failed={b.failed} {open} ontoggle={toggle} />
 		{#if b.pictures}<Strip pictures={b.pictures} />{/if}

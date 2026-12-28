@@ -34,7 +34,7 @@
 	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { toast } from "@codeatlasdev/ui";
-	import { worktreeFiles } from "#lib/stores/files.svelte.ts";
+	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
 	let { tab }: { tab: Tab } = $props();
@@ -116,7 +116,10 @@
 				);
 		});
 		void loadEngines();
-		void worktreeFiles(tab.worktreeId).then((f) => (files = f));
+	});
+	// Again when a turn ends: what it made can be opened.
+	$effect(() => {
+		if (!working) void worktreeFiles(tab.worktreeId).then((f) => (files = f));
 	});
 
 	/** The other conversations of this folder: what an empty one can truthfully offer. */
@@ -333,6 +336,10 @@
 				detail: ws.worktree(tab.worktreeId)?.branch,
 			}}
 			{starters}
+			files={{
+				root: ws.worktree(tab.worktreeId)?.path,
+				open: (path, line) => openFile(tab.worktreeId, path, line),
+			}}
 			place={live.place}
 			loadPicture={load}
 			readPicture={full}

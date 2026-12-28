@@ -65,6 +65,8 @@ export interface TurnInput {
 	engine?: string;
 	/** The turn's final reply as the place holds it. */
 	reply?: string;
+	/** The whole final reply, where the thread shows only a shortened one: what a copy takes. */
+	whole?: string;
 	ask?: Question;
 	/** Every question of the turn, in the order asked, the answered ones with their answer. */
 	questions?: Question[];

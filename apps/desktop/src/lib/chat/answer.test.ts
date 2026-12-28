@@ -140,8 +140,8 @@ function scroller(answerAt) {
 		get: () => size.top,
 		set: (v) => (size.top = Math.max(0, Math.min(v, size.height - 400))),
 	});
-	const rect = HTMLElement.prototype.getBoundingClientRect;
-	HTMLElement.prototype.getBoundingClientRect = function () {
+	const rect = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function () {
 		return { top: this.dataset?.key === "a:m:m" ? answerAt - size.top : 0 };
 	};
 	const say = (text, height) => {
@@ -151,7 +151,7 @@ function scroller(answerAt) {
 		el.dispatchEvent(new Event("scroll"));
 		flushSync();
 	};
-	return { size, say, restore: () => (HTMLElement.prototype.getBoundingClientRect = rect) };
+	return { size, say, restore: () => (Element.prototype.getBoundingClientRect = rect) };
 }
 
 test("a long answer is followed until its first line reaches the top, then the reader stays", () => {

@@ -4,7 +4,7 @@
 	import Chat from "../Chat.svelte";
 	import { provideFinish } from "../finishPlace.ts";
 	import WallActions from "../WallActions.svelte";
-	import { engines, said } from "./states.ts";
+	import { engines, said } from "./parts.ts";
 
 	let { unfold = false, ...props }: ComponentProps<typeof Chat> & { unfold?: boolean } = $props();
 	// The first file of the card, unfolded as a person leaves it: pressed before the row is first painted.

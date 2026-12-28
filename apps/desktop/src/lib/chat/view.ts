@@ -383,6 +383,22 @@ function questionBlock(key: string, ask: Question, open: boolean, input: TurnInp
 		: { kind: "question", key, ask, open };
 }
 
+/** What the rows need to know of the whole turn before the first one: each child's last call and words, and the pictures. */
+function surveyOf(items: readonly Item[], staged: ReadonlySet<Item>, compared: PictureRef | undefined) {
+	const now = new Map<string, ToolItem>();
+	const said = new Map<string, string>();
+	const stage: PictureItem[] = [];
+	const byCall = new Map<string, PictureRef[]>();
+	for (const i of items) {
+		if (i.kind === "tool" && i.status === "running" && i.parent) now.set(i.parent, i);
+		if (i.kind === "message" && i.parent) said.set(i.parent, i.text.trimEnd().split("\n").at(-1)!);
+		if (i.kind === "picture" && staged.has(i)) stage.push(i);
+		else if (i.kind === "picture" && i.callId && i.picture !== compared)
+			byCall.set(i.callId, [...(byCall.get(i.callId) ?? []), i.picture]);
+	}
+	return { now, said, stage, byCall };
+}
+
 /** The items of a turn as blocks, in order. Words are never inside a group; what needs a person breaks one. */
 function blocksOf(
 	items: readonly Item[],
@@ -395,25 +411,14 @@ function blocksOf(
 	const children = new Set(items.filter((i) => i.kind === "child").map((i) => i.id));
 	const inChild = (i: Item) => i.parent !== undefined && children.has(i.parent);
 	const planned = items.some((i) => i.kind === "plan");
-	const now = new Map<string, ToolItem>();
-	const said = new Map<string, string>();
 	const staged = onStage(items, live);
-	const stage: PictureItem[] = [];
-	const byCall = new Map<string, PictureRef[]>();
 	const history = items.flatMap((i) => (i.kind === "picture" ? [i.picture] : []));
 	// What stands under the comparison is in no strip while it does.
 	const newest = [...staged].at(0)?.picture;
 	const compared = newest && beforeOf(history, newest);
+	const { now, said, stage, byCall } = surveyOf(items, staged, compared);
 	const { waits, asks } = questionsOfTurn(items, input);
 	let asked = 0;
-	for (const i of items) {
-		if (i.kind === "tool" && i.status === "running" && i.parent) now.set(i.parent, i);
-		if (i.kind === "message" && i.parent) said.set(i.parent, i.text.trimEnd().split("\n").at(-1)!);
-		if (i.kind === "picture" && staged.has(i)) stage.push(i);
-		else if (i.kind === "picture" && i.callId && i.picture !== compared)
-			byCall.set(i.callId, [...(byCall.get(i.callId) ?? []), i.picture]);
-	}
-
 	const refused = refusedCalls(items);
 	const out: Block[] = [];
 	let run: ToolItem[] = [];

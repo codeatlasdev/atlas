@@ -54,7 +54,14 @@ test("two messages refused for trust show one card, on the newest", async () => 
 			});
 		return cmd === "chat_since"
 			? { gen: 1, events: [] }
-			: { ...view, capabilities: {}, options: {}, queue: { items: [], paused: false }, draft: null, asks: [] };
+			: {
+					...view,
+					capabilities: {},
+					options: {},
+					queue: { items: [], paused: false },
+					draft: null,
+					asks: [],
+				};
 	};
 	const chat = new Conversation("c", call, words, () => {}, store);
 	await chat.open();

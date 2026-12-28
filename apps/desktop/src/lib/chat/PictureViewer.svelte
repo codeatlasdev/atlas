@@ -13,6 +13,7 @@
 		Plus,
 		Reply,
 		SplitSquareHorizontal,
+		SquareDashedMousePointer,
 		X,
 	} from "@lucide/svelte";
 	import { onMount } from "svelte";
@@ -21,9 +22,12 @@
 	import { modalOverlay } from "#lib/crew/onboarding/modalOverlay.ts";
 	import { fmtTime } from "#lib/crew/chat/taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { shortPath } from "./folder.ts";
+	import Mark from "./Mark.svelte";
 	import { box, pairOf, tileWidth, type Shot } from "./pictures.ts";
 	import { usePictures } from "./pictureSource.ts";
 	import PictureView from "./PictureView.svelte";
+	import { crop, type Rect } from "./region.ts";
 	import { ownsKey } from "./ownKey.ts";
 	import { toolName } from "./tools.ts";
 	import { zoomed } from "./viewer.ts";
@@ -37,6 +41,8 @@
 		onclose,
 		onuse,
 		onsave,
+		onmark,
+		folder,
 	}: {
 		all: Shot[];
 		index: number;
@@ -46,6 +52,10 @@
 		onuse?: ((picture: PictureRef) => unknown) | undefined;
 		/** Saves the file where the person says: only a place that can write one gives it. */
 		onsave?: ((picture: PictureRef) => unknown) | undefined;
+		/** Takes a marked part of a picture, with the person's words about it. */
+		onmark?: ((region: File, words: string) => unknown) | undefined;
+		/** The conversation's folder: a file's caption is read from it. */
+		folder?: string | undefined;
 	} = $props();
 
 	const source = usePictures();
@@ -63,6 +73,8 @@
 	// Two pictures side by side need room; in a narrow pane one is shown at a time, and holding B shows the other one.
 	const narrow = $derived(stageW < 640);
 	let holding = $state(false);
+	let marking = $state(false);
+	const markable = $derived(!!onmark && !current.state);
 	const seen = $derived((narrow && (compare || holding) && pair?.find((s) => s !== shot)) || shot);
 	const sides = $derived(pair && compare && !narrow ? pair : undefined);
 	const half = $derived(sides ? (stageW - 12) / 2 : stageW);
@@ -70,7 +82,7 @@
 	const caption = $derived(
 		[
 			shot.tool ? toolName(shot.tool) : originText(current.origin),
-			current.alt || current.target,
+			current.alt || (current.target && shortPath(current.target, folder)),
 			shot.at ? fmtTime(shot.at) : "",
 		]
 			.filter(Boolean)
@@ -89,7 +101,7 @@
 	function go(to: number) {
 		if (to < 0 || to >= all.length) return;
 		zoom = 1;
-		compare = holding = false;
+		compare = holding = marking = false;
 		onindex(to);
 	}
 
@@ -97,6 +109,20 @@
 
 	function keydown(e: KeyboardEvent) {
 		if (!ownsKey(e, viewer)) return;
+		// While marking, the arrows and the letters are the region's and the words'; Escape leaves the marking only.
+		if (marking) {
+			if (e.key !== "Escape") return;
+			e.preventDefault();
+			e.stopPropagation();
+			marking = false;
+			return;
+		}
+		if (e.key.toLowerCase() === "m" && markable && !e.metaKey && !e.ctrlKey && !e.altKey) {
+			e.preventDefault();
+			e.stopPropagation();
+			marking = true;
+			return;
+		}
 		if (e.key.toLowerCase() === "b" && narrow && pair && !e.metaKey && !e.ctrlKey) {
 			e.preventDefault();
 			e.stopPropagation();
@@ -137,6 +163,15 @@
 	async function save() {
 		try {
 			await onsave?.(current);
+		} catch (e) {
+			toast.error(errText(e));
+		}
+	}
+
+	async function marked(url: string, rect: Rect, words: string) {
+		try {
+			const name = (current.name ?? "picture").replace(/\.\w+$/, "");
+			await onmark?.(await crop(url, rect, `${name}-region.png`), words);
 		} catch (e) {
 			toast.error(errText(e));
 		}
@@ -191,6 +226,13 @@
 				><SplitSquareHorizontal size={16} aria-hidden="true" />{m.chat_compare()}</button
 			>
 		{/if}
+		{#if markable}
+			<button type="button" aria-pressed={marking} onclick={() => (marking = !marking)}
+				><SquareDashedMousePointer size={16} aria-hidden="true" />{m.chat_picture_mark()}<kbd
+					aria-hidden="true">M</kbd
+				></button
+			>
+		{/if}
 		<button type="button" aria-label={m.common_action_copy()} title={m.common_action_copy()} onclick={copy}
 			><Copy size={16} /></button
 		>
@@ -227,7 +269,8 @@
 			onpointerup={(e) => {
 				const moved = pressed === undefined ? 0 : e.clientX - pressed;
 				pressed = undefined;
-				if (zoom === 1 && Math.abs(moved) > 50) go(index + (moved < 0 ? 1 : -1));
+				// A drag that marks a region is not a swipe.
+				if (!marking && zoom === 1 && Math.abs(moved) > 50) go(index + (moved < 0 ? 1 : -1));
 			}}
 			onwheel={(e) => {
 				if (!e.ctrlKey) return;
@@ -236,7 +279,19 @@
 			}}
 		>
 			<div class="pair">
-				{#if sides}
+				{#if marking}
+					{#await source.load(current, "full") then url}
+						<Mark
+							{url}
+							name={current.alt || current.target || m.chat_image()}
+							maxWidth={stageW}
+							maxHeight={Math.max(120, stageH - 90)}
+							onmark={(rect, words) => marked(url, rect, words)}
+						/>
+					{:catch}
+						<p>{m.chat_picture_failed()}</p>
+					{/await}
+				{:else if sides}
 					{#each sides as side, n (n)}
 						{@const size = box(side.picture, half, stageH)}
 						<figure>
@@ -319,6 +374,14 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+	kbd {
+		padding: 0 4px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 4px;
+		font: inherit;
+		font-size: 11px;
+		color: var(--ca-text-secondary);
 	}
 	.pos {
 		font-variant-numeric: tabular-nums;

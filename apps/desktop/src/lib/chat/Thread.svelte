@@ -15,6 +15,7 @@
 	import ChildRow from "./ChildRow.svelte";
 	import ErrorNote from "./ErrorNote.svelte";
 	import FileList from "./FileList.svelte";
+	import { inView } from "./inView.ts";
 	import LiveRow from "./LiveRow.svelte";
 	import MessageText from "./MessageText.svelte";
 	import type { ChildItem } from "./model.ts";
@@ -64,6 +65,7 @@
 		place,
 		transcript = $bindable(),
 		announces = false,
+		onplan,
 	}: {
 		turns: readonly TurnData[];
 		options?: ViewOptions | undefined;
@@ -75,7 +77,12 @@
 		transcript?: ReturnType<typeof Transcript> | undefined;
 		/** Says the end of a turn and its answer to a screen reader, for a place that does not itself. */
 		announces?: boolean | undefined;
+		/** Whether the newest turn's plan is on screen. */
+		onplan?: ((seen: boolean) => void) | undefined;
 	} = $props();
+
+	const latest = $derived(turns.at(-1)?.input.id);
+	const planSeen = inView((seen) => onplan?.(seen));
 
 	const rowsOf = createRows();
 	const rows = $derived(rowsOf(turns, options));
@@ -149,7 +156,7 @@
 	{:else if b.kind === "strip"}
 		<Strip pictures={b.pictures} />
 	{:else if b.kind === "stage"}
-		<Stage pictures={b.pictures} origin={b.origin} target={b.target} />
+		<Stage pictures={b.pictures} history={b.history} origin={b.origin} target={b.target} />
 	{:else if b.kind === "fold"}
 		<button type="button" class="fold" aria-expanded={open.has(key)} onclick={() => toggle(key)}>
 			{#if b.ms !== undefined}<span>{m.chat_worked_for({ time: duration(b.ms) })}</span>
@@ -200,7 +207,7 @@
 	{:else if b.kind === "notice"}
 		<div class="notice">{noticeText(b.item.code, b.item.params)}</div>
 	{:else if b.kind === "plan"}
-		<PlanList items={b.items} />
+		<div {@attach turn === latest ? planSeen : undefined}><PlanList items={b.items} /></div>
 	{:else if b.kind === "files"}
 		<section class="files" aria-label={m.chat_files_title()}>
 			{#if b.total.count > 1}<div class="files-title">

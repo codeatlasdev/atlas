@@ -12,6 +12,8 @@ import type {
 	ToolItem,
 	Turn,
 } from "./model.ts";
+import { inFolder } from "./folder.ts";
+import { beforeOf } from "./pictures.ts";
 import { categoryOf, isPlanTool, type Category } from "./tools.ts";
 import type { FileDelta, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
 
@@ -92,6 +94,8 @@ export interface ViewOptions {
 	offline?: boolean;
 	/** What waits for the person stands above the message box: the thread does not draw it again. */
 	docked?: boolean;
+	/** The conversation's folder: paths under it are read from it. */
+	folder?: string | undefined;
 }
 
 export interface Count {
@@ -118,8 +122,16 @@ export type Block =
 	| { kind: "call"; key: string; call: ToolItem; pictures?: PictureRef[] }
 	/** Settled pictures with no step's line of their own, and a folded turn's: never inside a fold. */
 	| { kind: "strip"; key: string; pictures: PictureRef[] }
-	/** A running step's pictures, the newest large. */
-	| { kind: "stage"; key: string; pictures: PictureRef[]; target?: string; origin: string; at: number }
+	/** What a running turn looks at, the newest large; `history` holds every picture of the turn, to compare with. */
+	| {
+			kind: "stage";
+			key: string;
+			pictures: PictureRef[];
+			history: PictureRef[];
+			target?: string;
+			origin: string;
+			at: number;
+	  }
 	| { kind: "fold"; key: string; steps: number; ms?: number; files?: FileTotal; blocks: Block[] }
 	| { kind: "child"; key: string; item: ChildItem; now?: ToolItem; said?: string }
 	| { kind: "approval"; key: string; item: ApprovalItem; subject?: string }
@@ -136,7 +148,8 @@ export type Block =
 export type Header =
 	{ state: "working"; since?: number } | { state: "worked" | "stopped" | "failed" | "cut"; ms?: number };
 
-export type Live =
+/** `files`: what the turn changed so far. */
+export type Live = { files?: FileTotal } & (
 	| { kind: "needs"; what: "approval" | "question" | "card" | "trust"; since?: number }
 	| { kind: "stopping" }
 	| { kind: "offline" }
@@ -149,7 +162,8 @@ export type Live =
 	| { kind: "silent"; since: number; engine?: string }
 	| { kind: "starting"; engine: string }
 	| { kind: "thinking"; since?: number; engine?: string }
-	| { kind: "working"; since?: number; engine?: string };
+	| { kind: "working"; since?: number; engine?: string }
+);
 
 export interface TurnView {
 	id: string;
@@ -203,11 +217,17 @@ const totalOf = (files: FileDelta[]): FileTotal => ({
 	removed: files.reduce((n, f) => n + (f.removed ?? 0), 0),
 });
 
-/** The pictures of a running step, or with no step and nothing done after them in a running turn. */
+/**
+ * The pictures of a running step, or with no step and nothing done after them in a running turn; and the last one looked
+ * at, which stays large until the turn settles.
+ */
 function onStage(items: readonly Item[], live: boolean): Set<PictureItem> {
+	/** The newest first. */
 	const out = new Set<PictureItem>();
 	if (!live) return out;
 	const running = new Set(items.filter((i) => i.kind === "tool" && i.status === "running").map((i) => i.id));
+	const newest = items.findLast((i) => i.kind === "picture");
+	if (newest) out.add(newest);
 	let trailing = true;
 	for (let i = items.length - 1; i >= 0; i--) {
 		const item = items[i]!;
@@ -246,12 +266,13 @@ function deliveryOf(sent: Sent, input: TurnInput, items: readonly Item[]): Sent 
 	return { ...delivered, state: "read" };
 }
 
-function stageBlock(stage: PictureItem[]): Block {
+function stageBlock(stage: PictureItem[], history: PictureRef[]): Block {
 	const { picture, at } = stage.at(-1)!;
 	return {
 		kind: "stage",
 		key: "stage",
 		pictures: stage.map((p) => p.picture),
+		history,
 		origin: picture.origin,
 		at,
 		...(picture.target ? { target: picture.target } : {}),
@@ -338,13 +359,17 @@ function blocksOf(
 	const staged = onStage(items, live);
 	const stage: PictureItem[] = [];
 	const byCall = new Map<string, PictureRef[]>();
+	const history = items.flatMap((i) => (i.kind === "picture" ? [i.picture] : []));
+	// What stands under the comparison is in no strip while it does.
+	const newest = [...staged].at(0)?.picture;
+	const compared = newest && beforeOf(history, newest);
 	const { waits, asks } = questionsOfTurn(items, input);
 	let asked = 0;
 	for (const i of items) {
 		if (i.kind === "tool" && i.status === "running" && i.parent) now.set(i.parent, i);
 		if (i.kind === "message" && i.parent) said.set(i.parent, i.text.trimEnd().split("\n").at(-1)!);
 		if (i.kind === "picture" && staged.has(i)) stage.push(i);
-		else if (i.kind === "picture" && i.callId)
+		else if (i.kind === "picture" && i.callId && i.picture !== compared)
 			byCall.set(i.callId, [...(byCall.get(i.callId) ?? []), i.picture]);
 	}
 
@@ -361,7 +386,7 @@ function blocksOf(
 	for (const i of items) {
 		if (i.kind === "picture") {
 			// A step's pictures ride on its line.
-			if (i.callId || staged.has(i)) continue;
+			if (i.callId || staged.has(i) || i.picture === compared) continue;
 			flush();
 			const last = out.at(-1);
 			if (last?.kind === "strip") last.pictures.push(i.picture);
@@ -395,7 +420,7 @@ function blocksOf(
 	}
 	flush();
 	out.push(...unmatchedQuestions(input, waits, asked, over));
-	if (stage.length) out.push(stageBlock(stage));
+	if (stage.length) out.push(stageBlock(stage, history));
 	return out;
 }
 
@@ -533,7 +558,8 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 	let phase = isSettled(input.phase) ? input.phase : (turn?.phase ?? input.phase);
 	// A cut turn ended with the engine: hostd closes it as failed and it is shown as cut. One that ran to the end is not.
 	const cut = input.cut === true && !isSettled(input.phase) && turn?.phase !== "done";
-	let items = turn?.items ?? [];
+	const seen = inFolder(turn?.items ?? [], o.folder);
+	let items = seen;
 	if (cut) {
 		phase = "cancelled";
 		items = items.map(cutItem);
@@ -578,10 +604,12 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 		const i = active >= 0 ? active : Math.min(done, plan.items.length - 1);
 		at = { at: i + 1, total: plan.items.length, text: plan.items[i]!.text };
 	}
-	let live = liveOf(turn, input, phase, o);
+	let live = liveOf(turn && { ...turn, items: seen }, input, phase, o);
 	// The card above the box says it.
 	if (o.docked && live?.kind === "needs" && (live.what === "approval" || live.what === "question"))
 		live = undefined;
+	const changed = live ? filesOf(items.filter((i) => i.kind === "tool")) : [];
+	if (live && changed.length) live = { ...live, files: totalOf(changed) };
 	return {
 		id: input.id,
 		...(header ? { header } : {}),

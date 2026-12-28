@@ -256,6 +256,7 @@ export const STATES: Record<string, () => Props> = {
 					}),
 					child("k3", "tests", "subagent", "failed", { result: "3 tests failed" }),
 					child("k4", "bun run dev", "background", "running"),
+					child("k5", "linter", "subagent", "failed"),
 				],
 			}),
 			composer: composer({ working: true }),
@@ -451,6 +452,78 @@ export const STATES: Record<string, () => Props> = {
 					fx.done,
 				],
 			}),
+		}),
+	/** The agent looks at a page: it is large while the turn goes on. */
+	looking: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					fx.start("p", "Browser", "localhost:3000/cart"),
+					shot("before", { call_id: "p" }),
+					{ type: "tool_ended", call_id: "p", tool: "Browser", ok: true },
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** A second look at the same page: the handle between before and after. */
+	compare: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					fx.start("p", "Browser", "localhost:3000/cart"),
+					shot("before", { call_id: "p" }),
+					{ type: "tool_ended", call_id: "p", tool: "Browser", ok: true },
+					...fx.edit("f", "src/cart/CartSummary.svelte", 18, 11),
+					fx.start("q", "Browser", "localhost:3000/cart"),
+					shot("after", { call_id: "q" }),
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** An edit happening: its lines, and the turn's counts so far. */
+	editing: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					{
+						type: "tool_started",
+						call_id: "z",
+						tool: "Edit",
+						summary: "src/cart/total.ts",
+						detail: {
+							input: {
+								old_string: "const gross = sum(items);\nreturn withTax(gross);",
+								new_string:
+									"const gross = sum(items);\nconst off = coupon && !expired(coupon) ? gross * coupon.rate : 0;\nreturn withTax(gross - off);",
+							},
+						},
+					},
+				],
+				ago: 40,
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** A plan with much work under it: scrolled away, the strip above the box says where it stands. */
+	"plan-away": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					fx.running,
+					plan,
+					...Array.from({ length: 24 }, (_, i) =>
+						fx.say(`m${i}`, `Step ${i + 1}: the cart reads its total from one place now.`),
+					),
+					fx.start("z", "Bash", "bun test src/cart"),
+				],
+			}),
+			composer: composer({ working: true }),
 		}),
 	empty: () => base({ composer: composer({ working: false }), starters }),
 	"empty-project": () =>

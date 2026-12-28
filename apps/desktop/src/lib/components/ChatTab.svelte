@@ -327,7 +327,7 @@
 			bind:this={chat}
 			bind:transcript
 			{turns}
-			options={{ offline }}
+			options={{ offline, folder: c.cwd }}
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
@@ -409,7 +409,7 @@
 				<span class="name">{helper.child.name}</span>
 				<span>{helper.child.title ?? ""}</span>
 			</header>
-			<Thread turns={helper.turns} options={{ keepOpen: true, offline }} />
+			<Thread turns={helper.turns} options={{ keepOpen: true, offline, folder: c.cwd }} />
 			{#if helper.child.result}<p class="ca-selectable">{helper.child.result}</p>{/if}
 		</div>
 	{/if}

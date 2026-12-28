@@ -162,6 +162,41 @@ function paletteCommands(): Command[] {
 	]);
 }
 
+const hasLocalWt = () => !!ws.selected && !ws.selected.hostId;
+
+/** The agent tab in front, when its agent has a chat. */
+function activeAgentTab() {
+	const w = ws.selected;
+	const tab = w && !w.hostId ? ws.tab(ws.focusedGroup(w.id)?.activeTab) : undefined;
+	return tab && agents.list.some((a) => a.id === tab.agent && a.chat) && !tab.watch ? tab : undefined;
+}
+
+/** The project chat. */
+function chatCommands(): Command[] {
+	return named([
+		{
+			id: "atlas::NewAgentChat",
+			label: () => m.project_chat_new(),
+			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(ws.selected!.id)),
+			when: hasLocalWt,
+		},
+		{
+			id: "atlas::OpenLastChat",
+			label: () => m.project_chat_open_last(),
+			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openLast(ws.selected!.id)),
+			when: hasLocalWt,
+		},
+		{
+			id: "atlas::ToggleChatTerminal",
+			label: () => m.project_chat_toggle(),
+			// The view of the tab (the chat's header, the line above an agent terminal) asks what it must first.
+			run: () =>
+				window.dispatchEvent(new CustomEvent("atlas:chat-terminal", { detail: activeAgentTab()!.id })),
+			when: () => !!activeAgentTab(),
+		},
+	]);
+}
+
 /** Tabs and panes of the selected worktree. */
 function tabCommands(): Command[] {
 	const split = (dir: "h" | "v") => () => {
@@ -178,13 +213,7 @@ function tabCommands(): Command[] {
 		{
 			id: "atlas::NewAgentSession",
 			label: () => m.shell_commands_new_agent_session(),
-			run: () => void agents.launch(ws.selected!.id),
-			when: hasWt,
-		},
-		{
-			id: "atlas::NewOmpChat",
-			label: () => m.shell_commands_new_omp_chat(),
-			run: () => void agents.launch(ws.selected!.id, "omp", { chat: true }),
+			run: () => void agents.launch(ws.selected!.id, undefined, { ask: true }),
 			when: hasWt,
 		},
 		{
@@ -430,6 +459,7 @@ export function shellCommands(): Command[] {
 			},
 		]),
 		...tabCommands(),
+		...chatCommands(),
 		...projectCommands(),
 		...lspCommands(),
 		...editorShellCommands(),

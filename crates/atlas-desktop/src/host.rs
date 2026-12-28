@@ -824,6 +824,8 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
             atlas_host::protocol::PUSH_RUN_EVENTS,
             atlas_host::protocol::PUSH_STREAM,
             atlas_host::protocol::PUSH_SYNC,
+            // The chat of this computer's own agents (`chat_run`, `chat_text`, `chat_peek`).
+            atlas_host::protocol::PUSH_CHAT,
         ])
         .await;
     hub.set(host, Some(c.clone())).await;

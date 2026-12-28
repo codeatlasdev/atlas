@@ -3,6 +3,7 @@
 	"crew_chat_engine_connected": "{engine} is connected. Send the task again.",
 	"crew_chat_engine_connecting": "Waiting for the sign-in to finish in the terminal…",
 	"crew_chat_engine_failed_billing": "The engine's account is out of credit or on hold, so the task stopped. Check the plan with the provider, then try again.",
+	"crew_chat_engine_failed_helper_outdated": "This server's helper is older than Atlas and cannot start omp in its own folder. Run on your computer: atlas crew update <your server>.",
 	"crew_chat_engine_failed_model_unavailable": "The model this crewmate uses is not available to its account. Pick another model in the crewmate's settings.",
 	"crew_chat_engine_failed_needs_signin": "The engine is not signed in on this server, so the task stopped. Connect it, then try again.",
 	"crew_chat_engine_failed_no_reply": "The engine ended without a reply. Try again; if it happens again, check the crewmate's model in its settings.",

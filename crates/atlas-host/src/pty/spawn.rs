@@ -1,5 +1,6 @@
 //! Starting a child: a real PTY, or plain pipes for line protocols.
 
+use crate::crew::engine::launch::start_dir;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -52,7 +53,8 @@ struct Child {
 /// Who a terminal is, set per terminal by hostd (or by the launcher in the request). Never
 /// inherited: a hostd started from inside an Atlas terminal carried that terminal's pane key and
 /// hook endpoint, and every terminal it opened reported its agent as that other pane.
-const TERMINAL_IDENTITY: [&str; 5] = [
+const TERMINAL_IDENTITY: [&str; 6] = [
+    "ATLAS_CHAT_ID",
     "ATLAS_PANE_KEY",
     "ATLAS_HOOK_ENDPOINT",
     "ATLAS_PTY_ID",
@@ -374,13 +376,14 @@ impl Session {
                 unreachable!("no helper off Unix")
             }
         } else if req.mode == Mode::Pipe {
-            spawn_pipe(&argv, &req.cwd, env)?
+            spawn_pipe(&argv, start_dir(&req.env, &req.cwd), env)?
         } else {
             #[cfg(windows)]
             let run = batch_for_shell_form(&argv, scroll_dir, &id)?;
             #[cfg(unix)]
             let run = argv.clone();
-            spawn_pty(&run, &req.cwd, req.cols, req.rows, env)?
+            let cwd = start_dir(&req.env, &req.cwd);
+            spawn_pty(&run, cwd, req.cols, req.rows, env)?
         };
 
         std::fs::create_dir_all(scroll_dir)?;

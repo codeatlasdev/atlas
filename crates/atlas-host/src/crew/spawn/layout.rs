@@ -149,6 +149,19 @@ impl Isolated {
     }
 }
 
+/// The helper's own empty folder, below the crewmates' root: nobody but root writes it.
+#[cfg(unix)]
+pub(crate) fn empty_dir(cm_root: &str) -> std::io::Result<String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = format!("{}/.empty", cm_root.trim_end_matches('/'));
+    match std::fs::create_dir(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))?;
+    Ok(dir)
+}
+
 /// Parent of every crewmate directory.
 pub fn cm_root() -> String {
     std::env::var(ROOT_ENV).unwrap_or_else(|_| CM_ROOT.to_string())

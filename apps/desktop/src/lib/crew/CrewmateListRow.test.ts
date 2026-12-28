@@ -48,10 +48,13 @@ const crewmate = {
 	state: "idle",
 	queued: 0,
 };
-let done: (() => void) | undefined;
+/** Every row mounted: one left behind keeps the app's clock ticking slowly for the files after this one. */
+const mounted: (() => void)[] = [];
+const done = () => {
+	while (mounted.length) mounted.pop()!();
+};
 afterEach(() => {
-	done?.();
-	done = undefined;
+	done();
 	crewNav.closePanel();
 	mock.restore();
 });
@@ -74,7 +77,7 @@ function setup(props = {}, statusCap = true) {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(Row, { target, props: { hostKey: "h1", crewmate: mate, ...props } }));
-	done = () => (unmount(app), target.remove());
+	mounted.push(() => (unmount(app), target.remove()));
 	return { target };
 }
 const settle = async () => (flushSync(), await tick(), await new Promise((r) => setTimeout(r, 30)));
@@ -272,7 +275,6 @@ describe("the keyboard (#F5)", () => {
 		expect(document.querySelectorAll("[role=menu]").length).toBe(1);
 		expect(more(mine.target).getAttribute("aria-expanded")).toBe("true");
 		expect(more(other.target).getAttribute("aria-expanded")).not.toBe("true");
-		other.target.remove();
 	});
 
 	test("the first mate's menu offers Remove first mate, and choosing it leaves nobody as first mate", async () => {
@@ -363,7 +365,7 @@ describe("offline row: opacity and last-seen", () => {
 		const target = document.createElement("div");
 		document.body.append(target);
 		const app = flushSync(() => mount(Row, { target, props: { hostKey: "h1", crewmate } }));
-		done = () => (unmount(app), target.remove());
+		mounted.push(() => (unmount(app), target.remove()));
 		expect(target.querySelector(".row-wrap.offline")).not.toBeNull();
 	});
 
@@ -383,7 +385,7 @@ describe("offline row: opacity and last-seen", () => {
 		const target = document.createElement("div");
 		document.body.append(target);
 		const app = flushSync(() => mount(Row, { target, props: { hostKey: "h1", crewmate: mate } }));
-		done = () => (unmount(app), target.remove());
+		mounted.push(() => (unmount(app), target.remove()));
 		expect(previewOf(target)).toBe("Last task 2 hr ago");
 		expect(target.textContent.match(/offline/gi)).toHaveLength(1);
 	});

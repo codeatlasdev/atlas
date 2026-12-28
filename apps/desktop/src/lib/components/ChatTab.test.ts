@@ -1,0 +1,134 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+// The project chat tab over hostd's wire: helpers, the engine's name, the model that runs.
+import { afterEach, expect, test } from "bun:test";
+import { flushSync, mount, unmount } from "svelte";
+import { tauriMock } from "../../../test/tauri.ts";
+import { until } from "../../../test/until.ts";
+
+const calls = [];
+let log = [];
+let options = {};
+let capabilities = {};
+let release;
+const line = (seq, turn, event, extra = {}) => ({
+	ev: "chat_run",
+	conversation: extra.conversation,
+	turn,
+	seq,
+	gen: 1,
+	ts: Date.now() + seq,
+	event,
+	...extra,
+});
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (name, raw = {}) => {
+		if (name !== "host_call") return {};
+		const { cmd, args } = raw;
+		calls.push([cmd, args]);
+		if (cmd === "chat_open")
+			return {
+				agent: "claude",
+				cwd: "/w",
+				capabilities,
+				options,
+				queue: { items: [], paused: false },
+				asks: [],
+			};
+		if (cmd === "chat_release") return (release = Promise.withResolvers()).promise;
+		if (cmd === "chat_since") return { gen: 1, events: log };
+		if (cmd === "chat_models")
+			return { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus Nine" }] } } };
+		return {};
+	},
+}));
+
+// Imported after the mock: a static import would bind the real Tauri API first.
+const ChatTab = (await import("./ChatTab.svelte")).default;
+const { ask } = await import("#lib/stores/ask.svelte.ts");
+
+let mounted;
+let target;
+afterEach(() => {
+	if (mounted) unmount(mounted);
+	mounted = undefined;
+	target.remove();
+	calls.length = 0;
+	localStorage.clear();
+	capabilities = {};
+});
+
+let n = 0;
+async function open(events) {
+	const conversation = `tab${++n}`;
+	log = events.map((e) => ({ ...e, conversation }));
+	target = document.createElement("div");
+	document.body.append(target);
+	const tab = { id: conversation, kind: "chat", agent: "claude", conversation, worktreeId: "w" };
+	mounted = mount(ChatTab, { target, props: { tab } });
+	await until(() => target.textContent.includes("go"), "the turn");
+}
+const button = (text) =>
+	[...target.querySelectorAll("button")].find((b) => b.textContent.trim().includes(text));
+
+const helperTurn = [
+	line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+	line(2, "t", { type: "tool_started", call_id: "k", tool: "Task", summary: "look around" }),
+	line(3, "t", { type: "child", id: "k", kind: "subagent", name: "Explore", state: "running" }),
+	line(4, "t", { type: "tool_started", call_id: "r", tool: "Read", summary: "inside.ts", parent: "k" }),
+	line(5, "t", { type: "tool_ended", call_id: "r", tool: "Read", ok: true, parent: "k" }),
+];
+
+test("a helper opens to its own calls, and Escape returns to the conversation", async () => {
+	await open(helperTurn);
+	expect(target.textContent).not.toContain("inside.ts");
+	target.querySelector("button.child").click();
+	flushSync();
+	const pane = target.querySelector('[role="dialog"]');
+	expect(pane.textContent).toContain("inside.ts");
+	pane.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+	flushSync();
+	expect(target.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("stopping one helper says it ends the turn, and stops only after the yes", async () => {
+	await open(helperTurn);
+	button("running").click();
+	flushSync();
+	const stop = [...target.querySelectorAll(".strips li button")].at(-1);
+	stop.click();
+	await until(() => ask.current, "the question");
+	expect(calls.filter((c) => c[0] === "chat_stop")).toHaveLength(0);
+	ask.current.resolve(true);
+	ask.current = null;
+	await until(() => calls.some((c) => c[0] === "chat_stop"), "the stop");
+});
+
+test("no model is claimed until the engine says which runs", async () => {
+	await open(helperTurn);
+	await until(() => calls.some((c) => c[0] === "chat_models"), "the model list");
+	await Promise.resolve();
+	flushSync();
+	expect(target.querySelector("button.chat-pill").textContent).not.toContain("Opus Nine");
+});
+
+test("the live row names the engine", async () => {
+	await open([line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } })]);
+	expect(target.querySelector(".thread, .chat").textContent).toContain("Starting Claude Code");
+});
+
+test("F6: Cancel of After this turn tells hostd, and the release it stops is not a fault", async () => {
+	capabilities = { terminal: true };
+	await open(helperTurn);
+	button("Open in terminal").click();
+	flushSync();
+	button("After this turn").click();
+	await until(() => calls.some((c) => c[0] === "chat_release"), "the release");
+	calls.length = 0;
+	button("Cancel").click();
+	await until(() => calls.some((c) => c[0] === "chat_open"), "hostd told");
+	expect(calls.find((c) => c[0] === "chat_open")[1]).toMatchObject({ peek: false });
+	release.reject({ code: "chat.release_cancelled", message: "cancelled" });
+	await Promise.resolve();
+	flushSync();
+	expect(document.body.textContent).not.toContain("cancelled");
+});

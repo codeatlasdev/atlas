@@ -1,0 +1,15 @@
+{
+	"chat_trust_allow": "Liberado sem perguntar",
+	"chat_trust_changed": "O que esta pasta executa mudou. Confiar de novo?",
+	"chat_trust_config": "Configuração",
+	"chat_trust_env": "Ambiente",
+	"chat_trust_extension": "Extensão",
+	"chat_trust_helper": "Programa auxiliar",
+	"chat_trust_hook": "Hook",
+	"chat_trust_mcp": "Servidor MCP",
+	"chat_trust_new": "novo",
+	"chat_trust_no": "Agora não",
+	"chat_trust_note": "Iniciar o agente aqui executa isto. Sua mensagem espera e nada foi executado.",
+	"chat_trust_title": "Confiar nesta pasta?",
+	"chat_trust_yes": "Confiar nesta pasta"
+}

@@ -99,7 +99,7 @@ class Workspace {
 	}
 
 	/** A terminal's tab is gone and its pty is being killed: drop what the store knows about it (unless another tab shows it). */
-	#forgetPty(pty: string, exceptTab?: string) {
+	forgetPty(pty: string, exceptTab?: string) {
 		if (this.doc.tabs.some((t) => t.pty === pty && t.id !== exceptTab)) return;
 		// An exited pty has no event left to ignore; the note would only wait for one that never comes.
 		if (!(pty in this.exited)) this.#closing.add(pty);
@@ -154,7 +154,7 @@ class Workspace {
 		const ptys = this.tabsOf(id).flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
 		for (const pty of ptys) void host.ptyKill(pty).catch(() => {});
 		this.doc.tabs = this.doc.tabs.filter((t) => t.worktreeId !== id);
-		for (const pty of ptys) this.#forgetPty(pty);
+		for (const pty of ptys) this.forgetPty(pty);
 		this.doc.groups = this.doc.groups.filter((g) => g.worktreeId !== id);
 		delete this.doc.layouts[id];
 		delete this.doc.focusedGroup[id];
@@ -398,7 +398,7 @@ class Workspace {
 		if (!t) return false;
 		if (pinned(t) && !force) return false;
 		if (killPty && t.pty && !t.watch) {
-			this.#forgetPty(t.pty, tabId);
+			this.forgetPty(t.pty, tabId);
 			void host.ptyKill(t.pty).catch(() => {});
 		}
 		if (t.kind === "browser") void invoke("browser_close", { tab: t.id }).catch(() => {});
@@ -427,8 +427,8 @@ class Workspace {
 		const groupId = this.openGroup(worktreeId).id;
 		let t: Tab | undefined;
 		if (c.kind === "terminal") {
-			const { argv, env, label, agent, chat, cwd } = c;
-			t = await this.newTerminal(worktreeId, { argv, env, label, agent, chat, groupId, cwd });
+			const { argv, env, label, agent, cwd } = c;
+			t = await this.newTerminal(worktreeId, { argv, env, label, agent, groupId, cwd });
 		} else {
 			const { index: _index, ...rest } = c;
 			t = this.openTab(worktreeId, { ...rest, kind: rest.kind as TabKind }, groupId);
@@ -480,7 +480,6 @@ class Workspace {
 			label?: string;
 			agent?: string;
 			groupId?: string;
-			chat?: boolean;
 			/** Start in this folder (absolute) instead of the worktree root. */
 			cwd?: string;
 		} = {},
@@ -497,7 +496,6 @@ class Workspace {
 					cwd,
 					argv: opts.argv,
 					env: opts.env,
-					chat: opts.chat,
 				}),
 			);
 			this.ptys[pty] = {
@@ -521,7 +519,6 @@ class Workspace {
 					cwd,
 					env: opts.env,
 					agent: opts.agent,
-					chat: opts.chat,
 				},
 				opts.groupId,
 			);
@@ -584,7 +581,7 @@ class Workspace {
 			);
 			await this.syncPtys();
 			t.pty = pty;
-			if (old) this.#forgetPty(old);
+			if (old) this.forgetPty(old);
 		} catch (e) {
 			this.fail(e);
 		}

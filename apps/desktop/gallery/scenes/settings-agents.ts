@@ -21,7 +21,15 @@ export default scene({
 		dock_prefs: { enabled: false },
 		dock_prefs_set: ({ prefs }: { prefs: unknown }) => prefs,
 		agent_list: [
-			{ id: "omp", label: "omp", installed: true, path: "/usr/bin/omp", version: "1.0", custom: false },
+			{
+				id: "omp",
+				label: "omp",
+				installed: true,
+				path: "/usr/bin/omp",
+				version: "1.0",
+				custom: false,
+				chat: true,
+			},
 		],
 	},
 	setup: () => Promise.all([loadProjects(), agents.refresh(), quick.init()]),

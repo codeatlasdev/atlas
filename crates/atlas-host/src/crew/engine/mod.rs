@@ -5,6 +5,7 @@
 //! updated session state, and optional token/cost usage.
 
 pub mod claude;
+mod claude_chat;
 pub mod codex;
 pub(crate) mod codex_home;
 pub mod dry;
@@ -12,6 +13,7 @@ pub(crate) mod gate;
 pub mod gate_cli;
 pub(crate) mod launch;
 pub mod omp;
+mod omp_chat;
 pub(crate) mod omp_mcp;
 pub mod opencode;
 pub(crate) mod opencode_home;
@@ -24,6 +26,7 @@ pub use launch::{Exec, TurnCtx};
 #[cfg(all(test, unix))]
 pub(crate) mod tests;
 
+use super::run_events::{ChildKind, ItemState};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
@@ -216,13 +219,13 @@ impl TurnCancel {
     }
 
     /// Whether [`stop`](Self::stop) was called.
-    pub(super) fn stop_requested(&self) -> bool {
+    pub(crate) fn stop_requested(&self) -> bool {
         *self.stop.borrow()
     }
 
     /// Whether [`fire`](Self::fire) was called: a turn that is about to start looks first (a handover that ended the turns while
     /// this one was preparing must not leave a process behind).
-    pub(super) fn is_fired(&self) -> bool {
+    pub(crate) fn is_fired(&self) -> bool {
         *self.kill.borrow()
     }
 
@@ -400,6 +403,23 @@ pub(crate) fn tool_result_text(result: &serde_json::Value) -> String {
     }
 }
 
+/// Tell `sink` of the pictures among the content blocks of a call's result, if there are any.
+fn pictures_of(
+    (call, tool, input): (&str, &str, &serde_json::Value),
+    content: &serde_json::Value,
+    sink: &ToolSink<'_>,
+) {
+    let sources = crate::chat::driver::pictures(content);
+    if !sources.is_empty() {
+        sink(ToolEvent::Pictures {
+            call,
+            tool,
+            input,
+            sources: &sources,
+        });
+    }
+}
+
 /// The stable names (`Task::error_code`) of the ways an engine's turn fails, so a client words the failure in its own
 /// language instead of showing a provider's blob. An engine's error text is `"<code>: <message>"` ([`coded`]); the runner
 /// takes the code off ([`split_code`]) and keeps the message as the task's `error`.
@@ -425,8 +445,10 @@ pub(crate) mod codes {
     pub const SESSION_LOST: &str = "crew.engine.session_lost";
     /// The turn was still running at hostd's hard limit and was ended.
     pub const TIMEOUT: &str = "crew.engine.timeout";
+    /// The server's spawn helper is older than hostd and cannot start this engine the way hostd starts it.
+    pub const HELPER_OUTDATED: &str = "crew.engine.helper_outdated";
 
-    pub(super) const ALL: [&str; 10] = [
+    pub(super) const ALL: [&str; 11] = [
         NEEDS_SIGNIN,
         BILLING,
         USAGE_LIMIT,
@@ -437,6 +459,7 @@ pub(crate) mod codes {
         NO_REPLY,
         SESSION_LOST,
         TIMEOUT,
+        HELPER_OUTDATED,
     ];
 }
 
@@ -630,6 +653,36 @@ pub(crate) enum ToolEvent<'a> {
         delay_ms: u64,
         resets_at: Option<u64>,
     },
+    /// The model started (`done: false`) or stopped thinking. Never the thought.
+    Reasoning { done: bool },
+    /// The call `call`, about to be reported, is a sub-agent's: it runs inside the call `parent`.
+    CallParent { call: &'a str, parent: &'a str },
+    /// A sub-agent of the turn changed state (the `child` run event).
+    Child {
+        id: &'a str,
+        parent: Option<&'a str>,
+        kind: ChildKind,
+        name: &'a str,
+        title: Option<&'a str>,
+        agent: Option<&'a str>,
+        state: ItemState,
+        result: Option<&'a str>,
+    },
+    /// What happened to the run that is not a step (the `notice` run event).
+    Notice {
+        code: &'a str,
+        params: &'a [(&'a str, &'a str)],
+    },
+    /// The pictures the result of the call `call` holds, each `{data, mime}` as the engine sends it (`chat::pictures`).
+    /// Told before the call's end.
+    Pictures {
+        call: &'a str,
+        tool: &'a str,
+        input: &'a serde_json::Value,
+        sources: &'a [serde_json::Value],
+    },
+    /// How many tokens of the model's context the turn holds, of how many.
+    Context { used: u64, max: u64 },
 }
 
 pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;

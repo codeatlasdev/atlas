@@ -3,7 +3,7 @@
 import type { ClosedTab } from "#lib/stores/tabs.ts";
 
 export type TabKind =
-	"terminal" | "editor" | "diff" | "browser" | "services" | "logs" | "config" | "pr" | "dashboard";
+	"terminal" | "editor" | "diff" | "browser" | "services" | "logs" | "config" | "pr" | "dashboard" | "chat";
 
 export interface Tab {
 	id: string;
@@ -31,14 +31,8 @@ export interface Tab {
 	/** The agent's own session, as its resume flag takes it: Restart continues it. */
 	session?: string;
 	prNumber?: number;
-	/** Pipe-mode agent (omp rpc-ui): rendered as native chat. */
-	chat?: boolean;
-	/** Chat tab currently showing the raw JSONL terminal instead. */
-	rawView?: boolean;
-	/** Unsent composer text (chat tabs). */
-	draft?: string;
-	/** First prompt of a chat tab, sent once omp reports `ready`. */
-	pendingPrompt?: string;
+	/** hostd's conversation: what a chat tab shows, and what an agent terminal goes back to. */
+	conversation?: string;
 	createdAt: number;
 }
 

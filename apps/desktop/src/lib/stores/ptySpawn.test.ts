@@ -19,8 +19,7 @@ test("ptyRequest tags the pty with its tab and worktree, caller env wins", () =>
 	});
 });
 
-test("ptyRequest uses pipe mode for chat tabs and defaults argv", () => {
-	const r = ptyRequest({ id: "t", worktreeId: "w", cwd: "/x", chat: true });
-	expect(r.mode).toBe("pipe");
+test("ptyRequest defaults argv", () => {
+	const r = ptyRequest({ id: "t", worktreeId: "w", cwd: "/x" });
 	expect(r.argv).toEqual([]);
 });

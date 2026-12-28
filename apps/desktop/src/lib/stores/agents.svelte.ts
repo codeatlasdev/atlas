@@ -25,6 +25,8 @@ interface AgentInfo {
 	version: string | null;
 	/** A user-defined agent (Settings → Agents → Custom agents), any CLI. */
 	custom: boolean;
+	/** It has a chat beside its terminal. */
+	chat?: boolean;
 }
 
 export type AgentState = "idle" | "working" | "blocked" | "waiting" | "done";
@@ -283,12 +285,24 @@ class Agents {
 		await api.settingsPatch({ notifications: this.notify });
 	}
 
-	/** Open an agent terminal in the worktree (focused group unless `groupId`). */
+	/**
+	 * Open an agent in the worktree (focused group unless `groupId`): its chat or its terminal, as `chat` says, else
+	 * as the person chose. A crew server's worktree has no chat here.
+	 */
 	async launch(
 		worktreeId: string,
 		agent = this.defaultAgent,
-		opts: { prompt?: string; resume?: string; groupId?: string; chat?: boolean } = {},
+		opts: { prompt?: string; resume?: string; groupId?: string; chat?: boolean; ask?: boolean } = {},
 	) {
+		if (
+			opts.chat !== false &&
+			this.list.some((a) => a.id === agent && a.chat) &&
+			!ws.worktree(worktreeId)?.hostId
+		) {
+			const { asChat } = await import("#lib/projectChat/chats.svelte.ts");
+			const tab = await asChat(worktreeId, agent, opts);
+			if (tab !== null) return tab;
+		}
 		const tabId = uid();
 		try {
 			const cmd = await invoke<{ argv: string[]; env: Record<string, string>; label: string }>(
@@ -301,19 +315,14 @@ class Agents {
 					resume: opts.resume ?? null,
 				},
 			);
-			// Native chat: omp's rpc-ui protocol over pipes; the first prompt goes through the protocol.
-			const chat = opts.chat === true && agent === "omp";
-			const argv = chat ? [...cmd.argv.filter((a) => a !== opts.prompt), "--mode", "rpc-ui"] : cmd.argv;
 			const t = await ws.newTerminal(worktreeId, {
 				tabId,
-				chat,
-				argv,
+				argv: cmd.argv,
 				env: cmd.env,
 				label: cmd.label,
 				agent,
 				groupId: opts.groupId,
 			});
-			if (t && chat && opts.prompt) t.pendingPrompt = opts.prompt;
 			// Hooks that arrive without this tab's env (Codex) are matched by agent + cwd.
 			const w = ws.worktree(worktreeId);
 			if (t && w) void invoke("agent_bind", { pane: t.id, agent, cwd: w.path }).catch(() => {});

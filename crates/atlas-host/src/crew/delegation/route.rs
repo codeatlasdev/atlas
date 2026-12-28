@@ -253,7 +253,9 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     let depth = child.run.depth;
     let child_id = child.id.clone();
 
+    let made = child.clone();
     crate::crew::triggers::gate::gate_delegation(hub, &to.id, now, child)?;
+    crate::crew::run_events::delegated(hub, &to.id, &made);
     hub.crew
         .delegation_book
         .add(store, &from.id, &to.id, &child_id);
@@ -478,6 +480,7 @@ pub(crate) fn child_ended(hub: &Hub, crewmate_id: &str, task_id: &str) {
     if t.source != SOURCE {
         return;
     }
+    crate::crew::run_events::delegated(hub, crewmate_id, &t);
     if let Some(p) = &t.run.parent {
         hub.crew.delegations.wake(&p.task);
     }

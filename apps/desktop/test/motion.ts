@@ -132,7 +132,16 @@ function unlayer(css: string): string {
 	return css;
 }
 
-export type Loop = { label: string; name: string; seconds: number; count: number };
+export type Loop = {
+	label: string;
+	name: string;
+	seconds: number;
+	count: number;
+	/** The timing function: `steps(…)` jumps, anything else paints a new frame at every vsync. */
+	timing: string;
+};
+
+const TIMING = /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|(steps|cubic-bezier)\(.*\))$/;
 
 const KEYWORDS =
 	/^(infinite|none|linear|ease|ease-in|ease-out|ease-in-out|normal|reverse|alternate|alternate-reverse|both|forwards|backwards|running|paused)$/;
@@ -148,6 +157,7 @@ function parseAnimation(value: string) {
 			"none",
 		seconds: time ? secondsOf(time) : 0,
 		count: t.includes("infinite") ? Infinity : Number(t.find((x) => /^\d+(\.\d+)?$/.test(x)) ?? 1),
+		timing: t.find((x) => TIMING.test(x)) ?? "ease",
 	};
 }
 
@@ -189,6 +199,7 @@ export function loops(root: Element): Loop[] {
 						"animation-name",
 						"animation-duration",
 						"animation-iteration-count",
+						"animation-timing-function",
 					]) {
 						const value = rule.style.getPropertyValue(prop);
 						if (value) decls.push({ layered, spec: specificity(sel), order, prop, value: resolve(value) });
@@ -196,11 +207,12 @@ export function loops(root: Element): Loop[] {
 				}
 			});
 			decls.sort((a, b) => +!a.layered - +!b.layered || a.spec - b.spec || a.order - b.order);
-			let loop = { name: "none", seconds: 0, count: 1 };
+			let loop = { name: "none", seconds: 0, count: 1, timing: "ease" };
 			for (const { prop, value } of decls) {
 				if (prop === "animation") loop = parseAnimation(value);
 				else if (prop === "animation-name") loop.name = value;
 				else if (prop === "animation-duration") loop.seconds = secondsOf(value);
+				else if (prop === "animation-timing-function") loop.timing = value.trim();
 				else loop.count = value.trim() === "infinite" ? Infinity : Number(value);
 			}
 			if (loop.name !== "none")

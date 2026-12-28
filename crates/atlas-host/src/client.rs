@@ -123,6 +123,20 @@ const LONG_CALL_DEADLINE: Duration = Duration::from_secs(3600);
 /// the list exists so the test can tell "decided" from "forgotten").
 #[cfg(test)]
 const QUICK: &[&str] = &[
+    "chat_answer",
+    "chat_debug",
+    "chat_draft",
+    "chat_list",
+    "chat_open",
+    "chat_options",
+    "chat_picture",
+    "chat_picture_put",
+    "chat_queue",
+    "chat_send",
+    "chat_since",
+    "chat_steer",
+    "chat_stop",
+    "chat_trust",
     "agent_approval_input",
     "agent_approve",
     "agent_approve_voice",
@@ -301,6 +315,11 @@ const QUICK: &[&str] = &[
 /// hugged (they multiply, and drift): [`LONG_CALL_DEADLINE`] only caps a call, and the liveness probe (below) is what
 /// notices a wedged daemon. The note says why a command is not [`QUICK`].
 const LONG: &[&str] = &[
+    // A project chat's: each waits for an engine to start or to end.
+    "chat_close",
+    "chat_models",
+    "chat_release",
+    "chat_switch",
     "agent_history",
     "agent_tree",
     "agent_integrations",
@@ -533,10 +552,7 @@ impl HostClient {
         let mut lines = BufReader::new(r).lines();
         // Inside a crewmate's agent (hostd gives it ATLAS_CREWMATE_ID) every client says so, and hostd then
         // refuses what only the owner may do (`crewmate_set_approval`).
-        let who = match std::env::var("ATLAS_CREWMATE_ID") {
-            Ok(id) if !id.is_empty() => format!("crewmate:{id}"),
-            _ => client.to_string(),
-        };
+        let who = crate::client_name::who(client, |k| std::env::var(k).ok());
         let hello = crate::protocol::hello_line(token, &who);
         let first = tokio::time::timeout(handshake, async {
             w.write_all(format!("{hello}\n").as_bytes()).await?;

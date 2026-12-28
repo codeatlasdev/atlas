@@ -15,7 +15,8 @@
 //                   stack-running, stack-running-unfocused (a second window holds the focus), stack-running-behind-tab (a terminal tab in front of the Panel), terminal-idle, terminal-output, chat-idle, chat-stream, list-scroll, unfocused, hidden-workspace,
 //                   hidden-chat-stream, unfocused-chat-stream, unfocused-terminal-output (a flood in a window that rests: needs --settle 70, past the clock's 60 s blur grace), crew (the crew workspace with three faces), crew-unfocused. Without it the app is measured as it is. The scenarios open a
 //                   fixture project (git repo, 2 worktrees, 2000 files) under the instance's HOME and use
-//                   scripts/fixtures/linux-idle/fake-omp.py as the chat engine; "unfocused" needs `foot` and a keyboard on the
+//                   scripts/fixtures/linux-idle/fake-omp.py as the chat engine (it must be the `omp` on the instance's PATH, as the gate
+//                   sets it up; the bench refuses to send to any other); "unfocused" needs `foot` and a keyboard on the
 //                   instance's own sway (docs/perf/linux-webkit-study.md, "Method").
 //   --settle S      seconds to wait before measuring (default 10)
 //   --seconds S     length of the CPU window (default 30)
@@ -259,7 +260,14 @@ function makeFixture(dir: string): { root: string; ports: number[] } {
 const JS = {
 	open: (root: string) => `const a = window.__atlas; await window.__TAURI_INTERNALS__.invoke("projects_add", { root: ${JSON.stringify(root)} }); await a.store.refresh(); const id = a.store.projects.find((p) => p.root === ${JSON.stringify(root)}).id; a.shell.select(a.shell.landing(id)); await new Promise((r) => setTimeout(r, 2000)); return id`,
 	chord: (code: string) => `document.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(code.slice(3))}, code: ${JSON.stringify(code)}, ctrlKey: true, shiftKey: true, bubbles: true })); return 1`,
-	terminal: (id: string, argv: string[], extra = "") => `const t = await window.__atlas.ws.newTerminal(${JSON.stringify(id)}, { argv: ${JSON.stringify(argv)}, label: "bench"${extra} }); await new Promise((r) => setTimeout(r, 2500)); return t.id`,
+	// Nothing is sent before hostd's `omp` proved to be the fake one: a real engine would be a paid call.
+	fakeEngine: `for (let i = 0; i < 100; i++) { const r = await window.__TAURI_INTERNALS__.invoke("host_call", { cmd: "chat_models", args: {} }); const omp = r.engines.omp; if (omp?.status === "ok") { if (omp.models.some((m) => m.id === "atlas-idle/fake")) return 1; break; } await new Promise((ok) => setTimeout(ok, 200)); } throw new Error("the omp on hostd's PATH is not scripts/fixtures/linux-idle/fake-omp.py: nothing sent")`,
+	chat: (id: string) => `await window.__atlas.agents.launch(${JSON.stringify(id)}, "omp", { chat: true }); const box = () => [...document.querySelectorAll(".project-chat textarea")].find((e) => e.checkVisibility({ visibilityProperty: true })); for (let i = 0; i < 100 && !box(); i++) await new Promise((r) => setTimeout(r, 200)); const b = box(); if (!b) throw new Error("no chat was drawn"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(b, "go"); b.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 200)); b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true })); return 1`,
+	chatAnswered: `return [...document.querySelectorAll(".project-chat")].some((e) => e.checkVisibility({ visibilityProperty: true }) && e.textContent.includes("Done, idle bench.")) ? 1 : 0`,
+	// Every growth of the transcript, so rows that leave the window do not count against it.
+	watchChat: `window.__benchGrown = 0; window.__benchChat?.disconnect(); const chat = [...document.querySelectorAll(".project-chat")].find((e) => e.checkVisibility({ visibilityProperty: true })); let seen = chat.textContent.length; window.__benchChat = new MutationObserver(() => { const now = chat.textContent.length; window.__benchGrown += Math.max(0, now - seen); seen = now; }); window.__benchChat.observe(chat, { subtree: true, childList: true, characterData: true }); return 1`,
+	closeChats: `window.__benchChat?.disconnect(); const ws = window.__atlas.ws; for (const t of ws.doc.tabs.filter((t) => t.kind === "chat")) ws.closeTab(t.id); return 1`,
+	terminal: (id: string, argv: string[]) => `const t = await window.__atlas.ws.newTerminal(${JSON.stringify(id)}, { argv: ${JSON.stringify(argv)}, label: "bench" }); await new Promise((r) => setTimeout(r, 2500)); return t.id`,
 	start: `[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Start")?.click(); return 1`,
 	stop: `[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Stop")?.click(); return 1`,
 	close: (tab: string) => `window.__atlas.ws.closeTab(${JSON.stringify(tab)}); return 1`,
@@ -295,11 +303,17 @@ export const SCENARIOS = [
 type Probe = { name?: string; kind?: "counter" | "level"; read?: () => number; minPerS?: number; want?: number };
 type Ctx = { probe: Probe; pid: number; atlas: string; sock: string; run: (js: string) => unknown; sway: (...a: string[]) => string; tmp: string; project: string; wt: string };
 
+/** A project chat as a person opens it, with a message sent; returns what closes it. */
+function openChat(c: Ctx): () => void {
+	c.run(JS.fakeEngine);
+	c.run(JS.chat(c.wt));
+	return () => c.run(JS.closeChats);
+}
+
 /** Puts the app in the state `name` measures and returns what undoes it. `welcome` needs an instance with no project: start it that way. */
 async function enter(name: (typeof SCENARIOS)[number], c: Ctx): Promise<() => void> {
 	const rpc = (argv: string[]) => c.run(JS.terminal(c.wt, argv)) as string;
 	const stream = join(c.tmp, "stream");
-	const chat = () => c.run(JS.terminal(c.wt, ["python3", join(here, "fixtures/linux-idle/fake-omp.py"), "--mode", "rpc-ui", "--stream-file", stream], ", chat: true, agent: \"omp\"")) as string;
 	switch (name) {
 		case "welcome":
 			return () => {};
@@ -325,16 +339,17 @@ async function enter(name: (typeof SCENARIOS)[number], c: Ctx): Promise<() => vo
 		}
 		case "chat-idle": {
 			rmSync(stream, { force: true });
-			const t = chat();
-			return () => c.run(JS.close(t));
+			const close = openChat(c);
+			Object.assign(c.probe, { name: "a chat showing its answer", kind: "level", want: 1, read: () => c.run(JS.chatAnswered) as number });
+			return close;
 		}
 		case "chat-stream": {
 			writeFileSync(stream, "");
-			rmSync(`${stream}.sent`, { force: true });
-			const t = chat();
-			// fake-omp counts what it wrote to the pipe the app reads (it dies on a broken one): a dead chat stops the counter.
-			Object.assign(c.probe, { name: "message_update lines sent", kind: "counter", minPerS: 10, read: () => Number(existsSync(`${stream}.sent`) ? readFileSync(`${stream}.sent`, "utf8") : 0) || 0 });
-			return () => (rmSync(stream, { force: true }), c.run(JS.close(t)));
+			const close = openChat(c);
+			// What the page drew, not what the engine sent: a chat that is not there, or shows nothing new, does not count.
+			c.run(JS.watchChat);
+			Object.assign(c.probe, { name: "characters the chat's transcript grew", kind: "counter", minPerS: 5, read: () => c.run("return window.__benchGrown") as number });
+			return () => (rmSync(stream, { force: true }), close());
 		}
 		case "list-scroll":
 			c.run(JS.chord("KeyE"));

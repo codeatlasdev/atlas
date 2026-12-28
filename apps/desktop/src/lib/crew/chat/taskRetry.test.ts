@@ -43,7 +43,7 @@ await uiKit.useRealKit("Button");
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 const { flushSync, mount, unmount } = await import("svelte");
-const { default: TaskMessage } = await import("./TaskMessage.svelte");
+const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
@@ -81,7 +81,7 @@ function show() {
 	const chat = new ChatState();
 	const crewmate = { id: "crewmate-1", name: "Pat", role: "r", agent: "claude", state: "idle", queued: 0 };
 	const app = flushSync(() =>
-		mount(TaskMessage, {
+		mount(CrewChatView, {
 			target,
 			props: { task: failed, crewmate, hostKey: "", chat, groupStart: true, now: 0, onterminal() {} },
 		}),

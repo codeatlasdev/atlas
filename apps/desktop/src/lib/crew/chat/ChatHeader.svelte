@@ -87,7 +87,7 @@
 	const runSilent = $derived(
 		crewmate.state === "working" &&
 			crew.servers.find((h) => h.key === hostKey)?.runCap === true &&
-			crew.runs[crewmate.running_task?.id ?? ""] === undefined &&
+			!crew.runs.has(crewmate.running_task?.id ?? "") &&
 			runningStart !== undefined &&
 			now - runningStart > STILL_STARTING_MS,
 	);
@@ -115,6 +115,7 @@
 				look={crewmate.look}
 				state={face.state}
 				size={30}
+				lively
 				ack={face.ack}
 				cheer={face.cheer}
 			/>

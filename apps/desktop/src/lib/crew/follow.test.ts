@@ -53,7 +53,7 @@ await mockModule("svelte/transition", () => ({ ...svelteTransition, fly: instant
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: CrewmateMore } = await import("./workspace/CrewmateMore.svelte");
-const { default: TaskMessage } = await import("./chat/TaskMessage.svelte");
+const { default: CrewChatView } = await import("../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat/chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
@@ -99,7 +99,7 @@ async function openCrewmateMenu() {
 }
 async function openTaskMenu(task) {
 	crew.selected = { hostKey: host, crewmateId: "c1" };
-	const t = mountInto(TaskMessage, {
+	const t = mountInto(CrewChatView, {
 		task: { id: "t1", ts: 1, source: "desktop", prompt: "go", steps: [], ...task },
 		crewmate: mate,
 		hostKey: host,

@@ -11,28 +11,15 @@ import { crewSounds } from "#lib/crew/sound.svelte.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
 import { hasCapabilities } from "#lib/crew/capabilities.ts";
 import { parseAttention, parseAttentionPush, type AttentionEntry } from "#lib/crew/attention.ts";
-import {
-	applyRun,
-	applySince,
-	currentRow,
-	hasRunEvents,
-	parseRunLine,
-	type RunState,
-	type ToolRow,
-} from "#lib/crew/runEvents.ts";
-import {
-	applyChunk,
-	applySince as applyTextSince,
-	hasStream,
-	parseTextChunk,
-	parseTextSince,
-	resumePoint,
-	type TaskText,
-} from "#lib/crew/streamText.ts";
+import type { Turn, ToolItem } from "#lib/chat/model.ts";
+import type { Folded } from "#lib/crew/run/fold.ts";
+import { currentCall, hasRunEvents } from "#lib/crew/run/turn.ts";
+import { hasStream, parseTextSince, resumePoint } from "#lib/crew/streamText.ts";
 import { hasRecruitTurn } from "#lib/crew/recruit/recruitTurn.ts";
 import { hasTriggerRun } from "#lib/crew/settings/triggers.ts";
 import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.ts";
 import { toast } from "@codeatlasdev/ui";
+import { SvelteMap } from "svelte/reactivity";
 import { m } from "#lib/i18n/m.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -195,8 +182,6 @@ export type ServerConn = "loading" | "connecting" | "updating" | "ok" | "unreach
 /** How often a server that is being updated is read, to leave "Updating" as soon as it is back. */
 const UPDATE_POLL_MS = 2000;
 
-/** How long the streamed text of a settled task waits for the task itself before it is let go (the task is read a round trip after the event). */
-const TEXT_GRACE_MS = 10_000;
 /** How many crewmates' last-read conversations are kept to open at once (each at most 100 tasks). */
 const TASK_CACHE_MAX = 24;
 
@@ -246,14 +231,16 @@ class CrewStore {
 	boardTasks = $state<Map<string, CrewmateTask[]>>(new Map());
 	/** True while CrewBoard is mounted; gate for per-crewmate refresh on crewmate_task events. */
 	boardOpen = $state(false);
-	/** What the run events of each task say (tool rows, phase, held calls), by task id (`runEvents.ts`). */
-	runs = $state<Record<string, RunState>>({});
-	/** The reply of each running task as hostd writes it (`crew_text`), by task id (`streamText.ts`); gone when it settles. */
-	texts = $state<Record<string, TaskText>>({});
+	/**
+	 * What the run events and the streamed reply say of each task, by task id: the one fold the chat, the faces and the
+	 * sidebar read (`lib/chat/model.ts`). A turn is replaced, never mutated.
+	 */
+	runs = new SvelteMap<string, Turn>();
 	/** What needs a person, by server (`crew_attention`); `error` when the last read failed (the old list is kept). */
 	attention = $state<Record<string, { entries: AttentionEntry[]; readAt: number; error?: string }>>({});
 
 	private off: UnlistenFn[] = [];
+
 	/** Tasks whose events are being read back (`crew_run_since`), and those that missed another while it ran. */
 	#resyncing = new Set<string>();
 	#regap = new Set<string>();
@@ -784,7 +771,6 @@ class CrewStore {
 			this.tasks = list;
 			this.tasksError = "";
 			this.#cacheTasks(hostKey, crewmateId, list);
-			this.pruneTexts();
 			// The newest few show their tool rows: read them back when the desktop did not see them run.
 			for (const t of this.tasks.slice(0, 5)) this.ensureRun(crewmateId, t.id);
 			// A reply being written when the chat opens: read what hostd holds of it, the pushes carry the rest.
@@ -810,36 +796,25 @@ class CrewStore {
 		return this.allCrewmates.find((b) => b.crewmate.id === crewmateId)?.hostKey;
 	}
 
-	/** One `crew_run` push: applied to its task; a number that skips reads the missed ones back. */
-	private async onRun(raw: unknown): Promise<void> {
-		const line = parseRunLine(raw);
-		if (!line) return;
-		const prior = this.runs[line.task_id];
-		const out = applyRun(prior, line);
-		if (out.state !== prior) this.runs[line.task_id] = out.state;
-		// The reply as it was written gives way to the task's own once it settles. Not at this event: the task itself
-		// arrives a round trip later and, until it does, the text is all the thread has to show (it would blink out and
-		// back). It goes where the settled task is merged (`pruneTexts`); a task no open chat holds has no merge, and a
-		// task that never arrives is let go after a while.
-		// A failed or cancelled task keeps what it wrote for the session: the thread shows it under the outcome.
-		if (out.state.phase === "done" && this.texts[line.task_id]) {
-			const taskId = line.task_id;
-			// hostd pushes the settled task first, so it may be here already; one still `running` is the one to wait for.
-			if (this.tasks.some((t) => t.id === taskId && t.state === "running")) {
-				setTimeout(() => delete this.texts[taskId], TEXT_GRACE_MS);
-			} else delete this.texts[taskId];
-		}
-		if (!out.gap) return;
-		if (this.#resyncing.has(line.task_id)) this.#regap.add(line.task_id);
-		else await this.resyncRun(line.crewmate_id, line.task_id);
+	/** The fold, loaded with the first event. Events keep their order: each waits on the same promise. */
+	#folding?: Promise<typeof import("#lib/crew/run/fold.ts")>;
+	#loadFold() {
+		return (this.#folding ??= import("#lib/crew/run/fold.ts"));
 	}
 
-	/** Let go of the streamed text of every task of the open chat that is done: its own reply is on screen. A failed or cancelled task has no reply, so its text stays. */
-	private pruneTexts(): void {
-		for (const id of Object.keys(this.texts)) {
-			const t = this.tasks.find((x) => x.id === id);
-			if (t && t.state === "done") delete this.texts[id];
-		}
+	/** Keep what a fold made of a task's turn; `true` when something earlier is missing. */
+	#keep(out: Folded): boolean {
+		if (out.turn !== this.runs.get(out.taskId)) this.runs.set(out.taskId, out.turn);
+		return out.gap;
+	}
+
+	/** One `crew_run` push: applied to its task; a number that skips reads the missed ones back. */
+	private async onRun(raw: unknown): Promise<void> {
+		const { foldLine } = await this.#loadFold();
+		const out = foldLine(this.runs, raw);
+		if (!out || !this.#keep(out)) return;
+		if (this.#resyncing.has(out.taskId)) this.#regap.add(out.taskId);
+		else await this.resyncRun((raw as { crewmate_id?: string }).crewmate_id ?? "", out.taskId);
 	}
 
 	/**
@@ -854,17 +829,19 @@ class CrewStore {
 		this.#resyncing.add(taskId);
 		try {
 			for (;;) {
-				const state = this.runs[taskId];
 				const reply = await hostCall<{ events: unknown[]; more?: boolean }>("crew_run_since", {
 					...hostArgs(hostKey),
 					id: crewmateId,
 					task: taskId,
-					seq: state?.seq ?? 0,
+					seq: this.runs.get(taskId)?.seq ?? 0,
 				});
-				const next = applySince(state, reply);
-				this.runs[taskId] = next;
+				const { foldLine } = await this.#loadFold();
+				for (const raw of reply.events) {
+					const out = foldLine(this.runs, raw);
+					if (out) this.#keep(out);
+				}
 				// A push that skipped while this read was in flight: read again.
-				if (!next.more && !this.#regap.delete(taskId)) break;
+				if (!reply.more && !this.#regap.delete(taskId)) break;
 			}
 		} catch {
 			/* keep what the pushes gave */
@@ -876,7 +853,7 @@ class CrewStore {
 
 	/** Load a task's events when the desktop has none of them (a task that ran before it opened). */
 	ensureRun(crewmateId: string, taskId: string): void {
-		if (!this.runs[taskId]) void this.resyncRun(crewmateId, taskId);
+		if (!this.runs.get(taskId)?.seq) void this.resyncRun(crewmateId, taskId);
 	}
 
 	/** Read what needs a person on `hostKey`, or on every server that has the list; a failure keeps the last list. */
@@ -934,24 +911,26 @@ class CrewStore {
 	}
 
 	/** The crewmates working now, with the call each is in the middle of when run events say so. */
-	get working(): Array<{ hostKey: string; crewmate: Crewmate; row?: ToolRow; startedAt?: number }> {
+	get working(): Array<{ hostKey: string; crewmate: Crewmate; row?: ToolItem; startedAt?: number }> {
 		return this.allCrewmates
 			.filter(({ crewmate: c }) => c.state === "working" && c.running_task)
 			.map(({ hostKey, crewmate }) => {
-				const run = this.runs[crewmate.running_task?.id ?? ""];
-				return { hostKey, crewmate, row: currentRow(run) };
+				const row = currentCall(this.runs.get(crewmate.running_task?.id ?? ""));
+				return { hostKey, crewmate, row };
 			});
 	}
 
 	// ─── the reply as it is written, and what changed while away (R12, #709) ─────────────────────────────
 
-	/** One `crew_text` push: appended to its task's text; a hole reads the rest back. */
+	/** One `crew_text` push: appended to its task's message; a hole reads the rest back. */
 	private async onText(raw: unknown): Promise<void> {
-		const chunk = parseTextChunk(raw);
+		const { parseChunk, foldChunk } = await this.#loadFold();
+		const chunk = parseChunk(raw);
 		if (!chunk) return;
-		const out = applyChunk(this.texts[chunk.task_id], chunk);
-		if (out.state !== this.texts[chunk.task_id]) this.texts[chunk.task_id] = out.state;
-		if (out.gap) await this.resyncText(chunk.crewmate_id, chunk.task_id, chunk.message_id);
+		if (this.#keep(foldChunk(this.runs, chunk))) {
+			const crewmateId = (raw as { crewmate_id?: string }).crewmate_id ?? "";
+			await this.resyncText(crewmateId, chunk.turn, chunk.message_id);
+		}
 	}
 
 	/** Read what hostd holds of a running task's text from where this desktop is (`crew_text_since`). */
@@ -962,8 +941,7 @@ class CrewStore {
 		this.#textResyncing.add(taskId);
 		try {
 			for (;;) {
-				const held = this.texts[taskId];
-				const from = messageId ? resumePoint(held, messageId) : undefined;
+				const from = messageId ? resumePoint(this.runs.get(taskId)?.live, messageId) : undefined;
 				const reply = parseTextSince(
 					await hostCall<unknown>("crew_text_since", {
 						...hostArgs(hostKey),
@@ -972,10 +950,14 @@ class CrewStore {
 						...(from ? { message: from.message, offset: from.offset } : {}),
 					}),
 				);
-				if (!reply) return;
-				const next = applyTextSince(held, reply);
-				if (next) this.texts[taskId] = next;
-				else delete this.texts[taskId];
+				// A settled task's reply is the task's own: nothing to read.
+				if (!reply || reply.settled) return;
+				const { foldChunk } = await this.#loadFold();
+				for (const m of reply.messages) {
+					const { message_id, start: offset, text, ended: end, truncated } = m;
+					const chunk = { turn: taskId, message_id, offset, text, end, truncated, after_seq: 0 };
+					this.#keep(foldChunk(this.runs, chunk));
+				}
 				if (!reply.more) return;
 				messageId = reply.messages.at(-1)?.message_id ?? messageId;
 			}
@@ -988,7 +970,7 @@ class CrewStore {
 
 	/** Load what hostd holds of a task's text when this desktop has none of it (a chat opened while the reply is written). */
 	ensureText(crewmateId: string, taskId: string): void {
-		if (!this.texts[taskId]) void this.resyncText(crewmateId, taskId);
+		if (!this.runs.get(taskId)?.live) void this.resyncText(crewmateId, taskId);
 	}
 
 	/** Whether `key`'s server can be caught up with `crew_sync` and this desktop holds a cursor for it. */
@@ -1100,7 +1082,6 @@ class CrewStore {
 			const tasks = parseTasks(rows);
 			if (selected?.hostKey === key && selected.crewmateId === crewmateId) {
 				this.tasks = mergeTasks(this.tasks, tasks);
-				this.pruneTexts();
 			} else {
 				// A crewmate whose conversation is kept to open at once stays current, so reopening it shows this too.
 				const cached = this.#taskCache.get(crewmateKey(key, crewmateId));

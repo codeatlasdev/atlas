@@ -28,6 +28,7 @@
 //! | `engine_mcp_secret_real` | an external MCP server that needs a secret on the real claude and omp with the real atlas binary (#1101): the server gets the value, the agent never holds it (skipped without the engine or `ATLAS_REAL_BIN`; `engines-real.yml` runs it) |
 //! | `recruit`     | `crew_recruit_turn`: the crewmate being recruited answers through the server's engine: the reply, what the engine was shown (locale, step, the last 16 lines), the coded failures, the fixture |
 //! | `summary_health` | the reply summarizer through a real hostd: a failing one shows in `crew_settings_get` (`summarizer`) and a working one clears it (#1060) |
+//! | `engine_start_dir` | a crewmate's omp starts in an empty folder and is told the project's; an older spawn helper is refused |
 //! | `engine_usage_real` | the usage of a turn on the real omp (#1059): all four token counts, and `crewmate_usage` returns them (skipped without omp or `node`; `engines-real.yml` runs it) |
 //! | `agui_inbound` | the `agui` engine (R9, #706) against a real hostd and an HTTP producer: a remote AG-UI agent as a crewmate, interrupts as cards and `resume`, the tools hostd runs after `decide`, the lifecycle rules, the credential, the unattended opt-in |
 //! | `agui_end_users` | people outside the crew through an app (#1317): a token with `end_users`, the person on every request, a thread, limits and cards of their own, a stranger's read-only run, the audit |
@@ -160,6 +161,8 @@ mod capture;
 #[cfg(unix)]
 mod channels;
 #[cfg(unix)]
+mod chat_events;
+#[cfg(unix)]
 mod clean_tree;
 #[cfg(unix)]
 mod codex_home;
@@ -213,6 +216,8 @@ mod engine_sessions;
 mod engine_settings;
 #[cfg(unix)]
 mod engine_signin_gate;
+#[cfg(unix)]
+mod engine_start_dir;
 #[cfg(unix)]
 mod engine_steps;
 #[cfg(unix)]

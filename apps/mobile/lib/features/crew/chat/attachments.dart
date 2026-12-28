@@ -151,18 +151,24 @@ Future<LoadedImage> fetchAttachment(
   required String crewmateId,
   required String taskId,
   required String name,
+  int maxBytes = maxImageBytes,
 }) async {
   final parts = BytesBuilder(copy: false);
   var mime = '';
   // A piece is up to chunkBytes and an image at most maxImageBytes: more reads than that is a server that never ends.
-  for (var reads = 0; reads <= maxImageBytes ~/ chunkBytes + 1; reads++) {
+  for (var reads = 0; reads <= maxBytes ~/ chunkBytes + 1; reads++) {
     final resp = await call('crewmate_attachment', {
       'id': crewmateId,
       'task': taskId,
       'name': name,
       'offset': parts.length,
     });
-    if (resp['ok'] != true) throw _refused(resp);
+    if (resp['ok'] != true) {
+      if (resp['code'] == 'device.forbidden') {
+        throw AttachmentDenied(replyError(resp));
+      }
+      throw _refused(resp);
+    }
     final data = (resp['data'] as Map).cast<String, dynamic>();
     final piece = base64.decode(data['data_b64'] as String);
     parts.add(piece);
@@ -170,9 +176,17 @@ Future<LoadedImage> fetchAttachment(
     if (data['last'] == true) {
       return LoadedImage(mime: mime, bytes: parts.takeBytes());
     }
-    if (piece.isEmpty || parts.length > maxImageBytes) break;
+    if (piece.isEmpty || parts.length > maxBytes) break;
   }
   throw StateError('$name: the server never finished sending it');
+}
+
+/// The biggest picture hostd keeps of what a tool returned.
+const maxPictureBytes = 20 * 1024 * 1024;
+
+/// This phone's scopes do not let it read the image.
+class AttachmentDenied extends StateError {
+  AttachmentDenied(super.message);
 }
 
 // ── the platform boundary ────────────────────────────────────────────────────

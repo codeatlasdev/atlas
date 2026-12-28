@@ -1,0 +1,8 @@
+{
+	"chat_mode_ask": "Pergunta antes de agir",
+	"chat_mode_auto": "Decide quando perguntar",
+	"chat_mode_deny": "Recusa o que não está liberado",
+	"chat_mode_edits": "Edita sem perguntar",
+	"chat_mode_never": "Nunca pergunta",
+	"chat_mode_plan": "Só planeja"
+}

@@ -122,23 +122,19 @@ fn snake(camel: &str) -> String {
     s
 }
 
-/// The `HostCmd` enum as `protocol.rs` declares it: `wire name -> arguments`.
-///
-/// Reads the enum's own text (variants, fields, `#[serde(rename)]`, `#[serde(default)]`, `Option`), so a
-/// new variant or field shows up without anyone remembering to list it. The one tuple variant
-/// (`PtyCreate(PtyCreate)`) takes its arguments from the struct it wraps.
-fn commands() -> BTreeMap<String, Cmd> {
-    let src = include_str!("protocol.rs");
-    let start = src.find("pub enum HostCmd {").expect("HostCmd enum");
+/// The variants of the enum `head` opens in `src`, added to `out`.
+fn variants(src: &str, head: &str, out: &mut BTreeMap<String, Cmd>) {
+    let start = src.find(head).expect("the enum");
     let body = &src[start..];
-    let end = body.find("\n}\n").expect("end of HostCmd");
+    let end = body.find("\n}\n").expect("end of the enum");
     let body = &body[..end];
 
-    let mut out = BTreeMap::new();
     let mut rename: Option<String> = None;
     let mut cur: Option<(String, Cmd)> = None;
     let mut default = false;
     let mut field_rename: Option<String> = None;
+    // A variant serde never reads (the chat commands, `Request::from_line`): not a command of this list.
+    let mut unread = false;
     for raw in body.lines().skip(1) {
         let line = raw.trim();
         let indent = raw.len() - raw.trim_start().len();
@@ -148,6 +144,10 @@ fn commands() -> BTreeMap<String, Cmd> {
         if indent == 4 {
             if let Some(r) = line.strip_prefix("#[serde(rename = \"") {
                 rename = Some(r.trim_end_matches("\")]").to_string());
+                continue;
+            }
+            if line == "#[serde(skip_deserializing)]" {
+                unread = true;
                 continue;
             }
             if line.starts_with("#[") {
@@ -162,6 +162,9 @@ fn commands() -> BTreeMap<String, Cmd> {
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric())
                 .collect();
+            if std::mem::take(&mut unread) {
+                continue;
+            }
             let rest = line[ident.len()..].trim();
             let name = rename.take().unwrap_or_else(|| snake(&ident));
             match rest {
@@ -190,7 +193,7 @@ fn commands() -> BTreeMap<String, Cmd> {
             let (field, ty) = (
                 field_rename
                     .take()
-                    .unwrap_or_else(|| field.trim().to_string()),
+                    .unwrap_or_else(|| field.trim().trim_start_matches("r#").to_string()),
                 ty.trim(),
             );
             let (_, cmd) = cur.as_mut().expect("field outside a variant");
@@ -204,7 +207,19 @@ fn commands() -> BTreeMap<String, Cmd> {
         // deeper lines belong to a multi-line type or attribute: not a field of their own
     }
     assert!(cur.is_none(), "HostCmd parse ended inside a variant");
+}
 
+/// The commands: `HostCmd` of `protocol.rs` and the chat's `Cmd` of `chat/mod.rs`, `wire name -> arguments`.
+///
+/// Reads each enum's own text (variants, fields, `#[serde(rename)]`, `#[serde(default)]`, `Option`), so a new variant
+/// or field shows up without anyone remembering to list it. The one tuple variant (`PtyCreate(PtyCreate)`) takes its
+/// arguments from the struct it wraps; `HostCmd::Chat` is the chat's enum.
+fn commands() -> BTreeMap<String, Cmd> {
+    let src = include_str!("protocol.rs");
+    let mut out = BTreeMap::new();
+    variants(src, "pub enum HostCmd {", &mut out);
+    out.remove("chat");
+    variants(include_str!("chat/mod.rs"), "pub enum Cmd {", &mut out);
     // PtyCreate wraps a struct: its fields are the command's arguments.
     let pc = src
         .find("pub struct PtyCreate {")
@@ -266,13 +281,21 @@ fn the_listed_commands_are_the_ones_the_deserializer_accepts() {
         "the parser found only {} commands",
         cmds.len()
     );
-    let samples = [json!(""), json!(false), json!(0), json!([]), json!({})];
+    // `{"do": …}`: the one argument that is itself a tagged object (`chat_queue`'s `op`).
+    let samples = [
+        json!(""),
+        json!(false),
+        json!(0),
+        json!({"do": "resume"}),
+        json!([]),
+        json!({}),
+    ];
     for (name, c) in &cmds {
         let mut args = serde_json::Map::new();
         let mut required = Vec::new();
         loop {
             let line = json!({"id": 1, "cmd": name, "args": args}).to_string();
-            let Err(e) = serde_json::from_str::<Request>(&line) else {
+            let Err(e) = Request::from_line(&line) else {
                 break;
             };
             let msg = e.to_string();
@@ -281,12 +304,14 @@ fn the_listed_commands_are_the_ones_the_deserializer_accepts() {
                 .and_then(|r| r.split('`').next())
                 .unwrap_or_else(|| panic!("{name}: unexpected error {msg}"))
                 .to_string();
+            // A field missing inside an argument would be asked for again and again.
+            assert!(!args.contains_key(&field), "{name}: {msg}");
             // A wrong type for this field is reported as "invalid type"; try the next sample.
             let fits = samples.iter().find(|s| {
                 let mut probe = args.clone();
                 probe.insert(field.clone(), (*s).clone());
                 let line = json!({"id": 1, "cmd": name, "args": probe}).to_string();
-                serde_json::from_str::<Request>(&line)
+                Request::from_line(&line)
                     .err()
                     .is_none_or(|e| !e.to_string().contains("invalid type"))
             });
@@ -297,5 +322,5 @@ fn the_listed_commands_are_the_ones_the_deserializer_accepts() {
         assert_eq!(&required, &c.required, "{name}: required arguments");
     }
     let nope = json!({"id": 1, "cmd": "definitely_not_a_command", "args": {}}).to_string();
-    assert!(serde_json::from_str::<Request>(&nope).is_err());
+    assert!(Request::from_line(&nope).is_err());
 }

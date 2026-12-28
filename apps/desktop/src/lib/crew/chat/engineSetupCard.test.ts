@@ -71,7 +71,7 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount } = await import("svelte");
-const { default: TaskMessage } = await import("./TaskMessage.svelte");
+const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
@@ -117,7 +117,7 @@ function show(t, crewmate = {}) {
 	const chat = new ChatState();
 	const mate = { id: "c1", name: "Juninho", role: "r", agent: "omp", state: "idle", queued: 0, ...crewmate };
 	const app = flushSync(() =>
-		mount(TaskMessage, {
+		mount(CrewChatView, {
 			target,
 			props: {
 				task: t,
@@ -207,7 +207,7 @@ describe("a task whose engine is not signed in", () => {
 		const { target, click, button } = show(task("crew.engine.needs_signin"));
 		click("Connect omp");
 		await until(() => events.length > 0, "the exit listener");
-		expect(target.textContent).toContain("Waiting for the sign-in");
+		await until(() => target.textContent.includes("Waiting for the sign-in"), "the card saying it waits");
 		engineState = "signed_in";
 		for (const cb of events) cb({ payload: { ev: "pty_exit", pty: "login-1" } });
 		await until(() => button("Retry"), "Retry after the sign-in");

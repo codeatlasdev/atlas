@@ -1,13 +1,5 @@
 {
 	"crew_live_approval_a_call": "uma chamada",
-	"crew_live_approval_allowed": "Permitiu {tool}",
-	"crew_live_approval_denied": "Negou {tool}",
-	"crew_live_approval_timed_out": "Ninguém respondeu sobre {tool}: negado",
-	"crew_live_ask_from": "Pergunta de {name}",
-	"crew_live_by_grant": "por uma permissão permanente",
-	"crew_live_by_mode": "pelo modo de permissão",
-	"crew_live_by_person": "por você",
-	"crew_live_by_policy": "por uma política",
 	"crew_live_delivery_again": "Enviar de novo",
 	"crew_live_delivery_failed": "{channel}: não entregue ({why})",
 	"crew_live_delivery_held": "{channel}: aguardando envio",
@@ -48,7 +40,6 @@
 	"crew_live_failed_none": "Parou antes de terminar a primeira etapa.",
 	"crew_live_failed_session_gone": "Não foi possível encontrar a sessão de novo depois da sua resposta, então a task não pôde continuar.",
 	"crew_live_follow_up": "Dar seguimento",
-	"crew_live_has_question": "Tem uma pergunta para você",
 	"crew_live_id_copied": "ID da task copiado",
 	"crew_live_menu_copy_id": "Copiar ID da task",
 	"crew_live_menu_label": "Ações da task",
@@ -60,43 +51,10 @@
 	"crew_live_need_sign_in": "{name} precisa de login em {what} para usar {tool}.",
 	"crew_live_need_skip": "Seguir sem isso",
 	"crew_live_quiet_nobody_told": "Execução silenciosa: ninguém é avisado",
-	"crew_live_read_files": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Leu {count} arquivo",
-				"countPlural=*": "Leu {count} arquivos"
-			}
-		}
-	],
-	"crew_live_searches": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Fez {count} busca",
-				"countPlural=*": "Fez {count} buscas"
-			}
-		}
-	],
 	"crew_live_stopped_at": "Parou em: {step}",
 	"crew_live_stopped_at_item": "Parou em: {step} ({item} de {of})",
 	"crew_live_used_tools": "Usou {tools}",
 	"crew_live_used_tools_more": "Usou {tools} e mais {count}",
-	"crew_live_waiting_child": "Esperando trabalho delegado",
-	"crew_live_waiting_ok": "Esperando seu OK para executar {tool}",
-	"crew_live_waiting_ok_call": "Esperando seu OK para executar uma chamada",
 	"crew_live_why_blocked": "o bot está bloqueado",
 	"crew_live_why_connected": "o celular está conectado",
 	"crew_live_why_expired": "o celular precisa se registrar de novo",
@@ -108,35 +66,5 @@
 	"crew_live_why_recent": "um acabou de ser enviado",
 	"crew_live_why_rejected": "o Telegram recusou",
 	"crew_live_why_server": "o serviço falhou",
-	"crew_live_why_unknown": "motivo desconhecido",
-	"crew_live_worked": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Trabalhou por {time} · {count} etapa",
-				"countPlural=*": "Trabalhou por {time} · {count} etapas"
-			}
-		}
-	],
-	"crew_live_worked_steps": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Trabalhou · {count} etapa",
-				"countPlural=*": "Trabalhou · {count} etapas"
-			}
-		}
-	]
+	"crew_live_why_unknown": "motivo desconhecido"
 }

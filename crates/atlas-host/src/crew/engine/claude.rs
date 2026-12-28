@@ -75,12 +75,16 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     cmd.arg(ctx.prompt);
 
     let mut started = BTreeMap::new();
+    let mut chat = super::claude_chat::Chat::default();
     // The first `system/api_retry` that no retry can mend (a refused sign-in, a credit balance): the turn ends there
     // instead of waiting out the retries.
     let mut fatal: Option<String> = None;
     let mut on_line = |line: &str| {
         // A partial message is only for the live view: it never reaches the parse of the result below.
         if let Some(streamed) = partial_text(line) {
+            if let Some(sink) = ctx.tools {
+                chat.partial(line, sink);
+            }
             if let Some(sink) = ctx.text {
                 match streamed {
                     Partial::Delta(t) => sink(TextEvent::Delta(&t)),
@@ -91,6 +95,7 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             return false;
         }
         if let Some(sink) = ctx.tools {
+            chat.line(line, sink);
             tool_calls(line, &mut started, sink);
             if let Some(id) = init_session(line) {
                 sink(ToolEvent::Session(&id));
@@ -177,7 +182,9 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         input_tokens: u.get("input_tokens").and_then(|v| v.as_u64()),
         output_tokens: u.get("output_tokens").and_then(|v| v.as_u64()),
         cache_read: u.get("cache_read_input_tokens").and_then(|v| v.as_u64()),
-        cache_write: u.get("cache_write_input_tokens").and_then(|v| v.as_u64()),
+        cache_write: u
+            .get("cache_creation_input_tokens")
+            .and_then(|v| v.as_u64()),
         cost_usd: result_val.get("total_cost_usd").and_then(|v| v.as_f64()),
         duration_ms: result_val.get("duration_ms").and_then(|v| v.as_u64()),
     });
@@ -388,6 +395,7 @@ fn tool_calls(line: &str, started: &mut BTreeMap<String, (String, Value)>, sink:
                 let id = b["tool_use_id"].as_str().unwrap_or_default();
                 if let Some((name, input)) = started.remove(id) {
                     let failed = b["is_error"].as_bool() == Some(true);
+                    super::pictures_of((id, &name, &input), &b["content"], sink);
                     sink(ToolEvent::Finished {
                         id,
                         tool: &name,
@@ -426,11 +434,13 @@ fn partial_text(line: &str) -> Option<Partial> {
         return Some(Partial::Ignored);
     }
     Some(match ev["event"]["type"].as_str() {
+        // A text block that ends is a message that settled: said here, before the call that follows it in the same
+        // API message starts. Any other block's end finds no message open.
+        Some("content_block_stop") => Partial::End,
         Some("content_block_delta") if ev["event"]["delta"]["type"] == "text_delta" => ev["event"]
             ["delta"]["text"]
             .as_str()
             .map_or(Partial::Ignored, |t| Partial::Delta(t.to_string())),
-        Some("message_stop") => Partial::End,
         _ => Partial::Ignored,
     })
 }

@@ -97,7 +97,8 @@ pub(crate) async fn support(exec: &Exec, cancel: &TurnCancel) -> Support {
     }
     let k = key(exec);
     let ask = |arg: &'static str| async move {
-        let mut cmd = Cmd::new(&program("omp"), ".");
+        // Not hostd's own folder: which one that is depends on who started it.
+        let mut cmd = Cmd::new(&program("omp"), "/");
         cmd.arg(arg);
         tokio::time::timeout(PROBE, output(exec, cmd, cancel, "omp"))
             .await

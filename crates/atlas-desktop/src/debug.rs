@@ -32,8 +32,10 @@ const INIT_JS: &str = r#"
     if (typeof a === "string") return a;
     try { return JSON.stringify(a); } catch { return String(a); }
   };
+  // An error says which load of the page it is from and how old that page was: a reload can leave one behind (#1557).
+  const from = () => `[page ${Math.round(performance.timeOrigin)} +${Math.round(performance.now())}ms] `;
   const send = (level, args) => {
-    queue.push({ level, msg: args.map(fmt).join(" ") });
+    queue.push({ level, msg: (level === "error" ? from() : "") + args.map(fmt).join(" ") });
     const ipc = window.__TAURI_INTERNALS__;
     if (!ipc) return;
     while (queue.length) ipc.invoke("debug_log", queue.shift()).catch(() => {});

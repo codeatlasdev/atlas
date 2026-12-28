@@ -34,7 +34,7 @@ function recentAt(id: string): number {
 /** Every agent terminal with its place and state; the popover decides which ones are news. */
 function agentList(): TrayAgent[] {
 	return ws.doc.tabs
-		.filter((t) => t.agent && t.pty && !t.chat)
+		.filter((t) => t.agent && t.pty)
 		.map((t): TrayAgent => {
 			const w = ws.worktree(t.worktreeId);
 			const s = agents.status[t.id];
@@ -153,7 +153,7 @@ function carryOut(a: TrayAction) {
 			break;
 		case "new-agent":
 			ws.view = "worktree";
-			if (ws.selected) void agents.launch(ws.selected.id);
+			if (ws.selected) void agents.launch(ws.selected.id, undefined, { ask: true });
 			break;
 	}
 }

@@ -1,0 +1,92 @@
+{
+	"chat_count_edit": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Edited {count} file",
+				"countPlural=*": "Edited {count} files"
+			}
+		}
+	],
+	"chat_count_other": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Used {count} tool",
+				"countPlural=*": "Used {count} tools"
+			}
+		}
+	],
+	"chat_count_read": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Read {count} file",
+				"countPlural=*": "Read {count} files"
+			}
+		}
+	],
+	"chat_count_run": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Ran {count} command",
+				"countPlural=*": "Ran {count} commands"
+			}
+		}
+	],
+	"chat_count_search": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Searched {count} time",
+				"countPlural=*": "Searched {count} times"
+			}
+		}
+	],
+	"chat_count_web": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Looked up {count} page",
+				"countPlural=*": "Looked up {count} pages"
+			}
+		}
+	]
+}

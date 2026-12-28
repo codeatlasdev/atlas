@@ -1,9 +1,11 @@
 [
   {
     "id": "omp",
+    "chat": true,
     "label": "omp",
     "bin": "omp",
     "setup": "omp",
+    "env_markers": ["OMPCODE"],
     "yolo_args": ["--auto-approve"],
     "ask_args": [],
     "resume": ["--resume", "{session}"],
@@ -34,9 +36,11 @@
   },
   {
     "id": "claude",
+    "chat": true,
     "label": "Claude Code",
     "bin": "claude",
     "setup": "claude-code",
+    "env_markers": ["CLAUDECODE"],
     "yolo_args": ["--dangerously-skip-permissions"],
     "ask_args": ["--permission-mode", "default"],
     "resume": ["--resume", "{session}"],
@@ -57,9 +61,11 @@
   },
   {
     "id": "codex",
+    "chat": true,
     "label": "Codex",
     "bin": "codex",
     "setup": "codex",
+    "env_markers": ["CODEX_SANDBOX", "CODEX_THREAD_ID"],
     "yolo_args": ["--dangerously-bypass-approvals-and-sandbox"],
     "ask_args": [],
     "resume": ["resume", "{session}"],
@@ -90,9 +96,11 @@
   },
   {
     "id": "opencode",
+    "chat": true,
     "label": "OpenCode",
     "bin": "opencode",
     "setup": "opencode",
+    "env_markers": ["OPENCODE"],
     "yolo_args": ["--auto"],
     "ask_args": [],
     "resume": ["--session", "{session}"],

@@ -20,7 +20,7 @@ mod spawn;
 mod imp;
 
 pub use crate::port_owner::{PortOwner, port_owner};
-pub use files::{file_identity, is_sticky_dir, owner_only, set_file_mode, try_lock};
+pub use files::{file_identity, is_sticky_dir, non_blocking, owner_only, set_file_mode, try_lock};
 #[cfg(target_os = "macos")]
 pub use imp::{boot_session_uuid, responsible_pid};
 /// Only macOS says who is responsible for a process (see the macOS `responsible_pid`).

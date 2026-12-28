@@ -59,11 +59,11 @@ describe("what a failed task says", () => {
 });
 
 describe("what finished before it stopped", () => {
-	const row = (status) => ({ status });
+	const row = (status) => ({ kind: "tool", status });
 	test("counts the calls that ended well; an older server's steps are the count it has", () => {
-		expect(finishedSteps({ rows: [row("ok"), row("failed"), row("running"), row("ok")] }, [])).toBe(2);
+		expect(finishedSteps({ items: [row("ok"), row("failed"), row("running"), row("ok")] }, [])).toBe(2);
 		expect(finishedSteps(undefined, [1, 2, 3])).toBe(3);
-		expect(finishedSteps({ rows: [] }, undefined)).toBe(0);
+		expect(finishedSteps({ items: [] }, undefined)).toBe(0);
 	});
 });
 

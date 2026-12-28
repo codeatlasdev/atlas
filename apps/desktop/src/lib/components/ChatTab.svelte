@@ -1,264 +1,495 @@
+<!--
+	A project conversation: the shared chat over hostd's `chat_*` commands. Opening reads the record only; the engine
+	starts with the first message. The header hands the same session to a terminal.
+-->
 <script lang="ts">
-	import SearchField from "#lib/components/SearchField.svelte";
-	/**
-	 * Native chat for an omp pipe-mode agent: reads the pty's JSONL stream into `ChatState`
-	 * (see `rpc.ts`) and writes commands back. The transcript and composer are in `chat/`.
-	 */
-	import { frameBatch } from "#lib/frameBatch.ts";
-	import { usePoll } from "#lib/clock.svelte.ts";
-	import { onMount } from "svelte";
-	import { primaryKey } from "#lib/keys.ts";
-	import { Select, toast } from "@codeatlasdev/ui";
+	import { onDestroy, onMount, untrack, type ComponentProps } from "svelte";
+	import { Button } from "@codeatlasdev/ui";
 	import { SquareTerminal } from "@lucide/svelte";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
+	import Chat from "#lib/chat/Chat.svelte";
+	import ModePill from "#lib/chat/ModePill.svelte";
+	import Thread from "#lib/chat/Thread.svelte";
+	import type { ChildItem } from "#lib/chat/model.ts";
+	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
+	import type { Selection, Engine } from "#lib/chat/picker.ts";
+	import { readableInput } from "#lib/chat/tools.ts";
+	import type { Phase, PictureRef } from "#lib/chat/wire.ts";
+	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { host } from "#lib/host.ts";
-	import { openPtyStream } from "#lib/ptyChannel.ts";
-	import { ptyStream } from "#lib/ptyStream.ts";
-	import { hostEvents } from "#lib/hostEventsApp.ts";
-	import { errText } from "#lib/api.ts";
-	import { applyBatch, emptyChat, LineBuffer, type ChatState, type UiRequest } from "#lib/rpc.ts";
-	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
-	import { worktreeFiles } from "#lib/stores/files.svelte.ts";
-	import Composer, { type Pasted } from "./chat/Composer.svelte";
-	import { pushHistory } from "./chat/composer.ts";
-	import Transcript from "./chat/Transcript.svelte";
+	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import { formatNumber } from "#lib/i18n/fmt.ts";
+	import {
+		engineCommands,
+		engines,
+		listChats,
+		liveChat,
+		loadEngines,
+		pictures,
+		releaseChat,
+		showChat,
+		toTerminal,
+		type ChatSummary,
+	} from "#lib/projectChat/chats.svelte.ts";
+	import { ago } from "#lib/components/sidebar/discovery.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { toast } from "@codeatlasdev/ui";
+	import { worktreeFiles } from "#lib/stores/files.svelte.ts";
+	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
-	let { tab, focused = false }: { tab: Tab; focused?: boolean } = $props();
+	let { tab }: { tab: Tab } = $props();
 
-	const STATE_POLL_MS = 10_000;
-	const dec = new TextDecoder();
+	const live = untrack(() => liveChat(tab.conversation!));
+	const c = live.conversation;
+	let chat = $state<Chat>();
+	let ready = $state(false);
+	let files = $state<string[]>([]);
+	/** A move to the terminal that waits for the person's choice, or for the turn to end. */
+	let leaving = $state<"ask" | "wait">();
 
-	let chat = $state<ChatState>(emptyChat());
-	let lines = new LineBuffer();
-	let transcript: Transcript | undefined = $state();
-	let images = $state<Pasted[]>([]);
-	let history: string[] = [];
-	let askedHistory = false;
-	let hIdx = -1;
-	let atFiles = $state<string[]>([]);
-	let search = $state("");
-	let searchOpen = $state(false);
-
-	let shown = $derived(
-		search
-			? chat.items.filter((i) => "text" in i && i.text.toLowerCase().includes(search.toLowerCase()))
-			: chat.items,
+	/** Read again after every change of the conversation. */
+	const v = <T,>(read: () => T): T => (live.version, read());
+	// The live row names who is at work.
+	const turns = $derived(
+		v(() =>
+			c.turns.map((t) => (t.input.id === c.running ? { ...t, input: { ...t.input, engine: label } } : t)),
+		),
+	);
+	const working = $derived(v(() => c.running !== undefined));
+	const agent = $derived(v(() => c.agent || tab.agent || ""));
+	const label = $derived(builtinAgent(agent)?.label ?? agent);
+	const offline = $derived(v(() => c.offline) || ws.hostDown);
+	const question = $derived(v(() => c.question()));
+	const engine = $derived(engines.list.find((e) => e.id === agent));
+	/** What the conversation is about: its first words. The tab says it, with the engine as its logo. */
+	const about = $derived.by(() => {
+		const first = turns[0]?.input.sent?.text.trim().split("\n")[0];
+		if (!first) return undefined;
+		return first.length > 48 ? `${first.slice(0, 47).trimEnd()}…` : first;
+	});
+	$effect(() => {
+		if (about && tab.label !== about) tab.label = about;
+	});
+	const signedOut = $derived(v(() => c.options.signed_in === false) || engine?.state === "signed_out");
+	const selection = $derived<Selection>(
+		v(() => ({
+			engine: agent,
+			// Unknown until the engine says: showing one of the list would claim it runs.
+			model: c.options.model ?? "",
+			...(c.options.effort ? { effort: c.options.effort } : {}),
+		})),
+	);
+	const blocked = $derived(
+		offline
+			? { title: m.project_chat_offline(), readOnly: true }
+			: leaving === "wait"
+				? { title: m.project_chat_waiting_turn(), readOnly: true }
+				: signedOut
+					? {
+							title: m.chat_signed_out({ engine: label }),
+							action: m.project_chat_sign_in(),
+							onaction: () => engine && fix(engine),
+						}
+					: undefined,
 	);
 
-	function send(cmd: Record<string, unknown>) {
-		if (!tab.pty) return;
-		void host.ptyWrite(tab.pty, `${JSON.stringify(cmd)}\n`).catch((e) => toast.error(errText(e)));
-	}
-
-	/** What the chat does once a batch of lines is in the transcript. */
-	function after() {
-		if (chat.ready && !askedHistory) {
-			askedHistory = true;
-			send({ type: "get_messages", id: "history" });
-		}
-		if (chat.ready && tab.pendingPrompt) {
-			const p = tab.pendingPrompt;
-			tab.pendingPrompt = undefined;
-			submit(p);
-		}
-	}
-
-	// omp streams the whole message so far in every delta (30 a second and more): at most ~8 applies a second, newest delta only
-	// (rpc.coalesce). Applying every delta, or every frame, kept the web and UI processes busy at 30+ updates a second
-	// (36 % of a core on a GPU, docs/perf/linux-webkit-study.md); text appearing in 120 ms steps reads as typing.
-	const frames = frameBatch<string>(
-		(ls) => {
-			applyBatch(chat, ls);
-			chat = chat;
-			after();
-		},
-		{ minIntervalMs: 120 },
-	);
-
-	function feed(bytes: Uint8Array, replay: boolean) {
-		if (replay) {
-			// The replay is the whole history: what was waiting for a frame is part of it.
-			frames.stop();
-			chat = emptyChat();
-			lines.reset();
-			askedHistory = false;
-		}
-		const ls = lines.push(dec.decode(bytes, { stream: !replay }));
-		if (!replay) return frames.push(ls);
-		applyBatch(chat, ls);
-		chat = chat;
-		after();
-	}
-
-	const poll = () => send({ type: "get_state", id: "state" });
-	usePoll(STATE_POLL_MS, () => focused, poll);
-
-	onMount(() => {
-		const offs: (() => void)[] = [];
-		// History first, then live output (see ptyStream.ts); the reset of a replay is `feed`'s own.
-		const stream = tab.pty
-			? ptyStream({
-					open: (f) => openPtyStream(tab.pty!, f),
-					attached: async () => {},
-					write: (b, replay, done) => {
-						feed(b, replay);
-						done();
-					},
-					reset: () => {},
-				})
-			: undefined;
-		if (stream) {
-			offs.push(() => stream.dispose());
-			offs.push(hostEvents.onReconnected(() => stream.reattach()));
-			// hostd dropped this view for not reading (a hidden webview); the replay redraws the transcript.
-			offs.push(hostEvents.onDropped(tab.pty!, () => stream.reattach()));
-		}
-		window.setTimeout(poll, 1500);
-		void worktreeFiles(tab.worktreeId).then((f) => (atFiles = f));
-		return () => {
-			frames.stop();
-			offs.forEach((u) => u());
-			if (tab.pty) void host.ptyDetach(tab.pty).catch(() => {});
-		};
+	// The kept copy of the last conversation does not wait for hostd.
+	$effect(() => {
+		if (turns.length) ready = true;
 	});
 
-	function submit(msg = tab.draft ?? "") {
-		const m = msg.trim();
-		if (!m && !images.length) return;
-		send({
-			type: "prompt",
-			id: crypto.randomUUID(),
-			message: m,
-			...(images.length
-				? { images: images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType })) }
-				: {}),
-			...(chat.busy ? { streamingBehavior: "followUp" } : {}),
+	onMount(() => {
+		void c.open().then(async () => {
+			// hostd keeps the draft; the box reads it through the app's own copy.
+			const kept = await c.keptDraft();
+			const local = loadDraft(c.id);
+			if (kept && !local.text && !local.images.length)
+				saveDraft(c.id, {
+					text: kept.text,
+					images: await c.attachments(kept.images ?? []).catch(() => []),
+				});
+			ready = true;
+			if (!c.turns.length && c.cwd)
+				void listChats(c.cwd).then(
+					(all) => (past = all.filter((p) => p.conversation !== c.id && !p.unreadable).slice(0, 3)),
+					() => {},
+				);
 		});
-		history = pushHistory(history, m);
-		hIdx = -1;
-		images = [];
-		if (msg === (tab.draft ?? "")) tab.draft = "";
-		void transcript?.scrollDown();
+		void loadEngines();
+		void worktreeFiles(tab.worktreeId).then((f) => (files = f));
+	});
+
+	/** The other conversations of this folder: what an empty one can truthfully offer. */
+	let past = $state<ChatSummary[]>([]);
+	const starters = $derived(
+		past.map((p) => ({
+			id: p.conversation,
+			label: m.project_chat_past({ time: ago(p.updated_ms / 1000) }),
+			detail: builtinAgent(p.agent)?.label ?? p.agent,
+			onpick: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
+		})),
+	);
+
+	let typed: ReturnType<typeof setTimeout> | undefined;
+	function keep(d: { text: string; images: Attachment[] }) {
+		clearTimeout(typed);
+		// Pictures not read back from disk yet have no bytes: hostd keeps the draft it has until they do.
+		if (d.images.some((i) => !i.url)) return;
+		typed = setTimeout(() => void c.keepDraft(d.text, d.images), 400);
 	}
 
-	/** Step through sent prompts with ↑/↓; `true` when the key was used. */
-	function stepHistory(dir: "up" | "down"): boolean {
-		if (dir === "up") {
-			if (!history.length) return false;
-			hIdx = Math.min(hIdx + 1, history.length - 1);
-		} else {
-			if (hIdx < 0) return false;
-			hIdx -= 1;
-		}
-		tab.draft = hIdx >= 0 ? history[hIdx] : "";
-		return true;
+	/** The terminal opened to install or sign in: when it ends, the engines are asked again. */
+	let fixing = $state<string>();
+	$effect(() => {
+		const id = fixing;
+		if (!id) return;
+		const t = ws.doc.tabs.find((x) => x.id === id);
+		if (t && !(t.pty && ws.exited[t.pty] !== undefined)) return;
+		fixing = undefined;
+		void loadEngines(true).then(() => c.signedInAgain());
+	});
+
+	/** A terminal where the person installs or signs in: the engine's own screen does both. */
+	async function fix(of: Engine) {
+		const def = builtinAgent(of.id);
+		if (!def) return;
+		const missing = of.state === "missing";
+		const t = await ws.newTerminal(tab.worktreeId, {
+			label: def.label,
+			...(missing ? {} : { argv: [def.bin] }),
+		});
+		fixing = t?.id;
+		// Typed, not run: the person presses Enter.
+		if (t?.pty && missing) await host.ptyWrite(t.pty, def.install);
 	}
 
-	function answer(u: UiRequest, value: unknown) {
-		send(
-			value === undefined
-				? { type: "extension_ui_response", id: u.id, cancelled: true }
-				: { type: "extension_ui_response", id: u.id, value },
+	async function send(text: string, images: Attachment[], picked?: string[]) {
+		clearTimeout(typed);
+		if (question && !images.length) return c.pick(...(picked ?? [text]));
+		c.draft = null;
+		await c.send(
+			text,
+			images.filter((i) => i.url),
 		);
-		chat.ui = chat.ui.filter((x) => x.id !== u.id);
 	}
 
-	function onwindowkey(e: KeyboardEvent) {
-		if (focused && primaryKey(e) && e.key === "f") {
-			searchOpen = !searchOpen;
-			if (!searchOpen) search = "";
-			e.preventDefault();
+	async function choose(next: Selection) {
+		if (next.engine !== agent) {
+			await c.switchEngine(next.engine, next.model);
+			if (c.agent !== next.engine) return;
+			tab.agent = next.engine;
+			return;
 		}
+		await c.setOptions({
+			...(next.model !== selection.model ? { model: next.model } : {}),
+			...(next.effort && next.effort !== selection.effort ? { effort: next.effort } : {}),
+		});
+	}
+
+	/** Where the reader was: the view is rebuilt after a visit to the terminal. */
+	let transcript = $state<ComponentProps<typeof Chat>["transcript"]>();
+	onDestroy(() => (live.place = transcript?.position()));
+	// After the tab left the document, not while it is only being drawn elsewhere.
+	onDestroy(() => queueMicrotask(() => releaseChat(c.id)));
+	async function read(hash: string, thumb: boolean) {
+		const r = await c.picture(hash, thumb);
+		if (!r.data) throw { state: r.state };
+		const bytes = Uint8Array.from(atob(r.data), (x) => x.charCodeAt(0));
+		return new Blob([bytes], { type: r.media ?? "" });
+	}
+	const keyed = (picture: PictureRef, size: "thumb" | "full") =>
+		[`${c.id}:${picture.hash}:${size}`, () => read(picture.hash, size === "thumb")] as const;
+	const load = (picture: PictureRef, size: "thumb" | "full") => pictures.get(...keyed(picture, size));
+	const full = (picture: PictureRef) => pictures.blob(...keyed(picture, "full"));
+
+	function leave() {
+		if (!v(() => c.capabilities.terminal)) return;
+		if (working) leaving = "ask";
+		else void toTerminal(tab);
+	}
+
+	/** hostd waits for the turn and keeps the queue from starting the next one. */
+	let waits = 0;
+	async function afterTurn() {
+		const mine = ++waits;
+		leaving = "wait";
+		await toTerminal(tab, "wait", () => mine !== waits);
+		if (mine === waits) leaving = undefined;
+	}
+	function stay() {
+		if (leaving === "wait") void c.stay();
+		waits++;
+		leaving = undefined;
+	}
+
+	async function refuse() {
+		const back = await c.trust(false);
+		if (back?.text || back?.images.length) chat?.write(back.text, back.images);
+	}
+
+	/** The helper whose own run fills the pane; the conversation stays under it, where it was. */
+	let opened = $state<string>();
+	const helper = $derived.by(() => {
+		if (!opened) return;
+		for (const t of turns) {
+			const child = t.turn?.items.find((i) => i.kind === "child" && i.id === opened);
+			if (child?.kind !== "child") continue;
+			const items = t.turn!.items.filter((i) => i.parent === opened).map(({ parent: _, ...item }) => item);
+			const state = child.state === "done" || child.state === "failed" ? child.state : undefined;
+			const phase: Phase = child.state === "cancelled" ? "cancelled" : (state ?? "running");
+			const turn = { id: child.id, seq: 0, gen: 0, held: [], items, phase, startedAt: child.startedAt };
+			return {
+				child,
+				turns: [
+					{
+						input: { id: child.id },
+						turn: { ...turn, ...(child.endedAt ? { endedAt: child.endedAt } : {}) },
+					},
+				],
+			};
+		}
+	});
+
+	/** No engine stops one helper alone: stopping it is stopping the turn, and that is said first. */
+	async function stopHelper(child: ChildItem) {
+		if (!working) return void toast.info(m.project_chat_helper_no_stop());
+		const yes = await confirmDialog(m.project_chat_helper_stop_title({ name: child.name }), {
+			description: m.project_chat_helper_stop_description(),
+			confirmLabel: m.project_chat_stop_now(),
+			destructive: true,
+		});
+		if (yes) await c.stop();
+	}
+
+	function focused(node: HTMLElement) {
+		node.focus();
+	}
+
+	$effect(() => {
+		addEventListener("atlas:chat-terminal", onswitch);
+		return () => removeEventListener("atlas:chat-terminal", onswitch);
+	});
+
+	// hostd went away and came back without this window hearing a reconnect.
+	let wasDown = false;
+	$effect(() => {
+		const down = ws.hostDown;
+		if (wasDown && !down) void c.open();
+		wasDown = down;
+	});
+
+	function onswitch(e: Event) {
+		if ((e as CustomEvent<string>).detail === tab.id) leave();
 	}
 </script>
 
-<svelte:window onkeydown={onwindowkey} />
-
-<div class="chat">
-	<div class="bar">
-		<span class="model">{chat.model || "omp"}</span>
-		{#if chat.thinkingLevels.length}
-			<Select
+<div class="project-chat">
+	<header>
+		<AgentLogo {agent} size={14} />
+		<span class="name">{about ?? label}</span>
+		<span class="grow"></span>
+		{#if v(() => c.capabilities.terminal)}
+			<Button
 				size="sm"
-				width="auto"
-				hideLabel
-				label={m.crew_profile_thinking_label()}
-				value={chat.thinking}
-				options={chat.thinkingLevels.map((l) => ({ value: l, label: l }))}
-				onchange={(level) => send({ type: "set_thinking_level", level })}
-			/>
+				variant="ghost"
+				title={shortcutFor("atlas::ToggleChatTerminal")}
+				disabled={offline}
+				onclick={leave}
+			>
+				{#snippet leading()}<SquareTerminal size={13} />{/snippet}
+				{m.project_chat_open_terminal()}
+			</Button>
 		{/if}
-		{#if chat.contextPercent !== null}<span class="dim">
-				{m.workbench_chat_context({
-					percent: formatNumber(chat.contextPercent / 100, { style: "percent", maximumFractionDigits: 0 }),
-				})}
-			</span>{/if}
-		{#if chat.status}<span class="dim">{chat.status}</span>{/if}
-		<span class="spacer"></span>
-		<button title={m.workbench_chat_compact_title()} onclick={() => send({ type: "compact", id: "compact" })}>
-			{m.workbench_chat_compact()}
-		</button>
-		<button title={m.workbench_chat_raw_protocol()} onclick={() => (tab.rawView = true)}>
-			<SquareTerminal size={13} />
-		</button>
-	</div>
-	{#if searchOpen}
-		<!-- svelte-ignore a11y_autofocus -->
-		<div class="search">
-			<SearchField autofocus placeholder={m.workbench_chat_search_transcript()} bind:value={search} />
+	</header>
+	{#if leaving}
+		<div class="choice" role="alertdialog" aria-label={m.project_chat_working_choice()}>
+			<span>{leaving === "wait" ? m.project_chat_waiting_turn() : m.project_chat_working_choice()}</span>
+			{#if leaving === "ask"}
+				<Button size="sm" onclick={() => void afterTurn()}>{m.project_chat_after_turn()}</Button>
+				<Button
+					size="sm"
+					variant="outlined"
+					tone="neutral"
+					onclick={() => {
+						leaving = undefined;
+						void toTerminal(tab, "stop");
+					}}>{m.project_chat_stop_now()}</Button
+				>
+			{/if}
+			<Button size="sm" variant="ghost" onclick={stay}>{m.common_action_cancel()}</Button>
 		</div>
 	{/if}
-	<Transcript bind:this={transcript} {chat} items={shown} onanswer={answer} />
-	<Composer
-		bind:draft={() => tab.draft ?? "", (v) => (tab.draft = v)}
-		bind:images
-		commands={chat.commands}
-		files={atFiles}
-		busy={chat.busy}
-		{focused}
-		onsubmit={() => submit()}
-		onabort={() => send({ type: "abort" })}
-		onhistory={stepHistory}
-	/>
+	{#if v(() => c.error) && !offline}
+		<div class="error" role="alert">{v(() => c.error)}</div>
+	{/if}
+	{#if ready}
+		<Chat
+			bind:this={chat}
+			bind:transcript
+			{turns}
+			options={{ offline }}
+			project={{
+				name: ws.worktree(tab.worktreeId)?.name ?? label,
+				detail: ws.worktree(tab.worktreeId)?.branch,
+			}}
+			{starters}
+			place={live.place}
+			loadPicture={load}
+			readPicture={full}
+			onstopchild={(child) => void stopHelper(child)}
+			actions={{
+				openChild: (child) => (opened = child.id),
+				allow: (_, req) => void c.allow(req, true),
+				always: (_, req) => void c.allow(req, true, true),
+				deny: (_, req) => void c.allow(req, false),
+				// A refused answer is said above the thread; the card stays.
+				pick: (_, key) => void c.pick(key).catch(() => {}),
+				pickMany: (_, keys) => void c.pick(...keys).catch(() => {}),
+				retry: (turn) => void c.retry(turn),
+				continue: () => void c.send(m.common_action_continue()),
+				terminal: v(() => c.capabilities.terminal) ? leave : undefined,
+				trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
+			}}
+			snippets={{ approvalDetail: detail, questionActions: dismiss }}
+			composer={{
+				draftKey: c.id,
+				working,
+				answering: !!question,
+				blocked,
+				queue: v(() => c.queue),
+				paused: v(() => c.paused),
+				files,
+				commands: v(() => c.options.commands) ?? engineCommands[agent] ?? [],
+				pictures: v(() => c.capabilities.images) !== false,
+				context: v(() => c.context),
+				models: engines.list.length
+					? {
+							engines: engines.list,
+							selection,
+							onselect: (next) => void choose(next),
+							onrefresh: () => void loadEngines(true),
+							onfix: (e) => void fix(e),
+						}
+					: undefined,
+				pills: v(() => c.options.mode && c.options.modes?.length) ? modes : undefined,
+				onsend: send,
+				ondraft: keep,
+				onstop: () => void c.stop(),
+				onqueue: (q) => void c.requeue(q),
+				onedit: (q) => c.takeQueued(q),
+				onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
+				onresume: () => void c.unpause(),
+			}}
+		/>
+	{/if}
+	{#if helper}
+		<div
+			class="helper"
+			role="dialog"
+			aria-modal="true"
+			aria-label={helper.child.name}
+			tabindex="-1"
+			use:focused
+			onkeydown={(e) => {
+				if (e.key !== "Escape") return;
+				e.stopPropagation();
+				opened = undefined;
+			}}
+		>
+			<header>
+				<Button size="sm" variant="ghost" onclick={() => (opened = undefined)}
+					>{m.common_action_back()}</Button
+				>
+				<span class="name">{helper.child.name}</span>
+				<span>{helper.child.title ?? ""}</span>
+			</header>
+			<Thread turns={helper.turns} options={{ keepOpen: true, offline }} />
+			{#if helper.child.result}<p class="ca-selectable">{helper.child.result}</p>{/if}
+		</div>
+	{/if}
 </div>
 
+{#snippet modes()}
+	<ModePill
+		mode={v(() => c.options.mode ?? "")}
+		modes={v(() => c.options.modes ?? [])}
+		onchange={(mode) => void c.setOptions({ mode })}
+	/>
+{/snippet}
+
+{#snippet detail(_turn: string, req: string)}
+	{@const ask = v(() => c.asks.get(req))}
+	{#if ask?.title}<p>{ask.title}</p>{/if}
+	{#if ask?.input}<pre class="ca-selectable">{readableInput(ask.input)}</pre>{/if}
+{/snippet}
+
+{#snippet dismiss()}
+	{#if question}
+		<Button size="sm" variant="ghost" onclick={() => void c.dismiss(question.id)}
+			>{m.common_action_cancel()}</Button
+		>
+	{/if}
+{/snippet}
+
 <style>
-	.chat {
+	.project-chat {
 		flex: 1;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
-		font-size: 13px;
+		min-width: 0;
+		position: relative;
 	}
-	.bar {
+	.helper {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		background: var(--ca-surface-base);
+		overflow: auto;
+	}
+	header,
+	.choice {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 8px;
 		padding: 4px 10px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		font-size: 12px;
 	}
-	.bar button {
-		border: 0;
-		background: none;
-		font: inherit;
-		font-size: 11.5px;
-		color: var(--ca-text-secondary);
-		display: inline-flex;
-	}
-	.model {
+	.name {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		font-weight: 600;
 	}
-	.spacer {
+	.grow {
 		flex: 1;
 	}
-	.dim {
-		color: var(--ca-text-secondary);
-		font-size: 11.5px;
+	header :global(button) {
+		flex: none;
 	}
-	.search {
-		display: flex;
-		margin: 6px 10px;
+	.error {
+		padding: 6px 10px;
+		font-size: 12px;
+		color: var(--ca-text-primary);
+		background: color-mix(in oklab, var(--ca-semantic-error) 10%, transparent);
+	}
+	p {
+		margin: 0;
+		font-size: 13px;
+		overflow-wrap: anywhere;
+	}
+	pre {
+		max-height: 160px;
+		overflow: auto;
+		margin: 0;
+		font-size: 12px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 </style>

@@ -138,9 +138,10 @@ export function createClock(env: ClockEnv) {
 		/** Call `fn` about every `ms` while the page is visible. Returns the unsubscribe function. */
 		every(ms: number, fn: () => void): () => void {
 			const s: Sub = { fn, ms, due: 0 };
-			// Nobody was subscribed, so nothing has ticked since the clock was made (or since the last one left): a label
-			// reading `now` would show a time that old until the first tick (#1186: "Last seen 2 min ago" for 3).
-			if (!subs.size) stamp = env.now();
+			// Nothing has ticked since the clock was made, since the last one left, or since the last tick of slower
+			// labels: a label reading `now` would show a time that old until the first tick (#1186: "Last seen 2 min
+			// ago" for 3).
+			if (!subs.size || ms < timerMs) stamp = env.now();
 			subs.add(s);
 			sync();
 			return () => {

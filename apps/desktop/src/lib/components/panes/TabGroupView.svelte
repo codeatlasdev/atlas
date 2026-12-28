@@ -267,17 +267,14 @@
 							close={pinned(t) ? undefined : () => void requestClose([t.id])}
 						>
 							<CrashProbe id={t.id} />
-							{#if t.agent}
+							{#if t.agent && t.kind !== "chat"}
 								<Lazy load={() => import("./AgentWhere.svelte")} props={{ tab: t }}>
 									<!-- The line's height, so the terminal under it is not resized when it arrives. -->
 									{#snippet pending()}<div style="height: 24px; flex: none"></div>{/snippet}
 								</Lazy>
 							{/if}
-							{#if t.chat && t.pty && !t.rawView && !ws.ended(t)}
-								<Lazy
-									load={() => import("#lib/components/ChatTab.svelte")}
-									props={{ tab: t, focused: focused && t.id === g.activeTab }}
-								/>
+							{#if t.kind === "chat"}
+								<Lazy load={() => import("#lib/components/ChatTab.svelte")} props={{ tab: t }} />
 							{:else if t.kind === "terminal" && t.pty}
 								<Lazy
 									load={() => import("./TerminalPane.svelte")}

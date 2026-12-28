@@ -6,8 +6,6 @@
  * story does.
  */
 import { m } from "#lib/i18n/m.ts";
-import { dateTime } from "#lib/i18n/fmt.ts";
-import { currentRow, pendingApprovals, type RunState } from "./runEvents.ts";
 
 /** Last path segment; omp's hashline edits name the target "[path#TAG]", so the brackets and tag go first. */
 const base = (p: string) => {
@@ -90,136 +88,7 @@ export function workingLabel(step: string | undefined, stepAt: number | undefine
 	return m.crew_chat_setup_conversation_thinking();
 }
 
-/** What the working line says, and what it is about. */
-export interface WorkingLine {
-	label: string;
-	/** When what the label names began (ms), so the line can tick its own elapsed time; absent when it names no span. */
-	since?: number;
-	/** The task is held on a person or on other work: nothing is moving, so the line does not animate. */
-	waiting: boolean;
-	/** The engine has been silent this long (seconds): hostd's watchdog said so. The line says it, with Stop and the terminal beside it. */
-	stalledSecs?: number;
-}
-
-/**
- * The working line from what is really going on, by priority: a call held for the person's OK, a question the crewmate
- * asked, delegated work it waits for, a provider refusal the engine waits out (`retrying`: the countdown to its next
- * attempt, or when a plan limit resets), the engine's silence (`stalled`), the tool it is in the middle of, then the phase
- * the run events say it is in: starting the engine (nothing heard yet) or thinking (between calls). A tool that runs
- * is not a silent engine, however long it takes. The project's download is `task.preparing`, shown while the task is queued. Never a word the clock picked: a server without run events (no `run`) keeps showing the latest recorded step
- * while it is fresh.
- */
-export function workingLine(o: {
-	run?: RunState;
-	/** The tool of a call held for the person (hostd's pending approval), when it is known before the run events say it. */
-	heldTool?: string;
-	/** The agent's question is open (`task.ask` not yet answered). */
-	asking: boolean;
-	step?: string;
-	stepAt?: number;
-	now: number;
-	/** The engine's name for a person ("omp", "Claude Code"), for "Starting omp". */
-	engine?: string;
-}): WorkingLine {
-	const held = pendingApprovals(o.run)[0];
-	if (o.heldTool !== undefined || held || (o.run?.phase === "waiting" && o.run.waitingOn === "call")) {
-		const tool = toolName(o.heldTool ?? held?.tool ?? "");
-		return {
-			label: tool ? m.crew_live_waiting_ok({ tool }) : m.crew_live_waiting_ok_call(),
-			waiting: true,
-			since: held?.heldAt,
-		};
-	}
-	if (o.asking || (o.run?.phase === "waiting" && o.run.waitingOn === "question")) {
-		return { label: m.crew_live_has_question(), waiting: true };
-	}
-	if (o.run?.phase === "waiting" && o.run.waitingOn === "child") {
-		return { label: m.crew_live_waiting_child(), waiting: true };
-	}
-	const retry = o.run?.retry;
-	if (retry) {
-		const engine = o.engine ?? "";
-		if (retry.resetsAt !== undefined) {
-			const time = dateTime(retry.resetsAt, { timeStyle: "short" });
-			return { label: m.crew_chat_phase_usage_limit({ engine, time }), waiting: true };
-		}
-		const secs = Math.ceil((retry.at + retry.delayMs - o.now) / 1000);
-		const { attempt, max } = retry;
-		return {
-			label:
-				secs > 0
-					? m.crew_chat_phase_retrying_in({ engine, secs, attempt, max })
-					: m.crew_chat_phase_retrying({ engine, attempt, max }),
-			waiting: true,
-		};
-	}
-	const row = currentRow(o.run);
-	if (o.run?.stalledSecs !== undefined && !row) {
-		// hostd says a silence once; it keeps growing on the clock until the next event.
-		const since = o.run.stalledSince;
-		const secs = Math.max(o.run.stalledSecs, since !== undefined ? Math.floor((o.now - since) / 1000) : 0);
-		const minutes = Math.max(1, Math.floor(secs / 60));
-		return {
-			label: m.crew_chat_phase_stalled({ engine: o.engine ?? "", minutes }),
-			waiting: false,
-			stalledSecs: secs,
-		};
-	}
-	if (row) {
-		return {
-			label: stepPhrase(`${row.tool} ${row.summary ?? ""}`),
-			since: row.startedAt || undefined,
-			waiting: false,
-		};
-	}
-	if (!o.run) return { label: workingLabel(o.step, o.stepAt, o.now), waiting: false };
-	// Running, and nothing of the engine heard yet (no call, no reply, no plan, no question): it is starting.
-	const r = o.run;
-	const heard =
-		r.rows.length > 0 ||
-		r.approvals.length > 0 ||
-		r.text !== undefined ||
-		r.plan !== undefined ||
-		r.askSeq !== undefined;
-	if (!heard && o.engine) {
-		return { label: m.crew_chat_phase_starting({ engine: o.engine }), waiting: false };
-	}
-	return { label: m.crew_chat_setup_conversation_thinking(), waiting: false };
-}
-
 /** A tool's own name for a person: the last segment of an MCP id (`mcp__atlas__capture` is `capture`). */
 export function toolName(tool: string): string {
 	return tool.split("__").pop()!.replace(/[_-]+/g, " ");
-}
-
-export interface StepGroup<S> {
-	/** The agent's title for this stretch of work; undefined when it never set one. */
-	title: string | undefined;
-	steps: S[];
-	/** Finished: a later group started, or the task is no longer running. */
-	done: boolean;
-}
-
-/**
- * The chat's sections of a task's work: consecutive steps under the same agent title. Steps before omp's first real
- * title (it reads its memory, checks git) join that first group rather than standing untitled; steps that never got
- * one take `fallback`, the task's title (omp may set it only after its steps).
- */
-export function stepGroups<S extends { group?: string }>(
-	steps: S[],
-	running: boolean,
-	fallback?: string,
-): StepGroup<S>[] {
-	const groups: StepGroup<S>[] = [];
-	for (const step of steps) {
-		const last = groups.at(-1);
-		if (last && (last.title === step.group || step.group === undefined)) last.steps.push(step);
-		else if (last && last.title === undefined) ((last.title = step.group), last.steps.push(step));
-		else groups.push({ title: step.group, steps: [step], done: false });
-	}
-	groups.forEach((g, i) => {
-		g.done = !running || i < groups.length - 1;
-		g.title ??= fallback;
-	});
-	return groups;
 }

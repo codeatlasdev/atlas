@@ -168,7 +168,7 @@
 		ws.view = "worktree";
 		store.selected = target;
 		ws.select(target);
-		void agents.launch(target, s.agent, { resume: s.resume, chat });
+		void agents.launch(target, s.agent, { resume: chat ? s.id : s.resume, chat });
 	}
 
 	const openAt = (port: number, external = false) => w && openPort(w, port, external);
@@ -264,7 +264,9 @@
 						{#if s.first_prompt}<p>{s.first_prompt}</p>{/if}
 						<div class="acts">
 							<button onclick={() => resume(s)}><Play size={12} /> {m.sidebar_right_resume()}</button>
-							{#if s.agent === "omp"}<button onclick={() => resume(s, true)}>
+							{#if agents.list.some((a) => a.id === s.agent && a.chat)}<button
+									onclick={() => resume(s, true)}
+								>
 									<Play size={12} />
 									{m.sidebar_right_resume_in_native_chat()}
 								</button>{/if}

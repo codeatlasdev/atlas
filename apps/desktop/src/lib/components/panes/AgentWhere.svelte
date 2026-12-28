@@ -9,6 +9,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { MessageCircle } from "@lucide/svelte";
 
 	let { tab }: { tab: Tab } = $props();
 
@@ -21,6 +22,37 @@
 	const branch = $derived(agents.status[tab.id]?.work_branch || w?.branch);
 	const name = (x: { isMain: boolean; name: string } | undefined) =>
 		!x ? "" : x.isMain ? m.workbench_agent_where_main() : x.name;
+
+	const switchable = $derived(
+		agents.list.some((a) => a.id === tab.agent && a.chat) &&
+			!tab.watch &&
+			!ws.worktree(tab.worktreeId)?.hostId,
+	);
+	const working = $derived(agents.status[tab.id]?.state === "working");
+	/** A move to the chat that waits for the person's choice, or for the turn to end. */
+	let leaving = $state<"ask" | "wait">();
+
+	const move = () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.toChat(tab));
+	function leave() {
+		if (!switchable) return;
+		if (working) leaving = "ask";
+		else move();
+	}
+
+	$effect(() => {
+		if (leaving !== "wait" || working) return;
+		leaving = undefined;
+		move();
+	});
+
+	$effect(() => {
+		addEventListener("atlas:chat-terminal", onswitch);
+		return () => removeEventListener("atlas:chat-terminal", onswitch);
+	});
+
+	function onswitch(e: Event) {
+		if ((e as CustomEvent<string>).detail === tab.id) leave();
+	}
 
 	function follow(worktreeId: string) {
 		// The sidebar's highlight is its own selection.
@@ -60,6 +92,36 @@
 			{m.workbench_agent_where_unlisted({ folder: place.folder ?? "" })}
 		</span>
 	{/if}
+	{#if switchable}
+		<span class="switch">
+			{#if leaving}
+				<span class="note">
+					{leaving === "wait" ? m.project_chat_waiting_turn() : m.project_chat_working_choice()}
+				</span>
+				{#if leaving === "ask"}
+					<Button size="sm" variant="ghost" onclick={() => (leaving = "wait")}
+						>{m.project_chat_after_turn()}</Button
+					>
+					<Button
+						size="sm"
+						variant="ghost"
+						onclick={() => {
+							leaving = undefined;
+							move();
+						}}>{m.project_chat_stop_now()}</Button
+					>
+				{/if}
+				<Button size="sm" variant="ghost" onclick={() => (leaving = undefined)}
+					>{m.common_action_cancel()}</Button
+				>
+			{:else}
+				<Button size="sm" variant="ghost" onclick={leave}>
+					{#snippet leading()}<MessageCircle size={12} />{/snippet}
+					{m.project_chat_open_chat()}
+				</Button>
+			{/if}
+		</span>
+	{/if}
 </div>
 
 <style>
@@ -75,6 +137,12 @@
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		white-space: nowrap;
 		min-width: 0;
+	}
+	.switch {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-left: auto;
 	}
 	.moved {
 		background: color-mix(in oklab, var(--ca-brand-main) 10%, transparent);

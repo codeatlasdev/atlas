@@ -130,6 +130,159 @@
         "scope"
       ]
     },
+    "chat_answer": {
+      "optional": [],
+      "required": [
+        "answer",
+        "ask",
+        "conversation"
+      ]
+    },
+    "chat_close": {
+      "optional": [
+        "delete"
+      ],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_debug": {
+      "optional": [],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_draft": {
+      "optional": [
+        "images",
+        "text"
+      ],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_list": {
+      "optional": [
+        "cwd"
+      ],
+      "required": []
+    },
+    "chat_models": {
+      "optional": [
+        "refresh"
+      ],
+      "required": []
+    },
+    "chat_open": {
+      "optional": [
+        "agent",
+        "conversation",
+        "cwd",
+        "peek",
+        "session_id"
+      ],
+      "required": []
+    },
+    "chat_options": {
+      "optional": [
+        "effort",
+        "mode",
+        "model"
+      ],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_picture": {
+      "optional": [
+        "thumb"
+      ],
+      "required": [
+        "conversation",
+        "hash"
+      ]
+    },
+    "chat_picture_put": {
+      "optional": [
+        "last"
+      ],
+      "required": [
+        "conversation",
+        "data",
+        "seq",
+        "upload"
+      ]
+    },
+    "chat_queue": {
+      "optional": [],
+      "required": [
+        "conversation",
+        "op"
+      ]
+    },
+    "chat_release": {
+      "optional": [
+        "running"
+      ],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_send": {
+      "optional": [
+        "images"
+      ],
+      "required": [
+        "client_id",
+        "conversation",
+        "text"
+      ]
+    },
+    "chat_since": {
+      "optional": [
+        "gen",
+        "seq"
+      ],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_steer": {
+      "optional": [
+        "images",
+        "text"
+      ],
+      "required": [
+        "client_id",
+        "conversation"
+      ]
+    },
+    "chat_stop": {
+      "optional": [],
+      "required": [
+        "conversation"
+      ]
+    },
+    "chat_switch": {
+      "optional": [
+        "dry_run",
+        "model"
+      ],
+      "required": [
+        "agent",
+        "conversation"
+      ]
+    },
+    "chat_trust": {
+      "optional": [
+        "agent",
+        "digest",
+        "dry_run"
+      ],
+      "required": [
+        "dir"
+      ]
+    },
     "crew_agui_engine_get": {
       "optional": [],
       "required": [

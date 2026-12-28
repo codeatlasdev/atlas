@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chatBox } from "../../../../test/chatBox.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
@@ -46,7 +47,6 @@ const mate = (id: string, extra = {}) => ({
 });
 const open = (id: string) => (crew.selected = { hostKey: "", crewmateId: id, hostName: "Here" });
 const sentTo = () => calls.filter((c) => c.cmd === "crewmate_task").map((c) => [c.args.id, c.args.prompt]);
-const png = (name: string) => ({ name, mime: "image/png", bytes: new Uint8Array([1]) });
 
 beforeEach(() => {
 	calls.length = 0;
@@ -58,46 +58,9 @@ beforeEach(() => {
 });
 
 describe("a draft per crewmate", () => {
-	test("typed to A, left for B and back: A's words and images come back, B starts empty, and each send goes to its own crewmate", async () => {
-		const chat = new ChatState();
-		chat.follow();
-		chat.prompt = "deploy to prod";
-		chat.images = [png("a.png")];
-
-		open("b");
-		chat.follow();
-		expect(chat.prompt).toBe("");
-		expect(chat.images).toEqual([]);
-		chat.prompt = "review my PR";
-		await chat.send();
-
-		open("a");
-		chat.follow();
-		expect(chat.prompt).toBe("deploy to prod");
-		expect(chat.images.map((i) => i.name)).toEqual(["a.png"]);
-		await chat.send();
-		expect(sentTo()).toEqual([
-			["b", "review my PR"],
-			["a", "deploy to prod"],
-		]);
-	});
-
-	test("a send that happens before the view noticed the switch never carries the previous crewmate's draft", async () => {
-		const chat = new ChatState();
-		chat.follow();
-		chat.prompt = "deploy to prod";
-		open("b");
-		await chat.send();
-		expect(sentTo()).toEqual([]);
-		open("a");
-		chat.follow();
-		expect(chat.prompt).toBe("deploy to prod");
-	});
-
 	test("a dictated draft stays marked as dictated for its own crewmate only", () => {
 		const chat = new ChatState();
 		chat.follow();
-		chat.prompt = "spoken words";
 		chat.dictation.dictated = true;
 		open("b");
 		chat.follow();
@@ -110,24 +73,10 @@ describe("a draft per crewmate", () => {
 	test("Edit request puts the task's words first, keeps the draft, and keeps /ui", async () => {
 		const chat = new ChatState();
 		chat.follow();
-		chat.prompt = "and meanwhile";
+		chat.box = chatBox();
+		chat.box.text = "and meanwhile";
 		await chat.editTask({ ...wire("t1", "failed", { prompt: "fix the header", ui: true }), attachments: [] });
-		expect(chat.prompt).toBe("/ui fix the header\nand meanwhile");
-	});
-});
-
-describe("the thread of the crewmate just opened", () => {
-	test("starts at its end, with no Jump to present left over from the one before", async () => {
-		const chat = new ChatState();
-		chat.follow();
-		chat.threadEl = { scrollTop: 120, scrollHeight: 4000, clientHeight: 600 };
-		chat.atBottom = false;
-		chat.jumpVisible = true;
-		open("b");
-		chat.follow();
-		expect(chat.atBottom).toBe(true);
-		expect(chat.jumpVisible).toBe(false);
-		await until(() => chat.threadEl.scrollTop === 4000, "the thread scrolled to its end");
+		expect(chat.box.text).toBe("/ui fix the header\nand meanwhile");
 	});
 });
 
@@ -140,13 +89,24 @@ describe("a message while a question is open", () => {
 	test("is the answer (crewmate_answer), shown as the answer, and never a queued task", async () => {
 		crew.tasks = [asking()];
 		const chat = new ChatState();
-		chat.prompt = "staging";
-		await chat.send();
+		chat.box = chatBox();
+		await chat.send("staging");
 		const answer = calls.find((c) => c.cmd === "crewmate_answer");
 		expect(answer.args).toMatchObject({ id: "a", ask_id: "ask-1", text: "staging" });
 		expect(sentTo()).toEqual([]);
-		expect(chat.prompt).toBe("");
+		expect(chat.box.text).toBe("");
 		expect(chat.sentAnswers["ask-1"]).toEqual({ kind: "text", value: "staging" });
+	});
+
+	test("the number of an option is the option, not its number as words", async () => {
+		crew.tasks = [asking()];
+		const chat = new ChatState();
+		chat.box = chatBox();
+		await chat.send("b", [], ["b"]);
+		const answer = calls.find((c) => c.cmd === "crewmate_answer");
+		expect(answer.args).toMatchObject({ ask_id: "ask-1", key: "b" });
+		expect(answer.args.text).toBeUndefined();
+		expect(chat.sentAnswers["ask-1"]).toEqual({ kind: "key", value: "b" });
 	});
 
 	test("a refused answer comes back to the box and is not shown as answered", async () => {
@@ -156,9 +116,10 @@ describe("a message while a question is open", () => {
 			return { tasks: [] };
 		};
 		const chat = new ChatState();
-		chat.prompt = "staging";
-		await chat.send();
-		expect(chat.prompt).toBe("staging");
+		chat.follow();
+		chat.box = chatBox();
+		await chat.send("staging");
+		expect(chat.box.text).toBe("staging");
 		expect(chat.sentAnswers["ask-1"]).toBeUndefined();
 	});
 
@@ -166,8 +127,7 @@ describe("a message while a question is open", () => {
 		const chat = new ChatState();
 		for (const task of [asking({ allow_text: false }), asking({ answered: { kind: "key", value: "x" } })]) {
 			crew.tasks = [task];
-			chat.prompt = "also run the tests";
-			await chat.send();
+			await chat.send("also run the tests");
 		}
 		expect(calls.some((c) => c.cmd === "crewmate_answer")).toBe(false);
 		expect(sentTo()).toHaveLength(2);

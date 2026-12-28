@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "c649d1a259537426573a7690db8cdab176c0647b"
+source_sha: "be7323137d2517d336a1e66433ec2871bdabd729"
 translation: machine
 ---
 
@@ -628,6 +628,7 @@ agents:
 | `restart_service`, `stop_service`, `start_service` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | Por ferramenta. Uma lista nomeia serviços: `allow` admite só esses, `deny` recusa só esses. |
 | `run_action` | igual | As listas nomeiam ações por key ou label (sem diferenciar maiúsculas), o que o agente usou. |
 | `up`, `reload` | `allow` \| `deny` | `atlas_up` (inicia a stack em segundo plano) e `atlas_reload` (relê o `atlas.yaml`). Ferramentas da stack inteira: sem listas. Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. |
+| `chat` | `allow` \| `deny` | `atlas_chat_send`, `atlas_chat_queue` (ao alterar) e `atlas_chat_stop`: conduzir os [chats de projeto](cli.md#atlas-chat). Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. Nenhuma entrada deixa um agente responder a um pedido de permissão. |
 | `share` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | `atlas_share`: uma URL pública para um serviço. **Negado a menos que esta entrada permita**, diga o `control:` o que disser, porque a URL coloca o serviço na internet. Fechar um compartilhamento é sempre permitido. |
 
 Precedência: a entrada própria da ferramenta, depois `control`, depois allow. Um `allow: []` vazio recusa tudo naquela ferramenta; um `deny: []` vazio não recusa nada.

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
+import { until } from "../../../../test/until.ts";
 
 // The run events, the working strip and the attention list as a person sees them, against the real components, the
 // real `crew` store and the real hostd payloads (testdata/crew, written by hostd's own tests): a headless
@@ -54,12 +55,9 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: ToolRows } = await import("./ToolRows.svelte");
 const { default: AttentionView } = await import("./AttentionView.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
-const { applyRun, parseRunLine, toolRows } = await import("#lib/crew/runEvents.ts");
-const { fmtDuration } = await import("./runView.ts");
 
 function working() {
 	return {
@@ -89,19 +87,13 @@ function show(component, props = {}) {
 	done = () => (unmount(app), target.remove());
 	return target;
 }
-const rowsOf = (lines) => {
-	let state;
-	for (const raw of lines) state = applyRun(state, parseRunLine(raw)).state;
-	return toolRows(state);
-};
-
 beforeEach(async () => {
 	calls.length = 0;
 	attentionReply = mixed;
 	attentionFails = false;
 	sinceEvents = [];
 	caps = ["crew", "crew_run_events"];
-	crew.runs = {};
+	crew.runs.clear();
 	crew.attention = {};
 	crew.servers = [{ key: "", name: "This computer", crewmates: [working()], ok: true, runCap: true }];
 	crewView.value = "chat";
@@ -114,91 +106,7 @@ afterEach(() => {
 	crew.focusTask = null;
 });
 
-describe("tool rows", () => {
-	test("a headless claude task shows a row per call in plain words, with its status and duration; the raw tool and command are one click away", () => {
-		const t = show(ToolRows, { rows: rowsOf(headless) });
-		const items = [...t.querySelectorAll("li")];
-		expect(items.map((li) => li.dataset.status)).toEqual(["failed", "ok"]);
-		expect(items[0].textContent).toContain("Running ls");
-		expect(items[0].textContent).not.toContain("missing-dir");
-		expect(items[0].textContent).toContain("Failed");
-		expect(items[1].textContent).toContain("Done");
-		expect(items[0].textContent).toContain(fmtDuration(1250));
-		expect(t.querySelector("section").getAttribute("aria-label")).toBe("Tool calls");
-		const head = items[0].querySelector("button.head");
-		expect(head.getAttribute("aria-expanded")).toBe("false");
-		head.click();
-		flushSync();
-		expect(head.getAttribute("aria-expanded")).toBe("true");
-		expect(items[0].querySelector(".raw code.tool").textContent).toBe("Bash");
-		expect(items[0].querySelector(".raw .summary").textContent).toBe("ls missing-dir");
-		head.click();
-		flushSync();
-		expect(items[0].querySelector(".raw")).toBeNull();
-	});
-
-	test("a terminal task shows the same rows: a call the hook did not report a result for is done, not failed", () => {
-		const t = show(ToolRows, { rows: rowsOf(terminal) });
-		const items = [...t.querySelectorAll("li")];
-		expect(items.map((li) => [li.dataset.status, li.textContent.includes("lib.rs")])).toEqual([
-			["ok", false],
-			["failed", true],
-		]);
-		expect(items[0].textContent).toContain("Running the tests");
-	});
-
-	test("a call that has not ended says it is running, and its time ticks with the clock", () => {
-		const rows = rowsOf(headless.slice(0, 2));
-		const t = show(ToolRows, { rows, now: rows[0].startedAt + 7000 });
-		const li = t.querySelector("li");
-		expect(li.dataset.status).toBe("running");
-		expect(li.textContent).toContain("Running");
-		expect(li.querySelector(".time").textContent).toBe(fmtDuration(7000));
-	});
-
-	test("consecutive reads are one row with a count, and open to every file", () => {
-		const read = (i) => ({
-			seq: i,
-			callId: `r${i}`,
-			tool: "Read",
-			summary: `src/f${i}.ts`,
-			status: "ok",
-			startedAt: i,
-		});
-		const t = show(ToolRows, {
-			rows: [read(1), read(2), read(3), { ...read(4), tool: "Edit", summary: "src/a.ts" }],
-		});
-		const items = [...t.querySelectorAll("li")];
-		expect(items).toHaveLength(2);
-		expect(items[0].querySelector(".what").textContent).toBe("Read 3 files");
-		items[0].querySelector("button.head").click();
-		flushSync();
-		expect([...items[0].querySelectorAll(".raw .summary")].map((e) => e.textContent)).toEqual([
-			"src/f1.ts",
-			"src/f2.ts",
-			"src/f3.ts",
-		]);
-	});
-
-	test("a long list folds the finished calls but never a failed one, and unfolds on click", () => {
-		const row = (i, status) => ({ callId: `c${i}`, tool: "Bash", summary: `cmd ${i}`, status, startedAt: i });
-		const rows = Array.from({ length: 20 }, (_, i) => row(i, i === 1 ? "failed" : "ok"));
-		const t = show(ToolRows, { rows });
-		const items = [...t.querySelectorAll("li")];
-		expect(items).toHaveLength(9);
-		expect(items.some((li) => li.dataset.status === "failed")).toBe(true);
-		const fold = t.querySelector("button.fold");
-		expect(fold.textContent).toContain("11 earlier calls");
-		fold.click();
-		flushSync();
-		expect(t.querySelectorAll("li")).toHaveLength(20);
-		expect(t.querySelector("button.fold").textContent).toContain("Show fewer");
-	});
-
-	test("no rows, nothing", () => {
-		expect(show(ToolRows, { rows: [] }).querySelector("section")).toBeNull();
-	});
-});
+const calls_ = (id) => crew.runs.get(id)?.items.filter((i) => i.kind === "tool") ?? [];
 
 describe("the store folds the pushes of a task", () => {
 	test("the real pushes of a terminal task become rows; a skipped number reads the rest back", async () => {
@@ -208,17 +116,19 @@ describe("the store folds the pushes of a task", () => {
 		// Opened mid-run: the first push seen is the fourth, and hostd has stored it by the time it is read back.
 		sinceEvents = terminal.slice(0, 4);
 		push({ payload: terminal[3] });
+		// The fold loads with the first event.
+		await until(() => calls.some((c) => c.cmd === "crew_run_since"), "the missed events asked for");
 		await settle();
 		const since = calls.find((c) => c.cmd === "crew_run_since");
 		expect(since.args).toMatchObject({ id: "crewmate-1", task: "task-1", seq: 0 });
-		expect(toolRows(crew.runs["task-1"]).map((r) => r.callId)).toEqual(["toolu_t1", "toolu_t2"]);
+		expect(calls_("task-1").map((r) => r.callId)).toEqual(["toolu_t1", "toolu_t2"]);
 		// The rest arrive as pushes and are not a gap.
 		calls.length = 0;
 		for (const raw of terminal.slice(4)) push({ payload: raw });
 		await settle();
 		expect(calls.filter((c) => c.cmd === "crew_run_since")).toEqual([]);
-		expect(crew.runs["task-1"].phase).toBe("done");
-		expect(toolRows(crew.runs["task-1"]).map((r) => r.status)).toEqual(["ok", "failed"]);
+		expect(crew.runs.get("task-1").phase).toBe("done");
+		expect(calls_("task-1").map((r) => r.status)).toEqual(["unknown", "failed"]);
 	});
 
 	test("a server without the capability is never asked for the events it does not have", async () => {

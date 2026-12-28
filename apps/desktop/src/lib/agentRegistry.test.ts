@@ -18,6 +18,8 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"ask_args",
 	"bin",
 	"can_ask",
+	"chat",
+	"env_markers",
 	"fork",
 	"gate",
 	"id",
@@ -44,6 +46,9 @@ test("every entry has exactly the fields the BuiltinAgent type reads, with the r
 		for (const k of ["id", "label", "bin", "setup", "install", "key_env"]) expect(a[k]).toBeString();
 		expect(a.resume.some((t) => t.includes("{session}"))).toBe(true);
 		expect(typeof a.can_ask).toBe("boolean");
+		expect(typeof a.chat).toBe("boolean");
+		// Without one, nothing tells a person's shell from one this agent runs, and it could answer its own requests.
+		expect(a.env_markers.length > 0 && a.env_markers.every((k) => /^[A-Z_]+$/.test(k))).toBe(true);
 		expect(typeof a.suspend).toBe("boolean");
 		expect([null, "flag", "own"]).toContain(a.fork);
 		expect([null, "every", "new_session"]).toContain(a.system_prompt);

@@ -178,6 +178,12 @@ Two things on top of dictation, both on the phone's own engines. The wire is hos
 
 The thread shows a task's tool calls as rows with their status (running, done, failed, and how long each took) for every engine, a "Working · N" strip on the Crew tab says who is working and what each is in the middle of, and its "Needs you" chip opens a list of everything that waits for you across your crew servers (held calls, questions, parked cards, budget stops, failed tasks), oldest first, with how long it has waited and what answering means. Tapping an entry opens that crewmate's chat at the task, where you answer. The phone asks for these pushes with `push_wants` when it connects and reads the list with `crew_attention` (scope `read`); a crew server from before them keeps the steps it always had. The review card of a task shows once the task is done, failed or cancelled. See [Run events and what needs you](crew.md#run-events-and-what-needs-you).
 
+### Live activity and pictures in the crew chat
+
+With a crew server that says what it is doing, a task's thread shows its messages as they settle, the calls in words ("Reading checkout.ts", adjacent finished ones as one sentence with counts), one line per helper, and exactly one live row with the current call and its clock, or what it waits for, a provider retry, a compaction, or how long the engine has been quiet. A turn that ends well folds to one line ("Worked for 4 min · 23 steps · 3 files +120 −14"); failures stay in sight, and a turn that failed with calls open says it was cut. Coming back to a running task adds one line with the steps and pictures that happened while you were away. An older crew server keeps the tool rows above.
+
+Pictures show in their step: the live one at the width of the screen and at most 40% of its height, then a strip that stays visible when the turn folds. The phone reads the thumbnail first and the whole file only when you open it (a capture has no thumbnail). The full view swipes between every picture of the chat the phone has read, zooms up to 8 times and closes with a swipe down. A picture that is too big, unreadable, removed to save space or not allowed for this phone says so. Reading pictures needs the first permission (`crewmate_attachment`, scope `read`). Project chats are not on the phone.
+
 ### Audit, usage, routines and crew settings
 
 What the desktop keeps in a crewmate's settings is on the phone too, over commands hostd already had (`apps/mobile/lib/features/crew/ops/`); the demo computer answers every one of them.

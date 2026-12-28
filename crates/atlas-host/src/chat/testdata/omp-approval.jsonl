@@ -1,0 +1,22 @@
+{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1,2],"maxFrameBytes":1048576,"maxReassembledFrameBytes":67108864,"supportsBashExcludeFromContext":true}
+>{"id":"neg","type":"negotiate_protocol","protocolVersion":2}
+>{"id":"st","type":"get_state"}
+>{"id":"p1","type":"prompt","message":"go"}
+{"id":"neg","type":"response","command":"negotiate_protocol","success":true,"data":{"protocolVersion":2}}
+{"id":"st","type":"response","command":"get_state","success":true,"data":{"sessionId":"01a2ba4d-c057-75b8-830e-29beb795a773","thinkingLevel":"high","thinkingLevels":["off","auto","minimal","low","medium","high","xhigh"],"isStreaming":false,"model":{"id":"claude-sonnet-4-5","provider":"anthropic"},"contextUsage":{"tokens":10363,"contextWindow":200000,"percent":5.1815}}}
+{"id":"p1","type":"response","command":"prompt","success":true}
+{"type":"agent_start"}
+{"type":"message_update","messageId":"msg-2","assistantMessageEvent":{"type":"toolcall_start","contentIndex":0}}
+{"type":"message_update","messageId":"msg-2","assistantMessageEvent":{"type":"toolcall_delta","delta":"{\"command\":\"touch made.txt\"}","contentIndex":0}}
+{"type":"message_update","messageId":"msg-2","assistantMessageEvent":{"type":"toolcall_end","contentIndex":0}}
+{"type":"message_end","messageId":"msg-2","message":{"role":"assistant","content":[{"type":"toolCall","id":"toolu_0","name":"bash","arguments":{"command":"touch made.txt"}}],"stopReason":"toolUse"}}
+{"type":"tool_execution_start","toolCallId":"toolu_0","toolName":"bash","args":{"command":"touch made.txt"}}
+{"type":"extension_ui_request","id":"1605e0c4297d031c","method":"select","title":"Allow tool: bash\nCommand: touch made.txt","options":["Approve","Approve bash for this session","Deny"],"approval":true,"toolCallId":"toolu_0"}
+>{"type":"extension_ui_response","id":"1605e0c4297d031c","value":"Approve"}
+{"type":"tool_execution_end","toolCallId":"toolu_0","toolName":"bash","result":{"content":[{"type":"text","text":"(no output, exit code 0)"}],"details":{},"isError":false},"isError":false}
+{"type":"message_update","messageId":"msg-4","assistantMessageEvent":{"type":"text_start","contentIndex":0}}
+{"type":"message_update","messageId":"msg-4","assistantMessageEvent":{"type":"text_delta","delta":"done","contentIndex":0}}
+{"type":"message_update","messageId":"msg-4","assistantMessageEvent":{"type":"text_end","contentIndex":0}}
+{"type":"message_end","messageId":"msg-4","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}
+{"type":"prompt_result","id":"p1","agentInvoked":true,"status":"completed","sessionSettled":true}
+{"type":"session_settled"}

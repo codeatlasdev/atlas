@@ -44,12 +44,6 @@
     "crew_run_board_empty_no_tasks": "91ead9a11dec",
     "crew_run_board_empty_nobody": "66fd1ffa9f33",
     "crew_run_board_retry_sent": "3316455dfcc0",
-    "crew_run_board_tasks_error": "85250660e9f7",
-    "crew_run_plan_progress": "1640a17e082b",
-    "crew_run_plan_title": "007a63bd7c1e",
-    "crew_run_tool_running": "15ce6468cd8f",
-    "crew_run_tools_earlier": "b0efaf96ec2d",
-    "crew_run_tools_show_fewer": "9ee20b8844d7",
-    "crew_run_tools_title": "70ace2491716"
+    "crew_run_board_tasks_error": "85250660e9f7"
   }
 }

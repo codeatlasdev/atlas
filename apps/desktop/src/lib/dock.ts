@@ -70,7 +70,7 @@ export function buildSnapshot(input: {
 	recent: (tabId: string) => number;
 }): DockSnapshot {
 	const agents = input.tabs
-		.filter((t) => t.agent && t.pty && !t.chat)
+		.filter((t) => t.agent && t.pty)
 		.map((t, i) => ({ t, i, rank: input.recent(t.id) }))
 		.sort((a, b) => a.rank - b.rank || a.i - b.i)
 		.map(({ t }): DockAgent => {

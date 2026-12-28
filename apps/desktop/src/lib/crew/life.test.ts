@@ -89,11 +89,11 @@ describe("faceStateOf: which face from presence, the run and the latest outcome"
 });
 
 describe("toolRunningIn", () => {
-	const row = (status: string) => ({ status, tool: "Bash", startedAt: 1 });
+	const row = (status: string) => ({ kind: "tool", status, tool: "Bash", startedAt: 1 });
 	test("unknown without a run, false between calls, true during one", () => {
 		expect(toolRunningIn(undefined)).toBeUndefined();
-		expect(toolRunningIn({ rows: [] })).toBe(false);
-		expect(toolRunningIn({ rows: [row("ok")] })).toBe(false);
-		expect(toolRunningIn({ rows: [row("ok"), row("running")] })).toBe(true);
+		expect(toolRunningIn({ items: [] })).toBe(false);
+		expect(toolRunningIn({ items: [row("ok")] })).toBe(false);
+		expect(toolRunningIn({ items: [row("ok"), row("running")] })).toBe(true);
 	});
 });

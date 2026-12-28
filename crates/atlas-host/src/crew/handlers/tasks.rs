@@ -194,7 +194,8 @@ pub(crate) fn attachment(
         .store
         .task(&id, &task)
         .ok_or_else(|| format!("task {task} not found"))?;
-    let (a, bytes) = attachments::read(&hub.crew.store, &id, &task, &name)?;
+    let (a, bytes) = attachments::read(&hub.crew.store, &id, &task, &name)
+        .or_else(|e| crate::crew::run_events::engine_file(hub, &id, &task.id, &name).ok_or(e))?;
     Ok(attachments::reply(&a, &bytes, offset, limit))
 }
 

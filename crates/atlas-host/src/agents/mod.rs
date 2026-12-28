@@ -236,6 +236,8 @@ type CrewmateAnswerFn = Box<dyn Fn(&str) -> bool + Send>;
 
 pub struct AgentHub {
     panes: Mutex<HashMap<String, AgentStatus>>,
+    /// The panes whose agent said its session is over: what they last reported is no longer running there.
+    ended: Mutex<std::collections::HashSet<String>>,
     /// `agent|cwd` → pane key, for hooks that arrive without one (Codex runs
     /// hooks in a shared daemon that lacks the terminal's env).
     by_cwd: Mutex<HashMap<String, String>>,
@@ -269,6 +271,7 @@ impl Default for AgentHub {
     fn default() -> Self {
         Self {
             panes: Mutex::default(),
+            ended: Mutex::default(),
             by_cwd: Mutex::default(),
             port: Mutex::new(0),
             token: Mutex::new(String::new()),
@@ -445,6 +448,14 @@ impl AgentHub {
                 st.state_started_at = now;
             }
         } else {
+            if matches!(
+                p["event"].as_str(),
+                Some("session_end" | "session_shutdown")
+            ) {
+                self.ended.lock().insert(pane.clone());
+            } else {
+                self.ended.lock().remove(&pane);
+            }
             // The session's own folder moved (`cd`, EnterWorktree, `/move`): the agent is there now. The same
             // folder again says nothing, so work it does elsewhere keeps the pane there.
             if let Some(cwd) = cwd
@@ -942,6 +953,14 @@ impl AgentHub {
 
     pub fn state_of(&self, pane: &str) -> Option<State> {
         self.panes.lock().get(pane).map(|s| s.state)
+    }
+
+    /// The session an agent is running in `pane`: none once it said it ended.
+    pub(crate) fn running_session(&self, pane: &str) -> Option<String> {
+        if self.ended.lock().contains(pane) {
+            return None;
+        }
+        self.panes.lock().get(pane)?.session_id.clone()
     }
 
     pub fn status_of(&self, pane: &str) -> Option<AgentStatus> {

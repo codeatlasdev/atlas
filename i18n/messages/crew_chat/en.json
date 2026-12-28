@@ -39,31 +39,10 @@
 	"crew_chat_choice_other": "Other…",
 	"crew_chat_code_copied": "Code copied",
 	"crew_chat_code_copy": "Copy code",
-	"crew_chat_composer_attach": "Attach",
-	"crew_chat_composer_attach_images": "Attach images",
 	"crew_chat_composer_attached_images": "Attached images",
 	"crew_chat_composer_following_up": "Following up on: {task}",
-	"crew_chat_composer_queued_tasks": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "No tasks in queue",
-				"countExact=*, countPlural=one": "{count} task in queue",
-				"countExact=*, countPlural=*": "{count} tasks in queue"
-			}
-		}
-	],
 	"crew_chat_composer_read_only_usage": "Add a message after /readonly, for example: /readonly which of my PRs are stuck",
 	"crew_chat_composer_remove_image": "Remove {name}",
-	"crew_chat_composer_send": "Send",
 	"crew_chat_composer_stop_following_up": "Stop following up",
 	"crew_chat_composer_ui_usage": "Add a message after /ui, for example: /ui restyle the header",
 	"crew_chat_follow_off": "Stop following how it ends",
@@ -79,11 +58,6 @@
 	"crew_chat_header_watch_in_a_terminal": "Watch in a terminal",
 	"crew_chat_header_working": "Working",
 	"crew_chat_header_working_elapsed": "Working · {elapsed}",
-	"crew_chat_phase_retrying": "{engine}'s provider is busy, trying again (attempt {attempt} of {max})",
-	"crew_chat_phase_retrying_in": "{engine}'s provider is busy, trying again in {secs} s (attempt {attempt} of {max})",
-	"crew_chat_phase_stalled": "No answer from {engine} for {minutes} min",
-	"crew_chat_phase_starting": "Starting {engine}",
-	"crew_chat_phase_usage_limit": "{engine}'s plan limit is used up, it resets at {time}",
 	"crew_chat_read_only_label": "Read-only",
 	"crew_chat_read_only_refused": [
 		{
@@ -102,6 +76,7 @@
 	],
 	"crew_chat_read_only_run_again": "Run again with changes allowed",
 	"crew_chat_read_only_tip": "Read-only: hostd refuses every call that changes a file, runs a program that is not a plain read or reaches outside the work tree, in every permission mode.",
+	"crew_chat_receipt_for_task": "you, for this task",
 	"crew_chat_setup_conversation_thinking": "Thinking",
 	"crew_chat_task_action_card_approval_body": "Nothing is running. The task continues when you answer, and ends if nobody does by {time}.",
 	"crew_chat_task_action_card_approval_title": "Waiting for your approval to run {tool}",
@@ -146,8 +121,6 @@
 	"crew_chat_task_reply_done": "Done",
 	"crew_chat_task_reply_not_added": "Not added",
 	"crew_chat_task_reply_see_full_reply": "See full reply",
-	"crew_chat_task_reply_show_less": "Show less",
-	"crew_chat_task_reply_show_more": "Show more",
 	"crew_chat_task_reply_show_summary": "Show summary",
 	"crew_chat_task_reply_usage_tokens": "{input} in · {output} out",
 	"crew_chat_task_review_branch": "Branch",
@@ -209,8 +182,6 @@
 	"crew_chat_terminal_ended": "The task ended. This is its last output.",
 	"crew_chat_terminal_heading": "{name}'s terminal",
 	"crew_chat_terminal_on_server": "on {server}",
-	"crew_chat_thread_jump_to_present": "Jump to present",
 	"crew_chat_thread_new": "NEW",
-	"crew_chat_thread_task_history": "Task history",
 	"crew_chat_waits_for_update": "Waits for {server} to finish updating"
 }

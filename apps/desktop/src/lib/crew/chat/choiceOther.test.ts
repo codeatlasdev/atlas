@@ -5,7 +5,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 import fx from "../../../../../../testdata/crew/crew_voice_answers.json" with { type: "json" };
 
 // #842: every conversational choice card ends with a client-made "Other…" that opens a field for the owner's own
-// answer. Real `TaskActionCard` (the `choose` action) and `AskCard` (an agent's question with options); only the
+// answer. Real `TaskActionCard` (the `choose` action); only the
 // Tauri boundary is stubbed, so the answer the card sends is the wire shape hostd parses.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
@@ -21,7 +21,6 @@ await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: TaskActionCard } = await import("./TaskActionCard.svelte");
-const { default: AskCard } = await import("./AskCard.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
@@ -66,23 +65,6 @@ const surfaces = {
 			target,
 			answers: () => calls.filter((c) => c.cmd === "crewmate_action_answer").map((c) => c.args.value),
 		};
-	},
-	"ask card": () => {
-		const target = document.createElement("div");
-		document.body.append(target);
-		const sent: string[] = [];
-		const ask = {
-			id: "a1",
-			question,
-			options: options.map((title, i) => ({ key: `k${i}`, title })),
-			// The agent said no free text: the owner still gets "Other…" (the card does not rely on the agent).
-			allow_text: false,
-		};
-		const app = flushSync(() =>
-			mount(AskCard, { target, props: { ask, onanswer: (t: string) => sent.push(t) } }),
-		);
-		done = () => (unmount(app), target.remove());
-		return { target, answers: () => sent };
 	},
 };
 

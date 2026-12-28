@@ -120,11 +120,10 @@ describe("agentLabel and the snapshot producer", () => {
 		expect(agentLabel(web)).toBe("web · claude (feat-login)");
 	});
 
-	test("buildSnapshot keeps agent tabs with a pty, drops chat tabs, orders by recency and carries last_message", () => {
+	test("buildSnapshot keeps agent tabs with a pty, orders by recency and carries last_message", () => {
 		const tabs = [
-			{ id: "t1", worktreeId: "w1", agent: "omp", pty: "p1", chat: false },
+			{ id: "t1", worktreeId: "w1", agent: "omp", pty: "p1" },
 			{ id: "t2", worktreeId: "w1", agent: "claude", pty: "p2" },
-			{ id: "t3", worktreeId: "w1", agent: "omp", pty: "p3", chat: true },
 			{ id: "t4", worktreeId: "w1", pty: "p4" },
 			{ id: "t5", worktreeId: "w1", agent: "codex" },
 		];

@@ -8,6 +8,7 @@
 //!   run_action: { deny: [Wipe DB] }
 //!   up: deny                      # `atlas_up` (start the stack); also allow | deny only
 //!   reload: allow                 # `atlas_reload` (re-read atlas.yaml); allow | deny only
+//!   chat: deny                    # `atlas_chat_send`/`queue`/`stop`; allow | deny only
 //! ```
 //!
 //! Absent `agents:` = everything allowed (how atlas behaved before the policy existed).
@@ -19,13 +20,14 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// The control tools a policy can restrict (the control-socket command names).
-pub const POLICY_TOOLS: [&str; 6] = [
+pub const POLICY_TOOLS: [&str; 7] = [
     "restart_service",
     "stop_service",
     "start_service",
     "run_action",
     "up",
     "reload",
+    "chat",
 ];
 
 /// The policy entry of `atlas_share`, the one tool that is denied to agents unless allowed.
@@ -80,6 +82,9 @@ pub struct AgentsPolicy {
     /// `atlas_reload`: re-read `atlas.yaml` and restart the services whose block changed.
     /// `allow` (default) or `deny`.
     pub reload: Option<Mode>,
+    /// `atlas_chat_send`, `atlas_chat_queue` (changing it) and `atlas_chat_stop`: drive the project chats. `allow`
+    /// (default) or `deny`. No entry lets an agent answer a permission request: there is no tool for it.
+    pub chat: Option<Mode>,
     /// `atlas_share`: open a public URL to a service (#882). **Denied unless allowed here** (`allow`, or
     /// `{ allow: [web] }`): a share puts the service on the internet, so `control:` does not open it.
     pub share: Option<Rule>,
@@ -113,6 +118,7 @@ impl AgentsPolicy {
         if let Some(mode) = match tool {
             "up" => Some(self.up),
             "reload" => Some(self.reload),
+            "chat" => Some(self.chat),
             _ => None,
         } {
             let allowed = match mode {

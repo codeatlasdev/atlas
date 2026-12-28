@@ -482,6 +482,18 @@ html.ground-holes .space-wash {
 	}
 }
 
+/* The rule below shortens the transitions there are. An element that asks for none has `transition-property: all`, and
+   would get one for every style a script sets: what was measured right after was the page before the change (a chat
+   opened far from its end). The base layer, so a component's own transition still counts and still ends in an event. */
+@layer ca.base {
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			transition-property: none;
+		}
+	}
+}
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
@@ -505,6 +517,13 @@ html.linux .ca-skeleton,
 html.linux .ca-skeleton::after,
 html.linux .ca-progress * {
 	animation-iteration-count: 6;
+}
+
+/* The working dot of a chat blinks here instead of breathing: smooth, it painted 60 frames a second for as long as a turn
+   ran (318 % of a core on llvmpipe while an answer streamed, 82 % blinking; atlas#815). One element more than the chat's
+   own scoped selector, so it wins without `!important`. */
+html.linux .live[data-tone="work"] .mark i {
+	animation-timing-function: steps(1);
 }
 
 /* A resting window (hidden, or blurred past `blurGraceMs`: lib/clock.svelte.ts sets `data-resting`) runs no CSS motion: WebKitGTK

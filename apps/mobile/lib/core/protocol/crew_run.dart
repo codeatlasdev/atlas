@@ -7,187 +7,36 @@ library;
 import 'package:atlas_mobile/core/protocol/crew_prs.dart';
 import 'package:atlas_mobile/core/protocol/crew_author.dart';
 
+part 'crew_run_events.dart';
+part 'crew_run_items.dart';
+
 /// The capability a crew server reports in `info.caps` when it pushes run events and lists what needs a person.
 const runEventsCap = 'crew_run_events';
 
 /// What a tool row says of a call. `ok` is also a call whose engine did not say how it ended (hostd's `ok: null`).
 enum ToolStatus { running, ok, failed }
 
-/// A tool call as a row.
-class ToolRow {
-  const ToolRow({
-    required this.callId,
-    required this.tool,
-    required this.status,
-    required this.startedAt,
-    this.summary,
-    this.durationMs,
-  });
-
-  final String callId;
-  final String tool;
-  final String? summary;
-  final ToolStatus status;
-  final int? durationMs;
-
-  /// Milliseconds since the epoch, hostd's clock.
-  final int startedAt;
-
-  ToolRow ended(ToolStatus status, int? durationMs) => ToolRow(
-    callId: callId,
-    tool: tool,
-    summary: summary,
-    status: status,
-    startedAt: startedAt,
-    durationMs: durationMs,
-  );
-}
-
-/// One event of a run: the `event` of a `crew_run` push. [RunUnknown] is a type this build has never seen.
-sealed class RunEvent {
-  const RunEvent();
-
-  factory RunEvent.fromJson(Map<String, dynamic> j) {
-    String s(String k) => j[k] as String? ?? '';
-    switch (j['type']) {
-      case 'tool_started':
-        return ToolStarted(s('call_id'), s('tool'), j['summary'] as String?);
-      case 'tool_ended':
-        return ToolEnded(
-          s('call_id'),
-          s('tool'),
-          j['ok'] as bool?,
-          (j['duration_ms'] as num?)?.toInt(),
-          j['summary'] as String?,
-        );
-      case 'approval_held':
-        return ApprovalHeld(
-          s('req'),
-          s('tool'),
-          ((j['expires_at'] as num?)?.toInt() ?? 0) * 1000,
-        );
-      case 'approval_resolved':
-        return ApprovalResolved(s('req'), s('decision'), s('source'));
-      case 'phase':
-        return RunPhaseChanged(
-          runPhases.contains(j['phase']) ? j['phase'] as String : 'unknown',
-        );
-      case 'text':
-        return RunText(s('text'));
-      default:
-        return const RunUnknown();
-    }
-  }
-}
-
-/// The phases of a task as hostd names them.
-const runPhases = {
-  'queued',
-  'running',
-  'waiting',
-  'done',
-  'failed',
-  'cancelled',
-};
-
-class ToolStarted extends RunEvent {
-  const ToolStarted(this.callId, this.tool, this.summary);
-  final String callId;
-  final String tool;
-  final String? summary;
-}
-
-class ToolEnded extends RunEvent {
-  const ToolEnded(
-    this.callId,
-    this.tool,
-    this.ok,
-    this.durationMs,
-    this.summary,
-  );
-  final String callId;
-  final String tool;
-  final bool? ok;
-  final int? durationMs;
-  final String? summary;
-}
-
-class ApprovalHeld extends RunEvent {
-  const ApprovalHeld(this.req, this.tool, this.expiresAt);
-  final String req;
-  final String tool;
-  final int expiresAt;
-}
-
-class ApprovalResolved extends RunEvent {
-  const ApprovalResolved(this.req, this.decision, this.source);
-  final String req;
-  final String decision;
-  final String source;
-}
-
-class RunPhaseChanged extends RunEvent {
-  const RunPhaseChanged(this.phase);
-  final String phase;
-}
-
-class RunText extends RunEvent {
-  const RunText(this.text);
-  final String text;
-}
-
-class RunUnknown extends RunEvent {
-  const RunUnknown();
-}
-
-/// One `crew_run` push (or one element of a `crew_run_since` reply), the clock in milliseconds.
-class RunLine {
-  const RunLine({
-    required this.crewmateId,
-    required this.taskId,
-    required this.seq,
-    required this.ts,
-    required this.event,
-    this.gen = 0,
-  });
-
-  final String crewmateId;
-  final String taskId;
-  final int seq;
-
-  /// The numbering this line belongs to: 0 until a restart of hostd started it over (`gen` of the line, absent: 0).
-  final int gen;
-  final int ts;
-  final RunEvent event;
-
-  /// The line in [j], or null when it is not one (no task, no sequence): never throws on what a newer hostd sends.
-  static RunLine? tryParse(Object? j) {
-    if (j is! Map) return null;
-    final seq = j['seq'];
-    final task = j['task_id'];
-    final event = j['event'];
-    if (seq is! num || task is! String || event is! Map) return null;
-    return RunLine(
-      crewmateId: j['crewmate_id'] as String? ?? '',
-      taskId: task,
-      seq: seq.toInt(),
-      gen: (j['gen'] as num?)?.toInt() ?? 0,
-      ts: ((j['ts'] as num?)?.toInt() ?? 0) * 1000,
-      event: RunEvent.fromJson(event.cast<String, dynamic>()),
-    );
-  }
-}
+/// What happened while the person was not looking.
+typedef RunAway = ({int steps, int pictures});
 
 /// What the phone knows of one task's run. Immutable: [apply] returns the next state.
 class RunState {
   const RunState({
     this.seq = 0,
     this.gen = 0,
-    this.rows = const [],
+    this.items = const [],
     this.phase,
+    this.waitingOn,
     this.held = const {},
     this.text,
     this.more = false,
+    this.rich = false,
+    this.thinking,
+    this.compacting,
+    this.retry,
+    this.stalledSince,
+    this.context,
+    this.away,
   });
 
   /// The newest sequence number applied; the next one hostd pushes is this plus one.
@@ -195,8 +44,9 @@ class RunState {
 
   /// The numbering [seq] is in ([RunLine.gen]); a line of a higher one starts the task's run over.
   final int gen;
-  final List<ToolRow> rows;
+  final List<RunItem> items;
   final String? phase;
+  final String? waitingOn;
 
   /// Held calls that wait for a person: request id to tool.
   final Map<String, String> held;
@@ -205,31 +55,75 @@ class RunState {
   /// A `crew_run_since` reply was cut short: there are more events after [seq].
   final bool more;
 
-  RunState _copy({
+  /// The server says what it is doing in words (verbs, messages, pictures): an older one only lists calls, and the
+  /// thread shows what it always did.
+  final bool rich;
+
+  /// The id of the thought in progress (never the thought).
+  final String? thinking;
+
+  /// When a compaction of the context began, while it runs.
+  final int? compacting;
+
+  /// The wait before the engine tries its provider again, and when it was said.
+  final ({RunRetrying event, int at})? retry;
+
+  /// Since when the engine has sent nothing.
+  final int? stalledSince;
+  final RunContext? context;
+  final RunAway? away;
+
+  List<ToolRow> get rows => [...items.whereType<ToolRow>()];
+
+  RunState copyWith({
     int? seq,
     int? gen,
-    List<ToolRow>? rows,
+    List<RunItem>? items,
     String? phase,
+    String? Function()? waitingOn,
     Map<String, String>? held,
     String? text,
     bool? more,
+    bool? rich,
+    String? Function()? thinking,
+    int? Function()? compacting,
+    ({RunRetrying event, int at})? Function()? retry,
+    int? Function()? stalledSince,
+    RunContext? context,
+    RunAway? Function()? away,
   }) => RunState(
     seq: seq ?? this.seq,
     gen: gen ?? this.gen,
-    rows: rows ?? this.rows,
+    items: items ?? this.items,
     phase: phase ?? this.phase,
+    waitingOn: waitingOn == null ? this.waitingOn : waitingOn(),
     held: held ?? this.held,
     text: text ?? this.text,
     more: more ?? this.more,
+    rich: rich ?? this.rich,
+    thinking: thinking == null ? this.thinking : thinking(),
+    compacting: compacting == null ? this.compacting : compacting(),
+    retry: retry == null ? this.retry : retry(),
+    stalledSince: stalledSince == null ? this.stalledSince : stalledSince(),
+    context: context ?? this.context,
+    away: away == null ? this.away : away(),
   );
 
   /// The call the crewmate is in the middle of: the newest row still running.
   ToolRow? get current {
-    for (final r in rows.reversed) {
-      if (r.status == ToolStatus.running) return r;
+    for (final r in items.reversed) {
+      if (r is ToolRow && r.status == ToolStatus.running) return r;
     }
     return null;
   }
+
+  /// The steps and pictures that came after event [mark].
+  RunAway since(int mark) => (
+    steps: items.where((i) => i is ToolRow && i.seq > mark).length,
+    pictures: items
+        .where((i) => i is PictureItem && i.seq > mark && i.origin != 'person')
+        .length,
+  );
 
   /// [line] applied. `gap`: it is not the next one (the phone opened while the task ran, or a push was lost): the
   /// state is as it was and the caller reads `crew_run_since` from [seq]. A line already applied changes nothing. A line
@@ -240,75 +134,215 @@ class RunState {
     if (line.seq <= seq) {
       if (line.gen <= gen) return (state: this, gap: false);
       return (
-        state: RunState(gen: line.gen)._fold(line)._copy(seq: line.seq),
+        state: RunState(gen: line.gen)._fold(line).copyWith(seq: line.seq),
         gap: false,
       );
     }
     if (line.seq != seq + 1) return (state: this, gap: true);
     return (
       state: _fold(line)
-          ._copy(seq: line.seq, gen: line.gen > gen ? line.gen : gen),
+          .copyWith(seq: line.seq, gen: line.gen > gen ? line.gen : gen),
       gap: false,
     );
   }
 
   RunState _fold(RunLine line) {
     final e = line.event;
+    if (e is RunUnknown) return this;
+    // Any other event says the engine moved on; so does it say a retry is over, unless it is only the context filling.
+    var s = this;
+    if (e is! RunStalled) {
+      s = s.copyWith(stalledSince: () => null);
+      if (e is! RunRetrying && e is! RunContext) {
+        s = s.copyWith(retry: () => null);
+      }
+    }
+    return s._apply(line);
+  }
+
+  /// [item] in place of the one [same] finds, else at the end.
+  RunState _put(RunItem item, bool Function(RunItem) same) {
+    final i = items.lastIndexWhere(same);
+    final next = [...items];
+    i < 0 ? next.add(item) : next[i] = item;
+    return copyWith(items: next, rich: true);
+  }
+
+  RunState _apply(RunLine line) {
+    final e = line.event;
     switch (e) {
       case ToolStarted():
-        // The same id again while its row still runs is the same call; after it ended it is a new one.
-        if (rows.any(
-          (r) => r.callId == e.callId && r.status == ToolStatus.running,
-        )) {
-          return this;
-        }
-        return _copy(
-          rows: [
-            ...rows,
-            ToolRow(
-              callId: e.callId,
-              tool: e.tool,
-              summary: (e.summary?.isEmpty ?? true) ? null : e.summary,
-              status: ToolStatus.running,
-              startedAt: line.ts,
-            ),
-          ],
-        );
+        return _toolStarted(e, line);
       case ToolEnded():
-        final status = e.ok == false ? ToolStatus.failed : ToolStatus.ok;
-        final i = rows.lastIndexWhere(
-          (r) => r.callId == e.callId && r.status == ToolStatus.running,
-        );
-        if (i < 0) {
-          // Its start was not seen (a hook that only reports the end): a finished row.
-          return _copy(
-            rows: [
-              ...rows,
-              ToolRow(
-                callId: e.callId,
-                tool: e.tool,
-                summary: (e.summary?.isEmpty ?? true) ? null : e.summary,
-                status: status,
-                startedAt: line.ts,
-                durationMs: e.durationMs,
-              ),
-            ],
-          );
-        }
-        final next = [...rows];
-        next[i] = rows[i].ended(status, e.durationMs);
-        return _copy(rows: next);
+        return _toolEnded(e, line);
       case ApprovalHeld():
-        return _copy(held: {...held, e.req: e.tool});
+        return copyWith(held: {...held, e.req: e.tool});
       case ApprovalResolved():
-        return _copy(held: {...held}..remove(e.req));
+        return copyWith(held: {...held}..remove(e.req));
       case RunPhaseChanged():
-        return _copy(phase: e.phase);
+        return copyWith(phase: e.phase, waitingOn: () => e.on);
       case RunText():
-        return _copy(text: e.text);
+        return copyWith(text: e.text);
+      case RunMessage():
+        return _put(
+          MessageItem(
+            id: e.id,
+            text: e.text,
+            last: e.last,
+            truncated: e.truncated,
+            seq: line.seq,
+            at: line.ts,
+            parent: e.parent,
+          ),
+          (i) => i is MessageItem && i.id == e.id,
+        );
+      case RunReasoning():
+        return copyWith(rich: true, thinking: () => e.done ? null : e.id);
+      case RunChild():
+        return _child(e, line);
+      case RunNotice():
+        return _notice(e, line);
+      case RunContext():
+        return copyWith(rich: true, context: e);
+      case RunRetrying():
+        return copyWith(retry: () => (event: e, at: line.ts));
+      case RunStalled():
+        return copyWith(stalledSince: () => line.ts - e.secs * 1000);
+      case RunPicture():
+        return _pictureSaid(e, line);
       case RunUnknown():
         return this;
     }
+  }
+
+  RunState _toolStarted(ToolStarted e, RunLine line) {
+    // The same id again while its row still runs is the same call; after it ended it is a new one.
+    if (items.any(
+      (r) =>
+          r is ToolRow &&
+          r.callId == e.callId &&
+          r.status == ToolStatus.running,
+    )) {
+      return this;
+    }
+    return copyWith(
+      rich: rich || e.verb != null || e.parent != null,
+      items: [
+        ...items,
+        ToolRow(
+          callId: e.callId,
+          tool: e.tool,
+          summary: (e.summary?.isEmpty ?? true) ? null : e.summary,
+          status: ToolStatus.running,
+          startedAt: line.ts,
+          verb: e.verb,
+          object: e.object,
+          seq: line.seq,
+          parent: e.parent,
+        ),
+      ],
+    );
+  }
+
+  RunState _toolEnded(ToolEnded e, RunLine line) {
+    final status = e.ok == false ? ToolStatus.failed : ToolStatus.ok;
+    final i = items.lastIndexWhere(
+      (r) =>
+          r is ToolRow &&
+          r.callId == e.callId &&
+          r.status == ToolStatus.running,
+    );
+    if (i < 0) {
+      // Its start was not seen (a hook that only reports the end): a finished row.
+      return copyWith(
+        items: [
+          ...items,
+          ToolRow(
+            callId: e.callId,
+            tool: e.tool,
+            summary: (e.summary?.isEmpty ?? true) ? null : e.summary,
+            status: status,
+            startedAt: line.ts,
+            durationMs: e.durationMs,
+            files: e.files,
+            seq: line.seq,
+            parent: e.parent,
+          ),
+        ],
+      );
+    }
+    final next = [...items];
+    next[i] = (items[i] as ToolRow).ended(status, e.durationMs, files: e.files);
+    return copyWith(items: next);
+  }
+
+  RunState _child(RunChild e, RunLine line) {
+    final c = e.child;
+    final held = items.whereType<ChildItem>().where((i) => i.id == c.id);
+    final was = held.isEmpty ? null : held.last;
+    return _put(
+      ChildItem(
+        id: c.id,
+        kind: c.kind,
+        name: c.name,
+        state: c.state,
+        title: c.title,
+        agent: c.agent,
+        crewmateId: c.crewmateId,
+        taskId: c.taskId,
+        result: c.result,
+        seq: was?.seq ?? line.seq,
+        at: was?.at ?? line.ts,
+        endedAt: c.alive ? null : line.ts,
+        parent: c.parent,
+      ),
+      (i) => i is ChildItem && i.id == c.id,
+    );
+  }
+
+  RunState _notice(RunNotice e, RunLine line) {
+    if (!knownNotices.contains(e.code)) return this;
+    if (e.code == 'compaction' && e.params['state'] == 'start') {
+      return copyWith(rich: true, compacting: () => line.ts);
+    }
+    return copyWith(
+      rich: true,
+      compacting: e.code == 'compaction' ? () => null : null,
+      items: [
+        ...items,
+        NoticeItem(code: e.code, params: e.params, seq: line.seq, at: line.ts),
+      ],
+    );
+  }
+
+  RunState _pictureSaid(RunPicture e, RunLine line) {
+    final p = e.picture;
+    // A capture is said once; a replay of the same reference is the same picture.
+    if (p.hash != null &&
+        items.any((i) => i is PictureItem && i.hash == p.hash)) {
+      return this;
+    }
+    return copyWith(
+      rich: true,
+      items: [
+        ...items,
+        PictureItem(
+          hash: p.hash,
+          name: p.name,
+          state: p.state,
+          width: p.width,
+          height: p.height,
+          bytes: p.bytes,
+          origin: p.origin,
+          alt: p.alt,
+          target: p.target,
+          callId: p.callId,
+          seq: line.seq,
+          at: line.ts,
+          parent: p.parent,
+        ),
+      ],
+    );
   }
 
   /// The state after a `crew_run_since` reply `{events, more}`: its events applied in order.
@@ -318,13 +352,22 @@ class RunState {
       final line = RunLine.tryParse(raw);
       if (line != null) s = s.apply(line).state;
     }
-    return s._copy(more: reply['more'] == true);
+    return s.copyWith(more: reply['more'] == true);
   }
 }
 
 /// What kind of thing waits for a person: `approval` (a held call), `question` (`ask_user`), `card` (a parked task),
 /// `budget` (a budget stop), `failed`; `unknown` for a kind a newer crew server has.
-enum AttentionKind { approval, question, card, budget, failed, needs, mergeReady, unknown }
+enum AttentionKind {
+  approval,
+  question,
+  card,
+  budget,
+  failed,
+  needs,
+  mergeReady,
+  unknown,
+}
 
 /// What answering takes: the command (`via`) and the values it accepts, or a free `input` (`text`, `secret`).
 class AttentionAnswer {
@@ -407,7 +450,8 @@ class AttentionEntry {
     id: j['id'] as String? ?? '',
     kind: AttentionKind.values.firstWhere(
       (k) =>
-          (k == AttentionKind.mergeReady ? 'merge_ready' : k.name) == j['kind'] &&
+          (k == AttentionKind.mergeReady ? 'merge_ready' : k.name) ==
+              j['kind'] &&
           k != AttentionKind.unknown,
       orElse: () => AttentionKind.unknown,
     ),

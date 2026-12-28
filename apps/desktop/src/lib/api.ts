@@ -294,6 +294,8 @@ export const api = {
 	pickPath: (options: PathDialog = {}) => invoke<string | null>("pick_path", { options }),
 	/** The OS save panel (`null` = cancelled). */
 	savePath: (options: PathDialog = {}) => invoke<string | null>("save_path", { options }),
+	/** The OS save panel, then `data` (base64) written there: the path (`null` = cancelled). */
+	saveFile: (options: PathDialog, data: string) => invoke<string | null>("save_file", { options, data }),
 	shellInfo: () => invoke<ShellInfo>("shell_info"),
 	shellSet: (shell: string | null) => invoke<ShellInfo>("shell_set", { shell }),
 	settings: () => invoke<Record<string, unknown>>("settings_get"),

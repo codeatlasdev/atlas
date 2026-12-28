@@ -80,7 +80,6 @@
 	},
 	"workbench_new_tab_menu_close_all": "Tab menu item that closes every tab of the group",
 	"workbench_new_tab_menu_close_others": "Tab menu item that closes every tab of the group but the active one",
-	"workbench_new_tab_menu_new_omp_chat": "Menu item that opens a chat with omp",
 	"workbench_new_tab_menu_new_session": "Menu item that starts a coding agent; label is the agent's name",
 	"workbench_new_tab_menu_new_tab": "Accessible name of the + button, and the title of an empty browser tab",
 	"workbench_new_tab_menu_new_tab_key": "Tooltip of the + button with its shortcut",

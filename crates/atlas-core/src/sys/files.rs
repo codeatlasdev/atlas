@@ -17,6 +17,14 @@ pub fn owner_only(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
     o
 }
 
+/// Opening through `o` never waits: a named pipe nobody writes to opens at once instead of blocking (Unix). The caller
+/// still asks the handle what it opened.
+pub fn non_blocking(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(o, libc::O_NONBLOCK);
+    o
+}
+
 /// Give `file` exactly these permission bits (Unix; a no-op elsewhere), whatever the umask was when it was
 /// created: the umask narrows the mode a file is created with, and a file that other users must open (a lock
 /// on a crew server) cannot take that.

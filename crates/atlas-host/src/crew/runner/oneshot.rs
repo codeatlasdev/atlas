@@ -49,6 +49,7 @@ impl OneShot<'_> {
         let cmd = match self.engine_kind {
             "omp" => {
                 let mut c = Cmd::new(program, self.work_dir);
+                launch::start_outside(&mut c.env, self.crewmate_dir).map_err(Failed::Error)?;
                 // A one-shot: no tools, LSP, extensions, skills, rules or context files to load, no session to keep, no
                 // title to ask a model for, and no thinking (a rewrite took 19 to 31 s with it on). `--mode json` makes
                 // stdout events: the answer is the assistant's text in them, so nothing the CLI says on stderr

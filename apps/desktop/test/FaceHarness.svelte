@@ -3,8 +3,11 @@
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState } from "#lib/crew/crewmateFace.ts";
 
-	let { api, state: first = "idle" }: { api: Record<string, (v?: never) => void>; state?: CrewmateState } =
-		$props();
+	let {
+		api,
+		state: first = "idle",
+		lively = false,
+	}: { api: Record<string, (v?: never) => void>; state?: CrewmateState; lively?: boolean } = $props();
 	let current = $state<CrewmateState>(first);
 	let ack = $state(0);
 	let cheer = $state(0);
@@ -13,4 +16,4 @@
 	api.cheer = () => cheer++;
 </script>
 
-<CrewmateFace seed="a" state={current} {ack} {cheer} size={40} />
+<CrewmateFace seed="a" state={current} {ack} {cheer} {lively} size={40} />

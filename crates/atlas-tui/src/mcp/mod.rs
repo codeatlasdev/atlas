@@ -5,6 +5,7 @@
 mod affected;
 #[cfg(test)]
 mod affected_tests;
+mod chat;
 mod crew_dry_run;
 pub mod logs;
 pub mod prompts;

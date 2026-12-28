@@ -33,13 +33,13 @@ sys-locale = "0.3"
 ignore = "0.4"
 # `Include` globs of ~/.ssh/config (`ssh_config.rs`): already in the tree through `ignore`.
 globset = "0.4"
-tempfile = { workspace = true, optional = true }
+tempfile = { workspace = true }
 jiff = { workspace = true }
 jiff-tzdb = { workspace = true }
 
 [features]
 # Fixtures for tests in dependent crates (`login_env::fixtures`, `scaling`).
-test-fixtures = ["dep:tempfile"]
+test-fixtures = []
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

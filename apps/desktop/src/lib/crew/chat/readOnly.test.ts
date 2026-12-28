@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chatBox } from "../../../../test/chatBox.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../../../../testdata/crew/crewmate_task_read_only.json" with { type: "json" };
 
@@ -74,8 +75,7 @@ describe("sending a read-only task", () => {
 	test("the prefix sends read_only and not the prefix; it works with /ui in either order", async () => {
 		const chat = new ChatState();
 		for (const text of ["/readonly look at the PRs", "/ui /readonly look at the PRs"]) {
-			chat.prompt = text;
-			await chat.send();
+			await chat.send(text);
 		}
 		expect(sent().map((c) => [c.args.prompt, c.args.read_only, c.args.ui])).toEqual([
 			["look at the PRs", true, undefined],
@@ -86,10 +86,8 @@ describe("sending a read-only task", () => {
 	test("the switch makes the next message read-only and goes back off, so the next one may change things", async () => {
 		const chat = new ChatState();
 		chat.readOnly = true;
-		chat.prompt = "look";
-		await chat.send();
-		chat.prompt = "now change it";
-		await chat.send();
+		await chat.send("look");
+		await chat.send("now change it");
 		expect(sent().map((c) => [c.args.prompt, c.args.read_only])).toEqual([
 			["look", true],
 			["now change it", undefined],
@@ -99,16 +97,15 @@ describe("sending a read-only task", () => {
 
 	test("a bare /readonly is no task: it is said and the box keeps it", async () => {
 		const chat = new ChatState();
-		chat.prompt = "/readonly";
-		await chat.send();
+		await expect(chat.send("/readonly")).rejects.toThrow();
 		expect(sent()).toEqual([]);
-		expect(chat.prompt).toBe("/readonly");
 	});
 
 	test("an edit of a read-only task gives its mark back in the box, and a retry stays read-only", async () => {
 		const chat = new ChatState();
+		chat.box = chatBox();
 		await chat.editTask(fixture.task);
-		expect(chat.prompt).toBe("/readonly which of my PRs are stuck");
+		expect(chat.box.text).toBe("/readonly which of my PRs are stuck");
 		await chat.retryTask(fixture.task);
 		expect(sent().at(-1).args).toMatchObject({ prompt: "which of my PRs are stuck", read_only: true });
 	});

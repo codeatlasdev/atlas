@@ -5,7 +5,8 @@
  */
 import type { Crewmate, CrewmateLast } from "#lib/crew.ts";
 import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
-import { currentRow, type RunState } from "#lib/crew/runEvents.ts";
+import type { Turn } from "#lib/chat/model.ts";
+import { currentCall } from "#lib/crew/run/turn.ts";
 
 /** How long the sheepish face stays before the crewmate is itself again (unless the person acts first). */
 export const SHEEPISH_MS = 4000;
@@ -48,8 +49,8 @@ export function reactionTo(
  * Whether a tool call is running in the run of the task: `undefined` when no run events are known (an older crew
  * server, or the first one has not arrived), so the crewmate keeps its plain working face.
  */
-export function toolRunningIn(run: RunState | undefined): boolean | undefined {
-	return run ? currentRow(run) !== undefined : undefined;
+export function toolRunningIn(turn: Turn | undefined): boolean | undefined {
+	return turn ? currentCall(turn) !== undefined : undefined;
 }
 
 /**

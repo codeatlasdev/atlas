@@ -193,6 +193,7 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             leaf: procs,
             tty: false,
             cwd: &req.cwd,
+            then: None,
             #[cfg(target_os = "linux")]
             sandbox: sandbox.as_ref().map(super::sandbox::Sandbox::fd),
             // The limit is for what git prints (a runaway diff). A clone, fetch, pull or checkout writes pack and

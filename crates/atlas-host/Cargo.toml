@@ -32,6 +32,8 @@ iroh = "1.5"
 atlas-tui = { path = "../atlas-tui" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 sha2 = "0.11"
+# A project chat's pictures: their size, and one thumbnail each (`chat::pictures`).
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 hex = "0.4"
 tar = "0.4"
 flate2 = { workspace = true }

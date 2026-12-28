@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "3cf786069a6c9ee0ef7ab15ff1873e70355336ab"
+source_sha: "53b7f4369b130090001edf24ef9924d46836f7e2"
 translation: machine
 ---
 
@@ -179,6 +179,12 @@ Duas coisas a mais sobre o ditado, ambas nos motores do próprio celular. O prot
 ### Linhas de ferramenta, a faixa de trabalho e o que precisa de você
 
 A conversa mostra as chamadas de ferramenta de uma tarefa como linhas com seu status (executando, concluída, falhou e quanto tempo cada uma levou) para todo engine, uma faixa "Trabalhando · N" na aba Crew diz quem está trabalhando e o que cada um está fazendo, e o chip "Precisa de você" abre uma lista de tudo que espera por você nos seus crew servers (chamadas retidas, perguntas, cards parados, paradas por orçamento, tarefas que falharam), da mais antiga para a mais nova, com há quanto tempo espera e o que responder significa. Tocar em uma entrada abre a conversa daquele crewmate na tarefa, onde você responde. O celular pede esses pushes com `push_wants` ao conectar e lê a lista com `crew_attention` (escopo `read`); um crew server anterior a isso mantém os passos de sempre. O card de revisão de uma tarefa aparece quando ela termina (concluída, falhou ou cancelada). Veja [Eventos da execução e o que precisa de você](crew.md#eventos-da-execucao-e-o-que-precisa-de-voce).
+
+### Atividade ao vivo e imagens no chat do Crew
+
+Com um servidor do Crew que diz o que está fazendo, a conversa de uma tarefa mostra as mensagens conforme se completam, as chamadas em palavras ("Lendo checkout.ts", as vizinhas já terminadas numa só frase com contagens), uma linha por ajudante e exatamente uma linha ao vivo com a chamada atual e o relógio dela, ou o que ela espera, uma nova tentativa do provedor, uma compactação ou há quanto tempo o motor está sem sinal. Um turno que termina bem se recolhe numa linha ("Trabalhou por 4 min · 23 passos · 3 arquivos +120 −14"); as falhas continuam à vista, e um turno que falhou com chamadas abertas diz que foi cortado. Voltar a uma tarefa em andamento acrescenta uma linha com os passos e as imagens que aconteceram enquanto você estava fora. Um servidor do Crew mais antigo continua com as linhas de ferramenta acima.
+
+As imagens aparecem no passo delas: a atual na largura da tela e com no máximo 40% da altura, depois uma faixa que continua visível quando o turno se recolhe. O celular lê primeiro a miniatura e o arquivo inteiro só quando você abre (uma captura não tem miniatura). A visualização completa desliza entre todas as imagens do chat que o celular já leu, amplia até 8 vezes e fecha deslizando para baixo. Uma imagem grande demais, ilegível, removida para economizar espaço ou não permitida para este celular diz isso. Ver imagens usa a primeira permissão (`crewmate_attachment`, escopo `read`). Os chats de projeto não estão no celular.
 
 ### Audit, uso, rotinas e configurações do crew
 

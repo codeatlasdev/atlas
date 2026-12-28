@@ -83,7 +83,12 @@ impl Sandbox {
         let mut c = Command::new(BIN);
         c.args(["hostd", "--dir"]).arg(&self.dir);
         self.env(&mut c);
-        Daemon(c.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap())
+        Daemon(
+            c.stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
     }
 
     async fn info(&self) -> (HostClient, u64, Value) {
@@ -182,7 +187,11 @@ async fn a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_termin
     let _old = s.start_detached();
     let (c, old_pid, _) = s.info().await;
     let mine = coalitions(std::process::id()).unwrap();
-    assert_eq!(coalitions(old_pid as u32), Some(mine), "started the old way");
+    assert_eq!(
+        coalitions(old_pid as u32),
+        Some(mine),
+        "started the old way"
+    );
     let (pty, shell) = counter(&c, &s.dir).await;
     assert_eq!(s.check()["service"]["run_by"], "detached");
 
@@ -198,6 +207,21 @@ async fn a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_termin
     let check = s.check();
     assert_eq!(check["service"]["run_by"], "service", "{check}");
     assert!(check["service"]["problem"].is_null(), "{check}");
+
+    // The app's side of a quit, a crash or `kill -9`: a client with the terminal open is killed outright.
+    let mut client = Command::new(BIN);
+    client.args(["term", "wait", &pty]);
+    s.env(&mut client);
+    let mut client = Daemon(client.stdout(Stdio::null()).spawn().unwrap());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        client.0.try_wait().unwrap().is_none(),
+        "the client left by itself"
+    );
+    drop(client);
+    assert_eq!(s.info().await.1, pid);
+    assert!(atlas_core::sys::pid_alive(shell));
+    assert!(lines_are_whole(&c, &pty).await >= first);
 
     // An update inside the service: the successor is the old hostd's child, still the job's.
     c.call("upgrade", json!({"exe": BIN})).await.unwrap();
@@ -229,7 +253,10 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
             let mut c = Command::new(BIN);
             c.args(["hostd", "--install-service"]);
             s.env(&mut c);
-            c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+            c.stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
         })
         .collect();
     for c in both {
@@ -242,12 +269,19 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
     let service = s.check()["service"].clone();
     assert_eq!(service["label"], s.label.as_str());
     assert!(
-        service["file"].as_str().unwrap().starts_with(s.agents.to_str().unwrap()),
+        service["file"]
+            .as_str()
+            .unwrap()
+            .starts_with(s.agents.to_str().unwrap()),
         "{service}"
     );
     let job = coalitions(s.job_pid().unwrap()).unwrap();
     assert_ne!(job, coalitions(std::process::id()).unwrap());
 
+    let (c, _, _) = s.info().await;
+    let (pty, shell) = counter(&c, &s.dir).await;
+    // Some output is on disk before the crash.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     for _ in 0..2 {
         let killed = Instant::now();
         assert!(atlas_core::sys::force_kill(pid as u32));
@@ -259,6 +293,11 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
         assert_eq!(coalitions(new as u32), Some(job));
         pid = new;
     }
+
+    // What a crash costs today: the program ends with the hostd that held its terminal, its scrollback stays.
+    wait_for("the program to end", || !atlas_core::sys::pid_alive(shell)).await;
+    let (c, _, _) = s.info().await;
+    assert!(lines_are_whole(&c, &pty).await > 0);
 
     // The supervisor itself killed: launchd starts another, the hostd and its terminals stay.
     let supervisor = s.job_pid().unwrap();

@@ -324,6 +324,21 @@ fn plan_linux(env: &Env, purge: bool, p: &mut Plan) {
     }
 }
 
+/// The terminal host's LaunchAgent or systemd unit, beside the home `~/.atlas` is in.
+fn plan_service(env: &Env, p: &mut Plan) {
+    if let Some(file) = env
+        .atlas_home
+        .parent()
+        .and_then(atlas_host::service::hostd::definition_file)
+        .filter(|f| f.symlink_metadata().is_ok())
+    {
+        p.remove.push(Item::Path {
+            path: file,
+            note: Note::HostService,
+        });
+    }
+}
+
 /// Plan the uninstall for `env`.
 pub(crate) fn plan(env: &Env, purge: bool) -> Plan {
     let mut p = Plan::default();
@@ -347,18 +362,7 @@ pub(crate) fn plan(env: &Env, purge: bool) -> Plan {
         }
     }
 
-    // The terminal host's LaunchAgent or systemd unit, beside the home `~/.atlas` is in.
-    if let Some(file) = env
-        .atlas_home
-        .parent()
-        .and_then(atlas_host::service::hostd::definition_file)
-        .filter(|f| exists(f))
-    {
-        p.remove.push(Item::Path {
-            path: file,
-            note: Note::HostService,
-        });
-    }
+    plan_service(env, &mut p);
 
     // Shell startup lines: only the exact block install wrote, in whichever candidate has it.
     let bin = env.bin_dir();
@@ -622,7 +626,10 @@ fn remove_service(env: &Env) {
     if let Some(svc) = atlas_host::service::hostd::for_dir(&env.atlas_home, &exe)
         && let Err(e) = svc.remove()
     {
-        eprintln!("{}", t!("cmd_hostd_service_failed", error = format!("{e:?}")));
+        eprintln!(
+            "{}",
+            t!("cmd_hostd_service_failed", error = format!("{e:?}"))
+        );
     }
 }
 

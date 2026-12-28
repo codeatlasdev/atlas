@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "7b946d5cdf2395c2e9811f1872c2d61be615ba61"
+source_sha: "c11bd95cea58ed913d5e5639e57f4c67734b5f47"
 translation: machine
 ---
 
@@ -89,18 +89,18 @@ O `atlas hostd` sobrevive ao app, então os terminais continuam depois de você 
 
 O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e inicia outro quando ele morre. Uma atualização ao vivo troca o hostd por um filho do antigo, que continua no job; um hostd iniciado do jeito antigo entrega os terminais a um sucessor que o supervisor inicia, por meio do filho do antigo, que só os repassa.
 
-| O que acontece | Terminais e seus programas | hostd |
-|---|---|---|
-| O Atlas Desktop fecha, trava ou é morto | continuam | continua |
-| Forçar Encerrar pelo Dock (macOS), com o hostd executado pelo launchd | continuam: o hostd está na coalizão do job, não na do app | continua |
-| Forçar Encerrar pelo Dock, com um hostd que o launchd não executa | **acabam** | acaba |
-| O hostd é atualizado | continuam | trocado ao vivo |
-| O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor |
-| O hostd trava ou é morto (`kill -9`) | **acabam**; o histórico fica | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir |
-| `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir |
-| Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login |
+| O que acontece | Terminais e seus programas | hostd | Test |
+|---|---|---|---|
+| O Atlas Desktop fecha, trava ou é morto | continuam | continua | `moves_into…` (cliente morto) |
+| Forçar Encerrar pelo Dock (macOS), com o hostd executado pelo launchd | continuam: o hostd está na coalizão do job, não na do app | continua | `moves_into…` (coalizões); à mão |
+| Forçar Encerrar pelo Dock, com um hostd que o launchd não executa | **acabam** | acaba | à mão |
+| O hostd é atualizado | continuam | trocado ao vivo | `moves_into…`, `upgrade.rs` |
+| O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor | `restarts_a_killed…` |
+| O hostd trava ou é morto (`kill -9`) | **acabam**; o histórico fica | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `restarts_a_killed…` |
+| `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir | `restarts_a_killed…`, `idle.rs` |
+| Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login | à mão |
 
-Cada linha, menos a última, é um teste em `crates/atlas-cli/tests/hostd/service.rs` (as coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido à mão: [docs/desktop.md](desktop.md#conferir-um-forçar-encerrar)) ou em `upgrade.rs`. No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
+Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` e `restarts_a_killed…` é `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, ambos em `service.rs` (macOS). As coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido [à mão](desktop.md#conferir-um-forçar-encerrar). No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
 
 Depois de uma atualização do app, o daemon fica mais velho que o app; daemons com protocolo 2+ são trocados ao vivo (o novo processo recebe todos os masters de PTY por `SCM_RIGHTS`, junto com o estado das sessões e o lock). Detalhes em [Desktop › Arquitetura](desktop.md#arquitetura).
 

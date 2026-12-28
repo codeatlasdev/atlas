@@ -125,9 +125,7 @@ pub(crate) fn target(s: &Surroundings, manager: Manager, dir: &Path) -> Option<T
                 .collect(),
         });
     }
-    let home_is_real = s
-        .var("HOME")
-        .is_some_and(|h| same(Path::new(h), account));
+    let home_is_real = s.var("HOME").is_some_and(|h| same(Path::new(h), account));
     let dir_env_is_real = s
         .var(paths::DIR_ENV)
         .is_none_or(|d| same(Path::new(d), &real_dir));
@@ -153,7 +151,9 @@ pub(crate) fn target(s: &Surroundings, manager: Manager, dir: &Path) -> Option<T
 /// replace in place, wins and stays, and that a copy that will not be there later (a disk image, a translocated app)
 /// is never written. `None`: nothing else runs.
 fn program_of(installed: Option<PathBuf>, asked: &Path, home: &Path) -> Option<PathBuf> {
-    let stable = home.join(".atlas/bin").join(atlas_core::paths::exe("atlas"));
+    let stable = home
+        .join(".atlas/bin")
+        .join(atlas_core::paths::exe("atlas"));
     let installed = installed.filter(|p| atlas_core::paths::is_executable(p));
     if asked == stable || installed.as_ref() == Some(&stable) {
         return Some(stable);
@@ -505,10 +505,7 @@ pub fn report(dir: &Path, program: &Path, pid: Option<u32>) -> Report {
     let (problem, fix) = if r.disabled {
         let fix = match svc.manager {
             Manager::Launchd => format!("launchctl enable {} && {FIX}", svc.target()),
-            Manager::Systemd => format!(
-                "systemctl --user unmask {} && {FIX}",
-                svc.unit_name()
-            ),
+            Manager::Systemd => format!("systemctl --user unmask {} && {FIX}", svc.unit_name()),
         };
         (Some("disabled"), Some(fix))
     } else if !r.installed {
@@ -605,10 +602,16 @@ mod tests {
             target(&surroundings(a, &env), Manager::Launchd, dir)
         };
         let ok = at("dev.atlas.test.x", o, o).unwrap();
-        assert_eq!((ok.label.as_str(), ok.folder.as_path()), ("dev.atlas.test.x", o));
+        assert_eq!(
+            (ok.label.as_str(), ok.folder.as_path()),
+            ("dev.atlas.test.x", o)
+        );
         assert!(ok.env.iter().any(|(k, v)| k == "HOME" && Path::new(v) == o));
         assert_eq!(at(LABEL, o, o), None, "the real label");
-        assert_eq!(at("dev.atlas.test.x", &a.join("Library/LaunchAgents"), o), None);
+        assert_eq!(
+            at("dev.atlas.test.x", &a.join("Library/LaunchAgents"), o),
+            None
+        );
         assert_eq!(at("dev.atlas.test.x", o, &a.join(".atlas")), None);
     }
 

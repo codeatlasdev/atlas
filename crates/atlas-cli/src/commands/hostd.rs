@@ -278,11 +278,7 @@ async fn install_service(dir: &std::path::Path) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let running = snapshot(dir).await;
     atlas_host::service::hostd::register(&svc, dir).map_err(service_error)?;
-    let inside = |info: &Value| {
-        info["pid"]
-            .as_u64()
-            .is_some_and(|p| svc.contains(p as u32))
-    };
+    let inside = |info: &Value| info["pid"].as_u64().is_some_and(|p| svc.contains(p as u32));
     if let Some((c, before)) = &running
         && !inside(&before.info)
     {
@@ -317,11 +313,8 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
     let current = snap
         .as_ref()
         .is_some_and(|s| atlas_host::upgrade::skew_reason(&s.info, bundled).is_none());
-    let service = atlas_host::service::hostd::report(
-        dir,
-        &std::env::current_exe()?,
-        pid.map(|p| p as u32),
-    );
+    let service =
+        atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
     println!(
         "{}",
         json!({
@@ -360,15 +353,37 @@ fn lab_dir(main: &std::path::Path, explicit: Option<PathBuf>) -> PathBuf {
     explicit.unwrap_or_else(|| main.join(atlas_host::lab::DIR_NAME))
 }
 
+impl HostdArgs {
+    fn is_service_command(&self) -> bool {
+        self.supervise || self.install_service || self.remove_service || self.json
+    }
+
+    /// `--supervise`, `--install-service`, `--remove-service` and `--check --json`.
+    async fn service_command(&self, dir: &std::path::Path) -> Result<()> {
+        if self.supervise {
+            return atlas_host::service::hostd::supervise(dir, &std::env::current_exe()?).await;
+        }
+        if self.install_service {
+            return install_service(dir).await;
+        }
+        if self.remove_service {
+            service_for(dir)?.remove().map_err(service_error)?;
+            println!("{}", t!("cmd_hostd_service_removed"));
+            return Ok(());
+        }
+        check_json(dir, env!("CARGO_PKG_VERSION")).await
+    }
+}
+
 impl AtlasCommand for HostdArgs {
     async fn run(self) -> Result<()> {
         let explicit_dir = self.dir.is_some();
         let main_dir = paths::base();
         // `--lab`: this command's dir is the lab's (`<main>/lab`); the main one is `$ATLAS_HOSTD_DIR`/`~/.atlas`.
         let dir = if self.lab {
-            lab_dir(&main_dir, self.dir)
+            lab_dir(&main_dir, self.dir.clone())
         } else {
-            self.dir.unwrap_or(main_dir.clone())
+            self.dir.clone().unwrap_or(main_dir.clone())
         };
         // `ATLAS_MOBILE_RELAY=0`: Atlas Mobile on direct addresses only (LAN, tests).
         let no_mobile_relay = std::env::var("ATLAS_MOBILE_RELAY").is_ok_and(|v| v == "0");
@@ -376,9 +391,8 @@ impl AtlasCommand for HostdArgs {
         let mobile_loopback = std::env::var("ATLAS_MOBILE_LOOPBACK").is_ok_and(|v| v == "1");
         let crew_host = std::env::var("ATLAS_CREW_HOST").as_deref() == Ok("1");
         let (isolation, isolation_fault) = atlas_host::server::detect_isolation(crew_host);
-        if self.supervise {
-            let program = std::env::current_exe()?;
-            return atlas_host::service::hostd::supervise(&dir, &program).await;
+        if self.is_service_command() {
+            return self.service_command(&dir).await;
         }
         if let Some(sock) = self.takeover {
             // An old hostd started this process to replace it. Where hostd belongs to the OS service, the successor
@@ -409,18 +423,6 @@ impl AtlasCommand for HostdArgs {
         } else {
             String::new()
         };
-        if self.install_service {
-            return install_service(&dir).await;
-        }
-        if self.remove_service {
-            let svc = service_for(&dir)?;
-            svc.remove().map_err(service_error)?;
-            println!("{}", t!("cmd_hostd_service_removed"));
-            return Ok(());
-        }
-        if self.check && self.json {
-            return check_json(&dir, bundled).await;
-        }
         if self.check {
             return match snapshot(&dir).await {
                 None => {

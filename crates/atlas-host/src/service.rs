@@ -339,11 +339,7 @@ impl Service {
         if self.manager == Manager::Systemd {
             let _ = ran(systemctl(&["disable", &self.unit_name()]));
         }
-        let unloaded = if self.loaded() {
-            self.unload()
-        } else {
-            Ok(())
-        };
+        let unloaded = if self.loaded() { self.unload() } else { Ok(()) };
         std::fs::remove_file(self.file())
             .map_err(|e| Problem::Failed(format!("{}: {e}", self.file().display())))?;
         if self.manager == Manager::Systemd {
@@ -370,7 +366,8 @@ pub fn linger() -> Option<bool> {
     }
     let user = atlas_core::sys::current_user();
     let mut c = Command::new("loginctl");
-    c.args(["show-user", &user, "-p", "Linger", "--value"]);
+    c.no_window()
+        .args(["show-user", &user, "-p", "Linger", "--value"]);
     ran(c).ok().map(|o| o.trim() == "yes")
 }
 
@@ -387,13 +384,13 @@ fn domain() -> String {
 
 fn launchctl(args: &[&str]) -> Command {
     let mut c = Command::new("/bin/launchctl");
-    c.args(args);
+    c.no_window().args(args);
     c
 }
 
 fn systemctl(args: &[&str]) -> Command {
     let mut c = Command::new("systemctl");
-    c.arg("--user").args(args);
+    c.no_window().arg("--user").args(args);
     c
 }
 
@@ -401,7 +398,6 @@ fn systemctl(args: &[&str]) -> Command {
 fn ran(mut c: Command) -> Result<String, String> {
     let out = c
         .stdin(Stdio::null())
-        .no_window()
         .output()
         .map_err(|e| format!("{}: {e}", Path::new(c.get_program()).display()))?;
     if out.status.success() {
@@ -452,7 +448,11 @@ mod tests {
                 folder: tmp.path().into(),
             };
             std::fs::write(svc.file(), svc.definition()).unwrap();
-            assert_eq!(svc.installed_program(), Some(svc.program.clone()), "{manager:?}");
+            assert_eq!(
+                svc.installed_program(),
+                Some(svc.program.clone()),
+                "{manager:?}"
+            );
             if cfg!(target_os = "macos") && manager == Manager::Launchd {
                 let lint = Command::new("/usr/bin/plutil")
                     .arg("-lint")

@@ -275,26 +275,7 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
         },
     });
 
-    if let Some(svc) = &f.service {
-        let detail = match svc.problem.as_deref() {
-            None => t_in!(tag, "cmd_misc_dc_service_ok", manager = svc.manager),
-            Some("disabled") => t_in!(tag, "cmd_misc_dc_service_disabled"),
-            Some("not_installed") => t_in!(tag, "cmd_misc_dc_service_missing"),
-            Some("program_missing") => t_in!(tag, "cmd_misc_dc_service_program"),
-            Some("outside_service") => t_in!(tag, "cmd_misc_dc_service_outside"),
-            Some(_) => t_in!(tag, "cmd_misc_dc_service_failed", why = &svc.detail),
-        };
-        v.push(Check {
-            name: "host service",
-            status: if svc.problem.is_some() {
-                Status::Warn
-            } else {
-                Status::Ok
-            },
-            detail,
-            fix: svc.fix.clone(),
-        });
-    }
+    v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
 
     v.push(match f.https {
         Https::Trusted => Check {
@@ -345,6 +326,27 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
         },
     });
     v
+}
+
+fn service_check(tag: &str, svc: &Service) -> Check {
+    let detail = match svc.problem.as_deref() {
+        None => t_in!(tag, "cmd_misc_dc_service_ok", manager = svc.manager),
+        Some("disabled") => t_in!(tag, "cmd_misc_dc_service_disabled"),
+        Some("not_installed") => t_in!(tag, "cmd_misc_dc_service_missing"),
+        Some("program_missing") => t_in!(tag, "cmd_misc_dc_service_program"),
+        Some("outside_service") => t_in!(tag, "cmd_misc_dc_service_outside"),
+        Some(_) => t_in!(tag, "cmd_misc_dc_service_failed", why = &svc.detail),
+    };
+    Check {
+        name: "host service",
+        status: if svc.problem.is_some() {
+            Status::Warn
+        } else {
+            Status::Ok
+        },
+        detail,
+        fix: svc.fix.clone(),
+    }
 }
 
 /// The label of a check in `tag`; an id this build does not know is shown as it is.

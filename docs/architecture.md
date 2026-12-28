@@ -87,18 +87,18 @@ Other top-level directories:
 
 The job's own process is `atlas hostd --supervise`, which starts hostd and starts another one when it dies. A live upgrade replaces hostd with a child of the old one, which stays in the job; a hostd started the old way hands its terminals to a successor that the supervisor starts, through the old one's child, which only forwards them.
 
-| What happens | Terminals and their programs | hostd |
-|---|---|---|
-| Atlas Desktop quits, crashes or is killed | stay | stays |
-| Force quit from the Dock (macOS), with hostd run by launchd | stay: hostd is in the job's coalition, not the app's | stays |
-| Force quit from the Dock, with a hostd not run by launchd | **end** | ends |
-| hostd is updated or upgraded | stay | replaced live |
-| The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor |
-| hostd crashes or is killed (`kill -9`) | **end**; their scrollback stays | a new one within 12 s under the service; without it, when a client next asks |
-| `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks |
-| Log out or reboot | **end**; their scrollback stays | starts again at the next login |
+| What happens | Terminals and their programs | hostd | Test |
+|---|---|---|---|
+| Atlas Desktop quits, crashes or is killed | stay | stays | `moves_into…` (client killed) |
+| Force quit from the Dock (macOS), with hostd run by launchd | stay: hostd is in the job's coalition, not the app's | stays | `moves_into…` (coalitions); by hand |
+| Force quit from the Dock, with a hostd not run by launchd | **end** | ends | by hand |
+| hostd is updated or upgraded | stay | replaced live | `moves_into…`, `upgrade.rs` |
+| The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor | `restarts_a_killed…` |
+| hostd crashes or is killed (`kill -9`) | **end**; their scrollback stays | a new one within 12 s under the service; without it, when a client next asks | `restarts_a_killed…` |
+| `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks | `restarts_a_killed…`, `idle.rs` |
+| Log out or reboot | **end**; their scrollback stays | starts again at the next login | by hand |
 
-Each row but the last is a test in `crates/atlas-cli/tests/hostd/service.rs` (coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked by hand: [docs/desktop.md](desktop.md#checking-a-force-quit)) or `upgrade.rs`. On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
+The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` and `restarts_a_killed…` is `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, both in `service.rs` (macOS). Coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked [by hand](desktop.md#checking-a-force-quit). On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
 
 After an app update the daemon is older than the app; protocol 2+ daemons are replaced live (the new process receives every PTY master over `SCM_RIGHTS`, along with the session state and the lock). Details in [Desktop › Architecture](desktop.md#architecture).
 

@@ -3,6 +3,7 @@
 	docked above the box; with no actions it is read only. Once answered it is a receipt.
 -->
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { escapeUnseen } from "#lib/crew/chat/taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -28,6 +29,18 @@
 		rules?: string[] | undefined;
 		/** The engine takes a message with a denial. */
 		takes_reason?: boolean | undefined;
+		/** The act in the place's own words, for a call that would otherwise only be "a command". */
+		heading?: string | undefined;
+		/** Why this person may not answer: the card is read only. */
+		locked?: string | undefined;
+		/** What the call holds has not all arrived: it cannot be allowed yet. */
+		waiting?: boolean | undefined;
+		/** What else the place knows about why it waits, one line each. */
+		notes?: readonly string[] | undefined;
+		/** What the second button grants, when it is not the session. */
+		always_label?: string | undefined;
+		/** Why the last answer did not arrive. */
+		error?: string | undefined;
 	}
 
 	let {
@@ -43,6 +56,7 @@
 		ondeny,
 		onchanges,
 		onopenfile,
+		extra,
 	}: {
 		item: ApprovalItem;
 		/** The name of who answered, when the place knows it. */
@@ -61,6 +75,8 @@
 		/** A plan sent back with words. */
 		onchanges?: (() => void) | undefined;
 		onopenfile?: ((path: string) => unknown) | undefined;
+		/** The place's own controls, above the answers. */
+		extra?: Snippet | undefined;
 	} = $props();
 
 	const clock = tickWhile(() => item.decision === undefined);
@@ -157,7 +173,8 @@
 					: m.chat_decision_allow_unseen_rest(),
 	);
 	/** Whether part of what would be allowed has not been shown. */
-	export const unseen = () => rest;
+	export const unseen = () => rest || held?.waiting === true;
+	const heading = $derived((act.kind === "run" || act.kind === "other") && held?.heading);
 	const shownText = $derived(seen(opened || !clipped ? text : `${beginning(text)}…`));
 	/** A no of the person at this computer is said to them as theirs. */
 	const mine = $derived(
@@ -169,7 +186,7 @@
 </script>
 
 {#if item.decision === undefined}
-	<Card title={escapeUnseen(titleOf(act))}>
+	<Card title={escapeUnseen(heading || titleOf(act))}>
 		{#if place}<div class="place">{place}</div>{/if}
 		<div class="thing">
 			{#if act.kind === "push" || act.kind === "delete" || act.kind === "run"}
@@ -217,14 +234,22 @@
 				>
 			</div>
 		{/if}
+		{#each held?.notes ?? [] as note, i (i)}
+			<p>{note}</p>
+		{/each}
+		{#if held?.locked}<p role="note">{held.locked}</p>{/if}
+		{#if held?.error}<p class="risk" role="alert">{held.error}</p>{/if}
+		{@render extra?.()}
 		{#if onallow || ondeny}
 			<div class="actions">
-				<Button size="sm" variant={rest ? "outlined" : "filled"} onclick={onallow}
+				<Button size="sm" variant={rest ? "outlined" : "filled"}
+					disabled={held?.waiting}
+					onclick={onallow}
 					>{allowText}{#if !rest}<kbd>1</kbd>{/if}</Button
 				>
-				{#if onalways && rules.length && act.kind !== "plan"}
-					<Button size="sm" variant="outlined" tone="neutral" disabled={rest} onclick={onalways}
-						>{m.chat_allow_session()}<kbd>2</kbd></Button
+				{#if onalways && (rules.length || held?.always_label) && act.kind !== "plan"}
+					<Button size="sm" variant="outlined" tone="neutral" disabled={rest || held?.waiting} onclick={onalways}
+						>{held?.always_label ?? m.chat_allow_session()}<kbd>2</kbd></Button
 					>
 				{/if}
 				{#if act.kind === "plan" && onchanges}

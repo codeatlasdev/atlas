@@ -5,14 +5,23 @@
 	the answer. A draft begun before queues as always.
 -->
 <script lang="ts" module>
+	import type { Snippet } from "svelte";
 	import type { Ask } from "#lib/projectChat/thread.ts";
+	import type { Held } from "./ApprovalCard.svelte";
 
 	export type { Ask };
+
+	/** A card that waits, with what its place knows about it. */
+	export type Waiting = Ask &
+		Held & {
+			/** A question that takes its options only: written words do not answer it. */
+			options_only?: boolean | undefined;
+		};
 
 	/** What the place answers with. A rejection keeps what was written in the box. */
 	export interface Decisions {
 		/** The cards that wait, oldest first. */
-		asks: readonly Ask[];
+		asks: readonly Waiting[];
 		cwd: string;
 		/** The engine's name for a person. */
 		engine: string;
@@ -21,7 +30,12 @@
 		allow: (req: string, always: boolean) => unknown;
 		deny: (req: string, reason: string, images: Attachment[]) => unknown;
 		reply: (ask: string, answers: Record<string, string[]>) => unknown;
-		dismiss: (ask: string) => unknown;
+		/** Absent where a question cannot be put aside. */
+		dismiss?: ((ask: string) => unknown) | undefined;
+		/** The place's own controls of a held call. */
+		extra?: Snippet<[string]> | undefined;
+		/** A card here is answered even where nothing can be sent: the right to answer is its own. */
+		whenReadOnly?: boolean | undefined;
 		/** Opens the file of a plan the card holds only the beginning of. */
 		openFile?: ((path: string) => unknown) | undefined;
 		/** Set while another chat waits for the person: goes to it. */
@@ -130,13 +144,13 @@
 		} else void reply().catch(() => {});
 	}
 	function dismiss() {
-		void decisions.dismiss(head!.id);
+		void decisions.dismiss!(head!.id);
 		back();
 	}
 
 	/** Takes what Enter sends from the box, when it answers the card; `undefined` leaves it to the place. */
 	export function send(text: string, images: Attachment[]): Promise<unknown> | undefined {
-		if (!head || draftBefore) return;
+		if (!head || head.locked || draftBefore) return;
 		if (head.kind === "approval") return deny(text, images);
 		if (images.length || !at) return;
 		// The numbers of options, written: "2", or "1 3" where several may be chosen.
@@ -144,6 +158,7 @@
 			/^\d+$/.test(n) ? at.options?.[Number(n) - 1]?.label : undefined,
 		);
 		const numbered = keys.length && (keys.length === 1 || at.multi) && keys.every((k) => k !== undefined);
+		if (!numbered && head.options_only) return;
 		picked = { ...picked, [at.id]: numbered ? (keys as string[]) : [text] };
 		if (!form) return reply();
 		step++;
@@ -156,7 +171,8 @@
 		// The card says what writing does; Enter on an empty box does nothing.
 		if (!text && !pictures) return m.chat_stop_hint({ key: m.common_keys_escape() });
 		const key = kbd("enter");
-		if (draftBefore) return m.chat_decision_says_queues({ key });
+		if (draftBefore || head.locked || (head.options_only && !/^[\d\s,]+$/.test(text)))
+			return m.chat_decision_says_queues({ key });
 		if (head.kind === "question") return pictures || !at ? undefined : m.chat_decision_says_answer({ key });
 		if (isPlan) return m.chat_decision_says_changes({ key });
 		return head.takes_reason && !pictures
@@ -179,7 +195,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (!head) return;
+		if (!head || head.locked) return;
 		const enter = e.key === "Enter" && primaryKey(e);
 		if (head.kind === "question") {
 			if (!form || !takes(e)) return;
@@ -244,10 +260,11 @@
 					cwd={decisions.cwd}
 					place={decisions.place}
 					engine={decisions.engine}
-					onallow={() => allow()}
-					onalways={head.always ? () => allow(true) : undefined}
-					ondeny={() => void deny().catch(() => {})}
-					onchanges={back}
+					onallow={head.locked ? undefined : () => allow()}
+					onalways={head.always && !head.locked ? () => allow(true) : undefined}
+					ondeny={head.locked ? undefined : () => void deny().catch(() => {})}
+					onchanges={head.locked ? undefined : back}
+					extra={decisions.extra ? more : undefined}
 					onopenfile={decisions.openFile}
 				/>
 			{:else if at}
@@ -269,10 +286,11 @@
 									...(o.description ? { detail: o.description } : {}),
 								})),
 							}}
-							boxed={{ takes, write: back }}
+							boxed={{ takes, write: head.options_only ? undefined : back }}
 							initial={picked[at.id]}
-							onpick={(k) => choose([k])}
-							onpickmany={choose}
+							onpick={head.locked ? undefined : (k) => choose([k])}
+							onpickmany={head.locked ? undefined : choose}
+							actions={head.locked || head.error ? why : undefined}
 						/>
 					{/key}
 				</div>
@@ -290,21 +308,29 @@
 					>
 				</section>
 			{/if}
-			{#if head.kind === "question"}
+			{#if head.kind === "question" && !head.locked && (decisions.dismiss || (form && step > 0))}
 				<div class="bar">
 					{#if form && step > 0}
 						<Button size="sm" variant="ghost" tone="neutral" onclick={() => step--}
 							>{m.common_action_back()}<kbd>{kbd("left")}</kbd></Button
 						>
 					{/if}
-					<Button size="sm" variant="ghost" tone="neutral" onclick={dismiss}
+					{#if decisions.dismiss}
+						<Button size="sm" variant="ghost" tone="neutral" onclick={dismiss}
 						>{m.common_action_cancel()}</Button
 					>
+					{/if}
 				</div>
 			{/if}
 		{/key}
 	{/if}
 </div>
+
+{#snippet more()}{@render decisions.extra!(head!.id)}{/snippet}
+{#snippet why()}
+	{#if head?.locked}<p role="note">{head.locked}</p>{/if}
+	{#if head?.error}<p role="alert">{head.error}</p>{/if}
+{/snippet}
 
 <style>
 	.dock-card,

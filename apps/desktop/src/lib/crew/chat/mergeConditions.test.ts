@@ -14,7 +14,8 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: ApprovalPrompt } = await import("./ApprovalPrompt.svelte");
+const { default: HeldExtra } = await import("./HeldExtra.svelte");
+const { waitingCards } = await import("./heldCalls.ts");
 const { ChatState } = await import("./chat.svelte.ts");
 
 let done: (() => void) | undefined;
@@ -34,26 +35,24 @@ const render = async () => {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
-		mount(ApprovalPrompt, {
-			target,
-			props: {
-				approval: fx,
-				name: "Ana",
-				chat: new ChatState(),
-				hostKey: "",
-				answered: undefined,
-				onanswer: () => {},
-			},
-		}),
+		mount(HeldExtra, { target, props: { approval: fx, chat: new ChatState(), hostKey: "", locked: true } }),
 	);
 	done = () => (unmount(app), target.remove());
 	await settle();
 	// The wording loads when a card has failed conditions (lazily, so the startup bundle does not carry it): wait for it.
-	for (let i = 0; i < 100 && !target.querySelector(".approval-condition"); i++) {
+	for (let i = 0; i < 100 && !target.querySelector("p"); i++) {
 		await new Promise((r) => setTimeout(r, 20));
 		await settle();
 	}
-	return target.textContent;
+	// What the shared card says of the rule, then the conditions under it.
+	const [card] = waitingCards({ id: "c1" }, [], [fx], {
+		noApprove: null,
+		noAct: null,
+		answered: () => false,
+		failures: {},
+		wholeInputs: {},
+	});
+	return `${card.notes.join("\n")}\n${target.textContent}`;
 };
 
 describe("a merge held by conditions that did not hold", () => {

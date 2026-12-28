@@ -28,7 +28,10 @@
 	import type Transcript from "#lib/chat/Transcript.svelte";
 	import type { PictureRef } from "#lib/chat/wire.ts";
 	import { errText } from "#lib/api.ts";
+	import type { Attachment } from "#lib/chat/draft.ts";
 	import { hostCall } from "#lib/host.ts";
+	import { COMMENT_MAX, makeAnswer } from "#lib/crew/permissionMode.ts";
+	import { projectName } from "#lib/crew/projectRef.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
 	import { groupTasks } from "#lib/crew/crewLogic.ts";
@@ -41,9 +44,10 @@
 	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import { authorName, isShared } from "./authors.ts";
 	import { draftOf, type ChatState } from "./chat.svelte.ts";
+	import HeldExtra from "./HeldExtra.svelte";
+	import { heldCalls, waitingCards } from "./heldCalls.ts";
 	import DictateButton from "./DictateButton.svelte";
 	import { engineIdOf, engineLabel, setupCardFor } from "./engineSetup.ts";
 	import { holdMic } from "./dictationKeys.ts";
@@ -55,7 +59,7 @@
 	import { roomPresence } from "./presence.svelte.ts";
 	import ReadAloudToggle from "./ReadAloudToggle.svelte";
 	import ReadOnlyToggle from "./ReadOnlyToggle.svelte";
-	import { expandKey, needsDateSeparator, sourceLabel } from "./taskView.ts";
+	import { expandKey, inputOmitted, needsDateSeparator, sourceLabel } from "./taskView.ts";
 	import ThreadSkeleton from "./ThreadSkeleton.svelte";
 	import TurnAfter from "./TurnAfter.svelte";
 	import TurnBefore from "./TurnBefore.svelte";
@@ -213,10 +217,60 @@
 	});
 
 	const working = $derived(crewmate.state === "working" || crewmate.state === "needs_you");
-	const answering = $derived.by(() => {
-		const t = tasks.at(-1);
-		return t?.state === "running" && !!t.ask && !t.ask.answered && !chat.sentAnswers[t.ask.id];
+	// ─── what waits for the person ───
+	const held = $derived(heldCalls(crewmate, tasks, crew.runs));
+	const asks = $derived(
+		waitingCards(crewmate, tasks, held, {
+			noApprove: crew.scopeReason(hostKey, "approve"),
+			noAct: crew.scopeReason(hostKey, "act"),
+			answered: (id) => !!answeredOf(id) || !!chat.sentAnswers[id],
+			failures: chat.failures,
+			wholeInputs: chat.wholeInputs,
+		}),
+	);
+	$effect(() => {
+		for (const pa of held)
+			if (inputOmitted(pa.tool_input_omitted) && !untrack(() => chat.wholeInputs[pa.req]))
+				untrack(() => void chat.readInput(pa.pane_key, pa.req));
 	});
+	const callOf = (req: string) => held.find((pa) => pa.req === req)!;
+
+	/** An answer to a held call, bound to the call as it was shown. */
+	function answerCall(req: string, allow: boolean, scope: "once" | "task", comment = "") {
+		const pa = callOf(req);
+		const digest = chat.wholeInputs[req]?.input === undefined ? undefined : pa.tool_input_omitted?.sha256;
+		return chat.approval(pa.pane_key, req, makeAnswer(allow, scope, comment, pa.action_hash, digest));
+	}
+	const decisions = {
+		get asks() {
+			return asks;
+		},
+		cwd: "",
+		get engine() {
+			return engine ?? "";
+		},
+		get place() {
+			const p = crewmate.project;
+			return [projectName(p), p?.branch].filter(Boolean).join(" · ");
+		},
+		whenReadOnly: true,
+		// A refusal is said on the card, which stays.
+		allow: (req: string, always: boolean) => answerCall(req, true, always ? "task" : "once").catch(() => {}),
+		async deny(req: string, reason: string, images: Attachment[]) {
+			// Words hostd would cut, and pictures, follow the no as the next message.
+			const inside = !images.length && reason.trim().length <= COMMENT_MAX;
+			await answerCall(req, false, "once", inside ? reason : "");
+			if (!inside) await chat.send(reason, images);
+		},
+		reply(id: string, answers: Record<string, string[]>) {
+			const value = answers[id]?.[0] ?? "";
+			const key = tasks.find((t) => t.ask?.id === id)?.ask?.options.find((o) => o.title === value)?.key;
+			return chat.reply(id, key === undefined ? { text: value } : { key });
+		},
+		get extra() {
+			return heldExtra;
+		},
+	};
 
 	// ─── engine and effort ───
 	let engines = $state<string[]>([]);
@@ -247,14 +301,6 @@
 
 	// ─── actions ───
 	const actions: ThreadActions = {
-		pick: (id, key) => {
-			const ask = byId.get(id)?.ask;
-			if (!ask) return;
-			crew
-				.crewmateAnswer(ask.id, { key })
-				.then(() => (chat.sentAnswers = { ...chat.sentAnswers, [ask.id]: { kind: "key", value: key } }))
-				.catch((e) => toast.error(errText(e)));
-		},
 		retry: (id) => void chat.retryPending(id),
 		edit: (id) => chat.edit(id),
 		// A delegated task has a run of its own, in its crewmate's chat.
@@ -300,7 +346,8 @@
 		options={{ offline: !online }}
 		accent={normalizeLook(crewmate.look, crewmate.id).color}
 		{actions}
-		snippets={{ turnBefore, turnAfter, approval }}
+		snippets={{ turnBefore, turnAfter }}
+		{decisions}
 		answeredBy={(_, req) => answeredText(answeredOf(req))}
 		{loadPicture}
 		{readPicture}
@@ -308,10 +355,9 @@
 		composer={{
 			draftKey: draftOf(crewmateKey(hostKey, crewmate.id)),
 			name: crewmate.name,
-			// Why nothing can be sent is said once, above the box.
-			placeholder: blocked ? undefined : placeholder,
+			// Why nothing can be sent is said once, above the box; a docked card says its own wait.
+			placeholder: blocked || asks.some((a) => !a.locked) ? undefined : placeholder,
 			working,
-			answering,
 			blocked: blocked ? { title: placeholder, readOnly: true } : undefined,
 			context,
 			models,
@@ -324,7 +370,7 @@
 				if (draft.text.trim()) roomPresence.typing();
 				else roomPresence.stoppedTyping();
 			},
-			onsend: (text, images, picked) => chat.send(text, images, picked),
+			onsend: (text, images) => chat.send(text, images),
 			onstop: crewmate.running_task ? () => void chat.stop() : undefined,
 		}}
 	/>
@@ -358,23 +404,20 @@
 {#snippet turnAfter(id: string)}
 	{@const t = byId.get(id)}
 	{#if t}
-		<div {@attach seen(id)} data-task-id={id}><TurnAfter task={t} {crewmate} {hostKey} {chat} /></div>
+		<div {@attach seen(id)} data-task-id={id}><TurnAfter
+				task={t}
+				{crewmate}
+				{hostKey}
+				{chat}
+				docked={t.action?.kind === "approval" && asks.some((a) => a.id === (t.action as { req: string }).req)}
+			/></div>
 	{/if}
 {/snippet}
 
-{#snippet approval(id: string, req: string)}
-	{@const held = heldOf(id)}
-	{#if held?.req === req}
-		<ApprovalPrompt
-			approval={held}
-			name={crewmate.name}
-			{chat}
-			{hostKey}
-			onanswer={(pane, r, answer) => void chat.approval(pane, r, answer)}
-		/>
-	{:else}
-		<!-- The run events say a call is held before its prompt has reached this view. -->
-		<div class="held" role="status">{m.chat_needs_approval()}</div>
+{#snippet heldExtra(req: string)}
+	{@const pa = held.find((x) => x.req === req)}
+	{#if pa}
+		<HeldExtra approval={pa} {chat} {hostKey} locked={crew.scopeReason(hostKey, "approve") !== null} />
 	{/if}
 {/snippet}
 

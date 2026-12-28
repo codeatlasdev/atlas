@@ -7,6 +7,8 @@ export default scene({
 	props: () => picked("answer") as unknown as Record<string, unknown>,
 	backend,
 	frame: "frame-chat",
+	// What the app.s `nativeFeel()` sets: without it an answer cannot be selected, and WebKit paints no highlight on it.
+	setup: () => void (document.documentElement.dataset.caNative = ""),
 	open: () =>
 		void setTimeout(() => {
 			const words = document.querySelector(".md-result p");

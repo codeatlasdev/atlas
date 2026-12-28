@@ -7,6 +7,7 @@
 	 */
 	import { untrack, type Snippet } from "svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import { reloadWindow } from "#lib/shell/reload.ts";
 	import { errors } from "./errors.svelte.ts";
 	import { messageOf, report, type ErrorReport } from "./report.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -81,7 +82,7 @@
 	function wayOut() {
 		// A missing label is the card's own: "Close tab", or "Reload window" with nothing else to offer.
 		const out: NonNullable<typeof recover> =
-			recover ?? (close ? { label: closeLabel, run: close } : { run: () => location.reload() });
+			recover ?? (close ? { label: closeLabel, run: close } : { run: reloadWindow });
 		return {
 			...out,
 			isClose: out.run === close,

@@ -9,6 +9,7 @@
 	import { untrack, type Component, type Snippet } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { messageOf } from "#lib/errors/report.ts";
+	import { reloadWindow } from "#lib/shell/reload.ts";
 	import PaneNotice from "./panes/PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -24,7 +25,7 @@
 	let retried = false;
 	/** A web view may keep a failed import failed: the second try starts the page over, and hostd keeps what runs. */
 	function retry() {
-		if (retried) return location.reload();
+		if (retried) return void reloadWindow();
 		retried = true;
 		loaded = load();
 	}

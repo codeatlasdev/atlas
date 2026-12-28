@@ -52,6 +52,7 @@
 		blocked,
 		queue = [],
 		paused = false,
+		stopped = false,
 		commands = [],
 		files = [],
 		context,
@@ -82,6 +83,7 @@
 		blocked?: Blocked | undefined;
 		queue?: Queued[];
 		paused?: boolean;
+		stopped?: boolean | undefined;
 		commands?: { name: string; description?: string }[];
 		files?: string[];
 		context?: { used: number; max: number } | undefined;
@@ -305,6 +307,7 @@
 		<QueueCards
 			{queue}
 			{paused}
+			{stopped}
 			{onsendnow}
 			{onresume}
 			onchange={(q) => onqueue?.(q)}

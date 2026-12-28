@@ -213,7 +213,8 @@ describe("T6 the fold", () => {
 		const v = view(settled);
 		expect(kinds(v.blocks)).toEqual(["message", "message", "fold", "message", "files"]);
 		const fold = v.blocks[2] as Extract<Block, { kind: "fold" }>;
-		expect(fold).toMatchObject({ steps: 4, files: { count: 1, added: 12, removed: 3 } });
+		expect(fold).toMatchObject({ steps: 4 });
+		expect(v.blocks.at(-1)).toMatchObject({ kind: "files", total: { count: 1, added: 12, removed: 3 } });
 		expect(kinds(fold.blocks)).toEqual(["group", "call"]);
 		expect(v.blocks[3]).toMatchObject({ item: { id: "m2" } });
 	});

@@ -11,7 +11,7 @@ import type { Engine, Selection } from "../picker.ts";
 import type { PictureRef } from "../wire.ts";
 
 type Props = ComponentProps<typeof Chat>;
-const said =
+export const said =
 	(what: string) =>
 	(...args: unknown[]) =>
 		void invoke(`gallery:${what}`, { args });
@@ -198,6 +198,21 @@ const base = (extra: Partial<Props>): Props => ({
 	...extra,
 });
 
+/** A turn stopped by a wall, with the engine's words and, when it said one, when the limit ends. */
+const wall = (title: string, detail: string, resets?: number) =>
+	base({
+		turns: fx.turns({
+			input: { id: "t1", sent: { text: PEDIDO }, error: { title, detail } },
+			events: [
+				...fx.WORK,
+				...(resets
+					? [{ type: "retrying", why: "usage_limit", attempt: 1, max: 1, delay_ms: 1, resets_at: resets }]
+					: []),
+				fx.failed,
+			],
+		}),
+	});
+
 /** A scene's props by name. Built when asked: the fixtures' clocks start now. */
 export const STATES: Record<string, () => Props> = {
 	first: () =>
@@ -381,11 +396,94 @@ export const STATES: Record<string, () => Props> = {
 					{ id: "q2", text: "And tell Lia." },
 				],
 				paused: true,
+				stopped: true,
 				onqueue: said("queue"),
 				onresume: said("resume"),
 				onsendnow: said("send-now"),
 			}),
 		}),
+	"finish-one": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					fx.running,
+					...fx.edit("e", "src/cart/coupon.ts", 12, 3),
+					fx.say("m1", "Done.", true),
+					fx.done,
+				],
+			}),
+		}),
+	"finish-checks": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					fx.running,
+					{
+						...fx.start("e", "Edit", "src/cart/coupon.ts"),
+						detail: {
+							input: {
+								file_path: "src/cart/coupon.ts",
+								old_string: "return total;",
+								new_string: "const off = coupon?.value ?? 0;\nreturn Math.max(0, total - off);",
+							},
+						},
+					},
+					{
+						type: "tool_ended",
+						call_id: "e",
+						tool: "Edit",
+						ok: true,
+						files: [{ path: "src/cart/coupon.ts", op: "edited", added: 2, removed: 1 }],
+					},
+					...fx.edit("f", "src/cart/a-very-long-file-name-that-does-not-fit-a-narrow-pane.test.ts", 40, 0),
+					...fx.call("1", "Bash", "bun test src/cart"),
+					...fx.call("2", "Bash", "bun run typecheck", false),
+					...fx.call("3", "Bash", "bun run lint | tail -5"),
+					fx.say("m1", "The coupon works; the typecheck fails.", true),
+					fx.done,
+				],
+			}),
+		}),
+	"finish-nothing": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: "How does the cart total work?" } },
+				events: [
+					fx.running,
+					...fx.call("a", "Read", "src/cart/cart.ts"),
+					fx.say("m1", "It adds the lines and subtracts the coupon.", true),
+					fx.done,
+				],
+			}),
+		}),
+	"finish-terminal": () =>
+		base({
+			turns: fx.turns(
+				{
+					input: { id: "t1", sent: { text: PEDIDO } },
+					events: [fx.running, fx.say("m1", "Done.", true), fx.done],
+				},
+				{
+					input: { id: "h1", terminal: true, sent: { text: "Fix the lint." } },
+					events: [...fx.edit("e", "src/a.ts", 1, 1), fx.say("m2", "Fixed.", true), fx.done],
+				},
+				{
+					input: { id: "h2", terminal: true, sent: { text: "Commit it." } },
+					events: [fx.say("m3", "Committed.", true), fx.done],
+				},
+			),
+		}),
+	"finish-limit": () => wall("Claude Code reached its usage limit", "429 usage limit reached"),
+	"finish-limit-reset": () =>
+		wall("Claude Code reached its usage limit", "429 usage limit reached", fx.startOf(-7200)),
+	"finish-signed-out": () => ({
+		...wall("Claude Code is not signed in", "401 unauthorized: please run /login"),
+		composer: composer({
+			blocked: { title: "Claude Code is not signed in", action: "Sign in", onaction: said("sign-in") },
+		}),
+	}),
 	cut: () =>
 		base({
 			turns: fx.turns({

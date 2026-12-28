@@ -83,8 +83,6 @@
 	"chat_plan_progress": "Which item of the plan is being done",
 	"chat_presence_free": "Title over a short conversation",
 	"chat_presence_offline": "Title over a short conversation",
-	"chat_queue_paused": "Queued messages after a failed or stopped turn",
-	"chat_queue_resume": "Sends the queued messages again",
 	"chat_queue_title": "Title of the queued messages",
 	"chat_quiet_engine": "Live row after a long silence; engine is a product name",
 	"chat_quiet_for": "Live row when the engine says nothing for a while",

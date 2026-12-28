@@ -12,7 +12,10 @@ export interface TurnData {
 }
 
 export type Row = { key: string; turn: string; quiet?: boolean } & (
-	{ kind: "header"; header: Header } | { kind: "block"; block: Block } | { kind: "live"; live: Live }
+	| { kind: "header"; header: Header }
+	| { kind: "block"; block: Block }
+	| { kind: "live"; live: Live }
+	| { kind: "band"; band: { turns: number; files: number } }
 );
 
 interface Held {

@@ -8,23 +8,24 @@
 	import type { Snippet } from "svelte";
 	import { untrack } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
-	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import ApprovalCard from "./ApprovalCard.svelte";
 	import CallRow from "./CallRow.svelte";
 	import ChildRow from "./ChildRow.svelte";
 	import ErrorNote from "./ErrorNote.svelte";
-	import FileList from "./FileList.svelte";
 	import { inView } from "./inView.ts";
 	import LiveRow from "./LiveRow.svelte";
 	import MessageText from "./MessageText.svelte";
 	import type { ChildItem } from "./model.ts";
 	import PlanList from "./PlanList.svelte";
 	import QuestionCard from "./QuestionCard.svelte";
+	import ResultCard from "./ResultCard.svelte";
 	import { createRows, type Row, type TurnData } from "./rows.ts";
 	import type { Anchor } from "./scroll.ts";
 	import SentMessage from "./SentMessage.svelte";
 	import Stage from "./Stage.svelte";
+	import TerminalBand from "./TerminalBand.svelte";
+	import { banded } from "./terminalBand.ts";
 	import Strip from "./Strip.svelte";
 	import Transcript from "./Transcript.svelte";
 	import TrustCard from "./TrustCard.svelte";
@@ -85,8 +86,8 @@
 	const planSeen = inView((seen) => onplan?.(seen));
 
 	const rowsOf = createRows();
-	const rows = $derived(rowsOf(turns, options));
 	const open = new SvelteSet<string>();
+	const rows = $derived(banded(rowsOf(turns, options), turns, open));
 	function toggle(key: string) {
 		transcript?.hold();
 		if (!open.delete(key)) open.add(key);
@@ -137,6 +138,8 @@
 {#snippet drawn(r: Row)}
 	{#if r.kind === "header"}
 		<TurnHeader header={r.header} />
+	{:else if r.kind === "band"}
+		<TerminalBand band={r.band} open={open.has(r.key)} ontoggle={() => toggle(r.key)} />
 	{:else if r.kind === "live"}
 		<LiveRow live={r.live} onterminal={actions.terminal} onstop={actions.stop} />
 	{:else}
@@ -162,13 +165,6 @@
 			{#if b.ms !== undefined}<span>{m.chat_worked_for({ time: duration(b.ms) })}</span>
 				<span aria-hidden="true">·</span>{/if}
 			<span>{m.chat_steps({ count: b.steps })}</span>
-			{#if b.files}
-				<span>· {m.chat_files({ count: b.files.count })}</span>
-				{#if b.files.added || b.files.removed}
-					<span class="plus">+{formatNumber(b.files.added)}</span>
-					<span class="minus">−{formatNumber(b.files.removed)}</span>
-				{/if}
-			{/if}
 			<span class="chev" class:open={open.has(key)} aria-hidden="true"><ChevronRight size={13} /></span>
 		</button>
 		{#if open.has(key)}
@@ -209,16 +205,7 @@
 	{:else if b.kind === "plan"}
 		<div {@attach turn === latest ? planSeen : undefined}><PlanList items={b.items} /></div>
 	{:else if b.kind === "files"}
-		<section class="files" aria-label={m.chat_files_title()}>
-			{#if b.total.count > 1}<div class="files-title">
-					<span>{m.chat_files({ count: b.total.count })}</span>
-					{#if b.total.added || b.total.removed}
-						<span class="plus">+{formatNumber(b.total.added)}</span>
-						<span class="minus">−{formatNumber(b.total.removed)}</span>
-					{/if}
-				</div>{/if}
-			<FileList files={b.files} />
-		</section>
+		<ResultCard block={b} {turn} />
 	{:else if b.kind === "trust"}
 		<TrustCard trust={b.trust} onanswer={actions.trust && ((yes) => actions.trust!(turn, yes))} />
 	{:else if b.kind === "cut"}
@@ -266,12 +253,6 @@
 	.fold:hover {
 		color: var(--ca-text-primary);
 	}
-	.plus {
-		color: color-mix(in oklab, var(--ca-semantic-success) 75%, var(--ca-text-primary));
-	}
-	.minus {
-		color: color-mix(in oklab, var(--ca-semantic-error) 75%, var(--ca-text-primary));
-	}
 	.chev {
 		display: grid;
 		transition: transform var(--dur-fast) var(--ease);
@@ -295,20 +276,6 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 		overflow-wrap: anywhere;
-	}
-	.files {
-		padding: 8px 12px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 10px;
-		background: var(--ca-surface-raised);
-	}
-	.files-title {
-		display: flex;
-		gap: 8px;
-		margin-bottom: 4px;
-		font-size: 12.5px;
-		font-weight: 500;
-		font-variant-numeric: tabular-nums;
 	}
 	.cut {
 		display: flex;

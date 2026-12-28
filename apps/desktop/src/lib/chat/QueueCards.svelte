@@ -9,6 +9,7 @@
 	let {
 		queue,
 		paused = false,
+		stopped = false,
 		onchange,
 		onsendnow,
 		onresume,
@@ -17,6 +18,8 @@
 		queue: Queued[];
 		/** The last turn failed or was stopped: nothing is sent until the person says so. */
 		paused?: boolean;
+		/** The person stopped the last turn. */
+		stopped?: boolean | undefined;
 		onchange: (queue: Queued[]) => void;
 		onsendnow?: ((q: Queued) => void) | undefined;
 		onresume?: (() => void) | undefined;
@@ -26,16 +29,22 @@
 
 <section class="queue" aria-label={m.chat_queue_title()}>
 	<div class="title">
-		<span>{paused ? m.chat_queue_paused() : m.chat_queue_title()}</span>
+		<span
+			>{!paused
+				? m.chat_queue_title()
+				: stopped
+					? m.chat_finish_stopped_held({ count: queue.length })
+					: m.chat_finish_held({ count: queue.length })}</span
+		>
 		{#if paused && onresume}<Button size="sm" variant="outlined" tone="neutral" onclick={onresume}
-				>{m.chat_queue_resume()}</Button
+				>{m.chat_finish_send_held({ count: queue.length })}</Button
 			>{/if}
 	</div>
 	<ol>
 		{#each queue as q, i (q.id)}
 			<li>
 				<span class="text ca-selectable">{q.text}</span>
-				{#if onsendnow}
+				{#if onsendnow && !paused}
 					<Button size="sm" variant="ghost" tone="neutral" onclick={() => onsendnow(q)}
 						>{m.chat_send_now()}</Button
 					>

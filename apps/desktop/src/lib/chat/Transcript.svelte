@@ -85,11 +85,9 @@
 	$effect(() => {
 		void win;
 		untrack(() => {
-			if (guessed.size && !following) remember(keys);
+			if (!guessed.size) return;
+			if (!following) remember(keys);
 			if (measureNew()) rev++;
-			// The rows and the space above them do not change in one step: the browser may have cut the position to what
-			// was there in between. A scroll of the person's own has been heard by now (`lastTop`).
-			else if (following && el && Math.abs(el.scrollTop - lastTop) > 1) toEnd();
 		});
 	});
 	// A view that changed height holds the end; a reader elsewhere is left where the browser has them.
@@ -109,6 +107,8 @@
 	 * said someone is scrolling. A flick keeps sending wheel events; a held pointer is the scrollbar or a selection.
 	 */
 	let movedAt = -Infinity;
+	/** When something in the rows last came or went. */
+	let drawnAt = -Infinity;
 	let pressed = false;
 	const moving = () => (movedAt = performance.now());
 	const press = () => ((pressed = true), moving());
@@ -123,8 +123,11 @@
 		const rest = el.scrollHeight - top - el.clientHeight;
 		const up = top < lastTop - 1;
 		lastTop = scrollTop = top;
-		if (up && rest > 1 && (pressed || performance.now() - movedAt < 500)) letGo();
+		const now = performance.now();
+		if (up && rest > 1 && (pressed || now - movedAt < 500)) letGo();
 		else if (rest < 4) following = true;
+		// Nobody scrolled and something was just drawn: the browser cut the position to what was there in between.
+		else if (following && now - drawnAt < 250) toEnd();
 	}
 
 	function letGo() {
@@ -180,12 +183,17 @@
 	onMount(() => {
 		ro = new ResizeObserver(measured);
 		for (const node of els.keys()) ro.observe(node);
+		const drawing = new MutationObserver(() => (drawnAt = performance.now()));
+		drawing.observe(el!, { childList: true, subtree: true });
 		if (place) {
 			held = place;
 			letGo();
 			settle();
 		} else toEnd();
-		return () => ro?.disconnect();
+		return () => {
+			ro?.disconnect();
+			drawing.disconnect();
+		};
 	});
 
 	/** Before the reader opens or closes something: it must not be scrolled away from them. */

@@ -147,31 +147,20 @@ test("rows drawn because the reader moved are measured at once, and the reader s
 	});
 });
 
-// Seen in the app on 2026-12-28 (crew chat, nothing touched): the rows and the space above them changed one after the
-// other, the browser cut the position to what was there in between, and the live row stayed 75 px under the edge.
-test("a position the browser cut while the rows were being drawn goes back to the end", () => {
-	tall(() => {
-		view = mount(Harness, { target: document.body, props: { turns: turns(30) } });
-		flushSync();
-		const to = reader(30);
-		const el = document.querySelector("[role=log]");
-		const end = 30 * 152 - 600;
-		for (let top = 0; top <= end; top += 300) to(top);
-		to(end - 1500);
-		// Every row there is measured by now: no new height will put the position right.
-		let cut = 0;
-		const gone = spyOn(Element.prototype, "remove").mockImplementation(function () {
-			this.parentNode?.removeChild(this);
-			if (this.classList.contains("row") && !cut++) el.scrollTop -= 75;
-		});
-		try {
-			to(end);
-		} finally {
-			gone.mockRestore();
-		}
-		expect(cut).toBeGreaterThan(0);
-		expect(el.scrollTop).toBe(end);
-	});
+// Seen in the app on 2026-12-28 (crew chat, nothing touched): a row was drawn again, the browser cut the position to what
+// was there in between, and the live row stayed 75 px under the edge for seconds. All the page hears is the scroll event.
+test("a position the browser cut while something was drawn goes back to the end", async () => {
+	const { el, size, scrolled } = opened();
+	el.querySelector(".row").append(document.createElement("i"));
+	await Promise.resolve();
+	size.top -= 75;
+	scrolled();
+	expect(size.top).toBe(size.height - size.client);
+	// The person's own scroll in the same moment is theirs.
+	el.dispatchEvent(new WheelEvent("wheel", { deltaY: -75, bubbles: true }));
+	size.top -= 75;
+	scrolled();
+	expect(size.top).toBe(size.height - size.client - 75);
 });
 
 test("a scroll of the person's own that no wheel or key announced is not undone", () => {

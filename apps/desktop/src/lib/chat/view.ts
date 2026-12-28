@@ -75,6 +75,8 @@ export interface TurnInput {
 	after?: boolean;
 	/** Nothing is started and the message waits until the person says yes. */
 	trust?: Trust;
+	/** A later message waits on the same trust and its turn shows the one card. */
+	trustBelow?: boolean;
 	/** Why it failed, in the app's words; `detail` is the engine's own, shown on demand. */
 	error?: { title: string; detail?: string };
 }
@@ -129,7 +131,7 @@ export type Header =
 	{ state: "working"; since?: number } | { state: "worked" | "stopped" | "failed" | "cut"; ms?: number };
 
 export type Live =
-	| { kind: "needs"; what: "approval" | "question" | "card" | "trust"; since?: number }
+	| { kind: "needs"; what: "approval" | "question" | "card"; since?: number }
 	| { kind: "stopping" }
 	| { kind: "offline" }
 	| { kind: "waiting"; code: string; since?: number; after?: string; who?: string[] }
@@ -231,7 +233,16 @@ function approvalBlock(item: ApprovalItem, items: readonly Item[]): Block {
 
 /** What the turn itself proves about its message: an answer or a call says it was read; a folder not trusted holds it. */
 function deliveryOf(sent: Sent, input: TurnInput, items: readonly Item[]): Sent {
-	if (input.trust) return { ...sent, state: "waiting_trust" };
+	if (input.trust) {
+		// The card says why; the bubble only says it waits.
+		const { error: _, ...held } = sent;
+		return { ...held, state: "waiting_trust" };
+	}
+	// Being looked at is the first thing that happens: nothing is ahead of it.
+	if (input.stage?.code === "checking_engine" && sent.state === "queued") {
+		const { state: _, ...first } = sent;
+		return first;
+	}
 	const answered = items.some((i) => i.kind === "tool" || i.kind === "message" || i.kind === "reasoning");
 	if (!answered || !sent.state || sent.state === "read") return sent;
 	const { error: _, ...delivered } = sent;
@@ -454,7 +465,8 @@ function liveOf(
 	o: ViewOptions,
 ): Live | undefined {
 	if (phase === undefined || isSettled(phase)) return undefined;
-	if (input.trust) return { kind: "needs", what: "trust" };
+	// The trust card says it; a second line about the same wait says nothing.
+	if (input.trust) return undefined;
 	const items = turn?.items ?? [];
 	if (o.offline) return { kind: "offline" };
 	const held = items.findLast((i) => i.kind === "approval" && i.decision === undefined) as
@@ -470,6 +482,8 @@ function liveOf(
 		};
 	if (on === "card" || on === "call") return { kind: "needs", what: on === "card" ? "card" : "approval" };
 	if (input.stopping) return { kind: "stopping" };
+	if ((input.stage?.code === "checking_engine" || input.sent?.state === "sending") && input.engine)
+		return { kind: "starting", engine: input.engine };
 	if (input.stage) return { kind: "waiting", ...input.stage };
 	if (phase === "queued") return { kind: "waiting", code: "queued" };
 	// The helpers of this turn still at it; background work is not waited for.
@@ -546,7 +560,7 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 	const unconfirmed = cut && sent?.state === "unknown";
 	if (cut) blocks.push({ kind: "cut", key: "cut", ...(unconfirmed ? { unconfirmed } : {}) });
 	if (input.error) blocks.push({ kind: "error", key: "error", error: input.error });
-	if (input.trust) blocks.push({ kind: "trust", key: "trust", trust: input.trust });
+	if (input.trust && !input.trustBelow) blocks.push({ kind: "trust", key: "trust", trust: input.trust });
 	if (sent) {
 		// The card under the turn says what is known of an unconfirmed message: the bubble does not say it again.
 		const { state: _, ...bare } = sent;

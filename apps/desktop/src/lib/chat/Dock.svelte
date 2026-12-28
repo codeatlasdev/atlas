@@ -152,7 +152,9 @@
 
 	/** What Enter does with what is written now; `undefined`: what it always does. */
 	export function says(text: string, pictures: number): string | undefined {
-		if (!head || (!text && !pictures)) return;
+		if (!head) return;
+		// The card says what writing does; Enter on an empty box does nothing.
+		if (!text && !pictures) return m.chat_stop_hint({ key: m.common_keys_escape() });
 		const key = kbd("enter");
 		if (draftBefore) return m.chat_decision_says_queues({ key });
 		if (head.kind === "question") return pictures || !at ? undefined : m.chat_decision_says_answer({ key });

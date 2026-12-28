@@ -231,6 +231,7 @@
 					dock?.draft(d);
 					composer.ondraft?.(d);
 				}}
+				answering={composer.answering || docked}
 				says={docked ? (text, pictures) => dock?.says(text, pictures) : undefined}
 				working={composer.working && !latest?.input.trust}
 			/>

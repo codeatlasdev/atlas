@@ -2,6 +2,7 @@
 /** What each copy puts on the clipboard. */
 import "../../../test/setup.ts";
 import { afterEach, expect, test } from "bun:test";
+import { toast } from "@codeatlasdev/ui";
 import * as fx from "./fixtures.ts";
 
 const { flushSync, mount, unmount } = await import("svelte");
@@ -16,6 +17,7 @@ afterEach(() => {
 	else delete navigator.clipboard;
 	if (view) unmount(view);
 	view = undefined;
+	for (const { id } of [...toast.items]) toast.remove(id);
 	document.body.innerHTML = "";
 });
 

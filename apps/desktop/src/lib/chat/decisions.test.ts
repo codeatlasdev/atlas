@@ -188,6 +188,15 @@ describe("a held call above the box", () => {
 		expect(sent).toEqual([]);
 	});
 
+	test("an empty box under a card does not say that Enter queues", () => {
+		show([approval("a")]);
+		const under = () => document.querySelector(".under").textContent.trim();
+		expect(under()).toBe("Esc stops");
+		expect(document.querySelector("textarea").placeholder).toBe("Or write your answer");
+		type("no");
+		expect(under()).toContain("reason");
+	});
+
 	test("a draft begun before it keeps queueing, and the box says so", async () => {
 		show([approval("a")], { draft: "and then the docs" });
 		later();

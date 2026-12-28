@@ -100,35 +100,6 @@ export function escapeUnseen(text: string, keepLines = false): string {
 	});
 }
 
-/** Whether a scrollable box has more below what it shows: the cue that says to scroll. */
-export const moreBelow = (box: { scrollHeight: number; scrollTop: number; clientHeight: number }): boolean =>
-	box.scrollHeight - box.scrollTop - box.clientHeight > 1;
-
-/**
- * Format tool_input for the approval bubble: every argument, so nobody allows what they have not seen. Bash leads with its
- * command and Edit/Write with their file path, as the text they are; every other argument follows as `key: value` lines
- * (an object as JSON), and a tool without a headline is those lines alone. No value can run into the next line or look like
- * something else: its line breaks and invisible or direction-changing characters are written as escapes. The prompt scrolls
- * the result and says when there is more below.
- */
-export function formatApprovalInput(toolName: string, toolInput: unknown): string {
-	if (!toolInput || typeof toolInput !== "object") return escapeUnseen(String(toolInput ?? ""), true);
-	const inp = toolInput as Record<string, unknown>;
-	const headKey =
-		toolName === "Bash" && typeof inp.command === "string"
-			? "command"
-			: (toolName === "Write" || toolName === "Edit") && typeof inp.file_path === "string"
-				? "file_path"
-				: undefined;
-	const lines = Object.entries(inp)
-		.filter(([k]) => k !== headKey)
-		.map(
-			([k, v]) =>
-				`${escapeUnseen(k)}: ${escapeUnseen(typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)))}`,
-		);
-	return headKey ? [escapeUnseen(inp[headKey] as string, true), ...lines].join("\n") : lines.join("\n");
-}
-
 /** Keys of the per-task "expanded" set: one set holds the folded/full flags of every reply and prompt. */
 export const expandKey = {
 	full: (id: string) => `${id}:full`,

@@ -18,6 +18,7 @@ use tokio::sync::watch;
 
 use super::sessions::SessionPlan;
 use super::{ManagerEvent, ServiceManager};
+use crate::runtime::note::Note;
 use crate::runtime::port_conflict::PortConflict;
 use crate::runtime::process::{KillTree, kill_tree_gracefully, process_table_async};
 use crate::runtime::service::ServiceState;
@@ -54,6 +55,13 @@ pub enum Finished {
         conflict: Option<PortConflict>,
     },
     SessionReady(Box<SessionPlan>),
+    /// A compose service's start ended (`compose.rs`).
+    Composed {
+        name: String,
+        epoch: u64,
+        /// Why it is not up, and whether that is only because no daemon answered.
+        failed: Option<(Note, bool)>,
+    },
 }
 
 /// What [`ServiceManager::settle`] completed that a person is told about.
@@ -199,6 +207,7 @@ impl ServiceManager {
             };
             svc.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
             svc.sched.reset_for_user_action();
+            svc.compose = None;
             if svc.killing.replace(after.clone()).is_some() {
                 continue;
             }
@@ -309,6 +318,11 @@ impl ServiceManager {
                 }
             }
             Finished::SessionReady(plan) => self.spawn_planned_session(*plan),
+            Finished::Composed {
+                name,
+                epoch,
+                failed,
+            } => self.settle_compose(&name, epoch, failed).await,
         }
         settled
     }

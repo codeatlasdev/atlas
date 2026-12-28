@@ -18,7 +18,21 @@
 	],
 	"tui_engine_docker_compose_failed": "compose up failed ({exit}): {detail}",
 	"tui_engine_docker_compose_missing": "docker compose plugin is missing. Install docker-compose-plugin (Linux) or update Docker",
-	"tui_engine_docker_daemon_down": "docker daemon is not running. Start it (Linux: sudo systemctl start docker; macOS: open OrbStack or Docker Desktop)",
+	"tui_engine_docker_daemon_down": [
+		{
+			"declarations": [
+				"input os"
+			],
+			"selectors": [
+				"os"
+			],
+			"match": {
+				"os=mac": "Docker is not running. Open OrbStack or Docker Desktop, then try again",
+				"os=windows": "Docker is not running. Open Docker Desktop, then try again",
+				"os=*": "Docker is not running. Start it (sudo systemctl start docker), then try again"
+			}
+		}
+	],
 	"tui_engine_docker_exit_code": "exit {code}",
 	"tui_engine_docker_exit_signal": "killed by a signal",
 	"tui_engine_docker_no_output": "no output",

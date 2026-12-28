@@ -133,9 +133,7 @@ impl App {
                 );
                 self.deps_done();
             }
-            ManagerEvent::InfraFailed { names, reason } => {
-                self.manager.record_failure(&names, &reason);
-            }
+            ManagerEvent::DockerSeen { up } => self.manager.docker_seen(up),
             ManagerEvent::InfraReady { app_names } => {
                 if self.deps_pending {
                     self.held_app_start = Some(app_names);

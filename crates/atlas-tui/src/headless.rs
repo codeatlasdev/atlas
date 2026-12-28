@@ -112,10 +112,8 @@ pub async fn run_ci(
                 ManagerEvent::ServiceNote { name, note } => {
                     eprintln!("  {name}: {}", note.message);
                 }
-                ManagerEvent::InfraFailed { names, reason } => {
-                    // i18n-ignore: `--ci` output is read by pipelines and agents, never translated
-                    eprintln!("  infra {}: {}", names.join(", "), reason.message);
-                    manager.record_failure(&names, &reason);
+                ManagerEvent::Offloop(finished) => {
+                    manager.settle(finished).await;
                 }
                 ManagerEvent::LogReady { name } => manager.mark_log_ready(&name),
                 ManagerEvent::TunnelState { state } => {

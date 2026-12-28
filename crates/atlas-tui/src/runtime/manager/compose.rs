@@ -1,0 +1,251 @@
+//! Compose services (no `command:`, a project with `infra:`): their start is a `docker compose up` run off
+//! the caller's loop, and what happens to them when Docker goes away and comes back.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use serde_json::json;
+use tokio::sync::watch;
+
+use super::ServiceManager;
+use super::offloop::Finished;
+use super::types::{INFRA_PORT_WAIT, ManagerEvent};
+use crate::runtime::docker::UpError;
+use crate::runtime::note::Note;
+use crate::runtime::service::ServiceState;
+
+impl ServiceManager {
+    /// Start `names` off the loop: `compose up` (when `up`), then the wait for each port, each result coming
+    /// back as [`Finished::Composed`]. Stopping every one of them ends the `compose` run. `apps` is the start
+    /// of the whole stack: `compose up` of the whole project, then `InfraReady` however it went.
+    pub(super) fn compose_start(
+        &mut self,
+        names: Vec<String>,
+        up: bool,
+        apps: Option<Vec<String>>,
+    ) {
+        let (alive, mut cancel) = watch::channel(());
+        let alive = Arc::new(alive);
+        let mut wanted = Vec::with_capacity(names.len());
+        for name in names {
+            let Some(svc) = self.services.get_mut(&name) else {
+                continue;
+            };
+            svc.epoch += 1;
+            svc.compose = Some(Arc::clone(&alive));
+            svc.sched.fail_reason = None;
+            svc.sched.lost_docker = false;
+            svc.sched.starting_since = Some(std::time::Instant::now());
+            wanted.push((name.clone(), svc.epoch, svc.status.port));
+            self.set_state_if_changed(&name, ServiceState::Starting);
+        }
+        // Nothing modelled needs it: only quit ends this run.
+        if wanted.is_empty() {
+            self.compose_whole = Some(alive);
+        }
+
+        let docker = self.docker.clone().filter(|_| up);
+        let abandoned = Arc::clone(&self.abandoned);
+        let tx = self.event_tx.clone();
+        let task = tokio::spawn(async move {
+            let done = |name: &str, epoch: u64, failed: Option<(Note, bool)>| {
+                let _ = tx.send(ManagerEvent::Offloop(Finished::Composed {
+                    name: name.to_string(),
+                    epoch,
+                    failed,
+                }));
+            };
+            let up = match &docker {
+                Some(docker) => {
+                    let services: Vec<String> = match apps {
+                        Some(_) => Vec::new(),
+                        None => wanted.iter().map(|(n, ..)| n.clone()).collect(),
+                    };
+                    docker.up(&services, &mut cancel).await
+                }
+                None => Ok(()),
+            };
+            match up {
+                Ok(()) => {
+                    let waits: Vec<_> = wanted
+                        .iter()
+                        .map(|&(_, _, port)| {
+                            let mut cancel = cancel.clone();
+                            tokio::spawn(async move {
+                                let Some(port) = port else { return None };
+                                let open = tokio::select! {
+                                    open = crate::runtime::health::wait_for_port(
+                                        "127.0.0.1", port, INFRA_PORT_WAIT,
+                                    ) => open,
+                                    _ = cancel.changed() => return None,
+                                };
+                                (!open).then(|| {
+                                    Note::new(
+                                        "infra.port_closed",
+                                        json!({"port": port, "secs": INFRA_PORT_WAIT.as_secs()}),
+                                    )
+                                })
+                            })
+                        })
+                        .collect();
+                    for ((name, epoch, _), wait) in wanted.iter().zip(waits) {
+                        let closed = wait.await.ok().flatten();
+                        done(name, *epoch, closed.map(|n| (n, false)));
+                    }
+                }
+                Err(UpError::Cancelled) => {}
+                Err(e) => {
+                    let (reason, no_daemon) = match e {
+                        UpError::NoDaemon(r) => (r, true),
+                        UpError::Failed(r) => (r, false),
+                        UpError::Cancelled => return,
+                    };
+                    let _ = tx.send(ManagerEvent::CriticalAlert {
+                        service: "docker".to_string(),
+                        note: reason.clone(),
+                    });
+                    for (name, epoch, _) in &wanted {
+                        done(name, *epoch, Some((reason.clone(), no_daemon)));
+                    }
+                }
+            }
+            // App services start whatever became of the infra, unless the stack is going down.
+            if let Some(app_names) = apps
+                && !abandoned.load(Ordering::SeqCst)
+            {
+                let _ = tx.send(ManagerEvent::InfraReady { app_names });
+            }
+        });
+        self.composing.retain(|t| !t.is_finished());
+        self.composing.push(task);
+    }
+
+    /// Quit or restart of the whole stack: end every `compose` run and wait for it to be gone.
+    pub(super) async fn abandon_compose(&mut self) {
+        self.abandoned.store(true, Ordering::SeqCst);
+        self.abandoned = Arc::default();
+        self.compose_whole = None;
+        for svc in self.services.values_mut() {
+            svc.compose = None;
+        }
+        for task in std::mem::take(&mut self.composing) {
+            let _ = task.await;
+        }
+    }
+
+    /// Apply the end of a compose start. One of an older start, or of a service stopped since, is dropped.
+    pub(super) async fn settle_compose(
+        &mut self,
+        name: &str,
+        epoch: u64,
+        failed: Option<(Note, bool)>,
+    ) {
+        let Some(svc) = self
+            .services
+            .get_mut(name)
+            .filter(|s| s.epoch == epoch && s.compose.is_some())
+        else {
+            return;
+        };
+        svc.compose = None;
+        match failed {
+            Some((reason, no_daemon)) => {
+                svc.sched.lost_docker = no_daemon;
+                self.record_failure(&[name.to_string()], &reason);
+                self.note(name, reason);
+                self.set_state_if_changed(name, ServiceState::Failed);
+            }
+            None => {
+                self.set_state_if_changed(name, ServiceState::Running);
+                self.revive_dependents(name);
+                self.schedule().await;
+            }
+        }
+    }
+
+    /// Queue again what failed only because `name` (or something that did) had failed.
+    fn revive_dependents(&mut self, name: &str) {
+        let revived: Vec<String> = self
+            .order
+            .iter()
+            .filter(|n| {
+                self.services.get(*n).is_some_and(|s| {
+                    s.status.state == ServiceState::Failed
+                        && s.sched.fail_reason.as_ref().is_some_and(|r| {
+                            r.code == "sched.dependency_failed" && r.args["dep"] == name
+                        })
+                })
+            })
+            .cloned()
+            .collect();
+        for dependent in revived {
+            if let Some(svc) = self.services.get_mut(&dependent) {
+                svc.sched.fail_reason = None;
+                svc.sched.pending_start = true;
+            }
+            self.set_state_if_changed(&dependent, ServiceState::Stopped);
+            self.revive_dependents(&dependent);
+        }
+    }
+
+    /// What the watcher saw of the daemon (`ManagerEvent::DockerSeen`). Down: the compose services that were
+    /// up fail with that reason. Up: those that failed only for it are started again.
+    pub fn docker_seen(&mut self, up: bool) {
+        if self.docker.is_none() {
+            return;
+        }
+        let changed = self.docker_down == up;
+        self.docker_down = !up;
+        if changed {
+            let code = if up {
+                "docker.recovered"
+            } else {
+                "docker.unreachable"
+            };
+            let _ = self.event_tx.send(ManagerEvent::CriticalAlert {
+                service: "docker".into(),
+                note: Note::new(code, json!({})),
+            });
+        }
+        let names: Vec<String> = self
+            .order
+            .iter()
+            .filter(|n| {
+                self.services.get(*n).is_some_and(|s| {
+                    s.command.is_none()
+                        && s.compose.is_none()
+                        && if up {
+                            s.sched.lost_docker && s.status.state == ServiceState::Failed
+                        } else {
+                            // `Failed` with no reason: the probe saw its port close before the
+                            // watcher saw the daemon go.
+                            changed
+                                && (matches!(
+                                    s.status.state,
+                                    ServiceState::Running
+                                        | ServiceState::Degraded
+                                        | ServiceState::Unhealthy
+                                ) || (s.status.state == ServiceState::Failed
+                                    && s.sched.fail_reason.is_none()))
+                        }
+                })
+            })
+            .cloned()
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        if up {
+            self.compose_start(names, true, None);
+            return;
+        }
+        let reason = Note::new("docker.daemon_down", json!({}));
+        self.record_failure(&names, &reason);
+        for name in &names {
+            if let Some(svc) = self.services.get_mut(name) {
+                svc.sched.lost_docker = true;
+            }
+            self.set_state_if_changed(name, ServiceState::Failed);
+        }
+    }
+}

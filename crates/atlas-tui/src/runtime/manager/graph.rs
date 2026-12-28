@@ -59,6 +59,10 @@ impl ServiceManager {
             tunnel: None,
             tunnel_leases: Arc::default(),
             tunnel_kill_on_exit: true,
+            docker_down: false,
+            composing: Vec::new(),
+            compose_whole: None,
+            abandoned: Default::default(),
             docker: config.infra.as_ref().map(|infra| {
                 crate::runtime::docker::DockerManager::new(&infra.compose_file, &root_dir)
             }),
@@ -203,6 +207,7 @@ pub(super) fn managed_service(
         hide_logs: def.hide_logs == Some(true),
         tab_on_failure: def.hide_logs.is_none() && def.run_command().is_none(),
         stopped: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        compose: None,
         pumps: Vec::new(),
         exited_ok: false,
         probes: types::Probes::from_def(def),

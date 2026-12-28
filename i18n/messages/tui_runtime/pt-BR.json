@@ -31,7 +31,6 @@
 	"tui_runtime_run_action_line": "[ação {label}] {line}",
 	"tui_runtime_run_banner": "atlas dev ({mode})",
 	"tui_runtime_run_done": "Pronto",
-	"tui_runtime_run_infra_failed": "infra {names}: {reason}",
 	"tui_runtime_run_project": "projeto: {name}",
 	"tui_runtime_run_services": "serviços: {count}",
 	"tui_runtime_run_services_of": "serviços: {count} de {total} ({names})",

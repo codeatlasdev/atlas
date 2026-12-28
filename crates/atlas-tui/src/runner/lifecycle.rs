@@ -295,17 +295,10 @@ async fn handle_event(manager: &mut ServiceManager, event: ManagerEvent, foregro
         ManagerEvent::ServiceNote { name, note } => {
             eprintln!("\x1b[36m↻\x1b[0m {name}: {}", note.render());
         }
-        ManagerEvent::InfraFailed { names, reason } => {
-            eprintln!(
-                "\x1b[31m✗\x1b[0m {}",
-                t!(
-                    "tui_runtime_run_infra_failed",
-                    names = names.join(", "),
-                    reason = reason.render().as_str()
-                )
-            );
-            manager.record_failure(&names, &reason);
+        ManagerEvent::Offloop(finished) => {
+            manager.settle(finished).await;
         }
+        ManagerEvent::DockerSeen { up } => manager.docker_seen(up),
         ManagerEvent::LogReady { name } => manager.mark_log_ready(&name),
         ManagerEvent::TunnelState { state } => {
             eprintln!(

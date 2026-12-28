@@ -9,6 +9,7 @@ use crate::config::{ActionConfig, ProjectConfig, Selection};
 use crate::runtime::service::{ServiceState, ServiceStatus};
 
 mod actions;
+mod compose;
 mod devices;
 mod disk_log;
 #[cfg(test)]
@@ -95,6 +96,14 @@ pub struct ServiceManager {
     /// Exit policy: SIGTERM our ssh on stop_all (true) or leave it for reuse.
     pub(crate) tunnel_kill_on_exit: bool,
     pub(crate) docker: Option<crate::runtime::docker::DockerManager>,
+    /// The watcher's last word on the daemon.
+    pub(crate) docker_down: bool,
+    /// Compose start tasks, so quit leaves none behind (`compose.rs`).
+    pub(crate) composing: Vec<tokio::task::JoinHandle<()>>,
+    /// Holds a `compose up` no modelled service asked for.
+    pub(crate) compose_whole: Option<Arc<tokio::sync::watch::Sender<()>>>,
+    /// Set when the stack goes down: a compose task of before starts no app service.
+    pub(crate) abandoned: Arc<std::sync::atomic::AtomicBool>,
     /// Active interactive sessions (session: true actions).
     pub(crate) sessions: HashMap<String, ManagedSession>,
     /// Mobile config from atlas.local.yaml (team_id, bundle_id, etc.)

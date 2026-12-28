@@ -65,24 +65,43 @@ for (const [name, act] of [
 		expect(size.top).toBe(300);
 	});
 
-test("a row is measured before it is seen, not when an observer gets to it", () => {
-	// 152 px where 48 were guessed: drawn once with the guess, the whole thread jumps on the next frame.
-	const tall = spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(152);
+/** Rows of 152 px where 48 were guessed, and an observer that never comes. */
+function tall(check) {
+	const height = spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(152);
 	const never = spyOn(globalThis, "ResizeObserver").mockImplementation(function () {
 		return { observe() {}, unobserve() {}, disconnect() {} };
 	});
 	try {
-		view = mount(Harness, { target: document.body, props: { turns: turns(2) } });
-		flushSync();
-		const rows = () => document.querySelectorAll("[role=log] .row").length;
-		const height = () => document.querySelector("[role=log] .space").style.height;
-		expect(rows()).toBeGreaterThan(0);
-		expect(height()).toBe(`${rows() * 152}px`);
-		view.set(turns(3));
-		flushSync();
-		expect(height()).toBe(`${rows() * 152}px`);
+		check();
 	} finally {
-		tall.mockRestore();
+		height.mockRestore();
 		never.mockRestore();
 	}
+}
+const space = () => document.querySelector("[role=log] .space");
+
+test("a row is measured before it is seen, not when an observer gets to it", () => {
+	tall(() => {
+		const all = 200;
+		view = mount(Harness, { target: document.body, props: { turns: turns(all) } });
+		flushSync();
+		const drawn = document.querySelectorAll("[role=log] .row").length;
+		expect(drawn).toBeGreaterThan(0);
+		expect(drawn).toBeLessThan(all);
+		expect(parseFloat(space().style.height)).toBeGreaterThanOrEqual(drawn * 152 + (all - drawn) * 48);
+	});
+});
+
+// Seen in CI on 2026-12-28: a short conversation was drawn once with guessed heights, and moved 61 px.
+test("a conversation that is drawn whole takes its height from its rows, never from a guess", () => {
+	tall(() => {
+		view = mount(Harness, { target: document.body, props: { turns: turns(3) } });
+		expect(space().style.height).toBe("");
+		flushSync();
+		expect(space().style.height).toBe("");
+		expect(space().classList.contains("whole")).toBe(true);
+		view.set(turns(200));
+		flushSync();
+		expect(space().style.height).not.toBe("");
+	});
 });

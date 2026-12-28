@@ -46,6 +46,8 @@
 	});
 	const total = $derived((void rev, void win, heights.total));
 	const offset = $derived((void rev, void total, heights.top(win.first)));
+	/** Every row is drawn: the browser knows how tall they are, and nothing is guessed. */
+	const whole = $derived(win.first === 0 && win.last === keys.length);
 	const unread = $derived(following ? 0 : newSince(seen, items));
 	const away = $derived(!following && total - scrollTop - viewH > 48);
 
@@ -212,7 +214,7 @@
 		onkeydown={moving}
 		onpointerdown={press}
 	>
-		<div class="space" style:height="{total}px">
+		<div class="space" class:whole style:height={whole ? undefined : `${total}px`}>
 			<div class="win" style:transform="translateY({offset}px)">
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
@@ -263,6 +265,9 @@
 	.win {
 		position: absolute;
 		inset: 0 0 auto 0;
+	}
+	.whole > .win {
+		position: static;
 	}
 	.row {
 		display: flow-root;

@@ -100,7 +100,10 @@
 		"crew.invite.not_pending",
 		"crew.invite.github",
 		"device.forbidden",
-		"worktree.locked"
+		"worktree.locked",
+		"agent.session_missing",
+		"agent.session_unreadable",
+		"agent.busy"
 	],
 	"errors": [
 		{
@@ -985,6 +988,27 @@
 			},
 			"code": "hostd.request_too_large",
 			"message": "too large"
+		},
+		{
+			"args": {
+				"pane": "p1"
+			},
+			"code": "agent.session_missing",
+			"message": "no session for pane"
+		},
+		{
+			"args": {
+				"pane": "p1"
+			},
+			"code": "agent.session_unreadable",
+			"message": "s.jsonl: permission denied"
+		},
+		{
+			"args": {
+				"pane": "p1"
+			},
+			"code": "agent.busy",
+			"message": "too many sessions are being read: ask again"
 		}
 	]
 }

@@ -321,6 +321,7 @@ const LONG: &[&str] = &[
     "chat_release",
     "chat_switch",
     "agent_history",
+    "agents_overview",
     "agent_tree",
     "agent_integrations",
     "agent_launch",

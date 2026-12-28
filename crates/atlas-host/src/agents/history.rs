@@ -9,7 +9,7 @@
 //! title as a `title` entry on the first line and each subagent's transcript next to the
 //! session (`<session>/<Name>.jsonl`, its final report in `<Name>.md`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
 
@@ -21,106 +21,297 @@ const OUTPUT_CHARS: usize = 1500;
 const THINKING_CHARS: usize = 4000;
 const COMPACTION_CHARS: usize = 400;
 
-/// The conversation: `{items, messages, title, truncated}`, newest `limit` items, oldest first.
-/// `messages` (`[{role, text}]`, user and assistant text only) is what phones before the
-/// timeline read. omp's `async-result` (a subagent finished) becomes a `result` item and a
-/// `compaction` a short `compaction` item; a tool call without an intent of its own takes
-/// the one omp logged when it started it (`tool_execution_start`).
-pub fn read(path: &str, limit: usize) -> Result<Value, String> {
-    // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let mut items: Vec<Value> = Vec::new();
-    // Tool call id → index in `items`, to attach its result.
-    let mut calls: HashMap<String, usize> = HashMap::new();
-    let mut title = None;
-    // `tool_execution_start` intents by call id, applied to tool items once all is read: the
-    // entry follows the call in the file, so it is not known while the call is pushed.
-    let mut intents: HashMap<String, String> = HashMap::new();
-    for v in text
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-    {
+/// Items a [`Timeline`] keeps in memory: more than the most one reply asks for; older ones are read again by range.
+const KEEP_ITEMS: usize = 1200;
+const KEEP_BYTES: usize = 4 << 20;
+/// One item in this many remembers where its line starts, for reading older ones.
+const MARK: usize = 200;
+/// Changes remembered, so a client some revisions behind still gets only what changed.
+const LOG: usize = 128;
+/// Intents still waiting for their call.
+const PENDING_INTENTS: usize = 64;
+
+struct Item {
+    value: Value,
+    bytes: usize,
+}
+
+/// A transcript as a conversation, fed one line at a time, holding its newest items only.
+#[derive(Default)]
+pub struct Timeline {
+    items: VecDeque<Item>,
+    /// The index of `items[0]` among all the items of the file.
+    first: usize,
+    bytes: usize,
+    /// Tool call id → item index, to attach its result.
+    calls: HashMap<String, usize>,
+    /// `tool_execution_start` intents whose call has not been seen.
+    intents: HashMap<String, String>,
+    /// Item count before a line, and where the line starts.
+    marks: Vec<(usize, u64)>,
+    pub title: Option<String>,
+    /// The lowest index changed since the last [`commit`](Self::commit).
+    dirty: Option<usize>,
+    /// Moves when items or the title change.
+    pub version: u64,
+    log: VecDeque<(u64, usize)>,
+    /// Keep every item (reading a range).
+    unbounded: bool,
+}
+
+impl Timeline {
+    /// The number of items of the file so far.
+    pub fn total(&self) -> usize {
+        self.first + self.items.len()
+    }
+
+    /// Fold one line, which starts at byte `offset`.
+    pub fn add(&mut self, v: &Value, offset: u64) {
+        if !self.unbounded
+            && self
+                .marks
+                .last()
+                .is_none_or(|(n, _)| self.total() >= n + MARK)
+        {
+            self.marks.push((self.total(), offset));
+        }
         match v["type"].as_str() {
             Some("title" | "title_change") => {
                 if let Some(t) = clean_title(v["title"].as_str().unwrap_or_default()) {
-                    title = Some(t);
+                    self.retitle(&t);
                 }
             }
             Some("session") => {
-                if title.is_none()
+                if self.title.is_none()
                     && let Some(t) = clean_title(v["title"].as_str().unwrap_or_default())
                 {
-                    title = Some(t);
+                    self.retitle(&t);
                 }
             }
-            Some("message" | "user" | "assistant") => {
-                push_message(&v["message"], &mut items, &mut calls)
-            }
-            Some("response_item") => push_codex(&v["payload"], &mut items, &mut calls),
+            Some("message" | "user" | "assistant") => push_message(&v["message"], self),
+            Some("response_item") => push_codex(&v["payload"], self),
             Some("custom") if v["customType"] == "tool_execution_start" => {
                 if let (Some(id), Some(i)) = (
                     v["data"]["toolCallId"].as_str(),
                     v["data"]["intent"].as_str(),
                 ) {
-                    intents.insert(id.to_string(), i.to_string());
+                    self.intent(id, i);
                 }
             }
-            Some("custom_message") if v["customType"] == "async-result" => {
-                push_results(&v, &mut items)
-            }
-            Some("custom_message") if v["customType"] == "advisor" => push_advisor(&v, &mut items),
+            Some("custom_message") if v["customType"] == "async-result" => push_results(v, self),
+            Some("custom_message") if v["customType"] == "advisor" => push_advisor(v, self),
             Some("compaction") => {
                 let t = v["shortSummary"]
                     .as_str()
                     .or_else(|| v["summary"].as_str())
                     .unwrap_or_default()
                     .trim();
-                items.push(json!({"kind": "compaction", "text": clip(t, COMPACTION_CHARS)}));
+                self.push(json!({"kind": "compaction", "text": clip(t, COMPACTION_CHARS)}));
             }
             _ => {}
         }
     }
-    for item in &mut items {
-        if item["kind"] == "tool"
+
+    pub fn retitle(&mut self, title: &str) {
+        if self.title.as_deref() != Some(title) {
+            self.title = Some(title.to_string());
+            self.touch(self.total());
+        }
+    }
+
+    fn touch(&mut self, index: usize) {
+        self.dirty = Some(self.dirty.map_or(index, |d| d.min(index)));
+    }
+
+    fn push(&mut self, value: Value) {
+        self.touch(self.total());
+        let bytes = 120
+            + ["text", "detail", "output", "intent", "agents"]
+                .iter()
+                .map(|k| match &value[*k] {
+                    Value::String(s) => s.len(),
+                    Value::Array(a) => a.len() * 500,
+                    _ => 0,
+                })
+                .sum::<usize>();
+        self.bytes += bytes;
+        self.items.push_back(Item { value, bytes });
+        while !self.unbounded
+            && self.items.len() > 1
+            && (self.items.len() > KEEP_ITEMS || self.bytes > KEEP_BYTES)
+        {
+            if let Some(old) = self.items.pop_front() {
+                self.bytes -= old.bytes;
+                if let Some(id) = old.value["id"].as_str() {
+                    self.calls.remove(id);
+                }
+                self.first += 1;
+            }
+        }
+    }
+
+    /// Push a tool call, so its result and intent find it.
+    fn call(&mut self, id: String, mut item: Value) {
+        if let Some(i) = self.intents.remove(&id)
             && item["intent"].is_null()
-            && let Some(i) = item["id"].as_str().and_then(|id| intents.get(id))
         {
             item["intent"] = json!(i);
         }
+        self.calls.insert(id, self.total());
+        self.push(item);
     }
+
+    fn item_of(&mut self, id: &str) -> Option<(usize, &mut Item)> {
+        let index = *self.calls.get(id)?;
+        let item = self.items.get_mut(index.checked_sub(self.first)?)?;
+        Some((index, item))
+    }
+
+    fn intent(&mut self, id: &str, intent: &str) {
+        match self.item_of(id) {
+            Some((index, item)) => {
+                if item.value["intent"].is_null() {
+                    item.value["intent"] = json!(intent);
+                    self.touch(index);
+                }
+            }
+            None => {
+                if self.intents.len() >= PENDING_INTENTS {
+                    self.intents.clear();
+                }
+                self.intents.insert(id.to_string(), intent.to_string());
+            }
+        }
+    }
+
+    fn result(&mut self, id: &str, content: &Value, error: bool) {
+        let Some((index, item)) = self.item_of(id) else {
+            return;
+        };
+        let grew = attach_result(&mut item.value, content, error);
+        item.bytes += grew;
+        self.bytes += grew;
+        self.touch(index);
+    }
+
+    /// Close a batch of lines: one new version when something changed.
+    pub fn commit(&mut self) {
+        let Some(from) = self.dirty.take() else {
+            return;
+        };
+        self.version += 1;
+        if self.log.len() == LOG {
+            self.log.pop_front();
+        }
+        self.log.push_back((self.version, from));
+    }
+
+    /// The index from which items differ from what a client saw at `version`; `None` when that is too long ago.
+    pub fn changed_since(&self, version: u64) -> Option<usize> {
+        if version > self.version || self.log.front().is_some_and(|(v, _)| *v > version + 1) {
+            return None;
+        }
+        Some(
+            self.log
+                .iter()
+                .filter(|(v, _)| *v > version)
+                .map(|(_, from)| *from)
+                .min()
+                .unwrap_or_else(|| self.total()),
+        )
+    }
+
+    /// The items kept with an index of `from` or later, and the index of the first of them.
+    pub fn since(&self, from: usize) -> (usize, impl DoubleEndedIterator<Item = &Value>) {
+        let start = from.clamp(self.first, self.total());
+        (
+            start,
+            self.items.range(start - self.first..).map(|i| &i.value),
+        )
+    }
+
+    /// The last mark at or before item `index`: (item count there, byte offset).
+    pub fn mark_before(&self, index: usize) -> (usize, u64) {
+        self.marks
+            .iter()
+            .rev()
+            .find(|(n, _)| *n <= index)
+            .copied()
+            .unwrap_or((0, 0))
+    }
+
+    /// A timeline that continues at item `first` and keeps all it is fed.
+    pub fn at(first: usize) -> Self {
+        Self {
+            first,
+            unbounded: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// The conversation: `{items, messages, title, truncated}`, newest `limit` items, oldest first.
+/// `messages` (`[{role, text}]`, user and assistant text only) is what phones before the
+/// timeline read. omp's `async-result` (a subagent finished) becomes a `result` item and a
+/// `compaction` a short `compaction` item; a tool call without an intent of its own takes
+/// the one omp logged when it started it (`tool_execution_start`).
+///
+/// Reads the file through to its end and returns its newest items (at most [`KEEP_ITEMS`]): for callers nobody
+/// waits on. What answers a client goes through `agents::serve`.
+pub fn read(path: &str, limit: usize) -> Result<Value, String> {
+    let readers = super::reader::Readers::default();
+    let file = std::path::Path::new(path);
+    // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
+    let meta = std::fs::metadata(file).map_err(|e| format!("{path}: {e}"))?;
+    let (entry, _) = readers
+        .refresh(
+            file,
+            super::reader::Stat::of(&meta),
+            true,
+            &mut super::reader::Budget::all(),
+        )
+        .map_err(|e| format!("{path}: {e}"))?;
+    let entry = entry.lock();
+    let Some(t) = &entry.timeline else {
+        return Err(format!("{path}: not read"));
+    };
     // No title entry yet: the first thing the user typed, never an injected block.
-    let title = title.or_else(|| first_prompt_title(path));
-    let truncated = items.len() > limit;
-    if truncated {
-        items.drain(..items.len() - limit);
-    }
-    let messages: Vec<Value> = items
+    let title = t.title.clone().or_else(|| first_prompt_title(path));
+    let (start, items) = t.since(t.total().saturating_sub(limit));
+    let items: Vec<Value> = items.cloned().collect();
+    Ok(
+        json!({"items": items, "messages": messages(&items), "title": title, "truncated": start > 0}),
+    )
+}
+
+/// `[{role, text}]` of the user and assistant items.
+pub(crate) fn messages(items: &[Value]) -> Vec<Value> {
+    items
         .iter()
         .filter(|i| matches!(i["kind"].as_str(), Some("user" | "assistant")))
         .map(|i| json!({"role": i["kind"], "text": i["text"]}))
-        .collect();
-    Ok(json!({"items": items, "messages": messages, "title": title, "truncated": truncated}))
+        .collect()
 }
 
-fn push_message(m: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, usize>) {
+fn push_message(m: &Value, out: &mut Timeline) {
     let role = m["role"].as_str().unwrap_or_default();
     match role {
         "toolResult" => {
             let id = m["toolCallId"].as_str().unwrap_or_default();
-            attach_result(items, calls, id, &m["content"], m["isError"] == true);
+            out.result(id, &m["content"], m["isError"] == true);
         }
         "user" | "assistant" => {
             let mut text = Vec::new();
-            let flush = |text: &mut Vec<String>, items: &mut Vec<Value>| {
+            let flush = |text: &mut Vec<String>, out: &mut Timeline| {
                 let t = text.join("\n").trim().to_string();
                 text.clear();
                 if t.is_empty() {
                     return;
                 }
                 if role == "user" {
-                    items.push(classify_user(&t));
+                    out.push(classify_user(&t));
                 } else {
-                    items.push(json!({"kind": role, "text": t}));
+                    out.push(json!({"kind": role, "text": t}));
                 }
             };
             let blocks = match &m["content"] {
@@ -134,35 +325,34 @@ fn push_message(m: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, u
                     Some("thinking") => {
                         let t = b["thinking"].as_str().unwrap_or_default().trim();
                         if !t.is_empty() {
-                            flush(&mut text, items);
-                            items
-                                .push(json!({"kind": "thinking", "text": clip(t, THINKING_CHARS)}));
+                            flush(&mut text, out);
+                            out.push(json!({"kind": "thinking", "text": clip(t, THINKING_CHARS)}));
                         }
                     }
                     Some("toolCall" | "tool_use") => {
-                        flush(&mut text, items);
+                        flush(&mut text, out);
                         let args = if b["arguments"].is_null() {
                             &b["input"]
                         } else {
                             &b["arguments"]
                         };
                         let id = b["id"].as_str().unwrap_or_default().to_string();
-                        calls.insert(id.clone(), items.len());
-                        items.push(tool_item(
+                        let item = tool_item(
                             &id,
                             b["name"].as_str().unwrap_or("tool"),
                             args,
                             b["intent"].as_str(),
-                        ));
+                        );
+                        out.call(id, item);
                     }
                     Some("tool_result") => {
                         let id = b["tool_use_id"].as_str().unwrap_or_default();
-                        attach_result(items, calls, id, &b["content"], b["is_error"] == true);
+                        out.result(id, &b["content"], b["is_error"] == true);
                     }
                     _ => {}
                 }
             }
-            flush(&mut text, items);
+            flush(&mut text, out);
         }
         _ => {}
     }
@@ -171,7 +361,7 @@ fn push_message(m: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, u
 /// Codex's rollout (`~/.codex/sessions/…/rollout-*.jsonl`): `response_item` payloads.
 /// User messages that are context (`<environment_context>`, `<user_instructions>`, AGENTS.md)
 /// start with a tag and are not turns; developer messages never are.
-fn push_codex(p: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, usize>) {
+fn push_codex(p: &Value, out: &mut Timeline) {
     match p["type"].as_str() {
         Some("message") => {
             let role = p["role"].as_str().unwrap_or_default();
@@ -191,7 +381,7 @@ fn push_codex(p: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, usi
             {
                 return;
             }
-            items.push(json!({"kind": role, "text": text}));
+            out.push(json!({"kind": role, "text": text}));
         }
         Some("reasoning") => {
             let t = p["summary"]
@@ -202,7 +392,7 @@ fn push_codex(p: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, usi
                 .collect::<Vec<_>>()
                 .join("\n");
             if !t.trim().is_empty() {
-                items.push(json!({"kind": "thinking", "text": clip(t.trim(), THINKING_CHARS)}));
+                out.push(json!({"kind": "thinking", "text": clip(t.trim(), THINKING_CHARS)}));
             }
         }
         Some("function_call" | "custom_tool_call" | "local_shell_call") => {
@@ -220,24 +410,19 @@ fn push_codex(p: &Value, items: &mut Vec<Value>, calls: &mut HashMap<String, usi
                 }
                 _ => args,
             };
-            calls.insert(id.clone(), items.len());
-            items.push(tool_item(
-                &id,
-                p["name"].as_str().unwrap_or("shell"),
-                &args,
-                None,
-            ));
+            let item = tool_item(&id, p["name"].as_str().unwrap_or("shell"), &args, None);
+            out.call(id, item);
         }
         Some("function_call_output" | "custom_tool_call_output") => {
             let id = p["call_id"].as_str().unwrap_or_default();
-            let out = match &p["output"] {
+            let output = match &p["output"] {
                 Value::String(s) => serde_json::from_str::<Value>(s)
                     .ok()
                     .and_then(|v| v["output"].as_str().map(str::to_string))
                     .map_or_else(|| p["output"].clone(), Value::String),
                 other => other.clone(),
             };
-            attach_result(items, calls, id, &out, false);
+            out.result(id, &output, false);
         }
         _ => {}
     }
@@ -275,30 +460,18 @@ fn tool_item(id: &str, name: &str, args: &Value, intent: Option<&str>) -> Value 
     item
 }
 
-fn attach_result(
-    items: &mut [Value],
-    calls: &HashMap<String, usize>,
-    id: &str,
-    content: &Value,
-    error: bool,
-) {
-    let Some(item) = calls.get(id).and_then(|&i| items.get_mut(i)) else {
-        return;
-    };
+/// Join a result to its call; returns how many bytes the item grew by.
+fn attach_result(item: &mut Value, content: &Value, error: bool) -> usize {
     item["status"] = json!(if error { "error" } else { "ok" });
-    let out = match content {
-        Value::String(s) => s.clone(),
-        Value::Array(a) => a
-            .iter()
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
-    };
+    let out = text_of(content);
     let out = out.trim();
-    if !out.is_empty() {
-        item["output"] = json!(clip(out, OUTPUT_CHARS));
+    if out.is_empty() {
+        return 0;
     }
+    let out = clip(out, OUTPUT_CHARS);
+    let bytes = out.len();
+    item["output"] = json!(out);
+    bytes
 }
 
 /// `s` cut to `max` chars, with `…` when cut.
@@ -382,13 +555,13 @@ fn prompt_title(t: &str) -> Option<String> {
 
 /// omp's `advisor` custom message: one `advisor` item per note (`details.notes[]`, each with a
 /// severity), else the text inside `<advisory severity="..">`.
-fn push_advisor(v: &Value, items: &mut Vec<Value>) {
+fn push_advisor(v: &Value, out: &mut Timeline) {
     let notes = v["details"]["notes"].as_array();
     if let Some(notes) = notes.filter(|n| !n.is_empty()) {
         for n in notes {
             let text = n["note"].as_str().unwrap_or_default().trim();
             if !text.is_empty() {
-                items.push(json!({"kind": "advisor",
+                out.push(json!({"kind": "advisor",
                     "severity": n["severity"].as_str().unwrap_or("note"),
                     "text": clip(text, NOTICE_CHARS)}));
             }
@@ -413,7 +586,7 @@ fn push_advisor(v: &Value, items: &mut Vec<Value>) {
         .replace("&gt;", ">");
     let body = body.trim();
     if !body.is_empty() {
-        items.push(
+        out.push(
             json!({"kind": "advisor", "severity": severity, "text": clip(body, NOTICE_CHARS)}),
         );
     }
@@ -454,7 +627,7 @@ pub fn title(path: &str) -> Option<String> {
 /// The first thing the user typed in the transcript, as a one-line title: never an injected
 /// block (irc, notice, attachment, context) and never the assignment omp gives a subagent.
 /// Reads at most the first 256 KiB: the opening prompt is always there.
-fn first_prompt_title(path: &str) -> Option<String> {
+pub(crate) fn first_prompt_title(path: &str) -> Option<String> {
     use std::io::Read;
     let mut buf = Vec::new();
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
@@ -492,12 +665,12 @@ fn first_prompt_title(path: &str) -> Option<String> {
 
 /// omp's `async-result`: one `result` item per finished task, `{id, status, duration}`
 /// (`duration` as omp wrote it, `27m20s`; a bare `details.jobs[]` entry carries ms).
-fn push_results(v: &Value, items: &mut Vec<Value>) {
+fn push_results(v: &Value, out: &mut Timeline) {
     let text = v["content"].as_str().unwrap_or_default();
     let from_text = super::tree::task_results(text);
     if !from_text.is_empty() {
         for (id, status, duration) in from_text {
-            items.push(json!({"kind": "result", "id": id, "status": status, "duration": duration}));
+            out.push(json!({"kind": "result", "id": id, "status": status, "duration": duration}));
         }
         return;
     }
@@ -506,7 +679,7 @@ fn push_results(v: &Value, items: &mut Vec<Value>) {
             && let (Some(id), Some(status)) = (j["jobId"].as_str(), j["status"].as_str())
         {
             let duration = j["durationMs"].as_u64().map(|ms| format!("{}s", ms / 1000));
-            items.push(json!({"kind": "result", "id": id, "status": status, "duration": duration}));
+            out.push(json!({"kind": "result", "id": id, "status": status, "duration": duration}));
         }
     }
 }

@@ -559,7 +559,7 @@ pub(crate) fn post_hook(dir: &Path, path: &str, body: Value) -> String {
 }
 
 /// One lifecycle event for pane `p1`.
-fn hook(dir: &Path, payload: Value) {
+pub(crate) fn hook(dir: &Path, payload: Value) {
     post_hook(
         dir,
         "/hook/omp",
@@ -1025,6 +1025,10 @@ async fn agent_history_fixture_is_the_real_payload() {
         .await
         .unwrap();
     assert_eq!(v["title"], "Fix the sheet z-index");
+    // Cap `agent_sessions` adds these (`testdata/hostd/agent_sessions/`): the rest is what a phone always got.
+    for key in ["rev", "total", "start"] {
+        assert!(v.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+    }
     v["subagents"][0]["updated_at"] = json!(1_700_000_000_000u64);
     let s = c
         .call("agent_history", json!({"pane": "p1", "sub": "CssScout"}))
@@ -1181,6 +1185,7 @@ async fn agent_tree_fixture_is_the_real_payload() {
         json!({"event": "agent_start", "session_file": file.to_string_lossy()}),
     );
     let mut v = c.call("agent_tree", json!({"pane": "p1"})).await.unwrap();
+    assert!(v.as_object_mut().unwrap().remove("rev").is_some());
     let node = |v: &Value, id: &str| {
         v["nodes"]
             .as_array()

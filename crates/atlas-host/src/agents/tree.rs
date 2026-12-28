@@ -9,14 +9,19 @@
 //! subagents flat in `<sid>/subagents/agent-<id>.jsonl` with a `.meta.json` beside each.
 //! Codex has none.
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::State;
 use super::history::text_of;
+use super::reader::{Budget, Entry, Readers, Stat};
 
 /// A transcript that changed this recently, without a lock file to say otherwise, is alive.
 const RUNNING_WINDOW_MS: u64 = 60_000;
@@ -78,48 +83,8 @@ fn clip(s: &str, max: usize) -> String {
     }
 }
 
-fn lines(path: &Path) -> Vec<Value> {
-    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    std::fs::read_to_string(path)
-        .map(|t| {
-            t.lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn mtime_ms(path: &Path) -> Option<(u64, SystemTime)> {
-    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    let m = path.metadata().ok()?.modified().ok()?;
-    Some((m.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64, m))
-}
-
-/// How a subagent ended, as its parent's transcript recorded it: id → status.
-/// Reads `async-result` messages: `<task-result id=".." status="..">` in the text and
-/// `details.jobs[]` (`jobId`, `status`); the text wins, it names the task, not the job.
-fn finished(parent: &[Value]) -> HashMap<String, (String, Option<String>)> {
-    let mut out = HashMap::new();
-    for v in parent {
-        if v["type"] != "custom_message" || v["customType"] != "async-result" {
-            continue;
-        }
-        let content = v["content"].as_str().unwrap_or_default();
-        for (id, status, duration) in task_results(content) {
-            out.insert(id, (status, duration));
-        }
-        for j in v["details"]["jobs"].as_array().into_iter().flatten() {
-            if let (Some(id), Some(status)) = (j["jobId"].as_str(), j["status"].as_str()) {
-                out.entry(id.to_string()).or_insert_with(|| {
-                    (
-                        status.to_string(),
-                        j["durationMs"].as_u64().map(|d| d.to_string()),
-                    )
-                });
-            }
-        }
-    }
-    out
+fn epoch_ms(t: SystemTime) -> Option<u64> {
+    Some(t.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
 /// `(id, status, duration)` of each `<task-result id=".." … status=".." duration="..">`.
@@ -144,38 +109,9 @@ pub fn task_results(content: &str) -> Vec<(String, String, Option<String>)> {
         .collect()
 }
 
-/// The assignment of each subagent a transcript started: id → (task, agent), from its `task`
-/// tool calls.
-fn assignments(parent: &[Value]) -> Vec<(String, String, Option<String>)> {
-    let mut out = Vec::new();
-    for v in parent {
-        let Some(blocks) = v["message"]["content"].as_array() else {
-            continue;
-        };
-        for b in blocks {
-            if b["type"] != "toolCall" || !matches!(b["name"].as_str(), Some("task" | "Task")) {
-                continue;
-            }
-            let args = &b["arguments"];
-            let single = [args.clone()];
-            let tasks = args["tasks"].as_array().map_or(&single[..], Vec::as_slice);
-            for t in tasks {
-                if let Some(name) = t["name"].as_str() {
-                    out.push((
-                        name.to_string(),
-                        t["task"].as_str().unwrap_or_default().trim().to_string(),
-                        t["agent"].as_str().map(str::to_string),
-                    ));
-                }
-            }
-        }
-    }
-    out
-}
-
 /// What a transcript says about its own agent: model, tokens, cost, tool count, the tool
 /// it runs now, and how its last turn stopped.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Facts {
     model: Option<String>,
     tokens: u64,
@@ -209,22 +145,14 @@ fn entry_ms(v: &Value) -> Option<u64> {
 }
 
 /// A tool call as one line: its intent, else `name: detail`.
-fn call_line(b: &Value, intents: &HashMap<String, String>) -> String {
+fn call_line(b: &Value) -> String {
     let name = b["name"].as_str().unwrap_or("tool");
     let args = if b["arguments"].is_null() {
         &b["input"]
     } else {
         &b["arguments"]
     };
-    let intent = b["intent"]
-        .as_str()
-        .or_else(|| args["i"].as_str())
-        .or_else(|| {
-            b["id"]
-                .as_str()
-                .and_then(|i| intents.get(i))
-                .map(String::as_str)
-        });
+    let intent = b["intent"].as_str().or_else(|| args["i"].as_str());
     let s = match intent {
         Some(i) => i.to_string(),
         None => {
@@ -255,42 +183,82 @@ struct Call {
     id: String,
     at: Option<u64>,
     tool: String,
+    line: String,
     status: &'static str,
 }
 
-fn facts(entries: &[Value]) -> Facts {
-    let mut f = Facts::default();
-    // Calls without a result yet: id → one-line description, in call order.
-    let mut open: Vec<(String, String)> = Vec::new();
-    // `tool_execution_start` carries the intent omp left out of the call.
-    let mut intents: HashMap<String, String> = HashMap::new();
-    let mut calls: Vec<Call> = Vec::new();
-    let mut lines: HashMap<String, String> = HashMap::new();
-    let mut prev_ms: Option<u64> = None;
-    for v in entries {
+/// Calls without a result, and intents without their call, kept at most.
+const PENDING: usize = 64;
+
+/// What the parent's `task` tool result says about a subagent it started. Present only for synchronous spawns;
+/// async ones are measured from their own transcript instead.
+#[derive(Default, Clone)]
+struct Progress {
+    context_window: Option<u64>,
+    context_tokens: Option<u64>,
+    thinking: Option<String>,
+}
+
+/// What a transcript says of its own agent and of the subagents it started: id → verdict, assignment, progress.
+#[derive(Default, Clone)]
+struct Kids {
+    /// How each ended, as recorded here: `async-result` messages (`<task-result id=".." status="..">` in the text,
+    /// which names the task, and `details.jobs[]`, which names the job).
+    finished: HashMap<String, (String, Option<String>)>,
+    /// `(name, task, agent)` of the `task` tool calls, in the order they were first made.
+    assigned: Vec<(String, String, Option<String>)>,
+    progress: HashMap<String, Progress>,
+}
+
+/// A transcript folded one line at a time: what the tree and the overview say of its agent.
+#[derive(Default)]
+pub struct Summary {
+    facts: Facts,
+    /// Calls without a result yet: `(id, one line)`, in call order.
+    open: Vec<(String, String)>,
+    /// The last [`RECENT_ROWS`] calls.
+    calls: VecDeque<Call>,
+    /// `tool_execution_start` carries the intent omp left out of the call.
+    intents: HashMap<String, String>,
+    prev_ms: Option<u64>,
+    /// Shared with the walk that reads it: polled often, so never copied.
+    kids: Arc<Kids>,
+    /// The latest todo state, as omp keeps it (`todo-tracker.ts` rehydrates from the branch the same way): the last
+    /// `user_todo_edit` entry's `data.phases`, or the last successful non-`view` `todo` tool result's
+    /// `details.phases`.
+    todos: Option<Value>,
+    /// The first timestamp of the file.
+    started: Option<String>,
+}
+
+impl Summary {
+    pub(crate) fn add(&mut self, v: &Value) {
         if let Some(ms) = entry_ms(v) {
-            if let Some(p) = prev_ms
+            if let Some(p) = self.prev_ms
                 && let Some(gap) = ms.checked_sub(p)
                 && gap <= ACTIVE_GAP_MS
             {
-                f.active_ms += gap;
+                self.facts.active_ms += gap;
             }
-            prev_ms = Some(ms);
+            self.prev_ms = Some(ms);
+        }
+        if self.started.is_none() {
+            self.started = v["timestamp"].as_str().map(str::to_string);
         }
         match v["type"].as_str() {
             Some("model_change") => {
                 if let Some(m) = v["model"].as_str() {
-                    f.model = Some(m.to_string());
+                    self.facts.model = Some(m.to_string());
                 }
             }
             Some("thinking_level_change") => {
                 if let Some(t) = v["thinkingLevel"].as_str() {
-                    f.thinking = Some(t.to_string());
+                    self.facts.thinking = Some(t.to_string());
                 }
             }
             Some("session_init") => {
                 if let Some(a) = v["agent"].as_str() {
-                    f.agent = Some(a.to_string());
+                    self.facts.agent = Some(a.to_string());
                 }
             }
             Some("custom") if v["customType"] == "tool_execution_start" => {
@@ -298,106 +266,270 @@ fn facts(entries: &[Value]) -> Facts {
                     v["data"]["toolCallId"].as_str(),
                     v["data"]["intent"].as_str(),
                 ) {
-                    intents.insert(id.to_string(), i.to_string());
+                    self.intent(id, i);
                 }
             }
-            Some("message" | "user" | "assistant") => {
-                let m = &v["message"];
-                match m["role"].as_str() {
-                    Some("assistant") => {
-                        f.requests += 1;
-                        if let Some(model) = m["model"].as_str() {
-                            f.model = Some(model.to_string());
-                        }
-                        f.tokens += m["usage"]["totalTokens"].as_u64().unwrap_or_else(|| {
-                            ["input_tokens", "output_tokens"]
-                                .iter()
-                                .filter_map(|k| m["usage"][*k].as_u64())
-                                .sum()
-                        });
-                        // The prompt of this request is what sits in the window now.
-                        let prompt: u64 = [
-                            "input",
-                            "cacheRead",
-                            "cacheWrite",
-                            "input_tokens",
-                            "cache_read_input_tokens",
-                            "cache_creation_input_tokens",
-                        ]
+            Some("custom") if v["customType"] == "user_todo_edit" => {
+                self.todo(&v["data"]["phases"]);
+            }
+            Some("custom_message") if v["customType"] == "async-result" => self.verdicts(v),
+            Some("message" | "user" | "assistant") => self.message(v),
+            _ => {}
+        }
+        self.progress(&v["message"]);
+    }
+
+    fn intent(&mut self, id: &str, intent: &str) {
+        let line = clip(intent.trim(), NOW_CHARS);
+        let mut seen = false;
+        for c in self.calls.iter_mut().filter(|c| c.id == id) {
+            c.line.clone_from(&line);
+            seen = true;
+        }
+        for (_, l) in self.open.iter_mut().filter(|(i, _)| i == id) {
+            l.clone_from(&line);
+            seen = true;
+        }
+        if !seen {
+            if self.intents.len() >= PENDING {
+                self.intents.clear();
+            }
+            self.intents.insert(id.to_string(), intent.to_string());
+        }
+    }
+
+    fn done(&mut self, id: &str, error: bool) {
+        self.open.retain(|(i, _)| i != id);
+        if let Some(c) = self.calls.iter_mut().rev().find(|c| c.id == id) {
+            c.status = if error { "error" } else { "ok" };
+        }
+    }
+
+    fn message(&mut self, v: &Value) {
+        let m = &v["message"];
+        match m["role"].as_str() {
+            Some("assistant") => {
+                let f = &mut self.facts;
+                f.requests += 1;
+                if let Some(model) = m["model"].as_str() {
+                    f.model = Some(model.to_string());
+                }
+                f.tokens += m["usage"]["totalTokens"].as_u64().unwrap_or_else(|| {
+                    ["input_tokens", "output_tokens"]
                         .iter()
                         .filter_map(|k| m["usage"][*k].as_u64())
-                        .sum();
-                        if prompt > 0 {
-                            f.context_tokens = Some(prompt);
-                        }
-                        f.cost += m["usage"]["cost"]["total"].as_f64().unwrap_or(0.0);
-                        f.stop = m["stopReason"].as_str().map(str::to_string);
-                        for b in m["content"].as_array().into_iter().flatten() {
-                            if matches!(b["type"].as_str(), Some("toolCall" | "tool_use")) {
-                                f.tools += 1;
-                                let id = b["id"].as_str().unwrap_or_default().to_string();
-                                let line = call_line(b, &intents);
-                                lines.insert(id.clone(), line.clone());
-                                calls.push(Call {
-                                    id: id.clone(),
-                                    at: entry_ms(v),
-                                    tool: b["name"].as_str().unwrap_or("tool").to_string(),
-                                    status: "running",
-                                });
-                                open.push((id, line));
-                            }
-                        }
+                        .sum()
+                });
+                // The prompt of this request is what sits in the window now.
+                let prompt: u64 = [
+                    "input",
+                    "cacheRead",
+                    "cacheWrite",
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                ]
+                .iter()
+                .filter_map(|k| m["usage"][*k].as_u64())
+                .sum();
+                if prompt > 0 {
+                    f.context_tokens = Some(prompt);
+                }
+                f.cost += m["usage"]["cost"]["total"].as_f64().unwrap_or(0.0);
+                f.stop = m["stopReason"].as_str().map(str::to_string);
+                for b in m["content"].as_array().into_iter().flatten() {
+                    if matches!(b["type"].as_str(), Some("toolCall" | "tool_use")) {
+                        self.call(b, entry_ms(v));
                     }
-                    Some("toolResult") => {
-                        let id = m["toolCallId"].as_str().unwrap_or_default();
-                        open.retain(|(i, _)| i != id);
-                        close_call(&mut calls, id, m["isError"] == true);
+                }
+            }
+            Some("toolResult") => {
+                let id = m["toolCallId"].as_str().unwrap_or_default();
+                self.done(id, m["isError"] == true);
+                if v["type"] == "message"
+                    && m["toolName"] == "todo"
+                    && m["isError"] != true
+                    && m["details"]["op"] != "view"
+                {
+                    self.todo(&m["details"]["phases"]);
+                }
+            }
+            Some("user") => {
+                for b in m["content"].as_array().into_iter().flatten() {
+                    if b["type"] == "tool_result"
+                        && let Some(id) = b["tool_use_id"].as_str()
+                    {
+                        self.done(id, b["is_error"] == true);
                     }
-                    Some("user") => {
-                        for b in m["content"].as_array().into_iter().flatten() {
-                            if b["type"] == "tool_result"
-                                && let Some(id) = b["tool_use_id"].as_str()
-                            {
-                                open.retain(|(i, _)| i != id);
-                                close_call(&mut calls, id, b["is_error"] == true);
-                            }
-                        }
-                        if f.first_user.is_none() {
-                            let t = text_of(&m["content"]);
-                            if !t.trim().is_empty() {
-                                f.first_user = Some(t.trim().to_string());
-                            }
-                        }
+                }
+                if self.facts.first_user.is_none() {
+                    let t = text_of(&m["content"]);
+                    if !t.trim().is_empty() {
+                        // One past the longest task a node shows, so it is cut the same way.
+                        self.facts.first_user = Some(clip(t.trim(), TASK_CHARS + 1));
                     }
-                    _ => {}
                 }
             }
             _ => {}
         }
     }
-    // The intent can arrive after the call was seen: refresh from the full map.
-    let refresh = |id: &str, line: &str| {
-        intents
-            .get(id)
-            .map_or_else(|| line.to_string(), |i| clip(i.trim(), NOW_CHARS))
-    };
-    f.now = open.last().map(|(id, line)| refresh(id, line));
-    let skip = calls.len().saturating_sub(RECENT_ROWS);
-    f.recent = calls
-        .iter()
-        .skip(skip)
-        .map(|c| {
-            let line = lines.get(&c.id).map_or("", String::as_str);
-            json!({"at": c.at, "tool": c.tool, "intent": refresh(&c.id, line), "status": c.status})
-        })
-        .collect();
-    f
+
+    /// A `toolCall` block of an assistant message.
+    fn call(&mut self, b: &Value, at: Option<u64>) {
+        self.facts.tools += 1;
+        let id = b["id"].as_str().unwrap_or_default().to_string();
+        let tool = b["name"].as_str().unwrap_or("tool").to_string();
+        let line = match self.intents.remove(&id) {
+            Some(i) => clip(i.trim(), NOW_CHARS),
+            None => call_line(b),
+        };
+        if matches!(tool.as_str(), "task" | "Task") && b["type"] == "toolCall" {
+            self.assign(&b["arguments"]);
+        }
+        if self.open.len() >= PENDING {
+            self.open.remove(0);
+        }
+        self.open.push((id.clone(), line.clone()));
+        if self.calls.len() == RECENT_ROWS {
+            self.calls.pop_front();
+        }
+        self.calls.push_back(Call {
+            id,
+            at,
+            tool,
+            line,
+            status: "running",
+        });
+    }
+
+    fn assign(&mut self, args: &Value) {
+        let single = [args.clone()];
+        let tasks = args["tasks"].as_array().map_or(&single[..], Vec::as_slice);
+        for t in tasks {
+            let Some(name) = t["name"].as_str() else {
+                continue;
+            };
+            let task = clip(
+                t["task"].as_str().unwrap_or_default().trim(),
+                TASK_CHARS + 1,
+            );
+            let agent = t["agent"].as_str().map(str::to_string);
+            match Arc::make_mut(&mut self.kids)
+                .assigned
+                .iter_mut()
+                .find(|a| a.0 == name)
+            {
+                Some(a) => (a.1, a.2) = (task, agent),
+                None => {
+                    Arc::make_mut(&mut self.kids)
+                        .assigned
+                        .push((name.to_string(), task, agent))
+                }
+            }
+        }
+    }
+
+    fn verdicts(&mut self, v: &Value) {
+        let content = v["content"].as_str().unwrap_or_default();
+        for (id, status, duration) in task_results(content) {
+            Arc::make_mut(&mut self.kids)
+                .finished
+                .insert(id, (status, duration));
+        }
+        for j in v["details"]["jobs"].as_array().into_iter().flatten() {
+            if let (Some(id), Some(status)) = (j["jobId"].as_str(), j["status"].as_str()) {
+                Arc::make_mut(&mut self.kids)
+                    .finished
+                    .entry(id.to_string())
+                    .or_insert_with(|| {
+                        (
+                            status.to_string(),
+                            j["durationMs"].as_u64().map(|d| d.to_string()),
+                        )
+                    });
+            }
+        }
+    }
+
+    fn progress(&mut self, m: &Value) {
+        if m["role"] != "toolResult" || !matches!(m["toolName"].as_str(), Some("task" | "Task")) {
+            return;
+        }
+        for key in ["progress", "results"] {
+            for p in m["details"][key].as_array().into_iter().flatten() {
+                if let Some(id) = p["id"].as_str() {
+                    Arc::make_mut(&mut self.kids).progress.insert(
+                        id.to_string(),
+                        Progress {
+                            context_window: p["contextWindow"].as_u64(),
+                            context_tokens: p["contextTokens"].as_u64(),
+                            thinking: p["resolvedThinkingLevel"].as_str().map(str::to_string),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    fn todo(&mut self, phases: &Value) {
+        let Some(phases) = phases.as_array() else {
+            return;
+        };
+        let phases: Vec<Value> = phases
+            .iter()
+            .map(|p| {
+                let tasks: Vec<Value> = p["tasks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|t| {
+                        json!({"content": t["content"].as_str().unwrap_or_default(),
+                               "status": t["status"].as_str().unwrap_or("pending")})
+                    })
+                    .collect();
+                json!({"name": p["name"].as_str().unwrap_or_default(), "tasks": tasks})
+            })
+            .collect();
+        let all = || {
+            phases
+                .iter()
+                .flat_map(|p| p["tasks"].as_array().into_iter().flatten())
+        };
+        let total = all().count();
+        let done = all().filter(|t| t["status"] == "completed").count();
+        self.todos = Some(json!({"phases": phases, "done": done, "total": total}));
+    }
+
+    /// The figures of this agent with what it does now and did last.
+    fn facts(&self) -> Facts {
+        let mut f = self.facts.clone();
+        f.now = self.open.last().map(|(_, line)| line.clone());
+        f.recent = self
+            .calls
+            .iter()
+            .map(|c| json!({"at": c.at, "tool": c.tool, "intent": c.line, "status": c.status}))
+            .collect();
+        f
+    }
+
+    /// The model, cost, tokens, working time and current act: what the overview shows.
+    pub(crate) fn headline(&self) -> Headline<'_> {
+        Headline {
+            model: self.facts.model.as_deref(),
+            cost: self.facts.cost,
+            tokens: self.facts.tokens,
+            active_ms: self.facts.active_ms,
+            now: self.open.last().map(|(_, line)| line.as_str()),
+        }
+    }
 }
 
-fn close_call(calls: &mut [Call], id: &str, error: bool) {
-    if let Some(c) = calls.iter_mut().rev().find(|c| c.id == id) {
-        c.status = if error { "error" } else { "ok" };
-    }
+pub(crate) struct Headline<'a> {
+    pub model: Option<&'a str>,
+    pub cost: f64,
+    pub tokens: u64,
+    pub active_ms: u64,
+    pub now: Option<&'a str>,
 }
 
 /// A subagent's status from the files, before its parent's verdict: completed once its
@@ -405,23 +537,21 @@ fn close_call(calls: &mut [Call], id: &str, error: bool) {
 /// seen on disk 2026-10-25, so it never overrides a report); running while the lock is
 /// there or it wrote in the last minute; else how its last turn stopped.
 fn status_from_files(
-    transcript: &Path,
-    holder: &Path,
-    id: &str,
+    modified: Option<SystemTime>,
+    reported: bool,
+    locked: bool,
     is_claude: bool,
     stop: Option<&str>,
 ) -> &'static str {
-    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    if !is_claude && holder.join(format!("{id}.md")).is_file() {
+    if !is_claude && reported {
         return "completed";
     }
-    let fresh = mtime_ms(transcript).is_some_and(|(_, t)| {
+    let fresh = modified.is_some_and(|t| {
         SystemTime::now()
             .duration_since(t)
             .is_ok_and(|d| (d.as_millis() as u64) < RUNNING_WINDOW_MS)
     });
-    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    if fresh || holder.join(format!(".{id}.jsonl.lock.os")).exists() {
+    if fresh || locked {
         return "running";
     }
     match stop {
@@ -464,71 +594,6 @@ fn duration_ms(s: &str) -> Option<u64> {
         };
     }
     num.is_empty().then_some(total as u64)
-}
-
-/// What the parent's `task` tool result says about each subagent it started: id → progress
-/// entry (`contextWindow`, `contextTokens`, `requests`, `resolvedThinkingLevel`). Present only
-/// for synchronous spawns; async ones are measured from their own transcript instead.
-fn progress_of(parent: &[Value]) -> HashMap<String, Value> {
-    let mut out = HashMap::new();
-    for v in parent {
-        let m = &v["message"];
-        if m["role"] != "toolResult" || !matches!(m["toolName"].as_str(), Some("task" | "Task")) {
-            continue;
-        }
-        for key in ["progress", "results"] {
-            for p in m["details"][key].as_array().into_iter().flatten() {
-                if let Some(id) = p["id"].as_str() {
-                    out.insert(id.to_string(), p.clone());
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The latest todo state of a transcript, as omp keeps it (`todo-tracker.ts` rehydrates from
-/// the branch the same way): the last `user_todo_edit` entry's `data.phases`, or the last
-/// successful non-`view` `todo` tool result's `details.phases`. `None` when it never had one.
-fn todos(entries: &[Value]) -> Option<Value> {
-    let phases = entries.iter().rev().find_map(|v| {
-        if v["type"] == "custom" && v["customType"] == "user_todo_edit" {
-            return v["data"]["phases"].as_array();
-        }
-        let m = &v["message"];
-        if v["type"] == "message"
-            && m["role"] == "toolResult"
-            && m["toolName"] == "todo"
-            && m["isError"] != true
-            && m["details"]["op"] != "view"
-        {
-            return m["details"]["phases"].as_array();
-        }
-        None
-    })?;
-    let phases: Vec<Value> = phases
-        .iter()
-        .map(|p| {
-            let tasks: Vec<Value> = p["tasks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|t| {
-                    json!({"content": t["content"].as_str().unwrap_or_default(),
-                                "status": t["status"].as_str().unwrap_or("pending")})
-                })
-                .collect();
-            json!({"name": p["name"].as_str().unwrap_or_default(), "tasks": tasks})
-        })
-        .collect();
-    let all = || {
-        phases
-            .iter()
-            .flat_map(|p| p["tasks"].as_array().into_iter().flatten())
-    };
-    let total = all().count();
-    let done = all().filter(|t| t["status"] == "completed").count();
-    Some(json!({"phases": phases, "done": done, "total": total}))
 }
 
 /// A node as the phone reads it.
@@ -587,60 +652,124 @@ pub fn direct_children(tree: &Value) -> Vec<Value> {
 }
 
 pub fn build(session_file: &str, agent: &str, state: State, title: Option<String>) -> Value {
-    let root_entries = lines(Path::new(session_file));
-    let mut rf = facts(&root_entries);
-    if root_status(state) != "running" {
-        rf.now = None;
-    }
-    let root_updated = mtime_ms(Path::new(session_file)).map(|(ms, _)| ms);
-    let mut root = node(
-        "",
-        None,
-        title,
-        Some(agent.to_string()),
-        root_status(state),
-        None,
-        &rf,
-        None,
-        None,
-        root_updated,
-    );
-    root["todos"] = if agent == "omp" {
-        todos(&root_entries).unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    };
-    let mut nodes = vec![root];
-    match agent {
-        "omp" => omp_children(session_dir(session_file), "", &root_entries, &mut nodes),
-        "claude" => claude_children(session_dir(session_file), &mut nodes),
-        _ => {}
-    }
-    json!({"nodes": nodes})
+    let readers = Readers::default();
+    let mut walk = Walk::new(&readers, Budget::all(), Depth::All);
+    walk.session(Path::new(session_file), agent, state, title)
+        .render()
 }
 
-/// The children of `parent_id` (`""` = root), whose transcripts sit in `holder`; recurses
-/// into each child's own directory.
-fn omp_children(holder: &Path, parent_id: &str, parent: &[Value], nodes: &mut Vec<Value>) {
-    let done = finished(parent);
-    let progress = progress_of(parent);
-    let spawned = assignments(parent);
-    let tasks: HashMap<&str, (&str, Option<&str>)> = spawned
-        .iter()
-        .map(|(n, t, a)| (n.as_str(), (t.as_str(), a.as_deref())))
-        .collect();
-    // Transcripts on disk: every `<id>.jsonl` of this directory, side channels excluded.
-    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    let mut ids: Vec<(u64, String)> = std::fs::read_dir(holder)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let file = e.file_name().into_string().ok()?;
-            let stem = file.strip_suffix(".jsonl")?;
-            if stem.starts_with('_') || stem.starts_with('.') {
-                return None;
-            }
+/// How far down a walk reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Depth {
+    /// The root's direct subagents.
+    Direct,
+    All,
+    /// Every subagent, from its files and whatever was already read of it: nothing of a subagent is read.
+    Listed,
+}
+
+/// One pass over the files of a session.
+pub(crate) struct Walk<'a> {
+    readers: &'a Readers,
+    budget: Budget,
+    depth: Depth,
+    /// Some transcript is still being read: figures and verdicts are incomplete.
+    reading: bool,
+}
+
+/// One node before it is drawn.
+struct Plan {
+    id: String,
+    parent: String,
+    /// Claude's `.meta.json`.
+    meta: Option<PathBuf>,
+    report: Option<PathBuf>,
+    name: String,
+    agent: Option<String>,
+    task: Option<String>,
+    status: &'static str,
+    duration: Option<u64>,
+    updated: Option<u64>,
+    entry: Option<Arc<Mutex<Entry>>>,
+    progress: Progress,
+}
+
+/// A session's tree, gathered but not yet drawn, with the stamp that says whether drawing it again would give the
+/// same thing.
+pub(crate) struct Tree {
+    agent: String,
+    pub(crate) title: Option<String>,
+    root_status: &'static str,
+    root_updated: Option<u64>,
+    root: Option<Arc<Mutex<Entry>>>,
+    subs: Vec<Plan>,
+    pub reading: bool,
+}
+
+impl<'a> Walk<'a> {
+    pub(crate) fn new(readers: &'a Readers, budget: Budget, depth: Depth) -> Self {
+        Self {
+            readers,
+            budget,
+            depth,
+            reading: false,
+        }
+    }
+
+    fn read(&mut self, file: &Path, stat: Stat, timeline: bool) -> Option<Arc<Mutex<Entry>>> {
+        let (entry, reading) = self
+            .readers
+            .refresh(file, stat, timeline, &mut self.budget)
+            .ok()?;
+        self.reading |= reading;
+        Some(entry)
+    }
+
+    /// The root transcript and every subagent under it.
+    pub(crate) fn session(
+        &mut self,
+        file: &Path,
+        agent: &str,
+        state: State,
+        title: Option<String>,
+    ) -> Tree {
+        // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
+        let stat = std::fs::metadata(file).ok().map(|m| Stat::of(&m));
+        let root = stat.and_then(|s| self.read(file, s, true));
+        let kids = root
+            .as_ref()
+            .map(|e| e.lock().sum.kids.clone())
+            .unwrap_or_default();
+        let dir = session_dir(file.to_str().unwrap_or_default()).to_path_buf();
+        let mut subs = Vec::new();
+        match agent {
+            "omp" => self.omp_children(&dir, "", &kids, &mut subs),
+            "claude" => self.claude_children(&dir, &mut subs),
+            _ => {}
+        }
+        Tree {
+            agent: agent.to_string(),
+            title,
+            root_status: root_status(state),
+            root_updated: stat.and_then(|s| s.modified).and_then(epoch_ms),
+            root,
+            subs,
+            reading: self.reading,
+        }
+    }
+
+    /// The entry of a subagent's transcript: read, or in a listing only what is already known.
+    fn child(&mut self, file: &Path, stat: Stat) -> Option<Arc<Mutex<Entry>>> {
+        if self.depth == Depth::Listed {
+            return self.readers.peek(file);
+        }
+        self.read(file, stat, false)
+    }
+
+    /// The children of `parent_id` (`""` = root), whose transcripts sit in `holder`; recurses
+    /// into each child's own directory.
+    fn omp_children(&mut self, holder: &Path, parent_id: &str, parent: &Kids, out: &mut Vec<Plan>) {
+        let listing = Listing::of(holder, |stem| {
             // A child of `A` is `A.B`, one segment more than its parent.
             let want = if parent_id.is_empty() {
                 stem.split('.').count() == 1
@@ -649,138 +778,332 @@ fn omp_children(holder: &Path, parent_id: &str, parent: &[Value], nodes: &mut Ve
                     .and_then(|r| r.strip_prefix('.'))
                     .is_some_and(|r| !r.contains('.'))
             };
-            if !want || !stem.split('.').all(segment_ok) {
-                return None;
+            want && !stem.starts_with('_') && stem.split('.').all(segment_ok)
+        });
+        let mut ids: Vec<(Option<Stat>, String)> = listing
+            .transcripts
+            .into_iter()
+            .map(|(stem, stat)| (Some(stat), stem))
+            .collect();
+        // Spawn order is unknown on disk; newest transcript first reads best on a phone.
+        ids.sort_by(|a, b| {
+            let at = |s: &Option<Stat>| s.and_then(|s| s.modified).and_then(epoch_ms);
+            at(&b.0).cmp(&at(&a.0)).then_with(|| a.1.cmp(&b.1))
+        });
+        // Subagents announced by a `task` call whose transcript is not on disk yet.
+        for (name, _, _) in &parent.assigned {
+            let full = if parent_id.is_empty() {
+                name.clone()
+            } else {
+                format!("{parent_id}.{name}")
+            };
+            if !ids.iter().any(|(_, s)| *s == full) && segment_ok(name) {
+                ids.push((None, full));
             }
-            let (ms, _) = mtime_ms(&e.path())?;
-            Some((ms, stem.to_string()))
-        })
-        .collect();
-    // Spawn order is unknown on disk; newest transcript first reads best on a phone.
-    ids.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    // Subagents announced by a `task` call whose transcript is not on disk yet.
-    for (name, _, _) in &spawned {
-        let full = if parent_id.is_empty() {
-            name.clone()
-        } else {
-            format!("{parent_id}.{name}")
-        };
-        if !ids.iter().any(|(_, s)| *s == full) && segment_ok(name) {
-            ids.push((0, full));
+        }
+        let tasks: HashMap<&str, (&str, Option<&str>)> = parent
+            .assigned
+            .iter()
+            .map(|(n, t, a)| (n.as_str(), (t.as_str(), a.as_deref())))
+            .collect();
+        for (stat, id) in ids {
+            let short = id.rsplit('.').next().unwrap_or(&id).to_string();
+            let file = holder.join(format!("{id}.jsonl"));
+            let entry = stat.and_then(|s| self.child(&file, s));
+            let (stop, first_user, own_agent, started, kids) =
+                entry.as_ref().map_or_else(Default::default, |e| {
+                    let e = e.lock();
+                    let s = &e.sum;
+                    (
+                        s.facts.stop.clone(),
+                        s.facts.first_user.clone(),
+                        s.facts.agent.clone(),
+                        s.started.clone(),
+                        s.kids.clone(),
+                    )
+                });
+            let (task, agent) = tasks.get(short.as_str()).copied().unzip();
+            let task = task
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .or(first_user);
+            let reported = listing.reports.contains(&id);
+            let verdict = parent
+                .finished
+                .get(&short)
+                .or_else(|| parent.finished.get(&id));
+            let (status, mut duration) = match verdict {
+                Some((s, d)) => (norm_status(s), d.as_deref().and_then(duration_ms)),
+                None => match stat {
+                    None => ("pending", None),
+                    Some(s) => (
+                        status_from_files(
+                            s.modified,
+                            reported,
+                            listing.locks.contains(&id),
+                            false,
+                            stop.as_deref(),
+                        ),
+                        None,
+                    ),
+                },
+            };
+            let updated = stat.and_then(|s| s.modified).and_then(epoch_ms);
+            // Without the parent's figure, how long the transcript has been written to.
+            if duration.is_none() {
+                duration = started.and_then(|start: String| elapsed_ms(&start, updated));
+            }
+            out.push(Plan {
+                id: id.clone(),
+                parent: parent_id.to_string(),
+                meta: None,
+                report: reported.then(|| holder.join(format!("{id}.md"))),
+                progress: parent.progress.get(&short).cloned().unwrap_or_default(),
+                name: short,
+                agent: agent.flatten().map(str::to_string).or(own_agent),
+                task,
+                status,
+                duration,
+                updated,
+                entry,
+            });
+            // Its own children, in `<holder>/<id>/`.
+            if self.depth != Depth::Direct
+                && (listing.dirs.contains(&id) || !kids.assigned.is_empty())
+            {
+                self.omp_children(&holder.join(&id), &id, &kids, out);
+            }
         }
     }
-    for (_, id) in ids {
-        let short = id.rsplit('.').next().unwrap_or(&id);
-        let file = holder.join(format!("{id}.jsonl"));
-        let entries = lines(&file);
-        let mut f = facts(&entries);
-        // Omp's own figures, when the parent kept them, beat what the transcript implies.
-        if let Some(p) = progress.get(short) {
-            f.context_window = p["contextWindow"].as_u64().or(f.context_window);
-            if let Some(c) = p["contextTokens"].as_u64() {
-                f.context_tokens = Some(c);
-            }
-            if f.thinking.is_none() {
-                f.thinking = p["resolvedThinkingLevel"].as_str().map(str::to_string);
-            }
+
+    /// Claude Code's subagents: flat, `agent-<id>.jsonl` with a `.meta.json` (`description`).
+    fn claude_children(&mut self, dir: &Path, out: &mut Vec<Plan>) {
+        let holder = dir.join("subagents");
+        let listing = Listing::of(&holder, |stem| {
+            stem.starts_with("agent-") && segment_ok(stem)
+        });
+        let mut found = listing.transcripts;
+        found.sort_by(|a, b| {
+            let at = |s: &Stat| s.modified.and_then(epoch_ms);
+            at(&b.1).cmp(&at(&a.1)).then_with(|| a.0.cmp(&b.0))
+        });
+        for (id, stat) in found {
+            let entry = self.child(&holder.join(format!("{id}.jsonl")), stat);
+            let (stop, first_user) = entry.as_ref().map_or_else(Default::default, |e| {
+                let e = e.lock();
+                (e.sum.facts.stop.clone(), e.sum.facts.first_user.clone())
+            });
+            out.push(Plan {
+                meta: Some(holder.join(format!("{id}.meta.json"))),
+                report: None,
+                parent: String::new(),
+                name: String::new(),
+                agent: None,
+                task: first_user,
+                status: status_from_files(
+                    stat.modified,
+                    false,
+                    listing.locks.contains(&id),
+                    true,
+                    stop.as_deref(),
+                ),
+                duration: None,
+                updated: stat.modified.and_then(epoch_ms),
+                entry,
+                progress: Progress::default(),
+                id,
+            });
         }
-        let (task, agent) = tasks.get(short).copied().unzip();
-        let task = task
-            .filter(|t| !t.is_empty())
-            .map(str::to_string)
-            .or_else(|| f.first_user.clone());
-        // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-        let report = std::fs::read_to_string(holder.join(format!("{id}.md")))
-            .ok()
-            .map(|r| clip(r.trim(), REPORT_CHARS));
-        let (status, duration) = match done.get(short).or_else(|| done.get(&id)) {
-            Some((s, d)) => (norm_status(s), d.as_deref().and_then(duration_ms)),
-            // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-            None if !file.is_file() => ("pending", None),
-            None => (
-                status_from_files(&file, holder, &id, false, f.stop.as_deref()),
-                None,
-            ),
-        };
-        let updated = mtime_ms(&file).map(|(ms, _)| ms);
-        let mut n = node(
-            &id,
-            Some(parent_id),
-            Some(short.to_string()),
-            agent
-                .flatten()
-                .map(str::to_string)
-                .or_else(|| f.agent.clone()),
-            status,
-            task,
-            &f,
-            duration,
-            report,
-            updated,
-        );
-        // Without the parent's figure, how long the transcript has been written to.
-        if n["duration_ms"].is_null()
-            && let Some(start) = entries.iter().find_map(|v| v["timestamp"].as_str())
-        {
-            n["duration_ms"] = elapsed_ms(start, updated).map_or(Value::Null, Value::from);
-        }
-        if status != "running" {
-            n["now"] = Value::Null;
-        }
-        nodes.push(n);
-        // Its own children, in `<holder>/<id>/`.
-        omp_children(&holder.join(&id), &id, &entries, nodes);
     }
 }
 
-/// Claude Code's subagents: flat, `agent-<id>.jsonl` with a `.meta.json` (`description`).
-fn claude_children(dir: &Path, nodes: &mut Vec<Value>) {
-    let holder = dir.join("subagents");
-    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    let mut found: Vec<(u64, String)> = std::fs::read_dir(&holder)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let file = e.file_name().into_string().ok()?;
-            let stem = file.strip_suffix(".jsonl")?.to_string();
-            if !stem.starts_with("agent-") || !segment_ok(&stem) {
-                return None;
-            }
-            Some((mtime_ms(&e.path())?.0, stem))
-        })
-        .collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    for (updated, id) in found {
-        let file = holder.join(format!("{id}.jsonl"));
-        let entries = lines(&file);
-        let f = facts(&entries);
+/// What one directory of a session holds, from a single listing.
+#[derive(Default)]
+struct Listing {
+    transcripts: Vec<(String, Stat)>,
+    /// Ids with a final report (`<id>.md`), with a writer's lock, and with children of their own.
+    reports: HashSet<String>,
+    locks: HashSet<String>,
+    dirs: HashSet<String>,
+}
+
+impl Listing {
+    fn of(dir: &Path, wanted: impl Fn(&str) -> bool) -> Self {
+        let mut l = Self::default();
         // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-        let meta: Value = std::fs::read_to_string(holder.join(format!("{id}.meta.json")))
-            .ok()
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Ok(file) = e.file_name().into_string() else {
+                continue;
+            };
+            if let Some(stem) = file.strip_suffix(".jsonl") {
+                if !stem.starts_with('.')
+                    && wanted(stem)
+                    && let Ok(m) = e.metadata()
+                {
+                    l.transcripts.push((stem.to_string(), Stat::of(&m)));
+                }
+            } else if let Some(stem) = file.strip_suffix(".md") {
+                l.reports.insert(stem.to_string());
+            } else if let Some(id) = file
+                .strip_prefix('.')
+                .and_then(|f| f.strip_suffix(".jsonl.lock.os"))
+            {
+                l.locks.insert(id.to_string());
+            } else if e.file_type().is_ok_and(|t| t.is_dir()) {
+                l.dirs.insert(file);
+            }
+        }
+        l
+    }
+}
+
+/// The first `max` bytes of a small file beside a transcript.
+fn head_of(path: &Path, max: u64) -> Option<String> {
+    let mut buf = Vec::new();
+    // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
+    std::fs::File::open(path)
+        .ok()?
+        .take(max)
+        .read_to_end(&mut buf)
+        .ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+impl Tree {
+    /// Changes whenever [`render`](Self::render) would give something else.
+    pub(crate) fn stamp(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        let read = |e: &Option<Arc<Mutex<Entry>>>| e.as_ref().map(|e| e.lock().stamp());
+        (
+            self.root_status,
+            &self.title,
+            self.root_updated,
+            read(&self.root),
+            self.reading,
+        )
+            .hash(&mut h);
+        for p in &self.subs {
+            (
+                &p.id,
+                &p.parent,
+                p.status,
+                p.updated,
+                p.duration,
+                p.report.is_some(),
+                read(&p.entry),
+            )
+                .hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// What of the subagents a history shows: who, how each is, and since when.
+    pub(crate) fn stamp_of_children(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        for p in &self.subs {
+            (&p.id, p.status, p.updated, p.report.is_some()).hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// `[running, waiting, done, failed]` among the subagents.
+    pub(crate) fn counts(&self) -> [usize; 4] {
+        let mut n = [0; 4];
+        for p in &self.subs {
+            n[match p.status {
+                "running" => 0,
+                "completed" => 2,
+                "failed" | "aborted" => 3,
+                _ => 1,
+            }] += 1;
+        }
+        n
+    }
+
+    /// `{nodes: [...]}`, root first.
+    pub(crate) fn render(&self) -> Value {
+        let root_facts = self.root.as_ref().map(|e| e.lock().sum.facts());
+        let mut rf = root_facts.unwrap_or_default();
+        if self.root_status != "running" {
+            rf.now = None;
+        }
+        let mut root = node(
+            "",
+            None,
+            self.title.clone(),
+            Some(self.agent.clone()),
+            self.root_status,
+            None,
+            &rf,
+            None,
+            None,
+            self.root_updated,
+        );
+        root["todos"] = self
+            .root
+            .as_ref()
+            .filter(|_| self.agent == "omp")
+            .and_then(|e| e.lock().sum.todos.clone())
+            .unwrap_or(Value::Null);
+        let mut nodes = vec![root];
+        nodes.extend(self.subs.iter().map(Plan::render));
+        json!({"nodes": nodes})
+    }
+}
+
+impl Plan {
+    fn render(&self) -> Value {
+        let mut f = self
+            .entry
+            .as_ref()
+            .map(|e| e.lock().sum.facts())
+            .unwrap_or_default();
+        // Omp's own figures, when the parent kept them, beat what the transcript implies.
+        f.context_window = self.progress.context_window.or(f.context_window);
+        f.context_tokens = self.progress.context_tokens.or(f.context_tokens);
+        if f.thinking.is_none() {
+            f.thinking.clone_from(&self.progress.thinking);
+        }
+        let report = self
+            .report
+            .as_ref()
+            .and_then(|p| head_of(p, 4 * REPORT_CHARS as u64 + 256))
+            .map(|r| clip(r.trim(), REPORT_CHARS));
+        let meta: Value = self
+            .meta
+            .as_ref()
+            .and_then(|p| head_of(p, 64 << 10))
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or(Value::Null);
+        let claude = self.meta.is_some();
+        let (name, agent) = if claude {
+            (
+                meta["description"].as_str().map(str::to_string),
+                meta["agentType"].as_str().map(str::to_string),
+            )
+        } else {
+            (Some(self.name.clone()), self.agent.clone())
+        };
         let task = meta["description"]
             .as_str()
             .map(str::to_string)
-            .or_else(|| f.first_user.clone());
-        let status = status_from_files(&file, &holder, &id, true, f.stop.as_deref());
+            .or_else(|| self.task.clone());
         let mut n = node(
-            &id,
-            Some(""),
-            meta["description"].as_str().map(str::to_string),
-            meta["agentType"].as_str().map(str::to_string),
-            status,
+            &self.id,
+            Some(&self.parent),
+            name,
+            agent,
+            self.status,
             task,
             &f,
-            None,
-            None,
-            Some(updated),
+            self.duration,
+            report,
+            self.updated,
         );
-        if status != "running" {
+        if self.status != "running" {
             n["now"] = Value::Null;
         }
-        nodes.push(n);
+        n
     }
 }
 

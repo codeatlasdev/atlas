@@ -1,5 +1,8 @@
 {
   "pt-BR": {
+    "hostd_wire_agent_busy": "19f448a67147",
+    "hostd_wire_agent_session_missing": "1a888a9a8da2",
+    "hostd_wire_agent_session_unreadable": "bdfbc467edaf",
     "hostd_wire_approval_bypass_disabled": "da201ae99ae2",
     "hostd_wire_approval_forbidden": "74cfd42f26da",
     "hostd_wire_approval_full_disabled": "d0764b387414",

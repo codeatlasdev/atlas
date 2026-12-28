@@ -1,4 +1,7 @@
 {
+	"hostd_wire_agent_busy": "Failure (code agent.busy)",
+	"hostd_wire_agent_session_missing": "Failure of agent_history/agent_tree (code agent.session_missing)",
+	"hostd_wire_agent_session_unreadable": "Failure (code agent.session_unreadable)",
 	"hostd_wire_approval_bypass_disabled": "Error (code crew.approval.bypass_disabled): a crewmate was asked to switch to Bypass, or created in it, while the crew settings do not allow Bypass.",
 	"hostd_wire_approval_forbidden": "Error (code crew.approval.forbidden): something other than the owner (a crewmate's own process, a task) tried to change a crewmate's permission mode.",
 	"hostd_wire_approval_full_disabled": "Reply of hostd when Full bypass is refused because the crew does not allow it",

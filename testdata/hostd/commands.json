@@ -41,7 +41,9 @@
     },
     "agent_history": {
       "optional": [
+        "before",
         "limit",
+        "rev",
         "sub"
       ],
       "required": [
@@ -88,10 +90,18 @@
       "required": []
     },
     "agent_tree": {
-      "optional": [],
+      "optional": [
+        "rev"
+      ],
       "required": [
         "pane"
       ]
+    },
+    "agents_overview": {
+      "optional": [
+        "rev"
+      ],
+      "required": []
     },
     "atlas_update": {
       "optional": [],

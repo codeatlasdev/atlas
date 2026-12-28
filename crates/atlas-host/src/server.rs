@@ -1525,6 +1525,17 @@ tokio::task_local! {
 /// reading.
 pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: u64, tx: &Out) {
     use crate::protocol::Failure;
+    if matches!(
+        cmd,
+        HostCmd::AgentTree { .. } | HostCmd::AgentHistory { .. } | HostCmd::AgentsOverview { .. }
+    ) {
+        let reply = match crate::crew::members::authorize(hub, conn_id, &cmd) {
+            Ok(()) => crate::agents::serve::answer(hub, cmd, conn_id, || tx.is_closed()).await,
+            Err(f) => Err(f),
+        };
+        let _ = tx.force(protocol::reply_failure(id, reply));
+        return;
+    }
     let HostCmd::AgentApprovalInput { pane, req } = &cmd else {
         let _ = tx.force(protocol::reply_failure(id, answer(hub, cmd, conn_id).await));
         return;
@@ -1939,31 +1950,12 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::AgentSend { pane, text, steer } => agent_send(hub, &pane, &text, steer).await,
-        HostCmd::AgentTree { pane } => {
-            let st = hub.agents.status_of(&pane).ok_or("unknown agent pane")?;
-            let file = st.session_file.ok_or("no session for pane")?;
-            let title = crate::agents::history::title(&file);
-            Ok(crate::agents::tree::build(
-                &file, &st.agent, st.state, title,
-            ))
-        }
-        HostCmd::AgentHistory { pane, limit, sub } => {
-            use crate::agents::history;
-            let file = hub
-                .agents
-                .session_file(&pane)
-                .ok_or("no session for pane")?;
-            let path = match &sub {
-                Some(name) => crate::agents::tree::subagent_file(&file, name)?,
-                None => file.clone(),
-            };
-            let mut v = history::read(&path, limit.min(1000))?;
-            if sub.is_none() {
-                let st = hub.agents.status_of(&pane).ok_or("unknown agent pane")?;
-                let tree = crate::agents::tree::build(&file, &st.agent, st.state, None);
-                v["subagents"] = json!(crate::agents::tree::direct_children(&tree));
-            }
-            Ok(v)
+        cmd @ (HostCmd::AgentTree { .. }
+        | HostCmd::AgentHistory { .. }
+        | HostCmd::AgentsOverview { .. }) => {
+            crate::agents::serve::answer(hub, cmd, conn_id, || false)
+                .await
+                .map_err(String::from)
         }
         HostCmd::AgentInterrupt { pane } => agent_interrupt(hub, &pane),
         HostCmd::AgentLaunch {

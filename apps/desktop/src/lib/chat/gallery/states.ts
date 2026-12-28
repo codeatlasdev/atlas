@@ -7,6 +7,7 @@ import type { ComponentProps } from "svelte";
 import type Chat from "../Chat.svelte";
 import * as fx from "../fixtures.ts";
 import { modeMeaning, modeName } from "../modes.ts";
+import { ago } from "../../components/sidebar/discovery.ts";
 import { factsOf, type Folder } from "../../projectChat/facts.ts";
 import { SESSION } from "./session.ts";
 import type { Engine, Selection } from "../picker.ts";
@@ -385,7 +386,10 @@ export const STATES: Record<string, () => Props> = {
 					"src/cart/total.ts": { added: 6, removed: 18 },
 					"README.md": { added: 2, removed: 0 },
 				},
-				past: { words: "Coupon at checkout", when: "1 day ago", engine: "Claude Code", open: said("past") },
+				get past() {
+					const when = ago(Date.now() / 1000 - 86_400);
+					return { words: "Coupon at checkout", when, engine: "Claude Code", open: said("past") };
+				},
 			}),
 			composer: composer({ name: undefined }),
 		}),

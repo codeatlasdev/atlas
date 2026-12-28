@@ -69,12 +69,11 @@
 	code {
 		font-family: var(--mono);
 	}
+	/* No scroll of its own: a yes is never given to a line that was cut away. */
 	.groups {
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
-		max-height: 260px;
-		overflow-y: auto;
 	}
 	h4 {
 		margin: 0;

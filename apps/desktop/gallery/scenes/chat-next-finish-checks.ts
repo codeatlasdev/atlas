@@ -4,7 +4,7 @@ import { backend } from "./common.ts";
 
 export default scene({
 	component: () => import("#lib/chat/gallery/Finish.svelte"),
-	props: () => picked("finish-checks") as unknown as Record<string, unknown>,
+	props: () => ({ ...picked("finish-checks"), unfold: true }) as unknown as Record<string, unknown>,
 	backend,
 	frame: "frame-chat",
 });

@@ -312,7 +312,16 @@ export const STATES: Record<string, () => Props> = {
 				input: { id: "t1", sent: { text: PEDIDO } },
 				events: [
 					fx.running,
-					fx.start("e", "Edit", "src/cart/coupon.ts"),
+					{
+						...fx.start("e", "Edit", "src/cart/coupon.ts"),
+						detail: {
+							input: {
+								file_path: "src/cart/coupon.ts",
+								old_string: "return total;",
+								new_string: "const off = coupon?.value ?? 0;\nreturn Math.max(0, total - off);",
+							},
+						},
+					},
 					{
 						type: "tool_ended",
 						call_id: "e",

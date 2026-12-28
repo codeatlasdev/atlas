@@ -168,6 +168,7 @@ pub(crate) enum Note {
     WebkitStoreLegacy,
     CrashReports,
     WindowState,
+    HostService,
 }
 
 impl Note {
@@ -198,6 +199,7 @@ impl Note {
             Note::WebkitStoreLegacy => t!("cmd_install_note_webkit_store_legacy"),
             Note::CrashReports => t!("cmd_install_note_crash_reports"),
             Note::WindowState => t!("cmd_install_note_window_state"),
+            Note::HostService => t!("cmd_install_note_host_service"),
         }
     }
 }
@@ -218,6 +220,8 @@ const OWNED: &[(&str, Note)] = &[
     ("hostd.token", Note::HostToken),
     ("hostd.pid", Note::HostPid),
     ("hostd.log", Note::HostLog),
+    ("hostd.service.lock", Note::HostService),
+    ("hostd.service.problem", Note::HostService),
     ("desktop.sock", Note::DesktopSocket),
     ("desktop.token", Note::DesktopToken),
     ("desktop-debug.sock", Note::DesktopDebugSocket),
@@ -341,6 +345,19 @@ pub(crate) fn plan(env: &Env, purge: bool) -> Plan {
                 note: Note::App,
             });
         }
+    }
+
+    // The terminal host's LaunchAgent or systemd unit, beside the home `~/.atlas` is in.
+    if let Some(file) = env
+        .atlas_home
+        .parent()
+        .and_then(atlas_host::service::hostd::definition_file)
+        .filter(|f| exists(f))
+    {
+        p.remove.push(Item::Path {
+            path: file,
+            note: Note::HostService,
+        });
     }
 
     // Shell startup lines: only the exact block install wrote, in whichever candidate has it.
@@ -596,6 +613,19 @@ async fn stop_hostd() {
     }
 }
 
+/// Unload the terminal host's service, so nothing starts it again. The plan deletes its file either way; only a
+/// loaded job needs the service manager.
+fn remove_service(env: &Env) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if let Some(svc) = atlas_host::service::hostd::for_dir(&env.atlas_home, &exe)
+        && let Err(e) = svc.remove()
+    {
+        eprintln!("{}", t!("cmd_hostd_service_failed", error = format!("{e:?}")));
+    }
+}
+
 /// What the confirmation said.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
@@ -648,6 +678,7 @@ pub async fn handle(yes: bool, purge: bool, list: bool) -> Result<()> {
     }
 
     stop_hostd().await;
+    remove_service(&env);
     atlas_core::sys::move_running_exe_aside(&env.bin_dir().join(atlas_core::paths::exe("atlas")));
 
     let failures = plan.apply(&mut std::io::stdout());

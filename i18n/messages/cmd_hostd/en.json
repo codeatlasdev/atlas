@@ -189,6 +189,12 @@
 		}
 	],
 	"cmd_hostd_restarted_idle": "Terminal host restarted ({version}); no terminal was running.",
+	"cmd_hostd_service_disabled": "The terminal host service is turned off. Turn it on again in your system, then run this again. atlas doctor shows the command.",
+	"cmd_hostd_service_failed": "The service manager did not do it: {error}",
+	"cmd_hostd_service_installed": "{manager} now runs the terminal host: ending Atlas Desktop no longer ends your terminals.",
+	"cmd_hostd_service_not_here": "This terminal host cannot be run by the OS: only the one of your own ~/.atlas, from an installed atlas, where the system has a service manager for your user.",
+	"cmd_hostd_service_not_moved": "The service is registered, but it does not run the terminal host yet. See {log}",
+	"cmd_hostd_service_removed": "The terminal host service was removed. A running terminal host stays until it stops on its own.",
 	"cmd_hostd_stop_timeout": "the old terminal host did not stop",
 	"cmd_hostd_stopped": "atlas hostd stopped",
 	"cmd_hostd_telegram_mode_line": "{name}: {mode}",

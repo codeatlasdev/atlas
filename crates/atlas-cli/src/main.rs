@@ -173,7 +173,7 @@ fn starts_hostd(mut args: impl Iterator<Item = OsString>) -> bool {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--dir" | "--takeover") => drop(args.next()),
-            Some("--lab") => {}
+            Some("--lab" | "--supervise" | "--supervised") => {}
             _ => return false,
         }
     }

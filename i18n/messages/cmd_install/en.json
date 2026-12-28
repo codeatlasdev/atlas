@@ -54,6 +54,7 @@
 	"cmd_install_note_everything": "settings, projects, worktrees, terminal host state, everything",
 	"cmd_install_note_host_log": "terminal host log",
 	"cmd_install_note_host_pid": "terminal host pid",
+	"cmd_install_note_host_service": "terminal host service",
 	"cmd_install_note_host_socket": "terminal host socket",
 	"cmd_install_note_host_token": "terminal host token",
 	"cmd_install_note_link_on_path": "link on PATH",

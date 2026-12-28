@@ -100,6 +100,8 @@ The terminal host outlives the app and `atlas update`, so it can be older than t
 - `atlas hostd --check`: one human report (`Terminal host 0.6.2 (pid 812, up 40h, 2 terminals) is older than Atlas 1.2.1; language features … off until it restarts.`) with the running terminals (folder and command) and the exact fix commands. Exit `0` current, `3` stale, `1` not running. `--status` still prints the raw `info` JSON.
 - `atlas hostd --reconcile [--choice ask|idle|later]`: acts on it. A host that can hand over (`upgrade` capability) is replaced live and verified (new version, no terminal lost); one that cannot is restarted when no terminal runs; otherwise it asks (`ask`), waits (`idle`) or leaves it (`later`). Exit `0` also when it is not running.
 - `atlas hostd --restart`: explicit consent: stop it (ending its terminals), start a fresh one from this binary and verify it.
+- `atlas hostd --install-service`: have launchd (macOS) or systemd (Linux) run the host, moving a running one into the service without ending a terminal. `atlas hostd --remove-service` removes the registration and leaves a running host alone. Atlas does the first by itself when it starts a host; `atlas uninstall` does the second.
+- `atlas hostd --check --json`: the same check with stable keys: `running`, `current`, `version`, `bundled`, `pid`, `live_ptys` and `service` (`manager`, `eligible`, `installed`, `loaded`, `disabled`, `program`, `run_by`, `problem`, `detail`, `fix`, `linger`). Same exit codes.
 
 An idle host does not linger forever: with **no running terminal, no connected client and no paired phone for 10 minutes** (`ATLAS_HOSTD_IDLE_SECS` overrides, in seconds) it exits and removes its socket and pid file, and it also exits if its own directory disappears. A running terminal always keeps it alive, and so does a paired Atlas Mobile phone (not revoked), even while the phone is away: it only ever dials a host that is already there. The app starts a host when it needs one, and remote hosts are started again by the app on every connect, so an exited one comes back current.
 
@@ -111,7 +113,17 @@ The app is replaced the same way on every OS: the previous app stays until the n
 
 ## Architecture
 
-Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) that the app starts on launch. It owns PTYs, one-shot `exec`, file access and scrollback, so terminals and agents keep running when the app quits, crashes or updates; reopening restores the tabs with their scrollback. The same daemon runs on SSH hosts.
+Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) that the app starts on launch. It owns PTYs, one-shot `exec`, file access and scrollback, so terminals and agents keep running when the app quits, crashes or updates; reopening restores the tabs with their scrollback. On macOS and on Linux with systemd the system runs it, not the app, so force quitting Atlas does not end them either. What ends them: hostd itself crashing or being killed, logging out and rebooting (the scrollback stays). The full table is in [Architecture](architecture.md#hostd). The same daemon runs on SSH hosts.
+
+`atlas hostd --check --json` says who runs the host (`service.run_by` is `service` or `detached`) and `atlas doctor` names what is wrong and the command that fixes it. On macOS 13 and later the system notifies you that Atlas added a background item; turning it off in Login Items leaves hostd started by the app, which a force quit ends.
+
+### Checking a force quit
+
+1. In a terminal inside Atlas, run `sh -c 'echo $$; exec sleep 600'` and note the number.
+2. `atlas hostd --check --json` must show `"run_by":"service"`.
+3. Press Option-Command-Escape or Option-click the Dock icon, and choose **Force Quit** for Atlas.
+4. In another terminal app, `ps -p <number>` must still show `sleep`.
+5. Reopen Atlas: the tab is there, with the same program running.
 
 ### Reporting a problem
 

@@ -192,6 +192,12 @@
 		}
 	],
 	"cmd_hostd_restarted_idle": "Host de terminais reiniciado ({version}); nenhum terminal estava rodando.",
+	"cmd_hostd_service_disabled": "O serviço do host de terminais está desativado. Ative-o de novo no sistema e rode de novo. O atlas doctor mostra o comando.",
+	"cmd_hostd_service_failed": "O gerenciador de serviços não conseguiu: {error}",
+	"cmd_hostd_service_installed": "Agora o {manager} executa o host de terminais: encerrar o Atlas Desktop não encerra mais os seus terminais.",
+	"cmd_hostd_service_not_here": "Este host de terminais não pode ser executado pelo sistema: só o do seu próprio ~/.atlas, de um atlas instalado, onde o sistema tem um gerenciador de serviços do seu usuário.",
+	"cmd_hostd_service_not_moved": "O serviço está registrado, mas ainda não executa o host de terminais. Veja {log}",
+	"cmd_hostd_service_removed": "O serviço do host de terminais foi removido. Um host de terminais em execução continua até parar sozinho.",
 	"cmd_hostd_stop_timeout": "o host de terminais antigo não parou",
 	"cmd_hostd_stopped": "hostd parado",
 	"cmd_hostd_telegram_mode_line": "{name}: {mode}",

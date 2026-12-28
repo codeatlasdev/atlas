@@ -21,8 +21,20 @@ mod imp;
 
 pub use crate::port_owner::{PortOwner, port_owner};
 pub use files::{file_identity, is_sticky_dir, non_blocking, owner_only, set_file_mode, try_lock};
+#[cfg(unix)]
+pub use imp::account_home;
 #[cfg(target_os = "macos")]
-pub use imp::{boot_session_uuid, responsible_pid};
+pub use imp::{boot_session_uuid, coalitions, responsible_pid};
+/// Only macOS groups processes into coalitions.
+#[cfg(not(target_os = "macos"))]
+pub fn coalitions(_pid: u32) -> Option<[u64; 2]> {
+    None
+}
+/// Windows has no user database to ask; nothing there registers a service.
+#[cfg(windows)]
+pub fn account_home() -> Option<PathBuf> {
+    None
+}
 /// Only macOS says who is responsible for a process (see the macOS `responsible_pid`).
 #[cfg(not(target_os = "macos"))]
 pub fn responsible_pid(_pid: u32) -> Option<u32> {

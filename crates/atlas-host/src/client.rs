@@ -884,6 +884,13 @@ async fn ensure_in_within(
     }
     retire_unusable(dir).await;
     std::fs::create_dir_all(dir)?;
+    // The OS service first, so that ending the app never ends hostd. When it cannot (no service manager, turned off,
+    // broken, or a dir that must not register) hostd is started from here, as before.
+    if let Some(svc) = service_of(dir, atlas).await
+        && let Some(c) = crate::service::hostd::connect(svc, dir, client).await
+    {
+        return Ok(c);
+    }
     let log = paths::open_log(dir)?;
     let mut cmd = std::process::Command::new(atlas);
     cmd.arg("hostd")
@@ -907,6 +914,15 @@ async fn ensure_in_within(
     Err(last.unwrap_or_else(start_failed))
         // i18n-ignore: context of an error chain (names the log to read), read in logs and after the coded message
         .with_context(|| format!("see {}", paths::log(dir).display()))
+}
+
+/// [`crate::service::hostd::for_dir`] off the runtime: it asks the service manager.
+async fn service_of(dir: &Path, atlas: &Path) -> Option<crate::service::Service> {
+    let (dir, atlas) = (dir.to_path_buf(), atlas.to_path_buf());
+    tokio::task::spawn_blocking(move || crate::service::hostd::for_dir(&dir, &atlas))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// The pid in `hostd.pid` when that process is an `atlas ... hostd` (never any other process:

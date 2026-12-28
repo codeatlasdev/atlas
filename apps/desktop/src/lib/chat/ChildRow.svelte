@@ -63,10 +63,12 @@
 		<span class="top"><b>{item.name}</b> <span class="kind">{kind}</span></span>
 		{#if doing}<span class="doing">{doing}</span>{/if}
 	</span>
-	<span class="state">{state}</span>
-	<!-- One event only: how long it ran is not known. -->
-	{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
-	{#if onopen}<ChevronRight size={14} aria-hidden="true" />{/if}
+	<span class="end">
+		<span class="state">{state}</span>
+		<!-- One event only: how long it ran is not known. -->
+		{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
+		{#if onopen}<ChevronRight size={14} aria-hidden="true" />{/if}
+	</span>
 </button>
 
 <style>
@@ -104,9 +106,22 @@
 		flex: 1;
 		min-width: 0;
 	}
-	.child > :global(svg) {
+	.end {
+		display: inline-block;
 		flex: none;
-		margin-top: 2.75px;
+		white-space: nowrap;
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		color: var(--ca-text-secondary);
+	}
+	.time {
+		margin-left: 6px;
+	}
+	/* In the line of the words, on the middle of their capitals: no margin to tune per screen. */
+	.end > :global(svg) {
+		display: inline-block;
+		margin-left: 6px;
+		vertical-align: calc(0.5cap - 7px);
 	}
 	.kind {
 		font-size: 11.5px;
@@ -117,13 +132,6 @@
 		white-space: nowrap;
 		text-overflow: ellipsis;
 		font-size: 12px;
-		color: var(--ca-text-secondary);
-	}
-	.state,
-	.time {
-		flex: none;
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
 		color: var(--ca-text-secondary);
 	}
 	.child[data-state="running"] .state {

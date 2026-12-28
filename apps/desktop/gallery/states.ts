@@ -127,7 +127,7 @@ export function judgeFrames(frames: Frame[]): FrameFinding[] {
 			const from = (at[key] ??= [x, y]);
 			if (moved.has(key) || (Math.abs(from[0] - x) <= 2 && Math.abs(from[1] - y) <= 2)) continue;
 			moved.add(key);
-			out.push({ rule: "moved", anchor: key, detail: `moved from ${from.join(",")} to ${x},${y}` });
+			out.push({ rule: "moved", anchor: key, detail: `moved from ${from.join(",")} to ${x},${y} in frame ${i} of ${frames.length}` });
 		}
 	}
 	return out;

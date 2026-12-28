@@ -3,6 +3,7 @@
 	 * WorkspaceEmpty — the right panel when no crewmate is selected: the crew itself (`CrewGlance`) and the recruit
 	 * button; with no crewmate, no server or nothing read yet, a calm horizon that says which.
 	 */
+	import { Button } from "@codeatlasdev/ui";
 	import CrewGlance from "#lib/crew/workspace/CrewGlance.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
@@ -31,9 +32,11 @@
 		<p class="empty-calm" role="status" aria-busy="true">{m.crew_workspace_empty_connecting()}</p>
 	{:else if !hasServer}
 		<p class="empty-calm">{m.crew_workspace_empty_no_server()}</p>
-		<button class="btn-primary-pill" onclick={() => crewOnboarding.openAt("connect")}>
-			{m.crew_workspace_sidebar_footer_add_a_crew_server()}
-		</button>
+		<div class="act">
+			<Button onclick={() => crewOnboarding.openAt("connect")}>
+				{m.crew_workspace_sidebar_footer_add_a_crew_server()}
+			</Button>
+		</div>
 	{:else}
 		{#if crewed}
 			<p class="empty-calm">{m.crew_workspace_empty_choose_or_recruit_another()}</p>
@@ -44,9 +47,11 @@
 		{#each silent as server (server.key)}
 			<ServerStatus {server} />
 		{/each}
-		<button class="btn-primary-pill" onclick={() => void recruit.start()} disabled={recruit.creating}>
-			{m.crew_workspace_empty_recruit_a_crewmate()}
-		</button>
+		<div class="act">
+			<Button onclick={() => void recruit.start()} disabled={recruit.creating}>
+				{m.crew_workspace_empty_recruit_a_crewmate()}
+			</Button>
+		</div>
 	{/if}
 </div>
 
@@ -71,23 +76,8 @@
 	.panel-empty > :global(*) {
 		flex-shrink: 0;
 	}
-	.btn-primary-pill {
+	.act {
 		margin-top: 8px;
-		height: 48px;
-		padding: 0 24px;
-		border-radius: 999px;
-		border: none;
-		background: var(--ca-brand-main);
-		color: var(--ca-surface-base);
-		font-size: 13px;
-		font-weight: 500;
-		cursor: default;
-	}
-	.btn-primary-pill:hover {
-		opacity: 0.85;
-	}
-	.btn-primary-pill:disabled {
-		opacity: 0.4;
 	}
 
 	.empty-calm {

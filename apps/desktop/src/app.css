@@ -635,11 +635,14 @@ textarea {
    (their height is 0.705 of the size). A card's buttons are 28px, rounded as the card minus the 8px between them. */
 :root {
 	--atlas-btn-ratio: 1.3;
+	/* The kit's sizes follow the 13px root and came to 10.6 and 11.4px: a button never reads smaller than its text. */
+	--ca-btn-sm-font-size: 12px;
+	--ca-btn-md-font-size: 13px;
 	--ca-btn-sm-padding-x: calc(
-		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-font-size-body2)) / 2
+		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-btn-sm-font-size)) / 2
 	);
 	--ca-btn-md-padding-x: calc(
-		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-font-size-button)) / 2
+		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-btn-md-font-size)) / 2
 	);
 }
 /* A Select's sides follow the same rule. */
@@ -673,7 +676,6 @@ textarea {
 }
 [data-corner-card] .actions {
 	--ca-btn-sm-height: 28px;
-	--ca-btn-sm-font-size: 12px;
 	--ca-btn-sm-padding-x: calc(var(--atlas-btn-ratio) * (28px - 0.705 * 12px) / 2);
 	--ca-radius-control: calc(var(--ca-radius-lg) - 8px);
 }

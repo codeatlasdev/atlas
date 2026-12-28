@@ -13,6 +13,7 @@ import type {
 	Turn,
 } from "./model.ts";
 import { inFolder } from "./folder.ts";
+import { beforeOf } from "./pictures.ts";
 import { categoryOf, isPlanTool, type Category } from "./tools.ts";
 import type { FileDelta, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
 
@@ -213,6 +214,7 @@ const totalOf = (files: FileDelta[]): FileTotal => ({
  * at, which stays large until the turn settles.
  */
 function onStage(items: readonly Item[], live: boolean): Set<PictureItem> {
+	/** The newest first. */
 	const out = new Set<PictureItem>();
 	if (!live) return out;
 	const running = new Set(items.filter((i) => i.kind === "tool" && i.status === "running").map((i) => i.id));
@@ -256,13 +258,13 @@ function deliveryOf(sent: Sent, input: TurnInput, items: readonly Item[]): Sent 
 	return { ...delivered, state: "read" };
 }
 
-function stageBlock(stage: PictureItem[], items: readonly Item[]): Block {
+function stageBlock(stage: PictureItem[], history: PictureRef[]): Block {
 	const { picture, at } = stage.at(-1)!;
 	return {
 		kind: "stage",
 		key: "stage",
 		pictures: stage.map((p) => p.picture),
-		history: items.flatMap((i) => (i.kind === "picture" ? [i.picture] : [])),
+		history,
 		origin: picture.origin,
 		at,
 		...(picture.target ? { target: picture.target } : {}),
@@ -349,13 +351,17 @@ function blocksOf(
 	const staged = onStage(items, live);
 	const stage: PictureItem[] = [];
 	const byCall = new Map<string, PictureRef[]>();
+	const history = items.flatMap((i) => (i.kind === "picture" ? [i.picture] : []));
+	// What stands under the comparison is in no strip while it does.
+	const newest = [...staged].at(0)?.picture;
+	const compared = newest && beforeOf(history, newest);
 	const { waits, asks } = questionsOfTurn(items, input);
 	let asked = 0;
 	for (const i of items) {
 		if (i.kind === "tool" && i.status === "running" && i.parent) now.set(i.parent, i);
 		if (i.kind === "message" && i.parent) said.set(i.parent, i.text.trimEnd().split("\n").at(-1)!);
 		if (i.kind === "picture" && staged.has(i)) stage.push(i);
-		else if (i.kind === "picture" && i.callId)
+		else if (i.kind === "picture" && i.callId && i.picture !== compared)
 			byCall.set(i.callId, [...(byCall.get(i.callId) ?? []), i.picture]);
 	}
 
@@ -372,7 +378,7 @@ function blocksOf(
 	for (const i of items) {
 		if (i.kind === "picture") {
 			// A step's pictures ride on its line.
-			if (i.callId || staged.has(i)) continue;
+			if (i.callId || staged.has(i) || i.picture === compared) continue;
 			flush();
 			const last = out.at(-1);
 			if (last?.kind === "strip") last.pictures.push(i.picture);
@@ -406,7 +412,7 @@ function blocksOf(
 	}
 	flush();
 	out.push(...unmatchedQuestions(input, waits, asked, over));
-	if (stage.length) out.push(stageBlock(stage, items));
+	if (stage.length) out.push(stageBlock(stage, history));
 	return out;
 }
 

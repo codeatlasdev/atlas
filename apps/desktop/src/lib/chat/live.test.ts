@@ -92,6 +92,22 @@ test("while the turn runs the last picture looked at stays large, with the one o
 	expect(stage?.history.map((p) => p.hash)).toEqual(["h1", "h2"]);
 });
 
+test("the picture under the comparison stands in no strip until the turn settles", () => {
+	const events = [
+		running,
+		start("a", "Read", "cart.png"),
+		picture("h1", "a"),
+		end("a", "Read"),
+		start("b", "Read", "cart.png"),
+		picture("h2", "b"),
+	];
+	const strips = (v) =>
+		v.blocks.flatMap((b) => (b.kind === "stage" ? [] : (b.pictures ?? []).map((p) => p.hash)));
+	expect(strips(viewTurn(run(events), { id: "t1" }))).toEqual([]);
+	const settled = run([...events, end("b", "Read"), { type: "phase", phase: "done" }]);
+	expect(strips(viewTurn(settled, { id: "t1" }))).toEqual(["h1", "h2"]);
+});
+
 test("paths are read from the conversation's folder, and the whole one is kept; commands are not rewritten", () => {
 	const turn = run([
 		running,

@@ -66,7 +66,8 @@ describe("pictures", () => {
 		]);
 		// While the turn runs, the last one looked at stays large under the steps.
 		expect(kinds(v.blocks)).toEqual(["group", "stage"]);
-		expect(hashes(v.blocks[0])).toEqual(["h1"]);
+		// The one before it, of the same page, is under the comparison and in no strip meanwhile.
+		expect(hashes(v.blocks[0])).toBeUndefined();
 		expect(hashes(v.blocks[1])).toEqual(["h2"]);
 	});
 

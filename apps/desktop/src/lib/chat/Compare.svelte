@@ -24,8 +24,6 @@
 	</div>
 	<span class="line" style:left="{at}%" aria-hidden="true"></span>
 	<input type="range" min="0" max="100" aria-label={m.chat_picture_compare()} bind:value={at} />
-	<span class="tag" aria-hidden="true">{m.chat_before()}</span>
-	<span class="tag after" aria-hidden="true">{m.chat_after()}</span>
 </div>
 
 <style>
@@ -83,20 +81,5 @@
 	input:focus-visible::-webkit-slider-thumb {
 		outline: 2px solid var(--ca-text-primary);
 		outline-offset: 2px;
-	}
-	.tag {
-		position: absolute;
-		top: 6px;
-		left: 6px;
-		padding: 1px 6px;
-		border-radius: 5px;
-		background: rgb(0 0 0 / 0.65);
-		font-size: 11px;
-		color: #fff;
-		pointer-events: none;
-	}
-	.tag.after {
-		left: auto;
-		right: 6px;
 	}
 </style>

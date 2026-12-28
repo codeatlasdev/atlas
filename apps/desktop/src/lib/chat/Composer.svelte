@@ -70,6 +70,7 @@
 		oninput,
 		accept = asDataUrls,
 		ondraft,
+		says,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -111,6 +112,8 @@
 		accept?: ((files: File[], held: Attachment[]) => Promise<Attachment[]>) | undefined;
 		/** The draft, whenever it changes: a place that keeps it elsewhere. */
 		ondraft?: ((draft: Draft) => void) | undefined;
+		/** What Enter does with what is written now, when it is not the usual: the button and the line under say it. */
+		says?: ((text: string, pictures: number) => string | undefined) | undefined;
 	} = $props();
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
@@ -143,6 +146,7 @@
 			: atHits(text, files).map((f) => ({ label: f, hint: "", next: completeAt(text, f) }));
 	});
 	const ready = $derived(!blocked?.readOnly && !loading && (text.trim() !== "" || images.length > 0));
+	const said = $derived(says?.(text, images.length));
 	const placeholder = $derived(
 		own ??
 			(answering
@@ -228,6 +232,7 @@
 		value: text,
 		start: box?.selectionStart ?? text.length,
 		end: box?.selectionEnd ?? text.length,
+		pictures: images.length,
 	});
 	export async function write(value: string, cursor = value.length) {
 		text = value;
@@ -404,8 +409,8 @@
 				<button
 					type="button"
 					class="round send"
-					aria-label={m.chat_send()}
-					title={m.chat_send()}
+					aria-label={said ?? m.chat_send()}
+					title={said ?? m.chat_send()}
 					aria-disabled={!ready}
 					onclick={() => (ready ? void send() : box?.focus())}><ArrowUp size={15} /></button
 				>
@@ -413,9 +418,10 @@
 		</div>
 	</div>
 	<div class="under">
-		{working
-			? `${m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
-			: m.chat_send_hint()}
+		{said ??
+			(working
+				? `${m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
+				: m.chat_send_hint())}
 	</div>
 </div>
 

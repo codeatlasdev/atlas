@@ -18,9 +18,6 @@ const said =
 
 export const actions: NonNullable<Props["actions"]> = {
 	openChild: said("open-child"),
-	allow: said("allow"),
-	always: said("always"),
-	deny: said("deny"),
 	pick: said("pick"),
 	retry: said("retry"),
 	trust: said("trust"),
@@ -71,6 +68,61 @@ const plan = {
 		{ text: "Open the pull request", status: "pending" },
 	],
 };
+type Asks = NonNullable<Props["decisions"]>["asks"];
+const decisions = (asks: Asks, extra: Partial<NonNullable<Props["decisions"]>> = {}): Props["decisions"] => ({
+	asks,
+	cwd: "/projects/shop",
+	engine: "Claude Code",
+	place: "shop · feat/coupon",
+	allow: said("allow"),
+	deny: said("deny"),
+	reply: said("reply"),
+	dismiss: said("dismiss"),
+	...extra,
+});
+/** A call held for the person, above the box. */
+const held = (tool: string, input: Record<string, unknown>, extra: Partial<Asks[number]> = {}): Props => {
+	const ask = { id: "r1", kind: "approval", tool, input, takes_reason: true, ...extra } as Asks[number];
+	return base({
+		turns: fx.turns({
+			input: { id: "t1", sent: { text: PEDIDO } },
+			events: [
+				...fx.WORK,
+				fx.waiting("call"),
+				{ type: "approval_held", req: "r1", tool, expires_at: Math.floor(Date.now() / 1000) + 1740 },
+			],
+		}),
+		composer: composer({ working: true }),
+		decisions: decisions([ask]),
+	});
+};
+const push = (): Props =>
+	held(
+		"Bash",
+		{ command: "git push -u origin feat/coupon" },
+		{ always: true, rules: ["Bash(git push -u origin feat/coupon)"] },
+	);
+const choices = (id: string, header: string, question: string, labels: string[], multi = false) => ({
+	id,
+	header,
+	question,
+	multi,
+	options: labels.map((label) => ({ label })),
+});
+const asked = (questions: ReturnType<typeof choices>[]): Props =>
+	base({
+		turns: fx.turns({
+			input: { id: "t1", sent: { text: PEDIDO } },
+			events: [
+				...fx.WORK,
+				fx.say("why", "Before I write the coupon table I need to know where it lives."),
+				fx.waiting("question"),
+			],
+		}),
+		composer: composer({ working: true, answering: true }),
+		decisions: decisions([{ id: "q", kind: "question", tool: "AskUserQuestion", questions }]),
+	});
+
 const child = (id: string, name: string, kind: string, state: string, extra: fx.Ev = {}) => ({
 	type: "child",
 	id,
@@ -208,32 +260,87 @@ export const STATES: Record<string, () => Props> = {
 			}),
 			composer: composer({ working: true }),
 		}),
-	needs: () =>
+	needs: push,
+	"needs-edit": () =>
+		held("Edit", {
+			file_path: "/projects/shop/src/cart/cart.ts",
+			old_string: "export const total = (items) =>\n  items.reduce(sum, 0);",
+			new_string:
+				"export const total = (items, coupon) => {\n  const full = items.reduce(sum, 0);\n  return coupon ? apply(coupon, full) : full;\n};",
+		}),
+	"needs-compound": () =>
+		held("Bash", {
+			command:
+				'bun run build && git add -A && git commit -m "feat(cart): coupons" && git push origin HEAD | tee /tmp/push.log; rm -rf dist',
+		}),
+	"needs-plan": () =>
+		held(
+			"ExitPlanMode",
+			{
+				plan: "## Coupons\n\n1. Add `coupon.ts` with the expiry rule.\n2. Apply it in the cart total.\n3. Test an expired code.\n\nNothing is pushed until you say so.",
+			},
+			{},
+		),
+	"needs-web": () =>
+		held(
+			"WebFetch",
+			{ url: "https://docs.stripe.com/api/coupons/create?lang=node" },
+			{ always: true, rules: ["WebFetch(domain:docs.stripe.com)"] },
+		),
+	question: () =>
+		asked([
+			{
+				...choices("db", "Database", "Which database should the shop use for coupons?", []),
+				options: [{ label: "PostgreSQL" }, { label: "SQLite" }],
+			},
+		]),
+	"question-set": () =>
+		asked([
+			choices("db", "Database", "Which database should the shop use for coupons?", ["PostgreSQL", "SQLite"]),
+			choices("ex", "Expiry", "When does a coupon expire?", ["After 30 days", "Never"]),
+			choices("pr", "Pull request", "Open it as a draft?", ["Yes", "No"]),
+		]),
+	"question-many": () =>
+		asked([
+			choices(
+				"where",
+				"Screens",
+				"Where should the coupon box appear?",
+				["Cart", "Checkout", "Receipt"],
+				true,
+			),
+		]),
+	receipts: () =>
 		base({
 			turns: fx.turns({
-				input: { id: "t1", sent: { text: PEDIDO } },
+				input: {
+					id: "t1",
+					sent: { text: PEDIDO },
+					questions: [{ ...ask, answer: { text: "PostgreSQL", by: "desktop" } }],
+				},
 				events: [
-					...fx.WORK,
-					fx.start("z", "Bash", "git push -u origin feat/coupon"),
-					fx.waiting("call"),
+					fx.running,
+					fx.waiting("question"),
+					fx.running,
+					fx.start("a", "Bash", "bun add dayjs"),
+					{ type: "approval_held", req: "r1", tool: "Bash", expires_at: 0 },
+					{ type: "approval_resolved", req: "r1", decision: "allow", source: "person", by: "desktop" },
+					{ type: "tool_ended", call_id: "a", tool: "Bash", ok: true },
+					fx.start("b", "Bash", "git push origin main"),
+					{ type: "approval_held", req: "r2", tool: "Bash", expires_at: 0 },
 					{
-						type: "approval_held",
-						req: "r1",
-						tool: "Bash",
-						rule: "Bash(git push -u origin feat/coupon)",
-						expires_at: Math.floor(Date.now() / 1000) + 1740,
+						type: "approval_resolved",
+						req: "r2",
+						decision: "deny",
+						source: "person",
+						by: "desktop",
+						reason: "open a pull request instead",
 					},
+					{ type: "tool_ended", call_id: "b", tool: "Bash", ok: false },
+					fx.say("m", "I'll open a pull request from a branch.", true),
+					fx.done,
 				],
 			}),
-			composer: composer({ working: true }),
-		}),
-	question: () =>
-		base({
-			turns: fx.turns({
-				input: { id: "t1", sent: { text: PEDIDO }, ask },
-				events: [...fx.WORK, fx.waiting("question")],
-			}),
-			composer: composer({ working: true, answering: true }),
 		}),
 	failed: () =>
 		base({

@@ -80,6 +80,26 @@ let subscribed = false;
 /** The pictures of every chat of the window, by `conversation:hash:size`. */
 export const pictures = createPictureCache(64 * 1024 * 1024);
 
+/** The tabs of other chats this window holds that wait for an answer, in tab order. */
+function waitingTabs(except: string): Tab[] {
+	return ws.doc.tabs.filter((t) => {
+		const live = t.conversation && t.conversation !== except ? held.get(t.conversation) : undefined;
+		// Reading `version` is what makes a view ask again when that chat changes.
+		return !!live && live.version >= 0 && live.conversation.asks.size > 0;
+	});
+}
+
+export const waitingElsewhere = (except: string): boolean => waitingTabs(except).length > 0;
+
+/** Goes to the next chat that needs the person, after the one on screen. */
+export function nextWaiting(from = ""): void {
+	const tabs = ws.doc.tabs;
+	const at = tabs.findIndex((t) => t.conversation === from);
+	const waiting = waitingTabs(from);
+	const next = waiting.find((t) => tabs.indexOf(t) > at) ?? waiting[0];
+	if (next) showChat(next.worktreeId, next.agent ?? "", next.conversation!, next.groupId);
+}
+
 /** The last tab of a conversation is gone: the window holds nothing more of it. hostd keeps the record. */
 export function releaseChat(id: string) {
 	if (ws.doc.tabs.some((t) => t.conversation === id)) return;

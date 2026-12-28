@@ -2,8 +2,10 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
+	import { untrack } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
 	import { m } from "#lib/i18n/m.ts";
+	import { kbd, primaryKey } from "#lib/keys.ts";
 	import Card from "./Card.svelte";
 	import { ownsKey } from "./ownKey.ts";
 	import Receipt from "./Receipt.svelte";
@@ -17,6 +19,8 @@
 		onpickmany,
 		cut = false,
 		actions,
+		boxed,
+		initial,
 	}: {
 		ask: Question;
 		open?: boolean;
@@ -26,6 +30,10 @@
 		/** For a question that takes several options. */
 		onpickmany?: ((keys: string[]) => void) | undefined;
 		actions?: Snippet | undefined;
+		/** Docked above the box: its keys also count in the empty box, as `takes` says; free words are written there. */
+		boxed?: { takes: (e: KeyboardEvent) => boolean; write: () => void } | undefined;
+		/** What was chosen before, when the person goes back to it. */
+		initial?: string[] | undefined;
 	} = $props();
 
 	const several = $derived(ask.multi === true && onpickmany !== undefined);
@@ -34,6 +42,7 @@
 	$effect(() => {
 		void ask.question;
 		chosen.clear();
+		for (const k of untrack(() => initial) ?? []) chosen.add(k);
 	});
 	const choose = (key: string) => {
 		if (!several) return onpick?.(key);
@@ -50,10 +59,22 @@
 	$effect(look);
 
 	function onkeydown(e: KeyboardEvent) {
-		if (!ownsKey(e, here) || ask.answer || !open || !onpick || e.metaKey || e.ctrlKey || e.altKey || e.repeat)
-			return;
-		// A digit typed into a field is text.
-		if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable]")) return;
+		if (ask.answer || !open || !onpick || e.altKey || e.repeat) return;
+		if (boxed) {
+			if (!boxed.takes(e)) return;
+			if (several && chosen.size && e.key === "Enter" && primaryKey(e) && !e.shiftKey) {
+				e.preventDefault();
+				return onpickmany!([...chosen]);
+			}
+		} else {
+			// A digit typed into a field is text.
+			if (
+				!ownsKey(e, here) ||
+				(e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable]")
+			)
+				return;
+		}
+		if (e.metaKey || e.ctrlKey) return;
 		const option = ask.options[Number(e.key) - 1];
 		if (!option) return;
 		e.preventDefault();
@@ -61,13 +82,17 @@
 	}
 </script>
 
-<svelte:window {onkeydown} />
+<!-- Before the box handles the key: what it sends replaces this card's question. -->
+<svelte:window onkeydowncapture={onkeydown} />
 <svelte:document onfocusin={look} onfocusout={() => queueMicrotask(look)} />
 <span bind:this={here} hidden></span>
 
 {#if ask.answer}
 	<div class="done">
 		<div class="q">{ask.question}</div>
+		{#each ask.answer.each ?? [] as one, i (i)}
+			<div class="q">{one.question}: {one.text}</div>
+		{/each}
 		<Receipt
 			tone="yes"
 			text={m.chat_answered({ answer: ask.answer.text })}
@@ -95,11 +120,15 @@
 					</li>
 				{/each}
 			</ol>
-			<p>{presses ? m.chat_question_hint() : m.chat_question_write()}</p>
+			{#if boxed}
+				<button type="button" class="else" onclick={boxed.write}>{m.chat_decision_else()}</button>
+			{:else}
+				<p>{presses ? m.chat_question_hint() : m.chat_question_write()}</p>
+			{/if}
 			{#if several}
 				<div>
 					<Button size="sm" disabled={!chosen.size} onclick={() => onpickmany!([...chosen])}
-						>{m.chat_send()}</Button
+						>{m.chat_send()}{#if boxed}<kbd>{kbd("cmd-enter")}</kbd>{/if}</Button
 					>
 				</div>
 			{/if}
@@ -167,6 +196,10 @@
 		background: var(--ca-vibrancy-fill);
 		font-family: var(--mono);
 		font-size: 11.5px;
+	}
+	button.else {
+		border-style: dashed;
+		color: var(--ca-text-secondary);
 	}
 	p {
 		margin: 0;

@@ -19,6 +19,7 @@ interface Held {
 	turn: Turn | undefined;
 	keepOpen: boolean;
 	offline: boolean;
+	docked: boolean;
 	rows: Row[];
 }
 
@@ -54,11 +55,18 @@ export function createRows(): (turns: readonly TurnData[], o: ViewOptions) => Ro
 	return (turns, o) => {
 		const keepOpen = o.keepOpen === true;
 		const offline = o.offline === true;
+		const docked = o.docked === true;
 		const out: Row[] = [];
 		for (const data of turns) {
 			let h = held.get(data.input);
-			if (!h || h.turn !== data.turn || h.keepOpen !== keepOpen || h.offline !== offline) {
-				h = { turn: data.turn, keepOpen, offline, rows: rowsOf(data, o) };
+			if (
+				!h ||
+				h.turn !== data.turn ||
+				h.keepOpen !== keepOpen ||
+				h.offline !== offline ||
+				h.docked !== docked
+			) {
+				h = { turn: data.turn, keepOpen, offline, docked, rows: rowsOf(data, o) };
 				held.set(data.input, h);
 			}
 			for (const row of h.rows) out.push(row);

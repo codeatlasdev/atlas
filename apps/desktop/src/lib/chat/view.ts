@@ -20,7 +20,13 @@ export interface Question {
 	options: { key: string; title: string; detail?: string }[];
 	/** More than one option may be chosen. */
 	multi?: boolean;
-	answer?: { text: string; by?: string; at?: number };
+	answer?: {
+		text: string;
+		by?: string;
+		at?: number;
+		/** Each question's own answer, for a card that asked several. */
+		each?: { question: string; text: string }[];
+	};
 }
 
 /** Why a turn has not started: hostd's code, and the turn it waits behind. */
@@ -84,6 +90,8 @@ export interface ViewOptions {
 	keepOpen?: boolean;
 	/** The server (or the engine) is not reachable: nothing that was running is drawn as moving. */
 	offline?: boolean;
+	/** What waits for the person stands above the message box: the thread does not draw it again. */
+	docked?: boolean;
 }
 
 export interface Count {
@@ -536,6 +544,12 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 	const folding = phase === "done" && !o.keepOpen;
 	let blocks = blocksOf(items, input, folding, phase);
 	blocks = withReply(blocks, input.reply ?? (isSettled(phase) ? turn?.reply : undefined));
+	if (o.docked)
+		blocks = blocks.filter(
+			(b) =>
+				!(b.kind === "approval" && b.item.decision === undefined) &&
+				!(b.kind === "question" && b.open && !b.ask.answer),
+		);
 	if (folding) blocks = fold(blocks, header?.state === "worked" && !brief ? header.ms : undefined);
 	if (brief) header = undefined;
 	if (isSettled(phase)) {
@@ -564,7 +578,10 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 		const i = active >= 0 ? active : Math.min(done, plan.items.length - 1);
 		at = { at: i + 1, total: plan.items.length, text: plan.items[i]!.text };
 	}
-	const live = liveOf(turn, input, phase, o);
+	let live = liveOf(turn, input, phase, o);
+	// The card above the box says it.
+	if (o.docked && live?.kind === "needs" && (live.what === "approval" || live.what === "question"))
+		live = undefined;
 	return {
 		id: input.id,
 		...(header ? { header } : {}),

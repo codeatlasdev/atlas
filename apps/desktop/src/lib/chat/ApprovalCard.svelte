@@ -1,39 +1,60 @@
 <!--
-	A held call. The place gives what is for (`detail`) and its own actions; without them the card offers Allow and Deny.
-	Once answered it is a receipt.
+	A held call. Waiting, it names the act and shows the thing itself (the command, the diff, the plan, the address),
+	docked above the box; with no actions it is read only. Once answered it is a receipt.
 -->
 <script lang="ts">
-	import type { Snippet } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { m } from "#lib/i18n/m.ts";
+	import { kbd } from "#lib/keys.ts";
+	import { actOf, allowedBy, type Act } from "./act.ts";
 	import Card from "./Card.svelte";
+	import Lines from "./Lines.svelte";
+	import MessageText from "./MessageText.svelte";
 	import type { ApprovalItem } from "./model.ts";
 	import Receipt from "./Receipt.svelte";
 	import { toolName } from "./tools.ts";
 	import { answererName, duration } from "./words.ts";
 	import { tickWhile } from "./tick.svelte.ts";
 
+	/** What the card waits on, as the engine asked it. */
+	export interface Held {
+		input?: unknown;
+		title?: string | undefined;
+		plan?: string | undefined;
+		rules?: string[] | undefined;
+		/** The engine takes a message with a denial. */
+		takes_reason?: boolean | undefined;
+	}
+
 	let {
 		item,
 		who,
 		subject,
-		detail,
-		actions,
+		held,
+		cwd,
+		place,
+		engine = "",
 		onallow,
 		onalways,
 		ondeny,
+		onchanges,
 	}: {
 		item: ApprovalItem;
 		/** The name of who answered, when the place knows it. */
 		who?: string | undefined;
 		/** The command or file the held call is about, when an event said it. */
 		subject?: string | undefined;
-		detail?: Snippet | undefined;
-		actions?: Snippet | undefined;
+		held?: Held | undefined;
+		cwd?: string | undefined;
+		/** The folder and branch the act happens in. */
+		place?: string | undefined;
+		engine?: string | undefined;
 		onallow?: (() => void) | undefined;
 		ondeny?: (() => void) | undefined;
 		/** Allows the rule on the card until the session ends. */
 		onalways?: (() => void) | undefined;
+		/** A plan sent back with words. */
+		onchanges?: (() => void) | undefined;
 	} = $props();
 
 	const clock = tickWhile(() => item.decision === undefined);
@@ -49,29 +70,113 @@
 					? m.chat_by_grant()
 					: (answererName(item.by) ?? m.chat_by_you()),
 	);
+	const act = $derived(
+		actOf({
+			tool: item.tool,
+			// Never read from the subject: it is a summary, maybe cut, and an act is named only from the call itself.
+			input: held?.input,
+			title: held?.title ?? subject,
+			plan: held?.plan,
+			cwd,
+		}),
+	);
+
+	function titleOf(a: Act): string {
+		if (a.kind === "push") {
+			const { remote, branch, force } = a;
+			if (remote && branch)
+				return (force ? m.chat_decision_force_branch : m.chat_decision_push_branch)({ remote, branch });
+			if (remote) return (force ? m.chat_decision_force_remote : m.chat_decision_push_remote)({ remote });
+			return force ? m.chat_decision_force() : m.chat_decision_push();
+		}
+		if (a.kind === "delete") {
+			const [target = ""] = a.paths;
+			if (a.paths.length > 1) return m.chat_decision_delete_many({ count: a.paths.length });
+			return a.recursive ? m.chat_decision_delete_all({ target }) : m.chat_decision_delete({ target });
+		}
+		if (a.kind === "files") {
+			const [first] = a.changes;
+			if (a.changes.length > 1) return m.chat_decision_change_many({ count: a.changes.length });
+			const file = first!.path;
+			if (first!.op === "delete") return m.chat_decision_delete({ target: file });
+			return first!.op === "write" ? m.chat_decision_write({ file }) : m.chat_decision_edit({ file });
+		}
+		if (a.kind === "web") return m.chat_decision_web({ host: a.host });
+		if (a.kind === "plan") return m.chat_decision_plan();
+		if (a.kind === "run") return m.chat_decision_run();
+		return m.chat_approval_title({ tool });
+	}
+
+	function ruleText(rule: string): string {
+		const a = allowedBy(rule);
+		if (a.kind === "exact") return m.chat_decision_rule_exact({ command: a.command });
+		if (a.kind === "prefix") return m.chat_decision_rule_prefix({ prefix: a.prefix });
+		if (a.kind === "domain") return m.chat_decision_rule_domain({ host: a.host });
+		if (a.kind === "match") return m.chat_decision_rule_match({ tool: a.tool, pattern: a.pattern });
+		return m.chat_decision_rule_every({ tool: a.tool });
+	}
+	const rules = $derived(held?.rules ?? (item.rule ? [item.rule] : []));
+	/** More than this is not drawn at once; how much is left out is said. */
+	const SHOWN = 400;
 </script>
 
 {#if item.decision === undefined}
-	<Card title={m.chat_approval_title({ tool })}>
-		{#if detail}
-			{@render detail()}
-		{:else if subject}
-			<pre class="ca-selectable">{subject}</pre>
-		{/if}
-		{#if actions}
-			{@render actions()}
-		{:else if onallow || ondeny}
-			<div class="actions">
-				<Button size="sm" onclick={onallow}>{m.chat_allow()}</Button>
-				<Button size="sm" variant="outlined" tone="neutral" onclick={ondeny}>{m.chat_deny()}</Button>
-			</div>
-			{#if item.rule && onalways}
-				<div class="always">
-					<Button size="sm" variant="ghost" tone="neutral" onclick={onalways}>{m.chat_allow_session()}</Button
-					>
-					<code class="ca-selectable">{item.rule}</code>
-				</div>
+	<Card title={titleOf(act)}>
+		{#if place}<div class="place">{place}</div>{/if}
+		<div class="thing">
+			{#if act.kind === "push" || act.kind === "delete" || act.kind === "run"}
+				<pre class="ca-selectable">{act.command}</pre>
+				{#if act.kind === "push" && act.force}<p class="risk">{m.chat_decision_force_risk()}</p>{/if}
+			{:else if act.kind === "files"}
+				{#each act.changes as change (change.full)}
+					{#if act.changes.length > 1}<div class="path" title={change.full}>{change.path}</div>{/if}
+					{#if change.every}<p>{m.chat_decision_every()}</p>{/if}
+					{#if change.lines.length}
+						<Lines wrap lines={change.lines.slice(0, SHOWN)} />
+						{#if change.lines.length > SHOWN}<p>
+								{m.chat_decision_more_lines({ count: change.lines.length - SHOWN })}
+							</p>{/if}
+					{:else}
+						<pre class="ca-selectable" title={change.full}>{change.path}</pre>
+					{/if}
+				{/each}
+			{:else if act.kind === "web"}
+				<pre class="ca-selectable">{act.url}</pre>
+			{:else if act.kind === "plan"}
+				<MessageText text={act.text} />
+			{:else if act.detail}
+				<pre class="ca-selectable">{act.detail}</pre>
 			{/if}
+		</div>
+		{#if onallow || ondeny}
+			<div class="actions">
+				<Button size="sm" onclick={onallow}
+					>{act.kind === "plan" ? m.chat_decision_approve() : m.chat_allow()}<kbd>1</kbd></Button
+				>
+				{#if onalways && rules.length && act.kind !== "plan"}
+					<Button size="sm" variant="outlined" tone="neutral" onclick={onalways}
+						>{m.chat_allow_session()}<kbd>2</kbd></Button
+					>
+				{/if}
+				{#if act.kind === "plan" && onchanges}
+					<Button size="sm" variant="outlined" tone="neutral" onclick={onchanges}
+						>{m.chat_decision_changes()}<kbd>3</kbd></Button
+					>
+				{:else}
+					<Button size="sm" variant="outlined" tone="neutral" onclick={ondeny}
+						>{m.chat_deny()}<kbd>3</kbd></Button
+					>
+				{/if}
+				<span class="quick">{m.chat_decision_allow_key({ key: kbd("cmd-enter") })}</span>
+			</div>
+			{#if onalways && rules.length && act.kind !== "plan"}
+				<p title={rules.join(", ")}>{rules.map(ruleText).join(" · ")}</p>
+			{/if}
+			<p>
+				{held?.takes_reason
+					? m.chat_decision_reason({ key: kbd("enter") })
+					: m.chat_decision_reason_follows({ engine })}
+			</p>
 		{/if}
 		{#if item.expiresAt > clock.now}
 			<p>{m.chat_expires_in({ time: duration(item.expiresAt - clock.now) })}</p>
@@ -84,18 +189,35 @@
 {:else if item.decision === "closed"}
 	<Receipt tone="late" text={m.chat_receipt_closed({ tool: what })} at={item.resolvedAt} />
 {:else}
-	<Receipt
-		tone={item.decision === "allow" ? "yes" : "no"}
-		text={item.decision === "allow"
+	{@const said =
+		item.decision === "allow"
 			? m.chat_receipt_allowed({ tool: what })
 			: m.chat_receipt_denied({ tool: what })}
+	<Receipt
+		tone={item.decision === "allow" ? "yes" : "no"}
+		text={item.reason ? m.chat_decision_receipt_why({ text: said, reason: item.reason }) : said}
 		who={who ?? source}
 		at={item.resolvedAt}
 	/>
 {/if}
 
 <style>
+	.place {
+		margin-top: -6px;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+		overflow-wrap: anywhere;
+	}
+	.thing {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+		max-height: min(32vh, 300px);
+		overflow: auto;
+	}
 	pre {
+		flex: none;
 		margin: 0;
 		padding: 8px 10px;
 		white-space: pre-wrap;
@@ -106,27 +228,34 @@
 		font-size: 12px;
 		color: var(--ca-text-primary);
 	}
-	.always {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 8px;
-		min-width: 0;
-	}
-	code {
+	.path {
 		font-family: var(--mono);
 		font-size: 12px;
 		overflow-wrap: anywhere;
-		color: var(--ca-text-secondary);
+	}
+	.risk {
+		color: var(--ca-text-primary);
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
 		gap: 8px;
+	}
+	kbd {
+		margin-left: 6px;
+		font-family: var(--mono);
+		font-size: 11px;
+		opacity: 0.7;
+	}
+	.quick {
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
 	}
 	p {
 		margin: 0;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
+		overflow-wrap: anywhere;
 	}
 </style>

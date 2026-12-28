@@ -70,6 +70,8 @@ export type ApprovalItem = Base & {
 	source?: string;
 	/** hostd's name for who answered: the client, or the person on a shared server. */
 	by?: string;
+	/** What the person said with a no. */
+	reason?: string;
 	resolvedAt?: number;
 };
 export type NoticeItem = Base & { kind: "notice"; code: string; params: Record<string, string> };
@@ -287,6 +289,7 @@ function approval(t: Turn, e: Of<"approval_held" | "approval_resolved">, line: L
 		decision: e.decision,
 		source: e.source,
 		...(e.by ? { by: e.by } : {}),
+		...(e.reason ? { reason: e.reason } : {}),
 		resolvedAt: line.ts,
 	};
 	return { ...t, items: put(t.items, item, at) };

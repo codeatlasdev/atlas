@@ -70,7 +70,7 @@ export type Event =
 	  }
 	| { type: "picture"; picture: PictureRef; callId?: string; parent?: string }
 	| { type: "approval_held"; req: string; tool: string; expiresAt: number; rule?: string }
-	| { type: "approval_resolved"; req: string; decision: string; source: string; by?: string }
+	| { type: "approval_resolved"; req: string; decision: string; source: string; by?: string; reason?: string }
 	| { type: "phase"; phase: Phase; on?: WaitOn }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
@@ -249,6 +249,7 @@ function parseEvent(e: Raw): Event {
 				decision: str(e.decision),
 				source: str(e.source),
 				...some("by", str(e.by) || undefined),
+				...some("reason", str(e.reason) || undefined),
 			};
 		case "phase":
 			return {
@@ -345,8 +346,8 @@ export function parseLine(raw: unknown): Line | null {
 	if (!o || !event || seq === undefined || !turn) return null;
 	// hostd may put a call's detail and pictures beside the event, on the line.
 	const whole =
-		o.detail || o.pictures || o.ask || o.by
-			? { detail: o.detail, pictures: o.pictures, ask: o.ask, by: o.by, ...event }
+		o.detail || o.pictures || o.ask || o.by || o.reason
+			? { detail: o.detail, pictures: o.pictures, ask: o.ask, by: o.by, reason: o.reason, ...event }
 			: event;
 	const untimed = o.terminal || o.import ? ({ untimed: true } as const) : {};
 	return {

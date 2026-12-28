@@ -34,10 +34,6 @@
 
 	export interface ThreadActions {
 		openChild?: ((child: ChildItem) => void) | undefined;
-		allow?: ((turn: string, req: string) => void) | undefined;
-		/** Allow the card's rule for the rest of the session. */
-		always?: ((turn: string, req: string) => void) | undefined;
-		deny?: ((turn: string, req: string) => void) | undefined;
 		pick?: ((turn: string, key: string) => void) | undefined;
 		/** Several options of one question. */
 		pickMany?: ((turn: string, keys: string[]) => void) | undefined;
@@ -56,9 +52,6 @@
 		turnAfter?: Snippet<[string]> | undefined;
 		/** Replaces the card of a call still held; the receipt of an answered one stays. */
 		approval?: Snippet<[string, string]> | undefined;
-		approvalDetail?: Snippet<[string, string]> | undefined;
-		approvalActions?: Snippet<[string, string]> | undefined;
-		questionActions?: Snippet<[string]> | undefined;
 		errorActions?: Snippet<[string]> | undefined;
 	}
 
@@ -195,18 +188,7 @@
 	{:else if b.kind === "approval" && b.item.decision === undefined && snippets.approval}
 		{@render snippets.approval(turn, b.item.id)}
 	{:else if b.kind === "approval"}
-		<ApprovalCard
-			item={b.item}
-			subject={b.subject}
-			who={answeredBy?.(turn, b.item.id)}
-			detail={snippets.approvalDetail && approvalDetail}
-			actions={snippets.approvalActions && approvalActions}
-			onallow={actions.allow && (() => actions.allow!(turn, b.item.id))}
-			onalways={actions.always && (() => actions.always!(turn, b.item.id))}
-			ondeny={actions.deny && (() => actions.deny!(turn, b.item.id))}
-		/>
-		{#snippet approvalDetail()}{@render snippets.approvalDetail!(turn, b.item.id)}{/snippet}
-		{#snippet approvalActions()}{@render snippets.approvalActions!(turn, b.item.id)}{/snippet}
+		<ApprovalCard item={b.item} subject={b.subject} who={answeredBy?.(turn, b.item.id)} />
 	{:else if b.kind === "question"}
 		<QuestionCard
 			ask={b.ask}
@@ -214,9 +196,7 @@
 			cut={b.cut}
 			onpick={actions.pick && ((k) => actions.pick!(turn, k))}
 			onpickmany={actions.pickMany && ((keys) => actions.pickMany!(turn, keys))}
-			actions={snippets.questionActions && questionActions}
 		/>
-		{#snippet questionActions()}{@render snippets.questionActions!(turn)}{/snippet}
 	{:else if b.kind === "notice"}
 		<div class="notice">{noticeText(b.item.code, b.item.params)}</div>
 	{:else if b.kind === "plan"}

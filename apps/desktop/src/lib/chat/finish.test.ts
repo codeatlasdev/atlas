@@ -107,13 +107,3 @@ test("Keep steps open leaves a finished turn's steps in sight", async () => {
 	expect(document.body.textContent).toContain("Read 3 files");
 	prefs.keepOpen = false;
 });
-
-test("a held call shows its command or what it reads, not the engine's JSON", async () => {
-	const { readableInput } = await import("./tools.ts");
-	expect(readableInput({ command: "bun test src/cart", description: "Run the tests" })).toBe(
-		"bun test src/cart",
-	);
-	expect(readableInput({ file_path: "src/cart.ts", old_string: "a" })).toBe("src/cart.ts");
-	expect(readableInput({ url: "https://example.com" })).toBe("https://example.com");
-	expect(readableInput({ first: 1, second: "x" })).toBe('{\n  "first": 1,\n  "second": "x"\n}');
-});

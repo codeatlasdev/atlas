@@ -12,7 +12,7 @@
 	import { kbd, normalize, strokesOf } from "#lib/keys.ts";
 	import { ownsKey } from "./ownKey.ts";
 	import { effortName } from "./words.ts";
-	import { choices, select, type Choice, type Engine, type Selection } from "./picker.ts";
+	import { choices, select, type Choice, type Engine, type Selection, chosen, modelLabel } from "./picker.ts";
 
 	let {
 		engines,
@@ -38,19 +38,10 @@
 	let here = $state<HTMLSpanElement>();
 
 	const current = $derived(engines.find((e) => e.id === selection.engine));
-	// An engine may report the model it runs by the id an entry points to.
-	const model = $derived(
-		current?.models.find((x) => x.id === selection.model) ??
-			current?.models.find((x) => x.resolved === selection.model),
-	);
-	/** Which model the chosen entry runs, when it only points to one. */
-	const runs = $derived(
-		model?.resolved && model.resolved !== model.id
-			? (current!.models.find(
-					(x) => x !== model && (x.id === model.resolved || x.resolved === model.resolved),
-				)?.name ?? model.resolved)
-			: undefined,
-	);
+	const model = $derived(chosen(current?.models ?? [], selection.model));
+	const label = $derived(modelLabel(current?.models ?? [], selection.model));
+	/** The chosen entry only points to another: said as "default" when it is the default. */
+	const points = $derived(!!model?.resolved && model.resolved !== model.id);
 	const railed = $derived(engines.find((e) => e.id === rail));
 	const list = $derived(open ? choices(engines, rail, query) : []);
 	/** The engine under the cursor: the rail's, or of the highlighted result of a search. */
@@ -128,8 +119,10 @@
 	{#snippet triggerChild(props)}
 		<button {...props} type="button" class="chat-pill" title={`${m.chat_model()} (${kbd(SHORTCUT)})`}>
 			<AgentLogo agent={current?.id} size={13} />
-			<span class="name">{runs ?? model?.name ?? current?.name ?? m.chat_model()}</span>
-			{#if runs && model?.id === "default"}<span class="extra">{m.chat_model_default()}</span>{/if}
+			<span class="name">{label ?? current?.name ?? m.chat_model()}</span>
+			{#if model?.id === "default" && (points || !selection.model)}<span class="extra"
+					>{m.chat_model_default()}</span
+				>{/if}
 			{#if effort}<span class="extra">{effortName(effort)}</span>{/if}
 			{#if selection.fast}<Zap size={11} aria-label={m.chat_fast()} />{/if}
 			<span class="chevron" aria-hidden="true"><ChevronDown size={12} /></span>

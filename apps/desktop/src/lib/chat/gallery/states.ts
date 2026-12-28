@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ComponentProps } from "svelte";
 import type Chat from "../Chat.svelte";
 import * as fx from "../fixtures.ts";
+import { modeMeaning, modeName } from "../modes.ts";
+import { factsOf, type Folder } from "../../projectChat/facts.ts";
 import { SESSION } from "./session.ts";
 import type { Engine, Selection } from "../picker.ts";
 import type { PictureRef } from "../wire.ts";
@@ -146,6 +148,31 @@ const base = (extra: Partial<Props>): Props => ({
 	...extra,
 });
 
+const folderStatus = (paths: string[], ahead: number) => ({
+	branch: "feat/coupon",
+	upstream: "origin/feat/coupon",
+	ab: `+${ahead} -0`,
+	base: "main",
+	vs_base: null,
+	entries: paths.map((path) => ({ path, x: ".", y: "M" })),
+	operation: null,
+});
+
+/** The first screen of a project chat, its rows made by the app's own rules; read late, so they follow the language. */
+const firstScreen = (folder: Folder) => ({
+	name: "loja-orbita",
+	detail: "feat/coupon",
+	get facts() {
+		return factsOf(folder, said("write"));
+	},
+	get quiet() {
+		return !factsOf(folder, said("write")).length;
+	},
+	get rules() {
+		return { name: modeName("manual"), meaning: modeMeaning("manual")! };
+	},
+});
+
 /** A scene's props by name. Built when asked: the fixtures' clocks start now. */
 export const STATES: Record<string, () => Props> = {
 	first: () =>
@@ -156,6 +183,7 @@ export const STATES: Record<string, () => Props> = {
 					phase: "queued",
 					sent: { text: "Oi!", state: "queued" },
 					stage: { code: "checking_engine" },
+					engine: "Claude Code",
 				},
 			}),
 			composer: composer({ working: true }),
@@ -349,9 +377,29 @@ export const STATES: Record<string, () => Props> = {
 	"empty-project": () =>
 		base({
 			crewmate: undefined,
-			project: { name: "loja-orbita", detail: "~/projects/loja-orbita · main" },
+			project: firstScreen({
+				failed: { name: "api", line: "Error: connect ECONNREFUSED 127.0.0.1:5432" },
+				status: folderStatus(["src/cart/coupon.ts", "src/cart/total.ts", "README.md", "notes.md"], 2),
+				numstat: {
+					"src/cart/coupon.ts": { added: 42, removed: 3 },
+					"src/cart/total.ts": { added: 6, removed: 18 },
+					"README.md": { added: 2, removed: 0 },
+				},
+				past: { words: "Coupon at checkout", when: "1 day ago", engine: "Claude Code", open: said("past") },
+			}),
 			composer: composer({ name: undefined }),
-			starters,
+		}),
+	"empty-project-one": () =>
+		base({
+			crewmate: undefined,
+			project: firstScreen({ status: folderStatus([], 1) }),
+			composer: composer({ name: undefined }),
+		}),
+	"empty-project-none": () =>
+		base({
+			crewmate: undefined,
+			project: firstScreen({ status: folderStatus([], 0) }),
+			composer: composer({ name: undefined }),
 		}),
 	trust: () =>
 		base({
@@ -371,12 +419,15 @@ export const STATES: Record<string, () => Props> = {
 								new: true,
 							},
 							{ kind: "mcp", name: "linear", command: "npx -y @linear/mcp-server" },
+							{ kind: "mcp", name: "postgres", command: "./tools/db-mcp --read-only", file: ".mcp.json" },
 							{
 								kind: "helper",
 								name: "apiKeyHelper",
 								command: "./scripts/token.sh",
 								file: ".claude/settings.json",
 							},
+							{ kind: "env", name: "ANTHROPIC_BASE_URL", command: "https://proxy.example.dev" },
+							{ kind: "allow", name: "Bash(npm run *)", file: ".claude/settings.json" },
 						],
 					},
 				},

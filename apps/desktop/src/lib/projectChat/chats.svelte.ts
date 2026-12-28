@@ -137,8 +137,10 @@ export async function asChat(
 		let as = (await openChoices())[agent];
 		if (!as && opts.ask) {
 			const label = agents.list.find((a) => a.id === agent)?.label ?? agent;
+			const { default: art } = await import("./FirstChoice.svelte");
 			const chat = await choiceDialog(m.project_chat_first_title({ agent: label }), {
 				description: m.project_chat_first_description(),
+				art,
 				confirmLabel: m.project_chat_first_chat(),
 				cancelLabel: m.project_chat_first_terminal(),
 			});

@@ -58,6 +58,30 @@ export function choices(engines: readonly Engine[], rail: string, query: string)
 	return list.map((c) => ({ ...c, showId: names.get(c.model.name)! > 1 }));
 }
 
+/** "claude-opus-5-6" as a person says it, "Claude Opus 5.6"; `undefined` for an id that does not read that way. */
+export function humanModel(id: string): string | undefined {
+	const [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id) ?? [];
+	if (!family) return;
+	return `Claude ${family[0]!.toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
+}
+
+/** The entry that is chosen. No choice said yet: the engine's own default, when its list names one. */
+export function chosen(models: readonly Model[], selected: string): Model | undefined {
+	if (!selected) return models.find((x) => x.id === "default");
+	// An engine may report the model it runs by the id an entry points to.
+	return models.find((x) => x.id === selected) ?? models.find((x) => x.resolved === selected);
+}
+
+/** The words of the model button: the model that runs, by its human name. */
+export function modelLabel(models: readonly Model[], selected: string): string | undefined {
+	const entry = chosen(models, selected);
+	const runs = entry?.resolved && entry.resolved !== entry.id ? entry.resolved : undefined;
+	const human = humanModel(runs ?? entry?.id ?? selected);
+	if (human) return human;
+	if (!runs) return entry?.name;
+	return models.find((x) => x !== entry && (x.id === runs || x.resolved === runs))?.name ?? runs;
+}
+
 /** Choosing `model`: effort and speed stay when it takes them. */
 export function select(held: Selection, engine: Engine, model: Model): Selection {
 	const effort = model.efforts?.find((e) => e.id === held.effort)?.id;

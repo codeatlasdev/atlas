@@ -121,6 +121,7 @@
 	"chat_signed_out": "Above the message box; engine is a product name",
 	"chat_silent": "Live row when the engine has been silent",
 	"chat_silent_engine": "Live row when the engine has been silent; engine is a product name",
+	"chat_start_hint": "First contact with a chat: start hint",
 	"chat_start_project": "Title of an empty project chat; name is the folder",
 	"chat_starting": "Live row before the engine has said anything; engine is a product name",
 	"chat_state_done": "State of a helper i18n-distinct: a child agent that finished, not a button",

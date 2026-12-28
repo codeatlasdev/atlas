@@ -31,6 +31,10 @@ const card = (again: boolean) =>
 const room = (bottom: number) =>
 	`<div data-corner-room style="position:fixed;inset:0"><button style="position:absolute;right:20px;bottom:${bottom}px">send</button></div><div data-corner-card style="position:fixed;right:8px;bottom:8px;width:200px"><div style="height:60px">note</div></div>`;
 
+/** Code with a copy button over its corner: beside its words, and not their icon. */
+const copy = (position: "relative" | "absolute") =>
+	`<div style="position:relative;display:flex;align-items:flex-start;width:fit-content;height:40px;font:13px/20px sans-serif;padding-right:${position === "absolute" ? 24 : 0}px"><span>total(Item)</span><button aria-label="Copy" style="position:${position};${position === "absolute" ? "right:2px" : "left:6px"};top:9px;display:flex;padding:0;border:0">${ICON}</button></div>`;
+
 export const FIXTURES: Fixture[] = [
 	{ rule: "spill", fault: box("white-space:nowrap"), clean: box("") },
 	{ rule: "offscreen", fault: layer(-50), clean: layer(10) },
@@ -43,6 +47,8 @@ export const FIXTURES: Fixture[] = [
 	{ rule: "off-line", fault: row(1.5), clean: row(0) },
 	// Within half a pixel on the Retina grid, a whole one on the grid of a 1x screen (CI's Mac).
 	{ rule: "off-line", fault: row(1.5), clean: row(-0.6) },
+	// A button that floats over the corner of a code block (copy) has its own place, whatever word of the code ends near it.
+	{ rule: "off-line", fault: copy("relative"), clean: copy("absolute") },
 	// Raised while the dialog is open: beside it is the fault, inside it the twin.
 	{
 		rule: "under-scrim",

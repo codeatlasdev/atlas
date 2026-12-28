@@ -278,6 +278,10 @@ function offLine(add: (f: LayoutFinding) => void) {
 		let row: Element | null = icon.parentElement;
 		for (let up = 0; row && up < 2 && !row.textContent?.trim(); up++) row = row.parentElement;
 		if (!row) continue;
+		// A button placed over the words (copy, in the corner of a code block) is not in their line.
+		const button = icon.closest("button, a");
+		if (button && row.contains(button) && row !== button && getComputedStyle(button).position === "absolute")
+			continue;
 		for (const node of texts(row)) {
 			// An icon under an open menu is not beside the menu's words.
 			if (!shown(node.parentElement!) || node.parentElement!.closest(LAYERS) !== icon.closest(LAYERS))

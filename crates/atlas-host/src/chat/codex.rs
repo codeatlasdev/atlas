@@ -14,6 +14,7 @@ use super::driver::{
     tool_started, write,
 };
 use super::trust::{self, Source};
+use crate::crew::plan_usage::read::codex_reset;
 use crate::crew::run_events::{FileDelta, FileOp, RunEvent};
 use crate::crew::run_plan::PlanItem;
 
@@ -27,6 +28,8 @@ pub(crate) struct Codex {
     pending: Option<Message>,
     stop_wanted: bool,
     options: Options,
+    /// The windows of the plan as codex last said them (`rateLimits`).
+    limits: Value,
     requests: u64,
     /// What each open request of ours was: its method and the client id of its message.
     sent: HashMap<u64, (&'static str, Option<String>)>,
@@ -361,11 +364,39 @@ impl Codex {
             .collect()
     }
 
+    /// An update is sparse: what it leaves out still stands. Other limits than codex's own are not the plan's.
+    fn rate_limits(&mut self, update: &Value) {
+        if update["limitId"].as_str().is_some_and(|id| id != "codex") {
+            return;
+        }
+        for window in ["primary", "secondary"] {
+            if update[window].is_object() {
+                self.limits[window] = update[window].clone();
+            }
+        }
+    }
+
+    /// When the limit `error` says was reached resets, if codex said both.
+    fn reset_of(&self, error: &Value) -> Option<u64> {
+        (error["codexErrorInfo"] == "usageLimitExceeded")
+            .then(|| codex_reset(&self.limits))
+            .flatten()
+    }
+
     fn turn_completed(&mut self, turn: &Value, out: &mut Outs) {
         let status = text(&turn["status"]);
         self.flush(status == "completed", out);
         self.turn = None;
         self.calls.clear();
+        if let Some(resets_at) = self.reset_of(&turn["error"]) {
+            out.push_back(Out::Event(RunEvent::Retrying {
+                why: "usage_limit".into(),
+                attempt: 0,
+                max: 0,
+                delay_ms: 0,
+                resets_at: Some(resets_at),
+            }));
+        }
         out.push_back(Out::Turn(match status {
             "completed" => Outcome::Done,
             "interrupted" => Outcome::Stopped,
@@ -431,13 +462,14 @@ impl Driver for Codex {
                     }));
                 }
             }
+            "account/rateLimits/updated" => self.rate_limits(&p["rateLimits"]),
             "turn/completed" => self.turn_completed(&p["turn"], out),
             "error" if p["willRetry"] == true => out.push_back(Out::Event(RunEvent::Retrying {
                 why: text(&p["error"]["message"]).into(),
                 attempt: 0,
                 max: 0,
                 delay_ms: 0,
-                resets_at: None,
+                resets_at: self.reset_of(&p["error"]),
             })),
             "serverRequest/resolved" => {
                 out.push_back(Out::AskGone(p["requestId"].to_string()));

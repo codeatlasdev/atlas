@@ -233,6 +233,16 @@ describe("a held call above the box", () => {
 });
 
 describe("a question above the box", () => {
+	test("the last of several answered by key still waits for the confirmation", async () => {
+		show([question(one("a"), one("b"))]);
+		later();
+		press("1");
+		press("2");
+		await settle();
+		expect(calls).toEqual([]);
+		expect(document.body.textContent).toContain("Check your answers");
+	});
+
 	test("one question with one choice answers on its key", async () => {
 		show([question(one("db"))]);
 		later(100);

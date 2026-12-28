@@ -26,8 +26,6 @@ export type Presence =
 	| { kind: "queued"; count: number }
 	| { kind: "idle" };
 
-export type PresenceKind = Presence["kind"];
-
 export interface PresenceInput {
 	state: CrewmateState;
 	status?: CrewmateStatus;

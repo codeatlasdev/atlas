@@ -36,17 +36,17 @@
 		onclick={() => copy(answerCopy(text))}
 	>
 		{#if copied}<Check size={13} aria-hidden="true" />{:else}<Copy size={13} aria-hidden="true" />{/if}
-		<span>{copied ? m.chat_copied() : m.common_action_copy()}</span>
+		<span>{copied ? m.chat_answer_copied() : m.common_action_copy()}</span>
 	</button>
 	<DropdownMenu align="start">
 		{#snippet triggerChild(props)}
-			<button {...props} type="button" aria-label={m.chat_copy_more()} title={m.chat_copy_more()}>
+			<button {...props} type="button" aria-label={m.chat_answer_copy_more()} title={m.chat_answer_copy_more()}>
 				<Ellipsis size={14} aria-hidden="true" />
 			</button>
 		{/snippet}
-		<DropdownMenuItem onclick={() => copy({ plain: text })}>{m.chat_copy_markdown()}</DropdownMenuItem>
+		<DropdownMenuItem onclick={() => copy({ plain: text })}>{m.chat_answer_copy_markdown()}</DropdownMenuItem>
 		<DropdownMenuItem onclick={() => copy(answerCopy(conversationMarkdown(turns)))}>
-			{m.chat_copy_conversation()}
+			{m.chat_answer_copy_conversation()}
 		</DropdownMenuItem>
 	</DropdownMenu>
 </div>

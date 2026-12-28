@@ -1,6 +1,6 @@
 <!--
-	What a person does with the answers from the keyboard and the pointer: find (⌘F), copy the last answer (⌥⌘C), the
-	previous and next message (⌥↑ ⌥↓) and quote what is selected (⌘'). The keys work while the chat has the focus.
+	What a person does with the answers from the keyboard and the pointer: find, copy the last answer, go to the previous
+	or next message and quote what is selected. The keys work while the chat has the focus.
 -->
 <script lang="ts">
 	import { tick, untrack } from "svelte";
@@ -105,7 +105,7 @@
 		if (last?.kind !== "block" || last.block.kind !== "message") return;
 		const whole = turns.find((t) => t.input.id === last.turn)?.input.whole;
 		writeClipboard(answerCopy(whole ?? last.block.item.text)).then(
-			() => marked("copied").success(m.chat_copied()),
+			() => marked("copied").success(m.chat_answer_copied()),
 			(err) => toast.error(errText(err)),
 		);
 	}
@@ -157,8 +157,9 @@
 			bind:value={query}
 			oninput={() => (at = 0)}
 			type="text"
-			placeholder={m.chat_find()}
-			aria-label={m.chat_find()}
+			class="atlas-field"
+			placeholder={m.chat_answer_find()}
+			aria-label={m.chat_answer_find()}
 			onkeydown={(e) => {
 				if (e.key === "Escape") close();
 				else if (e.key === "Enter") move(e.shiftKey ? -1 : 1);
@@ -171,20 +172,20 @@
 			>{!query.trim()
 				? ""
 				: hits.length
-					? m.chat_find_count({ at: hits.length - Math.min(at, hits.length - 1), total: hits.length })
-					: m.chat_find_none()}</span
+					? m.chat_answer_find_count({ at: hits.length - Math.min(at, hits.length - 1), total: hits.length })
+					: m.chat_answer_find_none()}</span
 		>
 		<button
 			type="button"
-			aria-label={m.chat_find_previous()}
-			title={m.chat_find_previous()}
+			aria-label={m.chat_answer_find_previous()}
+			title={m.chat_answer_find_previous()}
 			disabled={!hits.length}
 			onclick={() => move(1)}><ChevronUp size={14} /></button
 		>
 		<button
 			type="button"
-			aria-label={m.chat_find_next()}
-			title={m.chat_find_next()}
+			aria-label={m.chat_answer_find_next()}
+			title={m.chat_answer_find_next()}
 			disabled={!hits.length}
 			onclick={() => move(-1)}><ChevronDown size={14} /></button
 		>
@@ -203,7 +204,7 @@
 		onclick={quote}
 	>
 		<TextQuote size={13} aria-hidden="true" />
-		{m.chat_quote()}
+		{m.chat_answer_quote()}
 		<kbd>{label("cmd-'", IS_MAC)}</kbd>
 	</button>
 {/if}
@@ -227,16 +228,15 @@
 		right: 16px;
 		gap: 2px;
 		max-width: calc(100% - 32px);
-		padding: 3px 4px 3px 8px;
+		padding: 3px 4px;
 	}
 	input {
 		width: 180px;
 		min-width: 0;
-		border: 0;
-		background: none;
+		height: 24px;
+		padding: 0 6px;
 		font: inherit;
 		color: inherit;
-		outline: none;
 	}
 	.count {
 		padding: 0 4px;

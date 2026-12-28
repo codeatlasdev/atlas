@@ -34,7 +34,7 @@ function onclick(e: MouseEvent): void {
 	writeClipboard(what)
 		.then(() =>
 			marked("copied").success(
-				copy.classList.contains("table-copy") ? m.chat_copied() : m.crew_chat_code_copied(),
+				copy.classList.contains("table-copy") ? m.chat_answer_copied() : m.crew_chat_code_copied(),
 			),
 		)
 		.catch((err) => toast.error(errText(err)));

@@ -78,7 +78,7 @@ function codeBlock({ text: code, lang }: Tokens.Code): string {
 function replyCode(token: Tokens.Code): string {
 	const l = fenceLang(token.lang);
 	const tools =
-		button("code-wrap", m.chat_code_wrap(), WRAP_ICON, ' aria-pressed="false"') +
+		button("code-wrap", m.chat_answer_code_wrap(), WRAP_ICON, ' aria-pressed="false"') +
 		button("code-copy", m.crew_chat_code_copy(), COPY_ICON);
 	return `<div class="code-block"><div class="code-head"><span class="code-lang">${esc(l)}</span>${tools}</div>${codeBlock(token)}</div>\n`;
 }
@@ -129,7 +129,7 @@ const NETWORK_TEXT = {
 export function renderReply(text: string): string {
 	const marked = new Marked({ async: false, gfm: true, renderer: { ...NETWORK_TEXT, code: replyCode } });
 	// Raw HTML is text and code is escaped, so every `<table>` here is one the renderer made.
-	const table = `<div class="table-block">${button("table-copy", m.chat_table_copy(), COPY_ICON)}<table>`;
+	const table = `<div class="table-block">${button("table-copy", m.chat_answer_table_copy(), COPY_ICON)}<table>`;
 	return (marked.parse(text) as string).replaceAll("<table>", table).replaceAll("</table>", "</table></div>");
 }
 

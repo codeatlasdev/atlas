@@ -20,9 +20,9 @@ export function conversationMarkdown(turns: readonly TurnData[]): string {
 	for (const { input, turn } of turns) {
 		const { blocks } = viewTurn(turn, input, { keepOpen: true });
 		const said = blocks.flatMap((b) => (b.kind === "message" ? [b.item.text.trim()] : []));
-		if (input.sent) out.push(`## ${input.sent.author ?? m.chat_copy_you()}\n\n${input.sent.text.trim()}`);
+		if (input.sent) out.push(`## ${input.sent.author ?? m.chat_answer_copy_you()}\n\n${input.sent.text.trim()}`);
 		if (input.whole) said.splice(-1, 1, input.whole.trim());
-		if (said.length) out.push(`## ${m.chat_copy_answer_heading()}\n\n${said.join("\n\n")}`);
+		if (said.length) out.push(`## ${m.chat_answer_copy_answer_heading()}\n\n${said.join("\n\n")}`);
 	}
 	return out.join("\n\n");
 }

@@ -38,8 +38,10 @@ export async function movedByNotice(): Promise<Moved[]> {
 	const same = async (when: string, on: boolean) => {
 		const before = spots();
 		const stood = ends();
+		(window as any).__say?.(`toggle ${on} ${when}`);
 		toggle(on);
 		await settle();
+		(window as any).__say?.(`toggled ${on}`);
 		for (const { el, top, left } of before) {
 			if (!el.isConnected) continue;
 			const r = el.getBoundingClientRect();

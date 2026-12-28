@@ -99,6 +99,35 @@ if (query.has("fixtures")) {
 		},
 		true,
 	);
+	// PROBE: every move of a conversation's position, who made it, and what the box was then.
+	const W: unknown[] = ((window as any).__W = []);
+	const native = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+	const is = (e: any) => e?.matches?.("[data-corner-scroll]");
+	const which = (e: Element) => [...document.querySelectorAll("[data-corner-scroll]")].indexOf(e);
+	const box = (e: any) => [native.get!.call(e), e.clientHeight, e.scrollHeight, e.querySelectorAll(".row").length, e.querySelector(".space")?.className.includes("tail"), e.querySelector(".win")?.getAttribute("style"), e.closest("[data-corner-room]")?.style.getPropertyValue("--corner-room")];
+	const say = (k: string, e: any, x: unknown = "") => W.length < 260 && which(e) < 1 && W.push([Math.round(performance.now()), k, x, ...box(e)]);
+	Object.defineProperty(Element.prototype, "scrollTop", {
+		configurable: true,
+		get: native.get,
+		set(v) {
+			const before = is(this) ? native.get!.call(this) : 0;
+			native.set!.call(this, v);
+			if (is(this)) say("set", this, [before, v, (new Error().stack ?? "").split("\n").slice(1, 6).map((l) => l.split("@")[0]!.slice(0, 24)).join("<")]);
+		},
+	});
+	for (const name of ["scrollIntoView", "focus", "scrollTo", "scrollBy"] as const) {
+		const real = (HTMLElement.prototype as any)[name];
+		(HTMLElement.prototype as any)[name] = function (...a: unknown[]) {
+			const s = document.querySelector("[data-corner-scroll]");
+			if (s) say(name + " before", s, `${this.tagName}.${this.className}`.slice(0, 60));
+			const r = real.apply(this, a);
+			if (s) say(name + " after", s);
+			return r;
+		};
+	}
+	document.addEventListener("scroll", (e) => is(e.target) && say("event", e.target), true);
+	document.addEventListener("wheel", (e) => say("wheel", document.querySelector("[data-corner-scroll]")), true);
+	(window as any).__say = (k: string) => { const s = document.querySelector("[data-corner-scroll]"); if (s) say(k, s); };
 	const host = mount(Host, {
 		target: document.body,
 		props: {

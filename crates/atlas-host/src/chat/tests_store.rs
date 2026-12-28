@@ -87,21 +87,12 @@ fn prompts(thread: &[Value]) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_long_session_is_brought_in_at_once_and_only_once_after_a_crash_halfway() {
+async fn a_long_session_is_brought_in_with_one_write_and_only_once_after_a_crash_halfway() {
     let rig = Rig::new();
-    // The best of three: the machine is shared, and one run says how busy it was.
-    let mut best = Duration::MAX;
-    let mut chat = String::new();
-    for session in ["long-one", "long-two", "long-three"] {
-        terminal_session(&rig, session, 500);
-        let started = std::time::Instant::now();
-        chat = bring_in(&rig, session).await;
-        let took = started.elapsed();
-        // i18n-ignore: a measurement printed by a test
-        eprintln!("500 turns brought in: {took:?}");
-        best = best.min(took);
-    }
-    assert!(best < Duration::from_millis(300), "{best:?}");
+    terminal_session(&rig, "long-one", 500);
+    let chat = bring_in(&rig, "long-one").await;
+    let writes = rig.hub.chat.open.lock()[&chat].inner.lock().feed.writes();
+    assert_eq!(writes, 1, "a flush for each turn takes seconds");
     assert_eq!(prompts(&rig.thread(&chat).await), 500);
 
     // A crash after the thread was written and before the record said so.

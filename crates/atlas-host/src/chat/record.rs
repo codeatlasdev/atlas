@@ -239,6 +239,9 @@ pub(crate) struct Log {
     len: u64,
     /// Secrets are taken out of every line (`atlas_core::redact`).
     scrub: bool,
+    /// Times the disk was written.
+    #[cfg(test)]
+    pub(crate) writes: usize,
 }
 
 impl Log {
@@ -260,6 +263,8 @@ impl Log {
             file: None,
             len: 0,
             scrub: false,
+            #[cfg(test)]
+            writes: 0,
         }
     }
 
@@ -315,6 +320,10 @@ impl Log {
             whole
         };
         whole.push('\n');
+        #[cfg(test)]
+        {
+            self.writes += 1;
+        }
         let file = self.open()?;
         file.write_all(whole.as_bytes())?;
         if durable {
@@ -344,6 +353,10 @@ impl Log {
 
     /// The file as `data`, its oldest lines dropped when it is past the bound.
     fn replace(&mut self, data: &[u8]) -> std::io::Result<()> {
+        #[cfg(test)]
+        {
+            self.writes += 1;
+        }
         let mut from = 0;
         if data.len() as u64 > self.max {
             let half = data.len() - self.max as usize / 2;

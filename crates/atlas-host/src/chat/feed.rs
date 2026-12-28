@@ -113,6 +113,11 @@ impl Feed {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn writes(&self) -> usize {
+        self.log.writes
+    }
+
     fn store(&mut self, line: &str, durable: bool) -> std::io::Result<()> {
         if let Some(held) = &mut self.held {
             held.push(line.into());

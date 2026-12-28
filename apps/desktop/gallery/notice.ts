@@ -57,6 +57,12 @@ export async function movedByNotice(): Promise<Moved[]> {
 	};
 	document.querySelector("textarea")?.focus();
 	await settle();
+	for (const [i, end] of ends().entries())
+		if (!/^[01]\//.test(end))
+			found.set(`conversation ${i + 1}`, {
+				selector: `conversation ${i + 1}`,
+				detail: `opened away from its end (px to the end / last row under the edge: ${end})`,
+			});
 	await same("at the end", false);
 	await same("at the end", true);
 	for (const view of document.querySelectorAll("[data-corner-scroll]")) view.scrollTop -= 260;

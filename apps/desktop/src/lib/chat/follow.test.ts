@@ -113,7 +113,7 @@ test("what is drawn down to the end takes its height from its rows, never from a
 		to(200 * 152 - 600);
 		expect(space().style.height).toBe("");
 		// The rows above are the only ones that count by the guess.
-		expect(parseFloat(document.querySelector("[role=log] .win").style.marginTop)).toBeGreaterThan(0);
+		expect(parseFloat(space().style.paddingTop)).toBeGreaterThan(0);
 	});
 });
 

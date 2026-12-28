@@ -51,7 +51,13 @@ export const isPlanTool = (tool: string) => ["todowrite", "update_plan", "todo"]
 /** A tool's own name for a person: the last segment of an MCP id (`mcp__linear__get_issue` is `get_issue`). */
 export const toolName = (tool: string) => tool.split("__").pop()!;
 
-/** Edit previews and command or search lines: only what an event carried (amendment 2 §G). At most six, newest last. */
+const linesOf = (v: unknown): string[] =>
+	typeof v === "string" && v ? v.replace(/\n$/, "").split("\n") : [];
+
+/**
+ * Edit previews and command or search lines: only what an event carried (amendment 2 §G). A command's last six; an
+ * edit's changed lines, eight at most, without those it leaves as they were around them.
+ */
 export function previewOf(call: {
 	tool: string;
 	peek?: string[];
@@ -59,15 +65,18 @@ export function previewOf(call: {
 }): string[] {
 	if (call.peek?.length) return call.peek.slice(-6);
 	if (categoryOf(call.tool) !== "edit" || !call.input) return [];
-	const marked = (v: unknown, mark: string) =>
-		typeof v === "string" && v
-			? v
-					.replace(/\n$/, "")
-					.split("\n")
-					.map((l) => `${mark} ${l}`)
-			: [];
 	const { old_string, new_string, content } = call.input;
-	return [...marked(old_string, "-"), ...marked(new_string ?? content, "+")].slice(-6);
+	const old = linesOf(old_string);
+	const next = linesOf(new_string ?? content);
+	let head = 0;
+	while (head < old.length && head < next.length && old[head] === next[head]) head++;
+	let tail = 0;
+	while (tail < old.length - head && tail < next.length - head && old.at(-1 - tail) === next.at(-1 - tail))
+		tail++;
+	const went = old.slice(head, old.length - tail);
+	const came = next.slice(head, next.length - tail);
+	const kept = Math.min(went.length, Math.max(4, 8 - came.length));
+	return [...went.slice(0, kept).map((l) => `- ${l}`), ...came.slice(0, 8 - kept).map((l) => `+ ${l}`)];
 }
 
 /** The fields of a call's input that say it on their own, best first. */

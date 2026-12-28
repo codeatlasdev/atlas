@@ -21,7 +21,7 @@
 </script>
 
 <div class="call" data-status={call.status}>
-	<button type="button" class="line" aria-expanded={open} onclick={ontoggle}>
+	<button type="button" class="line" aria-expanded={open} title={call.full} onclick={ontoggle}>
 		<span class="icon" aria-hidden="true"><Icon size={14} /></span>
 		<span class="text">{callText(call)}</span>
 		{#if call.status === "failed"}<span class="bad">{m.chat_failed()}</span>{/if}

@@ -1,16 +1,23 @@
 <!--
-	A running step's pictures: the newest large enough to understand (never upscaled), the earlier ones as tiles under it.
-	A burst swaps the large one at most twice a second.
+	What a running turn looks at: the newest picture large enough to understand (never upscaled), over the one of the same
+	target taken before it, with a handle to compare; the earlier ones still on stage as tiles under it. A burst swaps the
+	large one at most twice a second.
 -->
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { box, tileWidth } from "./pictures.ts";
+	import Compare from "./Compare.svelte";
 	import PictureView from "./PictureView.svelte";
 	import { widthOf } from "./sized.ts";
 	import type { PictureRef } from "./wire.ts";
 	import { originText } from "./words.ts";
 
-	let { pictures, origin, target }: { pictures: PictureRef[]; origin: string; target?: string | undefined } =
+	let {
+		pictures,
+		history,
+		origin,
+		target,
+	}: { pictures: PictureRef[]; history: PictureRef[]; origin: string; target?: string | undefined } =
 		$props();
 
 	let shown = $state(untrack(() => pictures.at(-1)!));
@@ -25,6 +32,13 @@
 
 	let column = $state(480);
 	const size = $derived(box(shown, Math.min(480, column || 480), 320));
+	// A tall page is letterboxed in a box wide enough to read, never one wider than the picture itself.
+	const width = $derived(Math.max(size.width, Math.min(320, column || 320, shown.width || 320)));
+	const before = $derived.by(() => {
+		if (!shown.target || shown.state) return;
+		const at = history.findIndex((p) => p.hash === shown.hash);
+		return history.slice(0, Math.max(0, at)).findLast((p) => p.target === shown.target && !p.state);
+	});
 	const from = $derived(originText(origin));
 	const earlier = $derived(pictures.filter((p) => p.hash !== shown.hash));
 </script>
@@ -32,7 +46,11 @@
 <div class="stage" {@attach widthOf((w) => (column = w))}>
 	{#key shown.hash}
 		<div class="large">
-			<PictureView picture={shown} width={size.width} height={size.height} size="full" />
+			{#if before}
+				<Compare {before} after={shown} {width} height={size.height} />
+			{:else}
+				<PictureView picture={shown} {width} height={size.height} size="full" />
+			{/if}
 		</div>
 	{/key}
 	<div class="caption">
@@ -60,6 +78,11 @@
 		display: flex;
 		max-width: 100%;
 		animation: appear 150ms ease-out;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.large {
+			animation: none;
+		}
 	}
 	@keyframes appear {
 		from {

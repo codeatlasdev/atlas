@@ -3,7 +3,7 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
-	import { type ComponentProps, type Snippet } from "svelte";
+	import { tick, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { b64encode } from "#lib/b64.ts";
@@ -83,6 +83,19 @@
 		const bytes = await readPicture(picture);
 		await box?.attach([new File([bytes], picture.name ?? "picture", { type: picture.mime })]);
 	}
+
+	/** A marked part of a picture, and the person's words about it, into the message box. */
+	async function mark(file: File, words: string) {
+		// Behind the open viewer the box takes no focus.
+		viewing = undefined;
+		await tick();
+		await box?.attach([file]);
+		if (words) box?.prepend(words);
+		else box?.focus();
+	}
+
+	/** The plan in the thread is in sight: the strip above the box does not say it again. */
+	let planSeen = $state(false);
 
 	/** The picture written where the person says. */
 	async function saveToFile(picture: PictureRef) {
@@ -168,11 +181,17 @@
 				{answeredBy}
 				{place}
 				announces={!crewmate}
+				onplan={(seen) => (planSeen = seen)}
 			/>
 		{/if}
 		<div class="dock">
 			{#if view}
-				<Strips running={view.running} plan={view.plan} onstop={onstopchild} onopen={actions?.openChild} />
+				<Strips
+					running={view.running}
+					plan={planSeen ? undefined : view.plan}
+					onstop={onstopchild}
+					onopen={actions?.openChild}
+				/>
 			{/if}
 			<!-- Nothing runs behind a folder not trusted, so there is nothing to stop or queue after. -->
 			<Composer
@@ -190,6 +209,8 @@
 			onindex={(i) => (viewing = i)}
 			onclose={() => (viewing = undefined)}
 			onuse={composer.blocked?.readOnly || composer.pictures === false ? undefined : use}
+			onmark={composer.blocked?.readOnly || composer.pictures === false ? undefined : mark}
+			folder={options.folder}
 			onsave={savePicture}
 		/>
 	{/if}

@@ -38,6 +38,8 @@ export type ToolItem = Base & {
 	/** Project chat only: what it was asked and what it answered. */
 	input?: Record<string, unknown>;
 	output?: string;
+	/** The whole subject, when the conversation's folder was taken off it (`folder.ts`). */
+	full?: string;
 	/** The last lines of a call that runs. */
 	peek?: string[];
 };

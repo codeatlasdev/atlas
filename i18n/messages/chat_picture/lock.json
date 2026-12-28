@@ -1,9 +1,15 @@
 {
   "pt-BR": {
+    "chat_picture_compare": "a51ae54e5500",
     "chat_picture_copied": "f4c13156cb4d",
     "chat_picture_denied": "ba0c06dad15f",
     "chat_picture_failed": "8221e9499f86",
     "chat_picture_loading": "6c9e94bb2c64",
+    "chat_picture_mark": "6deae6964e07",
+    "chat_picture_mark_add": "a9b55632d620",
+    "chat_picture_mark_box": "38951a68bedf",
+    "chat_picture_mark_hint": "1759fa0dd0f0",
+    "chat_picture_mark_words": "661d238edf17",
     "chat_picture_next": "631219aa434b",
     "chat_picture_open": "916d34bf6856",
     "chat_picture_previous": "1c8970b4814c",

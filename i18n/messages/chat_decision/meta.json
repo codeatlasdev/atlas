@@ -23,6 +23,7 @@
 	"chat_decision_push_remote": "Title: git push to a remote",
 	"chat_decision_reason": "Hint on an approval card",
 	"chat_decision_reason_follows": "Hint on an approval card of an engine without a reason field",
+	"chat_decision_reason_plan": "Hint on a plan approval card",
 	"chat_decision_receipt_why": "Receipt of a no that had a reason",
 	"chat_decision_region": "Accessible name of the area above the message box",
 	"chat_decision_review": "Confirmation step of several questions",

@@ -126,7 +126,7 @@
 				<p>{presses ? m.chat_question_hint() : m.chat_question_write()}</p>
 			{/if}
 			{#if several}
-				<div>
+				<div class="send">
 					<Button size="sm" disabled={!chosen.size} onclick={() => onpickmany!([...chosen])}
 						>{m.chat_send()}{#if boxed}<kbd>{kbd("cmd-enter")}</kbd>{/if}</Button
 					>
@@ -186,7 +186,7 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}
-	kbd {
+	li kbd {
 		flex: none;
 		display: grid;
 		place-items: center;
@@ -196,6 +196,12 @@
 		background: var(--ca-vibrancy-fill);
 		font-family: var(--mono);
 		font-size: 11.5px;
+	}
+	.send kbd {
+		margin-left: 6px;
+		font-family: var(--mono);
+		font-size: 11px;
+		opacity: 0.7;
 	}
 	button.else {
 		border-style: dashed;

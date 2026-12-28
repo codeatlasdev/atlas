@@ -23,6 +23,7 @@
 	"chat_decision_push_remote": "Enviar para {remote}?",
 	"chat_decision_reason": "Para negar e dizer o motivo, escreva abaixo e tecle {key}.",
 	"chat_decision_reason_follows": "{engine} não recebe o motivo: o que você escrever vai como sua próxima mensagem.",
+	"chat_decision_reason_plan": "Para pedir mudanças, escreva abaixo e tecle {key}.",
 	"chat_decision_receipt_why": "{text}: \"{reason}\"",
 	"chat_decision_region": "Esperando por você",
 	"chat_decision_review": "Confira suas respostas",

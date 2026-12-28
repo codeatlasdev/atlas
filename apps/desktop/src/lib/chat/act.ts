@@ -2,6 +2,7 @@
  * Owns: what a held call is about to do, named only from what the call really holds (a push, a file change, a deletion,
  * a web address, a plan). Anything else is its command or input as it is. Pure.
  */
+import { shellWords } from "./shell.ts";
 import { categoryOf } from "./tools.ts";
 
 export interface Change {
@@ -26,19 +27,6 @@ export type Act =
 
 type Raw = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-
-/** A command built from several, or one whose words are only known when it runs: never summed up. */
-const BUILT = /[;&|<>`$(){}#\n\r\\]/;
-/** Whole words apart from each other: no quote left open and none glued to a word. */
-const PLAIN = /^(?:(?:"[^"]*"|'[^']*'|[^\s"']+)(?:\s+|$))*$/;
-const WORD = /"[^"]*"|'[^']*'|[^\s"']+/g;
-
-/** The words of a single plain command, quotes removed; `undefined` for anything else. */
-function words(command: string): string[] | undefined {
-	const line = command.trim();
-	if (BUILT.test(line) || !PLAIN.test(line)) return undefined;
-	return (line.match(WORD) ?? []).map((w) => w.replace(/^(["'])(.*)\1$/, "$2"));
-}
 
 const QUIET = new Set([
 	"-u",
@@ -86,7 +74,7 @@ function remove(command: string, args: string[]): Act | undefined {
 }
 
 function shell(command: string): Act {
-	const w = words(command);
+	const w = shellWords(command.trim());
 	const named =
 		w?.[0] === "git" && w[1] === "push"
 			? push(command, w.slice(2))
@@ -104,16 +92,16 @@ const inside = (path: string, cwd: string) =>
 const marked = (text: unknown, mark: "+" | "-") =>
 	str(text)
 		? (text as string)
-				.replace(/\n$/, "")
-				.split("\n")
+				.replace(/\r?\n$/, "")
+				.split(/\r?\n/)
 				.map((l) => `${mark} ${l}`)
 		: [];
 
 /** A unified diff's lines, its headers left out. */
 const unified = (diff: string) =>
 	diff
-		.replace(/\n$/, "")
-		.split("\n")
+		.replace(/\r?\n$/, "")
+		.split(/\r?\n/)
 		.filter((l) => !/^(\+\+\+|---|diff |index |@@)/.test(l))
 		.map((l) => (/^[+-]/.test(l) ? `${l[0]} ${l.slice(1)}` : `  ${l.slice(1)}`));
 

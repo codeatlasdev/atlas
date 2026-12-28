@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import { Button } from "@codeatlasdev/ui";
+	import { escapeUnseen } from "#lib/crew/chat/taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { actOf, allowedBy, type Act } from "./act.ts";
@@ -115,37 +116,41 @@
 		if (a.kind === "match") return m.chat_decision_rule_match({ tool: a.tool, pattern: a.pattern });
 		return m.chat_decision_rule_every({ tool: a.tool });
 	}
+	/** What the call holds, as it is shown: nothing in it may look like something else. */
+	const seen = (text: string) => escapeUnseen(text, true);
 	const rules = $derived(held?.rules ?? (item.rule ? [item.rule] : []));
 	/** More than this is not drawn at once; how much is left out is said. */
 	const SHOWN = 400;
 </script>
 
 {#if item.decision === undefined}
-	<Card title={titleOf(act)}>
+	<Card title={escapeUnseen(titleOf(act))}>
 		{#if place}<div class="place">{place}</div>{/if}
 		<div class="thing">
 			{#if act.kind === "push" || act.kind === "delete" || act.kind === "run"}
-				<pre class="ca-selectable">{act.command}</pre>
+				<pre class="ca-selectable">{seen(act.command)}</pre>
 				{#if act.kind === "push" && act.force}<p class="risk">{m.chat_decision_force_risk()}</p>{/if}
 			{:else if act.kind === "files"}
 				{#each act.changes as change (change.full)}
-					{#if act.changes.length > 1}<div class="path" title={change.full}>{change.path}</div>{/if}
+					{#if act.changes.length > 1}<div class="path" title={seen(change.full)}>
+							{seen(change.path)}
+						</div>{/if}
 					{#if change.every}<p>{m.chat_decision_every()}</p>{/if}
 					{#if change.lines.length}
-						<Lines wrap lines={change.lines.slice(0, SHOWN)} />
+						<Lines wrap lines={change.lines.slice(0, SHOWN).map(seen)} />
 						{#if change.lines.length > SHOWN}<p>
 								{m.chat_decision_more_lines({ count: change.lines.length - SHOWN })}
 							</p>{/if}
 					{:else}
-						<pre class="ca-selectable" title={change.full}>{change.path}</pre>
+						<pre class="ca-selectable" title={seen(change.full)}>{seen(change.path)}</pre>
 					{/if}
 				{/each}
 			{:else if act.kind === "web"}
-				<pre class="ca-selectable">{act.url}</pre>
+				<pre class="ca-selectable">{seen(act.url)}</pre>
 			{:else if act.kind === "plan"}
 				<MessageText text={act.text} />
 			{:else if act.detail}
-				<pre class="ca-selectable">{act.detail}</pre>
+				<pre class="ca-selectable">{seen(act.detail)}</pre>
 			{/if}
 		</div>
 		{#if onallow || ondeny}
@@ -170,12 +175,14 @@
 				<span class="quick">{m.chat_decision_allow_key({ key: kbd("cmd-enter") })}</span>
 			</div>
 			{#if onalways && rules.length && act.kind !== "plan"}
-				<p title={rules.join(", ")}>{rules.map(ruleText).join(" · ")}</p>
+				<p title={seen(rules.join(", "))}>{seen(rules.map(ruleText).join(" · "))}</p>
 			{/if}
 			<p>
-				{held?.takes_reason
-					? m.chat_decision_reason({ key: kbd("enter") })
-					: m.chat_decision_reason_follows({ engine })}
+				{!held?.takes_reason
+					? m.chat_decision_reason_follows({ engine })
+					: act.kind === "plan"
+						? m.chat_decision_reason_plan({ key: kbd("enter") })
+						: m.chat_decision_reason({ key: kbd("enter") })}
 			</p>
 		{/if}
 		{#if item.expiresAt > clock.now}

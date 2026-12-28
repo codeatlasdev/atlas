@@ -106,6 +106,11 @@ describe("a held call above the box", () => {
 		expect(document.body.textContent).toContain("this exact command: git push origin feat");
 	});
 
+	test("what the card shows is what the call holds, character for character", () => {
+		show([approval("a", { input: { command: "echo safe\u202Ecod.exe" }, rules: [] })]);
+		expect(document.querySelector("pre").textContent).toBe("echo safe\\u202ecod.exe");
+	});
+
 	test("a cut summary of a call whose input is unknown is shown, never named", () => {
 		show([approval("a", { input: undefined, title: "git push origin ma…" })]);
 		expect(heading()).toBe("Allow Bash?");

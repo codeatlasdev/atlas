@@ -426,7 +426,10 @@ async fn a_no_reaches_claude_with_the_persons_words_and_the_record_keeps_them() 
         reply["response"]["response"],
         json!({"behavior": "deny", "message": "The person said no: use a branch"})
     );
-    assert_eq!(of(&thread, "approval_resolved")[0]["reason"], "use a branch");
+    assert_eq!(
+        of(&thread, "approval_resolved")[0]["reason"],
+        "use a branch"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,10 +1,10 @@
 //! The capability registry against the REAL engines (#704): the agent is shown exactly the server it was granted and
 //! not the one it was not, and a call of an ungranted `mcp__*` tool is denied by hostd even when the agent names it.
 //! Each test skips, saying so, when its engine binary is not installed (CI's Linux jobs have none; a developer's
-//! machine has them), and the omp one also when omp cannot reach a model.
+//! machine has them), and both run on a home of their own against a fake model API, never the developer's account.
 //!
 //! The server is a 25-line stdio MCP script (python3) that records each start and answers `initialize`, `tools/list`
-//! and `tools/call`; no model and no network is needed to see what claude lists.
+//! and `tools/call`; no real model and no network is needed.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -17,6 +17,7 @@ use tokio::process::Command;
 use super::permissions::{Rig, rig};
 use crate::crew::capability::{CapabilityStore, render};
 use crate::crew::engine::launch;
+use crate::crew::engine::tests::claude_settings_tests::{FakeApi, OWN_SIGN_INS, hermetic_env};
 use crate::crew::store::CrewStore;
 
 const SERVER: &str = r#"
@@ -57,6 +58,26 @@ fn python3() -> String {
         .output()
         .unwrap();
     String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// `omp` started through a script that gives it [`hermetic_env`].
+fn own_home_omp(dir: &Path, api: &FakeApi) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let exports: String = hermetic_env(dir, api)
+        .iter()
+        .map(|(k, v)| format!("export {k}='{v}'\n"))
+        .collect();
+    let path = dir.join("own-home-omp");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nunset PI_CODING_AGENT_DIR {}\n{exports}exec omp \"$@\"\n",
+            OWN_SIGN_INS.join(" ")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
 }
 
 /// A stand-in for the crew's atlas that does what `crew mcp-exec` does except clear the environment (that part is
@@ -150,8 +171,8 @@ fn store_task(rig: &Rig, id: &str) {
 /// claude 2.1: `system/init` names the tools and the MCP servers it loaded, before any model call.
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_is_shown_the_granted_server_and_not_the_other() {
-    if !installed("claude") {
-        eprintln!("SKIP: claude is not installed");
+    if !installed("claude") || !installed("node") {
+        eprintln!("SKIP: claude or node is not installed");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -168,7 +189,14 @@ async fn claude_is_shown_the_granted_server_and_not_the_other() {
     let config = tmp.path().join("mcp.json");
     std::fs::write(&config, launch::claude_json(&servers).to_string()).unwrap();
 
-    let mut child = Command::new("claude")
+    // Its own home and the fake API: `say hi` must not spend on, or sign in to, the developer's account.
+    let api = FakeApi::start(tmp.path(), &json!([]));
+    let mut claude = Command::new("claude");
+    for own in OWN_SIGN_INS {
+        claude.env_remove(own);
+    }
+    let mut child = claude
+        .envs(hermetic_env(tmp.path(), &api))
         .args([
             "-p",
             "--output-format",
@@ -234,18 +262,8 @@ async fn claude_is_shown_the_granted_server_and_not_the_other() {
 /// the real omp, and only where omp reaches one.
 #[tokio::test(flavor = "multi_thread")]
 async fn omp_calls_the_granted_tool_through_hostd_and_never_starts_the_other_server() {
-    if !installed("omp") {
-        eprintln!("SKIP: omp is not installed");
-        return;
-    }
-    let probe = std::process::Command::new("omp")
-        .args(["-p", "--no-session", "Reply with the single word ok"])
-        .output();
-    if !probe
-        .as_ref()
-        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("ok"))
-    {
-        eprintln!("SKIP: omp cannot reach a model here");
+    if !installed("omp") || !installed("node") {
+        eprintln!("SKIP: omp or node is not installed");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -253,6 +271,14 @@ async fn omp_calls_the_granted_tool_through_hostd_and_never_starts_the_other_ser
     // The current executable is this test binary, not `atlas`: the engine starts the stand-in for `crew mcp-exec`.
     launch::TEST_ATLAS_EXE.set(Some(fake_exe(tmp.path())));
     let (mine, other) = register(&rig, tmp.path()).await;
+    // The real omp with a home of its own and the fake API, whose "model" calls the granted tool once: omp mounts an
+    // external server a few seconds into the turn, so the call comes after that.
+    let api = FakeApi::start(
+        tmp.path(),
+        &json!([{"name": "mcp__my_lin_create_issue", "input": {}, "after_ms": 10_000}]),
+    );
+    let omp = own_home_omp(tmp.path(), &api);
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some(("omp".into(), omp)));
 
     // The name hostd reads for the omp form of the other server's tool is refused by name too.
     store_task(&rig, "t1");
@@ -276,6 +302,8 @@ async fn omp_calls_the_granted_tool_through_hostd_and_never_starts_the_other_ser
         Duration::from_secs(240),
     )
     .await;
+
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 
     let calls = std::fs::read_to_string(&mine).unwrap_or_default();
     assert!(

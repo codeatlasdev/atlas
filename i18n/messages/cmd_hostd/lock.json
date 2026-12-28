@@ -23,6 +23,8 @@
     "cmd_hostd_check_older": "8064ea91051b",
     "cmd_hostd_check_older_features": "f0ec700a1f4c",
     "cmd_hostd_check_running_terminals": "b75f787fdd06",
+    "cmd_hostd_cleanup_gave_up": "8d0bb6594015",
+    "cmd_hostd_cleanup_stuck": "2afca54e0f5b",
     "cmd_hostd_crew_paused": "390640840b35",
     "cmd_hostd_crew_resumed": "90c9034f2541",
     "cmd_hostd_ctx_handoff": "f30ced3368ee",

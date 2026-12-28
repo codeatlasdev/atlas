@@ -95,6 +95,7 @@
 //! | `run_events`  | typed run events, `crew_run_since` and the attention list (N2, #696): tool rows for a headless and a terminal task, the cap, the phone's scopes, oldest first until answered |
 //! | `knowledge`   | organization memory (R3, #699): scoped records with provenance, taint pending and quoted as untrusted, the write policy, the prompt block and its caps, owner review, secrets, bounds, the audit, the fixtures |
 //! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
+//! | `devenv_cleanup` | what the next task is told while the one before it is cleaned up, and when it stops waiting (#1543) |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
 //! | `dry_run`     | a dry run (R11, #708): a recorded task decided by the real approval path under a changed policy, a trigger change on a timeline of events, each engine's recorded stream, nothing outside the scratch hub touched |
 //! | `unattended_cards` | cards of tasks nobody watches (#1065): `actions: false` drops the instruction and the card, a card of an automation's task expires and the queue moves on, the owner's keep waiting, the limits round-trip |
@@ -180,6 +181,8 @@ mod delegation;
 mod delivery;
 #[cfg(unix)]
 mod devenv;
+#[cfg(unix)]
+mod devenv_cleanup;
 #[cfg(unix)]
 mod digest;
 #[cfg(unix)]

@@ -33,6 +33,7 @@ pub(crate) mod accounts;
 mod action;
 mod budget;
 pub(crate) mod cards;
+mod cleanup;
 mod conversation;
 mod delegated;
 mod exclusive;
@@ -83,6 +84,9 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
+pub(crate) use cleanup::hold_cleanup;
+use cleanup::{CLEANUP_STUCK, Closing, say_held, tell_start};
+use cleanup::{say_stage, set_stage};
 use conversation::run_one_conversational;
 #[cfg(test)]
 pub(crate) use guard::strip_unproven as guard_strip_unproven;
@@ -145,6 +149,10 @@ struct CrewmateRunner {
     /// For each task the worker took from the queue that has not ended: whether it gets a worktree of its own, decided when it was
     /// taken (`tree::gets_own_tree`) and never again (#1004, N6).
     decided: std::collections::HashMap<String, bool>,
+    /// Those of `running` whose turn has ended and are being cleaned up after.
+    closing: std::collections::HashMap<String, Closing>,
+    /// The step of its start each task of `running` is on (`Stage::code`), for `tell_start` to publish when it is slow.
+    doing: std::collections::HashMap<String, &'static str>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -163,6 +171,8 @@ impl CrewmateRunner {
             holds: vec![],
             main: None,
             decided: std::collections::HashMap::new(),
+            closing: std::collections::HashMap::new(),
+            doing: std::collections::HashMap::new(),
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
             #[cfg(test)]
@@ -193,9 +203,22 @@ impl RunnerMap {
         Self(Mutex::new(HashMap::new()))
     }
 
-    /// Return the task_id currently running for `crewmate_id`, if any (the oldest, with several running).
-    pub fn running_task(&self, crewmate_id: &str) -> Option<String> {
-        self.0.lock().get(crewmate_id)?.running.first().cloned()
+    /// The tasks of `crewmate_id` whose turn has not ended, oldest first: what a client calls working.
+    pub fn active_tasks(&self, crewmate_id: &str) -> Vec<String> {
+        let mut tasks = self.running_tasks(crewmate_id);
+        if let Some(r) = self.0.lock().get(crewmate_id) {
+            tasks.retain(|t| !r.closing.contains_key(t));
+        }
+        tasks
+    }
+
+    /// Whether a task of `crewmate_id` will end by itself: running its turn, or a clean-up that is not stuck.
+    pub fn busy(&self, crewmate_id: &str) -> bool {
+        self.0.lock().get(crewmate_id).is_some_and(|r| {
+            r.running
+                .iter()
+                .any(|t| r.closing.get(t).is_none_or(|c| c.code != CLEANUP_STUCK))
+        })
     }
 
     /// Test-only: `task_id` is held for `crewmate_id` as far as `running_tasks` says, without a worker and without taking
@@ -407,27 +430,7 @@ pub(crate) fn cancel_with(
     task_id: &str,
     reason: Option<&str>,
 ) -> Result<(), String> {
-    // The card of a dropped start has no runner or queue entry: a client from before the card cancels it like any
-    // task, and it ends like a dismiss.
-    if store.task(crewmate_id, task_id).is_some_and(|t| {
-        t.state == TaskState::WaitingAction
-            && matches!(
-                t.action,
-                Some(crate::crew::store::TaskAction::Dropped { .. })
-            )
-    }) {
-        update_task(hub, store, crewmate_id, task_id, |t| {
-            t.state = TaskState::Cancelled;
-            t.finished_at = Some(now_s());
-        });
-        return Ok(());
-    }
-    // A task suspended at a held call waits with no runner and no queue entry: cancelling it ends the wait.
-    if suspend::cancel_card(hub, crewmate_id, task_id) {
-        return Ok(());
-    }
-    // The card of a delegation the owner has not answered is a task with no runner either: cancelling it is a denial.
-    if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
+    if ends_without_runner(hub, store, crewmate_id, task_id) {
         return Ok(());
     }
     let is_running;
@@ -494,6 +497,35 @@ pub(crate) fn cancel_with(
     crate::crew::delegation::child_ended(hub, crewmate_id, task_id);
     hub.crew.delegations.wake(task_id);
     Ok(())
+}
+
+/// A cancel of a task that has no run to stop: a card nobody runs, or a task already over. `true`: nothing else to do.
+fn ends_without_runner(hub: &Hub, store: &CrewStore, crewmate_id: &str, task_id: &str) -> bool {
+    // The card of a dropped start has no runner or queue entry: a client from before the card cancels it like any
+    // task, and it ends like a dismiss.
+    if store.task(crewmate_id, task_id).is_some_and(|t| {
+        t.state == TaskState::WaitingAction
+            && matches!(
+                t.action,
+                Some(crate::crew::store::TaskAction::Dropped { .. })
+            )
+    }) {
+        update_task(hub, store, crewmate_id, task_id, |t| {
+            t.state = TaskState::Cancelled;
+            t.finished_at = Some(now_s());
+        });
+        return true;
+    }
+    // A task suspended at a held call waits with no runner and no queue entry: cancelling it ends the wait.
+    if suspend::cancel_card(hub, crewmate_id, task_id) {
+        return true;
+    }
+    // The card of a delegation the owner has not answered is a task with no runner either: cancelling it is a denial.
+    if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
+        return true;
+    }
+    // A task whose turn ended and is only being cleaned up after keeps the end it had.
+    cleanup::ended(hub, store, crewmate_id, task_id)
 }
 
 /// The record of a task stopped by a cancel (`reason` is its error; a pause is a cause of its own).
@@ -602,6 +634,8 @@ impl Drop for Running {
                     runner.main = None;
                 }
                 runner.decided.remove(&self.task_id);
+                runner.closing.remove(&self.task_id);
+                runner.doing.remove(&self.task_id);
                 runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
@@ -732,13 +766,13 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             // A task in the crewmate's own tree is not confined (its tree is the clone), so it never runs beside another task
             // and nothing starts beside it: whatever it plants, no task that is confined can run it (#1004).
             let head_changed = runner.queue.front().map(|t| &t.id) != head.as_ref().map(|t| &t.id);
-            let alone = runner.running.is_empty();
+            let alone = runner.in_the_way() == 0;
             let beside_ok = alone || (runner.main.is_none() && !head_main);
             if head_changed && !runner.queue.is_empty() {
                 continue;
             }
             if !runner.queue.is_empty()
-                && runner.running.len() < at_once
+                && runner.in_the_way() < at_once
                 && runner.holds.is_empty()
                 && beside_ok
             {
@@ -770,7 +804,10 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
         };
         match next {
             Next::Done => return,
-            Next::Wait(n) => n.notified().await,
+            Next::Wait(n) => {
+                say_held(&hub, &crewmate.id);
+                n.notified().await;
+            }
             Next::Start(task) => {
                 let task = *task;
                 let guard = Running {
@@ -813,16 +850,7 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                         // The rules the task's repository added end with it.
                         hub.crew.policy.forget_repo_rules(&task_id);
                     }
-                    // A gate the agent left running outlives its turn (hostd records it, `devenv::gate`): the tree it checks
-                    // stays as it is, and the crewmate's next task waits, until it ends.
-                    crate::crew::devenv::gate::settle(&hub, &task_id).await;
-                    // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
-                    // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
-                    crate::crew::devenv::release(&hub, &task_id).await;
-                    if !parked {
-                        // The worktree a task of its own had goes with it, before the next one may take its place.
-                        tree::release(&hub, &crewmate, &task_id).await;
-                    }
+                    cleanup::clean_up(&hub, &crewmate, &task_id, parked).await;
                 });
             }
         }
@@ -835,6 +863,7 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, task: Task) {
     tokio::select! {
         () = run_task(hub, crewmate, task) => {}
         () = watchdog::tell_stalls(hub, &crewmate_id, &task_id) => {}
+        () = tell_start(hub, &crewmate_id, &task_id) => {}
     }
     hub.crew.runs.forget_activity(&task_id);
 }
@@ -849,6 +878,7 @@ async fn run_task(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         run_one_pty(hub, crewmate, task, Some(agent)).await;
         return;
     }
+    say_stage(hub, &crewmate.id, &task.id, "checking_engine");
     if !admit_start(hub, crewmate, &mut task).await {
         return;
     }

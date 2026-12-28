@@ -308,14 +308,20 @@ impl TaskLog {
         let (waited_s, waiting_since) =
             super::waiting::fold(stored, task, crate::crew::budget::now());
         let people = people(stored, task);
+        // Only a queued task has something left to say about its start.
+        let started = task.state != super::TaskState::Queued && task.stage.is_some();
         let line = if (waited_s, waiting_since) == (task.waited_s, task.waiting_since)
             && people.is_none()
+            && !started
         {
             serde_json::to_string(task)
         } else {
             let mut counted = task.clone();
             counted.waited_s = waited_s;
             counted.waiting_since = waiting_since;
+            if started {
+                counted.stage = None;
+            }
             if let Some(p) = people {
                 counted.creator = p.creator;
                 counted.author = p.author;

@@ -18,9 +18,9 @@ use crate::crew::capture::tests::{fake_runner, full_report};
 use crate::crew::capture::{self, TEST_RUNNER};
 use crate::crew::devenv::{self, TEST_ATLAS};
 
-const HANG: Duration = atlas_core::scaling::HANG;
+pub(super) const HANG: Duration = atlas_core::scaling::HANG;
 
-fn git(dir: &Path, args: &[&str]) {
+pub(super) fn git(dir: &Path, args: &[&str]) {
     let out = std::process::Command::new("git")
         .args(args)
         .current_dir(dir)
@@ -34,7 +34,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// The shared fixture repository with `profile` as its `.atlas/crew.yaml`, part of the base a task starts from.
-fn repo_with_profile(root: &Path, profile: &str) -> PathBuf {
+pub(super) fn repo_with_profile(root: &Path, profile: &str) -> PathBuf {
     let proj = project(root);
     std::fs::create_dir_all(proj.join(".atlas")).unwrap();
     std::fs::write(proj.join(".atlas/crew.yaml"), profile).unwrap();
@@ -44,7 +44,8 @@ fn repo_with_profile(root: &Path, profile: &str) -> PathBuf {
     proj
 }
 
-const ZELVO: &str = "gate: echo the-gate-says-no; exit 3\nservices: [redis, server, web]\n";
+pub(super) const ZELVO: &str =
+    "gate: echo the-gate-says-no; exit 3\nservices: [redis, server, web]\n";
 
 /// An `atlas` that records its arguments (one line per call) and runs what follows `--` for `atlas run`, like the
 /// real one once it has a slot in the heavy queue.
@@ -99,7 +100,7 @@ async fn dev(dir: &Path, id: &str, pane: &str, tool: &str, args: Value) -> Resul
 }
 
 /// The agent's shell step that asks hostd to start `redis` (what its MCP server posts for `atlas_start_service`).
-fn start_redis() -> String {
+pub(super) fn start_redis() -> String {
     "CID=$(printf '%s' \"$ATLAS_PANE_KEY\" | cut -d: -f2)\n\
      curl -s -X POST \"http://127.0.0.1:${ATLAS_HOOK_PORT}/crew/$CID/dev\" \
      -H \"X-Atlas-Hook-Token: ${ATLAS_HOOK_TOKEN}\" -H 'Content-Type: application/json' \
@@ -751,7 +752,7 @@ fn tool_json(r: &Value) -> Value {
     serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
-async fn audit_of(client: &HostClient, id: &str, kind: &str) -> Vec<Value> {
+pub(super) async fn audit_of(client: &HostClient, id: &str, kind: &str) -> Vec<Value> {
     client
         .call(
             "crewmate_audit",

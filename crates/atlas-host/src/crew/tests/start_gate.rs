@@ -415,9 +415,11 @@ async fn missed_skip_does_not_fire_on_boot_after_downtime() {
     let id = r.crewmate("Missed").await;
     r.set_triggers(&id, json!([daily("skip", json!({"missed": "skip"}))]))
         .await;
-    r.last_fired(&id, "skip", NINE_AM);
+    // hostd's own ticker runs beside the test on the real clock: dates ahead of it are ones it finds nothing due in.
+    let nine = NINE_AM + 3650 * DAY;
+    r.last_fired(&id, "skip", nine);
 
-    let boot = NINE_AM + DAY + 12 * HOUR;
+    let boot = nine + DAY + 12 * HOUR;
     tick_schedule(&r.hub, boot);
     assert!(
         r.fired(&id, "skip").await.is_empty(),
@@ -426,7 +428,7 @@ async fn missed_skip_does_not_fire_on_boot_after_downtime() {
     assert_eq!(r.skips(&id, "skip").await, ["missed"]);
 
     // Not the policy refusing to fire: the next 09:00, on time, runs.
-    tick_schedule(&r.hub, NINE_AM + 2 * DAY + 30);
+    tick_schedule(&r.hub, nine + 2 * DAY + 30);
     assert_eq!(r.fired(&id, "skip").await.len(), 1);
     r.client.call("shutdown", json!({})).await.ok();
 }

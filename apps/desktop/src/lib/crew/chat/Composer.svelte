@@ -13,6 +13,7 @@
 	import { DICTATION_STROKE, clock, endsDictationHold, isDictationKey } from "#lib/crew/voice/key.ts";
 	import { dictationKey } from "#lib/crew/voice/mode.svelte.ts";
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
 	import ImageThumb from "./ImageThumb.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -167,7 +168,7 @@
 
 <svelte:window onkeyup={(e) => endsDictationHold(e) && letGo("key")} />
 
-<div class="composer">
+<div class="composer" use:keepClearOfCorner={true}>
 	{#if images.length}
 		<ul class="pending" aria-label={m.crew_chat_composer_attached_images()}>
 			{#each images as im, i (im.name + i)}

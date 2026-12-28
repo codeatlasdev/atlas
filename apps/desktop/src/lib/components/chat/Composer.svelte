@@ -8,6 +8,7 @@
 	import { atHits as findAtHits, completeAt, slashHits } from "./composer.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd } from "#lib/keys.ts";
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
 
 	export interface Pasted {
 		name: string;
@@ -69,7 +70,7 @@
 	}
 </script>
 
-<div class="composer">
+<div class="composer" use:keepClearOfCorner={true}>
 	{#if slash.length || atHits.length}
 		<div class="suggest">
 			{#each slash as c (c.name)}

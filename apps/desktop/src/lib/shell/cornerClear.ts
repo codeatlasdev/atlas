@@ -1,7 +1,7 @@
 /**
- * Corner cards float over the bottom right of the window. A control that lives there (the terminal's "Jump to bottom")
- * lifts the column above itself while it is shown, so a toast never takes its clicks. Apart from `cornerStack.ts` so
- * that only the chunks with such a control carry it.
+ * Corner cards float over the bottom right of the window. A control that lives there (the terminal's "Jump to bottom",
+ * a chat's message box) lifts the column above itself while it is shown, so a toast never takes its clicks. Apart from
+ * `cornerStack.ts` so that only the chunks with such a control carry it.
  */
 import { CORNER_GAP, CORNER_ID, CORNER_MARGIN, CORNER_WIDTH } from "./cornerStack.ts";
 
@@ -32,9 +32,10 @@ export function keepClearOfCorner(node: HTMLElement, shown: boolean) {
 		lifts.set(node, shown ? liftFor(node.getBoundingClientRect()) : 0);
 		apply();
 	};
-	// The pane resizing moves the control without resizing it.
+	// The pane resizing moves the control without resizing it; a message box grows without its pane changing.
 	const ro = new ResizeObserver(measure);
 	ro.observe(node.parentElement!);
+	ro.observe(node);
 	window.addEventListener("resize", measure);
 	measure();
 	return {

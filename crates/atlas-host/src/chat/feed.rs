@@ -113,7 +113,7 @@ impl Feed {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn writes(&self) -> usize {
         self.log.writes
     }

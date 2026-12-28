@@ -2,6 +2,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
+	import { ChevronRight } from "@lucide/svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import type { FileDelta } from "./wire.ts";
@@ -22,8 +23,11 @@
 					type="button"
 					class="row"
 					aria-expanded={open.has(file.path)}
-					onclick={() => open.delete(file.path) || open.add(file.path)}>{@render line(file)}</button
+					onclick={() => open.delete(file.path) || open.add(file.path)}
 				>
+					{@render line(file)}
+					<span class="chev" aria-hidden="true"><ChevronRight size={13} /></span>
+				</button>
 				{#if open.has(file.path)}{@render unfold(file)}{/if}
 			{:else}
 				<div class="row">{@render line(file)}</div>
@@ -47,6 +51,16 @@
 {/snippet}
 
 <style>
+	.chev {
+		align-self: center;
+		flex: none;
+		display: grid;
+		color: var(--ca-text-secondary);
+		transition: transform var(--dur-fast) var(--ease);
+	}
+	[aria-expanded="true"] .chev {
+		transform: rotate(90deg);
+	}
 	ul {
 		list-style: none;
 		margin: 0;

@@ -46,8 +46,8 @@
 	});
 	const total = $derived((void rev, void win, heights.total));
 	const offset = $derived((void rev, void total, heights.top(win.first)));
-	/** Every row is drawn: the browser knows how tall they are, and nothing is guessed. */
-	const whole = $derived(win.first === 0 && win.last === keys.length);
+	/** Drawn down to the end: the browser knows how tall those rows are, so the end is never where a guess puts it. */
+	const tail = $derived(win.last === keys.length);
 	const unread = $derived(following ? 0 : newSince(seen, items));
 	const away = $derived(!following && total - scrollTop - viewH > 48);
 
@@ -80,6 +80,15 @@
 		void keys;
 		void rev;
 		untrack(() => (measureNew() ? rev++ : settle()));
+	});
+	// Rows drawn because the reader moved or the pane grew: measured at once, and only a new height moves anything.
+	$effect(() => {
+		void win;
+		untrack(() => {
+			if (!guessed.size) return;
+			if (!following) remember(keys);
+			if (measureNew()) rev++;
+		});
 	});
 	// A view that changed height holds the end; a reader elsewhere is left where the browser has them.
 	$effect(() => {
@@ -214,8 +223,12 @@
 		onkeydown={moving}
 		onpointerdown={press}
 	>
-		<div class="space" class:whole style:height={whole ? undefined : `${total}px`}>
-			<div class="win" style:transform="translateY({offset}px)">
+		<div class="space" class:tail style:height={tail ? undefined : `${total}px`}>
+			<div
+				class="win"
+				style:transform={tail ? undefined : `translateY(${offset}px)`}
+				style:margin-top={tail ? `${offset}px` : undefined}
+			>
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
 						class="row"
@@ -266,7 +279,7 @@
 		position: absolute;
 		inset: 0 0 auto 0;
 	}
-	.whole > .win {
+	.tail > .win {
 		position: static;
 	}
 	.row {

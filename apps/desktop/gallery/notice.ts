@@ -27,9 +27,17 @@ export async function movedByNotice(): Promise<Moved[]> {
 			const seen = r.height > 0 && (!view || (r.top >= view.top && r.bottom <= view.bottom));
 			return seen ? [{ el, top: r.top, left: r.left }] : [];
 		});
+	/** How far each conversation is from its end, and how much of its last row is below what can be seen. */
+	const ends = () =>
+		[...document.querySelectorAll<HTMLElement>("[data-corner-scroll]")].map((view) => {
+			const last = [...view.querySelectorAll(".row")].at(-1)?.getBoundingClientRect().bottom ?? 0;
+			const under = Math.round(last - view.getBoundingClientRect().bottom);
+			return `${Math.round(view.scrollHeight - view.scrollTop - view.clientHeight)}/${under}`;
+		});
 	const found = new Map<string, Moved>();
 	const same = async (when: string, on: boolean) => {
 		const before = spots();
+		const stood = ends();
 		toggle(on);
 		await settle();
 		for (const { el, top, left } of before) {
@@ -41,7 +49,7 @@ export async function movedByNotice(): Promise<Moved[]> {
 			if (!found.has(name))
 				found.set(name, {
 					selector: name,
-					detail: `${when}, a card that ${on ? "came" : "went"} moved it ${down} px down and ${across} px across`,
+					detail: `${when}, a card that ${on ? "came" : "went"} moved it ${down} px down and ${across} px across (px to the end / last row under the edge: ${stood} before, ${ends()} after)`,
 				});
 		}
 	};

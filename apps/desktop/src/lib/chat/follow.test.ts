@@ -78,6 +78,25 @@ function tall(check) {
 		never.mockRestore();
 	}
 }
+/** A person who scrolls with the wheel, in a pane of 600 px. */
+function reader() {
+	const el = document.querySelector("[role=log]");
+	let top = 5000;
+	Object.defineProperties(el, {
+		clientHeight: { value: 600 },
+		scrollHeight: { value: 200 * 152 },
+		scrollTop: { get: () => top, set: (v) => (top = Math.max(0, Math.min(v, 200 * 152 - 600))) },
+	});
+	const to = (next) => {
+		el.dispatchEvent(new WheelEvent("wheel", { deltaY: next - top, bubbles: true }));
+		top = next;
+		el.dispatchEvent(new Event("scroll"));
+		flushSync();
+	};
+	to(5000);
+	to(4000);
+	return to;
+}
 const space = () => document.querySelector("[role=log] .space");
 
 test("a row is measured before it is seen, not when an observer gets to it", () => {
@@ -92,16 +111,38 @@ test("a row is measured before it is seen, not when an observer gets to it", () 
 	});
 });
 
-// Seen in CI on 2026-12-28: a short conversation was drawn once with guessed heights, and moved 61 px.
-test("a conversation that is drawn whole takes its height from its rows, never from a guess", () => {
+// Seen in CI on 2026-12-28: a short conversation was drawn once with guessed heights and moved 61 px, and the end of a
+// long one was cut by the 194 px its last card is taller than the guess.
+test("what is drawn down to the end takes its height from its rows, never from a guess", () => {
 	tall(() => {
 		view = mount(Harness, { target: document.body, props: { turns: turns(3) } });
 		expect(space().style.height).toBe("");
-		flushSync();
-		expect(space().style.height).toBe("");
-		expect(space().classList.contains("whole")).toBe(true);
 		view.set(turns(200));
 		flushSync();
+		const to = reader();
+		to(0);
 		expect(space().style.height).not.toBe("");
+		to(200 * 152 - 600);
+		expect(space().style.height).toBe("");
+		// The rows above are the only ones that count by the guess.
+		expect(parseFloat(document.querySelector("[role=log] .win").style.marginTop)).toBeGreaterThan(0);
+	});
+});
+
+test("rows drawn because the reader moved are measured at once, and the reader stays where they went", () => {
+	tall(() => {
+		view = mount(Harness, { target: document.body, props: { turns: turns(200) } });
+		flushSync();
+		const to = reader();
+		const height = () => parseFloat(space().style.height);
+		to(0);
+		const before = height();
+		to(60 * 48);
+		expect(height()).toBeGreaterThan(before);
+		// The first row in view keeps its place: what was measured above it is added to the position.
+		const at = document.querySelector("[role=log]").scrollTop;
+		expect(at).toBeGreaterThanOrEqual(60 * 48);
+		to(at);
+		expect(document.querySelector("[role=log]").scrollTop).toBe(at);
 	});
 });

@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::State;
-use super::reader::{Budget, Entry, Readers, Stat};
+use super::reader::{Budget, Entry, GLANCE, Readers, Stat};
 use super::summary::{Facts, Kids, Progress};
 
 /// A transcript that changed this recently, without a lock file to say otherwise, is alive.
@@ -279,6 +279,8 @@ pub(crate) struct Tree {
     root: Option<Arc<Mutex<Entry>>>,
     subs: Vec<Plan>,
     pub reading: bool,
+    /// Why the root transcript could not be read.
+    pub(crate) error: Option<std::io::Error>,
 }
 
 impl<'a> Walk<'a> {
@@ -291,13 +293,36 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn read(&mut self, file: &Path, stat: Stat, timeline: bool) -> Option<Arc<Mutex<Entry>>> {
-        let (entry, reading) = self
-            .readers
-            .refresh(file, stat, timeline, &mut self.budget)
-            .ok()?;
+    fn read(
+        &mut self,
+        file: &Path,
+        stat: Stat,
+        timeline: bool,
+    ) -> std::io::Result<Arc<Mutex<Entry>>> {
+        let (entry, reading) = self.readers.refresh(
+            file,
+            stat,
+            timeline,
+            &mut self.budget,
+            self.depth != Depth::Listed,
+        )?;
         self.reading |= reading;
-        Some(entry)
+        Ok(entry)
+    }
+
+    /// What `take` says of an entry; a listing does not wait for one that is being read.
+    fn look<T: Default>(&self, entry: &Mutex<Entry>, take: impl FnOnce(&Entry) -> T) -> T {
+        let locked = if self.depth == Depth::Listed {
+            entry.try_lock_for(GLANCE)
+        } else {
+            Some(entry.lock())
+        };
+        locked.map(|e| take(&e)).unwrap_or_default()
+    }
+
+    /// What may still be read on this thread.
+    pub(crate) fn left(&self) -> u64 {
+        self.budget.0
     }
 
     /// The root transcript and every subagent under it.
@@ -309,11 +334,19 @@ impl<'a> Walk<'a> {
         title: Option<String>,
     ) -> Tree {
         // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-        let stat = std::fs::metadata(file).ok().map(|m| Stat::of(&m));
-        let root = stat.and_then(|s| self.read(file, s, true));
+        let meta = std::fs::metadata(file);
+        let stat = meta.as_ref().ok().map(Stat::of);
+        let mut error = meta.err();
+        let root = stat.and_then(|s| match self.read(file, s, true) {
+            Ok(entry) => Some(entry),
+            Err(e) => {
+                error = Some(e);
+                None
+            }
+        });
         let kids = root
             .as_ref()
-            .map(|e| e.lock().sum.kids.clone())
+            .map(|e| self.look(e, |e| e.sum.kids.clone()))
             .unwrap_or_default();
         let dir = session_dir(file.to_str().unwrap_or_default()).to_path_buf();
         let mut subs = Vec::new();
@@ -330,6 +363,7 @@ impl<'a> Walk<'a> {
             root,
             subs,
             reading: self.reading,
+            error,
         }
     }
 
@@ -338,7 +372,7 @@ impl<'a> Walk<'a> {
         if self.depth == Depth::Listed {
             return self.readers.peek(file);
         }
-        self.read(file, stat, false)
+        self.read(file, stat, false).ok()
     }
 
     /// The children of `parent_id` (`""` = root), whose transcripts sit in `holder`; recurses
@@ -385,18 +419,21 @@ impl<'a> Walk<'a> {
             let short = id.rsplit('.').next().unwrap_or(&id).to_string();
             let file = holder.join(format!("{id}.jsonl"));
             let entry = stat.and_then(|s| self.child(&file, s));
-            let (stop, first_user, own_agent, started, kids) =
-                entry.as_ref().map_or_else(Default::default, |e| {
-                    let e = e.lock();
-                    let s = &e.sum;
-                    (
-                        s.facts.stop.clone(),
-                        s.facts.first_user.clone(),
-                        s.facts.agent.clone(),
-                        s.started.clone(),
-                        s.kids.clone(),
-                    )
-                });
+            let (stop, first_user, own_agent, started, kids) = entry
+                .as_ref()
+                .map(|e| {
+                    self.look(e, |e| {
+                        let s = &e.sum;
+                        (
+                            s.facts.stop.clone(),
+                            s.facts.first_user.clone(),
+                            s.facts.agent.clone(),
+                            s.started.clone(),
+                            s.kids.clone(),
+                        )
+                    })
+                })
+                .unwrap_or_default();
             let (task, agent) = tasks.get(short.as_str()).copied().unzip();
             let task = task
                 .filter(|t| !t.is_empty())
@@ -464,10 +501,14 @@ impl<'a> Walk<'a> {
         });
         for (id, stat) in found {
             let entry = self.child(&holder.join(format!("{id}.jsonl")), stat);
-            let (stop, first_user) = entry.as_ref().map_or_else(Default::default, |e| {
-                let e = e.lock();
-                (e.sum.facts.stop.clone(), e.sum.facts.first_user.clone())
-            });
+            let (stop, first_user) = entry
+                .as_ref()
+                .map(|e| {
+                    self.look(e, |e| {
+                        (e.sum.facts.stop.clone(), e.sum.facts.first_user.clone())
+                    })
+                })
+                .unwrap_or_default();
             out.push(Plan {
                 meta: Some(holder.join(format!("{id}.meta.json"))),
                 report: None,
@@ -513,6 +554,7 @@ impl Listing {
             if let Some(stem) = file.strip_suffix(".jsonl") {
                 if !stem.starts_with('.')
                     && wanted(stem)
+                    // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
                     && let Ok(m) = e.metadata()
                 {
                     l.transcripts.push((stem.to_string(), Stat::of(&m)));
@@ -524,6 +566,7 @@ impl Listing {
                 .and_then(|f| f.strip_suffix(".jsonl.lock.os"))
             {
                 l.locks.insert(id.to_string());
+            // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
             } else if e.file_type().is_ok_and(|t| t.is_dir()) {
                 l.dirs.insert(file);
             }
@@ -593,6 +636,11 @@ impl Tree {
             }] += 1;
         }
         n
+    }
+
+    /// The subagents alone. Takes no lock of the root's entry, which a caller may hold.
+    pub(crate) fn render_subagents(&self) -> Value {
+        json!({"nodes": self.subs.iter().map(Plan::render).collect::<Vec<_>>()})
     }
 
     /// `{nodes: [...]}`, root first.

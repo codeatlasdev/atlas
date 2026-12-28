@@ -377,6 +377,14 @@ pub fn send_allowed(state: State, agent: &str, steer: bool) -> Result<(), &'stat
 }
 
 impl AgentHub {
+    /// A hub whose session readers tell time by `clock` (tests drive it by hand).
+    pub(crate) fn with_clock(clock: atlas_core::clock::Clock) -> Self {
+        Self {
+            sessions: serve::Sessions::with_clock(clock),
+            ..Self::default()
+        }
+    }
+
     pub fn bind(&self, pane: &str, agent: &str, cwd: &str) {
         self.by_cwd
             .lock()

@@ -250,3 +250,65 @@ async fn measure_big_session() {
     assert!(after.0 - before.0 < 50.0, "hostd grew by 50 MB or more");
     c.call("shutdown", json!({})).await.ok();
 }
+
+/// `agents_overview` with 40 live agents, one of them a 300 MB session still in its first read.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "writes hundreds of MB; a measurement, not a check"]
+async fn measure_overview() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = crate::mobile::tests::daemon(tmp.path()).await;
+    let big = fixture(tmp.path(), 300, 500, 200);
+    for i in 0..40 {
+        let file = if i == 0 {
+            big.clone()
+        } else {
+            let file = tmp.path().join(format!("a{i}.jsonl"));
+            transcript(&file, 64 << 10);
+            file
+        };
+        crate::mobile::tests::post_hook(
+            tmp.path(),
+            "/hook/omp",
+            json!({"pane_key": format!("p{i}"), "payload": {"event": "agent_start",
+                   "session_file": file.to_string_lossy(), "cwd": tmp.path().to_string_lossy()}}),
+        );
+    }
+    let mut rev = json!("");
+    let (mut during, mut after) = (Vec::new(), Vec::new());
+    let started = Instant::now();
+    while after.len() < 50 {
+        let t = Instant::now();
+        let v = c
+            .call("agents_overview", json!({"rev": rev}))
+            .await
+            .unwrap();
+        let took = (t.elapsed(), v.to_string().len());
+        rev = v["rev"].clone();
+        // Unchanged replies say nothing of who is being read: ask whole.
+        let all = c.call("agents_overview", json!({})).await.unwrap();
+        let reading = all["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["reading"] == true);
+        if reading {
+            during.push((took, all.to_string().len()));
+        } else {
+            after.push((took, all.to_string().len()));
+        }
+        assert!(started.elapsed().as_secs() < 120, "never settled");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    println!("first reads done after {:?}", started.elapsed());
+    for (name, mut of) in [("while reading", during), ("settled", after)] {
+        of.sort();
+        let ((median, _), whole) = of[of.len() / 2];
+        let ((max, _), _) = of[of.len() - 1];
+        let ((_, bytes), _) = of[of.len() / 2];
+        println!(
+            "overview {name}: {} polls, median {median:?}, max {max:?}, {bytes} bytes (whole {whole})",
+            of.len()
+        );
+    }
+    c.call("shutdown", json!({})).await.ok();
+}

@@ -71,10 +71,10 @@ impl Session {
             .and_then(|io| io.master.as_ref()?.raw_fd());
         #[cfg(windows)]
         let (poll_fd, wait) = (None, self.close_console_on_exit(wait));
-        let stop = self.stop.clone();
+        let me = self.clone();
         std::thread::Builder::new()
             .name(reader_name(&self.id))
-            .spawn(move || read_loop(reader, wait, poll_fd, &stop, &tx))
+            .spawn(move || read_loop(&me, reader, wait, poll_fd, &tx))
             .expect("spawn the pty reader thread");
         tokio::spawn(self.clone().coalesce(rx));
     }
@@ -82,12 +82,6 @@ impl Session {
     async fn coalesce(self: Arc<Self>, mut rx: mpsc::Receiver<Msg>) {
         let mut title = TitleParser::default();
         let mut activity = Activity::default();
-        let mut startup_query = cfg!(windows)
-            && self
-                .io
-                .lock()
-                .as_ref()
-                .is_some_and(|io| io.master.is_some());
         while let Some(msg) = rx.recv().await {
             let mut pending = match msg {
                 Msg::Data(d) => d,
@@ -117,10 +111,6 @@ impl Session {
                     Ok(None) | Err(_) => break,
                 }
             }
-            if startup_query {
-                startup_query = false;
-                self.answer_startup_query(&mut pending);
-            }
             if let Some(t) = title.feed(&pending) {
                 self.set_title(shown(t));
             }
@@ -128,7 +118,7 @@ impl Session {
                 let line = json!({"ev": "pty_activity", "pty": self.id}).to_string();
                 self.buf.lock().notify(&self.id, &line);
             }
-            for (conn, out) in self.output(&pending) {
+            for (conn, out) in self.publish(&pending) {
                 if !send_raw(&out, &pending).await {
                     self.buf.lock().raw.remove(&conn);
                 }
@@ -163,17 +153,14 @@ impl Session {
         }
     }
 
-    /// Ring, scrollback file and JSON attachers; returns the raw readers, which the
-    /// caller feeds outside the lock (awaiting them is the backpressure).
-    pub(super) fn output(self: &Arc<Self>, bytes: &[u8]) -> Vec<(u64, RawOut)> {
+    /// The scrollback file, written by the reader thread as soon as it read the bytes: a hostd killed right after
+    /// loses at most that one read (#1568).
+    pub(super) fn persist(self: &Arc<Self>, bytes: &[u8]) {
         let mut b = self.buf.lock();
-        b.ring.extend(bytes);
-        if b.ring.len() > RING_MAX {
-            let over = b.ring.len() - RING_MAX;
-            let n = (over.div_ceil(RING_DROP) * RING_DROP).min(b.ring.len());
-            b.ring.drain(..n);
-        }
         b.file_len += bytes.len() as u64;
+        if let Some(f) = b.file.as_mut() {
+            let _ = f.write_all(bytes);
+        }
         if let Some(since) = b.trim.as_mut() {
             since.extend_from_slice(bytes);
             // Restore reads the file's tail (the last `RING_MAX` bytes): a rewrite that is slow
@@ -186,12 +173,30 @@ impl Session {
         } else if b.file_len > FILE_MAX && !b.gone {
             // The rewrite is a 2 MiB write and an fsync: never under the lock that every
             // attach and every chunk of output waits on (#301).
-            let (snapshot, epoch) = (b.ring_bytes(), b.epoch);
+            let end = b
+                .file
+                .as_ref()
+                .and_then(|f| f.metadata().ok())
+                .map_or(0, |m| m.len());
+            let epoch = b.epoch;
             b.trim = Some(Vec::new());
             let s = self.clone();
-            std::thread::spawn(move || s.rewrite_scrollback(&snapshot, epoch));
-        } else if let Some(f) = b.file.as_mut() {
-            let _ = f.write_all(bytes);
+            std::thread::spawn(move || {
+                let tail = tail(&bin_path(&s.dir, &s.id), end);
+                s.rewrite_scrollback(&tail, epoch);
+            });
+        }
+    }
+
+    /// Ring and JSON attachers; returns the raw readers, which the
+    /// caller feeds outside the lock (awaiting them is the backpressure).
+    fn publish(&self, bytes: &[u8]) -> Vec<(u64, RawOut)> {
+        let mut b = self.buf.lock();
+        b.ring.extend(bytes);
+        if b.ring.len() > RING_MAX {
+            let over = b.ring.len() - RING_MAX;
+            let n = (over.div_ceil(RING_DROP) * RING_DROP).min(b.ring.len());
+            b.ring.drain(..n);
         }
         let raw = b.raw.iter().map(|(k, v)| (*k, v.clone())).collect();
         // Only raw readers (GPU terminal): skip the JSON + base64 encode.
@@ -201,6 +206,13 @@ impl Session {
             Buf::broadcast(&self.id, &mut b.attachers, &line);
         }
         raw
+    }
+
+    /// Both halves of a chunk of output, as the reader and the coalescer do them.
+    #[cfg(test)]
+    pub(super) fn output(self: &Arc<Self>, bytes: &[u8]) -> Vec<(u64, RawOut)> {
+        self.persist(bytes);
+        self.publish(bytes)
     }
 
     /// Replace the scrollback file with `snapshot` (the ring when the file passed `FILE_MAX`), then
@@ -235,10 +247,11 @@ impl Session {
                 // `clear` emptied the old file; the rename just brought its content back.
                 let _ = std::fs::write(&p, b"");
             }
+            // The old file has what arrived meanwhile; the new one needs it.
             b.file = open_append(&p);
-        }
-        if let Some(f) = b.file.as_mut() {
-            let _ = f.write_all(&since);
+            if let Some(f) = b.file.as_mut() {
+                let _ = f.write_all(&since);
+            }
         }
         let kept = if cleared { 0 } else { snapshot_len as u64 };
         b.file_len = match written {
@@ -302,10 +315,25 @@ impl Session {
         b.raw.clear();
         b.notify_force(&self.exit_line(code));
         drop(b);
+        // All output was read: the keeper's copy of the master goes, the exit code stays with it.
+        self.unhold(true);
         // The shell is gone: whatever it left behind under this terminal's tag (a backgrounded dev
         // server, a browser that daemonized) has no terminal to answer to.
         self.reap_leftovers();
     }
+}
+
+/// The last `RING_MAX` bytes of the first `end` of the file.
+fn tail(p: &std::path::Path, end: u64) -> Vec<u8> {
+    use std::io::{Seek, SeekFrom};
+    let from = end.saturating_sub(RING_MAX as u64);
+    let mut out = Vec::with_capacity((end - from) as usize);
+    if let Ok(mut f) = std::fs::File::open(p)
+        && f.seek(SeekFrom::Start(from)).is_ok()
+    {
+        let _ = f.take(end - from).read_to_end(&mut out);
+    }
+    out
 }
 
 /// Blocking half of the pipeline: read the pty (or pipe) until EOF/`stop`, then reap.
@@ -316,13 +344,16 @@ type PollFd = std::os::fd::RawFd;
 type PollFd = ();
 
 fn read_loop(
+    s: &Arc<Session>,
     mut reader: Box<dyn Read + Send>,
     wait: Waiter,
     poll_fd: Option<PollFd>,
-    stop: &Stop,
     tx: &mpsc::Sender<Msg>,
 ) {
+    let stop: &Stop = &s.stop;
     let mut chunk = vec![0u8; 16 * 1024];
+    let mut startup_query =
+        cfg!(windows) && s.io.lock().as_ref().is_some_and(|io| io.master.is_some());
     loop {
         if stop.is_set() {
             let _ = tx.blocking_send(Msg::Frozen);
@@ -361,7 +392,13 @@ fn read_loop(
         match reader.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
-                if tx.blocking_send(Msg::Data(chunk[..n].to_vec())).is_err() {
+                let mut read = chunk[..n].to_vec();
+                if startup_query {
+                    startup_query = false;
+                    s.answer_startup_query(&mut read);
+                }
+                s.persist(&read);
+                if tx.blocking_send(Msg::Data(read)).is_err() {
                     break;
                 }
             }

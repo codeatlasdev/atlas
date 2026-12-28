@@ -1,0 +1,780 @@
+//! #1568: the keeper holds the terminals, so hostd may crash, be killed or be replaced. Every test has its own hostd
+//! dir and ends the hostd and the keeper it started, by pid.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use atlas_host::{HostClient, paths};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
+
+use crate::common::*;
+
+fn keeper_pid(dir: &Path) -> Option<u32> {
+    atlas_host::keeper::pid(dir)
+}
+
+fn kill9(pid: u32) {
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+}
+
+fn alive(pid: u32) -> bool {
+    atlas_core::sys::pid_alive(pid)
+}
+
+/// A temp hostd dir whose keeper, hostds and programs are ended when the test is.
+struct Sandbox {
+    tmp: tempfile::TempDir,
+    /// Pids of hostds and programs to end.
+    pids: std::cell::RefCell<Vec<u32>>,
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        // Short: a unix socket path has about 100 bytes.
+        let tmp = tempfile::Builder::new()
+            .prefix("kpr")
+            .tempdir_in("/tmp")
+            .unwrap();
+        Self {
+            tmp,
+            pids: Default::default(),
+        }
+    }
+
+    fn dir(&self) -> &Path {
+        self.tmp.path()
+    }
+
+    fn keep(&self, pid: u64) -> u32 {
+        self.pids.borrow_mut().push(pid as u32);
+        pid as u32
+    }
+
+    /// A hostd of this dir with its own `HOME`, so that nothing of the person's is read or written.
+    fn spawn(&self) -> Daemon {
+        let home = self.dir().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let child = Command::new(BIN)
+            .args(["hostd", "--dir"])
+            .arg(self.dir())
+            .env("HOME", &home)
+            .env(paths::DIR_ENV, self.dir())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(paths::open_log(self.dir()).unwrap())
+            .spawn()
+            .unwrap();
+        Daemon(child)
+    }
+
+    async fn start(&self) -> (Daemon, HostClient) {
+        let d = self.spawn();
+        (d, connect_when_up(self.dir()).await)
+    }
+
+    fn check(&self) -> Value {
+        let o = hostd_cmd(self.dir(), &["--check", "--json"]);
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"))
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let dir = self.dir().to_path_buf();
+        if let Some(pid) = atlas_host::client::live_hostd_pid(&dir) {
+            drop(Pid::of(pid.into(), &dir));
+        }
+        if let Some(k) = keeper_pid(&dir) {
+            kill9(k);
+        }
+        for &p in self.pids.borrow().iter() {
+            kill9(p);
+        }
+        if std::thread::panicking() {
+            let log = std::fs::read_to_string(paths::log(&dir)).unwrap_or_default();
+            eprintln!("hostd.log:\n{log}");
+        }
+    }
+}
+
+async fn create(c: &HostClient, cwd: &Path, argv: &[&str]) -> String {
+    c.call("pty_create", json!({"cwd": cwd, "argv": argv}))
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+async fn list(c: &HostClient) -> Vec<Value> {
+    c.call("pty_list", json!({})).await.unwrap()["ptys"]
+        .as_array()
+        .cloned()
+        .unwrap()
+}
+
+fn entry<'a>(list: &'a [Value], pty: &str) -> &'a Value {
+    list.iter()
+        .find(|p| p["pty"] == pty)
+        .unwrap_or_else(|| panic!("{pty} is gone: {list:?}"))
+}
+
+/// `pty -> pid` of the live terminals.
+async fn pids(sb: &Sandbox, c: &HostClient, ptys: &[String]) -> Vec<u32> {
+    let l = list(c).await;
+    ptys.iter()
+        .map(|p| {
+            let e = entry(&l, p);
+            assert!(e["exited"].is_null(), "{e}");
+            sb.keep(e["pid"].as_u64().unwrap())
+        })
+        .collect()
+}
+
+fn scrollback(dir: &Path, pty: &str) -> String {
+    String::from_utf8_lossy(
+        &std::fs::read(paths::scrollback_dir(dir).join(format!("{pty}.bin"))).unwrap_or_default(),
+    )
+    .into_owned()
+}
+
+async fn echoes(c: &HostClient, dir: &Path, pty: &str, word: &str) {
+    c.call(
+        "pty_write",
+        json!({"pty": pty, "data": B64.encode(format!("{word}\n"))}),
+    )
+    .await
+    .unwrap();
+    wait_for("the echo", || scrollback(dir, pty).contains(word)).await;
+}
+
+/// The numbers printed, one per line, with how many are missing between the first and the last.
+fn missing(text: &str) -> (u64, u64) {
+    let mut last = 0;
+    let mut lost = 0;
+    // The last line may still be half written.
+    for line in text.rsplit_once('\n').map_or("", |x| x.0).lines() {
+        let Ok(n) = line.trim().parse::<u64>() else {
+            panic!("a broken line: {line:?}");
+        };
+        lost += n.saturating_sub(last + 1);
+        last = n;
+    }
+    (last, lost)
+}
+
+// Acceptance 1.
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_9_of_hostd_keeps_20_terminals_and_loses_no_line_it_had_not_read() {
+    const LINES: u64 = 40_000;
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    // 100 lines, then 2 ms of rest, until LINES: some 300 KB/s each, so the kill lands in the middle of output.
+    let script = format!(
+        "$|=1; for (1..{LINES}) {{ print \"$_\\n\"; select(undef,undef,undef,0.002) unless $_ % 100 }} sleep 600"
+    );
+    let mut ptys = Vec::new();
+    for _ in 0..20 {
+        ptys.push(create(&c, sb.dir(), &["perl", "-e", &script]).await);
+    }
+    let before = pids(&sb, &c, &ptys).await;
+    wait_for("output", || {
+        ptys.iter().all(|p| scrollback(sb.dir(), p).len() > 2000)
+    })
+    .await;
+
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        before.iter().all(|&p| alive(p)),
+        "a program died with hostd"
+    );
+
+    let t0 = Instant::now();
+    let (_d2, c2) = sb.start().await;
+    let after = pids(&sb, &c2, &ptys).await;
+    let took = t0.elapsed();
+    assert_eq!(after, before);
+    assert!(took < Duration::from_secs(2), "taken back in {took:?}");
+
+    wait_for("every line", || {
+        ptys.iter()
+            .all(|p| scrollback(sb.dir(), p).contains(&format!("\n{LINES}\r\n")))
+    })
+    .await;
+    let lost: Vec<u64> = ptys
+        .iter()
+        .map(|p| {
+            let (last, lost) = missing(&scrollback(sb.dir(), p));
+            assert_eq!(last, LINES);
+            lost
+        })
+        .collect();
+    eprintln!("MEASURED taken back in {took:?}; lines lost per terminal at kill -9: {lost:?}");
+    // What hostd had read and not written: at most one read, 1024 bytes on macOS and 16 KiB on Linux.
+    let most = if cfg!(target_os = "macos") { 200 } else { 2800 };
+    assert!(lost.iter().all(|&l| l <= most), "{lost:?}");
+}
+
+// Acceptance 2.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_ends_while_hostd_is_away_reports_its_real_exit_code() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let go = sb.dir().join("go");
+    let script = format!(
+        "echo up; while [ ! -e '{}' ]; do sleep 0.01; done; echo bye; exit 7",
+        go.display()
+    );
+    let pty = create(&c, sb.dir(), &["sh", "-c", &script]).await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await[0];
+    wait_for("up", || scrollback(sb.dir(), &pty).contains("up")).await;
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    std::fs::write(&go, "").unwrap();
+    // Long enough for it to have ended (macOS holds the exit until its output is read).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let (_d2, c2) = sb.start().await;
+    wait_exited(&c2, &pty).await;
+    let l = list(&c2).await;
+    assert_eq!(entry(&l, &pty)["exited"], json!({"code": 7}), "{l:?}");
+    assert!(
+        scrollback(sb.dir(), &pty).contains("bye"),
+        "output was lost"
+    );
+    assert!(!alive(pid));
+}
+
+// Acceptance 3.
+#[tokio::test(flavor = "multi_thread")]
+async fn ten_crashes_in_a_row_cost_no_terminal() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let mut ptys = Vec::new();
+    for _ in 0..3 {
+        ptys.push(create(&c, sb.dir(), &["cat"]).await);
+    }
+    let before = pids(&sb, &c, &ptys).await;
+    let mut c = c;
+    for i in 0..10 {
+        kill9(d.0.id());
+        d.0.wait().unwrap();
+        (d, c) = sb.start().await;
+        assert_eq!(pids(&sb, &c, &ptys).await, before, "crash {i}");
+    }
+    for p in &ptys {
+        echoes(&c, sb.dir(), p, "still-here").await;
+    }
+}
+
+// A hostd killed while it starts, resizes or hands over leaves no program unlisted and none ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_in_the_middle_of_a_spawn_leaves_no_program_behind() {
+    let sb = Sandbox::new();
+    for delay in [0, 1, 3, 6, 10] {
+        let (mut d, c) = sb.start().await;
+        let mark = sb.dir().join(format!("pid-{delay}"));
+        let script = format!("echo $$ > '{}'; exec sleep 600", mark.display());
+        let c = std::sync::Arc::new(c);
+        let spawning = tokio::spawn({
+            let (c, dir) = (c.clone(), sb.dir().to_path_buf());
+            async move {
+                let _ = c
+                    .call(
+                        "pty_create",
+                        json!({"cwd": dir, "argv": ["sh", "-c", script]}),
+                    )
+                    .await;
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+        kill9(d.0.id());
+        d.0.wait().unwrap();
+        spawning.abort();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let started: Option<u32> = std::fs::read_to_string(&mark)
+            .ok()
+            .and_then(|t| t.trim().parse().ok());
+        let (mut d2, c2) = sb.start().await;
+        if let Some(pid) = started {
+            sb.keep(pid.into());
+            let l = list(&c2).await;
+            assert!(
+                alive(pid) && l.iter().any(|p| p["pid"] == pid && p["exited"].is_null()),
+                "after {delay} ms the program {pid} runs: {} and is not listed: {l:?}",
+                alive(pid)
+            );
+        }
+        kill9(d2.0.id());
+        d2.0.wait().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_in_the_middle_of_a_resize_keeps_the_size_the_program_sees() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let pty = create(
+        &c,
+        sb.dir(),
+        &["sh", "-c", "while read l; do stty size; done"],
+    )
+    .await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await;
+    let _ = tokio::time::timeout(
+        Duration::from_millis(1),
+        c.call("pty_resize", json!({"pty": pty, "cols": 101, "rows": 31})),
+    )
+    .await;
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    let (_d2, c2) = sb.start().await;
+    assert_eq!(pids(&sb, &c2, std::slice::from_ref(&pty)).await, pid);
+    let info = c2.call("pty_info", json!({"pty": pty})).await.unwrap();
+    let (cols, rows) = (
+        info["cols"].as_u64().unwrap(),
+        info["rows"].as_u64().unwrap(),
+    );
+    c2.call("pty_write", json!({"pty": pty, "data": B64.encode("\n")}))
+        .await
+        .unwrap();
+    wait_for("the size the program sees", || {
+        scrollback(sb.dir(), &pty).contains(&format!("{rows} {cols}"))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_in_the_middle_of_a_live_upgrade_keeps_every_terminal() {
+    let sb = Sandbox::new();
+    for delay in [1, 15, 60] {
+        let (mut d, c) = sb.start().await;
+        let pty = create(&c, sb.dir(), &["cat"]).await;
+        let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await;
+        let c = std::sync::Arc::new(c);
+        let upgrade = tokio::spawn({
+            let c = c.clone();
+            async move {
+                let _ = c.call("upgrade", json!({"exe": BIN})).await;
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+        kill9(d.0.id());
+        d.0.wait().unwrap();
+        upgrade.abort();
+        // The successor serves if it already had everything; else a fresh one takes the terminals from the keeper.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let fresh = match HostClient::connect_dir(sb.dir(), "test").await {
+            Ok(c) if c.call("info", json!({})).await.is_ok() => None,
+            _ => Some(sb.start().await),
+        };
+        let c2 = connect_when_up(sb.dir()).await;
+        assert_eq!(
+            pids(&sb, &c2, std::slice::from_ref(&pty)).await,
+            pid,
+            "after {delay} ms"
+        );
+        echoes(&c2, sb.dir(), &pty, &format!("after-{delay}")).await;
+        c2.call("pty_kill", json!({"pty": pty})).await.unwrap();
+        c2.call("shutdown", json!({})).await.unwrap();
+        drop(fresh);
+        wait_for("hostd to end", || {
+            atlas_host::client::live_hostd_pid(sb.dir()).is_none()
+        })
+        .await;
+    }
+}
+
+// What happens is said, nothing hangs, and another keeper holds the terminals again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_killed_keeper_is_said_and_replaced_and_the_terminals_stay_protected() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let pty = create(&c, sb.dir(), &["cat"]).await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await;
+    let keeper = keeper_pid(sb.dir()).expect("a keeper runs");
+    kill9(keeper);
+    wait_for("another keeper", || {
+        keeper_pid(sb.dir()).is_some_and(|p| p != keeper)
+    })
+    .await;
+    echoes(&c, sb.dir(), &pty, "keeper-gone").await;
+    wait_for("it to be said", || {
+        std::fs::read_to_string(paths::log(sb.dir()))
+            .unwrap_or_default()
+            .contains("a new keeper holds the terminals")
+    })
+    .await;
+    let check = sb.check();
+    assert_eq!(check["keeper"]["running"], true, "{check}");
+    assert_eq!(check["keeper"]["held"], 1, "{check}");
+
+    // Past a sweep: nothing was taken for an orphan, and a crash of hostd still ends nothing.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    let (_d2, c2) = sb.start().await;
+    assert_eq!(pids(&sb, &c2, std::slice::from_ref(&pty)).await, pid);
+    echoes(&c2, sb.dir(), &pty, "after-crash").await;
+}
+
+// A keeper that hangs delays nothing for long: hostd starts, starts terminals the old way and says so; what the
+// keeper holds is adopted when it wakes up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hung_keeper_never_blocks_the_start_and_its_terminals_come_back() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let held = create(&c, sb.dir(), &["cat"]).await;
+    let held_pid = pids(&sb, &c, std::slice::from_ref(&held)).await;
+    let keeper = keeper_pid(sb.dir()).unwrap();
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    assert!(
+        Command::new("kill")
+            .args(["-STOP", &keeper.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let t0 = Instant::now();
+    let (_d2, c2) = sb.start().await;
+    assert!(t0.elapsed() < Duration::from_secs(8), "{:?}", t0.elapsed());
+    // Not shown as ended: it runs.
+    assert!(
+        list(&c2).await.iter().all(|p| p["pty"] != held.as_str()),
+        "a running program is not shown as ended"
+    );
+    let new = create(&c2, sb.dir(), &["cat"]).await;
+    pids(&sb, &c2, std::slice::from_ref(&new)).await;
+    echoes(&c2, sb.dir(), &new, "without-keeper").await;
+    let check = sb.check();
+    assert_eq!(check["keeper"]["running"], false, "{check}");
+    assert_eq!(check["keeper"]["problem"], "not_answering", "{check}");
+
+    assert!(
+        Command::new("kill")
+            .args(["-CONT", &keeper.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    for _ in 0..200 {
+        if list(&c2).await.iter().any(|p| p["pty"] == held.as_str()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(pids(&sb, &c2, std::slice::from_ref(&held)).await, held_pid);
+    echoes(&c2, sb.dir(), &held, "adopted-late").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_hostds_racing_leave_one_hostd_one_keeper_and_the_terminals() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let pty = create(&c, sb.dir(), &["cat"]).await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await;
+    let keeper = keeper_pid(sb.dir());
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    let mut a = sb.spawn();
+    let mut b = sb.spawn();
+    let c2 = connect_when_up(sb.dir()).await;
+    wait_for("the loser to leave", || {
+        a.0.try_wait().unwrap().is_some() || b.0.try_wait().unwrap().is_some()
+    })
+    .await;
+    assert!(
+        a.0.try_wait().unwrap().is_none() || b.0.try_wait().unwrap().is_none(),
+        "one serves"
+    );
+    assert_eq!(keeper_pid(sb.dir()), keeper);
+    assert_eq!(pids(&sb, &c2, std::slice::from_ref(&pty)).await, pid);
+    echoes(&c2, sb.dir(), &pty, "raced").await;
+}
+
+/// What a program is told about itself.
+const PROBE: &str = "umask; stty size; tty | cut -c1-8; ps -o stat= -p $$ | tr -d ' ' | cut -c2-; \
+    [ \"$(ps -o pgid= -p $$ | tr -d ' ')\" = $$ ] && echo leader; pwd; \
+    env | grep -v -e '^ATLAS_PTY_ID=' -e '^ATLAS_SESSION' -e '^_=' | sort; echo END";
+
+async fn probe(sb: &Sandbox, with_keeper: bool) -> String {
+    // A held lock: no keeper can start, so hostd starts the program itself, as before #1568.
+    let lock = std::fs::File::create(atlas_host::keeper::lock_file(sb.dir())).unwrap();
+    if !with_keeper {
+        assert!(atlas_core::sys::try_lock(&lock).unwrap());
+    } else {
+        drop(lock);
+    }
+    let child = Command::new("sh")
+        .args(["-c", "umask 027; exec \"$0\" hostd --dir \"$1\"", BIN])
+        .arg(sb.dir())
+        .env("PROBE_VAR", "a value  with spaces")
+        .env("HOME", sb.dir())
+        .env(paths::DIR_ENV, sb.dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _d = Daemon(child);
+    let c = connect_when_up(sb.dir()).await;
+    let pty = c
+        .call(
+            "pty_create",
+            json!({"cwd": "/usr", "argv": ["sh", "-c", PROBE], "cols": 123, "rows": 45,
+                   "env": {"ATLAS_PANE_KEY": "p9"}}),
+        )
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_for("the probe", || scrollback(sb.dir(), &pty).contains("END")).await;
+    assert_eq!(sb.check()["keeper"]["running"], with_keeper);
+    let out = scrollback(sb.dir(), &pty);
+    c.call("pty_kill", json!({"pty": pty})).await.unwrap();
+    c.call("shutdown", json!({})).await.unwrap();
+    wait_for("hostd and keeper to end", || {
+        atlas_host::client::live_hostd_pid(sb.dir()).is_none()
+            && (!with_keeper || keeper_pid(sb.dir()).is_none())
+    })
+    .await;
+    out
+}
+
+// Programs see the same session, terminal, size, environment and umask with the keeper as without.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_sees_the_same_world_with_and_without_the_keeper() {
+    let sb = Sandbox::new();
+    let kept = probe(&sb, true).await;
+    let direct = probe(&sb, false).await;
+    assert!(
+        kept.starts_with("0027\r\n45 123\r\n/dev/tty")
+            || kept.starts_with("027\r\n45 123\r\n/dev/"),
+        "{kept}"
+    );
+    assert!(
+        kept.contains("leader") && kept.contains("PROBE_VAR=a value  with spaces"),
+        "{kept}"
+    );
+    assert_eq!(kept, direct);
+}
+
+// Acceptance 4: a budget of the gate.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keeper_with_50_terminals_stays_under_5_mb_and_uses_no_cpu_when_quiet() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    let mut ptys = Vec::new();
+    for _ in 0..50 {
+        ptys.push(create(&c, sb.dir(), &["sleep", "600"]).await);
+    }
+    pids(&sb, &c, &ptys).await;
+    let keeper = keeper_pid(sb.dir()).unwrap();
+    let cpu = || {
+        let o = Command::new("ps")
+            .args(["-o", "time=", "-p", &keeper.to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = cpu();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let footprint = atlas_core::sys::mem_footprint(keeper).unwrap();
+    eprintln!(
+        "MEASURED keeper with 50 terminals: {footprint} bytes, CPU time {before} -> {}",
+        cpu()
+    );
+    assert_eq!(cpu(), before, "a quiet keeper used CPU");
+    // Linux reports resident pages, the binary's shared ones included; the budget is about what is its own.
+    let limit = if cfg!(target_os = "macos") { 5 } else { 12 } << 20;
+    assert!(footprint < limit, "{footprint} bytes");
+}
+
+// A newer keeper takes over in place: same pid, same children, their exit codes still known.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_keeper_keeps_its_terminals_and_their_exit_codes() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    let pty = create(&c, sb.dir(), &["sh", "-c", "read l; exit 5"]).await;
+    pids(&sb, &c, std::slice::from_ref(&pty)).await;
+    let keeper = keeper_pid(sb.dir()).unwrap();
+    let k = atlas_host::keeper::Keeper::at(sb.dir());
+    k.replace(Path::new(BIN)).unwrap();
+    wait_for("the new image", || k.hello().is_ok_and(|h| h.held == 1)).await;
+    assert_eq!(keeper_pid(sb.dir()), Some(keeper));
+    c.call("pty_write", json!({"pty": pty, "data": B64.encode("\n")}))
+        .await
+        .unwrap();
+    wait_exited(&c, &pty).await;
+    assert_eq!(entry(&list(&c).await, &pty)["exited"], json!({"code": 5}));
+}
+
+/// A copy of an alpha.32 `atlas` (`~/.atlas/bin/atlas` of an install of that release).
+fn old_binary(sb: &Sandbox) -> PathBuf {
+    let src = std::env::var_os("ATLAS_OLD_BIN").expect("ATLAS_OLD_BIN");
+    let copy = sb.dir().join("atlas-old");
+    std::fs::copy(src, &copy).unwrap();
+    copy
+}
+
+// The upgrade from alpha.32, which has no keeper: its terminals are parked in one at once; their exit codes stay
+// unknown (they are not the keeper's children).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs an alpha.32 atlas in ATLAS_OLD_BIN"]
+async fn the_terminals_of_an_alpha32_hostd_survive_a_crash_after_the_upgrade() {
+    let sb = Sandbox::new();
+    let old = old_binary(&sb);
+    let child = Command::new(&old)
+        .args(["hostd", "--dir"])
+        .arg(sb.dir())
+        .env("HOME", sb.dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut d = Daemon(child);
+    let c = connect_when_up(sb.dir()).await;
+    let old_pid = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let pty = create(&c, sb.dir(), &["cat"]).await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await;
+    assert_eq!(keeper_pid(sb.dir()), None, "alpha.32 has no keeper");
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c2 = connect_retry(sb.dir(), old_pid).await;
+    d.0.wait().unwrap();
+    let new = sb.keep(
+        c2.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap(),
+    );
+    wait_for("the keeper to hold it", || {
+        atlas_host::keeper::Keeper::at(sb.dir())
+            .hello()
+            .is_ok_and(|h| h.held == 1)
+    })
+    .await;
+    kill9(new);
+    wait_for("hostd to be gone", || !alive(new)).await;
+    let (_d3, c3) = sb.start().await;
+    assert_eq!(pids(&sb, &c3, std::slice::from_ref(&pty)).await, pid);
+    echoes(&c3, sb.dir(), &pty, "parked").await;
+}
+
+// This hostd replaced by an older one keeps the terminals, and takes them back with their exit codes when the newer
+// one returns.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs an alpha.32 atlas in ATLAS_OLD_BIN"]
+async fn an_older_hostd_and_back_keeps_the_terminals_and_their_exit_codes() {
+    let sb = Sandbox::new();
+    let old = old_binary(&sb);
+    let (mut d, c) = sb.start().await;
+    let first = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let pty = create(
+        &c,
+        sb.dir(),
+        &["sh", "-c", "read a; echo \"got $a\"; read b; exit 3"],
+    )
+    .await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await;
+    c.call("upgrade", json!({"exe": old})).await.unwrap();
+    let c2 = connect_retry(sb.dir(), first).await;
+    d.0.wait().unwrap();
+    let second = c2.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    sb.keep(second);
+    assert_eq!(pids(&sb, &c2, std::slice::from_ref(&pty)).await, pid);
+    echoes(&c2, sb.dir(), &pty, "old-hostd").await;
+    c2.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c3 = connect_retry(sb.dir(), second).await;
+    sb.keep(
+        c3.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap(),
+    );
+    assert_eq!(pids(&sb, &c3, std::slice::from_ref(&pty)).await, pid);
+    c3.call("pty_write", json!({"pty": pty, "data": B64.encode("\n")}))
+        .await
+        .unwrap();
+    wait_exited(&c3, &pty).await;
+    assert_eq!(entry(&list(&c3).await, &pty)["exited"], json!({"code": 3}));
+}
+
+/// Echo latency and output throughput of the hostd of `ATLAS_BENCH_BIN` (this one by default): run it with the
+/// binary of before a change and of after it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, not a check"]
+async fn measure_echo_latency_and_throughput() {
+    let sb = Sandbox::new();
+    let bin = std::env::var("ATLAS_BENCH_BIN").unwrap_or_else(|_| BIN.into());
+    let child = Command::new(&bin)
+        .args(["hostd", "--dir"])
+        .arg(sb.dir())
+        .env("HOME", sb.dir())
+        .env(paths::DIR_ENV, sb.dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _d = Daemon(child);
+    let c = connect_when_up(sb.dir()).await;
+    let echo = create(&c, sb.dir(), &["sh", "-c", "stty raw -echo; exec cat"]).await;
+    pids(&sb, &c, std::slice::from_ref(&echo)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut ev = c.events();
+    c.call("pty_attach", json!({"pty": echo, "replay": false}))
+        .await
+        .unwrap();
+    let mut took = Vec::new();
+    for _ in 0..500 {
+        let t = Instant::now();
+        c.call("pty_write", json!({"pty": echo, "data": B64.encode("x")}))
+            .await
+            .unwrap();
+        while ev.recv().await.unwrap()["ev"] != "pty_output" {}
+        took.push(t.elapsed());
+    }
+    took.sort();
+    let mut rates = Vec::new();
+    for _ in 0..5 {
+        let script = "read go; yes 0123456789012345678901234567890123456789012345678901234567890 | head -n 500000";
+        let flood = create(&c, sb.dir(), &["sh", "-c", script]).await;
+        c.call(
+            "pty_attach",
+            json!({"pty": flood, "replay": false, "output": false}),
+        )
+        .await
+        .unwrap();
+        let t = Instant::now();
+        c.call("pty_write", json!({"pty": flood, "data": B64.encode("\n")}))
+            .await
+            .unwrap();
+        loop {
+            let e = ev.recv().await.unwrap();
+            if e["ev"] == "pty_exit" && e["pty"] == flood.as_str() {
+                break;
+            }
+        }
+        rates.push(500_000.0 * 63.0 / 1e6 / t.elapsed().as_secs_f64());
+    }
+    rates.sort_by(f64::total_cmp);
+    eprintln!(
+        "BENCH {bin}: echo p50 {:?} p95 {:?}; output {:.1} MB/s (median of 5)",
+        took[250], took[475], rates[2]
+    );
+    c.call("shutdown", json!({})).await.unwrap();
+}

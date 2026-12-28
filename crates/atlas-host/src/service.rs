@@ -429,6 +429,53 @@ fn xml(v: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// What `atlas hostd --check --json` and `atlas doctor` say of the keeper that holds the terminals of `dir`
+/// (`crate::keeper`). The keys are stable. `hostd`: a hostd serves `dir` now.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct KeeperReport {
+    pub running: bool,
+    pub pid: Option<u32>,
+    /// Terminals it holds.
+    pub held: Option<u32>,
+    /// `unsupported` (Windows: a crash of hostd ends its terminals) | `not_running` | `not_answering` | null.
+    pub problem: Option<&'static str>,
+}
+
+#[cfg(unix)]
+pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
+    use crate::keeper::{self, Keeper};
+    match Keeper::at(dir).hello() {
+        Ok(h) => KeeperReport {
+            running: true,
+            pid: Some(h.pid),
+            held: Some(h.held),
+            problem: None,
+        },
+        Err(_) => {
+            let pid = keeper::pid(dir);
+            KeeperReport {
+                running: false,
+                pid,
+                held: None,
+                problem: match pid {
+                    Some(_) => Some("not_answering"),
+                    None => hostd.then_some("not_running"),
+                },
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn keeper_report(_dir: &std::path::Path, _hostd: bool) -> KeeperReport {
+    KeeperReport {
+        running: false,
+        pid: None,
+        held: None,
+        problem: Some("unsupported"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

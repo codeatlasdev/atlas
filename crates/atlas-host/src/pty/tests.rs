@@ -1003,6 +1003,34 @@ mod isolated {
         s.kill().await;
     }
 
+    // #1568: another user's terminal is started by the helper, not by the keeper, and the keeper holds a copy: the
+    // hostd after a crash takes it back and still drives it through the helper.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_crewmates_terminal_of_another_user_comes_back_from_the_keeper() {
+        use crate::keeper::{Keeper, serve_in_thread};
+        let r = rig();
+        r.engine(
+            "claude",
+            "trap 'exit 9' TERM; echo up; while :; do /bin/sleep 0.05; done",
+        );
+        // Short: a unix socket path has about 100 bytes.
+        let scroll = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        serve_in_thread(scroll.path());
+        let s = Session::spawn_as(req(&r, ""), scroll.path(), Some((&r.client, USER))).unwrap();
+        until_text(&s, "up").await;
+        // The crash: nothing reads the old session's terminal any more.
+        s.freeze().await.unwrap();
+        let k = Keeper::at(scroll.path());
+        let held = k.list().unwrap();
+        assert_eq!(held.len(), 1);
+        let s2 = Session::from_keeper(&k, &held[0], scroll.path(), Some(&r.client))
+            .unwrap()
+            .expect("still there");
+        assert_eq!((s2.id.as_str(), s2.pid), (s.id.as_str(), s.pid));
+        s2.signal("TERM").unwrap();
+        assert_eq!(until_exited(&s2).await, Some(9));
+    }
+
     // The helper refuses a spawn (an engine it does not have): Session::spawn_as reports it, no session.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refused_isolated_spawn_is_an_error_naming_the_user() {
@@ -1075,9 +1103,10 @@ async fn a_failed_scrollback_rewrite_leaves_the_previous_file_intact() {
         s.signal("KILL").unwrap();
         return; // root ignores directory modes: the failure cannot be injected
     }
-    // Output that arrives while the rewrite runs sits in `trim`.
-    s.buf.lock().trim = Some(b"mid;".to_vec());
+    // Output that arrives while the rewrite runs goes to the old file and to `trim`.
+    s.buf.lock().trim = Some(Vec::new());
     let epoch = s.buf.lock().epoch;
+    s.persist(b"mid;");
     s.rewrite_scrollback(b"snapshot", epoch);
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     s.signal("KILL").unwrap();

@@ -31,6 +31,9 @@ use crate::pty::{Out, Session};
 /// (one process-table read, a registry read and exact-pid probes); with the 3 s SIGTERM grace an
 /// orphan is gone within 10 s. It is also the macOS window: a process that forks and daemonizes
 /// between two records escapes (`atlas_core::hygiene`).
+#[cfg(unix)]
+mod held;
+
 const OWNER_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// Every Nth check is a full sweep (process table and registered dir caps) even with no orphan
 /// root: about once a minute. The first check is full too (a restart after a crash).
@@ -706,6 +709,9 @@ pub struct ServeOpts {
     pub idle: Option<std::time::Duration>,
     /// The machine recorder's beat and what it reads ([`atlas_core::machine::recorder::Probe`]); tests stand one in.
     pub probe: atlas_core::machine::recorder::Probe,
+    /// The `atlas` run as the keeper that holds the terminals ([`crate::keeper`], Unix). `atlas hostd` passes its
+    /// own binary; `None`: no keeper, so a crash of this daemon ends its terminals (tests, a lab).
+    pub keeper: Option<PathBuf>,
     /// Time for the idle exit (`atlas_core::clock`); tests drive it by hand. Real by default.
     pub clock: atlas_core::clock::Clock,
     /// How long a connection gets to send its hello; `None`: [`HELLO_TIMEOUT`] (tests shorten it).
@@ -886,13 +892,34 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             Err(e) => eprintln!("hostd: could not adopt pty {id}: {e:#}"),
         }
     }
-    // The terminals now die with THIS daemon: the registry must say so before the old one exits,
-    // or the first sweep would take every adopted terminal for an orphan of the retired owner.
-    if lab.is_none() && !sessions.is_empty() {
-        let reg = atlas_core::hygiene::Registry::in_existing(&paths::hygiene_base(&scroll_dir));
-        let ids: Vec<String> = sessions.keys().cloned().collect();
-        let _ = reg.set_owner(&ids, atlas_core::hygiene::Owner::current());
+    // The terminals the keeper holds come back; one that came without it is given to it.
+    #[cfg(unix)]
+    let helper = opts
+        .isolation
+        .as_ref()
+        .map(|i| crate::crew::spawn::client::Client::at(&i.socket));
+    #[cfg(unix)]
+    let keeper = match (&opts.keeper, &lab) {
+        (Some(program), None) => Some(held::start(dir, program.clone()).await),
+        _ => None,
+    };
+    #[cfg(unix)]
+    if let Some(k) = &keeper {
+        k.adopt(&scroll_dir, helper.as_ref(), &mut sessions);
     }
+    // The registry must say who owns each terminal before an old daemon exits, or the first sweep would take every
+    // adopted terminal for an orphan of the retired owner.
+    if lab.is_none() && !sessions.is_empty() {
+        let all: Vec<_> = sessions.values().cloned().collect();
+        crate::pty::own_all(dir, &scroll_dir, &all);
+    }
+    // A keeper that does not answer may still hold a running program: it is not shown as ended meanwhile.
+    #[cfg(unix)]
+    let may_be_held = |id: &str| {
+        keeper.as_ref().is_some_and(|k| k.may_hold()) && Session::saved_runs(id, &scroll_dir)
+    };
+    #[cfg(windows)]
+    let may_be_held = |_: &str| false;
     // A lab owns no terminal, so there is no scrollback of its own to bring back.
     for e in std::fs::read_dir(&scroll_dir)?
         .flatten()
@@ -902,6 +929,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         if p.extension().is_some_and(|x| x == "bin")
             && let Some(id) = p.file_stem().and_then(|s| s.to_str())
             && !sessions.contains_key(id)
+            && !may_be_held(id)
             && let Some(s) = Session::cold(id, &scroll_dir)
         {
             sessions.insert(id.to_string(), s);
@@ -995,6 +1023,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         hub.agents
             .set_crewmate_pane_can_answer(Box::new(move |_pane| crew.can_answer_crewmate_pane()));
     }
+    #[cfg(unix)]
+    let keeps = keeper.is_some();
     // Adopted terminals (live handoff) keep idling their agent when they exit.
     for s in hub.sessions_snapshot() {
         idle_agent_on_exit(&hub, &s);
@@ -1098,6 +1128,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         // Everything is adopted and bound: the old daemon may exit now.
         t.confirm(released_tx)?;
     }
+    #[cfg(unix)]
+    if let Some(k) = keeper {
+        k.watch(&hub, helper);
+    }
     let mut term = Terminate::new()?;
     let limit = opts.idle.or_else(crate::idle::limit_from_env);
     let tick_every = crate::idle::tick(limit.unwrap_or(crate::idle::IDLE_EXIT));
@@ -1145,6 +1179,11 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 let full = sweeps % FULL_SWEEP_EVERY == 1;
                 let reg = reg.clone();
                 let busy = sweeping.clone();
+                // The keeper died and its watcher has not said so yet: its terminals are this daemon's.
+                #[cfg(unix)]
+                if keeps && crate::keeper::died(dir) {
+                    held::own(dir, &hub);
+                }
                 // Detached: a reap waits out its SIGTERM grace and must not stall the accept loop;
                 // one at a time, so a slow reap is never doubled up by the next tick.
                 tokio::task::spawn_blocking(move || {
@@ -1206,6 +1245,11 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     hub.crew.agui.flush();
     hub.kill_all().await;
+    // Nothing left to hold: the keeper goes with a daemon that ends on purpose.
+    #[cfg(unix)]
+    if keeps {
+        let _ = crate::keeper::Keeper::at(dir).quit();
+    }
     let _ = ipc::remove_stale(&sock);
     drop(listener);
     // The lock is held through the file: release it before removing the file (Windows refuses to

@@ -325,6 +325,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
             "pid": pid,
             "live_ptys": snap.as_ref().map(super::hostd_reconcile::Snapshot::live),
             "service": service,
+            "keeper": atlas_host::service::keeper_report(dir, snap.is_some()),
         })
     );
     match (snap.is_some(), current) {
@@ -412,6 +413,7 @@ impl AtlasCommand for HostdArgs {
                     isolation,
                     isolation_fault,
                     registry: Some(atlas_host::server::desktop_registry()),
+                    keeper: std::env::current_exe().ok(),
                     ..Default::default()
                 },
             )
@@ -729,6 +731,7 @@ impl AtlasCommand for HostdArgs {
                 isolation_fault,
                 lab: self.lab.then_some(main_dir),
                 registry: Some(atlas_host::server::desktop_registry()),
+                keeper: std::env::current_exe().ok(),
                 ..Default::default()
             },
         )

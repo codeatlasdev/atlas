@@ -2,6 +2,8 @@
 //! adoption from a predecessor, and the freeze/thaw pair of a live handoff
 //! (see [`crate::handoff`]).
 
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::Arc;
 #[cfg(unix)]
@@ -14,14 +16,74 @@ use anyhow::{Context, Result};
 use super::master::{Master, Waiter};
 use super::{Buf, Init, Meta, Session, bin_path, meta_path, ring_tail};
 #[cfg(unix)]
-use super::{Io, Isolation, open_append};
+use super::{Io, Isolation, open_append, saved};
 #[cfg(unix)]
 use crate::handoff::{ExitWatch, SessionState};
+#[cfg(unix)]
+use crate::keeper::{Entry, Keeper};
 use crate::protocol::Scope;
 
 /// How long `freeze` waits (10 ms ticks) for a scrollback rewrite in flight.
 #[cfg(unix)]
 const REWRITE_WAIT_TICKS: u32 = 300;
+
+/// Who owns a terminal: the keeper `pid` that holds it, else this daemon.
+pub(super) fn owner(pid: Option<u32>) -> atlas_core::hygiene::Owner {
+    pid.map(|pid| atlas_core::hygiene::Owner {
+        pid,
+        start: atlas_core::procs::start_time(pid).unwrap_or(0),
+    })
+    .unwrap_or_else(atlas_core::hygiene::Owner::current)
+}
+
+/// Record who owns every terminal of `sessions`: the keeper for those it holds (they outlive this daemon, so no
+/// sweep may take them for orphans), this daemon for the rest.
+pub(crate) fn own_all(dir: &Path, scroll_dir: &Path, sessions: &[Arc<Session>]) {
+    #[cfg(unix)]
+    let (keeper, held) = {
+        let k = Keeper::at(dir);
+        match (k.hello(), k.list()) {
+            (Ok(h), Ok(list)) => (Some(h.pid), list.into_iter().map(|e| e.id).collect()),
+            _ => (None, Vec::new()),
+        }
+    };
+    #[cfg(windows)]
+    let (keeper, held): (Option<u32>, Vec<String>) = {
+        let _ = dir;
+        (None, Vec::new())
+    };
+    let (kept, mine): (Vec<String>, Vec<String>) = sessions
+        .iter()
+        .map(|s| s.id.clone())
+        .partition(|id| held.contains(id));
+    let reg = atlas_core::hygiene::Registry::in_existing(&crate::paths::hygiene_base(scroll_dir));
+    let _ = reg.set_owner(&kept, owner(keeper));
+    let _ = reg.set_owner(&mine, atlas_core::hygiene::Owner::current());
+}
+
+/// Waits for the end of a program that is not this daemon's child: the keeper knows its code when it started it.
+#[cfg(unix)]
+pub(super) fn waiter(dir: &Path, id: &str, pid: Option<u32>) -> Waiter {
+    let watch = pid.map(ExitWatch::new);
+    let (k, id) = (Keeper::at(dir), id.to_string());
+    Box::new(move || match k.wait(&id) {
+        Ok(code) => code,
+        Err(_) => watch.and_then(ExitWatch::wait),
+    })
+}
+
+#[cfg(unix)]
+fn size_of(fd: &std::os::fd::OwnedFd) -> Option<(u16, u16)> {
+    let mut ws = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCGWINSZ writes into a live winsize.
+    let ok = unsafe { libc::ioctl(fd.as_raw_fd(), libc::TIOCGWINSZ, &mut ws) } == 0;
+    (ok && ws.ws_col > 0).then_some((ws.ws_col, ws.ws_row))
+}
 
 impl Session {
     /// Restore an exited session from a scrollback file left by a previous daemon.
@@ -71,6 +133,15 @@ impl Session {
     ) -> Result<Arc<Session>> {
         let data = std::fs::read(bin_path(scroll_dir, &st.id)).unwrap_or_default();
         let (ring, file_len) = ring_tail(&data);
+        // A terminal taken back from the keeper carries no title: the program's last one is in its output.
+        let title = if st.title.is_empty() {
+            super::title::TitleParser::default()
+                .feed(&ring.iter().copied().collect::<Vec<u8>>())
+                .map(super::title::shown)
+                .unwrap_or_default()
+        } else {
+            st.title
+        };
         let meta = Meta {
             cwd: st.cwd,
             argv: st.argv,
@@ -117,7 +188,7 @@ impl Session {
                 id: st.id,
                 meta,
                 pid: st.pid,
-                title: st.title,
+                title,
                 exited: st.exited.then_some(st.exit_code),
                 size: (st.cols, st.rows),
                 io,
@@ -141,8 +212,104 @@ impl Session {
         if let Some(iso) = &self.iso {
             return iso.waiter();
         }
-        let watch = self.pid.map(ExitWatch::new);
-        Box::new(move || watch.and_then(ExitWatch::wait))
+        waiter(&crate::paths::hygiene_base(&self.dir), &self.id, self.pid)
+    }
+
+    /// Take back a terminal the keeper holds. `None`: it was closed meanwhile (its files are gone), and what
+    /// still runs of it is ended.
+    #[cfg(unix)]
+    pub(crate) fn from_keeper(
+        k: &Keeper,
+        e: &Entry,
+        scroll_dir: &Path,
+        helper: Option<&crate::crew::spawn::client::Client>,
+    ) -> Result<Option<Arc<Session>>> {
+        let Some(saved) = saved(scroll_dir, &e.id) else {
+            let _ = k.signal(&e.id, libc::SIGKILL);
+            let _ = k.forget(&e.id, false);
+            return Ok(None);
+        };
+        // With a master, the output still in it is read first and the end follows, as for a live one.
+        let fd = if e.has_fd { Some(k.take(&e.id)?) } else { None };
+        if fd.is_none() && e.exited.is_none() {
+            return Ok(None);
+        }
+        let (cols, rows) = fd.as_ref().and_then(size_of).unwrap_or((80, 24));
+        // A program that ended while nobody watched, and whose pid may be another's by now.
+        let pid = Some(e.pid);
+        let state = SessionState {
+            id: e.id.clone(),
+            cwd: saved.meta.cwd,
+            argv: saved.meta.argv,
+            scope: saved.meta.scope,
+            created_at: saved.meta.created_at,
+            created_ms: saved.meta.created_ms,
+            title: String::new(),
+            cols,
+            rows,
+            pid,
+            file_len: 0,
+            exited: fd.is_none(),
+            exit_code: e.exited.flatten(),
+            fd: None,
+            iso: saved.iso,
+        };
+        let s = Session::adopt(state, fd, scroll_dir, helper)?;
+        if s.title.lock().is_empty() {
+            *s.title.lock() = saved.title;
+        }
+        if e.child
+            && e.exited.is_none()
+            && let Some(pid) = pid
+        {
+            // Recorded again: the hostd that started it may have died before it did.
+            let root = atlas_core::hygiene::Root {
+                session: e.id.clone(),
+                owner: atlas_core::hygiene::Owner::current(),
+                pid,
+                start: atlas_core::procs::start_time(pid).unwrap_or(0),
+                kind: atlas_core::hygiene::Kind::Terminal,
+                label: s
+                    .meta
+                    .argv
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "shell".into()),
+                project: Some(s.meta.cwd.clone()),
+                started_at: s.meta.created_at,
+            };
+            let reg =
+                atlas_core::hygiene::Registry::in_existing(&crate::paths::hygiene_base(scroll_dir));
+            let _ = reg.add_root(root);
+        }
+        Ok(Some(s))
+    }
+
+    /// Give the keeper a copy of this live terminal's master (a no-op for a pipe or an ended one).
+    #[cfg(unix)]
+    pub(crate) fn park(&self, k: &Keeper) {
+        if self.exited().is_some() {
+            return;
+        }
+        let fd = self
+            .io
+            .lock()
+            .as_ref()
+            .and_then(|io| io.master.as_ref()?.dup_file().ok());
+        if let (Some(fd), Some(pid)) = (fd, self.pid)
+            && let Err(e) = k.park(&self.id, pid, fd.as_raw_fd())
+        {
+            // i18n-ignore: log
+            eprintln!("atlas hostd: keeper: could not hold {}: {e}", self.id);
+        }
+    }
+
+    /// Whether `<id>.json` names a program that still runs.
+    #[cfg(unix)]
+    pub(crate) fn saved_runs(id: &str, scroll_dir: &Path) -> bool {
+        saved(scroll_dir, id)
+            .and_then(|s| s.pid)
+            .is_some_and(atlas_core::sys::pid_alive)
     }
 
     /// Stop reading, flush what was read into the ring/file, and describe the session

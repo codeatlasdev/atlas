@@ -48,6 +48,8 @@ pub struct Facts {
     pub hostd: Result<(), Why>,
     /// Who runs the terminal host; `None` where it is not meant to be an OS service.
     pub service: Option<Service>,
+    /// The `keeper.problem` of `atlas hostd --check --json` while a hostd runs: its crash would end the terminals.
+    pub keeper: Option<&'static str>,
     /// Whether the local proxy's URLs are https (#875).
     pub https: Https,
     /// Installed skill copies that are outdated or no longer shipped; `Err` carries why they
@@ -276,6 +278,15 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
     });
 
     v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
+    v.extend(f.keeper.map(|problem| Check {
+        name: "terminal keeper",
+        status: Status::Warn,
+        detail: match problem {
+            "not_answering" => t_in!(tag, "cmd_misc_dc_keeper_silent"),
+            _ => t_in!(tag, "cmd_misc_dc_keeper_missing"),
+        },
+        fix: Some("atlas hostd --upgrade".into()),
+    }));
 
     v.push(match f.https {
         Https::Trusted => Check {
@@ -357,6 +368,7 @@ fn label(tag: &str, name: &str) -> String {
         "desktop app" => t_in!(tag, "cmd_misc_dc_name_desktop_app"),
         "terminal host" => t_in!(tag, "cmd_misc_dc_name_terminal_host"),
         "host service" => t_in!(tag, "cmd_misc_dc_name_host_service"),
+        "terminal keeper" => t_in!(tag, "cmd_misc_dc_name_keeper"),
         "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
         "skills" => t_in!(tag, "cmd_misc_dc_name_skills"),
         other => other.to_string(),
@@ -429,12 +441,18 @@ impl Facts {
             Ok(Err(e)) => Err(Why::Other(format!("{e:#}"))),
             Err(_) => Err(Why::HostdSilent { secs: 3 }),
         };
+        let hostd_runs = hostd.is_ok();
         let service = tokio::task::spawn_blocking(service_state)
             .await
             .ok()
             .flatten();
         Self {
             service,
+            // Windows has no keeper by design, which is no fault to report.
+            keeper: hostd_runs
+                .then(|| atlas_host::service::keeper_report(&atlas_host::paths::base(), true))
+                .and_then(|k| k.problem)
+                .filter(|p| *p != "unsupported"),
             install_dir,
             cli_version: env!("CARGO_PKG_VERSION").into(),
             login_error,
@@ -554,6 +572,7 @@ mod tests {
             gui: true,
             hostd: Ok(()),
             service: None,
+            keeper: None,
             login_error: None,
             https: Https::Trusted,
             stale_skills: Ok(Vec::new()),

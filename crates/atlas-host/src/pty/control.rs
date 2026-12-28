@@ -51,6 +51,13 @@ impl Session {
         if let Some(iso) = &self.iso {
             return Ok(iso.signal(s)?);
         }
+        // The keeper is the parent of what it started: it never signals a pid that was reused.
+        let base = crate::paths::hygiene_base(&self.dir);
+        if crate::keeper::socket(&base).exists()
+            && crate::keeper::Keeper::at(&base).signal(&self.id, s).is_ok()
+        {
+            return Ok(());
+        }
         // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
         // SAFETY: plain kill(2) on a positive pid we spawned.
@@ -140,6 +147,21 @@ impl Session {
         let _ = std::fs::remove_file(bin_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
+        drop(b);
+        self.unhold(false);
+    }
+
+    /// Tell the keeper to let go of the terminal; `keep_status`: the program ended and its code stays.
+    pub(super) fn unhold(&self, keep_status: bool) {
+        #[cfg(unix)]
+        {
+            let base = crate::paths::hygiene_base(&self.dir);
+            if crate::keeper::socket(&base).exists() {
+                let _ = crate::keeper::Keeper::at(&base).forget(&self.id, keep_status);
+            }
+        }
+        #[cfg(windows)]
+        let _ = keep_status;
     }
 
     pub fn clear(&self) {

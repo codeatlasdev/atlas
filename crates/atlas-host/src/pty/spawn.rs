@@ -1,6 +1,8 @@
 //! Starting a child: a real PTY, or plain pipes for line protocols.
 
 use crate::crew::engine::launch::start_dir;
+#[cfg(unix)]
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -11,7 +13,7 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 #[cfg(unix)]
 use super::isolation::{IsoRef, Isolation};
 use super::master::{Master, Waiter};
-use super::{Buf, Init, Io, Meta, Session, bin_path, meta_path, now_ms, now_s, open_append};
+use super::{Buf, Init, Io, Meta, Session, bin_path, now_ms, now_s, open_append};
 use crate::protocol::{Mode, PtyCreate};
 
 /// The default terminal command: the account's login shell, started as a login shell.
@@ -266,10 +268,12 @@ fn spawn_isolated(
 
 /// Record the terminal's root process under hostd's ownership: if hostd dies, the registry still
 /// names the tree and the next sweep reaps it (best effort: a full disk must not stop a terminal).
-fn register(scroll_dir: &Path, id: &str, pid: u32, req: &PtyCreate) {
+///
+/// `keeper`: the pid of the keeper that holds it, which then owns the tree instead: it runs on.
+fn register(scroll_dir: &Path, id: &str, pid: u32, req: &PtyCreate, keeper: Option<u32>) {
     let root = atlas_core::hygiene::Root {
         session: id.to_string(),
-        owner: atlas_core::hygiene::Owner::current(),
+        owner: super::lifecycle::owner(keeper),
         pid,
         start: atlas_core::procs::start_time(pid).unwrap_or(0),
         kind: atlas_core::hygiene::Kind::Terminal,
@@ -286,6 +290,85 @@ fn register(scroll_dir: &Path, id: &str, pid: u32, req: &PtyCreate) {
     std::thread::spawn(move || {
         let _ = reg.track();
     });
+}
+
+/// Ask the keeper to start the program, so that it holds the terminal from the first instant. `None`: no keeper
+/// answers (hostd starts it itself) or the program could not be started (hostd's own attempt says why).
+#[cfg(unix)]
+fn spawn_kept(
+    scroll_dir: &Path,
+    id: &str,
+    argv: &[String],
+    cwd: &str,
+    size: (u16, u16),
+    env: &[(String, String)],
+) -> Option<(Child, u32)> {
+    use crate::keeper::{self, Keeper};
+    let base = crate::paths::hygiene_base(scroll_dir);
+    // macOS: a keeper left from before an app update answers to nobody, so it must not start programs. hostd starts
+    // this one itself and gives the keeper a copy.
+    if !keeper::socket(&base).exists() || !keeper::same_identity(&base) {
+        return None;
+    }
+    let k = Keeper::at(&base);
+    // The same environment `spawn_pty` gives: this process's, the login shell's, the request's.
+    let mut all: std::collections::BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    for name in TERMINAL_IDENTITY {
+        all.remove(std::ffi::OsStr::new(name));
+    }
+    let login = atlas_core::login_env::vars()
+        .into_iter()
+        .filter(|(name, _)| !TERMINAL_IDENTITY.contains(&name.as_str()));
+    all.extend(
+        login
+            .chain(env.iter().cloned())
+            .map(|(n, v)| (n.into(), v.into())),
+    );
+    let all: Vec<_> = all.into_iter().collect();
+    let started = k.spawn(&keeper::Spawn {
+        id,
+        argv,
+        cwd,
+        env: &all,
+        cols: size.0,
+        rows: size.1,
+        umask: umask(),
+    });
+    let started = match started {
+        Ok(s) => s,
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("atlas hostd: keeper: {e}: starting {id} without it");
+            return None;
+        }
+    };
+    let dup = || started.master.try_clone().map(std::fs::File::from).ok();
+    let (reader, writer) = (dup()?, dup()?);
+    let pid = started.pid;
+    Some((
+        Child {
+            reader: Box::new(reader),
+            writer: Box::new(writer),
+            master: Some(Master::Fd(started.master)),
+            pid: Some(pid),
+            wait: super::lifecycle::waiter(&base, id, Some(pid)),
+        },
+        started.keeper,
+    ))
+}
+
+/// This process's umask, read once (reading it means setting it, so not on every spawn).
+#[cfg(unix)]
+pub(crate) fn umask() -> u32 {
+    static MASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MASK.get_or_init(|| {
+        // SAFETY: `umask` only swaps the mask; it is put back at once.
+        unsafe {
+            let m = libc::umask(0o022);
+            libc::umask(m);
+            u32::from(m)
+        }
+    })
 }
 
 impl Session {
@@ -363,30 +446,71 @@ impl Session {
         let isolated = as_user.filter(|_| req.mode != Mode::Pipe);
         #[cfg(not(unix))]
         let isolated: Option<()> = None;
-        let child = if let Some(target) = isolated {
-            #[cfg(unix)]
-            {
-                let (c, i) = spawn_isolated(target.0, target.1, &argv, &req, env)?;
-                iso = Some(i);
-                c
-            }
-            #[cfg(not(unix))]
-            {
-                let () = target;
-                unreachable!("no helper off Unix")
-            }
-        } else if req.mode == Mode::Pipe {
-            spawn_pipe(&argv, start_dir(&req.env, &req.cwd), env)?
-        } else {
-            #[cfg(windows)]
-            let run = batch_for_shell_form(&argv, scroll_dir, &id)?;
-            #[cfg(unix)]
-            let run = argv.clone();
-            let cwd = start_dir(&req.env, &req.cwd);
-            spawn_pty(&run, cwd, req.cols, req.rows, env)?
-        };
-
         std::fs::create_dir_all(scroll_dir)?;
+        let file_path = bin_path(scroll_dir, &id);
+        let _ = std::fs::remove_file(&file_path);
+        let meta = Meta {
+            cwd: req.cwd.clone(),
+            argv: argv.clone(),
+            scope: req.scope.clone(),
+            created_at: now_s(),
+            created_ms: now_ms(),
+        };
+        let mut saved = super::Saved {
+            meta,
+            title: req.title.clone().unwrap_or_default(),
+            pid: None,
+            #[cfg(unix)]
+            iso: None,
+        };
+        // Written before the program starts: a hostd killed in the middle of the spawn finds it in the keeper and
+        // knows what it is.
+        super::save(scroll_dir, &id, &saved);
+        let mut keeper = None;
+        let started = (|| -> Result<Child> {
+            if let Some(target) = isolated {
+                #[cfg(unix)]
+                {
+                    let (c, i) = spawn_isolated(target.0, target.1, &argv, &req, env)?;
+                    iso = Some(i);
+                    Ok(c)
+                }
+                #[cfg(not(unix))]
+                {
+                    let () = target;
+                    unreachable!("no helper off Unix")
+                }
+            } else if req.mode == Mode::Pipe {
+                spawn_pipe(&argv, start_dir(&req.env, &req.cwd), env)
+            } else {
+                let cwd = start_dir(&req.env, &req.cwd);
+                #[cfg(unix)]
+                if let Some((c, k)) =
+                    spawn_kept(scroll_dir, &id, &argv, cwd, (req.cols, req.rows), &env)
+                {
+                    keeper = Some(k);
+                    return Ok(c);
+                }
+                #[cfg(windows)]
+                let run = batch_for_shell_form(&argv, scroll_dir, &id)?;
+                #[cfg(unix)]
+                let run = argv.clone();
+                spawn_pty(&run, cwd, req.cols, req.rows, env)
+            }
+        })();
+        let child = match started {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = std::fs::remove_file(super::meta_path(scroll_dir, &id));
+                return Err(e);
+            }
+        };
+        saved.pid = child.pid;
+        #[cfg(unix)]
+        {
+            saved.iso = iso.as_ref().map(|i| i.iso.clone());
+        }
+        super::save(scroll_dir, &id, &saved);
         // An isolated process is another user's: hostd could not reap it through the hygiene
         // registry, so the helper's `Reap` does that job.
         #[cfg(unix)]
@@ -394,22 +518,20 @@ impl Session {
         #[cfg(not(unix))]
         let register_it = true;
         if let (Some(pid), true) = (child.pid, register_it) {
-            register(scroll_dir, &id, pid, &req);
+            register(scroll_dir, &id, pid, &req, keeper);
         }
-        let meta = Meta {
-            cwd: req.cwd.clone(),
-            argv,
-            scope: req.scope.clone(),
-            created_at: now_s(),
-            created_ms: now_ms(),
-        };
-        let _ = atlas_core::fs::write_atomic(
-            &meta_path(scroll_dir, &id),
-            &serde_json::to_vec(&meta).unwrap_or_default(),
-            atlas_core::fs::Mode::Default,
-        );
-        let file_path = bin_path(scroll_dir, &id);
-        let _ = std::fs::remove_file(&file_path);
+        // A terminal the keeper did not start (another user's, started by the helper; or a keeper that was not
+        // asked) gets a copy held there too.
+        #[cfg(unix)]
+        if let (None, Some(pid), Some(master)) = (keeper, child.pid, &child.master)
+            && let Some(fd) = master.raw_fd()
+        {
+            let base = crate::paths::hygiene_base(scroll_dir);
+            if crate::keeper::socket(&base).exists() {
+                let _ = crate::keeper::Keeper::at(&base).park(&id, pid, fd);
+            }
+        }
+        let meta = saved.meta;
         let s = Session::new(
             Init {
                 id,

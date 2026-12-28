@@ -96,6 +96,7 @@
 	"chat_receipt_denied": "Answered approval",
 	"chat_receipt_expired": "Expired approval",
 	"chat_receipt_question_cut": "Receipt of a question card whose turn was cut",
+	"chat_receipt_question_stopped": "Receipt of a question card that was open when the person stopped the turn",
 	"chat_refresh_models": "Button of the model picker",
 	"chat_remove_image": "On an attached picture",
 	"chat_retrying": "Live row",

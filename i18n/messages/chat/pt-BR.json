@@ -169,6 +169,7 @@
 	"chat_receipt_denied": "Negou {tool}",
 	"chat_receipt_expired": "Ninguém respondeu, {tool} foi negado",
 	"chat_receipt_question_cut": "Sem resposta: o turno foi interrompido",
+	"chat_receipt_question_stopped": "Sem resposta: você interrompeu",
 	"chat_refresh_models": "Atualizar os modelos",
 	"chat_remove_image": "Remover imagem",
 	"chat_retrying": "O provedor recusou, tentando de novo ({attempt} de {max})",

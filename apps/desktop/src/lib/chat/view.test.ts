@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { inLocale } from "../../../test/locale.ts";
+import * as fx from "./fixtures.ts";
 import { applyChunk, applyLine, emptyThread, type Thread } from "./model.ts";
 import { viewTurn, type Block, type TurnInput, type ViewOptions } from "./view.ts";
 import { parseChunk, parseLine } from "./wire.ts";
@@ -444,4 +445,21 @@ test("a denied call is its receipt alone, and only that call's row goes", () => 
 	const { blocks } = viewTurn(thread.turns[0], { id: "t" });
 	expect(blocks.flatMap((b) => (b.kind === "call" ? [b.call.callId] : b.kind))).toEqual(["test", "approval"]);
 	expect(blocks[1].subject).toBe("git push");
+});
+
+// Seen in the app on 2026-12-28: a question left open by Stop stood there with no word of what became of it.
+test("a question the person stopped at says it was not answered; one still open does not", () => {
+	const input = {
+		id: "t1",
+		sent: { text: "x" },
+		questions: [{ question: "Which?", options: [{ key: "a", title: "A" }] }],
+	};
+	const asked = [fx.running, fx.waiting("question")];
+	const at = (events) => {
+		const [t] = fx.turns({ input, events });
+		return viewTurn(t.turn, t.input).blocks.find((b) => b.kind === "question");
+	};
+	expect(at([...asked, fx.cancelled])).toMatchObject({ open: false, unanswered: true });
+	expect(at(asked)).toMatchObject({ open: true });
+	expect(at(asked).unanswered).toBeUndefined();
 });

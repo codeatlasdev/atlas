@@ -316,6 +316,7 @@ mod tests {
         assert_eq!(read(chat.path(), new, false)["state"], "ready");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_named_pipe_and_an_endless_device_are_refused_at_once() {
         let chat = tempfile::tempdir().unwrap();

@@ -16,13 +16,13 @@ pub(crate) use launch::plan as launch_plan;
 pub(crate) use launch::{TEST_BIN_LOCK as LAUNCH_TEST_BIN_LOCK, set_test_bin as launch_test_bin};
 pub mod push;
 pub(crate) mod reader;
-#[cfg(all(test, target_os = "macos"))]
-mod reader_measure;
 #[cfg(test)]
 mod reader_tests;
 pub(crate) mod serve;
+mod summary;
 #[cfg(test)]
 mod tests;
+mod timeline;
 pub mod tree;
 
 use std::collections::HashMap;

@@ -15,6 +15,20 @@ const READ_DEFAULT: u64 = 4 * 1024 * 1024;
 /// `protocol::REPLY_CODES`). The text is what it has always been: `not_found` for a missing path (the CLI and old
 /// desktops compare it), the OS's own words otherwise; `detail` carries those words for a kind with no sentence of
 /// its own, so a client can show them apart from its own.
+/// The text of a file someone else writes, when it is at most `max` bytes: more is an error, never read.
+pub(crate) fn read_text_capped(path: &std::path::Path, max: u64) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    // tree-access: the caller's own reason (each call site says whose file it is)
+    std::fs::File::open(path)?
+        .take(max + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > max {
+        return Err(std::io::Error::other(format!("larger than {max} bytes")));
+    }
+    Ok(text)
+}
+
 pub(crate) fn coded(e: &std::io::Error, path: &str) -> Coded {
     use crate::protocol::{FS_IO, FS_NOT_FOUND};
     let kind = match e.kind() {

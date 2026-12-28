@@ -38,7 +38,7 @@ impl Tree {
     pub fn read_text(&self, root: &Path, rel: &str) -> Result<Option<String>, String> {
         let read = match self {
             // tree-access: own tree (`Tree::Own`); an isolated tree is read beneath the root below
-            Self::Own => std::fs::read_to_string(root.join(rel)),
+            Self::Own => crate::fs::read_text_capped(&root.join(rel), MAX_FILE),
             Self::Isolated(_) => layout::read_beneath(root, rel, MAX_FILE),
         };
         match read {

@@ -1780,7 +1780,7 @@ impl CrewStore {
             // The crewmate owns the directory's content: never follow a link it planted there.
             return super::spawn::layout::read_nofollow(&path).unwrap_or_default();
         }
-        std::fs::read_to_string(path).unwrap_or_default()
+        crate::fs::read_text_capped(&path, memory::READ_MAX).unwrap_or_default()
     }
 
     /// Write `memory.md`, truncating at [`crate::crew::memory::CAP_BYTES`] (on a character boundary).

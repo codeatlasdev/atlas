@@ -15,8 +15,9 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
-use super::history::{self, Timeline};
+use super::history;
 use super::reader::{Budget, Entry, Readers, Stat};
+use super::timeline::Timeline;
 use super::tree::{self, Depth, Tree, Walk};
 use super::{AgentHub, AgentStatus, State, place};
 use crate::protocol::{Failure, HostCmd};
@@ -44,7 +45,7 @@ pub struct Sessions {
     pub readers: Readers,
     gate: Semaphore,
     waiting: AtomicUsize,
-    watches: Mutex<HashMap<(String, Option<String>), Watch>>,
+    watches: Mutex<HashMap<Key, Watch>>,
     ticking: AtomicBool,
 }
 
@@ -59,6 +60,11 @@ impl Default for Sessions {
         }
     }
 }
+
+/// A pane and, for a subagent's own conversation, its id.
+type Key = (String, Option<String>);
+/// A watched session with the revisions last seen of its history and its tree.
+type Seen = (Key, Option<String>, Option<String>);
 
 /// A session some client asked for: who, and the revision last seen of its history and its tree.
 struct Watch {
@@ -288,6 +294,32 @@ fn parse_rev(rev: &str) -> Option<(u64, u64, u64)> {
     p.next().is_none().then_some(out)
 }
 
+/// The `limit` items before item `before`, from memory or read again from the file.
+fn range_reply(
+    path: &Path,
+    timeline: &Timeline,
+    before: usize,
+    limit: usize,
+    room: usize,
+) -> std::io::Result<Value> {
+    let want = before.saturating_sub(limit);
+    let replay;
+    let from = if want >= timeline.since(0).0 {
+        timeline
+    } else {
+        replay = older(path, timeline.mark_before(want), before)?;
+        &replay
+    };
+    let (first, kept) = from.since(want);
+    let kept: Vec<&Value> = kept.take(before.saturating_sub(first)).collect();
+    let items = fit(kept.into_iter(), limit, room);
+    let start = before - items.len();
+    Ok(
+        json!({"messages": history::messages(&items), "items": items,
+              "truncated": start > 0, "start": start}),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn history_reply(
     sessions: &Sessions,
@@ -340,44 +372,30 @@ fn history_reply(
     let total = timeline.total();
 
     if let Some(before) = before.filter(|_| !cur.reading) {
-        let before = before.min(total);
-        let want = before.saturating_sub(limit);
-        let replay;
-        let from = if want >= timeline.since(0).0 {
-            timeline
-        } else {
-            replay = older(&cur.path, timeline.mark_before(want), before)
-                .map_err(|e| io_failure(pane, sub, &cur.path, &e))?;
-            &replay
-        };
-        let (first, kept) = from.since(want);
-        let kept = kept.take(before.saturating_sub(first));
-        let items = fit(kept.collect::<Vec<_>>().into_iter(), limit, room);
-        let start = before - items.len();
-        return Ok(
-            json!({"messages": history::messages(&items), "items": items, "title": title,
-                         "truncated": start > 0, "rev": now, "total": total, "start": start}),
-        );
+        let mut v = range_reply(&cur.path, timeline, before.min(total), limit, room)
+            .map_err(|e| io_failure(pane, sub, &cur.path, &e))?;
+        v["title"] = json!(title);
+        v["rev"] = json!(now);
+        v["total"] = json!(total);
+        return Ok(v);
     }
 
-    if let Some((epoch, version, _)) = seen.filter(|_| !cur.reading)
-        && epoch == entry.epoch
+    // Only what changed, when the client's revision is still known.
+    if let Some((_, version, _)) = seen.filter(|s| !cur.reading && s.0 == entry.epoch)
+        && let Some(from) = timeline.changed_since(version)
+        && from >= timeline.since(0).0
     {
-        if let Some(from) = timeline.changed_since(version)
-            && from >= timeline.since(0).0
-        {
-            let (from, changed) = timeline.since(from);
-            let changed: Vec<&Value> = changed.collect();
-            if changed.iter().map(|i| reply_bytes(i)).sum::<usize>() <= room {
-                let mut v = json!({"rev": now, "from": from, "items": changed, "total": total});
-                if let Some(t) = title {
-                    v["title"] = json!(t);
-                }
-                if let Some(s) = subs {
-                    v["subagents"] = s;
-                }
-                return Ok(v);
+        let (from, changed) = timeline.since(from);
+        let changed: Vec<&Value> = changed.collect();
+        if changed.iter().map(|i| reply_bytes(i)).sum::<usize>() <= room {
+            let mut v = json!({"rev": now, "from": from, "items": changed, "total": total});
+            if let Some(t) = title {
+                v["title"] = json!(t);
             }
+            if let Some(s) = subs {
+                v["subagents"] = s;
+            }
+            return Ok(v);
         }
     }
 
@@ -625,7 +643,7 @@ pub(crate) async fn answer(
 }
 
 /// Remember that `conn` asked for a session, and start the ticker if it is not running.
-fn watched(hub: &Arc<Hub>, conn: u64, key: (String, Option<String>), tree: bool, rev: String) {
+fn watched(hub: &Arc<Hub>, conn: u64, key: Key, tree: bool, rev: String) {
     let sessions = &hub.agents.sessions;
     {
         let mut watches = sessions.watches.lock();
@@ -650,7 +668,7 @@ async fn tick(hub: std::sync::Weak<Hub>) {
         tokio::time::sleep(TICK).await;
         let Some(hub) = hub.upgrade() else { return };
         let sessions = &hub.agents.sessions;
-        let watched: Vec<((String, Option<String>), Option<String>, Option<String>)> = {
+        let watched: Vec<Seen> = {
             let live = hub.subscribers.lock();
             let mut watches = sessions.watches.lock();
             watches.retain(|_, w| {

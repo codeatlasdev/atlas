@@ -17,8 +17,9 @@ use std::time::{Duration, Instant, SystemTime};
 use parking_lot::Mutex;
 use serde_json::Value;
 
-use super::history::{self, Timeline};
-use super::tree::Summary;
+use super::history;
+use super::summary::Summary;
+use super::timeline::Timeline;
 
 /// The most one request reads on its own thread; a longer backlog is the background thread's.
 pub const SYNC_BYTES: u64 = 8 << 20;
@@ -336,13 +337,12 @@ fn work(inner: &Inner) {
                 }
             }
         };
-        loop {
-            // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-            let Ok(meta) = std::fs::metadata(&path) else {
-                break;
-            };
-            let done = entry.lock().advance(&path, Stat::of(&meta), CHUNK);
-            if !matches!(done, Ok(false)) {
+        // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
+        while let Ok(meta) = std::fs::metadata(&path) {
+            if !matches!(
+                entry.lock().advance(&path, Stat::of(&meta), CHUNK),
+                Ok(false)
+            ) {
                 break;
             }
             std::thread::yield_now();

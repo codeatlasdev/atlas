@@ -19,6 +19,8 @@
 	import type { Selection, Engine } from "#lib/chat/picker.ts";
 	import type { Phase, PictureRef } from "#lib/chat/wire.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
+	import { errText } from "#lib/api.ts";
+	import { openPath } from "#lib/ctl.ts";
 	import { host } from "#lib/host.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -382,6 +384,7 @@
 				deny: (req, reason, images) => c.deny(req, reason, images),
 				reply: (ask, answers) => c.reply(ask, answers),
 				dismiss: (ask) => void c.dismiss(ask),
+				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
 				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
 			}}
 			snippets={{ errorActions: wall }}

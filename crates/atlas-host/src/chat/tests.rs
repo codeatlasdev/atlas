@@ -638,6 +638,95 @@ fn omps_approval_stop_and_session_are_read_from_its_frames() {
     assert!(stopped.contains(&driver::Out::Turn(driver::Outcome::Stopped)));
 }
 
+/// The `retrying` events of `lines`, as `(why, resets_at)`.
+fn retries(agent: &str, lines: &[Value]) -> Vec<(Value, Value)> {
+    let mut d = adapter::of(agent)
+        .unwrap()
+        .driver(PathBuf::from("/work"), None);
+    let mut out = driver::Outs::new();
+    for line in lines {
+        d.line(line, &mut out);
+    }
+    events(&Vec::from(out))
+        .into_iter()
+        .filter(|e| e["type"] == "retrying")
+        .map(|e| (e["why"].clone(), e["resets_at"].clone()))
+        .collect()
+}
+
+#[test]
+fn claude_says_when_a_limit_resets_only_when_the_engine_does() {
+    // Recorded from a 429 of claude 2.1: it names no reset, so none is said.
+    let recorded: Vec<Value> = include_str!("../crew/engine/testdata/claude-error-ratelimit.jsonl")
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let said = retries("claude", &recorded);
+    assert_eq!(said, vec![(json!("rate_limit"), Value::Null); 2]);
+    // Written from claude 2.1.358's own description of these two frames: no limit was reached to record them.
+    let waiting = json!({"type": "system", "subtype": "api_retry", "error": "rate_limit",
+        "usage_limit": {"resets_at": 1_797_416_400}});
+    let event = |info: Value| json!({"type": "rate_limit_event", "rate_limit_info": info});
+    let refused = json!({"status": "rejected", "resetsAt": 1_797_416_400});
+    assert_eq!(
+        retries("claude", &[waiting, event(refused)]),
+        vec![(json!("usage_limit"), json!(1_797_416_400)); 2]
+    );
+    for still_served in [
+        json!({"status": "allowed_warning", "resetsAt": 1_797_416_400}),
+        json!({"status": "rejected", "resetsAt": 1_797_416_400, "overageStatus": "allowed"}),
+        json!({"status": "rejected"}),
+    ] {
+        assert!(retries("claude", &[event(still_served)]).is_empty());
+    }
+}
+
+/// Shapes of openai/codex's published `app-server-protocol` JSON schema: no real codex was run.
+#[test]
+fn codex_says_the_reset_of_the_full_window_when_a_turn_hits_the_limit() {
+    let windows = |limits: Value| json!({"method": "account/rateLimits/updated", "params": {"rateLimits": limits}});
+    let failed = |info: &str| {
+        json!({"method": "turn/completed", "params": {"turn": {"status": "failed",
+            "error": {"message": "try again later", "codexErrorInfo": info}}}})
+    };
+    let full = windows(json!({"limitId": "codex",
+        "primary": {"usedPercent": 100, "resetsAt": 1_800_000_000},
+        "secondary": {"usedPercent": 40, "resetsAt": 1_900_000_000}}));
+    // A sparse update and another limit's leave what was said.
+    let sparse = windows(json!({"primary": null, "secondary": null}));
+    let other = windows(json!({"limitId": "spark", "primary": {"usedPercent": 0}}));
+    assert_eq!(
+        retries(
+            "codex",
+            &[full.clone(), sparse, other, failed("usageLimitExceeded")]
+        ),
+        [(json!("usage_limit"), json!(1_800_000_000))]
+    );
+    assert!(retries("codex", &[full, failed("serverOverloaded")]).is_empty());
+    assert!(retries("codex", &[failed("usageLimitExceeded")]).is_empty());
+}
+
+#[test]
+fn omp_names_no_reset_for_a_retry_and_none_is_read_from_its_words() {
+    let retry = json!({"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 60_000,
+        "errorMessage": "429 usage limit reached, resets at 14:00, try again later"});
+    assert_eq!(retries("omp", &[retry])[0].1, Value::Null);
+}
+
+#[test]
+fn omps_plan_approval_names_the_plan_and_its_file() {
+    let mut out = driver::Outs::new();
+    omp().line(
+        &json!({"type": "extension_ui_request", "id": "p", "method": "select", "approval": true,
+                "title": "Plan: coupons", "options": ["Approve and execute", "Refine plan"],
+                "planFilePath": "/work/plan.md"}),
+        &mut out,
+    );
+    let ask = asked(&Vec::from(out));
+    assert_eq!(ask.show["plan"], "Plan: coupons");
+    assert_eq!(ask.show["plan_file"], "/work/plan.md");
+}
+
 #[test]
 fn omps_long_frames_arrive_in_chunks_after_it_takes_protocol_two() {
     use base64::Engine;

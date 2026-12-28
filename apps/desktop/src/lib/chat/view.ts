@@ -263,10 +263,27 @@ function stepBlock(calls: ToolItem[]): Block {
 	};
 }
 
-/** A held call with what it was asked to do: the running call of the same tool is the one that waits. */
+/** The call a card holds: the one the engine names, else the newest of its tool before the card. */
+export const heldCall = (items: readonly Item[], tool: string, ord: number, callId?: string) =>
+	items.findLast(
+		(i): i is ToolItem =>
+			i.kind === "tool" && (callId ? i.callId === callId : i.tool === tool && i.ord <= ord),
+	);
+
+/** The calls a no kept from running: the receipt says it, so no "failed" row stands beside it. */
+function refusedCalls(items: readonly Item[]) {
+	const out = new Set<Item>();
+	for (const i of items) {
+		if (i.kind !== "approval" || (i.decision !== "deny" && i.decision !== "timeout")) continue;
+		const call = heldCall(items, i.tool, i.ord, i.callId);
+		if (call && call.status !== "ok") out.add(call);
+	}
+	return out;
+}
+
+/** A held call with what it was asked to do. */
 function approvalBlock(item: ApprovalItem, items: readonly Item[]): Block {
-	const call = items.findLast((i) => i.kind === "tool" && i.tool === item.tool && i.ord <= item.ord);
-	const subject = call?.kind === "tool" ? call.summary : undefined;
+	const subject = heldCall(items, item.tool, item.ord, item.callId)?.summary;
 	return { kind: "approval", key: `a:${item.id}`, item, ...(subject ? { subject } : {}) };
 }
 
@@ -386,6 +403,7 @@ function blocksOf(
 			byCall.set(i.callId, [...(byCall.get(i.callId) ?? []), i.picture]);
 	}
 
+	const refused = refusedCalls(items);
 	const out: Block[] = [];
 	let run: ToolItem[] = [];
 	const withPictures = (block: Block, calls: ToolItem[]): Block => {
@@ -406,7 +424,7 @@ function blocksOf(
 			else out.push({ kind: "strip", key: `p:${i.id}`, pictures: [i.picture] });
 			continue;
 		}
-		if (inChild(i)) continue;
+		if (inChild(i) || refused.has(i)) continue;
 		if (i.kind === "tool") {
 			// A running call is the live row's; the call that spawned a child is the child's row.
 			if (i.status === "running" || children.has(i.callId) || (planned && isPlanTool(i.tool))) continue;

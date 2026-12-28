@@ -7,7 +7,7 @@
 	import { escapeUnseen } from "#lib/crew/chat/taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd } from "#lib/keys.ts";
-	import { actOf, allowedBy, type Act } from "./act.ts";
+	import { actOf, allowedBy, beginning, type Act } from "./act.ts";
 	import Card from "./Card.svelte";
 	import Lines from "./Lines.svelte";
 	import MessageText from "./MessageText.svelte";
@@ -22,6 +22,9 @@
 		input?: unknown;
 		title?: string | undefined;
 		plan?: string | undefined;
+		/** The plan above is only its beginning; the whole is in `plan_file`. */
+		plan_partial?: boolean | undefined;
+		plan_file?: string | undefined;
 		rules?: string[] | undefined;
 		/** The engine takes a message with a denial. */
 		takes_reason?: boolean | undefined;
@@ -39,6 +42,7 @@
 		onalways,
 		ondeny,
 		onchanges,
+		onopenfile,
 	}: {
 		item: ApprovalItem;
 		/** The name of who answered, when the place knows it. */
@@ -56,6 +60,7 @@
 		onalways?: (() => void) | undefined;
 		/** A plan sent back with words. */
 		onchanges?: (() => void) | undefined;
+		onopenfile?: ((path: string) => unknown) | undefined;
 	} = $props();
 
 	const clock = tickWhile(() => item.decision === undefined);
@@ -119,8 +124,48 @@
 	/** What the call holds, as it is shown: nothing in it may look like something else. */
 	const seen = (text: string) => escapeUnseen(text, true);
 	const rules = $derived(held?.rules ?? (item.rule ? [item.rule] : []));
-	/** More than this is not drawn at once; how much is left out is said. */
+	/** The lines of a diff drawn before the person asks for all of them. */
 	const SHOWN = 400;
+	/** The person asked for all of it, or opened the plan's file. */
+	let opened = $state(false);
+	const lines = $derived(act.kind === "files" ? act.changes.reduce((n, c) => n + c.lines.length, 0) : 0);
+	const hidden = $derived(
+		act.kind === "files" ? act.changes.reduce((n, c) => n + Math.max(0, c.lines.length - SHOWN), 0) : 0,
+	);
+	/** The one text of the card, when it has one. */
+	const text = $derived(
+		act.kind === "push" || act.kind === "delete" || act.kind === "run"
+			? act.command
+			: act.kind === "web"
+				? act.url
+				: act.kind === "other"
+					? act.detail
+					: "",
+	);
+	const clipped = $derived(beginning(text).length < text.length);
+	const partial = $derived(act.kind === "plan" && held?.plan_partial === true);
+	const rest = $derived(!opened && (hidden > 0 || clipped || partial));
+	const allowText = $derived(
+		!rest
+			? act.kind === "plan"
+				? m.chat_decision_approve()
+				: m.chat_allow()
+			: partial
+				? m.chat_decision_approve_unseen_plan()
+				: hidden
+					? m.chat_decision_allow_unseen_lines({ count: hidden })
+					: m.chat_decision_allow_unseen_rest(),
+	);
+	/** Whether part of what would be allowed has not been shown. */
+	export const unseen = () => rest;
+	const shownText = $derived(seen(opened || !clipped ? text : `${beginning(text)}…`));
+	/** A no of the person at this computer is said to them as theirs. */
+	const mine = $derived(
+		item.decision === "deny" &&
+			who === undefined &&
+			(item.source === undefined || item.source === "person") &&
+			(item.by === undefined || item.by === "desktop"),
+	);
 </script>
 
 {#if item.decision === undefined}
@@ -128,7 +173,7 @@
 		{#if place}<div class="place">{place}</div>{/if}
 		<div class="thing">
 			{#if act.kind === "push" || act.kind === "delete" || act.kind === "run"}
-				<pre class="ca-selectable">{seen(act.command)}</pre>
+				<pre class="ca-selectable">{shownText}</pre>
 				{#if act.kind === "push" && act.force}<p class="risk">{m.chat_decision_force_risk()}</p>{/if}
 			{:else if act.kind === "files"}
 				{#each act.changes as change (change.full)}
@@ -137,29 +182,48 @@
 						</div>{/if}
 					{#if change.every}<p>{m.chat_decision_every()}</p>{/if}
 					{#if change.lines.length}
-						<Lines wrap lines={change.lines.slice(0, SHOWN).map(seen)} />
-						{#if change.lines.length > SHOWN}<p>
-								{m.chat_decision_more_lines({ count: change.lines.length - SHOWN })}
-							</p>{/if}
+						<Lines wrap lines={(opened ? change.lines : change.lines.slice(0, SHOWN)).map(seen)} />
 					{:else}
 						<pre class="ca-selectable" title={seen(change.full)}>{seen(change.path)}</pre>
 					{/if}
 				{/each}
 			{:else if act.kind === "web"}
-				<pre class="ca-selectable">{seen(act.url)}</pre>
+				<pre class="ca-selectable">{shownText}</pre>
 			{:else if act.kind === "plan"}
 				<MessageText text={act.text} />
 			{:else if act.detail}
-				<pre class="ca-selectable">{seen(act.detail)}</pre>
+				<pre class="ca-selectable">{shownText}</pre>
 			{/if}
 		</div>
+		{#if partial}
+			<p class="risk">{m.chat_decision_plan_partial()}</p>
+			{#if held?.plan_file && onopenfile}
+				<div>
+					<Button
+						size="sm"
+						variant="outlined"
+						tone="neutral"
+						onclick={() => {
+							opened = true;
+							onopenfile(held!.plan_file!);
+						}}>{m.chat_decision_open_plan()}</Button
+					>
+				</div>
+			{/if}
+		{:else if rest}
+			<div>
+				<Button size="sm" variant="outlined" tone="neutral" onclick={() => (opened = true)}
+					>{hidden ? m.chat_decision_show_lines({ count: lines }) : m.chat_decision_show_rest()}</Button
+				>
+			</div>
+		{/if}
 		{#if onallow || ondeny}
 			<div class="actions">
-				<Button size="sm" onclick={onallow}
-					>{act.kind === "plan" ? m.chat_decision_approve() : m.chat_allow()}<kbd>1</kbd></Button
+				<Button size="sm" variant={rest ? "outlined" : "filled"} onclick={onallow}
+					>{allowText}{#if !rest}<kbd>1</kbd>{/if}</Button
 				>
 				{#if onalways && rules.length && act.kind !== "plan"}
-					<Button size="sm" variant="outlined" tone="neutral" onclick={onalways}
+					<Button size="sm" variant="outlined" tone="neutral" disabled={rest} onclick={onalways}
 						>{m.chat_allow_session()}<kbd>2</kbd></Button
 					>
 				{/if}
@@ -172,7 +236,7 @@
 						>{m.chat_deny()}<kbd>3</kbd></Button
 					>
 				{/if}
-				<span class="quick">{m.chat_decision_allow_key({ key: kbd("cmd-enter") })}</span>
+				{#if !rest}<span class="quick">{m.chat_decision_allow_key({ key: kbd("cmd-enter") })}</span>{/if}
 			</div>
 			{#if onalways && rules.length && act.kind !== "plan"}
 				<p title={seen(rules.join(", "))}>{seen(rules.map(ruleText).join(" · "))}</p>
@@ -199,11 +263,13 @@
 	{@const said =
 		item.decision === "allow"
 			? m.chat_receipt_allowed({ tool: what })
-			: m.chat_receipt_denied({ tool: what })}
+			: mine
+				? m.chat_decision_receipt_you({ tool: what })
+				: m.chat_receipt_denied({ tool: what })}
 	<Receipt
 		tone={item.decision === "allow" ? "yes" : "no"}
 		text={item.reason ? m.chat_decision_receipt_why({ text: said, reason: item.reason }) : said}
-		who={who ?? source}
+		who={mine ? undefined : (who ?? source)}
 		at={item.resolvedAt}
 	/>
 {/if}

@@ -69,7 +69,7 @@ export type Event =
 			pictures?: PictureRef[];
 	  }
 	| { type: "picture"; picture: PictureRef; callId?: string; parent?: string }
-	| { type: "approval_held"; req: string; tool: string; expiresAt: number; rule?: string }
+	| { type: "approval_held"; req: string; tool: string; expiresAt: number; rule?: string; callId?: string }
 	| { type: "approval_resolved"; req: string; decision: string; source: string; by?: string; reason?: string }
 	| { type: "phase"; phase: Phase; on?: WaitOn }
 	| { type: "text"; text: string }
@@ -232,6 +232,7 @@ function heldEvent(e: Raw): Event {
 		tool: str(e.tool) || str(ask?.tool),
 		expiresAt: (num(e.expires_at) ?? 0) * 1000,
 		...some("rule", rules || str(e.rule)),
+		...some("callId", str(ask?.call_id)),
 	};
 }
 

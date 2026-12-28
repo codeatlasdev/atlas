@@ -54,6 +54,9 @@ export interface Ask {
 	takes_reason?: boolean;
 	/** The text of a plan to be approved, when the input does not hold it. */
 	plan?: string;
+	/** `plan` is only its beginning: the file holds the rest. */
+	plan_partial?: boolean;
+	plan_file?: string;
 	questions?: AskQuestion[];
 	html?: string;
 }

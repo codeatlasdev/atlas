@@ -207,7 +207,6 @@
 		{onscroll}
 		{onwheel}
 	>
-		<!-- Padding, not a margin of the rows: WebKit of macOS 15 left the margin out of the height while rows changed. -->
 		<div
 			class="space"
 			class:tail

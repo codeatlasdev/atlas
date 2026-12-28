@@ -482,6 +482,18 @@ html.ground-holes .space-wash {
 	}
 }
 
+/* The rule below shortens the transitions there are. An element that asks for none has `transition-property: all`, and
+   would get one for every style a script sets: what was measured right after was the page before the change (a chat
+   opened far from its end). The base layer, so a component's own transition still counts and still ends in an event. */
+@layer ca.base {
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			transition-property: none;
+		}
+	}
+}
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,

@@ -99,6 +99,8 @@ if (query.has("fixtures")) {
 		},
 		true,
 	);
+	// CI's Macs have it on and a desk's usually does not: one state has it everywhere, so both see the same.
+	if (state === "narrow") probe.reduceMotion();
 	const host = mount(Host, {
 		target: document.body,
 		props: {

@@ -16,6 +16,7 @@
 	"chat_by_you_phone": "Who answered a card, after 'by'",
 	"chat_call_cut": "A call still running when its turn ended",
 	"chat_call_unknown": "A call whose engine did not say how it ended",
+	"chat_child_silent": "A helper failed and gave no reason",
 	"chat_compacting": "Live row",
 	"chat_compare": "Picture viewer toggle",
 	"chat_compare_hold": "Tooltip of Before and after in a narrow pane",

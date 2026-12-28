@@ -36,7 +36,7 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button", "DropdownMenu/DropdownMenu", "DropdownMenu/DropdownMenuItem");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: TaskMessage } = await import("./TaskMessage.svelte");
+const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
@@ -58,7 +58,7 @@ function show(task, extra = {}) {
 	document.body.append(target);
 	const crewmate = { id: "c1", name: "Pat", role: "r", agent: "claude", state: "idle", queued: 0 };
 	const app = flushSync(() =>
-		mount(TaskMessage, {
+		mount(CrewChatView, {
 			target,
 			props: {
 				task,

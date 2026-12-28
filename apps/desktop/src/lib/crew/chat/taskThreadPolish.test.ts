@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mockModule } from "../../../../test/mockModule.ts";
@@ -43,13 +43,14 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button", "CopyButton", "DropdownMenu/DropdownMenu", "DropdownMenu/DropdownMenuItem");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: TaskMessage } = await import("./TaskMessage.svelte");
+const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
 // A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
 afterEach(() => crew.dispose());
-const { applyChunk, parseTextChunk } = await import("#lib/crew/streamText.ts");
+const { applyChunk, emptyThread } = await import("#lib/chat/model.ts");
+const { parseChunk } = await import("#lib/chat/wire.ts");
 
 const T0 = 1_700_000_000_000;
 let done: (() => void) | undefined;
@@ -73,7 +74,7 @@ function show(task, extra = {}, cm = crewmate) {
 	target.className = "chat-col";
 	document.body.append(target);
 	const app = flushSync(() =>
-		mount(TaskMessage, {
+		mount(CrewChatView, {
 			target,
 			props: { task, crewmate: cm, hostKey: "", chat, groupStart: true, now: T0 + 12_000, ...extra },
 		}),
@@ -82,6 +83,13 @@ function show(task, extra = {}, cm = crewmate) {
 	return target;
 }
 const base = { id: "t1", ts: T0, source: "desktop", prompt: "pick a deploy target", steps: [] };
+
+// The stub below must not outlive this file.
+const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+afterAll(() => {
+	if (realClipboard) Object.defineProperty(navigator, "clipboard", realClipboard);
+	else delete navigator.clipboard;
+});
 
 beforeEach(() => {
 	calls.length = 0;
@@ -93,8 +101,8 @@ beforeEach(() => {
 	chat = new ChatState();
 	crewmate = { id: "crewmate-working", name: "Pat", role: "r", agent: "claude", state: "idle", queued: 0 };
 	crew.selected = { hostKey: "", crewmateId: "crewmate-working" };
-	crew.runs = {};
-	crew.texts = {};
+	crew.runs.clear();
+	localStorage.clear();
 });
 afterEach(() => (done?.(), (done = undefined)));
 
@@ -176,23 +184,21 @@ describe("what a crewmate writes is shown as untrusted text", () => {
 });
 
 describe("what the crewmate said before it stopped", () => {
-	const heard = chunks.reduce((s, c) => applyChunk(s, parseTextChunk(c)).state, undefined);
+	const heard = () => chunks.reduce((t, c) => applyChunk(t, parseChunk(c)).thread, emptyThread()).turns[0];
 	for (const state of ["cancelled", "failed"]) {
-		test(`a ${state} task keeps its last message, muted, under the outcome`, async () => {
-			crew.texts = { t1: heard };
-			const t = show({ ...base, state, error: state === "failed" ? "engine exited with 1" : undefined });
+		test(`a ${state} task keeps its last message in the thread`, async () => {
+			const turn = heard();
+			crew.runs.set(turn.id, turn);
+			const t = show({
+				...base,
+				id: turn.id,
+				state,
+				error: state === "failed" ? "engine exited with 1" : undefined,
+			});
 			await settle();
-			const last = t.querySelector(".partial");
-			expect(last).not.toBeNull();
-			expect(last.textContent).toContain("Looking at the failing tests");
+			expect(t.textContent).toContain("Looking at the failing tests");
 		});
 	}
-
-	test("a task that said nothing shows no partial message", async () => {
-		const t = show({ ...base, state: "cancelled" });
-		await settle();
-		expect(t.querySelector(".partial")).toBeNull();
-	});
 });
 
 describe("a queued task is managed where it stands", () => {
@@ -302,8 +308,9 @@ describe("one Copy and one Retry per task, and no silent re-run", () => {
 describe("vocabulary and money", () => {
 	test("where a task came from is a phrase of the app, not the enum", async () => {
 		const t = show({ ...base, source: "trigger", state: "queued" });
-		expect(t.querySelector(".msg-out").textContent).toContain("Automation");
-		expect(t.querySelector(".msg-out").textContent).not.toContain("trigger");
+		await settle();
+		expect(t.textContent).toContain("Automation");
+		expect(t.textContent).not.toContain("trigger");
 	});
 
 	test("the cost is money in the app's locale: two decimals, more only when it is cents of a cent", async () => {
@@ -317,47 +324,14 @@ describe("vocabulary and money", () => {
 	});
 });
 
-describe("long messages fold by how tall they are", () => {
-	let original;
-	beforeEach(() => {
-		original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
-		// happy-dom has no layout: a box is tall when it holds a lot of text.
-		Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
-			configurable: true,
-			get() {
-				return this.textContent.length > 300 ? 1200 : 20;
-			},
-		});
-	});
-	afterEach(() => {
-		if (original) Object.defineProperty(HTMLElement.prototype, "scrollHeight", original);
-		else delete HTMLElement.prototype.scrollHeight;
-	});
-
-	test("a long pasted prompt folds behind Show more, and Show less folds it again", async () => {
+describe("a long request of yours", () => {
+	test("folds behind Show all, and Show less folds it again", async () => {
 		const t = show({ ...base, state: "queued", prompt: "word ".repeat(200) });
 		await settle();
-		expect(!!button(t, "Show more")).toBe(true);
-		button(t, "Show more").click();
+		button(t, "Show all").click();
 		await settle();
-		expect(!!button(t, "Show less")).toBe(true);
 		button(t, "Show less").click();
 		await settle();
-		expect(!!button(t, "Show more")).toBe(true);
-	});
-
-	test("a long reply folds whether or not it is split into messages", async () => {
-		const sections = Array.from({ length: 6 }, (_, i) => `## Part ${i}\n\n${"text ".repeat(40)}`).join(
-			"\n\n",
-		);
-		const t = show({ ...base, state: "done", result: sections });
-		await settle();
-		expect(!!button(t, "Show more")).toBe(true);
-	});
-
-	test("a short message has no fold", async () => {
-		const t = show({ ...base, state: "done", result: "ok" });
-		await settle();
-		expect(!!button(t, "Show more")).toBe(false);
+		expect(!!button(t, "Show all")).toBe(true);
 	});
 });

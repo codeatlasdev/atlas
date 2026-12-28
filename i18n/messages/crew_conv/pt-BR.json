@@ -2,26 +2,9 @@
 	"crew_conv_announce_failed": "{name} não conseguiu concluir a task",
 	"crew_conv_announce_replied": "{name} respondeu: {reply}",
 	"crew_conv_hello": "Oi, eu sou {name}.",
-	"crew_conv_images": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} imagem",
-				"countPlural=*": "{count} imagens"
-			}
-		}
-	],
 	"crew_conv_intro": "Por onde começamos?",
 	"crew_conv_load_failed": "Não foi possível carregar a conversa: {reason}",
 	"crew_conv_my_job": "Meu trabalho: {role}",
-	"crew_conv_not_sent": "Não enviada",
-	"crew_conv_sending": "Enviando",
 	"crew_conv_starter_about": "Fale sobre você",
 	"crew_conv_starter_can_do": "O que você pode fazer por mim?",
 	"crew_conv_starter_changelog": "Escrever o changelog dos commits mais recentes em {project}",

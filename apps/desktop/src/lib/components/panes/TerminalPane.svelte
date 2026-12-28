@@ -45,9 +45,6 @@
 	}
 </script>
 
-{#if t.chat && !ended}
-	<PaneNotice onclick={() => (t.rawView = false)}>{m.workbench_term_pane_raw_protocol_back()}</PaneNotice>
-{/if}
 {#if ws.hostDown}
 	<!-- The host did not answer: the terminal may well be alive, and Restart would fail the same way. -->
 	<PaneNotice>

@@ -15,6 +15,7 @@ import { dateTime } from "#lib/i18n/fmt.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { builtinAgent } from "#lib/agentRegistry.ts";
+import { renderChat } from "#lib/hostChatMessages.ts";
 import { scopeWords } from "#lib/crew/join/join.ts";
 import { memberAbility, memberRole } from "#lib/crew/people/roleText.ts";
 
@@ -56,6 +57,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		}
 		case "hostd.unanswered":
 			return m.errors_host_unanswered();
+		case "hostd.request_too_large":
+			return m.hostd_wire_request_too_large();
 		case "hostd.upgrade_failed": {
 			const error = s("error");
 			return error === undefined ? undefined : m.hostd_wire_upgrade_failed({ error });
@@ -415,7 +418,7 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		default:
-			return undefined;
+			return renderChat(code, s);
 	}
 }
 

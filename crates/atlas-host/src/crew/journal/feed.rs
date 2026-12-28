@@ -22,7 +22,8 @@ use super::classify::{self, Kind};
 use super::{Class, Of};
 use crate::crew::approval::{self, Call};
 use crate::crew::pane;
-use crate::crew::run_events::{self, RunEvent};
+use crate::crew::run_events::{self, FileDelta, RunEvent};
+use crate::crew::run_files;
 use crate::crew::run_plan;
 use crate::crew::store::{Crewmate, Task};
 use crate::server::Hub;
@@ -73,7 +74,7 @@ pub(crate) fn hook(hub: &Hub, path: &str, v: &Value) {
         _ => {
             let ok = p["is_error"].as_bool() != Some(true);
             let output = p["tool_output"].as_str();
-            feed.ended(id, tool, Some(ok), output);
+            feed.ended(id, tool, input, Some(ok), output);
             if !ok {
                 crate::crew::refusals::failed_call(
                     hub,
@@ -241,6 +242,19 @@ impl<'a> Feed<'a> {
             .emit(self.hub, &self.crewmate.id, self.task_id, event);
     }
 
+    fn emit_started(&self, call_id: String, tool: &str, input: &Value, summary: Option<String>) {
+        let (verb, object) = run_events::doing(tool, input);
+        let object = object.and_then(|o| run_events::summary(self.hub, &self.crewmate.id, &o));
+        self.emit(RunEvent::ToolStarted {
+            call_id,
+            tool: tool.to_string(),
+            object: object.filter(|o| Some(o) != summary.as_ref()),
+            summary,
+            verb,
+            parent: None,
+        });
+    }
+
     fn started(&self, id: Option<&str>, tool: &str, input: &Value) {
         let kind = self.kind(tool, input);
         let call_id =
@@ -253,15 +267,30 @@ impl<'a> Feed<'a> {
             .crew
             .journal
             .describe(self.task_id, &call_id, summary.clone());
-        self.emit(RunEvent::ToolStarted {
-            call_id,
-            tool: tool.to_string(),
-            summary,
-        });
+        self.emit_started(call_id, tool, input, summary);
         self.plan_of(tool, input);
     }
 
-    fn ended(&self, id: Option<&str>, tool: &str, ok: Option<bool>, output: Option<&str>) {
+    /// The files a call that did not fail changed, as its `input` shows them (`crew::run_files`).
+    fn files(&self, tool: &str, input: &Value, ok: Option<bool>) -> Vec<FileDelta> {
+        if ok == Some(false) {
+            return vec![];
+        }
+        let mut files = run_files::of(tool, input, &self.work);
+        for f in &mut files {
+            f.path = self.scrub(&f.path);
+        }
+        files
+    }
+
+    fn ended(
+        &self,
+        id: Option<&str>,
+        tool: &str,
+        input: &Value,
+        ok: Option<bool>,
+        output: Option<&str>,
+    ) {
         let closed =
             self.hub
                 .crew
@@ -274,6 +303,8 @@ impl<'a> Feed<'a> {
                 ok,
                 duration_ms: Some(c.duration_ms),
                 summary: c.summary,
+                parent: None,
+                files: self.files(tool, input, ok),
             });
         }
     }
@@ -288,7 +319,7 @@ impl<'a> Feed<'a> {
         output: Option<&str>,
     ) {
         if self.hub.crew.journal.is_open(self.task_id, id, tool) {
-            return self.ended(id, tool, ok, output);
+            return self.ended(id, tool, input, ok, output);
         }
         // Never seen to start and nothing to classify it by: not recorded (it would only say "write").
         if input.is_null() {
@@ -306,17 +337,15 @@ impl<'a> Feed<'a> {
         );
         // Its start was not seen: both events at once, and no duration.
         let summary = run_events::summary(self.hub, &self.crewmate.id, input);
-        self.emit(RunEvent::ToolStarted {
-            call_id: call_id.clone(),
-            tool: tool.to_string(),
-            summary: summary.clone(),
-        });
+        self.emit_started(call_id.clone(), tool, input, summary.clone());
         self.emit(RunEvent::ToolEnded {
             call_id,
             tool: tool.to_string(),
             ok,
             duration_ms: None,
             summary,
+            parent: None,
+            files: self.files(tool, input, ok),
         });
         self.plan_of(tool, input);
     }

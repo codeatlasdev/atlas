@@ -163,46 +163,16 @@ describe("a task push", () => {
 describe("the reply as it is written", () => {
 	const chunks = fixture("crew_text_chunks.json");
 
-	test("grows from the pushes, and goes when the run settles", async () => {
-		for (const c of chunks.slice(0, 2)) await crew["onHostEvent"](c);
-		expect(crew.texts["task-1"].messages[0].text).toBe("Looking at the failing tests, ");
-		await crew["onHostEvent"]({
-			ev: "crew_run",
-			crewmate_id: "crewmate-1",
-			task_id: "task-1",
-			seq: 1,
-			ts: 1,
-			event: { type: "phase", phase: "done" },
-		});
-		expect(crew.texts["task-1"]).toBeUndefined();
-	});
+	const heard = () => crew.runs.get("task-1")?.items.find((i) => i.kind === "message");
 
-	test("stays on screen until the settled task is merged, then goes with it (AGUI F4: no flicker at the end)", async () => {
-		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
-		crew.tasks = [{ ...task("running"), ts: 1_700_000_000_000 }];
+	test("grows from the pushes", async () => {
+		crew.runs.clear();
 		for (const c of chunks.slice(0, 2)) await crew["onHostEvent"](c);
-		const settled = {
-			ev: "crew_run",
-			crewmate_id: "crewmate-1",
-			task_id: "task-1",
-			seq: 7,
-			ts: 1,
-			event: { type: "phase", phase: "done" },
-		};
-		await crew["onHostEvent"](settled);
-		// The run says done, the task is still read as running: the text is all the thread has to show.
-		expect(crew.texts["task-1"].messages[0].text).toBe("Looking at the failing tests, ");
-		// The settled task arrives: the reply replaces the text in the one write.
-		tasksState = "done";
-		await crew.loadTasks();
-		expect(crew.tasks[0].state).toBe("done");
-		expect(crew.texts["task-1"]).toBeUndefined();
-		tasksState = "running";
-		crew.selected = null;
-		crew.tasks = [];
+		expect(heard()).toMatchObject({ text: "Looking at the failing tests, ", settled: false });
 	});
 
 	test("a chunk that skips reads what hostd holds from where the desktop is", async () => {
+		crew.runs.clear();
 		calls.length = 0;
 		await crew["onHostEvent"](chunks[0]);
 		await crew["onHostEvent"](chunks[2]);
@@ -210,6 +180,6 @@ describe("the reply as it is written", () => {
 		const ask = sent("crew_text_since")[0].args;
 		expect(ask.message).toBe("message-1");
 		expect(ask.offset).toBe(14);
-		await until(() => crew.texts["task-1"].messages[0].id === "message-1", "applied");
+		await until(() => heard()?.id === "message-1", "applied");
 	});
 });

@@ -47,7 +47,7 @@ export interface ClosedTab {
 	cwd?: string;
 	agent?: string;
 	prNumber?: number;
-	chat?: boolean;
+	conversation?: string;
 	/** Position in its group when closed. */
 	index: number;
 }
@@ -57,6 +57,7 @@ export const CLOSED_MAX = 20;
 /** Kinds `reopen` restores; the rest are singletons reopened from the palette. */
 const REOPENABLE: Record<string, true> = {
 	terminal: true,
+	chat: true,
 	editor: true,
 	diff: true,
 	browser: true,
@@ -67,8 +68,8 @@ const REOPENABLE: Record<string, true> = {
 
 export function snapshot(t: Omit<ClosedTab, "index">, index: number): ClosedTab | null {
 	if (!(t.kind in REOPENABLE)) return null;
-	const { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, chat } = t;
-	return { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, chat, index };
+	const { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, conversation } = t;
+	return { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, conversation, index };
 }
 
 /** `stack` with `c` on top, capped at `CLOSED_MAX`. */

@@ -1575,18 +1575,18 @@ async fn handle_capture(
         .load_crewmate(crewmate_id)
         .ok()
         .map(|c| crate::crew::approval::work_dir_of(hub, &c, Some(&task_id)));
-    tool_reply(
-        crate::crew::capture::handle_with(
-            &hub.crew.dir,
-            &hub.crew.store,
-            crewmate_id,
-            &task_id,
-            &v["args"],
-            Some(hub.crew.audit.clone()),
-            work.as_deref(),
-        )
-        .await,
+    let answer = crate::crew::capture::handle_with(
+        &hub.crew.dir,
+        &hub.crew.store,
+        crewmate_id,
+        &task_id,
+        &v["args"],
+        Some(hub.crew.audit.clone()),
+        work.as_deref(),
     )
+    .await;
+    crate::crew::run_events::pictured(hub, crewmate_id, &task_id, v["args"]["url"].as_str());
+    tool_reply(answer)
 }
 
 /// Handle `POST /crew/<id>/dev`: `{pane_key, tool, args}`. `200 {root, offset}` when the task's profile lets its agent
@@ -1646,17 +1646,17 @@ async fn handle_ui_gate(
         Ok(t) => t,
         Err(e) => return e,
     };
-    tool_reply(
-        crate::crew::uigate::handle_with(
-            &hub.crew.dir,
-            &hub.crew.store,
-            crewmate_id,
-            &task_id,
-            &v["args"],
-            Some(hub.crew.audit.clone()),
-        )
-        .await,
+    let answer = crate::crew::uigate::handle_with(
+        &hub.crew.dir,
+        &hub.crew.store,
+        crewmate_id,
+        &task_id,
+        &v["args"],
+        Some(hub.crew.audit.clone()),
     )
+    .await;
+    crate::crew::run_events::pictured(hub, crewmate_id, &task_id, v["args"]["url"].as_str());
+    tool_reply(answer)
 }
 
 /// Handle `POST /crew/<id>/set_ui`: the agent marks its own task as a UI task (`Task.ui`), so it only

@@ -1,0 +1,17 @@
+{
+	"chat_picture_copied": "Picture copied",
+	"chat_picture_denied": "You cannot see this picture",
+	"chat_picture_failed": "Could not load",
+	"chat_picture_loading": "Loading picture",
+	"chat_picture_next": "Next picture",
+	"chat_picture_open": "Open {name}",
+	"chat_picture_previous": "Previous picture",
+	"chat_picture_removed": "Removed to save space",
+	"chat_picture_save": "Save picture",
+	"chat_picture_saved": "Saved {file}",
+	"chat_picture_short_big": "Too big",
+	"chat_picture_short_denied": "Private",
+	"chat_picture_short_removed": "Removed",
+	"chat_picture_too_big": "Too big to show",
+	"chat_picture_use": "Use in my message"
+}

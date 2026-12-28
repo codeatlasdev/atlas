@@ -7,6 +7,7 @@
 import { tick } from "svelte";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
+import { b64bytes, b64encode } from "#lib/b64.ts";
 import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { hostTextLoaded } from "#lib/hostText.ts";
@@ -15,6 +16,8 @@ import { hasRunningLiveAsk } from "#lib/crew/crewLogic.ts";
 import { expandKey, splitReadOnly, splitUi, withKey } from "./taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 import { addImages, MAX_ATTACHMENTS, toSent, type PendingImage } from "#lib/crew/attachments.ts";
+import type Composer from "#lib/chat/Composer.svelte";
+import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
 import { newSettled, nextSettled, replyLine } from "./settled.ts";
 import type { AskCard, CrewmateTask } from "#lib/crew.ts";
@@ -45,8 +48,8 @@ export interface AnsweredApproval extends ApprovalAnswer {
 export interface PendingSend {
 	id: string;
 	prompt: string;
-	/** How many images go with it. */
-	images: number;
+	/** The images that go with it, by name. */
+	images: { name: string; mime: string; bytes: number }[];
 	state: "sending" | "failed";
 	/** Why it did not go (the state is "failed"). */
 	error?: string;
@@ -62,13 +65,6 @@ interface Outbox {
 	followUpOf?: string;
 	/** It only looks (`crewmate_task {read_only}`). */
 	readOnly: boolean;
-}
-
-/** What was typed for a crewmate that is not the open one: its words, its images, and whether any were dictated. */
-interface Draft {
-	prompt: string;
-	images: PendingImage[];
-	dictated: boolean;
 }
 
 /** Host args for a call on the selected crew server ("" is the local hostd). */
@@ -87,22 +83,37 @@ function followOf(t: CrewmateTask): { id: string; label: string } {
 	return { id: t.id, label: (t.title || t.prompt).trim().split("\n")[0] };
 }
 
+/** A picture of the box (a data URL) as the bytes hostd takes. */
+function toImage(a: Attachment): PendingImage {
+	const comma = a.url.indexOf(",");
+	return {
+		name: a.name,
+		mime: a.url.slice(5, a.url.indexOf(";")),
+		bytes: b64bytes(a.url.slice(comma + 1)),
+	};
+}
+
+function toAttachment(image: PendingImage): Attachment {
+	const url = `data:${image.mime};base64,${b64encode(image.bytes)}`;
+	return { id: crypto.randomUUID(), name: image.name, url };
+}
+
+/** The key the message box keeps a crewmate's draft under. */
+export const draftOf = (crewmate: string) => `crew:${crewmate}`;
+
 export class ChatState {
-	// composer
-	prompt = $state("");
-	composerFocused = $state(false);
-	/** Images waiting to go with the next prompt. */
-	images = $state<PendingImage[]>([]);
+	/** The message box, while the chat is on screen. Its draft and pictures are the shared chat's (`draft.ts`). */
+	box = $state.raw<ReturnType<typeof Composer>>();
 	/** The finished task the next message continues (the "Follow up" of its card): hostd starts it from that task's work. */
 	followUp = $state<{ id: string; label: string } | null>(null);
 	/** The next message only looks (the composer's "Read-only" switch): hostd refuses every call that writes or reaches outside. Back off after a send. */
 	readOnly = $state(false);
-	/** The drafts of the crewmates that are not open (the open one's is `prompt` and `images`). */
-	private drafts = new Map<string, Draft>();
-	/** The crewmate the box and the images belong to; null until the first one opens. */
+	/** Crewmates whose draft holds dictated words. */
+	private dictatedDrafts = new Set<string>();
+	/** The crewmate the box belongs to; null until the first one opens. */
 	private draftKey: string | null = null;
-	/** Answers typed in the box to a crewmate's question (ask id -> what was sent), until hostd's task says it. */
-	sentAnswers = $state<Record<string, { kind: "text"; value: string }>>({});
+	/** Answers picked or typed here to a crewmate's question (ask id -> what was sent), until hostd's task says it. */
+	sentAnswers = $state<Record<string, { kind: "key" | "text"; value: string }>>({});
 	/** Tasks a Stop was sent for. */
 	private stopping = $state<Set<string>>(new Set());
 	/** The microphone of the message box: dictation fills `prompt`, never sends it. */
@@ -128,13 +139,6 @@ export class ChatState {
 
 	// folded / full flags of replies, see expandKey
 	expandedResults = $state<Set<string>>(new Set());
-
-	// scroll
-	threadEl = $state<HTMLElement | null>(null);
-	atBottom = $state(true);
-	jumpVisible = $state(false);
-	/** Task id flashing after a Board card opened it. */
-	flashTask = $state<string | null>(null);
 
 	/**
 	 * Words typed in a card that is not answered yet (`approval:<req>`, `ask:<ask id>`, `choose:<task>`): they survive
@@ -228,10 +232,9 @@ export class ChatState {
 		}
 	}
 
-	/** A view shows this chat again: it opens at its end, and what finished while nobody looked is not read aloud. */
+	/** A view shows this chat again: what finished while nobody looked is not read aloud. */
 	reopen(): void {
 		this.watchKey = "";
-		this.pinToEnd();
 	}
 
 	// ─── composer ──────────────────────────────────────────────────────────
@@ -250,13 +253,11 @@ export class ChatState {
 	}
 
 	/**
-	 * Send the composer's draft with its images. The message is in the thread and the box is empty at once; hostd's
-	 * answer settles the bubble. A bare `/ui` is no task: it is said and the box keeps it.
+	 * Send the words of the box with its pictures. The message is in the thread and the box is empty at once; hostd's
+	 * answer settles the bubble. A rejection keeps the words in the box: a bare `/ui` is no task.
 	 */
-	send(): Promise<void> {
+	send(text: string, pictures: Attachment[] = [], picked?: string[]): Promise<void> {
 		this.follow();
-		const text = this.prompt.trim();
-		if (!text) return Promise.resolve();
 		// `/ui` and `/readonly` in either order, as Telegram reads them.
 		const first = splitUi(text);
 		const second = splitReadOnly(first.prompt);
@@ -264,24 +265,25 @@ export class ChatState {
 		const ui = first.ui || third.ui;
 		const prompt = third.prompt;
 		const readOnly = this.readOnly || second.readOnly;
-		if (ui && !prompt) {
-			toast.error(m.crew_chat_composer_ui_usage());
-			return Promise.resolve();
-		}
-		if (second.readOnly && !prompt) {
-			toast.error(m.crew_chat_composer_read_only_usage());
-			return Promise.resolve();
+		const usage =
+			ui && !prompt
+				? m.crew_chat_composer_ui_usage()
+				: second.readOnly && !prompt
+					? m.crew_chat_composer_read_only_usage()
+					: undefined;
+		if (usage) {
+			toast.error(usage);
+			return Promise.reject(new Error(usage));
 		}
 		// A question is open and the agent is blocked on it: the next message is the answer (hostd resolves an ask only
 		// through `crewmate_answer`; a task would wait behind it). Images, `/ui` and `/readonly` are a task's business.
 		const ask = crew.tasks[0]?.ask;
-		if (!ui && !second.readOnly && this.images.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
-			return this.answer(ask, text);
-		const sent = this.enqueue(prompt, this.images, ui, this.dictation.dictated, this.followUp?.id, readOnly);
+		if (!ui && !second.readOnly && pictures.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
+			return this.answer(ask, text, picked?.[0]);
+		const images = pictures.map(toImage);
+		const sent = this.enqueue(prompt, images, ui, this.dictation.dictated, this.followUp?.id, readOnly);
 		this.followUp = null;
 		this.readOnly = false;
-		this.prompt = "";
-		this.images = [];
 		this.dictation.draftChanged("");
 		return sent;
 	}
@@ -312,66 +314,55 @@ export class ChatState {
 	}
 
 	/** The box says the answer at once; a refused one comes back to the box (of the crewmate it was typed for). */
-	private async answer(ask: AskCard, text: string): Promise<void> {
+	/** `option`: the key of the option whose number `text` is. */
+	private async answer(ask: AskCard, text: string, option?: string): Promise<void> {
 		const key = this.draftKey;
-		this.prompt = "";
 		this.dictation.draftChanged("");
 		try {
-			await crew.crewmateAnswer(ask.id, { text });
-			this.sentAnswers = { ...this.sentAnswers, [ask.id]: { kind: "text", value: text } };
+			await crew.crewmateAnswer(ask.id, option === undefined ? { text } : { key: option });
+			this.sentAnswers = {
+				...this.sentAnswers,
+				[ask.id]: option === undefined ? { kind: "text", value: text } : { kind: "key", value: option },
+			};
 		} catch (e) {
 			toast.error(errText(e));
 			this.giveBack(key, text);
 		}
 	}
 
-	/** Put words back in the box of crewmate `key`, before what has been typed since. */
-	private giveBack(key: string | null, words: string): void {
-		if (key === this.draftKey) {
-			this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
-			return;
-		}
+	/** Put words and pictures back in the box of crewmate `key`, before what has been typed since. */
+	private giveBack(key: string | null, words: string, images: PendingImage[] = []): void {
 		if (key === null) return;
-		const d = this.drafts.get(key);
-		this.drafts.set(key, {
-			prompt: d?.prompt.trim() ? `${words}\n${d.prompt}` : words,
-			images: d?.images ?? [],
-			dictated: d?.dictated ?? false,
+		const pictures = images.map(toAttachment);
+		// Words that came back are somewhere to be seen: the box stays, also on a chat with nothing else in it.
+		this.writingFor = key;
+		if (key === this.draftKey && this.box) return this.box.prepend(words, pictures);
+		const at = draftOf(key);
+		const held = loadDraft(at);
+		saveDraft(at, {
+			text: words && held.text.trim() ? `${words}\n${held.text}` : words || held.text,
+			images: [...pictures, ...held.images].slice(0, MAX_ATTACHMENTS),
 		});
 	}
 
 	/**
-	 * The open crewmate may have changed: keep what was typed for the one left, and bring back what was typed for the
-	 * one now open (images and the "dictated" mark with it), so a draft never goes to the wrong crewmate. The thread
-	 * opens at its end, as a conversation does. Called when the selection changes, and by `send` as it starts (a send can
-	 * never see the previous crewmate's draft).
+	 * The open crewmate may have changed. Each has its own draft (the box keeps them); what goes with it here is the
+	 * "dictated" mark and the task it follows up. Called when the selection changes, and as a send starts.
 	 */
 	follow(): void {
 		const key = this.openKey();
 		if (key === this.draftKey) return;
-		const first = this.draftKey === null;
-		if (!first) {
-			if (this.prompt || this.images.length) {
-				this.drafts.set(this.draftKey!, {
-					prompt: this.prompt,
-					images: this.images,
-					dictated: this.dictation.dictated,
-				});
-			} else this.drafts.delete(this.draftKey!);
-		}
+		const left = this.draftKey;
 		this.draftKey = key;
-		if (first) return;
+		if (left === null) return;
+		if (this.dictation.dictated) this.dictatedDrafts.add(left);
+		else this.dictatedDrafts.delete(left);
+		this.dictation.dictated = this.dictatedDrafts.has(key);
 		// A task of the crewmate left is not one of the crewmate now open.
 		this.followUp = null;
-		const next = this.drafts.get(key);
-		this.drafts.delete(key);
-		this.prompt = next?.prompt ?? "";
-		this.images = next?.images ?? [];
-		this.dictation.dictated = next?.dictated ?? false;
-		this.pinToEnd();
 	}
 
-	/** Put the message on the thread (as the person's bubble, scrolled to) and send it once the ones before it went. */
+	/** Put the message on the thread (as the person's bubble) and send it once the ones before it went. */
 	private enqueue(
 		prompt: string,
 		images: PendingImage[],
@@ -387,9 +378,14 @@ export class ChatState {
 		this.outbox.set(id, { to, images, ui, dictated, followUpOf, readOnly });
 		this.outgoing = [
 			...this.outgoing,
-			{ id, key: crewmateKey(to.hostKey, to.crewmateId), prompt, images: images.length, state: "sending" },
+			{
+				id,
+				key: crewmateKey(to.hostKey, to.crewmateId),
+				prompt,
+				images: images.map((i) => ({ name: i.name, mime: i.mime, bytes: i.bytes.length })),
+				state: "sending",
+			},
 		];
-		this.pinToEnd();
 		return this.deliver(id);
 	}
 
@@ -423,6 +419,11 @@ export class ChatState {
 		this.outgoing = this.outgoing.filter((p) => p.id !== id);
 	}
 
+	/** The bytes of a picture of a message on its way. */
+	pendingImage(id: string, n: number): PendingImage | undefined {
+		return this.outbox.get(id)?.images[n];
+	}
+
 	/** Send a message that did not go again: same words, same images, same command id (hostd acts once). */
 	retryPending(id: string): Promise<void> {
 		this.mark(id, { state: "sending", error: undefined });
@@ -437,10 +438,8 @@ export class ChatState {
 		const p = this.outgoing.find((x) => x.id === id);
 		const out = this.outbox.get(id);
 		if (!p || !out) return;
-		const words = marked(p.prompt, out.ui, out.readOnly);
 		this.follow();
-		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
-		this.images = [...out.images, ...this.images].slice(0, MAX_ATTACHMENTS);
+		this.giveBack(this.draftKey, marked(p.prompt, out.ui, out.readOnly), out.images);
 		if (out.dictated) this.dictation.dictated = true;
 		this.resumeFollowUp(out.followUpOf);
 		this.forget(id);
@@ -501,21 +500,13 @@ export class ChatState {
 	async editTask(t: CrewmateTask): Promise<void> {
 		this.follow();
 		const key = this.draftKey;
-		const words = marked(t.prompt, !!t.ui, !!t.read_only);
-		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
+		this.giveBack(key, marked(t.prompt, !!t.ui, !!t.read_only));
 		this.resumeFollowUp(t.follow_up_of);
 		this.focusComposer();
-		let images: PendingImage[];
 		try {
-			images = await this.ownerImages(t);
+			this.giveBack(key, "", await this.ownerImages(t));
 		} catch (e) {
 			toast.error(errText(e));
-			return;
-		}
-		if (key === this.draftKey) this.images = [...images, ...this.images].slice(0, MAX_ATTACHMENTS);
-		else if (key !== null) {
-			const d = this.drafts.get(key);
-			if (d) this.drafts.set(key, { ...d, images: [...images, ...d.images].slice(0, MAX_ATTACHMENTS) });
 		}
 	}
 
@@ -544,35 +535,24 @@ export class ChatState {
 		return state !== "done" && state !== "failed" && state !== "cancelled";
 	}
 
-	/** The thread shows what was just sent, even when the person had scrolled up to read. */
-	private pinToEnd(): void {
-		this.atBottom = true;
-		this.jumpVisible = false;
-		void tick().then(() => {
-			if (this.threadEl) this.threadEl.scrollTop = this.threadEl.scrollHeight;
-		});
-	}
-
-	/** Put the cursor back in the message box (after a starter, or taking a failed message back). */
-	/** The crewmate whose first-task card was answered with "Other…": its message box is on screen. */
-	private writingFor = $state<string | null>(null);
-
-	/**
-	 * Whether the message box shows next to a thread with nothing in it yet (the first-task card): only once the person
-	 * said they will type (`write`), or when something is already typed for this crewmate.
-	 */
-	get writing(): boolean {
-		return (
-			(this.writingFor !== null && this.writingFor === this.openKey()) ||
-			this.prompt.trim() !== "" ||
-			this.images.length > 0
-		);
-	}
-
 	/** The open crewmate's key (`crew.selected`), "" when none is open. */
 	private openKey(): string {
 		const sel = crew.selected;
 		return sel ? crewmateKey(sel.hostKey, sel.crewmateId) : "";
+	}
+
+	/** The crewmate whose first-task card was answered with "Other…": its message box is on screen. */
+	private writingFor = $state<string | null>(null);
+
+	/**
+	 * Whether the message box shows next to the first-task card: only once the person said they will type (`write`), or
+	 * when something is already typed for this crewmate.
+	 */
+	get writing(): boolean {
+		const key = this.openKey();
+		if (this.writingFor === key) return true;
+		const draft = loadDraft(draftOf(key));
+		return draft.text.trim() !== "" || draft.images.length > 0;
 	}
 
 	/** "Other…" on the first-task card: the box comes, with the cursor in it. */
@@ -583,21 +563,14 @@ export class ChatState {
 	}
 
 	focusComposer(): void {
-		this.threadEl
-			?.closest(".chat-col")
-			?.querySelector<HTMLTextAreaElement>('[data-composer="task"]')
-			?.focus();
+		this.box?.focus();
 	}
 
-	/** Images from the picker or a paste join the pending ones; each refusal is a toast naming the file. */
-	async attach(files: File[]): Promise<void> {
-		const r = await addImages(this.images, files);
-		this.images = r.images;
+	/** Pictures for the box from the picker or a paste: of the new ones, those that pass; each refusal is a toast. */
+	async accept(files: File[], held: Attachment[]): Promise<Attachment[]> {
+		const r = await addImages(held.map(toImage), files);
 		for (const msg of r.errors) toast.error(msg);
-	}
-
-	removeImage(index: number): void {
-		this.images = this.images.filter((_, i) => i !== index);
+		return r.images.slice(held.length).map(toAttachment);
 	}
 
 	// ─── approvals ─────────────────────────────────────────────────────────
@@ -731,64 +704,5 @@ export class ChatState {
 		const rest = { ...this.answeredActions };
 		delete rest[taskId];
 		this.answeredActions = rest;
-	}
-
-	// ─── scroll ────────────────────────────────────────────────────────────
-
-	onThreadScroll(): void {
-		if (!this.threadEl) return;
-		const { scrollTop, scrollHeight, clientHeight } = this.threadEl;
-		this.atBottom = scrollHeight - scrollTop - clientHeight < 60;
-		this.jumpVisible = !this.atBottom;
-	}
-
-	/**
-	 * Keep to the bottom while the content grows (streamed text, a tool row, an approval, the settled reply, an
-	 * image) when the person is at the bottom; one that scrolled up to read is left where they are.
-	 */
-	observeContent(el: Element): () => void {
-		const ro = new ResizeObserver(() => this.followBottom(true));
-		ro.observe(el);
-		return () => ro.disconnect();
-	}
-
-	jumpToBottom(): void {
-		this.threadEl?.scrollTo({ top: this.threadEl.scrollHeight, behavior: "smooth" });
-	}
-
-	/**
-	 * Stick to the bottom when new tasks arrive, unless a Board card asked for one task (that wins). `now`
-	 * scrolls in the same frame (a thread that just mounted must not paint at the top first).
-	 */
-	followBottom(now = false): void {
-		if (crew.focusTask) return;
-		const el = this.threadEl;
-		if (!this.atBottom || !el) return;
-		if (now) el.scrollTop = el.scrollHeight;
-		else setTimeout(() => this.threadEl?.scrollTo({ top: this.threadEl.scrollHeight }), 0);
-	}
-
-	/**
-	 * Opened from a Board card: scroll to that task once it is rendered, and flash it so the eye finds it.
-	 * `taskIds` are the ids in the thread, oldest first.
-	 */
-	focusRequestedTask(taskIds: string[]): void {
-		const id = crew.focusTask;
-		if (!id || !this.threadEl) return;
-		if (!taskIds.includes(id)) {
-			// Loaded and still not there (older than the chat's window): give up, or the chat would stop following new
-			// messages, since the stick-to-bottom effect waits while a focus is pending.
-			if (!crew.tasksLoading && taskIds.length > 0) crew.focusTask = null;
-			return;
-		}
-		// Not "at the bottom" any more: clearing focusTask re-runs the stick-to-bottom effect, which put the
-		// thread straight back at the end.
-		this.atBottom = false;
-		requestAnimationFrame(() => {
-			this.threadEl?.querySelector(`[data-task-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
-			this.flashTask = id;
-			crew.focusTask = null;
-			setTimeout(() => this.flashTask === id && (this.flashTask = null), 1600);
-		});
 	}
 }

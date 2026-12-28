@@ -1,0 +1,13 @@
+{
+	"chat_stage_checking_engine": "Verificando a engine",
+	"chat_stage_child": "Esperando um ajudante",
+	"chat_stage_cleaning_previous": "Encerrando a tarefa anterior",
+	"chat_stage_cleanup_stuck": "A tarefa anterior está demorando para fechar",
+	"chat_stage_getting_project": "Buscando o projeto",
+	"chat_stage_group_busy": "Esperando uma vaga no grupo",
+	"chat_stage_other": "Preparando",
+	"chat_stage_preparing_workspace": "Preparando o espaço de trabalho",
+	"chat_stage_previous_gate": "Esperando a verificação da tarefa anterior",
+	"chat_stage_queued": "Na fila",
+	"chat_stage_server_busy": "Esperando uma vaga no servidor"
+}

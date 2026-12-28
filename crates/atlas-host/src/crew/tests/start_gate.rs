@@ -1098,8 +1098,7 @@ fn with_routines(id: &str, routines: Value) -> crate::crew::store::Crewmate {
 #[tokio::test(flavor = "multi_thread")]
 async fn routines_that_arrive_after_startup_are_run_and_listed() {
     let r = Rig::new().await;
-    let routines =
-        json!([{"id": "r-late", "cron": "0 * * * *", "prompt": "run r-late", "enabled": true}]);
+    let routines = json!([{"id": "r-late", "cron": "0 * * * *", "prompt": "run r-late", "enabled": true, "last_run": NINE_AM}]);
 
     // An import: the archive of another server, whose crewmate still has routines.
     let src_dir = tempfile::tempdir().unwrap();
@@ -1116,7 +1115,9 @@ async fn routines_that_arrive_after_startup_are_run_and_listed() {
         .save_crewmate(&with_routines("straggler", routines))
         .unwrap();
 
-    tick_schedule(&r.hub, now() + 7200);
+    // hostd's own ticker, which runs beside every test on the real clock, finds nothing due.
+    tick_schedule(&r.hub, now());
+    tick_schedule(&r.hub, NINE_AM + 2 * HOUR);
     for id in ["imported", "straggler"] {
         assert_eq!(
             r.fired(id, "r-late").await.len(),

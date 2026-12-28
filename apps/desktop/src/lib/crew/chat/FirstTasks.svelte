@@ -2,8 +2,7 @@
 	/**
 	 * FirstTasks — what a crewmate with no conversation yet says: its hello as its own bubble (name, job) and, under it,
 	 * the ways to start as a lettered card like the ones agents ask with. Picking a letter sends that text as the first
-	 * task through the composer's own send path. The message box is not on screen while the card is (a choice is not a
-	 * place to type): "Other…" brings it, with the cursor in it, and sends nothing. The
+	 * task through the composer's own send path. "Other…" puts the cursor in the message box and sends nothing. The
 	 * thread shows this only while the crewmate has no task and nothing on its way, so it never comes back. A, B, C
 	 * (and the letter of "Other…") work from the keyboard while no field has the focus and the box is empty.
 	 */
@@ -39,7 +38,7 @@
 		// Only where a letter is not text or a menu's type-ahead: the page itself, or the chat with nothing typed in it.
 		if (at && at !== document.body && !at.closest(".chat-col")) return;
 		if (at?.closest("input, textarea, select, [contenteditable]")) return;
-		if (chat.prompt.trim()) return;
+		if (chat.box?.read().value.trim()) return;
 		e.preventDefault();
 		if (i === starters.length) void chat.write();
 		else pick(starters[i]);
@@ -50,7 +49,7 @@
 
 <!-- A chat with nothing in it yet: who is here, in their own face. -->
 <div class="meet" aria-hidden="true">
-	<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={88} track />
+	<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={88} track lively />
 </div>
 <div class="msg-in group-start first-tasks" in:msgIn>
 	<span class="avatar">

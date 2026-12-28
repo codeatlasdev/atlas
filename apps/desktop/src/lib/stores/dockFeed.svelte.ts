@@ -16,7 +16,7 @@ const PUBLISH_MS = 120;
 /** Most recently active first across worktrees: the newest hook update, then the tab's place in its worktree's recents. */
 function snapshot(): DockSnapshot {
 	const ranked = [...ws.doc.tabs]
-		.filter((t) => t.agent && t.pty && !t.chat)
+		.filter((t) => t.agent && t.pty)
 		.sort((a, b) => (agents.status[b.id]?.updated_at ?? 0) - (agents.status[a.id]?.updated_at ?? 0));
 	const order = new Map(ranked.map((t, i) => [t.id, i]));
 	return buildSnapshot({

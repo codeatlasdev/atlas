@@ -14,6 +14,7 @@
 	} from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { openDiff } from "#lib/stores/files.svelte.ts";
 	import { pr } from "#lib/stores/pr.svelte.ts";
@@ -60,16 +61,13 @@
 		<span class="kbd">{shortcutFor("workspace::NewTerminal") ?? ""}</span>
 	</DropdownMenuItem>
 	{#each agents.list.filter((a) => a.installed) as a (a.id)}
-		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, a.id, { groupId })}>
+		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, a.id, { groupId, chat: false })}>
 			{#snippet icon()}<AgentLogo agent={a.id} bare />{/snippet}
 			{m.workbench_new_tab_menu_new_session({ label: a.label })}
 		</DropdownMenuItem>
 	{/each}
-	{#if agents.list.find((a) => a.id === "omp" && a.installed)}
-		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, "omp", { groupId, chat: true })}>
-			{#snippet icon()}<AgentLogo agent="omp" bare />{/snippet}
-			{m.workbench_new_tab_menu_new_omp_chat()}
-		</DropdownMenuItem>
+	{#if w && !w.hostId}
+		<Lazy load={() => import("./ChatMenu.svelte")} props={{ worktreeId: w.id, groupId }} />
 	{/if}
 	{#if project && project.kind !== "folder"}
 		<DropdownMenuItem onclick={() => openKind("services")}>

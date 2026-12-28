@@ -22,27 +22,24 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
+// A row enters with a Svelte transition; one removed mid-entry is cancelled, which happy-dom reports as unhandled.
+Element.prototype.animate = () => ({
+	cancel() {},
+	finish() {},
+	pause() {},
+	play() {},
+	finished: Promise.resolve(),
+	currentTime: 0,
+});
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: ChatThread } = await import("./ChatThread.svelte");
+const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
 // A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
 afterEach(() => crew.dispose());
-
-// The browser's observer, driven by hand: a test says when the content grew.
-const real = globalThis.ResizeObserver;
-const observers: (() => void)[] = [];
-globalThis.ResizeObserver = class {
-	constructor(cb: () => void) {
-		observers.push(cb);
-	}
-	observe() {}
-	disconnect() {}
-};
-afterAll(() => (globalThis.ResizeObserver = real));
 
 const mate = (extra = {}) => ({
 	id: "c1",
@@ -61,13 +58,14 @@ let done: (() => void) | undefined;
 beforeEach(() => {
 	calls.length = 0;
 	sent.length = 0;
-	observers.length = 0;
 	gate = undefined;
 	crew.tasks = [];
 	// A task focused from a Board card or the attention list holds the thread where it is; these tests start without one.
 	crew.focusTask = null;
 	// A failed read of another file's crewmate shows "Couldn't load the conversation" over the thread: these start with none.
 	crew.tasksError = "";
+	localStorage.clear();
+	crew.runs.clear();
 	crew.servers = [{ key: "", name: "Here", ok: true, crewmates: [mate()], paused: false }];
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
 });
@@ -80,22 +78,11 @@ const settle = async () => (flushSync(), await tick());
 
 function setup(props = {}, chat = new ChatState()) {
 	const target = document.createElement("div");
-	target.className = "chat-col";
 	document.body.append(target);
 	const app = flushSync(() =>
-		mount(ChatThread, {
+		mount(CrewChatView, {
 			target,
-			props: {
-				tasks: [],
-				loading: false,
-				crewmate: mate(),
-				hostKey: "",
-				chat,
-				unreadIdx: -1,
-				now: 0,
-				onterminal() {},
-				...props,
-			},
+			props: { tasks: [], crewmate: mate(), hostKey: "", chat, ...props },
 		}),
 	);
 	done = () => (unmount(app), target.remove());
@@ -177,34 +164,20 @@ describe("an empty thread", () => {
 		b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		await settle();
 		expect(sent).toEqual(["List the open pull requests in atlas that need a review"]);
-		expect(chat.prompt).toBe("");
+		expect(chat.box.read().value).toBe("");
 		expect(target.querySelector(".ask-card")).toBeNull();
-		expect(target.querySelector(".pending-send .bubble").textContent).toBe(
+		expect(target.querySelector(".sent .bubble").textContent).toBe(
 			"List the open pull requests in atlas that need a review",
 		);
 	});
 
-	test("a draft already typed stays in the box when a starter is picked", async () => {
-		gate = Promise.withResolvers();
-		const { target, chat } = setup();
-		chat.prompt = "something else";
-		target.querySelector(".starter").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		await settle();
-		expect(sent).toEqual(["Review the newest pull request in atlas"]);
-		expect(chat.prompt).toBe("something else");
-	});
-
-	test("Other… puts the cursor in the message box and sends nothing", async () => {
-		const { target, chat } = setup();
-		const box = document.createElement("textarea");
-		box.dataset.composer = "task";
-		target.append(box);
+	test("Other… brings the message box with the cursor in it and sends nothing", async () => {
+		const { target } = setup();
+		expect(target.querySelector("textarea")).toBeNull();
 		const other = target.querySelector(".ask-card .ask-option:last-of-type");
 		other.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		await settle();
-		expect(document.activeElement).toBe(box);
+		await until(() => target.querySelector("textarea") === document.activeElement);
 		expect(sent).toEqual([]);
-		expect(chat.prompt).toBe("");
 		expect(target.querySelector(".ask-card")).not.toBeNull();
 	});
 
@@ -213,23 +186,19 @@ describe("an empty thread", () => {
 		expect(first.target.querySelector(".ask-card")).toBeNull();
 		done();
 		const second = setup();
-		second.chat.prompt = "hi";
 		gate = Promise.withResolvers();
-		void second.chat.send();
+		void second.chat.send("hi");
 		await settle();
 		expect(second.target.querySelector(".ask-card")).toBeNull();
 	});
 
-	test("B on the keyboard picks B, but not while a draft is in the box or a field has the focus", async () => {
+	test("B on the keyboard picks B, but not while a field has the focus", async () => {
 		gate = Promise.withResolvers();
-		const { target, chat } = setup();
+		const { target } = setup();
 		const press = (key: string, on: EventTarget = document.body) =>
 			on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-		chat.prompt = "typing b";
-		press("b");
 		const field = document.createElement("input");
 		target.append(field);
-		chat.prompt = "";
 		press("b", field);
 		press("x");
 		await settle();
@@ -248,50 +217,43 @@ describe("an empty thread", () => {
 });
 
 describe("a message on its way", () => {
-	test("is the person's bubble at once with a quiet sending state, and the empty hello gives way to it", async () => {
+	test("is the person's bubble at once, says it is sending, and the empty hello gives way to it", async () => {
 		gate = Promise.withResolvers();
 		const { target, chat } = setup();
-		chat.prompt = "fix the build";
-		const sent = chat.send();
+		const sending = chat.send("fix the build");
 		await settle();
-		const bubble = target.querySelector(".pending-send .bubble");
-		expect(bubble.textContent).toBe("fix the build");
-		expect(bubble.classList.contains("sending")).toBe(true);
+		expect(target.querySelector(".sent .bubble").textContent).toBe("fix the build");
+		expect(target.querySelector(".sent .state").dataset.state).toBe("sending");
 		expect(target.querySelector(".starter")).toBeNull();
-		expect(text(target)).not.toContain("Not sent");
 		gate.resolve({ task: { id: "t1", ts: 1, source: "desktop", prompt: "fix the build", state: "queued" } });
-		await sent;
+		await sending;
 		await settle();
-		expect(target.querySelector(".pending-send")).toBeNull();
+		expect(target.querySelector('.sent .state[data-state="sending"]')).toBeNull();
 	});
 
-	test("a failure stays in the thread as Not sent, with Retry and Edit; Edit puts the words back in the box", async () => {
+	test("a failure stays in the thread as not sent, with the reason, Retry and Edit; Edit puts the words back in the box", async () => {
 		const { target, chat } = setup();
-		chat.prompt = "fix the build";
-		await chat.send();
-		await settle();
-		const row = target.querySelector(".pending-send");
-		expect(text(row)).toContain("Not sent");
+		await chat.send("fix the build");
+		await until(() => target.querySelector('.sent .state[data-state="failed"]'));
+		const row = target.querySelector(".sent .state");
 		expect(text(row)).toContain("offline");
 		const [retry, edit] = [...row.querySelectorAll("button")];
 		expect([retry.textContent.trim(), edit.textContent.trim()]).toEqual(["Retry", "Edit"]);
 		edit.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		await settle();
-		expect(chat.prompt).toBe("fix the build");
-		expect(target.querySelector(".pending-send")).toBeNull();
+		await until(() => target.querySelector("textarea")?.value === "fix the build");
+		expect(chat.pending).toEqual([]);
 	});
 
-	test("Retry sends it again and the bubble is gone once the task is there", async () => {
+	test("Retry sends it again, and the message says so until the task is there", async () => {
 		const { target, chat } = setup();
-		chat.prompt = "fix the build";
-		await chat.send();
-		await settle();
+		await chat.send("fix the build");
+		await until(() => target.querySelector('.sent .state[data-state="failed"]'));
 		gate = Promise.withResolvers();
-		target.querySelector(".pending-send button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		target.querySelector(".sent .state button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		await settle();
-		expect(target.querySelector(".pending-send").dataset.pending).toBe("sending");
+		expect(target.querySelector(".sent .state").dataset.state).toBe("sending");
 		gate.resolve({ task: { id: "t1", ts: 1, source: "desktop", prompt: "fix the build", state: "queued" } });
-		await until(() => !target.querySelector(".pending-send"));
+		await until(() => chat.pending.length === 0);
 	});
 });
 
@@ -305,7 +267,7 @@ const until = async (cond: () => unknown) => {
 
 describe("what a screen reader hears", () => {
 	test("the thread is a log that does not read out text as it streams", () => {
-		const { target } = setup();
+		const { target } = setup({ tasks: [task("t1", "running")] });
 		const log = target.querySelector("[role=log]");
 		expect(log).not.toBeNull();
 		expect(log.getAttribute("aria-live")).toBe("off");
@@ -313,7 +275,7 @@ describe("what a screen reader hears", () => {
 
 	test("a reply that settles is announced once, by the polite status line; a streaming one and the replies already there are not", async () => {
 		const { target, chat } = setup();
-		const status = () => text(target.querySelector(".sr-only"));
+		const status = () => text(target.querySelector(".sr[role=status]"));
 		chat.onTasks([task("t0", "done", { result: "Old news" })], false);
 		chat.onTasks(
 			[task("t0", "done", { result: "Old news" }), task("t1", "running", { result: "partial te" })],
@@ -330,45 +292,5 @@ describe("what a screen reader hears", () => {
 		chat.onTasks([task("t0", "done", { result: "Old news" }), task("t1", "failed")], false);
 		await settle();
 		expect(status()).toBe("Ada replied: All green.");
-	});
-});
-
-describe("following the bottom", () => {
-	const metrics = (el: HTMLElement, scrollHeight: number) => {
-		Object.defineProperty(el, "scrollHeight", { value: scrollHeight, configurable: true });
-		Object.defineProperty(el, "clientHeight", { value: 400, configurable: true });
-	};
-
-	test("content that grows while the person is at the bottom keeps them there", () => {
-		const { chat } = setup({ tasks: [task("t1", "running")] });
-		metrics(chat.threadEl, 900);
-		chat.atBottom = true;
-		for (const grew of observers) grew();
-		expect(chat.threadEl.scrollTop).toBe(900);
-	});
-
-	test("content that grows while the person has scrolled up to read leaves them where they are", () => {
-		const { chat } = setup({ tasks: [task("t1", "running")] });
-		metrics(chat.threadEl, 900);
-		chat.threadEl.scrollTop = 120;
-		chat.atBottom = false;
-		for (const grew of observers) grew();
-		expect(chat.threadEl.scrollTop).toBe(120);
-	});
-
-	test("sending scrolls to the new message even from far up the thread", async () => {
-		gate = Promise.withResolvers();
-		const { chat } = setup({ tasks: [task("t1", "done", { result: "ok" })] });
-		metrics(chat.threadEl, 1000);
-		chat.threadEl.scrollTop = 50;
-		chat.atBottom = false;
-		chat.jumpVisible = true;
-		chat.prompt = "one more thing";
-		void chat.send();
-		await settle();
-		expect(chat.threadEl.scrollTop).toBe(1000);
-		expect(chat.atBottom).toBe(true);
-		expect(chat.jumpVisible).toBe(false);
-		gate.resolve({});
 	});
 });

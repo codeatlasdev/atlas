@@ -1,0 +1,470 @@
+/**
+ * The new chat (atlas#1544) in the states a person meets it in: what each gallery scene `chat-next-*` draws. Every action
+ * is recorded as a call, so the gallery can tell a button that does something from a dead one.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import type { ComponentProps } from "svelte";
+import type Chat from "../Chat.svelte";
+import * as fx from "../fixtures.ts";
+import { SESSION } from "./session.ts";
+import type { Engine, Selection } from "../picker.ts";
+import type { PictureRef } from "../wire.ts";
+
+type Props = ComponentProps<typeof Chat>;
+const said =
+	(what: string) =>
+	(...args: unknown[]) =>
+		void invoke(`gallery:${what}`, { args });
+
+export const actions: NonNullable<Props["actions"]> = {
+	openChild: said("open-child"),
+	allow: said("allow"),
+	always: said("always"),
+	deny: said("deny"),
+	pick: said("pick"),
+	retry: said("retry"),
+	trust: said("trust"),
+	edit: said("edit"),
+	continue: said("continue"),
+};
+
+export const engines: Engine[] = [
+	{
+		id: "claude",
+		name: "Claude Code",
+		version: "2.4.1",
+		state: "ready",
+		models: [
+			{
+				id: "claude-opus-5-6",
+				name: "Claude Opus 5.6",
+				efforts: [
+					{ id: "low", name: "Low" },
+					{ id: "medium", name: "Medium" },
+					{ id: "high", name: "High" },
+				],
+				fast: true,
+			},
+			{ id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+		],
+	},
+	{ id: "codex", name: "Codex", state: "loading", models: [{ id: "gpt-6", name: "GPT-6" }] },
+	{ id: "omp", name: "omp", state: "signed_out", models: [] },
+	{ id: "opencode", name: "OpenCode", state: "missing", models: [] },
+];
+export const selection: Selection = { engine: "claude", model: "claude-opus-5-6", effort: "medium" };
+
+const PEDIDO = "Adicione cupom de desconto ao carrinho e abra um PR.";
+const ask = {
+	question: "Which database should the shop use for coupons?",
+	options: [
+		{ key: "pg", title: "PostgreSQL", detail: "What the orders already use" },
+		{ key: "sqlite", title: "SQLite" },
+	],
+};
+const plan = {
+	type: "plan",
+	items: [
+		{ text: "Read the cart", status: "done" },
+		{ text: "Create the coupon", status: "active" },
+		{ text: "Run the tests", status: "pending" },
+		{ text: "Open the pull request", status: "pending" },
+	],
+};
+const child = (id: string, name: string, kind: string, state: string, extra: fx.Ev = {}) => ({
+	type: "child",
+	id,
+	name,
+	kind,
+	state,
+	...extra,
+});
+
+const composer = (extra: Partial<Props["composer"]> = {}): Props["composer"] => ({
+	draftKey: "gallery",
+	name: "Rui",
+	onsend: said("send"),
+	onstop: said("stop"),
+	context: { used: 61_000, max: 200_000 },
+	models: { engines, selection, onselect: said("model"), onrefresh: said("refresh"), onfix: said("fix") },
+	commands: [{ name: "compact", description: "Shorten the conversation" }],
+	files: ["src/cart/cart.ts"],
+	...extra,
+});
+const shot = (hash: string, extra: Partial<PictureRef> & { call_id?: string } = {}) => ({
+	type: "picture",
+	hash,
+	name: `${hash}.svg`,
+	mime: "image/svg+xml",
+	width: 1280,
+	height: 800,
+	bytes: 9000,
+	origin: "browser",
+	target: "localhost:3000/cart",
+	...extra,
+});
+/** A page as the browser would capture it, one colour per picture. */
+const page = (hash: string) => {
+	const hue = [...hash].reduce((n, c) => n + c.charCodeAt(0) * 37, 0) % 360;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#f4f5f8"/><rect width="1280" height="96" fill="hsl(${hue} 55% 42%)"/><g fill="#d7dae2"><rect x="64" y="160" width="760" height="120" rx="16"/><rect x="64" y="312" width="760" height="120" rx="16"/><rect x="880" y="160" width="336" height="272" rx="16"/></g><rect x="912" y="348" width="272" height="56" rx="12" fill="hsl(${hue} 55% 42%)"/><text x="64" y="62" font-family="sans-serif" font-size="40" fill="#fff">Cart · coupon</text></svg>`;
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+};
+const loadPicture: Props["loadPicture"] = (picture) => Promise.resolve(page(picture.hash));
+const PICTURED: fx.Ev[] = [
+	...fx.WORK,
+	fx.start("p", "Browser", "localhost:3000/cart"),
+	shot("before", { call_id: "p" }),
+	shot("middle", { call_id: "p", width: 390, height: 844, target: "localhost:3000/cart (phone)" }),
+	shot("after", { call_id: "p" }),
+];
+
+/** What a place knows to be true of its folder. */
+const starters = [
+	{
+		id: "last",
+		label: "Continue: Add a discount coupon to the cart",
+		detail: "Yesterday",
+		onpick: said("last"),
+	},
+	{
+		id: "diff",
+		label: "Look at what changed",
+		detail: "3 files changed, not committed",
+		onpick: said("diff"),
+	},
+];
+
+const rui = { seed: "rui", name: "Rui", detail: "loja-orbita" };
+const base = (extra: Partial<Props>): Props => ({
+	turns: [],
+	composer: composer(),
+	crewmate: rui,
+	actions,
+	loadPicture,
+	savePicture: said("save"),
+	onstopchild: said("stop-child"),
+	...extra,
+});
+
+/** A scene's props by name. Built when asked: the fixtures' clocks start now. */
+export const STATES: Record<string, () => Props> = {
+	first: () =>
+		base({
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					phase: "queued",
+					sent: { text: "Oi!", state: "queued" },
+					stage: { code: "checking_engine" },
+				},
+			}),
+			composer: composer({ working: true }),
+		}),
+	working: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [...fx.WORK, plan, fx.start("z", "Edit", "src/cart/coupon.ts")],
+				writing: "The coupon is in place. Now I'm checking that an expired code is refused",
+			}),
+			composer: composer({
+				working: true,
+				queue: [{ id: "q1", text: "Then update the changelog." }],
+				onqueue: said("queue"),
+			}),
+		}),
+	group: () =>
+		base({
+			turns: fx.turns(
+				{ input: { id: "t0", sent: { text: PEDIDO } }, events: fx.DONE, ago: 600 },
+				{
+					input: { id: "t1", sent: { text: "Run the tests again." } },
+					events: [
+						fx.running,
+						...fx.call("a", "Read", "src/a.ts"),
+						...fx.call("b", "Bash", "bun test", false),
+						...fx.call("c", "Grep", "coupon"),
+					],
+				},
+			),
+			composer: composer({ working: true }),
+		}),
+	children: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: "Review the whole checkout." } },
+				events: [
+					fx.running,
+					fx.say("m", "I'm splitting this between two helpers and Lia."),
+					child("k1", "explorer", "subagent", "running", { title: "Map the checkout" }),
+					fx.start("x", "Grep", "total(", "k1"),
+					child("k2", "Lia", "delegation", "waiting", {
+						title: "Review the copy",
+						task: { crewmate_id: "lia", task_id: "t9" },
+					}),
+					child("k3", "tests", "subagent", "failed", { result: "3 tests failed" }),
+					child("k4", "bun run dev", "background", "running"),
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	needs: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					fx.start("z", "Bash", "git push -u origin feat/coupon"),
+					fx.waiting("call"),
+					{
+						type: "approval_held",
+						req: "r1",
+						tool: "Bash",
+						rule: "Bash(git push -u origin feat/coupon)",
+						expires_at: Math.floor(Date.now() / 1000) + 1740,
+					},
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	question: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO }, ask },
+				events: [...fx.WORK, fx.waiting("question")],
+			}),
+			composer: composer({ working: true, answering: true }),
+		}),
+	failed: () =>
+		base({
+			turns: fx.turns(
+				{
+					input: {
+						id: "t1",
+						sent: { text: PEDIDO },
+						error: {
+							title: "The engine stopped: the plan's limit was reached.",
+							detail: "429 rate_limit_error: usage limit reached",
+						},
+					},
+					events: [...fx.WORK, fx.failed],
+				},
+				{
+					input: {
+						id: "t2",
+						sent: {
+							text: "Try again with the smaller model.",
+							state: "failed",
+							error: "The server did not answer.",
+						},
+					},
+				},
+			),
+			composer: composer({
+				blocked: { title: "Claude Code is not signed in", action: "Sign in", onaction: said("sign-in") },
+			}),
+		}),
+	stopped: () =>
+		base({
+			turns: fx.turns({ input: { id: "t1", sent: { text: PEDIDO } }, events: [...fx.WORK, fx.cancelled] }),
+			composer: composer({
+				queue: [
+					{ id: "q1", text: "Then update the changelog." },
+					{ id: "q2", text: "And tell Lia." },
+				],
+				paused: true,
+				onqueue: said("queue"),
+				onresume: said("resume"),
+				onsendnow: said("send-now"),
+			}),
+		}),
+	cut: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO, state: "unknown" }, cut: true },
+				events: [...fx.WORK, fx.start("z", "Bash", "bun run build")],
+			}),
+		}),
+	offline: () =>
+		base({
+			turns: fx.turns({ input: { id: "t1", sent: { text: PEDIDO } }, events: fx.WORK }),
+			options: { offline: true },
+			composer: composer({
+				blocked: {
+					title: "The server is unreachable. This is the last copy, read only.",
+					action: "Try again",
+					onaction: said("reconnect"),
+					readOnly: true,
+				},
+			}),
+		}),
+	done: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					{ type: "notice", code: "engine_switched", params: { engine: "Codex" } },
+					fx.say("m1", fx.ANSWER, true),
+					fx.done,
+				],
+			}),
+		}),
+	pictures: () =>
+		base({
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					sent: {
+						text: "Make the cart look like this.",
+						images: [
+							{ hash: "mock", mime: "image/svg+xml", width: 1280, height: 800, bytes: 1, origin: "person" },
+						],
+					},
+				},
+				events: [
+					...PICTURED,
+					fx.start("x", "Bash", "bun test src/cart"),
+					fx.start("y", "Grep", "applyCoupon"),
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	"pictures-done": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...PICTURED,
+					{ type: "tool_ended", call_id: "p", tool: "Browser", ok: true },
+					shot("gone", { call_id: "p", state: "removed" }),
+					shot("big", { call_id: "p", state: "too_big" }),
+					...[1, 2, 3, 4, 5, 6, 7].map((n) => shot(`more${n}`, { call_id: "p" })),
+					fx.say("m1", fx.ANSWER, true),
+					fx.done,
+				],
+			}),
+		}),
+	empty: () => base({ composer: composer({ working: false }), starters }),
+	"empty-project": () =>
+		base({
+			crewmate: undefined,
+			project: { name: "loja-orbita", detail: "~/projects/loja-orbita · main" },
+			composer: composer({ name: undefined }),
+			starters,
+		}),
+	trust: () =>
+		base({
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					phase: "queued",
+					sent: { text: PEDIDO, state: "queued" },
+					trust: {
+						folder: "~/projects/loja-orbita",
+						runs: [
+							{
+								kind: "hook",
+								name: "PreToolUse",
+								command: "./scripts/guard.sh --strict",
+								file: ".claude/settings.json",
+								new: true,
+							},
+							{ kind: "mcp", name: "linear", command: "npx -y @linear/mcp-server" },
+							{
+								kind: "helper",
+								name: "apiKeyHelper",
+								command: "./scripts/token.sh",
+								file: ".claude/settings.json",
+							},
+						],
+					},
+				},
+			}),
+			composer: composer({ working: true }),
+		}),
+	long: () => base({ turns: fx.turns(...fx.history(40)) }),
+	session: () => base({ turns: fx.turns(...SESSION) }),
+	/** A call the person stopped, one they allowed, and a turn of less than a second. */
+	"stopped-call": () =>
+		base({
+			turns: fx.turns(
+				{
+					input: { id: "t0", sent: { text: "go" } },
+					events: [fx.running, ...fx.call("a", "Read", "src/a.ts"), fx.say("m", "done", true), fx.done],
+					step: 0,
+				},
+				{
+					input: { id: "t1", sent: { text: "go" } },
+					events: [
+						fx.running,
+						fx.start("z", "Bash", "touch a && sleep 30"),
+						{ type: "approval_held", req: "r1", tool: "Bash", expires_at: 0 },
+						{ type: "approval_resolved", req: "r1", decision: "allow", source: "person" },
+						{ type: "tool_ended", call_id: "z", tool: "Bash", ok: false },
+						fx.cancelled,
+					],
+					step: 1,
+				},
+			),
+		}),
+	/** The engine died with the message on its way: nothing shows it was read. */
+	"cut-unconfirmed": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO, state: "unknown" }, cut: true },
+				events: [fx.running],
+			}),
+		}),
+	/** An engine that says nothing for more than five minutes. */
+	silent: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO }, engine: "Claude Code" },
+				events: [fx.running, ...fx.call("a", "Read", "src/cart/cart.ts")],
+				ago: 400,
+			}),
+			composer: composer({ working: true }),
+			actions: { ...actions, terminal: said("terminal") },
+		}),
+	/** A conversation longer than the window that ends in a held call. */
+	"needs-long": () => {
+		const needs = STATES.needs!();
+		return { ...needs, turns: [...fx.turns(...fx.history(8)), ...needs.turns.map((t) => ({ ...t }))] };
+	},
+	"long-words": () =>
+		base({
+			crewmate: { seed: "rui", name: "Guilhermina Albuquerque de Vasconcelos", detail: "loja-orbita" },
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					sent: {
+						text: `Verifique a ${"incomprehensibilidadeextraordinariamentelonga".repeat(2)} em src/uma/pasta/muito/funda/que/nao/acaba/nunca/cupom.ts`,
+					},
+				},
+				events: [
+					fx.running,
+					...fx.call(
+						"a",
+						"Read",
+						"src/uma/pasta/muito/funda/que/nao/acaba/nunca/mais/cupom-de-desconto-do-carrinho.ts",
+					),
+					...fx.edit(
+						"b",
+						"src/uma/pasta/muito/funda/que/nao/acaba/nunca/mais/cupom-de-desconto-do-carrinho.ts",
+						1204,
+						988,
+					),
+					fx.say(
+						"m",
+						"Inconstitucionalissimamente longo: https://exemplo.com/um/endereco/que/nao/tem/onde/quebrar/nunca/jamais",
+						true,
+					),
+					fx.done,
+				],
+			}),
+		}),
+};
+
+/** The names a gallery scene can ask for. */
+export const picked = (name: keyof typeof STATES) => STATES[name]!();

@@ -8,5 +8,6 @@
   "crew.engine.not_started",
   "crew.engine.no_reply",
   "crew.engine.session_lost",
-  "crew.engine.timeout"
+  "crew.engine.timeout",
+  "crew.engine.helper_outdated"
 ]

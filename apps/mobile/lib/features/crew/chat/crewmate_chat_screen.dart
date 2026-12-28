@@ -56,6 +56,7 @@ import 'package:atlas_mobile/features/crew/permissions/crewmate_mode_control.dar
 import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
+import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
 
@@ -154,9 +155,28 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     }
   }
 
+  /// The app leaves the screen and comes back: the run says what happened meanwhile.
+  late final AppLifecycleListener _life;
+
   @override
   void initState() {
     super.initState();
+    _life = AppLifecycleListener(
+      onHide: () => ref.read(crewRunProvider(widget.device).notifier).leave(),
+      onShow: () {
+        final thread = ref.read(
+          crewmateTasksProvider((widget.device, widget.crewmateId)),
+        );
+        for (final t in thread.value ?? const <CrewmateTask>[]) {
+          if (t.state != 'running') continue;
+          unawaited(
+            ref
+                .read(crewRunProvider(widget.device).notifier)
+                .comeBack(widget.crewmateId, t.id),
+          );
+        }
+      },
+    );
     // A thread this phone already read is on screen at once, and is read again behind it.
     final thread = crewmateTasksProvider((widget.device, widget.crewmateId));
     if (ref.read(thread.exists)) ref.invalidate(thread);
@@ -202,7 +222,16 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   }
 
   @override
+  void deactivate() {
+    if (ref.read(crewRunProvider(widget.device).exists)) {
+      ref.read(crewRunProvider(widget.device).notifier).leave();
+    }
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
+    _life.dispose();
     _arrivedTimer?.cancel();
     _presence.close();
     _msg.dispose();
@@ -532,6 +561,13 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
 
     final state = CrewState.of(crewmate?.state ?? 'idle', online: online);
     final running = tasks.where((t) => t.state == 'running').firstOrNull;
+    // A run drawn in words has its own live row: one, not two.
+    final saysItself =
+        running != null &&
+        ref.watch(
+          crewRunProvider(widget.device)
+              .select((m) => m[running.id]?.rich ?? false),
+        );
     return Scaffold(
       backgroundColor: c.ground,
       extendBodyBehindAppBar: true,
@@ -915,7 +951,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                           alignment: Alignment.bottomCenter,
                           child: FadeTransition(opacity: a, child: child),
                         ),
-                        child: crewmate != null && running != null
+                        child:
+                            crewmate != null && running != null && !saysItself
                             ? CrewmateWorkingRow(
                                 key: const ValueKey('typing'),
                                 crewmate: crewmate,

@@ -465,6 +465,8 @@ pub struct Server {
     fault: Mutex<(usize, Fault)>,
     #[cfg(test)]
     end_task_delay_ms: AtomicU64,
+    #[cfg(test)]
+    older: std::sync::atomic::AtomicBool,
     /// Test-only: how long (ms) the helper takes before it starts a spawn, so a test can hold a spawn at the helper.
     #[cfg(test)]
     spawn_delay_ms: AtomicU64,
@@ -522,6 +524,8 @@ impl Server {
             #[cfg(test)]
             end_task_delay_ms: AtomicU64::new(0),
             #[cfg(test)]
+            older: Default::default(),
+            #[cfg(test)]
             spawn_delay_ms: AtomicU64::new(0),
         })
     }
@@ -537,6 +541,22 @@ impl Server {
     #[cfg(test)]
     pub fn fault_lookups(&self, n: usize, fault: Fault) {
         *self.fault.lock() = (n, fault);
+    }
+
+    /// What `Version` lists; a test's server may pose as an older helper.
+    fn said(&self, mut caps: Vec<String>) -> Vec<String> {
+        #[cfg(test)]
+        if self.older.load(Ordering::SeqCst) {
+            caps.retain(|c| c != super::protocol::CAP_START_IN);
+            return caps;
+        }
+        caps.push(super::protocol::CAP_START_IN.to_string());
+        caps
+    }
+
+    #[cfg(test)]
+    pub fn pose_as_older(&self) {
+        self.older.store(true, Ordering::SeqCst);
     }
 
     /// Test-only: from now on an `EndTask` takes `delay` more before it starts to end the task.
@@ -700,7 +720,7 @@ impl Server {
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
-                    caps: capabilities(&self.cfg.memory),
+                    caps: self.said(capabilities(&self.cfg.memory)),
                     warnings: self.warnings.clone(),
                 },
                 None,

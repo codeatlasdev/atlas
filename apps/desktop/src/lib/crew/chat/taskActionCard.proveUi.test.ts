@@ -181,8 +181,7 @@ describe("the composer's /ui", () => {
 	test("`/ui <message>` sends a ui task without the prefix", async () => {
 		crew.selected = { hostKey: "", crewmateId: "crewmate-working" };
 		const chat = new ChatState();
-		chat.prompt = "/ui restyle the header";
-		await chat.send();
+		await chat.send("/ui restyle the header");
 		expect(sentTasks()).toHaveLength(1);
 		expect(sentTasks()[0].args).toMatchObject({ prompt: "restyle the header", ui: true });
 	});
@@ -191,10 +190,8 @@ describe("the composer's /ui", () => {
 		crew.selected = { hostKey: "", crewmateId: "crewmate-working" };
 		for (const typed of ["/ui", "/ui   "]) {
 			const chat = new ChatState();
-			chat.prompt = typed;
-			await chat.send();
+			await expect(chat.send(typed), "the box keeps it").rejects.toThrow();
 			expect(sentTasks(), typed).toHaveLength(0);
-			expect(chat.prompt, "what was typed is kept").toBe(typed);
 			expect(chat.sending).toBe(false);
 		}
 	});
@@ -202,8 +199,7 @@ describe("the composer's /ui", () => {
 	test("an ordinary prompt carries no ui flag", async () => {
 		crew.selected = { hostKey: "", crewmateId: "crewmate-working" };
 		const chat = new ChatState();
-		chat.prompt = "rename x";
-		await chat.send();
+		await chat.send("rename x");
 		expect(sentTasks()[0].args).not.toHaveProperty("ui");
 	});
 });

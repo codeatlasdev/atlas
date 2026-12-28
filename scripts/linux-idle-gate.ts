@@ -15,7 +15,7 @@
 // missing tool; 3 the private display or the app could not start. Needs: sway, dbus-run-session, python3.
 // `wtype` (when present) gives the instance's seat a keyboard so the window has focus, as a user's does; `foot` is the second
 // window the unfocused states need (CI installs both).
-import { accessSync, closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { down, killQuietly, leftovers, prepare, refusal, retryInvalid, session, up } from "./lib/headless";
 import { output, which } from "./lib/proc";
@@ -36,6 +36,18 @@ function executable(path: string) {
   }
 }
 
+/**
+ * The chat scenarios' engine is `omp` on the PATH: hostd asks the login shell for its environment, so the throwaway
+ * HOME's profile carries the folder too. Returns that folder.
+ */
+function fakeEngine(work: string): string {
+  const bin = join(work, "bin");
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(join(root, "scripts/fixtures/linux-idle/fake-omp.py"), join(bin, "omp"));
+  writeFileSync(join(process.env.HOME!, ".profile"), `export PATH="${bin}:$PATH"\n`);
+  return bin;
+}
+
 /** Runs in the private D-Bus session; returns the script's exit code. */
 async function inner(work: string, o: Options): Promise<number> {
   const display = await up(work);
@@ -47,6 +59,7 @@ async function inner(work: string, o: Options): Promise<number> {
   delete env.DISPLAY;
   // The bus address exactly as the app expects it: dbus-run-session appends a guid.
   env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${work}/run/bus`;
+  env.PATH = `${fakeEngine(work)}:${env.PATH}`;
   const log = openSync(join(work, "app.out"), "w");
   const app = Bun.spawn([o.bin], { env, stdio: ["ignore", log, log], detached: true });
   closeSync(log);

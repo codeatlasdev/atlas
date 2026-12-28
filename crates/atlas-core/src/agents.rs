@@ -23,6 +23,9 @@ pub struct AgentDef {
     pub bin: String,
     /// The name `atlas setup <name>` takes: it installs the hooks that report this agent's state.
     pub setup: String,
+    /// Variables the agent sets in the shells of its own session: how a command knows an agent runs it.
+    #[serde(default)]
+    pub env_markers: Vec<String>,
     pub yolo_args: Vec<String>,
     /// Passed when the agent is NOT launched with `yolo_args`: its ask mode said explicitly, so a user's own
     /// settings cannot make it bypass permissions on its own (`claude --permission-mode default`).
@@ -43,6 +46,9 @@ pub struct AgentDef {
     pub key_env: String,
     /// Whether a headless crewmate of this agent can pause a tool call for the user's approval.
     pub can_ask: bool,
+    /// hostd has a chat for it (`atlas-host/src/chat`): the app offers "chat or terminal".
+    #[serde(default)]
+    pub chat: bool,
     /// Whether a headless crewmate of this agent can end its run at a held tool call and continue the same session
     /// after the answer, possibly days later (`crew::runner::suspend`): every call reaches hostd's decision (it asks, or its
     /// `gate` does) and its CLI resumes a session non-interactively (`resume`). A crewmate of an agent that cannot suspend
@@ -100,6 +106,24 @@ pub fn get(id: &str) -> Option<&'static AgentDef> {
 /// The built-in whose binary is `bin` (a bare program name).
 pub fn by_bin(bin: &str) -> Option<&'static AgentDef> {
     all().iter().find(|a| a.bin == bin)
+}
+
+/// What Atlas itself sets in a process an agent runs in: a crewmate's, a project chat's engine, and an agent the app
+/// launched. A terminal pane's key is not one: every terminal has it, the person's too.
+const ATLAS_MARKERS: [&str; 3] = ["ATLAS_CREWMATE_ID", "ATLAS_CHAT_ID", "ATLAS_AGENT"];
+
+/// The environment variables that say an agent runs this process.
+pub fn agent_markers() -> impl Iterator<Item = &'static str> {
+    ATLAS_MARKERS.into_iter().chain(
+        all()
+            .iter()
+            .flat_map(|a| a.env_markers.iter().map(String::as_str)),
+    )
+}
+
+/// Whether an agent runs this process. `env`: the value of a variable, when it is set.
+pub fn inside_agent(env: impl Fn(&str) -> Option<String>) -> bool {
+    agent_markers().any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
 impl AgentDef {

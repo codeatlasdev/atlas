@@ -42,7 +42,10 @@
 //! * **Behind a capability.** Only a connection that asked with `push_wants {caps: ["crew_run_events"]}` is pushed
 //!   them: a client from before this existed sees exactly the pushes it always did.
 
-use std::collections::HashMap;
+mod chat;
+mod picture;
+
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -55,6 +58,9 @@ use super::run_plan::PlanItem;
 use super::store::{Task, TaskState, now_s};
 use crate::protocol::PUSH_RUN_EVENTS;
 use crate::server::Hub;
+
+pub(crate) use chat::{delegated, doing};
+pub(crate) use picture::{engine_file, pictured};
 
 /// The longest a `summary` is, in characters.
 pub(crate) const MAX_SUMMARY: usize = 80;
@@ -75,6 +81,16 @@ pub(crate) enum RunEvent {
         call_id: String,
         tool: String,
         summary: Option<String>,
+        /// What the call does, whatever the engine names its tool: `read`, `edit`, `write`, `run`, `search`, `fetch`,
+        /// `browse`, `delegate`, `plan`. Absent for any other.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        verb: Option<&'static str>,
+        /// What it does it to, when that is not the `summary` (a search: its words, not the folder).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        object: Option<String>,
+        /// The call (of a sub-agent's delegating tool) this one runs inside; absent for the agent's own calls.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
     },
     ToolEnded {
         call_id: String,
@@ -84,6 +100,11 @@ pub(crate) enum RunEvent {
         /// `null`: the start was not seen.
         duration_ms: Option<u64>,
         summary: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+        /// The files the call changed, with the line counts its input shows. Paths and counts only, never lines.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileDelta>,
     },
     ApprovalHeld {
         req: String,
@@ -127,6 +148,134 @@ pub(crate) enum RunEvent {
     Stalled {
         secs: u64,
     },
+    /// A message of the agent that is complete. `id` is the `message_id` of its `crew_text` chunks.
+    Message {
+        id: String,
+        /// Secrets scrubbed, at most [`MAX_TEXT`] characters.
+        text: String,
+        truncated: bool,
+        /// The turn's answer: said only by an engine adapter that knows the turn ended with it.
+        last: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+    },
+    /// The model started or stopped thinking. Never the thought.
+    Reasoning {
+        id: String,
+        done: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ms: Option<u64>,
+    },
+    /// A sub-agent, a delegated task or background work of the run, one event per change of state; the same `id`
+    /// replaces.
+    Child {
+        id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+        kind: ChildKind,
+        /// Who does it: the crewmate's or the sub-agent's name.
+        name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        /// The child's own run, when it has one to open (`crew_run_since`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task: Option<ChildTask>,
+        state: ItemState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        result: Option<String>,
+    },
+    /// Something that happened to the run that is not a step: `compaction`, `retry_fallback`, `session_restarted`,
+    /// `dialog_cancelled`. The client writes the words from `code` and `params`.
+    Notice {
+        code: String,
+        params: BTreeMap<String, String>,
+    },
+    /// A picture of the task, by reference (`picture`): never its bytes.
+    Picture {
+        /// SHA-256 of the file: the same picture is one picture. Absent with a `state`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hash: Option<String>,
+        /// What `crewmate_attachment` asks for it by; absent with a `state`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// `too_big` or `failed`: the call had a picture that is not kept.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        state: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mime: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<u32>,
+        bytes: u64,
+        /// `person` (sent with the task), `browser` (a capture or a browser tool), `read` (a file the agent read),
+        /// `tool` (any other tool's result).
+        origin: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        alt: Option<String>,
+        /// The page, file or device it is of: two pictures of one target can be compared.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        /// The call it came from, or that was running when it arrived.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+    },
+    /// How full the model's context is, in tokens.
+    Context {
+        used: u64,
+        max: u64,
+    },
+}
+
+/// One file a call changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct FileDelta {
+    pub path: String,
+    pub op: FileOp,
+    /// Absent: the call's input does not show it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FileOp {
+    Added,
+    Edited,
+    Deleted,
+    Renamed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ChildKind {
+    Subagent,
+    Delegation,
+    Background,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ItemState {
+    Running,
+    Waiting,
+    Done,
+    Failed,
+    Cancelled,
+    Unknown,
+}
+
+/// Where a delegated child runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct ChildTask {
+    pub crewmate_id: String,
+    pub task_id: String,
 }
 
 /// The phases of a task that are over.
@@ -179,6 +328,8 @@ struct State {
     phase: HashMap<String, (&'static str, Option<&'static str>)>,
     /// The last plan pushed for each task: the same list again is not an event.
     plan: HashMap<String, Vec<PlanItem>>,
+    /// What each task's run has open for the chat (`chat`).
+    open: HashMap<String, chat::Open>,
 }
 
 /// The writer: numbers a task's events, stores each, and pushes it to the connections that asked.
@@ -220,13 +371,33 @@ impl RunLog {
 
     /// Push and store `event` of `task` as its next. The task is one `crewmate_id` has: a caller checks it (a pane key
     /// is the agent's own word).
-    pub(crate) fn emit(&self, hub: &Hub, crewmate_id: &str, task_id: &str, event: RunEvent) {
+    pub(crate) fn emit(&self, hub: &Hub, crewmate_id: &str, task_id: &str, mut event: RunEvent) {
         // A `stalled` is the silence being told, not the end of it.
         if !matches!(event, RunEvent::Stalled { .. }) {
             self.touch(task_id);
         }
         // Under the lock from the number to the push: two events of a task never swap on the wire.
         let mut st = self.state.lock();
+        // A message held until now was not the last thing of its turn: it goes first. How full the context is, and a
+        // compaction, say nothing about that: the engines tell both after the answer.
+        let after_an_answer =
+            matches!(&event, RunEvent::Notice { code, .. } if code == "compaction");
+        if !after_an_answer
+            && !matches!(event, RunEvent::Message { .. } | RunEvent::Context { .. })
+            && let Some((owner, held)) =
+                chat::open_of(&mut st, task_id).and_then(chat::Open::take_message)
+        {
+            self.write(&mut st, hub, &owner, task_id, held);
+        }
+        st.open
+            .entry(task_id.to_string())
+            .or_default()
+            .adopt(&mut event);
+        self.write(&mut st, hub, crewmate_id, task_id, event);
+    }
+
+    /// Number, store and push one event; the caller holds the lock.
+    fn write(&self, st: &mut State, hub: &Hub, crewmate_id: &str, task_id: &str, event: RunEvent) {
         if st.seq.len() > KEEP {
             // The numbers of tasks that ended are in their files; a task that still runs keeps its own (a full file
             // cannot give them back: it stopped storing, not numbering).
@@ -235,9 +406,15 @@ impl RunLog {
                 .into_iter()
                 .filter(|(_, (p, _))| !settled(p))
                 .collect();
-            let State { seq, phase, plan } = &mut *st;
+            let State {
+                seq,
+                phase,
+                plan,
+                open,
+            } = st;
             seq.retain(|task, _| phase.contains_key(task));
             plan.retain(|task, _| phase.contains_key(task));
+            open.retain(|task, _| phase.contains_key(task));
         }
         let (generation, last) = match st.seq.get(task_id) {
             Some(n) => *n,
@@ -306,6 +483,11 @@ impl RunLog {
 
     /// A task of `crewmate_id` was broadcast: push its phase when it changed, and its final reply when it just ended.
     pub(crate) fn observe(&self, hub: &Hub, crewmate_id: &str, task: &Task) {
+        self.observe_phase(hub, crewmate_id, task);
+        self.pictures(hub, crewmate_id, task, None);
+    }
+
+    fn observe_phase(&self, hub: &Hub, crewmate_id: &str, task: &Task) {
         let phase = phase_of(task);
         let on = wait_of(task);
         {
@@ -318,6 +500,7 @@ impl RunLog {
         if settled(phase) {
             hub.crew.streams.forget(&task.id);
         }
+        delegated(hub, crewmate_id, task);
         // The reply before the end it belongs to: a client that sees `done` has the whole run.
         if task.state == TaskState::Done
             && let Some(reply) = task

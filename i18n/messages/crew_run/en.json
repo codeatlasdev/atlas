@@ -43,25 +43,5 @@
 	"crew_run_board_empty_no_tasks": "No tasks yet.",
 	"crew_run_board_empty_nobody": "Your crew has no crewmates yet.",
 	"crew_run_board_retry_sent": "Sent the task to {name} again.",
-	"crew_run_board_tasks_error": "Couldn't read tasks from {server}",
-	"crew_run_plan_progress": "{done} of {total}",
-	"crew_run_plan_title": "Plan",
-	"crew_run_tool_running": "Running",
-	"crew_run_tools_earlier": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} earlier call",
-				"countPlural=*": "{count} earlier calls"
-			}
-		}
-	],
-	"crew_run_tools_show_fewer": "Show fewer",
-	"crew_run_tools_title": "Tool calls"
+	"crew_run_board_tasks_error": "Couldn't read tasks from {server}"
 }

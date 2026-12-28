@@ -30,6 +30,17 @@ const saved = [
 	agents.integrations,
 	agents.enableIntegration,
 ];
+const listed = agents.list;
+const omp = {
+	id: "omp",
+	label: "omp",
+	installed: true,
+	path: null,
+	version: null,
+	custom: false,
+	chat: true,
+};
+agents.list = [omp];
 ws.doc.worktrees = [wt("shop", "shop", "main", true), wt("fix", "shop-fix", "fix/login")];
 store.projects = [{ id: "shop", name: "shop" }];
 const tab = { id: "t1", worktreeId: "shop", agent: "omp" };
@@ -48,6 +59,7 @@ afterAll(() => {
 		agents.integrations,
 		agents.enableIntegration,
 	] = saved;
+	agents.list = listed;
 	delete agents.status.t1;
 });
 
@@ -57,15 +69,14 @@ const at = (work_dir, work_branch) => {
 	flushSync();
 };
 
-test("an agent in its tab's worktree shows project, worktree and branch, with nothing to do", () => {
+test("an agent in its tab's worktree shows project, worktree and branch, with only the way to its chat", () => {
 	at("/code/shop", "main");
-	expect(text()).toBe("shop › main checkout main");
-	expect(target.querySelector("button")).toBeNull();
+	expect(text()).toBe("shop › main checkout main Open as chat");
 });
 
 test("an agent that went to another worktree is shown there, with where it came from and a way to follow", () => {
 	at("/code/fix", "fix/login");
-	expect(text()).toBe("shop › shop-fix fix/login Moved here from main checkout Move tab there");
+	expect(text()).toBe("shop › shop-fix fix/login Moved here from main checkout Move tab there Open as chat");
 });
 
 test("a branch switch where it works shows without the sidebar catching up", () => {
@@ -75,7 +86,7 @@ test("a branch switch where it works shows without the sidebar catching up", () 
 
 test("a checkout Atlas does not list is named by its folder", () => {
 	at("/code/elsewhere", "x");
-	expect(text()).toBe("Working outside the sidebar, in /code/elsewhere");
+	expect(text()).toBe("Working outside the sidebar, in /code/elsewhere Open as chat");
 });
 
 // The sidebar highlights `store.selected`: moving only the workspace left `main` lit under another worktree's tab.
@@ -96,7 +107,7 @@ test("an agent whose integration is off has no known location and offers to turn
 	agents.enableIntegration = async (id) => void enabled.push(id);
 	delete agents.status.t1;
 	flushSync();
-	expect(text()).toBe("Opened in shop › main checkout. Where omp works now is unknown. Enable");
+	expect(text()).toBe("Opened in shop › main checkout. Where omp works now is unknown. Enable Open as chat");
 	target.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	expect(enabled).toEqual(["omp"]);
 	// It does report after all: the report is what is shown.
@@ -111,5 +122,5 @@ test("a custom agent has no integration to turn on, and no known location either
 	flushSync();
 	expect(text()).toBe("Opened in shop › main checkout. Where My CLI works now is unknown.");
 	expect(target.querySelector("button")).toBeNull();
-	agents.list = [];
+	agents.list = [omp];
 });

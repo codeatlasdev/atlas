@@ -115,3 +115,22 @@ test("Use as project promotes the folder through the backend, nothing else", asy
 		store.refresh = refresh;
 	}
 });
+
+test("while a chat is on screen the status pill says it is the services that are stopped", async () => {
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	const id = views.detected.id;
+	const { groups, tabs } = ws.doc;
+	try {
+		ws.doc.tabs = [{ id: "c", worktreeId: id, kind: "chat", label: "omp" }];
+		ws.doc.groups = [{ id: "g", worktreeId: id, activeTab: null, order: ["c"] }];
+		const pill = header(views.detected).querySelector(".pill");
+		const said = () => pill.textContent.replace(/\s+/g, " ").trim();
+		const alone = said();
+		ws.doc.groups[0].activeTab = "c";
+		await settle();
+		expect(said()).toBe(`Services ${alone}`);
+	} finally {
+		ws.doc.groups = groups;
+		ws.doc.tabs = tabs;
+	}
+});

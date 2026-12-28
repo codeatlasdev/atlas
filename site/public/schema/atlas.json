@@ -215,6 +215,17 @@
     "AgentsPolicy": {
       "additionalProperties": false,
       "properties": {
+        "chat": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Mode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`atlas_chat_send`, `atlas_chat_queue` (changing it) and `atlas_chat_stop`: drive the project chats. `allow`\n(default) or `deny`. No entry lets an agent answer a permission request: there is no tool for it."
+        },
         "control": {
           "anyOf": [
             {

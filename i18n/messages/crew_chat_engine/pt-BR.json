@@ -3,6 +3,7 @@
 	"crew_chat_engine_connected": "O {engine} está conectado. Envie a tarefa de novo.",
 	"crew_chat_engine_connecting": "Aguardando o login terminar no terminal…",
 	"crew_chat_engine_failed_billing": "A conta da engine está sem crédito ou suspensa, então a tarefa parou. Confira o plano com o provedor e tente de novo.",
+	"crew_chat_engine_failed_helper_outdated": "O helper deste servidor é mais antigo que o Atlas e não consegue iniciar o omp em uma pasta própria. Rode no seu computador: atlas crew update <seu servidor>.",
 	"crew_chat_engine_failed_model_unavailable": "O modelo que este crewmate usa não está disponível para a conta. Escolha outro modelo nas configurações do crewmate.",
 	"crew_chat_engine_failed_needs_signin": "A engine não está conectada neste servidor, então a tarefa parou. Conecte-a e tente de novo.",
 	"crew_chat_engine_failed_no_reply": "A engine terminou sem resposta. Tente de novo; se acontecer outra vez, confira o modelo nas configurações do crewmate.",

@@ -70,6 +70,11 @@
 	/** The project's own panel offers the one Start of a stopped stack: the header does not say it twice. */
 	let onPanel = $derived(ws.focusedTab(p.id)?.kind === "services");
 
+	/** A chat is on screen: the pill is the project's services, not that conversation, and says so. */
+	let chatShown = $derived(
+		ws.doc.groups.some((g) => g.worktreeId === p.id && ws.tab(g.activeTab)?.kind === "chat"),
+	);
+
 	/** Write the detected config as atlas.yaml; the project then reloads as file-backed. */
 	async function saveConfig(id: string) {
 		const saved = await store.run(`save:${id}`, () => api.saveConfig(id));
@@ -100,6 +105,7 @@
 		</span>
 	{:else}
 		<span class="pill t-{health.tone}" title={health.label}>
+			{#if chatShown}<span>{m.project_chat_services()}</span>{/if}
 			<span class="dot" class:pulse={health.tone === "ok"}></span>{health.label}
 		</span>
 	{/if}

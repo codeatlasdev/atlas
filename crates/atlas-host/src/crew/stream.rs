@@ -117,6 +117,13 @@ impl Holdback {
     }
 }
 
+/// A message that ended: everything that was streamed of it, secrets replaced.
+pub(crate) struct Settled {
+    pub id: String,
+    pub text: String,
+    pub truncated: bool,
+}
+
 /// One message of a turn, as far as it was written.
 struct Msg {
     id: String,
@@ -230,14 +237,12 @@ impl Streams {
     }
 
     /// The open message of `task` is complete: everything held back is released and the message is closed.
-    pub(crate) fn end(&self, hub: &Hub, crewmate: &str, task: &str) {
+    pub(crate) fn end(&self, hub: &Hub, crewmate: &str, task: &str) -> Option<Settled> {
         let mut tasks = self.tasks.lock();
-        let Some(t) = tasks.get_mut(task) else { return };
-        let Some(m) = t.messages.last_mut() else {
-            return;
-        };
+        let t = tasks.get_mut(task)?;
+        let m = t.messages.last_mut()?;
         if m.ended {
-            return;
+            return None;
         }
         if !m.truncated {
             let rest = m.scrub.finish();
@@ -245,7 +250,13 @@ impl Streams {
         }
         flush(hub, crewmate, task, m, true);
         m.ended = true;
+        let settled = (!m.text.trim().is_empty()).then(|| Settled {
+            id: m.id.clone(),
+            text: m.text.clone(),
+            truncated: m.truncated,
+        });
         trim(t);
+        settled
     }
 
     /// The flush a timer asked for.

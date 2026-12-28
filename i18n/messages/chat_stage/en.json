@@ -1,0 +1,13 @@
+{
+	"chat_stage_checking_engine": "Checking the engine",
+	"chat_stage_child": "Waiting for a helper",
+	"chat_stage_cleaning_previous": "Finishing the previous task",
+	"chat_stage_cleanup_stuck": "The previous task is slow to close",
+	"chat_stage_getting_project": "Getting the project",
+	"chat_stage_group_busy": "Waiting for a free place in the group",
+	"chat_stage_other": "Getting ready",
+	"chat_stage_preparing_workspace": "Preparing the workspace",
+	"chat_stage_previous_gate": "Waiting for the previous task's check",
+	"chat_stage_queued": "Queued",
+	"chat_stage_server_busy": "Waiting for a free place on the server"
+}

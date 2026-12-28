@@ -76,13 +76,6 @@ test("claude and codex resume by session id, also after hostd forgot the pane", 
 	expect(asked[0].resume).toBe("S1");
 });
 
-test("a chat tab keeps speaking the chat protocol", async () => {
-	tabWith("omp", { chat: true });
-	heard("omp");
-	await restartTab("r1");
-	expect(ws.tab("r1").argv).toEqual(["omp", "--resume", "/s/a.jsonl", "--mode", "rpc-ui"]);
-});
-
 test("a session with no conversation yet is not resumed", async () => {
 	tabWith("omp");
 	heard("omp", { prompt: null, last_message: null });

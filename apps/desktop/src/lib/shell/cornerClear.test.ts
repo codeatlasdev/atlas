@@ -1,8 +1,10 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { keepClearOfCorner } from "./cornerClear.ts";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { keepClearOfCorner, makeRoomForCorner } from "./cornerClear.ts";
 import { CORNER_ID, CORNER_MARGIN } from "./cornerStack.ts";
+
+const { corner } = await import("./corner.svelte.ts");
 
 // The corner cards sat on the terminal's "Jump to bottom" button (bottom right of the pane) and took its clicks.
 const W = 1200;
@@ -68,42 +70,84 @@ test("a button the column does not reach (a pane on the left, or higher up) move
 	expect(cardBottom()).toBe(CORNER_MARGIN);
 });
 
-// Seen in the app on 2026-12-27: a notice sat on the Send button and the microphone of the crew chat.
-test.each(["#lib/crew/chat/Composer.svelte", "#lib/components/chat/Composer.svelte"])(
-	"the cards stay above the message box, also when a long message makes it taller: %s",
-	async (file) => {
-		const { flushSync, mount, unmount } = await import("svelte");
-		const { default: Composer } = await import(file);
-		let height = 90;
-		const real = Element.prototype.getBoundingClientRect;
-		const rect = spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
-			if (!this.classList.contains("composer")) return real.call(this);
-			return { left: 300, right: W - 40, top: H - height, bottom: H, width: W - 340, height };
-		});
-		const target = document.createElement("div");
-		document.body.append(target);
-		const props = {
-			value: "",
-			draft: "",
-			images: [],
-			commands: [],
-			files: [],
-			placeholder: "Message",
-			label: "Message",
-			onsend: () => {},
-			onstop: () => {},
-		};
-		const app = flushSync(() => mount(Composer, { target, props }));
-		try {
-			expect(cardBottom()).toBeGreaterThanOrEqual(height);
-			height = 200;
-			resized(target.querySelector(".composer"));
-			expect(cardBottom()).toBeGreaterThanOrEqual(height);
-		} finally {
-			unmount(app);
-			target.remove();
-			rect.mockRestore();
-		}
-		expect(cardBottom()).toBe(CORNER_MARGIN);
-	},
-);
+// Seen in the app on 2026-12-28: lifted above the message box, the column sat on the conversation and its cards. Real
+// geometry (what moves under the person) is the gallery's `moved-by-notice`; here is where the column is sent.
+/** A card of the corner, 94 tall and 320 wide, resting in the column. */
+function card() {
+	const slot = document.createElement("div");
+	slot.setAttribute("data-corner-card", "c");
+	const body = document.createElement("div");
+	Object.defineProperties(slot, { offsetTop: { value: 0 }, offsetHeight: { value: 94 } });
+	Object.defineProperty(body, "offsetWidth", { value: 320 });
+	slot.append(body);
+	column.append(slot);
+	return slot;
+}
+/** A chat pane from `left` to `right`, under a header 90 tall. */
+function pane(left, right = W) {
+	const el = document.createElement("div");
+	el.getBoundingClientRect = () => ({ left, right, top: 90, bottom: H, width: right - left, height: H - 90 });
+	document.body.append(el);
+	return el;
+}
+const room = (el) => parseFloat(el.style.getPropertyValue("--corner-room")) || 0;
+const moved = () => window.dispatchEvent(new Event("resize"));
+
+test("cards that would cover a chat stand at its top, in a band of its own, and give it back", () => {
+	const el = pane(300);
+	const action = makeRoomForCorner(el);
+	expect(room(el)).toBe(0);
+	const first = card();
+	moved();
+	expect(column.hasAttribute("data-corner-top")).toBe(true);
+	expect(column.style.getPropertyValue("--corner-top")).toBe("90px");
+	expect(room(el)).toBeGreaterThanOrEqual(CORNER_MARGIN + 94);
+	first.remove();
+	moved();
+	expect(column.hasAttribute("data-corner-top")).toBe(false);
+	expect(room(el)).toBe(0);
+	action.destroy();
+});
+
+test("cards beside the centred conversation stay in the corner and cost it nothing", () => {
+	Object.defineProperty(window, "innerWidth", { value: 2400, configurable: true });
+	const el = pane(0, 2400);
+	card();
+	const action = makeRoomForCorner(el);
+	expect(column.hasAttribute("data-corner-top")).toBe(false);
+	expect(room(el)).toBe(0);
+	action.destroy();
+});
+
+test("in a split, the cards go over the chat on the corner's side and the one beside it keeps its height", () => {
+	const left = pane(0, 600);
+	const right = pane(600);
+	card();
+	const actions = [makeRoomForCorner(left), makeRoomForCorner(right)];
+	expect(column.style.getPropertyValue("--corner-right")).toBe("0px");
+	expect(room(right)).toBeGreaterThan(0);
+	expect(room(left)).toBe(0);
+	for (const a of actions) a.destroy();
+});
+
+// Seen 2026-12-28 in the app: the open Getting started card kept the top third of a conversation empty.
+test("a conversation the open checklist would stand on folds it to its header, and gets it back when it leaves", () => {
+	const release = corner.claim("checklist", "checklist");
+	const action = makeRoomForCorner(pane(300));
+	try {
+		expect(corner.plan.checklist.collapsed).toBe(true);
+		// The person can still open it there.
+		corner.toggleChecklist();
+		expect(corner.plan.checklist.collapsed).toBe(false);
+	} finally {
+		action.destroy();
+	}
+	expect(corner.crowded).toBe(false);
+	// Wide enough for both side by side: nothing to fold for.
+	Object.defineProperty(window, "innerWidth", { value: 2400, configurable: true });
+	const wide = makeRoomForCorner(pane(0, 2400));
+	expect(corner.crowded).toBe(false);
+	wide.destroy();
+	release();
+	corner.reset();
+});

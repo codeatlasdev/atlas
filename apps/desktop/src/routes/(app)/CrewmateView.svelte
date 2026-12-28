@@ -17,18 +17,13 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
-	import { normalizeLook } from "#lib/crew/look.ts";
 	import { hasRunningLiveAsk, unreadDividerIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import Composer from "#lib/crew/chat/Composer.svelte";
 	import ThreadSkeleton from "#lib/crew/chat/ThreadSkeleton.svelte";
 	import { openTaskTerminal } from "#lib/crew/chat/taskOutcome.ts";
 	import { taskTerminal } from "#lib/crew/terminal/taskTerminal.svelte.ts";
-	import ModePicker from "#lib/crew/chat/ModePicker.svelte";
-	import ReadOnlyToggle from "#lib/crew/chat/ReadOnlyToggle.svelte";
-	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
 	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
 	import { isShared } from "#lib/crew/chat/authors.ts";
 	import { roomPresence } from "#lib/crew/chat/presence.svelte.ts";
@@ -56,7 +51,6 @@
 	const status = $derived(crewmate ? crew.statusOf(hostKey, crewmate) : "active");
 	/** Show actual hostname for local; server name label for remote. */
 	const displayServerName = $derived(hostKey ? serverName : localHostname || serverName);
-	const queuedCount = $derived(tasks.filter((t) => t.state === "queued").length);
 	/** True when the newest running task has an unanswered live ask that accepts free text. */
 	const hasLiveAsk = $derived(hasRunningLiveAsk(tasks));
 	/** What the box says it is for, or why nothing can be typed. */
@@ -73,10 +67,6 @@
 		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
 	});
 	const orderedTasks = $derived([...tasks].reverse()); // oldest first
-	// What ChatThread shows as the first-task card (FirstTasks): nothing yet, loaded, nothing on its way.
-	const firstTasks = $derived(
-		tasks.length === 0 && chat.pending.length === 0 && !crew.tasksLoading && !crew.tasksError,
-	);
 	const unreadIdx = $derived(unreadDividerIndex(orderedTasks, crew.unreadMark));
 	// The open chat is being read: what arrives in it is never left unread (no dot on its row, no divider next time).
 	$effect(() => {
@@ -130,11 +120,6 @@
 		if (!c || !shared || c.setup_step) return;
 		return untrack(() => roomPresence.open(hostKey, c.id));
 	});
-	$effect(() => {
-		if (chat.prompt.trim()) roomPresence.typing();
-		else roomPresence.stoppedTyping();
-	});
-
 	// The synthesizer and "any key or click stops it" belong to the chat's life.
 	$effect(() => {
 		void chat.speech.attach(window);
@@ -159,19 +144,6 @@
 	});
 
 	onMount(() => clock.every(1000, () => (now = Date.now())));
-
-	// Auto-scroll to bottom when new tasks arrive, if already at bottom
-	$effect(() => {
-		void orderedTasks.length;
-		chat.followBottom();
-	});
-
-	// Opened from a Board card: scroll to that task once it is rendered, and flash it.
-	$effect(() => {
-		void crew.focusTask;
-		void crew.tasksLoading;
-		chat.focusRequestedTask(orderedTasks.map((t) => t.id));
-	});
 
 	// Auto-resume: when GitHub connects while a waiting_action connect_github task is parked
 	$effect(() => {
@@ -233,54 +205,30 @@
 				}}
 			/>
 		{:else}
-			<div class="chat-col" style:--crew={normalizeLook(crewmate.look, crewmate.id).color}>
+			<div class="chat-col">
 				{#if crewmate.setup_step}
 					{#key crewmate.id}<FinishSetup {crewmate} {hostKey} />{/key}
 				{:else}
-					<!-- The thread renders replies as markdown, which pulls in the parsers and every language pack: its
-				     chunk loads when a chat opens, not at startup. The empty box keeps the composer where it goes. -->
-					<Lazy
-						load={() => import("#lib/crew/chat/ChatThread.svelte")}
-						props={{
-							tasks: orderedTasks,
-							loading: crew.tasksLoading,
-							crewmate,
-							hostKey,
-							chat,
-							unreadIdx,
-							now,
-						}}
-					>
-						{#snippet pending()}<div class="thread-pending"><ThreadSkeleton /></div>{/snippet}
-					</Lazy>
-					<!-- A crewmate with nothing yet shows its first tasks as a choice: no box to type in until "Other…". -->
-					{#if !firstTasks || chat.writing}
-						<Composer
-							bind:value={chat.prompt}
-							{placeholder}
-							disabled={status === "archived" || !takesMessages || cannotAct !== null}
-							label={m.crew_workspace_crewmate_view_task_prompt_label()}
-							hook="task"
-							working={crewmate.state === "working" || crewmate.state === "needs_you"}
-							onstop={crewmate.running_task ? () => void chat.stop() : undefined}
-							{stopping}
-							onfiles={(files) => void chat.attach(files)}
-							dictation={chat.dictation}
-							dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
-							images={chat.images}
-							onremoveimage={(i) => chat.removeImage(i)}
-							following={chat.followUp?.label}
-							onunfollow={() => (chat.followUp = null)}
-							queued={queuedCount}
-							onsend={() => void chat.send()}
+					<!-- The chat renders replies as markdown, which pulls in the parsers and every language pack: its chunk
+				     loads when a chat opens, not at startup. -->
+					{#key `${hostKey}/${crewmate.id}`}
+						<Lazy
+							load={() => import("#lib/crew/chat/CrewChat.svelte")}
+							props={{
+								tasks: orderedTasks,
+								loading: crew.tasksLoading,
+								crewmate,
+								hostKey,
+								chat,
+								unreadIdx,
+								online: takesMessages,
+								blocked: status === "archived" || !takesMessages || cannotAct !== null,
+								placeholder,
+							}}
 						>
-							{#snippet footer()}
-								<span class="foot-controls">
-									<ModePicker {crewmate} {hostKey} /><ReadOnlyToggle {chat} /><ReadAloudToggle {chat} />
-								</span>
-							{/snippet}
-						</Composer>
-					{/if}
+							{#snippet pending()}<div class="thread-pending"><ThreadSkeleton /></div>{/snippet}
+						</Lazy>
+					{/key}
 				{/if}
 			</div>
 		{/if}
@@ -305,20 +253,6 @@
 		justify-content: center;
 		color: var(--ca-text-secondary);
 		font-size: 14px;
-	}
-
-	.foot-controls {
-		display: inline-flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 12px;
-	}
-
-	/* Mode, Read-only and Read aloud sit side by side: one height and one text size. */
-	.foot-controls :global(:is(.chip, .ca-chip, .toggle)) {
-		box-sizing: border-box;
-		height: 24px;
-		font-size: 12px;
 	}
 
 	/* Where the thread goes while its code loads: the same inset as the thread, so the skeleton does not jump. */

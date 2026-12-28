@@ -30,7 +30,7 @@
 			onAgent={(id) => {
 				store.selected = id;
 				ws.select(id);
-				void agents.launch(id);
+				void agents.launch(id, undefined, { ask: true });
 			}}
 		/>
 	</Contain>

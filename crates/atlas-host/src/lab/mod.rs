@@ -69,6 +69,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::AgentApprovalInput { .. }
         | C::AgentApproveVoice { .. }
         | C::AgentLaunch { .. }
+        // The chats and their processes live in the main hostd.
+        | C::Chat(_)
         | C::PtyOpen { .. }
         | C::WorktreeCreate { .. }
         | C::WorktreeRemove { .. } => Route::Main,

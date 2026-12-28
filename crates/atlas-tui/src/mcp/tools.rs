@@ -192,6 +192,42 @@ const TOOLS: &[ToolDef] = &[
         schema: super::crew_dry_run::schema,
         control: None,
     },
+    ToolDef {
+        name: "atlas_chat_list",
+        description: "The chats of this computer's project agents (claude, codex, omp, opencode), newest first: {chats: [{conversation, agent, cwd, session_id, running, queued, released, updated_ms}]}. Read-only. Needs `atlas hostd` running.",
+        schema: super::chat::schema_list,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_chat_read",
+        description: "One project chat: {conversation, agent, cwd, running, events, truncated}: the newest events (messages, tool calls, permission requests), `last` of them (default 100). Read-only. A request waiting for permission is the person's to answer: no tool answers it.",
+        schema: super::chat::schema_read,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_chat_models",
+        description: "The models of every engine installed here, as each engine says: {engines: {<agent>: {status, models, efforts, capabilities}}}. Cached; `refresh` asks again. Starts no turn and spends no token.",
+        schema: super::chat::schema_models,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_chat_send",
+        description: "Send a message to a project chat: {conversation, client_id, state, queued}. It starts a turn of that engine on the person's account (spends tokens), or waits in the queue while one runs. The same `client_id` is never sent twice. Fails with `chat.folder_not_trusted` in a folder the person has not trusted: ask them to. The project's `agents: { chat }` policy may deny it.",
+        schema: super::chat::schema_send,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_chat_queue",
+        description: "The messages waiting for a chat's turn to end: {items, paused}. With `op` edit, move, remove or resume it changes them (`resume` starts the next one). Changing is under the project's `agents: { chat }` policy.",
+        schema: super::chat::schema_queue,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_chat_stop",
+        description: "Stop the running turn of a project chat: {stopping}. The queue pauses. `dry_run` only says what would stop. The project's `agents: { chat }` policy may deny it.",
+        schema: super::chat::schema_stop,
+        control: None,
+    },
 ];
 
 fn schema_no_args() -> Value {
@@ -533,6 +569,12 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
             &atlas_core::heavy::Dir::default_dir(),
         ),
         "atlas_crew_dry_run" => super::crew_dry_run::call(args).await,
+        "atlas_chat_list" => super::chat::list(args).await,
+        "atlas_chat_read" => super::chat::read(args).await,
+        "atlas_chat_models" => super::chat::models(args).await,
+        "atlas_chat_send" => super::chat::send(root, args, caller).await,
+        "atlas_chat_queue" => super::chat::queue(root, args, caller).await,
+        "atlas_chat_stop" => super::chat::stop(root, args, caller).await,
         _ => wait_ready(root, args).await,
     }
 }
@@ -1346,7 +1388,13 @@ mod tests {
                 "atlas_last_result",
                 "atlas_affected",
                 "atlas_estimate",
-                "atlas_crew_dry_run"
+                "atlas_crew_dry_run",
+                "atlas_chat_list",
+                "atlas_chat_read",
+                "atlas_chat_models",
+                "atlas_chat_send",
+                "atlas_chat_queue",
+                "atlas_chat_stop"
             ]
         );
         for t in c.as_array().unwrap() {

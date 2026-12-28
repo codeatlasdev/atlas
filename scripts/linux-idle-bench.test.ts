@@ -2,7 +2,7 @@
 // (a new process counted as if it had run all along, ticks of one process credited to another, a gone process dropped) would
 // make every later "this fix saved N %" claim false, so the arithmetic is pinned here against hand-computed numbers.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SCENARIOS, counterLive, cpuWindow, waitForLoad, fixturePorts, fixtureYaml, GATE_BUDGET, judgeGate, judgeWindow, levelLive, reservePorts, roleOf, type Sample } from "./linux-idle-bench.ts";
@@ -169,21 +169,38 @@ describe("liveness: a state that did not happen is not a result", () => {
 	// Linux only: the bench and its fake engine run on the Linux desktop job; on windows-latest `python3` is the Store
 	// alias and the test failed there (PR #723's "Repo scripts (windows-latest)", 2026-11-23). It polls the file the
 	// real subprocess writes (a condition, not a guessed duration), so a loaded runner is slower, never wrong.
-	test.skipIf(process.platform !== "linux")("the real fake engine counts what it sends, in steps of 30", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "fake-omp-"));
-		const stream = join(dir, "stream");
+	test.skipIf(process.platform !== "linux")("the real fake engine streams deltas for a prompt, in hostd's protocol, and counts them", async () => {
+		const home = mkdtempSync(join(tmpdir(), "fake-omp-"));
+		mkdirSync(join(home, ".idle-bench"));
+		const stream = join(home, ".idle-bench/stream");
 		writeFileSync(stream, "");
-		const p = Bun.spawn(["python3", join(import.meta.dir, "fixtures/linux-idle/fake-omp.py"), "--mode", "rpc-ui", "--stream-file", stream], { stdout: "ignore", stdin: "pipe" });
+		const p = Bun.spawn(["python3", join(import.meta.dir, "fixtures/linux-idle/fake-omp.py"), "--mode", "rpc-ui"], { env: { ...process.env, HOME: home }, stdout: "pipe", stdin: "pipe" });
+		p.stdin.write(`${JSON.stringify({ id: "a1", type: "get_available_models" })}\n${JSON.stringify({ id: "a2", type: "prompt", message: "go" })}\n`);
+		p.stdin.flush();
 		const sent = `${stream}.sent`;
 		let n = 0;
 		for (let i = 0; i < 200 && n < 30; i++) {
 			await Bun.sleep(50);
 			n = existsSync(sent) ? Number(readFileSync(sent, "utf8")) || 0 : 0;
 		}
+		rmSync(stream);
+		const frames: any[] = [];
+		let held = "";
+		for await (const chunk of p.stdout) {
+			held += new TextDecoder().decode(chunk);
+			const lines = held.split("\n");
+			held = lines.pop()!;
+			frames.push(...lines.map((l) => JSON.parse(l)));
+			if (frames.at(-1)?.type === "prompt_result") break;
+		}
 		p.kill();
-		// The counter is written every 30 lines.
 		expect(n).toBeGreaterThanOrEqual(30);
-		expect(n % 30).toBe(0);
+		expect(frames.find((f) => f.command === "get_available_models").data.models[0].provider).toBe("atlas-idle");
+		const deltas = frames.filter((f) => f.assistantMessageEvent?.type === "text_delta");
+		expect(deltas.length).toBeGreaterThanOrEqual(30);
+		// The end of the message is the deltas put together.
+		expect(frames.find((f) => f.type === "message_end").message.content[0].text).toBe(deltas.map((f) => f.assistantMessageEvent.delta).join(""));
+		expect(frames.at(-1)).toEqual({ type: "prompt_result", id: "a2", status: "completed" });
 	}, 15_000);
 });
 

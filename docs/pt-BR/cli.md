@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "16d78b57f870f40f324bd800b55d5b7f1ae23439"
+source_sha: "75fd411e75323e36be1517b56253b17bc2908340"
 translation: machine
 ---
 
@@ -517,6 +517,72 @@ atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty
 ```
 
 Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado do agente: `wait --for idle` retorna quando o turno de um agente termina); caso contrário, fala com o `atlas hostd` local. `send --enter` para uma aba de agente envia o texto como um prompt. O `wait` sai com 2 no timeout.
+
+## `atlas chat`
+
+```text
+atlas chat list [--cwd DIR]
+atlas chat open <chat> | --agent claude|codex|omp|opencode [--cwd DIR] [--session ID]
+atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
+atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
+atlas chat follow <chat> [--turn ID] [--since SEQ]
+atlas chat queue <chat> [--edit ID TEXT | --move ID PLACE | --remove ID | --resume]
+atlas chat stop <chat> [--dry-run]
+atlas chat answer <chat> <request> --allow [--always] | --deny | --choose QUESTION=ANSWER... | --cancel
+atlas chat models [--refresh] [--wait SECONDS]
+atlas chat delete <chat> [--dry-run]
+atlas chat switch <chat> [--agent A] [--model M] [--effort E] [--mode P] [--dry-run]
+atlas chat export <chat> [--format md|json] [-o FILE] [--debug]
+atlas chat trust [DIR] [--agent A] [--digest D]
+                                                                          [--json]
+```
+
+Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd` (em execução; `atlas hostd --reconcile` quando ele é mais antigo que o comando). Nada faz perguntas: todo comando termina ou falha sozinho.
+
+- **`send`** mostra o ID de cliente da mensagem (o seu com `--client-id`, senão um novo). O mesmo ID nunca é enviado duas vezes, então enviar de novo depois de uma falha ou de uma conexão perdida é seguro. Durante um turno a mensagem vai para a fila; `--now` a acrescenta ao turno em andamento onde o engine permite.
+- **`follow`** mostra os eventos de um turno (`--turn`, o ID de cliente da mensagem; senão, o que está em andamento ou o último), primeiro do registro e depois ao vivo, e sai quando o turno termina. Com `--json` cada linha é um objeto de evento.
+- **`export`** escreve o registro como Markdown ou, com `--json`, JSON. `--debug` inclui os frames brutos do engine com os segredos removidos.
+- **`models`** espera os engines por até `--wait` segundos (padrão 30) e diz quais não responderam (`unanswered` com `--json`).
+- **`--dry-run`** diz o que se perderia sem fazer nada: `delete`, `stop`, `switch`, `open --terminal`.
+- **Atos de uma pessoa.** `answer`, `trust`, `switch --mode`, `open --terminal`, `export --debug` e `delete` são recusados dentro da sessão de um agente (o shell do Claude Code, do Codex, do omp, do opencode ou de um crewmate), no chat dele ou em qualquer outro. Nenhuma ferramenta MCP faz isso.
+- **Confiança na pasta.** `trust <pasta>` só lista o que a pasta executaria e sai com `6` e o comando que concede: `trust <pasta> --digest <digest>` confia exatamente nessa lista, e é recusado se a pasta mudou desde então. Nenhum engine inicia em uma pasta que você não marcou como confiável: `send` falha com `chat.folder_not_trusted`, lista o que a pasta executaria (hooks, servidores MCP, extensões) e dá esse comando para a pasta do próprio chat.
+
+**Limites do "só uma pessoa".** A checagem lê o ambiente do comando, então barra o comando comum de um agente, não um programa hostil:
+
+- Um programa do seu próprio usuário pode escrever direto no socket do hostd (e também poderia editar os arquivos dele).
+- `sudo`, `env -i` ou um servidor `tmux` que você iniciou perdem os marcadores, e um agente atrás deles conta como você; um servidor `tmux` iniciado por um agente faz você contar como o agente.
+- Só Claude Code, Codex, omp, opencode, crewmates e engines iniciados por um chat têm marcador. Outro agente que você iniciar à mão conta como você.
+- O [`atlas term send`](#atlas-term) não checa agentes: um agente pode digitar `atlas chat answer` no seu próprio shell, onde o comando roda como seu ([issue](https://github.com/codeatlasdev/atlas/issues/1558)).
+
+Com `--json` uma falha é `{"error": {"code", "message", "args", "next"}}` na saída padrão; `next` é o comando a executar.
+
+| Código de saída | Significado |
+|---|---|
+| `0` | Feito. `follow`: o turno terminou bem |
+| `1` | Qualquer outra falha |
+| `2` | Uso errado |
+| `3` | Não existe o chat, turno, engine, pedido ou mensagem na fila |
+| `4` | O `atlas hostd` não está em execução ou não tem chat |
+| `5` | Recusado: só uma pessoa pode fazer isso |
+| `6` | A pasta não é confiável |
+| `7` | O estado do chat não permite (há um turno, um terminal está com a sessão, o engine não faz, o registro não pode ser lido, há chats demais) |
+| `8` | O turno falhou ou a mensagem não foi enviada |
+| `9` | `follow`: o turno foi parado |
+
+| Código | Próximo comando |
+|---|---|
+| `chat.folder_not_trusted` | `atlas chat trust <pasta> --agent <agente> --digest <digest>` |
+| `chat.session_in_terminal` | saia do agente naquele terminal e rode `atlas chat open <chat>` (`atlas term kill <pty>` só para um terminal aberto para essa sessão) |
+| `chat.no_rule` | `atlas chat answer <chat> <pedido> --allow` (`--always` exige uma regra indicada no pedido) |
+| `chat.message_removed` | `atlas chat queue <chat>` |
+| `chat.picture_gone` | envie a mensagem de novo com `--image` |
+| `chat.upgrading` | o mesmo comando, em instantes |
+| `hostd.request_too_large` | envie um texto menor |
+| `chat.hostd_down`, `chat.hostd_old` | `atlas hostd`, `atlas hostd --reconcile` |
+| `chat.unknown_conversation` | `atlas chat list` |
+| `chat.record_newer` | `atlas update` |
+| `chat.record_unreadable`, `chat.too_many` | `atlas chat delete <chat>` |
+| `chat.store_failed` (também em `send` e `queue`) | `atlas doctor` |
 
 ## `atlas browser`
 

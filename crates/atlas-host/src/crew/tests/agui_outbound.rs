@@ -1510,6 +1510,9 @@ async fn a_client_that_stops_reading_is_dropped_when_a_write_takes_too_long() {
             &rig.id,
             &task.id,
             crate::crew::run_events::RunEvent::ToolStarted {
+                parent: None,
+                verb: None,
+                object: None,
                 call_id: format!("c{i}"),
                 tool: "Bash".into(),
                 summary: Some("cargo test -p atlas-host".into()),

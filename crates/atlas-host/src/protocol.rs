@@ -78,6 +78,9 @@ pub const PROTO: u32 = 2;
 /// The capability a client asks for with `push_wants` to be pushed `crew_run` and `crew_attention` (#696), and the one
 /// `info.caps` lists on a crew server that has them.
 pub const PUSH_RUN_EVENTS: &str = "crew_run_events";
+/// The capability a client asks for with `push_wants` to be pushed `chat_run` and `chat_text` of a project's own agents
+/// (`crate::chat`), and the one `info.caps` lists on a hostd that has the `chat_*` commands.
+pub const PUSH_CHAT: &str = "chat_run";
 /// The capability a client asks for with `push_wants` to be pushed `crew_text` chunks of a reply as it is written
 /// (R12, #709), and the one `info.caps` lists on a crew server that has `crew_text_since`.
 pub const PUSH_STREAM: &str = "crew_stream";
@@ -105,6 +108,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // client showed, or it is refused with `crew.approval.input_unseen` (#1186). A client sends it only after it has read
         // the input.
         "approval_input_proof",
+        // The chat of a project's own agents: `chat_*` commands and pushes (`crate::chat`).
+        PUSH_CHAT,
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -2227,6 +2232,10 @@ pub enum HostCmd {
         #[serde(default)]
         args: Value,
     },
+    /// The `chat_*` commands (cap `chat_run`), declared in [`crate::chat`] and read by [`Request::from_line`]. Not an
+    /// untagged variant of this enum: serde would then answer every wrong command with "did not match any variant".
+    #[serde(skip_deserializing)]
+    Chat(crate::chat::Cmd),
 }
 
 impl HostCmd {
@@ -2290,6 +2299,9 @@ impl From<Failure> for String {
         }
     }
 }
+
+/// A request line over [`MAX_LINE_BYTES`]: it was not read.
+pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 
 /// The codes a request's failure can carry, with their `args` and `error` (English, as always):
 ///
@@ -2387,6 +2399,30 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
     APPROVAL_INPUT_UNSEEN,
+    crate::chat::error::UNKNOWN_ENGINE,
+    crate::chat::error::ENGINE_MISSING,
+    crate::chat::error::UNKNOWN,
+    crate::chat::error::BAD_FOLDER,
+    crate::chat::error::BAD_SESSION,
+    crate::chat::error::IN_TERMINAL,
+    crate::chat::error::RELEASED,
+    crate::chat::error::BUSY,
+    crate::chat::error::RELEASE_CANCELLED,
+    crate::chat::error::UNSUPPORTED,
+    crate::chat::error::ASK_GONE,
+    crate::chat::error::NOT_QUEUED,
+    crate::chat::error::EMPTY,
+    crate::chat::error::STORE,
+    crate::chat::error::FORBIDDEN,
+    crate::chat::error::NOT_TRUSTED,
+    crate::chat::error::RECORD_NEWER,
+    crate::chat::error::RECORD_UNREADABLE,
+    crate::chat::error::TOO_MANY,
+    crate::chat::error::PICTURE_GONE,
+    crate::chat::error::UPGRADING,
+    REQUEST_TOO_LARGE,
+    crate::chat::error::BAD_ANSWER,
+    crate::chat::error::BAD_UPLOAD,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
@@ -2856,8 +2892,15 @@ mod tests {
             ),
             atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
         ];
+        let mut chats = crate::chat::error::samples();
+        chats.push(Coded::new(
+            REQUEST_TOO_LARGE,
+            serde_json::json!({ "max": MAX_LINE_BYTES }),
+            "too large",
+        ));
         let errors: Vec<Value> = samples
             .iter()
+            .chain(&chats)
             .map(|c| {
                 let v: Value =
                     serde_json::from_str(&reply_failure(1, Err(c.clone().into()))).unwrap();

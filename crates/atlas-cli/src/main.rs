@@ -119,6 +119,9 @@ enum Commands {
     /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
     Term(commands::hostd::TermArgs),
 
+    /// Drive the project chats without the app: list, send, follow, answer, export
+    Chat(commands::chat::ChatArgs),
+
     /// Manage Atlas Desktop worktrees: create, list, remove, set
     Wt {
         #[command(subcommand)]
@@ -161,8 +164,36 @@ enum Commands {
     Unlink(commands::link::UnlinkArgs),
 }
 
+/// Whether the command line starts the hostd daemon. Only the daemon: a `hostd` command that is a client of it
+/// (`--crew-pause`, `--reconcile`) keeps saying who runs it.
+fn starts_hostd(mut args: impl Iterator<Item = OsString>) -> bool {
+    if args.nth(1).is_none_or(|a| a != "hostd") {
+        return false;
+    }
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--dir" | "--takeover") => drop(args.next()),
+            Some("--lab") => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn main() {
+    // hostd serves the person. Started from an agent's shell (`atlas hostd`, `--reconcile`, an upgrade), it would hand
+    // that agent's markers to every terminal it opens, and the person typing there would count as the agent.
+    if starts_hostd(std::env::args_os()) {
+        for marker in atlas_core::agents::agent_markers() {
+            // SAFETY: first thing in `main`, before the runtime or any other thread exists.
+            unsafe { std::env::remove_var(marker) };
+        }
+    }
+    serve();
+}
+
 #[tokio::main]
-async fn main() {
+async fn serve() {
     // Install panic hook in release builds so crashes produce a readable report
     // with a ready-to-run gh issue command. Skipped when RUST_BACKTRACE is set.
     crash::install_panic_hook();
@@ -303,6 +334,7 @@ async fn run() -> Result<()> {
             | Commands::CrewSpawn(_)
             | Commands::CrashFingerprint(_)
             | Commands::Term(_)
+            | Commands::Chat(_)
             | Commands::Wt { .. }
             | Commands::Browser(_)
             | Commands::File(_)
@@ -344,6 +376,7 @@ async fn run() -> Result<()> {
         Commands::CrewSpawn(args) => args.run().await?,
         Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
+        Commands::Chat(args) => args.run().await?,
         Commands::Wt { command, json } => (commands::wt::WtArgs { command, json }).run().await?,
         Commands::Browser(args) => args.run().await?,
         Commands::File(args) => args.run().await?,

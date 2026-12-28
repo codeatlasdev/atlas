@@ -1,5 +1,6 @@
 /** Workspace persistence: load the saved doc, autosave it (debounced), follow hostd events. */
 
+import { host } from "#lib/host.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "@codeatlasdev/ui";
@@ -86,6 +87,12 @@ export class WorkspacePersist {
 			),
 		]);
 		ws.doc = { ...emptyDoc(), ...(raw ?? {}) };
+		// A tab of the old omp chat: its pipe process has no view now. It becomes an ended terminal of the same session.
+		for (const t of ws.doc.tabs) {
+			if (!("chat" in t)) continue;
+			delete t.chat;
+			if (t.pty) void host.ptyKill(t.pty).catch(() => {});
+		}
 		ws.loaded = true;
 		if (recovered)
 			toast.error(

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 import realRow from "../__fixtures__/service-port-conflict.json";
 
@@ -101,6 +101,13 @@ const browserTabs = (id: string) =>
 
 const MAIN_URL = "http://web.shop.localhost:7980";
 const CORAL_URL = "http://web.shop--coral.localhost:7980";
+
+// The stub below must not outlive this file.
+const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+afterAll(() => {
+	if (realClipboard) Object.defineProperty(navigator, "clipboard", realClipboard);
+	else delete navigator.clipboard;
+});
 
 beforeEach(() => {
 	calls.length = 0;

@@ -17,7 +17,8 @@
       "call_id": "toolu_015XxziyuBCXkka8QToWCA9m",
       "summary": "ls missing-dir",
       "tool": "Bash",
-      "type": "tool_started"
+      "type": "tool_started",
+      "verb": "run"
     },
     "seq": 2,
     "task_id": "task-1",
@@ -45,7 +46,8 @@
       "call_id": "toolu_01KZwecLS2W3ZcDgGxgXkJzE",
       "summary": "ls -1",
       "tool": "Bash",
-      "type": "tool_started"
+      "type": "tool_started",
+      "verb": "run"
     },
     "seq": 4,
     "task_id": "task-1",
@@ -70,10 +72,22 @@
     "crewmate_id": "crewmate-1",
     "ev": "crew_run",
     "event": {
+      "max": 1000000,
+      "type": "context",
+      "used": 34828
+    },
+    "seq": 6,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
       "text": "`ls missing-dir` failed as expected because the directory doesn't exist. The files are: a.txt b.rs",
       "type": "text"
     },
-    "seq": 6,
+    "seq": 7,
     "task_id": "task-1",
     "ts": 1700000000
   },
@@ -84,7 +98,7 @@
       "phase": "done",
       "type": "phase"
     },
-    "seq": 7,
+    "seq": 8,
     "task_id": "task-1",
     "ts": 1700000000
   }

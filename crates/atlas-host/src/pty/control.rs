@@ -191,6 +191,30 @@ impl Session {
         Some((fg as i32, name))
     }
 
+    /// The terminal sits at its own shell's prompt: no program is in front of it. On Windows, which has no
+    /// foreground group, a shell with nothing running under it.
+    pub(crate) fn at_prompt(&self) -> bool {
+        const SHELLS: [&str; 12] = [
+            "sh",
+            "bash",
+            "zsh",
+            "fish",
+            "dash",
+            "ksh",
+            "tcsh",
+            "csh",
+            "nu",
+            "pwsh",
+            "powershell",
+            "cmd",
+        ];
+        // `sh -c …` runs a program and has no prompt.
+        !self.meta.argv.iter().any(|a| a == "-c" || a == "/c")
+            && self.foreground().is_some_and(|(pid, name)| {
+                Some(pid as u32) == self.pid && SHELLS.contains(&name.trim_start_matches('-'))
+            })
+    }
+
     #[cfg(unix)]
     fn foreground(&self) -> Option<(i32, String)> {
         let io = self.io.lock();

@@ -173,6 +173,24 @@ export async function settle(pending: () => number, quiet = 150, max = 4000) {
 
 export const frames: Frame[] = [];
 let framesRead = false;
+/** The page as a person with "Reduce motion" on has it: the app's own rules for them apply, and scripts are told. */
+export function reduceMotion() {
+	const query = /\(\s*prefers-reduced-motion\s*(?::\s*(reduce|no-preference)\s*)?\)/g;
+	const answer = (text: string) =>
+		text.replace(query, (_, want) => (want === "no-preference" ? "(width < 0px)" : "(width >= 0px)"));
+	const apply = (rules: CSSRuleList) => {
+		for (const rule of rules) {
+			if (rule instanceof CSSMediaRule && query.test(rule.media.mediaText))
+				rule.media.mediaText = answer(rule.media.mediaText);
+			query.lastIndex = 0;
+			if ("cssRules" in rule) apply(rule.cssRules as CSSRuleList);
+		}
+	};
+	for (const sheet of document.styleSheets) apply(sheet.cssRules);
+	const asked = window.matchMedia.bind(window);
+	window.matchMedia = (text) => asked(answer(text));
+}
+
 /** Once judged: reading every frame of a page that keeps drawing would keep a core busy. */
 export function stopFrames() {
 	framesRead = true;

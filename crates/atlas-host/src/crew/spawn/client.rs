@@ -172,6 +172,14 @@ impl Client {
     /// Start `req` as its crewmate. The fd is the pty master (`Mode::Pty`) or hostd's end of the
     /// socketpair (`Mode::Pipe`).
     pub fn spawn(&self, req: &SpawnReq) -> io::Result<(Spawned, OwnedFd)> {
+        // An older helper would start the process in its `cwd` and say nothing. Asked at each such start, not kept: a
+        // helper can be replaced under a running hostd.
+        if req.env.contains_key(crate::crew::engine::launch::START_IN) && !self.starts_in()? {
+            return Err(io::Error::other(crate::crew::engine::coded(
+                crate::crew::engine::codes::HELPER_OUTDATED,
+                crate::crew::engine::launch::HELPER_OUTDATED,
+            )));
+        }
         let answer = self.call(&Request::Spawn(req.clone()))?;
         self.spawned(answer)
     }
@@ -241,6 +249,15 @@ impl Client {
     /// The version of the running helper (an older one answers an error: it does not know the question).
     pub fn version(&self) -> io::Result<String> {
         self.about().map(|a| a.version)
+    }
+
+    /// Whether the helper starts a marked process in its own empty folder ([`super::protocol::CAP_START_IN`]).
+    pub fn starts_in(&self) -> io::Result<bool> {
+        let about = self.about()?;
+        Ok(about
+            .caps
+            .iter()
+            .any(|c| c == super::protocol::CAP_START_IN))
     }
 
     /// The helper's version, what it can do and what it wants hostd to audit.

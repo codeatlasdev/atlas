@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "0085eb4f7f42d046527b77beaec338a14faa0c9f"
+source_sha: "31f6ba1b1b71fa4af455f3b5b3f9a43e44f54479"
 translation: machine
 ---
 
@@ -58,6 +58,7 @@ agents:
   run_action: { deny: [Reset local DB] } # everything except these actions (key or label)
   up: allow                              # atlas_up: start the stack (allow | deny, no list)
   reload: deny                           # atlas_reload: re-read atlas.yaml (allow | deny, no list)
+  chat: deny                             # atlas_chat_send/queue/stop (allow | deny, sem lista)
   share: { allow: [web] }                # atlas_share: a public URL (denied unless allowed here)
 ```
 
@@ -116,6 +117,12 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | não |
 | [`atlas_estimate`](#atlas_estimate) | `action` ou `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | não |
 | [`atlas_crew_dry_run`](#atlas_crew_dry_run) | `crewmate`, `replay`, `policy?`, `triggers?`, `events?`, `origin?`, `prompt?`, `dir?` | não |
+| [`atlas_chat_list`](#atlas_chat_) | `cwd?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_read`](#atlas_chat_) | `conversation`, `last?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_models`](#atlas_chat_) | `refresh?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_send`](#atlas_chat_) | `conversation`, `text`, `client_id?`, `now?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_stop`](#atlas_chat_) | `conversation`, `dry_run?` | não (precisa do `atlas hostd`) |
 
 ### `atlas_status`
 
@@ -455,6 +462,12 @@ Somente leitura: não inicia agente, não gasta token e não toca em repositóri
 ```
 
 Um crewmate desconhecido, uma gravação que não existe, um replay de formato mais novo do que este atlas lê ou uma mudança que não valida é um resultado `isError` que diz o problema.
+
+### `atlas_chat_*`
+
+Os [chats de projeto](cli.md#atlas-chat), para um agente: `atlas_chat_list`, `atlas_chat_read` (os `last` eventos mais novos, padrão 100) e `atlas_chat_models` só leem; `atlas_chat_send`, `atlas_chat_queue` com `op` e `atlas_chat_stop` agem, sob a política `agents: { chat: allow | deny }`, e ficam na trilha de auditoria (nunca o texto da mensagem). Cada uma devolve o JSON do mesmo comando `atlas chat --json`; uma falha é o `{"error": {"code", "message", "args", "next"}}` dele.
+
+Não existe ferramenta que responda a um pedido de permissão, marque uma pasta como confiável ou mude o modo de permissão: isso é da pessoa. `send` inicia um turno na conta da própria pessoa.
 
 ### Fluxo típico de um agente
 

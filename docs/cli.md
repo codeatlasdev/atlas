@@ -516,6 +516,72 @@ atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty
 
 Terminals of Atlas Desktop. With the app open it routes through the app (SSH hosts, agent state: `wait --for idle` returns when an agent's turn ends); otherwise it talks to the local `atlas hostd`. `send --enter` to an agent tab submits the text as a prompt. `wait` exits 2 on timeout.
 
+## `atlas chat`
+
+```text
+atlas chat list [--cwd DIR]
+atlas chat open <chat> | --agent claude|codex|omp|opencode [--cwd DIR] [--session ID]
+atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
+atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
+atlas chat follow <chat> [--turn ID] [--since SEQ]
+atlas chat queue <chat> [--edit ID TEXT | --move ID PLACE | --remove ID | --resume]
+atlas chat stop <chat> [--dry-run]
+atlas chat answer <chat> <request> --allow [--always] | --deny | --choose QUESTION=ANSWER... | --cancel
+atlas chat models [--refresh] [--wait SECONDS]
+atlas chat delete <chat> [--dry-run]
+atlas chat switch <chat> [--agent A] [--model M] [--effort E] [--mode P] [--dry-run]
+atlas chat export <chat> [--format md|json] [-o FILE] [--debug]
+atlas chat trust [DIR] [--agent A] [--digest D]
+                                                                          [--json]
+```
+
+The chats of your projects' own coding agents, without the app, through `atlas hostd` (running; `atlas hostd --reconcile` when it is older than the command). Nothing asks a question: every command finishes or fails by itself.
+
+- **`send`** prints the message's client id (yours with `--client-id`, else a new one). The same id is never sent twice, so sending again after a failure or a lost connection is safe. While a turn runs the message is queued; `--now` adds it to the running turn where the engine can.
+- **`follow`** prints the events of one turn (`--turn`, the client id of its message; else the running or the last one), first from the record and then live, and exits when the turn ends. With `--json` each line is one event object.
+- **`export`** writes the record as Markdown or, with `--json`, JSON. `--debug` adds the engine's raw frames with secrets scrubbed.
+- **`models`** waits up to `--wait` seconds (default 30) for the engines and names the ones that did not answer (`unanswered` with `--json`).
+- **`--dry-run`** says what would be lost without doing it: `delete`, `stop`, `switch`, `open --terminal`.
+- **A person's acts.** `answer`, `trust`, `switch --mode`, `open --terminal`, `export --debug` and `delete` are refused inside an agent's session (the shell of Claude Code, Codex, omp, opencode or a crewmate), for its own chat and for any other. No MCP tool does them.
+- **Folder trust.** `trust <dir>` only lists what the folder would run and exits `6` with the command that grants it: `trust <dir> --digest <digest>` trusts exactly that list, and is refused if the folder changed since. No engine starts in a folder you have not trusted: `send` fails with `chat.folder_not_trusted`, lists what the folder would run (hooks, MCP servers, extensions) and gives that command for the chat's own folder.
+
+**Limits of "only a person".** It reads the environment of the command, so it is a guard against an agent's ordinary command, not a wall against a hostile program:
+
+- A program of your own user can write to hostd's socket itself (it could edit hostd's files too).
+- `sudo`, `env -i` or a `tmux` server you started drop the markers, so an agent behind them counts as you; a `tmux` server an agent started makes you count as the agent.
+- Only Claude Code, Codex, omp, opencode, crewmates and engines started by a chat carry a marker. Another agent you start by hand counts as you.
+- [`atlas term send`](#atlas-term) has no agent check: an agent can type `atlas chat answer` into your own shell, where it runs as yours ([issue](https://github.com/codeatlasdev/atlas/issues/1558)).
+
+With `--json` a failure is `{"error": {"code", "message", "args", "next"}}` on stdout; `next` is the command to run.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Done. `follow`: the turn ended well |
+| `1` | Any other failure |
+| `2` | Wrong usage |
+| `3` | No such chat, turn, engine, request or queued message |
+| `4` | `atlas hostd` is not running, or has no chat |
+| `5` | Refused: only a person can do this |
+| `6` | The folder is not trusted |
+| `7` | The chat's state does not allow it (a turn runs, a terminal has the session, the engine cannot, its record cannot be read, too many chats) |
+| `8` | The turn failed, or the message was not sent |
+| `9` | `follow`: the turn was stopped |
+
+| Code | Next command |
+|---|---|
+| `chat.folder_not_trusted` | `atlas chat trust <folder> --agent <agent> --digest <digest>` |
+| `chat.session_in_terminal` | quit the agent in that terminal, then `atlas chat open <chat>` (`atlas term kill <pty>` only for a terminal started for that session) |
+| `chat.no_rule` | `atlas chat answer <chat> <request> --allow` (`--always` needs a rule the request names) |
+| `chat.message_removed` | `atlas chat queue <chat>` |
+| `chat.picture_gone` | send the message again with `--image` |
+| `chat.upgrading` | the same command, after a moment |
+| `hostd.request_too_large` | send a shorter text |
+| `chat.hostd_down`, `chat.hostd_old` | `atlas hostd`, `atlas hostd --reconcile` |
+| `chat.unknown_conversation` | `atlas chat list` |
+| `chat.record_newer` | `atlas update` |
+| `chat.record_unreadable`, `chat.too_many` | `atlas chat delete <chat>` |
+| `chat.store_failed` (also from `send` and `queue`) | `atlas doctor` |
+
 ## `atlas browser`
 
 ```text

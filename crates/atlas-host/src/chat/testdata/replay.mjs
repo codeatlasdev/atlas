@@ -1,0 +1,73 @@
+// A fake engine that speaks recorded frames: argv is `<recording> <log folder> <the engine's own arguments…>`. A line of
+// the recording that starts with ">" waits for that kind of frame on stdin and takes its ids; "!die" ends the process
+// with an error; "!sleep <ms>" waits; every other line is printed. What it was started with and sent is logged in the folder.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import readline from "node:readline";
+
+const [recording, dir, ...argv] = process.argv.slice(2);
+fs.appendFileSync(`${dir}/argv.log`, `${JSON.stringify(argv)}\n`);
+fs.appendFileSync(`${dir}/started.log`, `${JSON.stringify(process.cwd())}\n`);
+fs.appendFileSync(`${dir}/env.log`, `${JSON.stringify(process.env.ATLAS_CHAT_ID ?? null)}\n`);
+const at = argv.findIndex((a) => a === "--session-id" || a === "--resume");
+const session = at < 0 ? undefined : argv[at + 1];
+const queue = [];
+let wake;
+let closed = false;
+readline
+  .createInterface({ input: process.stdin })
+  .on("line", (l) => {
+    fs.appendFileSync(`${dir}/in.log`, `${l}\n`);
+    queue.push(JSON.parse(l));
+    wake?.();
+  })
+  .on("close", () => {
+    closed = true;
+    wake?.();
+  });
+const next = async () => {
+  while (!queue.length) {
+    if (closed) return null;
+    await new Promise((r) => (wake = r));
+  }
+  return queue.shift();
+};
+const kind = (v) => `${v.type} ${v.request?.subtype}`;
+const ids = new Map();
+for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean)) {
+  if (line === "!die") {
+    process.stderr.write("engine fell over\n");
+    process.exit(1);
+  }
+  // An engine that stops answering, and does not end when its stdin does.
+  // It goes, and something it started keeps its stderr open.
+  if (line === "!orphan") {
+    spawn("sleep", ["30"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }).unref();
+    process.exit(1);
+  }
+  if (line.startsWith("!sleep ")) {
+    await new Promise((r) => setTimeout(r, Number(line.slice(7))));
+    continue;
+  }
+  if (line === "!hang") {
+    setInterval(() => {}, 1000);
+    await new Promise(() => {});
+  }
+  if (line.startsWith(">")) {
+    const want = JSON.parse(line.slice(1));
+    let got;
+    do {
+      got = await next();
+      if (!got) process.exit(0);
+    } while (kind(got) !== kind(want));
+    if (want.type !== "extension_ui_response") {
+      for (const k of ["id", "request_id", "uuid"]) if (want[k] && got[k]) ids.set(want[k], got[k]);
+    }
+    continue;
+  }
+  let out = line;
+  for (const [was, is] of ids) out = out.replaceAll(`"${was}"`, `"${is}"`);
+  if (session) out = out.replace(/"(session_id|sessionId)":"[^"]*"/g, `"$1":"${session}"`);
+  process.stdout.write(`${out}\n`);
+}
+while (await next());

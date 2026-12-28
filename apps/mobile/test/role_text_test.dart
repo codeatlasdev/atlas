@@ -1,7 +1,7 @@
 // One wording of what a role can do, on the phone and the desktop, held to what hostd really sends. The role table is the
 // reply of `member_list` (`testdata/crew/member_list_roles.json`, written by the hostd test
 // `the_member_commands_refuse_what_cannot_be_and_survive_a_restart`); the desktop's words are its catalog
-// (`i18n/messages/hostd`). A new ability in hostd with no phrase here, a phrase for one hostd dropped, or a sentence the two
+// (`i18n/messages/hostd_member`). A new ability in hostd with no phrase here, a phrase for one hostd dropped, or a sentence the two
 // apps word differently fails this file.
 import 'dart:convert';
 import 'dart:io';
@@ -82,7 +82,7 @@ void main() {
       ('en', 'en', en),
       ('pt-BR', 'pt-BR', pt),
     ]) {
-      final desktop = _json('../../i18n/messages/hostd/$file.json');
+      final desktop = _json('../../i18n/messages/hostd_member/$file.json');
       for (final id in ids) {
         expect(
           abilityPhrase(l, id),
@@ -104,7 +104,7 @@ void main() {
     final operator = roles.firstWhere((r) => r.role == 'operator');
     final viewer = roles.firstWhere((r) => r.role == 'viewer');
     for (final (file, l) in [('en', en), ('pt-BR', pt)]) {
-      final desktop = _json('../../i18n/messages/hostd/$file.json');
+      final desktop = _json('../../i18n/messages/hostd_member/$file.json');
       String g(String id) => desktop['hostd_member_group_$id'] as String;
       expect(cannotPhrases(l, operator.cannot), [
         g('guards'),

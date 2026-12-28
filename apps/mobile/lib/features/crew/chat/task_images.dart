@@ -11,11 +11,14 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
+import 'package:atlas_mobile/features/crew/run/run_pictures.dart';
 
 /// [images] of task [taskId], as thumbnails. [alignEnd] puts them under the owner's bubble (right, indented
 /// like it); otherwise they sit at the left, as on a card.
-class TaskImageRow extends StatelessWidget {
+class TaskImageRow extends ConsumerWidget {
   const TaskImageRow({
     super.key,
     required this.images,
@@ -23,7 +26,11 @@ class TaskImageRow extends StatelessWidget {
     required this.device,
     required this.crewmateId,
     this.alignEnd = true,
+    this.hideSaid = false,
   });
+
+  /// Leaves out the images the task's run already draws in its steps.
+  final bool hideSaid;
 
   final List<TaskAttachment> images;
   final String taskId;
@@ -32,8 +39,31 @@ class TaskImageRow extends StatelessWidget {
   final bool alignEnd;
 
   @override
-  Widget build(BuildContext context) {
-    if (images.isEmpty) return const SizedBox.shrink();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final said = hideSaid
+        ? ref
+              .watch(
+                crewRunProvider(device).select(
+                  (m) => [
+                    for (final i in m[taskId]?.items ?? const <RunItem>[])
+                      if (i is PictureItem) i.name,
+                  ].join('\n'),
+                ),
+              )
+              .split('\n')
+              .toSet()
+        : const <String>{};
+    final shown = [
+      for (final a in images)
+        if (!said.contains(a.name)) a,
+    ];
+    if (shown.isEmpty) return const SizedBox.shrink();
+    Shot shot(TaskAttachment a) => Shot(
+      device: device,
+      crewmateId: crewmateId,
+      taskId: taskId,
+      picture: PictureItem(name: a.name, alt: a.name),
+    );
     return Padding(
       padding: EdgeInsets.only(top: Space.sm, left: alignEnd ? 64 : 0),
       child: Align(
@@ -43,10 +73,12 @@ class TaskImageRow extends StatelessWidget {
           runSpacing: 8,
           alignment: alignEnd ? WrapAlignment.end : WrapAlignment.start,
           children: [
-            for (final a in images)
+            for (final a in shown)
               _TaskImage(
                 attachment: a,
                 request: (device, crewmateId, taskId, a.name),
+                onOpen: () =>
+                    openShot(context, ref, [...shown.map(shot)], shot(a)),
               ),
           ],
         ),
@@ -56,7 +88,12 @@ class TaskImageRow extends StatelessWidget {
 }
 
 class _TaskImage extends ConsumerWidget {
-  const _TaskImage({required this.attachment, required this.request});
+  const _TaskImage({
+    required this.attachment,
+    required this.request,
+    required this.onOpen,
+  });
+  final VoidCallback onOpen;
   final TaskAttachment attachment;
   final (MacDevice, String, String, String) request;
   static const double side = 112;
@@ -123,16 +160,7 @@ class _TaskImage extends ConsumerWidget {
         image: true,
         label: attachment.name,
         child: GestureDetector(
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (_) => Dialog(
-              backgroundColor: Colors.black,
-              insetPadding: const EdgeInsets.all(Space.md),
-              child: InteractiveViewer(
-                child: Image.memory(img.bytes, fit: BoxFit.contain),
-              ),
-            ),
-          ),
+          onTap: onOpen,
           child: frame(
             Image.memory(
               img.bytes,

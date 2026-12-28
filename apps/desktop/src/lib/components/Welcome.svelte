@@ -2,6 +2,7 @@
 	import { Kbd } from "@codeatlasdev/ui";
 	import { Bot, FileText, SquareTerminal } from "@lucide/svelte";
 	import type { IconComponent } from "@codeatlasdev/ui";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -35,7 +36,7 @@
 				: m.onboarding_welcome_start_agent_hint_default(),
 			icon: Bot,
 			command: "atlas::NewAgentSession",
-			run: () => void agents.launch(worktreeId),
+			run: () => void agents.launch(worktreeId, undefined, { ask: true }),
 		},
 		{
 			label: m.onboarding_welcome_open_file(),
@@ -70,6 +71,7 @@
 				</button>
 			{/each}
 		</div>
+		<Lazy load={() => import("./WelcomeChats.svelte")} props={{ worktreeId }} />
 		<p class="foot">
 			{#if shortcutFor("command_palette::Toggle")}
 				{m.onboarding_welcome_palette_hint({ key: shortcutFor("command_palette::Toggle") ?? "" })}

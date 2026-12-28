@@ -2,6 +2,7 @@
 import { flushSync, mount } from "svelte";
 import { setLocale as setKitLocale } from "@codeatlasdev/ui";
 import { installBackend, type Fake } from "./backend.ts";
+import { movedByNotice } from "./notice.ts";
 import * as probe from "./probe.ts";
 import type { Scene } from "./scene.ts";
 import { lines, STATES, transform, type State } from "./states.ts";
@@ -98,6 +99,8 @@ if (query.has("fixtures")) {
 		},
 		true,
 	);
+	// CI's Macs have it on and a desk's usually does not: one state has it everywhere, so both see the same.
+	if (state === "narrow") probe.reduceMotion();
 	const host = mount(Host, {
 		target: document.body,
 		props: {
@@ -127,6 +130,7 @@ if (query.has("fixtures")) {
 
 	window.__gallery = {
 		...probe,
+		movedByNotice,
 		fake,
 		crashes,
 		/** Words the scene itself put there: they are not the app's to translate. */
@@ -159,6 +163,7 @@ declare global {
 			benign(text: string): boolean;
 			given(): string;
 			refresh(): Promise<boolean>;
+			movedByNotice: typeof movedByNotice;
 			overlay: boolean;
 			settle(quiet?: number): Promise<void>;
 			remount(): void;

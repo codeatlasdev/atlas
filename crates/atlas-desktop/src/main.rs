@@ -236,6 +236,7 @@ macro_rules! handlers {
             cmds::reveal_path,
             native_ui::pick_path,
             native_ui::save_path,
+            native_ui::save_file,
             cmds::theme_unpack,
             cmds::theme_unpack_cleanup,
             cmds::theme_read_packed,

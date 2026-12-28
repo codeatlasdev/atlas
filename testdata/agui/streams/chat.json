@@ -1,0 +1,249 @@
+[
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "activityType": "dev.atlas.notice",
+    "content": {
+      "code": "retrying",
+      "params": {
+        "attempt": 1,
+        "delay_ms": 1172,
+        "max": 10,
+        "why": "overloaded"
+      }
+    },
+    "messageId": "notice-t1-2",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "messageId": "r-t1-r1",
+    "type": "REASONING_START"
+  },
+  {
+    "messageId": "r-t1-r1",
+    "type": "REASONING_END"
+  },
+  {
+    "messageId": "m-t1-m1",
+    "role": "assistant",
+    "type": "TEXT_MESSAGE_START"
+  },
+  {
+    "delta": "I will ask a helper.",
+    "messageId": "m-t1-m1",
+    "type": "TEXT_MESSAGE_CONTENT"
+  },
+  {
+    "messageId": "m-t1-m1",
+    "type": "TEXT_MESSAGE_END"
+  },
+  {
+    "activityType": "dev.atlas.child",
+    "content": {
+      "kind": "subagent",
+      "name": "general-purpose",
+      "state": "running"
+    },
+    "messageId": "child-toolu_main_0",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "toolCallId": "toolu_main_0",
+    "toolCallName": "Agent",
+    "type": "TOOL_CALL_START"
+  },
+  {
+    "delta": "{\"summary\":\"Read the file\"}",
+    "toolCallId": "toolu_main_0",
+    "type": "TOOL_CALL_ARGS"
+  },
+  {
+    "toolCallId": "toolu_main_0",
+    "type": "TOOL_CALL_END"
+  },
+  {
+    "toolCallId": "toolu_sub_0",
+    "toolCallName": "Bash",
+    "type": "TOOL_CALL_START"
+  },
+  {
+    "delta": "{\"summary\":\"cat a.txt\"}",
+    "toolCallId": "toolu_sub_0",
+    "type": "TOOL_CALL_ARGS"
+  },
+  {
+    "toolCallId": "toolu_sub_0",
+    "type": "TOOL_CALL_END"
+  },
+  {
+    "content": "ok",
+    "messageId": "r-toolu_sub_0",
+    "metadata": {
+      "dev.atlas": {
+        "duration_ms": 1250,
+        "ok": true,
+        "parent": "toolu_main_0"
+      }
+    },
+    "role": "tool",
+    "toolCallId": "toolu_sub_0",
+    "type": "TOOL_CALL_RESULT"
+  },
+  {
+    "activityType": "dev.atlas.child",
+    "content": {
+      "kind": "subagent",
+      "name": "general-purpose",
+      "state": "done"
+    },
+    "messageId": "child-toolu_main_0",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "content": "ok",
+    "messageId": "r-toolu_main_0",
+    "metadata": {
+      "dev.atlas": {
+        "duration_ms": 1250,
+        "ok": true
+      }
+    },
+    "role": "tool",
+    "toolCallId": "toolu_main_0",
+    "type": "TOOL_CALL_RESULT"
+  },
+  {
+    "activityType": "dev.atlas.notice",
+    "content": {
+      "code": "compaction",
+      "params": {
+        "state": "start"
+      }
+    },
+    "messageId": "notice-t1-12",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "dev.atlas.notice",
+    "content": {
+      "code": "compaction",
+      "params": {
+        "state": "end"
+      }
+    },
+    "messageId": "notice-t1-13",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "name": "dev.atlas.context",
+    "type": "CUSTOM",
+    "value": {
+      "max": 1000000,
+      "used": 67
+    }
+  },
+  {
+    "messageId": "m-t1-m2",
+    "role": "assistant",
+    "type": "TEXT_MESSAGE_START"
+  },
+  {
+    "delta": "done",
+    "messageId": "m-t1-m2",
+    "type": "TEXT_MESSAGE_CONTENT"
+  },
+  {
+    "messageId": "m-t1-m2",
+    "type": "TEXT_MESSAGE_END"
+  },
+  {
+    "toolCallId": "c9",
+    "toolCallName": "Edit",
+    "type": "TOOL_CALL_START"
+  },
+  {
+    "delta": "{}",
+    "toolCallId": "c9",
+    "type": "TOOL_CALL_ARGS"
+  },
+  {
+    "toolCallId": "c9",
+    "type": "TOOL_CALL_END"
+  },
+  {
+    "content": "ok",
+    "messageId": "r-c9",
+    "metadata": {
+      "dev.atlas": {
+        "files": [
+          {
+            "op": "edited",
+            "path": "src/flag.rs"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "role": "tool",
+    "toolCallId": "c9",
+    "type": "TOOL_CALL_RESULT"
+  },
+  {
+    "activityType": "dev.atlas.plan",
+    "content": {
+      "items": [
+        {
+          "status": "done",
+          "text": "Rename [redacted]"
+        }
+      ]
+    },
+    "messageId": "plan-t1",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "dev.atlas.notice",
+    "content": {
+      "code": "retrying",
+      "params": {
+        "attempt": 1,
+        "delay_ms": 2000,
+        "max": 3,
+        "why": "overloaded"
+      }
+    },
+    "messageId": "notice-t1-19",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "dev.atlas.notice",
+    "content": {
+      "code": "stalled",
+      "params": {
+        "secs": 130
+      }
+    },
+    "messageId": "notice-t1-20",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "outcome": {
+      "type": "success"
+    },
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_FINISHED"
+  }
+]

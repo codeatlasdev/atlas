@@ -1,6 +1,10 @@
 <script lang="ts" module>
 	let uid = 0;
 	const PIECES = ["hat", "outfit", "tool", "face"] as const;
+	/** The longest a moment's frames run; they end sooner, when the springs settle. */
+	const MOMENT_MS = 1600;
+	/** The same for the small move that goes with a glance. */
+	const GLANCE_MS = 350;
 </script>
 
 <script lang="ts">
@@ -36,12 +40,15 @@
 		react,
 		ack,
 		cheer,
+		lively = false,
 	}: {
 		seed: string;
 		state: CrewmateState;
 		size?: number;
 		/** Customised look, possibly straight off the wire; invalid fields fall back to the seed's look. */
 		look?: unknown;
+		/** The face the person is looking at: it blinks and now and then glances while idle too. Faces in lists are still. */
+		lively?: boolean;
 		/** Eyes follow the pointer (editor preview). */
 		track?: boolean;
 		/**
@@ -71,6 +78,10 @@
 	const reduce = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const ink = "#14142b";
 	const working = $derived(crewmateState === "working");
+	/** It is doing something or waiting for the person: alive wherever it is drawn. */
+	const busy = $derived(working || crewmateState === "thinking" || crewmateState === "needs_you");
+	/** Whether blinks and glances come at all. */
+	const alive = $derived(!asleep && (busy || lively));
 
 	// Gaze in [-1, 1]; pupils ease toward it through a CSS transition.
 	let gx = $state(0);
@@ -85,7 +96,10 @@
 
 	// Hands, tool and outfit only read at avatar sizes and up; tiny list icons stay a clean face.
 	const detailed = $derived(size >= 40);
-	// Drawn pose, sprung toward rig.pose() every frame (see rig.ts).
+	/** Starts a moment, and starts or stops the blinks and glances; set while the face is mounted. */
+	let wake: ((ms?: number) => void) | undefined;
+	let beat: (() => void) | undefined;
+	// Drawn pose, sprung toward rig.pose() while a moment lasts (see rig.ts).
 	let p = $state(pose("idle", "none", 0));
 	// Freshly put-on pieces animate in from rig.equipEnter(); `null` = settled, nothing to draw specially.
 	let enter = $state<Record<"hat" | "outfit" | "tool" | "face", ReturnType<typeof equipEnter> | null>>({
@@ -105,25 +119,25 @@
 			timers.add(t);
 		};
 		let lastPointer = 0;
-
-		// Blink at irregular intervals, now and then twice: a fixed loop reads as a machine.
-		const blink = () => {
-			if (!paused && !asleep) {
-				blinking = true;
-				later(130, () => (blinking = false));
-				if (Math.random() < 0.2) {
-					later(260, () => (blinking = true));
-					later(390, () => (blinking = false));
-				}
-			}
-			later(1800 + Math.random() * 3800, blink);
-		};
-
-		// Saccades: idle glances around, working scans like reading, needs_you stares at you.
+		// Blinks and glances: a timer each, only while the face is alive and can be seen. The eyes move by a CSS
+		// transition; only the body's springs ask for frames, and only until they settle.
+		let blinkTimer: ReturnType<typeof setTimeout> | undefined;
+		let glanceTimer: ReturnType<typeof setTimeout> | undefined;
 		let side = 1;
+		// At irregular intervals, now and then twice: a fixed loop reads as a machine.
+		const blink = () => {
+			blinking = true;
+			later(130, () => (blinking = false));
+			if (Math.random() < 0.2) {
+				later(260, () => (blinking = true));
+				later(390, () => (blinking = false));
+			}
+			// Rarer at rest: an idle face costs what its blinks cost.
+			blinkTimer = setTimeout(blink, busy ? 1800 + Math.random() * 3800 : 3500 + Math.random() * 5000);
+		};
+		// Idle glances around, working scans like reading, needs_you stares at you.
 		const glance = () => {
-			const recentPointer = track && performance.now() - lastPointer < 2500;
-			if (!paused && !recentPointer) {
+			if (!track || performance.now() - lastPointer >= 2500) {
 				if (crewmateState === "working") {
 					side = -side;
 					gx = side * 0.7;
@@ -132,9 +146,6 @@
 					// Up and to the left, where people look for an answer, wandering a little.
 					gx = -0.55 - Math.random() * 0.25;
 					gy = -0.5 - Math.random() * 0.2;
-				} else if (crewmateState === "failed") {
-					gx = Math.random() * 0.4 - 0.2;
-					gy = 0.85;
 				} else if (crewmateState === "needs_you" || Math.random() < 0.35) {
 					gx = 0;
 					gy = 0;
@@ -143,7 +154,24 @@
 					gy = Math.random() * 1.2 - 0.6;
 				}
 			}
-			later(crewmateState === "working" ? 700 + Math.random() * 500 : 1200 + Math.random() * 2600, glance);
+			if (busy) wake?.(GLANCE_MS);
+			const wait =
+				crewmateState === "working"
+					? 700 + Math.random() * 500
+					: busy
+						? 1200 + Math.random() * 2600
+						: 5000 + Math.random() * 6000;
+			glanceTimer = setTimeout(glance, wait);
+		};
+		const rested = () => {
+			clearTimeout(blinkTimer);
+			clearTimeout(glanceTimer);
+			blinkTimer = glanceTimer = undefined;
+		};
+		beat = () => {
+			if (reduce || paused || !alive) return rested();
+			blinkTimer ??= setTimeout(blink, 600 + Math.random() * 2000);
+			glanceTimer ??= setTimeout(glance, 800 + Math.random() * 1500);
 		};
 
 		const onPointer = (e: PointerEvent) => {
@@ -155,15 +183,10 @@
 			gy = Math.max(-1, Math.min(1, dy / reach));
 			lastPointer = performance.now();
 		};
-		// Hidden, or blurred past the grace (WebKitGTK never reports a window behind another as hidden): the loop ends
-		// instead of waking 60 times a second to do nothing, and starts again from the moment the window is back.
-		const syncPaused = () => {
-			paused = document.hidden || clock.resting;
-			if (!paused) start();
-		};
-
-		// Motion: one rAF per face; springs give overshoot on state changes and lag on hands/hat.
+		// Motion: frames run only for a moment after something happens (R9: nothing repaints when nothing happens). Springs
+		// give overshoot on state changes and lag on hands/hat.
 		let raf = 0;
+		let until = 0;
 		let last = performance.now();
 		let lastState = crewmateState;
 		let lastReact = react?.n;
@@ -172,14 +195,27 @@
 		let cheerAt = 0;
 		const equippedAt: Partial<Record<"hat" | "outfit" | "tool" | "face", number>> = {};
 		const t0 = Math.random() * 10;
-		let ch = toChannels(pose(crewmateState, l.tool, t0));
-		const vel = ch.map(() => 0);
-		const frame = (now: number) => {
-			if (paused) {
-				raf = 0;
-				return;
+		/** Where in the state's motion the face stands: each moment moves it on. */
+		let at = t0;
+		const rest = () => toChannels(pose(crewmateState, l.tool, at));
+		let ch = rest();
+		let vel = ch.map(() => 0);
+		const still = () => {
+			cancelAnimationFrame(raf);
+			raf = 0;
+			ch = rest();
+			vel = ch.map(() => 0);
+			p = fromChannels(ch);
+			cel = null;
+			cheerAt = 0;
+			for (const part of PIECES) {
+				enter[part] = null;
+				delete equippedAt[part];
 			}
-			raf = requestAnimationFrame(frame);
+		};
+		const frame = (now: number) => {
+			raf = 0;
+			if (paused) return still();
 			const dt = Math.min(0.05, (now - last) / 1000);
 			last = now;
 			if (crewmateState !== lastState) {
@@ -233,7 +269,7 @@
 				enter[part] = settled ? null : e;
 				if (settled) delete equippedAt[part];
 			}
-			const target = toChannels(pose(crewmateState, l.tool, t0 + now / 1000));
+			const target = rest();
 			ch = ch.map((x, i) => {
 				const [k, c] = STIFFNESS[i];
 				const [nx, nv] = spring(x, vel[i], target[i], dt, k, c);
@@ -241,30 +277,66 @@
 				return nx;
 			});
 			p = fromChannels(ch);
+			// Closer than the eye sees: under half a unit of the 608 drawing, or a hundredth of a scale.
+			const settled = ch.every((x, i) => {
+				const near = Math.abs(target[i]) < 2 ? 0.01 : 0.5;
+				return Math.abs(x - target[i]) < near && Math.abs(vel[i]) < near * 5;
+			});
+			if ((settled || now >= until) && !cheerAt && !PIECES.some((part) => equippedAt[part] !== undefined))
+				return still();
+			raf = requestAnimationFrame(frame);
 		};
-		const start = () => {
-			if (reduce || raf) return;
+		wake = (ms = MOMENT_MS) => {
+			if (reduce) return;
+			// Unseen (hidden, or blurred past the grace): it takes the new pose without moving.
+			if (paused) {
+				lastState = crewmateState;
+				lastAck = ack;
+				lastCheer = cheer;
+				lastReact = react?.n;
+				aim(crewmateState);
+				return still();
+			}
+			at = t0 + performance.now() / 1000;
+			until = Math.max(until, performance.now() + ms);
+			if (raf) return;
 			last = performance.now();
 			raf = requestAnimationFrame(frame);
 		};
+		const syncPaused = () => {
+			paused = document.hidden || clock.resting;
+			if (paused) still();
+			beat?.();
+		};
 		paused = document.hidden || clock.resting;
-		if (reduce) p = fromChannels(ch);
-		else if (!paused) start();
-
-		if (!reduce) {
-			later(600 + Math.random() * 2000, blink);
-			later(800 + Math.random() * 1500, glance);
-		}
+		p = fromChannels(ch);
+		aim(crewmateState);
+		beat();
 		if (track) window.addEventListener("pointermove", onPointer);
 		document.addEventListener("visibilitychange", syncPaused);
 		const offRest = clock.onRest(syncPaused);
 		return () => {
+			wake = beat = undefined;
+			rested();
 			offRest();
 			for (const t of timers) clearTimeout(t);
 			cancelAnimationFrame(raf);
 			window.removeEventListener("pointermove", onPointer);
 			document.removeEventListener("visibilitychange", syncPaused);
 		};
+	});
+
+	// Something happened to it: a new state, a send, a well-done, a piece put on. The values it mounted with are not news.
+	const signal = $derived([crewmateState, ack, cheer, react?.n, l.tool].join());
+	let seenSignal = untrack(() => signal);
+	$effect(() => {
+		if (signal === seenSignal) return;
+		seenSignal = signal;
+		untrack(() => wake?.());
+	});
+	$effect(() => {
+		void alive;
+		untrack(() => beat?.());
 	});
 
 	// Where the eyes go when the state changes: down for a sheepish face, up and left for a thinking one, else at you.

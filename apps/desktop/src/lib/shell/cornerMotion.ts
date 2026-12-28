@@ -33,21 +33,30 @@ function slotOf(node: Element): HTMLElement | null {
  */
 function leaveFlow(slot: HTMLElement) {
 	slot.dataset.leaving = "";
-	const bottom = rested.get(slot);
+	const at = rested.get(slot);
 	// A card that left before it was ever laid out has no place to hold: it fades where it is.
-	if (bottom !== undefined) {
+	if (at !== undefined) {
 		slot.style.position = "absolute";
-		slot.style.bottom = `${bottom}px`;
+		if (at.top) slot.style.top = `${-at.from}px`;
+		else slot.style.bottom = `${at.from}px`;
 		slot.style.left = slot.style.right = "var(--corner-bleed)";
 		slot.style.width = "auto";
 	}
 	slot.style.pointerEvents = "none";
 }
 
+/** Back before its fade ended (Svelte keeps the same element): it takes its room in the column again. */
+function stay(slot: HTMLElement) {
+	delete slot.dataset.leaving;
+	for (const property of ["position", "top", "bottom", "left", "right", "width", "pointer-events"])
+		slot.style.removeProperty(property);
+}
+
 /** Svelte transition for the card inside a slot; use as `in:cornerFlow|global` and `out:cornerFlow={{ out: true }}|global`. */
 export function cornerFlow(node: Element, { out = false }: { out?: boolean } = {}): TransitionConfig {
 	const slot = slotOf(node);
 	if (out && slot) leaveFlow(slot);
+	else if (slot?.dataset.leaving !== undefined) stay(slot);
 	requestFlip();
 	if (reducedMotion()) return { duration: 0 };
 	return {
@@ -57,8 +66,11 @@ export function cornerFlow(node: Element, { out = false }: { out?: boolean } = {
 	};
 }
 
-/** Where each card rested the last time the corner was laid out: distance of its bottom edge from the corner. */
-const rested = new WeakMap<Element, number>();
+/**
+ * Where each card rested the last time the corner was laid out, measured from the edge its column hangs from: the
+ * distance of its bottom edge from the column's, or, in a column hung from the top of a chat, minus its distance down.
+ */
+const rested = new WeakMap<Element, { from: number; top: boolean }>();
 let queued = false;
 /** A card that grows moves the ones above it without a new order: a column's size changes, after layout. */
 const watched = new WeakSet<HTMLElement>();
@@ -70,7 +82,7 @@ function watch(host: HTMLElement) {
 	sizes ??= new ResizeObserver((changed) => {
 		for (const { target } of changed) {
 			const column = target as HTMLElement;
-			for (const el of column.querySelectorAll<HTMLElement>(RESTING)) rested.set(el, bottomOf(column, el));
+			for (const el of column.querySelectorAll<HTMLElement>(RESTING)) rested.set(el, restOf(column, el));
 		}
 		moved();
 	});
@@ -83,7 +95,10 @@ const moved = () => document.dispatchEvent(new Event("cardsmoved"));
 /** The cards that take room in the column. */
 const RESTING = "[data-corner-card]:not([data-leaving])";
 
-const bottomOf = (host: HTMLElement, el: HTMLElement) => host.offsetHeight - (el.offsetTop + el.offsetHeight);
+function restOf(host: HTMLElement, el: HTMLElement) {
+	const top = host.hasAttribute("data-corner-top");
+	return { from: top ? -el.offsetTop : host.offsetHeight - (el.offsetTop + el.offsetHeight), top };
+}
 
 /** Lay out is done (or about to be): glide whatever moved. Coalesced to once per microtask, before paint. */
 export function requestFlip() {
@@ -107,11 +122,12 @@ function flip() {
 	for (const host of hosts) {
 		watch(host);
 		for (const el of host.querySelectorAll<HTMLElement>(RESTING)) {
-			const bottom = bottomOf(host, el);
+			const now = restOf(host, el);
 			const was = rested.get(el);
-			rested.set(el, bottom);
-			if (!animate || was === undefined || typeof el.animate !== "function") continue;
-			const from = flipStart(was, bottom, shownOffset(el));
+			rested.set(el, now);
+			// A column that changed edges went somewhere else altogether: nothing to glide from.
+			if (!animate || was?.top !== now.top || typeof el.animate !== "function") continue;
+			const from = flipStart(was.from, now.from, shownOffset(el));
 			if (from === 0) continue;
 			for (const a of el.getAnimations?.() ?? []) a.cancel();
 			el.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], {

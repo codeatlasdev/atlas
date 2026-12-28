@@ -143,11 +143,16 @@
 	);
 
 	let typed: ReturnType<typeof setTimeout> | undefined;
+	/** hostd was told of the first words of this message: it starts the engine then, so the send does not wait for it. */
+	let begun = false;
 	function keep(d: { text: string; images: Attachment[] }) {
 		clearTimeout(typed);
 		// Pictures not read back from disk yet have no bytes: hostd keeps the draft it has until they do.
 		if (d.images.some((i) => !i.url)) return;
-		typed = setTimeout(() => void c.keepDraft(d.text, d.images), 400);
+		const some = !!d.text || d.images.length > 0;
+		if (some && !begun) void c.keepDraft(d.text, d.images);
+		else typed = setTimeout(() => void c.keepDraft(d.text, d.images), 400);
+		begun = some;
 	}
 
 	/** The terminal opened to install or sign in: when it ends, the engines are asked again. */

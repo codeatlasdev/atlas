@@ -63,6 +63,8 @@ pub(super) struct Inner {
     background: std::collections::HashSet<String>,
     /// The turns started: a late timer acts only on its own.
     turns: u64,
+    /// The engine was started for a message not sent yet: once for each, so one that dies is not started at every pause.
+    warmed: bool,
     bins: Arc<Bins>,
 }
 
@@ -117,6 +119,7 @@ impl Chat {
             // From the clock: a card's id is never used again, also not by a later hostd.
             epoch: feed::now().as_millis() as u64,
             turns: 0,
+            warmed: false,
             steering: Vec::new(),
             background: Default::default(),
             bins,
@@ -333,6 +336,7 @@ impl Inner {
         self.forget_lost_session(cx.hub);
         let before = self.record.clone();
         self.turns += 1;
+        self.warmed = false;
         self.stopping = false;
         self.record.running = Some(message.client_id.clone());
         self.record.sending = Some(message.clone());
@@ -385,7 +389,47 @@ impl Inner {
         self.say(hub, "session_lost", &[], Map::new());
     }
 
+    /// The person is writing: the engine starts now, so the message does not wait for it. It is given nothing, and it
+    /// ends like any idle one when no message comes. A folder not trusted starts nothing.
+    pub(super) fn warm(&mut self, cx: &Cx<'_>, out: &mut Outs) {
+        let session = self.record.session_id.as_deref().unwrap_or_default();
+        if self.warmed
+            || self.engine.is_some()
+            || self.record.released
+            || self.record.running.is_some()
+            || self.releasing
+            || cx.hub.chat.held()
+            || self
+                .adapter
+                .args(session, self.record.resumable)
+                .is_none()
+            || commands::may_start(cx.hub, self).is_err()
+            // The message starts another session and says so.
+            || (self.record.resumable
+                && handoff::session_lost(&commands::home(cx.hub), &self.record.agent, session))
+        {
+            return;
+        }
+        self.warmed = true;
+        let mut hello = Outs::new();
+        // What went wrong is said when the message is sent.
+        if self.start_engine(cx, &mut hello).is_ok() {
+            out.append(&mut hello);
+            self.rest(cx);
+        }
+    }
+
     fn deliver(&mut self, cx: &Cx<'_>, message: &Message, out: &mut Outs) -> Result<(), String> {
+        self.start_engine(cx, out)?;
+        if let Some(args) = self.driver.turn_args(message) {
+            self.spawn(cx, &args, false)?;
+        }
+        self.driver.prompt(message, out);
+        Ok(())
+    }
+
+    /// The engine that stays between turns, when there is none.
+    fn start_engine(&mut self, cx: &Cx<'_>, out: &mut Outs) -> Result<(), String> {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(args) = self.adapter.args(&session, self.record.resumable) {
@@ -401,10 +445,6 @@ impl Inner {
                 self.apply_choices(out);
             }
         }
-        if let Some(args) = self.driver.turn_args(message) {
-            self.spawn(cx, &args, false)?;
-        }
-        self.driver.prompt(message, out);
         Ok(())
     }
 
@@ -903,6 +943,7 @@ impl Inner {
                 }
                 // Work still in the background: look again later.
                 if inner.background.is_empty() {
+                    inner.warmed = false;
                     break inner.take_engine();
                 }
             };

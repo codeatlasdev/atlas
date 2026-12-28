@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { toast } from "@codeatlasdev/ui";
 import type { Anchor } from "#lib/chat/scroll.ts";
 import type { Engine } from "#lib/chat/picker.ts";
+import { wallTitle } from "#lib/chat/wall.ts";
 import { dedupeBy } from "#lib/dedupe.ts";
 import { builtinAgent } from "#lib/agentRegistry.ts";
 import { api, errText } from "#lib/api.ts";
@@ -18,6 +19,7 @@ import { choiceDialog } from "#lib/stores/ask.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { Conversation } from "./conversation.ts";
+import { noticeTracker } from "./notices.ts";
 import type { Words } from "./thread.ts";
 import { createPictureCache } from "./pictureCache.ts";
 
@@ -28,7 +30,7 @@ const words: Words = {
 		openWhenHostAnswers();
 		return true;
 	},
-	turnFailed: () => m.chat_failed(),
+	turnFailed: (why, agent) => wallTitle(why, builtinAgent(agent)?.label ?? agent),
 	trustFirst: () => m.chat_needs_trust(),
 };
 
@@ -60,18 +62,23 @@ export class Live {
 		});
 	}
 
-	#waiting = false;
-	/** An unseen chat that finished or asks something marks its worktree, as an agent terminal does. */
+	#news = noticeTracker();
+	/** A chat that finished, asks or needs a decision while unseen says so, as an agent terminal does. */
 	#mark() {
 		const c = this.conversation;
-		const busy = c.running !== undefined && c.asks.size === 0;
-		if (this.#waiting && !busy) {
-			const tab = ws.doc.tabs.find((t) => t.conversation === c.id);
-			const w = ws.worktree(tab?.worktreeId);
-			if (tab && w && (ws.doc.selected !== w.id || ws.group(tab.groupId)?.activeTab !== tab.id))
-				w.unread = true;
-		}
-		this.#waiting = busy;
+		const last = c.turns.at(-1);
+		const answer = last?.turn?.items.findLast((i) => i.kind === "message");
+		const news = this.#news({
+			synced: c.synced,
+			running: c.running !== undefined,
+			asks: [...c.asks.values()],
+			trust: !!last?.input.trust,
+			phase: last?.turn?.phase,
+			said: last?.input.error?.title ?? (answer?.kind === "message" ? answer.text : ""),
+		});
+		if (!news.length) return;
+		const tab = ws.doc.tabs.find((t) => t.conversation === c.id);
+		if (tab) for (const n of news) agents.chatNotice(tab, c.agent, n.kind, n.said);
 	}
 }
 

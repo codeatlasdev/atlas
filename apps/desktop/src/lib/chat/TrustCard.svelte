@@ -69,7 +69,7 @@
 	code {
 		font-family: var(--mono);
 	}
-	/* No scroll of its own: a yes is never given to a line that was cut away. */
+	/* No scroll of its own: the list scrolls with the thread, with no second box hiding lines. */
 	.groups {
 		display: flex;
 		flex-direction: column;

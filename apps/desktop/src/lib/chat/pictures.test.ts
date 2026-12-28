@@ -64,8 +64,10 @@ describe("pictures", () => {
 			end("b"),
 			picture("h2", { call_id: "b" }),
 		]);
-		expect(kinds(v.blocks)).toEqual(["group"]);
-		expect(hashes(v.blocks[0])).toEqual(["h1", "h2"]);
+		// While the turn runs, the last one looked at stays large under the steps.
+		expect(kinds(v.blocks)).toEqual(["group", "stage"]);
+		expect(hashes(v.blocks[0])).toEqual(["h1"]);
+		expect(hashes(v.blocks[1])).toEqual(["h2"]);
 	});
 
 	test("a folded turn never hides them: the strip stands outside the fold", () => {

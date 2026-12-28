@@ -39,6 +39,8 @@
 	export interface Blocked {
 		title: string;
 		action?: string | undefined;
+		/** Nothing can be sent for now; the box still takes a draft. */
+		held?: boolean;
 		onaction?: (() => void) | undefined;
 		/** Nothing can be sent at all (read-only from cache). */
 		readOnly?: boolean | undefined;
@@ -147,7 +149,9 @@
 			? slash
 			: atHits(text, files).map((f) => ({ label: f, hint: "", next: completeAt(text, f) }));
 	});
-	const ready = $derived(!blocked?.readOnly && !loading && (text.trim() !== "" || images.length > 0));
+	const ready = $derived(
+		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
+	);
 	const said = $derived(says?.(text, images.length));
 	const placeholder = $derived(
 		own ??

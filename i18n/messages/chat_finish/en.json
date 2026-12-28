@@ -62,6 +62,7 @@
 			}
 		}
 	],
+	"chat_finish_sign_in_first": "Sign in to send",
 	"chat_finish_stopped_held": [
 		{
 			"declarations": [

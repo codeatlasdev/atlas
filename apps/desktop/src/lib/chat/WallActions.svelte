@@ -15,6 +15,7 @@
 		agent,
 		engines,
 		onswitch,
+		onsignin,
 		onretry,
 		onterminal,
 	}: {
@@ -24,11 +25,14 @@
 		agent: string;
 		engines: readonly Engine[];
 		onswitch: (engine: Engine) => void;
+		/** While the engine is signed out. */
+		onsignin?: (() => void) | undefined;
 		onretry?: (() => void) | undefined;
 		onterminal?: (() => void) | undefined;
 	} = $props();
 
 	const wall = $derived(wallOf(why));
+	const signin = $derived(wall === "signed_out" ? onsignin : undefined);
 	/** Only one the app knows is ready. */
 	const other = $derived(
 		wall && engines.find((e) => e.id !== agent && e.state === "ready" && e.models.length),
@@ -39,8 +43,12 @@
 	<p>{m.chat_finish_back_at({ time: dateTime(resetsAt, { dateStyle: "short", timeStyle: "short" }) })}</p>
 {/if}
 <div class="ways">
+	{#if signin}
+		<Button size="sm" onclick={signin}>{m.project_chat_sign_in()}</Button>
+	{/if}
 	{#if other}
-		<Button size="sm" onclick={() => onswitch(other)}>{m.chat_finish_continue({ engine: other.name })}</Button
+		<Button size="sm" variant={signin ? "outlined" : "filled"} onclick={() => onswitch(other)}
+			>{m.chat_finish_continue({ engine: other.name })}</Button
 		>
 	{/if}
 	{#if onretry}

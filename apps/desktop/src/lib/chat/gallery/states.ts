@@ -481,7 +481,7 @@ export const STATES: Record<string, () => Props> = {
 	"finish-signed-out": () => ({
 		...wall("Claude Code is not signed in", "401 unauthorized: please run /login"),
 		composer: composer({
-			blocked: { title: "Claude Code is not signed in", action: "Sign in", onaction: said("sign-in") },
+			blocked: { title: "Sign in to send", held: true },
 		}),
 	}),
 	cut: () =>

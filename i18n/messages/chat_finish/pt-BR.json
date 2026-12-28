@@ -71,6 +71,7 @@
 			}
 		}
 	],
+	"chat_finish_sign_in_first": "Faça login para enviar",
 	"chat_finish_stopped_held": [
 		{
 			"declarations": [

@@ -1,0 +1,96 @@
+{
+	"chat_finish_asks": "Asks you a question",
+	"chat_finish_back_at": "It is back at {time}",
+	"chat_finish_binary": "Binary file, no lines to show",
+	"chat_finish_carries": "{engine} starts a new session and gets what was said here, not what was read or run",
+	"chat_finish_checks": "Checks",
+	"chat_finish_commit": "Commit…",
+	"chat_finish_continue": "Continue with {engine}",
+	"chat_finish_decide": "Needs your decision",
+	"chat_finish_engine_gone": "{engine} stopped working",
+	"chat_finish_gone": "No uncommitted change in this file now",
+	"chat_finish_held": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "The last turn did not finish. {count} message held",
+				"countPlural=*": "The last turn did not finish. {count} messages held"
+			}
+		}
+	],
+	"chat_finish_limit": "{engine} reached its usage limit",
+	"chat_finish_more_lines": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} more line",
+				"countPlural=*": "{count} more lines"
+			}
+		}
+	],
+	"chat_finish_network": "{engine} could not be reached over the network",
+	"chat_finish_no_checks": "No checks ran",
+	"chat_finish_no_diff": "The change could not be read",
+	"chat_finish_now": "The file now, compared with git",
+	"chat_finish_open_file": "Open file",
+	"chat_finish_passed": "Passed",
+	"chat_finish_review": "Review changes",
+	"chat_finish_send_held": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Send it",
+				"countPlural=*": "Send them"
+			}
+		}
+	],
+	"chat_finish_stopped_held": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Stopped. {count} message held",
+				"countPlural=*": "Stopped. {count} messages held"
+			}
+		}
+	],
+	"chat_finish_terminal_turns": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "In the terminal: {count} turn",
+				"countPlural=*": "In the terminal: {count} turns"
+			}
+		}
+	],
+	"chat_finish_this_turn": "This turn's change"
+}

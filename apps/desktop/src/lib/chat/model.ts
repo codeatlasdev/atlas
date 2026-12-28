@@ -102,6 +102,8 @@ export interface Turn {
 	/** Since when the engine is silent. */
 	stalledSince?: number;
 	retry?: Omit<Of<"retrying">, "type"> & { at: number };
+	/** When the engine said its usage limit ends; kept after the turn gives up. Milliseconds. */
+	resetsAt?: number;
 	compactingSince?: number;
 	/** The final reply a `text` event carried (a hostd without `message` events). */
 	reply?: string;
@@ -313,7 +315,8 @@ function event(t: Turn, line: Line): Turn {
 			return { ...t, context: { used: e.used, max: e.max } };
 		case "retrying": {
 			const { type: _type, ...retry } = e;
-			return { ...t, retry: { ...retry, at: line.ts } };
+			const until = retry.resetsAt === undefined ? {} : { resetsAt: retry.resetsAt };
+			return { ...t, ...until, retry: { ...retry, at: line.ts } };
 		}
 		case "stalled":
 			return { ...t, stalledSince: line.ts - e.secs * 1000 };

@@ -50,6 +50,8 @@ export class Conversation extends ConversationThread {
 	sessionId: string | undefined;
 	capabilities: Capabilities = {};
 	released = false;
+	/** hostd's record was read once: what changes from here on happened now. */
+	synced = false;
 	offline = false;
 	/** What hostd refused last, in the app's words. */
 	error: string | undefined;
@@ -109,7 +111,7 @@ export class Conversation extends ConversationThread {
 			// Only the queue as it is now: an older line of the record says nothing about a removal since.
 			for (const m of view.queue.items) this.#outbox.queued(m.client_id);
 			await this.#since();
-			read = true;
+			read = this.synced = true;
 		} catch (e) {
 			this.#failed(e);
 		} finally {
@@ -353,6 +355,17 @@ export class Conversation extends ConversationThread {
 		if (!message) return;
 		if (this.unconfirmed.has(turn)) message = { ...message, client_id: crypto.randomUUID() };
 		await this.#send(message);
+	}
+
+	/** The message of a turn that failed, said again as a new one: hostd takes an id only once. */
+	async again(turn: string): Promise<void> {
+		const sent = this.inputs.get(turn)?.sent;
+		if (!sent) return;
+		const images = await this.attachments(
+			(sent.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! })),
+		).catch((e) => void this.#failed(e));
+		if (!images) return this.#publish();
+		await this.send(sent.text, images);
 	}
 
 	/** The person stays in the chat: hostd stops a release that waits for the turn. */

@@ -155,8 +155,6 @@
 	"chat_plan_progress": "{at} of {total}",
 	"chat_presence_free": "{name} is free",
 	"chat_presence_offline": "{name} is unreachable",
-	"chat_queue_paused": "Paused: the last turn did not finish",
-	"chat_queue_resume": "Resume",
 	"chat_queue_title": "Read next",
 	"chat_quiet_engine": "No word from {engine} for {time}",
 	"chat_quiet_for": "Quiet for {time}",

@@ -2,6 +2,7 @@
  * Owns: what a turn looks like, derived from its items and what the place knows (contract §3, T1-T10): the header, the
  * blocks, the one live row, what runs and where the plan stands. Pure; words are in `words.ts`.
  */
+import { checksOf, type Check } from "./checks.ts";
 import type {
 	ApprovalItem,
 	ChildItem,
@@ -59,6 +60,8 @@ export interface TurnInput {
 	phase?: Phase;
 	/** The engine died under this turn (a freeze, a kill, a restart): its events stop short and it can be continued. */
 	cut?: boolean;
+	/** Said in a terminal, and brought back with the session. */
+	terminal?: boolean;
 	stage?: Stage;
 	stopping?: boolean;
 	/** The engine's name for a person ("omp", "Claude Code"): the live row says who is starting or silent. */
@@ -112,13 +115,21 @@ export type Block =
 	| { kind: "strip"; key: string; pictures: PictureRef[] }
 	/** A running step's pictures, the newest large. */
 	| { kind: "stage"; key: string; pictures: PictureRef[]; target?: string; origin: string; at: number }
-	| { kind: "fold"; key: string; steps: number; ms?: number; files?: FileTotal; blocks: Block[] }
+	| { kind: "fold"; key: string; steps: number; ms?: number; blocks: Block[] }
 	| { kind: "child"; key: string; item: ChildItem; now?: ToolItem; said?: string }
 	| { kind: "approval"; key: string; item: ApprovalItem; subject?: string }
 	| { kind: "question"; key: string; ask: Question; open: boolean; cut?: boolean }
 	| { kind: "notice"; key: string; item: NoticeItem }
 	| { kind: "plan"; key: string; items: PlanItem[] }
-	| { kind: "files"; key: string; files: FileDelta[]; total: FileTotal }
+	| {
+			kind: "files";
+			key: string;
+			files: FileDelta[];
+			total: FileTotal;
+			checks: Check[];
+			/** The turn's calls: what a file's change is read from. */
+			calls: ToolItem[];
+	  }
 	/** `unconfirmed`: nothing of the turn proves the engine got the message, so sending it again is the way out. */
 	| { kind: "cut"; key: string; unconfirmed?: true }
 	| { kind: "before" | "after"; key: string }
@@ -425,7 +436,6 @@ function fold(blocks: Block[], ms: number | undefined): Block[] {
 	}
 	if (!steps.length) return blocks;
 	const calls = steps.flatMap((b) => (b.kind === "group" ? b.calls : [(b as { call: ToolItem }).call]));
-	const files = filesOf(calls);
 	let answer = rest.findLastIndex((b) => b.kind === "message" && b.item.last);
 	if (answer < 0) answer = rest.findLastIndex((b) => b.kind === "message");
 	const pictures = steps.flatMap((b) => ("pictures" in b ? (b.pictures ?? []) : []));
@@ -436,7 +446,6 @@ function fold(blocks: Block[], ms: number | undefined): Block[] {
 		key: "fold",
 		steps: calls.length,
 		ms,
-		...(files.length ? { files: totalOf(files) } : {}),
 		// Folded away, their pictures are in the strip beside the fold.
 		blocks: steps.map((b) => {
 			const { pictures: _, ...bare } = b as Extract<Block, { kind: "call" }>;
@@ -539,8 +548,10 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 	if (folding) blocks = fold(blocks, header?.state === "worked" && !brief ? header.ms : undefined);
 	if (brief) header = undefined;
 	if (isSettled(phase)) {
-		const files = filesOf(items.filter((i) => i.kind === "tool"));
-		if (files.length) blocks.push({ kind: "files", key: "files", files, total: totalOf(files) });
+		const calls = items.filter((i) => i.kind === "tool");
+		const files = filesOf(calls);
+		if (files.length)
+			blocks.push({ kind: "files", key: "files", files, total: totalOf(files), checks: checksOf(calls), calls });
 	}
 	const sent = input.sent && deliveryOf(input.sent, input, items);
 	const unconfirmed = cut && sent?.state === "unknown";

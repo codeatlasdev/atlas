@@ -1,0 +1,111 @@
+{
+	"chat_finish_asks": "Fez uma pergunta para você",
+	"chat_finish_back_at": "Volta em {time}",
+	"chat_finish_binary": "Arquivo binário, sem linhas para mostrar",
+	"chat_finish_carries": "{engine} começa uma sessão nova e recebe o que foi dito aqui, não o que foi lido ou executado",
+	"chat_finish_checks": "Verificações",
+	"chat_finish_commit": "Fazer commit…",
+	"chat_finish_continue": "Continuar com {engine}",
+	"chat_finish_decide": "Precisa da sua decisão",
+	"chat_finish_engine_gone": "{engine} parou de funcionar",
+	"chat_finish_gone": "Este arquivo não tem mais alteração sem commit",
+	"chat_finish_held": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "O último turno não terminou. 0 mensagens retidas",
+				"countExact=*, countPlural=one": "O último turno não terminou. {count} mensagem retida",
+				"countExact=*, countPlural=*": "O último turno não terminou. {count} mensagens retidas"
+			}
+		}
+	],
+	"chat_finish_limit": "{engine} atingiu o limite de uso",
+	"chat_finish_more_lines": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Mais 0 linhas",
+				"countExact=*, countPlural=one": "Mais {count} linha",
+				"countExact=*, countPlural=*": "Mais {count} linhas"
+			}
+		}
+	],
+	"chat_finish_network": "Não foi possível falar com {engine} pela rede",
+	"chat_finish_no_checks": "Nenhuma verificação rodou",
+	"chat_finish_no_diff": "Não foi possível ler a alteração",
+	"chat_finish_now": "O arquivo agora, comparado com o git",
+	"chat_finish_open_file": "Abrir arquivo",
+	"chat_finish_passed": "Passou",
+	"chat_finish_review": "Revisar alterações",
+	"chat_finish_send_held": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Enviar todas",
+				"countExact=*, countPlural=one": "Enviar",
+				"countExact=*, countPlural=*": "Enviar todas"
+			}
+		}
+	],
+	"chat_finish_stopped_held": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Parado. 0 mensagens retidas",
+				"countExact=*, countPlural=one": "Parado. {count} mensagem retida",
+				"countExact=*, countPlural=*": "Parado. {count} mensagens retidas"
+			}
+		}
+	],
+	"chat_finish_terminal_turns": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "No terminal: 0 turnos",
+				"countExact=*, countPlural=one": "No terminal: {count} turno",
+				"countExact=*, countPlural=*": "No terminal: {count} turnos"
+			}
+		}
+	],
+	"chat_finish_this_turn": "Alteração deste turno"
+}

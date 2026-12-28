@@ -55,7 +55,7 @@ export interface Words {
 	error: (e: unknown) => string;
 	/** hostd could not be reached (the read-only copy is shown). */
 	offline: (e: unknown) => boolean;
-	turnFailed: () => string;
+	turnFailed: (why: string | undefined, agent: string) => string;
 	trustFirst: () => string;
 }
 
@@ -153,6 +153,7 @@ export abstract class ConversationThread {
 		if (prompt) {
 			this.taken(prompt.client_id);
 			this.#prompt(turn, prompt, o.pictures, line.ts);
+			if (o.terminal) this.patch(turn, { terminal: true });
 		}
 		if (o.ask) this.#held(o.ask as Ask, line);
 		if (event.type === "approval_resolved") this.#resolved(o, line);
@@ -184,7 +185,7 @@ export abstract class ConversationThread {
 		else if (code === "options") this.options = listed(o.options as Options);
 		else if (code === "session_restarted") this.patch(line.turn, { cut: true });
 		else if (code === "turn_failed")
-			this.patch(line.turn, { error: { title: this.words.turnFailed(), detail: params.why ?? "" } });
+			this.patch(line.turn, { error: { title: this.words.turnFailed(params.why, this.agent), detail: params.why ?? "" } });
 		else {
 			if (code === "engine_switched") {
 				this.agent = params.to!;

@@ -10,6 +10,9 @@
 	import Chat from "#lib/chat/Chat.svelte";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
+	import WallActions from "#lib/chat/WallActions.svelte";
+	import { provideFinish } from "#lib/chat/finishPlace.ts";
+	import { finishOf } from "#lib/projectChat/finish.ts";
 	import type { ChildItem } from "#lib/chat/model.ts";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 	import type { Selection, Engine } from "#lib/chat/picker.ts";
@@ -42,6 +45,14 @@
 	const live = untrack(() => liveChat(tab.conversation!));
 	const c = live.conversation;
 	let chat = $state<Chat>();
+	provideFinish(
+		untrack(() =>
+			finishOf(
+				() => tab.worktreeId,
+				() => v(() => c.turns.at(-1)?.input.id),
+			),
+		),
+	);
 	let ready = $state(false);
 	let files = $state<string[]>([]);
 	/** A move to the terminal that waits for the person's choice, or for the turn to end. */
@@ -350,7 +361,7 @@
 				terminal: v(() => c.capabilities.terminal) ? leave : undefined,
 				trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
 			}}
-			snippets={{ approvalDetail: detail, questionActions: dismiss }}
+			snippets={{ approvalDetail: detail, questionActions: dismiss, errorActions: wall }}
 			composer={{
 				draftKey: c.id,
 				working,
@@ -358,6 +369,7 @@
 				blocked,
 				queue: v(() => c.queue),
 				paused: v(() => c.paused),
+				stopped: turns.at(-1)?.turn?.phase === "cancelled",
 				files,
 				commands: v(() => c.options.commands) ?? engineCommands[agent] ?? [],
 				pictures: v(() => c.capabilities.images) !== false,
@@ -415,6 +427,21 @@
 		modes={v(() => c.options.modes ?? [])}
 		onchange={(mode) => void c.setOptions({ mode })}
 	/>
+{/snippet}
+
+{#snippet wall(turn: string)}
+	{@const data = turns.find((t) => t.input.id === turn)}
+	{#if data && data === turns.at(-1)}
+		<WallActions
+			why={data.input.error?.detail}
+			resetsAt={data.turn?.resetsAt}
+			{agent}
+			engines={engines.list}
+			onswitch={(e) => void choose({ engine: e.id, model: e.models[0]!.id })}
+			onretry={data.input.sent && (() => void c.again(turn))}
+			onterminal={v(() => c.capabilities.terminal) ? leave : undefined}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet detail(_turn: string, req: string)}

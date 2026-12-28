@@ -155,8 +155,6 @@
 	"chat_plan_progress": "{at} de {total}",
 	"chat_presence_free": "{name} está livre",
 	"chat_presence_offline": "{name} está inacessível",
-	"chat_queue_paused": "Pausada: o último turno não terminou",
-	"chat_queue_resume": "Retomar",
 	"chat_queue_title": "Lidas em seguida",
 	"chat_quiet_engine": "{engine} não dá sinal há {time}",
 	"chat_quiet_for": "Sem sinal há {time}",

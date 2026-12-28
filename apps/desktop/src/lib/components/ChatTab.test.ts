@@ -55,17 +55,18 @@ afterEach(() => {
 	calls.length = 0;
 	localStorage.clear();
 	capabilities = {};
+	options = {};
 });
 
 let n = 0;
-async function open(events) {
+async function open(events, shown = "go") {
 	const conversation = `tab${++n}`;
 	log = events.map((e) => ({ ...e, conversation }));
 	target = document.createElement("div");
 	document.body.append(target);
 	const tab = { id: conversation, kind: "chat", agent: "claude", conversation, worktreeId: "w" };
 	mounted = mount(ChatTab, { target, props: { tab } });
-	await until(() => target.textContent.includes("go"), "the turn");
+	await until(() => target.textContent.includes(shown), "the turn");
 }
 const button = (text) =>
 	[...target.querySelectorAll("button")].find((b) => b.textContent.trim().includes(text));
@@ -131,4 +132,39 @@ test("F6: Cancel of After this turn tells hostd, and the release it stops is not
 	await Promise.resolve();
 	flushSync();
 	expect(document.body.textContent).not.toContain("cancelled");
+});
+
+const signIns = () =>
+	[...target.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Sign in");
+const box = () => target.querySelector("textarea");
+const send = () => target.querySelector('button[aria-label="Send"]');
+
+test("signed out under a failed turn is said by its card alone; the box keeps a draft and does not send it", async () => {
+	options = { signed_in: false };
+	await open([
+		line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+		line(2, "t", { type: "notice", code: "turn_failed", params: { why: "401 unauthorized" } }),
+		line(3, "t", { type: "phase", phase: "failed" }),
+	]);
+	await until(() => signIns().length, "the way to sign in");
+	expect(signIns()).toHaveLength(1);
+	expect(signIns()[0].closest(".error")).not.toBeNull();
+	expect(target.textContent.split("is not signed in")).toHaveLength(2);
+	expect(target.querySelector(".blocked").textContent.trim()).toBe("Sign in to send");
+	box().value = "a draft";
+	box().dispatchEvent(new Event("input", { bubbles: true }));
+	flushSync();
+	expect([box().readOnly, box().disabled]).toEqual([false, false]);
+	send().click();
+	flushSync();
+	expect(calls.filter((c) => c[0] === "chat_send")).toHaveLength(0);
+	expect(box().value).toBe("a draft");
+});
+
+test("signed out before the first message is said by the box, which signs in", async () => {
+	options = { signed_in: false };
+	await open([], "is not signed in");
+	expect(target.querySelector(".error")).toBeNull();
+	expect(signIns()).toHaveLength(1);
+	expect(signIns()[0].closest(".blocked")).not.toBeNull();
 });

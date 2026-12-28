@@ -11,6 +11,7 @@
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
 	import WallActions from "#lib/chat/WallActions.svelte";
+	import { wallOf } from "#lib/chat/wall.ts";
 	import { provideFinish } from "#lib/chat/finishPlace.ts";
 	import { finishOf } from "#lib/projectChat/finish.ts";
 	import type { ChildItem } from "#lib/chat/model.ts";
@@ -95,13 +96,16 @@
 			? { title: m.project_chat_offline(), readOnly: true }
 			: leaving === "wait"
 				? { title: m.project_chat_waiting_turn(), readOnly: true }
-				: signedOut
-					? {
-							title: m.chat_signed_out({ engine: label }),
-							action: m.project_chat_sign_in(),
-							onaction: () => engine && fix(engine),
-						}
-					: undefined,
+				: signedOut && wallOf(turns.at(-1)?.input.error?.detail) === "signed_out"
+					? // The card in the thread says it and holds the ways out.
+						{ title: m.chat_finish_sign_in_first(), held: true }
+					: signedOut
+						? {
+								title: m.chat_signed_out({ engine: label }),
+								action: m.project_chat_sign_in(),
+								onaction: () => engine && fix(engine),
+							}
+						: undefined,
 	);
 
 	// The kept copy of the last conversation does not wait for hostd.
@@ -437,6 +441,7 @@
 			resetsAt={data.turn?.resetsAt}
 			{agent}
 			engines={engines.list}
+			onsignin={signedOut && engine ? () => void fix(engine) : undefined}
 			onswitch={(e) => void choose({ engine: e.id, model: e.models[0]!.id })}
 			onretry={data.input.sent && (() => void c.again(turn))}
 			onterminal={v(() => c.capabilities.terminal) ? leave : undefined}

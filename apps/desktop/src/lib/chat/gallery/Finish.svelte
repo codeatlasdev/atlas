@@ -42,6 +42,7 @@
 		agent="claude"
 		engines={ready}
 		onswitch={said("continue-with")}
+		onsignin={said("sign-in")}
 		onretry={said("again")}
 		onterminal={said("terminal")}
 	/>

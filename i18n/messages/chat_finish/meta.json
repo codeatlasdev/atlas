@@ -62,6 +62,9 @@
 	"chat_finish_send_held": {
 		"description": "Button that sends the held messages"
 	},
+	"chat_finish_sign_in_first": {
+		"description": "One line over the message box while a card in the thread offers the sign-in"
+	},
 	"chat_finish_stopped_held": {
 		"description": "Queue title after the person stopped"
 	},

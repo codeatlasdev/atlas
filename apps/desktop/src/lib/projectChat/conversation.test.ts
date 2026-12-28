@@ -43,3 +43,22 @@ test("a record that was numbered anew after a cut turn still shows every turn", 
 	expect(chat.turns.map((t) => t.input.sent?.text)).toEqual(["first", "second"]);
 	expect(chat.turns[1].input.cut).toBe(true);
 });
+
+test("two messages refused for trust show one card, on the newest", async () => {
+	const view = { conversation: "c", agent: "claude", cwd: "/w", running: false, released: false };
+	const call = async (cmd) => {
+		if (cmd === "chat_send")
+			throw Object.assign(new Error("trust"), {
+				code: "chat.folder_not_trusted",
+				args: { folder: "/w", digest: "d", runs: [] },
+			});
+		return cmd === "chat_since"
+			? { gen: 1, events: [] }
+			: { ...view, capabilities: {}, options: {}, queue: { items: [], paused: false }, draft: null, asks: [] };
+	};
+	const chat = new Conversation("c", call, words, () => {}, store);
+	await chat.open();
+	await chat.send("one");
+	await chat.send("two");
+	expect(chat.turns.map((t) => !!t.input.trust && !t.input.trustBelow)).toEqual([false, true]);
+});

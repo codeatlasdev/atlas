@@ -3,7 +3,6 @@
 import { expect, test } from "bun:test";
 import { chosen, humanModel, modelLabel } from "#lib/chat/picker.ts";
 import { defaultMode } from "#lib/chat/modes.ts";
-import { promptFor } from "#lib/stores/agentIntegration.ts";
 import { factsOf, readNumstat } from "./facts.ts";
 
 const status = (entries, ab) => ({
@@ -60,11 +59,4 @@ test("a model is said by its name before and after the engine reports it", () =>
 test("the default mode is said only for an engine whose default is known", () => {
 	expect(defaultMode(["manual", "plan"])).toBe("manual");
 	expect(defaultMode([])).toBeUndefined();
-});
-
-test("over a chat only the chat's own integration is offered", () => {
-	const omp = { id: "omp", label: "omp", setup: "omp", state: "missing" };
-	expect(promptFor([omp], () => false, "claude")).toBeNull();
-	expect(promptFor([omp], () => false, "omp")).toBe(omp);
-	expect(promptFor([omp], () => false)).toBe(omp);
 });

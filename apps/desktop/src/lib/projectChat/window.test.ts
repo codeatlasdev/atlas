@@ -36,6 +36,11 @@ test("closing the first chat-or-terminal question saves nothing and starts nothi
 	const tab = asChat("w", "claude", { ask: true });
 	await until(() => ask.current, "the question");
 	flushSync();
+	// Chat and terminal are drawn, chat first.
+	expect([...target.ownerDocument.querySelectorAll("figure b")].map((b) => b.textContent)).toEqual([
+		"Chat",
+		"Terminal",
+	]);
 	document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 	await until(() => !ask.current, "Escape to close it");
 	expect(await tab).toBeUndefined();

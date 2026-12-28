@@ -95,7 +95,7 @@
 					{m.panel_card_head_paused_by({ paused_by: service.paused_by })}
 				</span>{/if}
 			{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
-			{#if facts}<span class="dim mono">{facts}</span>{/if}
+			{#if facts}<span class="dim mono facts" title={facts}>{facts}</span>{/if}
 		</div>
 	</div>
 	<button
@@ -170,6 +170,8 @@
 		min-width: 0;
 	}
 	.name :global(.kind) {
+		/* On the middle of the name's capitals. */
+		translate: 0 0.5px;
 		color: var(--ca-text-secondary);
 		flex: none;
 	}
@@ -197,6 +199,16 @@
 		white-space: nowrap;
 		font-size: 11.5px;
 		line-height: 16px;
+	}
+	/* In a longer language the words keep their room and the numbers give way, saying so. */
+	.meta > * {
+		flex: none;
+	}
+	.meta > .facts {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.state {
 		color: var(--ca-text-secondary);

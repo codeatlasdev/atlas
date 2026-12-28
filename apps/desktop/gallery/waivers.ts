@@ -52,12 +52,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "the same button in pt-BR (the narrow window)",
 	},
 	{
-		scene: "settings-capture",
-		rule: "overlap",
-		file: "NumInput.svelte",
-		reason: "the unit is drawn inside its number field, in room the field keeps for it, and takes no pointer",
-	},
-	{
 		scene: "settings-shell",
 		rule: "crash",
 		file: "ShellLinks.svelte",
@@ -73,13 +67,13 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "discover",
 		rule: "text-lost",
-		file: "DiscoverDialog.svelte",
+		file: "SearchField.svelte",
 		reason: "a search filter is not work to keep: reopening starts a new scan",
 	},
 	{
 		scene: "file-go",
 		rule: "text-lost",
-		file: "PackageView.svelte",
+		file: "SearchField.svelte",
 		reason: "a search filter is not work to keep",
 	},
 	{
@@ -116,6 +110,21 @@ export const WAIVERS: Waiver[] = [
 		selector: '"src"',
 		reason:
 			"the icon theme's `folder-src` hangs a mark below the folder (to y=15 of 16); the folder itself is centred on the name",
+	},
+	{
+		scene: "panel-broken",
+		rule: "dead-control",
+		file: "ConfigProblem.svelte",
+		selector: "atlas.yaml",
+		reason:
+			"it opens the file's tab in the project's workspace (`lib/panel/configProblemView.test.ts`), which this scene does not mount",
+	},
+	{
+		scene: "panel-broken",
+		rule: "dead-control",
+		file: "SetupRow.svelte",
+		selector: "Run now",
+		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];

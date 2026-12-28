@@ -201,6 +201,8 @@
 	}
 	.hero-top :global(.hero-mark) {
 		flex: none;
+		/* The star sat 0.75px above the middle of the name's capitals. */
+		translate: 0 0.5px;
 		color: var(--ca-semantic-warning);
 		fill: currentColor;
 	}

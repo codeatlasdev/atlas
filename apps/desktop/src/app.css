@@ -643,12 +643,12 @@ textarea {
 	);
 }
 /* A Select's sides follow the same rule. */
-.ca-sel__trigger.ca-sel__trigger {
+.ca-sel__trigger {
 	padding-inline: calc(
 		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-input-font-size)) / 2
 	);
 }
-.ca-sel--sm .ca-sel__trigger.ca-sel__trigger {
+.ca-sel--sm .ca-sel__trigger {
 	padding-inline: calc(
 		var(--atlas-btn-ratio) * (var(--ca-control-height-sm) - 0.705 * var(--ca-input-font-size-sm)) / 2
 	);
@@ -680,7 +680,7 @@ textarea {
 
 /* One tooltip everywhere: 12px (the kit's caption follows the 13px root and came to under 10px). Delay 400ms (Tip),
    6px from its control (the kit). */
-.ca-tooltip-content.ca-tooltip-content {
+.ca-tooltip-content {
 	font-size: 12px;
 }
 

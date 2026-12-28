@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { registerSearchInput, scheduleSearch, searchState } from "#lib/search/search.svelte.ts";
+	import { registerSearchInput, scheduleSearch, searchState, takeTyped } from "#lib/search/search.svelte.ts";
 	import SearchForm from "./SearchForm.svelte";
 	import SearchResults from "./SearchResults.svelte";
 	import { leaveSearch } from "#lib/stores/docks.svelte.ts";
@@ -14,7 +14,9 @@
 	onMount(() => {
 		registerSearchInput(input);
 		input?.focus();
-		input?.select();
+		// Selected, the next key would replace what was typed while this panel loaded.
+		if (takeTyped(worktreeId)) scheduleSearch(worktreeId);
+		else input?.select();
 		return () => registerSearchInput(undefined);
 	});
 

@@ -116,6 +116,8 @@ export async function launch(): Promise<Browser> {
 								const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
 								const hit = document.elementFromPoint(x, y);
 								if (hit && (e === hit || e.contains(hit) || e.labels?.[0]?.contains(hit))) return [x, y];
+								// A row's actions that show under the pointer or with the focus inside the row: reach them by focus.
+								if (getComputedStyle(e).pointerEvents === "none") e.focus({ preventScroll: true });
 								return "covered by " + (hit?.outerHTML.slice(0, 80) ?? "nothing");
 							})(${element})`);
 							if (Array.isArray(at)) return answered("click", view.click(at[0], at[1]));

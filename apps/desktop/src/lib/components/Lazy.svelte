@@ -7,6 +7,7 @@
 	 * its siblings while absent passes `pending`: an empty box of the final size, drawn until it arrives.
 	 */
 	import { untrack, type Component, type Snippet } from "svelte";
+	import { Button } from "@codeatlasdev/ui";
 	import { messageOf } from "#lib/errors/report.ts";
 	import PaneNotice from "./panes/PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -19,7 +20,14 @@
 
 	// One import per instance: the loader is a fixed expression at the use site, and a fresh arrow
 	// on every parent render must not restart the await (that would blank the view).
-	const loaded = untrack(() => load());
+	let loaded = $state.raw(untrack(() => load()));
+	let retried = false;
+	/** A web view may keep a failed import failed: the second try starts the page over, and hostd keeps what runs. */
+	function retry() {
+		if (retried) return location.reload();
+		retried = true;
+		loaded = load();
+	}
 </script>
 
 {#await loaded}
@@ -28,5 +36,8 @@
 	{@const View = mod.default}
 	<View {...props} />
 {:catch err}
-	<PaneNotice>{m.workbench_lazy_load_failed({ error: messageOf(err) })}</PaneNotice>
+	<PaneNotice>
+		{m.workbench_lazy_load_failed({ error: messageOf(err) })}
+		<Button size="sm" onclick={retry}>{m.common_action_retry()}</Button>
+	</PaneNotice>
 {/await}

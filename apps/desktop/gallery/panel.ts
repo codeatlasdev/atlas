@@ -31,7 +31,7 @@ function seedLive(names: string[], failed: (name: string) => boolean) {
 	store.logs("loja").push(
 		names.map((name) => ({
 			name,
-			line: failed(name) ? "connection refused at 127.0.0.1:5432" : "GET /api/orders 200 in 17ms",
+			line: failed(name) ? SAID.failed : SAID.fine,
 			level: failed(name) ? "error" : "info",
 			seq: 0,
 			ts: 0,
@@ -39,6 +39,9 @@ function seedLive(names: string[], failed: (name: string) => boolean) {
 	);
 	for (let t = 180_000; t >= 0; t -= 3000) metrics.sample(Date.now() - t);
 }
+
+/** The last line of each service: what the runner sends as events, which no command answers. */
+const SAID = { fine: "GET /api/orders 200 in 17ms", failed: "connection refused at 127.0.0.1:5432" };
 
 export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 	const extra = kind === "twenty" ? Array.from({ length: 15 }, (_, i) => `servico-${i + 1}`) : [];
@@ -74,12 +77,23 @@ export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 		error: running ? null : "atlas.yaml: services.web.porta: unknown field (did you mean 'port'?)",
 	};
 
+	const config = {
+		name: "loja-orbita",
+		services: defs,
+		actions: [],
+		setup: { command: "bun install", when: "lockfile", auto: false },
+		detected: null,
+	};
+
 	return scene({
 		component: () => import("#lib/panel/Panel.svelte"),
 		props: { project },
 		backend: {
 			...backend,
 			projects_list: [project],
+			project_config: config,
+			"gallery:events": SAID,
+			setup_run: { ok: true, skipped: false },
 			config_read: { text: "services:\n  web:\n    porta: 3000\n", path: "/projects/loja-orbita/atlas.yaml" },
 			config_validate: [{ path: "services.web.porta", message: "unknown field (did you mean 'port'?)" }],
 			setup_status: { status: null, output: "" },
@@ -90,13 +104,7 @@ export function panel(kind: "failed" | "running" | "broken" | "twenty") {
 		},
 		setup: () => {
 			store.projects = [project as never];
-			store.configs.loja = {
-				name: "loja-orbita",
-				services: defs,
-				actions: [],
-				setup: { command: "bun install", when: "lockfile", auto: false },
-				detected: null,
-			} as never;
+			store.configs.loja = config as never;
 			if (running) seedLive(names, failed);
 		},
 	});

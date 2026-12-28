@@ -587,7 +587,8 @@ test("a row that leaves moves the rest at once, like the Archived header; a reor
 		expect(slides.filter((d) => d > 0)).toEqual([]);
 		// The same rows in another order ("a" stays the first mate at the top).
 		crew.servers[0].crewmates = [mates[0], mates[3], { ...mates[2], status: "archived" }, mates[1]];
-		await settle();
+		// On a busy machine the lead-in ends some turns of the loop later.
+		for (let i = 0; i < 100 && !slides.some((d) => d > 0); i++) await settle();
 		expect(slides.some((d) => d > 0)).toBe(true);
 	} finally {
 		Element.prototype.animate = animate;

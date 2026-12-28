@@ -15,9 +15,8 @@
 //! therefore usually unknown (`null` in `pty_exit`); the exit itself is reliable.
 
 use std::io;
-#[cfg(target_os = "macos")]
-use std::os::fd::AsRawFd;
-use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -81,6 +80,39 @@ pub fn handoff_socket(dir: &std::path::Path, pid: u32) -> PathBuf {
 
 /// Largest fd batch per `sendmsg`; more sessions are split over several messages.
 const MAX_FDS: usize = 32;
+
+/// Stand between an old hostd and the successor that runs elsewhere (in the OS service): everything the old one
+/// sends, descriptors included, goes to the successor, and what the successor answers goes back. It reads none of
+/// it, so it works with every version of the bundle. Ends when the old hostd closes its side; a successor that ends
+/// first closes the old one's read, which thaws its terminals.
+pub(crate) fn forward(old: &UnixStream, new: &UnixStream) -> io::Result<()> {
+    let (mut back_from, mut back_to) = (new.try_clone()?, old.try_clone()?);
+    let back = std::thread::spawn(move || {
+        let _ = io::copy(&mut back_from, &mut back_to);
+        let _ = back_to.shutdown(std::net::Shutdown::Write);
+    });
+    let mut buf = vec![0u8; 256 * 1024];
+    let forwarded = loop {
+        let (n, fds) = match recv_with_fds(old.as_raw_fd(), &mut buf) {
+            Ok(got) => got,
+            Err(e) => break Err(e),
+        };
+        if n == 0 {
+            break Ok(());
+        }
+        let raw: Vec<RawFd> = fds.iter().map(AsRawFd::as_raw_fd).collect();
+        // Our copies close as `fds` drops: the successor has its own.
+        if let Err(e) = send_with_fds(new.as_raw_fd(), &buf[..n], &raw) {
+            break Err(e);
+        }
+    };
+    let _ = new.shutdown(std::net::Shutdown::Write);
+    if forwarded.is_err() {
+        let _ = old.shutdown(std::net::Shutdown::Both);
+    }
+    let _ = back.join();
+    forwarded
+}
 
 /// Send `payload` with `fds` attached.
 pub fn send_with_fds(sock: RawFd, payload: &[u8], fds: &[RawFd]) -> io::Result<()> {
@@ -331,6 +363,50 @@ fn kqueue_wait(kq: &OwnedFd) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
+    // The relay stands between two hostds of any version: every byte and every descriptor, over more than one batch,
+    // must arrive, and the answer must go back.
+    #[test]
+    fn forwarding_carries_every_descriptor_and_the_answer() {
+        use std::io::{Read, Write};
+        let (mut old, relay_old) = UnixStream::pair().unwrap();
+        let (relay_new, mut new) = UnixStream::pair().unwrap();
+        let relay = std::thread::spawn(move || forward(&relay_old, &relay_new));
+        let files: Vec<_> = (0..MAX_FDS + 3)
+            .map(|i| {
+                let mut f = tempfile::tempfile().unwrap();
+                write!(f, "{i}").unwrap();
+                f
+            })
+            .collect();
+        for batch in files.chunks(MAX_FDS) {
+            let fds: Vec<RawFd> = batch.iter().map(AsRawFd::as_raw_fd).collect();
+            send_with_fds(old.as_raw_fd(), b"batch\n", &fds).unwrap();
+        }
+        let (mut bytes, mut got) = (Vec::new(), Vec::new());
+        let mut buf = [0u8; 4];
+        while bytes.len() < 12 {
+            let (n, fds) = recv_with_fds(new.as_raw_fd(), &mut buf).unwrap();
+            assert!(n > 0);
+            bytes.extend_from_slice(&buf[..n]);
+            got.extend(fds);
+        }
+        assert_eq!(bytes, b"batch\nbatch\n");
+        for (i, fd) in got.into_iter().enumerate() {
+            let mut f = std::fs::File::from(fd);
+            std::io::Seek::rewind(&mut f).unwrap();
+            let mut text = String::new();
+            f.read_to_string(&mut text).unwrap();
+            assert_eq!(text, i.to_string());
+        }
+        new.write_all(b"R").unwrap();
+        let mut ack = [0u8; 1];
+        old.read_exact(&mut ack).unwrap();
+        assert_eq!(&ack, b"R");
+        old.shutdown(std::net::Shutdown::Write).unwrap();
+        drop(new);
+        relay.join().unwrap().unwrap();
+    }
+
     use super::*;
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;

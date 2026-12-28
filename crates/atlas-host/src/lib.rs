@@ -27,6 +27,7 @@ pub mod protocol;
 mod protocol_golden;
 mod pty;
 pub mod server;
+pub mod service;
 mod update;
 pub mod upgrade;
 pub mod worktrees;

@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "224a3bb246b8fa591ca177acc379579609deb61c"
+source_sha: "6fb10027f87d855fd221cbfca44bed4877899adf"
 translation: machine
 ---
 
@@ -85,7 +85,24 @@ O `atlas-tui/src/mcp` é um servidor MCP stdio escrito à mão (JSON-RPC 2.0). A
 
 ### hostd
 
-O `atlas hostd` sobrevive ao app, então os terminais continuam depois de você fechar, de um crash ou de uma atualização. Depois de uma atualização do app, o daemon fica mais velho que o app; daemons com protocolo 2+ são trocados ao vivo (o novo processo recebe todos os masters de PTY por `SCM_RIGHTS`, junto com o estado das sessões e o lock). Detalhes em [Desktop › Arquitetura](desktop.md#arquitetura).
+O `atlas hostd` sobrevive ao app, então os terminais continuam depois de você fechar, de um crash ou de uma atualização. Quem o executa é o gerenciador de serviços do sistema, não o app: um LaunchAgent (`~/Library/LaunchAgents/dev.atlas.hostd.plist`) no macOS, uma unidade `systemd --user` (`atlas-hostd.service`) no Linux. Só o hostd do seu próprio `~/.atlas`, iniciado por uma versão instalada, registra um; instâncias com `ATLAS_HOSTD_DIR`, outro `HOME`, um build de depuração, root e um servidor crew nunca registram (`ATLAS_HOSTD_SERVICE=0` desliga). Onde ele não pode ser registrado ou iniciado, o hostd é iniciado pelo cliente como antes e o `atlas doctor` diz por quê.
+
+O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e inicia outro quando ele morre. No macOS, onde o Atlas Desktop está instalado, o programa do job é o próprio executável do app (`atlas-desktop --supervise-hostd`, que não inicia nada do app): o macOS dá o que você permitiu ao Atlas (Acesso Total ao Disco, Documentos, Rede Local...) aos processos pelos quais esse executável é responsável, então o hostd e os terminais continuam com isso. Sem o app, é a CLI. Depois que o app é atualizado, o supervisor reinicia a partir do novo e a próxima atualização do hostd o move para baixo dele; terminais abertos antes da atualização passam a responder por si, como hoje depois que o app que os iniciou fecha. Uma atualização ao vivo troca o hostd por um filho do antigo, que continua no job; um hostd iniciado do jeito antigo entrega os terminais a um sucessor que o supervisor inicia, por meio do filho do antigo, que só os repassa.
+
+| O que acontece | Terminais e seus programas | hostd | Test |
+|---|---|---|---|
+| O Atlas Desktop fecha, trava ou é morto | continuam | continua | `moves_into…` (cliente morto) |
+| Forçar Encerrar pelo Dock (macOS), com o hostd executado pelo launchd | continuam: o hostd está na coalizão do job, não na do app | continua | `moves_into…` (coalizões); à mão |
+| Forçar Encerrar pelo Dock, com um hostd que o launchd não executa | **acabam** | acaba | à mão |
+| O hostd é atualizado | continuam | trocado ao vivo | `moves_into…`, `upgrade.rs` |
+| O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor | `restarts_a_killed…` |
+| O hostd trava ou é morto (`kill -9`) | **acabam**; o histórico fica | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `restarts_a_killed…` |
+| `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir | `restarts_a_killed…`, `idle.rs` |
+| Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login | à mão |
+
+Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` e `restarts_a_killed…` é `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, ambos em `service.rs` (macOS). As coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido [à mão](desktop.md#conferir-um-forçar-encerrar). No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
+
+Depois de uma atualização do app, o daemon fica mais velho que o app; daemons com protocolo 2+ são trocados ao vivo (o novo processo recebe todos os masters de PTY por `SCM_RIGHTS`, junto com o estado das sessões e o lock). Detalhes em [Desktop › Arquitetura](desktop.md#arquitetura).
 
 Os language servers também rodam dentro do hostd (`atlas-lsp`), então os editores em projetos por SSH ganham os mesmos recursos de IDE dos locais. Os comandos `lsp_*` abrem documentos e encaminham requisições LSP; diagnósticos, status e `workspace/applyEdit` voltam como pushes. Os servidores iniciam na primeira abertura de uma linguagem, são compartilhados por (servidor, raiz do projeto), param 5 minutos depois que o último documento fecha e reiniciam após um crash (no máximo 3 vezes por minuto). Um servidor que já está no `PATH` (rustup, `~/go/bin`) tem prioridade; senão, ele é baixado uma vez para `~/.atlas/lsp/<server>/<version>/`, com o checksum verificado (rust-analyzer das releases do GitHub, gopls por `go install`, o resto por npm com um Node.js gerenciado quando o do sistema falta ou é antigo demais). Logs: `~/.atlas/lsp/logs/<server>.log`. Um `upgrade` ao vivo não transfere os language servers: eles terminam junto com o daemon antigo, e o app reabre os documentos depois de reconectar.
 

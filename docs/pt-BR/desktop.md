@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "a2f4140aa102bff06e714b5cf7cb810963a89551"
+source_sha: "c3ddce4c96a5e4eede40c38978211bb7a853f98f"
 translation: machine
 ---
 
@@ -102,6 +102,8 @@ O host de terminais sobrevive ao app e ao `atlas update`, então pode ficar mais
 - `atlas hostd --check`: um relatório para pessoas (`O host de terminais 0.6.2 (pid 812, ativo há 40h, 2 terminais) é mais antigo que o Atlas 1.2.1; ficam desativados até o host reiniciar: recursos de linguagem, renderização rápida do terminal e status dos agentes.`) com os terminais em execução (pasta e comando) e os comandos exatos de correção. Saída `0` atualizado, `3` desatualizado, `1` não está rodando. `--status` continua imprimindo o JSON bruto de `info`.
 - `atlas hostd --reconcile [--choice ask|idle|later]`: age sobre isso. Um host que sabe passar adiante (capacidade `upgrade`) é substituído ao vivo e verificado (versão nova, nenhum terminal perdido); um que não sabe é reiniciado quando nenhum terminal roda; senão ele pergunta (`ask`), espera (`idle`) ou deixa como está (`later`). Saída `0` também quando não está rodando.
 - `atlas hostd --restart`: consentimento explícito: para o host (encerrando os terminais dele), inicia um novo a partir deste binário e verifica.
+- `atlas hostd --install-service`: faz o launchd (macOS) ou o systemd (Linux) executar o host, movendo um que já roda para o serviço sem encerrar nenhum terminal. `atlas hostd --remove-service` remove o registro e deixa em paz um host em execução. O Atlas faz o primeiro sozinho quando inicia um host; o `atlas uninstall` faz o segundo.
+- `atlas hostd --check --json`: a mesma checagem com chaves estáveis: `running`, `current`, `version`, `bundled`, `pid`, `live_ptys` e `service` (`manager`, `eligible`, `installed`, `loaded`, `disabled`, `program`, `run_by`, `problem`, `detail`, `fix`, `linger`). Os mesmos códigos de saída.
 
 Um host ocioso não fica para sempre: sem **nenhum terminal em execução, nenhum cliente conectado e nenhum celular pareado por 10 minutos** (`ATLAS_HOSTD_IDLE_SECS` muda o valor, em segundos), ele sai e remove o socket e o arquivo de pid, e também sai se o próprio diretório desaparecer. Um terminal em execução sempre o mantém vivo, e um celular com o Atlas Mobile pareado (não revogado) também, mesmo com o celular fora de alcance: ele só disca para um host que já está lá. O app inicia um host quando precisa de um, e os hosts remotos são iniciados de novo pelo app a cada conexão, então um que saiu volta atualizado.
 
@@ -113,7 +115,26 @@ O app é substituído do mesmo jeito em todo sistema: o app anterior fica até o
 
 ## Arquitetura
 
-Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) que o app inicia ao abrir. Ele é dono dos PTYs, do `exec` de uma execução só, do acesso a arquivos e do scrollback, então terminais e agentes continuam rodando quando o app sai, trava ou é atualizado; ao reabrir, as abas voltam com o scrollback. O mesmo daemon roda nos hosts SSH.
+Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) que o app inicia ao abrir. Ele é dono dos PTYs, do `exec` de uma execução só, do acesso a arquivos e do scrollback, então terminais e agentes continuam rodando quando o app sai, trava ou é atualizado; ao reabrir, as abas voltam com o scrollback. O mesmo daemon roda nos hosts SSH. No macOS e no Linux com systemd quem o executa é o sistema, não o app, então forçar o encerramento do Atlas também não os encerra. O que os encerra: o próprio hostd travar ou ser morto, sair da sessão e reiniciar (o histórico fica). A tabela completa está em [Arquitetura](architecture.md#hostd).
+
+`atlas hostd --check --json` diz quem executa o host (`service.run_by` é `service` ou `detached`) e o `atlas doctor` diz o que está errado e o comando que corrige. No macOS 13 em diante o sistema avisa que o Atlas adicionou um item em segundo plano; desativá-lo nos Itens de Início deixa o hostd ser iniciado pelo app, e aí um Forçar Encerrar o encerra.
+
+### Conferir um Forçar Encerrar
+
+1. Em um terminal dentro do Atlas, rode `sh -c 'echo $$; exec sleep 600'` e anote o número.
+2. `atlas hostd --check --json` precisa mostrar `"run_by":"service"`.
+3. Pressione Option-Command-Escape, ou clique com Option no ícone do Dock, e escolha **Forçar Encerrar** no Atlas.
+4. Em outro app de terminal, `ps -p <número>` ainda precisa mostrar `sleep`.
+5. Abra o Atlas de novo: a aba está lá, com o mesmo programa rodando.
+
+### Conferir as permissões
+
+Com Acesso Total ao Disco dado ao Atlas em Ajustes do Sistema > Privacidade e Segurança e `"run_by":"service"`:
+
+1. Abra um terminal novo e rode `ls ~/Library/Mail`: ele lista, sem pedido e sem um item chamado "atlas" em Privacidade e Segurança.
+2. Ajustes do Sistema > Geral > Itens de Início chama o item em segundo plano de Atlas.
+3. O celular continua alcançando o computador na mesma rede, sem um novo item em Rede Local.
+4. Feche o Atlas e abra de novo pelo Dock: a janela abre como sempre.
 
 ### Informar um problema
 

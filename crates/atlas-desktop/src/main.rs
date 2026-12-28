@@ -676,6 +676,15 @@ fn main() {
         )]
         std::process::exit(code);
     }
+    // Started by launchd to keep hostd running, as this executable so that the terminals keep what macOS allowed Atlas
+    // (`atlas_host::service`). Nothing of the app starts: no window, no Dock icon, no control socket.
+    if let Some(code) = atlas_host::service::hostd::supervise_if_asked() {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the hostd supervisor: no window, no display, nothing to destroy"
+        )]
+        std::process::exit(code);
+    }
     // Before the logs, the window, the tray, the control socket and the registry: none of them may touch a HOME this
     // build was not given.
     if let Some(why) = dev_home::refusal() {

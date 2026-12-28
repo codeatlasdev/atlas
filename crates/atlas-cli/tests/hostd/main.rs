@@ -13,4 +13,6 @@ mod devenv;
 mod idle;
 mod lab;
 mod pty;
+#[cfg(target_os = "macos")]
+mod service;
 mod upgrade;

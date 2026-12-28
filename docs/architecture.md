@@ -83,7 +83,24 @@ Other top-level directories:
 
 ### hostd
 
-`atlas hostd` outlives the app so terminals survive quits, crashes and updates. After an app update the daemon is older than the app; protocol 2+ daemons are replaced live (the new process receives every PTY master over `SCM_RIGHTS`, along with the session state and the lock). Details in [Desktop › Architecture](desktop.md#architecture).
+`atlas hostd` outlives the app so terminals survive quits, crashes and updates. It is run by the service manager of the system, not by the app: a LaunchAgent (`~/Library/LaunchAgents/dev.atlas.hostd.plist`) on macOS, a `systemd --user` unit (`atlas-hostd.service`) on Linux. Only the hostd of your own `~/.atlas`, started by an installed release, registers one; `ATLAS_HOSTD_DIR` instances, another `HOME`, a debug build, root and a crew server never do (`ATLAS_HOSTD_SERVICE=0` turns it off). Where it cannot be registered or started, hostd is started from the client as before and `atlas doctor` says why.
+
+The job's own process is `atlas hostd --supervise`, which starts hostd and starts another one when it dies. On macOS, where Atlas Desktop is installed, the job's program is the app's own executable (`atlas-desktop --supervise-hostd`, which starts nothing of the app): macOS gives what you allowed Atlas (Full Disk Access, Documents, Local Network...) to the processes that executable is responsible for, so hostd and the terminals keep it. Without the app it is the CLI. After the app is updated the supervisor restarts from the new one and the next hostd upgrade moves hostd under it; terminals opened before the update answer for themselves, as they do today once the app that started them has quit. A live upgrade replaces hostd with a child of the old one, which stays in the job; a hostd started the old way hands its terminals to a successor that the supervisor starts, through the old one's child, which only forwards them.
+
+| What happens | Terminals and their programs | hostd | Test |
+|---|---|---|---|
+| Atlas Desktop quits, crashes or is killed | stay | stays | `moves_into…` (client killed) |
+| Force quit from the Dock (macOS), with hostd run by launchd | stay: hostd is in the job's coalition, not the app's | stays | `moves_into…` (coalitions); by hand |
+| Force quit from the Dock, with a hostd not run by launchd | **end** | ends | by hand |
+| hostd is updated or upgraded | stay | replaced live | `moves_into…`, `upgrade.rs` |
+| The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor | `restarts_a_killed…` |
+| hostd crashes or is killed (`kill -9`) | **end**; their scrollback stays | a new one within 12 s under the service; without it, when a client next asks | `restarts_a_killed…` |
+| `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks | `restarts_a_killed…`, `idle.rs` |
+| Log out or reboot | **end**; their scrollback stays | starts again at the next login | by hand |
+
+The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` and `restarts_a_killed…` is `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, both in `service.rs` (macOS). Coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked [by hand](desktop.md#checking-a-force-quit). On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
+
+After an app update the daemon is older than the app; protocol 2+ daemons are replaced live (the new process receives every PTY master over `SCM_RIGHTS`, along with the session state and the lock). Details in [Desktop › Architecture](desktop.md#architecture).
 
 Language servers run inside hostd too (`atlas-lsp`), so editors on SSH projects get the same IDE features as local ones. `lsp_*` commands open documents and forward LSP requests; diagnostics, status and `workspace/applyEdit` come back as pushes. Servers start on the first open of a language, are shared per (server, project root), stop 5 minutes after the last document closes, and restart on a crash (at most 3 times a minute). A server already on `PATH` (rustup, `~/go/bin`) wins; otherwise it is downloaded once into `~/.atlas/lsp/<server>/<version>/` with its checksum verified (rust-analyzer from GitHub releases, gopls through `go install`, the rest through npm with a managed Node.js when the system one is missing or too old). Logs: `~/.atlas/lsp/logs/<server>.log`. A live `upgrade` does not hand language servers over: they end with the old daemon and the app re-opens its documents after reconnecting.
 

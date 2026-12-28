@@ -66,12 +66,28 @@ pub struct HostdArgs {
     /// handoff socket (used by `upgrade`; not meant to be run by hand)
     #[arg(long, value_name = "SOCK", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade"])]
     pub takeover: Option<PathBuf>,
+    /// With `--takeover`: this successor was started by the OS service, so it takes over itself
+    #[arg(long, hide = true, requires = "takeover")]
+    pub supervised: bool,
+    /// The OS service's own process: keep one hostd running (launchd or systemd runs this)
+    #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab"])]
+    pub supervise: bool,
+    /// Let the OS run the terminal host (LaunchAgent on macOS, systemd user unit on Linux), moving the running one
+    /// into it without ending a terminal. Ending Atlas Desktop then never ends your terminals
+    #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "lab"])]
+    pub install_service: bool,
+    /// Remove that registration; a running terminal host and its terminals stay
+    #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "lab", "install_service"])]
+    pub remove_service: bool,
     /// Replace the running daemon with this binary, keeping every terminal alive
     #[arg(long, conflicts_with_all = ["stop", "status"])]
     pub upgrade: bool,
     /// Report whether the running daemon is current (exit 0 current, 3 stale, 1 not running)
     #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "reconcile", "restart"])]
     pub check: bool,
+    /// With `--check`: the answer as JSON (stable keys), who runs the terminal host included
+    #[arg(long, requires = "check")]
+    pub json: bool,
     /// Bring the running daemon to this binary's version: live handoff when it can, a silent
     /// restart when no terminal runs, otherwise ask (never ends a terminal without consent)
     #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "restart"])]
@@ -242,9 +258,121 @@ pub(crate) fn not_running(dir: &std::path::Path) -> anyhow::Error {
     ))
 }
 
+/// The OS service of the hostd in `dir`, run by this binary.
+fn service_for(dir: &std::path::Path) -> Result<atlas_host::service::Service> {
+    atlas_host::service::hostd::for_dir(dir, &std::env::current_exe()?)
+        .ok_or_else(|| anyhow!(t!("cmd_hostd_service_not_here")))
+}
+
+fn service_error(e: atlas_host::service::Problem) -> anyhow::Error {
+    use atlas_host::service::Problem;
+    match e {
+        Problem::Disabled => anyhow!(t!("cmd_hostd_service_disabled")),
+        Problem::Failed(why) => anyhow!(t!("cmd_hostd_service_failed", error = why)),
+    }
+}
+
+/// `--install-service`: register, start, and hand a hostd that runs outside the service over to one inside it.
+async fn install_service(dir: &std::path::Path) -> Result<()> {
+    let svc = service_for(dir)?;
+    std::fs::create_dir_all(dir)?;
+    let running = snapshot(dir).await;
+    atlas_host::service::hostd::register(&svc, dir).map_err(service_error)?;
+    let inside = |info: &Value| info["pid"].as_u64().is_some_and(|p| svc.contains(p as u32));
+    if let Some((c, before)) = &running
+        && !inside(&before.info)
+    {
+        c.call(
+            "upgrade",
+            json!({"exe": std::env::current_exe()?.to_string_lossy()}),
+        )
+        .await?;
+    }
+    for _ in 0..200 {
+        if let Some((_, now)) = snapshot(dir).await
+            && inside(&now.info)
+        {
+            println!(
+                "{}",
+                t!("cmd_hostd_service_installed", manager = svc.manager.name())
+            );
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(anyhow!(t!(
+        "cmd_hostd_service_not_moved",
+        log = paths::log(dir).display().to_string()
+    )))
+}
+
+/// `--check --json`: the same exit codes as `--check`.
+async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
+    let snap = snapshot(dir).await.map(|(_, s)| s);
+    let pid = snap.as_ref().and_then(|s| s.info["pid"].as_u64());
+    let current = snap
+        .as_ref()
+        .is_some_and(|s| atlas_host::upgrade::skew_reason(&s.info, bundled).is_none());
+    let service =
+        atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
+    println!(
+        "{}",
+        json!({
+            "running": snap.is_some(),
+            "current": current,
+            "version": snap.as_ref().map(|s| s.info["version"].clone()),
+            "bundled": bundled,
+            "pid": pid,
+            "live_ptys": snap.as_ref().map(super::hostd_reconcile::Snapshot::live),
+            "service": service,
+        })
+    );
+    match (snap.is_some(), current) {
+        (false, _) => std::process::exit(1),
+        (true, false) => std::process::exit(3),
+        (true, true) => Ok(()),
+    }
+}
+
+/// The hostd of `atlas term`: the running one, else the one the OS service starts (after a login with the app never
+/// opened, it may have left for having nothing to do).
+async fn term_host() -> Result<HostClient> {
+    let dir = paths::base();
+    if let Ok(c) = HostClient::connect_dir(&dir, "cli").await {
+        return Ok(c);
+    }
+    let exe = std::env::current_exe()?;
+    if atlas_host::service::hostd::for_dir(&dir, &exe).is_some_and(|s| s.installed()) {
+        return atlas_host::client::ensure_in(&dir, &exe, "cli").await;
+    }
+    Err(anyhow!(t!("cmd_hostd_not_running_desktop")))
+}
+
 /// The lab's own directory under the main hostd dir, unless `--dir` names one.
 fn lab_dir(main: &std::path::Path, explicit: Option<PathBuf>) -> PathBuf {
     explicit.unwrap_or_else(|| main.join(atlas_host::lab::DIR_NAME))
+}
+
+impl HostdArgs {
+    fn is_service_command(&self) -> bool {
+        self.supervise || self.install_service || self.remove_service || self.json
+    }
+
+    /// `--supervise`, `--install-service`, `--remove-service` and `--check --json`.
+    async fn service_command(&self, dir: &std::path::Path) -> Result<()> {
+        if self.supervise {
+            return atlas_host::service::hostd::supervise(dir, &std::env::current_exe()?).await;
+        }
+        if self.install_service {
+            return install_service(dir).await;
+        }
+        if self.remove_service {
+            service_for(dir)?.remove().map_err(service_error)?;
+            println!("{}", t!("cmd_hostd_service_removed"));
+            return Ok(());
+        }
+        check_json(dir, env!("CARGO_PKG_VERSION")).await
+    }
 }
 
 impl AtlasCommand for HostdArgs {
@@ -253,9 +381,9 @@ impl AtlasCommand for HostdArgs {
         let main_dir = paths::base();
         // `--lab`: this command's dir is the lab's (`<main>/lab`); the main one is `$ATLAS_HOSTD_DIR`/`~/.atlas`.
         let dir = if self.lab {
-            lab_dir(&main_dir, self.dir)
+            lab_dir(&main_dir, self.dir.clone())
         } else {
-            self.dir.unwrap_or(main_dir.clone())
+            self.dir.clone().unwrap_or(main_dir.clone())
         };
         // `ATLAS_MOBILE_RELAY=0`: Atlas Mobile on direct addresses only (LAN, tests).
         let no_mobile_relay = std::env::var("ATLAS_MOBILE_RELAY").is_ok_and(|v| v == "0");
@@ -263,7 +391,16 @@ impl AtlasCommand for HostdArgs {
         let mobile_loopback = std::env::var("ATLAS_MOBILE_LOOPBACK").is_ok_and(|v| v == "1");
         let crew_host = std::env::var("ATLAS_CREW_HOST").as_deref() == Ok("1");
         let (isolation, isolation_fault) = atlas_host::server::detect_isolation(crew_host);
+        if self.is_service_command() {
+            return self.service_command(&dir).await;
+        }
         if let Some(sock) = self.takeover {
+            // An old hostd started this process to replace it. Where hostd belongs to the OS service, the successor
+            // is started there and this process only forwards the hand-over.
+            #[cfg(unix)]
+            if !self.supervised && atlas_host::service::hostd::relay(&dir, &sock).await {
+                return Ok(());
+            }
             return atlas_host::server::serve_with(
                 &dir,
                 atlas_host::server::ServeOpts {
@@ -648,9 +785,7 @@ impl AtlasCommand for TermArgs {
         if super::wt::desktop_running() {
             return self.via_desktop();
         }
-        let c = HostClient::connect_dir(&paths::base(), "cli")
-            .await
-            .map_err(|_| anyhow!(t!("cmd_hostd_not_running_desktop")))?;
+        let c = term_host().await?;
         let out = |v: &Value, human: &dyn Fn(&Value)| {
             if self.json {
                 println!("{v}");

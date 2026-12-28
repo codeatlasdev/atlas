@@ -17,6 +17,7 @@
 		onopen,
 		zoomed,
 		current,
+		still = false,
 	}: {
 		picture: PictureRef;
 		/** The reserved box, in CSS pixels. */
@@ -28,6 +29,8 @@
 		zoomed?: boolean | undefined;
 		/** The one a row of tiles is on. */
 		current?: boolean | undefined;
+		/** Only drawn, under another one: nothing to press. */
+		still?: boolean | undefined;
 	} = $props();
 
 	const source = usePictures();
@@ -84,22 +87,26 @@
 	);
 </script>
 
-<button
-	type="button"
+<svelte:element
+	this={still ? "div" : "button"}
+	type={still ? undefined : "button"}
+	role={still ? "presentation" : undefined}
 	class="picture"
 	style:width="{width}px"
 	style:aspect-ratio="{width} / {height}"
 	data-state={reason ?? (url ? "ready" : "loading")}
-	aria-label={!url
-		? `${words}: ${name}`
-		: zoomed === undefined
-			? m.chat_picture_open({ name })
-			: `${zoomed ? m.chat_zoom_out() : m.chat_zoom_in()}: ${name}`}
+	aria-label={still
+		? undefined
+		: !url
+			? `${words}: ${name}`
+			: zoomed === undefined
+				? m.chat_picture_open({ name })
+				: `${zoomed ? m.chat_zoom_out() : m.chat_zoom_in()}: ${name}`}
 	aria-pressed={zoomed}
 	aria-current={current}
 	title={url ? name : words}
-	disabled={!onopen && !source.open}
-	onclick={() => (onopen ? onopen() : source.open(picture))}
+	disabled={still ? undefined : !onopen && !source.open}
+	onclick={still ? undefined : () => (onopen ? onopen() : source.open(picture))}
 	{@attach seen}
 >
 	{#if url}
@@ -113,13 +120,14 @@
 			{#if width >= 140}<span>{words}</span>{:else if reason}<span class="short">{short}</span>{/if}
 		</span>
 	{/if}
-</button>
+</svelte:element>
 
 <style>
 	.picture {
 		display: grid;
 		place-items: center;
 		flex: none;
+		box-sizing: border-box;
 		max-width: 100%;
 		padding: 0;
 		overflow: hidden;

@@ -16,6 +16,13 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "chat-next-mark",
+		rule: "way-out",
+		file: "",
+		reason:
+			"the first Escape leaves the marking and keeps the viewer, the next closes it (`live.test.ts` marks by keyboard)",
+	},
+	{
 		scene: "chat-next-notices-crew",
 		rule: "moved",
 		file: "CornerNotice.svelte",

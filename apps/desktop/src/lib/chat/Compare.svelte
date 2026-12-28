@@ -1,6 +1,6 @@
 <!--
 	The new look at something over the one before it, with a handle between: drag it, or move it with the arrows. A press
-	on either side still opens that picture.
+	opens the newer one; the viewer has both.
 -->
 <script lang="ts">
 	import { m } from "#lib/i18n/m.ts";
@@ -19,8 +19,8 @@
 
 <div class="compare" style:width="{width}px" style:--tall="{height}px">
 	<PictureView picture={after} {width} {height} size="full" />
-	<div class="before" style:clip-path="inset(0 {100 - at}% 0 0)">
-		<PictureView picture={before} {width} {height} size="full" />
+	<div class="before" style:clip-path="inset(0 {100 - at}% 0 0)" inert>
+		<PictureView picture={before} {width} {height} size="full" still />
 	</div>
 	<span class="line" style:left="{at}%" aria-hidden="true"></span>
 	<input type="range" min="0" max="100" aria-label={m.chat_picture_compare()} bind:value={at} />
@@ -38,6 +38,7 @@
 		position: absolute;
 		inset: 0;
 		display: flex;
+		pointer-events: none;
 	}
 	.line {
 		position: absolute;
@@ -48,11 +49,13 @@
 		background: var(--chat-accent, var(--ca-brand-main));
 		pointer-events: none;
 	}
+	/* A band at the foot: the pictures above it stay pressable. */
 	input {
 		position: absolute;
-		inset: 0;
+		left: 0;
+		bottom: 6px;
 		width: 100%;
-		height: 100%;
+		height: 24px;
 		margin: 0;
 		appearance: none;
 		background: none;

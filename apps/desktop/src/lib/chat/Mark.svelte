@@ -153,9 +153,6 @@
 	button {
 		height: 30px;
 		padding: 0 10px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 8px;
-		background: var(--ca-surface-raised);
 		font: inherit;
 		color: var(--ca-text-primary);
 	}
@@ -164,6 +161,9 @@
 		min-width: 160px;
 	}
 	button {
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 8px;
+		background: var(--ca-surface-raised);
 		cursor: default;
 	}
 	button:hover {

@@ -57,7 +57,7 @@
 </script>
 
 <button type="button" class="child" data-state={item.state} disabled={!onopen} onclick={() => onopen?.(item)}>
-	<span class="face" aria-hidden="true">
+	<span class="face" class:crew={item.childKind === "delegation"} aria-hidden="true">
 		{#if item.childKind === "delegation"}
 			<CrewmateFace seed={item.task?.crewmate || item.name} state={alive ? "working" : "idle"} size={20} />
 		{:else if item.childKind === "background"}
@@ -105,6 +105,11 @@
 		width: 20px;
 		height: 20px;
 		color: var(--ca-text-secondary);
+	}
+	/* A crewmate's face sits low in its box: on the middle of the capitals beside it. */
+	.face.crew {
+		position: relative;
+		top: -1px;
 	}
 	.who {
 		flex: none;

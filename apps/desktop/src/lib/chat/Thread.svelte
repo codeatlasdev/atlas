@@ -210,6 +210,7 @@
 			ask={b.ask}
 			open={b.open}
 			cut={b.cut}
+			unanswered={b.unanswered}
 			onpick={actions.pick && ((k) => actions.pick!(turn, k))}
 			onpickmany={actions.pickMany && ((keys) => actions.pickMany!(turn, keys))}
 		/>

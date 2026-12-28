@@ -172,6 +172,27 @@ async fn an_agents_stop_is_not_recorded_as_the_person_saying_no() {
     assert_eq!(resolved["by"], "agent:p1");
 }
 
+// Seen in the app on 2026-12-28: Stop with a card open wrote "You denied git push" for a person who had denied nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_stop_closes_an_open_card_and_is_not_a_no() {
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    rig.send(&chat, "m1", "go").await;
+    rig.ask(&chat).await;
+    rig.call("chat_stop", json!({"conversation": chat}))
+        .await
+        .unwrap();
+    let thread = rig.settled(&chat, "cancelled").await;
+    let resolved: Vec<_> = thread
+        .iter()
+        .filter(|l| l["event"]["type"] == "approval_resolved")
+        .collect();
+    assert_eq!(resolved.len(), 1, "{resolved:?}");
+    assert_eq!(resolved[0]["event"]["decision"], "closed");
+    assert_eq!(resolved[0]["event"]["source"], "none");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_engine_kept_for_background_work_is_ended_once_the_work_is_over() {
     let rig = Rig::new();

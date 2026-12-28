@@ -193,3 +193,26 @@ test("a message sent from the start of a long answer brings the thread back to t
 		restore();
 	}
 });
+
+// Seen in the app on 2026-12-28, 980x620: the card arrived scrolled to its end, "Trust this folder" in reach and what
+// the folder runs above the view.
+test("a trust card taller than the view starts at its top", () => {
+	const { size, restore } = scroller(300);
+	const rect = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function () {
+		return { top: this.dataset?.key === "a:trust" ? 60 - size.top : 0 };
+	};
+	try {
+		size.height = 1400;
+		const runs = [{ kind: "hook", name: "PreToolUse", command: "./x.sh" }];
+		view.set([{ input: { id: "a", sent: { text: "x" }, trust: { folder: "/p", runs } } }]);
+		flushSync();
+		document.querySelector("[role=log]").dispatchEvent(new Event("scroll"));
+		flushSync();
+		expect(document.querySelector('[data-key="a:trust"]')).not.toBeNull();
+		expect(size.top).toBe(60);
+	} finally {
+		Element.prototype.getBoundingClientRect = rect;
+		restore();
+	}
+});

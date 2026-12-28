@@ -780,13 +780,13 @@ impl Inner {
         };
         for (card, ask) in asks {
             self.driver.answer(&ask, &cancel, out);
-            // An agent's Stop is not the person saying no.
+            // The engine is told no; for the thread the card was closed by the Stop, and nobody denied anything.
             let source = match by {
                 Some(by) if by.starts_with("agent:") => "agent",
-                _ => "person",
+                _ => "none",
             };
             let extra = by.map_or_else(Map::new, |by| map("by", by.into()));
-            self.resolve(cx.hub, &card, "deny", source, extra);
+            self.resolve(cx.hub, &card, "closed", source, extra);
         }
         self.driver.interrupt(out);
         let session = self.record.session_id.as_deref().unwrap_or_default();

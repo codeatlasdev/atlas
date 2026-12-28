@@ -18,6 +18,7 @@
 		onpick,
 		onpickmany,
 		cut = false,
+		unanswered = false,
 		actions,
 		boxed,
 		initial,
@@ -26,6 +27,8 @@
 		open?: boolean;
 		/** Never answered: the turn was cut. */
 		cut?: boolean | undefined;
+		/** The person stopped the turn at it. */
+		unanswered?: boolean | undefined;
 		onpick?: ((key: string) => void) | undefined;
 		/** For a question that takes several options. */
 		onpickmany?: ((keys: string[]) => void) | undefined;
@@ -138,7 +141,8 @@
 {:else}
 	<div class="done">
 		<div class="q">{ask.question}</div>
-		{#if cut}<Receipt tone="late" text={m.chat_receipt_question_cut()} />{/if}
+		{#if cut}<Receipt tone="late" text={m.chat_receipt_question_cut()} />
+		{:else if unanswered}<Receipt tone="late" text={m.chat_receipt_question_stopped()} />{/if}
 	</div>
 {/if}
 

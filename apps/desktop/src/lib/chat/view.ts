@@ -142,7 +142,7 @@ export type Block =
 	| { kind: "fold"; key: string; steps: number; ms?: number; blocks: Block[] }
 	| { kind: "child"; key: string; item: ChildItem; now?: ToolItem; said?: string }
 	| { kind: "approval"; key: string; item: ApprovalItem; subject?: string }
-	| { kind: "question"; key: string; ask: Question; open: boolean; cut?: boolean }
+	| { kind: "question"; key: string; ask: Question; open: boolean; cut?: boolean; unanswered?: boolean }
 	| { kind: "notice"; key: string; item: NoticeItem }
 	| { kind: "plan"; key: string; items: PlanItem[] }
 	| {
@@ -272,11 +272,11 @@ export const heldCall = (items: readonly Item[], tool: string, ord: number, call
 			i.kind === "tool" && (callId ? i.callId === callId : i.tool === tool && i.ord <= ord),
 	);
 
-/** The calls a no kept from running: the receipt says it, so no "failed" row stands beside it. */
+/** The calls a no, or no answer, kept from running: the receipt says it, so no "failed" row stands beside it. */
 function refusedCalls(items: readonly Item[]) {
 	const out = new Set<Item>();
 	for (const i of items) {
-		if (i.kind !== "approval" || (i.decision !== "deny" && i.decision !== "timeout")) continue;
+		if (i.kind !== "approval" || !["deny", "timeout", "closed"].includes(i.decision!)) continue;
 		const call = heldCall(items, i.tool, i.ord, i.callId);
 		if (call && call.status !== "ok") out.add(call);
 	}
@@ -369,15 +369,29 @@ function questionsOfTurn(items: readonly Item[], input: TurnInput) {
 }
 
 /** Questions the place knows of whose wait is not in the events: gone, never sent, or not replayed. */
-function unmatchedQuestions(input: TurnInput, waits: number, asked: number, over: boolean): Block[] {
+function unmatchedQuestions(
+	input: TurnInput,
+	waits: number,
+	asked: number,
+	phase: Phase | undefined,
+): Block[] {
+	const over = isSettled(phase);
 	const unmatched = input.questions?.slice(asked) ?? (!waits && input.ask ? [input.ask] : []);
 	return unmatched.flatMap((ask, n) =>
-		ask.answer || !over || input.cut ? [questionBlock(`q${n}`, ask, !ask.answer, input)] : [],
+		ask.answer || !over || input.cut ? [questionBlock(`q${n}`, ask, !ask.answer, input, phase)] : [],
 	);
 }
 
-/** `cut`: nobody answered it and nobody can, the turn was cut. */
-function questionBlock(key: string, ask: Question, open: boolean, input: TurnInput): Block {
+/** `cut`: nobody answered it and nobody can, the turn was cut. `unanswered`: the person stopped the turn at it. */
+function questionBlock(
+	key: string,
+	ask: Question,
+	open: boolean,
+	input: TurnInput,
+	phase: Phase | undefined,
+): Block {
+	if (phase === "cancelled" && !ask.answer && !input.cut)
+		return { kind: "question", key, ask, open: false, unanswered: true };
 	return input.cut && !ask.answer
 		? { kind: "question", key, ask, open: false, cut: true }
 		: { kind: "question", key, ask, open };
@@ -462,11 +476,11 @@ function blocksOf(
 		else if (i.kind === "notice") out.push({ kind: "notice", key: i.id, item: i });
 		else {
 			const ask = asks[asked++];
-			if (ask) out.push(questionBlock(i.id, ask, i.open, input));
+			if (ask) out.push(questionBlock(i.id, ask, i.open, input, phase));
 		}
 	}
 	flush();
-	out.push(...unmatchedQuestions(input, waits, asked, over));
+	out.push(...unmatchedQuestions(input, waits, asked, phase));
 	if (stage.length) out.push(stageBlock(stage, history));
 	return out;
 }

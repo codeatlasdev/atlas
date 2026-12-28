@@ -169,6 +169,7 @@
 	"chat_receipt_denied": "Denied {tool}",
 	"chat_receipt_expired": "Nobody answered, {tool} was denied",
 	"chat_receipt_question_cut": "Never answered: the turn was cut",
+	"chat_receipt_question_stopped": "Not answered: you stopped",
 	"chat_refresh_models": "Refresh the models",
 	"chat_remove_image": "Remove image",
 	"chat_retrying": "Provider refused, retrying ({attempt} of {max})",

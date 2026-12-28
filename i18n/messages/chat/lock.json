@@ -97,6 +97,7 @@
     "chat_receipt_denied": "c4659bca6bcb",
     "chat_receipt_expired": "a3493c00799a",
     "chat_receipt_question_cut": "f4c54a3fda15",
+    "chat_receipt_question_stopped": "7e86cbff2afe",
     "chat_refresh_models": "c06a6ff31ca4",
     "chat_remove_image": "c073af72e35a",
     "chat_retrying": "0ff2349f85e3",

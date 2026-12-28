@@ -45,6 +45,7 @@ export interface Finding {
 		| "empty-strip"
 		| "moved"
 		| "moved-by-notice"
+		| "answer-start"
 		| "frozen"
 		| LayoutFinding["rule"];
 	selector: string;
@@ -225,6 +226,10 @@ class Run {
 			await this.fresh();
 			for (const f of await this.page.evaluate(() => window.__gallery.movedByNotice()))
 				await this.add("moved-by-notice", f.selector, "", f.detail);
+			// The narrow state has Reduce motion on.
+			await this.fresh();
+			for (const f of await this.page.evaluate(() => window.__gallery.keptStart()))
+				await this.add("answer-start", f.selector, "", f.detail);
 		}
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
 		// timing change none of that.

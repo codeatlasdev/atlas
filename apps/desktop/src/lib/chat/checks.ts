@@ -13,7 +13,16 @@ export interface Check {
 
 const SCRIPT = /^(test|lint|typecheck|type-check|check|build)(:[\w:.-]+)?$/;
 /** Flags that make a check tool print something and check nothing. */
-const ASKS = new Set(["--help", "-h", "--version", "-V", "--list", "--collect-only", "--init", "--print-config"]);
+const ASKS = new Set([
+	"--help",
+	"-h",
+	"--version",
+	"-V",
+	"--list",
+	"--collect-only",
+	"--init",
+	"--print-config",
+]);
 /** Steps that only set up where a check runs. */
 const SETUP = new Set(["cd", "export", "set", "source", "."]);
 const TOOLS = new Set(["tsc", "eslint", "vitest", "jest", "pytest", "mypy", "svelte-check"]);
@@ -99,7 +108,8 @@ function isCheck(words: string[]): boolean {
 		if (script === "exec" || script === "x") return isCheck(args.slice(at + 1));
 		return !!script && (SCRIPT.test(script) || TOOLS.has(script));
 	}
-	if (program === "bunx" || program === "npx") return isCheck(rest.slice(rest.findIndex((a) => a[0] !== "-")));
+	if (program === "bunx" || program === "npx")
+		return isCheck(rest.slice(rest.findIndex((a) => a[0] !== "-")));
 	if (program === "python" || program === "python3") return rest[0] === "-m" && isCheck(rest.slice(1));
 	if (TOOLS.has(program)) return true;
 	return !!args[0] && (SUB[program]?.includes(args[0]) ?? false);

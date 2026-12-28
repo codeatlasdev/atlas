@@ -11,7 +11,7 @@ import type { Engine, Selection } from "../picker.ts";
 import type { PictureRef } from "../wire.ts";
 
 type Props = ComponentProps<typeof Chat>;
-const said =
+export const said =
 	(what: string) =>
 	(...args: unknown[]) =>
 		void invoke(`gallery:${what}`, { args });
@@ -298,7 +298,12 @@ export const STATES: Record<string, () => Props> = {
 		base({
 			turns: fx.turns({
 				input: { id: "t1", sent: { text: PEDIDO } },
-				events: [fx.running, ...fx.edit("e", "src/cart/coupon.ts", 12, 3), fx.say("m1", "Done.", true), fx.done],
+				events: [
+					fx.running,
+					...fx.edit("e", "src/cart/coupon.ts", 12, 3),
+					fx.say("m1", "Done.", true),
+					fx.done,
+				],
 			}),
 		}),
 	"finish-checks": () =>

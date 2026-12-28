@@ -16,7 +16,12 @@ function unified(diff: string): string[] {
 	const lines = diff.replace(/\n$/, "").split("\n");
 	// File headers stand before the first hunk; after it, `--- x` is a removed line that began with `-- x`.
 	return lines
-		.slice(Math.max(0, lines.findIndex((l) => l.startsWith("@@"))))
+		.slice(
+			Math.max(
+				0,
+				lines.findIndex((l) => l.startsWith("@@")),
+			),
+		)
 		.filter((l) => !l.startsWith("\\"))
 		.map((l) => (l.startsWith("@@") ? l : `${l[0] ?? " "} ${l.slice(1)}`));
 }

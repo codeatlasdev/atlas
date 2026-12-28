@@ -551,7 +551,14 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 		const calls = items.filter((i) => i.kind === "tool");
 		const files = filesOf(calls);
 		if (files.length)
-			blocks.push({ kind: "files", key: "files", files, total: totalOf(files), checks: checksOf(calls), calls });
+			blocks.push({
+				kind: "files",
+				key: "files",
+				files,
+				total: totalOf(files),
+				checks: checksOf(calls),
+				calls,
+			});
 	}
 	const sent = input.sent && deliveryOf(input.sent, input, items);
 	const unconfirmed = cut && sent?.state === "unknown";

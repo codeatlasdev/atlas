@@ -65,7 +65,12 @@ test("only real tests, lints, typechecks and builds are checks", () => {
 });
 
 test("an exit status that is not the check's gives no verdict", () => {
-	for (const command of ["bun test | tail -20", "bun test; echo done", "bun test && git push", "bun test || true"])
+	for (const command of [
+		"bun test | tail -20",
+		"bun test; echo done",
+		"bun test && git push",
+		"bun test || true",
+	])
 		expect([command, checkOf(command)?.exact]).toEqual([command, false]);
 	expect(checkOf("bun test 2>&1 > /tmp/log")).toEqual({ command: "bun test", exact: true });
 });
@@ -119,7 +124,9 @@ test("an unfolded file says which change it shows", async () => {
 	const asked = [];
 	const diff = (path) => (
 		asked.push(path),
-		Promise.resolve([{ path, binary: false, hunks: [{ header: "@@", lines: [{ kind: "add", text: "now" }] }] }])
+		Promise.resolve([
+			{ path, binary: false, hunks: [{ header: "@@", lines: [{ kind: "add", text: "now" }] }] },
+		])
 	);
 	show(FileChange, {
 		file,

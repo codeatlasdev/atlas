@@ -30,7 +30,9 @@
 
 	const wall = $derived(wallOf(why));
 	/** Only one the app knows is ready. */
-	const other = $derived(wall && engines.find((e) => e.id !== agent && e.state === "ready" && e.models.length));
+	const other = $derived(
+		wall && engines.find((e) => e.id !== agent && e.state === "ready" && e.models.length),
+	);
 </script>
 
 {#if wall === "limit" && resetsAt !== undefined}
@@ -38,7 +40,8 @@
 {/if}
 <div class="ways">
 	{#if other}
-		<Button size="sm" onclick={() => onswitch(other)}>{m.chat_finish_continue({ engine: other.name })}</Button>
+		<Button size="sm" onclick={() => onswitch(other)}>{m.chat_finish_continue({ engine: other.name })}</Button
+		>
 	{/if}
 	{#if onretry}
 		<Button size="sm" variant="outlined" tone="neutral" onclick={onretry}>{m.common_action_retry()}</Button>

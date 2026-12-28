@@ -62,7 +62,9 @@
 			<Button size="sm" variant="outlined" tone="neutral" onclick={place!.review}
 				>{m.chat_finish_review()}</Button
 			>
-			<Button size="sm" variant="ghost" tone="neutral" onclick={place!.commit}>{m.chat_finish_commit()}</Button>
+			<Button size="sm" variant="ghost" tone="neutral" onclick={place!.commit}
+				>{m.chat_finish_commit()}</Button
+			>
 		</div>
 	{/if}
 </section>

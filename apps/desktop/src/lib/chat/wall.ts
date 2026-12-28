@@ -9,11 +9,15 @@ type Wall = "limit" | "signed_out" | "network" | "gone";
 const WALLS: [Wall, RegExp][] = [
 	["limit", /usage limit|rate[ _-]?limit|limit (was )?reached|\b429\b|\bquota\b|credit balance/i],
 	["signed_out", /\b401\b|not (signed|logged) in|signed[ _]out|unauthori[sz]ed|invalid api key|\/login\b/i],
-	["network", /ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|network error|connection (error|refused|reset)/i],
+	[
+		"network",
+		/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|network error|connection (error|refused|reset)/i,
+	],
 	["gone", /\bexited\b|\bengine (is gone|died)\b|broken pipe|not installed/i],
 ];
 
-export const wallOf = (why: string | undefined): Wall | undefined => WALLS.find(([, r]) => r.test(why ?? ""))?.[0];
+export const wallOf = (why: string | undefined): Wall | undefined =>
+	WALLS.find(([, r]) => r.test(why ?? ""))?.[0];
 
 export function wallTitle(why: string | undefined, engine: string): string {
 	const wall = wallOf(why);

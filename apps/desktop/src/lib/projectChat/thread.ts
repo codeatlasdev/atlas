@@ -185,7 +185,9 @@ export abstract class ConversationThread {
 		else if (code === "options") this.options = listed(o.options as Options);
 		else if (code === "session_restarted") this.patch(line.turn, { cut: true });
 		else if (code === "turn_failed")
-			this.patch(line.turn, { error: { title: this.words.turnFailed(params.why, this.agent), detail: params.why ?? "" } });
+			this.patch(line.turn, {
+				error: { title: this.words.turnFailed(params.why, this.agent), detail: params.why ?? "" },
+			});
 		else {
 			if (code === "engine_switched") {
 				this.agent = params.to!;

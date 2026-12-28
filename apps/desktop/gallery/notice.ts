@@ -57,11 +57,7 @@ export async function movedByNotice(): Promise<Moved[]> {
 	await settle();
 	await same("at the end", false);
 	await same("at the end", true);
-	for (const view of document.querySelectorAll("[data-corner-scroll]")) {
-		// A thread lets go of its end only for a person's own scrolling, which starts with the wheel.
-		view.dispatchEvent(new WheelEvent("wheel", { deltaY: -260, bubbles: true }));
-		view.scrollTop -= 260;
-	}
+	for (const view of document.querySelectorAll("[data-corner-scroll]")) view.scrollTop -= 260;
 	await settle();
 	await same("scrolled up", false);
 	await same("scrolled up", true);

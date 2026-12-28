@@ -1,5 +1,5 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-/** The thread stays at its end until a person leaves it: the browser and the app move it too. */
+/** The thread stays at its end until the reader leaves it. */
 import "../../../test/setup.ts";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
@@ -40,30 +40,18 @@ function opened() {
 	return { el, size, scrolled, grow };
 }
 
-test("a scroll nobody asked for does not let go of the end", () => {
+test("scrolling up lets go of the end, with a wheel or without one, and what arrives does not pull back", () => {
+	// A screen reader scrolls with no wheel, key or pointer.
 	const { size, scrolled, grow } = opened();
-	// The pane shrank, or the content was measured again: the position is smaller and the end is not in view.
-	size.height = 1400;
-	size.top = 500;
+	size.top = 300;
 	scrolled();
 	grow(4);
+	expect(size.top).toBe(300);
+	size.top = size.height - size.client;
+	scrolled();
+	grow(5);
 	expect(size.top).toBe(size.height - size.client);
 });
-
-for (const [name, act] of [
-	["the wheel", (el) => el.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }))],
-	["a finger", (el) => el.dispatchEvent(new Event("touchmove", { bubbles: true }))],
-	["a key", (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }))],
-	["the scrollbar", (el) => el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))],
-])
-	test(`a scroll up by ${name} lets go`, () => {
-		const { el, size, scrolled, grow } = opened();
-		act(el);
-		size.top = 300;
-		scrolled();
-		grow(4);
-		expect(size.top).toBe(300);
-	});
 
 /** Rows of 152 px where 48 were guessed, and an observer that never comes. */
 function tall(check) {
@@ -79,13 +67,13 @@ function tall(check) {
 	}
 }
 /** A person who scrolls with the wheel, in a pane of 600 px. */
-function reader(rows = 200) {
+function reader() {
 	const el = document.querySelector("[role=log]");
-	let top = rows * 152 - 600;
+	let top = 5000;
 	Object.defineProperties(el, {
 		clientHeight: { value: 600 },
-		scrollHeight: { value: rows * 152 },
-		scrollTop: { get: () => top, set: (v) => (top = Math.max(0, Math.min(v, rows * 152 - 600))) },
+		scrollHeight: { value: 200 * 152 },
+		scrollTop: { get: () => top, set: (v) => (top = Math.max(0, Math.min(v, 200 * 152 - 600))) },
 	});
 	const to = (next) => {
 		el.dispatchEvent(new WheelEvent("wheel", { deltaY: next - top, bubbles: true }));
@@ -93,8 +81,8 @@ function reader(rows = 200) {
 		el.dispatchEvent(new Event("scroll"));
 		flushSync();
 	};
-	// Up by the wheel: from here on the thread is the reader's.
-	to(rows * 152 - 900);
+	to(5000);
+	to(4000);
 	return to;
 }
 const space = () => document.querySelector("[role=log] .space");
@@ -144,43 +132,5 @@ test("rows drawn because the reader moved are measured at once, and the reader s
 		expect(at).toBeGreaterThanOrEqual(60 * 48);
 		to(at);
 		expect(document.querySelector("[role=log]").scrollTop).toBe(at);
-	});
-});
-
-// Seen in the app on 2026-12-28 (crew chat, nothing touched): a row was drawn again, the browser cut the position to what
-// was there in between, and the live row stayed 75 px under the edge for seconds. All the page hears is the scroll event.
-test("a position the browser cut while something was drawn goes back to the end", async () => {
-	const { el, size, scrolled } = opened();
-	el.querySelector(".row").append(document.createElement("i"));
-	await Promise.resolve();
-	size.top -= 75;
-	scrolled();
-	expect(size.top).toBe(size.height - size.client);
-	// The person's own scroll in the same moment is theirs.
-	el.dispatchEvent(new WheelEvent("wheel", { deltaY: -75, bubbles: true }));
-	size.top -= 75;
-	scrolled();
-	expect(size.top).toBe(size.height - size.client - 75);
-});
-
-test("a scroll of the person's own that no wheel or key announced is not undone", () => {
-	// A screen reader scrolls without either.
-	tall(() => {
-		view = mount(Harness, { target: document.body, props: { turns: turns(30) } });
-		flushSync();
-		const to = reader(30);
-		const el = document.querySelector("[role=log]");
-		const end = 30 * 152 - 600;
-		for (let top = 0; top <= end; top += 300) to(top);
-		to(end);
-		const now = spyOn(performance, "now").mockReturnValue(performance.now() + 10_000);
-		try {
-			el.scrollTop = end - 900;
-			el.dispatchEvent(new Event("scroll"));
-			flushSync();
-			expect(el.scrollTop).toBe(end - 900);
-		} finally {
-			now.mockRestore();
-		}
 	});
 });

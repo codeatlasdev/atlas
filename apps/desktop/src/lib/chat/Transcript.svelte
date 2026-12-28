@@ -101,33 +101,14 @@
 		return () => clearTimeout(done);
 	});
 
-	/**
-	 * Only a person lets go of the end. The browser and the thread move it too (a shorter pane, rows measured again, a
-	 * clamp), and those look the same in `scroll`: so a move counts when the wheel, a finger, a key or the pointer just
-	 * said someone is scrolling. A flick keeps sending wheel events; a held pointer is the scrollbar or a selection.
-	 */
-	let movedAt = -Infinity;
-	/** When something in the rows last came or went. */
-	let drawnAt = -Infinity;
-	let pressed = false;
-	const moving = () => (movedAt = performance.now());
-	const press = () => ((pressed = true), moving());
-	const release = () => {
-		if (pressed) moving();
-		pressed = false;
-	};
-
 	function onscroll() {
 		if (!el) return;
 		const top = el.scrollTop;
 		const rest = el.scrollHeight - top - el.clientHeight;
 		const up = top < lastTop - 1;
 		lastTop = scrollTop = top;
-		const now = performance.now();
-		if (up && rest > 1 && (pressed || now - movedAt < 500)) letGo();
+		if (up && rest > 1) letGo();
 		else if (rest < 4) following = true;
-		// Nobody scrolled and something was just drawn: the browser cut the position to what was there in between.
-		else if (following && now - drawnAt < 250) toEnd();
 	}
 
 	function letGo() {
@@ -183,17 +164,12 @@
 	onMount(() => {
 		ro = new ResizeObserver(measured);
 		for (const node of els.keys()) ro.observe(node);
-		const drawing = new MutationObserver(() => (drawnAt = performance.now()));
-		drawing.observe(el!, { childList: true, subtree: true });
 		if (place) {
 			held = place;
 			letGo();
 			settle();
 		} else toEnd();
-		return () => {
-			ro?.disconnect();
-			drawing.disconnect();
-		};
+		return () => ro?.disconnect();
 	});
 
 	/** Before the reader opens or closes something: it must not be scrolled away from them. */
@@ -214,11 +190,7 @@
 	}
 </script>
 
-<svelte:window onpointerup={release} onpointercancel={release} />
-
 <div class="wrap">
-	<!-- The handlers act on nothing: they tell a person's scrolling from the page's. -->
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
 		class="scroll"
 		data-corner-scroll
@@ -228,10 +200,6 @@
 		bind:this={el}
 		bind:clientHeight={viewH}
 		{onscroll}
-		onwheel={moving}
-		ontouchmove={moving}
-		onkeydown={moving}
-		onpointerdown={press}
 	>
 		<div class="space" class:tail style:height={tail ? undefined : `${total}px`}>
 			<div

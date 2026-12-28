@@ -154,9 +154,9 @@ test("a point outside the window is brought inside it", async () => {
 	await api.openAt(window.innerWidth + 50, window.innerHeight + 55);
 	await tick();
 	const marker = [...document.querySelectorAll(".ca-dropdown__point")].at(-1);
-	expect([marker.style.getPropertyValue("--ca-point-x"), marker.style.getPropertyValue("--ca-point-y")]).toEqual([
-		`${window.innerWidth}px`,
-		`${window.innerHeight}px`,
-	]);
+	expect([
+		marker.style.getPropertyValue("--ca-point-x"),
+		marker.style.getPropertyValue("--ca-point-y"),
+	]).toEqual([`${window.innerWidth}px`, `${window.innerHeight}px`]);
 	done();
 });

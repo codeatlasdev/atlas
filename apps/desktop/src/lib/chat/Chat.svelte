@@ -128,6 +128,8 @@
 
 	/** The number of an option, written and sent, answers that option; a question that takes several takes "1 3". */
 	function send(text: string, images: Attachment[]) {
+		// Whoever sends wants to see it, also from the start of a long answer where the thread had stayed.
+		transcript?.jump();
 		if (docked) {
 			// A draft begun before the card is a message, whatever it looks like.
 			return dock?.send(text, images) ?? composer.onsend(text, images);
@@ -227,6 +229,11 @@
 				bind:this={box}
 				{...composer}
 				onsend={send}
+				onsendnow={composer.onsendnow &&
+					((q) => {
+						transcript?.jump();
+						composer.onsendnow?.(q);
+					})}
 				ondraft={(d) => {
 					dock?.draft(d);
 					composer.ondraft?.(d);

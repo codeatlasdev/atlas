@@ -172,3 +172,24 @@ test("a long answer is followed until its first line reaches the top, then the r
 		restore();
 	}
 });
+
+test("a message sent from the start of a long answer brings the thread back to the end, and it is followed", async () => {
+	const { size, say, restore } = scroller(300);
+	try {
+		say("a b c", 1400);
+		expect(size.top).toBe(300);
+		const box = document.querySelector("textarea");
+		box.value = "and now the tests";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		await Bun.sleep(0);
+		flushSync();
+		expect(size.top).toBe(1000);
+		// What the message starts is followed too: its row, then the work under it.
+		say("a b c", 1500);
+		expect(size.top).toBe(1100);
+	} finally {
+		restore();
+	}
+});

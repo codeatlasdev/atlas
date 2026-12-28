@@ -398,8 +398,9 @@ impl Omp {
         let (question, show) = match method {
             "select" if v["approval"] == true => (
                 false,
-                json!({"title": v["title"], 
-                       "call_id": v["toolCallId"]}),
+                // A plan approval: the title previews the plan, the file holds the rest.
+                json!({"title": v["title"], "call_id": v["toolCallId"],
+                       "plan": v["planFilePath"].as_str().map(|_| text(&v["title"]))}),
             ),
             "select" => (
                 true,

@@ -15,6 +15,7 @@
 	import PictureViewer from "./PictureViewer.svelte";
 	import type { PictureRef } from "./wire.ts";
 	import Composer from "./Composer.svelte";
+	import Dock, { type Decisions } from "./Dock.svelte";
 	import { prefs } from "./prefs.svelte.ts";
 	import type { ChildItem } from "./model.ts";
 	import Start from "./Start.svelte";
@@ -41,6 +42,7 @@
 		savePicture = saveToFile,
 		box = $bindable(),
 		empty,
+		decisions,
 	}: Pick<
 		ComponentProps<typeof Thread>,
 		"turns" | "options" | "actions" | "snippets" | "answeredBy" | "place"
@@ -65,7 +67,12 @@
 		box?: ReturnType<typeof Composer> | undefined;
 		/** Shown instead of the start when there are no turns (first tasks, loading, a load error). */
 		empty?: Snippet | undefined;
+		/** What waits for the person, drawn above the box instead of in the thread. */
+		decisions?: Decisions | undefined;
 	} = $props();
+
+	let dock = $state<ReturnType<typeof Dock>>();
+	const docked = $derived(!!decisions?.asks.length && !options.offline && !composer.blocked?.readOnly);
 
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
@@ -97,6 +104,10 @@
 
 	/** The number of an option, written and sent, answers that option; a question that takes several takes "1 3". */
 	function send(text: string, images: Attachment[]) {
+		if (docked) {
+			// A draft begun before the card is a message, whatever it looks like.
+			return dock?.send(text, images) ?? composer.onsend(text, images);
+		}
 		const asked = view?.blocks.findLast((b) => b.kind === "question" && b.open && !b.ask.answer);
 		if (!composer.answering || images.length || asked?.kind !== "question")
 			return composer.onsend(text, images);
@@ -128,16 +139,13 @@
 	const cardActions = $derived(
 		actions && {
 			...actions,
-			allow: answering(actions.allow),
-			always: answering(actions.always),
-			deny: answering(actions.deny),
 			pick: answering(actions.pick),
 			pickMany: answering(actions.pickMany),
 			trust: answering(actions.trust),
 		},
 	);
 
-	const reading = $derived({ ...options, keepOpen: prefs.keepOpen });
+	const reading = $derived({ ...options, keepOpen: prefs.keepOpen, docked });
 	const latest = $derived(turns.at(-1));
 	const view = $derived(latest ? viewTurn(latest.turn, latest.input, reading) : undefined);
 </script>
@@ -174,11 +182,17 @@
 			{#if view}
 				<Strips running={view.running} plan={view.plan} onstop={onstopchild} onopen={actions?.openChild} />
 			{/if}
+			{#if docked}<Dock bind:this={dock} decisions={decisions!} {turns} {box} />{/if}
 			<!-- Nothing runs behind a folder not trusted, so there is nothing to stop or queue after. -->
 			<Composer
 				bind:this={box}
 				{...composer}
 				onsend={send}
+				ondraft={(d) => {
+					dock?.draft(d);
+					composer.ondraft?.(d);
+				}}
+				says={docked ? (text, pictures) => dock?.says(text, pictures) : undefined}
 				working={composer.working && !latest?.input.trust}
 			/>
 		</div>

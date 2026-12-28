@@ -69,13 +69,3 @@ export function previewOf(call: {
 	const { old_string, new_string, content } = call.input;
 	return [...marked(old_string, "-"), ...marked(new_string ?? content, "+")].slice(-6);
 }
-
-/** The fields of a call's input that say it on their own, best first. */
-const SAYS = ["command", "file_path", "path", "notebook_path", "url", "pattern", "query"];
-
-/** What a held call was asked to do, for a person: the command or its object; the JSON only when nothing says it. */
-export function readableInput(input: unknown): string {
-	const held = (input ?? {}) as Record<string, unknown>;
-	const key = SAYS.find((k) => typeof held[k] === "string" && held[k]);
-	return key ? (held[key] as string) : JSON.stringify(input, null, 2);
-}

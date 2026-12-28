@@ -33,6 +33,7 @@ export interface Options {
 export interface AskQuestion {
 	id: string;
 	question: string;
+	header?: string;
 	multi?: boolean;
 	options?: { label: string; description?: string }[];
 }
@@ -45,6 +46,14 @@ export interface Ask {
 	title?: string;
 	input?: unknown;
 	always?: boolean;
+	/** The rules an "always" allows, in the engine's spelling. */
+	rules?: string[];
+	/** The call that waits, when the engine names it. */
+	call_id?: string;
+	/** The engine takes a message with a denial. A hostd that does not say so would drop it. */
+	takes_reason?: boolean;
+	/** The text of a plan to be approved, when the input does not hold it. */
+	plan?: string;
 	questions?: AskQuestion[];
 	html?: string;
 }
@@ -222,10 +231,23 @@ export abstract class ConversationThread {
 		const answers = (o.answers ?? this.answers.get(req) ?? {}) as Record<string, string | string[]>;
 		const said = Object.values(answers).flat();
 		this.answers.delete(req);
+		const asked = held ? questionsOf(held) : [];
+		const each =
+			asked.length > 1
+				? asked.flatMap((q) =>
+						answers[q.id] === undefined
+							? []
+							: { question: q.question, text: [answers[q.id]!].flat().join(", ") },
+					)
+				: [];
 		if (card && said.length)
 			card.question = {
 				...card.question,
-				answer: { text: said.join(", "), ...(typeof o.by === "string" ? { by: o.by } : {}) },
+				answer: {
+					text: said.join(", "),
+					...(typeof o.by === "string" ? { by: o.by } : {}),
+					...(each.length ? { each } : {}),
+				},
 			};
 		this.#questions(line.turn);
 		line.event = { type: "unknown" };
@@ -238,15 +260,6 @@ export abstract class ConversationThread {
 		if (this.running === turn) this.running = undefined;
 		this.#close(turn);
 		this.patch(turn, { stopping: false, stage: undefined });
-	}
-
-	/** The person answered one question of a card: show the next one. */
-	protected nextQuestion(ask: Ask) {
-		const turn = this.#askTurn.get(ask.id);
-		if (!turn) return;
-		const card = this.#asked.get(turn)?.find((c) => c.id === ask.id);
-		if (card) card.question = this.#question(ask);
-		this.#questions(turn);
 	}
 
 	/** hostd no longer has this card. */
@@ -320,9 +333,7 @@ export abstract class ConversationThread {
 	}
 
 	#question(ask: Ask): Question {
-		const questions = questionsOf(ask);
-		const given = this.answers.get(ask.id) ?? {};
-		const q = questions.find((x) => !(x.id in given)) ?? questions.at(-1);
+		const q = questionsOf(ask)[0];
 		return {
 			question: q?.question ?? ask.title ?? ask.tool,
 			...(q?.multi ? { multi: true } : {}),

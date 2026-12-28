@@ -383,38 +383,44 @@ export class Conversation extends ConversationThread {
 	}
 
 	/**
-	 * Answer the question on screen; the card is sent once every question of it has one. It throws when the answer
-	 * did not reach hostd, so that what was typed stays in the box.
+	 * Answer every question of a card at once. It throws when the answer did not reach hostd, so that what was typed
+	 * stays in the box.
 	 */
-	async pick(...values: string[]): Promise<void> {
-		const ask = this.question();
-		if (!ask) throw new Error("no question waits");
-		const questions = questionsOf(ask);
-		const given = this.answers.get(ask.id) ?? {};
-		const q = questions.find((x) => !(x.id in given));
-		// Every question has an answer that is on its way.
-		if (!q) throw new Error("the answer is being sent");
-		given[q.id] = values;
-		this.answers.set(ask.id, given);
-		if (questions.some((x) => !(x.id in given))) {
-			this.nextQuestion(ask);
-			return this.#publish();
-		}
+	async reply(ask: string, answers: Record<string, string[]>): Promise<void> {
+		this.answers.set(ask, answers);
 		try {
-			await this.#outbox.ask("chat_answer", {
-				conversation: this.id,
-				ask: ask.id,
-				answer: { answers: given },
-			});
+			await this.#outbox.ask("chat_answer", { conversation: this.id, ask, answer: { answers } });
 			this.error = undefined;
 		} catch (e) {
-			delete given[q.id];
-			if ((e as { code?: string }).code === "chat.ask_gone") this.gone(ask.id);
+			this.answers.delete(ask);
+			if ((e as { code?: string }).code === "chat.ask_gone") this.gone(ask);
 			this.#failed(e);
 			throw e;
 		} finally {
 			this.#publish();
 		}
+	}
+
+	/**
+	 * No, with the person's words. An engine that takes them gets them with the no; for any other (and for an older
+	 * hostd, which would drop them) they follow as the next message. It throws when the no did not arrive.
+	 */
+	async deny(req: string, reason = "", images: Attachment[] = []): Promise<void> {
+		const inside = this.asks.get(req)?.takes_reason === true && !images.length;
+		try {
+			await this.#outbox.ask("chat_answer", {
+				conversation: this.id,
+				ask: req,
+				answer: { allow: false, ...(inside && reason ? { reason } : {}) },
+			});
+			this.error = undefined;
+		} catch (e) {
+			this.#failed(e);
+			throw e;
+		} finally {
+			this.#publish();
+		}
+		if (!inside && (reason || images.length)) await this.send(reason, images);
 	}
 
 	async dismiss(ask: string): Promise<void> {

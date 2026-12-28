@@ -13,7 +13,6 @@
 	import type { ChildItem } from "#lib/chat/model.ts";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 	import type { Selection, Engine } from "#lib/chat/picker.ts";
-	import { readableInput } from "#lib/chat/tools.ts";
 	import type { Phase, PictureRef } from "#lib/chat/wire.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { host } from "#lib/host.ts";
@@ -25,10 +24,12 @@
 		listChats,
 		liveChat,
 		loadEngines,
+		nextWaiting,
 		pictures,
 		releaseChat,
 		showChat,
 		toTerminal,
+		waitingElsewhere,
 		type ChatSummary,
 	} from "#lib/projectChat/chats.svelte.ts";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
@@ -163,9 +164,8 @@
 		if (t?.pty && missing) await host.ptyWrite(t.pty, def.install);
 	}
 
-	async function send(text: string, images: Attachment[], picked?: string[]) {
+	async function send(text: string, images: Attachment[]) {
 		clearTimeout(typed);
-		if (question && !images.length) return c.pick(...(picked ?? [text]));
 		c.draft = null;
 		await c.send(
 			text,
@@ -339,18 +339,24 @@
 			onstopchild={(child) => void stopHelper(child)}
 			actions={{
 				openChild: (child) => (opened = child.id),
-				allow: (_, req) => void c.allow(req, true),
-				always: (_, req) => void c.allow(req, true, true),
-				deny: (_, req) => void c.allow(req, false),
-				// A refused answer is said above the thread; the card stays.
-				pick: (_, key) => void c.pick(key).catch(() => {}),
-				pickMany: (_, keys) => void c.pick(...keys).catch(() => {}),
 				retry: (turn) => void c.retry(turn),
 				continue: () => void c.send(m.common_action_continue()),
 				terminal: v(() => c.capabilities.terminal) ? leave : undefined,
 				trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
 			}}
-			snippets={{ approvalDetail: detail, questionActions: dismiss }}
+			decisions={{
+				asks: v(() => [...c.asks.values()]),
+				cwd: v(() => c.cwd),
+				engine: label,
+				place: [ws.worktree(tab.worktreeId)?.name, ws.worktree(tab.worktreeId)?.branch]
+					.filter(Boolean)
+					.join(" · "),
+				allow: (req, always) => void c.allow(req, true, always),
+				deny: (req, reason, images) => c.deny(req, reason, images),
+				reply: (ask, answers) => c.reply(ask, answers),
+				dismiss: (ask) => void c.dismiss(ask),
+				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
+			}}
 			composer={{
 				draftKey: c.id,
 				working,
@@ -417,20 +423,6 @@
 	/>
 {/snippet}
 
-{#snippet detail(_turn: string, req: string)}
-	{@const ask = v(() => c.asks.get(req))}
-	{#if ask?.title}<p>{ask.title}</p>{/if}
-	{#if ask?.input}<pre class="ca-selectable">{readableInput(ask.input)}</pre>{/if}
-{/snippet}
-
-{#snippet dismiss()}
-	{#if question}
-		<Button size="sm" variant="ghost" onclick={() => void c.dismiss(question.id)}
-			>{m.common_action_cancel()}</Button
-		>
-	{/if}
-{/snippet}
-
 <style>
 	.project-chat {
 		flex: 1;
@@ -482,14 +474,6 @@
 	p {
 		margin: 0;
 		font-size: 13px;
-		overflow-wrap: anywhere;
-	}
-	pre {
-		max-height: 160px;
-		overflow: auto;
-		margin: 0;
-		font-size: 12px;
-		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 </style>

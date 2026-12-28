@@ -403,6 +403,36 @@ async fn a_chat_goes_to_a_terminal_and_comes_back_with_what_was_said_there() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_no_reaches_claude_with_the_persons_words_and_the_record_keeps_them() {
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    rig.send(&chat, "m1", "go").await;
+    let ask = rig.ask(&chat).await;
+    assert_eq!(ask["takes_reason"], true);
+    rig.answer(
+        &chat,
+        &ask,
+        json!({"allow": false, "reason": "  use a branch\n"}),
+    )
+    .await;
+    let thread = rig.settled(&chat, "done").await;
+    let sent = rig.log("in.log");
+    let reply = sent
+        .iter()
+        .find(|v| v["type"] == "control_response")
+        .unwrap();
+    assert_eq!(
+        reply["response"]["response"],
+        json!({"behavior": "deny", "message": "The person said no: use a branch"})
+    );
+    assert_eq!(
+        of(&thread, "approval_resolved")[0]["reason"],
+        "use a branch"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn another_engine_is_handed_the_conversation_and_the_first_session_is_kept() {
     let rig = Rig::new();
     rig.script("claude", QUESTION);
@@ -596,9 +626,12 @@ fn omps_approval_stop_and_session_are_read_from_its_frames() {
         written(d.as_mut(), &ask, json!({"allow": true}))["value"],
         "Approve"
     );
+    // omp has no field for a reason: its card does not offer it, and a client's words change nothing of the frame.
+    assert!(ask.show["takes_reason"].is_null());
+    let no = written(d.as_mut(), &ask, json!({"allow": false, "reason": "x"}));
     assert_eq!(
-        written(d.as_mut(), &ask, json!({"allow": false}))["value"],
-        "Deny"
+        no,
+        json!({"type": "extension_ui_response", "id": ask.id, "value": "Deny"})
     );
     assert!(out.iter().any(|o| matches!(o, driver::Out::Session(_))));
     let stopped = replay(omp().as_mut(), include_str!("testdata/omp-stop.jsonl"));

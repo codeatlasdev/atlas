@@ -214,9 +214,17 @@ async fn a_resumed_omp_session_runs_at_the_level_set_now_and_an_unset_level_leav
     // The level is sent before the prompt on a resumed session, and not at all when nothing is set.
     assert_eq!(
         commands_of_turn(&log, 1),
-        ["set_thinking_level", "prompt", "get_state"]
+        [
+            "set_thinking_level",
+            "prompt",
+            "set_subagent_subscription",
+            "get_state"
+        ]
     );
-    assert_eq!(commands_of_turn(&log, 2), ["prompt", "get_state"]);
+    assert_eq!(
+        commands_of_turn(&log, 2),
+        ["prompt", "set_subagent_subscription", "get_state"]
+    );
     // What omp reports it ran at comes back with the turn (`crewmate_list`'s `observed`).
     assert_eq!(second.observed.unwrap().thinking.as_deref(), Some("high"));
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
@@ -309,7 +317,12 @@ async fn the_model_and_the_model_roles_of_a_crewmate_reach_a_resumed_omp_too() {
     );
     assert_eq!(
         commands_of_turn(&log, 1),
-        ["set_model", "prompt", "get_state"]
+        [
+            "set_model",
+            "prompt",
+            "set_subagent_subscription",
+            "get_state"
+        ]
     );
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 }

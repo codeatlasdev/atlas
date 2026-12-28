@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chatBox } from "../../../../test/chatBox.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // What goes on the wire for a follow-up (dogfood 2, N3): `crewmate_task` carries `follow_up_of` with the id of the finished
@@ -48,13 +49,11 @@ describe("Follow up", () => {
 			id: "t-first",
 			label: 'Edit README.md: append a second line saying "Run the tests with bun test before you push"',
 		});
-		chat.prompt = "now add a third line";
-		await chat.send();
+		await chat.send("now add a third line");
 		expect(sent()[0].args).toMatchObject({ prompt: "now add a third line", follow_up_of: "t-first" });
 		expect(chat.followUp).toBeNull();
 
-		chat.prompt = "and something else";
-		await chat.send();
+		await chat.send("and something else");
 		expect(sent()[1].args).not.toHaveProperty("follow_up_of");
 	});
 
@@ -62,8 +61,7 @@ describe("Follow up", () => {
 		const chat = new ChatState();
 		chat.startFollowUp(done);
 		chat.followUp = null;
-		chat.prompt = "unrelated";
-		await chat.send();
+		await chat.send("unrelated");
 		expect(sent()[0].args).not.toHaveProperty("follow_up_of");
 
 		chat.startFollowUp(done);
@@ -86,6 +84,7 @@ describe("Follow up", () => {
 
 	test("words taken back into the box to be changed keep the task they continued", async () => {
 		const chat = new ChatState();
+		chat.box = chatBox();
 		await chat.editTask({
 			...done,
 			id: "t-second",
@@ -93,7 +92,7 @@ describe("Follow up", () => {
 			prompt: "now add a third line",
 			follow_up_of: "t-first",
 		});
-		expect(chat.prompt).toBe("now add a third line");
+		expect(chat.box.text).toBe("now add a third line");
 		expect(chat.followUp?.id).toBe("t-first");
 	});
 });

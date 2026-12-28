@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::crew::run_events::{ChildKind, ItemState};
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
 use super::{TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
@@ -239,6 +240,25 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
         _ => return,
     };
     let output = state["output"].as_str().or(state["error"].as_str());
+    // The `task` tool is a sub-agent; the stream only says it once, when it is over.
+    if tool == "task" {
+        let input = &state["input"];
+        let agent = input["subagent_type"].as_str();
+        sink(ToolEvent::Child {
+            id: ev["part"]["id"].as_str().unwrap_or_default(),
+            parent: None,
+            kind: ChildKind::Subagent,
+            name: agent.unwrap_or("agent"),
+            title: input["description"].as_str(),
+            agent,
+            state: if failed {
+                ItemState::Failed
+            } else {
+                ItemState::Done
+            },
+            result: output,
+        });
+    }
     sink(ToolEvent::Finished {
         id: ev["part"]["id"].as_str().unwrap_or_default(),
         tool: tool.as_str().unwrap_or_default(),

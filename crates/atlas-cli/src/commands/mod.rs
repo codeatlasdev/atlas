@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 pub mod cache;
+pub mod chat;
 pub mod config;
 pub mod crash_fingerprint;
 pub mod crew;

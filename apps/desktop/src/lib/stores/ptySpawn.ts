@@ -10,13 +10,12 @@ export function ptyRequest(tab: {
 	cwd: string;
 	argv?: string[];
 	env?: Record<string, string>;
-	chat?: boolean;
 }): CreateArgs {
 	return {
 		cwd: tab.cwd,
 		argv: tab.argv ?? [],
 		env: { ATLAS_TAB_ID: tab.id, ATLAS_WORKTREE_ID: tab.worktreeId, ...(tab.env ?? {}) },
 		scope: { worktree_id: tab.worktreeId, tab_id: tab.id, pane_key: tab.id },
-		mode: tab.chat ? "pipe" : "pty",
+		mode: "pty",
 	};
 }

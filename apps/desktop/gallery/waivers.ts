@@ -16,6 +16,13 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "chat-next-notices-crew",
+		rule: "moved",
+		file: "CornerNotice.svelte",
+		reason:
+			"a card already in the corner goes to the chat's top once, when the chat that loads late appears under it",
+	},
+	{
 		scene: "notices",
 		rule: "way-out",
 		file: "",

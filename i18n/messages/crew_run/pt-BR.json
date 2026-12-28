@@ -43,25 +43,5 @@
 	"crew_run_board_empty_no_tasks": "Nenhuma tarefa ainda.",
 	"crew_run_board_empty_nobody": "Sua crew ainda não tem crewmates.",
 	"crew_run_board_retry_sent": "Tarefa enviada de novo para {name}.",
-	"crew_run_board_tasks_error": "Não foi possível ler as tarefas de {server}",
-	"crew_run_plan_progress": "{done} de {total}",
-	"crew_run_plan_title": "Plano",
-	"crew_run_tool_running": "Executando",
-	"crew_run_tools_earlier": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} chamada anterior",
-				"countPlural=*": "{count} chamadas anteriores"
-			}
-		}
-	],
-	"crew_run_tools_show_fewer": "Mostrar menos",
-	"crew_run_tools_title": "Chamadas de ferramentas"
+	"crew_run_board_tasks_error": "Não foi possível ler as tarefas de {server}"
 }

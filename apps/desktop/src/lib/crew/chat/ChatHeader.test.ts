@@ -55,7 +55,7 @@ function setup(props = {}, server = {}) {
 	const mate = props.crewmate ?? crewmate;
 	crew.servers = [{ key: "h1", name: "box", ok: true, statusCap: true, crewmates: [mate], ...server }];
 	crew.selected = { hostKey: "h1", crewmateId: mate.id, hostName: "box" };
-	crew.runs = {};
+	crew.runs.clear();
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
@@ -139,12 +139,12 @@ describe("sending (competitor #1)", () => {
 		expect(status(silent.target)).toContain("Still starting…");
 		done();
 		// The run spoke: it is working.
-		crew.runs = {};
+		crew.runs.clear();
 		const spoke = setup(
 			{ crewmate: working, runningStart: Date.now() - 12_000, now: Date.now() },
 			{ runCap: true },
 		);
-		crew.runs = { t1: { seq: 1, gen: 0, rows: [], held: {} } };
+		crew.runs.set("t1", { id: "t1", seq: 1, gen: 0, held: [], items: [] });
 		flushSync();
 		expect(status(spoke.target)).toContain("Working");
 		expect(status(spoke.target)).not.toContain("Still starting");

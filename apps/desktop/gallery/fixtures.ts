@@ -27,6 +27,10 @@ const later = (into: "body" | "dialog") => `<template data-into="${into}">${TOAS
 const card = (again: boolean) =>
 	`<div popover="manual" ${again ? "data-raise" : ""} style="inset:auto 8px 8px auto">update ready</div>`;
 
+/** A place that keeps clear of the corner, with its button `bottom` px up and a card in the corner. */
+const room = (bottom: number) =>
+	`<div data-corner-room style="position:fixed;inset:0"><button style="position:absolute;right:20px;bottom:${bottom}px">send</button></div><div data-corner-card style="position:fixed;right:8px;bottom:8px;width:200px"><div style="height:60px">note</div></div>`;
+
 export const FIXTURES: Fixture[] = [
 	{ rule: "spill", fault: box("white-space:nowrap"), clean: box("") },
 	{ rule: "offscreen", fault: layer(-50), clean: layer(10) },
@@ -47,4 +51,5 @@ export const FIXTURES: Fixture[] = [
 	},
 	// On screen before the dialog: put back into the top layer it covers the dialog; left alone it stays under it.
 	{ rule: "over-modal", fault: card(true), clean: card(false), then: "<dialog>settings</dialog>" },
+	{ rule: "under-notice", fault: room(20), clean: room(100) },
 ];

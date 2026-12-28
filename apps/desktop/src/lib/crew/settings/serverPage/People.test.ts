@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../../test/setup.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../../test/tauri.ts";
 import fixture from "../../../../../../../testdata/crew/member_list_people.json" with { type: "json" };
 
@@ -63,6 +63,13 @@ const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 
 let done: (() => void) | undefined;
+// The stub below must not outlive this file.
+const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+afterAll(() => {
+	if (realClipboard) Object.defineProperty(navigator, "clipboard", realClipboard);
+	else delete navigator.clipboard;
+});
+
 beforeEach(() => {
 	crew.servers = [{ key: A, name: "atlas-crew@north", ok: true, conn: "ok", crewmates: [] }];
 });

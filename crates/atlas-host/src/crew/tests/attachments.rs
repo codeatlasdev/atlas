@@ -216,7 +216,7 @@ async fn an_oversize_image_sent_inline_is_dropped_by_the_line_limit_and_leaves_n
     let mut big = PNG.to_vec();
     big.resize(5 * 1024 * 1024 + 1, 0);
     let mut events = client.events();
-    // Never answered: the reply id cannot be read from a dropped line. Not awaited.
+    // Not awaited: what this test reads is the event.
     let c = client.clone();
     let (inline_id, inline) = (id.clone(), sent("big.png", &big));
     let stuck = tokio::spawn(async move { send(&c, &inline_id, json!([inline])).await });

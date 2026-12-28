@@ -1,0 +1,133 @@
+<!--
+	What the person sent, with its delivery said under it (contract §5). A long message opens in place; whether it is
+	long is decided from the text, so nothing jumps after it is measured.
+-->
+<script lang="ts">
+	import { m } from "#lib/i18n/m.ts";
+	import { box } from "./pictures.ts";
+	import PictureView from "./PictureView.svelte";
+	import type { Sent } from "./view.ts";
+
+	let {
+		sent,
+		open,
+		ontoggle,
+		onretry,
+		onedit,
+	}: {
+		sent: Sent;
+		open: boolean;
+		ontoggle: () => void;
+		onretry?: (() => void) | undefined;
+		onedit?: (() => void) | undefined;
+	} = $props();
+
+	const long = $derived(sent.text.length > 600 || sent.text.split("\n").length > 8);
+</script>
+
+<div class="sent">
+	{#if sent.author}<div class="author">{sent.author}</div>{/if}
+	{#if sent.images?.length}
+		<div class="images">
+			{#each sent.images as picture, i (`${i}:${picture.hash}`)}
+				<PictureView {picture} {...box(picture, 160, 120)} />
+			{/each}
+		</div>
+	{/if}
+	{#if sent.text}
+		<div class="bubble ca-selectable" class:clipped={long && !open}>{sent.text}</div>
+	{/if}
+	{#if long}
+		<button type="button" class="link" aria-expanded={open} onclick={ontoggle}
+			>{open ? m.chat_show_less() : m.chat_show_all()}</button
+		>
+	{/if}
+	{#if sent.state && sent.state !== "read"}
+		<div class="state" data-state={sent.state}>
+			<span
+				>{sent.state === "sending"
+					? m.chat_sent_sending()
+					: sent.state === "queued"
+						? m.chat_sent_queued()
+						: sent.state === "failed"
+							? m.chat_sent_failed()
+							: sent.state === "waiting_trust"
+								? m.chat_sent_waiting_trust()
+								: m.chat_sent_unconfirmed()}</span
+			>
+			{#if sent.error}<span class="why">{sent.error}</span>{/if}
+			{#if (sent.state === "failed" || sent.state === "unknown") && onretry}
+				<button type="button" class="link" onclick={onretry}>{m.common_action_retry()}</button>
+			{/if}
+			{#if sent.state === "failed" && onedit}
+				<button type="button" class="link" onclick={onedit}>{m.common_action_edit()}</button>
+			{/if}
+		</div>
+	{/if}
+</div>
+
+<style>
+	.sent {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 4px;
+		min-width: 0;
+		padding-top: 12px;
+	}
+	.author,
+	.state {
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
+	}
+	.bubble {
+		max-width: min(80%, 560px);
+		padding: 10px 14px;
+		border-radius: 18px 18px 6px 18px;
+		background: color-mix(in oklab, var(--chat-accent) 20%, var(--ca-surface-base));
+		font-size: 14px;
+		line-height: 1.5;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		color: var(--ca-text-primary);
+	}
+	.bubble.clipped {
+		max-height: 176px;
+		overflow: hidden;
+		mask-image: linear-gradient(to bottom, black 70%, transparent);
+	}
+	.images {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 6px;
+	}
+	.state {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: baseline;
+		gap: 8px;
+	}
+	.state[data-state="failed"],
+	.state[data-state="unknown"] {
+		color: var(--ca-semantic-error);
+	}
+	.why {
+		color: var(--ca-text-secondary);
+		overflow-wrap: anywhere;
+	}
+	.link {
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: 11.5px;
+		text-decoration: underline;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.link:hover {
+		color: var(--ca-text-primary);
+	}
+</style>

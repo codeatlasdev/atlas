@@ -17,7 +17,8 @@
       "call_id": "toolu_t1",
       "summary": "cargo test -p atlas-host",
       "tool": "Bash",
-      "type": "tool_started"
+      "type": "tool_started",
+      "verb": "run"
     },
     "seq": 2,
     "task_id": "task-1",
@@ -45,7 +46,8 @@
       "call_id": "toolu_t2",
       "summary": "src/lib.rs",
       "tool": "Edit",
-      "type": "tool_started"
+      "type": "tool_started",
+      "verb": "edit"
     },
     "seq": 4,
     "task_id": "task-1",

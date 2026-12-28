@@ -39,31 +39,10 @@
 	"crew_chat_choice_other": "Outro…",
 	"crew_chat_code_copied": "Código copiado",
 	"crew_chat_code_copy": "Copiar código",
-	"crew_chat_composer_attach": "Anexar",
-	"crew_chat_composer_attach_images": "Anexar imagens",
 	"crew_chat_composer_attached_images": "Imagens anexadas",
 	"crew_chat_composer_following_up": "Dando seguimento a: {task}",
-	"crew_chat_composer_queued_tasks": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma tarefa na fila",
-				"countExact=*, countPlural=one": "{count} tarefa na fila",
-				"countExact=*, countPlural=*": "{count} tarefas na fila"
-			}
-		}
-	],
 	"crew_chat_composer_read_only_usage": "Adicione uma mensagem depois de /readonly, por exemplo: /readonly quais dos meus PRs estão parados",
 	"crew_chat_composer_remove_image": "Remover {name}",
-	"crew_chat_composer_send": "Enviar",
 	"crew_chat_composer_stop_following_up": "Parar de dar seguimento",
 	"crew_chat_composer_ui_usage": "Adicione uma mensagem depois de /ui, por exemplo: /ui ajuste o estilo do cabeçalho",
 	"crew_chat_follow_off": "Deixar de seguir o resultado",
@@ -79,11 +58,6 @@
 	"crew_chat_header_watch_in_a_terminal": "Acompanhar em um terminal",
 	"crew_chat_header_working": "Trabalhando",
 	"crew_chat_header_working_elapsed": "Trabalhando · {elapsed}",
-	"crew_chat_phase_retrying": "O provedor de {engine} está ocupado, tentando de novo (tentativa {attempt} de {max})",
-	"crew_chat_phase_retrying_in": "O provedor de {engine} está ocupado, tentando de novo em {secs} s (tentativa {attempt} de {max})",
-	"crew_chat_phase_stalled": "Sem resposta do {engine} há {minutes} min",
-	"crew_chat_phase_starting": "Iniciando o {engine}",
-	"crew_chat_phase_usage_limit": "O limite do plano de {engine} acabou. Renova: {time}",
 	"crew_chat_read_only_label": "Somente leitura",
 	"crew_chat_read_only_refused": [
 		{
@@ -102,6 +76,7 @@
 	],
 	"crew_chat_read_only_run_again": "Executar de novo com alterações permitidas",
 	"crew_chat_read_only_tip": "Somente leitura: o hostd recusa toda chamada que altera um arquivo, executa um programa que não é só leitura ou alcança fora da árvore de trabalho, em qualquer modo de permissão.",
+	"crew_chat_receipt_for_task": "você, nesta tarefa",
 	"crew_chat_setup_conversation_thinking": "Pensando",
 	"crew_chat_task_action_card_approval_body": "Nada está rodando. A tarefa continua quando você responder e termina se ninguém responder até {time}.",
 	"crew_chat_task_action_card_approval_title": "Esperando sua aprovação para executar {tool}",
@@ -146,8 +121,6 @@
 	"crew_chat_task_reply_done": "Tarefa concluída",
 	"crew_chat_task_reply_not_added": "Não adicionada",
 	"crew_chat_task_reply_see_full_reply": "Ver resposta completa",
-	"crew_chat_task_reply_show_less": "Mostrar menos",
-	"crew_chat_task_reply_show_more": "Mostrar mais",
 	"crew_chat_task_reply_show_summary": "Mostrar resumo",
 	"crew_chat_task_reply_usage_tokens": "{input} entrada · {output} saída",
 	"crew_chat_task_review_branch": "Branch",
@@ -209,8 +182,6 @@
 	"crew_chat_terminal_ended": "A tarefa terminou. Esta é a última saída.",
 	"crew_chat_terminal_heading": "Terminal de {name}",
 	"crew_chat_terminal_on_server": "em {server}",
-	"crew_chat_thread_jump_to_present": "Ir para o mais recente",
 	"crew_chat_thread_new": "NOVAS",
-	"crew_chat_thread_task_history": "Histórico de tarefas",
 	"crew_chat_waits_for_update": "Espera {server} terminar de atualizar"
 }

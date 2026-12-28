@@ -6,7 +6,7 @@
 import { errText } from "#lib/api.ts";
 import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 import { taskError } from "#lib/crew/budget.ts";
-import type { RunState } from "#lib/crew/runEvents.ts";
+import type { Turn } from "#lib/chat/model.ts";
 import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
 import { taskTerminal } from "#lib/crew/terminal/taskTerminal.svelte.ts";
@@ -36,6 +36,7 @@ const ENGINE_FAILURES: Record<string, () => string> = {
 	"crew.engine.no_reply": m.crew_chat_engine_failed_no_reply,
 	"crew.engine.session_lost": m.crew_chat_engine_failed_session_lost,
 	"crew.engine.timeout": m.crew_chat_engine_failed_timeout,
+	"crew.engine.helper_outdated": m.crew_chat_engine_failed_helper_outdated,
 };
 
 const clip = (text: string) => (text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text);
@@ -55,8 +56,9 @@ export function failureSentence(t: Pick<CrewmateTask, "error" | "error_code" | "
 }
 
 /** How many steps ended well before the task stopped: the run's calls that finished, else the steps an older server records. */
-export function finishedSteps(run: RunState | undefined, steps: readonly unknown[] | undefined): number {
-	if (run && run.rows.length > 0) return run.rows.filter((r) => r.status === "ok").length;
+export function finishedSteps(turn: Turn | undefined, steps: readonly unknown[] | undefined): number {
+	const calls = turn?.items.filter((i) => i.kind === "tool") ?? [];
+	if (calls.length > 0) return calls.filter((c) => c.status === "ok").length;
 	return steps?.length ?? 0;
 }
 
@@ -106,10 +108,4 @@ export async function openTaskTerminal(
 	} catch (e) {
 		toast.error(errText(e));
 	}
-}
-
-/** The composer of the chat `from` sits in, to put the caret in it. */
-export function composerOf(from: Element | null): HTMLTextAreaElement | null {
-	const col = from?.closest(".chat-col") ?? document;
-	return col.querySelector<HTMLTextAreaElement>("textarea[data-composer], textarea");
 }

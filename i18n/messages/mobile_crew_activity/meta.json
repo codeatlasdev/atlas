@@ -1,0 +1,222 @@
+{
+	"mobile_crew_activity_away_both": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (RunActivity._awayText, only when both are at least 1)"
+	},
+	"mobile_crew_activity_away_pictures": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (RunActivity._awayText, only when pictures is at least 1)"
+	},
+	"mobile_crew_activity_away_steps": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (RunActivity._awayText, only when steps is at least 1)"
+	},
+	"mobile_crew_activity_browsed": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_browsing": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_call_cut": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_call_failed": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child_cancelled": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child_done": {
+		"description": "Phone crew chat: live activity and pictures",
+		"distinct": "A helper's state, not the button that closes something."
+	},
+	"mobile_crew_activity_child_failed": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child_open": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child_running": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child_unknown": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_child_waiting": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_compacting": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_context": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_count_edit": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText counts only kinds that have a call)"
+	},
+	"mobile_crew_activity_count_failed": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText, only when a call failed)"
+	},
+	"mobile_crew_activity_count_other": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText counts only kinds that have a call)"
+	},
+	"mobile_crew_activity_count_read": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText counts only kinds that have a call)"
+	},
+	"mobile_crew_activity_count_run": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText counts only kinds that have a call)"
+	},
+	"mobile_crew_activity_count_search": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText counts only kinds that have a call)"
+	},
+	"mobile_crew_activity_count_web": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (sentenceText counts only kinds that have a call)"
+	},
+	"mobile_crew_activity_cut": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_delegated": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_delegating": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_edited": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_editing": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_failed_after": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_fetched": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_fetching": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_files": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (the fold line, only when a file changed)"
+	},
+	"mobile_crew_activity_more": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_needs_you": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_notice_compaction": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_notice_dialog": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_notice_fallback": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_notice_restarted": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_broken": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_denied": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_failed": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_loading": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_open": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_position": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_removed": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_times": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_picture_too_big": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_planned": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_planning": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_queued": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_quiet": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_ran": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_read": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_reading": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_retrying": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_retrying_in": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_running": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_searched": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_searching": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_steps": {
+		"description": "Phone crew chat: live activity and pictures. i18n-allow pt-zero: never 0 (the fold line, which exists only with at least one step)"
+	},
+	"mobile_crew_activity_stopped_after": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_thinking": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_used": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_using": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_worked": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_worked_for": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_working": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_working_for": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_writing": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_writing_file": {
+		"description": "Phone crew chat: live activity and pictures"
+	},
+	"mobile_crew_activity_wrote": {
+		"description": "Phone crew chat: live activity and pictures"
+	}
+}

@@ -267,6 +267,10 @@ async fn a_resume_that_fails_starts_one_new_session_says_so_and_tells_the_agent(
         "{steps:?}"
     );
     assert_eq!(rig.session_of(&a)["session_id"], "sess-3");
+    // And in the run's feed, where the chat reads it.
+    let feed = rig.crewmate_dir.join(format!("runs/{a}.events.jsonl"));
+    let run = std::fs::read_to_string(feed).unwrap();
+    assert!(run.contains(r#""code":"session_restarted""#), "{run}");
 }
 
 // The task's file holds the new conversation as soon as the engine names it, not only when the turn ends: a hostd that goes

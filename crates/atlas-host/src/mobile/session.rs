@@ -162,7 +162,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             let _ = tx.force(protocol::reply(id, Ok(data)));
             continue;
         }
-        let req: Request = match serde_json::from_value(raw.clone()) {
+        let req = match Request::from_value(&raw) {
             Ok(r) => r,
             Err(e) => {
                 let _ = tx.force(protocol::reply(id, Err(format!("bad request: {e}"))));

@@ -11,11 +11,13 @@
 </script>
 
 <script lang="ts">
-	import { Button, SegmentedControl, Select, TextArea, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, SegmentedControl, Select, Switch, TextArea, TextField, toast } from "@codeatlasdev/ui";
 	import { Trash2, Plus } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
+	import { prefs } from "#lib/chat/prefs.svelte.ts";
+	import { openChoices, setOpenAs, type OpenAs } from "#lib/projectChat/chats.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { useHold } from "#lib/settings/hold.ts";
 	import { quick } from "#lib/stores/quick.svelte.ts";
@@ -29,6 +31,7 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	let permissions = $state("manual");
+	let openAs = $state<Record<string, OpenAs>>({});
 	let args = $state<Record<string, string>>({});
 	let formError = $state("");
 
@@ -87,6 +90,7 @@
 			permissions = (s.agentPermissions as string) ?? "manual";
 			args = (s.agentArgs as Record<string, string>) ?? {};
 			custom = readCustomAgents(s.customAgents);
+			openAs = await openChoices();
 		} catch (e) {
 			loadError = errText(e);
 		}
@@ -115,6 +119,29 @@
 				: m.settings_agents_agent_not_installed()}
 		/>
 	{/each}
+	{#each agents.list.filter((a) => a.installed && a.chat) as a (a.id)}
+		<Row label={m.project_chat_opens_as({ agent: a.label })} description={m.project_chat_opens_description()}>
+			<SegmentedControl
+				size="sm"
+				aria-label={m.project_chat_opens_as({ agent: a.label })}
+				value={openAs[a.id] ?? "terminal"}
+				items={[
+					{ value: "chat", label: m.project_chat_first_chat() },
+					{ value: "terminal", label: m.project_chat_first_terminal() },
+				]}
+				onchange={(as) => {
+					openAs[a.id] = as as OpenAs;
+					void setOpenAs(a.id, openAs[a.id]!);
+				}}
+			/>
+		</Row>
+	{/each}
+	<Row label={m.chat_keep_steps_open()} description={m.chat_keep_steps_open_description()}>
+		<Switch
+			aria-label={m.chat_keep_steps_open()}
+			bind:checked={() => prefs.keepOpen, (v) => (prefs.keepOpen = v)}
+		/>
+	</Row>
 	<Row
 		id="agent-default"
 		label={m.settings_agents_agent_default_agent()}

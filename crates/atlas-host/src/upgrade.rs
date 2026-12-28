@@ -196,6 +196,8 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
 /// the sessions are thawed and the daemon is authoritative again.
 #[cfg(unix)]
 pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
+    // No project chat command from here on; their turns go on until the successor is there to take over.
+    hub.chat.hold(true);
     let sessions = hub.sessions_to_hand();
     let mut states = Vec::new();
     let mut fds = Vec::new();
@@ -226,6 +228,7 @@ pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
         Ok(stream) => stream,
         Err(e) => {
             // Successor never confirmed: we stay authoritative.
+            hub.chat.hold(false);
             for s in &frozen {
                 s.thaw();
             }
@@ -241,7 +244,10 @@ pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
     };
     // The exit that follows skips `kill_on_drop`: a headless engine turn would run on, orphaned, while the successor resumes its
     // task in a turn of its own. End them now, then tell the successor its recovery may start (`TURNS_ENDED`).
-    crate::crew::runner::handoff::end_turns(hub).await;
+    tokio::join!(
+        crate::chat::end_all(hub),
+        crate::crew::runner::handoff::end_turns(hub)
+    );
     let _ = stream.write_all(&[TURNS_ENDED]);
     Ok(moved)
 }

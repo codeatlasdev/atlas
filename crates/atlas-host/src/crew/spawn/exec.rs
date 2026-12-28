@@ -178,6 +178,12 @@ pub fn spawn_confined(
     check_spawn_in(w.cm_root, w.capture, req)
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
     let program = resolve(dirs, &req.argv[0], &super::layout::capture_node(w.capture))?;
+    // The task, its sandbox and the check of `cwd` stay those of `cwd`; only the process starts elsewhere.
+    let empty = req
+        .env
+        .contains_key(crate::crew::engine::launch::START_IN)
+        .then(|| super::layout::empty_dir(w.cm_root))
+        .transpose()?;
     let mut cmd = Command::new(&program);
     cmd.arg0(&req.argv[0]).args(&req.argv[1..]).env_clear();
     cmd.env("PATH", pinned_path(dirs))
@@ -237,6 +243,7 @@ pub fn spawn_confined(
             leaf,
             tty: matches!(req.mode, Mode::Pty),
             cwd: &req.cwd,
+            then: empty.as_deref(),
             max_file: None,
             #[cfg(target_os = "linux")]
             sandbox: sandbox.map(super::sandbox::Sandbox::fd),
@@ -299,6 +306,8 @@ pub(super) struct Becoming<'a> {
     /// Entered after the uid changed, never before: `Command::current_dir` would enter it as root and follow
     /// any link in it, so a link the crewmate planted could start the process inside another user's tree.
     pub cwd: &'a str,
+    /// Entered after `cwd`, which must exist for the spawn to go on.
+    pub then: Option<&'a str>,
     /// `RLIMIT_FSIZE`: the most any file the process writes may hold.
     pub max_file: Option<u64>,
     /// The fd of the task's write sandbox (`sandbox::Sandbox::fd`), applied after `no_new_privs` (which `landlock_restrict_self`
@@ -320,12 +329,17 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
         leaf,
         tty,
         cwd,
+        then,
         max_file,
         #[cfg(target_os = "linux")]
         sandbox,
     } = b;
     // Prepared before the fork: the hook may not allocate.
     let cwd = CString::new(cwd)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in the working directory"))?;
+    let then = then
+        .map(CString::new)
+        .transpose()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in the working directory"))?;
     let limit = max_file.map(|n| libc::rlimit {
         rlim_cur: n as libc::rlim_t,
@@ -442,6 +456,11 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
             // crewmate: agents write straight to `/tmp/x`, which every crewmate shares. Cannot fail.
             atlas_core::sys::set_umask(0o007);
             if libc::chdir(cwd.as_ptr()) != 0 {
+                return Err(failed(STEP_CHDIR));
+            }
+            if let Some(then) = &then
+                && libc::chdir(then.as_ptr()) != 0
+            {
                 return Err(failed(STEP_CHDIR));
             }
             Ok(())
@@ -1068,6 +1087,35 @@ mod tests {
         }
         assert!(s.child.wait().unwrap().success(), "{out}");
         out
+    }
+
+    #[test]
+    fn a_process_told_to_starts_in_the_helpers_empty_folder_and_only_when_its_cwd_is_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        let bin = std::path::Path::new(&f.engines).join("claude");
+        std::fs::write(&bin, "#!/bin/sh\nread l\necho \"at=$(pwd -P) got=$l\"\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut r = req(&f, Mode::Pipe);
+        r.env.insert(
+            crate::crew::engine::launch::START_IN.into(),
+            "/nowhere".into(),
+        );
+        let empty = std::path::Path::new(&f.root).join(".empty");
+        let out = run_req(&f, &r);
+        let empty = std::fs::canonicalize(&empty).expect("made by the helper");
+        assert!(out.contains(&format!("at={} ", empty.display())), "{out}");
+        r.cwd = format!("{}/gone", f.work);
+        let w = Where {
+            engines: &[f.engines.as_str()],
+            cm_root: &f.root,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
+        };
+        assert!(
+            spawn_in(&w, &r, me(), "/home/x").is_err(),
+            "a cwd that is gone"
+        );
     }
 
     // Regression: an engine call through the helper hung to its 20 s timeout in the full suite.

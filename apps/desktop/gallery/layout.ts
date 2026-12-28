@@ -5,7 +5,7 @@
 import { source } from "./source.ts";
 
 export type LayoutRule =
-	"spill" | "offscreen" | "overlap" | "cut" | "off-line" | "under-scrim" | "over-modal";
+	"spill" | "offscreen" | "overlap" | "cut" | "off-line" | "under-scrim" | "over-modal" | "under-notice";
 
 export interface LayoutFinding {
 	rule: LayoutRule;
@@ -377,9 +377,52 @@ function layers(add: (f: LayoutFinding) => void) {
 	}
 }
 
+/** What of a rectangle drawn for `el` is on screen: every box around it that scrolls or hides takes its part. */
+function visible(el: Element, rect: DOMRect) {
+	let { left, top, right, bottom } = rect;
+	for (let at: Element | null = el; at && at !== document.documentElement; at = at.parentElement) {
+		if (getComputedStyle(at).overflow === "visible") continue;
+		const r = at.getBoundingClientRect();
+		[left, top] = [Math.max(left, r.left), Math.max(top, r.top)];
+		[right, bottom] = [Math.min(right, r.right), Math.min(bottom, r.bottom)];
+	}
+	return { left, top, right, bottom };
+}
+
+/** A place that makes room for notices (`data-corner-room`: the chat) has no card of the corner over what it shows. */
+function underNotice(add: (f: LayoutFinding) => void) {
+	const cards = [...document.querySelectorAll("[data-corner-card] > *")]
+		.filter(shown)
+		.map((c) => [c, c.getBoundingClientRect()] as const);
+	if (!cards.length) return;
+	for (const room of document.querySelectorAll("[data-corner-room]")) {
+		const drawn: [Element, DOMRect[]][] = [];
+		for (const node of texts(room))
+			if (shown(node.parentElement!)) drawn.push([node.parentElement!, textRects(node)]);
+		for (const el of room.querySelectorAll(CONTROLS))
+			if (shown(el)) drawn.push([el, [el.getBoundingClientRect()]]);
+		for (const [el, rects] of drawn)
+			for (const rect of rects) {
+				const a = visible(el, rect);
+				const over = cards.find(
+					([, b]) =>
+						Math.min(a.right, b.right) - Math.max(a.left, b.left) > SLACK &&
+						Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > SLACK,
+				);
+				if (over)
+					add({
+						rule: "under-notice",
+						selector: name(el),
+						source: source(el),
+						detail: `covered by the notice ${name(over[0])}`,
+					});
+			}
+	}
+}
+
 export function layout(): LayoutFinding[] {
 	const found = new Map<string, LayoutFinding>();
 	const add = (f: LayoutFinding) => void found.set(`${f.rule}|${f.selector}|${f.source}`, f);
-	for (const rule of [escaped, offscreen, overlapping, offLine, layers]) rule(add);
+	for (const rule of [escaped, offscreen, overlapping, offLine, layers, underNotice]) rule(add);
 	return [...found.values()];
 }

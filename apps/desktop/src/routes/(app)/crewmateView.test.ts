@@ -59,7 +59,12 @@ const liveAsking = {
 };
 
 let done: (() => void) | undefined;
+let asks = 0;
 beforeEach(() => {
+	// A draft an earlier test typed is the person's: it would bring the message box.
+	localStorage.clear();
+	// What was answered is remembered for the app's life, by the question's id.
+	liveAsking.ask.id = `ask-${++asks}`;
 	crew.servers = [{ key: "", name: "Here", ok: true, crewmates: [mate], paused: false }];
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
 	crew.tasks = [liveAsking];
@@ -71,12 +76,21 @@ afterEach(() => {
 	done = undefined;
 });
 
+const type = (box, value) => {
+	box.value = value;
+	box.dispatchEvent(new Event("input", { bubbles: true }));
+	flushSync();
+};
+
 async function open() {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(CrewmateView, { target }));
 	done = () => (unmount(app), target.remove());
-	await until(() => target.querySelector(".ask-option"), "the thread and its live ask card");
+	await until(
+		() => target.querySelector('[aria-label="Which environment?"] button'),
+		"the thread and its live ask card",
+	);
 	return { target, box: target.querySelector("textarea") as HTMLTextAreaElement };
 }
 
@@ -88,7 +102,9 @@ describe("the message box next to a live question", () => {
 
 	test("goes back to the plain prompt once the crewmate has an answer (task reloaded without the ask)", async () => {
 		const { target, box } = await open();
-		target.querySelector(".ask-option").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		target
+			.querySelector('[aria-label="Which environment?"] button')
+			.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		// crewmateAnswer fires loadTasks, which reads the task back settled: no live ask any more.
 		reloaded = [{ ...liveAsking, state: "done", ask: undefined, result: "ok" }];
 		await until(() => box.placeholder === "Message Ada…", "placeholder reverted to plain");
@@ -101,7 +117,10 @@ describe("the message box next to a live question", () => {
 		document.body.append(target);
 		const app = flushSync(() => mount(CrewmateView, { target }));
 		done = () => (unmount(app), target.remove());
-		await until(() => target.querySelector(".ask-option"), "the thread and its live ask card");
+		await until(
+			() => target.querySelector('[aria-label="Which environment?"] button'),
+			"the thread and its live ask card",
+		);
 		const box = target.querySelector("textarea") as HTMLTextAreaElement;
 		expect(box.placeholder).toBe("Message Ada…");
 	});
@@ -110,9 +129,11 @@ describe("the message box next to a live question", () => {
 describe("an offline server", () => {
 	test("disables the box and says why in it", async () => {
 		crew.servers = [{ ...crew.servers[0], ok: false }];
-		const { box } = await open();
-		expect(box.disabled).toBe(true);
-		expect(box.placeholder).toBe("Here is offline");
+		const { target } = await open();
+		await until(() => target.querySelector(".blocked"), "why nothing can be sent");
+		expect(target.querySelector(".blocked").textContent).toContain("Here is offline");
+		type(target.querySelector("textarea"), "go");
+		expect(target.querySelector('button[aria-label="Send"]').getAttribute("aria-disabled")).toBe("true");
 	});
 });
 
@@ -155,10 +176,10 @@ describe("a server that is being updated", () => {
 		done = () => (unmount(app), target.remove());
 		await until(() => target.querySelector("textarea"), "the message box");
 		const box = target.querySelector("textarea") as HTMLTextAreaElement;
-		expect(box.disabled).toBe(true);
+		expect(target.querySelector(".blocked")).not.toBeNull();
 		await crew["onHostEvent"]({ ev: "hostd_upgrading", host: key, wait_s: 120 });
 		flushSync();
-		expect(box.disabled).toBe(false);
+		expect(target.querySelector(".blocked")).toBeNull();
 		expect(box.placeholder).toBe("Message Ada…");
 	});
 });
@@ -176,5 +197,21 @@ describe("leaving the chat and coming back", () => {
 		expect(second.box.value).toBe("a long message, not sent yet");
 		second.box.value = "";
 		second.box.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+
+	test("what was typed to one crewmate never shows, or goes, in another's chat", async () => {
+		const other = { ...mate, id: "c2", name: "Bea" };
+		crew.servers = [{ ...crew.servers[0], crewmates: [mate, other] }];
+		const view = await open();
+		type(view.box, "deploy to prod");
+		const boxOf = (name) => () => view.target.querySelector(`textarea[placeholder="Message ${name}…"]`);
+		crew.selected = { hostKey: "", crewmateId: "c2", hostName: "Here" };
+		crew.tasks = [{ ...liveAsking, state: "done", ask: undefined, result: "ok" }];
+		await until(boxOf("Bea"), "the other crewmate's box");
+		expect(boxOf("Bea")().value).toBe("");
+		crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
+		await until(boxOf("Ada"), "the first crewmate's box");
+		expect(boxOf("Ada")().value).toBe("deploy to prod");
+		type(boxOf("Ada")(), "");
 	});
 });

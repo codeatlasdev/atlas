@@ -1,0 +1,248 @@
+{
+	"mobile_crew_activity_away_both": [
+		{
+			"declarations": [
+				"input steps",
+				"input pictures",
+				"local stepsPlural = steps: plural",
+				"local picturesPlural = pictures: plural"
+			],
+			"match": {
+				"stepsPlural=*,picturesPlural=*": "Enquanto você estava fora: {steps} passos, {pictures} imagens",
+				"stepsPlural=*,picturesPlural=one": "Enquanto você estava fora: {steps} passos, {pictures} imagem",
+				"stepsPlural=one,picturesPlural=*": "Enquanto você estava fora: {steps} passo, {pictures} imagens",
+				"stepsPlural=one,picturesPlural=one": "Enquanto você estava fora: {steps} passo, {pictures} imagem"
+			},
+			"selectors": [
+				"stepsPlural",
+				"picturesPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_away_pictures": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Enquanto você estava fora: {count} imagens",
+				"countPlural=one": "Enquanto você estava fora: {count} imagem"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_away_steps": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Enquanto você estava fora: {count} passos",
+				"countPlural=one": "Enquanto você estava fora: {count} passo"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_browsed": "Testou no navegador · {subject}",
+	"mobile_crew_activity_browsing": "Testando no navegador · {subject}",
+	"mobile_crew_activity_call_cut": "Não terminou: {what}",
+	"mobile_crew_activity_call_failed": "Falhou: {what}",
+	"mobile_crew_activity_child": "Esperando um ajudante",
+	"mobile_crew_activity_child_cancelled": "Parado",
+	"mobile_crew_activity_child_done": "Concluído",
+	"mobile_crew_activity_child_failed": "Falhou",
+	"mobile_crew_activity_child_open": "Abrir {name}",
+	"mobile_crew_activity_child_running": "Trabalhando",
+	"mobile_crew_activity_child_unknown": "Resultado desconhecido",
+	"mobile_crew_activity_child_waiting": "Esperando",
+	"mobile_crew_activity_compacting": "Compactando a conversa",
+	"mobile_crew_activity_context": "Contexto {percent}% cheio",
+	"mobile_crew_activity_count_edit": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Editou {count} arquivos",
+				"countPlural=one": "Editou {count} arquivo"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_count_failed": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} chamadas falharam",
+				"countPlural=one": "{count} chamada falhou"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_count_other": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Usou {count} ferramentas",
+				"countPlural=one": "Usou {count} ferramenta"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_count_read": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Leu {count} arquivos",
+				"countPlural=one": "Leu {count} arquivo"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_count_run": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Executou {count} comandos",
+				"countPlural=one": "Executou {count} comando"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_count_search": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Buscou {count} vezes",
+				"countPlural=one": "Buscou {count} vez"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_count_web": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "Consultou {count} páginas",
+				"countPlural=one": "Consultou {count} página"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_cut": "Este turno foi cortado antes de terminar",
+	"mobile_crew_activity_delegated": "Delegou {subject}",
+	"mobile_crew_activity_delegating": "Delegando {subject}",
+	"mobile_crew_activity_edited": "Editou {subject}",
+	"mobile_crew_activity_editing": "Editando {subject}",
+	"mobile_crew_activity_failed_after": "Falhou depois de {time}",
+	"mobile_crew_activity_fetched": "Consultou {subject}",
+	"mobile_crew_activity_fetching": "Consultando {subject}",
+	"mobile_crew_activity_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} arquivos",
+				"countPlural=one": "{count} arquivo"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_more": "Mais {count}",
+	"mobile_crew_activity_needs_you": "Esperando você",
+	"mobile_crew_activity_notice_compaction": "Conversa compactada",
+	"mobile_crew_activity_notice_dialog": "Uma pergunta do engine foi cancelada",
+	"mobile_crew_activity_notice_fallback": "Mudou para o modelo reserva {model}",
+	"mobile_crew_activity_notice_restarted": "A sessão começou de novo",
+	"mobile_crew_activity_picture": "Imagem",
+	"mobile_crew_activity_picture_broken": "Não foi possível ler esta imagem",
+	"mobile_crew_activity_picture_denied": "Este celular não pode ver esta imagem",
+	"mobile_crew_activity_picture_failed": "Não carregou. Toque para tentar de novo.",
+	"mobile_crew_activity_picture_loading": "Carregando imagem",
+	"mobile_crew_activity_picture_open": "Abrir imagem {name}",
+	"mobile_crew_activity_picture_position": "{index} de {total}",
+	"mobile_crew_activity_picture_removed": "Removida para economizar espaço",
+	"mobile_crew_activity_picture_times": "×{count}",
+	"mobile_crew_activity_picture_too_big": "Grande demais para mostrar",
+	"mobile_crew_activity_planned": "Atualizou o plano",
+	"mobile_crew_activity_planning": "Atualizando o plano",
+	"mobile_crew_activity_queued": "Esperando para começar",
+	"mobile_crew_activity_quiet": "Sem sinal há {time}",
+	"mobile_crew_activity_ran": "Executou {subject}",
+	"mobile_crew_activity_read": "Leu {subject}",
+	"mobile_crew_activity_reading": "Lendo {subject}",
+	"mobile_crew_activity_retrying": "O provedor recusou, tentando de novo ({attempt} de {max})",
+	"mobile_crew_activity_retrying_in": "O provedor recusou, nova tentativa em {secs}s ({attempt} de {max})",
+	"mobile_crew_activity_running": "Executando {subject}",
+	"mobile_crew_activity_searched": "Buscou \"{subject}\"",
+	"mobile_crew_activity_searching": "Buscando \"{subject}\"",
+	"mobile_crew_activity_steps": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} passos",
+				"countPlural=one": "{count} passo"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"mobile_crew_activity_stopped_after": "Parou depois de {time}",
+	"mobile_crew_activity_thinking": "Pensando",
+	"mobile_crew_activity_used": "Usou {subject}",
+	"mobile_crew_activity_using": "Usando {subject}",
+	"mobile_crew_activity_worked": "Trabalhou",
+	"mobile_crew_activity_worked_for": "Trabalhou por {time}",
+	"mobile_crew_activity_working": "Trabalhando",
+	"mobile_crew_activity_working_for": "Trabalhando há {time}",
+	"mobile_crew_activity_writing": "Escrevendo a resposta",
+	"mobile_crew_activity_writing_file": "Escrevendo {subject}",
+	"mobile_crew_activity_wrote": "Escreveu {subject}"
+}

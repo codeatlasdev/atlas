@@ -1,0 +1,363 @@
+//! The chat of a project's own coding agents (`chat_run`, `chat_text`): the same events as a crew task
+//! (`crew::run_events`), driven on the person's own login and settings. The protocol and the server only route here:
+//! a command is added by adding a variant to [`Cmd`] and its arm in [`handle`].
+//!
+//! * **hostd keeps its own record** ([`record`]) and opening a chat reads only that: no engine, no network. The engine
+//!   is started, or its session resumed, by the next message.
+//! * **One writer per session** ([`handoff`]): a chat and a terminal hand the same session over.
+//! * **Nothing of a crew is here**: no isolation flags, no crew MCP, no crew store; the permission mode is the engine's
+//!   own unless the person changes it.
+//! * A new engine is an [`adapter::Adapter`] and its [`driver::Driver`].
+
+mod adapter;
+mod claude;
+mod codex;
+mod commands;
+pub(crate) mod driver;
+mod engine;
+pub(crate) mod error;
+mod feed;
+mod handoff;
+mod lifecycle;
+mod models;
+mod omp;
+mod opencode;
+pub(crate) mod pictures;
+mod record;
+mod request;
+mod session;
+mod terminal;
+mod trust;
+mod upload;
+
+#[cfg(all(test, unix))]
+mod conformance;
+#[cfg(all(test, unix))]
+mod tests;
+#[cfg(all(test, unix))]
+mod tests_faults;
+#[cfg(all(test, unix))]
+mod tests_real;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::protocol::Failure;
+use crate::server::Hub;
+pub(crate) use driver::{Answer, Image};
+
+/// The `chat_*` commands.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "cmd", content = "args", rename_all = "snake_case")]
+pub enum Cmd {
+    /// The chats of this host, newest first; `cwd`: of one folder.
+    ChatList {
+        #[serde(default)]
+        cwd: Option<PathBuf>,
+    },
+    /// The person's yes to what a folder would run, or with `dry_run` only the list. `digest` is the list that was
+    /// shown: another one refuses. A person's act: not a crewmate's, not a phone's.
+    ChatTrust {
+        dir: PathBuf,
+        #[serde(default)]
+        agent: Option<String>,
+        #[serde(default)]
+        digest: Option<String>,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// A chat: a new one of `agent` in `cwd`, the one of `conversation`, or the one of the engine session
+    /// `session_id`. No engine is started.
+    ChatOpen {
+        #[serde(default)]
+        conversation: Option<String>,
+        #[serde(default)]
+        agent: Option<String>,
+        #[serde(default)]
+        cwd: Option<PathBuf>,
+        #[serde(default)]
+        session_id: Option<String>,
+        /// Only read it: a session a terminal has is not taken back.
+        #[serde(default)]
+        peek: bool,
+    },
+    /// Send a message. `client_id` is the client's own: the same one is never sent twice. While a turn runs it is
+    /// queued.
+    ChatSend {
+        conversation: String,
+        client_id: String,
+        text: String,
+        #[serde(default)]
+        images: Vec<Image>,
+    },
+    /// Add to the running turn, where the engine can (`capabilities.steer`). A queued `client_id` leaves the queue.
+    ChatSteer {
+        conversation: String,
+        client_id: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        images: Vec<Image>,
+    },
+    ChatQueue {
+        conversation: String,
+        op: QueueOp,
+    },
+    ChatStop {
+        conversation: String,
+    },
+    /// Answer the card `ask`.
+    ChatAnswer {
+        conversation: String,
+        ask: String,
+        answer: Answer,
+    },
+    /// What the composer offers; with a value, change it (only what the engine reports).
+    ChatOptions {
+        conversation: String,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default)]
+        mode: Option<String>,
+    },
+    /// The models of every engine of this host, cached; `refresh`: ask the engines again.
+    ChatModels {
+        #[serde(default)]
+        refresh: bool,
+    },
+    /// Another engine for this chat: a new session of `agent` that is handed the conversation with the next message.
+    ChatSwitch {
+        conversation: String,
+        agent: String,
+        #[serde(default)]
+        model: Option<String>,
+        /// Only say what would be carried.
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Keep what is typed and not sent.
+    ChatDraft {
+        conversation: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        images: Vec<Image>,
+    },
+    /// Replay: the events after `seq` of numbering `gen`, from the record.
+    ChatSince {
+        conversation: String,
+        #[serde(default)]
+        r#gen: u64,
+        #[serde(default)]
+        seq: u64,
+    },
+    /// A picture of the chat by the hash its event carried, or its thumbnail.
+    ChatPicture {
+        conversation: String,
+        hash: String,
+        #[serde(default)]
+        thumb: bool,
+    },
+    /// A piece of a picture to send, in order from `seq` 0; the last answers `{hash}` for an image of `chat_send`.
+    ChatPicturePut {
+        conversation: String,
+        upload: String,
+        seq: u32,
+        data: String,
+        #[serde(default)]
+        last: bool,
+    },
+    /// The raw engine frames of the chat, secrets scrubbed.
+    ChatDebug {
+        conversation: String,
+    },
+    /// Hand the session to a terminal: ends the engine and answers the command the terminal runs. While a turn runs
+    /// `running` says what happens to it.
+    ChatRelease {
+        conversation: String,
+        #[serde(default)]
+        running: Option<Running>,
+    },
+    /// End the engine. `delete`: forget the record too.
+    ChatClose {
+        conversation: String,
+        #[serde(default)]
+        delete: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Running {
+    /// Let the turn end.
+    Wait,
+    Stop,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum QueueOp {
+    Edit {
+        client_id: String,
+        text: String,
+    },
+    Move {
+        client_id: String,
+        to: usize,
+    },
+    Remove {
+        client_id: String,
+    },
+    /// Go on after a failed or stopped turn paused the queue.
+    Resume,
+}
+
+/// What hostd holds of the chats that were opened.
+#[derive(Default)]
+pub(crate) struct Chats {
+    open: Mutex<HashMap<String, Arc<session::Chat>>>,
+    /// Where the engine programs are, for a test with fakes (else the login shell's `PATH`).
+    bins: Mutex<Option<Arc<session::Bins>>>,
+    /// The person's home, for a test.
+    home: Mutex<Option<PathBuf>>,
+    /// How long an idle engine stays, for a test (else [`session::IDLE_ENGINE`]).
+    idle: Mutex<Option<std::time::Duration>>,
+    /// The connections that named themselves an agent's (`agent:…`).
+    agents: Mutex<std::collections::HashSet<u64>>,
+    /// hostd is handing over, taking over or stopping: no command runs.
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl Chats {
+    pub(crate) fn name_agent(&self, connection: u64) {
+        self.agents.lock().insert(connection);
+    }
+
+    pub(crate) fn hold(&self, on: bool) {
+        self.held.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn held(&self) -> bool {
+        self.held.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn gone(&self, connection: u64) {
+        self.agents.lock().remove(&connection);
+    }
+
+    /// Who `connection` is to the chats: an agent's client, else `origin`.
+    pub(crate) fn origin(&self, connection: u64, origin: String) -> String {
+        if self.agents.lock().contains(&connection) && !origin.starts_with("crewmate:") {
+            return format!("agent:{connection}");
+        }
+        origin
+    }
+
+    pub(crate) fn idle_after(&self) -> std::time::Duration {
+        self.idle.lock().unwrap_or(session::IDLE_ENGINE)
+    }
+
+    /// Chats with a turn running: work in progress, so hostd is not idle.
+    pub(crate) fn running(&self) -> usize {
+        let chats: Vec<_> = self.open.lock().values().cloned().collect();
+        chats
+            .iter()
+            .filter(|c| c.inner.lock().record.running.is_some())
+            .count()
+    }
+}
+
+/// An agent may read, send, queue and stop. What only a person decides: an answer to a permission, the trust of a
+/// folder, the permission mode, the raw frames, deleting a chat and handing its session over.
+fn for_a_person(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::ChatAnswer { .. }
+            | Cmd::ChatTrust { .. }
+            | Cmd::ChatOptions { mode: Some(_), .. }
+            | Cmd::ChatDebug { .. }
+            | Cmd::ChatClose { delete: true, .. }
+            | Cmd::ChatRelease { .. }
+    )
+}
+
+/// Read what a hostd that is gone left running.
+pub(crate) fn sweep(hub: &Arc<Hub>) {
+    lifecycle::sweep(hub);
+}
+
+/// A successor's chats: no command until the old hostd has ended its turns (`released`), then what it left is settled.
+/// Answers what fires after that.
+#[cfg(unix)]
+pub(crate) fn settle_after(
+    hub: &Arc<Hub>,
+    released: tokio::sync::oneshot::Receiver<()>,
+) -> tokio::sync::oneshot::Receiver<()> {
+    let (done, settled) = tokio::sync::oneshot::channel();
+    hub.chat.hold(true);
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        let _ = released.await;
+        if hub.lab.is_none() {
+            lifecycle::sweep(&hub);
+        }
+        hub.chat.hold(false);
+        let _ = done.send(());
+    });
+    settled
+}
+
+pub(crate) async fn end_all(hub: &Hub) {
+    lifecycle::end_all(hub).await;
+}
+
+/// Run a `chat_*` command of the connection `origin` names, its failure with the code and the next step.
+pub(crate) async fn handle_coded(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Result<Value, Failure> {
+    // A crewmate is not the person: nothing of a project chat is its to read or drive.
+    if origin.starts_with("crewmate:") {
+        return Err(error::fail(
+            error::FORBIDDEN,
+            Value::Object(Map::new()),
+            "",
+            "a crewmate cannot use the project's chats",
+        ));
+    }
+    if origin.starts_with("agent:") && for_a_person(&cmd) {
+        return Err(error::fail(
+            error::FORBIDDEN,
+            Value::Object(Map::new()),
+            "",
+            "an agent cannot do this: it is the person's to decide",
+        ));
+    }
+    // What a folder may run is for the person at this machine to say.
+    if origin.starts_with("phone:") && matches!(cmd, Cmd::ChatTrust { .. }) {
+        return Err(error::fail(
+            error::FORBIDDEN,
+            Value::Object(Map::new()),
+            "atlas chat trust <dir>",
+            "a folder is trusted on the machine it is on",
+        ));
+    }
+    if hub.chat.held() {
+        return Err(error::fail(
+            error::UPGRADING,
+            Value::Object(Map::new()),
+            "atlas chat list",
+            "hostd is being upgraded or stopped: ask again in a moment",
+        ));
+    }
+    commands::run(hub, cmd, origin).await
+}
+
+/// [`handle_coded`] for a caller that only takes the message.
+pub(crate) async fn handle(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Result<Value, String> {
+    handle_coded(hub, cmd, origin).await.map_err(String::from)
+}

@@ -23,7 +23,7 @@ export function crewFace(
 			offline: presence.kind === "offline",
 			state: crewmate.state,
 			sending: opts.sending,
-			toolRunning: toolRunningIn(crew.runs[crewmate.running_task?.id ?? ""]),
+			toolRunning: toolRunningIn(crew.runs.get(crewmate.running_task?.id ?? "")),
 			sheepish: crewLife.sheepishOf(key),
 		}),
 		ack: crewLife.ackOf(key),

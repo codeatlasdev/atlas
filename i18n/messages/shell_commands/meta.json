@@ -47,7 +47,6 @@
 	"shell_commands_logs": "Label of the Logs tab the panel and the Activity drawer open, and of the logs button of a service card.",
 	"shell_commands_new_agent_session": "Command palette and shortcut list entry that starts the default coding agent in a new tab.",
 	"shell_commands_new_browser_tab": "Command palette and shortcut list entry that opens a browser tab.",
-	"shell_commands_new_omp_chat": "Command palette and shortcut list entry that opens a chat with omp, the built-in coding agent.",
 	"shell_commands_new_terminal": "Command palette and shortcut list entry that opens a terminal tab.",
 	"shell_commands_new_worktree": "Command palette and shortcut list entry that opens the dialog that creates a worktree. The ellipsis marks the dialog.",
 	"shell_commands_next_space": {

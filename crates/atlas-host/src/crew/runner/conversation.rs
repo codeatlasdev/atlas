@@ -455,6 +455,14 @@ impl Turn<'_> {
             // resume it again (the new id replaces this as soon as the engine prints it, `ToolEvent::Session`).
             self.save_session(&task.id, crate::crew::store::CrewmateSession::default());
             let fresh = format!("{FRESH_SESSION_NOTE}{prompt}");
+            let runs = &self.hub.crew.runs;
+            runs.notice(
+                self.hub,
+                &self.crewmate.id,
+                &task.id,
+                "session_restarted",
+                &[],
+            );
             ran = self.run_once(task, &fresh, true).await;
         }
         ran
@@ -579,6 +587,9 @@ impl Turn<'_> {
             cancel.fire();
         };
         let tools = |ev: engine::ToolEvent<'_>| {
+            if hub.crew.runs.engine(hub, &crewmate.id, &task_id, &ev) {
+                return;
+            }
             // A call the engine started or ended: this turn is not one that can be repeated on another account.
             if matches!(
                 ev,
@@ -770,10 +781,7 @@ impl Turn<'_> {
             }
         };
         // The reply as the engine writes it, for the clients that asked (`crew::stream`).
-        let text = |ev: engine::TextEvent<'_>| match ev {
-            engine::TextEvent::Delta(t) => hub.crew.streams.delta(hub, &crewmate.id, &task_id, t),
-            engine::TextEvent::End => hub.crew.streams.end(hub, &crewmate.id, &task_id),
-        };
+        let text = |ev: engine::TextEvent<'_>| hub.crew.runs.text(hub, &crewmate.id, &task_id, ev);
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
@@ -849,7 +857,11 @@ impl Turn<'_> {
         // A call the owner allowed that this turn did not make again is not allowed any more.
         super::suspend::drop_tickets(hub, &crewmate.id, &task_id);
         // A message the engine did not close (the turn failed or was cancelled in the middle of it) ends with the turn.
-        hub.crew.streams.end(hub, &crewmate.id, &task_id);
+        // The message a turn ended with is its answer, unless hostd cut the turn.
+        let answered = turn.is_ok() && !cancel.stop_requested() && !cancel.is_fired();
+        hub.crew
+            .runs
+            .turn_ended(hub, &crewmate.id, &task_id, answered);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         let live = live.into_inner();
         task.steps = live.steps;

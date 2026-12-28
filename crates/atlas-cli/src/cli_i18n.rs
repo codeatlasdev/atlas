@@ -20,7 +20,7 @@
 use clap::{Arg, Command};
 
 /// Command paths whose whole subtree has a catalog. Grow it one command per PR, with the golden.
-pub const MIGRATED: &[&[&str]] = &[&["config"]];
+pub const MIGRATED: &[&[&str]] = &[&["config"], &["chat"]];
 
 fn migrated(path: &[String]) -> bool {
     MIGRATED

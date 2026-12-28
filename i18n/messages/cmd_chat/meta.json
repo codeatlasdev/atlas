@@ -1,0 +1,192 @@
+{
+	"cmd_chat_answered": {
+		"description": "`atlas chat` output: answered"
+	},
+	"cmd_chat_deleted": {
+		"description": "`atlas chat` output: deleted"
+	},
+	"cmd_chat_err_agent_refused": {
+		"description": "`atlas chat` output: err agent refused"
+	},
+	"cmd_chat_err_ask_gone": {
+		"description": "`atlas chat` output: err ask gone"
+	},
+	"cmd_chat_err_bad_answer": {
+		"description": "`atlas chat` output: err bad answer"
+	},
+	"cmd_chat_err_bad_choice": {
+		"description": "`atlas chat` output: err bad choice"
+	},
+	"cmd_chat_err_bad_folder": {
+		"description": "`atlas chat` output: err bad folder"
+	},
+	"cmd_chat_err_bad_picture": {
+		"description": "`atlas chat` output: err bad picture"
+	},
+	"cmd_chat_err_bad_place": {
+		"description": "`atlas chat` output: err bad place"
+	},
+	"cmd_chat_err_bad_session": {
+		"description": "`atlas chat` output: err bad session"
+	},
+	"cmd_chat_err_bad_upload": {
+		"description": "`atlas chat` output: err bad upload"
+	},
+	"cmd_chat_err_busy": {
+		"description": "`atlas chat` output: err busy"
+	},
+	"cmd_chat_err_empty_message": {
+		"description": "`atlas chat` output: err empty message"
+	},
+	"cmd_chat_err_engine_missing": {
+		"description": "`atlas chat` output: err engine missing"
+	},
+	"cmd_chat_err_folder_not_trusted": {
+		"description": "`atlas chat` output: err folder not trusted"
+	},
+	"cmd_chat_err_forbidden": {
+		"description": "`atlas chat` output: err forbidden"
+	},
+	"cmd_chat_err_hostd_down": {
+		"description": "`atlas chat` output: err hostd down"
+	},
+	"cmd_chat_err_hostd_old": {
+		"description": "`atlas chat` output: err hostd old"
+	},
+	"cmd_chat_err_message_removed": {
+		"description": "`atlas chat` output: err message removed"
+	},
+	"cmd_chat_err_no_rule": {
+		"description": "`atlas chat` output: err no rule"
+	},
+	"cmd_chat_err_not_queued": {
+		"description": "`atlas chat` output: err not queued"
+	},
+	"cmd_chat_err_not_sent": {
+		"description": "`atlas chat` output: err not sent"
+	},
+	"cmd_chat_err_picture_gone": {
+		"description": "`atlas chat` output: err picture gone"
+	},
+	"cmd_chat_err_record_newer": {
+		"description": "`atlas chat` output: err record newer"
+	},
+	"cmd_chat_err_record_unreadable": {
+		"description": "`atlas chat` output: err record unreadable"
+	},
+	"cmd_chat_err_release_cancelled": "Failure of atlas chat open --terminal",
+	"cmd_chat_err_released": {
+		"description": "`atlas chat` output: err released"
+	},
+	"cmd_chat_err_request_too_large": {
+		"description": "`atlas chat` output: err request too large"
+	},
+	"cmd_chat_err_session_in_terminal": {
+		"description": "`atlas chat` output: err session in terminal"
+	},
+	"cmd_chat_err_store_failed": {
+		"description": "`atlas chat` output: err store failed"
+	},
+	"cmd_chat_err_too_many": {
+		"description": "`atlas chat` output: err too many"
+	},
+	"cmd_chat_err_turn_failed": {
+		"description": "`atlas chat` output: err turn failed"
+	},
+	"cmd_chat_err_turn_stopped": {
+		"description": "`atlas chat` output: err turn stopped"
+	},
+	"cmd_chat_err_unknown_conversation": {
+		"description": "`atlas chat` output: err unknown conversation"
+	},
+	"cmd_chat_err_unknown_engine": {
+		"description": "`atlas chat` output: err unknown engine"
+	},
+	"cmd_chat_err_unknown_turn": {
+		"description": "`atlas chat` output: err unknown turn"
+	},
+	"cmd_chat_err_unsupported": {
+		"description": "`atlas chat` output: err unsupported"
+	},
+	"cmd_chat_err_upgrading": {
+		"description": "`atlas chat` output: err upgrading"
+	},
+	"cmd_chat_idle": {
+		"description": "`atlas chat` output: idle (state of a chat or of an item in a terminal list; i18n-distinct: lowercase list column, its own gender)"
+	},
+	"cmd_chat_in_terminal": {
+		"description": "`atlas chat` output: in terminal"
+	},
+	"cmd_chat_md_failed": {
+		"description": "`atlas chat` output: md failed"
+	},
+	"cmd_chat_md_frames": {
+		"description": "`atlas chat` output: md frames"
+	},
+	"cmd_chat_md_truncated": {
+		"description": "`atlas chat` output: md truncated"
+	},
+	"cmd_chat_md_you": {
+		"description": "`atlas chat` output: md you"
+	},
+	"cmd_chat_new": {
+		"description": "`atlas chat` output: new (state of a chat or of an item in a terminal list; i18n-distinct: lowercase list column, its own gender)"
+	},
+	"cmd_chat_next": {
+		"description": "`atlas chat` output: next"
+	},
+	"cmd_chat_none": {
+		"description": "`atlas chat` output: none"
+	},
+	"cmd_chat_nothing_running": {
+		"description": "`atlas chat` output: nothing running"
+	},
+	"cmd_chat_options_set": {
+		"description": "`atlas chat` output: options set"
+	},
+	"cmd_chat_queue_empty": {
+		"description": "`atlas chat` output: queue empty"
+	},
+	"cmd_chat_queue_paused": {
+		"description": "`atlas chat` output: queue paused"
+	},
+	"cmd_chat_queued": {
+		"description": "`atlas chat` output: queued"
+	},
+	"cmd_chat_running": {
+		"description": "`atlas chat` output: running (state of a chat or of an item in a terminal list; i18n-distinct: lowercase list column, its own gender)"
+	},
+	"cmd_chat_sent": {
+		"description": "`atlas chat` output: sent"
+	},
+	"cmd_chat_stopping": {
+		"description": "`atlas chat` output: stopping"
+	},
+	"cmd_chat_switched": {
+		"description": "`atlas chat` output: switched"
+	},
+	"cmd_chat_trusted": {
+		"description": "`atlas chat` output: trusted"
+	},
+	"cmd_chat_unanswered": {
+		"description": "`atlas chat` output: unanswered"
+	},
+	"cmd_chat_waits": {
+		"description": "`atlas chat` output: waits"
+	},
+	"cmd_chat_would_delete": {
+		"description": "`atlas chat` output: would delete"
+	},
+	"cmd_chat_would_release": {
+		"description": "`atlas chat` output: would release"
+	},
+	"cmd_chat_would_release_running": {
+		"description": "`atlas chat` output: would release running"
+	},
+	"cmd_chat_would_stop": {
+		"description": "`atlas chat` output: would stop"
+	},
+	"cmd_chat_would_switch": {
+		"description": "`atlas chat` output: would switch"
+	}
+}

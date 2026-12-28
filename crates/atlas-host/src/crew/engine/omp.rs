@@ -256,7 +256,10 @@ impl End<RpcOut> {
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("omp"));
-    cmd.arg("--mode")
+    launch::start_outside(&mut cmd.env, ctx.crewmate_dir)?;
+    cmd.arg("--cwd")
+        .arg(ctx.work_dir)
+        .arg("--mode")
         .arg("rpc")
         // No extension discovery: a dialog of one found in the user's or the project's folders would wait for an answer no one gives
         // (`extension_ui_request`). hostd's own package below is explicit (`--extension`), which loads under this flag.
@@ -430,8 +433,9 @@ async fn drive_rpc(
         "id": "r1",
         "type": "prompt",
         "message": prompt,
-    })
-    .to_string();
+    });
+    // With the sub-agents' subscription right behind it, so both places that send the prompt send both.
+    let prompt_msg = format!("{prompt_msg}\n{}", super::omp_chat::SUBSCRIBE);
     // The owner's settings first, and the prompt only once each was answered: a prompt sent beside them could start the turn on
     // the model and level the session was created with, and a refused one must cost no model call.
     let setup = apply.commands();
@@ -499,6 +503,9 @@ async fn drive_rpc(
             continue;
         };
 
+        if let Some(sink) = tools {
+            super::omp_chat::frame(&val, sink);
+        }
         match val.get("type").and_then(|t| t.as_str()) {
             Some("ready") => ready = true,
             // omp says why it cannot go on (a saved session whose model is gone, a session file it cannot write): the turn is over.
@@ -536,6 +543,10 @@ async fn drive_rpc(
                     if let Some(note) = note {
                         if let Some(sink) = tools {
                             sink(super::ToolEvent::Note(&note));
+                            sink(super::ToolEvent::Notice {
+                                code: "dialog_cancelled",
+                                params: &[("dialog", val["method"].as_str().unwrap_or_default())],
+                            });
                         }
                         // omp's tool gets "cancelled"; the agent is also told what to do instead, once.
                         if !steered {
@@ -574,6 +585,7 @@ async fn drive_rpc(
                     sink(super::ToolEvent::Todos(&val["result"]["details"]["phases"]));
                 }
                 if let (Some(sink), Some((name, args))) = (tools, started.remove(id)) {
+                    super::pictures_of((id, &name, &args), &val["result"]["content"], sink);
                     sink(super::ToolEvent::Finished {
                         id,
                         tool: &name,
@@ -1587,7 +1599,13 @@ mod failure_tests {
         let kinds: Vec<_> = sent.iter().map(|c| c["type"].as_str().unwrap()).collect();
         assert_eq!(
             kinds,
-            ["set_model", "set_thinking_level", "prompt", "get_state"]
+            [
+                "set_model",
+                "set_thinking_level",
+                "prompt",
+                "set_subagent_subscription",
+                "get_state"
+            ]
         );
         assert_eq!(sent[0]["provider"], "anthropic");
         assert_eq!(sent[0]["modelId"], "claude-haiku-4-5");
@@ -1612,7 +1630,7 @@ mod failure_tests {
             .iter()
             .map(|c| c["type"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(kinds, ["prompt", "get_state"]);
+        assert_eq!(kinds, ["prompt", "set_subagent_subscription", "get_state"]);
     }
 
     // omp clamps a level its model does not take: the task says so, and the observed level is what is kept.

@@ -642,6 +642,14 @@ async function open(setup: string) {
 	await Bun.sleep(SETTLE_MS);
 }
 
+/** An error of the log with the page it came from in words: this one, or one a reload has already replaced (#1557). */
+async function ofPage(message: string) {
+	const [, id, age, text] = /^\[page (\d+) \+(\d+)ms\] (.*)/.exec(message) ?? [];
+	if (!id) return message.slice(0, 200);
+	const now = await page<number>("return Math.round(performance.timeOrigin)");
+	return `${text.slice(0, 200)} (${Number(id) === now ? "this page" : "an EARLIER page"}, ${age} ms after it opened)`;
+}
+
 /** The last page log line already judged. */
 let seq = 0;
 const row = async (
@@ -662,7 +670,7 @@ const row = async (
 		if (line.includes("an agent instance"))
 			problems = problems.filter((p) => p !== "nothing happens");
 		else if (!line.includes("ResizeObserver loop"))
-			problems.push(`error: ${hit[2].slice(0, 200)}`);
+			problems.push(`error: ${await ofPage(hit[2])}`);
 	}
 	const got = [...new Set(problems)].join("; ");
 	rows.push({

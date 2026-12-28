@@ -1,0 +1,474 @@
+<!--
+	CrewChat — the crew chat on the shared chat (`lib/chat`): this crewmate's tasks as turns, its cards, its box. It
+	loads when a chat opens, never at startup.
+-->
+<script lang="ts" module>
+	import { readyEngines } from "#lib/crew/readyEngines.ts";
+
+	/** The engines each server has ready, read once: asking runs a check per engine on the server. */
+	const ready = new Map<string, Promise<string[]>>();
+	const enginesOf = (hostKey: string) => {
+		let held = ready.get(hostKey);
+		if (!held) {
+			held = readyEngines(hostKey);
+			ready.set(hostKey, held);
+			held.catch(() => ready.delete(hostKey));
+		}
+		return held;
+	};
+</script>
+
+<script lang="ts">
+	import { onDestroy, onMount, untrack } from "svelte";
+	import { X } from "@lucide/svelte";
+	import { Button, toast } from "@codeatlasdev/ui";
+	import Chat from "#lib/chat/Chat.svelte";
+	import type { ChildItem } from "#lib/chat/model.ts";
+	import type { ThreadActions } from "#lib/chat/Thread.svelte";
+	import type Transcript from "#lib/chat/Transcript.svelte";
+	import type { PictureRef } from "#lib/chat/wire.ts";
+	import { errText } from "#lib/api.ts";
+	import { hostCall } from "#lib/host.ts";
+	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
+	import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
+	import { groupTasks } from "#lib/crew/crewLogic.ts";
+	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+	import { delegatedByLine, lookupOf } from "#lib/crew/delegation.ts";
+	import { normalizeLook } from "#lib/crew/look.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import { triggerIcon } from "#lib/crew/settings/triggerIcons.ts";
+	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
+	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+	import ApprovalPrompt from "./ApprovalPrompt.svelte";
+	import { authorName, isShared } from "./authors.ts";
+	import { draftOf, type ChatState } from "./chat.svelte.ts";
+	import DictateButton from "./DictateButton.svelte";
+	import { engineIdOf, engineLabel, setupCardFor } from "./engineSetup.ts";
+	import { holdMic } from "./dictationKeys.ts";
+	import DictationStatus from "./DictationStatus.svelte";
+	import FirstTasks from "./FirstTasks.svelte";
+	import ModePicker from "./ModePicker.svelte";
+	import { crewPicker, pickerChange } from "./picker.ts";
+	import { pictureUrls } from "./pictureUrls.ts";
+	import { roomPresence } from "./presence.svelte.ts";
+	import ReadAloudToggle from "./ReadAloudToggle.svelte";
+	import ReadOnlyToggle from "./ReadOnlyToggle.svelte";
+	import { expandKey, needsDateSeparator, sourceLabel } from "./taskView.ts";
+	import ThreadSkeleton from "./ThreadSkeleton.svelte";
+	import TurnAfter from "./TurnAfter.svelte";
+	import TurnBefore from "./TurnBefore.svelte";
+	import { answeredText, createTurns } from "./turns.ts";
+	import "./chat.css";
+
+	let {
+		tasks,
+		loading,
+		crewmate,
+		hostKey,
+		chat,
+		unreadIdx,
+		online,
+		blocked,
+		placeholder,
+	}: {
+		/** Tasks oldest first. */
+		tasks: CrewmateTask[];
+		loading: boolean;
+		crewmate: Crewmate;
+		hostKey: string;
+		chat: ChatState;
+		/** Index of the first task newer than the last time the person looked, or -1. */
+		unreadIdx: number;
+		online: boolean;
+		/** Nothing can be sent: `placeholder` says why. */
+		blocked: boolean;
+		placeholder: string;
+	} = $props();
+
+	const updating = $derived(updatingServer(hostKey));
+	const people = $derived(sharedPeople(hostKey)?.people ?? null);
+	const shared = $derived(isShared(people));
+	/** On a server with several people a message on its way is yours: the thread names it, as it will once it is a task. */
+	const me = $derived(
+		people && shared
+			? authorName(
+					{ kind: "member", id: people.me, name: people.members.find((x) => x.id === people.me)?.name ?? "" },
+					people,
+				)
+			: undefined,
+	);
+	const lookup = $derived(
+		lookupOf(crew.boardEntries, crew.servers.find((s) => s.key === hostKey)?.crewmates ?? []),
+	);
+	const byId = $derived(new Map(tasks.map((t) => [t.id, t])));
+	const grouped = $derived(groupTasks(tasks));
+	const days = $derived(
+		new Set(tasks.filter((_, i) => needsDateSeparator(tasks, !!grouped[i]?.groupStart, i)).map((t) => t.id)),
+	);
+	const unreadId = $derived(tasks[unreadIdx]?.id);
+	const fromOf = (t: CrewmateTask) => delegatedByLine(t, lookup) ?? sourceLabel(t.source);
+	const answeredOf = (req: string) => chat.answeredReqs[req] ?? crew.settledBy[req];
+	const heldOf = (id: string) =>
+		crewmate.pending_approval?.pane_key === `crew:${crewmate.id}:${id}`
+			? crewmate.pending_approval
+			: undefined;
+
+	const engine = $derived(engineLabel(engineIdOf(crewmate)));
+
+	const turnsOf = createTurns();
+	const turns = $derived(
+		turnsOf(
+			tasks,
+			crew.runs,
+			chat.pending.map((p) => ({
+				id: p.id,
+				prompt: p.prompt,
+				state: p.state,
+				error:
+					p.state === "sending" && updating ? m.crew_chat_waits_for_update({ server: updating }) : p.error,
+				pictures: p.images.map((image, n) => ({ ...image, hash: `${p.id}/${n}`, origin: "person" })),
+			})),
+			(t) => ({
+				// A person outside the crew is always named, on a server with one person too (#1317).
+				author:
+					t.author && (shared || t.author.kind === "end_user") ? authorName(t.author, people) : undefined,
+				held: heldOf(t.id),
+				answered: answeredOf,
+				stopping: chat.isStopping(t.id),
+				sentAnswer: t.ask ? chat.sentAnswers[t.ask.id] : undefined,
+				full: chat.expandedResults.has(expandKey.full(t.id)),
+				updating: updating ?? undefined,
+				engine,
+				// Read from the store: the same list the card under the turn reads.
+				setup: t.state === "failed" && !!setupCardFor(t, crew.tasks),
+				before: !!(days.has(t.id) || t.id === unreadId || t.trigger_event || t.read_only || fromOf(t)),
+			}),
+			me,
+		),
+	);
+
+	/** A task that ran before this desktop opened reads its events when its turn is first drawn. */
+	const seen = (id: string) => () => crew.ensureRun(crewmate.id, id);
+
+	// ─── pictures ───
+	const urls = pictureUrls();
+	onDestroy(urls.clear);
+	const loadPicture = async (picture: PictureRef, size: "thumb" | "full") =>
+		urls.of(...locate(picture, size));
+	const readPicture = async (picture: PictureRef) => urls.blob(...locate(picture, "full"));
+	/** Where a picture's bytes are: its key among the held ones, and how to read them. */
+	function locate(
+		picture: PictureRef,
+		size: "thumb" | "full",
+	): [string, () => Promise<{ bytes: Uint8Array; mime: string }>] {
+		const [owner, n] = picture.hash.split("/");
+		const waiting = chat.pendingImage(owner!, Number(n));
+		if (waiting) return [picture.hash, async () => waiting];
+		const name = picture.name ?? "";
+		// The person's pictures are keyed by their task; the agent's by the bytes' hash, in an attachment or an event.
+		const task =
+			byId.get(owner!) ??
+			tasks.find(
+				(t) =>
+					t.attachments?.some((a) => a.sha256 === picture.hash) ||
+					crew.runs.get(t.id)?.items.some((i) => i.kind === "picture" && i.picture.hash === picture.hash),
+			);
+		if (!task) throw new Error("unknown picture");
+		const read = (file: string) =>
+			cachedAttachment(
+				`${hostKey}\n${crewmate.id}\n${task.id}\n${file}`,
+				() => ({ id: crewmate.id, task: task.id, name: file, ...(hostKey ? { host: hostKey } : {}) }),
+				(cmd, args) => hostCall(cmd, args),
+			);
+		// An engine's picture is named by its hash and has a thumbnail beside it; an attachment has only the file.
+		const thumb = size === "thumb" && name === picture.hash;
+		return [
+			`${task.id}/${name}/${thumb}`,
+			() => (thumb ? read(`${name}.thumb`).catch(() => read(name)) : read(name)),
+		];
+	}
+
+	// ─── the box ───
+	let transcript = $state<ReturnType<typeof Transcript>>();
+	const dictation = $derived(chat.dictation);
+	const unsupported = $derived(!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey));
+	const mic = holdMic(
+		untrack(() => chat.dictation),
+		{
+			read: () => chat.box?.read() ?? { value: "", start: 0, end: 0 },
+			write: (value, cursor) => void chat.box?.write(value, cursor),
+		},
+		() => unsupported,
+	);
+	onMount(() => {
+		void chat.dictation.attach();
+		// Unmounting releases the microphone and drops what was recorded. The chat state outlives this view: words that
+		// come back later must go to the draft, not into a box that is gone.
+		return () => {
+			chat.dictation.dispose();
+			chat.box = undefined;
+		};
+	});
+
+	const working = $derived(crewmate.state === "working" || crewmate.state === "needs_you");
+	const answering = $derived.by(() => {
+		const t = tasks.at(-1);
+		return t?.state === "running" && !!t.ask && !t.ask.answered && !chat.sentAnswers[t.ask.id];
+	});
+
+	// ─── engine and effort ───
+	let engines = $state<string[]>([]);
+	$effect(() => {
+		const key = hostKey;
+		engines = [];
+		if (!online) return;
+		let live = true;
+		enginesOf(key)
+			.then((r) => live && (engines = r))
+			// Unreachable: the picker offers the engine it has.
+			.catch(() => {});
+		return () => (live = false);
+	});
+	const choice = $derived(crew.ownerOnlyReason(hostKey) === null ? crewPicker(crewmate, engines) : undefined);
+	const models = $derived(
+		choice && {
+			...choice,
+			onselect: (next: Parameters<typeof pickerChange>[1]) => {
+				const patch = pickerChange(crewmate, next);
+				if (patch)
+					void crew
+						.updateCrewmate(hostKey, crewmate.id, patch as Parameters<typeof crew.updateCrewmate>[2])
+						.catch((e) => toast.error(errText(e)));
+			},
+		},
+	);
+
+	// ─── actions ───
+	const actions: ThreadActions = {
+		pick: (id, key) => {
+			const ask = byId.get(id)?.ask;
+			if (!ask) return;
+			crew
+				.crewmateAnswer(ask.id, { key })
+				.then(() => (chat.sentAnswers = { ...chat.sentAnswers, [ask.id]: { kind: "key", value: key } }))
+				.catch((e) => toast.error(errText(e)));
+		},
+		retry: (id) => void chat.retryPending(id),
+		edit: (id) => chat.edit(id),
+		// A delegated task has a run of its own, in its crewmate's chat.
+		openChild: (child: ChildItem) => {
+			if (!child.task) return;
+			void crew.select(hostKey, child.task.crewmate);
+			crew.focusTask = child.task.task;
+		},
+	};
+
+	// Opened from a Board card: bring that task into view once it is in the thread.
+	$effect(() => {
+		const id = crew.focusTask;
+		if (!id || !transcript) return;
+		if (turns.some((t) => t.input.id === id)) {
+			untrack(() => transcript!.reveal(`${id}:`));
+			crew.focusTask = null;
+		} else if (!loading && turns.length) crew.focusTask = null;
+	});
+
+	const firstTasks = $derived(turns.length === 0 && !loading && !crew.tasksError);
+	const context = $derived(turns.findLast((t) => t.turn?.context)?.turn?.context);
+</script>
+
+<!-- The read of the conversation failed: said in place, never the empty "first meeting" of a crewmate with history. -->
+{#if crew.tasksError}
+	<div class="load-failed" role="alert">
+		<span>{m.crew_conv_load_failed({ reason: crew.tasksError })}</span>
+		<Button size="sm" variant="outlined" {loading} onclick={() => void crew.retryTasks()}>
+			{m.common_action_retry()}
+		</Button>
+	</div>
+{/if}
+
+<!-- A crewmate with nothing yet shows its first tasks as a choice: no box to type in until "Other…". -->
+{#if firstTasks && !chat.writing}
+	{@render first()}
+{:else}
+	<Chat
+		bind:transcript
+		bind:box={chat.box}
+		{turns}
+		options={{ offline: !online }}
+		accent={normalizeLook(crewmate.look, crewmate.id).color}
+		{actions}
+		snippets={{ turnBefore, turnAfter, approval }}
+		answeredBy={(_, req) => answeredText(answeredOf(req))}
+		{loadPicture}
+		{readPicture}
+		empty={turns.length ? undefined : loading ? skeleton : firstTasks ? first : undefined}
+		composer={{
+			draftKey: draftOf(crewmateKey(hostKey, crewmate.id)),
+			name: crewmate.name,
+			// Why nothing can be sent is said once, above the box.
+			placeholder: blocked ? undefined : placeholder,
+			working,
+			answering,
+			blocked: blocked ? { title: placeholder, readOnly: true } : undefined,
+			context,
+			models,
+			pills,
+			above,
+			accept: (files, held) => chat.accept(files, held),
+			onkey: (e) => mic.keys(e),
+			ondraft: (draft) => {
+				untrack(() => chat.dictation.draftChanged(draft.text));
+				if (draft.text.trim()) roomPresence.typing();
+				else roomPresence.stoppedTyping();
+			},
+			onsend: (text, images, picked) => chat.send(text, images, picked),
+			onstop: crewmate.running_task ? () => void chat.stop() : undefined,
+		}}
+	/>
+{/if}
+
+<div class="sr" role="status" aria-live="polite">{chat.announcement}</div>
+
+{#snippet skeleton()}
+	<div class="fill"><ThreadSkeleton /></div>
+{/snippet}
+
+{#snippet first()}
+	<div class="fill"><FirstTasks {crewmate} {chat} /></div>
+{/snippet}
+
+{#snippet turnBefore(id: string)}
+	{@const t = byId.get(id)}
+	{#if t}
+		<div {@attach seen(id)}>
+			<TurnBefore
+				task={t}
+				day={days.has(id)}
+				unread={id === unreadId}
+				from={fromOf(t)}
+				triggerIcon={t.trigger_event ? triggerIcon(t.trigger_event.kind) : undefined}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet turnAfter(id: string)}
+	{@const t = byId.get(id)}
+	{#if t}
+		<div {@attach seen(id)} data-task-id={id}><TurnAfter task={t} {crewmate} {hostKey} {chat} /></div>
+	{/if}
+{/snippet}
+
+{#snippet approval(id: string, req: string)}
+	{@const held = heldOf(id)}
+	{#if held?.req === req}
+		<ApprovalPrompt
+			approval={held}
+			name={crewmate.name}
+			{chat}
+			{hostKey}
+			onanswer={(pane, r, answer) => void chat.approval(pane, r, answer)}
+		/>
+	{:else}
+		<!-- The run events say a call is held before its prompt has reached this view. -->
+		<div class="held" role="status">{m.chat_needs_approval()}</div>
+	{/if}
+{/snippet}
+
+{#snippet above()}
+	{#if chat.followUp}
+		<div class="following" data-following>
+			<span>{m.crew_chat_composer_following_up({ task: chat.followUp.label })}</span>
+			<button
+				type="button"
+				aria-label={m.crew_chat_composer_stop_following_up()}
+				title={m.crew_chat_composer_stop_following_up()}
+				onclick={() => (chat.followUp = null)}><X size={12} /></button
+			>
+		</div>
+	{/if}
+	<DictationStatus {dictation} />
+	{#if chat.speech.error}<span class="held" role="alert">{chat.speech.error}</span>{/if}
+{/snippet}
+
+{#snippet pills()}
+	<span class="pills">
+		<ModePicker {crewmate} {hostKey} /><ReadOnlyToggle {chat} />
+		<ReadAloudToggle {chat} />
+		<DictateButton {dictation} {mic} {unsupported} disabled={blocked} />
+	</span>
+{/snippet}
+
+<style>
+	.fill {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 20px clamp(24px, 5%, 64px) 8px;
+	}
+	.load-failed {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin: 12px 20px 0;
+		padding: 10px 12px;
+		border-radius: 10px;
+		background: color-mix(in oklab, var(--ca-semantic-error) 10%, transparent);
+		font-size: 12.5px;
+		overflow-wrap: anywhere;
+		color: var(--ca-text-primary);
+	}
+	.held {
+		font-size: 12px;
+		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
+	}
+	.following {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		padding: 0 6px;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.following span {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.following button {
+		display: grid;
+		place-items: center;
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: none;
+		color: inherit;
+		cursor: default;
+	}
+	/* Each control is an item of the message box's own bar: they share its line, and wrap one by one when it is narrow. */
+	.pills {
+		display: contents;
+	}
+	.pills :global(:is(.chip, .ca-chip)) {
+		box-sizing: border-box;
+		height: 24px;
+		font-size: 12px;
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+</style>

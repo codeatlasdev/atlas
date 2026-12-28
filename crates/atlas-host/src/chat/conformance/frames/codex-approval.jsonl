@@ -1,0 +1,18 @@
+>{"id":1,"method":"initialize"}
+{"id":1,"result":{}}
+>{"method":"initialized"}
+>{"id":2,"method":"thread/start"}
+{"id":2,"result":{"thread":{"id":"0199-thread"},"model":"gpt-5.5-codex"}}
+>{"id":3,"method":"model/list"}
+>{"id":4,"method":"turn/start"}
+{"id":3,"result":{"data":[{"model":"gpt-5.5-codex","displayName":"GPT-5.5 Codex","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}}
+{"id":4,"result":{"turn":{"id":"turn-1"}}}
+{"method":"turn/started","params":{"threadId":"0199-thread","turn":{"id":"turn-1"}}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","id":"call-1","command":"touch made.txt","cwd":"/w","status":"inProgress"}}}
+{"id":100,"method":"item/commandExecution/requestApproval","params":{"threadId":"0199-thread","turnId":"turn-1","itemId":"call-1","command":"touch made.txt","cwd":"/w"}}
+>{"id":100,"result":{"decision":"accept"}}
+{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"call-1","command":"touch made.txt","status":"completed","exitCode":0,"aggregatedOutput":"","durationMs":5}}}
+{"method":"item/agentMessage/delta","params":{"itemId":"msg-1","delta":"done"}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg-1","text":"done","phase":"final_answer"}}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"modelContextWindow":400000,"last":{"totalTokens":12}}}}
+{"method":"turn/completed","params":{"threadId":"0199-thread","turn":{"id":"turn-1","status":"completed"}}}

@@ -1,0 +1,13 @@
+{
+	"chat_stage_checking_engine": "Live row before a turn starts; engine is the coding agent",
+	"chat_stage_child": "Live row: the turn waits for a delegated task",
+	"chat_stage_cleaning_previous": "Live row before a turn starts",
+	"chat_stage_cleanup_stuck": "Live row before a turn starts",
+	"chat_stage_getting_project": "Live row before a turn starts",
+	"chat_stage_group_busy": "Live row before a turn starts",
+	"chat_stage_other": "Live row for a step this version has no name for",
+	"chat_stage_preparing_workspace": "Live row before a turn starts",
+	"chat_stage_previous_gate": "Live row before a turn starts",
+	"chat_stage_queued": "Live row of a turn not started yet",
+	"chat_stage_server_busy": "Live row before a turn starts"
+}

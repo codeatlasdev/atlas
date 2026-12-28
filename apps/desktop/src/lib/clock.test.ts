@@ -70,6 +70,14 @@ test("the first subscriber after a quiet while reads the time it subscribed at, 
 	expect(c.now).toBe(1_150_500);
 });
 
+test("a faster subscriber beside a slow one reads the time it subscribed at, not the slow one's last tick", () => {
+	const c = make();
+	c.every(30_000, () => {});
+	t += 25_000;
+	c.every(1000, () => {});
+	expect(c.now).toBe(1_025_000);
+});
+
 test("no subscriber, no timer", () => {
 	make();
 	expect(live()).toHaveLength(0);

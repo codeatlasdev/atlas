@@ -6,7 +6,9 @@
 
 pub mod agents;
 pub mod bundle;
+pub mod chat;
 pub mod client;
+mod client_name;
 pub mod crew;
 mod exec;
 mod fs;
@@ -15,6 +17,7 @@ mod git;
 pub mod handoff;
 mod idle;
 pub mod lab;
+mod lines;
 mod lsp;
 pub mod mobile;
 pub mod paths;

@@ -128,7 +128,7 @@ void main() {
       var s = RunState(
         seq: 300,
         phase: 'running',
-        rows: [
+        items: [
           ToolRow(
             callId: 'old',
             tool: 'Bash',

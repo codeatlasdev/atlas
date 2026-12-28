@@ -186,7 +186,7 @@ pub async fn commit_msg_generate(
     tauri::async_runtime::spawn(async move {
         let emit_app = app2.clone();
         let emit_topic = topic.clone();
-        let last = run_provider(&argv, &dir, &env, &prompt, rx, move |e| {
+        let last = run_provider(&argv, &env, &prompt, rx, move |e| {
             let _ = emit_app.emit(&emit_topic, e);
         })
         .await;

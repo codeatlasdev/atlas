@@ -1,0 +1,45 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+// The client over wire shapes taken from a hostd record.
+import { expect, test } from "bun:test";
+import { Conversation } from "./conversation.ts";
+
+const words = { error: String, offline: () => false, turnFailed: () => "failed", trustFirst: () => "trust" };
+const store = { getItem: () => null, setItem: () => {} };
+const line = (seq, gen, turn, event, extra = {}) => ({
+	ev: "chat_run",
+	conversation: "c",
+	seq,
+	gen,
+	turn,
+	ts: 100 + seq,
+	event,
+	...extra,
+});
+const ran = (text) => ({ prompt: { client_id: text, text } });
+
+// After a turn is cut hostd numbers anew (`gen`) and keeps the older lines in the record.
+test("a record that was numbered anew after a cut turn still shows every turn", async () => {
+	const events = [
+		line(1, 7, "a", { type: "phase", phase: "running" }, ran("first")),
+		line(2, 7, "a", { type: "phase", phase: "done" }),
+		line(3, 7, "b", { type: "phase", phase: "running" }, ran("second")),
+		line(4, 9, "b", { type: "notice", code: "session_restarted", params: {} }),
+		line(5, 9, "b", { type: "phase", phase: "failed" }),
+	];
+	const view = { conversation: "c", agent: "omp", cwd: "/w", running: false, released: false };
+	const call = async (cmd) =>
+		cmd === "chat_since"
+			? { gen: 9, events }
+			: {
+					...view,
+					capabilities: {},
+					options: {},
+					queue: { items: [], paused: false },
+					draft: null,
+					asks: [],
+				};
+	const chat = new Conversation("c", call, words, () => {}, store);
+	await chat.open();
+	expect(chat.turns.map((t) => t.input.sent?.text)).toEqual(["first", "second"]);
+	expect(chat.turns[1].input.cut).toBe(true);
+});

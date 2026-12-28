@@ -18,9 +18,11 @@ use base64::engine::general_purpose::STANDARD as B64;
 use notify::{RecursiveMode, Watcher};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 
+pub(crate) use crate::lines::{LongLine, read_line};
+use crate::lines::{read_request, too_long};
 use crate::paths;
 use crate::protocol::{self, Hello, HostCmd, MAX_LINE_BYTES, Request};
 use crate::pty::{Out, Session};
@@ -121,6 +123,12 @@ pub(crate) struct Hub {
     pub(crate) mobile: Arc<crate::mobile::Mobile>,
     /// Crewmate runner: manages crewmate definitions, task queues, push/telegram delivery.
     pub(crate) crew: Arc<crate::crew::CrewHub>,
+    /// The chats of the project's own agents (`crate::chat`).
+    #[allow(
+        dead_code,
+        reason = "read by the chat commands, which `crate::chat` declares"
+    )]
+    pub(crate) chat: crate::chat::Chats,
     /// Whether this daemon was started as a crew server (`ATLAS_CREW_HOST=1`).
     pub(crate) crew_host: bool,
     /// `Some` when this is the lab lane's shadow daemon (`atlas hostd --lab`): it mirrors and
@@ -171,6 +179,7 @@ impl Hub {
             agents: Arc::new(crate::agents::AgentHub::default()),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
+            chat: Default::default(),
             crew_host: true,
             registry: dir.to_path_buf(),
             desktop: Default::default(),
@@ -260,7 +269,7 @@ impl Hub {
 
     /// (running ptys, connected clients, paired phones) for the idle-exit check. A raw-attach connection
     /// is not a subscriber but implies a running pty, so it is covered by the first number.
-    fn activity(&self) -> (usize, usize, usize) {
+    pub(crate) fn activity(&self) -> (usize, usize, usize) {
         let live = self
             .sessions
             .lock()
@@ -268,7 +277,7 @@ impl Hub {
             .filter(|s| s.exited().is_none())
             .count();
         (
-            live,
+            live + self.chat.running(),
             self.subscribers.lock().len(),
             self.mobile.paired_count(),
         )
@@ -319,6 +328,7 @@ impl Hub {
         self.wants.lock().remove(&id);
         self.lost.lock().remove(&id);
         self.conn_origins.lock().remove(&id);
+        self.chat.gone(id);
         crate::crew::presence::gone(self, id);
     }
 
@@ -329,9 +339,14 @@ impl Hub {
             crate::protocol::PUSH_RUN_EVENTS,
             crate::protocol::PUSH_STREAM,
             crate::protocol::PUSH_SYNC,
+            crate::protocol::PUSH_CHAT,
         ]
         .into_iter()
         .filter(|k| caps.iter().any(|c| c == k))
+        // A crewmate reads nothing of the project's chats.
+        .filter(|k| {
+            *k != crate::protocol::PUSH_CHAT || !self.origin_of(id).starts_with("crewmate:")
+        })
         .collect();
         self.wants
             .lock()
@@ -485,8 +500,10 @@ impl Hub {
         true
     }
 
-    async fn kill_all(&self) {
+    pub(crate) async fn kill_all(&self) {
         self.lsp.shutdown().await;
+        // Their engines are no children of a terminal: nothing else ends them.
+        crate::chat::end_all(self).await;
         let mut set = tokio::task::JoinSet::new();
         let all: Vec<_> = {
             let sessions = self.sessions.lock();
@@ -932,6 +949,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         agents,
         mobile,
         crew,
+        chat: Default::default(),
         crew_host: opts.crew_host,
         registry: registry.clone(),
         desktop: opts.desktop.clone().unwrap_or_default(),
@@ -958,6 +976,11 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     };
     crate::mobile::start(&hub);
     hub.crew_relay.start(&hub);
+    // A chat whose turn or engine the last hostd left behind is settled now, not when someone opens it.
+    // A successor settles them once the old hostd has ended its turns (below): until then it writes their records.
+    if hub.lab.is_none() && takeover.is_none() {
+        crate::chat::sweep(&hub);
+    }
     // Plain agents push to the phones' tokens (not on a lab: it mirrors the real hostd's agents,
     // which notifies for them). Subscribed here, before any hook can arrive.
     if hub.lab.is_none() {
@@ -1016,7 +1039,9 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         hub.crew
             .task_hooks
             .restore(&hub.crew.store, &t.crew_hooks, port, &panes);
-        hub.crew.handoff.hold_recovery(released_rx);
+        hub.crew
+            .handoff
+            .hold_recovery(crate::chat::settle_after(&hub, released_rx));
     }
     // Only now the crew: it starts agents (tasks resumed after a restart, schedules and triggers due at
     // once), and an agent reads the hook endpoint the moment it starts. Before the hook server above had
@@ -1264,6 +1289,9 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     if let Some(id) = client_name.strip_prefix("crewmate:") {
         hub.set_origin(conn_id, format!("crewmate:{id}"));
     }
+    if client_name.starts_with("agent:") {
+        hub.chat.name_agent(conn_id);
+    }
     let _ = tx.force(json!({"ok": true, "data": hub.info()}).to_string());
     hub.subscribers.lock().insert(conn_id, tx.clone());
     let mut shutdown = false;
@@ -1273,15 +1301,20 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     // and the desktop's connection lives as long as the app. A session gone from the registry has nothing to detach.
     let mut attached: std::collections::HashSet<String> = Default::default();
     let mut link = crate::lab::Link::default();
-    while let Some(line) = read_line(&mut lines, LongLine::Skip).await {
-        // `""` is a line over the limit, skipped. Its id is unreadable, so no reply can
-        // carry the failure: tell the client.
-        if line.is_empty() {
-            let msg = format!("request over {MAX_LINE_BYTES} bytes dropped");
-            let _ = tx.force(json!({"ev": "error", "message": msg}).to_string());
-            continue;
-        }
-        let req: Request = match serde_json::from_str(&line) {
+    while let Some(line) = read_request(&mut lines).await {
+        // A line over the limit is skipped: answered under its id where its head shows one, and said to the client.
+        let line = match line {
+            Ok(line) => line,
+            Err(id) => {
+                let msg = format!("request over {MAX_LINE_BYTES} bytes dropped");
+                let _ = tx.force(json!({"ev": "error", "message": msg}).to_string());
+                if let Some(id) = id {
+                    let _ = tx.force(too_long(id));
+                }
+                continue;
+            }
+        };
+        let req = match Request::from_line(&line) {
             Ok(r) => r,
             Err(e) => {
                 let id = serde_json::from_str::<Value>(&line)
@@ -1385,42 +1418,6 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     if shutdown {
         hub.stop.notify_one();
     }
-}
-
-/// What to do with a line over `MAX_LINE_BYTES`.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum LongLine {
-    /// Skip it (the protocol drops it) and keep the connection: local clients.
-    Skip,
-    /// End the connection: peers from the network, which could otherwise stream one
-    /// endless line forever.
-    Close,
-}
-
-/// Next request line, `""` for a skipped long one, or `None` when the peer closed (or
-/// sent a long line under [`LongLine::Close`]). Never holds more than `MAX_LINE_BYTES`
-/// of a line, so a peer cannot grow the buffer without bound.
-pub(crate) async fn read_line<R: AsyncBufRead + Unpin>(
-    r: &mut R,
-    long_line: LongLine,
-) -> Option<String> {
-    let limit = MAX_LINE_BYTES as u64 + 1;
-    let mut bytes = Vec::new();
-    let mut long = false;
-    loop {
-        bytes.clear();
-        match (&mut *r).take(limit).read_until(b'\n', &mut bytes).await {
-            Ok(0) | Err(_) => return None,
-            Ok(_) if bytes.ends_with(b"\n") => break,
-            Ok(_) if (bytes.len() as u64) < limit => return None, // EOF mid-line
-            Ok(_) if long_line == LongLine::Close => return None,
-            Ok(_) => long = true,
-        }
-    }
-    if long || bytes.len() > MAX_LINE_BYTES {
-        return Some(String::new());
-    }
-    Some(String::from_utf8_lossy(&bytes).trim_end().to_string())
 }
 
 fn watch(
@@ -1758,6 +1755,11 @@ pub(crate) async fn answer(
         | HostCmd::CrewSecretModeSet { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::handlers::secrets::handle(hub, cmd, &origin)
+        }
+        // A project chat's failures carry a code and the next step (`chat.*`).
+        HostCmd::Chat(cmd) => {
+            let origin = hub.chat.origin(conn_id, hub.origin_of(conn_id));
+            crate::chat::handle_coded(hub, cmd, &origin).await
         }
         // The people of the server and their roles (`crew.member.*`), owner only.
         cmd @ (HostCmd::MemberList {}
@@ -2119,6 +2121,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
+        HostCmd::Chat(cmd) => {
+            let origin = hub.chat.origin(conn_id, hub.origin_of(conn_id));
+            crate::chat::handle(hub, cmd, &origin).await
+        }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
                 .map_err(String::from)
@@ -2557,6 +2563,7 @@ mod lock_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use tokio::io::AsyncBufReadExt;
 
     /// Another open file description holding the `flock`, like a process that inherited the
     /// lock fd from a daemon that is gone.
@@ -2924,6 +2931,7 @@ mod tests {
             .await
             .unwrap();
         let mut seen_error = false;
+        let mut answered = false;
         loop {
             let l = tokio::time::timeout(atlas_core::scaling::HANG, lines.next_line())
                 .await
@@ -2934,12 +2942,18 @@ mod tests {
             if v["ev"] == "error" {
                 seen_error = true;
             }
+            // Answered under its own id, with a code: the caller does not time out.
+            if v["id"] == 7 {
+                assert_eq!(v["code"], "hostd.request_too_large", "{v}");
+                answered = true;
+            }
             if v["id"] == 8 {
                 assert_eq!(v["ok"], true);
                 break;
             }
         }
         assert!(seen_error, "no error event for the dropped request");
+        assert!(answered, "the request itself was never answered");
     }
 
     /// A hostd on a temp dir with a short hello deadline and nothing else running.

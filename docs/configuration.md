@@ -626,6 +626,7 @@ agents:
 | `restart_service`, `stop_service`, `start_service` | `allow`, `deny`, `{ allow: [services] }` or `{ deny: [services] }` | Per tool. A list names services: `allow` admits only those, `deny` refuses only those. |
 | `run_action` | same | Lists name actions by key or label (case-insensitive), whichever the agent used. |
 | `up`, `reload` | `allow` \| `deny` | `atlas_up` (start the stack in the background) and `atlas_reload` (re-read `atlas.yaml`). Whole-stack tools: no lists. Allowed unless `control: deny` or this entry says otherwise. |
+| `chat` | `allow` \| `deny` | `atlas_chat_send`, `atlas_chat_queue` (changing it) and `atlas_chat_stop`: drive the [project chats](cli.md#atlas-chat). Allowed unless `control: deny` or this entry says otherwise. No entry lets an agent answer a permission request. |
 | `share` | `allow`, `deny`, `{ allow: [services] }` or `{ deny: [services] }` | `atlas_share`: a public URL to a service. **Denied unless this entry allows it**, whatever `control:` says, because the URL puts the service on the internet. Closing a share is always allowed. |
 
 Precedence: the tool's own entry, then `control`, then allow. An empty `allow: []` refuses everything for that tool; an empty `deny: []` refuses nothing.

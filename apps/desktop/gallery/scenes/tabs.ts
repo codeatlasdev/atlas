@@ -15,6 +15,7 @@ export default scene({
 			pty_write: null,
 			pty_info: { argv: ["/bin/zsh"], fg: { pid: 1, name: "vim" }, cwd_now: null },
 			fs_list: { entries: [] },
+			chat_list: { chats: [] },
 		}),
 	},
 	// A terminal with a program in it: closing its tab would kill that.

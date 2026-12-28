@@ -33,22 +33,19 @@ beforeEach(() => {
 describe("the dictated flag of a task", () => {
 	test("a draft with dictated text goes out with dictated: true, and the flag is spent once it is sent", async () => {
 		const chat = new ChatState();
-		chat.prompt = "open src/main.rs";
 		chat.dictation.dictated = true;
-		await chat.send();
+		await chat.send("open src/main.rs");
 		expect(sent()).toHaveLength(1);
 		expect(sent()[0].args).toMatchObject({ prompt: "open src/main.rs", dictated: true });
 		expect(chat.dictation.dictated).toBe(false);
 
-		chat.prompt = "and then run the tests";
-		await chat.send();
+		await chat.send("and then run the tests");
 		expect(sent()[1].args).not.toHaveProperty("dictated");
 	});
 
 	test("a typed draft carries no flag", async () => {
 		const chat = new ChatState();
-		chat.prompt = "rename x";
-		await chat.send();
+		await chat.send("rename x");
 		expect(sent()[0].args).not.toHaveProperty("dictated");
 	});
 });

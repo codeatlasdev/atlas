@@ -12,6 +12,10 @@ export interface BuiltinAgent {
 	label: string;
 	/** The program name on `PATH`; also what a crew server's sign-in terminal runs. */
 	bin: string;
+	/** hostd has a chat for it (`atlas-host/src/chat`). */
+	chat: boolean;
+	/** The variables it sets in what it runs: hostd and `atlas chat` tell an agent's shell from a person's by them. */
+	env_markers: string[];
 	/** `atlas setup <setup>` installs the hooks that report the agent's state. */
 	setup: string;
 	yolo_args: string[];

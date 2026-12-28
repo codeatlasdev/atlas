@@ -411,15 +411,8 @@ pub async fn commit_message(data_dir: &Path, root: &str) -> Result<Value, String
     }
     // The sender stays alive for the whole run: dropping it would cancel the provider.
     let (_keep, rx) = tokio::sync::oneshot::channel::<()>();
-    let last = review::run_provider(
-        &argv,
-        &root,
-        &atlas_core::login_env::vars(),
-        &prompt,
-        rx,
-        |_| {},
-    )
-    .await;
+    let last =
+        review::run_provider(&argv, &atlas_core::login_env::vars(), &prompt, rx, |_| {}).await;
     match last {
         review::Event::Done { message } => Ok(json!({
             "message": message,

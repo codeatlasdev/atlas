@@ -1,0 +1,8 @@
+{
+	"chat_mode_ask": "Asks before acting",
+	"chat_mode_auto": "Decides when to ask",
+	"chat_mode_deny": "Refuses what is not allowed",
+	"chat_mode_edits": "Edits without asking",
+	"chat_mode_never": "Never asks",
+	"chat_mode_plan": "Only plans"
+}

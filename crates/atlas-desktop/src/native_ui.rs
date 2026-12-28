@@ -335,6 +335,25 @@ pub async fn save_path(app: AppHandle, options: PathDialog) -> Result<Option<Str
     pick(&app, options, Pick::Save).await
 }
 
+/// A save panel and the file written where the person picked, so the path never comes from the webview. `data` is
+/// base64. The path, or `None` when cancelled.
+#[tauri::command]
+pub async fn save_file(
+    app: AppHandle,
+    options: PathDialog,
+    data: String,
+) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| e.to_string())?;
+    let Some(path) = pick(&app, options, Pick::Save).await? else {
+        return Ok(None);
+    };
+    std::fs::write(&path, bytes).map_err(|e| format!("writing {path}: {e}"))?;
+    Ok(Some(path))
+}
+
 // ───────────────────────────── notifications, menus, launchers ─────────────────────────────
 
 /// A system notification. `Suppressed`: nothing was shown.

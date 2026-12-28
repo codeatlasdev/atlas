@@ -3,7 +3,7 @@
 	 * ModePicker — the permission-mode control under the composer: a chip with the current mode that opens a menu of
 	 * the modes the crew allows (Bypass is hidden while the crew forbids it). A switch is `crewmate_set_approval`; a
 	 * refusal is hostd's coded error in the app's language. An engine without an approval channel shows its mode
-	 * fixed, with the reason next to it. While the crewmate works, the menu and a toast say the change applies from the
+	 * fixed, and says why when pressed. While the crewmate works, the menu and a toast say the change applies from the
 	 * next tool call.
 	 */
 	import { Check, ChevronDown, Info } from "@lucide/svelte";
@@ -58,8 +58,12 @@
 
 <div class="mode-picker">
 	{#if locked}
-		<span class="chip fixed"><ModeBadge {mode} size={13} /></span>
-		<span class="reason">{m.crew_permission_fixed_reason()}</span>
+		<button
+			type="button"
+			class="chip fixed"
+			title={m.crew_permission_fixed_reason()}
+			onclick={() => toast.info(m.crew_permission_fixed_reason())}><ModeBadge {mode} size={13} /></button
+		>
 	{:else}
 		<DropdownMenu align="start">
 			{#snippet triggerChild(props)}
@@ -148,10 +152,6 @@
 	}
 	.chip.fixed {
 		border-style: dashed;
-	}
-	.reason {
-		font-size: 11.5px;
-		color: var(--ca-text-secondary);
 	}
 	.option {
 		display: flex;

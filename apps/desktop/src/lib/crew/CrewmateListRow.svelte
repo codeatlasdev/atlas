@@ -39,6 +39,9 @@
 		onclick?: () => void;
 	} = $props();
 
+	/** The pointer is on this row: its face is the one looked at. */
+	let hovered = $state(false);
+
 	// The clock that lets a crewmate that went quiet turn stale without any event arriving.
 	useNow(30_000);
 	const live = $derived(crewPresence(hostKey, crewmate));
@@ -101,7 +104,11 @@
 			class:active
 			class:unread
 			{onclick}
-			onpointerenter={() => void crew.prefetchTasks(hostKey, crewmate.id)}
+			onpointerenter={() => {
+				hovered = true;
+				void crew.prefetchTasks(hostKey, crewmate.id);
+			}}
+			onpointerleave={() => (hovered = false)}
 			onfocus={() => void crew.prefetchTasks(hostKey, crewmate.id)}
 			aria-current={active ? "page" : undefined}
 		>
@@ -115,6 +122,7 @@
 					size={32}
 					ack={face.ack}
 					cheer={face.cheer}
+					lively={hovered}
 				/>
 				<span class="presence"><PresenceChip variant="dot" {presence} step={live.step} /></span>
 			</div>

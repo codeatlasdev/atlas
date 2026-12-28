@@ -44,6 +44,7 @@ export interface Finding {
 		| "empty"
 		| "empty-strip"
 		| "moved"
+		| "moved-by-notice"
 		| "frozen"
 		| LayoutFinding["rule"];
 	selector: string;
@@ -79,6 +80,7 @@ const LAYOUT_RULES = new Set<string>([
 	"off-line",
 	"under-scrim",
 	"over-modal",
+	"under-notice",
 ]);
 
 async function open(page: Tab, url: string) {
@@ -219,6 +221,11 @@ class Run {
 		await this.wayOut();
 		if (this.state === "never") return;
 		if (this.state === "happy") await this.typed();
+		if (["happy", "pt-BR", "narrow"].includes(this.state)) {
+			await this.fresh();
+			for (const f of await this.page.evaluate(() => window.__gallery.movedByNotice()))
+				await this.add("moved-by-notice", f.selector, "", f.detail);
+		}
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
 		// timing change none of that.
 		if (["happy", "empty", "reject", "narrow"].includes(this.state)) await this.controls();

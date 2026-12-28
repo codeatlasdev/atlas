@@ -1,10 +1,11 @@
 <script lang="ts">
 	/**
-	 * ReadAloudToggle — under the message box: the per-device "Read replies aloud" switch (off by default) and, while a
+	 * ReadAloudToggle — in the message box: the per-device "Read replies aloud" switch (off by default) and, while a
 	 * reply is being spoken, the "Speaking" indicator with its stop button. "Speaking" is about the reply the shell is
 	 * reading; the microphone's "Microphone is on" lives with the microphone and is never the same thing.
 	 */
-	import { Square, Volume2 } from "@lucide/svelte";
+	import { toast } from "@codeatlasdev/ui";
+	import { Square, Volume2, VolumeX } from "@lucide/svelte";
 	import type { ChatState } from "./chat.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -26,17 +27,17 @@
 		class:on
 		role="switch"
 		aria-checked={on}
-		data-read-aloud
-		disabled={unavailable}
+		aria-label={m.crew_voice_read_aloud()}
+		aria-disabled={unavailable}
 		title={unavailable ? m.crew_voice_read_aloud_unavailable() : m.crew_voice_read_aloud_tip()}
-		onclick={() => void chat.setReadAloud(!on)}
+		onclick={() =>
+			unavailable ? void toast.info(m.crew_voice_read_aloud_unavailable()) : void chat.setReadAloud(!on)}
 	>
-		<Volume2 size={13} aria-hidden="true" />
-		{m.crew_voice_read_aloud()}
+		{#if unavailable}<VolumeX size={15} aria-hidden="true" />{:else}<Volume2
+				size={15}
+				aria-hidden="true"
+			/>{/if}
 	</button>
-	{#if unavailable}
-		<span class="note" data-read-aloud-unavailable>{m.crew_voice_read_aloud_unavailable()}</span>
-	{/if}
 	{#if speech.speaking}
 		<span class="speaking" data-speaking>
 			<span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -52,9 +53,6 @@
 			</button>
 		</span>
 	{/if}
-	{#if speech.error}
-		<span class="note" role="alert">{speech.error}</span>
-	{/if}
 	<span class="sr-only" role="status" aria-live="polite">{speech.announce}</span>
 </span>
 
@@ -62,37 +60,36 @@
 	.read-aloud {
 		display: inline-flex;
 		align-items: center;
-		flex-wrap: wrap;
-		gap: 10px;
+		gap: 6px;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}
 	.toggle {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		padding: 3px 8px;
-		border-radius: 999px;
-		border: 0.5px solid var(--ca-outline-subtle);
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
 		background: none;
 		color: inherit;
-		font: inherit;
 		cursor: default;
 	}
-	.toggle:hover:not(:disabled) {
+	.toggle:hover {
+		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
 	.toggle.on {
 		color: var(--ca-text-primary);
-		background: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 18%, transparent);
-		border-color: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 50%, transparent);
+		background: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 24%, transparent);
 	}
 	.toggle:focus-visible,
 	.stop:focus-visible {
 		outline: 2px solid color-mix(in oklab, var(--crew, var(--ca-brand-main)) 60%, transparent);
 		outline-offset: 1px;
 	}
-	.toggle:disabled {
+	.toggle[aria-disabled="true"] {
 		opacity: 0.55;
 	}
 	.speaking {
@@ -143,9 +140,6 @@
 		background: none;
 		color: inherit;
 		cursor: default;
-	}
-	.note {
-		max-width: 360px;
 	}
 	.sr-only {
 		position: absolute;

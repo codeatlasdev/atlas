@@ -1,0 +1,8 @@
+{
+	"chat_count_edit": "Summary of finished tool calls i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets.",
+	"chat_count_other": "Summary of finished tool calls i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets.",
+	"chat_count_read": "Summary of finished tool calls i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets.",
+	"chat_count_run": "Summary of finished tool calls i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets.",
+	"chat_count_search": "Summary of finished tool calls i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets.",
+	"chat_count_web": "Summary of finished tool calls i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets."
+}

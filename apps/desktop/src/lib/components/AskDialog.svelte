@@ -19,11 +19,12 @@
 
 	const answer = () => close(req?.input === undefined ? true : text);
 	const cancel = () => close(req?.input === undefined ? false : null);
+	const dismiss = () => (req?.dismissable ? close(null) : cancel());
 </script>
 
 <Dialog
 	open={!!req}
-	onOpenChange={(o) => !o && cancel()}
+	onOpenChange={(o) => !o && dismiss()}
 	title={req?.title}
 	description={req?.description}
 	size="sm"
@@ -41,7 +42,7 @@
 		</form>
 	{/if}
 	{#snippet actions()}
-		<Button variant="ghost" onclick={cancel}>{m.common_action_cancel()}</Button>
+		<Button variant="ghost" onclick={cancel}>{req?.cancelLabel ?? m.common_action_cancel()}</Button>
 		<Button variant={req?.destructive ? "destructive" : "filled"} onclick={answer}>
 			{req?.confirmLabel ?? m.workbench_ask_confirm()}
 		</Button>

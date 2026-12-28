@@ -198,6 +198,8 @@ pub async fn agent_list() -> Vec<Value> {
             "path": path,
             "version": version,
             "custom": a.custom,
+            // hostd has a chat for it (`atlas-host/src/chat`).
+            "chat": !a.custom && agents::get(&a.id).is_some_and(|d| d.chat),
         }));
     }
     out

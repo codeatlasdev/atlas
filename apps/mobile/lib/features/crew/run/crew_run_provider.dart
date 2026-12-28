@@ -14,6 +14,10 @@ import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
+/// How far the person had seen each task's run when they last looked away: kept while the app runs, so coming back to
+/// a chat that was closed still says what happened.
+final runSeenProvider = Provider<Map<(MacDevice, String), int>>((_) => {});
+
 /// The run state of every task of [device] this phone has seen, by task id. Filled by the `crew_run` pushes (the
 /// connection asks for them with `push_wants`); a number that skips, or a task that ran before the phone opened,
 /// is read back with `crew_run_since`.
@@ -27,7 +31,7 @@ class CrewRunNotifier extends Notifier<Map<String, RunState>> {
   final MacDevice device;
 
   /// Tasks being read back, and those that missed another push while it ran.
-  final _resyncing = <String>{};
+  final _resyncing = <String, Future<void>>{};
   final _regap = <String>{};
 
   @override
@@ -48,7 +52,7 @@ class CrewRunNotifier extends Notifier<Map<String, RunState>> {
       state = {...state, line.taskId: out.state};
     }
     if (!out.gap) return;
-    if (_resyncing.contains(line.taskId)) {
+    if (_resyncing.containsKey(line.taskId)) {
       _regap.add(line.taskId);
     } else {
       await resync(line.crewmateId, line.taskId);
@@ -57,8 +61,11 @@ class CrewRunNotifier extends Notifier<Map<String, RunState>> {
 
   /// Read a task's events after what is held until none is left. A crew server without run events (it does not know
   /// the command) or one that fails leaves the task with the steps it always had.
-  Future<void> resync(String crewmateId, String taskId) async {
-    if (!_resyncing.add(taskId)) return;
+  /// Asked again while it reads, it is the same read.
+  Future<void> resync(String crewmateId, String taskId) =>
+      _resyncing[taskId] ??= _read(crewmateId, taskId);
+
+  Future<void> _read(String crewmateId, String taskId) async {
     try {
       final mux = await requireMux(ref, device);
       while (ref.mounted) {
@@ -81,9 +88,33 @@ class CrewRunNotifier extends Notifier<Map<String, RunState>> {
     } on Object {
       // keep what the pushes gave
     } finally {
+      // ignore: unawaited_futures
       _resyncing.remove(taskId);
       _regap.remove(taskId);
     }
+  }
+
+  /// The person stops looking (the chat is left, the app goes to the background): remember how far they saw.
+  void leave() {
+    final marks = ref.read(runSeenProvider);
+    for (final e in state.entries) {
+      marks[(device, e.key)] = e.value.seq;
+    }
+  }
+
+  /// The person is back to a running task: read what was missed and say it in one line.
+  Future<void> comeBack(String crewmateId, String taskId) async {
+    final mark = ref.read(runSeenProvider).remove((device, taskId));
+    await resync(crewmateId, taskId);
+    final held = state[taskId];
+    if (!ref.mounted || mark == null || held == null) return;
+    final away = held.since(mark);
+    state = {
+      ...state,
+      taskId: held.copyWith(
+        away: () => away.steps + away.pictures == 0 ? null : away,
+      ),
+    };
   }
 
   /// Read a task's events when the phone has none of them.

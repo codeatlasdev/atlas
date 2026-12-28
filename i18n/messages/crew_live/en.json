@@ -1,13 +1,5 @@
 {
 	"crew_live_approval_a_call": "a call",
-	"crew_live_approval_allowed": "Allowed {tool}",
-	"crew_live_approval_denied": "Denied {tool}",
-	"crew_live_approval_timed_out": "No one answered for {tool}: denied",
-	"crew_live_ask_from": "Question from {name}",
-	"crew_live_by_grant": "by a standing grant",
-	"crew_live_by_mode": "by the permission mode",
-	"crew_live_by_person": "by you",
-	"crew_live_by_policy": "by a policy",
 	"crew_live_delivery_again": "Send again",
 	"crew_live_delivery_failed": "{channel}: not delivered ({why})",
 	"crew_live_delivery_held": "{channel}: waiting to be sent",
@@ -48,7 +40,6 @@
 	"crew_live_failed_none": "It stopped before its first step finished.",
 	"crew_live_failed_session_gone": "Its session could not be found again after your answer, so the task could not continue.",
 	"crew_live_follow_up": "Follow up",
-	"crew_live_has_question": "Has a question for you",
 	"crew_live_id_copied": "Task id copied",
 	"crew_live_menu_copy_id": "Copy task id",
 	"crew_live_menu_label": "Task actions",
@@ -60,43 +51,10 @@
 	"crew_live_need_sign_in": "{name} needs a sign-in to {what} to use {tool}.",
 	"crew_live_need_skip": "Go on without it",
 	"crew_live_quiet_nobody_told": "Quiet run: nobody is told",
-	"crew_live_read_files": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Read {count} file",
-				"countPlural=*": "Read {count} files"
-			}
-		}
-	],
-	"crew_live_searches": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Ran {count} search",
-				"countPlural=*": "Ran {count} searches"
-			}
-		}
-	],
 	"crew_live_stopped_at": "Stopped at: {step}",
 	"crew_live_stopped_at_item": "Stopped at: {step} ({item} of {of})",
 	"crew_live_used_tools": "Used {tools}",
 	"crew_live_used_tools_more": "Used {tools} and {count} more",
-	"crew_live_waiting_child": "Waiting for delegated work",
-	"crew_live_waiting_ok": "Waiting for your OK to run {tool}",
-	"crew_live_waiting_ok_call": "Waiting for your OK to run a call",
 	"crew_live_why_blocked": "the bot is blocked",
 	"crew_live_why_connected": "the phone is connected",
 	"crew_live_why_expired": "the phone must register again",
@@ -108,35 +66,5 @@
 	"crew_live_why_recent": "one was just sent",
 	"crew_live_why_rejected": "Telegram refused it",
 	"crew_live_why_server": "the service failed",
-	"crew_live_why_unknown": "unknown reason",
-	"crew_live_worked": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Worked for {time} · {count} step",
-				"countPlural=*": "Worked for {time} · {count} steps"
-			}
-		}
-	],
-	"crew_live_worked_steps": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "Worked · {count} step",
-				"countPlural=*": "Worked · {count} steps"
-			}
-		}
-	]
+	"crew_live_why_unknown": "unknown reason"
 }

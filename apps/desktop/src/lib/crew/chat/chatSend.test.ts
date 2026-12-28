@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chatBox } from "../../../../test/chatBox.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../../../../testdata/crew/crewmate_task_attachments.json" with { type: "json" };
 import { until } from "../../../../test/until.ts";
@@ -53,10 +54,8 @@ describe("optimistic send", () => {
 		const gate = deferred();
 		script = (cmd) => (cmd === "crewmate_task" ? gate.promise : { tasks: [] });
 		const chat = new ChatState();
-		chat.prompt = "fix the build";
-		const p = chat.send();
-		expect(chat.prompt).toBe("");
-		expect(chat.pending).toMatchObject([{ prompt: "fix the build", state: "sending", images: 0 }]);
+		const p = chat.send("fix the build");
+		expect(chat.pending).toMatchObject([{ prompt: "fix the build", state: "sending" }]);
 		expect(chat.sending).toBe(true);
 
 		gate.resolve({ task: wire("t-new", "fix the build") });
@@ -70,8 +69,7 @@ describe("optimistic send", () => {
 	test("the task is in the list as soon as hostd answers, without waiting for the list to be read again", async () => {
 		script = (cmd) => (cmd === "crewmate_task" ? { task: wire("t-new", "hi") } : new Promise(() => {}));
 		const chat = new ChatState();
-		chat.prompt = "hi";
-		await chat.send();
+		await chat.send("hi");
 		expect(crew.tasks.map((t) => t.id)).toEqual(["t-new"]);
 		// hostd's seconds are the thread's milliseconds, as for a task read with the list.
 		expect(crew.tasks[0].ts).toBe(1_700_000_000_000);
@@ -86,10 +84,8 @@ describe("optimistic send", () => {
 					: { task: wire("t2", "two") }
 				: { tasks: [] };
 		const chat = new ChatState();
-		chat.prompt = "one";
-		void chat.send();
-		chat.prompt = "two";
-		const second = chat.send();
+		void chat.send("one");
+		const second = chat.send("two");
 		await until(() => sent().length === 1, "the first message posted");
 		expect(chat.pending.map((p) => p.prompt)).toEqual(["one", "two"]);
 		first.resolve({ task: wire("t1", "one") });
@@ -97,20 +93,11 @@ describe("optimistic send", () => {
 		expect(sent().map((c) => c.args.prompt)).toEqual(["one", "two"]);
 	});
 
-	test("an empty or blank draft sends nothing", async () => {
+	test("a bare /ui is not a task: it is said, and the box is told to keep it", async () => {
 		const chat = new ChatState();
-		chat.prompt = "   \n";
-		await chat.send();
+		await expect(chat.send("/ui")).rejects.toThrow();
 		expect(sent()).toHaveLength(0);
 		expect(chat.pending).toEqual([]);
-	});
-
-	test("a bare /ui is not a task: it is said, and what was typed stays in the box", async () => {
-		const chat = new ChatState();
-		chat.prompt = "/ui";
-		await chat.send();
-		expect(sent()).toHaveLength(0);
-		expect(chat.prompt).toBe("/ui");
 	});
 });
 
@@ -121,13 +108,13 @@ describe("a message that did not go", () => {
 			return { tasks: [] };
 		};
 		const chat = new ChatState();
-		chat.prompt = "fix the build";
-		await chat.send();
+		chat.box = chatBox();
+		await chat.send("fix the build");
 		expect(chat.pending).toMatchObject([
 			{ prompt: "fix the build", state: "failed", error: "Your computer did not answer" },
 		]);
 		expect(chat.sending).toBe(false);
-		expect(chat.prompt).toBe("");
+		expect(chat.box.text).toBe("");
 	});
 
 	test("Edit puts the words (and the images) back in the box and takes the bubble away", async () => {
@@ -136,13 +123,14 @@ describe("a message that did not go", () => {
 			return { tasks: [] };
 		};
 		const chat = new ChatState();
-		chat.prompt = "/ui the header is cut off";
-		chat.images = [{ name: "a.png", mime: "image/png", bytes: new Uint8Array([1, 2, 3]) }];
-		await chat.send();
+		chat.box = chatBox();
+		await chat.send("/ui the header is cut off", [
+			{ id: "a", name: "a.png", url: "data:image/png;base64,AQID" },
+		]);
 		const [p] = chat.pending;
 		chat.edit(p.id);
-		expect(chat.prompt).toBe("/ui the header is cut off");
-		expect(chat.images.map((i) => i.name)).toEqual(["a.png"]);
+		expect(chat.box.text).toBe("/ui the header is cut off");
+		expect(chat.box.images.map((i) => i.url)).toEqual(["data:image/png;base64,AQID"]);
 		expect(chat.pending).toEqual([]);
 	});
 
@@ -152,11 +140,11 @@ describe("a message that did not go", () => {
 			return { tasks: [] };
 		};
 		const chat = new ChatState();
-		chat.prompt = "first try";
-		await chat.send();
-		chat.prompt = "and meanwhile";
+		chat.box = chatBox();
+		await chat.send("first try");
+		chat.box.text = "and meanwhile";
 		chat.edit(chat.pending[0].id);
-		expect(chat.prompt).toBe("first try\nand meanwhile");
+		expect(chat.box.text).toBe("first try\nand meanwhile");
 	});
 
 	test("an edited dictated message is still marked as dictated when it is sent again", async () => {
@@ -165,12 +153,12 @@ describe("a message that did not go", () => {
 			return { tasks: [] };
 		};
 		const chat = new ChatState();
-		chat.prompt = "open src/main.rs";
+		chat.box = chatBox();
 		chat.dictation.dictated = true;
-		await chat.send();
+		await chat.send("open src/main.rs");
 		expect(chat.dictation.dictated).toBe(false);
 		chat.edit(chat.pending[0].id);
-		expect(chat.prompt).toBe("open src/main.rs");
+		expect(chat.box.text).toBe("open src/main.rs");
 		expect(chat.dictation.dictated).toBe(true);
 	});
 
@@ -184,9 +172,7 @@ describe("a message that did not go", () => {
 			return { tasks: [] };
 		};
 		const chat = new ChatState();
-		chat.prompt = "look at this";
-		chat.images = [{ name: "a.png", mime: "image/png", bytes: new Uint8Array([1, 2, 3]) }];
-		await chat.send();
+		await chat.send("look at this", [{ id: "a", name: "a.png", url: "data:image/png;base64,AQID" }]);
 		failing = false;
 		await chat.retryPending(chat.pending[0].id);
 		const [first, again] = sent();

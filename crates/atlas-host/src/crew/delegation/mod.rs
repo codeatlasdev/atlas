@@ -82,6 +82,12 @@ pub(crate) const CODE_REFUSED: &str = "crew.delegation.refused";
 /// The `code` of the card.
 pub(crate) const CODE_HOLD: &str = "crew.delegation.hold";
 
+/// The first line of the objective a delegated task's `prompt` quotes ([`text::child_prompt`]): what its row in the chat
+/// of the task that delegated it is called.
+pub(crate) fn title_of(prompt: &str) -> Option<&str> {
+    prompt.lines().find_map(|l| l.strip_prefix("> "))
+}
+
 /// How a task ended, as the delegating agent reads it: `done`, `failed`, `cancelled`, or `refused` (the owner denied the
 /// delegation); `None` while it is not over.
 pub(crate) fn outcome_of(task: &Task) -> Option<&'static str> {

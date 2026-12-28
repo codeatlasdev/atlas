@@ -37,6 +37,8 @@ import 'package:atlas_mobile/features/crew/chat/tool_rows.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/chat/task_images.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
+import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
+import 'package:atlas_mobile/features/crew/run/run_activity.dart';
 import 'package:atlas_mobile/features/crew/steps.dart';
 
 /// The mark under a message that did not come from this phone: an icon, read aloud as where it came from.
@@ -176,6 +178,7 @@ class CrewmateTaskPair extends StatelessWidget {
           device: device,
           crewmateId: crewmateId,
           recent: recent,
+          asked: pendingApproval != null,
           crewmates: crewmates,
         ),
         // The captures the agent took, under what it said (a done task; a waiting one shows them on its card).
@@ -186,6 +189,7 @@ class CrewmateTaskPair extends StatelessWidget {
             device: device,
             crewmateId: crewmateId,
             alignEnd: false,
+            hideSaid: true,
           ),
         // A read-only task that was refused calls: what hostd did, and the way to run it again with changes allowed.
         if (task.readOnly &&
@@ -365,7 +369,7 @@ class AuthorLine extends StatelessWidget {
   }
 }
 
-class _CrewmateBubble extends StatelessWidget {
+class _CrewmateBubble extends ConsumerStatefulWidget {
   const _CrewmateBubble({
     required this.task,
     this.enter = false,
@@ -375,8 +379,10 @@ class _CrewmateBubble extends StatelessWidget {
     required this.device,
     required this.crewmateId,
     required this.recent,
+    required this.asked,
     this.crewmates = const [],
   });
+  final bool asked;
   final List<CrewmateEntry> crewmates;
   final bool enter;
   final Duration delay;
@@ -388,8 +394,38 @@ class _CrewmateBubble extends StatelessWidget {
   final bool recent;
 
   @override
+  ConsumerState<_CrewmateBubble> createState() => _CrewmateBubbleState();
+}
+
+class _CrewmateBubbleState extends ConsumerState<_CrewmateBubble> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.recent || widget.task.state == 'queued') return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(crewRunProvider(widget.device).notifier)
+          .ensure(widget.crewmateId, widget.task.id);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
+    final task = widget.task;
+    final device = widget.device;
+    final crewmateId = widget.crewmateId;
+    final crewmates = widget.crewmates;
+    final recent = widget.recent;
+    final expanded = widget.expanded;
+    final onToggle = widget.onToggle;
+    // A server that says what it is doing draws the run itself; any other keeps the steps it always had.
+    final rich =
+        task.state != 'queued' &&
+        ref.watch(
+          crewRunProvider(device).select((m) => m[task.id]?.rich ?? false),
+        );
 
     Widget content;
     switch (task.state) {
@@ -487,7 +523,7 @@ class _CrewmateBubble extends StatelessWidget {
         content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (groups.isNotEmpty || recent)
+            if (!rich && (groups.isNotEmpty || recent))
               TaskToolRows(
                 device: device,
                 crewmateId: crewmateId,
@@ -536,14 +572,52 @@ class _CrewmateBubble extends StatelessWidget {
         );
     }
 
+    return _framed(context, content, rich);
+  }
+
+  /// The reply in its bubble, with the run drawn above it when the server says what it is doing.
+  Widget _framed(BuildContext context, Widget content, bool rich) {
+    final task = widget.task;
+    final device = widget.device;
+    final crewmateId = widget.crewmateId;
+    // The task's menu (follow how it ends) while it has not ended; the room of the empty side otherwise.
+    final menu = SizedBox(
+      width: 48,
+      child: const {'queued', 'running', 'waiting_action'}.contains(task.state)
+          ? TaskFollowMenu(device: device, taskId: task.id)
+          : null,
+    );
+    Widget? activity;
+    if (rich) {
+      activity = Padding(
+        padding: const EdgeInsets.only(top: Space.sm),
+        child: RunActivity(
+          device: device,
+          crewmateId: crewmateId,
+          task: task,
+          asked: widget.asked,
+        ),
+      );
+      // Running, the activity is the whole reply; settled, the reply follows it.
+      if (task.state == 'running') {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(child: activity),
+            menu,
+          ],
+        );
+      }
+    }
+
     // The crewmate's bubble: left, soft surface, its face beside the last line. The
     // content changes size smoothly as the task runs, steps come in and the reply lands.
-    return Padding(
+    final bubble = Padding(
       padding: const EdgeInsets.only(top: Space.sm),
       child: ChatAppear(
         fromRight: false,
-        play: enter,
-        delay: delay,
+        play: widget.enter,
+        delay: widget.delay,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -567,21 +641,15 @@ class _CrewmateBubble extends StatelessWidget {
                 ),
               ),
             ),
-            // The task's menu (follow how it ends) while it has not ended; the room of the empty side otherwise.
-            SizedBox(
-              width: 48,
-              child:
-                  const {
-                    'queued',
-                    'running',
-                    'waiting_action',
-                  }.contains(task.state)
-                  ? TaskFollowMenu(device: device, taskId: task.id)
-                  : null,
-            ),
+            menu,
           ],
         ),
       ),
+    );
+    if (activity == null) return bubble;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [activity, bubble],
     );
   }
 }

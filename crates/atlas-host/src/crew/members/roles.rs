@@ -407,6 +407,8 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::PtyResize { .. }
         | C::PtySignal { .. }
         | C::PtyKill { .. }
+        // A project chat runs the person's agent on their machine, as a terminal does.
+        | C::Chat(_)
         | C::PtyOpen { .. }
         | C::PtyRead { .. }
         | C::PtyClear { .. }
@@ -537,12 +539,23 @@ mod tests {
     /// A command of wire name `name` with the fewest arguments that parse: each field serde reports missing gets the first sample
     /// it accepts (the way `protocol_golden` reads the real deserializer).
     fn probe(name: &str) -> HostCmd {
-        let samples = [json!(""), json!(false), json!(0), json!([]), json!({})];
+        let samples = [
+            json!(""),
+            json!(false),
+            json!(0),
+            json!({"do": "resume"}),
+            json!([]),
+            json!({}),
+        ];
+        // The reader hostd uses: the chat's commands are an enum of their own.
+        let read = |args: &serde_json::Map<String, Value>| {
+            let line = json!({"id": 1, "cmd": name, "args": args}).to_string();
+            crate::protocol::Request::from_line(&line)
+        };
         let mut args = serde_json::Map::new();
         loop {
-            let line = json!({"cmd": name, "args": args});
-            let err = match serde_json::from_value::<HostCmd>(line) {
-                Ok(c) => return c,
+            let err = match read(&args) {
+                Ok(r) => return r.cmd,
                 Err(e) => e.to_string(),
             };
             let field = err
@@ -553,10 +566,11 @@ mod tests {
             let fits = samples.iter().find(|s| {
                 let mut with = args.clone();
                 with.insert(field.clone(), (*s).clone());
-                serde_json::from_value::<HostCmd>(json!({"cmd": name, "args": with}))
+                read(&with)
                     .err()
                     .is_none_or(|e| !e.to_string().contains("invalid type"))
             });
+            assert!(!args.contains_key(&field), "{name}: {err}");
             args.insert(field, fits.cloned().unwrap_or(Value::Null));
         }
     }

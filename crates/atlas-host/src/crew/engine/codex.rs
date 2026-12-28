@@ -1,5 +1,6 @@
 //! Codex engine — `codex exec --json`: one JSONL event per line (`thread.started`, `item.*`, `turn.*`).
 
+use crate::crew::run_events::{ChildKind, ItemState};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -288,22 +289,18 @@ fn tool_call(line: &str, sink: &ToolSink<'_>, turn_id: &str) {
         prefixed_id = format!("{turn_id}:{raw_id}");
         &prefixed_id
     };
-    if ev["type"] == "item.started" {
-        // The call is about to run: only the two kinds that run something the agent cannot take back.
-        match item["type"].as_str() {
-            Some("command_execution") => sink(ToolEvent::Started {
-                id,
-                tool: "Bash",
-                input: &json!({"command": unwrap_shell(item["command"].as_str().unwrap_or_default())}),
-            }),
-            Some("mcp_tool_call") => sink(ToolEvent::Started {
-                id,
-                tool: &mcp_name(item),
-                input: &item["arguments"],
-            }),
-            _ => {}
-        }
+    // Sub-agents (`collab_tool_call` of codex's exec events): one child per thread the call reaches.
+    if item["type"] == "collab_tool_call" {
+        return collab(item, sink);
+    }
+    // The summary of a thought arrives whole and only when it is over: that it thought is said, never what.
+    if ev["type"] == "item.completed" && item["type"] == "reasoning" {
+        sink(ToolEvent::Reasoning { done: false });
+        sink(ToolEvent::Reasoning { done: true });
         return;
+    }
+    if ev["type"] == "item.started" {
+        return started_call(item, id, sink);
     }
     if ev["type"] != "item.completed" {
         return;
@@ -349,6 +346,11 @@ fn tool_call(line: &str, sink: &ToolSink<'_>, turn_id: &str) {
                 Some(m) => m.to_string(),
                 None => tool_result_text(&item["result"]),
             };
+            super::pictures_of(
+                (id, &mcp_name(item), &item["arguments"]),
+                &item["result"]["content"],
+                sink,
+            );
             sink(ToolEvent::Finished {
                 id,
                 tool: &mcp_name(item),
@@ -365,6 +367,47 @@ fn tool_call(line: &str, sink: &ToolSink<'_>, turn_id: &str) {
             failed: false,
         }),
         _ => {}
+    }
+}
+
+/// The call is about to run: only the two kinds that run something the agent cannot take back.
+fn started_call(item: &Value, id: &str, sink: &ToolSink<'_>) {
+    match item["type"].as_str() {
+        Some("command_execution") => sink(ToolEvent::Started {
+            id,
+            tool: "Bash",
+            input: &json!({"command": unwrap_shell(item["command"].as_str().unwrap_or_default())}),
+        }),
+        Some("mcp_tool_call") => sink(ToolEvent::Started {
+            id,
+            tool: &mcp_name(item),
+            input: &item["arguments"],
+        }),
+        _ => {}
+    }
+}
+
+/// `{tool, receiver_thread_ids, prompt?, agents_states: {<thread>: {status, message?}}}`.
+fn collab(item: &Value, sink: &ToolSink<'_>) {
+    let title = item["prompt"].as_str().and_then(|p| p.lines().next());
+    for (id, agent) in item["agents_states"].as_object().into_iter().flatten() {
+        let state = match agent["status"].as_str() {
+            Some("pending_init" | "running") => ItemState::Running,
+            Some("completed") => ItemState::Done,
+            Some("errored" | "not_found") => ItemState::Failed,
+            Some("interrupted" | "shutdown") => ItemState::Cancelled,
+            _ => ItemState::Unknown,
+        };
+        sink(ToolEvent::Child {
+            id,
+            parent: None,
+            kind: ChildKind::Subagent,
+            name: "agent",
+            title,
+            agent: None,
+            state,
+            result: agent["message"].as_str(),
+        });
     }
 }
 

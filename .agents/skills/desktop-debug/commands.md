@@ -8,7 +8,7 @@ The bridge (`crates/atlas-desktop/src/debug.rs`, `debug_req.rs` validates every 
 atlas desktop debug info                                  # pid, url, visible, window id, agent: true, socket, frames
 atlas desktop debug state                                 # projects + service states, worktrees, selection
 atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("projects_list")'
-atlas desktop debug logs [--level csp|error] [--since N]  # console, uncaught errors, CSP violations
+atlas desktop debug logs [--level csp|error] [--since N]  # console, uncaught errors, CSP violations; an error names its page load (`performance.timeOrigin`) and age
 atlas desktop debug shot /tmp/x.png                       # page snapshot (WKWebView.takeSnapshot, retina, no permission)
 atlas desktop debug shot /tmp/x.png --selector 'aside.sidebar'   # one element (first VISIBLE match); also --rect x,y,w,h (CSS px)
 atlas desktop debug shot /tmp/x.png --full                # the whole scrollable page/element (view grows for the shot)

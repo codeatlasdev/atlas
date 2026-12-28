@@ -2,6 +2,7 @@
 import { flushSync, mount } from "svelte";
 import { setLocale as setKitLocale } from "@codeatlasdev/ui";
 import { installBackend, type Fake } from "./backend.ts";
+import { movedByNotice } from "./notice.ts";
 import * as probe from "./probe.ts";
 import type { Scene } from "./scene.ts";
 import { lines, STATES, transform, type State } from "./states.ts";
@@ -127,6 +128,7 @@ if (query.has("fixtures")) {
 
 	window.__gallery = {
 		...probe,
+		movedByNotice,
 		fake,
 		crashes,
 		/** Words the scene itself put there: they are not the app's to translate. */
@@ -159,6 +161,7 @@ declare global {
 			benign(text: string): boolean;
 			given(): string;
 			refresh(): Promise<boolean>;
+			movedByNotice: typeof movedByNotice;
 			overlay: boolean;
 			settle(quiet?: number): Promise<void>;
 			remount(): void;

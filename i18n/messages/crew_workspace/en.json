@@ -79,7 +79,6 @@
 	"crew_workspace_crewmate_view_answer_placeholder": "Type your answer to the question above",
 	"crew_workspace_crewmate_view_empty": "Select a crewmate from the sidebar.",
 	"crew_workspace_crewmate_view_message_placeholder": "Message {name}…",
-	"crew_workspace_crewmate_view_task_prompt_label": "Task prompt",
 	"crew_workspace_demo_page_back_to_the_crew": "Back to the crew",
 	"crew_workspace_demo_page_build_a_crewmate": "Build a crewmate",
 	"crew_workspace_demo_page_state": "State",
@@ -173,43 +172,6 @@
 	"crew_workspace_status_idle": "Idle",
 	"crew_workspace_status_offline": "Offline",
 	"crew_workspace_status_working": "working…",
-	"crew_workspace_task_work_earlier": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "None earlier",
-				"countExact=*, countPlural=one": "+{count} earlier",
-				"countExact=*, countPlural=*": "+{count} earlier"
-			}
-		}
-	],
-	"crew_workspace_task_work_steps": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "No steps",
-				"countExact=*, countPlural=one": "{count} step",
-				"countExact=*, countPlural=*": "{count} steps"
-			}
-		}
-	],
-	"crew_workspace_task_work_untitled": "Work",
 	"crew_workspace_usage_sparkline_label": "Token usage over 14 days",
 	"crew_workspace_usage_sparkline_tokens": "{tokens} tokens",
 	"crew_workspace_view_bar_board": "Board",

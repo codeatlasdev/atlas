@@ -99,6 +99,10 @@ if (query.has("fixtures")) {
 		},
 		true,
 	);
+	const variant = String(import.meta.env.VITE_VARIANT ?? "base");
+	(window as any).__notail = variant.includes("notail");
+	if (variant.includes("block"))
+		document.head.append(Object.assign(document.createElement("style"), { textContent: "[data-corner-scroll] { display: block !important } [data-corner-scroll] > .space { margin-top: 0 !important }" }));
 	// PROBE: every move of a conversation's position, who made it, and what the box was then.
 	const W: unknown[] = ((window as any).__W = []);
 	const native = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
@@ -125,7 +129,12 @@ if (query.has("fixtures")) {
 			return r;
 		};
 	}
-	document.addEventListener("scroll", (e) => is(e.target) && say("event", e.target), true);
+	const shape = (e: any) => {
+		const s = e.querySelector(".space"), w = e.querySelector(".win"), r = (x: any) => { const b = x.getBoundingClientRect(); return [Math.round(b.top - e.getBoundingClientRect().top + native.get!.call(e)), Math.round(b.height)]; };
+		const c = getComputedStyle(s);
+		return { space: r(s), win: r(w), pad: c.paddingTop, h: c.height, mt: c.marginTop, attr: s.getAttribute("style"), sum: [...e.querySelectorAll(".row")].reduce((n: number, x: any) => n + x.offsetHeight, 0) };
+	};
+	document.addEventListener("scroll", (e) => is(e.target) && say("event", e.target, shape(e.target)), true);
 	document.addEventListener("wheel", (e) => say("wheel", document.querySelector("[data-corner-scroll]")), true);
 	(window as any).__say = (k: string) => { const s = document.querySelector("[data-corner-scroll]"); if (s) say(k, s); };
 	const host = mount(Host, {

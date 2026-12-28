@@ -47,7 +47,7 @@
 	const total = $derived((void rev, void win, heights.total));
 	const offset = $derived((void rev, void total, heights.top(win.first)));
 	/** Drawn down to the end: the browser knows how tall those rows are, so the end is never where a guess puts it. */
-	const tail = $derived(win.last === keys.length);
+	const tail = $derived(win.last === keys.length && !(window as any).__notail);
 	const unread = $derived(following ? 0 : newSince(seen, items));
 	const away = $derived(!following && total - scrollTop - viewH > 48);
 

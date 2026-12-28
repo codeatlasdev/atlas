@@ -33,14 +33,14 @@ env:
 
 jobs:
   ui-gallery:
-    name: probe ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: probe ${{ matrix.variant }}
+    runs-on: macos-15-intel
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1]
-        os: [macos-26, macos-15, macos-15-intel]
+        variant: [base, block, notail, block-notail]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,14 +62,15 @@ jobs:
         working-directory: apps/desktop
         env:
           SHARD: ${{ matrix.shard }}/2
+          VITE_VARIANT: ${{ matrix.variant }}
           CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
-        run: bun run ui:check chat-next-notices-split chat-next-notices; bun run ui:check chat-next-notices-split
+        run: bun run ui:check chat-next-notices-split chat-next-notices chat-next-stopped-call chat-next-stopped
 
       - name: Keep the report and pictures
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ui-gallery-${{ matrix.os }}
+          name: ui-gallery-${{ matrix.variant }}
           path: apps/desktop/ui-out
           if-no-files-found: ignore
           retention-days: 7

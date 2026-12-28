@@ -39,7 +39,7 @@
 	{#each modes as value (value)}
 		<DropdownMenuItem onclick={() => onchange(value)}>
 			{#snippet icon()}{#if value === mode}<Check />{/if}{/snippet}
-			<span class="option">
+			<span class="option chat-mode-option">
 				{modeName(value)}
 				{#if modeMeaning(value)}<small>{modeMeaning(value)}</small>{/if}
 			</span>
@@ -52,6 +52,16 @@
 	.chat-pill {
 		border: 0;
 		color: var(--ca-text-primary);
+	}
+	/* The kit's row is one line tall; a mode takes a name and what it means, with the check beside the name. */
+	:global(.ca-dropdown-item:has(> .chat-mode-option)) {
+		align-items: flex-start;
+		height: auto;
+		min-height: var(--ca-control-height);
+		padding-block: 6px;
+	}
+	:global(.ca-dropdown-item:has(> .chat-mode-option) > .ca-dropdown-item__icon) {
+		block-size: 1lh;
 	}
 	.option {
 		display: flex;

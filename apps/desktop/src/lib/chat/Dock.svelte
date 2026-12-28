@@ -314,7 +314,10 @@
 		gap: 6px;
 		min-width: 0;
 	}
+	/* In a low pane the card gives way, not the message box under it. */
 	.dock-card {
+		flex: 0 1 auto;
+		min-height: 120px;
 		max-height: 60vh;
 		overflow-y: auto;
 	}

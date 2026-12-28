@@ -403,27 +403,29 @@
 			{/if}
 			{#if models}<ModelPicker {...models} />{/if}
 			{@render pills?.()}
-			<span class="grow"></span>
-			{#if context}<ContextRing {...context} />{/if}
-			{#if working && onstop}
-				<button
-					type="button"
-					class="round stop"
-					aria-label={m.chat_stop()}
-					title={m.chat_stop()}
-					onclick={onstop}><Square size={12} fill="currentColor" /></button
-				>
-			{/if}
-			{#if !working || ready}
-				<button
-					type="button"
-					class="round send"
-					aria-label={said ?? m.chat_send()}
-					title={said ?? m.chat_send()}
-					aria-disabled={!ready}
-					onclick={() => (ready ? void send() : box?.focus())}><ArrowUp size={15} /></button
-				>
-			{/if}
+			<!-- Together at the right, also on a line of their own in a narrow pane. -->
+			<div class="end">
+				{#if context}<ContextRing {...context} />{/if}
+				{#if working && onstop}
+					<button
+						type="button"
+						class="round stop"
+						aria-label={m.chat_stop()}
+						title={m.chat_stop()}
+						onclick={onstop}><Square size={12} fill="currentColor" /></button
+					>
+				{/if}
+				{#if !working || ready}
+					<button
+						type="button"
+						class="round send"
+						aria-label={said ?? m.chat_send()}
+						title={said ?? m.chat_send()}
+						aria-disabled={!ready}
+						onclick={() => (ready ? void send() : box?.focus())}><ArrowUp size={15} /></button
+					>
+				{/if}
+			</div>
 		</div>
 	</div>
 	<div class="under">
@@ -437,6 +439,7 @@
 <style>
 	.composer {
 		display: flex;
+		flex: none;
 		flex-direction: column;
 		gap: 6px;
 		min-width: 0;
@@ -469,8 +472,11 @@
 		gap: 6px;
 		min-width: 0;
 	}
-	.grow {
-		flex: 1;
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: auto;
 	}
 	.round {
 		display: grid;

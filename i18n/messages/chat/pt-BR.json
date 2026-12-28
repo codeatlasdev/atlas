@@ -228,7 +228,7 @@
 		}
 	],
 	"chat_stop": "Parar",
-	"chat_stop_hint": "{key} para",
+	"chat_stop_hint": "{key} interrompe",
 	"chat_stopped": "Parado",
 	"chat_stopped_after": "Parado após {time}",
 	"chat_stopping": "Parando",

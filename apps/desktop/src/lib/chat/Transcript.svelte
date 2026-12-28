@@ -269,7 +269,8 @@
 			</div>
 		</div>
 	</div>
-	{#if away || unread > 0}
+	<!-- A view a few lines tall is scrolled as easily, and the button would lie on all of it. -->
+	{#if viewH >= 72 && (away || unread > 0)}
 		<button type="button" class="jump" onclick={jump}>
 			<ArrowDown size={13} aria-hidden="true" />
 			{m.chat_jump_latest()}

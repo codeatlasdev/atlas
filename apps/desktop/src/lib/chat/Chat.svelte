@@ -181,7 +181,7 @@
 	bind:this={root}
 	class="chat"
 	data-corner-room
-	use:makeRoomForCorner
+	use:makeRoomForCorner={turns.length > 0}
 	style:--chat-accent={accent}
 	data-chat
 	tabindex="-1"
@@ -282,6 +282,7 @@
 	.dock {
 		display: flex;
 		flex-direction: column;
+		min-height: 0;
 		gap: 6px;
 		width: 100%;
 		max-width: 776px;

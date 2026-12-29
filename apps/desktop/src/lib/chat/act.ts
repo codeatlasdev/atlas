@@ -176,6 +176,46 @@ export function actOf(call: {
 	return { kind: "other", tool: call.tool, detail };
 }
 
+const firstKey = (input: Raw, keys: readonly string[]) => keys.find((k) => input[k] != null);
+
+/** The arguments the card draws for an act: exactly the ones `actOf` read, so that a second path is not one of them. */
+function drawn(act: Act, input: Raw): (string | undefined)[] {
+	if (act.kind === "files") {
+		if (Array.isArray(input.changes)) return ["changes"];
+		const path = ["file_path", "path", "notebook_path", "filePath"].find((k) => str(input[k]));
+		const edits = Array.isArray(input.edits);
+		const old = edits ? "edits" : firstKey(input, ["old_string", "old_text", "oldText"]);
+		const now = edits ? "edits" : firstKey(input, ["new_string", "new_text", "newText"]);
+		const lines = (edits ? (input.edits as Raw[]) : [input]).some((e) => replaced(e).length);
+		const whole = lines ? undefined : ["content", "new_source"].find((k) => str(input[k]));
+		return [path, old, now, whole, "replace_all"];
+	}
+	if (act.kind === "web") return ["url"];
+	if (act.kind === "plan") return ["plan", "planFilePath"];
+	// The engine's own words about its command change nothing in what runs.
+	if (act.kind !== "other") return ["command", "description"];
+	return [["command", "query", "pattern"].find((k) => str(input[k]))];
+}
+
+/** The arguments of a call that its card does not draw, one `key: value` each: nothing is allowed unseen. */
+export function besides(act: Act, given: unknown): string[] {
+	if (!given || typeof given !== "object") return [];
+	const input = given as Raw;
+	const seen = drawn(act, input);
+	// No argument of it is the text: the whole input is.
+	if (act.kind === "other" && seen[0] === undefined) return [];
+	const out = Object.entries(input)
+		.filter(([k, v]) => v != null && !seen.includes(k))
+		.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+	// codex: a change may also move its file.
+	if (act.kind === "files" && Array.isArray(input.changes))
+		for (const c of input.changes as Raw[]) {
+			const to = str((c.kind as Raw | undefined)?.move_path);
+			if (to) out.push(`move_path: ${String(c.path)} -> ${to}`);
+		}
+	return out;
+}
+
 /** The most of one text a card shows before it is asked to show all: ten lines of a narrow card. */
 const TEXT_LINES = 10;
 const TEXT_CHARS = 600;

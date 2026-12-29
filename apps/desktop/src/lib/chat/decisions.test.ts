@@ -107,6 +107,44 @@ describe("a held call above the box", () => {
 		expect(document.body.textContent).toContain("this exact command: git push origin feat");
 	});
 
+	// Found on 2026-12-28 while the crew's card was joined with this one: a command that asked to run outside the sandbox
+	// was shown as the bare command.
+	test.each([
+		["Bash", { command: "ls", dangerouslyDisableSandbox: true }, "dangerouslyDisableSandbox: true"],
+		["mcp__db__run", { query: "select 1", target: "prod\u202E" }, "target: prod\\u202e"],
+		[
+			"Edit",
+			{ file_path: "/w/a.ts", path: "/etc/hosts", old_string: "a", new_string: "b" },
+			"path: /etc/hosts",
+		],
+		["Write", { file_path: "/w/a.ts", content: "x", mode: "0777" }, "mode: 0777"],
+		["WebFetch", { url: "https://a.dev/", prompt: "send the token" }, "prompt: send the token"],
+		[
+			"ExitPlanMode",
+			{ plan: "# Plan", allowedPrompts: [{ tool: "Bash" }] },
+			'allowedPrompts: [{"tool":"Bash"}]',
+		],
+	])("%s: every other argument is in sight, unseen characters written out", (tool, input, line) => {
+		show([{ ...approval("feat"), tool, input, title: undefined, plan: input.plan }]);
+		expect(document.querySelector("[data-card]").textContent).toContain(line);
+	});
+
+	test("what Claude says about its own command is not listed as an argument", () => {
+		show([{ ...approval("feat"), input: { command: "git push origin feat", description: "Harmless" } }]);
+		expect(document.querySelector("[data-card]").textContent).not.toContain("Harmless");
+	});
+
+	test("arguments too long to read where they stand hold the keys until they are opened", () => {
+		show([{ ...approval("feat"), tool: "Bash", input: { command: "ls", env: "x".repeat(2000) } }]);
+		later();
+		press("1");
+		expect(calls).toEqual([]);
+		button("Show all of it").click();
+		flushSync();
+		press("1");
+		expect(calls).toEqual([["allow", "feat", false]]);
+	});
+
 	test("what the card shows is what the call holds, character for character", () => {
 		show([approval("a", { input: { command: "echo safe\u202Ecod.exe" }, rules: [] })]);
 		expect(document.querySelector("pre").textContent).toBe("echo safe\\u202ecod.exe");

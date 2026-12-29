@@ -77,7 +77,11 @@
 	} = $props();
 
 	let dock = $state<ReturnType<typeof Dock>>();
-	const docked = $derived(!!decisions?.asks.length && !options.offline && !composer.blocked?.readOnly);
+	const docked = $derived(
+		!!decisions?.asks.length &&
+			!options.offline &&
+			(decisions.whenReadOnly === true || !composer.blocked?.readOnly),
+	);
 	untrack(() => files) &&
 		provideFiles({
 			list: () => composer.files ?? [],
@@ -238,7 +242,8 @@
 					dock?.draft(d);
 					composer.ondraft?.(d);
 				}}
-				answering={composer.answering || docked}
+				answering={composer.answering ||
+					(docked && !decisions!.asks[0]!.locked && !decisions!.asks[0]!.options_only)}
 				says={docked ? (text, pictures) => dock?.says(text, pictures) : undefined}
 				working={composer.working && !latest?.input.trust}
 			/>

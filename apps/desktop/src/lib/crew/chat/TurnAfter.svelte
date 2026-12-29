@@ -31,7 +31,15 @@
 		crewmate,
 		hostKey,
 		chat,
-	}: { task: CrewmateTask; crewmate: Crewmate; hostKey: string; chat: ChatState } = $props();
+		docked,
+	}: {
+		task: CrewmateTask;
+		crewmate: Crewmate;
+		hostKey: string;
+		chat: ChatState;
+		/** The held call this task waits on is docked above the box. */
+		docked?: boolean | undefined;
+	} = $props();
 
 	const prsCap = $derived(crew.servers.find((s) => s.key === hostKey)?.prsCap === true);
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
@@ -143,6 +151,7 @@
 			attachments={t.attachments}
 			forEndUser={t.for_end_user}
 			{chat}
+			{docked}
 		/>
 	{/if}
 

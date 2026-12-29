@@ -208,12 +208,17 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
     {
         let active = hub.crew.runners.active_tasks(&b.id);
         let running_task = active.first().cloned();
-        let pending_approval = hub.agents.pending_approvals().into_iter().find(|v| {
-            v["pane_key"]
-                .as_str()
-                .map(|pk| pane::is_pane_of(pk, &b.id))
-                .unwrap_or(false)
-        });
+        let held: Vec<Value> = hub
+            .agents
+            .pending_approvals()
+            .into_iter()
+            .filter(|v| {
+                v["pane_key"]
+                    .as_str()
+                    .is_some_and(|pk| pane::is_pane_of(pk, &b.id))
+            })
+            .collect();
+        let pending_approval = held.first().cloned();
         // The card a task is parked on (a guard refused it, a UI task owes captures, a question, a secret, a
         // sign-in): the task whose runner is held, else the newest parked one.
         let waiting = hub
@@ -298,6 +303,10 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         }
         if let Some(pa) = pending_approval {
             v["pending_approval"] = pa;
+        }
+        // Calls held at once: a client counts them and shows them in the order of the run's events.
+        if held.len() > 1 {
+            v["pending_approvals"] = json!(held);
         }
         if let Some(look) = &b.look {
             v["look"] = json!(look);

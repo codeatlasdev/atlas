@@ -34,7 +34,7 @@
 		onpickmany?: ((keys: string[]) => void) | undefined;
 		actions?: Snippet | undefined;
 		/** Docked above the box: its keys also count in the empty box, as `takes` says; free words are written there. */
-		boxed?: { takes: (e: KeyboardEvent) => boolean; write: () => void } | undefined;
+		boxed?: { takes: (e: KeyboardEvent) => boolean; write?: (() => void) | undefined } | undefined;
 		/** What was chosen before, when the person goes back to it. */
 		initial?: string[] | undefined;
 	} = $props();
@@ -123,9 +123,9 @@
 					</li>
 				{/each}
 			</ol>
-			{#if boxed}
+			{#if boxed?.write}
 				<button type="button" class="else" onclick={boxed.write}>{m.chat_decision_else()}</button>
-			{:else}
+			{:else if onpick && !boxed}
 				<p>{presses ? m.chat_question_hint() : m.chat_question_write()}</p>
 			{/if}
 			{#if several}

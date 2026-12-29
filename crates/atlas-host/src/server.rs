@@ -1069,33 +1069,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     if let Some((l, _)) = lab {
         tokio::spawn(l.follow(Arc::downgrade(&hub), lab_first));
     }
-    {
-        let mut rx = hub.agents.subscribe();
-        let weak = Arc::downgrade(&hub);
-        tokio::spawn(async move {
-            use tokio::sync::broadcast::error::RecvError;
-            loop {
-                let ev = match rx.recv().await {
-                    Ok(x) => x,
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => return,
-                };
-                let Some(hub) = weak.upgrade() else { return };
-                let mut ev = ev;
-                // A call a person answered says who, so a card that stays on another desktop or phone reads
-                // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
-                if ev["ev"] == "agent_approval_done"
-                    && ev["source"] == "person"
-                    && let Some(a) = ev["req"]
-                        .as_str()
-                        .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
-                {
-                    ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
-                }
-                hub.broadcast(ev.to_string());
-            }
-        });
-    }
+    tokio::spawn(relay_agent_events(
+        hub.agents.subscribe(),
+        Arc::downgrade(&hub),
+    ));
     tokio::spawn(crate::lsp::pump(Arc::downgrade(&hub), lsp_rx));
     // i18n-ignore: log
     eprintln!(
@@ -1448,6 +1425,33 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     let _ = writer.await;
     if shutdown {
         hub.stop.notify_one();
+    }
+}
+
+/// Every agent event goes to every client, until hostd ends.
+async fn relay_agent_events(
+    mut rx: tokio::sync::broadcast::Receiver<Value>,
+    hub: std::sync::Weak<Hub>,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let mut ev = match rx.recv().await {
+            Ok(x) => x,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let Some(hub) = hub.upgrade() else { return };
+        // A call a person answered says who, so a card that stays on another desktop or phone reads
+        // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
+        if ev["ev"] == "agent_approval_done"
+            && ev["source"] == "person"
+            && let Some(a) = ev["req"]
+                .as_str()
+                .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
+        {
+            ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
+        }
+        hub.broadcast(ev.to_string());
     }
 }
 

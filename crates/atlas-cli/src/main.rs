@@ -181,6 +181,12 @@ fn starts_hostd(mut args: impl Iterator<Item = OsString>) -> bool {
 }
 
 fn main() {
+    // The terminal keeper (#1568) is this binary under a hidden first argument, before anything else of `atlas`
+    // starts: it is one small thread for as long as any terminal lives.
+    #[cfg(unix)]
+    if let Some(code) = atlas_host::keeper::run_if_asked() {
+        std::process::exit(code);
+    }
     // hostd serves the person. Started from an agent's shell (`atlas hostd`, `--reconcile`, an upgrade), it would hand
     // that agent's markers to every terminal it opens, and the person typing there would count as the agent.
     if starts_hostd(std::env::args_os()) {

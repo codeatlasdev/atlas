@@ -31,6 +31,8 @@ pub use imp::account_home;
 /// Terminals are a tty only here; ConPTY takes Ctrl-C from its input pipe.
 #[cfg(unix)]
 pub use imp::interrupt_terminal;
+#[cfg(unix)]
+pub use imp::signal_name;
 #[cfg(target_os = "macos")]
 pub use imp::{boot_session_uuid, coalitions, responsible_pid};
 /// Only macOS groups processes into coalitions.
@@ -101,8 +103,9 @@ pub use crate::sys_install::{
 /// here, its descendants there), the umask and Unix socket peers. For the unix-only crew modules. See `sys_unix`.
 #[cfg(unix)]
 pub use crate::sys_unix::{
-    PeerCred, SIGKILL, SIGSTOP, SIGTERM, egid, euid, kill_group, kill_tree, peer_cred, set_umask,
-    uid,
+    PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, kill_group, kill_tree,
+    peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec, set_send_buffer, set_umask,
+    signal_pid, try_wait_pid, uid, wait_either, wait_readable,
 };
 
 #[cfg(windows)]

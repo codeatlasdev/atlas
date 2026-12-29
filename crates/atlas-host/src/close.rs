@@ -182,36 +182,43 @@ pub(crate) fn restore(hub: &Hub, pty: &str) -> Result<Value, Failure> {
     Ok(json!({}))
 }
 
-/// Take over the closes a previous hostd was holding. A terminal that is no longer running (hostd or the computer went
-/// away under it) was closed all the same: its record goes.
+/// Take over the closes a previous hostd was holding, for the terminals that are here. A terminal the keeper has yet
+/// to hand back keeps its record (`resume_one`); one that no longer runs was closed all the same.
 pub(crate) fn resume(hub: &Arc<Hub>) {
     let Ok(entries) = std::fs::read_dir(&hub.scroll_dir) else {
         return;
     };
     for path in entries.flatten().map(|e| e.path()) {
-        if path.extension().is_none_or(|x| x != "closing") {
-            continue;
+        if path.extension().is_some_and(|x| x == "closing")
+            && let Some(pty) = path.file_stem().and_then(|s| s.to_str())
+        {
+            resume_one(hub, pty);
         }
-        let Some(pty) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let until: u64 = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .unwrap_or_default();
-        match hub.get(pty) {
-            Ok(s) if s.exited().is_none() => arm(
-                hub,
-                pty.to_string(),
-                Duration::from_millis(until.saturating_sub(now_ms())),
-            ),
-            found => {
-                if let Ok(s) = found {
-                    hub.sessions.lock().remove(pty);
-                    s.remove_files();
-                }
-                let _ = std::fs::remove_file(&path);
-            }
+    }
+}
+
+/// [`resume`] for one terminal: also one that was just taken back.
+pub(crate) fn resume_one(hub: &Arc<Hub>, pty: &str) {
+    let path = mark(&hub.scroll_dir, pty);
+    let Ok(until) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let until: u64 = until.trim().parse().unwrap_or_default();
+    match hub.get(pty) {
+        Ok(s) if s.exited().is_none() => arm(
+            hub,
+            pty.to_string(),
+            Duration::from_millis(until.saturating_sub(now_ms())),
+        ),
+        Ok(s) => {
+            hub.sessions.lock().remove(pty);
+            s.remove_files();
+            let _ = std::fs::remove_file(&path);
+        }
+        // With a scrollback it may still be on its way from the keeper.
+        Err(_) if hub.scroll_dir.join(format!("{pty}.bin")).exists() => {}
+        Err(_) => {
+            let _ = std::fs::remove_file(&path);
         }
     }
 }

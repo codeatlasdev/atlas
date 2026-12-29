@@ -128,6 +128,8 @@ impl Drop for Sandbox {
         let _ = Command::new("/bin/launchctl")
             .args(["bootout", &self.job()])
             .output();
+        // A keeper is in a session of its own: a failed test must not leave it, or its programs, behind.
+        atlas_host::keeper::end(&self.dir);
         for &pid in self.seen.borrow().iter() {
             drop(Pid::of(pid, &self.dir));
         }
@@ -316,10 +318,14 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
         pid = new;
     }
 
-    // What a crash costs today: the program ends with the hostd that held its terminal, its scrollback stays.
-    wait_for("the program to end", || !atlas_core::sys::pid_alive(shell)).await;
+    // #1568: a crash of hostd ends no program; the keeper that holds it is in the job, not in the app's coalition.
+    assert!(atlas_core::sys::pid_alive(shell));
+    let keeper = atlas_host::keeper::pid(&s.dir).expect("a keeper runs");
+    assert_eq!(coalitions(keeper), Some(job));
     let (c, _, _) = s.info().await;
-    assert!(lines_are_whole(&c, &pty).await > 0);
+    let before = lines_are_whole(&c, &pty).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(lines_are_whole(&c, &pty).await > before, "it went on");
 
     // The supervisor itself killed: launchd starts another, the hostd and its terminals stay.
     let supervisor = s.job_pid().unwrap();

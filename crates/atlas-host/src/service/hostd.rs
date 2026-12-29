@@ -415,6 +415,13 @@ pub async fn supervise(dir: &Path, program: &Path) -> anyhow::Result<()> {
             }
             known = None;
             spawned = Some(Instant::now());
+            // The keeper first, so that it is this job's process that answers for what it starts. A hostd that finds
+            // none starts it itself.
+            #[cfg(unix)]
+            {
+                let (d, p) = (dir.to_path_buf(), program.to_path_buf());
+                let _ = tokio::task::spawn_blocking(move || crate::keeper::ensure(&d, &p)).await;
+            }
             children.push(start_hostd(dir, program, None)?);
         }
         tokio::time::sleep(LOOK_EVERY).await;

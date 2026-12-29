@@ -47,6 +47,7 @@ pub mod share;
 pub(crate) mod shellrc;
 pub mod skills;
 mod term_refusal;
+mod term_wait;
 pub mod uninstall;
 pub(crate) mod update_channel;
 pub mod update_core;

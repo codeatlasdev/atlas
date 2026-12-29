@@ -3,6 +3,7 @@
     "caps": "array",
     "clients": "number",
     "hostname": "string",
+    "keeper_missing": "number",
     "lab": "null",
     "live_ptys": "number",
     "pid": "number",

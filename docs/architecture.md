@@ -69,6 +69,7 @@ Other top-level directories:
 |---|---|---|
 | `<project>/.logs/atlas.sock` (0600) | the runner or TUI that owns the project | attached TUIs, Atlas Desktop, `atlas mcp`, `atlas down` |
 | `~/.atlas/hostd.sock` + `hostd.token` | `atlas hostd` | Atlas Desktop, `atlas term` without the app |
+| `~/.atlas/keeper.sock` (0600, same user only) | the terminal keeper | `atlas hostd` |
 | `~/.atlas/desktop.sock` | Atlas Desktop | `atlas wt`, `atlas term`, `atlas browser`, `atlas file` |
 | `~/.atlas/desktop-debug.sock` | debug builds of Atlas Desktop only | `atlas desktop debug …` |
 | loopback HTTP, `~/.atlas/desktop/hook-endpoint.env` | `atlas hostd` (`atlas_host::agents`) | `atlas hook`, the omp `atlas-status` extension |
@@ -94,7 +95,9 @@ The job's own process is `atlas hostd --supervise`, which starts hostd and start
 | Force quit from the Dock, with a hostd not run by launchd | **end** | ends | by hand |
 | hostd is updated or upgraded | stay | replaced live | `moves_into…`, `upgrade.rs` |
 | The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor | `restarts_a_killed…` |
-| hostd crashes or is killed (`kill -9`) | **end**; their scrollback stays | a new one within 12 s under the service; without it, when a client next asks | `restarts_a_killed…` |
+| hostd crashes or is killed (`kill -9`), macOS and Linux | stay; the new hostd takes them back | a new one within 12 s under the service; without it, when a client next asks | `keeper.rs` |
+| hostd crashes, Windows | **end**; their scrollback stays | a new one when a client next asks | none |
+| The keeper is killed or crashes | stay while hostd runs; hostd starts another and gives it the terminals (their exit codes are then unknown) | stays | `a_killed_keeper…` |
 | `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks | `restarts_a_killed…`, `idle.rs` |
 | Log out or reboot | **end**; their scrollback stays | starts again at the next login | by hand |
 
@@ -117,6 +120,20 @@ hostd reports what is wrong with itself and keeps the terminals working. It does
 The app names a part that is off on its screen (Crew, a chat, the mobile settings). After a crash loop it comes back by itself; otherwise `atlas hostd --upgrade` brings it back with the terminals open.
 
 At the next start hostd tells how the last one ended: `clean`, `crash`, `signal` (ended from outside: `kill -9`, a force quit), `out_of_memory` (with who held most of the memory, when the machine recorder or the OS saw it) or `reboot`. `atlas hostd --check --json` shows it in `last_end`, next to `crash_loop`, `parts_off`, `damaged`, `stuck` and `memory`; `atlas doctor` and the app's card after a crash say it in words. All of it is in `hostd/care.json`, so it is there when hostd is not.
+
+#### The keeper
+
+One process holding every PTY master and everything else meant a crash of hostd ended every terminal. The **keeper** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) is the same binary doing only this: it starts the programs, keeps one copy of each master and gives hostd another. Output never passes through it, so it adds no latency and no memory per byte. It is one thread that sleeps in `poll`, with no async runtime, no JSON and fixed frame limits, and its protocol is `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` and `quit`, versioned so that older and newer hostds talk to it. It is the programs' parent, so it knows their exit codes, also those of programs that end while hostd is away. There is one per hostd dir; the supervisor starts it before hostd, and without a service hostd starts it detached.
+
+- hostd starts, asks `list`, takes every master and resumes reading and the scrollback in `<id>.bin`. It waits at most a few seconds: a keeper that hangs never blocks the start, its terminals are adopted when it answers, and meanwhile new terminals start without it (`atlas hostd --check --json` shows `keeper.problem`, `atlas doctor` says it).
+- A program that talks through three pipes instead of a pty (a line protocol) is held the same way, standard error included; `shut` closes the keeper's copy of its input, so that the end of input reaches it. Project chats and crew turns do not use it yet. What a reader of pipes had read and not written when it died is gone, as pipes have no replay: a caller writes each read to a journal before it parses it, which leaves at most one read; only a program that writes to a file instead of a pipe loses nothing.
+- While hostd is away nobody reads, so a program waits on a full terminal buffer and goes on when hostd is back.
+- **What a crash loses** is only what hostd had read and not yet written to `<id>.bin`: the reader writes it as soon as the program pauses, or every 8 KiB while it keeps printing, so under 8 KiB and one read (1024 bytes on macOS, 16 KiB on Linux) per terminal. One exception: a scrollback that passed 4 MiB is rewritten to its last 2 MiB, and what arrives during that rewrite is only in memory until it lands. In the test with 20 terminals printing numbered lines, no line was lost on macOS.
+- The hygiene sweep counts the keeper as the owner of the terminals it holds, so a new hostd does not take live programs for orphans.
+- An older hostd without a keeper hands its terminals over as before; the new one gives the keeper a copy of each master. Their exit codes stay unknown, as they are not the keeper's children. A newer keeper replaces an older one in place (`exec`), children and exit codes included.
+- macOS gives what you allowed Atlas to the processes its app is responsible for. A keeper left from before an app update answers to a process that is gone, so hostd then starts terminals itself and gives the keeper a copy, until the keeper has nothing running and is replaced.
+- A crewmate's terminal that runs as another Linux user is started by the spawn helper as before and the keeper holds a copy.
+- **Windows** has no keeper: a ConPTY cannot be passed to another process like a descriptor. A crash of hostd ends its terminals, and `--check --json` says `keeper.problem: "unsupported"`. See the [study](dev-notes/windows-keeper.md).
 
 After an app update the daemon is older than the app; protocol 2+ daemons are replaced live (the new process receives every PTY master over `SCM_RIGHTS`, along with the session state and the lock). Details in [Desktop › Architecture](desktop.md#architecture).
 

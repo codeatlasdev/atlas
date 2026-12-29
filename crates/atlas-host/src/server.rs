@@ -26,10 +26,17 @@ use crate::paths;
 use crate::protocol::{self, Hello, HostCmd, MAX_LINE_BYTES, Request};
 use crate::pty::{Out, Session};
 
+#[path = "server/agent_input.rs"]
+mod agent_input;
 /// How often hostd records the descendants of its terminals and checks whether an owner died
 /// (one process-table read, a registry read and exact-pid probes); with the 3 s SIGTERM grace an
 /// orphan is gone within 10 s. It is also the macOS window: a process that forks and daemonizes
 /// between two records escapes (`atlas_core::hygiene`).
+#[cfg_attr(windows, path = "server/held_windows.rs")]
+#[cfg_attr(unix, path = "server/held.rs")]
+mod held;
+use agent_input::{agent_interrupt, agent_send};
+
 const OWNER_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// Every Nth check is a full sweep (process table and registered dir caps) even with no orphan
 /// root: about once a minute. The first check is full too (a restart after a crash).
@@ -90,6 +97,11 @@ pub(crate) struct Hub {
     /// Held (shared) by whoever spawns an agent across its spawn and `register_session`, so [`Hub::sessions_to_hand`] never
     /// sees the one in between. Never held across an await.
     pub(crate) spawning: parking_lot::RwLock<()>,
+    /// Terminals the keeper holds that are still to be taken back (`info.keeper_missing`).
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) keeper_missing: std::sync::atomic::AtomicU32,
+    /// Set once the terminals are being handed to a successor: no new one starts here.
+    pub(crate) handing: AtomicBool,
     /// Signalled once the successor has taken the ptys: `serve` returns without killing.
     handed_off: Arc<Notify>,
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
@@ -170,6 +182,8 @@ impl Hub {
             stop: Notify::new(),
             closing: AtomicBool::new(false),
             spawning: parking_lot::RwLock::new(()),
+            keeper_missing: Default::default(),
+            handing: Default::default(),
             handed_off: Arc::new(Notify::new()),
             upgraded: tokio::sync::Mutex::new(false),
             upgrading: Default::default(),
@@ -235,6 +249,7 @@ impl Hub {
         let mut info = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "proto": protocol::PROTO,
+            "keeper_missing": self.keeper_missing.load(Ordering::Relaxed),
             "caps": protocol::caps(self.crew_host),
             "pid": std::process::id(),
             "uptime_s": self.started.elapsed().as_secs(),
@@ -294,6 +309,7 @@ impl Hub {
     #[cfg(unix)]
     pub(crate) fn sessions_to_hand(&self) -> Vec<Arc<Session>> {
         let _no_spawn_between = self.spawning.write();
+        self.handing.store(true, Ordering::SeqCst);
         self.sessions_snapshot()
     }
 
@@ -718,6 +734,9 @@ pub struct ServeOpts {
     pub idle: Option<std::time::Duration>,
     /// The machine recorder's beat and what it reads ([`atlas_core::machine::recorder::Probe`]); tests stand one in.
     pub probe: atlas_core::machine::recorder::Probe,
+    /// The `atlas` run as the keeper that holds the terminals ([`crate::keeper`], Unix). `atlas hostd` passes its
+    /// own binary; `None`: no keeper, so a crash of this daemon ends its terminals (tests, a lab).
+    pub keeper: Option<PathBuf>,
     /// Time for the idle exit (`atlas_core::clock`); tests drive it by hand. Real by default.
     pub clock: atlas_core::clock::Clock,
     /// How long a connection gets to send its hello; `None`: [`HELLO_TIMEOUT`] (tests shorten it).
@@ -905,12 +924,14 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             Err(e) => eprintln!("hostd: could not adopt pty {id}: {e:#}"),
         }
     }
-    // The terminals now die with THIS daemon: the registry must say so before the old one exits,
-    // or the first sweep would take every adopted terminal for an orphan of the retired owner.
+    // The terminals the keeper holds come back; one that came without it is given to it.
+    let program = opts.keeper.as_ref().filter(|_| lab.is_none());
+    let mut held = held::Held::begin(dir, &scroll_dir, program, &opts, &mut sessions).await;
+    // The registry must say who owns each terminal before an old daemon exits, or the first sweep would take every
+    // adopted terminal for an orphan of the retired owner.
     if lab.is_none() && !sessions.is_empty() {
-        let reg = atlas_core::hygiene::Registry::in_existing(&paths::hygiene_base(&scroll_dir));
-        let ids: Vec<String> = sessions.keys().cloned().collect();
-        let _ = reg.set_owner(&ids, atlas_core::hygiene::Owner::current());
+        let all: Vec<_> = sessions.values().cloned().collect();
+        crate::pty::own_all(dir, &scroll_dir, &all);
     }
     // A lab owns no terminal, so there is no scrollback of its own to bring back.
     for e in std::fs::read_dir(&scroll_dir)?
@@ -921,6 +942,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         if p.extension().is_some_and(|x| x == "bin")
             && let Some(id) = p.file_stem().and_then(|s| s.to_str())
             && !sessions.contains_key(id)
+            // A silent keeper may still run it.
+            && !held.may_run(&scroll_dir, id)
             && let Some(s) = Session::cold(id, &scroll_dir)
         {
             sessions.insert(id.to_string(), s);
@@ -928,7 +951,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     let (lsp_tx, lsp_rx) = mpsc::channel(512);
     let agents = Arc::new(crate::agents::AgentHub::with_clock(opts.clock.clone()));
-    let (held, mobile) = daemon::phone(&care, dir, &opts)?;
+    let (held_parts, mobile) = daemon::phone(&care, dir, &opts)?;
     let crew = crate::crew::CrewHub::new(dir, opts.isolation.clone(), opts.isolation_fault.clone());
     mobile.share_audit(crew.audit.clone());
     if opts.crew_host {
@@ -948,6 +971,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         stop: Notify::new(),
         closing: AtomicBool::new(false),
         spawning: parking_lot::RwLock::new(()),
+        keeper_missing: Default::default(),
+        handing: Default::default(),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
         upgrading: Default::default(),
@@ -1057,7 +1082,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     // once), and an agent reads the hook endpoint the moment it starts. Before the hook server above had
     // bound and rewritten it, a resumed agent posted its `done` to the previous daemon's dead port and the
     // task ended `failed: agent exited (code 0)`.
-    daemon::start_rest(&hub, dir, held);
+    daemon::start_rest(&hub, dir, held_parts);
     if let Some((l, _)) = lab {
         tokio::spawn(l.follow(Arc::downgrade(&hub), lab_first));
     }
@@ -1085,6 +1110,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         // Everything is adopted and bound: the old daemon may exit now.
         t.confirm(released_tx)?;
     }
+    held.watch(&hub);
     let mut term = Terminate::new()?;
     let limit = opts.idle.or_else(crate::idle::limit_from_env);
     let tick_every = crate::idle::tick(limit.unwrap_or(crate::idle::IDLE_EXIT));
@@ -1134,7 +1160,9 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 sweeps = sweeps.wrapping_add(1);
                 daemon::keep_copies(sweeps, dir, &registry);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;
-                let reg = reg.clone();
+                // What this daemon has live is never an orphan, whatever a record that could not be written says.
+                let live = hub.sessions_snapshot().into_iter().filter(|s| s.exited().is_none());
+                let reg = reg.clone().keeping(live.map(|s| s.id.clone()));
                 let busy = sweeping.clone();
                 // Detached: a reap waits out its SIGTERM grace and must not stall the accept loop;
                 // one at a time, so a slow reap is never doubled up by the next tick.
@@ -1202,6 +1230,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     hub.crew.agui.flush();
     hub.kill_all().await;
     daemon::ended(&care, dir, &registry);
+    held.quit();
     let _ = ipc::remove_stale(&sock);
     drop(listener);
     // The lock is held through the file: release it before removing the file (Windows refuses to
@@ -1502,6 +1531,33 @@ fn watch(
     });
     watchers.insert(wid, w);
     Ok(json!({}))
+}
+
+/// Start a terminal and register it, as one thing: a live upgrade waits for it instead of leaving it to two readers,
+/// and a daemon that is stopping ends it instead of leaving it behind. Off the runtime: the first spawn of a daemon
+/// whose probe has not finished waits for the login shell's rc files, and forking a pty blocks too.
+pub(crate) async fn start_session(
+    hub: &Arc<Hub>,
+    req: crate::protocol::PtyCreate,
+) -> Result<Arc<Session>, String> {
+    let hub = hub.clone();
+    tokio::task::spawn_blocking(move || {
+        let _in_flight = hub.spawning.read();
+        if hub.handing.load(Ordering::SeqCst) {
+            // i18n-ignore: the text of a failed reply of a daemon that is being replaced; the client asks the new one
+            return Err("hostd is updating: ask again".to_string());
+        }
+        let s = Session::spawn(req, &hub.scroll_dir).map_err(|e| format!("{e:#}"))?;
+        idle_agent_on_exit(&hub, &s);
+        if !hub.register_session(s.id.clone(), s.clone()) {
+            let _ = s.signal("KILL");
+            // i18n-ignore: the text of a failed reply of a daemon that is stopping
+            return Err("hostd is stopping".to_string());
+        }
+        Ok(s)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// When the program in an agent's pane exits, the agent goes idle: hostd sees the exit
@@ -1907,16 +1963,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                     .entry("ATLAS_HOOK_ENDPOINT".into())
                     .or_insert(endpoint);
             }
-            // Off the runtime: the first spawn of a daemon whose probe has not finished waits for the
-            // login shell's rc files, and forking a pty blocks too; neither may stall other requests.
-            let scroll = hub.scroll_dir.clone();
-            let s = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(e)?;
-            let id = s.id.clone();
-            idle_agent_on_exit(hub, &s);
-            hub.sessions.lock().insert(id.clone(), s);
+            let id = start_session(hub, req).await?.id.clone();
             Ok(json!({"pty": id}))
         }
         HostCmd::PtyDetach { pty } => {
@@ -2426,49 +2473,12 @@ async fn agent_panes(hub: &Hub) -> (Vec<(String, String)>, Value) {
     )
 }
 
-/// Type a prompt into an agent's terminal: text, then Enter as a separate write (TUI
-/// agents such as omp treat a pasted `\r` inside the text as part of it). Refused while
-/// the agent works, so a phone never interleaves keystrokes with a running turn, except as
-/// `steer` to omp, which queues it for the turn ([`crate::agents::send_allowed`]).
-async fn agent_send(hub: &Hub, pane: &str, text: &str, steer: bool) -> Result<Value, String> {
-    let st = hub.agents.status_of(pane).ok_or("unknown agent pane")?;
-    crate::agents::send_allowed(st.state, &st.agent, steer).map_err(str::to_string)?;
-    let s = agent_pty(hub, pane)?;
-    s.write(text.as_bytes()).map_err(|e| format!("{e:#}"))?;
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    s.write(b"\r").map_err(|e| format!("{e:#}"))?;
-    Ok(json!({}))
-}
-
-/// The live terminal of an agent pane.
-fn agent_pty(hub: &Hub, pane: &str) -> Result<Arc<Session>, String> {
-    hub.sessions_snapshot()
-        .into_iter()
-        .find(|s| s.meta.scope.pane_key.as_deref() == Some(pane) && s.exited().is_none())
-        .ok_or_else(|| "no terminal for pane".to_string())
-}
-
-/// Escape stops a running turn in omp, Claude Code and Codex alike. Refused unless the agent
-/// works, so a stale tap never clears a prompt the user is typing on the desktop.
-fn agent_interrupt(hub: &Hub, pane: &str) -> Result<Value, String> {
-    use crate::agents::State;
-    match hub.agents.state_of(pane) {
-        Some(State::Working | State::Blocked | State::Waiting) => {}
-        None => return Err("unknown agent pane".into()),
-        Some(_) => return Err("agent is not working".into()),
-    }
-    agent_pty(hub, pane)?
-        .write(b"\x1b")
-        .map_err(|e| format!("{e:#}"))?;
-    Ok(json!({}))
-}
-
 /// A new agent terminal in a project, or in one of its worktrees. With Atlas Desktop running it opens a real
 /// tab there (`terminal_create` on its control socket: the app owns tabs, so the user sees it); with the app
 /// closed hostd starts the terminal itself (see [`crate::agents::launch_plan`]) and the agent's hooks report
 /// under its pane. A desktop that answers with an error is not "closed": the error is returned, never retried here.
 async fn agent_launch(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     project: &str,
     agent: &str,
     prompt: Option<String>,
@@ -2525,14 +2535,7 @@ async fn agent_launch(
         prompt.as_deref(),
     )?;
     hook_env(hub, &mut req);
-    let scroll = hub.scroll_dir.clone();
-    let session = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))?;
-    let pty = session.id.clone();
-    idle_agent_on_exit(hub, &session);
-    hub.sessions.lock().insert(pty.clone(), session);
+    let pty = start_session(hub, req).await?.id.clone();
     Ok(json!({"pane": pane, "pty": pty}))
 }
 

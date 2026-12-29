@@ -25,6 +25,15 @@ fn script(path: PathBuf, body: &str) {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// hostd first, then its keeper and what it holds: a terminal the test left open outlives its hostd (#1568).
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = self._hostd.0.kill();
+        let _ = self._hostd.0.wait();
+        atlas_host::keeper::end(&self.path("hostd"));
+    }
+}
+
 impl Rig {
     async fn start() -> Self {
         Self::start_with(&[]).await

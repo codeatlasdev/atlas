@@ -7,12 +7,10 @@
 //! lists it, and the phone attaches with `pty_attach` and types behind the `term_write` scope and Face ID.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use crate::protocol::{Mode, PtyCreate, Scope};
-use crate::pty::Session;
 use crate::server::Hub;
 
 /// Where the shell starts. `Err` names why the request is refused; nothing is started.
@@ -72,7 +70,7 @@ async fn resolve_cwd(
 
 /// `{pty}` of a new shell in the folder the ids name; audited as `pty_created {node, project, cwd}`.
 pub(crate) async fn open(
-    hub: &Hub,
+    hub: &std::sync::Arc<Hub>,
     conn_id: u64,
     project: Option<String>,
     worktree: Option<String>,
@@ -104,13 +102,7 @@ pub(crate) async fn open(
         title: None,
         mode: Mode::Pty,
     };
-    let scroll = crate::paths::scrollback_dir(&hub.dir);
-    let session: Arc<Session> = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))?;
-    let pty = session.id.clone();
-    hub.sessions.lock().insert(pty.clone(), session);
+    let pty = crate::server::start_session(hub, req).await?.id.clone();
     // Who asked, for which project and where: never what is typed afterwards (`pty_write` is logged as a size).
     if let Some(node) = hub.origin_of(conn_id).strip_prefix("phone:") {
         hub.mobile.audit(

@@ -49,7 +49,10 @@ use crate::protocol::Scope;
 pub use isolation::IsoRef;
 #[cfg(unix)]
 use isolation::Isolation;
+pub(crate) use lifecycle::own_all;
 use master::Master;
+#[cfg(unix)]
+pub(crate) use spawn::umask;
 
 const RING_MAX: usize = 2 * 1024 * 1024;
 
@@ -89,6 +92,66 @@ impl Meta {
             self.created_at * 1000
         }
     }
+}
+
+/// `<id>.json`: what a hostd needs to show a terminal it did not start, or to take it back from the keeper.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Saved {
+    #[serde(flatten)]
+    pub meta: Meta,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    /// Set for a crewmate's terminal that runs as its own user.
+    #[cfg(unix)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iso: Option<IsoRef>,
+}
+
+impl Saved {
+    /// A terminal whose file is missing or unreadable.
+    #[cfg(unix)]
+    fn unknown() -> Self {
+        Self {
+            meta: Meta {
+                cwd: String::new(),
+                argv: Vec::new(),
+                scope: Scope::default(),
+                created_at: 0,
+                created_ms: 0,
+            },
+            title: String::new(),
+            pid: None,
+            iso: None,
+        }
+    }
+}
+
+/// Every session id this daemon ever had: spawned, adopted or restored. The keeper's others predate it.
+static HAD: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn note(id: &str) {
+    HAD.lock().insert(id.to_string());
+}
+
+#[cfg(unix)]
+pub(crate) fn had(id: &str) -> bool {
+    HAD.lock().contains(id)
+}
+
+#[cfg(unix)]
+fn saved(dir: &Path, id: &str) -> Option<Saved> {
+    serde_json::from_slice(&std::fs::read(meta_path(dir, id)).ok()?).ok()
+}
+
+fn save(dir: &Path, id: &str, what: &Saved) {
+    let _ = atlas_core::fs::write_atomic(
+        &meta_path(dir, id),
+        &serde_json::to_vec(what).unwrap_or_default(),
+        atlas_core::fs::Mode::Default,
+    );
 }
 
 struct Io {
@@ -168,6 +231,9 @@ pub struct Session {
     pub id: String,
     pub meta: Meta,
     pub pid: Option<u32>,
+    /// When `pid` started: a signal goes only to the process that started then. 0: none is sent.
+    #[cfg(unix)]
+    born: std::sync::atomic::AtomicU64,
     title: Mutex<String>,
     /// `None` while alive; `Some(code)` once exited (`Some(None)` = unknown/cold).
     exited: Mutex<Option<Option<i32>>>,
@@ -206,10 +272,17 @@ struct Init {
 
 impl Session {
     fn new(init: Init, dir: &Path) -> Arc<Self> {
+        note(&init.id);
         Arc::new(Self {
             id: init.id,
             meta: init.meta,
             pid: init.pid,
+            #[cfg(unix)]
+            born: init
+                .pid
+                .and_then(atlas_core::procs::start_time)
+                .unwrap_or(0)
+                .into(),
             title: Mutex::new(init.title),
             exited: Mutex::new(init.exited),
             closing: Default::default(),

@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "57046d2e09e1f87f8ab4482f6c130e7bfc373a97"
+source_sha: "7118cf9221a645e9ad887387b17489b61b52ba88"
 translation: machine
 ---
 
@@ -71,6 +71,7 @@ O `atlas-cli` é o único crate que produz o binário `atlas`. Compilar só o `a
 |---|---|---|
 | `<project>/.logs/atlas.sock` (0600) | o runner ou a TUI que controla o projeto | TUIs anexadas, Atlas Desktop, `atlas mcp`, `atlas down` |
 | `~/.atlas/hostd.sock` + `hostd.token` | `atlas hostd` | Atlas Desktop, `atlas term` sem o app |
+| `~/.atlas/keeper.sock` (0600, só o mesmo usuário) | o guardião dos terminais | `atlas hostd` |
 | `~/.atlas/desktop.sock` | Atlas Desktop | `atlas wt`, `atlas term`, `atlas browser`, `atlas file` |
 | `~/.atlas/desktop-debug.sock` | só builds de debug do Atlas Desktop | `atlas desktop debug …` |
 | HTTP em loopback, `~/.atlas/desktop/hook-endpoint.env` | `atlas hostd` (`atlas_host::agents`) | `atlas hook`, a extensão `atlas-status` do omp |
@@ -96,7 +97,9 @@ O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e 
 | Forçar Encerrar pelo Dock, com um hostd que o launchd não executa | **acabam** | acaba | à mão |
 | O hostd é atualizado | continuam | trocado ao vivo | `moves_into…`, `upgrade.rs` |
 | O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor | `restarts_a_killed…` |
-| O hostd trava ou é morto (`kill -9`) | **acabam**; o histórico fica | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `restarts_a_killed…` |
+| O hostd trava ou é morto (`kill -9`), macOS e Linux | continuam; o novo hostd os pega de volta | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `keeper.rs` |
+| O hostd trava, Windows | **acabam**; o histórico fica | um novo quando um cliente pedir | nenhum |
+| O guardião é morto ou trava | continuam enquanto o hostd roda; o hostd inicia outro e lhe entrega os terminais (os códigos de saída ficam desconhecidos) | continua | `a_killed_keeper…` |
 | `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir | `restarts_a_killed…`, `idle.rs` |
 | Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login | à mão |
 
@@ -119,6 +122,20 @@ O hostd informa o que há de errado com ele e mantém os terminais funcionando. 
 O app diz qual parte está desligada na tela dela (Crew, um chat, as configurações do celular). Depois de um ciclo de falhas ela volta sozinha; fora disso, `atlas hostd --upgrade` a traz de volta com os terminais abertos.
 
 Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `signal` (encerrado por fora: `kill -9`, forçar o encerramento), `out_of_memory` (com quem ocupava a maior parte da memória, quando o registrador da máquina ou o sistema viu) ou `reboot`. O `atlas hostd --check --json` mostra isso em `last_end`, ao lado de `crash_loop`, `parts_off`, `damaged`, `stuck` e `memory`; o `atlas doctor` e o cartão do app depois de uma falha dizem em palavras. Tudo fica em `hostd/care.json`, então continua disponível quando o hostd não está.
+
+#### O guardião
+
+Um só processo guardando todos os masters de PTY e todo o resto significava que um travamento do hostd encerrava todos os terminais. O **guardião** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) é o mesmo binário fazendo só isto: inicia os programas, fica com uma cópia de cada master e entrega outra ao hostd. A saída nunca passa por ele, então não há latência nem memória a mais por byte. É uma única thread dormindo em `poll`, sem runtime assíncrono, sem JSON e com limites fixos de quadro, e o protocolo é `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` e `quit`, versionado para hostds mais antigos e mais novos conversarem com ele. Ele é o pai dos programas, então conhece os códigos de saída, inclusive dos que acabam enquanto o hostd está fora. Há um por pasta do hostd; o supervisor o inicia antes do hostd e, sem serviço, o hostd o inicia destacado.
+
+- Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
+- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é mantido do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto e os turnos da crew ainda não usam isso. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: quem chama grava cada leitura num diário antes de interpretá-la, o que deixa no máximo uma leitura; só um programa que escreve num arquivo em vez de um pipe não perde nada.
+- Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
+- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. Uma exceção: um histórico que passou de 4 MiB é reescrito com os últimos 2 MiB, e o que chega durante essa reescrita fica só na memória até ela terminar. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
+- A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.
+- Um hostd antigo sem guardião entrega os terminais como antes; o novo dá ao guardião uma cópia de cada master. Os códigos de saída deles ficam desconhecidos, pois não são filhos do guardião. Um guardião mais novo substitui o antigo no mesmo processo (`exec`), com filhos e códigos de saída.
+- O macOS dá o que você permitiu ao Atlas aos processos pelos quais o app é responsável. Um guardião que sobrou de antes de uma atualização do app responde a um processo que não existe mais, então o hostd passa a iniciar os terminais ele mesmo e dá ao guardião uma cópia, até o guardião não ter nada rodando e ser substituído.
+- O terminal de um tripulante que roda como outro usuário Linux é iniciado pelo auxiliar como antes e o guardião guarda uma cópia.
+- **Windows** não tem guardião: um ConPTY não pode ser passado a outro processo como um descritor. Um travamento do hostd encerra os terminais, e o `--check --json` diz `keeper.problem: "unsupported"`. Veja o [estudo](../dev-notes/windows-keeper.md) (em inglês).
 
 Depois de uma atualização do app, o daemon fica mais velho que o app; daemons com protocolo 2+ são trocados ao vivo (o novo processo recebe todos os masters de PTY por `SCM_RIGHTS`, junto com o estado das sessões e o lock). Detalhes em [Desktop › Arquitetura](desktop.md#arquitetura).
 

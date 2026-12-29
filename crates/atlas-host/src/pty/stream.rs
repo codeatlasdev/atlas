@@ -71,10 +71,10 @@ impl Session {
             .and_then(|io| io.master.as_ref()?.raw_fd());
         #[cfg(windows)]
         let (poll_fd, wait) = (None, self.close_console_on_exit(wait));
-        let stop = self.stop.clone();
+        let me = self.clone();
         std::thread::Builder::new()
             .name(reader_name(&self.id))
-            .spawn(move || read_loop(reader, wait, poll_fd, &stop, &tx))
+            .spawn(move || read_loop(&me, reader, wait, poll_fd, &tx))
             .expect("spawn the pty reader thread");
         tokio::spawn(self.clone().coalesce(rx));
     }
@@ -82,12 +82,6 @@ impl Session {
     async fn coalesce(self: Arc<Self>, mut rx: mpsc::Receiver<Msg>) {
         let mut title = TitleParser::default();
         let mut activity = Activity::default();
-        let mut startup_query = cfg!(windows)
-            && self
-                .io
-                .lock()
-                .as_ref()
-                .is_some_and(|io| io.master.is_some());
         while let Some(msg) = rx.recv().await {
             let mut pending = match msg {
                 Msg::Data(d) => d,
@@ -117,10 +111,6 @@ impl Session {
                     Ok(None) | Err(_) => break,
                 }
             }
-            if startup_query {
-                startup_query = false;
-                self.answer_startup_query(&mut pending);
-            }
             if let Some(t) = title.feed(&pending) {
                 self.set_title(shown(t));
             }
@@ -128,7 +118,7 @@ impl Session {
                 let line = json!({"ev": "pty_activity", "pty": self.id}).to_string();
                 self.buf.lock().notify(&self.id, &line);
             }
-            for (conn, out) in self.output(&pending) {
+            for (conn, out) in self.publish(&pending) {
                 if !send_raw(&out, &pending).await {
                     self.buf.lock().raw.remove(&conn);
                 }
@@ -163,17 +153,21 @@ impl Session {
         }
     }
 
-    /// Ring, scrollback file and JSON attachers; returns the raw readers, which the
-    /// caller feeds outside the lock (awaiting them is the backpressure).
-    pub(super) fn output(self: &Arc<Self>, bytes: &[u8]) -> Vec<(u64, RawOut)> {
-        let mut b = self.buf.lock();
-        b.ring.extend(bytes);
-        if b.ring.len() > RING_MAX {
-            let over = b.ring.len() - RING_MAX;
-            let n = (over.div_ceil(RING_DROP) * RING_DROP).min(b.ring.len());
-            b.ring.drain(..n);
+    /// The scrollback file, written by the reader thread itself, not by the coalescer: a hostd killed loses at most
+    /// [`PERSIST_BYTES`] and one read (#1568).
+    pub(super) fn persist(self: &Arc<Self>, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
         }
+        let mut b = self.buf.lock();
         b.file_len += bytes.len() as u64;
+        // Not while a rewrite runs: writing every byte to the file that is about to be replaced, beside its fsync, cost
+        // a fifth of the throughput of a flood.
+        if b.trim.is_none()
+            && let Some(f) = b.file.as_mut()
+        {
+            let _ = f.write_all(bytes);
+        }
         if let Some(since) = b.trim.as_mut() {
             since.extend_from_slice(bytes);
             // Restore reads the file's tail (the last `RING_MAX` bytes): a rewrite that is slow
@@ -186,12 +180,35 @@ impl Session {
         } else if b.file_len > FILE_MAX && !b.gone {
             // The rewrite is a 2 MiB write and an fsync: never under the lock that every
             // attach and every chunk of output waits on (#301).
-            let (snapshot, epoch) = (b.ring_bytes(), b.epoch);
+            let end = b
+                .file
+                .as_ref()
+                .and_then(|f| f.metadata().ok())
+                .map(|m| m.len());
+            // No file to read back (it could not be opened): the ring is what there is.
+            let held = match end {
+                Some(_) => Vec::new(),
+                None => [b.ring_bytes(), bytes.to_vec()].concat(),
+            };
+            let epoch = b.epoch;
             b.trim = Some(Vec::new());
             let s = self.clone();
-            std::thread::spawn(move || s.rewrite_scrollback(&snapshot, epoch));
-        } else if let Some(f) = b.file.as_mut() {
-            let _ = f.write_all(bytes);
+            std::thread::spawn(move || {
+                let tail = end.map_or(held, |end| tail(&bin_path(&s.dir, &s.id), end));
+                s.rewrite_scrollback(&tail, epoch);
+            });
+        }
+    }
+
+    /// Ring and JSON attachers; returns the raw readers, which the
+    /// caller feeds outside the lock (awaiting them is the backpressure).
+    fn publish(&self, bytes: &[u8]) -> Vec<(u64, RawOut)> {
+        let mut b = self.buf.lock();
+        b.ring.extend(bytes);
+        if b.ring.len() > RING_MAX {
+            let over = b.ring.len() - RING_MAX;
+            let n = (over.div_ceil(RING_DROP) * RING_DROP).min(b.ring.len());
+            b.ring.drain(..n);
         }
         let raw = b.raw.iter().map(|(k, v)| (*k, v.clone())).collect();
         // Only raw readers (GPU terminal): skip the JSON + base64 encode.
@@ -201,6 +218,13 @@ impl Session {
             Buf::broadcast(&self.id, &mut b.attachers, &line);
         }
         raw
+    }
+
+    /// Both halves of a chunk of output, as the reader and the coalescer do them.
+    #[cfg(all(test, unix))]
+    pub(super) fn output(self: &Arc<Self>, bytes: &[u8]) -> Vec<(u64, RawOut)> {
+        self.persist(bytes);
+        self.publish(bytes)
     }
 
     /// Replace the scrollback file with `snapshot` (the ring when the file passed `FILE_MAX`), then
@@ -292,7 +316,7 @@ impl Session {
         Box::new(move || crx.recv().ok().flatten())
     }
 
-    fn finish(&self, code: Option<i32>) {
+    fn finish(self: &Arc<Self>, code: Option<i32>) {
         self.io.lock().take();
         self.input.close();
         // `exited` is set and announced under the buf lock, the lock `attach` registers under: a listener
@@ -312,10 +336,32 @@ impl Session {
         b.raw.clear();
         b.notify_force(&self.exit_line(code));
         drop(b);
+        // All output was read: the keeper's copy of the master goes, the exit code stays with it.
+        // In a thread of its own: a hung keeper must not stall the runtime.
+        let me = self.clone();
+        std::thread::spawn(move || me.unhold(true));
         // The shell is gone: whatever it left behind under this terminal's tag (a backgrounded dev
         // server, a browser that daemonized) has no terminal to answer to.
         self.reap_leftovers();
     }
+}
+
+/// One read of the terminal, at most.
+const READ_BYTES: usize = 16 * 1024;
+/// Read bytes are written to the scrollback file once the program pauses, or past this many.
+const PERSIST_BYTES: usize = 8 * 1024;
+
+/// The last `RING_MAX` bytes of the first `end` of the file.
+fn tail(p: &std::path::Path, end: u64) -> Vec<u8> {
+    use std::io::{Seek, SeekFrom};
+    let from = end.saturating_sub(RING_MAX as u64);
+    let mut out = Vec::with_capacity((end - from) as usize);
+    if let Ok(mut f) = std::fs::File::open(p)
+        && f.seek(SeekFrom::Start(from)).is_ok()
+    {
+        let _ = f.take(end - from).read_to_end(&mut out);
+    }
+    out
 }
 
 /// Blocking half of the pipeline: read the pty (or pipe) until EOF/`stop`, then reap.
@@ -326,57 +372,80 @@ type PollFd = std::os::fd::RawFd;
 type PollFd = ();
 
 fn read_loop(
+    s: &Arc<Session>,
     mut reader: Box<dyn Read + Send>,
     wait: Waiter,
     poll_fd: Option<PollFd>,
-    stop: &Stop,
     tx: &mpsc::Sender<Msg>,
 ) {
-    let mut chunk = vec![0u8; 16 * 1024];
+    let stop: &Stop = &s.stop;
+    let mut chunk = vec![0u8; PERSIST_BYTES + READ_BYTES];
+    // Read and sent, not yet in the scrollback file: `chunk[..unsaved]`. It is what a crash of hostd loses (#1568).
+    let mut unsaved = 0;
+    let mut startup_query =
+        cfg!(windows) && s.io.lock().as_ref().is_some_and(|io| io.master.is_some());
     loop {
         if stop.is_set() {
+            s.persist(&chunk[..unsaved]);
             let _ = tx.blocking_send(Msg::Frozen);
             return;
         }
         #[cfg(unix)]
         if let Some(fd) = poll_fd {
-            let mut p = [
-                libc::pollfd {
-                    fd,
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-                libc::pollfd {
-                    fd: stop.wake_fd(),
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-            ];
-            // SAFETY: two valid pollfds. No timeout: the pty's output or `Stop::set`'s byte ends the wait, so a quiet
-            // terminal's reader never wakes (it used to poll every 100 ms to look at the flag).
-            let r = unsafe { libc::poll(p.as_mut_ptr(), 2, -1) };
-            if r < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            if r > 0 && p[0].revents == 0 {
-                // Only the wake socket: the loop top acts on a request, and a byte left by a withdrawn one goes.
-                if !stop.is_set() {
-                    stop.drain();
+            // No timeout: the pty's output or `Stop::set`'s byte ends the wait, so a quiet terminal's reader never
+            // wakes (it used to poll every 100 ms to look at the flag). With bytes to save, wait a millisecond: a
+            // program that keeps printing has them written in larger pieces (a write per read cost a fifth of the
+            // throughput), and before sleeping they are all written.
+            let timeout = if unsaved > 0 { 1 } else { -1 };
+            match atlas_core::sys::wait_either(fd, stop.wake_fd(), timeout) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Ok([false, false]) => {
+                    s.persist(&chunk[..unsaved]);
+                    unsaved = 0;
+                    continue;
                 }
-                continue;
+                // Only the wake socket: the loop top acts on a request, and a byte left by a withdrawn one goes.
+                Ok([false, true]) => {
+                    if !stop.is_set() {
+                        stop.drain();
+                    }
+                    continue;
+                }
+                // Readable, or `poll` failed: the read says which.
+                _ => {}
             }
         }
         #[cfg(windows)]
         let _ = poll_fd;
-        match reader.read(&mut chunk) {
+        let n = match reader.read(&mut chunk[unsaved..unsaved + READ_BYTES]) {
             Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if tx.blocking_send(Msg::Data(chunk[..n].to_vec())).is_err() {
+            Ok(n) => n,
+        };
+        let mut read = chunk[unsaved..unsaved + n].to_vec();
+        if startup_query {
+            startup_query = false;
+            s.answer_startup_query(&mut read);
+        }
+        unsaved += n;
+        // Windows has no poll to tell whether more follows.
+        if unsaved >= PERSIST_BYTES || poll_fd.is_none() {
+            s.persist(&chunk[..unsaved]);
+            unsaved = 0;
+        }
+        match tx.try_send(Msg::Data(read)) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(msg)) => {
+                // A slow reader holds the program back: nothing stays unsaved meanwhile.
+                s.persist(&chunk[..unsaved]);
+                unsaved = 0;
+                if tx.blocking_send(msg).is_err() {
                     break;
                 }
             }
+            Err(mpsc::error::TrySendError::Closed(_)) => break,
         }
     }
+    s.persist(&chunk[..unsaved]);
     let code = wait();
     let _ = tx.blocking_send(Msg::Exit(code));
 }

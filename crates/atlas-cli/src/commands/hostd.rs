@@ -17,6 +17,7 @@ use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
 use super::term_refusal::refuse_loss;
+use super::term_wait::wait;
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
@@ -318,6 +319,10 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
         atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
     // Read from hostd's own record, so it is said when hostd is stuck or gone too.
     let care = atlas_host::care::read(dir).unwrap_or_default();
+    let mut keeper = atlas_host::service::keeper_report(dir, snap.is_some());
+    keeper.missing = snap
+        .as_ref()
+        .and_then(|s| s.info["keeper_missing"].as_u64());
     println!(
         "{}",
         json!({
@@ -334,6 +339,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
             "pid": pid,
             "live_ptys": snap.as_ref().map(super::hostd_reconcile::Snapshot::live),
             "service": service,
+            "keeper": keeper,
         })
     );
     match (snap.is_some(), current) {
@@ -365,6 +371,14 @@ fn lab_dir(main: &std::path::Path, explicit: Option<PathBuf>) -> PathBuf {
 impl HostdArgs {
     fn is_service_command(&self) -> bool {
         self.supervise || self.install_service || self.remove_service || self.json
+    }
+
+    /// Some forty terminals pass the 256 open files a process gets outside a service.
+    fn make_room(&self) {
+        #[cfg(unix)]
+        if !(self.check || self.status || self.stop) {
+            atlas_core::sys::raise_file_limit();
+        }
     }
 
     /// `--supervise`, `--install-service`, `--remove-service` and `--check --json`.
@@ -403,6 +417,18 @@ impl AtlasCommand for HostdArgs {
         if self.is_service_command() {
             return self.service_command(&dir).await;
         }
+        self.make_room();
+        // How this command line's daemon serves.
+        let daemon = || atlas_host::server::ServeOpts {
+            no_mobile_relay,
+            mobile_loopback,
+            crew_host,
+            isolation: isolation.clone(),
+            isolation_fault: isolation_fault.clone(),
+            registry: Some(atlas_host::server::desktop_registry()),
+            keeper: std::env::current_exe().ok(),
+            ..Default::default()
+        };
         if let Some(sock) = self.takeover {
             // An old hostd started this process to replace it. Where hostd belongs to the OS service, the successor
             // is started there and this process only forwards the hand-over.
@@ -414,14 +440,7 @@ impl AtlasCommand for HostdArgs {
                 &dir,
                 atlas_host::server::ServeOpts {
                     takeover: Some(sock),
-                    lab: None,
-                    no_mobile_relay,
-                    mobile_loopback,
-                    crew_host,
-                    isolation,
-                    isolation_fault,
-                    registry: Some(atlas_host::server::desktop_registry()),
-                    ..Default::default()
+                    ..daemon()
                 },
             )
             .await;
@@ -731,15 +750,8 @@ impl AtlasCommand for HostdArgs {
         atlas_host::server::serve_with(
             &dir,
             atlas_host::server::ServeOpts {
-                takeover: None,
-                no_mobile_relay,
-                mobile_loopback,
-                crew_host,
-                isolation,
-                isolation_fault,
                 lab: self.lab.then_some(main_dir),
-                registry: Some(atlas_host::server::desktop_registry()),
-                ..Default::default()
+                ..daemon()
             },
         )
         .await
@@ -790,9 +802,6 @@ pub struct TermArgs {
     #[arg(long, global = true)]
     pub json: bool,
 }
-
-/// Quiet period after which a terminal counts as idle.
-const IDLE_QUIET: Duration = Duration::from_secs(2);
 
 impl AtlasCommand for TermArgs {
     async fn run(self) -> Result<()> {
@@ -957,36 +966,5 @@ impl TermArgs {
             }
         }
         Ok(())
-    }
-}
-
-async fn wait(c: &HostClient, pty: &str, idle: bool) -> Result<Value> {
-    let mut ev = c.events();
-    let info = c
-        .call("pty_attach", json!({"pty": pty, "replay": false}))
-        .await?;
-    if let Some(code) = info["exited"].as_object() {
-        return Ok(json!({"state": "exit", "code": code.get("code")}));
-    }
-    loop {
-        let next = if idle {
-            match tokio::time::timeout(IDLE_QUIET, ev.recv()).await {
-                Ok(r) => r,
-                Err(_) => return Ok(json!({"state": "idle"})),
-            }
-        } else {
-            ev.recv().await
-        };
-        let Ok(e) = next else {
-            return Err(anyhow!(t!("cmd_hostd_disconnected")));
-        };
-        if e["pty"] != pty && e["ev"] != "disconnected" {
-            continue;
-        }
-        match e["ev"].as_str() {
-            Some("pty_exit") => return Ok(json!({"state": "exit", "code": e["code"]})),
-            Some("disconnected") => return Err(anyhow!(t!("cmd_hostd_disconnected"))),
-            _ => {}
-        }
     }
 }

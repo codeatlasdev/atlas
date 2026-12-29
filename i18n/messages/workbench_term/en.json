@@ -27,6 +27,7 @@
 	"workbench_term_pane_gone": "Terminal is gone",
 	"workbench_term_pane_host_gone": "The terminal host went away, and this program with it.",
 	"workbench_term_pane_host_unreachable": "Terminal host not reachable",
+	"workbench_term_pane_input_host": "The terminal host is not answering. Your keys are kept.",
 	"workbench_term_pane_input_lost": "Atlas restarted while input was waiting. It may not have reached the program.",
 	"workbench_term_pane_input_waiting": "The program is not reading the keyboard. Your keys are kept.",
 	"workbench_term_pane_reload_view": "Reload the view",

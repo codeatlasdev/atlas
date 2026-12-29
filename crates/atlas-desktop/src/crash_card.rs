@@ -286,7 +286,7 @@ mod tests {
         let h = home();
         h.log(
             NOW / 1000 - 30,
-            "hostd-exited: terminal host pid 41 ended without a shutdown, upgrade or restart from the app; the app is now connected to pid 42. Its terminals ended.",
+            "hostd-exited: terminal host pid 41 ended without a shutdown, upgrade or restart from the app; the app is now connected to pid 42.",
         );
         let card = h.pending().expect("a killed host shows");
         assert_eq!(card.kind, Kind::HostdExited);
@@ -308,10 +308,7 @@ mod tests {
         let h = home();
         h.crash_at(NOW - 60_000, "older crash");
         h.log(NOW / 1000 - 10, "tray: popover could not be built: x");
-        h.log(
-            NOW / 1000 - 20,
-            "hostd-exited: terminal host pid 1 ended. Its terminals ended.",
-        );
+        h.log(NOW / 1000 - 20, "hostd-exited: terminal host pid 1 ended.");
         assert_eq!(h.pending().unwrap().kind, Kind::HostdExited);
         h.crash_at(NOW - 1_000, "newest crash");
         assert_eq!(h.pending().unwrap().kind, Kind::Crash);

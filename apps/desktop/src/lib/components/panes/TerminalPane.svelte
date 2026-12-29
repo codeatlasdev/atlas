@@ -27,18 +27,18 @@
 	let { t, pty, active, focused }: { t: Tab; pty: string; active: boolean; focused: boolean } = $props();
 
 	const ended = $derived(ws.ended(t));
-	/** The program has not read what was typed for a while; hostd keeps it. */
-	let waiting = $state(false);
+	/** Who has not taken what was typed for a while: the program (hostd keeps it), or hostd itself (the app does). */
+	let waiting = $state<"program" | "host">();
 	$effect(() => {
 		const id = pty;
-		waiting = false;
-		const off = listen<{ ev: string; pty?: string; waiting?: boolean; lost?: boolean }>(
+		waiting = undefined;
+		const off = listen<{ ev: string; pty?: string; waiting?: boolean; host?: boolean; lost?: boolean }>(
 			"host://event",
 			(e) => {
 				if (e.payload.ev !== "pty_input" || e.payload.pty !== id) return;
 				// `lost: false` alone: typing again settles what a restart lost.
 				if (e.payload.lost === false) delete ws.ptys[id]?.input_lost;
-				else waiting = !!e.payload.waiting;
+				else waiting = e.payload.waiting ? (e.payload.host ? "host" : "program") : undefined;
 			},
 		);
 		return () => void off.then((u) => u());
@@ -116,7 +116,7 @@
 {:else if stuck}
 	<StuckNotice onReload={reloadView} />
 {:else if waiting}
-	<StuckNotice />
+	<StuckNotice host={waiting === "host"} />
 {:else if ws.ptys[pty]?.input_lost}
 	<StuckNotice lost />
 {/if}

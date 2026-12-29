@@ -219,7 +219,9 @@ fn pty_writer(
         async move {
             let data = base64::engine::general_purpose::STANDARD.encode(&b);
             let sent = hub
-                .call_coded("pty_write", json!({"pty": pty, "data": data}))
+                .write_pty(json!({"pty": pty, "data": data}), |ev| {
+                    drop(app.emit("host://event", ev));
+                })
                 .await;
             let Err(error) = sent else { return true };
             let _ = app.emit("term://input-failed", json!({"pty": pty, "error": error}));

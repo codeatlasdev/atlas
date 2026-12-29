@@ -7,5 +7,6 @@
 
 <StuckNotice {onReload} />
 <StuckNotice />
+<StuckNotice host />
 <pre style="margin: 0; padding: 12px">$ bun test
 …</pre>

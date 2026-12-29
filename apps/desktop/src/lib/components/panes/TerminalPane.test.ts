@@ -52,8 +52,8 @@ test("a terminal whose program does not read what is typed says so, until it rea
 	const pane = flushSync(() =>
 		mount(TerminalPane, { target: box, props: { t, pty: t.pty, active: true, focused: false } }),
 	);
-	const say = (pty, waiting) => {
-		for (const f of heard) f({ payload: { ev: "pty_input", pty, waiting } });
+	const say = (pty, waiting, host) => {
+		for (const f of heard) f({ payload: { ev: "pty_input", pty, waiting, host } });
 		flushSync();
 	};
 	say("another", true);
@@ -61,6 +61,11 @@ test("a terminal whose program does not read what is typed says so, until it rea
 	say("p-slow", true);
 	expect(box.textContent).toContain(m.workbench_term_pane_input_waiting());
 	say("p-slow", false);
+	expect(box.textContent.trim()).toBe("");
+	// The program may well be reading: it is the terminal host that stands still.
+	say("p-slow", true, true);
+	expect(box.textContent).toContain(m.workbench_term_pane_input_host());
+	say("p-slow", false, true);
 	expect(box.textContent.trim()).toBe("");
 	unmount(pane);
 	box.remove();

@@ -87,6 +87,7 @@ final upgradeUntilProvider = StateProvider.family<DateTime?, MacDevice>(
 ///
 /// - Reconnects with exponential backoff (1 s → 30 s) while the app is foregrounded.
 /// - Disconnects 30 s after the app backgrounds.
+/// - On foreground a silent connection is raced against a new one instead of being thrown away.
 /// - Family key: [MacDevice] (equality on nodeId keeps the provider stable).
 final connectionNotifierProvider = AsyncNotifierProvider.autoDispose
     .family<ConnectionNotifier, Multiplexer?, MacDevice>(
@@ -101,10 +102,20 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
 
   Multiplexer? _mux;
 
-  /// How long the liveness probe waits. A healthy Mac answers `info` in well under
-  /// a second; the request deadline (20 s) is far too long to find a dead link.
+  /// How long the connect check waits for `info` before letting the link through unchecked.
   @visibleForTesting
   Duration probeTimeout = const Duration(seconds: 2);
+
+  /// Silence after which a second connection is dialled beside the one in doubt. Dialling is cheap (the
+  /// app keeps its endpoint) and hostd takes both; whichever answers first is kept.
+  @visibleForTesting
+  Duration hedgeAfter = const Duration(seconds: 1);
+
+  /// Silence a busy computer cannot explain: only then, or when the connection itself closed, is a link
+  /// declared dead. A slow answer is not a dead link.
+  static const Duration _silence = Duration(seconds: 20);
+
+  bool _proving = false;
 
   Timer? _reconnectTimer;
   Timer? _backgroundTimer;
@@ -114,6 +125,12 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
   @override
   FutureOr<Multiplexer?> build() {
     ref.onDispose(_cleanup);
+    final ready = _ready;
+    if (ready != null) {
+      _ready = null;
+      _adopt(ready);
+      return ready;
+    }
     return _connect();
   }
 
@@ -127,19 +144,14 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
       final Transport transport;
       if (parent != null) {
         final mac = await parent;
-        if (mac == null) {
+        if (mac == null || mac.isClosed) {
           // Its Mac answered but is too old or too new: the crew server shows that, not "offline".
           await _setMismatch(ref.read(protocolMismatchProvider(via!)));
           return null;
         }
         transport = CrewTransport(mac, _device.crewServer!);
       } else {
-        final secretKey =
-            await ref.read(macStorageProvider).loadSecretKey() ?? '';
-        transport = await ref.read(transportFactoryProvider)(
-          _device,
-          secretKey,
-        );
+        transport = await _dial();
       }
       final mux = Multiplexer(transport);
       final mismatch = await _checkProto(mux);
@@ -151,19 +163,7 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
         return null;
       }
       await _setMismatch(null);
-      _mux = mux;
-      _backoffSeconds = 1;
-      mux.pushEvents.listen((e) {
-        if (e['ev'] == 'hostd_upgrading') _upgrading(e['wait_s']);
-      });
-
-      // Reconnect when transport closes (only while foregrounded).
-      mux.done.then((_) {
-        if (identical(mux, _mux) && _foregrounded && ref.mounted) {
-          _scheduleReconnect();
-        }
-      });
-
+      _adopt(mux);
       return mux;
     } catch (e) {
       debugPrint('atlas-mobile: connect to ${_device.nodeId} failed: $e');
@@ -172,13 +172,39 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     }
   }
 
+  Future<Transport> _dial() async {
+    final secretKey = await ref.read(macStorageProvider).loadSecretKey() ?? '';
+    return ref.read(transportFactoryProvider)(_device, secretKey);
+  }
+
+  void _adopt(Multiplexer mux) {
+    _mux = mux;
+    _backoffSeconds = 1;
+    mux.pushEvents.listen((e) {
+      if (e['ev'] == 'hostd_upgrading') _upgrading(e['wait_s']);
+    });
+    // Reconnect when transport closes (only while foregrounded).
+    mux.done.then((_) {
+      if (identical(mux, _mux) && _foregrounded && ref.mounted) {
+        _scheduleReconnect();
+      }
+    });
+  }
+
   /// Asks `info` once and compares its `proto`. No reply within [probeTimeout] or one that is not
   /// `ok` (a refused key, a link that died) says nothing about the protocol: it is let through, and
   /// the existing reconnect and foreground probe deal with a dead link as before.
   Future<ProtocolMismatch?> _checkProto(Multiplexer mux) async {
-    final resp = await mux
-        .call('info')
-        .timeout(probeTimeout, onTimeout: () => const {});
+    final info = mux.call('info');
+    // The capabilities are read even when the reply is late: a busy computer keeps what it can do.
+    unawaited(
+      info.then((r) {
+        final data = r['ok'] == true ? r['data'] : null;
+        final caps = data is Map ? data['caps'] : null;
+        if (caps is List) mux.caps = caps.whereType<String>().toSet();
+      }),
+    );
+    final resp = await info.timeout(probeTimeout, onTimeout: () => const {});
     if (resp['ok'] != true) return null;
     final data = resp['data'] as Map<String, dynamic>?;
     // Connected in the middle of an update: the push went by before.
@@ -232,30 +258,87 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     });
   }
 
-  /// Call when the app comes to the foreground. A connection can die silently
-  /// while the app sits in the background (the phone suspends the socket, the
-  /// network changes); probe it and reconnect at once if it does not answer,
-  /// instead of letting the next screen's request wait out its deadline.
+  /// Call when the app comes to the foreground. A connection can die silently while the app sits in
+  /// the background (the phone suspends the socket, the network changes), so it is asked; a computer that
+  /// takes long to answer keeps its link (see [_prove]). The screens keep the connection they have
+  /// until a better one is there.
   Future<void> onForegrounded() async {
     _foregrounded = true;
     _backgroundTimer?.cancel();
     _backgroundTimer = null;
+    unawaited(FrbTransport.networkChanged().catchError((Object _) {}));
     final mux = _mux;
     if (mux == null) {
-      if (state.value == null && !state.isLoading) _reconnectNow();
+      if (!state.isLoading) _reconnectNow();
       return;
     }
-    // Count any real reply (even 'forbidden') as proof the link is alive;
-    // only a timeout or thrown error means the connection is dead.
-    final alive = await mux
-        .call('info')
-        .timeout(probeTimeout, onTimeout: () => const {})
-        .then((r) => r.containsKey('id'), onError: (_) => false);
-    if (!alive && identical(mux, _mux) && ref.mounted) {
+    // A crew server's link lives and dies with its Mac's, which proves itself.
+    if (_device.via != null || _proving) return;
+    _proving = true;
+    try {
+      await _prove(mux);
+    } finally {
+      _proving = false;
+    }
+  }
+
+  Future<void> _prove(Multiplexer mux) async {
+    final alive = mux.heard;
+    unawaited(mux.call('info'));
+    // `timeout` and not a delayed future: its timer goes with the answer.
+    final quick = await Future.any([
+      alive.then((_) => true),
+      mux.done.then((_) => false),
+    ]).timeout(hedgeAfter, onTimeout: () => false);
+    if (quick || !ref.mounted || !identical(mux, _mux)) return;
+
+    final spare = _spare();
+    final never = Completer<Multiplexer?>().future;
+    final winner = await Future.any<Multiplexer?>([
+      alive.then((_) => mux),
+      spare.then((s) => s ?? never),
+    ]).timeout(_silence, onTimeout: () => null);
+    // Whatever was dialled and not chosen is closed, also when it arrives later.
+    unawaited(
+      spare.then((s) {
+        if (s != null && !identical(s, winner)) s.close().ignore();
+      }),
+    );
+    if (identical(winner, mux)) return;
+    if (!ref.mounted || !identical(mux, _mux) || !_foregrounded) {
+      winner?.close().ignore();
+      return;
+    }
+    if (winner == null) {
       _mux = null;
       mux.close().ignore();
       _reconnectNow();
+      return;
     }
+    // Built again around the new link, so whoever waits on `.future` gets it like after any reconnect;
+    // the old one is closed by the dispose of this build.
+    _ready = winner;
+    ref.invalidateSelf();
+  }
+
+  /// A connection that already answered, for the next build.
+  Multiplexer? _ready;
+
+  /// A second connection that already answered, or null when none could be made.
+  Future<Multiplexer?> _spare() async {
+    try {
+      final mux = Multiplexer(await _dial());
+      final answered = mux.heard;
+      final mismatch = await _checkProto(mux);
+      if (mismatch == null) {
+        await Future.any([answered, mux.done]);
+        if (!mux.isClosed) return mux;
+      }
+      mux.close().ignore();
+    } catch (e) {
+      debugPrint('atlas-mobile: second dial to ${_device.nodeId} failed: $e');
+    }
+    return null;
   }
 
   void _reconnectNow() {
@@ -271,12 +354,11 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     // backgrounded cannot open a new connection (battery + hostd routing).
     _reconnectTimer?.cancel();
     _backgroundTimer?.cancel();
+    // The computer stops counting this phone as watching (it sends a notification instead). The state
+    // keeps the closed connection: the screens keep what they show until the next one is there.
     _backgroundTimer = Timer(_backgroundGrace, () {
       _mux?.close();
       _mux = null;
-      if (ref.mounted) {
-        state = const AsyncValue.data(null);
-      }
     });
   }
 

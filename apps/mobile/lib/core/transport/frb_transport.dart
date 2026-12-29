@@ -7,19 +7,43 @@ import 'transport.dart';
 
 /// [Transport] backed by the native iroh crate (`apps/mobile/native`).
 final class FrbTransport implements Transport {
-  FrbTransport._(this._endpoint, this._conn) {
+  FrbTransport._(this._conn) {
     _readLoop();
   }
 
-  /// Held for the connection's lifetime: dropping the endpoint closes it.
-  final native.NativeEndpoint _endpoint;
   final native.NativeConn _conn;
   final _lines = StreamController<String>.broadcast();
   bool _open = true;
 
-  /// Tracks whether [_endpoint] has been disposed so [close] is idempotent
-  /// even when [_readLoop] sets [_open] to false on a remote close.
-  bool _disposed = false;
+  /// So [close] is idempotent even when [_readLoop] sets [_open] to false on a remote close.
+  bool _closed = false;
+
+  /// The one iroh endpoint of the app, reused by every dial: discovery and the relay session start once,
+  /// not on every reconnect. Keyed by the identity it was opened with.
+  static (String, Future<native.NativeEndpoint>)? _shared;
+
+  static Future<native.NativeEndpoint> _endpoint(String secretKeyHex) {
+    final shared = _shared;
+    if (shared != null && shared.$1 == secretKeyHex) return shared.$2;
+    final opening = native.open(secretKeyHex: secretKeyHex);
+    _shared = (secretKeyHex, opening);
+    // A bind that failed is tried again by the next dial.
+    opening.then<void>(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_shared?.$2, opening)) _shared = null;
+      },
+    );
+    return opening;
+  }
+
+  /// Tells the endpoint the network may have changed while the app was away, so it rebinds its sockets
+  /// now instead of on the first failed send. Nothing to tell before the first dial.
+  static Future<void> networkChanged() async {
+    final shared = _shared;
+    if (shared == null) return;
+    await native.networkChange(ep: await shared.$2);
+  }
 
   @override
   Stream<String> get incomingLines => _lines.stream;
@@ -32,21 +56,13 @@ final class FrbTransport implements Transport {
     required List<String> addrs,
     String? relay,
   }) async {
-    final ep = await native.open(secretKeyHex: secretKeyHex);
-    try {
-      final conn = await native.connect(
-        ep: ep,
-        nodeId: nodeId,
-        addrs: addrs,
-        relay: relay,
-      );
-      return FrbTransport._(ep, conn);
-    } catch (e) {
-      // Dispose the endpoint so its sockets and relay session are released
-      // immediately, rather than waiting for GC on every failed retry.
-      ep.dispose();
-      rethrow;
-    }
+    final conn = await native.connect(
+      ep: await _endpoint(secretKeyHex),
+      nodeId: nodeId,
+      addrs: addrs,
+      relay: relay,
+    );
+    return FrbTransport._(conn);
   }
 
   Future<void> _readLoop() async {
@@ -71,15 +87,13 @@ final class FrbTransport implements Transport {
 
   @override
   Future<void> close() async {
-    if (_disposed) return;
-    _disposed = true;
+    if (_closed) return;
+    _closed = true;
     _open = false;
     try {
       await native.closeConn(conn: _conn);
     } catch (_) {
       // Best-effort: the stream may already be gone after a remote close.
-    } finally {
-      _endpoint.dispose();
     }
   }
 }

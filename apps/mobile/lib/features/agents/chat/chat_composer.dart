@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 
 /// omp queues a typed message as steering while it works; nothing else takes one.
 bool canSteer(AgentStatus s) => s.agent == 'omp' && s.state == 'working';
@@ -96,7 +97,8 @@ class ChatComposer extends StatelessWidget {
                   enabled: canType,
                   decoration: InputDecoration(
                     // One line in every state: a longer hint must not grow the box and push the thread.
-                    hintMaxLines: 1,
+                    // Two only when the text is so large that one would cut the words.
+                    hintMaxLines: isNarrow(context) ? 2 : 1,
                     hintText: sub != null && canType
                         ? (steer
                               ? context.l10n

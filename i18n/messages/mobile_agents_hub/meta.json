@@ -1,8 +1,6 @@
 {
 	"mobile_agents_hub_agent_detail_active": "Text returned or tabled in agent_detail",
 	"mobile_agents_hub_agent_detail_agent_gone": "Text in agent_detail",
-	"mobile_agents_hub_agent_detail_back": "Text returned or tabled in agent_detail",
-	"mobile_agents_hub_agent_detail_back_main": "Text returned or tabled in agent_detail",
 	"mobile_agents_hub_agent_detail_children": "Count of an agent's children in the hub; plural",
 	"mobile_agents_hub_agent_detail_current": "Text returned or tabled in agent_detail",
 	"mobile_agents_hub_agent_detail_lineage": "Text returned or tabled in agent_detail",

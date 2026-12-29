@@ -186,7 +186,7 @@ class _ShipFlagPainter extends CustomPainter {
 // ── FloatingTabBar ─────────────────────────────────────────────────────────
 
 /// The app's tabs, in bar order.
-enum AtlasTab { computers, crew, inbox, settings }
+enum AtlasTab { computers, agents, crew, inbox, settings }
 
 /// Icon-only tab bar floating above content: a rounded slab, icons spread
 /// evenly, the selected one on a lighter rounded square. Inbox with pending
@@ -208,6 +208,7 @@ class FloatingTabBar extends StatelessWidget {
   static const double _slot = 56.0;
   static const double _pad = 10.0;
   static const double _gap = 18.0;
+  static const int _tabs = 5;
   static const double _innerRadius = 16.0;
   // About 30% of the bar's height: rounded, but a slab, not a pill.
   static const double _outerRadius = 24.0;
@@ -215,16 +216,39 @@ class FloatingTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    Widget item(AtlasTab tab, String label, Widget Function(Color) icon) =>
-        _TabItem(
-          index: tab.index,
-          isActive: currentIndex == tab.index,
-          onTap: onTabSelected,
-          label: label,
-          count: tab == AtlasTab.inbox ? inboxCount : 0,
-          builder: icon,
-        );
+    Widget item(
+      AtlasTab tab,
+      String label,
+      Widget Function(Color) icon,
+      double slot,
+    ) => _TabItem(
+      size: slot,
+      index: tab.index,
+      isActive: currentIndex == tab.index,
+      onTap: onTabSelected,
+      label: label,
+      count: tab == AtlasTab.inbox ? inboxCount : 0,
+      builder: icon,
+    );
 
+    // On a narrow phone the gaps close first, then the slots shrink: five tabs always fit.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final room = box.maxWidth - 2 * _pad - 1;
+        final slot = (room / _tabs).clamp(40.0, _slot);
+        final gap = ((room - _tabs * slot) / (_tabs - 1)).clamp(0.0, _gap);
+        return _bar(context, c, item, slot, gap);
+      },
+    );
+  }
+
+  Widget _bar(
+    BuildContext context,
+    AtlasColors c,
+    Widget Function(AtlasTab, String, Widget Function(Color), double) item,
+    double slot,
+    double gap,
+  ) {
     return Center(
       child: Container(
         decoration: BoxDecoration(
@@ -242,12 +266,19 @@ class FloatingTabBar extends StatelessWidget {
         padding: const EdgeInsets.all(_pad),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          spacing: _gap,
+          spacing: gap,
           children: [
             item(
               AtlasTab.computers,
               context.l10n.mobile_ui_floating_tab_bar_computers,
               (color) => CodeXmlIcon(color: color, size: 25),
+              slot,
+            ),
+            item(
+              AtlasTab.agents,
+              context.l10n.mobile_agents_tab_title,
+              (color) => Icon(Icons.smart_toy_rounded, color: color, size: 26),
+              slot,
             ),
             item(
               AtlasTab.crew,
@@ -255,17 +286,20 @@ class FloatingTabBar extends StatelessWidget {
               'Atlas Crew',
               (color) =>
                   ShipFlagIcon(color: color, accentColor: color, size: 30),
+              slot,
             ),
             item(
               AtlasTab.inbox,
               context.l10n.mobile_ui_floating_tab_bar_inbox,
               (color) =>
                   Icon(Icons.notifications_rounded, color: color, size: 27),
+              slot,
             ),
             item(
               AtlasTab.settings,
               context.l10n.mobile_app_settings,
               (color) => Icon(Icons.settings_rounded, color: color, size: 26),
+              slot,
             ),
           ],
         ),
@@ -284,7 +318,11 @@ class _TabItem extends StatefulWidget {
     required this.label,
     required this.builder,
     this.count = 0,
+    required this.size,
   });
+
+  /// The square's side.
+  final double size;
 
   final int index;
   final bool isActive;
@@ -337,9 +375,8 @@ class _TabItemState extends State<_TabItem> {
           child: AnimatedContainer(
             duration: d,
             curve: Curves.easeOutCubic,
-            height: FloatingTabBar._slot,
-            constraints: const BoxConstraints(minWidth: FloatingTabBar._slot),
-            width: FloatingTabBar._slot,
+            height: widget.size,
+            width: widget.size,
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(FloatingTabBar._innerRadius),

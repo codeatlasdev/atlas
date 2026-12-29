@@ -347,7 +347,8 @@ void main() {
 
     testWidgets('Stop offline says so and interrupts nothing', (t) async {
       // Opened from a list that said the agent is working; then the computer goes off.
-      final link = await _pump(t, chat('demo-omp', 'omp', 'working'));
+      // A pane the computer does not list, so what the list said stays what the screen shows.
+      final link = await _pump(t, chat('demo-gone', 'omp', 'working'));
       await link.goOffline(t);
       expect(find.byTooltip('Stop'), findsWidgets);
 

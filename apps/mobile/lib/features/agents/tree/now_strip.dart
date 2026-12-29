@@ -2,53 +2,63 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/core/ui/text_scale.dart';
-import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/core/ui/motion_loop.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
-import 'package:atlas_mobile/features/agents/tree/node_ring.dart';
+import 'package:atlas_mobile/features/agents/now.dart';
 import 'package:atlas_mobile/features/agents/tree/strip_decoration.dart';
 
-/// One live line under the app bar: what the focused agent is doing right now, a ticking
-/// timer, tokens and cost. A soft shimmer sweeps it while it runs.
+/// The colour of what a [NowAct] says.
+Color nowColor(AtlasColors c, NowTone tone) => switch (tone) {
+  NowTone.working => c.accent,
+  NowTone.needsYou => c.warning,
+  NowTone.done => c.success,
+  NowTone.failed => c.error,
+  NowTone.quiet => c.muted,
+};
+
+/// `3m` while it goes on, `4m ago` once it ended; empty when unknown.
+String nowSince(AppLocalizations l, NowAct act) =>
+    act.running ? elapsed(act.sinceMs) : agoText(l, act.sinceMs);
+
+/// The one line that says what is happening: the act and since when. Always there, so the thread never
+/// moves under it. A tap, when [onTap] is set, opens the totals.
 class NowStrip extends StatefulWidget {
-  const NowStrip({super.key, required this.node, required this.since});
+  const NowStrip({super.key, required this.act, this.onTap});
 
-  final AgentNode node;
-
-  /// Epoch ms the focused agent started (state start for the root, derived for
-  /// subagents); the timer counts from here while it runs.
-  final int since;
+  final NowAct act;
+  final VoidCallback? onTap;
 
   @override
   State<NowStrip> createState() => _NowStripState();
 }
 
-class _NowStripState extends State<NowStrip>
-    with SingleTickerProviderStateMixin, MotionLoop {
-  @override
-  Duration get loopDuration => const Duration(milliseconds: 1800);
-
-  @override
-  bool get loopWhile => widget.node.running;
-
-  /// Re-reads the clock each second so the elapsed time ticks while it runs.
+class _NowStripState extends State<NowStrip> {
+  /// Re-reads the clock each second while it goes on.
   Timer? _tick;
 
-  @override
-  void syncLoop() {
-    if (widget.node.running) {
-      _tick ??= Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => mounted ? setState(() {}) : null,
-      );
+  void _sync() {
+    if (widget.act.running && widget.act.sinceMs > 0) {
+      _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
     } else {
       _tick?.cancel();
       _tick = null;
     }
-    super.syncLoop();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(NowStrip old) {
+    super.didUpdateWidget(old);
+    _sync();
   }
 
   @override
@@ -60,77 +70,50 @@ class _NowStripState extends State<NowStrip>
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    final n = widget.node;
-    final running = n.running;
-    final text = running
-        ? (n.now ?? context.l10n.mobile_agents_tree_thinking)
-        : switch (n.status) {
-            'completed' => context.l10n.mobile_agents_tree_now_strip_finished,
-            'failed' => context.l10n.mobile_crew_run_tool_failed,
-            'aborted' => context.l10n.mobile_agents_tree_now_strip_stopped,
-            'pending' =>
-              context.l10n.mobile_agents_tree_now_strip_waiting_start,
-            _ => context.l10n.mobile_crew_org_state_idle,
-          };
-    final dur = running ? elapsed(widget.since) : durationText(n.durationMs);
-    final stats = statsLine(context.l10n, n);
-    // On a narrow phone the activity and its numbers go one under the other, so neither is cut to nothing.
-    final narrow = isNarrow(context);
-    final words = AnimatedBuilder(
-      animation: loop,
-      builder: (_, child) => running && !Motion.reduced(context)
-          ? ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (r) => LinearGradient(
-                begin: Alignment(-1 + 3 * loop.value, 0),
-                end: Alignment(3 * loop.value, 0),
-                colors: [c.muted, c.text, c.muted],
-              ).createShader(r),
-              child: child,
-            )
-          : child!,
-      child: Text(
-        text,
-        maxLines: narrow ? 2 : 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodyMedium!
-            .copyWith(color: running ? c.text : c.muted),
-      ),
-    );
-    final numbers = [
-      if (dur.isNotEmpty) dur,
-      if (stats.isNotEmpty) stats,
-    ].join(' · ');
-    final figures = Text(
-      numbers,
-      maxLines: narrow ? 2 : 1,
-      overflow: TextOverflow.ellipsis,
-      style: Theme.of(context).textTheme.bodySmall!.copyWith(
-        color: c.muted,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.lg,
-        vertical: Space.sm,
-      ),
-      decoration: stripDecoration(c),
-      child: narrow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [words, if (numbers.isNotEmpty) figures],
-            )
-          : Row(
-              children: [
-                Expanded(flex: 2, child: words),
-                if (numbers.isNotEmpty) ...[
-                  const SizedBox(width: Space.sm),
-                  Flexible(child: figures),
-                ],
-              ],
+    final act = widget.act;
+    final since = nowSince(context.l10n, act);
+    final theme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: widget.onTap,
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.lg,
+          vertical: Space.sm,
+        ),
+        decoration: stripDecoration(c),
+        child: Row(
+          children: [
+            StatusDot(
+              color: nowColor(c, act.tone),
+              pulse: act.running,
+              size: 8,
             ),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(
+                act.text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.bodyMedium!.copyWith(color: c.text),
+              ),
+            ),
+            if (since.isNotEmpty) ...[
+              const SizedBox(width: Space.sm),
+              Text(
+                since,
+                style: theme.bodySmall!.copyWith(
+                  color: c.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+            if (widget.onTap != null)
+              Icon(Icons.chevron_right_rounded, size: 16, color: c.faint),
+          ],
+        ),
+      ),
     );
   }
 }

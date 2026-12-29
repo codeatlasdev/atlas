@@ -19,8 +19,8 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
-import 'package:atlas_mobile/features/agents/tree/breadcrumb.dart';
-import 'package:atlas_mobile/features/agents/tree/crew_rail.dart';
+import 'package:atlas_mobile/features/agents/helpers_line.dart';
+import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
 
 class _Storage extends MacStorage {
   _Storage() : super(storage: null);
@@ -301,40 +301,42 @@ void main() {
   });
 
   group('crew in the chat', () {
-    testWidgets('the rail lists the nested crew with each status', (t) async {
+    testWidgets('the subagents are counted on one line that opens the hub', (
+      t,
+    ) async {
       final pc = _Spy(demoTransport());
       await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
 
       expect(pc.sent('agent_tree').first, {'pane': 'demo-omp'});
-      expect(find.byType(CrewRail), findsOneWidget);
-      expect(find.text('LedgerScout'), findsWidgets);
       expect(
-        find.descendant(of: find.byType(CrewRail), matching: find.text('Deep')),
+        find.descendant(
+          of: find.byType(HelpersLine),
+          matching: find.text('2 done'),
+        ),
         findsOneWidget,
-        reason:
-            'the chip shows the last dotted segment, the id rides on semantics',
       );
-      // The main agent and both subagents ended well.
-      expect(find.text('done'), findsWidgets);
-      expect(find.byKey(const ValueKey('crew-LedgerScout')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('helpers')));
+      await _settle(t, 800);
+      expect(find.byKey(const ValueKey('hub-LedgerScout')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('crew-LedgerScout.Deep')),
+        find.byKey(const ValueKey('hub-LedgerScout.Deep')),
         findsOneWidget,
       );
       await _unmount(t);
     });
 
     testWidgets(
-      'tapping a nested node reads its transcript and shows the breadcrumb',
+      'a nested subagent says whose it is, and back goes up one level at a time',
       (t) async {
         final pc = _Spy(demoTransport());
         await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
 
-        await t.ensureVisible(
-          find.byKey(const ValueKey('crew-LedgerScout.Deep')),
-        );
-        await t.tap(find.byKey(const ValueKey('crew-LedgerScout.Deep')));
+        await t.tap(find.byKey(const ValueKey('helpers')));
         await _settle(t, 800);
+        await t.tap(find.byKey(const ValueKey('hub-LedgerScout.Deep')));
+        await _settle(t, 600);
+        await t.tap(find.byKey(const ValueKey('detail-open')));
+        await _settle(t, 1500);
 
         expect(
           pc.sent('agent_history').any((a) => a['sub'] == 'LedgerScout.Deep'),
@@ -342,30 +344,22 @@ void main() {
           reason: 'the nested id goes to hostd as one dotted name',
         );
         expect(find.text('ledger url: localhost:4300'), findsOneWidget);
-        // Main › LedgerScout › Deep, always on screen.
-        final crumbs = find.descendant(
-          of: find.byType(Breadcrumb),
-          matching: find.byType(Text),
-        );
+        expect(find.text('from: LedgerScout'), findsOneWidget);
         expect(
-          [for (final w in crumbs.evaluate()) (w.widget as Text).data],
-          ['Main', 'LedgerScout', 'Deep'],
-        );
-        expect(
-          find.text('Message Main about Deep'),
+          find.text('Message about Deep'),
           findsOneWidget,
           reason: 'the composer says who it reaches',
         );
 
-        // A crumb goes back up.
-        await t.tap(find.byKey(const ValueKey('crumb-LedgerScout')));
+        final back = t.state<NavigatorState>(find.byType(Navigator).first);
+        await back.maybePop();
         await _settle(t, 800);
+        expect(find.textContaining('from: '), findsOneWidget);
         expect(pc.sent('agent_history').last['sub'], 'LedgerScout');
-        // One tap on Main returns to the main agent, whose composer is plain again.
-        await t.tap(find.byKey(const ValueKey('crumb-')));
+        // Once more and it is the main agent, whose composer is plain again.
+        await back.maybePop();
         await _settle(t, 800);
-        expect(find.byType(Breadcrumb), findsNothing);
-        expect(pc.sent('agent_history').last.containsKey('sub'), isFalse);
+        expect(find.textContaining('from: '), findsNothing);
         expect(find.text('Message'), findsOneWidget);
         await _unmount(t);
       },
@@ -387,19 +381,23 @@ void main() {
       await _unmount(t);
     });
 
-    testWidgets('long-press opens the agent detail', (t) async {
+    testWidgets('the now line opens the agent detail, where the totals are', (
+      t,
+    ) async {
       final pc = _Spy(demoTransport());
-      await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
-
-      await t.ensureVisible(
-        find.byKey(const ValueKey('crew-LedgerScout.Deep')),
+      await _pump(
+        t,
+        pc,
+        _chat('demo-omp', _st('omp', 'done'), sub: 'LedgerScout.Deep'),
       );
-      await t.longPress(find.byKey(const ValueKey('crew-LedgerScout.Deep')));
+
+      await t.tap(find.byType(NowStrip));
       await _settle(t, 500);
       expect(find.text('Task'), findsOneWidget);
+      // Also on top of the thread, folded.
       expect(
         find.text('Read payments/atlas.yaml and report the ledger URL'),
-        findsOneWidget,
+        findsNWidgets(2),
       );
       expect(find.text('Usage'), findsOneWidget);
       expect(find.text('Hierarchy'), findsOneWidget);
@@ -439,22 +437,19 @@ void main() {
       await _unmount(t);
     });
 
-    testWidgets('the now strip shows what the focused agent is doing', (
+    testWidgets('the now line shows what the focused agent is doing, once', (
       t,
     ) async {
       final pc = _Spy(
         demoTransport(),
         replies: {'agent_tree': (_) => _treeFixture()},
       );
-      await _pump(t, pc, _chat('demo-omp', _st('omp', 'working')));
-      expect(
-        find.byKey(const ValueKey('jobs-title')),
-        findsOneWidget,
-        reason: 'the main agent waits on Scout',
+      await _pump(
+        t,
+        pc,
+        _chat('demo-omp', _st('omp', 'working'), sub: 'Scout'),
       );
-      await t.tap(find.byKey(const ValueKey('crew-Scout')));
-      await _settle(t, 800);
-      expect(find.text('Reading server.rs'), findsWidgets);
+      expect(find.text('Reading server.rs'), findsOneWidget);
       await _unmount(t);
     });
 
@@ -482,8 +477,6 @@ void main() {
         replies: {'agent_tree': (_) => _treeFixture()},
       );
       await _pump(t, pc, _chat('demo-omp', _st('omp', 'working')));
-      expect(find.text('Waiting on 1 job'), findsOneWidget);
-      expect(find.byKey(const ValueKey('job-Scout')), findsOneWidget);
       // Collapsed: the task in progress and the count.
       expect(find.text('1/3'), findsOneWidget);
       expect(find.text('Write the hub'), findsOneWidget);
@@ -491,11 +484,15 @@ void main() {
       await _settle(t, 300);
       expect(find.text('Read hostd'), findsOneWidget);
 
-      // A job is a link into that agent; on a subagent the root strips are gone.
-      await t.tap(find.byKey(const ValueKey('job-Scout')));
+      // On a subagent the main agent's strips are gone.
+      await t.tap(find.byKey(const ValueKey('helpers')));
       await _settle(t, 800);
+      await t.tap(find.byKey(const ValueKey('hub-Scout')));
+      await _settle(t, 600);
+      await t.tap(find.byKey(const ValueKey('detail-open')));
+      await _settle(t, 1500);
       expect(pc.sent('agent_history').last['sub'], 'Scout');
-      expect(find.textContaining('Waiting on'), findsNothing);
+      expect(find.byKey(const ValueKey('helpers')), findsNothing);
       expect(find.byKey(const ValueKey('todo-toggle')), findsNothing);
       await _unmount(t);
     });
@@ -515,7 +512,7 @@ void main() {
         pc,
         _chat('demo-omp', _st('omp', 'done'), sub: 'Scout.Deep'),
       );
-      expect(find.text('Message Main about Deep'), findsOneWidget);
+      expect(find.text('Message about Deep'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'also check the lock');
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
@@ -549,7 +546,7 @@ void main() {
         _chat('demo-claude', _st('claude', 'done'), sub: 'agent-1'),
       );
       expect(find.byType(TextField), findsNothing, reason: 'nothing relays it');
-      expect(find.byKey(const ValueKey('crumb-')), findsOneWidget);
+      expect(find.textContaining('from: '), findsOneWidget);
       await _unmount(t);
     });
 
@@ -569,7 +566,7 @@ void main() {
         await _settle(t, 1500);
         expect(find.text('Agent hub'), findsNothing);
         expect(pc.sent('agent_history').last['sub'], 'Scout');
-        expect(find.text('Message Main about Scout'), findsOneWidget);
+        expect(find.text('Message about Scout'), findsOneWidget);
         final field = t.widget<TextField>(find.byType(TextField));
         expect(field.focusNode!.hasFocus, isTrue, reason: 'ready to type');
         await _unmount(t);
@@ -581,7 +578,7 @@ void main() {
     ) async {
       final pc = _Spy(demoTransport());
       await _pump(t, pc, _chat('demo-claude', _st('claude', 'blocked')));
-      expect(find.byType(CrewRail), findsNothing);
+      expect(find.byType(HelpersLine), findsNothing);
       expect(find.byTooltip('Agent hub'), findsOneWidget);
       await _unmount(t);
     });
@@ -592,7 +589,7 @@ void main() {
         replies: {'agent_tree': (_) => 'unknown command'},
       );
       await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
-      expect(find.byType(CrewRail), findsNothing);
+      expect(find.byType(HelpersLine), findsNothing);
       expect(find.text('Why is payments failing?'), findsWidgets);
       await _unmount(t);
     });

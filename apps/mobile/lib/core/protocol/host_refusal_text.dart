@@ -54,6 +54,12 @@ String hostRefusalText(
           : l.mobile_problem_member_forbidden(role, ability, needs);
     case memberUnknown:
       return l.mobile_problem_member_unknown;
+    case 'agent.session_missing':
+      return l.mobile_agents_error_session_missing;
+    case 'agent.session_unreadable':
+      return l.mobile_agents_error_session_unreadable;
+    case 'agent.busy':
+      return l.mobile_agents_error_busy;
     case null:
       // An older hostd: the code is the text.
       if (error.text == 'forbidden') {

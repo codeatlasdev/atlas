@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
+import 'package:atlas_mobile/features/agents/chat/assignment_card.dart';
 import 'package:atlas_mobile/features/agents/tree/node_ring.dart';
 
 /// One roster row, as omp's Agent Hub draws it: status ring, dotted name, `↳ parent`,
@@ -133,7 +134,8 @@ String hubMeta(AgentNode n, String fallbackAgent) => [
 
 /// The task as one line: the node's assignment, else (root) the session title.
 String hubTask(AgentNode n) {
-  final t = (n.isRoot ? n.name : n.task) ?? '';
+  // An assignment is markdown, often a page of it: its first sentence, without the marks.
+  final t = n.isRoot ? n.name ?? '' : assignmentSummary(n.task ?? '');
   return t.trim().replaceAll(RegExp(r'\s+'), ' ');
 }
 

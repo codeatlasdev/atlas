@@ -205,7 +205,23 @@ impl Context<'_> {
         {
             return o; // planned: not run
         }
+        let o = self.execute(check, o);
+        if let Some(key) = key {
+            match o.status {
+                Status::Failed => self.proofs.remove_check(&key),
+                // Recorded at once, so a killed run resumes; only when the tree is still the one the check saw.
+                Status::Passed if self.repo.tree().as_deref() == self.tree => {
+                    self.proofs.record_check(&key, &check.id);
+                }
+                _ => {}
+            }
+        }
+        o
+    }
 
+    /// Runs the command of `check` to its end, in the queue when it is heavy, its output in a log of its own.
+    fn execute(&self, check: &AffectedCheck, mut o: Outcome) -> Outcome {
+        let setup = check.setup.as_deref();
         let logs = self.repo.git_dir.join("atlas-check");
         let log = logs.join(format!("{}.log", check.id));
         let files = std::fs::create_dir_all(&logs)
@@ -283,14 +299,6 @@ impl Context<'_> {
                     check.id, o.seconds
                 ));
                 o.slowest = output::slowest(&log);
-            }
-        }
-        if let Some(key) = key {
-            if o.status != Status::Passed {
-                self.proofs.remove_check(&key);
-            // Recorded at once, so a killed run resumes; only when the tree is still the one the check saw.
-            } else if self.repo.tree().as_deref() == self.tree {
-                self.proofs.record_check(&key, &check.id);
             }
         }
         o

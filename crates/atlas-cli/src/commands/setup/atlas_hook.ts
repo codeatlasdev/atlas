@@ -133,6 +133,15 @@ function ask(event: string, cwd: string, payload: object, timeout: number): Prom
 	return promise;
 }
 
+/** The shell command a tool call would run; empty when it runs none. */
+function commandOf(e: { toolName?: string; input?: { command?: unknown; application?: unknown; args?: unknown; op?: unknown } }): string {
+	if (e.toolName === "bash") return String(e.input?.command ?? "");
+	if (e.toolName !== "hub" || e.input?.op !== "start") return "";
+	// hub starts a named process as `application` + `args[]`, not one command string.
+	const args = Array.isArray(e.input.args) ? e.input.args.map(String) : [];
+	return [String(e.input.application ?? ""), ...args].join(" ").trim();
+}
+
 export default function atlasHook(pi: HookApi): void {
 	const seen = new Set<string>();
 
@@ -198,14 +207,7 @@ export default function atlasHook(pi: HookApi): void {
 		}
 		try {
 			const e = event as { toolName?: string; input?: { command?: unknown; cwd?: unknown; application?: unknown; args?: unknown; op?: unknown } };
-			let command = "";
-			if (e.toolName === "bash") {
-				command = String(e.input?.command ?? "");
-			} else if (e.toolName === "hub" && e.input?.op === "start") {
-				// hub starts a named process as `application` + `args[]`, not one command string.
-				const args = Array.isArray(e.input.args) ? e.input.args.map(String) : [];
-				command = [String(e.input.application ?? ""), ...args].join(" ").trim();
-			}
+			const command = commandOf(e);
 			if (!command) return;
 			const base = String(ctx.cwd ?? process.cwd());
 			const cwd = e.input?.cwd ? resolve(base, String(e.input.cwd)) : base;

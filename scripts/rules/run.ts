@@ -176,17 +176,22 @@ function compare(head: Measure, base: Measure, limits: Limits): string[] {
 		const over = excess(lines, old, limit, limits.grow.file);
 		if (over) out.push(`${file}: [file-length] ${over}: move code into a module of its own`);
 	}
-	// By name over the whole change, so a long function may move to another file but not appear or grow.
+	// By name over the whole change, so a long function may move to another file but not appear or grow. Each is compared
+	// with the nearest in length of its own file first: the message names the file that changed.
 	const name = (f: Span) => `${f.lang} ${f.name}`;
 	const olds = tally(base.functions, name);
-	for (const [key, spans] of tally(head.functions, name)) {
-		const old = (olds.get(key) ?? []).map((f) => f.lines).sort((a, b) => b - a);
-		spans.sort((a, b) => b.lines - a.lines);
-		spans.forEach((f, i) => {
-			const limit = limits.function[f.lang];
-			const over = excess(f.lines, old[i], limit, limits.grow.function);
+	const long = head.functions.filter((f) => f.lines > limits.function[f.lang]).sort((a, b) => b.lines - a.lines);
+	for (const [key, spans] of tally(long, name)) {
+		const old = [...(olds.get(key) ?? [])].sort((a, b) => b.lines - a.lines);
+		const was = new Map<Span, number>();
+		for (const f of spans) {
+			const own = old.filter((o) => o.file === f.file).sort((a, b) => Math.abs(a.lines - f.lines) - Math.abs(b.lines - f.lines))[0];
+			if (own) was.set(f, old.splice(old.indexOf(own), 1)[0]!.lines);
+		}
+		for (const f of spans) {
+			const over = excess(f.lines, was.get(f) ?? old.shift()?.lines, limits.function[f.lang], limits.grow.function);
 			if (over) out.push(`${f.file}:${f.line}: [function-length] ${f.name}: ${over}: split it`);
-		});
+		}
 	}
 	return out.sort();
 }

@@ -94,6 +94,13 @@ describe("bun run rules", () => {
 		expect(r.code).toBe(0);
 	});
 
+	test("a new long function is named by its own file, not by an old one of the same name", () => {
+		const r = changed({ "crates/a/src/old.rs": `${fn("long_one", 120)}fn p() { unsafe { libc::geteuid() }; }\nfn q() {}\n${lines(998)}`, "crates/a/src/new.rs": fn("long_one", 125) });
+		expect(r.out).toContain("crates/a/src/new.rs:1: [function-length] long_one: 125 lines");
+		expect(r.out).not.toContain("old.rs");
+		expect(r.code).toBe(1);
+	});
+
 	// Already over at the merge base: old.rs has 1121 lines and `long_one` 120.
 	const old = (body: number, extra: number) => `${fn("long_one", body)}fn p() { unsafe { libc::geteuid() }; }\n${lines(1000 + extra - (body - 120))}`;
 	test.each([

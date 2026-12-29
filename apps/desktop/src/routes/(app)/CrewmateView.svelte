@@ -17,7 +17,7 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
-	import { hasRunningLiveAsk, unreadDividerIndex } from "#lib/crew/crewLogic.ts";
+	import { unreadDividerIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
@@ -51,8 +51,6 @@
 	const status = $derived(crewmate ? crew.statusOf(hostKey, crewmate) : "active");
 	/** Show actual hostname for local; server name label for remote. */
 	const displayServerName = $derived(hostKey ? serverName : localHostname || serverName);
-	/** True when the newest running task has an unanswered live ask that accepts free text. */
-	const hasLiveAsk = $derived(hasRunningLiveAsk(tasks));
 	/** What the box says it is for, or why nothing can be typed. */
 	const placeholder = $derived.by(() => {
 		if (!crewmate) return "";
@@ -63,7 +61,6 @@
 				: m.crew_chat_header_server_offline_unnamed();
 		if (cannotAct) return cannotAct;
 		if (status === "paused") return m.crew_status_paused_placeholder({ name: crewmate.name });
-		if (hasLiveAsk) return m.crew_workspace_crewmate_view_answer_placeholder();
 		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
 	});
 	const orderedTasks = $derived([...tasks].reverse()); // oldest first

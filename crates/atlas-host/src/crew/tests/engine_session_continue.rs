@@ -852,8 +852,19 @@ async fn each_telegram_chat_carries_on_its_own_conversation() {
     };
     assert_eq!(resumed(&one), None);
     assert_eq!(resumed(&two), None, "chat 43 has none of chat 42's");
-    assert_eq!(resumed(&three), Some(format!("sess-{one}-1")));
-    assert_eq!(resumed(&four), Some(format!("sess-{two}-1")));
+    // `-1`: each task ran once.
+    let runs = || {
+        let mut files: Vec<_> = std::fs::read_dir(&fake)
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with("args-"))
+            .map(|f| (f.file_name(), std::fs::read_to_string(f.path()).unwrap()))
+            .collect();
+        files.sort();
+        format!("{tasks:#?}\n{files:#?}")
+    };
+    assert_eq!(resumed(&three), Some(format!("sess-{one}-1")), "{}", runs());
+    assert_eq!(resumed(&four), Some(format!("sess-{two}-1")), "{}", runs());
     client.call("shutdown", json!({})).await.ok();
 }
 

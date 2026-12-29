@@ -140,8 +140,14 @@ pub async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
 /// and the token are ready, so "the file exists" raced into `connection refused` under load
 /// (it failed the v1.5.0-alpha.9 release run).
 pub async fn connect_when_up(dir: &Path) -> HostClient {
+    connect_when_up_as(dir, "test").await
+}
+
+/// [`connect_when_up`] under the name `client`. `desktop` is the person's own app wherever the tests run: any other name
+/// is an agent's when an agent runs them, and hostd refuses it what is the person's to decide.
+pub async fn connect_when_up_as(dir: &Path, client: &str) -> HostClient {
     for _ in 0..200 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+        if let Ok(c) = HostClient::connect_dir(dir, client).await {
             return c;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -187,4 +193,148 @@ pub fn post_hook(dir: &Path, agent: &str, body: &Value, token: Option<&str>) -> 
     let mut r = String::new();
     let _ = s.read_to_string(&mut r);
     r
+}
+
+/// The engines hostd may start: in a test every one of them is under the test's folder, never the person's.
+pub const ENGINES: [&str; 4] = ["claude", "codex", "omp", "opencode"];
+
+/// A home of the test's own under `root`, and the environment a hostd with it is started with: every login shell hostd
+/// may ask for the `PATH` puts `root/bin` first, everything an engine keeps is in there, and it has no network. A fake
+/// of each engine is in `root/bin` (one that fails; a test writes its own over it). Panics, naming the path, when an
+/// engine would still be found outside `root`.
+pub fn fake_home(root: &Path) -> Vec<(&'static str, String)> {
+    let env = write_home(root);
+    assert_engines_fake(root, &env);
+    env
+}
+
+pub fn write_home(root: &Path) -> Vec<(&'static str, String)> {
+    let (home, bin) = (root.join("home"), root.join("bin"));
+    for d in [&home.join(".config/fish"), &bin] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    for engine in ENGINES {
+        let program = bin.join(engine);
+        if !program.exists() {
+            script(&program, "exit 1");
+        }
+    }
+    let at = bin.display();
+    for rc in [
+        ".zshenv",
+        ".zshrc",
+        ".zprofile",
+        ".profile",
+        ".bash_profile",
+        ".bashrc",
+    ] {
+        std::fs::write(home.join(rc), format!("export PATH=\"{at}:$PATH\"\n")).unwrap();
+    }
+    std::fs::write(
+        home.join(".config/fish/config.fish"),
+        format!("set -gx PATH {at} $PATH\n"),
+    )
+    .unwrap();
+    let under = |d: &str| home.join(d).to_string_lossy().into_owned();
+    let dead = "http://127.0.0.1:1".to_string();
+    let mut env = vec![
+        ("HOME", home.to_string_lossy().into_owned()),
+        ("CODEX_HOME", under(".codex")),
+        ("CLAUDE_CONFIG_DIR", under(".claude")),
+        ("PI_CODING_AGENT_DIR", under(".omp/agent")),
+        ("XDG_CONFIG_HOME", under(".config")),
+        ("XDG_DATA_HOME", under(".local/share")),
+        ("XDG_STATE_HOME", under(".local/state")),
+        ("XDG_CACHE_HOME", under(".cache")),
+        ("SHELL", "/bin/sh".to_string()),
+        (
+            "PATH",
+            format!("{at}:{}", std::env::var("PATH").unwrap_or_default()),
+        ),
+        ("NO_PROXY", "127.0.0.1,localhost".to_string()),
+    ];
+    for proxy in [
+        "http_proxy",
+        "https_proxy",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+    ] {
+        env.push((proxy, dead.clone()));
+    }
+    env
+}
+
+pub fn script(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Ask what hostd would: the same lookup, in a process with the same environment.
+pub fn assert_engines_fake(root: &Path, env: &[(&'static str, String)]) {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "common::engine_paths_probe",
+            "--ignored",
+            "--nocapture",
+        ])
+        .envs(env.iter().map(|(k, v)| (*k, v)))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let found: Vec<(&str, &str)> = said
+        .lines()
+        .filter_map(|l| l.split_once("engine-path ")?.1.split_once(' '))
+        .collect();
+    assert_eq!(found.len(), ENGINES.len(), "{out:?}");
+    for (engine, path) in found {
+        assert!(
+            Path::new(path).starts_with(root),
+            "hostd would start {engine} from {path}, outside the test's folder {}",
+            root.display()
+        );
+    }
+}
+
+#[test]
+#[ignore = "the child of assert_engines_fake"]
+fn engine_paths_probe() {
+    for engine in ENGINES {
+        if let Some(path) = atlas_core::login_env::which(engine) {
+            println!("engine-path {engine} {}", path.display());
+        }
+    }
+}
+
+#[test]
+fn a_sandbox_whose_shells_put_another_engine_first_refuses_to_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("sandbox");
+    let env = write_home(&root);
+    // What a shell config of the machine does when the sandbox lacks its own: another engine comes first.
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    script(&outside.join("codex"), "exit 1");
+    let at = outside.display();
+    for rc in [".zshrc", ".profile", ".bash_profile", ".bashrc"] {
+        std::fs::write(
+            root.join("home").join(rc),
+            format!("export PATH=\"{at}:$PATH\"\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        root.join("home/.config/fish/config.fish"),
+        format!("set -gx PATH {at} $PATH\n"),
+    )
+    .unwrap();
+    let refused = std::panic::catch_unwind(|| assert_engines_fake(&root, &env))
+        .expect_err("it would start the other codex");
+    let why = refused.downcast_ref::<String>().unwrap();
+    assert!(
+        why.contains(&outside.join("codex").display().to_string()),
+        "{why}"
+    );
 }

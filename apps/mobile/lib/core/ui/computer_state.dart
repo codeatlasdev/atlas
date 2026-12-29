@@ -77,7 +77,7 @@ class ReachingView extends ConsumerWidget {
 }
 
 /// The one line over a screen that keeps showing what it has (a chat's history) while its computer is
-/// off. Nothing while the computer is connected, or while a protocol mismatch is what the screen says
+/// off or has stopped answering ([linkStalledProvider]). Nothing while the computer is connected, or while a protocol mismatch is what the screen says
 /// (the `ProtocolBanner` above covers that).
 class OfflineStrip extends ConsumerWidget {
   const OfflineStrip({super.key, required this.device, this.suffix = ''});
@@ -89,7 +89,9 @@ class OfflineStrip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final online = ref.watch(connectionNotifierProvider(device)).value != null;
-    if (online || ref.watch(protocolMismatchProvider(device)) != null) {
+    final stalled = ref.watch(linkStalledProvider(device));
+    if ((online && !stalled) ||
+        ref.watch(protocolMismatchProvider(device)) != null) {
       return const SizedBox.shrink();
     }
     final c = AtlasColors.of(context);
@@ -106,7 +108,8 @@ class OfflineStrip extends ConsumerWidget {
           const SizedBox(width: Space.sm),
           Flexible(
             child: Text(
-              '${DeviceOffline(device).message}$suffix',
+              // A link still held is being replaced: not "offline" yet.
+              '${online ? context.l10n.mobile_agents_tab_reconnecting(device.name) : DeviceOffline(device).message}$suffix',
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: c.warning),

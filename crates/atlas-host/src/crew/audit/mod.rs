@@ -932,7 +932,7 @@ fn archive_one(file: &Path) -> std::io::Result<()> {
         return std::fs::remove_file(file);
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&std::fs::read(file)?)?;
+    std::io::copy(&mut std::fs::File::open(file)?, &mut gz)?;
     let member = gz.finish()?;
     let tmp = file.with_extension("tmp");
     let mut f = atlas_core::sys::owner_only(

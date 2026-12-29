@@ -1,8 +1,6 @@
 {
 	"mobile_agents_hub_agent_detail_active": "{value} active",
 	"mobile_agents_hub_agent_detail_agent_gone": "This agent is gone",
-	"mobile_agents_hub_agent_detail_back": "Back to {label}",
-	"mobile_agents_hub_agent_detail_back_main": "Back to Main",
 	"mobile_agents_hub_agent_detail_children": [
 		{
 			"declarations": [
@@ -20,7 +18,7 @@
 	],
 	"mobile_agents_hub_agent_detail_current": "Current",
 	"mobile_agents_hub_agent_detail_lineage": "Hierarchy",
-	"mobile_agents_hub_agent_detail_message_main_about": "Message Main about {label}",
+	"mobile_agents_hub_agent_detail_message_main_about": "Message about {label}",
 	"mobile_agents_hub_agent_detail_open_conversation": "Open conversation",
 	"mobile_agents_hub_agent_detail_recent_activity": "Recent activity",
 	"mobile_agents_hub_agent_detail_report": "Report",

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/agents/chat/assignment_card.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -141,7 +142,7 @@ class _SubagentRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    spawned.task,
+                    assignmentSummary(spawned.task),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall!

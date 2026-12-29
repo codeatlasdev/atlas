@@ -15,6 +15,46 @@ const READ_DEFAULT: u64 = 4 * 1024 * 1024;
 /// `protocol::REPLY_CODES`). The text is what it has always been: `not_found` for a missing path (the CLI and old
 /// desktops compare it), the OS's own words otherwise; `detail` carries those words for a kind with no sentence of
 /// its own, so a client can show them apart from its own.
+/// `path` (links followed) opened for reading when it is a regular file: opening a pipe would wait for a writer and a
+/// device may never end, so neither is read. The check is on what was opened.
+pub(crate) fn open_regular(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut how = std::fs::File::options();
+    how.read(true);
+    atlas_core::sys::non_blocking(&mut how);
+    // tree-access: the caller's own reason (each call site says whose file it is)
+    let file = how.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    #[cfg(all(test, unix))]
+    stall(path);
+    Ok(file)
+}
+
+/// Tests stand a slow disk in: while `<path>.stall` is a pipe, a read of `path` waits for its writer to close it.
+#[cfg(all(test, unix))]
+fn stall(path: &std::path::Path) {
+    use std::os::unix::fs::FileTypeExt;
+    let gate = path.with_extension("stall");
+    if std::fs::metadata(&gate).is_ok_and(|m| m.file_type().is_fifo()) {
+        let _ = std::fs::read(gate);
+    }
+}
+
+/// The text of a file someone else writes, when it is at most `max` bytes: more is an error, never read.
+pub(crate) fn read_text_capped(path: &std::path::Path, max: u64) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    // tree-access: the caller's own reason (each call site says whose file it is)
+    open_regular(path)?
+        .take(max + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > max {
+        return Err(std::io::Error::other(format!("larger than {max} bytes")));
+    }
+    Ok(text)
+}
+
 pub(crate) fn coded(e: &std::io::Error, path: &str) -> Coded {
     use crate::protocol::{FS_IO, FS_NOT_FOUND};
     let kind = match e.kind() {

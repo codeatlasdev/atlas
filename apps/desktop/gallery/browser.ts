@@ -56,8 +56,8 @@ export interface Browser {
 	close(): Promise<void>;
 }
 
-/** No answer for this long is a browser that died or hangs. */
-const DEADLINE_MS = 90_000;
+/** No answer for this long is a browser that died or hangs: the slowest of 6714 healthy answers took 0.5 s. */
+const DEADLINE_MS = 30_000;
 
 async function answered<T>(what: string, call: Promise<T>, within = DEADLINE_MS): Promise<T> {
 	const late = Promise.withResolvers<never>();

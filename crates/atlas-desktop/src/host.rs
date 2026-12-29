@@ -18,6 +18,8 @@
 //! `{message, code?, args?}` (see [`HostFail`]). Commands: `host_status`, `host_restart`, `host_postpone`,
 //! `host_restart_when_idle`.
 
+mod typing;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -151,7 +153,7 @@ impl HostCtl {
 fn hostd_exit_detail(old: u64, new: u64, crash: Option<&str>) -> String {
     let mut d = format!(
         "terminal host pid {old} ended without a shutdown, upgrade or restart from the app; the app is now \
-         connected to pid {new}. Its terminals ended."
+         connected to pid {new}."
     );
     if let Some(c) = crash {
         d.push_str(&format!(" Crash report: {c}."));
@@ -874,11 +876,17 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         if !about_this_computer(host, &ev) {
             continue;
         }
+        if host == LOCAL && ev["ev"] == "pty_activity" {
+            crate::term::activity(ev["pty"].as_str().unwrap_or_default());
+        }
+        if host == LOCAL && ev["ev"] == "pty_returned" {
+            crate::term::returned(ev["pty"].as_str().unwrap_or_default());
+        }
         if host == LOCAL && ev["ev"] == "pty_exit" {
             hub.drop_pty(app, ev["pty"].as_str().unwrap_or_default());
         }
-        // Crew pushes name no server, and "it is being updated" means nothing without one.
-        if ev["ev"] == "hostd_upgrading" {
+        // Crew pushes name no server, and what hostd says of itself means nothing without one.
+        if ev["ev"] == "hostd_upgrading" || ev["ev"] == "hostd_health" {
             let mut named = Value::clone(&ev);
             named["host"] = json!(host);
             forward(app, &named);
@@ -1561,7 +1569,12 @@ pub async fn host_call(
     let pty = (cmd == "pty_attach")
         .then(|| args["pty"].as_str().map(str::to_owned))
         .flatten();
-    let out = hub.call_coded(&cmd, args).await?;
+    let out = if cmd == "pty_write" {
+        hub.write_pty(args, |ev| drop(app.emit("host://event", ev)))
+            .await?
+    } else {
+        hub.call_coded(&cmd, args).await?
+    };
     if let Some(ev) = pty.and_then(|p| atlas_host::protocol::title_event(&p, &out)) {
         let _ = app.emit("host://event", ev);
     }

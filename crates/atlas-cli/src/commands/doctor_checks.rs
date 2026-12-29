@@ -46,11 +46,27 @@ pub struct Facts {
     pub gui: bool,
     /// hostd answered the handshake; `Err` carries why not.
     pub hostd: Result<(), Why>,
+    /// Who runs the terminal host; `None` where it is not meant to be an OS service.
+    pub service: Option<Service>,
+    /// What hostd recorded about its own health.
+    pub care: Option<atlas_host::care::Report>,
+    /// The `keeper.problem` of `atlas hostd --check --json` while a hostd runs: its crash would end the terminals.
+    pub keeper: Option<&'static str>,
     /// Whether the local proxy's URLs are https (#875).
     pub https: Https,
     /// Installed skill copies that are outdated or no longer shipped; `Err` carries why they
     /// could not be read.
     pub stale_skills: Result<Vec<PathBuf>, Why>,
+}
+
+/// The terminal host's LaunchAgent or systemd unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Service {
+    pub manager: &'static str,
+    /// The `problem` code of `atlas hostd --check --json`, its detail and the command that fixes it.
+    pub problem: Option<String>,
+    pub detail: String,
+    pub fix: Option<String>,
 }
 
 /// The local proxy's https: on once `atlas proxy trust` installed its CA.
@@ -263,6 +279,14 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
         },
     });
 
+    v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
+    v.extend(
+        f.care
+            .as_ref()
+            .and_then(|c| super::hostd_care::check(tag, c)),
+    );
+    v.extend(f.keeper.map(|problem| keeper_check(tag, problem)));
+
     v.push(match f.https {
         Https::Trusted => Check {
             name: "local https",
@@ -314,6 +338,39 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
     v
 }
 
+fn keeper_check(tag: &str, problem: &str) -> Check {
+    Check {
+        name: "terminal keeper",
+        status: Status::Warn,
+        detail: match problem {
+            "not_answering" => t_in!(tag, "cmd_misc_dc_keeper_silent"),
+            _ => t_in!(tag, "cmd_misc_dc_keeper_missing"),
+        },
+        fix: Some("atlas hostd --upgrade".into()),
+    }
+}
+
+fn service_check(tag: &str, svc: &Service) -> Check {
+    let detail = match svc.problem.as_deref() {
+        None => t_in!(tag, "cmd_misc_dc_service_ok", manager = svc.manager),
+        Some("disabled") => t_in!(tag, "cmd_misc_dc_service_disabled"),
+        Some("not_installed") => t_in!(tag, "cmd_misc_dc_service_missing"),
+        Some("program_missing") => t_in!(tag, "cmd_misc_dc_service_program"),
+        Some("outside_service") => t_in!(tag, "cmd_misc_dc_service_outside"),
+        Some(_) => t_in!(tag, "cmd_misc_dc_service_failed", why = &svc.detail),
+    };
+    Check {
+        name: "host service",
+        status: if svc.problem.is_some() {
+            Status::Warn
+        } else {
+            Status::Ok
+        },
+        detail,
+        fix: svc.fix.clone(),
+    }
+}
+
 /// The label of a check in `tag`; an id this build does not know is shown as it is.
 fn label(tag: &str, name: &str) -> String {
     match name {
@@ -321,6 +378,9 @@ fn label(tag: &str, name: &str) -> String {
         "this terminal" => t_in!(tag, "cmd_misc_dc_name_this_terminal"),
         "desktop app" => t_in!(tag, "cmd_misc_dc_name_desktop_app"),
         "terminal host" => t_in!(tag, "cmd_misc_dc_name_terminal_host"),
+        "host service" => t_in!(tag, "cmd_misc_dc_name_host_service"),
+        "host health" => t_in!(tag, "cmd_misc_dc_name_host_health"),
+        "terminal keeper" => t_in!(tag, "cmd_misc_dc_name_keeper"),
         "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
         "skills" => t_in!(tag, "cmd_misc_dc_name_skills"),
         other => other.to_string(),
@@ -353,6 +413,18 @@ pub fn render(tag: &str, checks: &[Check]) -> String {
     s
 }
 
+fn service_state() -> Option<Service> {
+    let dir = atlas_host::paths::base();
+    let pid = atlas_host::client::live_hostd_pid(&dir);
+    let r = atlas_host::service::hostd::report(&dir, &std::env::current_exe().ok()?, pid);
+    r.eligible.then(|| Service {
+        manager: r.manager.unwrap_or_default(),
+        problem: r.problem,
+        detail: r.detail.unwrap_or_default(),
+        fix: r.fix,
+    })
+}
+
 impl Facts {
     pub async fn gather() -> Self {
         let install_dir = atlas_core::paths::atlas_home().join("bin");
@@ -381,7 +453,19 @@ impl Facts {
             Ok(Err(e)) => Err(Why::Other(format!("{e:#}"))),
             Err(_) => Err(Why::HostdSilent { secs: 3 }),
         };
+        let hostd_runs = hostd.is_ok();
+        let service = tokio::task::spawn_blocking(service_state)
+            .await
+            .ok()
+            .flatten();
         Self {
+            service,
+            care: atlas_host::care::read(&atlas_host::paths::base()),
+            // Windows has no keeper by design, which is no fault to report.
+            keeper: hostd_runs
+                .then(|| atlas_host::service::keeper_report(&atlas_host::paths::base(), true))
+                .and_then(|k| k.problem)
+                .filter(|p| *p != "unsupported"),
             install_dir,
             cli_version: env!("CARGO_PKG_VERSION").into(),
             login_error,
@@ -500,6 +584,9 @@ mod tests {
             )),
             gui: true,
             hostd: Ok(()),
+            service: None,
+            care: None,
+            keeper: None,
             login_error: None,
             https: Https::Trusted,
             stale_skills: Ok(Vec::new()),

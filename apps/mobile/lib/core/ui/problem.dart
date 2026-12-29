@@ -87,8 +87,12 @@ class Problem {
     // hostd's own refusal, by its code: said in words, with who can fix it (never its code or English text).
     if (error is HostRefusal &&
         (error.code != null || isPermissionRefusal(error))) {
+      // A lock only for what permission refuses; a session that cannot be read is a failure.
+      final session = '${error.code}'.startsWith('agent.');
       return Problem(
-        icon: Icons.lock_outline_rounded,
+        icon: session
+            ? Icons.error_outline_rounded
+            : Icons.lock_outline_rounded,
         title: isPermissionRefusal(error)
             ? l.mobile_problem_phone_isn_t_allowed
             : l.mobile_problem_couldn_t(doing),

@@ -1,6 +1,53 @@
 use super::*;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+
+/// The home the user database gives this account, whatever `$HOME` says.
+pub fn account_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: an all-zero `passwd` is a valid value for `getpwuid_r` to fill.
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut buf = vec![0 as libc::c_char; 4096];
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: buffers live for the call; `out` points into `pw` on success.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            libc::getuid(),
+            &mut pw,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out,
+        )
+    };
+    if rc != 0 || out.is_null() || pw.pw_dir.is_null() {
+        return None;
+    }
+    // SAFETY: `pw_dir` is a NUL-terminated string inside `buf`.
+    let dir = unsafe { std::ffi::CStr::from_ptr(pw.pw_dir) };
+    Some(std::ffi::OsStr::from_bytes(dir.to_bytes()).into())
+}
+
+/// The resource and jetsam coalitions of `pid` (macOS): the group a force quit of an app ends. Two processes of one
+/// app share them; a launchd job has its own.
+#[cfg(target_os = "macos")]
+pub fn coalitions(pid: u32) -> Option<[u64; 2]> {
+    const PROC_PIDCOALITIONINFO: libc::c_int = 20;
+    // `struct proc_pidcoalitioninfo`: two ids and three reserved words.
+    let mut info = [0u64; 5];
+    let size = std::mem::size_of_val(&info) as libc::c_int;
+    // SAFETY: the buffer is `size` bytes and lives for the call.
+    let n = unsafe {
+        libc::proc_pidinfo(
+            libc::c_int::try_from(pid).ok()?,
+            PROC_PIDCOALITIONINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    (n == size).then_some([info[0], info[1]])
+}
 
 pub fn pid_alive(pid: u32) -> bool {
     if pid == 0 || pid > i32::MAX as u32 {
@@ -317,6 +364,32 @@ pub fn shell_tokio(script: &str) -> tokio::process::Command {
 
 pub fn replace_file(from: &Path, to: &Path, _budget: super::RetryBudget) -> io::Result<()> {
     std::fs::rename(from, to)
+}
+
+/// What the system calls signal `signal` (`Hangup: 1`).
+pub fn signal_name(signal: i32) -> String {
+    // SAFETY: `strsignal` takes any number and returns a C string, or null.
+    let name = unsafe { libc::strsignal(signal) };
+    if name.is_null() {
+        return format!("signal {signal}");
+    }
+    // SAFETY: a non-null result of `strsignal` is NUL-terminated and copied at once.
+    unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Send `SIGINT` to the foreground group of the terminal whose master is `fd`, when that terminal turns its interrupt
+/// key into a signal. `false`: it takes the key as data, or nothing could be sent.
+pub fn interrupt_terminal(fd: std::os::fd::RawFd) -> bool {
+    // SAFETY: `termios` is a plain struct the call fills, and `TIOCSIG` takes the signal by value and sends it to the
+    // terminal's own foreground group; a bad `fd` makes either call fail.
+    unsafe {
+        let mut t: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(fd, &mut t) == 0
+            && t.c_lflag & libc::ISIG != 0
+            && libc::ioctl(fd, libc::TIOCSIG as _, libc::SIGINT) == 0
+    }
 }
 
 #[cfg(test)]

@@ -67,14 +67,18 @@ pub struct WheelState {
 /// the terminal went empty and scrolled its history past again).
 pub struct Replay {
     left: usize,
+    seen: usize,
     held: Vec<u8>,
 }
 
 impl Replay {
-    /// `len`: `None` when the host does not say (then everything is live output).
-    pub fn new(len: Option<usize>) -> Self {
+    /// `len`: `None` when the host does not say (then everything is live output). `seen`: how much of the history, from
+    /// its start, a view was given before. It is drawn and nothing else: what the program asked there was answered then,
+    /// and an answer now would be typed into whatever runs.
+    pub fn new(len: Option<usize>, seen: usize) -> Self {
         Self {
             left: len.unwrap_or(0),
+            seen,
             held: Vec::new(),
         }
     }
@@ -91,7 +95,7 @@ impl Replay {
         if self.left > 0 {
             return false;
         }
-        vt.replay(&std::mem::take(&mut self.held));
+        vt.replay(&std::mem::take(&mut self.held), self.seen);
         if n < bytes.len() {
             vt.feed(&bytes[n..]);
         }
@@ -189,6 +193,8 @@ pub struct Vt {
     on_event: OnEvent,
     win: SizeCell,
     pal: PalCell,
+    /// History a view was given before is being read again: only what it draws, its title and its folder count.
+    muted: Arc<AtomicBool>,
     /// The screen is being rebuilt from a replay: not to be drawn until it is whole.
     replaying: AtomicBool,
 }
@@ -237,7 +243,16 @@ impl Vt {
             kitty_keyboard: true,
             ..Config::default()
         };
-        let on_event: OnEvent = Arc::new(on_event);
+        let muted = Arc::new(AtomicBool::new(false));
+        let on_event: OnEvent = Arc::new({
+            let muted = muted.clone();
+            move |e| {
+                let shown = matches!(e, VtEvent::Title(_) | VtEvent::Cwd(_));
+                if shown || !muted.load(Ordering::Acquire) {
+                    on_event(e);
+                }
+            }
+        });
         let win: SizeCell = Arc::new(Mutex::new(WindowSize {
             num_lines: size.rows as u16,
             num_cols: size.cols as u16,
@@ -260,6 +275,7 @@ impl Vt {
             on_event,
             win,
             pal,
+            muted,
             replaying: AtomicBool::new(false),
         }
     }
@@ -427,10 +443,16 @@ impl Vt {
     }
 
     /// Rebuild from a reattached pty's history: the reset and the whole of it, with no frame drawn in between.
-    fn replay(&self, history: &[u8]) {
+    fn replay(&self, history: &[u8], seen: usize) {
         self.replaying.store(true, Ordering::Release);
         self.reset();
-        self.feed(history);
+        let (seen, new) = history.split_at(seen.min(history.len()));
+        self.muted.store(true, Ordering::Release);
+        self.feed(seen);
+        // An update still open at the edge holds its bytes back: they belong to the part that was seen.
+        self.flush_sync();
+        self.muted.store(false, Ordering::Release);
+        self.feed(new);
         self.flush_sync();
         self.replaying.store(false, Ordering::Release);
     }

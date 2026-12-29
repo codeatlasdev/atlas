@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:atlas_mobile/features/agents/now.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
-import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
@@ -116,10 +116,7 @@ void main() {
   testWidgets('crewmate shimmer holds still under reduced motion', (t) async {
     await _stillWhenReduced(
       t,
-      () => const NowStrip(
-        node: AgentNode(id: 'a', status: 'running', now: 'Reading files'),
-        since: 0,
-      ),
+      () => const NowStrip(act: NowAct('Reading files', NowTone.working)),
     );
   });
 
@@ -164,7 +161,8 @@ void main() {
       reason: 'the skeleton pulses when motion is on',
     );
     await t.pumpWidget(const SizedBox());
-    await t.pump(const Duration(seconds: 4));
+    // This computer never answers: the request a connect makes to it still has its deadline to run out.
+    await t.pump(const Duration(seconds: 21));
 
     await mount(true);
     await t.pump(const Duration(milliseconds: 500));
@@ -174,7 +172,8 @@ void main() {
       reason: 'the skeleton must hold still under reduced motion',
     );
     await t.pumpWidget(const SizedBox());
-    await t.pump(const Duration(seconds: 4));
+    // This computer never answers: the request a connect makes to it still has its deadline to run out.
+    await t.pump(const Duration(seconds: 21));
   });
 
   testWidgets(

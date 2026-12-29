@@ -160,6 +160,12 @@ impl Driver for Engine {
         );
     }
 
+    fn snapshot(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    fn restore(&mut self, _state: serde_json::Value) {}
+
     fn options(&self) -> &Options {
         &self.options
     }

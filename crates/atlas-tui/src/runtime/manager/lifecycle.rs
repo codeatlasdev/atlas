@@ -1,6 +1,6 @@
 use super::ServiceManager;
 use super::offloop::After;
-use super::types::{INFRA_PORT_WAIT, ManagerEvent};
+use super::types::ManagerEvent;
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
@@ -34,10 +34,6 @@ impl ServiceManager {
             })
             .collect();
 
-        for (name, _) in &infra_checks {
-            self.set_state_if_changed(name, ServiceState::Starting);
-        }
-
         // App services (have a command) start after infra is ready
         let app_names: Vec<String> = self
             .order
@@ -49,90 +45,37 @@ impl ServiceManager {
             })
             .cloned()
             .collect();
+        // A stop from here on holds: `start_app_services` leaves that one alone.
+        for name in &app_names {
+            if let Some(svc) = self.services.get_mut(name) {
+                svc.stopped = Default::default();
+            }
+        }
 
-        let tx = self.event_tx.clone();
         // Narrowed run: compose is brought up only when a selected service needs
         // infra. A project whose compose services are not modelled as atlas
         // services at all (no command-less service exists) keeps the old
         // behavior, since nothing says who needs it.
         let narrowed = self.services.values().any(|s| s.deselected);
         let infra_modelled = self.services.values().any(|s| s.command.is_none());
-        let mut docker = self
-            .docker
-            .clone()
-            .filter(|_| !narrowed || !infra_modelled || !infra_checks.is_empty());
-        if infra_checks.is_empty() && docker.is_none() {
+        let compose =
+            self.docker.is_some() && (!narrowed || !infra_modelled || !infra_checks.is_empty());
+        if infra_checks.is_empty() && !compose {
             // No infra to wait for — signal immediately
-            let _ = tx.send(ManagerEvent::InfraReady { app_names });
+            let _ = self.event_tx.send(ManagerEvent::InfraReady { app_names });
             return;
         }
-
         // Phase 2 (background): docker compose up, wait for all infra ports, then
         // signal InfraReady. start_all returns immediately; the event loop keeps
         // drawing frames and handling input while docker pulls/starts.
-        tokio::spawn(async move {
-            if let Some(docker) = &mut docker
-                && let Err(reason) = docker.start(&[]).await
-            {
-                let _ = tx.send(ManagerEvent::CriticalAlert {
-                    service: "docker".to_string(),
-                    note: reason.clone(),
-                });
-                // Reason first (card note + service log), then the Failed state it explains.
-                let names: Vec<String> = infra_checks.iter().map(|(n, _)| n.clone()).collect();
-                let _ = tx.send(ManagerEvent::InfraFailed {
-                    names: names.clone(),
-                    reason,
-                });
-                for name in names {
-                    let _ = tx.send(ManagerEvent::StateChanged {
-                        name,
-                        state: ServiceState::Failed,
-                    });
-                }
-                // No infra to wait for — start app services like the success path.
-                let _ = tx.send(ManagerEvent::InfraReady { app_names });
-                return;
-            }
-
-            let handles: Vec<_> = infra_checks
-                .iter()
-                .map(|(name, port)| {
-                    let name = name.clone();
-                    let port = *port;
-                    tokio::spawn(async move {
-                        let ok = crate::runtime::health::wait_for_port(
-                            "127.0.0.1",
-                            port,
-                            INFRA_PORT_WAIT,
-                        )
-                        .await;
-                        (name, port, ok)
-                    })
-                })
-                .collect();
-
-            for handle in handles {
-                if let Ok((name, port, ok)) = handle.await {
-                    if !ok {
-                        let _ = tx.send(ManagerEvent::InfraFailed {
-                            names: vec![name.clone()],
-                            reason: Note::new(
-                                "infra.port_closed",
-                                serde_json::json!({"port": port, "secs": INFRA_PORT_WAIT.as_secs()}),
-                            ),
-                        });
-                    }
-                    let state = if ok {
-                        ServiceState::Running
-                    } else {
-                        ServiceState::Failed
-                    };
-                    let _ = tx.send(ManagerEvent::StateChanged { name, state });
-                }
-            }
-            let _ = tx.send(ManagerEvent::InfraReady { app_names });
-        });
+        let names = infra_checks.into_iter().map(|(name, _)| name).collect();
+        self.compose_start(
+            names,
+            super::compose::Run::Stack {
+                up: compose,
+                apps: app_names,
+            },
+        );
     }
 
     /// Record why `names` are Failed, where every reader looks: the card note (`fail_reason`, first line
@@ -165,7 +108,14 @@ impl ServiceManager {
         // Queue everything; `schedule` spawns each service as soon as its
         // dependency conditions hold (immediately for services without any).
         for name in names {
-            self.queue_start(name);
+            // Stopped by hand while the infra was still coming up.
+            let stopped = self
+                .services
+                .get(name)
+                .is_some_and(|s| s.stopped.load(std::sync::atomic::Ordering::SeqCst));
+            if !stopped {
+                self.queue_start(name);
+            }
         }
         self.schedule().await;
         self.write_status_file();
@@ -187,6 +137,7 @@ impl ServiceManager {
         for label in labels {
             self.stop_session(&label).await;
         }
+        self.abandon_compose().await;
         // Kills already running off the loop finish first: quit never leaves one behind.
         self.kills_done().await;
         let names: Vec<String> = self.order.iter().rev().cloned().collect();
@@ -213,6 +164,7 @@ impl ServiceManager {
                 svc.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
                 svc.sched.reset_for_user_action();
                 svc.killing = None;
+                svc.compose = None;
                 svc.epoch += 1;
                 children.extend(svc.child.take());
             }
@@ -238,7 +190,20 @@ impl ServiceManager {
     }
 
     pub async fn restart_service(&mut self, name: &str) {
-        if !self.services.contains_key(name) {
+        let Some(svc) = self.services.get_mut(name) else {
+            return;
+        };
+        // A compose service has no process to stop first. One paused for an action was left running: resuming
+        // it only starts it.
+        if svc.command.is_none() && self.docker.is_some() {
+            let run = if svc.status.state == ServiceState::Suspended {
+                super::compose::Run::Start
+            } else {
+                super::compose::Run::Restart
+            };
+            svc.sched.reset_for_user_action();
+            svc.deselected = false;
+            self.compose_start(vec![name.to_string()], run);
             return;
         }
         if self.off_loop {

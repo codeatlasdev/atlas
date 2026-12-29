@@ -77,6 +77,23 @@ fn have(program: &str) -> bool {
     ok
 }
 
+/// One turn as hostd runs it: in a process group of its own, which ends with the engine (codex leaves a `git ls-remote`
+/// of its plugin list behind).
+fn turn(cmd: &mut Command) -> std::process::Output {
+    use std::os::unix::process::CommandExt;
+    let child = cmd
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let out = child.wait_with_output().unwrap();
+    atlas_core::sys::kill_tree(pid);
+    out
+}
+
 struct Run {
     tmp: tempfile::TempDir,
     server: std::process::Child,
@@ -159,7 +176,7 @@ impl Run {
             .env("HOME", home)
             .env("FAKEKEY", "x")
             .env("GATE_LOG", self.path("gate.log"));
-        cmd.output().unwrap()
+        turn(&mut cmd)
     }
 
     fn gate_log(&self) -> String {
@@ -259,8 +276,12 @@ async fn the_real_codex_prints_the_tokens_of_a_turn_that_calls_a_tool() {
     if !have("codex") || !have("node") {
         return;
     }
+    // Its own home: asking a version must not touch the person's.
+    let own = tempfile::tempdir().unwrap();
     let version = String::from_utf8(
         Command::new("codex")
+            .env("HOME", own.path())
+            .env("CODEX_HOME", own.path())
             .arg("--version")
             .output()
             .unwrap()
@@ -1073,21 +1094,21 @@ impl Run {
     fn opencode_with_project_config(&self, work: &Path, decider_port: u16) -> String {
         let plugin =
             crate::crew::engine::gate::write_opencode_plugin(&self.path("crewmate")).unwrap();
-        let out = Command::new("opencode")
-            .args(["run", "--format", "json", "--standalone", "go"])
-            .current_dir(work)
-            .env("PWD", work)
-            .envs(self.opencode_home())
-            .env(
-                "OPENCODE_CONFIG_CONTENT",
-                crate::crew::engine::gate::opencode_config(&plugin).to_string(),
-            )
-            .env("ATLAS_HOOK_PORT", decider_port.to_string())
-            .env("ATLAS_HOOK_TOKEN", "t")
-            .env("ATLAS_PANE_KEY", "pane")
-            .env("ATLAS_CREWMATE_ID", "cm")
-            .output()
-            .unwrap();
+        let out = turn(
+            Command::new("opencode")
+                .args(["run", "--format", "json", "--standalone", "go"])
+                .current_dir(work)
+                .env("PWD", work)
+                .envs(self.opencode_home())
+                .env(
+                    "OPENCODE_CONFIG_CONTENT",
+                    crate::crew::engine::gate::opencode_config(&plugin).to_string(),
+                )
+                .env("ATLAS_HOOK_PORT", decider_port.to_string())
+                .env("ATLAS_HOOK_TOKEN", "t")
+                .env("ATLAS_PANE_KEY", "pane")
+                .env("ATLAS_CREWMATE_ID", "cm"),
+        );
         format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),

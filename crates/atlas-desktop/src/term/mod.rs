@@ -25,6 +25,7 @@ mod linux;
 use linux as native;
 mod mouse;
 pub mod probe;
+mod pumped;
 mod release;
 mod render_loop;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -34,6 +35,7 @@ mod ride_mac;
 mod select;
 mod settings;
 mod shared;
+mod stream;
 #[cfg(any(target_os = "macos", test))]
 mod system;
 mod watchdog;
@@ -48,7 +50,7 @@ use std::thread::JoinHandle;
 use base64::Engine;
 use parking_lot::Mutex;
 use serde_json::json;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::host::HostHub;
 use shared::Shared;
@@ -187,13 +189,16 @@ pub async fn term_capability(app: AppHandle) -> native::Capability {
 }
 
 /// Send queued pty input one request after the other, so it reaches the program in the
-/// order it was typed (one task per write could swap a paste and its ⏎).
-async fn drain<F: Future<Output = ()>>(
+/// order it was typed (one task per write could swap a paste and its ⏎). After a request that was refused, what
+/// waited behind it is dropped: a paste is cut where the person is told it was, never in the middle.
+async fn drain<F: Future<Output = bool>>(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
     mut send: impl FnMut(Vec<u8>) -> F,
 ) {
     while let Some(b) = rx.recv().await {
-        send(b).await;
+        if !send(b).await {
+            while rx.try_recv().is_ok() {}
+        }
     }
 }
 
@@ -207,21 +212,39 @@ fn pty_writer(
 ) {
     let hub = app.state::<Arc<HostHub>>().inner().clone();
     let pty = pty.to_string();
+    let app = app.clone();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let task = tauri::async_runtime::spawn(drain(rx, move |b: Vec<u8>| {
-        let (hub, pty) = (hub.clone(), pty.clone());
+        let (hub, pty, app) = (hub.clone(), pty.clone(), app.clone());
         async move {
             let data = base64::engine::general_purpose::STANDARD.encode(&b);
-            if let Err(e) = hub
-                .call("pty_write", json!({"pty": pty, "data": data}))
-                .await
-            {
-                // i18n-ignore: log
-                eprintln!("pty_write {pty}: {e}");
-            }
+            let sent = hub
+                .write_pty(json!({"pty": pty, "data": data}), |ev| {
+                    drop(app.emit("host://event", ev));
+                })
+                .await;
+            let Err(error) = sent else { return true };
+            let _ = app.emit("term://input-failed", json!({"pty": pty, "error": error}));
+            false
         }
     }));
     (tx, task)
+}
+
+/// hostd says `pty`'s program printed (`pty_activity`, at most once a second): a view whose own stream brought
+/// nothing for a while attaches again.
+pub fn activity(pty: &str) {
+    for (_, t) in TERMS.lock().iter().filter(|(_, t)| t.pty == pty) {
+        t.shared.activity();
+    }
+}
+
+/// hostd gave `pty` a new program after a reboot or a crash (`pty_returned`): its views show that one. The page keeps
+/// the view of a tab that stays, so nothing else would ask.
+pub fn returned(pty: &str) {
+    for (_, t) in TERMS.lock().iter().filter(|(_, t)| t.pty == pty) {
+        t.shared.pumped.returned.notify_one();
+    }
 }
 
 /// hostd came back (restart, live upgrade): reattach every GPU terminal's raw stream and
@@ -240,7 +263,8 @@ pub async fn reattach_all() {
                     sh.vt.reset();
                     sh.redraw();
                 }
-                let reader = lifecycle::spawn_reader(sh, raw);
+                let dir = atlas_host::paths::base();
+                let reader = stream::spawn_reader(sh, dir, pty.clone(), raw);
                 match TERMS.lock().get_mut(&tab) {
                     Some(t) => std::mem::replace(&mut t.reader, reader).abort(),
                     None => reader.abort(),
@@ -312,6 +336,7 @@ mod tests {
                 let i = u32::from_le_bytes(b.try_into().unwrap());
                 tokio::task::yield_now().await;
                 g.lock().push(i);
+                true
             }
         })
         .await;

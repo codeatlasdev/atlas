@@ -18,13 +18,12 @@ let webgl: FakeWebgl;
 const contexts: { lost: boolean }[] = [];
 /** Every Tauri command the page invoked, in order. */
 const invoked: { cmd: string; args: unknown }[] = [];
-/** The terminal's channel, as the Rust side would deliver a frame: kind byte (1 = history, 0 = output), then bytes. */
+/** The terminal's channel, as the Rust side would deliver a frame: kind byte (1 = history, 0 = output), how much of the history was seen (none), then bytes. */
 let channel: { cb: (b: ArrayBuffer) => void };
 const emit = (p: { data: string; replay: boolean }) => {
 	const bytes = new TextEncoder().encode(atob(p.data));
-	const frame = new Uint8Array(bytes.length + 1);
-	frame[0] = p.replay ? 1 : 0;
-	frame.set(bytes, 1);
+	const head = p.replay ? [1, 0, 0, 0, 0] : [0];
+	const frame = new Uint8Array([...head, ...bytes]);
 	channel.cb(frame.buffer);
 };
 let attachDone: () => void;

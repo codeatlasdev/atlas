@@ -100,6 +100,8 @@ The terminal host outlives the app and `atlas update`, so it can be older than t
 - `atlas hostd --check`: one human report (`Terminal host 0.6.2 (pid 812, up 40h, 2 terminals) is older than Atlas 1.2.1; language features … off until it restarts.`) with the running terminals (folder and command) and the exact fix commands. Exit `0` current, `3` stale, `1` not running. `--status` still prints the raw `info` JSON.
 - `atlas hostd --reconcile [--choice ask|idle|later]`: acts on it. A host that can hand over (`upgrade` capability) is replaced live and verified (new version, no terminal lost); one that cannot is restarted when no terminal runs; otherwise it asks (`ask`), waits (`idle`) or leaves it (`later`). Exit `0` also when it is not running.
 - `atlas hostd --restart`: explicit consent: stop it (ending its terminals), start a fresh one from this binary and verify it.
+- `atlas hostd --install-service`: have launchd (macOS) or systemd (Linux) run the host, moving a running one into the service without ending a terminal. `atlas hostd --remove-service` removes the registration and leaves a running host alone. Atlas does the first by itself when it starts a host; `atlas uninstall` does the second.
+- `atlas hostd --check --json`: the same check with stable keys: `running`, `current`, `version`, `bundled`, `pid`, `live_ptys` and `service` (`manager`, `eligible`, `installed`, `loaded`, `disabled`, `program`, `run_by`, `problem`, `detail`, `fix`, `linger`). Same exit codes.
 
 An idle host does not linger forever: with **no running terminal, no connected client and no paired phone for 10 minutes** (`ATLAS_HOSTD_IDLE_SECS` overrides, in seconds) it exits and removes its socket and pid file, and it also exits if its own directory disappears. A running terminal always keeps it alive, and so does a paired Atlas Mobile phone (not revoked), even while the phone is away: it only ever dials a host that is already there. The app starts a host when it needs one, and remote hosts are started again by the app on every connect, so an exited one comes back current.
 
@@ -111,7 +113,38 @@ The app is replaced the same way on every OS: the previous app stays until the n
 
 ## Architecture
 
-Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) that the app starts on launch. It owns PTYs, one-shot `exec`, file access and scrollback, so terminals and agents keep running when the app quits, crashes or updates; reopening restores the tabs with their scrollback. The same daemon runs on SSH hosts.
+Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) that the app starts on launch. It owns PTYs, one-shot `exec`, file access and scrollback, so terminals and agents keep running when the app quits, crashes or updates; reopening restores the tabs with their scrollback. On macOS and on Linux with systemd the system runs it, not the app, so force quitting Atlas does not end them either. What ends them: logging out and rebooting; the terminals then [come back](#after-a-reboot). The full table is in [Architecture](architecture.md#hostd). The same daemon runs on SSH hosts.
+
+`atlas hostd --check --json` says who runs the host (`service.run_by` is `service` or `detached`) and `atlas doctor` names what is wrong and the command that fixes it. On macOS 13 and later the system notifies you that Atlas added a background item; turning it off in Login Items leaves hostd started by the app, which a force quit ends.
+
+### After a reboot
+
+A reboot, a power loss or the loss of the terminal host and its keeper ends every program. hostd keeps a small record beside each terminal's scrollback (folder, size, title, the command in front), writing it only when something changes. Afterwards each terminal of an open tab gets a new shell in the same folder under its old screen, with a line saying so. One line per worktree says how many terminals came back and offers the conversations that can go on, with each command shown in full. Nothing runs until you press the button.
+
+What can continue is what a program registered from inside its terminal with `atlas term resume-with -- <command>` (`--clear` drops it). The hooks Atlas installs do it for omp, Claude Code and Codex; any other program can do the same. A command that was in front and registered nothing is typed at the prompt without Enter. Only a process running inside the terminal can register, and output (an escape sequence) never can. The command goes away when the program that registered it quits.
+
+Logging out, and stopping the host yourself (`atlas hostd --stop`), end the programs the same way: their terminals are offered again the next time hostd runs, and nothing runs until you say so. Closing a terminal (its tab, or `atlas term kill`) is what forgets it.
+
+Without the app: `atlas term return` lists what was lost, `atlas term return --all` brings it back and runs the registered commands, `--dry-run --json` changes nothing.
+
+What cannot come back: what a program held in memory, a command that was halfway, open connections. A task's terminal is recovered by the crew, not this way. On Windows the folder and the command in front cannot be read from another process: a terminal comes back in the folder it was started in, and only registered commands are offered.
+
+### Checking a force quit
+
+1. In a terminal inside Atlas, run `sh -c 'echo $$; exec sleep 600'` and note the number.
+2. `atlas hostd --check --json` must show `"run_by":"service"`.
+3. Press Option-Command-Escape or Option-click the Dock icon, and choose **Force Quit** for Atlas.
+4. In another terminal app, `ps -p <number>` must still show `sleep`.
+5. Reopen Atlas: the tab is there, with the same program running.
+
+### Checking permissions
+
+With Full Disk Access given to Atlas in System Settings > Privacy & Security and `"run_by":"service"`:
+
+1. Open a new terminal and run `ls ~/Library/Mail`: it lists, with no prompt and no entry called "atlas" in Privacy & Security.
+2. System Settings > General > Login Items names the background item Atlas.
+3. The phone still reaches the computer on the same network, with no new Local Network entry.
+4. Quit Atlas, then open it again from the Dock: its window opens as usual.
 
 ### Reporting a problem
 
@@ -318,7 +351,7 @@ Defaults follow macOS, Zed and browser conventions. Every shortcut is a named co
 | ⌘/                        | shortcuts cheat sheet                                                                                                        |
 | ⌘N                        | new worktree                                                                                                                 |
 | ⌘T / ⌘⇧A / ⌃⇧\`           | new terminal / new agent session / new terminal (VS Code's key, with a terminal focused too)                                 |
-| ⌘W / ⌥⌘W / ⇧⌘W            | close tab (asks when a process is running) / close other tabs / close tab. "Close all tabs in the pane" has no key: palette, tab menu and menu bar |
+| ⌘W / ⌥⌘W / ⇧⌘W            | close tab (asks when work would end, [below](#closing-without-losing-work)) / close other tabs / close tab. "Close all tabs in the pane" has no key: palette, tab menu and menu bar |
 | ⌘⇧T                       | reopen the last closed tab (editors, diffs, browser, logs, config and PRs return in place; terminals restart)                |
 | ⌘1…⌘8 / ⌘9                | tab 1 to 8 by position in the focused pane / last tab                                                                        |
 | ⌘⇧] / ⌘⇧[                 | next / previous tab (Windows/Linux also Ctrl+PgDn / Ctrl+PgUp)                                                               |
@@ -357,6 +390,14 @@ Spaces and sidebars: every repo is a space with its own accent color (derived fr
 Settings has thirteen sections in three groups (twelve off macOS, where **Capture** is hidden). **Atlas**: **General** (updates, update channel, display language), **Appearance**, **Notifications & sounds**, **Capture**, **Keyboard shortcuts** and **Help & onboarding**. **Work**: **Workspaces**, **Editor**, **Terminal**, **Git** and **Agents**. **Connect**: **Integrations** (tabs **Shell & links**, **Agent hooks**, **SSH hosts** and **Mobile**) and **Atlas Crew**. The search box at the top finds any setting by what it does ("font", "clipboard", "branch") and jumps to it; the full map is in [Desktop settings](desktop-settings.md#where-things-are-in-settings). **Appearance** is one page: a picker of theme cards with Atlas Dark/Light (Tokyo Night based) as the default, next to Dracula/Alucard and One Dark/Light, a separate **Terminal theme**, import from Ghostty, iTerm, VS Code, Alacritty and Base16, from a zip or folder of themes (or drop Zed theme JSON into `~/.atlas/themes/`), export and **Accent color**; then zoom, interface font and size, the file panel (side, icons, indent) and the active-pane border and dimming. **Editor** has two tabs: **Editor** (code font, size, line spacing, editing and display options, with a live sample) and **Languages** (language servers). **Terminal** has **Fast terminal (GPU)** (macOS), the terminal host restart, font, size, ligatures, minimum contrast, cursor shape and blinking, padding, scrollback and whether programs may copy to your clipboard (_Ask each time_ / _Always allow_ / _Never_). Appearance changes apply immediately; terminal changes apply to terminals opened afterwards. The values are saved in `~/.atlas/desktop/settings.json` (`buffer_font_*`, `ui_font_*`, `terminal.*`, `project_panel.*`, `active_pane_modifiers`); the **Advanced: edit settings.json** link in Settings → Editor opens it in an editor tab.
 
 **Fields.** Every text field, search box and text area has the same edge on four sides, one focus and one error style. The edge keeps a contrast of at least 3:1 in every theme, imported ones included. Buttons share the fields' corner and height.
+
+## Closing without losing work
+
+Closing or restarting a terminal, closing a group of tabs, removing a worktree or a project, moving an agent to its chat and stopping a terminal from Memory pressure first say what would end: a program in front, an agent that is working or waiting, its helpers and the commands it left running, also when its reply is over. When Atlas cannot tell, it asks. Keeping everything is the first answer.
+
+A closed tab leaves at once and its program runs on for 30 seconds: **Undo** brings back the same program, screen and place. The terminal host keeps that time, so it holds also if the app quits meanwhile. Restart, removal and Memory pressure end the program as soon as you confirm. Quitting Atlas ends no terminal.
+
+A terminal that ended says who ended it: you, the program leaving, a signal, or the terminal host going away. A terminal whose picture stopped says that the program is still running and offers **Reload the view**, which touches only the picture. A view the terminal host cut off for not reading attaches again by itself.
 
 ## Automation
 

@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "a2f4140aa102bff06e714b5cf7cb810963a89551"
+source_sha: "0d75dfd1201a5f762a59b6addb2142b977796c6f"
 translation: machine
 ---
 
@@ -102,6 +102,8 @@ O host de terminais sobrevive ao app e ao `atlas update`, então pode ficar mais
 - `atlas hostd --check`: um relatório para pessoas (`O host de terminais 0.6.2 (pid 812, ativo há 40h, 2 terminais) é mais antigo que o Atlas 1.2.1; ficam desativados até o host reiniciar: recursos de linguagem, renderização rápida do terminal e status dos agentes.`) com os terminais em execução (pasta e comando) e os comandos exatos de correção. Saída `0` atualizado, `3` desatualizado, `1` não está rodando. `--status` continua imprimindo o JSON bruto de `info`.
 - `atlas hostd --reconcile [--choice ask|idle|later]`: age sobre isso. Um host que sabe passar adiante (capacidade `upgrade`) é substituído ao vivo e verificado (versão nova, nenhum terminal perdido); um que não sabe é reiniciado quando nenhum terminal roda; senão ele pergunta (`ask`), espera (`idle`) ou deixa como está (`later`). Saída `0` também quando não está rodando.
 - `atlas hostd --restart`: consentimento explícito: para o host (encerrando os terminais dele), inicia um novo a partir deste binário e verifica.
+- `atlas hostd --install-service`: faz o launchd (macOS) ou o systemd (Linux) executar o host, movendo um que já roda para o serviço sem encerrar nenhum terminal. `atlas hostd --remove-service` remove o registro e deixa em paz um host em execução. O Atlas faz o primeiro sozinho quando inicia um host; o `atlas uninstall` faz o segundo.
+- `atlas hostd --check --json`: a mesma checagem com chaves estáveis: `running`, `current`, `version`, `bundled`, `pid`, `live_ptys` e `service` (`manager`, `eligible`, `installed`, `loaded`, `disabled`, `program`, `run_by`, `problem`, `detail`, `fix`, `linger`). Os mesmos códigos de saída.
 
 Um host ocioso não fica para sempre: sem **nenhum terminal em execução, nenhum cliente conectado e nenhum celular pareado por 10 minutos** (`ATLAS_HOSTD_IDLE_SECS` muda o valor, em segundos), ele sai e remove o socket e o arquivo de pid, e também sai se o próprio diretório desaparecer. Um terminal em execução sempre o mantém vivo, e um celular com o Atlas Mobile pareado (não revogado) também, mesmo com o celular fora de alcance: ele só disca para um host que já está lá. O app inicia um host quando precisa de um, e os hosts remotos são iniciados de novo pelo app a cada conexão, então um que saiu volta atualizado.
 
@@ -113,7 +115,38 @@ O app é substituído do mesmo jeito em todo sistema: o app anterior fica até o
 
 ## Arquitetura
 
-Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) que o app inicia ao abrir. Ele é dono dos PTYs, do `exec` de uma execução só, do acesso a arquivos e do scrollback, então terminais e agentes continuam rodando quando o app sai, trava ou é atualizado; ao reabrir, as abas voltam com o scrollback. O mesmo daemon roda nos hosts SSH.
+Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) que o app inicia ao abrir. Ele é dono dos PTYs, do `exec` de uma execução só, do acesso a arquivos e do scrollback, então terminais e agentes continuam rodando quando o app sai, trava ou é atualizado; ao reabrir, as abas voltam com o scrollback. O mesmo daemon roda nos hosts SSH. No macOS e no Linux com systemd quem o executa é o sistema, não o app, então forçar o encerramento do Atlas também não os encerra. O que os encerra: sair da sessão e reiniciar; os terminais então [voltam](#depois-de-reiniciar). A tabela completa está em [Arquitetura](architecture.md#hostd).
+
+`atlas hostd --check --json` diz quem executa o host (`service.run_by` é `service` ou `detached`) e o `atlas doctor` diz o que está errado e o comando que corrige. No macOS 13 em diante o sistema avisa que o Atlas adicionou um item em segundo plano; desativá-lo nos Itens de Início deixa o hostd ser iniciado pelo app, e aí um Forçar Encerrar o encerra.
+
+### Depois de reiniciar
+
+Reiniciar, faltar energia ou perder o host de terminais junto com o guardião dele encerra todos os programas. O hostd mantém um registro pequeno ao lado do scrollback de cada terminal (pasta, tamanho, título, o comando em primeiro plano) e só escreve quando algo muda. Depois, cada terminal de uma aba aberta ganha um shell novo na mesma pasta, abaixo da tela antiga, com uma linha que diz o que houve. Uma linha por worktree diz quantos terminais voltaram e oferece as conversas que podem continuar, com cada comando mostrado por inteiro. Nada roda até você apertar o botão.
+
+Continua o que um programa registrou de dentro do próprio terminal com `atlas term resume-with -- <comando>` (`--clear` apaga). Os hooks que o Atlas instala fazem isso pelo omp, Claude Code e Codex; qualquer outro programa pode fazer o mesmo. Um comando que estava em primeiro plano e não registrou nada é digitado no prompt sem Enter. Só um processo rodando dentro do terminal consegue registrar, e a saída (uma sequência de escape) nunca consegue. O comando some quando o programa que o registrou sai.
+
+Sair da sessão, e parar o host você mesmo (`atlas hostd --stop`), encerra os programas do mesmo jeito: os terminais são oferecidos de novo na próxima vez que o hostd rodar, e nada roda até você mandar. Fechar um terminal (a aba, ou `atlas term kill`) é o que faz o Atlas esquecê-lo.
+
+Sem o app: `atlas term return` lista o que foi perdido, `atlas term return --all` traz de volta e roda os comandos registrados, `--dry-run --json` não muda nada.
+
+O que não volta: o que um programa tinha na memória, um comando pela metade, conexões abertas. O terminal de uma tarefa é recuperado pelo crew, não por aqui. No Windows não dá para ler de outro processo a pasta nem o comando em primeiro plano: o terminal volta na pasta em que começou, e só os comandos registrados são oferecidos.
+
+### Conferir um Forçar Encerrar
+
+1. Em um terminal dentro do Atlas, rode `sh -c 'echo $$; exec sleep 600'` e anote o número.
+2. `atlas hostd --check --json` precisa mostrar `"run_by":"service"`.
+3. Pressione Option-Command-Escape, ou clique com Option no ícone do Dock, e escolha **Forçar Encerrar** no Atlas.
+4. Em outro app de terminal, `ps -p <número>` ainda precisa mostrar `sleep`.
+5. Abra o Atlas de novo: a aba está lá, com o mesmo programa rodando.
+
+### Conferir as permissões
+
+Com Acesso Total ao Disco dado ao Atlas em Ajustes do Sistema > Privacidade e Segurança e `"run_by":"service"`:
+
+1. Abra um terminal novo e rode `ls ~/Library/Mail`: ele lista, sem pedido e sem um item chamado "atlas" em Privacidade e Segurança.
+2. Ajustes do Sistema > Geral > Itens de Início chama o item em segundo plano de Atlas.
+3. O celular continua alcançando o computador na mesma rede, sem um novo item em Rede Local.
+4. Feche o Atlas e abra de novo pelo Dock: a janela abre como sempre.
 
 ### Informar um problema
 
@@ -320,7 +353,7 @@ Os padrões seguem as convenções do macOS, do Zed e dos navegadores. Todo atal
 | ⌘/                        | folha de atalhos |
 | ⌘N                        | nova worktree |
 | ⌘T / ⌘⇧A / ⌃⇧\`           | novo terminal / nova sessão de agente / novo terminal (a tecla do VS Code, também com um terminal em foco) |
-| ⌘W / ⌥⌘W / ⇧⌘W            | fechar aba (pergunta quando há um processo em execução) / fechar as outras abas / fechar aba. "Fechar todas as abas do painel" não tem tecla: paleta, menu da aba e barra de menus |
+| ⌘W / ⌥⌘W / ⇧⌘W            | fechar aba (pergunta quando há trabalho que seria encerrado, [abaixo](#fechar-sem-perder-trabalho)) / fechar as outras abas / fechar aba. "Fechar todas as abas do painel" não tem tecla: paleta, menu da aba e barra de menus |
 | ⌘⇧T                       | reabrir a última aba fechada (editores, diffs, navegador, logs, config e PRs voltam no lugar; terminais reiniciam) |
 | ⌘1…⌘8 / ⌘9                | aba 1 a 8 por posição no painel em foco / última aba |
 | ⌘⇧] / ⌘⇧[                 | próxima / anterior aba (Windows/Linux também Ctrl+PgDn / Ctrl+PgUp) |
@@ -359,6 +392,14 @@ Espaços e barras laterais: cada repositório é um espaço com a sua cor de des
 As configurações têm treze seções em três grupos (doze fora do macOS, onde **Captura** fica oculta). **Atlas**: **Geral** (atualizações, canal de atualização, idioma de exibição), **Aparência**, **Notificações e sons**, **Captura**, **Atalhos de teclado** e **Ajuda e primeiros passos**. **Trabalho**: **Workspaces**, **Editor**, **Terminal**, **Git** e **Agentes**. **Conectar**: **Integrações** (abas **Shell e links**, **Hooks de agentes**, **Hosts SSH** e **Mobile**) e **Atlas Crew**. A caixa de pesquisa no alto encontra qualquer configuração pelo que ela faz ("fonte", "área de transferência", "branch") e leva até ela; o mapa completo está em [Configurações do desktop](desktop-settings.md#onde-as-coisas-ficam-em-configurações). **Aparência** é uma página só: um seletor de cards de tema com Atlas Dark/Light, baseado no Tokyo Night, como padrão, ao lado de Dracula/Alucard e One Dark/Light, um **Tema do terminal** separado, importação do Ghostty, iTerm, VS Code, Alacritty e Base16, de um zip ou pasta de temas (ou solte um JSON de tema do Zed em `~/.atlas/themes/`), exportação e **Cor de destaque**; depois o zoom, a fonte e o tamanho da interface, o painel de arquivos (lado, ícones, recuo) e a borda e o esmaecimento do painel ativo. **Editor** tem duas abas: **Editor** (fonte de código, tamanho, espaçamento entre linhas, opções de edição e exibição, com um exemplo ao vivo) e **Linguagens** (language servers). **Terminal** tem **Terminal rápido (GPU)** (macOS), o reinício do host de terminais, fonte, tamanho, ligaduras, contraste mínimo, forma e piscar do cursor, margem interna, scrollback e se os programas podem copiar para a sua área de transferência (_Perguntar a cada vez_ / _Sempre permitir_ / _Nunca_). As mudanças de aparência valem na hora; as do terminal valem para os terminais abertos depois. Os valores ficam salvos em `~/.atlas/desktop/settings.json` (`buffer_font_*`, `ui_font_*`, `terminal.*`, `project_panel.*`, `active_pane_modifiers`); o link **Avançado: editar settings.json** em Configurações → Editor abre o arquivo numa aba de editor.
 
 **Campos.** Todo campo de texto, busca e área de texto tem a mesma borda nos quatro lados, um só estilo de foco e um só de erro. A borda mantém contraste de pelo menos 3:1 em qualquer tema, inclusive os importados. Os botões usam o mesmo canto e a mesma altura.
+
+## Fechar sem perder trabalho
+
+Fechar ou reiniciar um terminal, fechar um grupo de abas, remover um worktree ou um projeto, levar um agente para o chat e parar um terminal em Pressão de memória dizem antes o que seria encerrado: um programa em primeiro plano, um agente trabalhando ou esperando, os ajudantes dele e os comandos que ficaram rodando, mesmo com a resposta já terminada. Quando o Atlas não consegue saber, ele pergunta. Manter tudo é a primeira resposta.
+
+A aba fechada sai na hora e o programa continua por 30 segundos: **Desfazer** traz de volta o mesmo programa, a mesma tela e o mesmo lugar. Quem conta esse tempo é o host de terminais, então vale também se o app fechar no meio. Reiniciar, remover e Pressão de memória encerram o programa assim que você confirma. Sair do Atlas não encerra nenhum terminal.
+
+Um terminal encerrado diz quem o encerrou: você, o programa que saiu, um sinal ou o host de terminais que parou. Um terminal cuja imagem parou diz que o programa continua rodando e oferece **Recarregar a visão**, que mexe só na imagem. Uma visão que o host de terminais cortou por não estar lendo se conecta de novo sozinha.
 
 ## Automação
 

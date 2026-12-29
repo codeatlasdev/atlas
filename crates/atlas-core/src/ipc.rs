@@ -8,7 +8,9 @@
 use std::io;
 use std::path::Path;
 
-pub use imp::{Listener, ReadHalf, Stream, SyncStream, WriteHalf, connect, connect_sync, split};
+pub use imp::{
+    Listener, ReadHalf, Stream, SyncStream, WriteHalf, connect, connect_sync, peer_pid, split,
+};
 
 /// The named pipe that stands for the endpoint `path` on Windows: `\\.\pipe\atlas-<file>-<hash>`,
 /// the hash taken over the path made absolute (its folder resolved on disk when it exists, so a
@@ -73,6 +75,11 @@ mod imp {
 
     pub fn split(s: Stream) -> (ReadHalf, WriteHalf) {
         s.into_split()
+    }
+
+    /// The process on the other end, as the kernel says.
+    pub fn peer_pid(s: &Stream) -> Option<u32> {
+        u32::try_from(s.peer_cred().ok()?.pid()?).ok()
     }
 
     pub struct Listener(tokio::net::UnixListener);
@@ -351,6 +358,18 @@ mod imp {
 
     pub fn split(s: Stream) -> (ReadHalf, WriteHalf) {
         tokio::io::split(s)
+    }
+
+    /// The process on the other end, as the kernel says (a server end only).
+    pub fn peer_pid(s: &Stream) -> Option<u32> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+        let Stream::Server(s, _) = s else {
+            return None;
+        };
+        let mut pid = 0;
+        // SAFETY: the handle is owned by `s` and the out pointer is valid.
+        (unsafe { GetNamedPipeClientProcessId(s.as_raw_handle(), &mut pid) } != 0).then_some(pid)
     }
 
     /// Accepts connections on the pipe for one path. An instance is always listening, so clients

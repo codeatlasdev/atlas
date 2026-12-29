@@ -42,7 +42,7 @@ impl Session {
             "cols": cols,
             "rows": rows,
             "title": *self.title.lock(),
-            "exited": self.exited().map(|c| json!({"code": c})),
+            "exited": self.exited().map(|c| self.ended().json(c)),
         })
     }
 
@@ -69,6 +69,7 @@ impl Session {
                 let _ = out
                     .force(json!({"ev": ev, "pty": self.id, "data": B64.encode(part)}).to_string());
             }
+            b.unseen = 0;
         }
         b.attachers.insert(conn, out);
         drop(b);
@@ -77,18 +78,24 @@ impl Session {
 
     /// The `pty_exit` event, the same for listeners told when it happens and those told late.
     pub(super) fn exit_line(&self, code: Option<i32>) -> String {
-        json!({"ev": "pty_exit", "pty": self.id, "code": code}).to_string()
+        let mut ev = self.ended().json(code);
+        ev["ev"] = "pty_exit".into();
+        ev["pty"] = self.id.clone().into();
+        ev.to_string()
     }
 
     /// Raw byte subscription. An exited pty gets its replay and then a closed stream. The answer says how many bytes
     /// of replay the stream starts with (`replay`, 0 without one): the reader cannot tell the history from live
-    /// output in a byte stream, and a view must reset before the history even when it is empty.
+    /// output in a byte stream, and a view must reset before the history even when it is empty. `seen`: how many of
+    /// them, from the start, a view was given before. Their questions were answered then.
     pub fn attach_raw(&self, conn: u64, out: RawOut, replay: bool) -> Value {
         let mut b = self.buf.lock();
-        let mut replayed = 0;
+        let (mut replayed, mut seen) = (0, 0);
         if replay {
             let ring = b.ring_bytes();
             replayed = ring.len();
+            seen = replayed - b.unseen.min(replayed);
+            b.unseen = 0;
             if replayed > 0 {
                 let _ = out.try_send(ring);
             }
@@ -100,6 +107,7 @@ impl Session {
         drop(b);
         let mut info = self.info();
         info["replay"] = replayed.into();
+        info["seen"] = seen.into();
         info
     }
 

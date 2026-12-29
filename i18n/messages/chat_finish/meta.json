@@ -1,0 +1,77 @@
+{
+	"chat_finish_asks": {
+		"description": "Notification of a chat whose agent asked a question"
+	},
+	"chat_finish_back_at": {
+		"description": "When the usage limit ends, as the engine said"
+	},
+	"chat_finish_binary": {
+		"description": "Diff of a binary file"
+	},
+	"chat_finish_carries": {
+		"description": "Under the Continue with button: what the other agent will and will not know"
+	},
+	"chat_finish_checks": {
+		"description": "Label of the list of tests, lint and builds that ran in a turn"
+	},
+	"chat_finish_commit": {
+		"description": "Button that opens Source Control to commit"
+	},
+	"chat_finish_continue": {
+		"description": "Button that switches the conversation to another agent"
+	},
+	"chat_finish_decide": {
+		"description": "Notification of a chat that waits for an approval"
+	},
+	"chat_finish_engine_gone": {
+		"description": "The agent process is gone"
+	},
+	"chat_finish_gone": {
+		"description": "The file has no diff against git anymore"
+	},
+	"chat_finish_held": {
+		"description": "Queue title when the last turn did not finish"
+	},
+	"chat_finish_limit": {
+		"description": "A turn failed on the plan's limit"
+	},
+	"chat_finish_more_lines": {
+		"description": "Lines of a diff not shown"
+	},
+	"chat_finish_network": {
+		"description": "A turn failed on the network"
+	},
+	"chat_finish_no_checks": {
+		"description": "A turn changed files and ran no test, lint, typecheck or build"
+	},
+	"chat_finish_no_diff": {
+		"description": "No diff is available for the file"
+	},
+	"chat_finish_now": {
+		"description": "Caption of a diff taken from git, not from the turn"
+	},
+	"chat_finish_open_file": {
+		"description": "Button that opens the file in the editor"
+	},
+	"chat_finish_passed": {
+		"description": "Result of a check that ran in an agent's turn"
+	},
+	"chat_finish_review": {
+		"description": "Button that opens the diff of the folder"
+	},
+	"chat_finish_send_held": {
+		"description": "Button that sends the held messages"
+	},
+	"chat_finish_sign_in_first": {
+		"description": "One line over the message box while a card in the thread offers the sign-in"
+	},
+	"chat_finish_stopped_held": {
+		"description": "Queue title after the person stopped"
+	},
+	"chat_finish_terminal_turns": {
+		"description": "Band over the turns done in a terminal"
+	},
+	"chat_finish_this_turn": {
+		"description": "Caption of a diff taken from what this turn did"
+	}
+}

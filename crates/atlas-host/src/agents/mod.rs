@@ -14,11 +14,19 @@ pub mod place;
 pub(crate) use launch::plan as launch_plan;
 #[cfg(all(test, unix))]
 pub(crate) use launch::{TEST_BIN_LOCK as LAUNCH_TEST_BIN_LOCK, set_test_bin as launch_test_bin};
+mod in_order;
 pub mod push;
+pub(crate) mod reader;
+#[cfg(test)]
+mod reader_tests;
+pub(crate) mod serve;
+mod summary;
 #[cfg(test)]
 mod tests;
+mod timeline;
 pub mod tree;
 
+use in_order::InOrder;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -235,6 +243,8 @@ impl Prompt {
 type CrewmateAnswerFn = Box<dyn Fn(&str) -> bool + Send>;
 
 pub struct AgentHub {
+    /// The session readers every client shares, and who watches what ([`serve`]).
+    pub(crate) sessions: serve::Sessions,
     panes: Mutex<HashMap<String, AgentStatus>>,
     /// The panes whose agent said its session is over: what they last reported is no longer running there.
     ended: Mutex<std::collections::HashSet<String>>,
@@ -250,13 +260,13 @@ pub struct AgentHub {
     /// Permission prompts waiting for a remote answer: `req` → (pane, the `agent_approval`
     /// event as pushed, answer channel). The event is kept so a client that subscribes
     /// after the push can still list it.
-    pending: Mutex<HashMap<String, Pending>>,
+    pending: Mutex<InOrder<Pending>>,
     /// For crewmate panes: callback that returns true when telegram or push tokens can receive approvals.
     crewmate_pane_can_answer: Mutex<Option<CrewmateAnswerFn>>,
     /// Prompts raised by ANOTHER hostd that this one mirrors (the lab lane, [`crate::lab`]):
     /// `req` → its `agent_approval` event. Listed and pushed like a local one, but answered
     /// through that daemon, so there is no answer channel here.
-    mirrored: Mutex<HashMap<String, Value>>,
+    mirrored: Mutex<InOrder<Value>>,
     /// Pane → when its last `agent_status` was pushed (ms), for the [`HEARTBEAT_MS`] throttle.
     pushed: Mutex<HashMap<String, u64>>,
     /// Who answered each recent prompt and when (unix seconds), written in the same critical section that takes the prompt
@@ -270,6 +280,7 @@ const SETTLED_KEPT: usize = 256;
 impl Default for AgentHub {
     fn default() -> Self {
         Self {
+            sessions: serve::Sessions::default(),
             panes: Mutex::default(),
             ended: Mutex::default(),
             by_cwd: Mutex::default(),
@@ -554,6 +565,8 @@ impl AgentHub {
         st.state_started_at = now_ms();
         let st = st.clone();
         drop(panes);
+        // Its program is gone: the overview lists it no more (a new hook brings it back).
+        self.ended.lock().insert(pane.to_string());
         self.push_status(pane, &st, now_ms());
         Some(st)
     }
@@ -866,8 +879,8 @@ impl AgentHub {
         tx.send(answer).is_ok()
     }
 
-    /// Prompts still waiting, as the `agent_approval` events that announced them (this daemon's
-    /// own, and the ones it mirrors).
+    /// Prompts still waiting, oldest first, as the `agent_approval` events that announced them (this daemon's own, then
+    /// the ones it mirrors).
     pub fn pending_approvals(&self) -> Vec<Value> {
         let mut all: Vec<Value> = self
             .pending

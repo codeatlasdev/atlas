@@ -227,3 +227,24 @@ impl Recorder {
         }
     }
 }
+
+/// A reader that tells a recorder what it reads.
+pub(crate) struct TeeRead {
+    pub(crate) inner: Box<dyn tokio::io::AsyncRead + Unpin + Send>,
+    pub(crate) rec: std::sync::Arc<Recorder>,
+}
+
+impl tokio::io::AsyncRead for TeeRead {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let std::task::Poll::Ready(Ok(())) = &r {
+            self.rec.push(&buf.filled()[before..]);
+        }
+        r
+    }
+}

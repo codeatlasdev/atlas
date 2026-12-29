@@ -16,12 +16,15 @@
 		items,
 		row,
 		place,
+		keep,
 	}: {
 		items: readonly Item[];
 		/** Given the item itself: an index would name another row while the window moves. */
 		row: Snippet<[Item]>;
 		/** Where to start: what `position()` returned before (coming back from a child's run). Default: the end. */
 		place?: Anchor[] | undefined;
+		/** The row whose first line is not followed past the top: the answer being written. */
+		keep?: string | undefined;
 	} = $props();
 
 	const heights = new Heights(48);
@@ -56,7 +59,26 @@
 		el.scrollTop = top;
 		lastTop = scrollTop = el.scrollTop;
 	}
-	const toEnd = () => el && scrollTo(el.scrollHeight);
+	/** The end is followed until the kept row's first line reaches the top; then the reader stays there, once per row. */
+	let kept: string | undefined;
+	let stopped: string | undefined;
+	$effect.pre(() => {
+		if (keep) kept = keep;
+	});
+	function toEnd() {
+		if (!el) return;
+		const row = kept !== stopped && el.querySelector(`[data-key="${CSS.escape(kept ?? "")}"]`);
+		if (row) {
+			const top = row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+			// Far enough from the end that the scroll event does not read as "at the end".
+			if (el.scrollHeight - el.clientHeight - top > 4) {
+				stopped = kept;
+				letGo();
+				return scrollTo(top);
+			}
+		}
+		scrollTo(el.scrollHeight);
+	}
 	/** Before something moves the content: what the reader is looking at. */
 	const remember = (list: readonly string[]) => (held = anchors(list, heights, el?.scrollTop ?? 0, viewH));
 	function settle() {
@@ -189,7 +211,26 @@
 		flashed = keys[i];
 		setTimeout(() => (flashed = undefined), 900);
 	}
+	/** To the previous (-1) or next (1) wanted row from the top of the view; past the last one, to the end. */
+	export function step(direction: 1 | -1, wanted: (item: Item) => boolean) {
+		if (!el) return;
+		const from = el.scrollTop;
+		let found: number | undefined;
+		for (let i = 0; i < items.length; i++) {
+			if (!wanted(items[i]!)) continue;
+			const top = heights.top(i);
+			if (direction < 0 ? top < from - 4 : top > from + 4) found = i;
+			if (found !== undefined && direction > 0) break;
+		}
+		if (found === undefined) return direction > 0 ? jump() : undefined;
+		letGo();
+		scrollTo(heights.top(found));
+		const key = keys[found];
+		flashed = key;
+		setTimeout(() => flashed === key && (flashed = undefined), 900);
+	}
 	export function jump() {
+		stopped = kept;
 		following = true;
 		toEnd();
 	}
@@ -213,10 +254,12 @@
 			style:height={tail ? undefined : `${total}px`}
 			style:padding-top={tail ? `${offset}px` : undefined}
 		>
-			<div class="win" style:transform={tail ? undefined : `translateY(${offset}px)`}>
+			<!-- `top`, never a transform: WebKit of macOS 26 leaves it out when it places a menu or a hint anchored in a row. -->
+			<div class="win" style:top={tail ? undefined : `${offset}px`}>
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
 						class="row"
+						data-key={item.key}
 						class:fresh={fresh.has(item.key)}
 						class:flashed={item.key === flashed}
 						use:measure={win.first + j}
@@ -227,7 +270,8 @@
 			</div>
 		</div>
 	</div>
-	{#if away || unread > 0}
+	<!-- A view a few lines tall is scrolled as easily, and the button would lie on all of it. -->
+	{#if viewH >= 72 && (away || unread > 0)}
 		<button type="button" class="jump" onclick={jump}>
 			<ArrowDown size={13} aria-hidden="true" />
 			{m.chat_jump_latest()}

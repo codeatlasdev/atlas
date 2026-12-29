@@ -1,7 +1,7 @@
 import 'dart:math';
 
 /// One `command_id` per user action (#682). hostd answers a repeat of a mutating crew command (`crewmate_task`,
-/// `crewmate_answer`, `crewmate_action_answer`, `agent_approve`, `crewmate_cancel`) with the first result instead
+/// `crewmate_answer`, `crewmate_action_answer`, `agent_approve`, `crewmate_cancel`, and a phone's `agent_send`) with the first result instead
 /// of acting again. So a retry of an action whose reply was lost must carry the SAME id, and a new action a new
 /// one. [key] names the action (what it does, to what, and for a task its words); never put a secret in it.
 ///

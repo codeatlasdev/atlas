@@ -370,6 +370,8 @@ export interface Crewmate {
 	last?: CrewmateLast;
 	running_task?: { id: string; pane?: string };
 	pending_approval?: PendingApproval;
+	/** Every held call, when there are several (in no order). Absent from older crew servers. */
+	pending_approvals?: PendingApproval[];
 	/** The task parked on a card (any kind), when there is one; hostd 1.5.0-alpha.26 and later send it. */
 	waiting_task?: { id: string; action: TaskAction; result?: string };
 	/** The crew group it is in (#804); absent for the default group and on a crew server without groups. */

@@ -53,10 +53,20 @@ impl ServiceManager {
                 ),
                 None => return,
             };
-        // Externally managed (no command) — state was already set by wait_for_port.
+        // No command: with `infra:` it is a compose service, started by `compose up`.
+        // Without, it is externally managed — state was already set by wait_for_port.
         // Only set Starting if never probed (Stopped) or switched off (Disabled):
         // check_health then settles it from its port.
         let Some(command) = command else {
+            if self.docker.is_some() {
+                let idle = self.services.get(name).is_some_and(|s| {
+                    s.compose.is_none() && s.status.state != ServiceState::Running
+                });
+                if idle {
+                    self.compose_start(vec![name.to_string()], super::compose::Run::Start);
+                }
+                return;
+            }
             if let Some(svc) = self.services.get(name)
                 && matches!(
                     svc.status.state,

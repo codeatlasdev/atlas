@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/hub/context_bar.dart';
 import 'package:atlas_mobile/features/agents/hub/hub_row.dart';
@@ -151,10 +152,13 @@ class AgentDetail extends StatelessWidget {
                     if (task.isNotEmpty)
                       section(
                         context.l10n.mobile_agents_hub_agent_detail_task,
-                        SelectableText(
-                          n.isRoot ? task : (n.task ?? ''),
-                          style: TextStyle(color: c.text, height: 1.4),
-                        ),
+                        // The root's is a title; an assignment is markdown.
+                        n.isRoot
+                            ? SelectableText(
+                                task,
+                                style: TextStyle(color: c.text, height: 1.4),
+                              )
+                            : AtlasMarkdown(n.task ?? ''),
                       ),
                     if (n.running && (n.now ?? '').isNotEmpty)
                       section(
@@ -230,7 +234,9 @@ class AgentDetail extends StatelessWidget {
                                     .l10n
                                     .mobile_agents_hub_agent_detail_spawned_by,
                                 label: parent.isRoot
-                                    ? context.l10n.mobile_app_main_2
+                                    ? parent.name?.trim().isNotEmpty == true
+                                          ? parent.name!.trim()
+                                          : context.l10n.mobile_app_main_2
                                     : parent.id,
                                 onTap: () => onJump(parent.id),
                               ),
@@ -312,8 +318,10 @@ class AgentDetail extends StatelessWidget {
                   child: Wrap(
                     spacing: Space.sm,
                     runSpacing: Space.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      FilledButton.tonal(
+                      // One main action; the parent is a tap away in Hierarchy above.
+                      FilledButton(
                         key: const ValueKey('detail-open'),
                         onPressed: () => onOpen(n.id),
                         child: Text(
@@ -323,7 +331,7 @@ class AgentDetail extends StatelessWidget {
                         ),
                       ),
                       if (onMessage != null)
-                        OutlinedButton(
+                        TextButton(
                           key: const ValueKey('detail-message'),
                           onPressed: () => onMessage!(n),
                           child: Text(
@@ -332,21 +340,6 @@ class AgentDetail extends StatelessWidget {
                                 : context.l10n
                                       .mobile_agents_hub_agent_detail_message_main_about(
                                         n.label,
-                                      ),
-                          ),
-                        ),
-                      if (parent != null)
-                        OutlinedButton(
-                          key: const ValueKey('detail-parent'),
-                          onPressed: () => onOpen(parent.id),
-                          child: Text(
-                            parent.isRoot
-                                ? context
-                                      .l10n
-                                      .mobile_agents_hub_agent_detail_back_main
-                                : context.l10n
-                                      .mobile_agents_hub_agent_detail_back(
-                                        parent.label,
                                       ),
                           ),
                         ),
@@ -419,23 +412,13 @@ class _RecentRow extends StatelessWidget {
       'error' => (Icons.close_rounded, c.error),
       _ => (Icons.autorenew_rounded, c.accent),
     };
-    final at = clockText(call.at);
+    final at = agoText(context.l10n, call.at);
+    final small = Theme.of(context).textTheme.bodySmall!;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 56,
-            child: Text(
-              at,
-              style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                color: c.muted,
-                fontFamily: monoFamily,
-                fontFamilyFallback: monoFallback,
-              ),
-            ),
-          ),
           Icon(icon, size: 14, color: color),
           const SizedBox(width: Space.sm),
           Expanded(
@@ -456,10 +439,19 @@ class _RecentRow extends StatelessWidget {
                     ),
                 ],
               ),
-              style: Theme.of(context).textTheme.bodySmall!
-                  .copyWith(color: AtlasColors.of(context).text, height: 1.3),
+              style: small.copyWith(color: c.text, height: 1.3),
             ),
           ),
+          if (at.isNotEmpty) ...[
+            const SizedBox(width: Space.sm),
+            // One line, whatever the text size: a time cut in two reads as two numbers.
+            Text(
+              at,
+              maxLines: 1,
+              softWrap: false,
+              style: small.copyWith(color: c.muted),
+            ),
+          ],
         ],
       ),
     );

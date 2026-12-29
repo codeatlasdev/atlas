@@ -46,10 +46,21 @@ interface View {
 	asks: Ask[];
 }
 
+/** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
+export const QUIET_MS = 15_000;
+
+/** Run `f` once after `ms`; the result withdraws it. */
+const after = (ms: number, f: () => void) => {
+	const t = setTimeout(f, ms);
+	return () => clearTimeout(t);
+};
+
 export class Conversation extends ConversationThread {
 	sessionId: string | undefined;
 	capabilities: Capabilities = {};
 	released = false;
+	/** hostd's record was read once: what changes from here on happened now. */
+	synced = false;
 	offline = false;
 	/** What hostd refused last, in the app's words. */
 	error: string | undefined;
@@ -67,6 +78,8 @@ export class Conversation extends ConversationThread {
 	#line: Promise<unknown> = Promise.resolve();
 	/** Moves with every draft and send: a slow draft never lands after a newer one. */
 	#draftTurn = 0;
+	/** Withdraws the pending look at the record. */
+	#unwatch: (() => void) | undefined;
 
 	constructor(
 		readonly id: string,
@@ -75,6 +88,7 @@ export class Conversation extends ConversationThread {
 		private onchange: () => void = () => {},
 		private store: Store = localStorage,
 		pause: (ms: number) => Promise<unknown> = (ms) => new Promise((done) => setTimeout(done, ms)),
+		private later = after,
 	) {
 		super(words);
 		this.#outbox = new Outbox(id, call, store, pause);
@@ -102,14 +116,15 @@ export class Conversation extends ConversationThread {
 		let read = false;
 		this.#syncing = [];
 		try {
-			const view = await this.call<View>("chat_open", { conversation: this.id, peek: !take });
+			// Just updated: hostd answers once the old one has let go.
+			const view = await this.#outbox.ask<View>("chat_open", { conversation: this.id, peek: !take });
 			this.offline = false;
 			this.error = undefined;
 			this.#view(view);
 			// Only the queue as it is now: an older line of the record says nothing about a removal since.
 			for (const m of view.queue.items) this.#outbox.queued(m.client_id);
 			await this.#since();
-			read = true;
+			read = this.synced = true;
 		} catch (e) {
 			this.#failed(e);
 		} finally {
@@ -184,7 +199,31 @@ export class Conversation extends ConversationThread {
 		if (event?.type === "phase" && settled(event.phase)) this.#remember();
 	}
 
+	/** While a turn runs, every change puts off the look at the record; a chat at rest wakes nothing. */
+	#watch() {
+		this.#unwatch?.();
+		this.#unwatch = this.running === undefined ? undefined : this.later(QUIET_MS, () => void this.#catchUp());
+	}
+
+	/** The engine may be working with its lines not reaching this window: take what the record has. */
+	async #catchUp() {
+		if (this.#syncing) return;
+		this.#syncing = [];
+		try {
+			await this.#since();
+			this.offline = false;
+		} catch (e) {
+			this.#failed(e);
+		} finally {
+			const held = this.#syncing;
+			this.#syncing = undefined;
+			for (const raw of held) this.push(raw);
+			this.#publish();
+		}
+	}
+
 	#publish() {
+		this.#watch();
 		this.turns = this.rows();
 		const card = this.#trust?.card;
 		for (const [id, held] of this.#outbox.unsent)
@@ -195,6 +234,11 @@ export class Conversation extends ConversationThread {
 				const at = this.turns.findIndex((t) => t.input.id === id);
 				this.turns[at] = { ...this.turns[at]!, input: { ...this.turns[at]!.input, trust: card } };
 			}
+		// One card says it: the newest message that waits carries it.
+		const lowest = this.turns.findLastIndex((t) => t.input.trust);
+		for (let i = 0; i < lowest; i++)
+			if (this.turns[i]!.input.trust)
+				this.turns[i] = { ...this.turns[i]!, input: { ...this.turns[i]!.input, trustBelow: true } };
 		this.onchange();
 	}
 
@@ -355,6 +399,17 @@ export class Conversation extends ConversationThread {
 		await this.#send(message);
 	}
 
+	/** The message of a turn that failed, said again as a new one: hostd takes an id only once. */
+	async again(turn: string): Promise<void> {
+		const sent = this.inputs.get(turn)?.sent;
+		if (!sent) return;
+		const images = await this.attachments(
+			(sent.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! })),
+		).catch((e) => void this.#failed(e));
+		if (!images) return this.#publish();
+		await this.send(sent.text, images);
+	}
+
 	/** The person stays in the chat: hostd stops a release that waits for the turn. */
 	async stay(): Promise<void> {
 		await this.#do("chat_open", { peek: false });
@@ -383,38 +438,44 @@ export class Conversation extends ConversationThread {
 	}
 
 	/**
-	 * Answer the question on screen; the card is sent once every question of it has one. It throws when the answer
-	 * did not reach hostd, so that what was typed stays in the box.
+	 * Answer every question of a card at once. It throws when the answer did not reach hostd, so that what was typed
+	 * stays in the box.
 	 */
-	async pick(...values: string[]): Promise<void> {
-		const ask = this.question();
-		if (!ask) throw new Error("no question waits");
-		const questions = questionsOf(ask);
-		const given = this.answers.get(ask.id) ?? {};
-		const q = questions.find((x) => !(x.id in given));
-		// Every question has an answer that is on its way.
-		if (!q) throw new Error("the answer is being sent");
-		given[q.id] = values;
-		this.answers.set(ask.id, given);
-		if (questions.some((x) => !(x.id in given))) {
-			this.nextQuestion(ask);
-			return this.#publish();
-		}
+	async reply(ask: string, answers: Record<string, string[]>): Promise<void> {
+		this.answers.set(ask, answers);
 		try {
-			await this.#outbox.ask("chat_answer", {
-				conversation: this.id,
-				ask: ask.id,
-				answer: { answers: given },
-			});
+			await this.#outbox.ask("chat_answer", { conversation: this.id, ask, answer: { answers } });
 			this.error = undefined;
 		} catch (e) {
-			delete given[q.id];
-			if ((e as { code?: string }).code === "chat.ask_gone") this.gone(ask.id);
+			this.answers.delete(ask);
+			if ((e as { code?: string }).code === "chat.ask_gone") this.gone(ask);
 			this.#failed(e);
 			throw e;
 		} finally {
 			this.#publish();
 		}
+	}
+
+	/**
+	 * No, with the person's words. An engine that takes them gets them with the no; for any other (and for an older
+	 * hostd, which would drop them) they follow as the next message. It throws when the no did not arrive.
+	 */
+	async deny(req: string, reason = "", images: Attachment[] = []): Promise<void> {
+		const inside = this.asks.get(req)?.takes_reason === true && !images.length;
+		try {
+			await this.#outbox.ask("chat_answer", {
+				conversation: this.id,
+				ask: req,
+				answer: { allow: false, ...(inside && reason ? { reason } : {}) },
+			});
+			this.error = undefined;
+		} catch (e) {
+			this.#failed(e);
+			throw e;
+		} finally {
+			this.#publish();
+		}
+		if (!inside && (reason || images.length)) await this.send(reason, images);
 	}
 
 	async dismiss(ask: string): Promise<void> {

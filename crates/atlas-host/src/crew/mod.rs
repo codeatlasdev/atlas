@@ -37,6 +37,11 @@
 //! | `toolchain` | the Rust toolchain a repository pins and the shared home that must hold it  |
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
+/// What the crew holds in memory and can read again from disk (`crate::care::health`).
+pub(crate) fn drop_caches() {
+    store::drop_task_indexes();
+}
+
 pub(crate) mod actor;
 pub(crate) mod agui;
 pub(crate) mod approval;
@@ -195,6 +200,7 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewPrsReady {} => match hub.crew.hub_arc() {
             Some(h) => Ok(merge_ready::ready(&h).await),
             None => Err("the server is stopping".into()),
@@ -759,7 +765,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             command_id,
         } => t::cancel(hub, id, task, command_id.as_deref()),
         HostCmd::CrewAttentionDismiss { id, task } => t::attention_dismiss(hub, &id, &task),
-        HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,
             since,

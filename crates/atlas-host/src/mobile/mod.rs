@@ -18,6 +18,8 @@
 
 mod addrs;
 pub mod dial;
+mod gateway;
+mod sends;
 mod session;
 pub(crate) mod shell;
 // Unix like the daemon's other end-to-end tests: they spawn `sh` and `cat` in ptys.
@@ -28,9 +30,13 @@ mod invite_tests;
 #[cfg(all(test, unix))]
 mod push_tests;
 #[cfg(all(test, unix))]
+mod reconnect_tests;
+#[cfg(all(test, unix))]
 pub(crate) mod tests;
 #[cfg(all(test, unix))]
 mod update_tests;
+
+pub(crate) use gateway::{loopback_only, start};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -155,6 +161,8 @@ pub struct Mobile {
     /// Writes `audit.log` (what a phone commanded) through the audit writer: numbered, hash-chained and bounded like
     /// the crew logs (R14).
     audit_log: std::sync::OnceLock<Arc<crate::crew::audit::Audit>>,
+    /// The phone sends already typed, by `command_id`.
+    sends: Arc<sends::Sends>,
 }
 
 fn now_s() -> u64 {
@@ -221,6 +229,29 @@ impl Mobile {
             hub: std::sync::OnceLock::new(),
             invites: Mutex::new(invites),
             audit_log: std::sync::OnceLock::new(),
+            sends: Arc::new(sends::Sends::load(mobile_dir(dir).join("sends.json"))),
+        })
+    }
+
+    /// The phone link of a hostd that could not load it (`crate::care`): no paired phone, a key nobody knows, nothing
+    /// written. It is never started.
+    pub(crate) fn off(dir: &Path) -> std::io::Result<Self> {
+        let mut bytes = [0u8; 32];
+        atlas_core::sys::random_bytes(&mut bytes)?;
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            key: SecretKey::from_bytes(&bytes),
+            devices: Default::default(),
+            pair: Mutex::new(None),
+            live: Default::default(),
+            endpoint: Mutex::new(None),
+            binding: Default::default(),
+            relay: false,
+            loopback: true,
+            hub: Default::default(),
+            invites: Default::default(),
+            audit_log: Default::default(),
+            sends: Arc::new(sends::Sends::load(mobile_dir(dir).join("sends.json"))),
         })
     }
 
@@ -230,13 +261,25 @@ impl Mobile {
         self
     }
 
+    /// Not the stand-in of a phone link that could not load ([`Self::off`]).
+    pub(crate) fn usable(&self) -> bool {
+        mobile_dir(&self.dir)
+            .join("key")
+            .metadata()
+            .is_ok_and(|m| m.len() == 32)
+    }
+
     pub fn node_id(&self) -> String {
         self.key.public().to_string()
     }
 
     fn save(&self, devices: &[Device]) -> Result<(), String> {
         let text = serde_json::to_string_pretty(devices).map_err(|e| e.to_string())?;
-        paths::write_private(&mobile_dir(&self.dir).join("devices.json"), text.as_bytes())
+        let file = mobile_dir(&self.dir).join("devices.json");
+        // The good copy `crate::care::state` falls back to follows every save: an older one would let a removed
+        // phone back in.
+        paths::write_private(&file.with_extension("json.good"), text.as_bytes())
+            .and_then(|()| paths::write_private(&file, text.as_bytes()))
             .map_err(|e| e.to_string())
     }
 
@@ -571,13 +614,14 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         return crate::crew::events::crew_event_scope(variant);
     }
     Some(match ev {
-        "pty_output" | "pty_replay" | "pty_title" | "pty_activity" | "pty_exit" | "pty_dropped" => {
-            Scope::TermRead
-        }
+        "pty_output" | "pty_replay" | "pty_title" | "pty_activity" | "pty_exit" | "pty_dropped"
+        | "pty_input" => Scope::TermRead,
         // The prompt carries the tool input (a shell command, a file path).
         "agent_approval" | "agent_approval_done" => Scope::Approve,
-        "agent_status" => Scope::Read,
+        "agent_status" | "agent_session" => Scope::Read,
         "atlas_update" => Scope::Read,
+        // Says only that something changed: a crew that was off is back, so read again.
+        "hostd_health" => Scope::Read,
         "computer_invite" => Scope::Read,
         _ => return None,
     })
@@ -623,7 +667,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
         | C::AgentTree { .. }
-        | C::AgentHistory { .. } => Scope::Read,
+        | C::AgentHistory { .. }
+        | C::AgentsOverview { .. } => Scope::Read,
         C::ProjectList {} | C::ProjectDetail { .. } | C::ProjectLogs { .. } | C::Info {} => {
             Scope::Read
         }
@@ -653,8 +698,16 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
             Scope::Approve
         }
         // pty_read returns the scrollback text: reading a terminal, not listing it.
-        C::PtyAttach { .. } | C::PtyDetach { .. } | C::PtyRead { .. } => Scope::TermRead,
-        C::PtyWrite { .. } | C::PtySignal { .. } => Scope::TermWrite,
+        C::PtyAttach { .. }
+        | C::PtyDetach { .. }
+        | C::PtyRead { .. }
+        // The command lines of what runs in it.
+        | C::PtyRunning { .. } => Scope::TermRead,
+        // Bringing a lost terminal back starts a shell, and resuming types into it.
+        C::PtyWrite { .. } | C::PtySignal { .. } | C::PtyReturn { .. } | C::PtyResume { .. } => {
+            Scope::TermWrite
+        }
+        C::PtyResumeWith { .. } => return Err("only a program inside the terminal registers it"),
         C::CrewmateList {}
         | C::CrewmateTasks { .. }
         // The attention list names a held call by request id and tool, never what it is for; the run events of a task
@@ -893,54 +946,6 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
     })
 }
 
-/// Open the gateway for a daemon that already has phones (or an invite waiting); one with none stays off the
-/// network until a pairing or an invite starts ([`Mobile::ensure_endpoint`]). Spawned so that a slow or
-/// offline network never delays the unix socket.
-pub(crate) fn start(hub: &Arc<Hub>) {
-    let _ = hub.mobile.hub.set(Arc::downgrade(hub));
-    // An invite nobody has redeemed yet needs the gateway as much as a paired phone does (#1313).
-    if hub.mobile.devices.lock().iter().any(|d| !d.revoked)
-        || hub.crew.members.invites.any_pending()
-    {
-        let mobile = hub.mobile.clone();
-        tokio::spawn(async move {
-            if let Err(e) = mobile.ensure_endpoint().await {
-                // i18n-ignore: log
-                eprintln!("hostd: mobile gateway: {e}");
-            }
-        });
-    }
-}
-
-/// Serve every phone `ep` accepts. A plain function, not part of an async fn's body: a
-/// session can start the endpoint (pairing), so a future that spawned sessions inline
-/// would have to name its own type.
-fn accept_phones(ep: Endpoint, hub: std::sync::Weak<Hub>) {
-    tokio::spawn(async move {
-        while let Some(inc) = ep.accept().await {
-            let Some(hub) = hub.upgrade() else { break };
-            tokio::spawn(async move {
-                let Ok(conn) = inc.await else { return };
-                session::run(hub, conn).await;
-            });
-        }
-    });
-}
-
-/// `builder` listening on loopback (IPv4 and IPv6) only. iroh's default binds `0.0.0.0` and `[::]`,
-/// which the macOS application firewall asks about; a phone on the same machine needs nothing more.
-/// The port mapper (UPnP, PCP, NAT-PMP) is off: it would ask the router to open a public port for a
-/// socket nothing outside can reach.
-pub(crate) fn loopback_only(
-    builder: iroh::endpoint::Builder,
-) -> Result<iroh::endpoint::Builder, String> {
-    builder
-        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
-        .bind_addr("127.0.0.1:0")
-        .and_then(|b| b.bind_addr("[::1]:0"))
-        .map_err(|e| format!("mobile gateway: {e}"))
-}
-
 impl Mobile {
     /// The sockets the endpoint is bound to (empty until it is).
     #[cfg(all(test, unix))]
@@ -950,31 +955,6 @@ impl Mobile {
             .as_ref()
             .map(|e| e.bound_sockets())
             .unwrap_or_default()
-    }
-
-    /// Bind the iroh endpoint (once) and accept phones until the process exits.
-    pub(crate) async fn ensure_endpoint(self: &Arc<Self>) -> Result<(), String> {
-        let _one = self.binding.lock().await;
-        if self.endpoint.lock().is_some() {
-            return Ok(());
-        }
-        let mut builder = if self.relay {
-            Endpoint::builder(iroh::endpoint::presets::N0)
-        } else {
-            Endpoint::builder(iroh::endpoint::presets::Minimal)
-        }
-        .secret_key(self.key.clone())
-        .alpns(vec![ALPN.to_vec()]);
-        if self.loopback {
-            builder = loopback_only(builder)?;
-        }
-        let ep = builder
-            .bind()
-            .await
-            .map_err(|e| format!("mobile gateway: {e}"))?;
-        *self.endpoint.lock() = Some(ep.clone());
-        accept_phones(ep, self.hub.get().cloned().unwrap_or_default());
-        Ok(())
     }
 
     /// A connected phone may answer permission prompts (scopes as they are now).

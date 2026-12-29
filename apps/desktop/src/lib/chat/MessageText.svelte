@@ -1,6 +1,6 @@
 <!--
 	What an agent wrote. Drawn block by block with the app's safe renderer, so only the open block is parsed again while
-	it streams. New words arrive whole, paced over at most 350 ms in steps of 50 ms. There is no fade on them: a highlight
+	it streams. New words arrive whole, paced over at most 350 ms in steps of 120 ms. There is no fade on them: a highlight
 	over the new words cost a third of the chat's streaming processor time. Reduced motion shows them at once; a message
 	scrolled back into view is never replayed.
 -->
@@ -9,11 +9,13 @@
 	import { replyClicks } from "#lib/crew/chat/replyClicks.ts";
 	import { safeBlocks } from "./blocks.ts";
 	import { revealed, STEP_MS } from "./pace.ts";
+	import { linkPaths, useFiles } from "./paths.ts";
 
 	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 
 	const blocksOf = safeBlocks();
 	const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const files = useFiles();
 	let root = $state<HTMLElement>();
 	let shown = $state(untrack(() => text.length));
 	const blocks = $derived(blocksOf(streaming && !still ? text.slice(0, shown) : text));
@@ -33,6 +35,11 @@
 			if (upTo < full.length) step = setTimeout(next, STEP_MS);
 		}, STEP_MS);
 		return () => clearTimeout(step);
+	});
+
+	$effect(() => {
+		void blocks;
+		if (!streaming && files && root) linkPaths(root, files);
 	});
 </script>
 
@@ -88,7 +95,7 @@
 	.md-result :global(pre.code) {
 		position: relative;
 		margin: 0;
-		padding: 10px 36px 10px 12px;
+		padding: 10px 12px;
 		overflow-x: auto;
 		border-radius: 10px;
 		border: 0.5px solid var(--ca-outline-subtle);
@@ -101,25 +108,69 @@
 		overflow-wrap: normal;
 		font-size: 12.5px;
 	}
-	.md-result :global(.code-copy) {
-		position: absolute;
-		top: 6px;
-		right: 6px;
+	.md-result :global(:is(.code-block, .table-block)) {
+		position: relative;
+	}
+	.md-result :global(.code-block pre.code) {
+		border-radius: 0 0 10px 10px;
+	}
+	.md-result :global(.code-block.wrapped pre.code) {
+		white-space: pre-wrap;
+	}
+	.md-result :global(.code-block.wrapped pre.code code) {
+		overflow-wrap: anywhere;
+	}
+	.md-result :global(.code-head) {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		padding: 2px 4px 2px 12px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-bottom: 0;
+		border-radius: 10px 10px 0 0;
+		background: var(--ca-surface-sunken);
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
+	}
+	.md-result :global(.code-lang) {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.md-result :global(:is(.code-copy, .code-wrap, .table-copy)) {
 		display: grid;
 		place-items: center;
-		width: 26px;
-		height: 26px;
+		width: 24px;
+		height: 24px;
 		padding: 0;
 		border: 0;
 		border-radius: 6px;
-		background: var(--ca-surface-raised);
+		background: none;
 		color: var(--ca-text-secondary);
 		cursor: default;
-		opacity: 0.7;
 	}
-	.md-result :global(.code-copy:is(:hover, :focus-visible)) {
-		opacity: 1;
+	.md-result
+		:global(:is(.code-copy, .code-wrap, .table-copy):is(:hover, :focus-visible, [aria-pressed="true"])) {
+		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
+	}
+	/* Over the table's corner, seen when the pointer or the focus is on the table. */
+	.md-result :global(.table-copy) {
+		position: absolute;
+		top: 2px;
+		right: 2px;
+		background: var(--ca-surface-raised);
+		opacity: 0;
+	}
+	.md-result :global(.table-block:hover .table-copy),
+	.md-result :global(.table-copy:focus-visible) {
+		opacity: 1;
+	}
+	.md-result :global(a[data-path]) {
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 	.md-result :global(table) {
 		display: block;

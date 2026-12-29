@@ -6,7 +6,10 @@
 //!   `{"id":n,"ok":false,"error":".."}`. A failure a client tells apart carries two more keys (additive; `error`
 //!   stays the English every client has always shown): `{"id":n,"ok":false,"error":"..","code":"..","args":{..}}`,
 //!   see [`Failure`] and [`REPLY_CODES`].
-//! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"fs_event",..}`.
+//! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"pty_input"|"fs_event",..}`.
+//!   `pty_input {pty, waiting}`: what was typed waits on a program that does not read it, or no longer does.
+//!   `pty_input {pty, lost:false}`: the person typed again after `input_lost` (in `pty_list`: a restart of hostd may
+//!   have lost input that was waiting).
 //!   `pty_activity {pty}` goes to every attached connection (listeners too) at most once a second while the
 //!   program prints; an older daemon simply never sends it.
 //! - Every connection's outgoing queue is capped at 8 MiB (`pty::OUT_CAP`). A client that stops reading
@@ -57,6 +60,9 @@ use atlas_core::progress::Coded;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod values;
+pub use values::{Mode, Scope, SecretText};
+
 /// A field that is present (`null` included) is `Some`; only a missing one is `None` (via `#[serde(default)]`).
 fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
@@ -100,6 +106,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "pty_attach_raw",
         "lsp",
         "agents",
+        // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
+        "agent_sessions",
+        "term_return",
         "push",
         "update",
         "push_wants",
@@ -268,16 +277,6 @@ pub struct Request {
     pub cmd: HostCmd,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct Scope {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worktree_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tab_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane_key: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PtyCreate {
     pub cwd: String,
@@ -299,14 +298,6 @@ pub struct PtyCreate {
     pub mode: Mode,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    #[default]
-    Pty,
-    Pipe,
-}
-
 fn yes() -> bool {
     true
 }
@@ -322,12 +313,6 @@ fn default_exec_timeout() -> u64 {
 fn default_lines() -> u32 {
     200
 }
-/// The value of a secret in a command: the string itself on the wire, and `[redacted]` in any `Debug` (a log line, a panic
-/// message, a failed assertion), so a future `{cmd:?}` cannot leak it.
-#[derive(Clone, PartialEq, Eq, Deserialize)]
-#[serde(transparent)]
-pub struct SecretText(pub String);
-
 /// A pull request and the head commit whoever merges it was shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrAt {
@@ -432,6 +417,20 @@ pub enum HostCmd {
     PtyKill {
         pty: String,
     },
+    /// What ending the terminal would end: `{loses, known, name, busy, helpers, commands, command_count}`
+    /// (`close::running`).
+    PtyRunning {
+        pty: String,
+    },
+    /// End the terminal in `hold_ms`, unless `pty_restore` comes first: `{until_ms}`.
+    PtyClose {
+        pty: String,
+        hold_ms: u64,
+    },
+    /// Withdraw a `pty_close`: `pty.not_held` when the time is up.
+    PtyRestore {
+        pty: String,
+    },
     /// A shell (the user's login shell, like a desktop tab) in a registered folder of THIS computer, for a phone
     /// that has no `pty_create`: `project` (an id of `project_list`) and optionally one of its `worktree` ids.
     /// On a crew server: no argument = the crew home, `crewmate` = that crewmate's work tree. Ids only, never a
@@ -443,6 +442,23 @@ pub enum HostCmd {
         worktree: Option<String>,
         #[serde(default)]
         crewmate: Option<String>,
+    },
+    /// The command that continues this terminal after a reboot (#1569). Empty `argv` drops it. Taken only from
+    /// a process running inside the terminal; hostd stores it and runs it only on `pty_resume`.
+    PtyResumeWith {
+        pty: String,
+        #[serde(default)]
+        argv: Vec<String>,
+    },
+    /// A new shell where a lost terminal was (`pty_list` says `returned`), same id and screen. Runs nothing.
+    PtyReturn {
+        pty: String,
+    },
+    /// Run the registered command of a terminal that came back, or `dismiss` the offer.
+    PtyResume {
+        pty: String,
+        #[serde(default)]
+        dismiss: bool,
     },
     PtyList {},
     PtyInfo {
@@ -679,6 +695,9 @@ pub enum HostCmd {
     /// tool_count, now, report, updated_at}]}` (`agents::tree`). The root is `id: ""`.
     AgentTree {
         pane: String,
+        /// Of a previous reply (cap `agent_sessions`): unchanged answers `{unchanged: true, rev}`.
+        #[serde(default)]
+        rev: Option<String>,
     },
     /// The agent's conversation from its session file as a timeline:
     /// `{items, messages, title, truncated, subagents}` (`agents::history`). Takes the pane,
@@ -690,6 +709,21 @@ pub enum HostCmd {
         limit: usize,
         #[serde(default)]
         sub: Option<String>,
+        /// Of a previous reply (cap `agent_sessions`): answers `{unchanged: true, rev}`, or `{rev, from, items,
+        /// total}` when only items from `from` on changed. Sending it, even empty, also asks for `agent_session`
+        /// pushes of this session.
+        #[serde(default)]
+        rev: Option<String>,
+        /// The `limit` items before this index, for scrolling back.
+        #[serde(default)]
+        before: Option<usize>,
+    },
+    /// Every live agent of this computer (cap `agent_sessions`): `{rev, agents: [{pane, agent, title, project,
+    /// worktree, state, since_ms, model, now, last, needs, subs: {running, waiting, done, failed}, figures?,
+    /// reading?}]}`, or `{unchanged: true, rev}`.
+    AgentsOverview {
+        #[serde(default)]
+        rev: Option<String>,
     },
     /// Interrupt the agent's running turn: Escape into its terminal, as a person would.
     AgentInterrupt {
@@ -2301,8 +2335,14 @@ impl From<Failure> for String {
 }
 
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
+/// `pty_create` while a live upgrade replaces this daemon.
+pub const UPDATING: &str = "hostd.updating";
 pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 
+/// A file hostd reads whole is over its limit (`crate::care::limits`): `{file, max}`.
+pub const FILE_TOO_LARGE: &str = "hostd.file_too_large";
+/// A command of a part of hostd that is off (`crate::care`): `{part}`.
+pub const PART_OFF: &str = "hostd.part_off";
 /// The codes a request's failure can carry, with their `args` and `error` (English, as always):
 ///
 /// | code | args | `error` |
@@ -2384,11 +2424,15 @@ pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    FILE_TOO_LARGE,
+    PART_OFF,
+    UPDATING,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
@@ -2490,6 +2534,10 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::invites::GITHUB,
     crate::mobile::FORBIDDEN,
     atlas_core::worktree_lock::LOCKED,
+    crate::agents::serve::SESSION_MISSING,
+    crate::agents::serve::SESSION_UNREADABLE,
+    crate::agents::serve::BUSY,
+    crate::pty::input::INPUT_FULL,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2545,6 +2593,8 @@ pub(crate) async fn write_lines<W: tokio::io::AsyncWrite + Unpin>(
 }
 
 #[cfg(test)]
+mod parse_tests;
+#[cfg(test)]
 mod tests {
     // A code listed twice shows twice in the catalog test and the fixture: each is listed once.
     #[test]
@@ -2564,22 +2614,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn github_commands_parse_under_their_wire_names() {
-        let status: Request =
-            serde_json::from_str(r#"{"id":1,"cmd":"crew_github_status","args":{}}"#).unwrap();
-        assert!(matches!(status.cmd, HostCmd::CrewGithubStatus {}));
-        let start: Request =
-            serde_json::from_str(r#"{"id":2,"cmd":"crew_github_login_start","args":{}}"#).unwrap();
-        assert!(matches!(start.cmd, HostCmd::CrewGithubLoginStart {}));
-        let poll: Request =
-            serde_json::from_str(r#"{"id":3,"cmd":"crew_github_login_poll","args":{}}"#).unwrap();
-        assert!(matches!(poll.cmd, HostCmd::CrewGithubLoginPoll {}));
-        let logout: Request =
-            serde_json::from_str(r#"{"id":4,"cmd":"crew_github_logout","args":{}}"#).unwrap();
-        assert!(matches!(logout.cmd, HostCmd::CrewGithubLogout {}));
-    }
 
     #[test]
     fn crewmate_action_answer_and_resume_parse_under_wire_names() {
@@ -2676,7 +2710,7 @@ mod tests {
         assert_eq!(e.to_string(), "no way");
     }
 
-    /// Contract with the desktop: `apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json` is the REAL wire shape
+    /// Contract with the desktop: `testdata/hostd/hostd-reply-errors.json` is the REAL wire shape
     /// of every coded failure of a request: each sample is built by the function hostd uses, written as the reply
     /// line, read back by the client, and the `{code, args, message}` the desktop receives is what is stored, next to
     /// [`REPLY_CODES`], which `apps/desktop/src/lib/hostReplyText.test.ts` renders from the catalog. `UPDATE_FIXTURES=1`
@@ -2891,12 +2925,20 @@ mod tests {
                 "owner=session:01a2490f guard work",
             ),
             atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
+            crate::pty::input::full("p1"),
         ];
         let mut chats = crate::chat::error::samples();
         chats.push(Coded::new(
             REQUEST_TOO_LARGE,
             serde_json::json!({ "max": MAX_LINE_BYTES }),
             "too large",
+        ));
+        chats.extend(crate::agents::serve::samples());
+        chats.extend(crate::care::samples());
+        chats.push(Coded::new(
+            UPDATING,
+            serde_json::json!({}),
+            "hostd is updating: ask again",
         ));
         let errors: Vec<Value> = samples
             .iter()
@@ -2929,7 +2971,7 @@ mod tests {
         let value = serde_json::json!({"codes": REPLY_CODES, "errors": errors});
 
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json");
+            .join("../../testdata/hostd/hostd-reply-errors.json");
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
             &mut buf,

@@ -138,7 +138,8 @@ html.custom-chrome.tiling-wm {
 .app {
 	position: relative;
 	display: flex;
-	height: 100vh;
+	/* A line about the whole window (HostNotice) takes its row from the bottom. */
+	height: calc(100vh - var(--bottom-line, 0px));
 	overflow: hidden;
 }
 

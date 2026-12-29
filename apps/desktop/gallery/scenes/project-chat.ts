@@ -1,3 +1,5 @@
+import diff from "#lib/__fixtures__/git-diff.json";
+import status from "#lib/__fixtures__/git-status.json";
 import ChatTab from "#lib/components/ChatTab.svelte";
 import { scene } from "../scene.ts";
 import { backend, loadProjects } from "./common.ts";
@@ -95,6 +97,8 @@ export default scene({
 	backend: {
 		...backend,
 		git_files: [],
+		git_status: status,
+		git_diff: diff,
 		agent_bind: null,
 		agent_command: { argv: ["claude"], env: {}, label: "Claude Code" },
 		host_call: ({ cmd }: { cmd: string }) => hostd[cmd] ?? {},

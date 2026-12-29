@@ -29,7 +29,7 @@ fn activity_is_reported_at_most_once_per_interval() {
 }
 
 #[cfg(unix)]
-fn sh(cmd: &str) -> PtyCreate {
+pub(super) fn sh(cmd: &str) -> PtyCreate {
     PtyCreate {
         cwd: "/".into(),
         argv: vec!["/bin/sh".into(), "-c".into(), cmd.into()],
@@ -197,7 +197,7 @@ async fn a_raw_attach_says_how_many_bytes_of_replay_it_queued() {
 }
 
 /// A pty running `script` through the platform shell, in the temp dir.
-fn shell_req(script: &str) -> PtyCreate {
+pub(super) fn shell_req(script: &str) -> PtyCreate {
     let argv = if cfg!(windows) {
         vec!["cmd.exe".into(), "/d".into(), "/c".into(), script.into()]
     } else {
@@ -215,7 +215,7 @@ fn shell_req(script: &str) -> PtyCreate {
     }
 }
 
-async fn until_exited(s: &Session) -> Option<i32> {
+pub(super) async fn until_exited(s: &Session) -> Option<i32> {
     let t0 = std::time::Instant::now();
     loop {
         if let Some(code) = s.exited() {
@@ -1003,6 +1003,31 @@ mod isolated {
         s.kill().await;
     }
 
+    // #1568: the helper starts another user's terminal; the keeper holds a copy and the next hostd drives it again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_crewmates_terminal_of_another_user_comes_back_from_the_keeper() {
+        use crate::keeper::{Keeper, serve_in_thread};
+        let r = rig();
+        r.engine(
+            "claude",
+            "trap 'exit 9' TERM; echo up; while :; do /bin/sleep 0.05; done",
+        );
+        let scroll = tempfile::Builder::new().tempdir_in("/tmp").unwrap(); // a short socket path
+        serve_in_thread(scroll.path());
+        let s = Session::spawn_as(req(&r, ""), scroll.path(), Some((&r.client, USER))).unwrap();
+        until_text(&s, "up").await;
+        s.freeze().await.unwrap();
+        let k = Keeper::at(scroll.path());
+        let held = k.list().unwrap();
+        assert_eq!(held.len(), 1);
+        let s2 = Session::from_keeper(&k, &held[0], scroll.path(), Some(&r.client))
+            .unwrap()
+            .expect("still there");
+        assert_eq!((s2.id.as_str(), s2.pid), (s.id.as_str(), s.pid));
+        s2.signal("TERM").unwrap();
+        assert_eq!(until_exited(&s2).await, Some(9));
+    }
+
     // The helper refuses a spawn (an engine it does not have): Session::spawn_as reports it, no session.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refused_isolated_spawn_is_an_error_naming_the_user() {
@@ -1049,7 +1074,10 @@ mod isolated {
 
 /// A session that stays quiet, with `old` already in its scrollback file.
 #[cfg(unix)]
-fn quiet_session_with_scrollback(dir: &std::path::Path, old: &[u8]) -> std::sync::Arc<Session> {
+pub(super) fn quiet_session_with_scrollback(
+    dir: &std::path::Path,
+    old: &[u8],
+) -> std::sync::Arc<Session> {
     use std::io::Write;
     let s = Session::spawn(shell_req("sleep 30"), dir).unwrap();
     let mut b = s.buf.lock();
@@ -1075,9 +1103,10 @@ async fn a_failed_scrollback_rewrite_leaves_the_previous_file_intact() {
         s.signal("KILL").unwrap();
         return; // root ignores directory modes: the failure cannot be injected
     }
-    // Output that arrives while the rewrite runs sits in `trim`.
-    s.buf.lock().trim = Some(b"mid;".to_vec());
+    // Output that arrives while the rewrite runs goes to the old file and to `trim`.
+    s.buf.lock().trim = Some(Vec::new());
     let epoch = s.buf.lock().epoch;
+    s.persist(b"mid;");
     s.rewrite_scrollback(b"snapshot", epoch);
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     s.signal("KILL").unwrap();

@@ -245,7 +245,7 @@ impl Ledger {
     }
 
     /// `task` ran for `secs` more seconds.
-    pub(super) fn add_wall(&self, task_id: &str, secs: u64) {
+    pub(crate) fn add_wall(&self, task_id: &str, secs: u64) {
         self.walls
             .lock()
             .entry(task_id.to_string())

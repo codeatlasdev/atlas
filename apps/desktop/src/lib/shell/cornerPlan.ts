@@ -8,7 +8,7 @@
  *   1. toasts: errors and anything that needs action now outrank plain ones; on screen newest first, at most
  *      `MAX_TOASTS`, the rest fold into one "+N more" row;
  *   2. the Getting started checklist, folded to its header while any toast is up;
- *   3. one suggestion (arrival order), only while no toast is up: it waits its turn. While one is asking, the
+ *   3. one suggestion (arrival order), only while no toast is up and the screen has the height: it waits its turn. While one is asking, the
  *      checklist waits: the two together cover a quarter of the window.
  */
 
@@ -36,6 +36,8 @@ export interface CornerUi {
 	toastsExpanded: boolean;
 	/** The screen underneath has no room for the open checklist. */
 	crowded?: boolean;
+	/** The conversation underneath is too low for a suggestion and something to read: the suggestion waits. */
+	cramped?: boolean;
 }
 
 export interface CornerPlan {
@@ -67,7 +69,7 @@ export function planCorner(claims: Claim[], ui: CornerUi): CornerPlan {
 	const moreRow = hiddenToasts > 0 ? "more" : ui.toastsExpanded && toasts.length > MAX_TOASTS ? "less" : null;
 
 	const waiting = claims.filter((c) => c.kind === "suggestion").sort((a, b) => a.seq - b.seq);
-	const suggestion = toasts.length === 0 ? (waiting[0]?.id ?? null) : null;
+	const suggestion = toasts.length === 0 && !ui.cramped ? (waiting[0]?.id ?? null) : null;
 	const queued = waiting.filter((c) => c.id !== suggestion).map((c) => c.id);
 
 	const list = suggestion

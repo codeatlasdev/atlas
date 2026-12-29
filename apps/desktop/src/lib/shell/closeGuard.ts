@@ -3,44 +3,13 @@
  * could not be saved. Loaded when there is something to ask about (`closeTab.ts`).
  */
 import { mount, unmount } from "svelte";
+import { toast } from "@codeatlasdev/ui";
 import UnsavedDialog from "#lib/components/UnsavedDialog.svelte";
 import { docs, type OpenDoc } from "#lib/editor/docs.svelte.ts";
-import { host } from "#lib/host.ts";
-import { list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
-import { agents } from "#lib/stores/agents.svelte.ts";
-import { confirmDialog } from "#lib/stores/ask.svelte.ts";
-import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
-
-interface Running {
-	name: string;
-	/** The host said what runs there; false when it would not. */
-	known: boolean;
-}
-
-/** What closing tab `t` would end; `null` for an idle shell, an agent that is done, or a dead or gone terminal. */
-async function runningIn(t: Tab): Promise<Running | null> {
-	if (!t.pty || t.watch || t.pty in ws.exited) return null;
-	const status = agents.status[t.id];
-	const agent = status?.agent ?? t.agent;
-	const busy = status && ["working", "waiting", "blocked"].includes(status.state);
-	const info = await host.ptyInfo(t.pty).catch(() => null);
-	// A host that will not say what runs there is not a host saying nothing does, unless it no longer has the terminal.
-	if (!info) return ws.ended(t) === "gone" ? null : { name: t.label, known: false };
-	const fg = info.fg?.name.replace(/^-/, "");
-	// A busy agent counts whatever its process is called (it is often the tab's own argv[0]).
-	if (busy) return agent || fg ? { name: (agent ?? fg)!, known: true } : null;
-	const shell = (t.argv?.length ? t.argv[0] : info.argv[0])?.split("/").pop();
-	// An agent that is done or idle, whatever its process is called.
-	if (!fg || (status && (fg === agent || (t.argv?.length && fg === shell)))) return null;
-	// The tab's own command counts too, unless it is a shell sitting at its prompt.
-	if (
-		fg === shell &&
-		(!t.argv?.length || /^(ba|z|fi|da|k|tc|c)?sh$|^(nu|pwsh|powershell|cmd)(\.exe)?$/.test(fg))
-	)
-		return null;
-	return { name: fg, known: true };
-}
+import { confirmLoss, lossesOf } from "#lib/shell/loses.ts";
+import { undoAction } from "#lib/shell/notice.svelte.ts";
+import { HOLD_MS, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
 let asking = false;
 
@@ -77,27 +46,37 @@ function askUnsaved(names: string[]): Promise<"keep" | "discard" | "cancel"> {
 	});
 }
 
-/** Close `ids` (pinned tabs already left out), asking once about what runs in them and once about unsaved edits. */
+/** Close `ids` (pinned tabs already left out), asking once about what would end and once about unsaved edits. */
 export async function closeAsking(ids: string[]) {
 	const tabs = ids.map((id) => ws.tab(id)).filter((t): t is Tab => !!t);
-	const running = (await Promise.all(tabs.map(runningIn))).filter((r): r is Running => !!r);
-	if (running.length) {
-		const one = running.length === 1;
-		const [{ name, known }] = running;
-		const ok = await confirmDialog(
-			!one
-				? m.shell_commands_still_running_many({ names: list(running.map((r) => r.name)) })
-				: known
-					? m.shell_commands_still_running({ name })
-					: m.shell_commands_cannot_tell({ name }),
-			{
-				description: one ? m.shell_commands_closing_ends_it() : m.shell_commands_closing_ends_them(),
-				confirmLabel: ids.length === 1 ? m.shell_commands_close_tab() : m.shell_commands_close_tabs(),
-				destructive: true,
-			},
-		);
-		if (!ok) return;
-	}
-	if (!(await settle(ids))) return;
-	for (const id of ids) ws.closeTab(id);
+	const ok = await confirmLoss(await lossesOf(tabs), {
+		confirmLabel: ids.length === 1 ? m.shell_commands_close_tab() : m.shell_commands_close_tabs(),
+		after: m.shell_commands_loss_can_undo({ seconds: HOLD_MS / 1000 }),
+	});
+	if (!ok || !(await settle(ids))) return;
+	closeHeld(tabs);
+}
+
+/** Close the tabs, holding their programs, and say so once with an Undo. */
+function closeHeld(tabs: Tab[]) {
+	const live = tabs.filter((t) => t.pty && !t.watch && !(t.pty in ws.exited));
+	const names = live.map((t) => t.label);
+	const undo = live.map((t) => ws.closeHeld(t.id));
+	for (const t of tabs) if (!live.includes(t)) ws.closeTab(t.id);
+	if (!live.length) return;
+	toast.info(
+		live.length === 1
+			? m.shell_commands_loss_closed({ name: names[0] })
+			: m.shell_commands_loss_closed_many({ count: live.length }),
+		{
+			duration: HOLD_MS,
+			action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), async () => {
+				// Last closed, first back: each lands where the one before it left room.
+				let all = true;
+				for (const back of [...undo].reverse()) all = (await back()) && all;
+				if (!all) toast.error(m.shell_commands_loss_too_late());
+				return all;
+			}),
+		},
+	);
 }

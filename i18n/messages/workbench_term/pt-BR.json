@@ -22,11 +22,55 @@
 	"workbench_term_gpu_after_restart": "O terminal GPU é ativado depois que o host de terminais reiniciar (Configurações → Terminal).",
 	"workbench_term_jump_bottom": "Ir para o fim",
 	"workbench_term_native_fell_back": "O terminal rápido não conseguiu iniciar ({reason}). Os terminais usam o renderizador clássico até você reiniciar o Atlas.",
+	"workbench_term_pane_closed": "Fechado por você.",
 	"workbench_term_pane_ended": "Processo encerrado ({code})",
 	"workbench_term_pane_gone": "O terminal não existe mais",
+	"workbench_term_pane_host_gone": "O host de terminais parou, e o programa junto.",
 	"workbench_term_pane_host_unreachable": "Host de terminais inacessível",
+	"workbench_term_pane_input_host": "O host de terminais não está respondendo. Suas teclas serão entregues quando ele voltar.",
+	"workbench_term_pane_input_lost": "O Atlas reiniciou com uma entrada ainda na fila. Ela pode não ter chegado ao programa.",
+	"workbench_term_pane_input_waiting": "O programa não está lendo o teclado. Suas teclas serão entregues quando ele voltar a ler.",
+	"workbench_term_pane_reload_view": "Recarregar a visão",
 	"workbench_term_pane_restart_host": "Reiniciar o host de terminais",
+	"workbench_term_pane_signal": "Encerrado por um sinal: {signal}",
+	"workbench_term_pane_view_stuck": "A visão travou. O programa continua rodando.",
 	"workbench_term_paste_denied": "Não foi possível ler a área de transferência. Tente {key}.",
+	"workbench_term_returned_ask": "Os comandos rodam exatamente como aparecem. Opções como aprovação automática não voltam: o agente pede permissão antes de agir, conforme a configuração dele.",
+	"workbench_term_returned_dismiss": "Dispensar",
+	"workbench_term_returned_go_on": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} conversa pode continuar",
+				"countPlural=*": "{count} conversas podem continuar"
+			}
+		}
+	],
+	"workbench_term_returned_label": "Terminais que voltaram",
+	"workbench_term_returned_lost": "O que os programas tinham na memória, um comando pela metade e conexões abertas não voltaram.",
+	"workbench_term_returned_resume": "Retomar {count}",
+	"workbench_term_returned_session": "continua a conversa do agente",
+	"workbench_term_returned_terminals": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} terminal voltou",
+				"countPlural=*": "{count} terminais voltaram"
+			}
+		}
+	],
 	"workbench_term_scrollback": "Scrollback",
 	"workbench_term_search_label": "Localizar no terminal"
 }

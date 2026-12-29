@@ -127,7 +127,7 @@ void main() {
       addTearDown(sub.close);
       final first = await container.read(p.future);
       final n = container.read(p.notifier)
-        ..probeTimeout = const Duration(milliseconds: 50);
+        ..hedgeAfter = const Duration(milliseconds: 50);
       final sw = Stopwatch()..start();
       await n.onForegrounded();
       final second = await container.read(p.future);

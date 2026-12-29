@@ -26,6 +26,11 @@ pub fn window(_app: &AppHandle) -> Result<usize, String> {
     Ok(0)
 }
 
+/// The compositor is not asked whether the toplevel can be seen: a surface held as occluded stays held.
+pub fn window_visible(_app: &AppHandle) -> bool {
+    false
+}
+
 /// Physical pixels per logical pixel for the terminals: the compositor's fractional scale for the toplevel (1, 1.5, 2 ...),
 /// GTK's integer scale when it sends none. The first call connects on the main thread.
 pub fn scale(app: &AppHandle) -> Result<f64, String> {

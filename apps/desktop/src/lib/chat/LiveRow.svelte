@@ -6,6 +6,7 @@
 <script lang="ts">
 	import { CircleAlert, Hand, SquareTerminal, WifiOff } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
+	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { untrack } from "svelte";
 	import Lines from "./Lines.svelte";
@@ -85,7 +86,18 @@
 				<i></i>
 			{/if}
 		</span>
-		<span class="what">{quiet ? quietText(live, elapsed) : liveText(live, clock.now)}</span>
+		<span class="what" title={live.kind === "call" ? live.call.full : undefined}
+			>{quiet ? quietText(live, elapsed) : liveText(live, clock.now)}</span
+		>
+		{#if live.files && tone === "work" && !quiet}
+			<span class="side clock">
+				{m.chat_files({ count: live.files.count })}
+				{#if live.files.added || live.files.removed}
+					<span class="plus">+{formatNumber(live.files.added)}</span>
+					<span class="minus">−{formatNumber(live.files.removed)}</span>
+				{/if}
+			</span>
+		{/if}
 		{#if elapsed >= 3000 && !quiet}
 			<span class="side clock">{duration(elapsed)}</span>
 		{/if}
@@ -187,6 +199,12 @@
 	}
 	.clock {
 		font-variant-numeric: tabular-nums;
+	}
+	.plus {
+		color: color-mix(in oklab, var(--ca-semantic-success) 75%, var(--ca-text-primary));
+	}
+	.minus {
+		color: color-mix(in oklab, var(--ca-semantic-error) 75%, var(--ca-text-primary));
 	}
 	.live[data-tone="needs"] {
 		color: color-mix(in oklab, var(--ca-semantic-warning) 70%, var(--ca-text-primary));

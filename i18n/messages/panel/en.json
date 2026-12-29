@@ -98,6 +98,22 @@
 	"panel_problem_silent_missed": "Not responding for {seconds}s, {misses} probes missed",
 	"panel_problem_start": "Failed to start",
 	"panel_reason_dependency_failed": "dependency {dep} failed",
+	"panel_reason_docker_down": [
+		{
+			"declarations": [
+				"input os"
+			],
+			"selectors": [
+				"os"
+			],
+			"match": {
+				"os=mac": "Docker is not running. Open OrbStack or Docker Desktop, then try again",
+				"os=windows": "Docker is not running. Open Docker Desktop, then try again",
+				"os=*": "Docker is not running. Start the Docker service, then try again"
+			}
+		}
+	],
+	"panel_reason_docker_missing": "Docker was not found. Install it, then try again",
 	"panel_reason_empty_command": "could not start: the service command is empty",
 	"panel_reason_exited": "exited",
 	"panel_reason_exited_error": "exited with error",
@@ -174,6 +190,7 @@
 	"panel_status_some_up": "Running: {up} of {total} services",
 	"panel_status_starting": "Starting: {up} of {total} ready",
 	"panel_status_stopped": "Everything is stopped",
+	"panel_status_try_again": "Try again",
 	"panel_status_unhealthy": "{name} is not answering",
 	"panel_summary_all_healthy": "All healthy",
 	"panel_summary_failed": "{count} failed",

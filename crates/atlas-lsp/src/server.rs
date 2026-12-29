@@ -323,13 +323,6 @@ pub async fn start(
 /// came from our own spawn this instant; never a recycled number from a stale file.
 pub fn kill_group(pid: Option<u32>) {
     if let Some(pid) = pid {
-        // SAFETY: plain signal to a group we created with setsid.
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
-        // Windows has no groups: end the server and every process it started.
-        #[cfg(windows)]
         atlas_core::sys::kill_tree(pid);
     }
 }

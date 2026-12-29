@@ -23,6 +23,7 @@
 //!   `ProviderAuthError` (packages/schema/src/v1/session.ts).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -348,7 +349,7 @@ impl Drop for TestPath {
 /// itself. Audited as `engine_login_started`: who asked and for which engine (and account), never what is typed.
 /// `account` is an added account of the engine (`engine_accounts`): its sign-in lands in the directory its turns read.
 pub(crate) async fn login(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     conn_id: u64,
     engine: &str,
     crewmate: Option<&str>,
@@ -399,22 +400,28 @@ pub(crate) async fn login(
         mode: Mode::Pty,
     };
     let scroll = crate::paths::scrollback_dir(&hub.dir);
+    let starting = hub.clone();
     let session = tokio::task::spawn_blocking(move || {
+        // Registered under the gate, like every terminal (`server::start_session`).
+        let _in_flight = starting.spawning.read();
         #[cfg(unix)]
-        {
-            Session::spawn_as(req, &scroll, reach.ctx.as_ref().and_then(|c| c.as_user()))
-        }
+        let spawned = Session::spawn_as(req, &scroll, reach.ctx.as_ref().and_then(|c| c.as_user()));
         #[cfg(not(unix))]
-        {
+        let spawned = {
             let _ = &reach;
             Session::spawn(req, &scroll)
-        }
+        };
+        let session = spawned?;
+        starting
+            .sessions
+            .lock()
+            .insert(session.id.clone(), session.clone());
+        anyhow::Ok(session)
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| format!("{e:#}"))?;
     let pty = session.id.clone();
-    hub.sessions.lock().insert(pty.clone(), session.clone());
     reap_when_done(hub, &session);
     // Whether the sign-in worked is not read from the terminal: the next status read (the settings screen runs
     // one when it opens) asks the engine itself.

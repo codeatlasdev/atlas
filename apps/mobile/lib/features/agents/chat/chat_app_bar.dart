@@ -8,12 +8,11 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
-/// The bar of an agent chat: logo, title and state line (of the main agent, or of the
-/// subagent [sub] being read), the agent hub and, on the main agent, the terminal.
+/// The bar of an agent chat: logo, title and whose conversation it is (the main agent's, or that of the
+/// subagent [sub] of the conversation called [parent]), the agent hub and, on the main agent, the terminal.
 ///
 /// A null [onSwitch] means there is nothing to switch to; a null [onTerminal] hides the
 /// button (a subagent has no terminal of its own).
@@ -22,6 +21,7 @@ PreferredSizeWidget agentChatAppBar(
   required AgentStatus status,
   required AgentHistory history,
   required String? sub,
+  String? parent,
   required VoidCallback? onSwitch,
   required VoidCallback? onHub,
   required VoidCallback? onTerminal,
@@ -36,18 +36,12 @@ PreferredSizeWidget agentChatAppBar(
         firstPrompt: _firstPrompt(history),
       );
   final narrow = isNarrow(context);
-  final inState = agentActive(status.state)
-      ? elapsed(status.stateStartedAt)
-      : '';
+  // Whose conversation this is; what it is doing is the line under the bar.
   final subtitle = sub != null
-      ? context.l10n.mobile_agents_chat_chat_app_bar_subagent(
-          agentLabel(context.l10n, status.agent),
-        )
+      ? context.l10n.mobile_agents_tab_subagent_of(parent ?? '')
       : [
-          agentStateLabel(context.l10n, status.state),
-          // A narrow phone keeps the state and its time whole; the model is in the hub.
+          agentLabel(context.l10n, status.agent),
           if (!narrow) ?status.model,
-          if (inState.isNotEmpty) inState,
         ].join(' · ');
   final canSwitch = onSwitch != null;
   return AppBar(
@@ -95,26 +89,12 @@ PreferredSizeWidget agentChatAppBar(
                         Icon(Icons.unfold_more, size: 16, color: c.faint),
                     ],
                   ),
-                  Row(
-                    children: [
-                      if (sub == null)
-                        StatusDot(
-                          color: c.agentState(status.state),
-                          pulse:
-                              status.state == 'working' ||
-                              status.state == 'blocked',
-                          size: 6,
-                        ),
-                      Flexible(
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall!
-                              .copyWith(color: c.muted),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.muted),
                   ),
                 ],
               ),

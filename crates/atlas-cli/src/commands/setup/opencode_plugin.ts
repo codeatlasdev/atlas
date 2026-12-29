@@ -9,6 +9,7 @@
 // Verified against OpenCode v2 SDK types (permission.updated, postSessionIdPermissionsPermissionId).
 // Also handles the plugin-docs name "permission.asked" for forward-compat.
 
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 // Endpoint file path — frozen at process start; the file itself is re-read on
@@ -85,12 +86,32 @@ interface PermissionProps {
 
 type EventProps = Record<string, unknown>;
 
+/**
+ * Say how the conversation in this terminal continues after a reboot (`atlas term resume-with`): the session a
+ * person talks to, not a subagent's (it has a parent), again when it changes.
+ */
+const childSessions = new Set<string>();
+let registered: string | undefined;
+function registerResume(type: string, props: EventProps): void {
+	if (!process.env.ATLAS_PTY_ID) return;
+	const info = props.info as { id?: string; parentID?: string } | undefined;
+	if (type.startsWith("session.") && info?.id && info.parentID) childSessions.add(info.id);
+	const id = props.sessionID;
+	if (type !== "session.status" || (props.status as { type?: string } | undefined)?.type !== "busy") return;
+	if (typeof id !== "string" || !id || id === registered || childSessions.has(id)) return;
+	registered = id;
+	spawn("atlas", ["term", "resume-with", "--", "opencode", "--session", id], { stdio: "ignore", windowsHide: true })
+		.on("error", () => {})
+		.unref();
+}
+
 export const AtlasStatus = async ({ client }: { client: OpencodeClient }) => {
-	if (!ENDPOINT_FILE) return {};
+	if (!ENDPOINT_FILE && !process.env.ATLAS_PTY_ID) return {};
 
 	return {
 		event: async ({ event }: { event: { type: string; properties?: EventProps } }) => {
-			const ep = endpoint();
+			registerResume(event.type, event.properties ?? {});
+			const ep = ENDPOINT_FILE ? endpoint() : undefined;
 			if (!ep) return;
 
 			const { port, token } = ep;

@@ -27,6 +27,9 @@ export async function sweep(now = Date.now()) {
 		// A worktree whose stack is up is in use, whatever its agents or its PR say: auto clean up never stops it.
 		const busy = new Set(store.projects.filter((p) => p.running).map((p) => p.id));
 		for (const w of candidates(ws.doc.worktrees, prefs, ws.doc.selected, now, busy)) {
+			// Nothing is cleaned up under a program that would be lost with it: nobody is here to be asked.
+			const { lossesOf } = await import("#lib/shell/loses.ts");
+			if ((await lossesOf(ws.tabsOf(w.id))).length) continue;
 			const r = await api.worktreeAutoRemove(w.id, prefs.mode === "merged").catch((e) => {
 				toast.error(errText(e));
 				return null;

@@ -185,7 +185,7 @@ pub(super) fn draft(
     text: String,
     images: Vec<super::Image>,
 ) -> Answered {
-    chat(hub, conversation)?.with(hub, |inner, cx, _| {
+    chat(hub, conversation)?.with(hub, |inner, cx, out| {
         let mut draft = (!text.is_empty() || !images.is_empty()).then(|| Message {
             client_id: String::new(),
             text,
@@ -198,6 +198,9 @@ pub(super) fn draft(
         if !inner.save(cx.hub) {
             inner.record.draft = before;
             return Err(error::store(&inner.record.conversation));
+        }
+        if inner.record.draft.is_some() {
+            inner.warm(cx, out);
         }
         Ok(json!({}))
     })

@@ -95,7 +95,8 @@ fn samples() -> Vec<(&'static str, Value, String)> {
             "note.lines",
             json!({"first": Note::new("docker.daemon_down", json!({})).wire(), "second": failed.wire()}),
             format!(
-                "docker daemon is not running. Start it (Linux: sudo systemctl start docker; macOS: open OrbStack or Docker Desktop)\n{}",
+                "{}\n{}",
+                daemon_down(),
                 "compose up failed (exit 1): network not found"
             ),
         ),
@@ -178,7 +179,7 @@ fn samples() -> Vec<(&'static str, Value, String)> {
         s(
             "docker.daemon_down",
             json!({}),
-            "docker daemon is not running. Start it (Linux: sudo systemctl start docker; macOS: open OrbStack or Docker Desktop)",
+            &daemon_down(),
         ),
         s(
             "docker.compose_missing",
@@ -215,6 +216,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
         ),
         s("docker.unreachable", json!({}), "Docker daemon unreachable."),
         s("docker.recovered", json!({}), "Docker daemon recovered."),
+        s(
+            "docker.restart_whole",
+            json!({"service": "db"}),
+            "db was not found among the compose file's services: compose up ran for the whole project and no container was restarted",
+        ),
         s(
             "spawn.empty_command",
             json!({}),
@@ -436,17 +442,14 @@ fn only_the_first_line_of_a_failure_is_the_card_note() {
     // The bytes the engine wrote before the codes: the hint, then the compose failure with stderr's lines as they came.
     assert_eq!(
         two.message,
-        "docker daemon is not running. Start it (Linux: sudo systemctl start docker; macOS: open OrbStack or Docker Desktop)\ncompose up failed (exit 1): first\nsecond"
+        format!(
+            "{}\ncompose up failed (exit 1): first\nsecond",
+            daemon_down()
+        )
     );
-    assert_eq!(
-        two.line(),
-        "docker daemon is not running. Start it (Linux: sudo systemctl start docker; macOS: open OrbStack or Docker Desktop)"
-    );
+    assert_eq!(two.line(), daemon_down());
     let pt = two.render_in("pt-BR");
-    assert_eq!(
-        pt.lines().next().unwrap(),
-        "o daemon do docker não está rodando. Inicie-o (Linux: sudo systemctl start docker; macOS: abra o OrbStack ou o Docker Desktop)"
-    );
+    assert!(pt.starts_with("O Docker não está em execução."), "{pt}");
     assert_eq!(
         pt.lines().count(),
         3,
@@ -527,4 +530,16 @@ fn port_held_says_what_the_core_says() {
     };
     let c = super::port_conflict::PortConflict::from_owner(&nameless);
     assert_eq!(c.describe(80), nameless.describe(80));
+}
+
+/// The words for a daemon that is down name the person's own way of starting it.
+fn daemon_down() -> String {
+    if cfg!(target_os = "macos") {
+        "Docker is not running. Open OrbStack or Docker Desktop, then try again"
+    } else if cfg!(windows) {
+        "Docker is not running. Open Docker Desktop, then try again"
+    } else {
+        "Docker is not running. Start it (sudo systemctl start docker), then try again"
+    }
+    .to_string()
 }

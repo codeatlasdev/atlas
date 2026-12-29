@@ -159,13 +159,42 @@ test("an answer that fails keeps the words and can be given again", async () => 
 	const chat = make();
 	await chat.open();
 	h.chat_answer = fail("hostd.unanswered");
-	await expect(chat.pick("typed answer")).rejects.toThrow();
-	await expect(chat.pick("typed again")).rejects.toThrow();
+	await expect(chat.reply("q", { a: ["typed answer"] })).rejects.toThrow();
+	await expect(chat.reply("q", { a: ["typed again"] })).rejects.toThrow();
 	expect(sent("chat_answer").map((a) => a.answer.answers.a)).toEqual([["typed answer"], ["typed again"]]);
 	// hostd no longer has the card: it goes, and the next Enter is a message.
 	h.chat_answer = fail("chat.ask_gone");
-	await expect(chat.pick("typed")).rejects.toThrow();
+	await expect(chat.reply("q", { a: ["typed"] })).rejects.toThrow();
 	expect(chat.question()).toBeUndefined();
+});
+
+test.each([
+	["takes a reason", true, [{ allow: false, reason: "use a branch" }], []],
+	["takes none (or an older hostd)", undefined, [{ allow: false }], ["use a branch"]],
+])("a no with words to an engine that %s", async (_, takes_reason, answers, messages) => {
+	const ask = { id: "r", kind: "approval", tool: "Bash", takes_reason };
+	const { h, make, sent } = host({
+		log: [
+			line(1, "t", running, said("t", "hi")),
+			line(2, "t", { type: "approval_held", req: "r", tool: "Bash" }, { ask }),
+		],
+	});
+	h.chat_answer = () => ({});
+	h.chat_send = () => ({ state: "accepted", queued: true });
+	const chat = make();
+	await chat.open();
+	await chat.deny("r", "use a branch");
+	expect(sent("chat_answer").map((a) => a.answer)).toEqual(answers);
+	expect(sent("chat_send").map((a) => a.text)).toEqual(messages);
+});
+
+test("a no that did not arrive sends no words after it and throws, so they stay in the box", async () => {
+	const { h, make, sent } = host();
+	h.chat_answer = fail("hostd.unanswered");
+	const chat = make();
+	await chat.open();
+	await expect(chat.deny("r", "not this")).rejects.toThrow();
+	expect(sent("chat_send")).toEqual([]);
 });
 
 test("each question of a turn keeps its own answer, from the record too", async () => {
@@ -489,4 +518,16 @@ test("F7: messages reach hostd one at a time, in the order Enter was pressed", a
 	upload.resolve({ hash: "h" });
 	await Promise.all([first, second]);
 	expect(sent("chat_send").map((a) => a.text)).toEqual(["first", "second"]);
+});
+
+// #1574: the app reconnects while the successor of an updated hostd still waits for the old one.
+test("a chat opened while hostd is being updated loads without an error", async () => {
+	const { h, make } = host({ log: [line(1, "m1", running, said("m1", "go")), line(2, "m1", done)] });
+	const answers = ["chat.upgrading"];
+	h.chat_open = () => (answers.length ? fail(answers.shift())() : h.view);
+	const chat = make();
+	await chat.open();
+	expect(chat.error).toBeUndefined();
+	expect(chat.synced).toBe(true);
+	expect(chat.turns).toHaveLength(1);
 });

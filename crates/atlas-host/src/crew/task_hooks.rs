@@ -71,6 +71,18 @@ impl TaskHooks {
             .map(|(task, e)| (e.crewmate.clone(), task.clone()))
     }
 
+    /// Give task `task` the token its agent already holds (a turn taken up after a restart).
+    #[cfg(unix)]
+    pub(crate) fn insert(&self, crewmate: &str, task: &str, token: &str) {
+        self.tokens.lock().insert(
+            task.to_string(),
+            Entry {
+                crewmate: crewmate.to_string(),
+                token: token.to_string(),
+            },
+        );
+    }
+
     /// Whether task `task` of `crewmate` holds a live token.
     pub(crate) fn holds(&self, crewmate: &str, task: &str) -> bool {
         self.tokens

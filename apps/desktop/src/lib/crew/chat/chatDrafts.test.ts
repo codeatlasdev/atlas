@@ -6,8 +6,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
 // One chat state serves every crewmate: what is typed belongs to the crewmate it was typed for (never sent to the
-// next one opened), the thread of the one just opened starts at its end, a typed message is the answer while a
-// question is open, and Stop is asked once. Real `ChatState` and `crew` store; only the Tauri boundary is scripted,
+// next one opened), the thread of the one just opened starts at its end, and Stop is asked once. Real `ChatState` and `crew` store; only the Tauri boundary is scripted,
 // and it records every host call.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let script: (cmd: string, args: Record<string, unknown>) => unknown = () => ({});
@@ -77,60 +76,6 @@ describe("a draft per crewmate", () => {
 		chat.box.text = "and meanwhile";
 		await chat.editTask({ ...wire("t1", "failed", { prompt: "fix the header", ui: true }), attachments: [] });
 		expect(chat.box.text).toBe("/ui fix the header\nand meanwhile");
-	});
-});
-
-describe("a message while a question is open", () => {
-	const asking = (extra = {}) =>
-		wire("t1", "running", {
-			ask: { id: "ask-1", question: "Which?", options: [], allow_text: true, ...extra },
-		});
-
-	test("is the answer (crewmate_answer), shown as the answer, and never a queued task", async () => {
-		crew.tasks = [asking()];
-		const chat = new ChatState();
-		chat.box = chatBox();
-		await chat.send("staging");
-		const answer = calls.find((c) => c.cmd === "crewmate_answer");
-		expect(answer.args).toMatchObject({ id: "a", ask_id: "ask-1", text: "staging" });
-		expect(sentTo()).toEqual([]);
-		expect(chat.box.text).toBe("");
-		expect(chat.sentAnswers["ask-1"]).toEqual({ kind: "text", value: "staging" });
-	});
-
-	test("the number of an option is the option, not its number as words", async () => {
-		crew.tasks = [asking()];
-		const chat = new ChatState();
-		chat.box = chatBox();
-		await chat.send("b", [], ["b"]);
-		const answer = calls.find((c) => c.cmd === "crewmate_answer");
-		expect(answer.args).toMatchObject({ ask_id: "ask-1", key: "b" });
-		expect(answer.args.text).toBeUndefined();
-		expect(chat.sentAnswers["ask-1"]).toEqual({ kind: "key", value: "b" });
-	});
-
-	test("a refused answer comes back to the box and is not shown as answered", async () => {
-		crew.tasks = [asking()];
-		script = (cmd) => {
-			if (cmd === "crewmate_answer") throw new Error("the question is gone");
-			return { tasks: [] };
-		};
-		const chat = new ChatState();
-		chat.follow();
-		chat.box = chatBox();
-		await chat.send("staging");
-		expect(chat.box.text).toBe("staging");
-		expect(chat.sentAnswers["ask-1"]).toBeUndefined();
-	});
-
-	test("a question that takes no text, or one already answered, leaves the message a task", async () => {
-		const chat = new ChatState();
-		for (const task of [asking({ allow_text: false }), asking({ answered: { kind: "key", value: "x" } })]) {
-			crew.tasks = [task];
-			await chat.send("also run the tests");
-		}
-		expect(calls.some((c) => c.cmd === "crewmate_answer")).toBe(false);
-		expect(sentTo()).toHaveLength(2);
 	});
 });
 

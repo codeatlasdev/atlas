@@ -89,6 +89,7 @@ pub const CODES: &[&str] = &[
     "docker.run_failed",
     "docker.unreachable",
     "docker.recovered",
+    "docker.restart_whole",
     "spawn.empty_command",
     "spawn.failed",
     "deps.exit",
@@ -478,6 +479,11 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
         "docker.run_failed" => t_in!(tag, "tui_engine_docker_run_failed", error = a.s("error")?),
         "docker.unreachable" => t_in!(tag, "tui_engine_docker_unreachable"),
         "docker.recovered" => t_in!(tag, "tui_engine_docker_recovered"),
+        "docker.restart_whole" => t_in!(
+            tag,
+            "tui_engine_docker_restart_whole",
+            service = a.s("service")?
+        ),
         "spawn.empty_command" => t_in!(tag, "tui_engine_spawn_empty_command"),
         "spawn.failed" => t_in!(
             tag,

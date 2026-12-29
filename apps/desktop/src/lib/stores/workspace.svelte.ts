@@ -44,6 +44,10 @@ class Workspace {
 	/** Live titles per pty. */
 	titles = $state<Record<string, string>>({});
 	exited = $state<Record<string, number | null>>({});
+	/** Bumped when another client gave a pty a new shell: its view is mounted again. */
+	restored = $state<Record<string, number>>({});
+	/** Who ended each exited pty (hostd `close::Ended`). */
+	endedBy = $state<Record<string, { by: string; signal?: string }>>({});
 	hostError = $state<string | null>(null);
 	/** The terminal host did not answer the last `syncPtys`: `ptys` is what we knew, not what is true. */
 	hostDown = $state(false);
@@ -87,7 +91,14 @@ class Workspace {
 	 * What the host reports about a pty (`host://event`). The events of a pty whose tab was closed are dropped: the host
 	 * sends its `pty_exit` (and may send a last title) after the kill, which would put back the entry `#forgetPty` removed.
 	 */
-	ptyEvent(e: { ev: string; pty?: string; title?: string; code?: number | null }) {
+	ptyEvent(e: {
+		ev: string;
+		pty?: string;
+		title?: string;
+		code?: number | null;
+		by?: string;
+		signal?: string;
+	}) {
 		const pty = e.pty;
 		if (!pty) return;
 		if (this.#closing.has(pty)) {
@@ -95,7 +106,15 @@ class Workspace {
 			return;
 		}
 		if (e.ev === "pty_title") this.titles[pty] = tabTitle(e.title ?? "");
-		if (e.ev === "pty_exit") this.exited[pty] = e.code ?? null;
+		if (e.ev === "pty_exit") {
+			this.exited[pty] = e.code ?? null;
+			if (e.by) this.endedBy[pty] = { by: e.by, signal: e.signal };
+		}
+		if (e.ev === "pty_returned") {
+			delete this.exited[pty];
+			delete this.endedBy[pty];
+			void this.syncPtys().then(() => (this.restored[pty] = (this.restored[pty] ?? 0) + 1));
+		}
 	}
 
 	/** A terminal's tab is gone and its pty is being killed: drop what the store knows about it (unless another tab shows it). */
@@ -106,11 +125,12 @@ class Workspace {
 		delete this.ptys[pty];
 		delete this.titles[pty];
 		delete this.exited[pty];
+		delete this.endedBy[pty];
 	}
 
 	async syncPtys() {
 		try {
-			const all = await host.ptyList();
+			const all = await this.#bringBack(await host.ptyList());
 			// A killed pty the host still lists must not come back, and one it no longer lists has no event left to wait for.
 			const listed = new Set(all.map((p) => p.pty));
 			for (const pty of this.#closing) if (!listed.has(pty)) this.#closing.delete(pty);
@@ -119,6 +139,8 @@ class Workspace {
 			for (const p of list) {
 				this.titles[p.pty] = tabTitle(p.title);
 				if (p.exited) this.exited[p.pty] = p.exited.code;
+				if (p.exited?.by) this.endedBy[p.pty] = { by: p.exited.by, signal: p.exited.signal };
+				else if (p.returned) delete this.exited[p.pty];
 			}
 			this.ptysKnown = true;
 			this.hostError = null;
@@ -131,6 +153,12 @@ class Workspace {
 			this.hostDown = true;
 			void errors.captureHost(this.hostError);
 		}
+	}
+
+	/** Loaded only when the host says a terminal was lost. */
+	async #bringBack(list: PtySummary[]): Promise<PtySummary[]> {
+		if (!list.some((p) => p.returned && !p.returned.restored)) return list;
+		return (await import("#lib/components/terminal/returned.ts")).bringBack(this.doc.tabs, list);
 	}
 
 	/** Tab whose pty is gone from hostd, or cold (restored after a hostd restart). Null while unknown (`ptysKnown`). */
@@ -418,6 +446,65 @@ class Workspace {
 		return true;
 	}
 
+	/**
+	 * Close a tab the person asked to close: it leaves at once, and hostd ends its program only after {@link HOLD_MS}.
+	 * The result brings it back, the same terminal where it was; `false` when the time is up.
+	 */
+	closeHeld(tabId: string): () => Promise<boolean> {
+		const tab = this.tab(tabId);
+		const pty = tab?.pty;
+		if (!tab || !pty || tab.watch || pty in this.exited || pinned(tab)) {
+			this.closeTab(tabId);
+			return async () => false;
+		}
+		const kept = $state.snapshot(tab) as Tab;
+		const worktreeId = tab.worktreeId;
+		const group = $state.snapshot(this.group(tab.groupId))!;
+		const layout = $state.snapshot(this.doc.layouts[worktreeId]);
+		const at = group.order.indexOf(tabId);
+		const closed = this.doc.closed[worktreeId] ?? [];
+		this.closeTab(tabId, false);
+		const reopenable = this.doc.closed[worktreeId] !== closed;
+		this.forgetPty(pty);
+		// A hostd that cannot hold a terminal (an older one) ends it now, as closing always did.
+		const held = host.ptyClose(pty, HOLD_MS).then(
+			() => true,
+			() =>
+				host.ptyKill(pty).then(
+					() => false,
+					() => false,
+				),
+		);
+		return async () => {
+			if (this.tab(tabId) || !(await held)) return false;
+			try {
+				await host.ptyRestore(pty);
+			} catch {
+				return false;
+			}
+			this.#closing.delete(pty);
+			await this.syncPtys();
+			if (!this.worktree(worktreeId)) return false;
+			if (!this.group(group.id)) this.#regroup(worktreeId, group, layout);
+			const g = this.group(group.id) ?? this.openGroup(worktreeId);
+			this.doc.tabs.push({ ...kept, groupId: g.id });
+			g.order.splice(Math.max(0, Math.min(at, g.order.length)), 0, tabId);
+			if (reopenable) this.doc.closed[worktreeId] = (this.doc.closed[worktreeId] ?? []).slice(0, -1);
+			this.activate(tabId);
+			return true;
+		};
+	}
+
+	/** Put back a split that closing its last tab removed, when the others are still as they were. */
+	#regroup(worktreeId: string, group: TabGroup, layout: Layout | undefined) {
+		const now = this.doc.layouts[worktreeId];
+		if (!layout || !now) return;
+		const before = leaves(layout).filter((id) => id !== group.id);
+		if (before.join() !== leaves(now).join()) return;
+		this.doc.layouts[worktreeId] = layout;
+		this.doc.groups.push({ ...group, order: [], activeTab: null });
+	}
+
 	/** Reopen the most recently closed tab of the worktree. Terminals restart in their cwd. */
 	async reopenClosed(worktreeId: string): Promise<Tab | undefined> {
 		const stack = this.doc.closed[worktreeId] ?? [];
@@ -591,6 +678,9 @@ class Workspace {
 		this.doc.feed = [e, ...this.doc.feed].slice(0, FEED_MAX);
 	}
 }
+
+/** How long a closed terminal can be brought back: long enough to notice the wrong tab left and reach the notice. */
+export const HOLD_MS = 30_000;
 
 export const ws = new Workspace();
 

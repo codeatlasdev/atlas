@@ -100,7 +100,11 @@ async fn a_draft_keeps_its_picture_by_hash_and_a_picture_that_is_not_there_is_re
             .is_err_and(|e| e.contains("chat.picture_gone")),
         "{said:?}"
     );
-    assert!(rig.log("argv.log").is_empty());
+    // The draft's words started the engine; the refused message never reaches it.
+    super::starts(&rig, 1).await;
+    let given = rig.log("in.log");
+    assert!(given.iter().all(|l| l["type"] != "user"), "{given:?}");
+    assert!(rig.thread(&chat).await.is_empty(), "no turn began");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -43,11 +43,26 @@ async fn computer_daemon(dir: &Path) -> HostClient {
 }
 
 async fn daemon_as(dir: &Path, socket: std::path::PathBuf, crew_host: bool) -> HostClient {
+    daemon_timed(dir, socket, crew_host, Default::default()).await
+}
+
+/// [`daemon`] telling time by `clock`.
+pub(crate) async fn daemon_clocked(dir: &Path, clock: atlas_core::clock::Clock) -> HostClient {
+    daemon_timed(dir, dir.join("no-desktop.sock"), true, clock).await
+}
+
+async fn daemon_timed(
+    dir: &Path,
+    socket: std::path::PathBuf,
+    crew_host: bool,
+    clock: atlas_core::clock::Clock,
+) -> HostClient {
     let d = dir.to_path_buf();
     let opts = crate::server::ServeOpts {
         no_mobile_relay: true,
         mobile_loopback: true,
         crew_host,
+        clock,
         desktop: Some(atlas_core::desktop_ctl::Endpoint {
             token: socket.with_extension("token"),
             socket,
@@ -84,7 +99,7 @@ pub(crate) async fn pair_start(c: &HostClient) -> Value {
 
 pub(crate) struct Phone {
     _ep: Endpoint,
-    conn: Connection,
+    pub(super) conn: Connection,
     send: SendStream,
     recv: BufReader<RecvStream>,
     next: u64,
@@ -357,7 +372,7 @@ impl Phone {
 }
 
 /// A paired phone and the desktop-side client of the same daemon.
-async fn paired(dir: &Path) -> (HostClient, Phone, String) {
+pub(super) async fn paired(dir: &Path) -> (HostClient, Phone, String) {
     paired_on(daemon(dir).await).await
 }
 
@@ -559,7 +574,7 @@ pub(crate) fn post_hook(dir: &Path, path: &str, body: Value) -> String {
 }
 
 /// One lifecycle event for pane `p1`.
-fn hook(dir: &Path, payload: Value) {
+pub(crate) fn hook(dir: &Path, payload: Value) {
     post_hook(
         dir,
         "/hook/omp",
@@ -1025,6 +1040,10 @@ async fn agent_history_fixture_is_the_real_payload() {
         .await
         .unwrap();
     assert_eq!(v["title"], "Fix the sheet z-index");
+    // Cap `agent_sessions` adds these (`testdata/hostd/agent_sessions/`): the rest is what a phone always got.
+    for key in ["rev", "total", "start"] {
+        assert!(v.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+    }
     v["subagents"][0]["updated_at"] = json!(1_700_000_000_000u64);
     let s = c
         .call("agent_history", json!({"pane": "p1", "sub": "CssScout"}))
@@ -1181,6 +1200,7 @@ async fn agent_tree_fixture_is_the_real_payload() {
         json!({"event": "agent_start", "session_file": file.to_string_lossy()}),
     );
     let mut v = c.call("agent_tree", json!({"pane": "p1"})).await.unwrap();
+    assert!(v.as_object_mut().unwrap().remove("rev").is_some());
     let node = |v: &Value, id: &str| {
         v["nodes"]
             .as_array()
@@ -2635,3 +2655,18 @@ async fn last_seen_falls_back_to_the_audit_log_and_a_long_log_is_read_from_its_e
             .all(|a| a["cmd"].as_str().unwrap().starts_with("cmd"))
     );
 }
+
+/// A part that is off refuses the phone as it refuses the desktop.
+#[tokio::test]
+async fn a_phone_is_refused_a_part_that_is_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("hostd")).unwrap();
+    std::fs::write(tmp.path().join("hostd/break"), "crew").unwrap();
+    let (_c, mut phone, _) = paired(tmp.path()).await;
+    let r = phone.call("crewmate_list", json!({})).await.unwrap();
+    assert_eq!(r["code"], "hostd.part_off", "{r}");
+    assert_eq!(r["args"]["part"], "crew", "{r}");
+}
+
+#[path = "tests/kill_tests.rs"]
+mod kill;

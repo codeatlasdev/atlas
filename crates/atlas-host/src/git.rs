@@ -396,7 +396,11 @@ pub async fn commit_message(data_dir: &Path, root: &str) -> Result<Value, String
     }
     let docs: Vec<(&str, String)> = ["CONTRIBUTING.md", "AGENTS.md"]
         .into_iter()
-        .filter_map(|n| std::fs::read_to_string(root.join(n)).ok().map(|t| (n, t)))
+        .filter_map(|n| {
+            crate::fs::read_text_capped(&root.join(n), 256 << 10)
+                .ok()
+                .map(|t| (n, t))
+        })
         .collect();
     let recent: Vec<String> = git(&root, &["log", "-n", "12", "--no-merges", "--format=%s"])
         .await

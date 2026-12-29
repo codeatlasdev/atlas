@@ -1,0 +1,183 @@
+{
+  "lost": [
+    {
+      "cols": 80,
+      "rows": 24,
+      "pty": "p1",
+      "cwd": "/projects/loja-orbita",
+      "argv": [],
+      "scope": {
+        "worktree_id": "w",
+        "tab_id": "t1"
+      },
+      "title": "",
+      "created_at": 0,
+      "exited": {
+        "code": null,
+        "by": "host_gone"
+      },
+      "pid": null,
+      "returned": {
+        "at_ms": 0,
+        "cwd": "/projects/loja-orbita",
+        "restored": false,
+        "command": {
+          "kind": "resume",
+          "argv": [
+            "wizard",
+            "--continue"
+          ],
+          "line": "wizard --continue"
+        }
+      }
+    },
+    {
+      "cols": 80,
+      "rows": 24,
+      "pty": "p2",
+      "cwd": "/projects/loja-orbita",
+      "argv": [],
+      "scope": {
+        "worktree_id": "w",
+        "tab_id": "t2"
+      },
+      "title": "",
+      "created_at": 0,
+      "exited": {
+        "code": null,
+        "by": "host_gone"
+      },
+      "pid": null,
+      "returned": {
+        "at_ms": 0,
+        "cwd": "/projects/loja-orbita",
+        "restored": false,
+        "command": {
+          "kind": "typed",
+          "argv": [
+            "sleep",
+            "600"
+          ],
+          "line": "sleep 600"
+        }
+      }
+    },
+    {
+      "cols": 80,
+      "rows": 24,
+      "pty": "p3",
+      "cwd": "/projects/loja-orbita",
+      "argv": [],
+      "scope": {
+        "worktree_id": "w",
+        "tab_id": "t3"
+      },
+      "title": "",
+      "created_at": 0,
+      "exited": {
+        "code": null,
+        "by": "host_gone"
+      },
+      "pid": null,
+      "returned": {
+        "at_ms": 0,
+        "cwd": "/projects/loja-orbita",
+        "restored": false,
+        "command": {
+          "kind": "none",
+          "argv": [],
+          "line": ""
+        }
+      }
+    }
+  ],
+  "back": [
+    {
+      "cols": 80,
+      "rows": 24,
+      "pty": "p1",
+      "cwd": "/projects/loja-orbita",
+      "argv": [
+        "/bin/sh"
+      ],
+      "scope": {
+        "worktree_id": "w",
+        "tab_id": "t1"
+      },
+      "title": "",
+      "created_at": 0,
+      "exited": null,
+      "pid": 100,
+      "returned": {
+        "at_ms": 0,
+        "cwd": "/projects/loja-orbita",
+        "restored": true,
+        "command": {
+          "kind": "resume",
+          "argv": [
+            "wizard",
+            "--continue"
+          ],
+          "line": "wizard --continue"
+        }
+      }
+    },
+    {
+      "cols": 80,
+      "rows": 24,
+      "pty": "p2",
+      "cwd": "/projects/loja-orbita",
+      "argv": [
+        "/bin/sh"
+      ],
+      "scope": {
+        "worktree_id": "w",
+        "tab_id": "t2"
+      },
+      "title": "",
+      "created_at": 0,
+      "exited": null,
+      "pid": 100,
+      "returned": {
+        "at_ms": 0,
+        "cwd": "/projects/loja-orbita",
+        "restored": true,
+        "command": {
+          "kind": "typed",
+          "argv": [
+            "sleep",
+            "600"
+          ],
+          "line": "sleep 600"
+        }
+      }
+    },
+    {
+      "cols": 80,
+      "rows": 24,
+      "pty": "p3",
+      "cwd": "/projects/loja-orbita",
+      "argv": [
+        "/bin/sh"
+      ],
+      "scope": {
+        "worktree_id": "w",
+        "tab_id": "t3"
+      },
+      "title": "",
+      "created_at": 0,
+      "exited": null,
+      "pid": 100,
+      "returned": {
+        "at_ms": 0,
+        "cwd": "/projects/loja-orbita",
+        "restored": true,
+        "command": {
+          "kind": "none",
+          "argv": [],
+          "line": ""
+        }
+      }
+    }
+  ]
+}

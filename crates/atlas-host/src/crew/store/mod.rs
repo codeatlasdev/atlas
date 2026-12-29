@@ -28,6 +28,11 @@ pub use run::{Inherited, Level, Run, Taint, TaskAccount, WaitKind, WaitingOn};
 pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
+
+/// See [`tasklog::drop_indexes`].
+pub(crate) fn drop_task_indexes() {
+    tasklog::drop_indexes();
+}
 pub(crate) use status::Status;
 mod usage;
 mod waiting;
@@ -1472,8 +1477,11 @@ impl CrewStore {
             }
             self.load_crewmate(&id)
                 .inspect_err(|err| {
-                    // i18n-ignore: log
-                    eprintln!("atlas crew: crewmate {id} skipped, unreadable: {err}")
+                    // No definition at all: a folder of records only (audit, approvals), not a damaged crewmate.
+                    if err.kind() != io::ErrorKind::NotFound {
+                        // i18n-ignore: log
+                        eprintln!("atlas crew: crewmate {id} skipped, unreadable: {err}")
+                    }
                 })
                 .ok()
         })
@@ -1780,7 +1788,7 @@ impl CrewStore {
             // The crewmate owns the directory's content: never follow a link it planted there.
             return super::spawn::layout::read_nofollow(&path).unwrap_or_default();
         }
-        std::fs::read_to_string(path).unwrap_or_default()
+        crate::fs::read_text_capped(&path, memory::READ_MAX).unwrap_or_default()
     }
 
     /// Write `memory.md`, truncating at [`crate::crew::memory::CAP_BYTES`] (on a character boundary).
@@ -1967,12 +1975,22 @@ impl CrewStore {
 
     /// Read usage records for aggregation. `crewmate_id = None` → all crewmates.
     pub fn read_usage(&self, crewmate_id: Option<&str>, since: u64) -> Vec<serde_json::Value> {
+        self.read_usage_over(crewmate_id, since).0
+    }
+
+    /// [`Self::read_usage`], saying when a file was over its limit and not counted whole.
+    pub fn read_usage_over(
+        &self,
+        crewmate_id: Option<&str>,
+        since: u64,
+    ) -> (Vec<serde_json::Value>, Option<atlas_core::progress::Coded>) {
+        let mut over = None;
         let mut out = Vec::new();
         let dirs: Vec<_> = if let Some(id) = crewmate_id {
             vec![self.crewmate_dir(id)]
         } else {
             let Ok(rd) = std::fs::read_dir(self.base.join(DIR)) else {
-                return out;
+                return (out, over);
             };
             rd.filter_map(|e| e.ok().map(|e| e.path()))
                 .filter(|p| {
@@ -1983,7 +2001,7 @@ impl CrewStore {
         };
         for d in dirs {
             let id_from_dir = d.file_name().map(|n| n.to_string_lossy().to_string());
-            for line in usage::read_lines(&d, since) {
+            for line in usage::read_lines(&d, since, &mut over) {
                 if let Ok(mut rec) = serde_json::from_str::<serde_json::Value>(&line)
                     && rec["ts"].as_u64().unwrap_or(0) >= since
                 {
@@ -1994,7 +2012,7 @@ impl CrewStore {
                 }
             }
         }
-        out
+        (out, over)
     }
 
     /// `<base>/crew/reviews.jsonl`: the reviews hostd saw each crewmate post (`reviewed`), the evidence of `review:

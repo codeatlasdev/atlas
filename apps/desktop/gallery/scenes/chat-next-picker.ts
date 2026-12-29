@@ -1,4 +1,4 @@
-import { engines, selection } from "#lib/chat/gallery/states.ts";
+import { engines, selection } from "#lib/chat/gallery/parts.ts";
 import { scene } from "../scene.ts";
 import { backend } from "./common.ts";
 

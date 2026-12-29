@@ -5,15 +5,18 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, message, notice, num, pictures, summary_of, text, tool_ended,
-    tool_started, uuid, write,
+    Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
+    tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
+use crate::crew::engine::claude::usage_reset;
 use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 use crate::crew::run_plan;
 
@@ -33,7 +36,7 @@ struct Call {
     at: Instant,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Claude {
     cwd: PathBuf,
     options: Options,
@@ -41,11 +44,13 @@ pub(crate) struct Claude {
     waiting: HashMap<String, String>,
     /// Steers not yet read: a `result` that leaves one behind does not end the turn.
     steers: HashSet<String>,
+    #[serde(skip)]
     calls: HashMap<String, Call>,
     /// The text of the message being streamed, its id, and why it stopped.
     body: String,
     body_id: String,
     stop_reason: String,
+    #[serde(skip)]
     thinking: Option<(i64, String, Instant)>,
     messages: u64,
     requests: u64,
@@ -110,6 +115,17 @@ impl Adapter for ClaudeAdapter {
     }
 }
 
+/// A UUID of the message: a journal played again names it as the first time did.
+fn uuid_of(client_id: &str) -> String {
+    let mut id = hex::encode(&Sha256::digest(client_id.as_bytes())[..16]).into_bytes();
+    id[12] = b'4';
+    id[16] = b'8';
+    for at in [8, 13, 18, 23] {
+        id.insert(at, b'-');
+    }
+    String::from_utf8(id).unwrap_or_default()
+}
+
 /// The arguments after the program. `resume`: the session exists.
 fn args(session: &str, resume: bool) -> Vec<String> {
     [
@@ -153,7 +169,7 @@ impl Claude {
     }
 
     fn user(&mut self, out: &mut Outs, m: &Message, priority: Option<&str>) -> String {
-        let uuid = uuid();
+        let uuid = uuid_of(&m.client_id);
         let mut content = vec![json!({"type": "text", "text": m.text})];
         content.extend(m.images.iter().map(|i| {
             json!({"type": "image", "source": {"type": "base64", "media_type": i.mime, "data": i.data}})
@@ -230,11 +246,15 @@ impl Claude {
             }
             "compact_boundary" => notice(out, "compaction", &[]),
             "api_retry" => out.push_back(Out::Event(RunEvent::Retrying {
-                why: text(&v["error"]).into(),
+                why: if v["usage_limit"].is_object() {
+                    "usage_limit".into()
+                } else {
+                    text(&v["error"]).into()
+                },
                 attempt: num(&v["attempt"]),
                 max: num(&v["max_retries"]),
                 delay_ms: num(&v["retry_delay_ms"]),
-                resets_at: None,
+                resets_at: usage_reset(v),
             })),
             "task_started" if v["is_backgrounded"] == true => {
                 background(out, v, ItemState::Running);
@@ -439,6 +459,8 @@ impl Claude {
             json!({
                 "title": r["description"].as_str().map(Into::into).or_else(|| summary_of(input)),
                 "input": input,
+                "call_id": r["tool_use_id"],
+                "takes_reason": true,
                 "always": !rules(r).is_empty(),
                 "rules": rules(r).iter().flat_map(|s| {
                     s["rules"].as_array().into_iter().flatten().map(|rule| {
@@ -489,6 +511,24 @@ impl Claude {
             Outcome::Done
         }));
         self.control(out, json!({"subtype": "get_context_usage"}));
+    }
+}
+
+/// `rate_limit_info` of a `rate_limit_event`: said only when requests are refused (`rejected`, with no paid usage
+/// covering it) and claude says when the window resets.
+fn limit(info: &Value, out: &mut Outs) {
+    let covered = text(&info["overageStatus"]).starts_with("allowed");
+    if info["status"] != "rejected" || covered {
+        return;
+    }
+    if let Some(resets_at) = info["resetsAt"].as_u64() {
+        out.push_back(Out::Event(RunEvent::Retrying {
+            why: "usage_limit".into(),
+            attempt: 0,
+            max: 0,
+            delay_ms: 0,
+            resets_at: Some(resets_at),
+        }));
     }
 }
 
@@ -564,6 +604,7 @@ impl Driver for Claude {
                 }
             }
             "system" => self.system(v, out),
+            "rate_limit_event" => limit(&v["rate_limit_info"], out),
             "stream_event" => self.stream(v, out),
             "assistant" => self.assistant(v, out),
             "user" => self.results(v, out),
@@ -624,7 +665,11 @@ impl Driver for Claude {
             }
             r
         } else {
-            json!({"behavior": "deny", "message": "The person said no."})
+            let message = answer.why().map_or_else(
+                || "The person said no.".to_string(),
+                |why| format!("The person said no: {why}"),
+            );
+            json!({"behavior": "deny", "message": message})
         };
         write(
             out,
@@ -645,6 +690,8 @@ impl Driver for Claude {
         self.setting.insert(id, (what, value.into()));
         Ok(())
     }
+
+    kept!();
 
     fn options(&self) -> &Options {
         &self.options

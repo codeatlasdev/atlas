@@ -39,6 +39,8 @@
 	export interface Blocked {
 		title: string;
 		action?: string | undefined;
+		/** Nothing can be sent for now; the box still takes a draft. */
+		held?: boolean;
 		onaction?: (() => void) | undefined;
 		/** Nothing can be sent at all (read-only from cache). */
 		readOnly?: boolean | undefined;
@@ -52,6 +54,7 @@
 		blocked,
 		queue = [],
 		paused = false,
+		stopped = false,
 		commands = [],
 		files = [],
 		context,
@@ -70,6 +73,7 @@
 		oninput,
 		accept = asDataUrls,
 		ondraft,
+		says,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -81,6 +85,7 @@
 		blocked?: Blocked | undefined;
 		queue?: Queued[];
 		paused?: boolean;
+		stopped?: boolean | undefined;
 		commands?: { name: string; description?: string }[];
 		files?: string[];
 		context?: { used: number; max: number } | undefined;
@@ -111,6 +116,8 @@
 		accept?: ((files: File[], held: Attachment[]) => Promise<Attachment[]>) | undefined;
 		/** The draft, whenever it changes: a place that keeps it elsewhere. */
 		ondraft?: ((draft: Draft) => void) | undefined;
+		/** What Enter does with what is written now, when it is not the usual: the button and the line under say it. */
+		says?: ((text: string, pictures: number) => string | undefined) | undefined;
 	} = $props();
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
@@ -142,7 +149,10 @@
 			? slash
 			: atHits(text, files).map((f) => ({ label: f, hint: "", next: completeAt(text, f) }));
 	});
-	const ready = $derived(!blocked?.readOnly && !loading && (text.trim() !== "" || images.length > 0));
+	const ready = $derived(
+		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
+	);
+	const said = $derived(says?.(text, images.length));
 	const placeholder = $derived(
 		own ??
 			(answering
@@ -228,6 +238,7 @@
 		value: text,
 		start: box?.selectionStart ?? text.length,
 		end: box?.selectionEnd ?? text.length,
+		pictures: images.length,
 	});
 	export async function write(value: string, cursor = value.length) {
 		text = value;
@@ -241,6 +252,8 @@
 		void put(text);
 	}
 	export const focus = () => box?.focus();
+	/** A quote after what is written, ready for the person's words. */
+	export const quote = (words: string) => put(`${text.trim() ? `${text.trimEnd()}\n\n` : ""}${words}\n\n`);
 
 	async function edit(q: Queued) {
 		const of = key;
@@ -300,6 +313,7 @@
 		<QueueCards
 			{queue}
 			{paused}
+			{stopped}
 			{onsendnow}
 			{onresume}
 			onchange={(q) => onqueue?.(q)}
@@ -389,39 +403,43 @@
 			{/if}
 			{#if models}<ModelPicker {...models} />{/if}
 			{@render pills?.()}
-			<span class="grow"></span>
-			{#if context}<ContextRing {...context} />{/if}
-			{#if working && onstop}
-				<button
-					type="button"
-					class="round stop"
-					aria-label={m.chat_stop()}
-					title={m.chat_stop()}
-					onclick={onstop}><Square size={12} fill="currentColor" /></button
-				>
-			{/if}
-			{#if !working || ready}
-				<button
-					type="button"
-					class="round send"
-					aria-label={m.chat_send()}
-					title={m.chat_send()}
-					aria-disabled={!ready}
-					onclick={() => (ready ? void send() : box?.focus())}><ArrowUp size={15} /></button
-				>
-			{/if}
+			<!-- Together at the right, also on a line of their own in a narrow pane. -->
+			<div class="end">
+				{#if context}<ContextRing {...context} />{/if}
+				{#if working && onstop}
+					<button
+						type="button"
+						class="round stop"
+						aria-label={m.chat_stop()}
+						title={m.chat_stop()}
+						onclick={onstop}><Square size={12} fill="currentColor" /></button
+					>
+				{/if}
+				{#if !working || ready}
+					<button
+						type="button"
+						class="round send"
+						aria-label={said ?? m.chat_send()}
+						title={said ?? m.chat_send()}
+						aria-disabled={!ready}
+						onclick={() => (ready ? void send() : box?.focus())}><ArrowUp size={15} /></button
+					>
+				{/if}
+			</div>
 		</div>
 	</div>
 	<div class="under">
-		{working
-			? `${m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
-			: m.chat_send_hint()}
+		{said ??
+			(working
+				? `${m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
+				: m.chat_send_hint())}
 	</div>
 </div>
 
 <style>
 	.composer {
 		display: flex;
+		flex: none;
 		flex-direction: column;
 		gap: 6px;
 		min-width: 0;
@@ -454,8 +472,11 @@
 		gap: 6px;
 		min-width: 0;
 	}
-	.grow {
-		flex: 1;
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: auto;
 	}
 	.round {
 		display: grid;

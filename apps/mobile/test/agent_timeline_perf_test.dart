@@ -13,7 +13,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
-import 'package:atlas_mobile/features/agents/tree/crew_rail.dart';
+import 'package:atlas_mobile/features/agents/helpers_line.dart';
 
 class _Storage extends MacStorage {
   _Storage() : super(storage: null);
@@ -144,8 +144,8 @@ void main() {
     expect(before, isNotEmpty);
     final polls = pc.count('agent_history');
 
-    // Three more polls, each answering the very same history.
-    await _settle(t, 6500);
+    // Three more polls, each answering the very same history (2, 4, 8 s apart).
+    await _settle(t, 14500);
     expect(
       pc.count('agent_history'),
       greaterThanOrEqualTo(polls + 3),
@@ -179,14 +179,14 @@ void main() {
       ),
     );
     await _pump(t, pc);
-    // CrewRail is made fresh by every build of the screen.
-    final rail = t.widget<CrewRail>(find.byType(CrewRail));
+    // HelpersLine is made fresh by every build of the screen.
+    final line = t.widget<HelpersLine>(find.byType(HelpersLine));
     final blocks = _blocks(t).toList();
     final polls = pc.count('agent_tree');
-    await _settle(t, 6500);
+    await _settle(t, 14500);
     expect(pc.count('agent_tree'), greaterThanOrEqualTo(polls + 3));
     expect(
-      identical(t.widget<CrewRail>(find.byType(CrewRail)), rail),
+      identical(t.widget<HelpersLine>(find.byType(HelpersLine)), line),
       isTrue,
       reason: 'the screen was rebuilt by a crew poll that changed nothing',
     );
@@ -211,13 +211,11 @@ void main() {
       ),
     );
     await _pump(t, pc);
-    expect(find.byType(CrewRail), findsOneWidget);
-    final rail = t.widget<CrewRail>(find.byType(CrewRail));
-    expect(rail.tree.node('Scout')!.status, 'running');
+    expect(find.text('1 working'), findsOneWidget);
     running = 'completed';
-    await _settle(t, 2500);
-    final now = t.widget<CrewRail>(find.byType(CrewRail));
-    expect(now.tree.node('Scout')!.status, 'completed');
+    await _settle(t, 16500);
+    expect(find.text('1 working'), findsNothing);
+    expect(find.text('1 done'), findsOneWidget);
     await _unmount(t);
   });
 

@@ -23,7 +23,7 @@ use crate::crew::store::{CrewmateSession, UsageRecord};
 use super::settings::{self, Observed};
 use super::{
     TurnCtx, TurnResult, classify_failure, coded, codes, launch, omp_mcp, program, split_code,
-    tool_result_text, turn_timeout,
+    tool_result_text,
 };
 
 /// hostd's answer to one tool call omp itself asks about (`true`: allow): the same decision (`crew::approval`) the approval
@@ -254,6 +254,40 @@ impl End<RpcOut> {
     }
 }
 
+/// Resolves when hostd ends the turn by itself: its timeout, which goes on through a restart, or it leaves an engine the
+/// keeper holds to the next hostd (an update).
+async fn stopped(exec: &launch::Exec, cancel: &super::TurnCancel) -> &'static str {
+    #[cfg(unix)]
+    {
+        if exec.holding() {
+            cancel.set_held();
+        }
+        tokio::select! {
+            () = tokio::time::sleep(exec.turn_left()) => "timed out after 2 h",
+            () = cancel.left() => "left to the next hostd",
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = (exec, cancel);
+        tokio::time::sleep(super::turn_timeout()).await;
+        "timed out after 2 h"
+    }
+}
+
+/// The turn is over: an engine the keeper holds ends here, unless it was left running.
+async fn end_kept(exec: &launch::Exec, cancel: &super::TurnCancel) {
+    #[cfg(unix)]
+    if !cancel.is_left() {
+        exec.end_held().await;
+    }
+    #[cfg(windows)]
+    let _ = (exec, cancel);
+}
+
+use super::omp_extension::write_approval_extension;
+pub(crate) use super::omp_extension::write_approval_extension_pub;
+
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("omp"));
     launch::start_outside(&mut cmd.env, ctx.crewmate_dir)?;
@@ -320,6 +354,11 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let turn_secret = ctx.cancel.secret().unwrap_or_default();
     let approver = |tool: String, input: Value| -> Decision<'_> {
         let client = &client;
+        // Answered by an earlier hostd, and the answer is not sent twice: nobody is asked again.
+        #[cfg(unix)]
+        if ctx.exec.passes_over() {
+            return Box::pin(async { false });
+        }
         let ep = (ctx.hook_port, ctx.hook_token, ctx.pane_key, turn_secret);
         Box::pin(async move { hostd_allows(client, ep, tool, input).await })
     };
@@ -327,7 +366,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let end = tokio::select! {
         r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel, Some(&approver), &apply) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
-        () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
+        why = stopped(ctx.exec, ctx.cancel) => End::Stopped(why),
     };
     let died = end.process_died();
     if died
@@ -353,8 +392,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     };
 
     // Always end the whole tree: the process is not expected to exit on its own, and the tools it
-    // started must not outlive the turn.
+    // started must not outlive the turn. One the keeper holds is left running for the next hostd instead.
     drop(guard);
+    end_kept(ctx.exec, ctx.cancel).await;
 
     let (reply, new_session_file, usage, observed) = result?;
 
@@ -412,6 +452,9 @@ pub(super) async fn drive_rpc_applying_for_test(
     )
     .await
 }
+
+/// Asks omp to stop what it is doing. The one line whose place among the others is not decided by what omp printed.
+pub(super) const ABORT: &[u8] = b"{\"id\":\"a\",\"type\":\"abort\"}\n";
 
 /// Send the prompt, collect the reply, obtain the session file path.
 #[allow(clippy::too_many_arguments)]
@@ -487,8 +530,7 @@ async fn drive_rpc(
             l = lines.next_line() => l.map_err(|e| e.to_string())?,
             () = cancel.stop_asked(), if !aborted => {
                 aborted = true;
-                let abort = serde_json::json!({"id": "a", "type": "abort"}).to_string();
-                let _ = stdin.write_all(format!("{abort}\n").as_bytes()).await;
+                let _ = stdin.write_all(ABORT).await;
                 let _ = stdin.flush().await;
                 continue;
             }
@@ -839,100 +881,6 @@ fn compaction_args(
 /// The folder of the extension package inside the crewmate's dir.
 const PACKAGE: &str = "omp-atlas";
 
-/// Public wrapper for use from runner.rs.
-pub(crate) fn write_approval_extension_pub(
-    path: &std::path::Path,
-    hook_port: u16,
-    hook_token: &str,
-    pane_key: &str,
-) -> Result<(), String> {
-    write_approval_extension(path, hook_port, hook_token, pane_key)
-}
-
-/// Write the TypeScript omp approval extension to `path`.
-/// The extension listens for `tool_call` events via the omp Extension API and
-/// POSTs to hostd's `/hook/omp/decision` endpoint, blocking until the user
-/// allows or denies the tool call (hostd waits [`CREWMATE_DECISION_WAIT`], 30 minutes).
-fn write_approval_extension(
-    path: &std::path::Path,
-    hook_port: u16,
-    hook_token: &str,
-    pane_key: &str,
-) -> Result<(), String> {
-    // Embed hook coordinates directly so the extension works even if env vars
-    // are not propagated by the omp extension runtime.
-    let content = format!(
-        r#"// Atlas hostd approval extension — generated, do not edit.
-// FAIL-CLOSED: any error, timeout, non-2xx, or malformed reply blocks the tool call.
-
-export default function atlasApproval(pi) {{
-    const HOST  = process.env.ATLAS_HOOK_HOST  || "127.0.0.1";
-    const PORT  = process.env.ATLAS_HOOK_PORT  || "{port}";
-    const TOKEN = process.env.ATLAS_HOOK_TOKEN || "{token}";
-    const PANE  = process.env.ATLAS_PANE_KEY   || "{pane}";
-    // This turn's own secret, from its env only (a file of the crewmate's is shared by its tasks).
-    const TURN  = process.env.ATLAS_TURN_SECRET || "";
-
-    pi.on("tool_call", async (event) => {{
-        // Fail-closed: the tool runs only on an explicit "allow"; every other end blocks it and says which.
-        let reason = "the approval request failed";
-        try {{
-            const resp = await fetch(
-                `http://${{HOST}}:${{PORT}}/hook/omp/decision`,
-                {{
-                    method: "POST",
-                    headers: {{
-                        "Content-Type": "application/json",
-                        "x-atlas-hook-token": TOKEN,
-                    }},
-                    body: JSON.stringify({{
-                        pane_key: PANE,
-                        turn: TURN,
-                        payload: {{ tool_name: event.toolName, tool_input: event.input }},
-                    }}),
-                    // Longer than hostd's own wait, which answers first (and audits it).
-                    signal: AbortSignal.timeout({wait_ms}),
-                }},
-            );
-            if (!resp.ok) {{
-                reason = `the approval request failed: hostd answered ${{resp.status}}`;
-            }} else {{
-                const data = await resp.json();
-                // What hostd wants the agent to read as a message of its own (a mode change, an allowed call's
-                // comment): a steering message, delivered whatever the decision.
-                if (data && typeof data.steer === "string" && data.steer) {{
-                    try {{ pi.sendUserMessage(data.steer, {{ deliverAs: "steer" }}); }} catch (_) {{}}
-                }}
-                if (data && data.decision === "allow") return;
-                // The reason hostd gives (the owner's comment, a rail, nobody answered) comes back to the agent as is.
-                reason = data && typeof data.message === "string" && data.message
-                    ? data.message
-                    : data && data.decision === "deny"
-                        ? "the owner denied this tool call"
-                        : "nobody answered the approval request in time";
-            }}
-        }} catch (e) {{
-            reason = e && e.name === "TimeoutError"
-                ? "nobody answered the approval request in time"
-                : `the approval request failed: ${{e && e.message}}`;
-        }}
-        return {{ block: true, reason }};
-    }});
-}}
-"#,
-        port = hook_port,
-        token = hook_token,
-        pane = pane_key,
-        wait_ms = EXTENSION_WAIT.as_millis(),
-    );
-    if let Some(parent) = path.parent() {
-        // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
-        std::fs::create_dir_all(parent).map_err(|e| format!("omp extension dir: {e}"))?;
-    }
-    // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
-    std::fs::write(path, content).map_err(|e| format!("omp extension write: {e}"))
-}
-
 /// The text of the last assistant message of an `agent_end` event.
 fn last_assistant_text(agent_end: &Value) -> Option<String> {
     agent_end
@@ -1065,7 +1013,14 @@ mod tests {
     // crewmate's own that comes before it. Checked with omp 19.4.9.
     #[test]
     fn a_real_omp_takes_hostds_overlay_over_the_global_and_the_project_settings() {
-        let Ok(out) = std::process::Command::new("omp").arg("--version").output() else {
+        // Its own home: asking a version must not touch the person's.
+        let own = tempfile::tempdir().unwrap();
+        let Ok(out) = std::process::Command::new("omp")
+            .env("HOME", own.path())
+            .env("PI_CODING_AGENT_DIR", own.path())
+            .arg("--version")
+            .output()
+        else {
             return;
         };
         if !out.status.success() {

@@ -1,0 +1,9 @@
+{
+  "args": {
+    "pane": "nobody"
+  },
+  "code": "agent.session_missing",
+  "error": "unknown agent pane",
+  "id": 1,
+  "ok": false
+}

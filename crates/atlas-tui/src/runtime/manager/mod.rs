@@ -9,6 +9,7 @@ use crate::config::{ActionConfig, ProjectConfig, Selection};
 use crate::runtime::service::{ServiceState, ServiceStatus};
 
 mod actions;
+mod compose;
 mod devices;
 mod disk_log;
 #[cfg(test)]
@@ -41,7 +42,7 @@ mod tunnel_ctl;
 mod types;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use disk_log::{append_mark, log_file_stem, open_stream_log, rotate_stream_log};
 
@@ -95,6 +96,14 @@ pub struct ServiceManager {
     /// Exit policy: SIGTERM our ssh on stop_all (true) or leave it for reuse.
     pub(crate) tunnel_kill_on_exit: bool,
     pub(crate) docker: Option<crate::runtime::docker::DockerManager>,
+    /// The watcher's last word on the daemon; `None` before its first.
+    pub(crate) docker_up: Option<bool>,
+    /// Compose start tasks, so quit leaves none behind (`compose.rs`).
+    pub(crate) composing: Vec<tokio::task::JoinHandle<()>>,
+    /// Holds a `compose up` no modelled service asked for.
+    pub(crate) compose_whole: Option<Arc<tokio::sync::watch::Sender<()>>>,
+    /// Set when the stack goes down: a compose task of before starts no app service.
+    pub(crate) abandoned: Arc<std::sync::atomic::AtomicBool>,
     /// Active interactive sessions (session: true actions).
     pub(crate) sessions: HashMap<String, ManagedSession>,
     /// Mobile config from atlas.local.yaml (team_id, bundle_id, etc.)
@@ -167,7 +176,12 @@ impl ServiceManager {
         self.iter_svcs().map(|(_, s)| &s.status).collect()
     }
 
-    /// Whether atlas runs a process for `name`: only then is there something to restart.
+    /// Whether there is something to start or restart: a process atlas runs, or a compose service.
+    pub fn can_restart(&self, name: &str) -> bool {
+        self.runs_process(name) || (self.docker.is_some() && self.services.contains_key(name))
+    }
+
+    /// Whether atlas runs a process for `name`.
     pub fn runs_process(&self, name: &str) -> bool {
         self.services.get(name).is_some_and(|s| s.command.is_some())
     }

@@ -2,6 +2,8 @@
 //! adoption from a predecessor, and the freeze/thaw pair of a live handoff
 //! (see [`crate::handoff`]).
 
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::Arc;
 #[cfg(unix)]
@@ -14,18 +16,78 @@ use anyhow::{Context, Result};
 use super::master::{Master, Waiter};
 use super::{Buf, Init, Meta, Session, bin_path, meta_path, ring_tail};
 #[cfg(unix)]
-use super::{Io, Isolation, open_append};
+use super::{Io, Isolation, Saved, open_append, saved};
 #[cfg(unix)]
 use crate::handoff::{ExitWatch, SessionState};
+#[cfg(unix)]
+use crate::keeper::{Entry, Keeper, Stdio};
 use crate::protocol::Scope;
 
-/// How long `freeze` waits (10 ms ticks) for a scrollback rewrite in flight.
+/// Who owns a terminal: the keeper `pid` that holds it, else this daemon.
+pub(super) fn owner(pid: Option<u32>) -> atlas_core::hygiene::Owner {
+    pid.map(|pid| atlas_core::hygiene::Owner {
+        pid,
+        start: atlas_core::procs::start_time(pid).unwrap_or(0),
+    })
+    .unwrap_or_else(atlas_core::hygiene::Owner::current)
+}
+
+/// Record who holds every live terminal of `sessions`, in one write: the keeper those it lists (they outlive this
+/// daemon), this daemon the rest. A terminal whose record was never written (hostd died first, a full disk) gets
+/// one. A keeper that does not answer leaves the records as they are. `false`: they are not written yet.
+pub(crate) fn own_all(dir: &Path, scroll_dir: &Path, sessions: &[Arc<Session>]) -> bool {
+    #[cfg(unix)]
+    let (keeper, held) = {
+        let k = Keeper::at(dir);
+        match (k.hello(), k.list()) {
+            (Ok(h), Ok(list)) => (Some(h.pid), list.into_iter().map(|e| e.id).collect()),
+            _ if crate::keeper::pid(dir).is_some() => return false,
+            _ => (None, Vec::new()),
+        }
+    };
+    #[cfg(windows)]
+    let (keeper, held): (Option<u32>, Vec<String>) = {
+        let _ = dir;
+        (None, Vec::new())
+    };
+    let (kept, mine) = (owner(keeper), atlas_core::hygiene::Owner::current());
+    let roots = sessions
+        .iter()
+        .filter(|s| s.exited().is_none() && !s.isolated())
+        .filter_map(|s| {
+            let by_keeper = held.contains(&s.id);
+            s.root(if by_keeper { kept } else { mine })
+        })
+        .collect();
+    let reg = atlas_core::hygiene::Registry::in_existing(&crate::paths::hygiene_base(scroll_dir));
+    let written = reg.add_roots(roots);
+    if let Err(e) = &written {
+        // i18n-ignore: log
+        log_line!("atlas hostd: could not record who holds the terminals: {e}");
+    }
+    written.is_ok()
+}
+
+/// Waits for the end of a program that is not this daemon's child: the keeper knows its code when it started it.
 #[cfg(unix)]
-const REWRITE_WAIT_TICKS: u32 = 300;
+pub(super) fn waiter(dir: &Path, id: &str, pid: Option<u32>) -> Waiter {
+    let watch = pid.map(ExitWatch::new);
+    let (k, id) = (Keeper::at(dir), id.to_string());
+    Box::new(move || match k.wait_end(&id) {
+        Ok((code, signal)) => {
+            if let (Some(pid), Some(signal)) = (pid, signal) {
+                crate::close::note_signal(pid, &atlas_core::sys::signal_name(signal));
+            }
+            code
+        }
+        Err(_) => watch.and_then(ExitWatch::wait),
+    })
+}
 
 impl Session {
     /// Restore an exited session from a scrollback file left by a previous daemon.
     pub fn cold(id: &str, scroll_dir: &Path) -> Option<Arc<Session>> {
+        let lost = Session::lost(scroll_dir, id)?;
         let data = std::fs::read(bin_path(scroll_dir, id)).ok()?;
         let meta = std::fs::read(meta_path(scroll_dir, id))
             .ok()
@@ -42,21 +104,31 @@ impl Session {
                 created_ms: 0,
             });
         let (ring, file_len) = ring_tail(&data);
-        Some(Session::new(
+        let mut meta = meta;
+        let (mut size, mut title, mut track) = ((80, 24), String::new(), None);
+        // Lost while running: the folder, size and title it had then, not those it started with.
+        if let Some(l) = lost {
+            (size, title, meta.cwd, track) = (l.size, l.title, l.cwd, Some(l.track));
+        }
+        let s = Session::new(
             Init {
                 id: id.to_string(),
                 meta,
                 pid: None,
-                title: String::new(),
+                title,
                 exited: Some(None),
-                size: (80, 24),
+                size,
                 io: None,
                 buf: Buf::new(ring, None, file_len),
                 #[cfg(unix)]
                 iso: None,
             },
             scroll_dir,
-        ))
+        );
+        if let Some(t) = track {
+            *s.track.lock() = t;
+        }
+        Some(s)
     }
 
     /// Take over a session frozen by the previous daemon (see `handoff`). A live one
@@ -71,6 +143,15 @@ impl Session {
     ) -> Result<Arc<Session>> {
         let data = std::fs::read(bin_path(scroll_dir, &st.id)).unwrap_or_default();
         let (ring, file_len) = ring_tail(&data);
+        // A terminal taken back from the keeper carries no title: the program's last one is in its output.
+        let title = if st.title.is_empty() {
+            super::title::TitleParser::default()
+                .feed(&ring.iter().copied().collect::<Vec<u8>>())
+                .map(super::title::shown)
+                .unwrap_or_default()
+        } else {
+            st.title
+        };
         let meta = Meta {
             cwd: st.cwd,
             argv: st.argv,
@@ -108,7 +189,7 @@ impl Session {
             buf.file = open_append(&bin_path(scroll_dir, &st.id));
             io = Some(Io {
                 master: Some(Master::Fd(fd)),
-                writer: Box::new(writer),
+                writer: Some(writer),
             });
             run = Some(reader);
         }
@@ -117,7 +198,7 @@ impl Session {
                 id: st.id,
                 meta,
                 pid: st.pid,
-                title: st.title,
+                title,
                 exited: st.exited.then_some(st.exit_code),
                 size: (st.cols, st.rows),
                 io,
@@ -126,6 +207,10 @@ impl Session {
             },
             scroll_dir,
         );
+        // It left while the previous hostd watched it: that is not the host going away.
+        if st.exited {
+            *s.ended.lock() = Some(crate::close::Ended::Exit);
+        }
         if let Some(reader) = run {
             // The child is not ours: no waitpid. Pty EOF, then the kqueue watch opened
             // now (while it is alive); the exit code is only known when the OS reports it.
@@ -141,8 +226,145 @@ impl Session {
         if let Some(iso) = &self.iso {
             return iso.waiter();
         }
-        let watch = self.pid.map(ExitWatch::new);
-        Box::new(move || watch.and_then(ExitWatch::wait))
+        waiter(&crate::paths::hygiene_base(&self.dir), &self.id, self.pid)
+    }
+
+    /// Take back a terminal the keeper holds. `None`: it has ended and nothing of it is left to show. A live program
+    /// is taken whatever its files say: missing (a full disk, an older build's close) or unreadable, it is shown
+    /// with what is known of it.
+    #[cfg(unix)]
+    pub(crate) fn from_keeper(
+        k: &Keeper,
+        e: &Entry,
+        scroll_dir: &Path,
+        helper: Option<&crate::crew::spawn::client::Client>,
+    ) -> Result<Option<Arc<Session>>> {
+        // Closed by someone: its program ended and its files were removed.
+        if e.exited.is_some()
+            && !meta_path(scroll_dir, &e.id).exists()
+            && !bin_path(scroll_dir, &e.id).exists()
+        {
+            let _ = k.forget(&e.id, false);
+            return Ok(None);
+        }
+        let saved = saved(scroll_dir, &e.id).unwrap_or_else(Saved::unknown);
+        // With a master, the output still in it is read first and the end follows, as for a live one.
+        let fd = match e.has_fd.then(|| k.take(&e.id)).transpose()? {
+            Some(Stdio::Pty(fd)) => Some(fd),
+            Some(Stdio::Pipes { .. }) => return Ok(None),
+            None => None,
+        };
+        if fd.is_none() && e.exited.is_none() {
+            return Ok(None);
+        }
+        let (cols, rows) = fd
+            .as_ref()
+            .and_then(|fd| atlas_core::sys::pty_size(fd.as_raw_fd()))
+            .unwrap_or((80, 24));
+        // A program that ended while nobody watched, and whose pid may be another's by now.
+        let pid = Some(e.pid);
+        // Ended and already read: shown as any terminal of an earlier daemon (no command), with its real code.
+        let argv = if fd.is_some() {
+            saved.meta.argv
+        } else {
+            Vec::new()
+        };
+        let state = SessionState {
+            id: e.id.clone(),
+            cwd: saved.meta.cwd,
+            argv,
+            scope: saved.meta.scope,
+            created_at: saved.meta.created_at,
+            created_ms: saved.meta.created_ms,
+            title: String::new(),
+            cols,
+            rows,
+            pid,
+            file_len: 0,
+            exited: fd.is_none(),
+            exit_code: e.exited.flatten(),
+            fd: None,
+            iso: saved.iso,
+        };
+        let s = Session::adopt(state, fd, scroll_dir, helper)?;
+        // It ended while nobody watched: whatever has its pid now is not it.
+        if e.exited.is_some() {
+            s.born.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
+        if s.title.lock().is_empty() {
+            *s.title.lock() = saved.title;
+        }
+        Ok(Some(s))
+    }
+
+    /// Give the keeper a copy of this live terminal's master and record it as the holder. `false`: nothing was
+    /// parked (a pipe, an ended one, a keeper that did not take it); the watcher tries again.
+    #[cfg(unix)]
+    pub(crate) fn park(&self, k: &Keeper) -> bool {
+        if self.exited().is_some() {
+            return false;
+        }
+        let fd = self
+            .io
+            .lock()
+            .as_ref()
+            .and_then(|io| io.master.as_ref()?.dup_file().ok());
+        let (Some(fd), Some(pid)) = (fd, self.pid) else {
+            return false;
+        };
+        match k.park(&self.id, pid, &[fd.as_raw_fd()]) {
+            Ok(()) => true,
+            Err(e) => {
+                // i18n-ignore: log
+                log_line!("atlas hostd: keeper: could not hold {}: {e}", self.id);
+                false
+            }
+        }
+    }
+
+    /// Whether `<id>.json` names a program that is known to have ended.
+    #[cfg(unix)]
+    pub(crate) fn saved_ended(id: &str, scroll_dir: &Path) -> bool {
+        saved(scroll_dir, id)
+            .and_then(|s| s.pid)
+            .is_some_and(|pid| !atlas_core::sys::pid_alive(pid))
+    }
+
+    fn isolated(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.iso.is_some()
+        }
+        #[cfg(windows)]
+        {
+            false
+        }
+    }
+
+    /// This terminal's registry record, under `owner`.
+    fn root(&self, owner: atlas_core::hygiene::Owner) -> Option<atlas_core::hygiene::Root> {
+        let pid = self.pid?;
+        let start = atlas_core::procs::start_time(pid)?;
+        // The program ended and its number is another process's by now: a record would end that one.
+        #[cfg(unix)]
+        if start != self.born.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        Some(atlas_core::hygiene::Root {
+            session: self.id.clone(),
+            owner,
+            pid,
+            start,
+            kind: atlas_core::hygiene::Kind::Terminal,
+            label: self
+                .meta
+                .argv
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "shell".into()),
+            project: Some(self.meta.cwd.clone()),
+            started_at: self.meta.created_at,
+        })
     }
 
     /// Stop reading, flush what was read into the ring/file, and describe the session
@@ -166,14 +388,8 @@ impl Session {
         };
         let exited = self.exited();
         let (cols, rows) = *self.size.lock();
-        // The reader is stopped, so no new rewrite starts: wait (bounded) for the one in flight, else
-        // the successor would read a file without the output it is still to receive, and a `.tmp-`.
-        for _ in 0..REWRITE_WAIT_TICKS {
-            if self.buf.lock().trim.is_none() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        // The reader is stopped, so no new rewrite starts.
+        self.rewritten().await;
         let file_len = self.buf.lock().file_len;
         Some((
             SessionState {

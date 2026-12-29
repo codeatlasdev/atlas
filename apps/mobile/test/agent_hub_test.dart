@@ -18,7 +18,6 @@ import 'package:atlas_mobile/features/agents/hub/hub_totals.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 import 'package:atlas_mobile/features/agents/timeline/timeline_block.dart';
 import 'package:atlas_mobile/features/agents/timeline/timeline_notices.dart';
-import 'package:atlas_mobile/features/agents/tree/jobs_strip.dart';
 import 'package:atlas_mobile/features/agents/tree/todo_card.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
@@ -363,47 +362,22 @@ void main() {
       expect(find.text('Agent hub'), findsNothing);
     });
 
-    testWidgets('Back to parent opens the parent; the root says Main', (
-      t,
-    ) async {
-      final calls = await _hub(t);
-      await t.tap(find.byKey(const ValueKey('hub-Scout.Deep')));
-      await _settle(t);
-      expect(find.text('Back to Scout'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('detail-parent')));
-      await _settle(t);
-      expect(calls.focused, ['Scout']);
-    });
-
-    testWidgets('a depth-1 agent goes back to Main', (t) async {
-      final calls = await _hub(t);
-      await t.tap(find.byKey(const ValueKey('hub-Fixer')));
-      await _settle(t);
-      expect(find.text('Back to Main'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('detail-parent')));
-      await _settle(t);
-      expect(calls.focused, ['']);
-    });
-
     testWidgets('Message is labelled for who it reaches', (t) async {
       final calls = await _hub(t);
       await t.tap(find.byKey(const ValueKey('hub-Scout')));
       await _settle(t);
-      expect(find.text('Message Main about Scout'), findsOneWidget);
+      expect(find.text('Message about Scout'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('detail-message')));
       await _settle(t, 1200);
       expect(calls.messaged, ['Scout']);
       expect(find.text('Agent hub'), findsNothing);
     });
 
-    testWidgets('the root detail has Message, no parent, and its todos', (
-      t,
-    ) async {
+    testWidgets('the root detail has Message and its todos', (t) async {
       await _hub(t);
       await t.tap(find.byKey(const ValueKey('hub-')));
       await _settle(t);
       expect(find.text('Message'), findsOneWidget);
-      expect(find.byKey(const ValueKey('detail-parent')), findsNothing);
       expect(find.text('To-dos'), findsOneWidget);
       expect(find.text('1/3 done · Write the hub'), findsOneWidget);
       expect(
@@ -423,43 +397,6 @@ void main() {
   });
 
   group('root strips', () {
-    testWidgets('waiting on N jobs lists the running subagents', (t) async {
-      await t.pumpWidget(
-        MaterialApp(
-          theme: atlasTheme(),
-          home: Scaffold(
-            body: JobsStrip(tree: _tree(), onOpen: (_) {}),
-          ),
-        ),
-      );
-      expect(find.text('Waiting on 1 job'), findsOneWidget);
-      expect(find.byKey(const ValueKey('job-Scout')), findsOneWidget);
-      expect(find.byKey(const ValueKey('job-Fixer')), findsNothing);
-      // The bar is the context share of that job.
-      final bar = t.widget<LinearProgressIndicator>(
-        find.descendant(
-          of: find.byKey(const ValueKey('job-Scout')),
-          matching: find.byType(LinearProgressIndicator),
-        ),
-      );
-      expect(bar.value, closeTo(.292, 1e-9));
-    });
-
-    testWidgets('nothing running: no strip', (t) async {
-      await t.pumpWidget(
-        MaterialApp(
-          theme: atlasTheme(),
-          home: Scaffold(
-            body: JobsStrip(
-              tree: const AgentTree([AgentNode(id: '', status: 'idle')]),
-              onOpen: (_) {},
-            ),
-          ),
-        ),
-      );
-      expect(find.textContaining('Waiting on'), findsNothing);
-    });
-
     testWidgets('the todo card collapses to the current task and expands', (
       t,
     ) async {
@@ -628,11 +565,6 @@ void main() {
       expect(agoText(_l, 10000, nowMs: 40000), '30s ago');
       expect(agoText(_l, 0 + 1, nowMs: 5 * 60 * 1000 + 1), '5m ago');
       expect(agoText(_l, 100, nowMs: 50), '', reason: 'never in the future');
-      expect(clockText(0), '');
-      expect(
-        clockText(DateTime(2026, 1, 2, 3, 4, 5).millisecondsSinceEpoch),
-        '03:04:05',
-      );
     });
 
     test('totals add the figures that exist and skip the rest', () {
@@ -654,5 +586,17 @@ void main() {
         r'$0.75 · 1m 1s active · 3 requests · 3 tools · 2.0k tokens',
       );
     });
+  });
+
+  // Seen on the simulator: the roster and the timeline showed `# Target` and `**bold**`.
+  test('an assignment in markdown is one sentence without marks in the roster', () {
+    const node = AgentNode(
+      id: 'CartReader',
+      parent: '',
+      status: 'running',
+      task:
+          '# Target\nThe person who buys: **Ana**, a new customer. She asked.',
+    );
+    expect(hubTask(node), 'The person who buys: Ana, a new customer.');
   });
 }

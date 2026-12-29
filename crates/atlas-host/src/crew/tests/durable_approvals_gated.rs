@@ -381,10 +381,11 @@ async fn a_session_another_task_has_is_not_taken_from_the_plugin() {
         "A's own session is A's"
     );
 
-    // The crewmate's stored session, a live turn's printed session and a turn being parked.
+    // The crewmate's stored session, a live turn's printed session and a turn being parked. Not the ending the fake
+    // engine gives: A's session may have been made in the very millisecond one of these names.
     let fresh = |n: u64| {
         format!(
-            "ses_{:012x}AbCdEfGhIjKlMn",
+            "ses_{:012x}ZyXwVuTsRqPoNm",
             (!((now_ms - n) * 4096)) & 0xffff_ffff_ffff
         )
     };

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
 import { SEED } from "#lib/components/terminal/sink.ts";
-import { REST_DELAY_MS, imeStagingKey, keepTextareaAtRest } from "./xtermInput.ts";
+import { REST_DELAY_MS, imeStagingKey, keepTextareaAtRest, seenHistory } from "./xtermInput.ts";
 
 // Incident (issue #23, Linux = xterm.js on WebKitGTK + IBus, pt-BR dead keys): typing `´` then `e` replayed
 // everything typed earlier plus runs of spaces ("sóáá      é   ç    é  ó"). xterm.js never empties its hidden
@@ -313,4 +313,32 @@ test("stop() detaches every listener and timer: a later key leaves the textarea 
 	quiet();
 	expect(r.ta.value).toBe("x");
 	expect(jest.getTimerCount()).toBe(0);
+});
+
+// Incident (hostd died and came back, and every start of the app, web terminal): the history was parsed as new output,
+// so xterm's answers to questions already answered were typed into the running program (`^[[?1;2c` at the prompt).
+test("history a view had before is drawn and not answered; the rest, and a key meanwhile, go to the program", () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const term = new Terminal({ allowProposedApi: true });
+	terms.push(term);
+	term.open(host);
+	const history = seenHistory(term);
+	const sent: string[] = [];
+	term.onData((d) => history.answersAgain(d) || sent.push(d));
+	const asks = "\x1b[c\x1b[>c\x1b[5n\x1b[6n\x1b[?6n\x1b[?25$p\x1b[4$p\x1bP$qm\x1b\\\x1b[?1004h";
+	const seen = `${asks}before`;
+	// A key pressed while the history is being read: xterm sends it from inside the same stretch of time.
+	const key = term.parser.registerOscHandler(777, () => (term.input("\x1b[A"), true));
+	const bytes = new TextEncoder().encode(`${seen}\x1b]777;\x07\x1b[c`);
+	let done = 0;
+	history.write(bytes, bytes.length - "\x1b[c".length, () => done++);
+	jest.runAllTimers();
+	key.dispose();
+	expect(done).toBe(1);
+	expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe("before");
+	expect(sent).toEqual(["\x1b[A", "\x1b[?1;2c"]);
+	term.write("\x1b[5n");
+	jest.runAllTimers();
+	expect(sent.at(-1)).toBe("\x1b[0n");
 });

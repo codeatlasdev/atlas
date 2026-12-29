@@ -64,10 +64,14 @@ export async function registerCommands() {
 	register(shellCommands().map((c) => ({ ...c, run: () => void invoke(`gallery:${c.id}`) })));
 }
 
-/** `host_call` answered per hostd command; one a scene does not name fails like any other unknown command. */
+/**
+ * `host_call` answered per hostd command; one a scene does not name fails like any other unknown command. Every screen
+ * may ask `info` for hostd's health (`hostHealth.svelte.ts`): it is well unless the scene says otherwise.
+ */
 export const hostd =
-	(answers: Record<string, unknown>) =>
+	(named: Record<string, unknown>) =>
 	({ cmd }: { cmd: string }) => {
+		const answers: Record<string, unknown> = { info: { parts_off: [] }, ...named };
 		if (!(cmd in answers)) throw new Error(`gallery: no answer for hostd ${cmd}`);
 		return answers[cmd];
 	};

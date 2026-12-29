@@ -26,6 +26,7 @@ fn omp_fresh_config() -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // a command of the webview: each is one argument of `invoke`
 pub async fn agent_command(
     hub: tauri::State<'_, std::sync::Arc<crate::host::HostHub>>,
     agent: String,
@@ -34,6 +35,7 @@ pub async fn agent_command(
     prompt: Option<String>,
     resume: Option<String>,
     cwd: Option<String>,
+    ask: Option<bool>,
 ) -> Result<Value, String> {
     let def = registry::find(&agent).ok_or_else(|| format!("unknown agent {agent}"))?;
     let entry = crate::registry::load()?
@@ -81,7 +83,9 @@ pub async fn agent_command(
     };
     // Settings → Agents: `agentPermissions` (`yolo`|`manual`), `agentArgs.<id>`.
     let s = crate::shell_env::load_settings().extra;
-    let yolo = s.get("agentPermissions").and_then(Value::as_str) == Some("yolo");
+    // `ask`: a conversation brought back after a reboot never gets automatic approval by itself.
+    let yolo =
+        ask != Some(true) && s.get("agentPermissions").and_then(Value::as_str) == Some("yolo");
     let extra = s.get("agentArgs").and_then(Value::as_object);
     let mut argv = prefix;
     argv.push(bin);

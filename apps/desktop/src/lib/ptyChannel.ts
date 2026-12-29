@@ -14,8 +14,14 @@ const REPLAY = 1;
 const DROPPED = 2;
 const ENDED = 3;
 
-/** `replay`: reset the view, then draw these bytes (hostd's history; empty when there is none). */
-export type PtyFrame = { kind: "data" | "replay"; bytes: Uint8Array } | { kind: "dropped" | "ended" };
+/**
+ * `replay`: reset the view, then draw these bytes (hostd's history; empty when there is none). `seen`: how much of the
+ * history, from its start and going on into the next frames, a view was given before.
+ */
+export type PtyFrame =
+	| { kind: "data"; bytes: Uint8Array }
+	| { kind: "replay"; bytes: Uint8Array; seen: number }
+	| { kind: "dropped" | "ended" };
 
 /** One frame as the channel delivers it (an `ArrayBuffer`); the bytes are a view of it, not a copy. */
 export function decodeFrame(buf: ArrayBuffer): PtyFrame {
@@ -24,7 +30,7 @@ export function decodeFrame(buf: ArrayBuffer): PtyFrame {
 		case DATA:
 			return { kind: "data", bytes: b.subarray(1) };
 		case REPLAY:
-			return { kind: "replay", bytes: b.subarray(1) };
+			return { kind: "replay", bytes: b.subarray(5), seen: new DataView(buf).getUint32(1, true) };
 		case DROPPED:
 			return { kind: "dropped" };
 		case ENDED:

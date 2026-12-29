@@ -8,14 +8,21 @@
 	import { SquareTerminal } from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import Chat from "#lib/chat/Chat.svelte";
+	import HostNotice from "#lib/components/HostNotice.svelte";
+	import { hostHealth } from "#lib/hostHealth.svelte.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
+	import WallActions from "#lib/chat/WallActions.svelte";
+	import { wallOf } from "#lib/chat/wall.ts";
+	import { provideFinish } from "#lib/chat/finishPlace.ts";
+	import { finishOf } from "#lib/projectChat/finish.ts";
 	import type { ChildItem } from "#lib/chat/model.ts";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 	import type { Selection, Engine } from "#lib/chat/picker.ts";
-	import { readableInput } from "#lib/chat/tools.ts";
 	import type { Phase, PictureRef } from "#lib/chat/wire.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
+	import { errText } from "#lib/api.ts";
+	import { openPath } from "#lib/ctl.ts";
 	import { host } from "#lib/host.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -25,16 +32,21 @@
 		listChats,
 		liveChat,
 		loadEngines,
+		nextWaiting,
 		pictures,
 		releaseChat,
 		showChat,
 		toTerminal,
+		waitingElsewhere,
 		type ChatSummary,
 	} from "#lib/projectChat/chats.svelte.ts";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
+	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import { factsOf } from "#lib/projectChat/facts.ts";
+	import { chatWords, FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { toast } from "@codeatlasdev/ui";
-	import { worktreeFiles } from "#lib/stores/files.svelte.ts";
+	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
 	let { tab }: { tab: Tab } = $props();
@@ -42,6 +54,14 @@
 	const live = untrack(() => liveChat(tab.conversation!));
 	const c = live.conversation;
 	let chat = $state<Chat>();
+	provideFinish(
+		untrack(() =>
+			finishOf(
+				() => tab.worktreeId,
+				() => v(() => c.turns.at(-1)?.input.id),
+			),
+		),
+	);
 	let ready = $state(false);
 	let files = $state<string[]>([]);
 	/** A move to the terminal that waits for the person's choice, or for the turn to end. */
@@ -52,7 +72,12 @@
 	// The live row names who is at work.
 	const turns = $derived(
 		v(() =>
-			c.turns.map((t) => (t.input.id === c.running ? { ...t, input: { ...t.input, engine: label } } : t)),
+			c.turns.map((t) =>
+				// The first message of all: the engine it waits for is named before it says anything.
+				t.input.id === c.running || (c.turns.length === 1 && t.input.sent?.state === "sending")
+					? { ...t, input: { ...t.input, engine: label } }
+					: t,
+			),
 		),
 	);
 	const working = $derived(v(() => c.running !== undefined));
@@ -84,13 +109,16 @@
 			? { title: m.project_chat_offline(), readOnly: true }
 			: leaving === "wait"
 				? { title: m.project_chat_waiting_turn(), readOnly: true }
-				: signedOut
-					? {
-							title: m.chat_signed_out({ engine: label }),
-							action: m.project_chat_sign_in(),
-							onaction: () => engine && fix(engine),
-						}
-					: undefined,
+				: signedOut && wallOf(turns.at(-1)?.input.error?.detail) === "signed_out"
+					? // The card in the thread says it and holds the ways out.
+						{ title: m.chat_finish_sign_in_first(), held: true }
+					: signedOut
+						? {
+								title: m.chat_signed_out({ engine: label }),
+								action: m.project_chat_sign_in(),
+								onaction: () => engine && fix(engine),
+							}
+						: undefined,
 	);
 
 	// The kept copy of the last conversation does not wait for hostd.
@@ -109,33 +137,77 @@
 					images: await c.attachments(kept.images ?? []).catch(() => []),
 				});
 			ready = true;
-			if (!c.turns.length && c.cwd)
+			if (c.turns.length || gone) return;
+			folder = new FolderFacts(tab.worktreeId);
+			if (c.cwd)
 				void listChats(c.cwd).then(
-					(all) => (past = all.filter((p) => p.conversation !== c.id && !p.unreadable).slice(0, 3)),
-					() => {},
+					(all) => (past = all.find((p) => p.conversation !== c.id && !p.unreadable) ?? null),
+					() => (past = null),
 				);
+			else past = null;
 		});
 		void loadEngines();
-		void worktreeFiles(tab.worktreeId).then((f) => (files = f));
+	});
+	// Again when a turn ends: what it made can be opened.
+	$effect(() => {
+		if (!working) void worktreeFiles(tab.worktreeId).then((f) => (files = f));
 	});
 
-	/** The other conversations of this folder: what an empty one can truthfully offer. */
-	let past = $state<ChatSummary[]>([]);
-	const starters = $derived(
-		past.map((p) => ({
-			id: p.conversation,
-			label: m.project_chat_past({ time: ago(p.updated_ms / 1000) }),
-			detail: builtinAgent(p.agent)?.label ?? p.agent,
-			onpick: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
-		})),
+	/** The last other conversation of this folder; `undefined` while hostd is asked. */
+	let past = $state<ChatSummary | null>();
+	/** What the folder says, watched only for a conversation with no messages. */
+	let folder = $state<FolderFacts>();
+	let gone = false;
+	onDestroy(() => {
+		gone = true;
+		folder?.stop();
+	});
+	$effect(() => {
+		if (!turns.length) return;
+		folder?.stop();
+		folder = undefined;
+	});
+	function lastChat(p: ChatSummary) {
+		const engine = builtinAgent(p.agent)?.label ?? p.agent;
+		return {
+			words: chatWords(p.conversation, engine),
+			when: ago(p.updated_ms / 1000),
+			engine,
+			open: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
+		};
+	}
+	const facts = $derived(
+		folder && !turns.length
+			? factsOf(
+					{
+						failed: folder.failed,
+						status: folder.status,
+						numstat: folder.numstat,
+						pr: folder.pr,
+						past: past ? lastChat(past) : undefined,
+					},
+					// In the box, to be read and sent by the person.
+					(text) => chat?.write(text),
+				)
+			: [],
 	);
+	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
+	const rules = $derived.by(() => {
+		const meaning = modeNow && modeMeaning(modeNow);
+		return meaning ? { name: modeName(modeNow!), meaning } : undefined;
+	});
 
 	let typed: ReturnType<typeof setTimeout> | undefined;
+	/** hostd was told of the first words of this message: it starts the engine then, so the send does not wait for it. */
+	let begun = false;
 	function keep(d: { text: string; images: Attachment[] }) {
 		clearTimeout(typed);
 		// Pictures not read back from disk yet have no bytes: hostd keeps the draft it has until they do.
 		if (d.images.some((i) => !i.url)) return;
-		typed = setTimeout(() => void c.keepDraft(d.text, d.images), 400);
+		const some = !!d.text || d.images.length > 0;
+		if (some && !begun) void c.keepDraft(d.text, d.images);
+		else typed = setTimeout(() => void c.keepDraft(d.text, d.images), 400);
+		begun = some;
 	}
 
 	/** The terminal opened to install or sign in: when it ends, the engines are asked again. */
@@ -163,9 +235,8 @@
 		if (t?.pty && missing) await host.ptyWrite(t.pty, def.install);
 	}
 
-	async function send(text: string, images: Attachment[], picked?: string[]) {
+	async function send(text: string, images: Attachment[]) {
 		clearTimeout(typed);
-		if (question && !images.length) return c.pick(...(picked ?? [text]));
 		c.draft = null;
 		await c.send(
 			text,
@@ -270,10 +341,12 @@
 		return () => removeEventListener("atlas:chat-terminal", onswitch);
 	});
 
-	// hostd went away and came back without this window hearing a reconnect.
+	/** hostd runs without its chat, and refuses everything of it. */
+	const chatOff = $derived(hostHealth.off.some((o) => o.part === "chat"));
+	// hostd, or its chat, went away and came back without this window hearing a reconnect.
 	let wasDown = false;
 	$effect(() => {
-		const down = ws.hostDown;
+		const down = ws.hostDown || chatOff;
 		if (wasDown && !down) void c.open();
 		wasDown = down;
 	});
@@ -301,6 +374,7 @@
 			</Button>
 		{/if}
 	</header>
+	<HostNotice part="chat" />
 	{#if leaving}
 		<div class="choice" role="alertdialog" aria-label={m.project_chat_working_choice()}>
 			<span>{leaving === "wait" ? m.project_chat_waiting_turn() : m.project_chat_working_choice()}</span>
@@ -319,7 +393,8 @@
 			<Button size="sm" variant="ghost" onclick={stay}>{m.common_action_cancel()}</Button>
 		</div>
 	{/if}
-	{#if v(() => c.error) && !offline}
+	<!-- With the chat off in hostd, the notice above says what every refusal would. -->
+	{#if v(() => c.error) && !offline && !chatOff}
 		<div class="error" role="alert">{v(() => c.error)}</div>
 	{/if}
 	{#if ready}
@@ -327,30 +402,44 @@
 			bind:this={chat}
 			bind:transcript
 			{turns}
-			options={{ offline }}
+			options={{ offline, folder: c.cwd }}
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
+				facts,
+				quiet: !!folder?.settled && past !== undefined,
+				rules,
 			}}
-			{starters}
+			files={{
+				root: ws.worktree(tab.worktreeId)?.path,
+				open: (path, line) => openFile(tab.worktreeId, path, line),
+			}}
 			place={live.place}
 			loadPicture={load}
 			readPicture={full}
 			onstopchild={(child) => void stopHelper(child)}
 			actions={{
 				openChild: (child) => (opened = child.id),
-				allow: (_, req) => void c.allow(req, true),
-				always: (_, req) => void c.allow(req, true, true),
-				deny: (_, req) => void c.allow(req, false),
-				// A refused answer is said above the thread; the card stays.
-				pick: (_, key) => void c.pick(key).catch(() => {}),
-				pickMany: (_, keys) => void c.pick(...keys).catch(() => {}),
 				retry: (turn) => void c.retry(turn),
 				continue: () => void c.send(m.common_action_continue()),
 				terminal: v(() => c.capabilities.terminal) ? leave : undefined,
 				trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
 			}}
-			snippets={{ approvalDetail: detail, questionActions: dismiss }}
+			decisions={{
+				asks: v(() => [...c.asks.values()]),
+				cwd: v(() => c.cwd),
+				engine: label,
+				place: [ws.worktree(tab.worktreeId)?.name, ws.worktree(tab.worktreeId)?.branch]
+					.filter(Boolean)
+					.join(" · "),
+				allow: (req, always) => void c.allow(req, true, always),
+				deny: (req, reason, images) => c.deny(req, reason, images),
+				reply: (ask, answers) => c.reply(ask, answers),
+				dismiss: (ask) => void c.dismiss(ask),
+				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
+				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
+			}}
+			snippets={{ errorActions: wall }}
 			composer={{
 				draftKey: c.id,
 				working,
@@ -358,6 +447,7 @@
 				blocked,
 				queue: v(() => c.queue),
 				paused: v(() => c.paused),
+				stopped: turns.at(-1)?.turn?.phase === "cancelled",
 				files,
 				commands: v(() => c.options.commands) ?? engineCommands[agent] ?? [],
 				pictures: v(() => c.capabilities.images) !== false,
@@ -371,7 +461,7 @@
 							onfix: (e) => void fix(e),
 						}
 					: undefined,
-				pills: v(() => c.options.mode && c.options.modes?.length) ? modes : undefined,
+				pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
 				onsend: send,
 				ondraft: keep,
 				onstop: () => void c.stop(),
@@ -403,7 +493,7 @@
 				<span class="name">{helper.child.name}</span>
 				<span>{helper.child.title ?? ""}</span>
 			</header>
-			<Thread turns={helper.turns} options={{ keepOpen: true, offline }} />
+			<Thread turns={helper.turns} options={{ keepOpen: true, offline, folder: c.cwd }} />
 			{#if helper.child.result}<p class="ca-selectable">{helper.child.result}</p>{/if}
 		</div>
 	{/if}
@@ -411,23 +501,26 @@
 
 {#snippet modes()}
 	<ModePill
-		mode={v(() => c.options.mode ?? "")}
+		mode={modeNow!}
+		isDefault={v(() => !c.options.mode)}
 		modes={v(() => c.options.modes ?? [])}
 		onchange={(mode) => void c.setOptions({ mode })}
 	/>
 {/snippet}
 
-{#snippet detail(_turn: string, req: string)}
-	{@const ask = v(() => c.asks.get(req))}
-	{#if ask?.title}<p>{ask.title}</p>{/if}
-	{#if ask?.input}<pre class="ca-selectable">{readableInput(ask.input)}</pre>{/if}
-{/snippet}
-
-{#snippet dismiss()}
-	{#if question}
-		<Button size="sm" variant="ghost" onclick={() => void c.dismiss(question.id)}
-			>{m.common_action_cancel()}</Button
-		>
+{#snippet wall(turn: string)}
+	{@const data = turns.find((t) => t.input.id === turn)}
+	{#if data && data === turns.at(-1)}
+		<WallActions
+			why={data.input.error?.detail}
+			resetsAt={data.turn?.resetsAt}
+			{agent}
+			engines={engines.list}
+			onsignin={signedOut && engine ? () => void fix(engine) : undefined}
+			onswitch={(e) => void choose({ engine: e.id, model: e.models[0]!.id })}
+			onretry={data.input.sent && (() => void c.again(turn))}
+			onterminal={v(() => c.capabilities.terminal) ? leave : undefined}
+		/>
 	{/if}
 {/snippet}
 
@@ -482,14 +575,6 @@
 	p {
 		margin: 0;
 		font-size: 13px;
-		overflow-wrap: anywhere;
-	}
-	pre {
-		max-height: 160px;
-		overflow: auto;
-		margin: 0;
-		font-size: 12px;
-		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 </style>

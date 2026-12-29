@@ -194,7 +194,8 @@
 <div class="vl {cls}" bind:this={scroller} bind:clientHeight={viewH} {onscroll}>
 	{@render header?.()}
 	<div class="vl-space" style:height="{total}px">
-		<div class="vl-win" style:transform="translateY({offset}px)">
+		<!-- `top`, never a transform: WebKit of macOS 26 leaves it out when it places a menu or a hint anchored in a row. -->
+		<div class="vl-win" style:top="{offset}px">
 			{#each slice as it, j (keys[win.first + j])}
 				<div class="vl-row" use:measure={win.first + j}>{@render item(it, win.first + j)}</div>
 			{/each}

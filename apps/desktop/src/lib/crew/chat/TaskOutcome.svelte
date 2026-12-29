@@ -5,7 +5,7 @@
 	sign-in card stands in for both when the engine cannot work.
 -->
 <script lang="ts">
-	import { CopyButton, Button } from "@codeatlasdev/ui";
+	import { Button } from "@codeatlasdev/ui";
 	import { GitPullRequest } from "@lucide/svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
@@ -92,7 +92,6 @@
 			<Button size="sm" variant="ghost" onclick={() => chat.startFollowUp(t)}
 				>{m.crew_live_follow_up()}</Button
 			>
-			<CopyButton value={t.reply_full ?? t.result ?? ""} label={m.common_action_copy()} size="sm" />
 		</div>
 	{/if}
 </div>

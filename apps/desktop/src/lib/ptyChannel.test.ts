@@ -40,12 +40,14 @@ describe("frames from the Rust feed", () => {
 		const frames = fixture.empty_history_then_dropped.map((f) => decodeFrame(frame(f)));
 		expect(frames.map((f) => f.kind)).toEqual(["replay", "data", "dropped"]);
 		expect(frames[0].bytes.length).toBe(0);
+		expect(frames[0].seen).toBe(0);
 		expect(new TextDecoder().decode(frames[1].bytes)).toBe("x");
 	});
 
 	test("bytes are a view of the frame, not a copy, and multi-byte text survives", () => {
 		const f = decodeFrame(frame(fixture.history_then_live_then_exit[0]));
 		expect(f.kind).toBe("replay");
+		expect(f.seen).toBe(4);
 		expect(f.bytes.buffer.byteLength).toBeGreaterThan(f.bytes.length);
 		expect(new TextDecoder().decode(f.bytes).startsWith(fixture.history_utf8)).toBe(true);
 	});

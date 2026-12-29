@@ -17,6 +17,7 @@ use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
 use super::handoff;
+use super::journal::{self, Input};
 use super::pictures;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
@@ -46,7 +47,7 @@ pub(super) struct Inner {
     pub record: Record,
     pub feed: Feed,
     pub adapter: &'static dyn Adapter,
-    driver: Box<dyn Driver>,
+    pub(super) driver: Box<dyn Driver>,
     /// The raw frames, for the debug view.
     pub frames: Log,
     /// A release waits for the running turn: the queue does not go on.
@@ -55,18 +56,22 @@ pub(super) struct Inner {
     /// The cards that wait, by id.
     pub asks: HashMap<String, Ask>,
     pub stopping: bool,
-    epoch: u64,
+    pub(super) epoch: u64,
     /// Messages added to the running turn that the engine has not taken yet, by client id. Each stays in the queue
     /// until it is taken: on disk, and ours again if the turn ends without it.
     pub(super) steering: Vec<String>,
     /// Sub-agents and background work the engine says are still alive.
-    background: std::collections::HashSet<String>,
+    pub(super) background: std::collections::HashSet<String>,
     /// The turns started: a late timer acts only on its own.
-    turns: u64,
-    bins: Arc<Bins>,
+    pub(super) turns: u64,
+    /// The engine was started for a message not sent yet: once for each, so one that dies is not started at every pause.
+    pub(super) warmed: bool,
+    /// An input of the journal is applied again: it is not logged a second time.
+    pub(super) redoing: bool,
+    pub(super) bins: Arc<Bins>,
 }
 
-fn driver_for(adapter: &dyn Adapter, record: &Record) -> Box<dyn Driver> {
+pub(super) fn driver_for(adapter: &dyn Adapter, record: &Record) -> Box<dyn Driver> {
     let session = record
         .resumable
         .then(|| record.session_id.clone())
@@ -91,20 +96,20 @@ fn secrets() -> &'static [String] {
     &SECRETS
 }
 
-fn map(key: &str, value: Value) -> Map<String, Value> {
+pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(key.to_string(), value)])
 }
 
 impl Chat {
     /// A chat from its record. One whose turn was running when a hostd stopped is told as failed here.
     pub(super) fn new(
-        hub: &Hub,
+        hub: &Arc<Hub>,
         adapter: &'static dyn Adapter,
         record: Record,
         bins: Arc<Bins>,
     ) -> Arc<Self> {
         let dir = record::dir(&hub.dir, &record.conversation).unwrap_or_default();
-        let mut inner = Inner {
+        let inner = Inner {
             feed: Feed::open(record.conversation.clone(), &dir),
             frames: Log::frames(&dir),
             releasing: false,
@@ -117,16 +122,19 @@ impl Chat {
             // From the clock: a card's id is never used again, also not by a later hostd.
             epoch: feed::now().as_millis() as u64,
             turns: 0,
+            warmed: false,
+            redoing: false,
             steering: Vec::new(),
             background: Default::default(),
             bins,
         };
-        inner.recover(hub);
-        Arc::new(Self {
+        let chat = Arc::new(Self {
             inner: Mutex::new(inner),
             ended: watch::channel(0).0,
             closing: Default::default(),
-        })
+        });
+        chat.with(hub, Inner::recover);
+        chat
     }
 
     /// Run `f` on the chat, then do what it asked of the driver.
@@ -140,22 +148,34 @@ impl Chat {
         let mut out = Outs::new();
         let result = f(&mut inner, &cx, &mut out);
         inner.drain(&cx, out);
+        // What the person did is applied, the frames it made in the journal.
+        if let Some(journal) = inner.journal() {
+            journal.lock().done();
+        }
         result
     }
 
-    fn news(self: &Arc<Self>, hub: &Arc<Hub>, epoch: u64, news: News) {
+    pub(super) fn news(self: &Arc<Self>, hub: &Arc<Hub>, epoch: u64, news: News) {
+        // The chat is free between two lines, as it is for an engine read line by line: whoever asks for the thread
+        // does not wait for all that one read brought.
+        if matches!(news, News::Journaled) {
+            while self.with(hub, |inner, cx, _| {
+                inner.engine.as_ref().is_some_and(|e| e.epoch == epoch) && inner.pump_line(cx)
+            }) {}
+            return;
+        }
         self.with(hub, |inner, cx, out| {
             if inner.engine.as_ref().is_none_or(|e| e.epoch != epoch) {
                 return;
             }
             match news {
-                News::Line(line) => {
-                    inner.frame(&line);
-                    if let Ok(frame) = serde_json::from_str(&line) {
-                        inner.driver.line(&frame, out);
-                    }
-                }
-                News::Exit { success, stderr } => inner.exited(cx, success, &stderr, out),
+                News::Line(line) => inner.line(&line, out),
+                News::Journaled => {}
+                News::Exit {
+                    success,
+                    code,
+                    stderr,
+                } => inner.exited(cx, success, code, &stderr, out),
             }
         });
     }
@@ -179,7 +199,7 @@ impl Inner {
     }
 
     /// Keep a raw frame for the debug view, secrets out.
-    fn frame(&mut self, line: &str) {
+    pub(super) fn frame(&mut self, line: &str) {
         // A picture or a whole file in one line would push everything else out.
         let line = line.trim_end();
         let cut = line
@@ -195,7 +215,7 @@ impl Inner {
         let _ = self.frames.append(&line, false);
     }
 
-    fn turn(&self) -> String {
+    pub(super) fn turn(&self) -> String {
         self.record.running.clone().unwrap_or_default()
     }
 
@@ -205,7 +225,7 @@ impl Inner {
         self.feed.emit(hub, &turn, &event, extra).is_ok()
     }
 
-    fn phase(&mut self, hub: &Hub, phase: &'static str, on: Option<&'static str>) {
+    pub(super) fn phase(&mut self, hub: &Hub, phase: &'static str, on: Option<&'static str>) {
         self.emit(hub, RunEvent::Phase { phase, on }, Map::new());
     }
 
@@ -265,11 +285,17 @@ impl Inner {
         options
     }
 
-    fn recover(&mut self, hub: &Hub) {
-        if let Some(dir) = record::dir(&hub.dir, &self.record.conversation) {
-            handoff::end_orphan(&dir);
+    /// Start the turn of the first message that waits.
+    pub(super) fn next(&mut self, cx: &Cx<'_>, out: &mut Outs) {
+        let next = self.record.queue.remove(0);
+        // One save takes it from the queue and says it runs: a crash between two could lose it.
+        if let Err(failure) = self.start_turn(cx, next.clone(), out) {
+            self.record.queue.insert(0, next);
+            let why = String::from(failure);
+            self.say(cx.hub, "turn_failed", &[("why", &why)], Map::new());
+            self.record.paused = true;
         }
-        self.cut(hub);
+        self.queue_changed(cx.hub);
     }
 
     /// The running turn will never end: say so, and hold the queue for the person.
@@ -333,6 +359,7 @@ impl Inner {
         self.forget_lost_session(cx.hub);
         let before = self.record.clone();
         self.turns += 1;
+        self.warmed = false;
         self.stopping = false;
         self.record.running = Some(message.client_id.clone());
         self.record.sending = Some(message.clone());
@@ -354,19 +381,24 @@ impl Inner {
             return Err(error::store(&self.record.conversation));
         }
         self.mark(cx.hub, &message.client_id, SendState::Accepted);
-        let mut sent = self.loaded(cx.hub, message);
-        if let Some(carry) = carry {
-            sent.text = format!("{carry}\n\n{}", sent.text);
-        }
-        if let Err(why) = self.deliver(cx, &sent, out) {
+        if let Err(why) = self.deliver(cx, message, carry, out) {
             out.push_back(Out::Turn(Outcome::Failed(why)));
         }
         Ok(())
     }
 
+    /// The message as the engine takes it: the pictures' bytes, and what a new session is handed.
+    pub(super) fn sent(&self, hub: &Hub, message: &Message, carry: Option<&str>) -> Message {
+        let mut sent = self.loaded(hub, message.clone());
+        if let Some(carry) = carry {
+            sent.text = format!("{carry}\n\n{}", sent.text);
+        }
+        sent
+    }
+
     /// A session to resume whose file the engine no longer has (removed with age, or never written before a crash)
     /// would refuse every message: start another, carrying the conversation.
-    fn forget_lost_session(&mut self, hub: &Hub) {
+    pub(super) fn forget_lost_session(&mut self, hub: &Hub) {
         if self.engine.is_some() || !self.record.resumable {
             return;
         }
@@ -385,42 +417,96 @@ impl Inner {
         self.say(hub, "session_lost", &[], Map::new());
     }
 
-    fn deliver(&mut self, cx: &Cx<'_>, message: &Message, out: &mut Outs) -> Result<(), String> {
+    /// The person is writing: the engine starts now, so the message does not wait for it. It is given nothing, and it
+    /// ends like any idle one when no message comes. A folder not trusted starts nothing.
+    pub(super) fn warm(&mut self, cx: &Cx<'_>, out: &mut Outs) {
+        let session = self.record.session_id.as_deref().unwrap_or_default();
+        if self.warmed
+            || self.engine.is_some()
+            || self.record.released
+            || self.record.running.is_some()
+            || self.releasing
+            || cx.hub.chat.held()
+            || self
+                .adapter
+                .args(session, self.record.resumable)
+                .is_none()
+            || commands::may_start(cx.hub, self).is_err()
+            // The message starts another session and says so.
+            || (self.record.resumable
+                && handoff::session_lost(&commands::home(cx.hub), &self.record.agent, session))
+        {
+            return;
+        }
+        self.warmed = true;
+        let mut hello = Outs::new();
+        // What went wrong is said when the message is sent.
+        if self.start_engine(cx, &mut hello).is_ok() {
+            out.append(&mut hello);
+            self.rest(cx);
+        }
+    }
+
+    pub(super) fn deliver(
+        &mut self,
+        cx: &Cx<'_>,
+        message: Message,
+        carry: Option<String>,
+        out: &mut Outs,
+    ) -> Result<(), String> {
+        let sent = self.sent(cx.hub, &message, carry.as_deref());
+        self.start_engine(cx, out)?;
+        if let Some(args) = self.driver.turn_args(&sent) {
+            self.spawn(cx, &args, false)?;
+        }
+        self.log(Input::Prompt(message, carry));
+        self.driver.prompt(&sent, out);
+        Ok(())
+    }
+
+    /// The engine that stays between turns, when there is none.
+    pub(super) fn start_engine(&mut self, cx: &Cx<'_>, out: &mut Outs) -> Result<(), String> {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(args) = self.adapter.args(&session, self.record.resumable) {
                 self.driver = driver_for(self.adapter, &self.record);
-                self.apply_choices(out);
                 self.spawn(cx, &args, true)?;
-                let mut hello = Outs::new();
-                self.driver.hello(&mut hello);
+                self.log(Input::Start(self.choices()));
+                let mut set = Outs::new();
+                self.apply_choices(&mut set);
                 // Before what `apply_choices` wrote.
-                hello.append(out);
-                *out = hello;
+                self.driver.hello(out);
+                out.append(&mut set);
             } else {
                 self.apply_choices(out);
             }
         }
-        if let Some(args) = self.driver.turn_args(message) {
-            self.spawn(cx, &args, false)?;
-        }
-        self.driver.prompt(message, out);
         Ok(())
     }
 
-    fn apply_choices(&mut self, out: &mut Outs) {
-        for (what, value) in [
-            (Setting::Model, self.record.model.clone()),
-            (Setting::Effort, self.record.effort.clone()),
-            (Setting::Mode, self.record.mode.clone()),
-        ] {
-            if let Some(value) = value {
-                let _ = self.driver.set(what, &value, out);
-            }
+    pub(super) fn choices(&self) -> Vec<(Setting, String)> {
+        [
+            (Setting::Model, &self.record.model),
+            (Setting::Effort, &self.record.effort),
+            (Setting::Mode, &self.record.mode),
+        ]
+        .into_iter()
+        .filter_map(|(what, value)| Some((what, value.clone()?)))
+        .collect()
+    }
+
+    pub(super) fn apply_choices(&mut self, out: &mut Outs) {
+        for (what, value) in self.choices() {
+            let _ = self.driver.set(what, &value, out);
         }
     }
 
-    fn spawn(&mut self, cx: &Cx<'_>, args: &[String], piped: bool) -> Result<(), String> {
+    pub(super) fn spawn(
+        &mut self,
+        cx: &Cx<'_>,
+        args: &[String],
+        piped: bool,
+    ) -> Result<(), String> {
         let program = (self.bins)(&self.record.agent)?;
         self.epoch += 1;
         let (hub, chat, epoch) = (cx.hub.clone(), cx.chat.clone(), self.epoch);
@@ -431,16 +517,21 @@ impl Inner {
             cwd = record::root(&cx.hub.dir).join("launch");
             std::fs::create_dir_all(&cwd).map_err(|e| e.to_string())?;
         }
-        let engine = Engine::spawn_for(
-            Some(&self.record.conversation),
-            &program,
-            &args,
-            &cwd,
-            piped,
-            epoch,
-            move |news| chat.news(&hub, epoch, news),
-        )
-        .map_err(|e| format!("{}: {e}", program.display()))?;
+        let news = move |news| chat.news(&hub, epoch, news);
+        let kept = self.spawn_kept(cx, &program, &args, &cwd, piped, news.clone());
+        let engine = match kept {
+            Some(engine) => engine,
+            None => Engine::spawn_for(
+                Some(&self.record.conversation),
+                &program,
+                &args,
+                &cwd,
+                piped,
+                epoch,
+                news,
+            )
+            .map_err(|e| format!("{}: {e}", program.display()))?,
+        };
         if let (Some(pid), Some(dir)) = (
             engine.pid,
             record::dir(&cx.hub.dir, &self.record.conversation),
@@ -463,11 +554,7 @@ impl Inner {
                 }
                 Out::Event(event) => {
                     if let RunEvent::Child { id, state, .. } = &event {
-                        if matches!(state, ItemState::Running | ItemState::Waiting) {
-                            self.background.insert(id.clone());
-                        } else {
-                            self.background.remove(id);
-                        }
+                        self.child(id, *state);
                     }
                     self.emit(cx.hub, event, Map::new());
                 }
@@ -515,8 +602,22 @@ impl Inner {
         }
     }
 
+    pub(super) fn child(&mut self, id: &str, state: ItemState) {
+        if matches!(state, ItemState::Running | ItemState::Waiting) {
+            self.background.insert(id.into());
+        } else {
+            self.background.remove(id);
+        }
+    }
+
     /// The event of a call with its output; the pictures of the result become files and references.
-    fn emit_call(&mut self, hub: &Hub, event: RunEvent, detail: Value, pictures: &[Value]) {
+    pub(super) fn emit_call(
+        &mut self,
+        hub: &Hub,
+        event: RunEvent,
+        detail: Value,
+        pictures: &[Value],
+    ) {
         let origin = match &event {
             RunEvent::ToolEnded { tool, .. } => tool.as_str(),
             _ => "",
@@ -529,7 +630,7 @@ impl Inner {
         self.emit(hub, event, extra);
     }
 
-    fn keep(&self, hub: &Hub, sources: &[Value], origin: &str) -> Vec<Value> {
+    pub(super) fn keep(&self, hub: &Hub, sources: &[Value], origin: &str) -> Vec<Value> {
         let Some(chat) = record::dir(&hub.dir, &self.record.conversation) else {
             return Vec::new();
         };
@@ -563,7 +664,7 @@ impl Inner {
         line
     }
 
-    fn delta(&mut self, cx: &Cx<'_>, id: &str, piece: &str) {
+    pub(super) fn delta(&mut self, cx: &Cx<'_>, id: &str, piece: &str) {
         let turn = self.turn();
         if self.feed.delta(cx.hub, &turn, id, piece) {
             let (hub, chat) = (cx.hub.clone(), cx.chat.clone());
@@ -572,87 +673,6 @@ impl Inner {
                 chat.inner.lock().feed.flush(&hub);
             });
         }
-    }
-
-    /// The card of the engine's request `id`: named by the process too, so an answer to an earlier one's card never
-    /// reaches this one.
-    fn card(&self, id: &str) -> String {
-        format!("{}-{id}", self.epoch)
-    }
-
-    fn ask(&mut self, hub: &Hub, ask: Ask) {
-        let id = self.card(&ask.id);
-        let mut card = ask.show.clone();
-        card["id"] = id.clone().into();
-        card["tool"] = ask.tool.clone().into();
-        card["kind"] = if ask.question { "question" } else { "approval" }.into();
-        let extra = map("ask", card);
-        let (req, tool) = (id, ask.tool.clone());
-        let on = if ask.question { "question" } else { "call" };
-        self.asks.insert(req.clone(), ask);
-        self.emit(
-            hub,
-            RunEvent::ApprovalHeld {
-                req,
-                tool,
-                // No time limit: the engine waits for the person, as it does in its terminal.
-                expires_at: 0,
-            },
-            extra,
-        );
-        self.phase(hub, "waiting", Some(on));
-    }
-
-    /// A card is over. `by`: who answered it.
-    pub(super) fn resolve(
-        &mut self,
-        hub: &Hub,
-        id: &str,
-        decision: &str,
-        source: &str,
-        extra: Map<String, Value>,
-    ) {
-        if self.asks.remove(id).is_none() {
-            return;
-        }
-        self.emit(
-            hub,
-            RunEvent::ApprovalResolved {
-                req: id.into(),
-                decision: decision.into(),
-                source: source.into(),
-            },
-            extra,
-        );
-        if self.asks.is_empty() && self.record.running.is_some() {
-            self.phase(hub, "running", None);
-        }
-    }
-
-    pub(super) fn answer(
-        &mut self,
-        hub: &Hub,
-        id: &str,
-        answer: &Answer,
-        by: &str,
-        out: &mut Outs,
-    ) -> bool {
-        let Some(ask) = self.asks.get(id).cloned() else {
-            return false;
-        };
-        let mut answer = answer.clone();
-        // Only what the card named can be granted for more than this call.
-        answer.always &= ask.show["always"] == true;
-        self.driver.answer(&ask, &answer, out);
-        let allowed = answer.allows(ask.question);
-        let decision = if allowed { "allow" } else { "deny" };
-        let mut extra = map("by", by.into());
-        // What a question was answered with, for who opens the chat later.
-        if allowed && ask.question {
-            extra.insert("answers".into(), Value::Object(answer.answers));
-        }
-        self.resolve(hub, id, decision, "person", extra);
-        true
     }
 
     /// Give the queued message `id` to the running turn. `Ok(false)`: the engine cannot take it now.
@@ -678,6 +698,7 @@ impl Inner {
         if !self.save(hub) {
             return Err(error::store(&self.record.conversation));
         }
+        self.log(Input::Steer(message.clone()));
         let sent = self.loaded(hub, message);
         let taken = self.driver.steer(&sent, out).is_ok();
         if taken {
@@ -687,7 +708,7 @@ impl Inner {
     }
 
     /// The running turn has the message: it leaves the queue for the thread.
-    fn taken(&mut self, hub: &Hub, id: &str) {
+    pub(super) fn taken(&mut self, hub: &Hub, id: &str) {
         self.steering.retain(|i| i != id);
         let Some(at) = self.record.queue.iter().position(|m| m.client_id == id) else {
             return;
@@ -706,6 +727,7 @@ impl Inner {
         if self.engine.is_none() {
             return true;
         }
+        self.log(Input::Set(what, value.into()));
         self.driver.set(what, value, out).is_ok()
     }
 
@@ -714,6 +736,7 @@ impl Inner {
         if self.record.running.is_none() || self.stopping {
             return;
         }
+        self.log(Input::Stop(by.map(Into::into)));
         self.stopping = true;
         // The interrupt drops a prompt that still waits for the engine: it was never written.
         if self.driver.unwritten()
@@ -732,13 +755,13 @@ impl Inner {
         };
         for (card, ask) in asks {
             self.driver.answer(&ask, &cancel, out);
-            // An agent's Stop is not the person saying no.
+            // The engine is told no; for the thread the card was closed by the Stop, and nobody denied anything.
             let source = match by {
                 Some(by) if by.starts_with("agent:") => "agent",
-                _ => "person",
+                _ => "none",
             };
             let extra = by.map_or_else(Map::new, |by| map("by", by.into()));
-            self.resolve(cx.hub, &card, "deny", source, extra);
+            self.resolve(cx.hub, &card, "closed", source, extra);
         }
         self.driver.interrupt(out);
         let session = self.record.session_id.as_deref().unwrap_or_default();
@@ -746,6 +769,10 @@ impl Inner {
         if per_turn && let Some(engine) = &self.engine {
             engine.kill();
         }
+        self.stop_grace(cx);
+    }
+
+    pub(super) fn stop_grace(&self, cx: &Cx<'_>) {
         let (chat, turn) = (cx.chat.clone(), self.turns);
         tokio::spawn(async move {
             tokio::time::sleep(STOP_GRACE).await;
@@ -759,11 +786,29 @@ impl Inner {
         });
     }
 
-    fn exited(&mut self, cx: &Cx<'_>, success: bool, stderr: &str, out: &mut Outs) {
-        self.engine = None;
+    pub(super) fn exited(
+        &mut self,
+        cx: &Cx<'_>,
+        success: bool,
+        code: Option<i32>,
+        stderr: &str,
+        out: &mut Outs,
+    ) {
+        if let Some(engine) = self.engine.take() {
+            // Its journal stays until its turn is recorded as over: a hostd killed before then applies this end again,
+            // and what it had made of it is not made twice.
+            if let Some(journal) = engine.journal() {
+                let key = format!("{}.exit", journal.lock().epoch());
+                self.feed.resume(key);
+            }
+            engine.kill();
+        }
         self.background.clear();
         if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation) {
             handoff::forget_process(&dir);
+            if self.record.running.is_none() {
+                journal::remove(&dir);
+            }
         }
         // Written to an engine that is gone without saying it took it: nobody knows. Never written: not sent.
         if let Some(running) = self.record.running.clone()
@@ -788,12 +833,17 @@ impl Inner {
         out.push_back(Out::Turn(if self.stopping {
             Outcome::Stopped
         } else {
-            self.say(cx.hub, "engine_exited", &[("why", why)], Map::new());
+            let code = code.map(|c| c.to_string());
+            let mut params = vec![("why", why)];
+            if let Some(code) = &code {
+                params.push(("code", code));
+            }
+            self.say(cx.hub, "engine_exited", &params, Map::new());
             Outcome::Failed(why.into())
         }));
     }
 
-    fn finish(&mut self, cx: &Cx<'_>, outcome: Outcome, out: &mut Outs) {
+    pub(super) fn finish(&mut self, cx: &Cx<'_>, outcome: Outcome, out: &mut Outs) {
         let Some(running) = self.record.running.clone() else {
             return;
         };
@@ -852,6 +902,17 @@ impl Inner {
         if outcome != Outcome::Done {
             self.record.paused = !self.record.queue.is_empty();
         }
+        // The turn is recorded as over before the journal forgets it.
+        if let Some(journal) = self.journal() {
+            self.save(cx.hub);
+            journal.lock().checkpoint(self.driver.snapshot());
+        } else if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation)
+            && self.engine.is_none()
+            && journal::exists(&dir)
+        {
+            self.save(cx.hub);
+            journal::remove(&dir);
+        }
         cx.chat.ended.send_modify(|n| *n += 1);
         let waiting = !self.record.queue.is_empty();
         // The folder, or a terminal, may have changed since, or hostd is on its way out: the queue then waits for the
@@ -863,15 +924,7 @@ impl Inner {
             self.record.paused = true;
         }
         if !self.releasing && !self.record.paused && waiting {
-            let next = self.record.queue.remove(0);
-            // One save takes it from the queue and says it runs: a crash between two could lose it.
-            if let Err(failure) = self.start_turn(cx, next.clone(), out) {
-                self.record.queue.insert(0, next);
-                let why = String::from(failure);
-                self.say(cx.hub, "turn_failed", &[("why", &why)], Map::new());
-                self.record.paused = true;
-            }
-            self.queue_changed(cx.hub);
+            self.next(cx, out);
         } else {
             if waiting {
                 self.queue_changed(cx.hub);
@@ -882,7 +935,7 @@ impl Inner {
     }
 
     /// An engine nothing was asked of for a while is ended; the next message resumes its session.
-    fn rest(&self, cx: &Cx<'_>) {
+    pub(super) fn rest(&self, cx: &Cx<'_>) {
         if self.engine.is_none() {
             return;
         }
@@ -897,6 +950,7 @@ impl Inner {
                 }
                 // Work still in the background: look again later.
                 if inner.background.is_empty() {
+                    inner.warmed = false;
                     break inner.take_engine();
                 }
             };

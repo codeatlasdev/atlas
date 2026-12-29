@@ -727,7 +727,14 @@ fn deliver_action(hub: &Hub, task_id: &str, value: String) -> Result<(), String>
 }
 
 /// `CrewmateUsage`
-pub(crate) fn usage(hub: &Hub, id: Option<String>, since: Option<u64>) -> Result<Value, String> {
-    let records = hub.crew.store.read_usage(id.as_deref(), since.unwrap_or(0));
-    Ok(json!({ "records": records }))
+pub(crate) fn usage(hub: &Hub, id: Option<String>, since: Option<u64>) -> Result<Value, Failure> {
+    let (records, over) = hub
+        .crew
+        .store
+        .read_usage_over(id.as_deref(), since.unwrap_or(0));
+    // Never a smaller sum passed off as the whole one.
+    match over {
+        Some(refusal) => Err(refusal.into()),
+        None => Ok(json!({ "records": records })),
+    }
 }

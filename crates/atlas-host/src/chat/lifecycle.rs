@@ -11,7 +11,7 @@ use super::commands::{chat, summary};
 use super::driver::{Out, Outcome, Outs};
 use super::record::Unreadable;
 use super::session::Chat;
-use super::{error, handoff, record, upload};
+use super::{error, handoff, journal, record, upload};
 use crate::protocol::Failure;
 use crate::server::Hub;
 
@@ -86,7 +86,7 @@ pub(super) fn sweep(hub: &Arc<Hub>) {
             upload::drop_unfinished(&dir, 0);
         }
         let left = record::dir(&hub.dir, &record.conversation)
-            .is_some_and(|d| d.join("engine.pid").is_file());
+            .is_some_and(|d| d.join("engine.pid").is_file() || journal::exists(&d));
         if record.running.is_some() || left {
             let _ = chat(hub, &record.conversation);
         }
@@ -94,21 +94,33 @@ pub(super) fn sweep(hub: &Arc<Hub>) {
 }
 
 /// hostd is handing over or stopping: no more commands, and each chat ends its turn and its engine, all at once. Nothing
-/// more is written by this daemon.
-pub(super) async fn end_all(hub: &Hub) {
+/// more is written by this daemon. With `leave`, an engine the keeper holds is left as it is: its turn goes on.
+pub(super) async fn end_all(hub: &Hub, leave: bool) {
     hub.chat.hold(true);
     let chats: Vec<Arc<Chat>> = hub.chat.open.lock().drain().map(|(_, c)| c).collect();
     let mut ending = tokio::task::JoinSet::new();
     for chat in chats {
-        let engine = {
+        let (engine, left) = {
             let mut inner = chat.inner.lock();
             inner.releasing = true;
             let engine = inner.take_engine();
-            inner.cut(hub);
-            engine
+            let left = leave && engine.as_ref().is_some_and(|e| e.journal().is_some());
+            if !left {
+                inner.cut(hub);
+                if let Some(dir) = record::dir(&hub.dir, &inner.record.conversation) {
+                    journal::remove(&dir);
+                }
+            }
+            (engine, left)
         };
-        if let Some(engine) = engine {
-            ending.spawn(engine.end(Duration::from_secs(2)));
+        match engine {
+            Some(engine) if left => {
+                ending.spawn(async move { engine.detach().await });
+            }
+            Some(engine) => {
+                ending.spawn(engine.end(Duration::from_secs(2)));
+            }
+            None => {}
         }
     }
     ending.join_all().await;

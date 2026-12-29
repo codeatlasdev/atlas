@@ -1,0 +1,16 @@
+{
+	"chat_answer_code_wrap": "Quebrar linhas",
+	"chat_answer_copied": "Copiado",
+	"chat_answer_copy_answer_heading": "Resposta",
+	"chat_answer_copy_conversation": "Copiar a conversa inteira",
+	"chat_answer_copy_markdown": "Copiar como markdown",
+	"chat_answer_copy_more": "Outras formas de copiar",
+	"chat_answer_copy_you": "Você",
+	"chat_answer_find": "Buscar na conversa",
+	"chat_answer_find_count": "{at} de {total}",
+	"chat_answer_find_next": "Próximo resultado",
+	"chat_answer_find_none": "Nada encontrado",
+	"chat_answer_find_previous": "Resultado anterior",
+	"chat_answer_quote": "Citar",
+	"chat_answer_table_copy": "Copiar tabela"
+}

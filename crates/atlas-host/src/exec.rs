@@ -25,7 +25,8 @@ pub(crate) fn new_session(cmd: &mut std::process::Command) {
 /// (else ours) with its executable extension, so `npm` finds `npm.cmd`; Rust would only try
 /// `npm.exe`.
 fn program(bin: &str, env: &BTreeMap<String, String>) -> std::path::PathBuf {
-    if cfg!(windows) && !bin.contains(['/', '\\']) {
+    // Unix too: a bare name with a `PATH` of its own makes std fork hostd instead of `posix_spawn` (#1570).
+    if !bin.contains(['/', '\\']) {
         let path = env
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
@@ -117,21 +118,21 @@ pub async fn run(
             })
         })
         .transpose()?;
-    // Windows: a shell-form argv goes to cmd verbatim (its quoting is not MSVC's).
-    let mut cmd = match atlas_core::sys::shell_script(argv) {
-        Some(script) => atlas_core::sys::shell_tokio(script),
-        None => {
-            let mut c = tokio::process::Command::new(program(bin, env));
-            c.args(args);
-            c
-        }
-    };
     // Cold cache = the probe runs here; never on a runtime worker.
     let login = tokio::task::spawn_blocking(atlas_core::login_env::vars)
         .await
         .map_err(|e| Failure::Text(e.to_string()))?;
     let mut envs: BTreeMap<String, String> = login.into_iter().collect();
     envs.extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    // Windows: a shell-form argv goes to cmd verbatim (its quoting is not MSVC's).
+    let mut cmd = match atlas_core::sys::shell_script(argv) {
+        Some(script) => atlas_core::sys::shell_tokio(script),
+        None => {
+            let mut c = tokio::process::Command::new(program(bin, &envs));
+            c.args(args);
+            c
+        }
+    };
     if is_git(bin) {
         english_messages(&mut envs, std::env::var("LC_ALL").ok());
         cmd.env_remove("LC_ALL").env_remove("LANGUAGE");
@@ -343,5 +344,35 @@ mod tests {
         )
         .await;
         assert!(diff.contains("ação.txt"), "{diff:?}");
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod fork_tests {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static FORKS: AtomicU32 = AtomicU32::new(0);
+    thread_local!(static MINE: Cell<bool> = const { Cell::new(false) });
+
+    extern "C" fn before() {
+        if MINE.get() {
+            FORKS.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Regression (#1570): every `exec` forked hostd, and once macOS had turned its allocation logger on each fork
+    /// wrote `MallocStackLogging: …` to hostd.log (120 979 lines on one machine). A spawn that sets `PATH` and names
+    /// a bare program forks; `posix_spawn` does not.
+    #[tokio::test]
+    async fn running_a_program_found_on_the_path_does_not_fork_hostd() {
+        // SAFETY: an async-signal-safe handler, run in the parent before a fork.
+        assert_eq!(unsafe { libc::pthread_atfork(Some(before), None, None) }, 0);
+        MINE.set(true);
+        let env = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+        let out = super::run("/", &["true".to_string()], &env, None, 10_000).await;
+        MINE.set(false);
+        assert_eq!(out.unwrap()["code"], 0);
+        assert_eq!(FORKS.load(Ordering::SeqCst), 0);
     }
 }

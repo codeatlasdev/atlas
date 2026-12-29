@@ -168,6 +168,7 @@ pub(crate) enum Note {
     WebkitStoreLegacy,
     CrashReports,
     WindowState,
+    HostService,
 }
 
 impl Note {
@@ -198,6 +199,7 @@ impl Note {
             Note::WebkitStoreLegacy => t!("cmd_install_note_webkit_store_legacy"),
             Note::CrashReports => t!("cmd_install_note_crash_reports"),
             Note::WindowState => t!("cmd_install_note_window_state"),
+            Note::HostService => t!("cmd_install_note_host_service"),
         }
     }
 }
@@ -218,6 +220,10 @@ const OWNED: &[(&str, Note)] = &[
     ("hostd.token", Note::HostToken),
     ("hostd.pid", Note::HostPid),
     ("hostd.log", Note::HostLog),
+    ("keeper.sock", Note::HostSocket),
+    ("keeper.lock", Note::HostPid),
+    ("hostd.service.lock", Note::HostService),
+    ("hostd.service.problem", Note::HostService),
     ("desktop.sock", Note::DesktopSocket),
     ("desktop.token", Note::DesktopToken),
     ("desktop-debug.sock", Note::DesktopDebugSocket),
@@ -320,6 +326,21 @@ fn plan_linux(env: &Env, purge: bool, p: &mut Plan) {
     }
 }
 
+/// The terminal host's LaunchAgent or systemd unit, beside the home `~/.atlas` is in.
+fn plan_service(env: &Env, p: &mut Plan) {
+    if let Some(file) = env
+        .atlas_home
+        .parent()
+        .and_then(atlas_host::service::hostd::definition_file)
+        .filter(|f| f.symlink_metadata().is_ok())
+    {
+        p.remove.push(Item::Path {
+            path: file,
+            note: Note::HostService,
+        });
+    }
+}
+
 /// Plan the uninstall for `env`.
 pub(crate) fn plan(env: &Env, purge: bool) -> Plan {
     let mut p = Plan::default();
@@ -342,6 +363,8 @@ pub(crate) fn plan(env: &Env, purge: bool) -> Plan {
             });
         }
     }
+
+    plan_service(env, &mut p);
 
     // Shell startup lines: only the exact block install wrote, in whichever candidate has it.
     let bin = env.bin_dir();
@@ -594,6 +617,25 @@ async fn stop_hostd() {
     if let Ok(c) = atlas_host::HostClient::connect_dir(&atlas_host::paths::base(), "cli").await {
         let _ = c.call("shutdown", serde_json::json!({})).await;
     }
+    // A hostd that crashed left its terminals with the keeper: they end with the install.
+    #[cfg(unix)]
+    atlas_host::keeper::end(&atlas_host::paths::base());
+}
+
+/// Unload the terminal host's service, so nothing starts it again. The plan deletes its file either way; only a
+/// loaded job needs the service manager.
+fn remove_service(env: &Env) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if let Some(svc) = atlas_host::service::hostd::for_dir(&env.atlas_home, &exe)
+        && let Err(e) = svc.remove()
+    {
+        eprintln!(
+            "{}",
+            t!("cmd_hostd_service_failed", error = format!("{e:?}"))
+        );
+    }
 }
 
 /// What the confirmation said.
@@ -648,6 +690,7 @@ pub async fn handle(yes: bool, purge: bool, list: bool) -> Result<()> {
     }
 
     stop_hostd().await;
+    remove_service(&env);
     atlas_core::sys::move_running_exe_aside(&env.bin_dir().join(atlas_core::paths::exe("atlas")));
 
     let failures = plan.apply(&mut std::io::stdout());

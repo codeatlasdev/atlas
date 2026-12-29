@@ -38,6 +38,8 @@ export type ToolItem = Base & {
 	/** Project chat only: what it was asked and what it answered. */
 	input?: Record<string, unknown>;
 	output?: string;
+	/** The whole subject, when the conversation's folder was taken off it (`folder.ts`). */
+	full?: string;
 	/** The last lines of a call that runs. */
 	peek?: string[];
 };
@@ -66,10 +68,14 @@ export type ApprovalItem = Base & {
 	heldAt: number;
 	/** What "allow for this session" would allow, in the engine's words; absent when it offers no such choice. */
 	rule?: string;
+	/** The call that waits, when the engine names it. */
+	callId?: string;
 	decision?: string;
 	source?: string;
 	/** hostd's name for who answered: the client, or the person on a shared server. */
 	by?: string;
+	/** What the person said with a no. */
+	reason?: string;
 	resolvedAt?: number;
 };
 export type NoticeItem = Base & { kind: "notice"; code: string; params: Record<string, string> };
@@ -102,6 +108,8 @@ export interface Turn {
 	/** Since when the engine is silent. */
 	stalledSince?: number;
 	retry?: Omit<Of<"retrying">, "type"> & { at: number };
+	/** When the engine said its usage limit ends; kept after the turn gives up. Milliseconds. */
+	resetsAt?: number;
 	compactingSince?: number;
 	/** The final reply a `text` event carried (a hostd without `message` events). */
 	reply?: string;
@@ -278,6 +286,7 @@ function approval(t: Turn, e: Of<"approval_held" | "approval_resolved">, line: L
 			expiresAt: e.expiresAt,
 			heldAt: line.ts,
 			...(e.rule ? { rule: e.rule } : {}),
+			...(e.callId ? { callId: e.callId } : {}),
 		};
 		return { ...t, items: put(t.items, item, -1) };
 	}
@@ -287,6 +296,7 @@ function approval(t: Turn, e: Of<"approval_held" | "approval_resolved">, line: L
 		decision: e.decision,
 		source: e.source,
 		...(e.by ? { by: e.by } : {}),
+		...(e.reason ? { reason: e.reason } : {}),
 		resolvedAt: line.ts,
 	};
 	return { ...t, items: put(t.items, item, at) };
@@ -313,7 +323,8 @@ function event(t: Turn, line: Line): Turn {
 			return { ...t, context: { used: e.used, max: e.max } };
 		case "retrying": {
 			const { type: _type, ...retry } = e;
-			return { ...t, retry: { ...retry, at: line.ts } };
+			const until = retry.resetsAt === undefined ? {} : { resetsAt: retry.resetsAt };
+			return { ...t, ...until, retry: { ...retry, at: line.ts } };
 		}
 		case "stalled":
 			return { ...t, stalledSince: line.ts - e.secs * 1000 };

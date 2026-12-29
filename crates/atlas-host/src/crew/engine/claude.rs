@@ -217,6 +217,11 @@ enum Retry {
     },
 }
 
+/// When the usage limit an `api_retry` line waits out resets, in unix seconds, where claude says it.
+pub(crate) fn usage_reset(retry: &Value) -> Option<u64> {
+    retry["usage_limit"]["resets_at"].as_u64()
+}
+
 /// `Some` for an `api_retry` line.
 fn api_retry(line: &str) -> Option<Retry> {
     if !line.contains(r#""subtype":"api_retry""#) {
@@ -245,7 +250,7 @@ fn api_retry(line: &str) -> Option<Retry> {
             "the model is unavailable to this account",
         ),
         _ => {
-            let resets_at = ev["usage_limit"]["resets_at"].as_u64();
+            let resets_at = usage_reset(&ev);
             Some(Retry::Waiting {
                 why: if ev["usage_limit"].is_object() {
                     "usage_limit".to_string()

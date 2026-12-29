@@ -170,6 +170,8 @@ export interface ServerEntry {
 	conn?: ServerConn;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
 	error?: string;
+	/** It answers, with its crew turned off (`hostd.part_off`): not out of reach. */
+	crewOff?: boolean;
 	/** When the next automatic read of a failed server happens (ms since the epoch): "Retrying in 4s". */
 	retryAt?: number;
 	/** A read asked for by a person (Retry, window focus) is in flight: the button shows it. */
@@ -300,6 +302,7 @@ class CrewStore {
 				pane_key?: string;
 				tool_name?: string;
 			}>("host://event", (e) => void this.onHostEvent(e.payload)),
+			await listen<{ host?: string }>("host://reconnected", (e) => void this.#catchUp(e.payload.host)),
 		);
 		// A server this computer joined with a code can take the access away: the entry goes, and the person is told.
 		this.off.push(
@@ -992,6 +995,17 @@ class CrewStore {
 		if (this.selected?.hostKey === key) await this.loadTasks();
 	}
 
+	/** hostd of `host`, or a part of it, went away or is back: what changed meanwhile was pushed to nobody. */
+	async #catchUp(host = "local"): Promise<void> {
+		const key = host === "local" ? "" : host;
+		const conn = this.servers.find((h) => h.key === key)?.conn;
+		// The first read is on its way.
+		if (!conn || conn === "loading") return;
+		if (this.syncing(key)) return this.pullSync(key);
+		await this.refreshHost(key);
+		if (this.selected?.hostKey === key) await this.loadTasks();
+	}
+
 	/** The crewmates whose tasks this desktop shows: the one open, and (while the board is open) the others, at most 8. */
 	private watched(key: string): string[] {
 		const ids: string[] = [];
@@ -1511,6 +1525,7 @@ class CrewStore {
 				...this.servers[idx],
 				ok: false,
 				error: errText(e),
+				crewOff: (e as { code?: unknown } | null)?.code === "hostd.part_off",
 				statusCap: undefined,
 				approvalRecordsCap: undefined,
 				startGateCap: undefined,
@@ -1777,6 +1792,7 @@ class CrewStore {
 			this.#markUpdating(payload.host ?? "", payload.wait_s ?? 0);
 			return;
 		}
+		if (payload.ev === "hostd_health") return this.#catchUp(payload.host);
 		// A call another person answered first: its card stays, resolved, with their name (`answered_by`, #1315).
 		// The reading of it loads with the thread, not at startup.
 		if (payload.ev === "agent_approval_done" && payload.answered_by) {

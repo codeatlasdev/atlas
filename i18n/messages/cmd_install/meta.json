@@ -41,6 +41,7 @@
 	"cmd_install_note_everything": "Note after `~/.atlas` in the `atlas uninstall --purge` list: all of it goes.",
 	"cmd_install_note_host_log": "Note after a path in the `atlas uninstall` list: the hostd log file.",
 	"cmd_install_note_host_pid": "Note after a path in the `atlas uninstall` list: the hostd pid file.",
+	"cmd_install_note_host_service": "Note after a path in the atlas uninstall list: the file that registers the service.",
 	"cmd_install_note_host_socket": "Note after a path in the `atlas uninstall` list: the hostd socket file.",
 	"cmd_install_note_host_token": "Note after a path in the `atlas uninstall` list: the hostd token file.",
 	"cmd_install_note_link_on_path": "Note after a path in the `atlas uninstall` list: the `~/.local/bin/atlas` symlink.",

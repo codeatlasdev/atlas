@@ -33,6 +33,7 @@ class Corner {
 	checklistPinned = $state(false);
 	toastsExpanded = $state(false);
 	crowded = $state(false);
+	cramped = $state(false);
 	/** The page's plan; the checklist and the suggestions only ever live there. */
 	plan = $derived(this.planOf(null));
 

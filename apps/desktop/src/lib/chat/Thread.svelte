@@ -8,22 +8,26 @@
 	import type { Snippet } from "svelte";
 	import { untrack } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
-	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import AnswerRow from "./AnswerRow.svelte";
+	import { answerKeys, createKept } from "./answers.ts";
 	import ApprovalCard from "./ApprovalCard.svelte";
 	import CallRow from "./CallRow.svelte";
 	import ChildRow from "./ChildRow.svelte";
 	import ErrorNote from "./ErrorNote.svelte";
-	import FileList from "./FileList.svelte";
+	import { inView } from "./inView.ts";
 	import LiveRow from "./LiveRow.svelte";
 	import MessageText from "./MessageText.svelte";
 	import type { ChildItem } from "./model.ts";
 	import PlanList from "./PlanList.svelte";
 	import QuestionCard from "./QuestionCard.svelte";
+	import ResultCard from "./ResultCard.svelte";
 	import { createRows, type Row, type TurnData } from "./rows.ts";
 	import type { Anchor } from "./scroll.ts";
 	import SentMessage from "./SentMessage.svelte";
 	import Stage from "./Stage.svelte";
+	import TerminalBand from "./TerminalBand.svelte";
+	import { banded } from "./terminalBand.ts";
 	import Strip from "./Strip.svelte";
 	import Transcript from "./Transcript.svelte";
 	import TrustCard from "./TrustCard.svelte";
@@ -34,10 +38,6 @@
 
 	export interface ThreadActions {
 		openChild?: ((child: ChildItem) => void) | undefined;
-		allow?: ((turn: string, req: string) => void) | undefined;
-		/** Allow the card's rule for the rest of the session. */
-		always?: ((turn: string, req: string) => void) | undefined;
-		deny?: ((turn: string, req: string) => void) | undefined;
 		pick?: ((turn: string, key: string) => void) | undefined;
 		/** Several options of one question. */
 		pickMany?: ((turn: string, keys: string[]) => void) | undefined;
@@ -56,9 +56,6 @@
 		turnAfter?: Snippet<[string]> | undefined;
 		/** Replaces the card of a call still held; the receipt of an answered one stays. */
 		approval?: Snippet<[string, string]> | undefined;
-		approvalDetail?: Snippet<[string, string]> | undefined;
-		approvalActions?: Snippet<[string, string]> | undefined;
-		questionActions?: Snippet<[string]> | undefined;
 		errorActions?: Snippet<[string]> | undefined;
 	}
 
@@ -71,6 +68,7 @@
 		place,
 		transcript = $bindable(),
 		announces = false,
+		onplan,
 	}: {
 		turns: readonly TurnData[];
 		options?: ViewOptions | undefined;
@@ -82,11 +80,20 @@
 		transcript?: ReturnType<typeof Transcript> | undefined;
 		/** Says the end of a turn and its answer to a screen reader, for a place that does not itself. */
 		announces?: boolean | undefined;
+		/** Whether the newest turn's plan is on screen. */
+		onplan?: ((seen: boolean) => void) | undefined;
 	} = $props();
 
+	const latest = $derived(turns.at(-1)?.input.id);
+	const planSeen = inView((seen) => onplan?.(seen));
+
 	const rowsOf = createRows();
-	const rows = $derived(rowsOf(turns, options));
 	const open = new SvelteSet<string>();
+	const rows = $derived(banded(rowsOf(turns, options), turns, open));
+	const answers = $derived(answerKeys(rows));
+	const lastAnswer = $derived([...answers].at(-1));
+	const keptOf = createKept();
+	const kept = $derived(keptOf(rows));
 	function toggle(key: string) {
 		transcript?.hold();
 		if (!open.delete(key)) open.add(key);
@@ -127,7 +134,7 @@
 	}
 </script>
 
-<Transcript bind:this={transcript} items={rows} {place}>
+<Transcript bind:this={transcript} items={rows} {place} keep={kept}>
 	{#snippet row(r)}
 		{@render drawn(r)}
 	{/snippet}
@@ -137,6 +144,8 @@
 {#snippet drawn(r: Row)}
 	{#if r.kind === "header"}
 		<TurnHeader header={r.header} />
+	{:else if r.kind === "band"}
+		<TerminalBand band={r.band} open={open.has(r.key)} ontoggle={() => toggle(r.key)} />
 	{:else if r.kind === "live"}
 		<LiveRow live={r.live} onterminal={actions.terminal} onstop={actions.stop} />
 	{:else}
@@ -147,6 +156,13 @@
 {#snippet block(b: Block, turn: string, key: string)}
 	{#if b.kind === "message"}
 		<MessageText text={b.item.text} streaming={!b.item.settled} />
+		{#if answers.has(key)}
+			<AnswerRow
+				text={turns.find((t) => t.input.id === turn)?.input.whole ?? b.item.text}
+				{turns}
+				last={key === lastAnswer}
+			/>
+		{/if}
 	{:else if b.kind === "group"}
 		<WorkGroup id={key} calls={b.calls} counts={b.counts} failed={b.failed} {open} ontoggle={toggle} />
 		{#if b.pictures}<Strip pictures={b.pictures} />{/if}
@@ -156,19 +172,12 @@
 	{:else if b.kind === "strip"}
 		<Strip pictures={b.pictures} />
 	{:else if b.kind === "stage"}
-		<Stage pictures={b.pictures} origin={b.origin} target={b.target} />
+		<Stage pictures={b.pictures} history={b.history} origin={b.origin} target={b.target} />
 	{:else if b.kind === "fold"}
 		<button type="button" class="fold" aria-expanded={open.has(key)} onclick={() => toggle(key)}>
 			{#if b.ms !== undefined}<span>{m.chat_worked_for({ time: duration(b.ms) })}</span>
 				<span aria-hidden="true">·</span>{/if}
 			<span>{m.chat_steps({ count: b.steps })}</span>
-			{#if b.files}
-				<span>· {m.chat_files({ count: b.files.count })}</span>
-				{#if b.files.added || b.files.removed}
-					<span class="plus">+{formatNumber(b.files.added)}</span>
-					<span class="minus">−{formatNumber(b.files.removed)}</span>
-				{/if}
-			{/if}
 			<span class="chev" class:open={open.has(key)} aria-hidden="true"><ChevronRight size={13} /></span>
 		</button>
 		{#if open.has(key)}
@@ -195,43 +204,22 @@
 	{:else if b.kind === "approval" && b.item.decision === undefined && snippets.approval}
 		{@render snippets.approval(turn, b.item.id)}
 	{:else if b.kind === "approval"}
-		<ApprovalCard
-			item={b.item}
-			subject={b.subject}
-			who={answeredBy?.(turn, b.item.id)}
-			detail={snippets.approvalDetail && approvalDetail}
-			actions={snippets.approvalActions && approvalActions}
-			onallow={actions.allow && (() => actions.allow!(turn, b.item.id))}
-			onalways={actions.always && (() => actions.always!(turn, b.item.id))}
-			ondeny={actions.deny && (() => actions.deny!(turn, b.item.id))}
-		/>
-		{#snippet approvalDetail()}{@render snippets.approvalDetail!(turn, b.item.id)}{/snippet}
-		{#snippet approvalActions()}{@render snippets.approvalActions!(turn, b.item.id)}{/snippet}
+		<ApprovalCard item={b.item} subject={b.subject} who={answeredBy?.(turn, b.item.id)} />
 	{:else if b.kind === "question"}
 		<QuestionCard
 			ask={b.ask}
 			open={b.open}
 			cut={b.cut}
+			unanswered={b.unanswered}
 			onpick={actions.pick && ((k) => actions.pick!(turn, k))}
 			onpickmany={actions.pickMany && ((keys) => actions.pickMany!(turn, keys))}
-			actions={snippets.questionActions && questionActions}
 		/>
-		{#snippet questionActions()}{@render snippets.questionActions!(turn)}{/snippet}
 	{:else if b.kind === "notice"}
 		<div class="notice">{noticeText(b.item.code, b.item.params)}</div>
 	{:else if b.kind === "plan"}
-		<PlanList items={b.items} />
+		<div {@attach turn === latest ? planSeen : undefined}><PlanList items={b.items} /></div>
 	{:else if b.kind === "files"}
-		<section class="files" aria-label={m.chat_files_title()}>
-			{#if b.total.count > 1}<div class="files-title">
-					<span>{m.chat_files({ count: b.total.count })}</span>
-					{#if b.total.added || b.total.removed}
-						<span class="plus">+{formatNumber(b.total.added)}</span>
-						<span class="minus">−{formatNumber(b.total.removed)}</span>
-					{/if}
-				</div>{/if}
-			<FileList files={b.files} />
-		</section>
+		<ResultCard block={b} {turn} />
 	{:else if b.kind === "trust"}
 		<TrustCard trust={b.trust} onanswer={actions.trust && ((yes) => actions.trust!(turn, yes))} />
 	{:else if b.kind === "cut"}
@@ -279,12 +267,6 @@
 	.fold:hover {
 		color: var(--ca-text-primary);
 	}
-	.plus {
-		color: color-mix(in oklab, var(--ca-semantic-success) 75%, var(--ca-text-primary));
-	}
-	.minus {
-		color: color-mix(in oklab, var(--ca-semantic-error) 75%, var(--ca-text-primary));
-	}
 	.chev {
 		display: grid;
 		transition: transform var(--dur-fast) var(--ease);
@@ -308,20 +290,6 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 		overflow-wrap: anywhere;
-	}
-	.files {
-		padding: 8px 12px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 10px;
-		background: var(--ca-surface-raised);
-	}
-	.files-title {
-		display: flex;
-		gap: 8px;
-		margin-bottom: 4px;
-		font-size: 12.5px;
-		font-weight: 500;
-		font-variant-numeric: tabular-nums;
 	}
 	.cut {
 		display: flex;

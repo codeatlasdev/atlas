@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use super::tests::{APPROVAL, QUESTION, Rig, notices};
+use super::tests::{APPROVAL, QUESTION, Rig, notices, of};
 use super::*;
 
 const OMP: &str = include_str!("testdata/omp-approval.jsonl");
@@ -425,6 +425,9 @@ async fn an_engine_gone_while_a_child_of_it_holds_a_pipe_still_ends_the_turn() {
         Some("unknown"),
         "{states:?}"
     );
+    // What held the pipe ends with the test, not with the suite.
+    let held = std::fs::read_to_string(rig.path("work").join("orphan.pid")).unwrap();
+    atlas_core::sys::kill_tree(held.parse().unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -515,6 +518,81 @@ async fn an_idle_engine_is_ended_and_the_next_message_resumes() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(rig.log("argv.log")[1].to_string().contains("--resume"));
+}
+
+async fn starts(rig: &Rig, n: usize) {
+    for _ in 0..500 {
+        if rig.log("argv.log").len() == n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{n} starts, not {:?}", rig.log("argv.log"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engine_starts_while_the_person_writes_and_takes_the_message_it_waited_for() {
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    let draft = |text: &str| json!({"conversation": chat, "text": text});
+    rig.ok("chat_draft", draft("")).await;
+    assert!(rig.log("argv.log").is_empty(), "nothing is written");
+    rig.ok("chat_draft", draft("g")).await;
+    starts(&rig, 1).await;
+    rig.ok("chat_draft", draft("go")).await;
+    let given = rig.log("in.log");
+    assert!(given.iter().all(|l| l["type"] != "user"), "{given:?}");
+    assert!(rig.thread(&chat).await.is_empty(), "nothing was said yet");
+    rig.send(&chat, "m1", "go").await;
+    rig.ask(&chat).await;
+    assert_eq!(rig.log("argv.log").len(), 1, "one engine for both");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_started_for_words_never_sent_ends_like_an_idle_one() {
+    let rig = Rig::new();
+    *rig.hub.chat.idle.lock() = Some(Duration::from_millis(300));
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    let draft = json!({"conversation": chat, "text": "g"});
+    rig.ok("chat_draft", draft.clone()).await;
+    starts(&rig, 1).await;
+    let pid = engine_pid_or_none(&rig, &chat).unwrap();
+    assert!(gone(pid).await);
+    // Written again later: started again.
+    rig.ok("chat_draft", draft).await;
+    starts(&rig, 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_dies_at_once_is_not_started_at_every_pause_of_the_writing() {
+    let rig = Rig::new();
+    rig.script("claude", "!die");
+    let chat = rig.open("claude").await;
+    for text in ["g", "go", "go o"] {
+        rig.ok("chat_draft", json!({"conversation": chat, "text": text}))
+            .await;
+        starts(&rig, 1).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(rig.log("argv.log").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn writing_in_a_folder_not_trusted_starts_nothing() {
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let settings = rig.path("work/.claude/settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let hook =
+        json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "x"}]}]}});
+    std::fs::write(&settings, hook.to_string()).unwrap();
+    let chat = rig.open("claude").await;
+    rig.ok("chat_draft", json!({"conversation": chat, "text": "g"}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(rig.log("argv.log").is_empty(), "{:?}", rig.log("argv.log"));
 }
 
 fn engine_pid_or_none(rig: &Rig, chat: &str) -> Option<u32> {
@@ -718,3 +796,29 @@ mod life;
 
 #[path = "tests_review.rs"]
 mod review;
+
+/// A full disk, injected as files that refuse writes (never by filling this computer's): the turn still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_record_cannot_be_written_still_answers() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    let dir = rig.hub.dir.join("chat").join(&chat);
+    let mode = |p: &std::path::Path, m: u32| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    };
+    let files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.iter().for_each(|f| mode(f, 0o400));
+    mode(&dir, 0o500);
+    rig.send(&chat, "m1", "go").await;
+    let ask = rig.ask(&chat).await;
+    rig.answer(&chat, &ask, json!({"allow": true})).await;
+    let thread = rig.settled(&chat, "done").await;
+    mode(&dir, 0o700);
+    files.iter().for_each(|f| mode(f, 0o600));
+    assert_eq!(of(&thread, "message")[0]["event"]["text"], "done");
+}

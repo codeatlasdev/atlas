@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "b446cc3d20b4fedc92794690277e77bd6301d099"
+source_sha: "3459d405bce58abaff701ca644a5268fa22f2f34"
 translation: machine
 ---
 
@@ -405,7 +405,7 @@ Antes de abrir: faça a alteração com os testes e as atualizações de documen
 
 ### Fluxo em lote
 
-Um branch de trabalho pode rodar o CI sem o job de macOS, cujos runners são escassos: `gh workflow run CI --ref <branch> -f macos=false`. A execução se chama `[macOS left out]`, produz `CI (macOS left out)` em vez do check obrigatório `CI`, e o `pr:merge` e o gate de release a ignoram. A capacidade de runners é compartilhada por todas as execuções (cerca de três ao mesmo tempo já enfileiram jobs): dispare uma vez por head terminado, e o lote passa antes de um branch de trabalho.
+Um branch de trabalho pode rodar o CI sem os jobs de macOS, cujos runners são escassos: `gh workflow run CI --ref <branch> -f macos=false`. A execução se chama `[macOS left out]`, produz `CI (macOS left out)` em vez do check obrigatório `CI`, e o `pr:merge` e o gate de release a ignoram. A capacidade de runners é compartilhada por todas as execuções (cerca de três ao mesmo tempo já enfileiram jobs): dispare uma vez por head terminado, e o lote passa antes de um branch de trabalho.
 
 O padrão para trabalho de agentes espalhado em vários branches: um pull request e um gate completo. Um branch precisa estar atualizado para entrar, então dez pull requests custam dez rodadas de CI em série.
 

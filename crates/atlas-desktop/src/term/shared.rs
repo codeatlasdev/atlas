@@ -62,7 +62,17 @@ pub(super) struct State {
 
 pub(super) const BELL: Duration = Duration::from_millis(120);
 
+/// The render thread inside one call this long is stuck.
+pub(super) const STUCK_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Told why nothing shows (`Shared::tell`).
+pub(super) type StuckHook = Box<dyn Fn(&str) + Send + Sync>;
+
 pub(super) struct Shared {
+    /// Since when the render thread is inside one call, and whether the page was told (`check_stuck`).
+    pub(super) busy: Mutex<Option<(Instant, bool)>>,
+    pub(super) on_stuck: std::sync::OnceLock<StuckHook>,
+    pub(super) pumped: super::pumped::Pumped,
     pub(super) vt: Vt,
     pub(super) state: Mutex<State>,
     /// OSC 52 policy (`allow` | `ask` | `deny`), live-updatable.
@@ -144,6 +154,45 @@ impl Shared {
     pub(super) fn update(&self, f: impl FnOnce(&mut State)) {
         f(&mut self.state.lock());
         self.wake.notify_one();
+        self.check_stuck();
+    }
+
+    /// The render thread goes into the GPU, or into the main thread for a new surface.
+    pub(super) fn busy<T>(&self, call: impl FnOnce() -> T) -> T {
+        *self.busy.lock() = Some((Instant::now(), false));
+        let out = call();
+        if self.busy.lock().take().is_some_and(|(_, told)| told) {
+            self.tell("");
+        }
+        out
+    }
+
+    /// Has the render thread been inside one call for [`STUCK_AFTER`]? Looked at when something arrives for it
+    /// (output, a key), never on a timer: an idle or hidden terminal wakes nothing.
+    fn check_stuck(&self) {
+        let mut busy = self.busy.lock();
+        let Some((since, told)) = busy.as_mut() else {
+            return;
+        };
+        if *told || since.elapsed() < STUCK_AFTER {
+            return;
+        }
+        *told = true;
+        drop(busy);
+        self.tell("renderer");
+    }
+
+    pub(super) fn stuck(&self) -> bool {
+        self.busy
+            .lock()
+            .is_some_and(|(since, _)| since.elapsed() >= STUCK_AFTER)
+    }
+
+    /// Tell the page why nothing shows; `""`: it shows again.
+    pub(super) fn tell(&self, reason: &str) {
+        if let Some(hook) = self.on_stuck.get() {
+            hook(reason);
+        }
     }
 
     /// The input method's preedit. Composing is typing: the view goes to the cursor it is drawn at.
@@ -168,6 +217,13 @@ impl Shared {
     /// User input (keys, paste): back to the live screen first (Ghostty
     /// `scroll-to-bottom = keystroke`); output alone never moves the viewport (#97).
     pub(super) fn input(&self, bytes: &[u8]) {
+        // Keys come from a pane the page shows: a view parked here is one it lost track of.
+        if !self.placement.lock().is_shown()
+            && !self.ended.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            self.tell("parked");
+        }
+        self.check_stuck();
         self.wheel_reset();
         if self.vt.scrollbar().0 != 0 {
             self.vt.scroll_to_bottom();
@@ -281,8 +337,16 @@ impl Shared {
         rows: u16,
         writer: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     ) -> Shared {
+        let reply = writer.clone();
         Shared {
-            vt: Vt::new(cols, rows, |_| {}),
+            busy: Default::default(),
+            on_stuck: Default::default(),
+            pumped: Default::default(),
+            vt: Vt::new(cols, rows, move |e| {
+                if let atlas_term::VtEvent::Write(s) = e {
+                    let _ = reply.send(s.into_bytes());
+                }
+            }),
             state: Mutex::new(State {
                 size: None,
                 dirty: false,

@@ -116,6 +116,20 @@ pub fn destroy(view: usize) {
 
 // ---- what `term` asks of its platform (the Linux twin is `term/linux`) ----
 
+/// Does the window say it can be seen? Asked on the main thread; no answer is not a yes.
+pub fn window_visible(app: &tauri::AppHandle) -> bool {
+    let ask = app.clone();
+    super::on_main(app, move || {
+        let ns_window = window(&ask)?;
+        // SAFETY: Tauri's live main NSWindow, on the main thread.
+        let win = unsafe { &*(ns_window as *const NSWindow) };
+        Ok(win
+            .occlusionState()
+            .contains(objc2_app_kit::NSWindowOcclusionState::Visible))
+    })
+    .unwrap_or(false)
+}
+
 /// The main `NSWindow*` the views are added to.
 pub fn window(app: &tauri::AppHandle) -> Result<usize, String> {
     use tauri::Manager;

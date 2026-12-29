@@ -413,11 +413,51 @@ fn a_replay_replaces_the_screen_only_once_it_is_whole() {
     let vt = Vt::new(20, 4, |_| {});
     vt.feed(b"old screen");
     let history = b"new screen";
-    let mut replay = Replay::new(Some(history.len()));
+    let mut replay = Replay::new(Some(history.len()), 0);
     assert!(!replay.feed(&vt, &history[..4]));
     assert_eq!(vt.text(), "old screen");
     assert!(replay.feed(&vt, b"screen, then live"));
     assert_eq!(vt.text(), "new screen, then liv\ne");
+}
+
+// Incident (a hostd that died and came back, and every start of the app): the history was read again as if it were new,
+// so `^[[?6c` and the colors were typed into the running program, and old copies, bells and notices happened again.
+#[test]
+fn history_a_view_was_given_before_is_drawn_and_not_acted_on_again() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let l = log.clone();
+    let vt = Vt::new(20, 4, move |e| {
+        l.lock().push(match e {
+            VtEvent::Write(s) => format!("write {s:?}"),
+            VtEvent::Title(t) => format!("title {t}"),
+            VtEvent::Bell => "bell".into(),
+            VtEvent::ClipboardWrite(t) => format!("copy {t}"),
+            VtEvent::Cwd(p) => format!("cwd {p}"),
+            VtEvent::CommandFinished(c) => format!("exit {c:?}"),
+            VtEvent::Notify { body, .. } => format!("notice {body}"),
+        });
+    });
+    vt.set_palette(&pal());
+    let asks = b"\x1b[c\x1b[6n\x1b[?2027$p\x1b[?1016$p\x1b]10;?\x07\x1b]11;?\x07\x1b[14t";
+    let acts =
+        b"\x07\x1b]52;c;b2xk\x07\x1b]9;done\x07\x1b]133;A\x07$ \x1b]133;C\x07\x1b]133;D;1\x07";
+    let shows = b"\x1b]2;vim\x07\x1b]7;file://mac/work\x07seen";
+    // The last question is inside an update that was still open when the view went away.
+    let held = b"\x1b[?2026h\x1b[c";
+    let seen = [&asks[..], acts, shows, held].concat();
+    let history = [&seen[..], b"new\x1b[c"].concat();
+    let mut replay = Replay::new(Some(history.len()), seen.len());
+    assert!(replay.feed(&vt, &history));
+    let got = std::mem::take(&mut *log.lock());
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert_eq!(got[..2], ["title vim", "cwd /work"]);
+    assert!(
+        got[2].starts_with("write "),
+        "what no view was given is answered: {got:?}"
+    );
+    assert_eq!(vt.text(), "$ seennew");
+    replay.feed(&vt, b"\x07");
+    assert_eq!(*log.lock(), ["bell"], "live output acts as always");
 }
 
 // Ghostty `stream_terminal.zig`: a resize always ends the hold (the half frame was laid out for the old grid).

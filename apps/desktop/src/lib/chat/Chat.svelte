@@ -3,18 +3,21 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
-	import { type ComponentProps, type Snippet } from "svelte";
+	import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { b64encode } from "#lib/b64.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { makeRoomForCorner } from "#lib/shell/cornerClear.ts";
 	import type { Attachment } from "./draft.ts";
+	import { provideFiles } from "./paths.ts";
 	import { conversationPictures } from "./pictures.ts";
 	import { providePictures, type PictureSource } from "./pictureSource.ts";
 	import PictureViewer from "./PictureViewer.svelte";
 	import type { PictureRef } from "./wire.ts";
+	import ChatTools from "./ChatTools.svelte";
 	import Composer from "./Composer.svelte";
+	import Dock, { type Decisions } from "./Dock.svelte";
 	import { prefs } from "./prefs.svelte.ts";
 	import type { ChildItem } from "./model.ts";
 	import Start from "./Start.svelte";
@@ -41,6 +44,8 @@
 		savePicture = saveToFile,
 		box = $bindable(),
 		empty,
+		decisions,
+		files,
 	}: Pick<
 		ComponentProps<typeof Thread>,
 		"turns" | "options" | "actions" | "snippets" | "answeredBy" | "place"
@@ -65,7 +70,24 @@
 		box?: ReturnType<typeof Composer> | undefined;
 		/** Shown instead of the start when there are no turns (first tasks, loading, a load error). */
 		empty?: Snippet | undefined;
+		/** What waits for the person, drawn above the box instead of in the thread. */
+		decisions?: Decisions | undefined;
+		/** How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. */
+		files?: { root: string | undefined; open: (path: string, line?: number) => void } | undefined;
 	} = $props();
+
+	let dock = $state<ReturnType<typeof Dock>>();
+	const docked = $derived(
+		!!decisions?.asks.length &&
+			!options.offline &&
+			(decisions.whenReadOnly === true || !composer.blocked?.readOnly),
+	);
+	untrack(() => files) &&
+		provideFiles({
+			list: () => composer.files ?? [],
+			root: () => files?.root,
+			open: (path, line) => files?.open(path, line),
+		});
 
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
@@ -84,6 +106,19 @@
 		await box?.attach([new File([bytes], picture.name ?? "picture", { type: picture.mime })]);
 	}
 
+	/** A marked part of a picture, and the person's words about it, into the message box. */
+	async function mark(file: File, words: string) {
+		// Behind the open viewer the box takes no focus.
+		viewing = undefined;
+		await tick();
+		await box?.attach([file]);
+		if (words) box?.prepend(words);
+		else box?.focus();
+	}
+
+	/** The plan in the thread is in sight: the strip above the box does not say it again. */
+	let planSeen = $state(false);
+
 	/** The picture written where the person says. */
 	async function saveToFile(picture: PictureRef) {
 		const bytes = await (await readPicture(picture)).arrayBuffer();
@@ -97,6 +132,12 @@
 
 	/** The number of an option, written and sent, answers that option; a question that takes several takes "1 3". */
 	function send(text: string, images: Attachment[]) {
+		// Whoever sends wants to see it, also from the start of a long answer where the thread had stayed.
+		transcript?.jump();
+		if (docked) {
+			// A draft begun before the card is a message, whatever it looks like.
+			return dock?.send(text, images) ?? composer.onsend(text, images);
+		}
 		const asked = view?.blocks.findLast((b) => b.kind === "question" && b.open && !b.ask.answer);
 		if (!composer.answering || images.length || asked?.kind !== "question")
 			return composer.onsend(text, images);
@@ -128,16 +169,13 @@
 	const cardActions = $derived(
 		actions && {
 			...actions,
-			allow: answering(actions.allow),
-			always: answering(actions.always),
-			deny: answering(actions.deny),
 			pick: answering(actions.pick),
 			pickMany: answering(actions.pickMany),
 			trust: answering(actions.trust),
 		},
 	);
 
-	const reading = $derived({ ...options, keepOpen: prefs.keepOpen });
+	const reading = $derived({ ...options, keepOpen: prefs.keepOpen, docked });
 	const latest = $derived(turns.at(-1));
 	const view = $derived(latest ? viewTurn(latest.turn, latest.input, reading) : undefined);
 </script>
@@ -147,11 +185,20 @@
 	bind:this={root}
 	class="chat"
 	data-corner-room
-	use:makeRoomForCorner
+	use:makeRoomForCorner={turns.length > 0}
 	style:--chat-accent={accent}
 	data-chat
 	tabindex="-1"
 >
+	{#if turns.length}
+		<ChatTools
+			{root}
+			{turns}
+			options={reading}
+			{transcript}
+			onquote={composer.blocked?.readOnly ? undefined : (words) => void box?.quote(words)}
+		/>
+	{/if}
 	<!-- Behind the open viewer nothing takes focus or a press. -->
 	<div class="behind" inert={viewing !== undefined}>
 		{#if turns.length === 0 && empty}
@@ -168,17 +215,36 @@
 				{answeredBy}
 				{place}
 				announces={!crewmate}
+				onplan={(seen) => (planSeen = seen)}
 			/>
 		{/if}
 		<div class="dock">
 			{#if view}
-				<Strips running={view.running} plan={view.plan} onstop={onstopchild} onopen={actions?.openChild} />
+				<Strips
+					running={view.running}
+					plan={planSeen ? undefined : view.plan}
+					onstop={onstopchild}
+					onopen={actions?.openChild}
+				/>
 			{/if}
+			{#if docked}<Dock bind:this={dock} decisions={decisions!} {turns} {box} />{/if}
 			<!-- Nothing runs behind a folder not trusted, so there is nothing to stop or queue after. -->
 			<Composer
 				bind:this={box}
 				{...composer}
 				onsend={send}
+				onsendnow={composer.onsendnow &&
+					((q) => {
+						transcript?.jump();
+						composer.onsendnow?.(q);
+					})}
+				ondraft={(d) => {
+					dock?.draft(d);
+					composer.ondraft?.(d);
+				}}
+				answering={composer.answering ||
+					(docked && !decisions!.asks[0]!.locked && !decisions!.asks[0]!.options_only)}
+				says={docked ? (text, pictures) => dock?.says(text, pictures) : undefined}
 				working={composer.working && !latest?.input.trust}
 			/>
 		</div>
@@ -190,6 +256,8 @@
 			onindex={(i) => (viewing = i)}
 			onclose={() => (viewing = undefined)}
 			onuse={composer.blocked?.readOnly || composer.pictures === false ? undefined : use}
+			onmark={composer.blocked?.readOnly || composer.pictures === false ? undefined : mark}
+			folder={options.folder}
 			onsave={savePicture}
 		/>
 	{/if}
@@ -219,6 +287,7 @@
 	.dock {
 		display: flex;
 		flex-direction: column;
+		min-height: 0;
 		gap: 6px;
 		width: 100%;
 		max-width: 776px;

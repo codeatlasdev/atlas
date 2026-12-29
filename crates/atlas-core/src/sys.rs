@@ -6,9 +6,16 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod boot;
 pub mod dirsize;
 mod files;
 mod machine;
+#[cfg(unix)]
+mod mapped;
+pub mod output;
+#[cfg(unix)]
+pub mod suite;
+pub use boot::{boot_id, release_memory, same_boot};
 mod process;
 mod process_tree;
 mod replace;
@@ -20,9 +27,28 @@ mod spawn;
 mod imp;
 
 pub use crate::port_owner::{PortOwner, port_owner};
-pub use files::{file_identity, is_sticky_dir, non_blocking, owner_only, set_file_mode, try_lock};
+pub use files::{
+    file_identity, is_sticky_dir, no_follow, non_blocking, owner_only, set_file_mode, try_lock,
+};
+#[cfg(unix)]
+pub use imp::account_home;
+/// Terminals are a tty only here; ConPTY takes Ctrl-C from its input pipe.
+#[cfg(unix)]
+pub use imp::interrupt_terminal;
+#[cfg(unix)]
+pub use imp::signal_name;
 #[cfg(target_os = "macos")]
-pub use imp::{boot_session_uuid, responsible_pid};
+pub use imp::{boot_session_uuid, coalitions, responsible_pid};
+/// Only macOS groups processes into coalitions.
+#[cfg(not(target_os = "macos"))]
+pub fn coalitions(_pid: u32) -> Option<[u64; 2]> {
+    None
+}
+/// Windows has no user database to ask; nothing there registers a service.
+#[cfg(windows)]
+pub fn account_home() -> Option<PathBuf> {
+    None
+}
 /// Only macOS says who is responsible for a process (see the macOS `responsible_pid`).
 #[cfg(not(target_os = "macos"))]
 pub fn responsible_pid(_pid: u32) -> Option<u32> {
@@ -42,6 +68,8 @@ pub use machine::{
 };
 #[cfg(not(any(target_os = "macos", windows)))]
 use machine::{parse_swap_used, psi_level};
+#[cfg(unix)]
+pub use mapped::MappedAppend;
 pub use process::{
     command_line, exe_path, force_kill, is_program, outlives_parent, parent_pid, pid_alive,
     terminate,
@@ -81,8 +109,10 @@ pub use crate::sys_install::{
 /// here, its descendants there), the umask and Unix socket peers. For the unix-only crew modules. See `sys_unix`.
 #[cfg(unix)]
 pub use crate::sys_unix::{
-    PeerCred, SIGKILL, SIGSTOP, SIGTERM, egid, euid, kill_group, kill_tree, peer_cred, set_umask,
-    uid,
+    PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, ignore_sigpipe,
+    kill_group, kill_tree, peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec,
+    set_send_buffer, set_umask, signal_pid, try_wait_pid, uid, wait_either, wait_readable,
+    wait_to_write, write_nowait,
 };
 
 #[cfg(windows)]

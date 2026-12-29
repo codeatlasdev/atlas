@@ -17,6 +17,13 @@ pub fn owner_only(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
     o
 }
 
+/// `o` fails on a symbolic link in the file's own place instead of following it (Unix).
+pub fn no_follow(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(o, libc::O_NOFOLLOW);
+    o
+}
+
 /// Opening through `o` never waits: a named pipe nobody writes to opens at once instead of blocking (Unix). The caller
 /// still asks the handle what it opened.
 pub fn non_blocking(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {

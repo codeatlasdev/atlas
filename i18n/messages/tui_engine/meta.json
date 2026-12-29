@@ -17,6 +17,7 @@
 	"tui_engine_docker_permission_run": "Why docker could not be started: the operating system refused. {error} is its own text.",
 	"tui_engine_docker_port_unpublished": "Reason a compose service failed: its container started but Docker did not publish its port. {container}: container name, {port}: host port number",
 	"tui_engine_docker_recovered": "Alert text when the Docker daemon answers again.",
+	"tui_engine_docker_restart_whole": "Note after Restart of a service whose name the compose file does not have",
 	"tui_engine_docker_run_failed": "Why docker could not be started. {error} is the operating system's own text.",
 	"tui_engine_docker_unreachable": "Alert text when the Docker daemon stops answering.",
 	"tui_engine_health_hang": "Alert and event-log text when a service stopped answering its liveness probe. {misses} is the misses in a row, {timeout} the seconds one probe waits.",

@@ -414,8 +414,8 @@ void main() {
     conn.onBackgrounded();
     await _settle(t, const Duration(seconds: 31));
     expect(
-      container.read(connectionNotifierProvider(demoDevice)).value,
-      isNull,
+      container.read(connectionNotifierProvider(demoDevice)).value?.isClosed,
+      isTrue,
       reason: 'the link was closed after the grace',
     );
     await conn.onForegrounded();
@@ -499,7 +499,7 @@ void main() {
       final conn = container.read(
         connectionNotifierProvider(demoDevice).notifier,
       );
-      conn.probeTimeout = const Duration(milliseconds: 200);
+      conn.hedgeAfter = const Duration(milliseconds: 200);
 
       first.muted = true; // asleep: the probe gets no answer
       // Not awaited: the probe's own timeout runs on the test clock, which only pumping moves.

@@ -1,7 +1,6 @@
 //! Driving and inspecting a live session: input, resize, signals, kill,
 //! scrollback maintenance, text/summary/cwd queries.
 
-use std::io::Write;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -11,17 +10,9 @@ use serde_json::{Value, json};
 use super::{Session, bin_path, meta_path, open_append};
 
 impl Session {
-    pub fn write(&self, data: &[u8]) -> Result<()> {
-        let mut io = self.io.lock();
-        // i18n-ignore: the text of a failed `pty_write` reply: clients ignore it or show it as the cause, nothing parses it
-        let io = io.as_mut().ok_or_else(|| anyhow!("exited"))?;
-        io.writer.write_all(data)?;
-        io.writer.flush()?;
-        Ok(())
-    }
-
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         *self.size.lock() = (cols, rows);
+        self.touch();
         if let Some(master) = self.io.lock().as_ref().and_then(|io| io.master.as_ref()) {
             master.resize(PtySize {
                 rows: rows.max(1),
@@ -33,14 +24,27 @@ impl Session {
         Ok(())
     }
 
+    pub(crate) fn size(&self) -> (u16, u16) {
+        *self.size.lock()
+    }
+
+    pub(crate) fn title(&self) -> String {
+        self.title.lock().clone()
+    }
+
+    /// Bytes this terminal has in its scrollback file: a change says it printed.
+    pub(crate) fn output_len(&self) -> u64 {
+        self.buf.lock().file_len
+    }
+
     /// Signal the child (session leader). Exact PID only, never a group.
     #[cfg(unix)]
     pub fn signal(&self, sig: &str) -> Result<()> {
         let s = match sig {
-            "TERM" => libc::SIGTERM,
-            "KILL" => libc::SIGKILL,
+            "TERM" => atlas_core::sys::SIGTERM,
+            "KILL" => atlas_core::sys::SIGKILL,
             "INT" => libc::SIGINT,
-            "HUP" => libc::SIGHUP,
+            "HUP" => atlas_core::sys::SIGHUP,
             // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
             other => return Err(anyhow!("unknown signal {other}")),
         };
@@ -53,9 +57,12 @@ impl Session {
         }
         // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
-        // SAFETY: plain kill(2) on a positive pid we spawned.
-        if unsafe { libc::kill(pid as libc::pid_t, s) } != 0 {
-            return Err(std::io::Error::last_os_error().into());
+        // Only while the pid is still this terminal's program (the keeper reaps it the moment it ends, so the number
+        // may be another's). Asked of the system, not of the keeper: a hung one must not stall the connection.
+        // macOS does not tell the start of a setuid program (`top`): that one is still this terminal's.
+        let born = self.born.load(std::sync::atomic::Ordering::Relaxed);
+        if atlas_core::procs::start_time(pid).is_none_or(|s| s == born) {
+            atlas_core::sys::signal_pid(pid, s);
         }
         Ok(())
     }
@@ -103,6 +110,8 @@ impl Session {
             }
         }
         self.reap_tagged().await;
+        // A writer still waiting on the program lets go now that nothing holds the terminal open.
+        self.input.close();
     }
 
     /// [`reap_tagged`](Self::reap_tagged) from a synchronous, non-async context (the session
@@ -140,6 +149,23 @@ impl Session {
         let _ = std::fs::remove_file(bin_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
+        super::back::remove(&self.dir, &self.id);
+        drop(b);
+        self.input.forget();
+        self.unhold(false);
+    }
+
+    /// Tell the keeper to let go of the terminal; `keep_status`: the program ended and its code stays.
+    pub(crate) fn unhold(&self, keep_status: bool) {
+        #[cfg(unix)]
+        {
+            let base = crate::paths::hygiene_base(&self.dir);
+            if crate::keeper::socket(&base).exists() {
+                let _ = crate::keeper::Keeper::at(&base).forget(&self.id, keep_status);
+            }
+        }
+        #[cfg(windows)]
+        let _ = keep_status;
     }
 
     pub fn clear(&self) {
@@ -172,7 +198,7 @@ impl Session {
     /// The program in the foreground: the newest process under the shell, or the shell itself
     /// (Windows has no terminal process groups).
     #[cfg(windows)]
-    fn foreground(&self) -> Option<(i32, String)> {
+    pub(crate) fn foreground(&self) -> Option<(i32, String)> {
         let pid = self.pid?;
         if self.exited().is_some() {
             return None;
@@ -216,7 +242,7 @@ impl Session {
     }
 
     #[cfg(unix)]
-    fn foreground(&self) -> Option<(i32, String)> {
+    pub(crate) fn foreground(&self) -> Option<(i32, String)> {
         let io = self.io.lock();
         let pid = io.as_ref()?.master.as_ref()?.process_group_leader()?;
         drop(io);
@@ -229,11 +255,17 @@ impl Session {
         Some((pid, name))
     }
 
+    /// Also `true` when it cannot be told in `wait`.
+    #[cfg(unix)]
+    pub(crate) fn may_be_live(&self, wait: std::time::Duration) -> bool {
+        self.exited.try_lock_for(wait).is_none_or(|e| e.is_none())
+    }
+
     /// The `pty_list` entry. No foreground program: that costs a `ps` per session, and the list is
     /// asked for on every connect, tab operation and sidebar refresh (#110); `pty_info` has it.
     pub fn summary(&self) -> Value {
         let (cols, rows) = *self.size.lock();
-        json!({
+        let mut v = json!({
             "cols": cols,
             "rows": rows,
             "pty": self.id,
@@ -242,9 +274,22 @@ impl Session {
             "scope": self.meta.scope,
             "title": *self.title.lock(),
             "created_at": self.meta.created_at,
-            "exited": self.exited().map(|c| json!({"code": c})),
+            "exited": self.exited().map(|c| self.ended().json(c)),
             "pid": self.pid,
-        })
+        });
+        if self.input.lost() && self.exited().is_none() {
+            v["input_lost"] = json!(true);
+        }
+        // Lost and not acted on: `restored` once a new shell runs where it was.
+        if let Some(back) = self.back() {
+            v["returned"] = json!({
+                "at_ms": back.at_ms,
+                "cwd": back.cwd,
+                "restored": self.exited().is_none(),
+                "command": back.command(),
+            });
+        }
+        v
     }
 
     /// [`summary`](Self::summary) plus the foreground program (`pty_info`, one terminal).

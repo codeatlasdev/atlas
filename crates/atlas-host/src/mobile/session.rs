@@ -156,10 +156,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         let id = raw["id"].as_u64().unwrap_or(0);
         // Re-checked per request: a revoke or scope change applies at once.
         let Some(dev) = m.device(&node) else { break };
-        // A paired phone scanning a new code (e.g. it lost its local list): already trusted.
-        if raw["cmd"] == "pair" {
-            let data = json!({"device": dev, "hostname": crate::server::hostname()});
-            let _ = tx.force(protocol::reply(id, Ok(data)));
+        if at_once(&raw, &dev, id, &tx) {
             continue;
         }
         let req = match Request::from_value(&raw) {
@@ -191,6 +188,11 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         }
         if scope != Scope::Read && scope != Scope::TermRead {
             m.audit(&node, raw["cmd"].as_str().unwrap_or_default(), &raw["args"]);
+        }
+        // A part that is off refuses the phone as it refuses the desktop (`crate::care`).
+        if let Some(failure) = crate::care::daemon::refused_command(&hub, &raw) {
+            let _ = tx.force(protocol::reply_failure(id, Err(failure)));
+            continue;
         }
         // The lab lane (`atlas hostd --lab`): terminals and agent actions belong to the main
         // hostd, reached through this phone's own link; what `Route::Local` leaves runs here.
@@ -236,11 +238,19 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 });
                 let _ = tx.force(protocol::reply(id, res));
             }
+            HostCmd::AgentSend { .. } if raw["args"]["command_id"].is_string() => {
+                super::sends::spawn(&hub, &node, req.cmd, conn_id, id, &tx, line);
+            }
             cmd => {
-                let (hub, tx) = (hub.clone(), tx.clone());
-                tokio::spawn(async move {
-                    crate::server::answer_line(&hub, cmd, conn_id, id, &tx).await;
-                });
+                tokio::spawn(crate::care::daemon::answer_guarded(
+                    hub.clone(),
+                    cmd,
+                    conn_id,
+                    id,
+                    tx.clone(),
+                    None,
+                    line,
+                ));
             }
         }
     }
@@ -254,4 +264,16 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     drop(tx);
     let _ = writer.await;
     conn.close(0u32.into(), b"bye");
+}
+
+/// Answers here, and says so, a `ping` (proof of life for a phone that heard nothing for a moment: nothing to read,
+/// scope or audit) and a paired phone scanning a new code (it lost its local list): already trusted.
+fn at_once(raw: &Value, dev: &super::Device, id: u64, tx: &crate::pty::Out) -> bool {
+    let data = match raw["cmd"].as_str() {
+        Some("ping") => json!({}),
+        Some("pair") => json!({"device": dev, "hostname": crate::server::hostname()}),
+        _ => return false,
+    };
+    let _ = tx.force(protocol::reply(id, Ok(data)));
+    true
 }

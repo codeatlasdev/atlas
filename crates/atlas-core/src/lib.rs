@@ -24,6 +24,8 @@ pub mod github;
 pub mod heavy;
 pub mod hygiene;
 pub mod ipc;
+#[cfg(unix)]
+pub mod keeper_wire;
 pub mod lang;
 pub mod launch_services;
 pub mod login_env;

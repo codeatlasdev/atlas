@@ -3,7 +3,7 @@
 	 * ServerStatus: what the sidebar says about a crew server that is not answering yet. Connecting (the first read, or its
 	 * tunnel coming up) shows the shape of a crew and "Connecting to {server}…", never an empty crew; only a server that
 	 * really failed says "Can't reach {server}", with why, when it is read again by itself, and a Retry that shows it works.
-	 * One that announced an update says "Updating {server}", with nothing to press.
+	 * One that announced an update says "Updating {server}", with nothing to press; one that answers with its crew off says that.
 	 */
 	import { Button, Skeleton, Spinner } from "@codeatlasdev/ui";
 	import { RotateCw, WifiOff } from "@lucide/svelte";
@@ -35,9 +35,11 @@
 {:else if unreachable}
 	<div class="srv" role="status">
 		<span class="badge" aria-hidden="true"><WifiOff size={16} /></span>
-		<p class="title">{m.crew_workspace_sidebar_cant_reach({ server: label })}</p>
+		<p class="title">
+			{server.crewOff ? m.hostd_notice_crew_off() : m.crew_workspace_sidebar_cant_reach({ server: label })}
+		</p>
 		<!-- The tool's own words (ssh, hostd) are for whoever debugs it: folded, never the headline. -->
-		{#if server.error}
+		{#if server.error && !server.crewOff}
 			<details class="detail">
 				<summary>{m.common_details()}</summary>
 				<p class="why">{server.error}</p>

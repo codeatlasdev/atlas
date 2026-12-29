@@ -1,0 +1,29 @@
+{
+  "agents": [
+    {
+      "agent": "omp",
+      "figures": {
+        "active_ms": 60000,
+        "cost": 0.0,
+        "tokens": 0
+      },
+      "last": null,
+      "model": "m",
+      "needs": null,
+      "now": "task",
+      "pane": "p1",
+      "project": "shop",
+      "since_ms": 1700000000000,
+      "state": "working",
+      "subs": {
+        "done": 0,
+        "failed": 0,
+        "running": 1,
+        "waiting": 0
+      },
+      "title": "Fix the sheet",
+      "worktree": null
+    }
+  ],
+  "rev": "rev-1"
+}

@@ -57,6 +57,7 @@ impl Inner {
     }
 
     /// Apply what the journal holds and nothing applied yet.
+    #[cfg_attr(windows, allow(dead_code))]
     pub(super) fn pump(&mut self, cx: &Cx<'_>) {
         while self.pump_line(cx) {}
     }

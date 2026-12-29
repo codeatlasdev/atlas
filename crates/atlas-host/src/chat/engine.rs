@@ -434,7 +434,7 @@ mod keep {
 
 /// For the tests of the moments around a write: `ATLAS_TEST_CHAT_DIE=before:<text>` or `after:<text>` ends this
 /// process there, on the first frame holding `<text>`.
-#[cfg(debug_assertions)]
+#[cfg(all(unix, debug_assertions))]
 fn die_here(when: &str, frame: &[u8]) {
     let Ok(wanted) = std::env::var("ATLAS_TEST_CHAT_DIE") else {
         return;
@@ -476,12 +476,12 @@ fn writer(
                     let mut rest = &rest[..];
                     while !rest.is_empty() {
                         journal.lock().writing(n);
-                        #[cfg(debug_assertions)]
+                        #[cfg(all(unix, debug_assertions))]
                         die_here("before", rest);
                         let Ok(n_bytes @ 1..) = pipe.write(rest).await else {
                             return;
                         };
-                        #[cfg(debug_assertions)]
+                        #[cfg(all(unix, debug_assertions))]
                         die_here("after", rest);
                         sent += n_bytes;
                         rest = &rest[n_bytes..];

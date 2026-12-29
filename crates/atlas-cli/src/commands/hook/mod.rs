@@ -1,18 +1,18 @@
 //! `atlas hook <harness> <event>` — the agent-side hook behind `atlas setup claude-code|codex`.
 //!
 //! The harness runs this as a command hook: the event JSON arrives on stdin, the
-//! harness-specific JSON response goes to stdout. It never fails (any problem = no
-//! output, exit 0, i.e. "no opinion"), never touches the network and only reads local
+//! harness-specific JSON response goes to stdout. Except for `pre-push` it never fails (any problem =
+//! no output, exit 0, i.e. "no opinion"), never touches the network and only reads local
 //! files, mirroring the OMP hook (`setup/atlas_hook.ts`):
 //!
 //! 1. `session-start`: inside an Atlas project (an `atlas.yaml` in the session's cwd or
 //!    a parent) inject `atlas dev --status` as context, and tell the agent never to run
 //!    `atlas dev` itself.
-//! 2. `pre-tool-use`: deny `Bash` commands that would start the interactive `atlas dev` TUI, and, for a
-//!    session no repository hook covers (started in `/tmp`), ask the agent guard of the guarded repos the command
-//!    touches (a repo's `scripts/agent-guard.ts`): `atlas hook` is the user-level hook, so it is the one place such
-//!    a session can be stopped from removing or deleting another checkout. Only for a command that can change
-//!    something, and only from a repo whose local git config trusts it.
+//! 2. `pre-tool-use` (`Bash`): deny commands that would start the interactive `atlas dev` TUI, and ask the agent
+//!    guard (`atlas_work::guard`), inside a repository or not.
+//! 3. `guard`: the agent guard alone, for the tools that write files and for omp. An older `atlas` does not know
+//!    the event and fails before reading stdin, so a repository can write `atlas hook … guard || <its own guard>`.
+//! 4. `pre-push`: the git hook. It fails closed.
 //!
 //! Wire formats (both verified against the primary docs and identical for these events):
 //! * Claude Code: SessionStart `hookSpecificOutput.additionalContext`
@@ -22,15 +22,10 @@
 //! * Codex: same shapes (<https://developers.openai.com/codex/hooks#sessionstart>,
 //!   <https://developers.openai.com/codex/hooks#pretooluse>).
 //!
-//! * `guard`  — session context and the `atlas dev` denial rules
-//! * `outside` — the repos' agent guards for a session outside them
-//! * `changes` — whether a command can change something at all
+//! * `guard`  — session context, the `atlas dev` denial rules and the call into the agent guard
 //! * `status` — event reporting to Atlas Desktop
 
-mod changes;
 mod guard;
-pub(crate) mod heavy;
-mod outside;
 mod status;
 
 use std::io::Read;
@@ -41,7 +36,7 @@ use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
 
 use super::AtlasCommand;
-use guard::{pre_tool_use_denial, session_context};
+use guard::{guard_denial, pre_push, pre_tool_use_denial, session_context};
 use status::report_status;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -49,6 +44,10 @@ pub enum Harness {
     #[value(name = "claude-code")]
     ClaudeCode,
     Codex,
+    /// The hook `atlas setup omp` installs, `guard` only.
+    Omp,
+    /// The git `pre-push` hook.
+    Git,
 }
 
 impl Harness {
@@ -57,6 +56,8 @@ impl Harness {
         match self {
             Harness::ClaudeCode => "claude-code",
             Harness::Codex => "codex",
+            Harness::Omp => "omp",
+            Harness::Git => "git",
         }
     }
 
@@ -65,6 +66,8 @@ impl Harness {
         match self {
             Harness::ClaudeCode => "claude",
             Harness::Codex => "codex",
+            Harness::Omp => "omp",
+            Harness::Git => "git",
         }
     }
 }
@@ -91,6 +94,11 @@ pub enum Event {
     /// Claude Code: the session closed.
     #[value(name = "session-end")]
     SessionEnd,
+    /// The agent guard alone.
+    Guard,
+    /// git `pre-push`: the refs on stdin.
+    #[value(name = "pre-push")]
+    PrePush,
 }
 
 impl Event {
@@ -105,6 +113,8 @@ impl Event {
             Event::PermissionRequest => "permission-request",
             Event::StopFailure => "stop-failure",
             Event::SessionEnd => "session-end",
+            Event::Guard => "guard",
+            Event::PrePush => "pre-push",
         }
     }
 
@@ -112,7 +122,8 @@ impl Event {
     fn json_name(self) -> &'static str {
         match self {
             Event::SessionStart => "SessionStart",
-            Event::PreToolUse => "PreToolUse",
+            Event::PreToolUse | Event::Guard => "PreToolUse",
+            Event::PrePush => "PrePush",
             Event::UserPromptSubmit => "UserPromptSubmit",
             Event::PostToolUse => "PostToolUse",
             Event::Stop => "Stop",
@@ -132,6 +143,9 @@ pub struct HookArgs {
     /// Hook event to handle (event JSON on stdin)
     #[arg(value_enum)]
     pub event: Event,
+    /// What git passes to `pre-push` (the remote's name and URL)
+    #[arg(hide = true)]
+    pub rest: Vec<String>,
 }
 
 impl AtlasCommand for HookArgs {
@@ -139,8 +153,17 @@ impl AtlasCommand for HookArgs {
         let mut raw = String::new();
         // Unreadable stdin = no input = no opinion.
         let _ = std::io::stdin().take(1 << 20).read_to_string(&mut raw);
-        report_status(self.harness, self.event, &raw);
-        status::register_resume(self.harness, self.event, &raw).await;
+        if self.event == Event::PrePush {
+            if let Err(refusal) = pre_push(&raw) {
+                eprintln!("{refusal}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        if self.event != Event::Guard {
+            report_status(self.harness, self.event, &raw);
+            status::register_resume(self.harness, self.event, &raw).await;
+        }
         if self.event == Event::PermissionRequest {
             if let Some(allow) = status::ask_decision(self.harness, &raw) {
                 println!("{}", permission_decision(allow));
@@ -173,7 +196,7 @@ pub fn permission_decision(allow: bool) -> String {
 }
 
 /// The response for one hook invocation, or `None` for "no output". Pure over the
-/// filesystem state it reads (`atlas.yaml`, `package.json`, the status file).
+/// filesystem and git state it reads (`atlas.yaml`, `package.json`, the status file, checkouts).
 pub fn respond(harness: Harness, event: Event, stdin: &str) -> Option<String> {
     // A hook payload is an object; anything else (`[1,2]`, `3`) is noise, not a cwd-less
     // request. Without this the fallback to the current dir answered for whatever atlas.yaml
@@ -186,34 +209,17 @@ pub fn respond(harness: Harness, event: Event, stdin: &str) -> Option<String> {
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())?;
-    let body = match event {
-        Event::SessionStart => session_context(&cwd)?,
-        Event::PreToolUse => match pre_tool_use_denial(&input, &cwd) {
-            Some(reason) => reason,
-            None => {
-                let v = outside::decide(harness, stdin, &input, &cwd, &outside::notices_dir());
-                return pre_tool_use_reply(harness, v);
-            }
-        },
+    let answer = match event {
+        Event::SessionStart => Ok(Some(session_context(&cwd)?)),
+        Event::PreToolUse => pre_tool_use_denial(&input, &cwd),
+        Event::Guard => guard_denial(harness, &input, &cwd),
         // Status-only events: no opinion for the harness.
         _ => return None,
     };
-    Some(wire(harness, event, &body))
-}
-
-/// The reply of the guards outside a repo: a refusal, and/or `systemMessage` (both harnesses show it to the user) for a
-/// guard that was skipped.
-fn pre_tool_use_reply(harness: Harness, v: outside::Verdict) -> Option<String> {
-    let mut out = match &v.refusal {
-        Some(reason) => {
-            serde_json::from_str::<Value>(&wire(harness, Event::PreToolUse, reason)).ok()?
-        }
-        None => json!({}),
-    };
-    if let Some(notice) = &v.notice {
-        out["systemMessage"] = json!(notice);
+    match answer {
+        Ok(body) => Some(wire(harness, event, &body?)),
+        Err(broken) => Some(json!({ "systemMessage": broken }).to_string()),
     }
-    (v.refusal.is_some() || v.notice.is_some()).then(|| out.to_string())
 }
 
 /// Harness-specific JSON for a context message (session-start) or a denial (pre-tool-use).
@@ -222,13 +228,14 @@ fn wire(harness: Harness, event: Event, text: &str) -> String {
     // events, so there is one encoding; the match keeps each harness an explicit decision
     // if their schemas ever diverge.
     let out = match (harness, event) {
+        (Harness::Omp, _) => json!({ "block": true, "reason": text }),
         (Harness::ClaudeCode | Harness::Codex, Event::SessionStart) => json!({
             "hookSpecificOutput": {
                 "hookEventName": event.json_name(),
                 "additionalContext": text,
             }
         }),
-        (Harness::ClaudeCode | Harness::Codex, Event::PreToolUse) => json!({
+        (Harness::ClaudeCode | Harness::Codex, Event::PreToolUse | Event::Guard) => json!({
             "hookSpecificOutput": {
                 "hookEventName": event.json_name(),
                 "permissionDecision": "deny",

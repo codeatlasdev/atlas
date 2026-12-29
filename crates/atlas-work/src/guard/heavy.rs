@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::changes::segments;
+use super::shell;
 
 /// A slot's marker (`atlas run --heavy` sets it). Only this process's own environment says there is a slot: a command
 /// that sets it is refused, or it would be the way around the queue.
@@ -14,7 +14,7 @@ const OUTPUT_FLAGS: &[&str] = &["--json", "--quiet", "--verbose", "--no-color"];
 
 /// Why a command line goes through the queue first.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Queued {
+pub struct Queued {
     /// The line to run instead.
     pub command: String,
     /// What the hooks tell the agent.
@@ -23,7 +23,7 @@ pub(crate) struct Queued {
 
 /// The answer for `command` run in `dir`, or `None` when it may run as it is. `in_job`: the caller already holds a slot
 /// (`ATLAS_HEAVY_JOB` of this process), so there is nothing more to queue.
-pub(crate) fn queued_form(command: &str, dir: &Path, in_job: bool) -> Option<Queued> {
+pub fn queued_form(command: &str, dir: &Path, in_job: bool) -> Option<Queued> {
     if in_job {
         return None;
     }
@@ -147,33 +147,7 @@ fn declared(dir: &Path) -> Vec<(String, String)> {
 
 /// The words of each simple command of a shell text. A heredoc's body is data, not commands.
 fn commands(text: &str) -> Vec<Vec<String>> {
-    let mut ends: Vec<String> = Vec::new();
-    let mut code = String::with_capacity(text.len());
-    for line in text.lines() {
-        if let Some(end) = ends.first() {
-            if line.trim() == end {
-                ends.remove(0);
-            }
-            continue;
-        }
-        // `<<<` is a here-string, which has no body.
-        for (at, _) in line.match_indices("<<") {
-            if line[..at].ends_with('<') || line[at + 2..].starts_with('<') {
-                continue;
-            }
-            let tag: String = line[at + 2..]
-                .trim_start_matches(['-', ' ', '\'', '"'])
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            if tag.starts_with(|c: char| c.is_alphabetic() || c == '_') {
-                ends.push(tag);
-            }
-        }
-        code.push_str(line);
-        code.push('\n');
-    }
-    segments(&code)
+    shell::parse(text)
         .into_iter()
         .map(|s| s.words)
         .filter(|w| !w.is_empty())
@@ -276,7 +250,7 @@ mod tests {
     #[test]
     fn answers_the_shared_cases_like_the_repo_guard() {
         let table: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../testdata/heavy-command-cases.json"
+            "../../../../testdata/heavy-command-cases.json"
         ))
         .unwrap();
         let project = tempfile::tempdir().unwrap();

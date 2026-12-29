@@ -7,7 +7,7 @@
 // the rules about checkouts only.
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { type Ctx, OVERRIDE_ENV } from "./context";
-import { checkoutOfGitDirectory, deleteVerdict, foreignCheckout } from "./checkouts";
+import { checkoutOfGitDirectory, deepest, deleteVerdict, foreign, foreignCheckout } from "./checkouts";
 import { heavyRefusal } from "./heavy";
 import { astEditWrites, lspWrites } from "./payload";
 import { type InlineHooks, inlineVerdict, type Lang } from "./inline";
@@ -36,6 +36,9 @@ function writeBlock(ctx: Ctx, abs: string): string | undefined {
 	const t = ctx.tree();
 	if (!t) return undefined;
 	if (t.primary) {
+		// Free to write, unless the maintainer closed it, but never in a worktree somebody else holds.
+		const held = deepest(t.all, abs);
+		if (held && foreign(ctx, held, t)) return `refused: ${abs} is in another worktree ${held}, which is not yours. Work in your own checkout ${t.root} (a new one: bun run wt:new <branch>).`;
 		if (!t.denyPrimary || !inside(t.root, abs)) return undefined;
 		return `refused: ${abs} is in the main checkout ${t.root}, which is kept free of agent edits (git config atlas.agentWrites=deny). Work in your own worktree: git worktree add --lock --reason "owner=session:${ctx.session ?? "<your-session-id>"} <short-name>" -b <type/short-desc> <dir> origin/main, then use absolute paths under <dir>.`;
 	}

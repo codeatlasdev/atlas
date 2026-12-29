@@ -320,6 +320,17 @@
           ],
           "description": "Default for every control tool without its own entry: `allow` (default) or `deny`."
         },
+        "guard": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GuardLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the agent guard refuses of the agent's own tools: `default` (only what would lose somebody's work) or\n`strict` (also writes outside one's own worktree, protected branches and merging)."
+        },
         "reload": {
           "anyOf": [
             {
@@ -731,6 +742,21 @@
         "services"
       ],
       "type": "object"
+    },
+    "GuardLevel": {
+      "description": "How much the agent guard (`atlas hook`) refuses.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Only what would lose somebody's work.",
+          "type": "string"
+        },
+        {
+          "const": "strict",
+          "description": "Also: writes outside one's own worktree, protected branches, merging.",
+          "type": "string"
+        }
+      ]
     },
     "HostMode": {
       "description": "How the mobile dev server exposes itself to the device.",

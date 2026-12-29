@@ -635,3 +635,32 @@ async fn a_program_in_pipes_nobody_came_back_for_is_ended() {
     assert!(alive(terminal), "a terminal was ended");
     assert_eq!(held(sb.dir()), 1);
 }
+
+// The same for a live upgrade: the old hostd left with the newest output still to be written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_upgrade_keeps_the_output_that_arrived_during_a_rewrite() {
+    let sb = Sandbox::new();
+    let d = sb.run(&["hostd"], &[("ATLAS_TEST_KEEPER_REWRITE_MS", "2900:1")]);
+    let c = connect_when_up(sb.dir()).await;
+    let old = d.0.id().into();
+    let script = "head -c 5000000 /dev/zero | tr '\\0' x; echo; echo TAIL-$((6*7)); exec cat";
+    let pty = create(&c, sb.dir(), &["sh", "-c", script]).await;
+    let read = |c: HostClient, pty: String| async move {
+        let text = c.call("pty_read", json!({"pty": pty, "lines": 3})).await;
+        text.unwrap()["text"].as_str().unwrap().to_string()
+    };
+    for _ in 0..600 {
+        if read(c.clone(), pty.clone()).await.contains("TAIL-42") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c2 = connect_retry(sb.dir(), old).await;
+    let new = c2.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let _new = Pid::of(new, sb.dir());
+    let text = read(c2, pty).await;
+    assert!(text.contains("TAIL-42"), "{text}");
+}

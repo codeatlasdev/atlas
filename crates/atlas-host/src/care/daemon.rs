@@ -110,7 +110,7 @@ pub(crate) fn start_links(hub: &Arc<Hub>, takeover: bool) {
 pub(crate) fn start_rest(hub: &Arc<Hub>, dir: &Path, held: BTreeMap<Part, bool>) {
     start_if_on(hub, Part::Crew);
     if !held.is_empty() {
-        tokio::spawn(turn_back_on(Arc::downgrade(hub), held));
+        tokio::spawn(turn_back_on(Arc::downgrade(hub), hub.crew_host, held));
     }
     if hub.lab.is_none() {
         let told = Arc::downgrade(hub);
@@ -256,9 +256,10 @@ const LOOP_STEP: Duration = Duration::from_secs(30);
 
 /// After a crash loop: one part at a time, each given a while to show it is not the one. The one being turned on is on
 /// record, so a hostd that dies now leaves it off at the next start.
-async fn turn_back_on(hub: std::sync::Weak<Hub>, plan: std::collections::BTreeMap<Part, bool>) {
+async fn turn_back_on(hub: std::sync::Weak<Hub>, crew_host: bool, plan: BTreeMap<Part, bool>) {
     let step = test_millis("ATLAS_HOSTD_LOOP_STEP_MS").unwrap_or(LOOP_STEP);
-    for part in Part::ALL.into_iter().filter(|p| plan.get(p) == Some(&true)) {
+    let order = Part::coming_back(crew_host).into_iter();
+    for part in order.filter(|p| plan.get(p) == Some(&true)) {
         tokio::time::sleep(step).await;
         let Some(hub) = hub.upgrade() else { return };
         // A phone whose identity did not load stays off.

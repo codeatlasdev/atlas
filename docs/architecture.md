@@ -114,7 +114,7 @@ hostd reports what is wrong with itself and keeps the terminals working. When it
 | `hostd.log` grows | It holds 4 MB at most, the part before it is in `hostd.log.1`. A line that repeats is written once and then counted. A log already over the limit is cut at start. |
 | A state file is truncated or garbage | It is moved to `<file>.corrupt-<ms>` and the last good copy (`<file>.good`, at most 5 minutes old; the list of paired phones is copied at every save) takes its place. Tokens and invites get no copy; the files their own readers answer for (members, secrets, Telegram, push tokens) are left to them. The phone's `key` is never removed: without a good copy the phone link stays off. |
 | Crew, chat, phone or language servers panic or fail to load | That part is off and its commands answer `hostd.part_off`. Terminals work. |
-| 3 unclean ends in 60 s | Only terminals start. The other parts come back one at a time, 30 s apart, the chat first; one hostd dies on stays off. |
+| 3 unclean ends in 60 s | Only terminals start. The other parts come back one at a time, 30 s apart, the chat first (on a crew server the crew); one hostd dies on stays off. |
 | hostd cannot write its folder (full disk, permissions) | Terminals and chats go on, nothing new is saved. It is logged once, the app shows it, and it clears by itself when writing works again (tried every 10 s). |
 | The runtime stops answering for 10 s | A stack sample is kept in `hostd/stuck-<ms>.txt` (macOS and Linux). |
 | The footprint passes 512 MB | Caches are dropped and it is recorded, again at 2 GB. |

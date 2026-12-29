@@ -36,8 +36,16 @@ pub enum Part {
 }
 
 impl Part {
-    /// In the order they come back after a crash loop: a person waits in front of a chat.
     pub const ALL: [Part; 4] = [Part::Chat, Part::Crew, Part::Phone, Part::LanguageServers];
+
+    /// In the order they come back after a crash loop: first what a person waits for, on a crew server its crew.
+    pub fn coming_back(crew_host: bool) -> [Part; 4] {
+        let mut order = Self::ALL;
+        if crew_host {
+            order.swap(0, 1);
+        }
+        order
+    }
 
     pub fn name(self) -> &'static str {
         match self {

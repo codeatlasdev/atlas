@@ -204,18 +204,29 @@ async fn a_crew_that_panics_at_start_leaves_terminals_and_is_named() {
 
 #[tokio::test]
 async fn after_three_ends_in_a_minute_only_terminals_start_and_the_rest_comes_back() {
+    // Seen in the real app: a chat came back last, two minutes after its answer had stopped on the screen.
+    comes_back(&[], "chat").await;
+}
+
+#[tokio::test]
+async fn on_a_crew_server_the_crew_comes_back_first() {
+    let (_d, _h, c) = comes_back(&[CREW], "crew").await;
+    c.call("crewmate_list", json!({})).await.unwrap();
+}
+
+async fn comes_back(env: &[(&str, &str)], first: &str) -> (tempfile::TempDir, Daemon, HostClient) {
     let d = tempfile::tempdir().unwrap();
     for _ in 0..3 {
         let (h, _c) = start(d.path(), &[]).await;
         drop(h);
     }
-    let (_h, c) = start(d.path(), &[CREW, ("ATLAS_HOSTD_LOOP_STEP_MS", "1500")]).await;
+    let env = [env, &[("ATLAS_HOSTD_LOOP_STEP_MS", "1500")]].concat();
+    let (h, c) = start(d.path(), &env).await;
     let report = check(d.path());
     assert_eq!(report["crash_loop"], true, "{report}");
     assert_eq!(report["parts_off"].as_array().unwrap().len(), 4, "{report}");
     assert!(c.call("crewmate_list", json!({})).await.is_err());
     a_terminal_works(&c, d.path()).await;
-    // Seen in the real app: the chat came back last, two minutes after its answer had stopped on the screen.
     let left = || {
         let off = check(d.path())["parts_off"].clone();
         let names = off.as_array().into_iter().flatten();
@@ -224,14 +235,14 @@ async fn after_three_ends_in_a_minute_only_terminals_start_and_the_rest_comes_ba
             .collect::<Vec<_>>()
     };
     wait_for("the first part back on", || left().len() < 4).await;
-    assert!(!left().contains(&"chat".into()), "{:?}", left());
+    assert!(!left().contains(&first.into()), "{:?}", left());
     wait_for("every part back on", || {
         check(d.path())["parts_off"]
             .as_array()
             .is_some_and(Vec::is_empty)
     })
     .await;
-    c.call("crewmate_list", json!({})).await.unwrap();
+    (d, h, c)
 }
 
 #[tokio::test]

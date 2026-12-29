@@ -620,6 +620,8 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         "agent_approval" | "agent_approval_done" => Scope::Approve,
         "agent_status" | "agent_session" => Scope::Read,
         "atlas_update" => Scope::Read,
+        // Says only that something changed: a crew that was off is back, so read again.
+        "hostd_health" => Scope::Read,
         "computer_invite" => Scope::Read,
         _ => return None,
     })

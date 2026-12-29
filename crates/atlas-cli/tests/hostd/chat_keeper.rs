@@ -267,7 +267,12 @@ fn said(t: &[Value]) -> Vec<&str> {
 
 fn assert_once(t: &[Value], text: &str) {
     assert_eq!(said(t), [text]);
-    assert_eq!(t.iter().filter(|l| l["prompt"]["client_id"] == "m1").count(), 1);
+    assert_eq!(
+        t.iter()
+            .filter(|l| l["prompt"]["client_id"] == "m1")
+            .count(),
+        1
+    );
     let phases = t
         .iter()
         .filter(|l| l["event"]["phase"] == "done" || l["event"]["phase"] == "failed")
@@ -497,7 +502,12 @@ async fn an_engine_that_ignores_its_input_keeps_no_life_without_a_chat() {
     rig.kill();
     assert!(alive(engine));
     let c = rig.start().await;
-    call(&c, "chat_close", json!({"conversation": chat, "delete": true})).await;
+    call(
+        &c,
+        "chat_close",
+        json!({"conversation": chat, "delete": true}),
+    )
+    .await;
     wait_for("the engine to end", || !alive(engine)).await;
 }
 
@@ -526,4 +536,30 @@ async fn kill_9_at_random_bytes_of_the_stream_loses_and_doubles_nothing() {
         assert_once(&t, &text);
         assert_eq!(rig.engines().len(), 1, "round {round}");
     }
+}
+
+/// Send to first pushed text, engine started by the message: the number to compare with a hostd without a keeper.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measure, not a check"]
+async fn measure_the_time_to_the_first_word() {
+    let (script, _) = stream(400, "", "");
+    let mut took = Vec::new();
+    for _ in 0..15 {
+        let mut rig = Rig::new();
+        rig.script(&script);
+        let c = rig.start().await;
+        let chat = open(&rig, &c).await;
+        let sent = std::time::Instant::now();
+        send(&c, &chat, "m1", "go").await;
+        while !thread(&c, &chat)
+            .await
+            .iter()
+            .any(|l| l["ev"] == "chat_text" || l["event"]["type"] == "message")
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        took.push(sent.elapsed().as_millis());
+    }
+    took.sort_unstable();
+    println!("first-word median {} ms, worst {} ms", took[7], took[14]);
 }

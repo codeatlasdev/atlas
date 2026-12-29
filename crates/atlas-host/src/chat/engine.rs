@@ -32,6 +32,7 @@ pub(crate) struct Engine {
     held: Option<Held>,
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 struct Held {
     journal: Shared,
     keeper: PathBuf,
@@ -61,6 +62,7 @@ pub(crate) enum News {
 }
 
 /// The keeper to start an engine in, and the journal of what passes.
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) struct Keep<'a> {
     pub dir: &'a Path,
     /// The chat's name in the keeper; each engine adds its epoch.
@@ -197,7 +199,6 @@ impl Engine {
     }
 
     /// Stop reading and writing and leave it running, for the next hostd. Nothing is read once this returns.
-    #[cfg(unix)]
     pub(crate) async fn detach(self) {
         let Some(held) = &self.held else { return };
         held.left.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -222,6 +223,7 @@ mod keep {
     use crate::keeper::{self, Keeper, Stdio as Ends};
 
     impl Engine {
+        #[allow(clippy::too_many_arguments)]
         /// Start it in the keeper. A keeper left from before an app update starts nothing (macOS: what it starts would
         /// not have what the person allowed Atlas); this daemon starts it and gives the keeper a copy.
         pub(crate) fn spawn_kept(

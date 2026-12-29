@@ -114,7 +114,6 @@ pub(super) async fn end_all(hub: &Hub, leave: bool) {
             (engine, left)
         };
         match engine {
-            #[cfg(unix)]
             Some(engine) if left => {
                 ending.spawn(async move { engine.detach().await });
             }

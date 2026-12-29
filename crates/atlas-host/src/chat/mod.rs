@@ -10,6 +10,7 @@
 //! * A new engine is an [`adapter::Adapter`] and its [`driver::Driver`].
 
 mod adapter;
+mod cards;
 mod claude;
 mod codex;
 mod commands;
@@ -28,6 +29,7 @@ mod plan;
 mod record;
 mod request;
 mod session;
+mod survive;
 mod terminal;
 mod trust;
 mod upload;

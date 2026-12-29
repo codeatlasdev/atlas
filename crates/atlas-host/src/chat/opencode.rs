@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, kept, delta, message, num, text, tool_ended, tool_started,
+    Unsupported, delta, kept, message, num, text, tool_ended, tool_started,
 };
 use super::trust::Source;
 use crate::crew::run_events::FileOp;

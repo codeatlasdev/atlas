@@ -47,6 +47,7 @@ pub(crate) struct Feed {
     src: Option<String>,
     skip: usize,
     /// The message being written was rebuilt and its pushed part not yet set apart.
+    #[cfg_attr(windows, allow(dead_code))]
     restored: bool,
 }
 
@@ -137,6 +138,7 @@ impl Feed {
     }
 
     /// [`Feed::source`] of an input a hostd that is gone may have applied in part: what it made is not made again.
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn resume(&mut self, src: String) {
         let skip = lines(&self.log.read())
             .filter(|v| v["src"] == src.as_str())
@@ -146,6 +148,7 @@ impl Feed {
     }
 
     /// Text a hostd that is gone had been given: kept, not pushed.
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn restore_delta(&mut self, turn: &str, id: &str, piece: &str) {
         if self.live.as_ref().is_none_or(|l| l.id != id) {
             self.live = Some(Live {
@@ -162,11 +165,13 @@ impl Feed {
         }
     }
 
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn forget_live(&mut self) {
         self.live = None;
     }
 
     /// Of the text rebuilt, only what the record does not hold waits to be pushed.
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn restore_live(&mut self, hub: &Hub) {
         if !std::mem::take(&mut self.restored) {
             return;

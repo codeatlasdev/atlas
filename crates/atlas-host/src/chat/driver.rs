@@ -215,6 +215,7 @@ pub(crate) trait Driver: Send {
     /// What it holds between turns, for the journal of an engine that outlives hostd.
     fn snapshot(&self) -> Value;
     /// A new driver of the same chat goes on from [`Driver::snapshot`].
+    #[cfg_attr(windows, allow(dead_code))]
     fn restore(&mut self, state: Value);
     /// An engine that runs one process per turn: the arguments of the turn that sends `message`. `None`: the process
     /// stays and reads its stdin.

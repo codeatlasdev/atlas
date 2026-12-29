@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, kept, commands, delta, message, notice, num, pictures, summary_of, text, tool_ended,
-    tool_started, write,
+    Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
+    tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
 use crate::crew::engine::claude::usage_reset;

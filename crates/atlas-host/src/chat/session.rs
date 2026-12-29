@@ -17,7 +17,7 @@ use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
 use super::handoff;
-use super::journal::{self, Input, Journal, Step};
+use super::journal::{self, Input};
 use super::pictures;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
@@ -47,7 +47,7 @@ pub(super) struct Inner {
     pub record: Record,
     pub feed: Feed,
     pub adapter: &'static dyn Adapter,
-    driver: Box<dyn Driver>,
+    pub(super) driver: Box<dyn Driver>,
     /// The raw frames, for the debug view.
     pub frames: Log,
     /// A release waits for the running turn: the queue does not go on.
@@ -56,22 +56,22 @@ pub(super) struct Inner {
     /// The cards that wait, by id.
     pub asks: HashMap<String, Ask>,
     pub stopping: bool,
-    epoch: u64,
+    pub(super) epoch: u64,
     /// Messages added to the running turn that the engine has not taken yet, by client id. Each stays in the queue
     /// until it is taken: on disk, and ours again if the turn ends without it.
     pub(super) steering: Vec<String>,
     /// Sub-agents and background work the engine says are still alive.
-    background: std::collections::HashSet<String>,
+    pub(super) background: std::collections::HashSet<String>,
     /// The turns started: a late timer acts only on its own.
-    turns: u64,
+    pub(super) turns: u64,
     /// The engine was started for a message not sent yet: once for each, so one that dies is not started at every pause.
-    warmed: bool,
+    pub(super) warmed: bool,
     /// An input of the journal is applied again: it is not logged a second time.
-    redoing: bool,
-    bins: Arc<Bins>,
+    pub(super) redoing: bool,
+    pub(super) bins: Arc<Bins>,
 }
 
-fn driver_for(adapter: &dyn Adapter, record: &Record) -> Box<dyn Driver> {
+pub(super) fn driver_for(adapter: &dyn Adapter, record: &Record) -> Box<dyn Driver> {
     let session = record
         .resumable
         .then(|| record.session_id.clone())
@@ -96,7 +96,7 @@ fn secrets() -> &'static [String] {
     &SECRETS
 }
 
-fn map(key: &str, value: Value) -> Map<String, Value> {
+pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(key.to_string(), value)])
 }
 
@@ -155,7 +155,7 @@ impl Chat {
         result
     }
 
-    fn news(self: &Arc<Self>, hub: &Arc<Hub>, epoch: u64, news: News) {
+    pub(super) fn news(self: &Arc<Self>, hub: &Arc<Hub>, epoch: u64, news: News) {
         self.with(hub, |inner, cx, out| {
             if inner.engine.as_ref().is_none_or(|e| e.epoch != epoch) {
                 return;
@@ -191,7 +191,7 @@ impl Inner {
     }
 
     /// Keep a raw frame for the debug view, secrets out.
-    fn frame(&mut self, line: &str) {
+    pub(super) fn frame(&mut self, line: &str) {
         // A picture or a whole file in one line would push everything else out.
         let line = line.trim_end();
         let cut = line
@@ -207,55 +207,8 @@ impl Inner {
         let _ = self.frames.append(&line, false);
     }
 
-    fn turn(&self) -> String {
+    pub(super) fn turn(&self) -> String {
         self.record.running.clone().unwrap_or_default()
-    }
-
-    /// The journal of an engine the keeper holds.
-    pub(super) fn journal(&self) -> Option<journal::Shared> {
-        self.engine.as_ref().and_then(Engine::journal).cloned()
-    }
-
-    fn log(&mut self, input: Input) {
-        if !self.redoing
-            && let Some(journal) = self.journal()
-        {
-            let key = journal.lock().did(input);
-            self.feed.source(Some(key));
-        }
-    }
-
-    fn line(&mut self, line: &str, out: &mut Outs) {
-        self.frame(line);
-        if let Ok(frame) = serde_json::from_str(line) {
-            self.driver.line(&frame, out);
-        }
-    }
-
-    /// Apply what the journal holds and nothing applied yet.
-    fn pump(&mut self, cx: &Cx<'_>) {
-        while let Some(journal) = self.journal() {
-            let Some((line, end)) = journal.lock().next_line() else {
-                return;
-            };
-            let key = journal.lock().key('o', end);
-            self.feed.source(Some(key));
-            self.apply_line(cx, &journal, &line, end);
-        }
-    }
-
-    fn apply_line(&mut self, cx: &Cx<'_>, journal: &journal::Shared, line: &str, end: u64) {
-        let r#gen = journal.lock().r#gen();
-        let mut out = Outs::new();
-        self.line(line, &mut out);
-        self.drain(cx, out);
-        let mut journal = journal.lock();
-        // A turn that ended started the journal over: the byte is of the old one.
-        if journal.r#gen() == r#gen {
-            journal.applied(end);
-        }
-        journal.done();
-        self.feed.source(None);
     }
 
     /// `false`: the event was not recorded (the feed said why).
@@ -264,7 +217,7 @@ impl Inner {
         self.feed.emit(hub, &turn, &event, extra).is_ok()
     }
 
-    fn phase(&mut self, hub: &Hub, phase: &'static str, on: Option<&'static str>) {
+    pub(super) fn phase(&mut self, hub: &Hub, phase: &'static str, on: Option<&'static str>) {
         self.emit(hub, RunEvent::Phase { phase, on }, Map::new());
     }
 
@@ -324,285 +277,8 @@ impl Inner {
         options
     }
 
-    /// What a hostd that is gone left: its engine, when a keeper held it, else the end of its turn.
-    fn recover(&mut self, cx: &Cx<'_>, out: &mut Outs) {
-        let dir = record::dir(&cx.hub.dir, &self.record.conversation);
-        if let Some(dir) = &dir {
-            if journal::exists(dir) && self.adopt(cx, dir, out) {
-                return;
-            }
-            handoff::end_orphan(dir);
-            journal::remove(dir);
-        }
-        self.cut(cx.hub);
-    }
-
-    /// Take back an engine the keeper holds: the driver is rebuilt from the journal, what the last hostd applied
-    /// only rebuilds what it held in memory, and the rest is applied now, once.
-    #[cfg(unix)]
-    fn adopt(&mut self, cx: &Cx<'_>, dir: &std::path::Path, out: &mut Outs) -> bool {
-        let Some(keeper) = cx.hub.chat.keeper() else {
-            return false;
-        };
-        let Some((journal, state, steps)) = Journal::open(dir) else {
-            return false;
-        };
-        let epoch = journal.epoch();
-        let journal = Arc::new(Mutex::new(journal));
-        let (hub, chat) = (cx.hub.clone(), cx.chat.clone());
-        let Some(engine) = Engine::take(
-            super::engine::Keep {
-                dir: &keeper,
-                id: &held_id(&self.record.conversation),
-                journal: journal.clone(),
-            },
-            epoch,
-            move |news| chat.news(&hub, epoch, news),
-        ) else {
-            return false;
-        };
-        self.driver = driver_for(self.adapter, &self.record);
-        self.driver.restore(state);
-        self.epoch = epoch;
-        self.engine = Some(engine);
-        let running = self.record.running.clone();
-        let (mut prompted, mut started) = (false, false);
-        for step in steps {
-            started |= matches!(
-                step,
-                Step::Did {
-                    input: Input::Start(_),
-                    ..
-                }
-            );
-            if let Step::Did {
-                input: Input::Prompt(message, _),
-                ..
-            } = &step
-            {
-                prompted |= running.as_deref() == Some(&message.client_id);
-            }
-            match step {
-                Step::Line {
-                    line,
-                    applied: true,
-                    ..
-                } => {
-                    let mut said = Outs::new();
-                    if let Ok(frame) = serde_json::from_str(&line) {
-                        self.driver.line(&frame, &mut said);
-                    }
-                    self.restore(said);
-                }
-                Step::Line { line, end, .. } => {
-                    self.feed.restore_live(cx.hub);
-                    let key = journal.lock().key('o', end);
-                    self.feed.resume(key);
-                    self.apply_line(cx, &journal, &line, end);
-                }
-                Step::Did {
-                    input,
-                    applied: true,
-                    ..
-                } => self.restore_input(cx.hub, input),
-                Step::Did { n, input, .. } => {
-                    self.feed.restore_live(cx.hub);
-                    let key = {
-                        let mut journal = journal.lock();
-                        journal.redone(n);
-                        journal.key('c', n)
-                    };
-                    self.feed.resume(key);
-                    self.redo(cx, input);
-                    journal.lock().done();
-                }
-            }
-        }
-        self.feed.restore_live(cx.hub);
-        self.feed.source(None);
-        // The first line nothing marked applied may have been in part: what it made is not made again.
-        let first = journal.lock().next_line();
-        if let Some((line, end)) = first {
-            let key = journal.lock().key('o', end);
-            self.feed.resume(key);
-            self.apply_line(cx, &journal, &line, end);
-        }
-        self.pump(cx);
-        if !started
-            && self
-                .adapter
-                .args(self.record.session_id.as_deref().unwrap_or_default(), true)
-                .is_some()
-        {
-            self.log(Input::Start(self.choices()));
-            let mut set = Outs::new();
-            self.apply_choices(&mut set);
-            self.driver.hello(out);
-            out.append(&mut set);
-        }
-        self.resume(cx, prompted, out);
-        true
-    }
-
-    #[cfg(windows)]
-    fn adopt(&mut self, _cx: &Cx<'_>, _dir: &std::path::Path, _out: &mut Outs) -> bool {
-        false
-    }
-
-    /// The memory of hostd that what was applied before had made. Nothing of it is written, said or sent again.
-    fn restore(&mut self, said: Outs) {
-        for next in said {
-            match next {
-                Out::Event(RunEvent::Child { id, state, .. }) => self.child(&id, state),
-                Out::Event(RunEvent::Message { .. }) | Out::Turn(_) => {
-                    if matches!(next, Out::Turn(_)) {
-                        self.asks.clear();
-                    }
-                    self.feed.forget_live();
-                }
-                Out::Ask(mut ask) => {
-                    super::plan::fill(&self.record.cwd, &mut ask.show);
-                    let card = self.card(&ask.id);
-                    self.asks.insert(card, *ask);
-                }
-                Out::AskGone(id) => {
-                    let card = self.card(&id);
-                    self.asks.remove(&card);
-                }
-                Out::Delta { id, text } => {
-                    let turn = self.turn();
-                    self.feed.restore_delta(&turn, &id, &text);
-                }
-                Out::Read(client) | Out::Refused(client) => {
-                    self.steering.retain(|id| *id != client);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn restore_input(&mut self, hub: &Hub, input: Input) {
-        let mut said = Outs::new();
-        match input {
-            Input::Start(choices) => {
-                for (what, value) in choices {
-                    let _ = self.driver.set(what, &value, &mut said);
-                }
-                self.driver.hello(&mut said);
-            }
-            Input::Prompt(message, carry) => {
-                let sent = self.sent(hub, &message, carry.as_deref());
-                let _ = self.driver.turn_args(&sent);
-                self.driver.prompt(&sent, &mut said);
-            }
-            Input::Steer(message) => {
-                let sent = self.loaded(hub, message);
-                if self.driver.steer(&sent, &mut said).is_ok() {
-                    self.steering.push(sent.client_id);
-                }
-            }
-            Input::Stop(_) => {
-                self.stopping = true;
-                let cancel = Answer {
-                    cancel: true,
-                    ..Answer::default()
-                };
-                for (_, ask) in std::mem::take(&mut self.asks) {
-                    self.driver.answer(&ask, &cancel, &mut said);
-                }
-                self.driver.interrupt(&mut said);
-            }
-            Input::Answer {
-                card, mut answer, ..
-            } => {
-                if let Some(ask) = self.asks.remove(&card) {
-                    answer.always &= ask.show["always"] == true;
-                    self.driver.answer(&ask, &answer, &mut said);
-                }
-            }
-            Input::Set(what, value) => {
-                let _ = self.driver.set(what, &value, &mut said);
-            }
-        }
-    }
-
-    /// An input the last hostd logged and did not finish applying.
-    fn redo(&mut self, cx: &Cx<'_>, input: Input) {
-        let mut out = Outs::new();
-        self.redoing = true;
-        match input {
-            Input::Start(choices) => {
-                let mut set = Outs::new();
-                for (what, value) in choices {
-                    let _ = self.driver.set(what, &value, &mut set);
-                }
-                self.driver.hello(&mut out);
-                out.append(&mut set);
-            }
-            Input::Prompt(message, carry) => {
-                let sent = self.sent(cx.hub, &message, carry.as_deref());
-                let _ = self.driver.turn_args(&sent);
-                self.driver.prompt(&sent, &mut out);
-            }
-            Input::Steer(message) => {
-                let sent = self.loaded(cx.hub, message);
-                if self.driver.steer(&sent, &mut out).is_ok() {
-                    self.steering.push(sent.client_id);
-                }
-            }
-            Input::Stop(by) => {
-                self.stopping = false;
-                self.stop(cx, by.as_deref(), &mut out);
-            }
-            Input::Answer { card, answer, by } => {
-                self.answer(cx.hub, &card, &answer, &by, &mut out);
-            }
-            Input::Set(what, value) => {
-                let _ = self.driver.set(what, &value, &mut out);
-            }
-        }
-        self.drain(cx, out);
-        self.redoing = false;
-    }
-
-    /// The engine is back: what waited on the hostd that is gone goes on.
-    fn resume(&mut self, cx: &Cx<'_>, prompted: bool, out: &mut Outs) {
-        if let Some(message) = self.record.sending.clone()
-            && self.record.running.as_deref() == Some(&message.client_id)
-            && !prompted
-        {
-            if !self.feed.has_prompt(&message.client_id) {
-                let prompt = self.prompt_line(cx.hub, &message, false);
-                let running = RunEvent::Phase {
-                    phase: "running",
-                    on: None,
-                };
-                self.emit(cx.hub, running, prompt);
-            }
-            let carry = self.record.carry.clone();
-            let sent = self.sent(cx.hub, &message, carry.as_deref());
-            let session = self.record.session_id.as_deref().unwrap_or_default();
-            if self.adapter.args(session, true).is_some() {
-                self.log(Input::Prompt(message, carry));
-                self.driver.prompt(&sent, out);
-            } else {
-                // Its process was started with the message.
-                let _ = self.driver.turn_args(&sent);
-            }
-        }
-        if self.record.running.is_none() {
-            if !self.record.paused && !self.record.queue.is_empty() {
-                self.next(cx, out);
-            } else {
-                self.rest(cx);
-            }
-        } else if self.stopping {
-            self.stop_grace(cx);
-        }
-    }
-
     /// Start the turn of the first message that waits.
-    fn next(&mut self, cx: &Cx<'_>, out: &mut Outs) {
+    pub(super) fn next(&mut self, cx: &Cx<'_>, out: &mut Outs) {
         let next = self.record.queue.remove(0);
         // One save takes it from the queue and says it runs: a crash between two could lose it.
         if let Err(failure) = self.start_turn(cx, next.clone(), out) {
@@ -704,7 +380,7 @@ impl Inner {
     }
 
     /// The message as the engine takes it: the pictures' bytes, and what a new session is handed.
-    fn sent(&self, hub: &Hub, message: &Message, carry: Option<&str>) -> Message {
+    pub(super) fn sent(&self, hub: &Hub, message: &Message, carry: Option<&str>) -> Message {
         let mut sent = self.loaded(hub, message.clone());
         if let Some(carry) = carry {
             sent.text = format!("{carry}\n\n{}", sent.text);
@@ -714,7 +390,7 @@ impl Inner {
 
     /// A session to resume whose file the engine no longer has (removed with age, or never written before a crash)
     /// would refuse every message: start another, carrying the conversation.
-    fn forget_lost_session(&mut self, hub: &Hub) {
+    pub(super) fn forget_lost_session(&mut self, hub: &Hub) {
         if self.engine.is_some() || !self.record.resumable {
             return;
         }
@@ -763,7 +439,7 @@ impl Inner {
         }
     }
 
-    fn deliver(
+    pub(super) fn deliver(
         &mut self,
         cx: &Cx<'_>,
         message: Message,
@@ -781,7 +457,7 @@ impl Inner {
     }
 
     /// The engine that stays between turns, when there is none.
-    fn start_engine(&mut self, cx: &Cx<'_>, out: &mut Outs) -> Result<(), String> {
+    pub(super) fn start_engine(&mut self, cx: &Cx<'_>, out: &mut Outs) -> Result<(), String> {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(args) = self.adapter.args(&session, self.record.resumable) {
@@ -800,7 +476,7 @@ impl Inner {
         Ok(())
     }
 
-    fn choices(&self) -> Vec<(Setting, String)> {
+    pub(super) fn choices(&self) -> Vec<(Setting, String)> {
         [
             (Setting::Model, &self.record.model),
             (Setting::Effort, &self.record.effort),
@@ -811,13 +487,18 @@ impl Inner {
         .collect()
     }
 
-    fn apply_choices(&mut self, out: &mut Outs) {
+    pub(super) fn apply_choices(&mut self, out: &mut Outs) {
         for (what, value) in self.choices() {
             let _ = self.driver.set(what, &value, out);
         }
     }
 
-    fn spawn(&mut self, cx: &Cx<'_>, args: &[String], piped: bool) -> Result<(), String> {
+    pub(super) fn spawn(
+        &mut self,
+        cx: &Cx<'_>,
+        args: &[String],
+        piped: bool,
+    ) -> Result<(), String> {
         let program = (self.bins)(&self.record.agent)?;
         self.epoch += 1;
         let (hub, chat, epoch) = (cx.hub.clone(), cx.chat.clone(), self.epoch);
@@ -852,53 +533,6 @@ impl Inner {
         self.engine = Some(engine);
         self.save(cx.hub);
         Ok(())
-    }
-
-    /// The engine started in the keeper, so that it outlives this daemon. `None`: there is none, or it did not.
-    #[cfg(unix)]
-    fn spawn_kept(
-        &mut self,
-        cx: &Cx<'_>,
-        program: &std::path::Path,
-        args: &[String],
-        cwd: &std::path::Path,
-        piped: bool,
-        news: impl Fn(News) + Send + 'static,
-    ) -> Option<Engine> {
-        let keeper = cx.hub.chat.keeper()?;
-        let dir = record::dir(&cx.hub.dir, &self.record.conversation)?;
-        let started = Journal::create(&dir, self.epoch, self.driver.snapshot()).and_then(|j| {
-            let keep = super::engine::Keep {
-                dir: &keeper,
-                id: &held_id(&self.record.conversation),
-                journal: Arc::new(Mutex::new(j)),
-            };
-            let chat = &self.record.conversation;
-            Engine::spawn_kept(keep, chat, program, args, cwd, piped, self.epoch, news)
-        });
-        started
-            .inspect_err(|e| {
-                journal::remove(&dir);
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas chat {}: the engine starts without the keeper, so a crash of hostd would end its turn: {e}",
-                    self.record.conversation
-                );
-            })
-            .ok()
-    }
-
-    #[cfg(windows)]
-    fn spawn_kept(
-        &mut self,
-        _cx: &Cx<'_>,
-        _program: &std::path::Path,
-        _args: &[String],
-        _cwd: &std::path::Path,
-        _piped: bool,
-        _news: impl Fn(News) + Send + 'static,
-    ) -> Option<Engine> {
-        None
     }
 
     /// Do what the driver asked, and what that leads to.
@@ -960,7 +594,7 @@ impl Inner {
         }
     }
 
-    fn child(&mut self, id: &str, state: ItemState) {
+    pub(super) fn child(&mut self, id: &str, state: ItemState) {
         if matches!(state, ItemState::Running | ItemState::Waiting) {
             self.background.insert(id.into());
         } else {
@@ -969,7 +603,13 @@ impl Inner {
     }
 
     /// The event of a call with its output; the pictures of the result become files and references.
-    fn emit_call(&mut self, hub: &Hub, event: RunEvent, detail: Value, pictures: &[Value]) {
+    pub(super) fn emit_call(
+        &mut self,
+        hub: &Hub,
+        event: RunEvent,
+        detail: Value,
+        pictures: &[Value],
+    ) {
         let origin = match &event {
             RunEvent::ToolEnded { tool, .. } => tool.as_str(),
             _ => "",
@@ -982,7 +622,7 @@ impl Inner {
         self.emit(hub, event, extra);
     }
 
-    fn keep(&self, hub: &Hub, sources: &[Value], origin: &str) -> Vec<Value> {
+    pub(super) fn keep(&self, hub: &Hub, sources: &[Value], origin: &str) -> Vec<Value> {
         let Some(chat) = record::dir(&hub.dir, &self.record.conversation) else {
             return Vec::new();
         };
@@ -1016,7 +656,7 @@ impl Inner {
         line
     }
 
-    fn delta(&mut self, cx: &Cx<'_>, id: &str, piece: &str) {
+    pub(super) fn delta(&mut self, cx: &Cx<'_>, id: &str, piece: &str) {
         let turn = self.turn();
         if self.feed.delta(cx.hub, &turn, id, piece) {
             let (hub, chat) = (cx.hub.clone(), cx.chat.clone());
@@ -1025,100 +665,6 @@ impl Inner {
                 chat.inner.lock().feed.flush(&hub);
             });
         }
-    }
-
-    /// The card of the engine's request `id`: named by the process too, so an answer to an earlier one's card never
-    /// reaches this one.
-    fn card(&self, id: &str) -> String {
-        format!("{}-{id}", self.epoch)
-    }
-
-    fn ask(&mut self, hub: &Hub, mut ask: Ask) {
-        // Kept on the card itself, so a client that opens the chat later reads the same.
-        super::plan::fill(&self.record.cwd, &mut ask.show);
-        let id = self.card(&ask.id);
-        let mut card = ask.show.clone();
-        card["id"] = id.clone().into();
-        card["tool"] = ask.tool.clone().into();
-        card["kind"] = if ask.question { "question" } else { "approval" }.into();
-        let extra = map("ask", card);
-        let (req, tool) = (id, ask.tool.clone());
-        let on = if ask.question { "question" } else { "call" };
-        self.asks.insert(req.clone(), ask);
-        self.emit(
-            hub,
-            RunEvent::ApprovalHeld {
-                req,
-                tool,
-                // No time limit: the engine waits for the person, as it does in its terminal.
-                expires_at: 0,
-            },
-            extra,
-        );
-        self.phase(hub, "waiting", Some(on));
-    }
-
-    /// A card is over. `by`: who answered it.
-    pub(super) fn resolve(
-        &mut self,
-        hub: &Hub,
-        id: &str,
-        decision: &str,
-        source: &str,
-        extra: Map<String, Value>,
-    ) {
-        if self.asks.remove(id).is_none() {
-            return;
-        }
-        self.emit(
-            hub,
-            RunEvent::ApprovalResolved {
-                req: id.into(),
-                decision: decision.into(),
-                source: source.into(),
-            },
-            extra,
-        );
-        if self.asks.is_empty() && self.record.running.is_some() {
-            self.phase(hub, "running", None);
-        }
-    }
-
-    pub(super) fn answer(
-        &mut self,
-        hub: &Hub,
-        id: &str,
-        answer: &Answer,
-        by: &str,
-        out: &mut Outs,
-    ) -> bool {
-        let Some(ask) = self.asks.get(id).cloned() else {
-            return false;
-        };
-        self.log(Input::Answer {
-            card: id.into(),
-            answer: answer.clone(),
-            by: by.into(),
-        });
-        let mut answer = answer.clone();
-        // Only what the card named can be granted for more than this call.
-        answer.always &= ask.show["always"] == true;
-        self.driver.answer(&ask, &answer, out);
-        let allowed = answer.allows(ask.question);
-        let decision = if allowed { "allow" } else { "deny" };
-        let mut extra = map("by", by.into());
-        // Kept only where it reached the engine with the no.
-        if let Some(why) = answer.why()
-            && ask.show["takes_reason"] == true
-        {
-            extra.insert("reason".into(), why.into());
-        }
-        // What a question was answered with, for who opens the chat later.
-        if allowed && ask.question {
-            extra.insert("answers".into(), Value::Object(answer.answers));
-        }
-        self.resolve(hub, id, decision, "person", extra);
-        true
     }
 
     /// Give the queued message `id` to the running turn. `Ok(false)`: the engine cannot take it now.
@@ -1154,7 +700,7 @@ impl Inner {
     }
 
     /// The running turn has the message: it leaves the queue for the thread.
-    fn taken(&mut self, hub: &Hub, id: &str) {
+    pub(super) fn taken(&mut self, hub: &Hub, id: &str) {
         self.steering.retain(|i| i != id);
         let Some(at) = self.record.queue.iter().position(|m| m.client_id == id) else {
             return;
@@ -1218,7 +764,7 @@ impl Inner {
         self.stop_grace(cx);
     }
 
-    fn stop_grace(&self, cx: &Cx<'_>) {
+    pub(super) fn stop_grace(&self, cx: &Cx<'_>) {
         let (chat, turn) = (cx.chat.clone(), self.turns);
         tokio::spawn(async move {
             tokio::time::sleep(STOP_GRACE).await;
@@ -1232,7 +778,7 @@ impl Inner {
         });
     }
 
-    fn exited(
+    pub(super) fn exited(
         &mut self,
         cx: &Cx<'_>,
         success: bool,
@@ -1282,7 +828,7 @@ impl Inner {
         }));
     }
 
-    fn finish(&mut self, cx: &Cx<'_>, outcome: Outcome, out: &mut Outs) {
+    pub(super) fn finish(&mut self, cx: &Cx<'_>, outcome: Outcome, out: &mut Outs) {
         let Some(running) = self.record.running.clone() else {
             return;
         };
@@ -1368,7 +914,7 @@ impl Inner {
     }
 
     /// An engine nothing was asked of for a while is ended; the next message resumes its session.
-    fn rest(&self, cx: &Cx<'_>) {
+    pub(super) fn rest(&self, cx: &Cx<'_>) {
         if self.engine.is_none() {
             return;
         }
@@ -1417,10 +963,4 @@ impl Inner {
         self.background.clear();
         self.engine.take()
     }
-}
-
-/// The keeper's name for the engine of a chat.
-#[cfg(unix)]
-fn held_id(conversation: &str) -> String {
-    format!("chat-{conversation}")
 }

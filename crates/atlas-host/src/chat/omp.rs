@@ -11,8 +11,8 @@ use serde_json::{Map, Value, json};
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, kept, commands, delta, diff_counts, message, notice, num, pictures, text, tool_ended,
-    tool_started, write,
+    Unsupported, commands, delta, diff_counts, kept, message, notice, num, pictures, text,
+    tool_ended, tool_started, write,
 };
 use super::trust::Source;
 use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};

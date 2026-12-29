@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "f8d41dbcb9d817095fa71b931921269f4ba3814d"
+source_sha: "acf1bbf2bca326f78af65625b303196bde67955f"
 translation: machine
 ---
 
@@ -99,6 +99,7 @@ O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e 
 | O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor | `restarts_a_killed…` |
 | O hostd trava ou é morto (`kill -9`), macOS e Linux | continuam; o novo hostd os pega de volta | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `keeper.rs` |
 | O hostd trava, Windows | **acabam**; o histórico fica | um novo quando um cliente pedir | nenhum |
+| O hostd trava, é morto ou é atualizado enquanto o turno de um chat de projeto roda (macOS e Linux) | o motor continua; a conversa mostra cada linha uma vez | substituído | `chat_keeper.rs` |
 | O guardião é morto ou trava | continuam enquanto o hostd roda; o hostd inicia outro e lhe entrega os terminais (os códigos de saída ficam desconhecidos) | continua | `a_killed_keeper…` |
 | `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir | `restarts_a_killed…`, `idle.rs` |
 | Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login | à mão |
@@ -110,8 +111,20 @@ Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_
 Um só processo guardando todos os masters de PTY e todo o resto significava que um travamento do hostd encerrava todos os terminais. O **guardião** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) é o mesmo binário fazendo só isto: inicia os programas, fica com uma cópia de cada master e entrega outra ao hostd. A saída nunca passa por ele, então não há latência nem memória a mais por byte. É uma única thread dormindo em `poll`, sem runtime assíncrono, sem JSON e com limites fixos de quadro, e o protocolo é `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` e `quit`, versionado para hostds mais antigos e mais novos conversarem com ele. Ele é o pai dos programas, então conhece os códigos de saída, inclusive dos que acabam enquanto o hostd está fora. Há um por pasta do hostd; o supervisor o inicia antes do hostd e, sem serviço, o hostd o inicia destacado.
 
 - Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
-- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto e os turnos da crew ainda não usam isso. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: quem chama grava cada leitura num diário antes de interpretá-la, o que deixa no máximo uma leitura; só um programa que escreve num arquivo em vez de um pipe não perde nada.
+- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto usam isso (abaixo); os turnos headless do crew ainda não. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: quem chama grava cada leitura num diário antes de interpretá-la, o que deixa no máximo uma leitura; só um programa que escreve num arquivo em vez de um pipe não perde nada.
 - Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
+- **Chats de projeto.** O hostd inicia o motor de um chat no guardião, em pipes, e grava num diário, na pasta do chat, cada leitura da saída antes de interpretá-la, o que a pessoa fez (mensagem, resposta, parar) e cada quadro para a entrada do motor com quanto dele foi enviado. O hostd seguinte reconstrói o driver a partir do diário, aplica só o que não foi aplicado, termina um quadro escrito pela metade de onde parou e continua lendo o mesmo pipe. O diário recomeça no fim de cada turno. Um arquivo de saída no lugar do pipe não perderia nada nem no instante da morte, mas exigiria sondagem ou eventos de arquivo (custo em repouso), mais um caminho de escrita no motor e não poderia ser cortado enquanto o motor escreve nele; o diário custa uma escrita por leitura. O que resta perder é uma morte entre uma chamada de leitura ou escrita e a linha que a registra, a microssegundos uma da outra.
+
+  | Na memória do hostd durante um turno | Como volta |
+  |---|---|
+  | Driver: números de pedido, chamadas em andamento, mensagem sendo transmitida, prompt pendente | estado no início do turno, depois o diário reaplicado |
+  | Permissões e perguntas abertas | os pedidos do próprio motor no diário, com o mesmo id de cartão |
+  | Mensagens enviadas ao turno e ainda não lidas, ajudantes e trabalho em segundo plano | o diário |
+  | Texto da mensagem sendo escrita e quanto dele foi publicado | o diário e as linhas `chat_text` da conversa |
+  | Parada pedida | o diário; o prazo recomeça |
+  | Fila, rascunho, registro de envios, mensagem em execução | `record.json`, como antes |
+  | Passagem para um terminal que espera o turno; temporizadores de ociosidade | o cliente pede de novo; os temporizadores recomeçam |
+
 - **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
 - A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.
 - Um hostd antigo sem guardião entrega os terminais como antes; o novo dá ao guardião uma cópia de cada master. Os códigos de saída deles ficam desconhecidos, pois não são filhos do guardião. Um guardião mais novo substitui o antigo no mesmo processo (`exec`), com filhos e códigos de saída.

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, kept, delta, diff_counts, message, notice, num, pictures, text, tool_ended,
+    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text, tool_ended,
     tool_started, write,
 };
 use super::trust::{self, Source};

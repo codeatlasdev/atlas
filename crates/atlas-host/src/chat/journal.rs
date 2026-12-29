@@ -9,6 +9,9 @@
 //! Nothing is flushed to the disk: what a process wrote outlives the process. At the end of a turn the journal starts
 //! over, so it never grows past one turn.
 
+// Only a hostd with a keeper journals, and Windows has none.
+#![cfg_attr(windows, allow(dead_code))]
+
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -174,11 +177,18 @@ impl Journal {
                 bytes: *sent,
             }))?;
         }
-        atlas_core::fs::write_atomic(
-            &base_file(dir),
-            &serde_json::to_vec(&base)?,
-            atlas_core::fs::Mode::OwnerOnly,
-        )?;
+        // Renamed into place and not flushed: a journal only has to outlive a process, and a flush here would be
+        // waited for by the first word of every chat.
+        let tmp = dir.join("engine.base.tmp");
+        atlas_core::sys::owner_only(
+            std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true),
+        )
+        .open(&tmp)?
+        .write_all(&serde_json::to_vec(&base)?)?;
+        std::fs::rename(&tmp, base_file(dir))?;
         Ok(Self {
             dir: dir.to_path_buf(),
             out,
@@ -235,9 +245,9 @@ impl Journal {
         let mut at = 0;
         let mut lines = output.split_inclusive(|b| *b == b'\n').peekable();
         let mut upto = |end: u64, at: &mut u64, steps: &mut VecDeque<Step>| {
-            while let Some(next) = lines.next_if(|l| {
-                l.ends_with(b"\n") && *at + l.len() as u64 <= end
-            }) {
+            while let Some(next) =
+                lines.next_if(|l| l.ends_with(b"\n") && *at + l.len() as u64 <= end)
+            {
                 *at += next.len() as u64;
                 steps.push_back(Step::Line {
                     line: String::from_utf8_lossy(next).into_owned(),

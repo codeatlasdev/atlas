@@ -545,7 +545,7 @@ async fn a_program_sees_the_same_world_with_and_without_the_keeper() {
 
 /// What is the keeper's own. On Linux the resident size counts the pages of the binary it shares with every other
 /// `atlas`, so only what it dirtied or had swapped out is counted there, as macOS's footprint does.
-fn own_memory(pid: u32) -> u64 {
+pub(crate) fn own_memory(pid: u32) -> u64 {
     if cfg!(target_os = "linux") {
         let rollup = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).unwrap();
         let kb = |l: &str| l.split_whitespace().nth(1)?.parse::<u64>().ok();

@@ -3,7 +3,7 @@
 #[cfg(unix)]
 #[path = "reader_fault_tests.rs"]
 mod faults;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "reader_measure_tests.rs"]
 mod measure;
 

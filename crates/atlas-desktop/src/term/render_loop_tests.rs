@@ -212,7 +212,7 @@ impl Rig {
         }
     }
 
-    fn show(&self) {
+    fn put_on_screen(&self) {
         self.sh
             .placement
             .lock()
@@ -259,7 +259,7 @@ impl Rig {
 fn a_wrong_occluded_answer_is_doubted_and_the_surface_rebuilt() {
     let rig = Rig::start(Mode::Occluded);
     rig.log.visible.store(true, Ordering::SeqCst);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"hello");
     rig.sh.redraw();
     rig.until("the hold is doubted", |l| !l.rebuilds.lock().is_empty());
@@ -295,7 +295,7 @@ fn a_renderer_that_does_not_come_back_is_reported_on_the_next_key() {
         .sh
         .on_stuck
         .set(Box::new(move |why| t.lock().push(why.to_string())));
-    rig.show();
+    rig.put_on_screen();
     rig.sh.redraw();
     rig.until("inside render", |l| l.renders.load(Ordering::SeqCst) == 1);
     rig.sh.input(b"a");
@@ -318,7 +318,7 @@ fn a_renderer_that_does_not_come_back_is_reported_on_the_next_key() {
 #[test]
 fn a_surface_that_had_no_texture_is_drawn_again_without_new_bytes() {
     let rig = Rig::start(Mode::NoTexture);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"hello");
     rig.sh.redraw();
     rig.until("first failed attempt", |l| {
@@ -338,7 +338,7 @@ fn a_surface_that_had_no_texture_is_drawn_again_without_new_bytes() {
 #[test]
 fn a_surface_that_never_recovers_is_rebuilt_and_the_new_one_draws() {
     let rig = Rig::start(Mode::NoTexture);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"scrollback line");
     rig.sh.redraw();
     rig.until("watchdog rebuilds", |l| !l.rebuilds.lock().is_empty());
@@ -379,7 +379,7 @@ fn a_surface_that_never_recovers_is_rebuilt_and_the_new_one_draws() {
 #[test]
 fn a_failed_rebuild_leaves_the_terminal_alive_and_a_later_one_recovers() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"survives");
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
@@ -419,7 +419,7 @@ fn a_failed_rebuild_leaves_the_terminal_alive_and_a_later_one_recovers() {
 #[test]
 fn a_requested_rebuild_keeps_the_screen_and_scrollback() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     for i in 0..50 {
         rig.sh.vt.feed(format!("line {i}\r\n").as_bytes());
     }
@@ -447,13 +447,13 @@ fn a_requested_rebuild_keeps_the_screen_and_scrollback() {
 #[test]
 fn a_stuck_renderer_does_not_block_other_terminals_or_commands() {
     let stuck = Rig::start(Mode::Hang);
-    stuck.show();
+    stuck.put_on_screen();
     stuck.sh.redraw();
     stuck.until("it is inside the hung render", |l| {
         l.renders.load(Ordering::SeqCst) >= 1
     });
     let healthy = Rig::start(Mode::Draw);
-    healthy.show();
+    healthy.put_on_screen();
     healthy.sh.vt.feed(b"still alive");
     healthy.sh.redraw();
     healthy.until("the healthy tab presents while the other hangs", |l| {
@@ -484,7 +484,7 @@ fn a_stuck_renderer_does_not_block_other_terminals_or_commands() {
 #[test]
 fn a_parked_terminal_skips_frames_and_is_never_rebuilt_then_draws_once_when_shown() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
     rig.sh
@@ -510,7 +510,7 @@ fn a_parked_terminal_skips_frames_and_is_never_rebuilt_then_draws_once_when_show
         "parked: nothing to rebuild"
     );
     *rig.mode.lock() = Mode::Draw;
-    rig.show();
+    rig.put_on_screen();
     rig.sh.update(|s| s.size = Some((160, 64)));
     rig.until("one draw on show", |l| {
         l.renders.load(Ordering::SeqCst) == drawn + 1
@@ -540,7 +540,7 @@ fn a_wake_event_rebuilds_every_terminal() {
     use crate::term::system::{SystemEvent, on_system_event};
     let (a, b) = (Rig::start(Mode::Draw), Rig::start(Mode::Draw));
     for r in [&a, &b] {
-        r.show();
+        r.put_on_screen();
         r.sh.redraw();
         r.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
     }
@@ -569,7 +569,7 @@ fn a_wake_event_rebuilds_every_terminal() {
 #[test]
 fn half_a_synchronized_update_is_not_drawn_when_the_page_repeats_the_size() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"old");
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
@@ -595,7 +595,7 @@ fn half_a_synchronized_update_is_not_drawn_when_the_page_repeats_the_size() {
 #[test]
 fn a_sub_row_offset_is_drawn_with_overscan_and_a_rest_frame_is_plain() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(
         &(0..40)
             .flat_map(|i| format!("l{i}\r\n").into_bytes())
@@ -628,7 +628,7 @@ fn a_sub_row_offset_is_drawn_with_overscan_and_a_rest_frame_is_plain() {
 #[test]
 fn the_page_is_told_when_the_view_leaves_the_bottom_and_when_it_returns() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     for i in 0..30 {
         rig.sh.vt.feed(format!("line {i}\r\n").as_bytes());
     }
@@ -647,7 +647,7 @@ fn the_page_is_told_when_the_view_leaves_the_bottom_and_when_it_returns() {
 #[test]
 fn a_burst_of_output_is_one_frame_per_refresh_not_one_per_read() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
     let before = rig.log.renders.load(Ordering::SeqCst);
@@ -700,7 +700,7 @@ fn output_after_idle_is_drawn_without_waiting_for_a_refresh() {
 #[test]
 fn a_preedit_is_drawn_until_it_is_cleared_and_never_reaches_the_screen() {
     let rig = Rig::start(Mode::Draw);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"$ ");
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
@@ -728,7 +728,7 @@ const SHORT: Duration = Duration::from_millis(60);
 /// Show the terminal, let it draw once, hide it, and wait until its renderer is gone.
 fn released_rig() -> Rig {
     let rig = Rig::start_releasing(Mode::Draw, Some(SHORT));
-    rig.show();
+    rig.put_on_screen();
     rig.sh.vt.feed(b"before");
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
@@ -788,12 +788,12 @@ fn showing_a_released_view_builds_a_renderer_at_the_new_size_and_draws_the_lates
 #[test]
 fn a_view_shown_again_before_the_delay_keeps_its_renderer() {
     let rig = Rig::start_releasing(Mode::Draw, Some(Duration::from_secs(3600)));
-    rig.show();
+    rig.put_on_screen();
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
     rig.hide();
     std::thread::sleep(Duration::from_millis(80));
-    rig.show();
+    rig.put_on_screen();
     rig.sh.redraw();
     rig.until("drawn again", |l| l.presented.load(Ordering::SeqCst) >= 2);
     assert_eq!(rig.log.alive.load(Ordering::SeqCst), 1);
@@ -805,7 +805,7 @@ fn a_view_shown_again_before_the_delay_keeps_its_renderer() {
 #[test]
 fn without_a_delay_a_hidden_view_keeps_its_renderer() {
     let rig = Rig::start_releasing(Mode::Draw, None);
-    rig.show();
+    rig.put_on_screen();
     rig.sh.redraw();
     rig.until("first frame", |l| l.presented.load(Ordering::SeqCst) >= 1);
     rig.hide();
@@ -918,7 +918,7 @@ fn a_hide_that_races_the_render_thread_is_never_missed() {
             scope.spawn(move || {
                 for i in 0..60u64 {
                     let rig = Rig::start_releasing(Mode::Draw, Some(SHORT));
-                    rig.show();
+                    rig.put_on_screen();
                     rig.sh.vt.feed(b"x");
                     rig.sh.redraw();
                     // 0..~400 us after the redraw, whichever step the render thread is on.

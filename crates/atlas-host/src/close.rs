@@ -539,11 +539,15 @@ mod over_hostd {
             env!("CARGO_MANIFEST_DIR"),
             "/../../testdata/hostd/pty_running.json"
         );
-        let text = serde_json::to_string_pretty(&v).unwrap() + "\n";
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            std::fs::write(fixture, &text).unwrap();
+        // Values, not text: the order of the keys depends on which crates are built together.
+        let stored = || -> Value {
+            serde_json::from_str(&std::fs::read_to_string(fixture).unwrap_or_default())
+                .unwrap_or_default()
+        };
+        if std::env::var_os("UPDATE_FIXTURES").is_some() && stored() != v {
+            std::fs::write(fixture, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
         }
-        assert_eq!(std::fs::read_to_string(fixture).unwrap_or_default(), text);
+        assert_eq!(stored(), v);
         // The helper reports: nothing is left, the agent at rest can go.
         std::fs::write(tmp.path().join("s/Scout.md"), "done").unwrap();
         let v = until(&c, &pty, |v| v["helpers"] == 0).await;

@@ -162,9 +162,10 @@ async fn a_record_this_build_cannot_read_is_said_to_be_there_and_is_left_as_it_i
         (Some(true), Some("half"))
     );
 
+    // Closed, not only forgotten: the draft warmed an engine, and a chat left running would save over what follows.
+    rig.ok("chat_close", json!({"conversation": chat})).await;
     let newer = r#"{"version":2,"queue":"another shape"}"#;
     std::fs::write(&path, newer).unwrap();
-    rig.hub.chat.open.lock().clear();
     let said = rig.call("chat_open", json!({"conversation": chat})).await;
     assert!(
         said.as_ref()

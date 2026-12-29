@@ -514,7 +514,7 @@ mod tests {
     #[tokio::test]
     async fn control_tool_through_the_mcp_server_is_denied_by_the_socket_policy() {
         let d = tempfile::TempDir::new().unwrap();
-        let cfg: crate::config::ProjectConfig = serde_norway::from_str(
+        let cfg: atlas_config::ProjectConfig = serde_norway::from_str(
             "name: p\nservices:\n  api: { command: x }\nagents: { control: deny }\n",
         )
         .unwrap();
@@ -726,7 +726,7 @@ mod tests {
         tokio::io::Lines<BufReader<tokio::io::DuplexStream>>,
     ) {
         let d = tempfile::TempDir::new().unwrap();
-        let cfg: crate::config::ProjectConfig =
+        let cfg: atlas_config::ProjectConfig =
             serde_norway::from_str("name: p\nservices:\n  api: { command: x }\n").unwrap();
         let held = crate::control::ControlServer::bind(
             d.path(),

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::config::ProjectConfig;
+use atlas_config::ProjectConfig;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct WireRequest {
@@ -257,15 +257,15 @@ pub fn resolve(cmd: ControlCmd, cfg: &ProjectConfig) -> Result<Resolved, String>
 pub fn find_action<'a>(
     cfg: &'a ProjectConfig,
     target: &str,
-) -> Option<&'a crate::config::ActionConfig> {
+) -> Option<&'a atlas_config::ActionConfig> {
     find_in(&cfg.actions, target)
 }
 
 /// [`find_action`] over a bare action list.
 pub fn find_in<'a>(
-    actions: &'a [crate::config::ActionConfig],
+    actions: &'a [atlas_config::ActionConfig],
     target: &str,
-) -> Option<&'a crate::config::ActionConfig> {
+) -> Option<&'a atlas_config::ActionConfig> {
     let mut chars = target.chars();
     if let (Some(c), None) = (chars.next(), chars.next())
         && let Some(a) = actions.iter().find(|a| a.key == c)

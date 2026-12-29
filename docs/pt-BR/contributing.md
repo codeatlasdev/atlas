@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: 44ca0de2dc99b76633a7dde0c22e1efdb240beed
+source_sha: "f7c7c2473514ea5883caa343d4398ddb41c955a6"
 translation: machine
 ---
 
@@ -287,7 +287,7 @@ Veja [Arquitetura](architecture.md) para os crates e para como os processos conv
 | Alteração | Onde |
 |---|---|
 | um novo subcomando do `atlas` | `crates/atlas-cli/src/commands/` |
-| campos de configuração, validação, o JSON Schema | `crates/atlas-tui/src/config/` |
+| campos de configuração, validação, o JSON Schema | `crates/atlas-config/src/` |
 | agendamento, health, reinícios, ações | `crates/atlas-tui/src/runtime/manager/` |
 | widgets e teclas da TUI | `crates/atlas-tui/src/tui/` (a tabela de teclas é o `keymap.rs`) |
 | ferramentas, recursos e prompts do MCP | `crates/atlas-tui/src/mcp/` |

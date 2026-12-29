@@ -1,7 +1,7 @@
 ---
 title: "Deploy"
 source: deploy.md
-source_sha: "5425c0806524d3602f6f4e0cb193a1af4fad2856"
+source_sha: "154c8c23347bf417bcd9fb5da63a35b6da2b4ed7"
 translation: machine
 ---
 
@@ -170,25 +170,37 @@ O `migrate` roda antes da troca, enquanto a release antiga ainda atende o tráfe
 
 ## GitHub Actions
 
+Uma máquina de CI só precisa do `atlas-deploy`: os mesmos comandos, flags, saída `--json` e códigos de saída do `atlas deploy`, em um único binário Linux estático (x64 e arm64) com releases próprias (`deploy-v*`).
+
 ```yaml
 name: deploy
 on: { push: { branches: [main] } }
 concurrency: { group: deploy-prod, cancel-in-progress: false }   # nunca cancele um deploy em andamento
+permissions: { contents: read }
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # a proteção contra downgrade precisa do commit publicado
       - name: ssh
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts   # fixado; nunca use ssh-keyscan
+          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts   # fixado; nunca ssh-keyscan
           printf 'Host prod\n  HostName %s\n  User deploy\n' "${{ secrets.DEPLOY_HOST }}" > ~/.ssh/config
-      - run: curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh   # as versões prontas são para macOS; em um runner Linux, compile o atlas a partir do código-fonte
-      - run: ~/.atlas/bin/atlas deploy prod --json
+      - name: atlas-deploy
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download deploy-v0.1.0 -R codeatlasdev/atlas -p '*x86_64-unknown-linux-musl.tar.gz*'
+          sha256sum -c ./*.sha256
+          gh attestation verify ./*.tar.gz -R codeatlasdev/atlas
+          tar xzf ./*.tar.gz -C "$RUNNER_TEMP" && rm ./atlas-deploy-*
+      - run: $RUNNER_TEMP/atlas-deploy prod --json
 ```
+
+Sem a CLI `atlas` na máquina, `build_heavy: true` não tem fila para entrar e o build roda como está escrito.
 
 Mesmo que o job seja cancelado ou estoure o tempo, o deploy termina no host. Confira com `atlas deploy status prod`.
 
@@ -222,9 +234,9 @@ deploy:
 
 ## Testes
 
-`cargo test -p atlas-cli --test deploy` exercita o ciclo de vida inteiro contra `host: local`: deploy, noop, force, rollback por falha, rollback manual, lock, recuperação de interrupção, árvore suja, `--no-follow` e as recusas de downgrade, divergência e base desconhecida. Ele precisa de Linux. No macOS, rode no docker:
+`cargo test -p atlas-deploy -p atlas-cli --test deploy` exercita o ciclo de vida inteiro contra `host: local`: deploy, noop, force, rollback por falha, rollback manual, lock, recuperação de interrupção, árvore suja, `--no-follow` e as recusas de downgrade, divergência e base desconhecida. Ele precisa de Linux. No macOS, rode no docker:
 
 ```sh
 docker run --rm -v "$PWD":/w -v atlas-target:/w/target -w /w rust:1 \
-  bash -c 'git config --global --add safe.directory "*"; cargo test -p atlas-cli --test deploy'
+  bash -c 'git config --global --add safe.directory "*"; cargo test -p atlas-deploy -p atlas-cli --test deploy'
 ```

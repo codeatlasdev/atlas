@@ -12,6 +12,8 @@ publish = false
 build = "build.rs"
 
 [dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
 atlas-core = { path = "../atlas-core" }
 intl_pluralrules = "7"
 serde_json = { workspace = true }

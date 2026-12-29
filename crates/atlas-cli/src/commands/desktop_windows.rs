@@ -121,7 +121,7 @@ fn run_installer(source: &Path, dir: &Path) -> Result<()> {
             "{}",
             t!(
                 "cmd_desktop_installer_failed",
-                status = crate::chrome::exit_text(st)
+                status = atlas_i18n::chrome::exit_text(st)
             )
         );
     }

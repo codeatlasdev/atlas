@@ -5,7 +5,6 @@ use atlas_core::sys::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use atlas_tui::config;
 use atlas_tui::{control, runner};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -69,7 +68,7 @@ pub async fn stack_start(
     if e.is_remote() {
         let mut argv = vec![
             "env".to_string(),
-            format!("{}={}", config::PORT_OFFSET_ENV, e.port_offset),
+            format!("{}={}", atlas_config::PORT_OFFSET_ENV, e.port_offset),
         ];
         argv.extend(["atlas", "dev", "--detach", "--dir", &e.root].map(String::from));
         argv.extend(services);
@@ -94,7 +93,7 @@ pub async fn stack_start(
     cmd.no_window();
     cmd.envs(crate::shell_env::vars_async().await);
     if e.port_offset > 0 {
-        cmd.env(config::PORT_OFFSET_ENV, e.port_offset.to_string());
+        cmd.env(atlas_config::PORT_OFFSET_ENV, e.port_offset.to_string());
     }
     cmd.args(["dev", "--detach", "--dir"])
         .arg(&root)
@@ -167,7 +166,7 @@ pub async fn service_cmd(id: String, cmd: String, service: String) -> Result<Val
 pub async fn action_run(id: String, target: String, confirmed: bool) -> Result<Value, String> {
     let root = root_of(&id)?;
     if !confirmed
-        && let Ok((cfg, _)) = config::load_or_detect(&root)
+        && let Ok((cfg, _)) = atlas_config::load_or_detect(&root)
         && let Some(a) = cfg
             .actions
             .iter()
@@ -185,7 +184,7 @@ pub async fn action_run(id: String, target: String, confirmed: bool) -> Result<V
 }
 
 /// The `services` rows of [`project_config`].
-fn service_rows(cfg: &config::ProjectConfig) -> Vec<Value> {
+fn service_rows(cfg: &atlas_config::ProjectConfig) -> Vec<Value> {
     let scope = cfg.address_scope();
     let mut services: Vec<Value> = cfg
         .services
@@ -270,7 +269,8 @@ mod tests {
             let root = dir.path().join(name);
             std::fs::create_dir(&root).unwrap();
             std::fs::write(root.join(file), text).unwrap();
-            let (cfg, _) = config::load_or_detect_in(&root, atlas_core::lang::DEFAULT).unwrap();
+            let (cfg, _) =
+                atlas_config::load_or_detect_in(&root, atlas_core::lang::DEFAULT).unwrap();
             let mut rows = service_rows(&cfg);
             for row in &mut rows {
                 let row = row.as_object_mut().unwrap();

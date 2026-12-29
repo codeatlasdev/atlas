@@ -1,12 +1,12 @@
 use super::super::*;
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::event::EventHandler;
 use crate::runtime::clock::now_ms;
 use crate::runtime::logs::LogStream;
 use crate::runtime::manager::ServiceManager;
 use crate::runtime::timerange::TimeRange;
 use crate::tui::widgets::log_viewer::LogViewport;
+use atlas_config::{ProjectConfig, ServiceDef};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use tokio::sync::mpsc;

@@ -26,7 +26,6 @@ mod ui_sounds;
 
 use std::path::PathBuf;
 
-use atlas_tui::config;
 use tauri::{AppHandle, Emitter};
 
 use crate::registry::{self, Entry};
@@ -70,15 +69,15 @@ const REMOTE_UNSUPPORTED: &str =
 
 /// Config of an entry (its `atlas.yaml`, or the one detected in memory when the folder has none), ports shifted by its
 /// worktree offset.
-fn load_for(id: &str) -> Result<(PathBuf, config::ProjectConfig), String> {
+fn load_for(id: &str) -> Result<(PathBuf, atlas_config::ProjectConfig), String> {
     let e = find(id)?;
     if e.is_remote() {
         return Err(REMOTE_UNSUPPORTED.into());
     }
     let root = PathBuf::from(&e.root);
-    let (mut cfg, _) = config::load_or_detect(&root).map_err(|e| format!("{e:#}"))?;
+    let (mut cfg, _) = atlas_config::load_or_detect(&root).map_err(|e| format!("{e:#}"))?;
     if e.port_offset > 0 {
-        config::apply_port_offset(&mut cfg, e.port_offset);
+        atlas_config::apply_port_offset(&mut cfg, e.port_offset);
     }
     Ok((root, cfg))
 }

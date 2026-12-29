@@ -9,7 +9,7 @@ use atlas_i18n::t;
 use super::browsers::{keep_runtime_shell, restore_runtime_shell};
 use super::isolation::{CONTAINERS_UNIT, PROVISION_UNIT, SPAWN_UNIT, legacy_userns_cleanup};
 use super::layout::{INSTALL_DIR, SERVICE, WHICH_USER};
-use crate::commands::deploy::remote::shq;
+use atlas_core::ssh::shq;
 
 const X86_64: &str = "x86_64-unknown-linux-gnu";
 const AARCH64: &str = "aarch64-unknown-linux-gnu";

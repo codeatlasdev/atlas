@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::config::{Condition, RestartPolicy};
+use atlas_config::{Condition, RestartPolicy};
 
 /// Default `max_restarts` when the yaml leaves it out.
 pub const DEFAULT_MAX_RESTARTS: u32 = 5;

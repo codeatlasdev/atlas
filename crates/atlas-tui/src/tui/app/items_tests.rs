@@ -25,7 +25,7 @@ fn app_of(yaml: &str) -> (tempfile::TempDir, App) {
     // A service that stays up in the platform's own shell.
     let yaml = yaml.replace("sleep 30", &crate::runtime::process::test_sh("sleep 30"));
     std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
-    let cfg = crate::config::load(dir.path()).unwrap();
+    let cfg = atlas_config::load(dir.path()).unwrap();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let manager = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
     let (_, events) = EventHandler::test_channel();
@@ -217,7 +217,7 @@ async fn quit_shows_progress_and_stops_a_running_action() {
         "name: t\nservices:\n  web:\n    command: |-\n      {service}\nactions:\n  - key: x\n    label: job\n    command: |-\n      {action}\n"
     );
     std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
-    let cfg = crate::config::load(dir.path()).unwrap();
+    let cfg = atlas_config::load(dir.path()).unwrap();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let manager = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
     let (keys, events) = EventHandler::test_channel();

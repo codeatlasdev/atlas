@@ -5,12 +5,12 @@ use tokio::sync::mpsc;
 
 use super::hub::{ACTION_RUNS, ACTION_TAIL_LINES, EVENT_HISTORY};
 use super::*;
-use crate::config::ProjectConfig;
 use crate::control::{self, ControlServer};
 use crate::control::{ControlCmd, ControlRequest};
 use crate::runtime::logs::LogStream;
 use crate::runtime::manager::{ManagerEvent, ServiceManager};
 use crate::runtime::service::ServiceState;
+use atlas_config::ProjectConfig;
 
 fn cfg() -> ProjectConfig {
     serde_norway::from_str(

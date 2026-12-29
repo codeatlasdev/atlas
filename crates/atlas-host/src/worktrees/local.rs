@@ -291,7 +291,7 @@ struct Hooks {
 
 async fn worktree_config(root: &Path) -> Hooks {
     let r = root.to_path_buf();
-    let w = tokio::task::spawn_blocking(move || atlas_tui::config::load(&r))
+    let w = tokio::task::spawn_blocking(move || atlas_config::load(&r))
         .await
         .ok()
         .and_then(Result::ok)

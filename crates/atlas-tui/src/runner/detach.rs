@@ -9,7 +9,6 @@ use atlas_i18n::t;
 use serde_json::json;
 
 use super::RUNNER_LOG;
-use crate::config;
 use crate::control;
 use crate::runtime::SingletonLock;
 
@@ -47,21 +46,21 @@ fn read_log_tail(path: &Path) -> String {
 /// until it is reachable.
 pub async fn detach(
     root_dir: &Path,
-    select: &config::SelectionRequest,
+    select: &atlas_config::SelectionRequest,
     adhoc: &[String],
 ) -> Result<Detached> {
     use std::process::{Command, Stdio};
 
     // Fail on a bad atlas.yaml / selection here, on the user's terminal, not in a log file.
-    let (mut cfg, source) = config::load_or_detect(root_dir)?;
-    let adhoc_names = config::adhoc::add_all(&mut cfg, adhoc);
+    let (mut cfg, source) = atlas_config::load_or_detect(root_dir)?;
+    let adhoc_names = atlas_config::adhoc::add_all(&mut cfg, adhoc);
     let mut checked = select.clone();
     if checked.is_narrowed() {
         checked.services.extend(adhoc_names);
     }
-    config::resolve_selection(&cfg, &checked).map_err(|e| anyhow::anyhow!(e))?;
-    if source == config::ConfigSource::Detected {
-        println!("{}", config::detected_notice(&cfg));
+    atlas_config::resolve_selection(&cfg, &checked).map_err(|e| anyhow::anyhow!(e))?;
+    if source == atlas_config::ConfigSource::Detected {
+        println!("{}", atlas_config::detected_notice(&cfg));
     }
 
     if let Some(info) = control::info(root_dir).await {

@@ -7,7 +7,7 @@ use atlas_core::ipc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
 use super::*;
-use crate::config::ProjectConfig;
+use atlas_config::ProjectConfig;
 
 fn cfg() -> ProjectConfig {
     serde_norway::from_str(
@@ -720,7 +720,7 @@ async fn atlas_dev_against_a_busy_run_says_so_at_once_and_does_not_offer_to_kill
     let _runner = fake_runner(dir.path());
     let out = tokio::time::timeout(
         atlas_core::scaling::HANG,
-        crate::tui::run(dir.path(), &crate::config::SelectionRequest::default()),
+        crate::tui::run(dir.path(), &atlas_config::SelectionRequest::default()),
     )
     .await
     .expect("atlas dev kept retrying against a busy run");

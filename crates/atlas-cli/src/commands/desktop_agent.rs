@@ -495,7 +495,7 @@ fn launch(s: &Session, mut rec: Record) -> Result<()> {
                     "{}",
                     t!(
                         "cmd_desktop_window_refused",
-                        status = crate::chrome::exit_text(status),
+                        status = atlas_i18n::chrome::exit_text(status),
                         line = l
                     )
                 );
@@ -510,7 +510,7 @@ fn launch(s: &Session, mut rec: Record) -> Result<()> {
                 "{}",
                 t!(
                     "cmd_desktop_exited_early",
-                    status = crate::chrome::exit_text(status),
+                    status = atlas_i18n::chrome::exit_text(status),
                     path = s.log().display().to_string()
                 )
             );

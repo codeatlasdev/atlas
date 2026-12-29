@@ -1,6 +1,6 @@
-pub mod config;
 pub mod control;
 pub mod event;
+pub mod explain;
 pub mod headless;
 pub mod mcp;
 pub mod runner;
@@ -16,9 +16,9 @@ use std::path::Path;
 
 use anyhow::Result;
 
-pub use config::SelectionRequest;
-
 /// Entry point: run the atlas dev TUI
+use atlas_config::SelectionRequest;
+
 pub async fn run(root_dir: &Path, select: &SelectionRequest) -> Result<()> {
     tui::run(root_dir, select).await
 }

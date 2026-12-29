@@ -302,7 +302,7 @@ async fn tool_project(
 fn use_port_offset(offset: u64) {
     // SAFETY: one request at a time is served (`serve` awaits each `dispatch`), and nothing of ours reads the
     // environment from another thread while a tool runs.
-    unsafe { std::env::set_var(atlas_tui::config::PORT_OFFSET_ENV, offset.to_string()) };
+    unsafe { std::env::set_var(atlas_config::PORT_OFFSET_ENV, offset.to_string()) };
 }
 
 /// The project tools as `tools/list` offers them: the project MCP server's own definitions, with the ones that

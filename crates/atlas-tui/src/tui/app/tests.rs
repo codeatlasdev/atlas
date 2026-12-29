@@ -1,8 +1,8 @@
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::event::EventHandler;
 use crate::runtime::logs::LogStream;
 use crate::runtime::manager::ServiceManager;
+use atlas_config::{ProjectConfig, ServiceDef};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use tokio::sync::mpsc;
@@ -240,7 +240,7 @@ fn test_palette_filter() {
 #[test]
 fn test_palette_actions_grouped_ungrouped_first_and_filterable_by_group() {
     let mut app = make_app();
-    let mk = |key: char, label: &str, group: Option<&str>| -> crate::config::ActionConfig {
+    let mk = |key: char, label: &str, group: Option<&str>| -> atlas_config::ActionConfig {
         serde_norway::from_str(&format!(
             "key: '{key}'\nlabel: {label}\ncommand: echo\n{}",
             group.map(|g| format!("group: {g}\n")).unwrap_or_default()
@@ -1244,7 +1244,7 @@ async fn r_on_a_compose_service_tab_runs_compose_up() {
         ),
     )
     .unwrap();
-    let cfg = crate::config::load(project.path()).unwrap();
+    let cfg = atlas_config::load(project.path()).unwrap();
     let (tx, rx) = mpsc::unbounded_channel();
     let mgr = ServiceManager::new(project.path().to_path_buf(), &cfg, tx);
     let (_, events) = EventHandler::test_channel();

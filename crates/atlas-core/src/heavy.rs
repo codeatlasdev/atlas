@@ -210,10 +210,8 @@ pub fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The `atlas` CLI this machine uses (`$ATLAS_BIN`, `~/.atlas/bin/atlas`, `PATH`, the bundled
-/// one); a bare `atlas` when none is found, so the shell says "not found" at the point of use
-/// rather than the action silently skipping the queue or the cache.
-pub fn atlas_cli_word() -> String {
+/// The `atlas` CLI this machine uses (`$ATLAS_BIN`, `~/.atlas/bin/atlas`, `PATH`, the bundled one).
+pub fn atlas_cli() -> Option<String> {
     crate::paths::resolve_atlas_cli(
         std::env::var_os("ATLAS_BIN").as_deref(),
         dirs::home_dir().as_deref(),
@@ -221,7 +219,13 @@ pub fn atlas_cli_word() -> String {
         None,
         std::env::var_os("PATH").as_deref(),
     )
-    .map_or_else(|| "atlas".to_string(), |p| p.to_string_lossy().into_owned())
+    .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// [`atlas_cli`], or a bare `atlas` when none is found, so the shell says "not found" at the point of use
+/// rather than the action silently skipping the queue or the cache.
+pub fn atlas_cli_word() -> String {
+    atlas_cli().unwrap_or_else(|| "atlas".to_string())
 }
 
 /// `command` routed through the queue by [`atlas_cli_word`].

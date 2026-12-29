@@ -6,7 +6,6 @@ pub mod config;
 pub mod crash_fingerprint;
 pub mod crew;
 pub mod crew_spawn;
-pub mod deploy;
 pub mod desktop;
 #[cfg(unix)]
 pub mod desktop_agent;

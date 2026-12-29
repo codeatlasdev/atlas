@@ -286,7 +286,7 @@ See [Architecture](architecture.md) for the crates and how the processes talk to
 | Change | Where |
 |---|---|
 | a new `atlas` subcommand | `crates/atlas-cli/src/commands/` |
-| config fields, validation, the JSON Schema | `crates/atlas-tui/src/config/` |
+| config fields, validation, the JSON Schema | `crates/atlas-config/src/` |
 | scheduling, health, restarts, actions | `crates/atlas-tui/src/runtime/manager/` |
 | TUI widgets and keys | `crates/atlas-tui/src/tui/` (the key table is `keymap.rs`) |
 | MCP tools, resources, prompts | `crates/atlas-tui/src/mcp/` |

@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { joinNotes, parseNote, readNotes } from "./changes.ts";
 import { ghCommand } from "./gh.ts";
-import { stampManifest } from "./release-bump.ts";
+import { OWN_VERSION, stampManifest } from "./release-bump.ts";
 import { sectionOf } from "./release-notes.ts";
 import { channelOfTag, nextVersion, readState } from "./release-version.ts";
 
@@ -178,7 +178,7 @@ function stamp(version: string, join_ = true): string[] {
 		const path = join(root, file);
 		if (existsSync(path) && git("hash-object", file) === blob) rmSync(path);
 	}
-	for (const file of lines(git("ls-files", "crates/*/Cargo.toml"))) {
+	for (const file of lines(git("ls-files", "crates/*/Cargo.toml")).filter((f) => !OWN_VERSION.has(f))) {
 		const path = join(root, file);
 		writeFileSync(path, stampManifest(readFileSync(path, "utf8"), version));
 	}

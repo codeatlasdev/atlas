@@ -6,8 +6,8 @@ use tokio::sync::mpsc;
 
 use super::types::{self, ManagedService};
 use super::{ManagerEvent, ServiceManager};
-use crate::config::{ProjectConfig, Selection};
 use crate::runtime::service::{ServiceState, ServiceStatus};
+use atlas_config::{ProjectConfig, Selection};
 
 impl ServiceManager {
     /// Like `new`, but only services in `selection` start at boot. The rest
@@ -79,7 +79,7 @@ impl ServiceManager {
             hygiene: run_registry(),
             roots: Default::default(),
             usage_every: super::types::USAGE_EVERY,
-            addresses: addresses_of(config),
+            addresses: config.addresses(),
             auto_ports: config.auto_ports.clone(),
             action_procs: Default::default(),
             off_loop: false,
@@ -93,7 +93,7 @@ impl ServiceManager {
 
     /// Register `def` as a new service of this live run and queue it to start (ad-hoc
     /// services: `atlas -- <cmd>`). `false` when the name is taken.
-    pub async fn add_service(&mut self, name: &str, def: &crate::config::ServiceDef) -> bool {
+    pub async fn add_service(&mut self, name: &str, def: &atlas_config::ServiceDef) -> bool {
         if self.services.contains_key(name) {
             return false;
         }
@@ -133,7 +133,7 @@ pub(super) fn mark_awaited_oneshots(
         .values()
         .filter(|d| d.is_enabled())
         .flat_map(|d| d.deps())
-        .filter(|(_, c)| *c == crate::config::Condition::CompletedSuccessfully)
+        .filter(|(_, c)| *c == atlas_config::Condition::CompletedSuccessfully)
         .map(|(n, _)| n)
         .collect();
     for (name, svc) in services.iter_mut() {
@@ -144,25 +144,8 @@ pub(super) fn mark_awaited_oneshots(
 }
 
 /// Every service's address, by name, and every `routes:` entry's (#881): references and `ATLAS_URL_<NAME>` reach both.
-pub(crate) fn addresses_of(
-    config: &ProjectConfig,
-) -> HashMap<String, atlas_core::address::ServiceAddress> {
-    let scope = config.address_scope();
-    config
-        .services
-        .iter()
-        .map(|(name, def)| (name.clone(), scope.address(name, def.port)))
-        .chain(
-            config
-                .routes
-                .iter()
-                .map(|(name, port)| (name.clone(), scope.address(name, Some(*port)))),
-        )
-        .collect()
-}
-
 /// The service's `env:`, plus its port under `port_env` when it names one (the spawner still sets `PORT` too).
-fn service_env(def: &crate::config::ServiceDef) -> std::collections::HashMap<String, String> {
+fn service_env(def: &atlas_config::ServiceDef) -> std::collections::HashMap<String, String> {
     let mut env = def.env.clone();
     if let (Some(var), Some(port)) = (&def.port_env, def.port) {
         env.insert(var.clone(), port.to_string());
@@ -175,7 +158,7 @@ fn service_env(def: &crate::config::ServiceDef) -> std::collections::HashMap<Str
 /// `autostart: false`.
 pub(super) fn managed_service(
     name: &str,
-    def: &crate::config::ServiceDef,
+    def: &atlas_config::ServiceDef,
     selected: bool,
     requested: bool,
 ) -> ManagedService {

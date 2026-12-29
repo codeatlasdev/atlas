@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use super::ServiceManager;
 use super::graph::{managed_service, resolve_order};
-use crate::config::ProjectConfig;
 use crate::runtime::service::ServiceState;
+use atlas_config::ProjectConfig;
 
 /// What [`ServiceManager::apply_config`] did, by service name.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
@@ -29,7 +29,7 @@ impl ServiceManager {
     /// Apply `new` (a valid config) over what runs now, which was built from `old`.
     pub async fn apply_config(&mut self, old: &ProjectConfig, new: &ProjectConfig) -> ReloadReport {
         let mut report = ReloadReport::default();
-        fn enabled<'a>(c: &'a ProjectConfig, n: &str) -> Option<&'a crate::config::ServiceDef> {
+        fn enabled<'a>(c: &'a ProjectConfig, n: &str) -> Option<&'a atlas_config::ServiceDef> {
             c.services.get(n).filter(|d| d.is_enabled())
         }
 
@@ -127,7 +127,7 @@ impl ServiceManager {
             }
         }
 
-        self.addresses = super::graph::addresses_of(new);
+        self.addresses = new.addresses();
         self.auto_ports = new.auto_ports.clone();
         self.sync_pid_file();
         self.write_status_file();

@@ -9,9 +9,9 @@ use ratatui::backend::TestBackend;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::event::EventHandler;
 use crate::runtime::manager::ServiceManager;
+use atlas_config::{ProjectConfig, ServiceDef};
 
 fn svc(port: Option<u16>) -> ServiceDef {
     ServiceDef {

@@ -2,9 +2,10 @@
 //! error, in the display language (`cli_chrome`). The message after them is the command's own text.
 //!
 //! Human output only: a program never parses these lines (`--json`, MCP, `--progress json` and the `hint:` / `error:`
-//! lines the desktop reads from `crew install` stay English; `tests/machine_output.rs`).
+//! lines the desktop reads from `crew install` stay English; `atlas-cli/tests/machine_output.rs`). Shared by every
+//! binary (`atlas`, `atlas-deploy`).
 
-use atlas_i18n::{t, t_in};
+use crate::{t, t_in};
 use std::io::IsTerminal;
 
 const RED_BOLD: &str = "\x1b[1;31m";
@@ -41,7 +42,7 @@ pub fn caused_by() -> String {
 /// and `--json`), the error's own text for anything else.
 pub fn cause_text(e: &(dyn std::error::Error + 'static)) -> String {
     match e.downcast_ref::<atlas_core::github::GithubError>() {
-        Some(github) => atlas_i18n::github_error(github),
+        Some(github) => crate::github_error(github),
         None => e.to_string(),
     }
 }
@@ -49,6 +50,14 @@ pub fn cause_text(e: &(dyn std::error::Error + 'static)) -> String {
 /// [`cause_text`] of the outermost error of `e`, the line after `error:`.
 pub fn error_text(e: &anyhow::Error) -> String {
     e.chain().next().map_or_else(|| e.to_string(), cause_text)
+}
+
+/// Print a command's failure as `error:` and one `caused by:` line per cause.
+pub fn report(e: &anyhow::Error) {
+    eprintln!("{} {}", error(), error_text(e));
+    for cause in e.chain().skip(1) {
+        eprintln!("  {} {}", caused_by(), cause_text(cause));
+    }
 }
 
 /// How a finished child ended, worded for a sentence ("the app exited with {…}"): its exit code, or on Unix the
@@ -158,7 +167,7 @@ mod tests {
     fn a_failed_update_check_is_worded_by_the_catalog_in_every_place_of_the_chain() {
         use atlas_core::github::GithubError;
         let missing = GithubError::Missing;
-        let en = atlas_i18n::github_error_in("en", &missing);
+        let en = crate::github_error_in("en", &missing);
         assert_ne!(en, missing.to_string());
 
         let bare = anyhow::Error::from(GithubError::Missing);

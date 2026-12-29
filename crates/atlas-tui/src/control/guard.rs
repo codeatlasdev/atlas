@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::audit::{self, AuditEntry, Outcome};
 use super::protocol::{Caller, ControlCmd, ControlResponse, find_in};
-use crate::config::{ActionConfig, AgentsPolicy, ProjectConfig, Verdict};
+use atlas_config::{ActionConfig, AgentsPolicy, ProjectConfig, Verdict};
 
 /// What the server snapshots from the config at the start of a run. The policy stays what
 /// the run started with: an edit applies on the next `atlas dev`, even through `atlas_reload`,

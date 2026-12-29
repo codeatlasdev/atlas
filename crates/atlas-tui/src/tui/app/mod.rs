@@ -34,10 +34,10 @@ use std::time::{Duration, Instant};
 use ratatui::prelude::*;
 use tokio::sync::mpsc;
 
-use crate::config::ProjectConfig;
 use crate::event::{Event, EventHandler};
 use crate::runtime::manager::{Finished, ManagerEvent, ServiceManager};
 use crate::runtime::service::ServiceState;
+use atlas_config::ProjectConfig;
 
 use super::clicks::{ClickMap, ScrollbarGeometry};
 use super::views;

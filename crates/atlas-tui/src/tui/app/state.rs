@@ -4,13 +4,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use super::logview::SearchMode;
-use crate::config::SessionPlatform;
 use crate::runtime::logindex::ViewIndex;
 use crate::runtime::logs::{LogBuffer, LogLevel};
 use crate::runtime::manager::MobileBuildPhase;
 use crate::runtime::timerange::TimeRange;
 use crate::tui::widgets::log_viewer::{Cursor, LogViewport};
 use crate::tui::widgets::rowcache::RowCache;
+use atlas_config::SessionPlatform;
 
 /// Lines kept per service in the in-memory log buffer (the 8 MiB per-service
 /// byte budget in `LogBuffer` bounds memory first for long lines).

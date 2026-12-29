@@ -12,7 +12,7 @@ use anyhow::{Result, bail};
 use atlas_i18n::{t, t_in};
 
 use super::ctx::{Ctx, valid_release_id};
-use super::remote::shq;
+use atlas_core::ssh::shq;
 
 /// What the host is serving: the release id and the commit it was built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,7 +271,8 @@ pub fn refusal_message(
     m.push_str(&t_in!(
         tag,
         "cmd_deploy_guard_refuse_override",
-        flag = why.flag()
+        flag = why.flag(),
+        command = crate::command()
     ));
     m
 }

@@ -30,7 +30,7 @@ impl App {
         });
     }
 
-    fn spawn_device_listing(&mut self, action_key: char, platform: crate::config::SessionPlatform) {
+    fn spawn_device_listing(&mut self, action_key: char, platform: atlas_config::SessionPlatform) {
         self.detect_seq += 1;
         let (seq, tx) = (self.detect_seq, self.manager_sender());
         tokio::spawn(async move {

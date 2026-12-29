@@ -20,7 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use atlas_core::progress;
 
 use crate::commands::AtlasCommand;
-use crate::commands::deploy::remote::{Remote, shq};
+use atlas_core::ssh::shq;
+use atlas_deploy::remote::Remote;
 
 use super::binary;
 use super::isolation;

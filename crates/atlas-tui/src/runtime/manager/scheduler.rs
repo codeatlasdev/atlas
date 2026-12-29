@@ -202,7 +202,7 @@ impl ServiceManager {
                     self.note(name, Note::new("sched.completed", json!({})));
                     Some(ServiceState::Stopped)
                 } else {
-                    let had_policy = policy != crate::config::RestartPolicy::No;
+                    let had_policy = policy != atlas_config::RestartPolicy::No;
                     if had_policy && exit_ok {
                         // on_failure + clean exit: finished on purpose, not a failure.
                         if let Some(s) = self.services.get_mut(name) {

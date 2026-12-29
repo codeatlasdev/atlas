@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use atlas_tui::config::{self, ConfigError};
+use atlas_config::ConfigError;
 use serde::Serialize;
 
 use super::root_of;
@@ -43,7 +43,7 @@ pub fn config_read(id: String) -> Result<ConfigText, String> {
 
 #[tauri::command]
 pub fn config_schema() -> String {
-    config::json_schema()
+    atlas_config::json_schema()
 }
 
 fn validate(root: &Path, text: &str) -> Result<Vec<Problem>, String> {
@@ -53,7 +53,7 @@ fn validate(root: &Path, text: &str) -> Result<Vec<Problem>, String> {
     if local.is_file() {
         std::fs::copy(&local, dir.path().join("atlas.local.yaml")).map_err(|e| e.to_string())?;
     }
-    let res = config::load_checked(dir.path());
+    let res = atlas_config::load_checked(dir.path());
     Ok(match res {
         Ok((_, errs)) => errs.iter().map(problem).collect(),
         Err(e) => vec![Problem {
@@ -123,7 +123,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bad = format!("{OK}  api: {{ command: \"true\", depends_on: [nope] }}\n");
         std::fs::write(dir.path().join("atlas.yaml"), bad).unwrap();
-        let (_, errors) = config::load_checked(dir.path()).unwrap();
+        let (_, errors) = atlas_config::load_checked(dir.path()).unwrap();
         let en = problem_in(&errors[0], "en");
         let pt = problem_in(&errors[0], "pt-BR");
         assert_eq!(en.path, "services.api.depends_on.nope");

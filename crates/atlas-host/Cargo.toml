@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 serde_norway = { workspace = true }
 anyhow = { workspace = true }
 dirs = { workspace = true }
+atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
 atlas-i18n = { path = "../atlas-i18n" }
 parking_lot = { workspace = true, features = ["arc_lock"] }

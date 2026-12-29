@@ -123,7 +123,7 @@ fn stack(flags: &[&str]) -> Stack {
         ),
     )
     .unwrap();
-    let cfg = crate::config::load(project.path()).unwrap();
+    let cfg = atlas_config::load(project.path()).unwrap();
     let (tx, rx) = mpsc::unbounded_channel();
     let mgr = ServiceManager::new(project.path().to_path_buf(), &cfg, tx);
     Stack {

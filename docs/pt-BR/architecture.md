@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "81199ce2c9c93362e4719302bb7d0676638b4ad6"
+source_sha: "059082b5f4e8f58e007814238b40a628ab6a2d0c"
 translation: machine
 ---
 
@@ -11,18 +11,20 @@ O Atlas é um workspace Rust mais um frontend SvelteKit. Esta página é para qu
 
 ## Crates
 
-Sete crates, todos com `publish = false`, em um único workspace do Cargo (`cargo metadata --no-deps` é a fonte da verdade).
+Os crates, todos com `publish = false`, em um único workspace do Cargo (`cargo metadata --no-deps` é a fonte da verdade).
 
 | Caminho | Crate | Papel | Depende de (workspace) |
 |---|---|---|---|
 | `crates/atlas-core` | `atlas-core` | tipos de domínio compartilhados, caminhos (`~/.atlas`), helpers de releases do GitHub | nenhum |
-| `crates/atlas-host` | `atlas-host` | `atlas hostd`: PTYs, exec one-shot, acesso a arquivos e scrollback atrás de um socket unix, mais o cliente e o upgrade ao vivo; o estado dos agentes e o servidor de hooks deles; o gateway do Atlas Mobile (iroh) | `atlas-core`, `atlas-lsp`, `atlas-tui` |
+| `crates/atlas-config` | `atlas-config` | `atlas.yaml`: tipos, carga, validação, migração e JSON Schema; sem runtime, sem UI | `atlas-core`, `atlas-i18n` |
+| `crates/atlas-deploy` | `atlas-deploy` | o `atlas deploy` como biblioteca, e o binário `atlas-deploy` para máquinas de CI (versão própria, releases `deploy-v*`) | `atlas-config`, `atlas-core`, `atlas-i18n` |
+| `crates/atlas-host` | `atlas-host` | `atlas hostd`: PTYs, exec one-shot, acesso a arquivos e scrollback atrás de um socket unix, mais o cliente e o upgrade ao vivo; o estado dos agentes e o servidor de hooks deles; o gateway do Atlas Mobile (iroh) | `atlas-config`, `atlas-core`, `atlas-lsp`, `atlas-tui` |
 | `crates/atlas-lsp` | `atlas-lsp` | language servers atrás do hostd: registro de servidores e detecção de raiz, instalador verificado (rust-analyzer, gopls, servidores npm, Node.js gerenciado), cliente JSON-RPC, gerenciador por raiz com desligamento por inatividade e reinício após crash | nenhum |
 | `crates/atlas-term` | `atlas-term` | o terminal na GPU sem o Tauri: estado VT (sobre o `alacritty_terminal`), o renderizador wgpu/Metal, fontes, imagens inline, codificação de teclas | nenhum |
-| `crates/atlas-tui` | `atlas-tui` | uma biblioteca: carregamento e validação da configuração, o runtime (manager, scheduler, health, supervisão de processos, logs), a TUI (ratatui), o runner, o socket de controle e o servidor MCP | `atlas-core` |
+| `crates/atlas-tui` | `atlas-tui` | uma biblioteca: o runtime (manager, scheduler, health, supervisão de processos, logs), a TUI (ratatui), o runner, o socket de controle e o servidor MCP | `atlas-config`, `atlas-core` |
 | `crates/atlas-skills` | `atlas-skills` | as skills de agente compiladas no binário e o instalador delas | `atlas-core` |
-| `crates/atlas-cli` | `atlas-cli` | o binário `atlas`: parsing de argumentos (clap), todos os subcomandos, autoatualização, configuração de agentes | `atlas-core`, `atlas-host`, `atlas-skills`, `atlas-tui` |
-| `crates/atlas-desktop` | `atlas-desktop` | o Atlas Desktop: o shell Tauri 2, worktrees, o navegador embutido, a bandeja, a ponte de debug | `atlas-core`, `atlas-host`, `atlas-tui` e, só no macOS, `atlas-term` |
+| `crates/atlas-cli` | `atlas-cli` | o binário `atlas`: parsing de argumentos (clap), todos os subcomandos, autoatualização, configuração de agentes | `atlas-config`, `atlas-core`, `atlas-deploy`, `atlas-host`, `atlas-skills`, `atlas-tui` |
+| `crates/atlas-desktop` | `atlas-desktop` | o Atlas Desktop: o shell Tauri 2, worktrees, o navegador embutido, a bandeja, a ponte de debug | `atlas-config`, `atlas-core`, `atlas-host`, `atlas-tui` e, só no macOS, `atlas-term` |
 
 ```text
 atlas-cli ──▶ atlas-tui ──▶ atlas-core

@@ -8,7 +8,7 @@ use tempfile::TempDir;
 
 use super::samples::samples;
 use super::{ConfigError, code, render_errors_in};
-use crate::config::{load_checked, warnings};
+use crate::{load_checked, warnings};
 
 const EN: &str = atlas_core::lang::DEFAULT;
 const PT: &str = "pt-BR";
@@ -170,10 +170,8 @@ fn an_error_without_a_catalog_entry_renders_its_english_message() {
 /// what origin/main produced (`testdata/config/problems-en.json`, captured from the validators before the codes).
 #[test]
 fn english_bytes_are_identical_to_the_validators_before_the_codes() {
-    let golden: Value = serde_json::from_str(include_str!(
-        "../../../../../testdata/config/problems-en.json"
-    ))
-    .unwrap();
+    let golden: Value =
+        serde_json::from_str(include_str!("../../../../testdata/config/problems-en.json")).unwrap();
     let golden = golden.as_object().unwrap();
     let samples = samples();
     assert_eq!(
@@ -248,14 +246,14 @@ fn the_loader_words_its_failure_in_the_requested_language() {
         "name: t\nservices:\n  api:\n    command: y\n    depends_on: [nope]\n",
     )
     .unwrap();
-    let en = crate::config::load_or_detect_in(dir.path(), EN)
+    let en = crate::load_or_detect_in(dir.path(), EN)
         .unwrap_err()
         .to_string();
     assert_eq!(
         en,
         "1 config error:\n  atlas.yaml: services.api.depends_on.nope: unknown service 'nope'"
     );
-    let pt = crate::config::load_or_detect_in(dir.path(), PT)
+    let pt = crate::load_or_detect_in(dir.path(), PT)
         .unwrap_err()
         .to_string();
     assert_eq!(

@@ -12,11 +12,13 @@ const graph: Graph = {
 	"atlas-core": [],
 	"atlas-term": [],
 	"atlas-lsp": ["atlas-core"],
-	"atlas-tui": ["atlas-core"],
+	"atlas-config": ["atlas-core"],
+	"atlas-deploy": ["atlas-config", "atlas-core"],
+	"atlas-tui": ["atlas-config", "atlas-core"],
 	"atlas-skills": ["atlas-core"],
-	"atlas-host": ["atlas-core", "atlas-lsp", "atlas-tui"],
-	"atlas-cli": ["atlas-core", "atlas-host", "atlas-skills", "atlas-tui"],
-	"atlas-desktop": ["atlas-core", "atlas-host", "atlas-tui", "atlas-term"],
+	"atlas-host": ["atlas-config", "atlas-core", "atlas-lsp", "atlas-tui"],
+	"atlas-cli": ["atlas-config", "atlas-core", "atlas-deploy", "atlas-host", "atlas-skills", "atlas-tui"],
+	"atlas-desktop": ["atlas-config", "atlas-core", "atlas-host", "atlas-tui", "atlas-term"],
 };
 const on = (files: string[] | undefined, mode: "local" | "ci" = "ci") =>
 	Object.entries(classify(files, mode).areas)
@@ -112,8 +114,8 @@ describe("areas (what CI's plan job outputs)", () => {
 		expect(on(["README.md", "package.json"])).toEqual(ALL);
 	});
 
-	// Only atlas-tui's config test reads the repo's own atlas.yaml (#868); an edit to it validates it, nothing more.
-	test("the repo's atlas.yaml runs the rust checks of atlas-tui", () => {
+	// Only atlas-config's test reads the repo's own atlas.yaml (#868); an edit to it validates it, nothing more.
+	test("the repo's atlas.yaml runs the rust checks of atlas-config", () => {
 		expect(on(["atlas.yaml"])).toEqual(["rust", "app"]);
 		expect(classify(["atlas.yaml"]).everything).toBeNull();
 	});
@@ -156,7 +158,7 @@ describe("Rust scope", () => {
 		expect(plan(["crates/atlas-term/src/lib.rs"], graph).crates).toEqual(["atlas-desktop", "atlas-term"]);
 		// atlas-term is the one crate that does not use atlas-core.
 		expect(plan(["crates/atlas-core/src/sys.rs"], graph).crates).not.toContain("atlas-term");
-		expect(plan(["crates/atlas-core/src/sys.rs"], graph).crates).toHaveLength(7);
+		expect(plan(["crates/atlas-core/src/sys.rs"], graph).crates).toHaveLength(9);
 		expect(dependents(graph, new Set(["atlas-skills"]))).toEqual(new Set(["atlas-skills", "atlas-cli"]));
 	});
 
@@ -240,7 +242,7 @@ describe("commands", () => {
 // `cargo test -p atlas-desktop --doc` says "no library targets found". Only packages with a library target have
 // doctests. (A change that also widened the scope to `--workspace` hid it, which is why it was found late.)
 describe("doctests only for packages with a library", () => {
-	const libs = ["atlas-core", "atlas-lsp", "atlas-tui", "atlas-skills", "atlas-host", "atlas-term"]; // atlas-cli and atlas-desktop are bin-only
+	const libs = ["atlas-config", "atlas-core", "atlas-deploy", "atlas-lsp", "atlas-tui", "atlas-skills", "atlas-host", "atlas-term"]; // atlas-cli and atlas-desktop are bin-only
 	const doc = (files: string[], opts = {}) => plan(files, graph, { libs, ...opts }).commands.find((c) => c.id === "doctests")?.cmd;
 
 	test("a change confined to a bin-only crate has no doctests step, and the other steps keep their scope", () => {
@@ -251,7 +253,7 @@ describe("doctests only for packages with a library", () => {
 
 	test("a scoped change runs --doc for the library packages among the crates and their dependents only", () => {
 		expect(doc(["crates/atlas-lsp/src/manager.rs"])).toBe("cargo test -p atlas-host -p atlas-lsp --locked --doc --no-fail-fast");
-		expect(doc(["crates/atlas-core/src/fs.rs"])).toBe("cargo test -p atlas-core -p atlas-host -p atlas-lsp -p atlas-skills -p atlas-tui --locked --doc --no-fail-fast");
+		expect(doc(["crates/atlas-core/src/fs.rs"])).toBe("cargo test -p atlas-config -p atlas-core -p atlas-deploy -p atlas-host -p atlas-lsp -p atlas-skills -p atlas-tui --locked --doc --no-fail-fast");
 	});
 
 	test("the whole workspace (the gate, an unknown path) keeps `--workspace`: cargo skips bin-only members itself", () => {

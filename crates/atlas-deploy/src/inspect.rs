@@ -1,13 +1,13 @@
 //! Read-only host queries: `atlas deploy status | logs | history`.
 
 use anyhow::{Result, bail};
+use atlas_config::DeployKind;
 use atlas_i18n::t;
-use atlas_tui::config::DeployKind;
 use serde_json::{Value, json};
 
 use super::ctx::{Ctx, die, valid_run_id};
-use super::remote::shq;
 use super::words::{mode_label, phase_label};
+use atlas_core::ssh::shq;
 
 const TERMINAL: [&str; 4] = ["healthy", "noop", "rolled_back", "failed"];
 
@@ -227,7 +227,8 @@ pub(super) async fn logs(ctx: &Ctx, release: Option<&str>, follow: bool) -> Resu
         Some(r) => bail!(t!(
             "cmd_deploy_invalid_release_id",
             id = r,
-            target = &ctx.name
+            target = &ctx.name,
+            command = crate::command()
         )),
         None => "\"$(ls -1t \"$R\" 2>/dev/null | head -n1)\"".into(),
     };

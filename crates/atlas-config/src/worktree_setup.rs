@@ -88,7 +88,7 @@ impl ProjectConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{load, load_checked};
+    use crate::{load, load_checked};
     use tempfile::TempDir;
 
     fn config(extra_worktree: &str) -> (TempDir, ProjectConfig) {

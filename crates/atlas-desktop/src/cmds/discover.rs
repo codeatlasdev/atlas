@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use atlas_tui::config;
 use serde::Serialize;
 
 /// Directories never worth descending into (dependencies, build output, OS noise, VCS internals).
@@ -257,11 +256,11 @@ pub fn inspect(dir: &Path, root: &Path, nested: bool) -> Found {
     );
     let has_config = dir.join("atlas.yaml").is_file();
     let (name, services, error) = if has_config {
-        match config::load_checked(dir) {
+        match atlas_config::load_checked(dir) {
             Ok((cfg, errs)) => (
                 cfg.name.clone(),
                 cfg.services.len(),
-                (!errs.is_empty()).then(|| config::render_errors(&errs, "atlas.yaml")),
+                (!errs.is_empty()).then(|| atlas_config::render_errors(&errs, "atlas.yaml")),
             ),
             Err(e) => (folder.clone(), 0, Some(format!("{e:#}"))),
         }

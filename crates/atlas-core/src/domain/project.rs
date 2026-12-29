@@ -1,5 +1,5 @@
 /// Where the site serves the JSON Schema of `atlas.yaml` (`site/public/schema/atlas.json`, kept equal to
-/// `atlas_tui::config::json_schema()` by a test). Every file `atlas init` writes starts with it, so editors and agents get
+/// `atlas_config::json_schema()` by a test). Every file `atlas init` writes starts with it, so editors and agents get
 /// autocomplete and validation without running anything.
 pub const SCHEMA_URL: &str = "https://atlas.codeatlas.com.br/schema/atlas.json";
 

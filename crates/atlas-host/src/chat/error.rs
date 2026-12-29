@@ -3,7 +3,7 @@
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use crate::protocol::Failure;
+use atlas_core::progress::Failure;
 
 pub(crate) const UNKNOWN_ENGINE: &str = "chat.unknown_engine";
 pub(crate) const ENGINE_MISSING: &str = "chat.engine_missing";

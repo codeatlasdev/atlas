@@ -354,7 +354,7 @@ fn add(
     let invited_by = Actor::of(hub, origin).id;
     let id = format!(
         "m-{}",
-        crate::paths::random_hex(4).map_err(|e| e.to_string())?
+        atlas_core::sys::random_hex(4).map_err(|e| e.to_string())?
     );
     let member = Member {
         id,

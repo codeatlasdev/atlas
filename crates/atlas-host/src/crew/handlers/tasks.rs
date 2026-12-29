@@ -11,8 +11,8 @@ use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger, Waiti
 use super::super::{events, now_s, runner, triggers};
 use super::status;
 use crate::paths;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The longest prompt a task takes (docs/crew.md): characters, not bytes.
 pub(crate) const MAX_PROMPT_CHARS: usize = 20_000;

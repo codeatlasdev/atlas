@@ -29,8 +29,8 @@ use serde_json::{Value, json};
 use super::Session;
 #[cfg(unix)]
 use super::stop::Stop;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// No terminal keeps more unread input than this.
 const LIMIT: usize = 8 << 20;

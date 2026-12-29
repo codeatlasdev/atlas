@@ -652,7 +652,7 @@ impl AgentHub {
         }
         let req = match req {
             Some(r) => r.to_string(),
-            None => crate::paths::random_hex(6).ok()?,
+            None => atlas_core::sys::random_hex(6).ok()?,
         };
         let (otx, orx) = oneshot::channel();
         let mut event = json!({

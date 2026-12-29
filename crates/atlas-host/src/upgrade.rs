@@ -158,7 +158,7 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         .stdout(log.try_clone()?)
         .stderr(log);
     // The successor must outlive us and the app.
-    crate::exec::new_session(&mut cmd);
+    atlas_core::exec::new_session(&mut cmd);
     let mut child = cmd
         .spawn()
         // i18n-ignore: context of an error chain (the program being started), read in logs and in the detail of `hostd.upgrade_failed`

@@ -324,7 +324,7 @@ pub(crate) fn telegram_set(hub: &Hub, token: Option<String>) -> Result<Value, St
 pub(crate) fn telegram_link(
     hub: &Hub,
     member: Option<String>,
-) -> Result<Value, crate::protocol::Failure> {
+) -> Result<Value, atlas_core::progress::Failure> {
     // The chat that sends the code becomes a channel of this member; none (or the owner) is the owner's, as it always was.
     let member = member.filter(|m| m != crate::crew::members::OWNER);
     if let Some(id) = &member

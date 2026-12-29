@@ -56,7 +56,10 @@
 
 use std::collections::BTreeMap;
 
-use atlas_core::progress::Coded;
+pub(crate) use atlas_core::progress::invalid_argument;
+// Codes a caller without hostd answers too.
+use atlas_core::progress::{Coded, Failure};
+pub use atlas_core::progress::{EXEC_SPAWN_FAILED, FS_NOT_FOUND, INVALID_ARGUMENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -2297,43 +2300,6 @@ pub fn reply_failure(id: u64, res: Result<Value, Failure>) -> String {
     v.to_string()
 }
 
-/// Why a request failed: a text (what every failure was), or a text with the stable `code` and `args` a client
-/// writes its own sentence from (`atlas_core::progress::Coded`). `error` on the wire is the text in both cases, so a
-/// client that has never heard of the code shows what it always showed.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Failure {
-    Text(String),
-    Coded(Coded),
-}
-
-impl From<String> for Failure {
-    fn from(s: String) -> Self {
-        Self::Text(s)
-    }
-}
-
-impl From<&str> for Failure {
-    fn from(s: &str) -> Self {
-        Self::Text(s.into())
-    }
-}
-
-impl From<Coded> for Failure {
-    fn from(c: Coded) -> Self {
-        Self::Coded(c)
-    }
-}
-
-impl From<Failure> for String {
-    /// The text a caller that does not read codes prints: what the failure always was.
-    fn from(f: Failure) -> Self {
-        match f {
-            Failure::Text(s) => s,
-            Failure::Coded(c) => c.message,
-        }
-    }
-}
-
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
 /// `pty_create` while a live upgrade replaces this daemon.
 pub const UPDATING: &str = "hostd.updating";
@@ -2539,10 +2505,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::agents::serve::BUSY,
     crate::pty::input::INPUT_FULL,
 ];
-pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
-pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
-pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
 /// `crew.approval.full_disabled` (`args: {}`): the crew does not allow Full bypass (`allow_full_bypass`).
 pub const APPROVAL_FULL_DISABLED: &str = "crew.approval.full_disabled";
@@ -2553,15 +2516,6 @@ pub const APPROVAL_STALE: &str = "crew.approval.stale";
 /// (`tool_input_omitted`) did not carry the `input_sha256` of that input: the client did not show it.
 pub const APPROVAL_INPUT_UNSEEN: &str = "crew.approval.input_unseen";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
-
-/// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).
-pub(crate) fn invalid_argument(field: &str, reason: &str, message: impl Into<String>) -> Coded {
-    Coded::new(
-        INVALID_ARGUMENT,
-        serde_json::json!({"field": field, "reason": reason}),
-        message,
-    )
-}
 
 /// The `pty_title` push for the title a `pty_attach` answer carries, or `None` when it has none. A
 /// program that titles its terminal once, before a client attached (PowerShell does at start), would
@@ -2722,8 +2676,8 @@ mod tests {
         let os = |kind, text: &str| Error::new(kind, text.to_string());
         let cwd = std::env::temp_dir();
         let cwd = cwd.to_str().unwrap();
-        let Err(crate::protocol::Failure::Coded(empty_argv)) =
-            crate::exec::run("/", &[], &BTreeMap::new(), None, 1000).await
+        let Err(atlas_core::progress::Failure::Coded(empty_argv)) =
+            atlas_core::exec::run("/", &[], &BTreeMap::new(), None, 1000).await
         else {
             panic!("an empty argv is a coded failure");
         };
@@ -2752,19 +2706,23 @@ mod tests {
                 &os(K::Other, "Read-only file system (os error 30)"),
                 "/work/readonly",
             ),
-            crate::exec::spawn_failed(
+            atlas_core::exec::spawn_failed(
                 "git",
                 cwd,
                 &os(K::NotFound, "No such file or directory (os error 2)"),
             ),
-            crate::exec::spawn_failed(
+            atlas_core::exec::spawn_failed(
                 "/opt/tools/lint",
                 cwd,
                 &os(K::PermissionDenied, "Permission denied (os error 13)"),
             ),
-            crate::exec::spawn_failed("sh", cwd, &os(K::Other, "Exec format error (os error 8)")),
+            atlas_core::exec::spawn_failed(
+                "sh",
+                cwd,
+                &os(K::Other, "Exec format error (os error 8)"),
+            ),
             // The same OS error when the working folder is the missing one.
-            crate::exec::spawn_failed(
+            atlas_core::exec::spawn_failed(
                 "git",
                 "/work/gone",
                 &os(K::NotFound, "No such file or directory (os error 2)"),

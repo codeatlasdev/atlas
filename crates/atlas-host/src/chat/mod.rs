@@ -51,8 +51,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 pub(crate) use driver::{Answer, Image};
 
 /// The `chat_*` commands.

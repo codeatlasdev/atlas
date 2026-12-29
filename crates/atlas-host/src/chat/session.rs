@@ -22,8 +22,8 @@ use super::pictures;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
 use crate::crew::run_events::{ItemState, RunEvent};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The most of one raw frame the debug view keeps, in characters.
 const FRAME_MAX: usize = 4096;

@@ -194,7 +194,7 @@ pub(crate) async fn handle_coded(
     hub: &Hub,
     cmd: HostCmd,
     origin: &str,
-) -> Result<Value, crate::protocol::Failure> {
+) -> Result<Value, atlas_core::progress::Failure> {
     use handlers::{crewmates as c, settings as s, status as st, tasks as t};
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());

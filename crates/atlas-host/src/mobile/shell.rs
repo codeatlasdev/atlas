@@ -55,14 +55,14 @@ async fn resolve_cwd(
     match worktree.filter(|w| !w.is_empty()) {
         Some(w) => {
             // A worktree of THIS project's repo, by id (as `agent_launch`): another repo's, or a path, is refused.
-            let listed = crate::worktrees::local::list(dir, project).await?;
+            let listed = atlas_work::worktrees::local::list(dir, project).await?;
             let ok = listed["worktrees"]
                 .as_array()
                 .is_some_and(|rows| rows.iter().any(|r| r["id"] == w));
             if !ok {
                 return Err(format!("unknown worktree {w} in this project"));
             }
-            crate::worktrees::local::dir_of(dir, w)
+            atlas_work::worktrees::local::dir_of(dir, w)
         }
         None => crate::projects::root_of(dir, project),
     }

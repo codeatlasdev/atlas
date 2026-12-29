@@ -8,8 +8,8 @@ use serde_json::json;
 
 use super::gate::{self, Verdict};
 use crate::crew::now_s;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 pub const NOT_FOUND: &str = "crew.trigger.not_found";
 pub const DISABLED: &str = "crew.trigger.disabled";

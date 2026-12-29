@@ -799,7 +799,7 @@ pub(crate) async fn start(
     }
     let listener = bind_loopback(fixed_port).await?;
     let port = listener.local_addr()?.port();
-    let token = paths::random_hex(24)?;
+    let token = atlas_core::sys::random_hex(24)?;
     *hub.port.lock() = port;
     hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;

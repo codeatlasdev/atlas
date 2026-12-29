@@ -19,8 +19,8 @@ use super::store::{TaskAction, TaskState};
 use super::voice_answer::{self, Heard};
 use super::{approval, pane};
 use crate::agents::{Answer, ApproveScope, MAX_TRANSCRIPT};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// `origin` is who is talking (`Hub::origin_of`): the owner's desktop, a phone that was paired, a linked Telegram
 /// chat (`linked` says which). Anything else (a crewmate's own connection, a chat that is not linked, a name no

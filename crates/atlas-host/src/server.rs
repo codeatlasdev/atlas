@@ -1575,7 +1575,7 @@ tokio::task_local! {
 /// cap, else the read is refused (the client reads again when it reads), never forced into the memory of a client that stopped
 /// reading.
 pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: u64, tx: &Out) {
-    use crate::protocol::Failure;
+    use atlas_core::progress::Failure;
     if matches!(
         cmd,
         HostCmd::AgentTree { .. } | HostCmd::AgentHistory { .. } | HostCmd::AgentsOverview { .. }
@@ -1643,8 +1643,8 @@ pub(crate) async fn answer(
     hub: &Arc<Hub>,
     cmd: HostCmd,
     conn_id: u64,
-) -> Result<Value, crate::protocol::Failure> {
-    use crate::protocol::Failure;
+) -> Result<Value, atlas_core::progress::Failure> {
+    use atlas_core::progress::Failure;
     // What the member behind a paired device may do, before anything runs (nothing for the owner's own clients).
     crate::crew::members::authorize(hub, conn_id, &cmd)?;
     match cmd {
@@ -1654,10 +1654,15 @@ pub(crate) async fn answer(
             env,
             stdin,
             timeout_ms,
-        } => crate::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
+        } => atlas_core::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
         HostCmd::PtyRestore { pty } => crate::close::restore(hub, &pty),
         HostCmd::WorktreeRemove { id } => {
-            crate::worktrees::local::remove(hub.data_dir(), &id).await
+            atlas_work::worktrees::local::remove(hub.data_dir(), &id, &|root| {
+                Box::pin(async move {
+                    let _ = atlas_tui::runner::down(&root, Duration::from_secs(10)).await;
+                })
+            })
+            .await
         }
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
@@ -2032,17 +2037,17 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             crewmate,
         } => crate::mobile::shell::open(hub, conn_id, project, worktree, crewmate).await,
         HostCmd::WorktreeList { project } => {
-            crate::worktrees::local::list(hub.data_dir(), &project).await
+            atlas_work::worktrees::local::list(hub.data_dir(), &project).await
         }
         HostCmd::WorktreeCreate {
             project,
             name,
             base,
         } => {
-            crate::worktrees::local::create(
+            atlas_work::worktrees::local::create(
                 hub.data_dir(),
                 &project,
-                crate::worktrees::local::CreateReq { name, base },
+                atlas_work::worktrees::local::CreateReq { name, base },
             )
             .await
         }
@@ -2463,14 +2468,14 @@ async fn agent_launch(
     let (worktree_id, cwd) = match worktree.filter(|w| !w.is_empty()) {
         Some(w) => {
             // A worktree of THIS project's repo, by id: another repo's, or a path, is refused.
-            let listed = crate::worktrees::local::list(dir, project).await?;
+            let listed = atlas_work::worktrees::local::list(dir, project).await?;
             let ok = listed["worktrees"]
                 .as_array()
                 .is_some_and(|rows| rows.iter().any(|r| r["id"] == w.as_str()));
             if !ok {
                 return Err(format!("unknown worktree {w} in this project"));
             }
-            let cwd = crate::worktrees::local::dir_of(dir, &w)?;
+            let cwd = atlas_work::worktrees::local::dir_of(dir, &w)?;
             (w, cwd)
         }
         None => (project.to_string(), crate::projects::root_of(dir, project)?),

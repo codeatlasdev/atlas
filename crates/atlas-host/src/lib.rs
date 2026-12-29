@@ -21,7 +21,6 @@ pub mod client;
 mod client_name;
 pub mod close;
 pub mod crew;
-mod exec;
 mod fs;
 mod git;
 #[cfg(unix)]
@@ -45,7 +44,6 @@ pub mod service;
 mod testbed;
 mod update;
 pub mod upgrade;
-pub mod worktrees;
 
 pub use client::HostClient;
 

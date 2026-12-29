@@ -165,7 +165,7 @@ export function mine(lock: string | undefined, env: Env): boolean {
 }
 
 // Where worktrees go: `~/.atlas/worktrees/<repo>/<name>`, or the folder and layout of Atlas Desktop's Settings.
-// crates/atlas-host/src/worktrees/naming.rs is the same rule for Atlas itself; both read testdata/worktree-home.json.
+// crates/atlas-work/src/worktrees/naming.rs is the same rule for Atlas itself; both read testdata/worktree-home.json.
 
 /** The least free space a new checkout may start with. */
 export const MIN_FREE = 1024 ** 3;

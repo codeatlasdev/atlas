@@ -14,8 +14,8 @@ use super::super::store::{
 };
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// `crew.project.folder_outside`: `path` is a folder project of a crewmate that runs as its own Linux user, outside the
 /// crewmate's directory, where the spawn helper starts it only (`check_cwd`).

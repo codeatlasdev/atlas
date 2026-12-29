@@ -199,7 +199,7 @@ pub(crate) fn put_piece(
                 "too many unfinished dictations ({MAX_LIVE_UPLOADS}); finish one or wait"
             )));
         }
-        let id = crate::paths::random_hex(16).map_err(|e| other(format!("upload: {e}")))?;
+        let id = atlas_core::sys::random_hex(16).map_err(|e| other(format!("upload: {e}")))?;
         let dir = dir_of(voice_dir, &id)?;
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
         std::fs::create_dir_all(&dir).map_err(|e| other(format!("upload: {e}")))?;

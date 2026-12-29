@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -14,7 +15,7 @@ use serde_json::{Value, json};
 use super::clean::{self, Fut, Out};
 use super::naming::{free_offset, random_sea_name, repo_folder, room, slug};
 use super::registry::{self, Entry};
-use crate::protocol::Failure;
+use atlas_core::progress::Failure;
 use atlas_core::worktree_lock::{self, Lock};
 
 /// Longest a phone-triggered `worktree.archive` hook may run.
@@ -69,7 +70,7 @@ async fn run(
     timeout_ms: u64,
 ) -> Result<Out, String> {
     let argv: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
-    let v = crate::exec::run(&cwd.to_string_lossy(), &argv, env, None, timeout_ms).await?;
+    let v = atlas_core::exec::run(&cwd.to_string_lossy(), &argv, env, None, timeout_ms).await?;
     let text = |k: &str| {
         base64::engine::general_purpose::STANDARD
             .decode(v[k].as_str().unwrap_or_default())
@@ -309,7 +310,7 @@ struct Hooks {
 
 async fn worktree_config(root: &Path) -> Hooks {
     let r = root.to_path_buf();
-    let w = tokio::task::spawn_blocking(move || atlas_tui::config::load(&r))
+    let w = tokio::task::spawn_blocking(move || atlas_config::load(&r))
         .await
         .ok()
         .and_then(Result::ok)
@@ -470,6 +471,9 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
     }))
 }
 
+/// Ends the `atlas dev` of a worktree.
+pub type Stop<'a> = &'a (dyn Fn(PathBuf) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync);
+
 /// Remove worktree `id` only when nothing would be lost: the desktop's auto clean-up rule
 /// ([`clean::keep_reason`]: dirty, secrets, unpushed), never `--force`, branch kept so it can be
 /// restored. Answers `{kept: reason}` or `{removed: true, branch}`; a phone cannot force.
@@ -477,7 +481,13 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
 /// Atlas's own lock (`owner=app:atlas`) is released for the removal; a worktree locked by anyone else (an agent
 /// session, a person) is refused with the coded failure `worktree.locked`, before its archive hook or stack are
 /// touched. A worktree made before Atlas locked its trees has no lock and is removed as always.
-pub async fn remove(base: &Path, id: &str) -> Result<Value, Failure> {
+///
+/// `stop` ends the `atlas dev` of the worktree, which this crate does not know how to do.
+pub async fn remove(
+    base: &Path,
+    id: &str,
+    stop: Stop<'_>,
+) -> Result<Value, Failure> {
     let all = load_local(base)?;
     let e = all
         .iter()
@@ -505,7 +515,7 @@ pub async fn remove(base: &Path, id: &str) -> Result<Value, Failure> {
             return Ok(json!({"kept": why}));
         }
         // This worktree's stack stops first, as the desktop does, so nothing keeps its files open.
-        let _ = atlas_tui::runner::down(&wt, std::time::Duration::from_secs(10)).await;
+        stop(wt.clone()).await;
         if let Some(cmd) = worktree_config(&root).await.archive {
             let name = wt
                 .file_name()
@@ -551,6 +561,8 @@ mod tests {
         remote: PathBuf,
         id: String,
     }
+
+    const NOTHING_RUNS: Stop<'static> = &|_| Box::pin(async {});
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let o = Command::new("git")
@@ -872,7 +884,7 @@ mod tests {
         .unwrap();
         let id = v["worktree"]["id"].as_str().unwrap();
         let path = PathBuf::from(v["worktree"]["path"].as_str().unwrap());
-        let r = remove(&b.base, id).await.unwrap();
+        let r = remove(&b.base, id, NOTHING_RUNS).await.unwrap();
         assert_eq!(r["removed"], true);
         assert!(!path.exists(), "directory gone");
         assert!(
@@ -924,7 +936,7 @@ mod tests {
         assert!(String::from_utf8_lossy(&forced.stderr).contains("locked"));
         assert!(path.exists());
 
-        let r = remove(&b.base, v["worktree"]["id"].as_str().unwrap())
+        let r = remove(&b.base, v["worktree"]["id"].as_str().unwrap(), NOTHING_RUNS)
             .await
             .unwrap();
         assert_eq!(r["removed"], true);
@@ -962,7 +974,7 @@ mod tests {
                 ],
             );
             let id = v["worktree"]["id"].as_str().unwrap();
-            let Err(Failure::Coded(c)) = remove(&b.base, id).await else {
+            let Err(Failure::Coded(c)) = remove(&b.base, id, NOTHING_RUNS).await else {
                 panic!("{name}: a lock of someone else is a coded refusal");
             };
             assert_eq!(c.code, "worktree.locked", "{name}");
@@ -996,7 +1008,7 @@ mod tests {
         .unwrap();
         let path = PathBuf::from(v["worktree"]["path"].as_str().unwrap());
         git(&b.repo, &["worktree", "unlock", path.to_str().unwrap()]);
-        let r = remove(&b.base, v["worktree"]["id"].as_str().unwrap())
+        let r = remove(&b.base, v["worktree"]["id"].as_str().unwrap(), NOTHING_RUNS)
             .await
             .unwrap();
         assert_eq!(r["removed"], true);
@@ -1041,7 +1053,7 @@ mod tests {
                     );
                 }
             }
-            let r = remove(&b.base, id).await.unwrap();
+            let r = remove(&b.base, id, NOTHING_RUNS).await.unwrap();
             assert_eq!(r["kept"], reason, "{what}");
             assert!(path.exists(), "{what}: nothing deleted");
             assert!(
@@ -1057,9 +1069,9 @@ mod tests {
     #[tokio::test]
     async fn remove_never_touches_a_main_checkout_or_an_unknown_id() {
         let b = sandbox();
-        assert!(String::from(remove(&b.base, &b.id).await.unwrap_err()).contains("main checkout"));
+        assert!(String::from(remove(&b.base, &b.id, NOTHING_RUNS).await.unwrap_err()).contains("main checkout"));
         assert!(
-            String::from(remove(&b.base, "nope").await.unwrap_err()).contains("unknown worktree")
+            String::from(remove(&b.base, "nope", NOTHING_RUNS).await.unwrap_err()).contains("unknown worktree")
         );
         assert!(b.repo.join("f.txt").is_file());
     }
@@ -1086,7 +1098,7 @@ mod tests {
         )
         .await
         .unwrap();
-        remove(&b.base, v["worktree"]["id"].as_str().unwrap())
+        remove(&b.base, v["worktree"]["id"].as_str().unwrap(), NOTHING_RUNS)
             .await
             .unwrap();
         assert_eq!(
@@ -1148,7 +1160,7 @@ mod tests {
                 .len(),
             1
         );
-        assert!(remove(&b.base, "rem").await.is_err());
+        assert!(remove(&b.base, "rem", NOTHING_RUNS).await.is_err());
         assert!(dir_of(&b.base, "rem").is_err());
     }
 

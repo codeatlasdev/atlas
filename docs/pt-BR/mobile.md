@@ -109,7 +109,7 @@ O hostd lê um arquivo de sessão uma vez e depois só o que foi acrescentado, c
 
 ### Worktrees e agentes numa worktree
 
-O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-host/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
+O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-work/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
 
 | Comando | Escopo | O que faz |
 |---|---|---|

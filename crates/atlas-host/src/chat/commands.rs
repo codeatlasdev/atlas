@@ -15,8 +15,8 @@ use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
 use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, upload};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The most of a conversation another engine is handed, in bytes.
 const CARRY_MAX: usize = 60_000;

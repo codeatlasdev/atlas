@@ -47,7 +47,7 @@ impl TaskHooks {
         if let Some(e) = tokens.get(task).filter(|e| e.crewmate == crewmate) {
             return Ok(e.token.clone());
         }
-        let token = crate::paths::random_hex(24)?;
+        let token = atlas_core::sys::random_hex(24)?;
         tokens.insert(
             task.to_string(),
             Entry {

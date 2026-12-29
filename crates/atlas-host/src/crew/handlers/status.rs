@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 use super::super::approval::owner_only;
 use super::super::store::Status;
 use super::super::{events, runner};
-use crate::protocol::Failure;
 use crate::server::Hub;
 use atlas_core::progress::Coded;
+use atlas_core::progress::Failure;
 
 /// `crew.crewmate.archived`: a task was sent to an archived crewmate.
 pub(crate) const ARCHIVED: &str = "crew.crewmate.archived";

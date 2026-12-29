@@ -225,7 +225,7 @@ impl TelegramBridge {
         Some(match verdict {
             Ok(v) => verdict_text(lang, &v, transcript),
             // A refusal with a code (a role that cannot, a card that is an end user's) is worded like every Telegram reply.
-            Err(refusal @ crate::protocol::Failure::Coded(_)) => self.said_of(refusal),
+            Err(refusal @ atlas_core::progress::Failure::Coded(_)) => self.said_of(refusal),
             // Nothing was decided (a stale request, a card that is gone): why, as the apps would say it.
             Err(why) => t_in!(
                 lang,
@@ -237,7 +237,7 @@ impl TelegramBridge {
 
     /// Echo `text` with the three buttons and remember it until one is tapped.
     async fn offer(&self, chat_id: i64, crewmate: &str, text: String, echo: String) {
-        let Ok(id) = crate::paths::random_hex(6) else {
+        let Ok(id) = atlas_core::sys::random_hex(6) else {
             return;
         };
         self.voice.lock().add(
@@ -436,8 +436,8 @@ fn verdict_text(lang: &str, v: &Value, transcript: &str) -> String {
 }
 
 /// What the chat is told when a transcription failed.
-fn failure_text(lang: &str, f: &crate::protocol::Failure) -> String {
-    use crate::protocol::Failure;
+fn failure_text(lang: &str, f: &atlas_core::progress::Failure) -> String {
+    use atlas_core::progress::Failure;
     let plain = |why: &str| t_in!(lang, "cmd_hostd_telegram_voice_failed_plain", why = why);
     let Failure::Coded(c) = f else {
         return plain(&String::from(f.clone()));
@@ -500,7 +500,7 @@ mod tests {
     // he said, the engine's name and the engine's own detail are passed as they are.
     #[test]
     fn verdicts_and_failures_speak_the_server_language() {
-        use crate::protocol::Failure;
+        use atlas_core::progress::Failure;
         for (lang, allowed, bypass, comment, engine_failed, plain) in [
             (
                 "en",

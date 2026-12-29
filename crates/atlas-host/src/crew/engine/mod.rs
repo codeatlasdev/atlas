@@ -244,7 +244,7 @@ impl TurnCancel {
 
     /// The handle of one turn of a task: with a secret of its own.
     pub(crate) fn for_turn() -> Self {
-        let secret = crate::paths::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
+        let secret = atlas_core::sys::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
         Self {
             secret: Some(secret.into()),
             ..Self::new()

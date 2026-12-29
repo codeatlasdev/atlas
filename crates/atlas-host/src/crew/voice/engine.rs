@@ -396,7 +396,7 @@ pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
     pub fn new(voice: &Path) -> std::io::Result<Self> {
-        let id = crate::paths::random_hex(8)?;
+        let id = atlas_core::sys::random_hex(8)?;
         let dir = voice.join("tmp").join(id);
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
         std::fs::create_dir_all(&dir)?;
@@ -558,7 +558,7 @@ async fn run_remote(
     let client = crate::crew::push::HTTP
         .as_ref()
         .ok_or_else(|| failed("no http client"))?;
-    let boundary = format!("atlas{}", crate::paths::random_hex(8).map_err(failed)?);
+    let boundary = format!("atlas{}", atlas_core::sys::random_hex(8).map_err(failed)?);
     let mut fields = vec![("model", model), ("response_format", "verbose_json")];
     if let Some(l) = language {
         fields.push(("language", l));

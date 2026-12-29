@@ -149,7 +149,7 @@ pub fn repo_folder(workspace: &Path, root: &Path) -> PathBuf {
 }
 
 pub fn random_sea_name() -> String {
-    let n = crate::paths::random_hex(2)
+    let n = atlas_core::sys::random_hex(2)
         .ok()
         .and_then(|h| usize::from_str_radix(&h, 16).ok())
         .unwrap_or(0);

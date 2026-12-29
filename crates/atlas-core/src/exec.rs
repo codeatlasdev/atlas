@@ -4,21 +4,21 @@ use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::time::Duration;
 
-use atlas_core::progress::Coded;
-use atlas_core::sys::CommandExt;
+use crate::progress::Coded;
+use crate::sys::CommandExt;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-use crate::protocol::Failure;
+use crate::progress::Failure;
 
 const OUT_CAP: usize = 10 * 1024 * 1024;
 
 /// Run `cmd`'s child in its own session (`setsid`): it survives our terminal/app and
 /// has no controlling tty. Windows: its own process group and a hidden console.
-pub(crate) fn new_session(cmd: &mut std::process::Command) {
-    atlas_core::sys::detach(cmd);
+pub fn new_session(cmd: &mut std::process::Command) {
+    crate::sys::detach(cmd);
 }
 
 /// The program to start for `bin`. Windows: a bare name is looked up on the request's `PATH`
@@ -32,7 +32,7 @@ fn program(bin: &str, env: &BTreeMap<String, String>) -> std::path::PathBuf {
             .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
             .map(|(_, v)| std::ffi::OsString::from(v))
             .or_else(|| std::env::var_os("PATH"));
-        if let Some(found) = path.and_then(|p| atlas_core::paths::which_in(bin, &p)) {
+        if let Some(found) = path.and_then(|p| crate::paths::which_in(bin, &p)) {
             return found;
         }
     }
@@ -79,8 +79,8 @@ async fn read_capped(mut r: impl AsyncRead + Unpin) -> Vec<u8> {
 /// Why `bin` could not be started, as `exec.spawn_failed {program, reason}` (see `protocol::REPLY_CODES`); the text
 /// stays `<bin>: <the OS's words>`. A missing working folder fails the spawn with the same OS error as a missing
 /// program, so it is told apart (`fs.not_found {path}`): "install it" would be the wrong advice.
-pub(crate) fn spawn_failed(bin: &str, cwd: &str, e: &std::io::Error) -> Coded {
-    use crate::protocol::{EXEC_SPAWN_FAILED, FS_NOT_FOUND};
+pub fn spawn_failed(bin: &str, cwd: &str, e: &std::io::Error) -> Coded {
+    use crate::progress::{EXEC_SPAWN_FAILED, FS_NOT_FOUND};
     use std::io::ErrorKind;
     let message = format!("{bin}: {e}");
     let reason = match e.kind() {
@@ -110,23 +110,23 @@ pub async fn run(
 ) -> Result<Value, Failure> {
     let (bin, args) = argv
         .split_first()
-        .ok_or_else(|| crate::protocol::invalid_argument("argv", "empty", "empty argv"))?;
+        .ok_or_else(|| crate::progress::invalid_argument("argv", "empty", "empty argv"))?;
     let input = stdin
         .map(|s| {
             B64.decode(s).map_err(|e| {
-                crate::protocol::invalid_argument("stdin", "bad_base64", format!("stdin: {e}"))
+                crate::progress::invalid_argument("stdin", "bad_base64", format!("stdin: {e}"))
             })
         })
         .transpose()?;
     // Cold cache = the probe runs here; never on a runtime worker.
-    let login = tokio::task::spawn_blocking(atlas_core::login_env::vars)
+    let login = tokio::task::spawn_blocking(crate::login_env::vars)
         .await
         .map_err(|e| Failure::Text(e.to_string()))?;
     let mut envs: BTreeMap<String, String> = login.into_iter().collect();
     envs.extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
     // Windows: a shell-form argv goes to cmd verbatim (its quoting is not MSVC's).
-    let mut cmd = match atlas_core::sys::shell_script(argv) {
-        Some(script) => atlas_core::sys::shell_tokio(script),
+    let mut cmd = match crate::sys::shell_script(argv) {
+        Some(script) => crate::sys::shell_tokio(script),
         None => {
             let mut c = tokio::process::Command::new(program(bin, &envs));
             c.args(args);

@@ -1420,7 +1420,7 @@ async fn a_phone_manages_worktrees_and_launches_an_agent_in_one_with_the_desktop
     git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["remote", "set-head", "origin", "main"]);
-    let id = crate::worktrees::registry::id_for(&repo);
+    let id = atlas_work::worktrees::registry::id_for(&repo);
     std::fs::create_dir_all(hostd.join("desktop")).unwrap();
     std::fs::write(
         hostd.join("desktop/projects.json"),
@@ -1621,7 +1621,7 @@ async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, st
     std::fs::write(repo.join("f.txt"), "x\n").unwrap();
     git(repo, &["add", "."]);
     git(repo, &["commit", "-qm", "base"]);
-    let id = crate::worktrees::registry::id_for(repo);
+    let id = atlas_work::worktrees::registry::id_for(repo);
     std::fs::create_dir_all(hostd.join("desktop")).unwrap();
     // Appended: a test may register a second project in the same hostd dir.
     let registry = hostd.join("desktop/projects.json");
@@ -1636,10 +1636,10 @@ async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, st
         json!({"workspaceDir": hostd.join("wts"), "branchPrefix": "none"}).to_string(),
     )
     .unwrap();
-    let made = crate::worktrees::local::create(
+    let made = atlas_work::worktrees::local::create(
         hostd,
         &id,
-        crate::worktrees::local::CreateReq {
+        atlas_work::worktrees::local::CreateReq {
             name: Some("task".into()),
             base: None,
         },

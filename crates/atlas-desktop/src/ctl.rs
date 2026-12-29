@@ -74,7 +74,7 @@ async fn serve(app: AppHandle) -> std::io::Result<()> {
         ));
     }
     let _ = ipc::remove_stale(&path);
-    let token = atlas_host::paths::random_hex(24)?;
+    let token = atlas_core::sys::random_hex(24)?;
     let mut f = atlas_core::sys::owner_only(
         std::fs::OpenOptions::new()
             .write(true)

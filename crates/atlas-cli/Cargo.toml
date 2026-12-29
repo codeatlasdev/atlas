@@ -35,6 +35,7 @@ tar = "0.4"
 atlas-tui = { path = "../atlas-tui" }
 atlas-proxy = { path = "../atlas-proxy" }
 atlas-core = { path = "../atlas-core" }
+atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }
 atlas-skills = { path = "../atlas-skills" }
 atlas-host = { path = "../atlas-host" }

@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use atlas_host::worktrees::{registry, tidy};
 use atlas_i18n::t;
+use atlas_work::worktrees::{registry, tidy};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 

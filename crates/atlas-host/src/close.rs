@@ -16,9 +16,9 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::task::AbortHandle;
 
-use crate::protocol::Failure;
 use crate::pty::Session;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// No close is held longer than this, whatever the client asks.
 const MAX_HOLD: Duration = Duration::from_secs(600);

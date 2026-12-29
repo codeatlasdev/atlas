@@ -512,7 +512,7 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
     let stopped = Arc::new(Mutex::new(None));
     let id = format!(
         "g-{}",
-        crate::paths::random_hex(6).map_err(|e| format!("gate: {e}"))?
+        atlas_core::sys::random_hex(6).map_err(|e| format!("gate: {e}"))?
     );
     // The run's own handle: the turn's ends with the turn, and the run must not.
     let cancel = TurnCancel::new();

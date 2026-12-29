@@ -36,6 +36,7 @@ png = "0.18"
 window-vibrancy = "0.8"
 atlas-tui = { path = "../atlas-tui" }
 atlas-core = { path = "../atlas-core" }
+atlas-work = { path = "../atlas-work" }
 atlas-host = { path = "../atlas-host" }
 atlas-i18n = { path = "../atlas-i18n" }
 base64 = { workspace = true }

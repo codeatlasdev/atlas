@@ -72,6 +72,7 @@ pub(super) struct Shared {
     /// Since when the render thread is inside one call, and whether the page was told (`check_stuck`).
     pub(super) busy: Mutex<Option<(Instant, bool)>>,
     pub(super) on_stuck: std::sync::OnceLock<StuckHook>,
+    pub(super) pumped: super::pumped::Pumped,
     pub(super) vt: Vt,
     pub(super) state: Mutex<State>,
     /// OSC 52 policy (`allow` | `ask` | `deny`), live-updatable.
@@ -339,6 +340,7 @@ impl Shared {
         Shared {
             busy: Default::default(),
             on_stuck: Default::default(),
+            pumped: Default::default(),
             vt: Vt::new(cols, rows, |_| {}),
             state: Mutex::new(State {
                 size: None,

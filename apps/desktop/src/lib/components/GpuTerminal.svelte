@@ -10,6 +10,8 @@
 	import { ArrowDown } from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
 	import { errText, api } from "#lib/api.ts";
+	import { hostTextLoaded } from "#lib/hostText.ts";
+	import type { Wire } from "#lib/hostText.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
@@ -110,7 +112,11 @@
 			if (e.payload.reason === "parked") void view.sync();
 			else onStuck?.(e.payload.reason !== "");
 		});
-		return () => void off.then((u) => u());
+		// Keys the host did not take are said, never just lost.
+		const refused = listen<{ pty: string; error: Wire }>("term://input-failed", async (e) => {
+			if (e.payload.pty === pty) toast.error(await hostTextLoaded(e.payload.error));
+		});
+		return () => [off, refused].forEach((l) => void l.then((u) => u()));
 	});
 
 	$effect(() => {

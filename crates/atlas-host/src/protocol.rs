@@ -6,7 +6,8 @@
 //!   `{"id":n,"ok":false,"error":".."}`. A failure a client tells apart carries two more keys (additive; `error`
 //!   stays the English every client has always shown): `{"id":n,"ok":false,"error":"..","code":"..","args":{..}}`,
 //!   see [`Failure`] and [`REPLY_CODES`].
-//! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"fs_event",..}`.
+//! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"pty_input"|"fs_event",..}`.
+//!   `pty_input {pty, waiting}`: what was typed waits on a program that does not read it, or no longer does.
 //!   `pty_activity {pty}` goes to every attached connection (listeners too) at most once a second while the
 //!   program prints; an older daemon simply never sends it.
 //! - Every connection's outgoing queue is capped at 8 MiB (`pty::OUT_CAP`). A client that stops reading
@@ -2527,6 +2528,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::agents::serve::SESSION_MISSING,
     crate::agents::serve::SESSION_UNREADABLE,
     crate::agents::serve::BUSY,
+    crate::pty::input::INPUT_FULL,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2928,6 +2930,7 @@ mod tests {
                 "owner=session:01a2490f guard work",
             ),
             atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
+            crate::pty::input::full("p1"),
         ];
         let mut chats = crate::chat::error::samples();
         chats.push(Coded::new(

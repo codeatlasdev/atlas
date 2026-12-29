@@ -10,6 +10,7 @@
 	import { Unicode11Addon } from "@xterm/addon-unicode11";
 	import { toast } from "@codeatlasdev/ui";
 	import { host } from "#lib/host.ts";
+	import { errText } from "#lib/api.ts";
 	import { openPtyStream } from "#lib/ptyChannel.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
@@ -318,7 +319,7 @@
 		offs.push(hostEvents.onReconnected(() => stream.reattach()));
 		// hostd stopped feeding this view because it did not read (a hidden webview): the replay redraws it.
 		offs.push(hostEvents.onDropped(pty, () => stream.reattach()));
-		if (!readonly) t.onData((d) => void host.ptyWrite(pty, d).catch(() => {}));
+		if (!readonly) t.onData((d) => void host.ptyWrite(pty, d).catch((e) => toast.error(errText(e))));
 		let timer: number | undefined;
 		const ro = new ResizeObserver(() => {
 			clearTimeout(timer);

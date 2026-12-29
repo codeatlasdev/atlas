@@ -571,9 +571,8 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         return crate::crew::events::crew_event_scope(variant);
     }
     Some(match ev {
-        "pty_output" | "pty_replay" | "pty_title" | "pty_activity" | "pty_exit" | "pty_dropped" => {
-            Scope::TermRead
-        }
+        "pty_output" | "pty_replay" | "pty_title" | "pty_activity" | "pty_exit" | "pty_dropped"
+        | "pty_input" => Scope::TermRead,
         // The prompt carries the tool input (a shell command, a file path).
         "agent_approval" | "agent_approval_done" => Scope::Approve,
         "agent_status" | "agent_session" => Scope::Read,
@@ -620,7 +619,6 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
     Ok(match cmd {
         C::PtyList {}
         | C::PtyInfo { .. }
-        | C::PtyRunning { .. }
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
         | C::AgentTree { .. }
@@ -655,7 +653,11 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
             Scope::Approve
         }
         // pty_read returns the scrollback text: reading a terminal, not listing it.
-        C::PtyAttach { .. } | C::PtyDetach { .. } | C::PtyRead { .. } => Scope::TermRead,
+        C::PtyAttach { .. }
+        | C::PtyDetach { .. }
+        | C::PtyRead { .. }
+        // The command lines of what runs in it.
+        | C::PtyRunning { .. } => Scope::TermRead,
         C::PtyWrite { .. } | C::PtySignal { .. } => Scope::TermWrite,
         C::CrewmateList {}
         | C::CrewmateTasks { .. }

@@ -10,6 +10,7 @@
 	"workbench_term_pane_gone": "Notice over a terminal that no longer exists on the host",
 	"workbench_term_pane_host_gone": "Ended-terminal notice.",
 	"workbench_term_pane_host_unreachable": "Notice when the terminal host does not answer",
+	"workbench_term_pane_input_waiting": "Notice over a running terminal whose program has not read what was typed for a few seconds.",
 	"workbench_term_pane_reload_view": "Button: draws the terminal again without touching its program.",
 	"workbench_term_pane_restart_host": "Accessible name and hint of the restart button of the host notice",
 	"workbench_term_pane_signal": "Ended-terminal notice: a crash, the system or another program ended it.",

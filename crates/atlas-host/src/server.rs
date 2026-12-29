@@ -13,8 +13,6 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use atlas_core::ipc;
 use atlas_core::machine::recorder::Flight;
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
 use notify::{RecursiveMode, Watcher};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -1393,10 +1391,16 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 shutdown = true;
                 break;
             }
-            // Input to a pty must reach it in request order: answered inline.
-            cmd @ (HostCmd::PtyWrite { .. }
-            | HostCmd::PtyResize { .. }
-            | HostCmd::PtySignal { .. }) => handle(&hub, cmd, conn_id).await,
+            // Input to a pty must reach it in request order: queued here, inline, and written off this loop
+            // (`pty::input`), so a program that does not read holds up nothing.
+            HostCmd::PtyWrite { pty, data } => {
+                let res = crate::pty::input::write_command(&hub, &pty, &data);
+                let _ = tx.force(protocol::reply_failure(id, res));
+                continue;
+            }
+            cmd @ (HostCmd::PtyResize { .. } | HostCmd::PtySignal { .. }) => {
+                handle(&hub, cmd, conn_id).await
+            }
             // A hostd that handed over to its successor answers nothing that could write: the client reconnects to the new one.
             cmd if hub.crew.handoff.is_over() && !matches!(cmd, HostCmd::Info {}) => {
                 Err("hostd is handing over to a new version: reconnect".into())
@@ -1903,9 +1907,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PtyWrite { pty, data } => {
-            let bytes = B64.decode(data).map_err(|x| x.to_string())?;
-            hub.get(&pty)?.write(&bytes).map_err(e)?;
-            Ok(json!({}))
+            crate::pty::input::write_command(hub, &pty, &data).map_err(String::from)
         }
         HostCmd::PtyResize { pty, cols, rows } => {
             hub.get(&pty)?.resize(cols, rows).map_err(e)?;
@@ -2576,6 +2578,8 @@ mod lock_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
     use tokio::io::AsyncBufReadExt;
 
     /// Another open file description holding the `flock`, like a process that inherited the

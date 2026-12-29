@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "81683149dc73424cbbff6e863a203fe6ca0b5f0a"
+source_sha: "647a05d6144601463d0049dedbbdad34a8b3a886"
 translation: machine
 ---
 
@@ -350,7 +350,9 @@ Integra os branches ou pull requests citados, em ordem (nenhum: o branch atual).
 
 Antes de enviar para a base ou fazer o merge, todos os checks do GitHub daquele head exato precisam estar concluídos e verdes (um check obrigatório que não começou conta como pendente). Um repositório sem checks precisa só da prova.
 
-Uma mudança que para não para as outras: ela traz o código, os arquivos e o próximo comando (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …), e o código de saída é 1. Nada sobre o andamento é guardado: depois de um kill, o mesmo comando faz só o que falta. Uma verificação que falha e depois passa nos mesmos bytes aparece como `flaky`, com os dois logs. `--list` mostra os branches locais que não estão na base e o motivo.
+Uma mudança que para não para as outras: ela traz o código, os arquivos e o próximo comando (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …), e o código de saída é 1. Nada sobre o andamento é guardado: depois de um kill, o mesmo comando faz só o que falta. Uma verificação que falha e depois passa nos mesmos bytes aparece como `flaky`, com os dois logs. `--list` mostra o que ainda não está na base e o motivo: os branches das suas worktrees e dos pull requests abertos, com uma única pergunta ao GitHub.
+
+No [nível estrito](configuration.md#agents) do guard, um agente sem a autorização da pessoa não faz merge (`merge`) nem push para uma base protegida (`push`): a mudança termina `ready` com `land.no_grant`. Uma mudança que altera como ela é verificada (o bloco `affected:`, ou um arquivo que o `affected.command` cita) avisa (`edits_checks`), e nesse caso a autorização não vale: uma pessoa a integra (`land.edits_checks`).
 
 ## `atlas affected`
 

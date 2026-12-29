@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "c208892285b57cff71a6808fca50cf94c5b19040"
+source_sha: "d55ec768fab53634fecbeb6554c16be333054af3"
 translation: machine
 ---
 
@@ -666,7 +666,7 @@ land:
 |---|---|---|
 | `how` | `ready` (padrão), `push`, `merge` | `ready` envia o branch comprovado e deixa para uma pessoa. `push` é para repositórios sem pull request: faz fast-forward da base, nunca com force. `merge` executa `merge`. |
 | `merge` | string | Comando do `how: merge`, com `{pr}`, `{branch}` e `{head}` (o padrão está acima). A recusa dele é a da integração, com as palavras dele. |
-| `generated` | mapa | Glob de arquivos gerados para o comando que os escreve. Um conflito de merge num arquivo desses não é tarefa de uma pessoa: os comandos rodam de novo depois do merge da base. |
+| `generated` | mapa | Glob de arquivos gerados para o comando que os escreve. Um conflito de merge num arquivo desses não é tarefa de uma pessoa. Os comandos rodam depois do merge da base; para um arquivo em conflito o comando roda uma vez por arquivo, com o caminho em `ATLAS_LAND_FILE` e os marcadores de conflito no lugar, e pode reescrever o arquivo inteiro ou só as linhas em conflito. Um marcador que sobrar é um conflito como qualquer outro. `ATLAS_LAND_FILE` não é definida quando não há conflito nos arquivos do comando. |
 
 A worktree da integração é preparada como uma nova: o seed e o `setup` de [`worktree`](#worktree) rodam antes das verificações.
 

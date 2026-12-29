@@ -57,7 +57,7 @@ impl AtlasCommand for LandArgs {
     async fn run(self) -> Result<()> {
         let cwd = std::env::current_dir()?;
         if self.list {
-            let queue = land::list(&cwd, &[]);
+            let queue = land::list(&cwd, &[]).await;
             if self.json {
                 println!("{}", serde_json::to_string_pretty(&queue)?);
             } else {
@@ -82,8 +82,9 @@ impl AtlasCommand for LandArgs {
             changes: &self.changes,
             dry_run: self.dry_run,
             parent: parent_of(&cwd),
-            // No project can ask for a grant yet: the guard's answer goes here.
-            may_merge: true,
+            caller: &std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .collect(),
             env: &[],
             queue: Queue::machine(),
             poll: POLL,
@@ -152,9 +153,23 @@ fn line(c: &Change) -> String {
             reason = c.message.as_deref().unwrap_or_default()
         ),
     };
-    if c.code == Some("land.no_grant") {
+    if !c.edits_checks.is_empty() {
         text.push('\n');
-        text.push_str(&t!("cmd_land_no_grant"));
+        text.push_str(&t!(
+            "cmd_land_edits_checks",
+            files = c.edits_checks.join(", ")
+        ));
+    }
+    match c.code {
+        Some("land.no_grant") => {
+            text.push('\n');
+            text.push_str(&t!("cmd_land_no_grant"));
+        }
+        Some("land.edits_checks") => {
+            text.push('\n');
+            text.push_str(&t!("cmd_land_checks_held"));
+        }
+        _ => {}
     }
     for f in &c.flaky {
         text.push('\n');

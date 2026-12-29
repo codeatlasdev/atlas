@@ -184,6 +184,37 @@ impl Repo {
         }
     }
 
+    /// The files by which `base..head` edits how it is checked: atlas.yaml when its `affected:` differs, and the
+    /// files `affected.command` names, before or after.
+    pub(crate) fn edits_checks(&self, base: &str, head: &str) -> Step<Vec<String>> {
+        let changed = self
+            .git(&["diff", "--name-only", "--no-renames", base, head])
+            .map_err(|e| stop("land.git", e, None))?;
+        let yaml = format!("{}atlas.yaml", self.prefix);
+        let block = |rev: &str| -> Option<serde_norway::Value> {
+            let text = self.git(&["show", &format!("{rev}:{yaml}")]).ok()?;
+            serde_norway::from_str::<serde_norway::Value>(&text)
+                .ok()?
+                .get("affected")
+                .cloned()
+        };
+        let (before, after) = (block(base), block(head));
+        let named: BTreeSet<String> = [&before, &after]
+            .into_iter()
+            .filter_map(|b| b.as_ref()?.get("command")?.as_str())
+            .flat_map(str::split_whitespace)
+            .map(|word| {
+                let word = word.trim_matches(['"', '\'']);
+                format!("{}{}", self.prefix, word.strip_prefix("./").unwrap_or(word))
+            })
+            .collect();
+        Ok(changed
+            .lines()
+            .filter(|f| (*f == yaml && before != after) || named.contains(*f))
+            .map(str::to_string)
+            .collect())
+    }
+
     /// The files of a merge of `base` into `source` that no `generated` command rewrites, without touching a tree.
     pub(crate) fn conflicts(
         &self,
@@ -213,7 +244,7 @@ impl Repo {
                     .skip(1)
                     .map(str::to_string)
                     .collect();
-                not_generated(&files, config)
+                not_generated(&files, config, &self.prefix)
             }
             _ => Err(stop(
                 "land.git",
@@ -224,23 +255,31 @@ impl Repo {
     }
 }
 
-fn not_generated(files: &[String], config: &LandConfig) -> Step<Vec<String>> {
-    if config.generated.is_empty() {
-        // An empty glob set matches everything.
-        return Ok(files.to_vec());
-    }
+/// Whether `glob` of `land.generated` (relative to the project) names `file` (relative to the repository).
+fn names(glob: &str, prefix: &str, file: &str) -> Step<bool> {
+    let Some(file) = file.strip_prefix(prefix) else {
+        return Ok(false);
+    };
     let rule = [atlas_core::affected::CheckRule {
-        matches: config.generated.keys().cloned().collect(),
+        matches: vec![glob.to_string()],
         ..Default::default()
     }];
-    let reach = atlas_core::affected::reach(&rule, &[], files)
+    let reach = atlas_core::affected::reach(&rule, &[], &[file.to_string()])
         .map_err(|e| stop("land.bad_config", e, None))?;
-    let generated: BTreeSet<&String> = reach.hits[0].iter().collect();
-    Ok(files
-        .iter()
-        .filter(|f| !generated.contains(f))
-        .cloned()
-        .collect())
+    Ok(!reach.hits[0].is_empty())
+}
+
+fn not_generated(files: &[String], config: &LandConfig, prefix: &str) -> Step<Vec<String>> {
+    let mut left = Vec::new();
+    'files: for file in files {
+        for glob in config.generated.keys() {
+            if names(glob, prefix, file)? {
+                continue 'files;
+            }
+        }
+        left.push(file.clone());
+    }
+    Ok(left)
 }
 
 /// The landing's own worktree of one branch.
@@ -341,23 +380,15 @@ impl<'a> Landing<'a> {
             if files.is_empty() {
                 return Err(failed(said));
             }
-            let left = not_generated(&files, config)?;
+            let left = not_generated(&files, config, &self.repo.prefix)?;
             if !left.is_empty() {
-                let _ = self.git(&["merge", "--abort"]);
-                return Err(conflict_stop(self.repo, &t.branch, &t.base, left));
+                return Err(self.give_up(t, left));
             }
-            // Either side will do: the command writes the file again. A side that deleted it has nothing to check out.
-            for f in &files {
-                if self.git(&["checkout", "--theirs", "--", f]).is_err() {
-                    let _ = std::fs::remove_file(self.dir.join(f));
-                }
-                self.git(&["add", "--all", "--", f]).map_err(failed)?;
-            }
-            self.regenerate(config)?;
+            self.resolve(t, &files, config)?;
             self.git(&["commit", "--quiet", "--signoff", "--no-edit"])
                 .map_err(failed)?;
         } else if !config.generated.is_empty() {
-            self.regenerate(config)?;
+            self.regenerate(config, &BTreeSet::new())?;
             if !self
                 .git(&["diff", "--cached", "--name-only"])
                 .map_err(failed)?
@@ -387,16 +418,73 @@ impl<'a> Landing<'a> {
         Ok(())
     }
 
-    /// Runs every generated command and stages the files its globs name.
-    fn regenerate(&self, config: &LandConfig) -> Step<()> {
+    fn give_up(&self, t: &Target, files: Vec<String>) -> Box<super::Stop> {
+        let _ = self.git(&["merge", "--abort"]);
+        conflict_stop(self.repo, &t.branch, &t.base, files)
+    }
+
+    /// Each conflicted file goes to the commands whose globs name it, with its markers and its path in
+    /// `ATLAS_LAND_FILE`; then the other commands run. What still has a marker is a conflict like any other.
+    fn resolve(&self, t: &Target, files: &[String], config: &LandConfig) -> Step<()> {
+        let failed = |e: String| stop("land.merge_failed", e, None);
+        let mut ran = BTreeSet::new();
+        for file in files {
+            let path = self.dir.join(file);
+            // A side that deleted it, or a binary: there is no marker to work on, the command writes it whole.
+            let marked = std::fs::read_to_string(&path)
+                .is_ok_and(|text| text.lines().any(|l| l.starts_with("<<<<<<< ")));
+            if !marked && self.git(&["checkout", "--theirs", "--", file]).is_err() {
+                let _ = std::fs::remove_file(&path);
+            }
+            for (glob, command) in &config.generated {
+                if names(glob, &self.repo.prefix, file)? {
+                    self.generate(command, Some(&path))?;
+                    ran.insert(command.as_str());
+                }
+            }
+        }
+        for file in files {
+            self.git(&["add", "--all", "--", file]).map_err(failed)?;
+        }
+        self.regenerate(config, &ran)?;
+        let left: Vec<String> = files.iter().filter(|f| self.marked(f)).cloned().collect();
+        if left.is_empty() {
+            Ok(())
+        } else {
+            Err(self.give_up(t, left))
+        }
+    }
+
+    /// Whether the staged `file` still has a conflict marker. `--check` also reports whitespace, which is nobody's
+    /// conflict.
+    fn marked(&self, file: &str) -> bool {
+        Command::new("git")
+            .arg("-C")
+            .arg(&self.dir)
+            .args(["diff", "--cached", "--check", "--", file])
+            .env("LC_ALL", "C")
+            .no_window()
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("leftover conflict marker"))
+    }
+
+    fn generate(&self, command: &str, file: Option<&Path>) -> Step<()> {
+        let (ok, said) = self.shell_with(command, file)?;
+        if ok {
+            return Ok(());
+        }
+        Err(stop(
+            "land.regenerate_failed",
+            format!("`{command}` failed: {said}"),
+            None,
+        ))
+    }
+
+    /// Runs every generated command not in `ran` and stages the files the globs name.
+    fn regenerate(&self, config: &LandConfig, ran: &BTreeSet<&str>) -> Step<()> {
         for command in config.generated.values().collect::<BTreeSet<_>>() {
-            let (ok, said) = self.shell(command)?;
-            if !ok {
-                return Err(stop(
-                    "land.regenerate_failed",
-                    format!("`{command}` failed: {said}"),
-                    None,
-                ));
+            if !ran.contains(command.as_str()) {
+                self.generate(command, None)?;
             }
         }
         for glob in config.generated.keys() {
@@ -409,7 +497,16 @@ impl<'a> Landing<'a> {
 
     /// A command of the project in this worktree: whether it succeeded, and the end of what it said.
     pub(crate) fn shell(&self, command: &str) -> Step<(bool, String)> {
-        let out = atlas_core::sys::shell(command)
+        self.shell_with(command, None)
+    }
+
+    fn shell_with(&self, command: &str, file: Option<&Path>) -> Step<(bool, String)> {
+        let mut shell = atlas_core::sys::shell(command);
+        match file {
+            Some(file) => shell.env("ATLAS_LAND_FILE", file),
+            None => shell.env_remove("ATLAS_LAND_FILE"),
+        };
+        let out = shell
             .current_dir(self.dir.join(&self.repo.prefix))
             .envs(self.repo.env.iter().map(|(k, v)| (k, v)))
             .no_window()

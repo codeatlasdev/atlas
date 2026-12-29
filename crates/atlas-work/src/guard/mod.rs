@@ -106,6 +106,18 @@ pub enum Call {
     },
 }
 
+/// The branches only a reviewed change may move.
+fn protected(branch: &str) -> bool {
+    branch == "main" || branch == "master" || branch.starts_with("release/")
+}
+
+/// Whether Atlas, doing `action` (`Merge`, or `Push` to `branch`) for a caller, needs the person's grant: the rule a
+/// tool call of theirs would meet. A person never does, nor anybody at the default level; [`Ctx::lifted`] says whether
+/// the grant is there.
+pub fn needs_grant(ctx: &Ctx, agent: bool, action: Action, branch: &str) -> bool {
+    agent && ctx.strict(&ctx.cwd) && (action != Action::Push || protected(branch))
+}
+
 /// The one decision. Everything it knows about the machine comes through `ctx`.
 pub fn decide(call: &Call, ctx: &Ctx) -> Verdict {
     match call {

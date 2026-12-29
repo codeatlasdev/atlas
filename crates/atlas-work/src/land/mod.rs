@@ -10,6 +10,7 @@ mod prove;
 mod tests;
 mod tree;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,8 @@ use atlas_config::{LandConfig, LandHow};
 use serde::Serialize;
 
 use crate::check::{self, Queue};
+use crate::guard::{self, Action, Ctx};
+use crate::worktrees::repo::Caller;
 
 pub use list::{Queue as Listing, Waiting, list};
 
@@ -33,8 +36,8 @@ pub struct Request<'a> {
     pub dry_run: bool,
     /// The folder landing worktrees go into (`worktrees::local::parent_for`).
     pub parent: PathBuf,
-    /// Whether this caller may merge: the guard's answer. Without it `how: merge` ends in `ready`.
-    pub may_merge: bool,
+    /// The caller's environment: what tells an agent from a person, and its grants (`guard::allows`).
+    pub caller: &'a HashMap<String, String>,
     /// Extra environment of every program run (`gh`, the merge and generated commands).
     pub env: &'a [(String, String)],
     pub queue: Queue,
@@ -105,6 +108,8 @@ pub struct Change {
     pub head: Option<String>,
     /// The files of a conflict.
     pub files: Vec<String>,
+    /// The files by which the change edits how it is checked.
+    pub edits_checks: Vec<String>,
     pub checks: Vec<check::Outcome>,
     pub flaky: Vec<Flaky>,
 }
@@ -301,12 +306,8 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
     let pr = t.pr.as_ref().filter(|p| p.state == "OPEN");
     change.pr = pr.map(|p| p.number);
     let config = repo.land_config(&base)?;
-    let how = if config.how == LandHow::Merge && !req.may_merge {
-        LandHow::Ready
-    } else {
-        config.how
-    };
     if req.dry_run {
+        let how = permitted(req, &config, t, &[]).0;
         preview(repo, t, &config, how, (&base, source), change)?;
         return Ok(Again::Done);
     }
@@ -321,6 +322,7 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
     }
     let head = worktree.head()?;
     change.head = Some(head.clone());
+    change.edits_checks = repo.edits_checks(&base, &head)?;
     worktree.set_up()?;
     prove::merged(req, repo, &worktree, t, &base_ref, change)?;
 
@@ -332,12 +334,17 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
     if !worktree.push(&format!("HEAD:refs/heads/{}", t.branch))? {
         return Ok(Again::Moved("the branch moved during the check"));
     }
+    let (how, held) = permitted(req, &config, t, &change.edits_checks);
     if how == LandHow::Ready {
         change.status = Status::Ready;
         change.next = pr.map(|p| merge_command(&config, &t.branch, p.number, &head));
-        if config.how == LandHow::Merge {
-            change.code = Some("land.no_grant");
-            change.message = Some("merging needs a person's grant: left ready".into());
+        if let Some((code, message)) = held {
+            change.code = Some(code);
+            change.message = Some(message.into());
+            // Without a pull request the person runs the same landing.
+            change
+                .next
+                .get_or_insert_with(|| format!("atlas land {}", t.branch));
         }
         worktree.remove();
         return Ok(Again::Done);
@@ -371,6 +378,35 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
     change.status = Status::Landed;
     worktree.remove();
     Ok(Again::Done)
+}
+
+/// How this caller may end the change, and why not as `land.how` says. A grant does not cover a change that edits how
+/// it is checked: the proof would be of checks the agent chose.
+fn permitted(
+    req: &Request,
+    config: &LandConfig,
+    t: &Target,
+    edits_checks: &[String],
+) -> (LandHow, Option<(&'static str, &'static str)>) {
+    let action = match config.how {
+        LandHow::Ready => return (LandHow::Ready, None),
+        LandHow::Push => Action::Push,
+        LandHow::Merge => Action::Merge,
+    };
+    let ctx = Ctx::read(req.cwd, req.caller.clone(), None);
+    let agent = Caller::from_env(|k| req.caller.get(k).cloned()).agent;
+    if !guard::needs_grant(&ctx, agent, action, &t.base) {
+        return (config.how, None);
+    }
+    if !ctx.lifted(action) {
+        let message = "this needs a person's grant: left ready";
+        return (LandHow::Ready, Some(("land.no_grant", message)));
+    }
+    if !edits_checks.is_empty() {
+        let message = "it changes how it is checked: a person lands it";
+        return (LandHow::Ready, Some(("land.edits_checks", message)));
+    }
+    (config.how, None)
 }
 
 /// What a landing would do, without touching a tree or a remote.

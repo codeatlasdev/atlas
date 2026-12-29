@@ -4,6 +4,8 @@
 	"cmd_land_check_failed": "atlas land: a check did not pass",
 	"cmd_land_check_passed": "atlas land: a check passed",
 	"cmd_land_checking": "atlas land progress",
+	"cmd_land_checks_held": "atlas land: an agent with a grant still cannot merge it",
+	"cmd_land_edits_checks": "atlas land: {files} are paths",
 	"cmd_land_flaky": "atlas land: {failed} and {passed} are log paths",
 	"cmd_land_holder": "atlas land --list",
 	"cmd_land_landed": "atlas land result",

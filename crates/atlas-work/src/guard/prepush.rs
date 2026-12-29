@@ -1,7 +1,7 @@
 //! The git-level backstop: whatever tool runs `git push`, git calls the pre-push hook with one line per ref on stdin
 //! (`<local ref> <local sha> <remote ref> <remote sha>`, githooks(5)). Same levels and overrides as the tool guard.
 
-use super::{Action, Ctx, OVERRIDE_ENV, Refusal, Verdict};
+use super::{Action, Ctx, OVERRIDE_ENV, Refusal, Verdict, protected};
 
 pub struct PushRef<'a> {
     pub local_sha: &'a str,
@@ -49,9 +49,7 @@ pub fn decide_push(
         let branch = r.remote_ref.strip_prefix("refs/heads/");
         let tag = r.remote_ref.strip_prefix("refs/tags/");
         let moved = !zero(r.remote_sha) && r.remote_sha != r.local_sha;
-        let protected =
-            branch.filter(|b| *b == "main" || *b == "master" || b.starts_with("release/"));
-        let v = if let Some(branch) = protected.filter(|_| strict) {
+        let v = if let Some(branch) = branch.filter(|b| strict && protected(b)) {
             refuse(
                 Action::Push,
                 format!(

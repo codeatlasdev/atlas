@@ -7,7 +7,9 @@ import { checkoutOfGitDir, lockOwner } from "./locks";
 import { inside } from "./paths";
 import { deny, type Verdict } from "./verdict";
 
-export const underScratch = (ctx: Ctx, p: string): boolean => ctx.scratch.some((d) => inside(d, p));
+export const underScratch = (ctx: Ctx, p: string): boolean =>
+	// ~/.atlas is the agents' own state, but the worktrees in it are somebody's work like any other.
+	ctx.scratch.some((d) => inside(d, p)) && !inside(ctx.physical(join(ctx.home, ".atlas", "worktrees"), ctx.cwd), p);
 
 /** The deepest checkout of `all` that contains `p`. */
 export function deepest(all: string[], p: string): string | undefined {

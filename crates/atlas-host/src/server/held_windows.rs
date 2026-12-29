@@ -24,6 +24,10 @@ impl Held {
         false
     }
 
+    pub(super) fn chats_in(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
     pub(super) fn watch(&mut self, _hub: &Arc<Hub>) {}
 
     pub(super) fn before_sweep(&self, _hub: &Hub) {}

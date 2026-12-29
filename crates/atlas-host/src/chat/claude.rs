@@ -5,13 +5,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, message, notice, num, pictures, summary_of, text, tool_ended,
-    tool_started, uuid, write,
+    Unsupported, kept, commands, delta, message, notice, num, pictures, summary_of, text, tool_ended,
+    tool_started, write,
 };
 use super::trust::{self, Source};
 use crate::crew::engine::claude::usage_reset;
@@ -34,7 +36,7 @@ struct Call {
     at: Instant,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Claude {
     cwd: PathBuf,
     options: Options,
@@ -42,11 +44,13 @@ pub(crate) struct Claude {
     waiting: HashMap<String, String>,
     /// Steers not yet read: a `result` that leaves one behind does not end the turn.
     steers: HashSet<String>,
+    #[serde(skip)]
     calls: HashMap<String, Call>,
     /// The text of the message being streamed, its id, and why it stopped.
     body: String,
     body_id: String,
     stop_reason: String,
+    #[serde(skip)]
     thinking: Option<(i64, String, Instant)>,
     messages: u64,
     requests: u64,
@@ -111,6 +115,17 @@ impl Adapter for ClaudeAdapter {
     }
 }
 
+/// A UUID of the message: a journal played again names it as the first time did.
+fn uuid_of(client_id: &str) -> String {
+    let mut id = hex::encode(&Sha256::digest(client_id.as_bytes())[..16]).into_bytes();
+    id[12] = b'4';
+    id[16] = b'8';
+    for at in [8, 13, 18, 23] {
+        id.insert(at, b'-');
+    }
+    String::from_utf8(id).unwrap_or_default()
+}
+
 /// The arguments after the program. `resume`: the session exists.
 fn args(session: &str, resume: bool) -> Vec<String> {
     [
@@ -154,7 +169,7 @@ impl Claude {
     }
 
     fn user(&mut self, out: &mut Outs, m: &Message, priority: Option<&str>) -> String {
-        let uuid = uuid();
+        let uuid = uuid_of(&m.client_id);
         let mut content = vec![json!({"type": "text", "text": m.text})];
         content.extend(m.images.iter().map(|i| {
             json!({"type": "image", "source": {"type": "base64", "media_type": i.mime, "data": i.data}})
@@ -675,6 +690,8 @@ impl Driver for Claude {
         self.setting.insert(id, (what, value.into()));
         Ok(())
     }
+
+    kept!();
 
     fn options(&self) -> &Options {
         &self.options

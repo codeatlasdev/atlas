@@ -1,0 +1,404 @@
+//! What a later hostd needs to go on with an engine the keeper holds, beside the chat's record:
+//!
+//! * `engine.base.json`: the engine's epoch and the driver's state as the journal starts.
+//! * `engine.<n>.out`: the engine's output exactly as it was read, written before anything of it is parsed.
+//! * `engine.<n>.log`: how far that output was applied, what the person did in between, and each frame for the
+//!   engine's input with how much of it went.
+//!
+//! The next driver is this state with the rest played on it in order, and nothing is read, applied or written twice.
+//! Nothing is flushed to the disk: what a process wrote outlives the process. At the end of a turn the journal starts
+//! over, so it never grows past one turn.
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::driver::{Answer, Message, Setting};
+
+pub(crate) type Shared = Arc<Mutex<Journal>>;
+
+/// What hostd did to the driver.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) enum Input {
+    Start(Vec<(Setting, String)>),
+    /// A message as the record keeps it: pictures by hash. `carry` goes ahead of its text.
+    Prompt(Message, Option<String>),
+    Steer(Message),
+    Stop(Option<String>),
+    Answer {
+        card: String,
+        answer: Answer,
+        by: String,
+    },
+    Set(Setting, String),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+enum Entry {
+    /// The output up to this byte was applied.
+    Line(u64),
+    /// `at`: the byte of the output it came after.
+    Did {
+        n: u64,
+        at: u64,
+        input: Input,
+    },
+    Done(u64),
+    Out {
+        n: u64,
+        frame: String,
+    },
+    Sent {
+        n: u64,
+        bytes: usize,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Base {
+    r#gen: u64,
+    epoch: u64,
+    driver: Value,
+}
+
+/// One step of the replay, in the order it first happened.
+pub(crate) enum Step {
+    /// A line of output; `applied`: it was, wholly.
+    Line {
+        line: String,
+        end: u64,
+        applied: bool,
+    },
+    Did {
+        n: u64,
+        input: Input,
+        applied: bool,
+    },
+}
+
+pub(crate) struct Journal {
+    dir: PathBuf,
+    base: Base,
+    out: std::fs::File,
+    log: std::fs::File,
+    /// Output journaled and not yet given out as lines, and the byte of the file it starts at.
+    pending: Vec<u8>,
+    at: u64,
+    /// Inputs logged and not yet marked done.
+    open: Vec<u64>,
+    did: u64,
+    /// Every frame of this journal, so that one replayed is not written again.
+    frames: HashSet<String>,
+    /// Frames not wholly written, with how much of each went.
+    unsent: BTreeMap<u64, (String, usize)>,
+    next_frame: u64,
+}
+
+fn base_file(dir: &Path) -> PathBuf {
+    dir.join("engine.base.json")
+}
+
+fn files(dir: &Path, n: u64) -> (PathBuf, PathBuf) {
+    (
+        dir.join(format!("engine.{n}.out")),
+        dir.join(format!("engine.{n}.log")),
+    )
+}
+
+fn append(path: &Path) -> std::io::Result<std::fs::File> {
+    atlas_core::sys::owner_only(std::fs::OpenOptions::new().create(true).append(true)).open(path)
+}
+
+fn line(entry: &Entry) -> Vec<u8> {
+    let mut bytes = serde_json::to_vec(entry).unwrap_or_default();
+    bytes.push(b'\n');
+    bytes
+}
+
+/// Whether the chat of `dir` has an engine a keeper may hold.
+pub(crate) fn exists(dir: &Path) -> bool {
+    base_file(dir).is_file()
+}
+
+pub(crate) fn remove(dir: &Path) {
+    let _ = std::fs::remove_file(base_file(dir));
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with("engine.") && name != "engine.pid" {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+impl Journal {
+    /// A journal of its own for a process about to start.
+    pub(crate) fn create(dir: &Path, epoch: u64, driver: Value) -> std::io::Result<Self> {
+        remove(dir);
+        Self::begin(
+            dir,
+            Base {
+                r#gen: 0,
+                epoch,
+                driver,
+            },
+            Vec::new(),
+            BTreeMap::new(),
+        )
+    }
+
+    /// The files of `base.gen` and then the base that names them: a crash between leaves the one before.
+    fn begin(
+        dir: &Path,
+        base: Base,
+        pending: Vec<u8>,
+        unsent: BTreeMap<u64, (String, usize)>,
+    ) -> std::io::Result<Self> {
+        let (out_path, log_path) = files(dir, base.r#gen);
+        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&log_path);
+        let mut out = append(&out_path)?;
+        let mut log = append(&log_path)?;
+        out.write_all(&pending)?;
+        for (n, (frame, sent)) in &unsent {
+            log.write_all(&line(&Entry::Out {
+                n: *n,
+                frame: frame.clone(),
+            }))?;
+            log.write_all(&line(&Entry::Sent {
+                n: *n,
+                bytes: *sent,
+            }))?;
+        }
+        atlas_core::fs::write_atomic(
+            &base_file(dir),
+            &serde_json::to_vec(&base)?,
+            atlas_core::fs::Mode::OwnerOnly,
+        )?;
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            out,
+            log,
+            pending,
+            at: 0,
+            open: Vec::new(),
+            did: 0,
+            frames: unsent.values().map(|(f, _)| f.clone()).collect(),
+            next_frame: unsent.keys().next_back().map_or(0, |n| n + 1),
+            unsent,
+            base,
+        })
+    }
+
+    /// What was left, with the steps to replay on the driver's state.
+    pub(crate) fn open(dir: &Path) -> Option<(Self, Value, VecDeque<Step>)> {
+        let base: Base = serde_json::from_slice(&std::fs::read(base_file(dir)).ok()?).ok()?;
+        let (out_path, log_path) = files(dir, base.r#gen);
+        let output = std::fs::read(&out_path).ok()?;
+        let logged = std::fs::read(&log_path).ok()?;
+        let (mut applied, mut dids, mut done) = (0, Vec::new(), HashSet::new());
+        let (mut frames, mut unsent) = (HashSet::new(), BTreeMap::new());
+        let (mut did, mut next_frame) = (0, 0);
+        // A line cut by the death of hostd is the last, and is not one.
+        for entry in logged
+            .split(|b| *b == b'\n')
+            .filter_map(|l| serde_json::from_slice(l).ok())
+        {
+            match entry {
+                Entry::Line(end) => applied = end,
+                Entry::Did { n, at, input } => {
+                    did = did.max(n + 1);
+                    dids.push((n, at, input));
+                }
+                Entry::Done(n) => {
+                    done.insert(n);
+                }
+                Entry::Out { n, frame } => {
+                    next_frame = next_frame.max(n + 1);
+                    frames.insert(frame.clone());
+                    unsent.insert(n, (frame, 0));
+                }
+                Entry::Sent { n, bytes } => match unsent.get_mut(&n) {
+                    Some((frame, _)) if bytes >= frame.len() => {
+                        unsent.remove(&n);
+                    }
+                    Some((_, sent)) => *sent = bytes,
+                    None => {}
+                },
+            }
+        }
+        let mut steps = VecDeque::new();
+        let mut at = 0;
+        let mut lines = output.split_inclusive(|b| *b == b'\n').peekable();
+        let mut upto = |end: u64, at: &mut u64, steps: &mut VecDeque<Step>| {
+            while let Some(next) = lines.next_if(|l| {
+                l.ends_with(b"\n") && *at + l.len() as u64 <= end
+            }) {
+                *at += next.len() as u64;
+                steps.push_back(Step::Line {
+                    line: String::from_utf8_lossy(next).into_owned(),
+                    end: *at,
+                    applied: *at <= applied,
+                });
+            }
+        };
+        for (n, after, input) in dids {
+            upto(after, &mut at, &mut steps);
+            steps.push_back(Step::Did {
+                n,
+                input,
+                applied: done.contains(&n),
+            });
+        }
+        upto(applied, &mut at, &mut steps);
+        // What was read and never applied comes out of `next_line`.
+        let pending = output[at as usize..].to_vec();
+        let driver = base.driver.clone();
+        Some((
+            Self {
+                dir: dir.to_path_buf(),
+                out: append(&out_path).ok()?,
+                log: append(&log_path).ok()?,
+                pending,
+                at,
+                open: Vec::new(),
+                did,
+                frames,
+                unsent,
+                next_frame,
+                base,
+            },
+            driver,
+            steps,
+        ))
+    }
+
+    pub(crate) fn epoch(&self) -> u64 {
+        self.base.epoch
+    }
+
+    /// How often it has started over.
+    pub(crate) fn r#gen(&self) -> u64 {
+        self.base.r#gen
+    }
+
+    /// Names the input being applied, for the events it makes.
+    pub(crate) fn key(&self, step: char, n: u64) -> String {
+        format!("{}.{}.{step}{n}", self.base.epoch, self.base.r#gen)
+    }
+
+    /// Output as it was read.
+    pub(crate) fn read(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.out.write_all(bytes)?;
+        self.pending.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    /// The next whole line journaled, and the byte it ends at.
+    pub(crate) fn next_line(&mut self) -> Option<(String, u64)> {
+        let n = self.pending.iter().position(|b| *b == b'\n')? + 1;
+        let line = String::from_utf8_lossy(&self.pending[..n]).into_owned();
+        self.pending.drain(..n);
+        self.at += n as u64;
+        Some((line, self.at))
+    }
+
+    fn log(&mut self, entry: &Entry) {
+        if let Err(e) = self.log.write_all(&line(entry)) {
+            // i18n-ignore: log
+            eprintln!("atlas chat: cannot journal in {}: {e}", self.dir.display());
+        }
+    }
+
+    pub(crate) fn applied(&mut self, end: u64) {
+        self.log(&Entry::Line(end));
+    }
+
+    /// Log `input` before it is applied; [`Journal::done`] says it was.
+    pub(crate) fn did(&mut self, input: Input) -> String {
+        let n = self.did;
+        self.did += 1;
+        self.open.push(n);
+        self.log(&Entry::Did {
+            n,
+            at: self.at,
+            input,
+        });
+        self.key('c', n)
+    }
+
+    /// An input replayed and applied now.
+    pub(crate) fn redone(&mut self, n: u64) {
+        self.open.push(n);
+    }
+
+    pub(crate) fn done(&mut self) {
+        for n in std::mem::take(&mut self.open) {
+            self.log(&Entry::Done(n));
+        }
+    }
+
+    /// A frame for the engine's input: its number, unless it was journaled already.
+    pub(crate) fn frame(&mut self, frame: &str) -> Option<u64> {
+        if !self.frames.insert(frame.to_string()) {
+            return None;
+        }
+        let n = self.next_frame;
+        self.next_frame += 1;
+        self.log(&Entry::Out {
+            n,
+            frame: frame.to_string(),
+        });
+        self.unsent.insert(n, (frame.to_string(), 0));
+        Some(n)
+    }
+
+    /// What is still to be written, oldest first.
+    pub(crate) fn unsent(&self) -> Vec<u64> {
+        self.unsent.keys().copied().collect()
+    }
+
+    /// The rest of frame `n`.
+    pub(crate) fn rest(&self, n: u64) -> Option<(Vec<u8>, usize)> {
+        let (frame, sent) = self.unsent.get(&n)?;
+        Some((frame.as_bytes()[*sent..].to_vec(), *sent))
+    }
+
+    /// `bytes` of frame `n` have gone.
+    pub(crate) fn sent(&mut self, n: u64, bytes: usize) {
+        self.log(&Entry::Sent { n, bytes });
+        if let Some((frame, sent)) = self.unsent.get_mut(&n) {
+            *sent = bytes;
+            if bytes >= frame.len() {
+                self.unsent.remove(&n);
+            }
+        }
+    }
+
+    /// The turn is over and the driver holds all of it: start over from `driver`.
+    pub(crate) fn checkpoint(&mut self, driver: Value) {
+        let base = Base {
+            r#gen: self.base.r#gen + 1,
+            epoch: self.base.epoch,
+            driver,
+        };
+        let old = files(&self.dir, self.base.r#gen);
+        let pending = std::mem::take(&mut self.pending);
+        match Self::begin(&self.dir, base, pending.clone(), self.unsent.clone()) {
+            Ok(next) => {
+                *self = next;
+                let _ = std::fs::remove_file(old.0);
+                let _ = std::fs::remove_file(old.1);
+            }
+            Err(e) => {
+                self.pending = pending;
+                // i18n-ignore: log
+                eprintln!("atlas chat: cannot start over {}: {e}", self.dir.display());
+            }
+        }
+    }
+}

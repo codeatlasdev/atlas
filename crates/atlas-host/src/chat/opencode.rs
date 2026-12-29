@@ -3,17 +3,18 @@
 
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, message, num, text, tool_ended, tool_started,
+    Unsupported, kept, delta, message, num, text, tool_ended, tool_started,
 };
 use super::trust::Source;
 use crate::crew::run_events::FileOp;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Opencode {
     cwd: PathBuf,
     session: Option<String>,
@@ -205,6 +206,8 @@ impl Driver for Opencode {
         out.push_back(Out::Options);
         Ok(())
     }
+
+    kept!();
 
     fn options(&self) -> &Options {
         &self.options

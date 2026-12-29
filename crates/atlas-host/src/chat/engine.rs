@@ -1,32 +1,96 @@
 //! The process of an engine: its pipes, the lines it prints and how it ends. The person's own environment, settings
 //! and login: nothing of a crew's isolation is here.
+//!
+//! With a keeper ([`crate::keeper`]) the engine is its child and outlives this daemon: what it prints is journaled
+//! ([`super::journal`]) before it is read for meaning, and what it is sent is journaled with how much of it went.
 
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, watch};
+
+use super::journal::Shared;
 
 /// The most of stderr kept to say why an engine ended.
 const STDERR_KEEP: usize = 4096;
 /// The most bytes of one line (omp frames are under 1 MiB, a claude tool result can be large).
 const LINE_MAX: usize = 32 * 1024 * 1024;
 /// How long the pipes of an engine that has ended are still read.
-const PIPES: std::time::Duration = std::time::Duration::from_secs(2);
+const PIPES: Duration = Duration::from_secs(2);
 
 pub(crate) struct Engine {
     pub pid: Option<u32>,
     /// Which spawn of the chat this is: news of an older one is ignored.
     pub epoch: u64,
     /// Dropped: the engine's stdin closes.
-    stdin: Option<mpsc::UnboundedSender<String>>,
+    stdin: Option<mpsc::UnboundedSender<Write>>,
     gone: watch::Receiver<bool>,
+    /// The keeper holds it.
+    held: Option<Held>,
+}
+
+struct Held {
+    journal: Shared,
+    keeper: PathBuf,
+    id: String,
+    /// Left to the next hostd: its end is not this one's to clear.
+    left: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The tasks on its pipes: ended to leave the engine to the next hostd.
+    tasks: Vec<tokio::task::AbortHandle>,
+}
+
+enum Write {
+    Line(String),
+    /// A frame of the journal.
+    Frame(u64),
 }
 
 /// What the reader of an engine reports.
 pub(crate) enum News {
     Line(String),
-    Exit { success: bool, stderr: String },
+    /// The journal has more output.
+    Journaled,
+    Exit {
+        success: bool,
+        code: Option<i32>,
+        stderr: String,
+    },
+}
+
+/// The keeper to start an engine in, and the journal of what passes.
+pub(crate) struct Keep<'a> {
+    pub dir: &'a Path,
+    /// The chat's name in the keeper; each engine adds its epoch.
+    pub id: &'a str,
+    pub journal: Shared,
+}
+
+/// The environment an engine is given: the person's, without what names a pane of ours.
+fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
+    let mut env: std::collections::BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    env.extend(
+        atlas_core::login_env::vars()
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into())),
+    );
+    // hostd may itself have been started from an Atlas terminal: the engine is no pane of it.
+    for key in [
+        "ATLAS_PANE_KEY",
+        "ATLAS_HOOK_ENDPOINT",
+        "ATLAS_PTY_ID",
+        "ATLAS_TAB_ID",
+        "ATLAS_WORKTREE_ID",
+        "ATLAS_CHAT_ID",
+    ] {
+        env.remove(std::ffi::OsStr::new(key));
+    }
+    if let Some(chat) = chat {
+        env.insert("ATLAS_CHAT_ID".into(), chat.into());
+    }
+    env.into_iter().collect()
 }
 
 impl Engine {
@@ -56,88 +120,51 @@ impl Engine {
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(args)
             .current_dir(cwd)
-            .envs(atlas_core::login_env::vars())
+            .env_clear()
+            .envs(environment(chat))
             .stdin(if piped { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // hostd may itself have been started from an Atlas terminal: the engine is no pane of it.
-        for key in [
-            "ATLAS_PANE_KEY",
-            "ATLAS_HOOK_ENDPOINT",
-            "ATLAS_PTY_ID",
-            "ATLAS_TAB_ID",
-            "ATLAS_WORKTREE_ID",
-        ] {
-            cmd.env_remove(key);
-        }
-        cmd.env_remove("ATLAS_CHAT_ID");
-        if let Some(chat) = chat {
-            cmd.env("ATLAS_CHAT_ID", chat);
-        }
         atlas_core::sys::detach_tokio(&mut cmd);
         let mut child = cmd.spawn()?;
         let pid = child.id();
-        let stdin = child.stdin.take().map(|mut pipe| {
-            let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-            tokio::spawn(async move {
-                while let Some(line) = rx.recv().await {
-                    if pipe.write_all(line.as_bytes()).await.is_err() || pipe.flush().await.is_err()
-                    {
-                        break;
-                    }
-                }
-            });
-            tx
-        });
+        let stdin = child.stdin.take().map(|pipe| writer(pipe, None).0);
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let (done, gone) = watch::channel(false);
-        let errors = tokio::spawn(tail(stderr));
-        let news = std::sync::Arc::new(parking_lot::Mutex::new(news));
-        let said = news.clone();
-        let lines = tokio::spawn(async move {
-            if let Some(pipe) = stdout {
-                let mut reader = BufReader::new(pipe);
-                let mut line = Vec::new();
-                while let Ok(1..) = (&mut reader)
-                    .take(LINE_MAX as u64)
-                    .read_until(b'\n', &mut line)
-                    .await
-                {
-                    said.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
-                    line.clear();
-                }
+        let ended = async move {
+            match child.wait().await {
+                Ok(s) => s.code(),
+                Err(_) => None,
             }
-        });
-        tokio::spawn(async move {
-            let success = child.wait().await.is_ok_and(|s| s.success());
-            let _ = done.send(true);
-            // A grandchild may hold a pipe long after the engine has gone: it is not waited for.
-            let quiet = (lines.abort_handle(), errors.abort_handle());
-            if tokio::time::timeout(PIPES, lines).await.is_err() {
-                quiet.0.abort();
-            }
-            let stderr = match tokio::time::timeout(PIPES, errors).await {
-                Ok(tail) => tail.unwrap_or_default(),
-                Err(_) => {
-                    quiet.1.abort();
-                    String::new()
-                }
-            };
-            news.lock()(News::Exit { success, stderr });
-        });
+        };
+        watch_end(stdout, stderr, ended, done, None, news);
         Ok(Self {
             pid,
             epoch,
             stdin,
             gone,
+            held: None,
         })
     }
 
     pub(crate) fn write(&self, frame: &serde_json::Value) {
-        if let Some(tx) = &self.stdin {
-            let _ = tx.send(format!("{frame}\n"));
-        }
+        let Some(tx) = &self.stdin else {
+            return;
+        };
+        let line = format!("{frame}\n");
+        let write = match &self.held {
+            Some(held) => match held.journal.lock().frame(&line) {
+                Some(n) => Write::Frame(n),
+                None => return,
+            },
+            None => Write::Line(line),
+        };
+        let _ = tx.send(write);
+    }
+
+    pub(crate) fn journal(&self) -> Option<&Shared> {
+        self.held.as_ref().map(|h| &h.journal)
     }
 
     pub(crate) fn kill(&self) {
@@ -149,8 +176,16 @@ impl Engine {
     }
 
     /// Close stdin and wait for the process to end, killing it after `grace`. It is gone when this returns.
-    pub(crate) async fn end(mut self, grace: std::time::Duration) {
+    pub(crate) async fn end(mut self, grace: Duration) {
         self.stdin = None;
+        #[cfg(unix)]
+        if let Some(held) = &self.held {
+            // The writer's copy and the keeper's: then it reads the end of its input.
+            if let Some(writer) = held.tasks.first() {
+                writer.abort();
+            }
+            let _ = crate::keeper::Keeper::at(&held.keeper).shut_input(&held.id);
+        }
         let mut gone = self.gone.clone();
         if tokio::time::timeout(grace, gone.wait_for(|g| *g))
             .await
@@ -160,10 +195,299 @@ impl Engine {
             let _ = tokio::time::timeout(grace, gone.wait_for(|g| *g)).await;
         }
     }
+
+    /// Stop reading and writing and leave it running, for the next hostd. Nothing is read once this returns.
+    #[cfg(unix)]
+    pub(crate) async fn detach(self) {
+        let Some(held) = &self.held else { return };
+        held.left.store(true, std::sync::atomic::Ordering::SeqCst);
+        for task in &held.tasks {
+            task.abort();
+        }
+        for task in &held.tasks {
+            while !task.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+mod keep {
+    use std::os::fd::OwnedFd;
+
+    use tokio::net::unix::pipe;
+
+    use super::*;
+    use crate::keeper::{self, Keeper, Stdio as Ends};
+
+    impl Engine {
+        /// Start it in the keeper. A keeper left from before an app update starts nothing (macOS: what it starts would
+        /// not have what the person allowed Atlas); this daemon starts it and gives the keeper a copy.
+        pub(crate) fn spawn_kept(
+            keep: Keep<'_>,
+            chat: &str,
+            program: &Path,
+            args: &[String],
+            cwd: &Path,
+            piped: bool,
+            epoch: u64,
+            news: impl Fn(News) + Send + 'static,
+        ) -> std::io::Result<Self> {
+            let k = Keeper::at(keep.dir);
+            let mut argv = vec![program.to_string_lossy().into_owned()];
+            argv.extend_from_slice(args);
+            let env = environment(Some(chat));
+            let cwd = cwd.to_string_lossy();
+            let id = format!("{}-{epoch}", keep.id);
+            let spawn = keeper::Spawn {
+                id: &id,
+                argv: &argv,
+                cwd: &cwd,
+                env: &env,
+                cols: 0,
+                rows: 0,
+                umask: crate::pty::umask(),
+                pipes: true,
+            };
+            if !keeper::same_identity(keep.dir) {
+                return Err(std::io::ErrorKind::Unsupported.into());
+            }
+            let started = k.spawn(&spawn)?;
+            if !piped {
+                let _ = k.shut_input(&id);
+            }
+            let Ends::Pipes {
+                stdin,
+                stdout,
+                stderr,
+            } = started.io
+            else {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            };
+            Self::attach(
+                keep,
+                started.pid,
+                epoch,
+                stdin.filter(|_| piped),
+                stdout,
+                stderr,
+                None,
+                news,
+            )
+        }
+
+        /// The engine `keep.id` a hostd before this one left in the keeper, or `None` when it holds none.
+        pub(crate) fn take(
+            keep: Keep<'_>,
+            epoch: u64,
+            news: impl Fn(News) + Send + 'static,
+        ) -> Option<Self> {
+            let k = Keeper::at(keep.dir);
+            let id = format!("{}-{epoch}", keep.id);
+            let entry = k.list().ok()?.into_iter().find(|e| e.id == id)?;
+            let Ends::Pipes {
+                stdin,
+                stdout,
+                stderr,
+            } = k.take(&id).ok()?
+            else {
+                return None;
+            };
+            Self::attach(
+                keep,
+                entry.pid,
+                epoch,
+                stdin,
+                stdout,
+                stderr,
+                entry.exited,
+                news,
+            )
+            .ok()
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn attach(
+            keep: Keep<'_>,
+            pid: u32,
+            epoch: u64,
+            stdin: Option<OwnedFd>,
+            stdout: OwnedFd,
+            stderr: OwnedFd,
+            exited: Option<Option<i32>>,
+            news: impl Fn(News) + Send + 'static,
+        ) -> std::io::Result<Self> {
+            let mut tasks = Vec::new();
+            let stdin = match stdin {
+                Some(fd) => {
+                    let pipe = pipe::Sender::from_owned_fd(fd)?;
+                    let (tx, task) = writer(pipe, Some(keep.journal.clone()));
+                    tasks.push(task);
+                    // What the last hostd had not finished writing.
+                    for n in keep.journal.lock().unsent() {
+                        let _ = tx.send(Write::Frame(n));
+                    }
+                    Some(tx)
+                }
+                None => None,
+            };
+            let stdout = pipe::Receiver::from_owned_fd(stdout)?;
+            let stderr = pipe::Receiver::from_owned_fd(stderr)?;
+            let (done, gone) = watch::channel(false);
+            let (ended_tx, ended_rx) = tokio::sync::oneshot::channel();
+            let id = format!("{}-{epoch}", keep.id);
+            let (dir, name) = (keep.dir.to_path_buf(), id.clone());
+            let left = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let kept = left.clone();
+            // A thread of its own: it blocks until the engine ends, and a runtime waits for its blocking pool.
+            std::thread::Builder::new()
+                .name("chat-wait".into())
+                .spawn(move || {
+                    let code = exited.unwrap_or_else(|| {
+                        Keeper::at(&dir).wait(&name).unwrap_or_else(|_| {
+                            // The keeper is gone, or it did not start this one: nobody learns its code.
+                            while atlas_core::sys::pid_alive(pid) {
+                                std::thread::sleep(Duration::from_millis(200));
+                            }
+                            None
+                        })
+                    });
+                    let _ = ended_tx.send(code);
+                    // Only now that the keeper has reaped it: forgotten while it runs, it would stay a zombie.
+                    if !kept.load(std::sync::atomic::Ordering::SeqCst) {
+                        let _ = Keeper::at(&dir).forget(&name, false);
+                    }
+                })?;
+            let ended = async move { ended_rx.await.ok().flatten() };
+            tasks.extend(watch_end(
+                Some(stdout),
+                Some(stderr),
+                ended,
+                done,
+                Some(keep.journal.clone()),
+                news,
+            ));
+            Ok(Self {
+                pid: Some(pid),
+                epoch,
+                stdin,
+                gone,
+                held: Some(Held {
+                    journal: keep.journal,
+                    keeper: keep.dir.to_path_buf(),
+                    id,
+                    left,
+                    tasks,
+                }),
+            })
+        }
+    }
+}
+
+/// Write what is sent to `pipe`, a journaled frame with how much of it went after every write.
+fn writer(
+    mut pipe: impl AsyncWrite + Unpin + Send + 'static,
+    journal: Option<Shared>,
+) -> (mpsc::UnboundedSender<Write>, tokio::task::AbortHandle) {
+    let (tx, mut rx) = mpsc::unbounded_channel::<Write>();
+    let task = tokio::spawn(async move {
+        while let Some(write) = rx.recv().await {
+            match write {
+                Write::Line(line) => {
+                    if pipe.write_all(line.as_bytes()).await.is_err() || pipe.flush().await.is_err()
+                    {
+                        break;
+                    }
+                }
+                Write::Frame(n) => {
+                    let Some(journal) = &journal else { continue };
+                    let Some((rest, mut sent)) = journal.lock().rest(n) else {
+                        continue;
+                    };
+                    let mut rest = &rest[..];
+                    while !rest.is_empty() {
+                        let Ok(n_bytes @ 1..) = pipe.write(rest).await else {
+                            return;
+                        };
+                        sent += n_bytes;
+                        rest = &rest[n_bytes..];
+                        journal.lock().sent(n, sent);
+                    }
+                }
+            }
+        }
+    });
+    (tx, task.abort_handle())
+}
+
+/// Read the pipes of an engine and report its end. With a journal, output is journaled and reported by
+/// [`News::Journaled`]; else line by line.
+fn watch_end(
+    stdout: Option<impl AsyncRead + Unpin + Send + 'static>,
+    stderr: Option<impl AsyncRead + Unpin + Send + 'static>,
+    ended: impl Future<Output = Option<i32>> + Send + 'static,
+    done: watch::Sender<bool>,
+    journal: Option<Shared>,
+    news: impl Fn(News) + Send + 'static,
+) -> [tokio::task::AbortHandle; 3] {
+    let errors = tokio::spawn(tail(stderr));
+    let news = std::sync::Arc::new(parking_lot::Mutex::new(news));
+    let said = news.clone();
+    let lines = tokio::spawn(async move {
+        let Some(mut pipe) = stdout else { return };
+        let mut chunk = vec![0; 64 * 1024];
+        let mut line = Vec::new();
+        while let Ok(n @ 1..) = pipe.read(&mut chunk).await {
+            if let Some(journal) = &journal {
+                // Journaled before anything can wait, so a death of hostd loses nothing it read.
+                if let Err(e) = journal.lock().read(&chunk[..n]) {
+                    // i18n-ignore: log
+                    eprintln!("atlas chat: cannot journal the engine's output: {e}");
+                }
+                said.lock()(News::Journaled);
+                continue;
+            }
+            for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
+                line.extend_from_slice(part);
+                if line.ends_with(b"\n") || line.len() >= LINE_MAX {
+                    said.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
+                    line.clear();
+                }
+            }
+        }
+        if !line.is_empty() {
+            said.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
+        }
+    });
+    let readers = [lines.abort_handle(), errors.abort_handle()];
+    let waiter = tokio::spawn(async move {
+        let code = ended.await;
+        let _ = done.send(true);
+        // A grandchild may hold a pipe long after the engine has gone: it is not waited for.
+        let quiet = (lines.abort_handle(), errors.abort_handle());
+        if tokio::time::timeout(PIPES, lines).await.is_err() {
+            quiet.0.abort();
+        }
+        let stderr = match tokio::time::timeout(PIPES, errors).await {
+            Ok(tail) => tail.unwrap_or_default(),
+            Err(_) => {
+                quiet.1.abort();
+                String::new()
+            }
+        };
+        news.lock()(News::Exit {
+            success: code == Some(0),
+            code,
+            stderr,
+        });
+    });
+    let [a, b] = readers;
+    [a, b, waiter.abort_handle()]
 }
 
 /// The last of what an engine wrote to stderr, to say why it ended.
-async fn tail(stderr: Option<tokio::process::ChildStderr>) -> String {
+async fn tail(stderr: Option<impl AsyncRead + Unpin>) -> String {
     let mut tail = Vec::new();
     if let Some(mut pipe) = stderr {
         let mut chunk = [0u8; 1024];

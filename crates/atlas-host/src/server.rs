@@ -972,6 +972,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         )),
         lab: lab.as_ref().map(|(l, _)| l.clone()),
     });
+    hub.chat.keep_in(held.chats_in());
     // A lab is seeded from main before anything can ask it (the phone link below, the socket's accept loop), so its
     // first answer is never an empty list of agents. A failed seed is retried by `follow`, as after any drop.
     let lab_first = match &lab {

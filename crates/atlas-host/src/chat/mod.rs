@@ -18,6 +18,7 @@ mod engine;
 pub(crate) mod error;
 mod feed;
 mod handoff;
+mod journal;
 mod lifecycle;
 mod models;
 mod omp;
@@ -234,9 +235,19 @@ pub(crate) struct Chats {
     agents: Mutex<std::collections::HashSet<u64>>,
     /// hostd is handing over, taking over or stopping: no command runs.
     held: std::sync::atomic::AtomicBool,
+    /// The dir of the keeper engines are started in, so that they outlive this daemon.
+    keeper: Mutex<Option<PathBuf>>,
 }
 
 impl Chats {
+    pub(crate) fn keep_in(&self, dir: Option<PathBuf>) {
+        *self.keeper.lock() = dir;
+    }
+
+    #[cfg(unix)]
+    fn keeper(&self) -> Option<PathBuf> {
+        self.keeper.lock().clone()
+    }
     pub(crate) fn name_agent(&self, connection: u64) {
         self.agents.lock().insert(connection);
     }
@@ -316,7 +327,13 @@ pub(crate) fn settle_after(
 }
 
 pub(crate) async fn end_all(hub: &Hub) {
-    lifecycle::end_all(hub).await;
+    lifecycle::end_all(hub, false).await;
+}
+
+/// hostd hands over: the engines the keeper holds go on, for the successor to take.
+#[cfg(unix)]
+pub(crate) async fn leave_all(hub: &Hub) {
+    lifecycle::end_all(hub, true).await;
 }
 
 /// Run a `chat_*` command of the connection `origin` names, its failure with the code and the next step.

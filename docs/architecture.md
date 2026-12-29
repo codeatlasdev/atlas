@@ -97,6 +97,7 @@ The job's own process is `atlas hostd --supervise`, which starts hostd and start
 | The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor | `restarts_a_killed…` |
 | hostd crashes or is killed (`kill -9`), macOS and Linux | stay; the new hostd takes them back | a new one within 12 s under the service; without it, when a client next asks | `keeper.rs` |
 | hostd crashes, Windows | **end**; their scrollback stays | a new one when a client next asks | none |
+| hostd crashes, is killed or is updated while a project chat's turn runs (macOS and Linux) | the engine goes on; its thread has every line once | replaced | `chat_keeper.rs` |
 | The keeper is killed or crashes | stay while hostd runs; hostd starts another and gives it the terminals (their exit codes are then unknown) | stays | `a_killed_keeper…` |
 | `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks | `restarts_a_killed…`, `idle.rs` |
 | Log out or reboot | **end**; their scrollback stays | starts again at the next login | by hand |
@@ -108,8 +109,20 @@ The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_st
 One process holding every PTY master and everything else meant a crash of hostd ended every terminal. The **keeper** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) is the same binary doing only this: it starts the programs, keeps one copy of each master and gives hostd another. Output never passes through it, so it adds no latency and no memory per byte. It is one thread that sleeps in `poll`, with no async runtime, no JSON and fixed frame limits, and its protocol is `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` and `quit`, versioned so that older and newer hostds talk to it. It is the programs' parent, so it knows their exit codes, also those of programs that end while hostd is away. There is one per hostd dir; the supervisor starts it before hostd, and without a service hostd starts it detached.
 
 - hostd starts, asks `list`, takes every master and resumes reading and the scrollback in `<id>.bin`. It waits at most a few seconds: a keeper that hangs never blocks the start, its terminals are adopted when it answers, and meanwhile new terminals start without it (`atlas hostd --check --json` shows `keeper.problem`, `atlas doctor` says it).
-- A program that talks through three pipes instead of a pty (a line protocol) is held the same way, standard error included; `shut` closes the keeper's copy of its input, so that the end of input reaches it. Project chats and crew turns do not use it yet. What a reader of pipes had read and not written when it died is gone, as pipes have no replay: a caller writes each read to a journal before it parses it, which leaves at most one read; only a program that writes to a file instead of a pipe loses nothing.
+- A program that talks through three pipes instead of a pty (a line protocol) is held the same way, standard error included; `shut` closes the keeper's copy of its input, so that the end of input reaches it. Project chats use it (below); headless crew turns do not yet. What a reader of pipes had read and not written when it died is gone, as pipes have no replay: a caller writes each read to a journal before it parses it, which leaves at most one read; only a program that writes to a file instead of a pipe loses nothing.
 - While hostd is away nobody reads, so a program waits on a full terminal buffer and goes on when hostd is back.
+- **Project chats.** hostd starts the engine of a chat in the keeper, in pipes, and journals each read of its output in the chat's folder before it reads it for meaning, with the person's own inputs (message, answer, stop) and every frame for the engine's input with how much of it went. The next hostd rebuilds the driver from the journal, applies only what was not applied, finishes a half-written frame from where it stopped and goes on reading the same pipe. The journal starts over at the end of each turn. An output file instead of a pipe would lose nothing even at the moment of death, but it would need polling or file events (cost at rest), one more write path in the engine and could not be cut while the engine appends to it; the journal costs one write per read. What is left to lose is a kill between a read or write call and the line that records it, microseconds apart.
+
+  | In hostd's memory during a turn | How it comes back |
+  |---|---|
+  | Driver: request numbers, calls in progress, message being streamed, pending prompt | state at the start of the turn, then the journal played again |
+  | Open permissions and questions | the engine's own requests in the journal, under the same card id |
+  | Messages steered and not taken, helpers and background work | the journal |
+  | Text of the message being written and how much of it was pushed | the journal and the thread's `chat_text` lines |
+  | Stop asked | the journal; its time limit starts again |
+  | Queue, draft, ledger of sends, running message | `record.json`, as before |
+  | A move to a terminal that waits for the turn; idle timers | the client asks again; timers start again |
+
 - **What a crash loses** is only what hostd had read and not yet written to `<id>.bin`: the reader writes it as soon as the program pauses, or every 8 KiB while it keeps printing, so under 8 KiB and one read (1024 bytes on macOS, 16 KiB on Linux) per terminal. In the test with 20 terminals printing numbered lines, no line was lost on macOS.
 - The hygiene sweep counts the keeper as the owner of the terminals it holds, so a new hostd does not take live programs for orphans.
 - An older hostd without a keeper hands its terminals over as before; the new one gives the keeper a copy of each master. Their exit codes stay unknown, as they are not the keeper's children. A newer keeper replaces an older one in place (`exec`), children and exit codes included.

@@ -150,6 +150,7 @@ async fn probe(adapter: &'static dyn Adapter, program: &Path, folder: &Path) -> 
                         driver.line(&frame, &mut out);
                     }
                 }
+                Some(News::Journaled) => {}
                 Some(News::Exit { success: true, .. }) if listing => return Ok(()),
                 Some(News::Exit { stderr, .. }) => return Err(stderr),
                 None => return Err(String::new()),

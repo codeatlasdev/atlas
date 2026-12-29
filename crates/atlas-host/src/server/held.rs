@@ -292,6 +292,11 @@ impl Held {
         }
     }
 
+    /// Where a chat's engine is started so that it outlives this daemon.
+    pub(super) fn chats_in(&self) -> Option<PathBuf> {
+        self.keeps.then(|| self.dir.clone())
+    }
+
     /// The scrollback `id` may belong to a program a silent keeper still runs: it is not shown as ended.
     pub(super) fn may_run(&self, scroll_dir: &Path, id: &str) -> bool {
         self.start.as_ref().is_some_and(Start::may_hold) && Session::saved_runs(id, scroll_dir)

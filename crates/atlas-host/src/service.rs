@@ -437,6 +437,8 @@ pub struct KeeperReport {
     pub pid: Option<u32>,
     /// Terminals it holds.
     pub held: Option<u32>,
+    /// Whether the turn of a project chat goes on when hostd crashes, is killed or is updated.
+    pub chats_survive: bool,
     /// `unsupported` (Windows: a crash of hostd ends its terminals) | `not_running` | `not_answering` | null.
     pub problem: Option<&'static str>,
 }
@@ -449,6 +451,7 @@ pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
             running: true,
             pid: Some(h.pid),
             held: Some(h.held),
+            chats_survive: crate::keeper::same_identity(dir),
             problem: None,
         },
         Err(_) => {
@@ -457,6 +460,7 @@ pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
                 running: false,
                 pid,
                 held: None,
+                chats_survive: false,
                 problem: match pid {
                     Some(_) => Some("not_answering"),
                     None => hostd.then_some("not_running"),
@@ -472,6 +476,7 @@ pub fn keeper_report(_dir: &std::path::Path, _hostd: bool) -> KeeperReport {
         running: false,
         pid: None,
         held: None,
+        chats_survive: false,
         problem: Some("unsupported"),
     }
 }

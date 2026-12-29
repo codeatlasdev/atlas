@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, diff_counts, message, notice, num, pictures, text, tool_ended,
+    Unsupported, kept, delta, diff_counts, message, notice, num, pictures, text, tool_ended,
     tool_started, write,
 };
 use super::trust::{self, Source};
@@ -18,7 +19,7 @@ use crate::crew::plan_usage::read::codex_reset;
 use crate::crew::run_events::{FileDelta, FileOp, RunEvent};
 use crate::crew::run_plan::PlanItem;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Codex {
     cwd: PathBuf,
     /// The thread to resume, else one is started.
@@ -32,8 +33,10 @@ pub(crate) struct Codex {
     limits: Value,
     requests: u64,
     /// What each open request of ours was: its method and the client id of its message.
-    sent: HashMap<u64, (&'static str, Option<String>)>,
+    sent: HashMap<u64, (String, Option<String>)>,
+    #[serde(skip)]
     calls: HashMap<String, (String, Value, Instant)>,
+    #[serde(skip)]
     thinking: HashMap<String, Instant>,
     /// A message with no phase: the last one of the turn is its answer.
     held: Option<(String, String)>,
@@ -113,7 +116,7 @@ impl Codex {
         params: Value,
     ) {
         self.requests += 1;
-        self.sent.insert(self.requests, (method, client));
+        self.sent.insert(self.requests, (method.into(), client));
         write(
             out,
             json!({"id": self.requests, "method": method, "params": params}),
@@ -139,7 +142,7 @@ impl Codex {
         };
         if v["error"].is_object() {
             let why = text(&v["error"]["message"]).to_string();
-            match method {
+            match method.as_str() {
                 "turn/steer" | "model/list" | "turn/interrupt" => {
                     if method == "turn/steer" {
                         out.extend(client.map(Out::Refused));
@@ -151,7 +154,7 @@ impl Codex {
             return;
         }
         let r = &v["result"];
-        match method {
+        match method.as_str() {
             "initialize" => {
                 write(out, json!({"method": "initialized"}));
                 match self.resume.clone() {
@@ -541,6 +544,8 @@ impl Driver for Codex {
         out.push_back(Out::Options);
         Ok(())
     }
+
+    kept!();
 
     fn options(&self) -> &Options {
         &self.options

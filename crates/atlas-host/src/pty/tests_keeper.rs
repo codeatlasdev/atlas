@@ -40,10 +40,12 @@ async fn a_reused_pid_is_never_recorded_as_a_terminals_root() {
     std::fs::create_dir(&scroll).unwrap();
     let s = Session::spawn(sh("sleep 30"), &scroll).unwrap();
     let all = std::slice::from_ref(&s);
+    // A registry of its own: the spawn's record, still being written to its own, would hide what `own_all` writes.
+    let clean = tempfile::tempdir().unwrap();
+    let scroll = clean.path().join("scrollback");
+    std::fs::create_dir(&scroll).unwrap();
     let roots =
         || atlas_core::hygiene::Registry::in_existing(&crate::paths::hygiene_base(&scroll)).roots();
-    // The spawn's own record would hide what `own_all` writes.
-    std::fs::remove_dir_all(crate::paths::hygiene_base(&scroll).join("hygiene")).unwrap();
     // As if the pid were another process's by now: it did not start when this terminal's program did.
     s.born.fetch_add(1, SeqCst);
     super::own_all(dir.path(), &scroll, all);

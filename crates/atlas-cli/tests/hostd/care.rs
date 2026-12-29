@@ -142,7 +142,6 @@ async fn hostd_starts_over_damaged_files_and_keeps_them() {
         "mobile/key",
         "mobile/devices.json",
         "mobile/invites.json",
-        "members/members.json",
         "engine-accounts/index.json",
         "crew/c1/crewmate.json",
         "hostd/scrollback/s1.json",

@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "9de4ee279bd9dcd7eb7a424534737193b98a2d20"
+source_sha: "22813deb98dc1a7603e4afaaf05744d822b39eda"
 translation: machine
 ---
 
@@ -109,7 +109,7 @@ O hostd informa o que há de errado com ele e mantém os terminais funcionando. 
 | Problema | O que acontece |
 |---|---|
 | O `hostd.log` cresce | Ele guarda 4 MB no máximo; a parte anterior fica em `hostd.log.1`. Uma linha que se repete é escrita uma vez e depois contada. Um log já acima do limite é cortado na partida. |
-| Um arquivo de estado está truncado ou com lixo | Ele é movido para `<arquivo>.corrupt-<ms>` e a última cópia boa (`<arquivo>.good`, com no máximo 5 minutos; a lista de celulares pareados é copiada a cada gravação) entra no lugar. Segredos, tokens, membros e convites não ganham cópia. A `key` do celular nunca é removida: sem uma cópia boa, a ligação com o celular fica desligada. |
+| Um arquivo de estado está truncado ou com lixo | Ele é movido para `<arquivo>.corrupt-<ms>` e a última cópia boa (`<arquivo>.good`, com no máximo 5 minutos; a lista de celulares pareados é copiada a cada gravação) entra no lugar. Tokens e convites não ganham cópia; os arquivos de que o próprio leitor cuida (membros, segredos, Telegram, tokens de push) ficam com ele. A `key` do celular nunca é removida: sem uma cópia boa, a ligação com o celular fica desligada. |
 | Crew, chat, celular ou servidores de linguagem entram em pânico ou não carregam | Essa parte fica desligada e os comandos dela respondem `hostd.part_off`. Os terminais funcionam. |
 | 3 fins não limpos em 60 s | Só os terminais partem. As outras partes voltam uma de cada vez, com 30 s entre elas; aquela em que o hostd morrer fica desligada. |
 | O runtime para de responder por 10 s | Uma amostra da pilha é salva em `hostd/stuck-<ms>.txt` (macOS e Linux). |

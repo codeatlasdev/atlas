@@ -29,21 +29,25 @@ enum Shape {
     Token,
     /// The phone's identity: 32 bytes. Copied aside and never removed: a missing one is a new identity.
     Key,
+    /// Its owner sets it aside or refuses to write over it (`paths::read_json_or_aside`, the crew's members): only
+    /// what it kept is reported.
+    Theirs,
 }
 
-/// A bigger file is not state: it is left alone.
-const MOST: u64 = 64 << 20;
-/// No second copy: a removed secret would stay on disk, and an old list of who may get in would let them in again.
-const NO_COPY: [&str; 8] = [
+/// Files whose readers answer for them.
+const THEIRS: [&str; 6] = [
     "members.json",
-    "invites.json",
     "secrets.json",
     "vault.json",
     "secret-meta.json",
     "telegram.json",
     "tokens.json",
-    "hostd.token",
 ];
+
+/// A bigger file is not state: it is left alone.
+const MOST: u64 = 64 << 20;
+/// No second copy: an old list of who may get in would let them in again.
+const NO_COPY: [&str; 1] = ["invites.json"];
 
 /// Check every state file under `dir` (and the desktop's list of crew servers under `registry`), and say which
 /// were ever unreadable and are still kept.
@@ -108,7 +112,7 @@ fn places(dir: &Path, registry: &Path) -> Vec<(PathBuf, Files)> {
                 ("crew.json", Json),
                 ("resources.json", Json),
                 ("plan-usage.json", Json),
-                ("telegram.json", Json),
+                ("telegram.json", Shape::Theirs),
             ],
         ),
         named(
@@ -152,11 +156,19 @@ fn reads(bytes: &[u8], shape: Shape) -> bool {
             !t.is_empty() && t.iter().all(u8::is_ascii_graphic)
         }
         Shape::Key => bytes.len() == 32,
+        Shape::Theirs => true,
     }
 }
 
 /// `mend`: the time to date a damaged file with; `None` only copies.
 fn check(file: &Path, shape: Shape, mend: Option<u64>) {
+    let is = |names: &[&str]| {
+        file.file_name()
+            .is_some_and(|n| names.iter().any(|s| n == *s))
+    };
+    if matches!(shape, Shape::Theirs) || is(&THEIRS) {
+        return;
+    }
     let Ok(meta) = std::fs::symlink_metadata(file) else {
         return;
     };
@@ -168,9 +180,7 @@ fn check(file: &Path, shape: Shape, mend: Option<u64>) {
         return;
     };
     let good = suffixed(file, ".good");
-    let secret = file
-        .file_name()
-        .is_some_and(|n| NO_COPY.iter().any(|s| n == *s))
+    let no_copy = is(&NO_COPY)
         || matches!(shape, Shape::Token)
         // A terminal's description is deleted with it and read without it: a copy would only pile up.
         || file
@@ -182,7 +192,7 @@ fn check(file: &Path, shape: Shape, mend: Option<u64>) {
             .ok()
             .zip(meta.modified().ok())
             .is_none_or(|(copy, now)| copy < now);
-        if !secret && stale {
+        if !no_copy && stale {
             let _ = write_atomic(&good, &bytes, Mode::OwnerOnly);
         }
         return;

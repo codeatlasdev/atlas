@@ -32,12 +32,15 @@
 	$effect(() => {
 		const id = pty;
 		waiting = false;
-		const off = listen<{ ev: string; pty?: string; waiting?: boolean; lost?: boolean }>("host://event", (e) => {
-			if (e.payload.ev !== "pty_input" || e.payload.pty !== id) return;
-			// `lost: false` alone: typing again settles what a restart lost.
-			if (e.payload.lost === false) delete ws.ptys[id]?.input_lost;
-			else waiting = !!e.payload.waiting;
-		});
+		const off = listen<{ ev: string; pty?: string; waiting?: boolean; lost?: boolean }>(
+			"host://event",
+			(e) => {
+				if (e.payload.ev !== "pty_input" || e.payload.pty !== id) return;
+				// `lost: false` alone: typing again settles what a restart lost.
+				if (e.payload.lost === false) delete ws.ptys[id]?.input_lost;
+				else waiting = !!e.payload.waiting;
+			},
+		);
 		return () => void off.then((u) => u());
 	});
 	/** The native view stopped showing what the program writes. */

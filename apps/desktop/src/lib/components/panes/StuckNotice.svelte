@@ -15,6 +15,8 @@
 		<span>{m.workbench_term_pane_view_stuck()}</span>
 		<Button size="sm" onclick={onReload}>{m.workbench_term_pane_reload_view()}</Button>
 	{:else}
-		<span role="status">{lost ? m.workbench_term_pane_input_lost() : m.workbench_term_pane_input_waiting()}</span>
+		<span role="status"
+			>{lost ? m.workbench_term_pane_input_lost() : m.workbench_term_pane_input_waiting()}</span
+		>
 	{/if}
 </PaneNotice>

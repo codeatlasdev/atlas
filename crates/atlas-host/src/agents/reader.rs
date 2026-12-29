@@ -122,7 +122,7 @@ impl Entry {
             return Ok(true);
         }
         // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-        let mut file = std::fs::File::open(path)?;
+        let mut file = crate::fs::open_regular(path)?;
         let replaced = self.stat.is_some_and(|s| s.born != now.born);
         if replaced || now.len < self.offset || !self.still_there(&mut file)? {
             self.restart(self.timeline.is_some());

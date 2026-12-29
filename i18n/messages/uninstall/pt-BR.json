@@ -1,3 +1,0 @@
-{
-	"uninstall_cannot_become_root": "não foi possível obter privilégios de root aqui; rode: {command}"
-}

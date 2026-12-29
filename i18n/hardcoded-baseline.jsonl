@@ -1,6 +1,0 @@
-{"ratchet":"platform","file":"apps/desktop/src/app.html","count":0}
-{"ratchet":"rust","file":"crates/atlas-cli/src/commands/cache.rs","count":0}
-{"ratchet":"rust-ui","file":"crates/atlas-cli/src/commands/crew/install.rs","count":0}
-{"ratchet":"shortcut","file":"apps/desktop/src/lib/components/IdentityDialog.svelte","count":0}
-{"ratchet":"svelte","file":"apps/desktop/src/lib/components/AgentSettings.svelte","count":0}
-{"ratchet":"writing","file":"CHANGELOG.md","count":52}

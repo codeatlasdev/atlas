@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The app's ground while Flutter starts (Android 11 and older, and after the system splash on 12+). -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/atlas_ground" />
-</layer-list>

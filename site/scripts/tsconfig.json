@@ -1,5 +1,0 @@
-{
-  "extends": "astro/tsconfigs/strict",
-  "include": ["./**/*"],
-  "compilerOptions": { "types": ["bun"], "noEmit": true }
-}

@@ -27,10 +27,10 @@ impl Session {
     #[cfg(unix)]
     pub fn signal(&self, sig: &str) -> Result<()> {
         let s = match sig {
-            "TERM" => libc::SIGTERM,
-            "KILL" => libc::SIGKILL,
+            "TERM" => atlas_core::sys::SIGTERM,
+            "KILL" => atlas_core::sys::SIGKILL,
             "INT" => libc::SIGINT,
-            "HUP" => libc::SIGHUP,
+            "HUP" => atlas_core::sys::SIGHUP,
             // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
             other => return Err(anyhow!("unknown signal {other}")),
         };
@@ -43,9 +43,11 @@ impl Session {
         }
         // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
-        // SAFETY: plain kill(2) on a positive pid we spawned.
-        if unsafe { libc::kill(pid as libc::pid_t, s) } != 0 {
-            return Err(std::io::Error::last_os_error().into());
+        // Only while the pid is still this terminal's program (the keeper reaps it the moment it ends, so the number
+        // may be another's). Asked of the system, not of the keeper: a hung one must not stall the connection.
+        let born = self.born.load(std::sync::atomic::Ordering::Relaxed);
+        if atlas_core::procs::start_time(pid).is_some_and(|s| s == born) {
+            atlas_core::sys::signal_pid(pid, s);
         }
         Ok(())
     }
@@ -132,6 +134,21 @@ impl Session {
         let _ = std::fs::remove_file(bin_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
+        drop(b);
+        self.unhold(false);
+    }
+
+    /// Tell the keeper to let go of the terminal; `keep_status`: the program ended and its code stays.
+    pub(super) fn unhold(&self, keep_status: bool) {
+        #[cfg(unix)]
+        {
+            let base = crate::paths::hygiene_base(&self.dir);
+            if crate::keeper::socket(&base).exists() {
+                let _ = crate::keeper::Keeper::at(&base).forget(&self.id, keep_status);
+            }
+        }
+        #[cfg(windows)]
+        let _ = keep_status;
     }
 
     pub fn clear(&self) {

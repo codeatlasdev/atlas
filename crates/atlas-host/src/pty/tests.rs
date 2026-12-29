@@ -1003,6 +1003,31 @@ mod isolated {
         s.kill().await;
     }
 
+    // #1568: the helper starts another user's terminal; the keeper holds a copy and the next hostd drives it again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_crewmates_terminal_of_another_user_comes_back_from_the_keeper() {
+        use crate::keeper::{Keeper, serve_in_thread};
+        let r = rig();
+        r.engine(
+            "claude",
+            "trap 'exit 9' TERM; echo up; while :; do /bin/sleep 0.05; done",
+        );
+        let scroll = tempfile::Builder::new().tempdir_in("/tmp").unwrap(); // a short socket path
+        serve_in_thread(scroll.path());
+        let s = Session::spawn_as(req(&r, ""), scroll.path(), Some((&r.client, USER))).unwrap();
+        until_text(&s, "up").await;
+        s.freeze().await.unwrap();
+        let k = Keeper::at(scroll.path());
+        let held = k.list().unwrap();
+        assert_eq!(held.len(), 1);
+        let s2 = Session::from_keeper(&k, &held[0], scroll.path(), Some(&r.client))
+            .unwrap()
+            .expect("still there");
+        assert_eq!((s2.id.as_str(), s2.pid), (s.id.as_str(), s.pid));
+        s2.signal("TERM").unwrap();
+        assert_eq!(until_exited(&s2).await, Some(9));
+    }
+
     // The helper refuses a spawn (an engine it does not have): Session::spawn_as reports it, no session.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refused_isolated_spawn_is_an_error_naming_the_user() {
@@ -1075,9 +1100,10 @@ async fn a_failed_scrollback_rewrite_leaves_the_previous_file_intact() {
         s.signal("KILL").unwrap();
         return; // root ignores directory modes: the failure cannot be injected
     }
-    // Output that arrives while the rewrite runs sits in `trim`.
-    s.buf.lock().trim = Some(b"mid;".to_vec());
+    // Output that arrives while the rewrite runs goes to the old file and to `trim`.
+    s.buf.lock().trim = Some(Vec::new());
     let epoch = s.buf.lock().epoch;
+    s.persist(b"mid;");
     s.rewrite_scrollback(b"snapshot", epoch);
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     s.signal("KILL").unwrap();
@@ -1150,6 +1176,30 @@ async fn output_past_the_file_cap_trims_the_scrollback_to_the_ring() {
     s.signal("KILL").unwrap();
     assert_eq!(std::fs::read(&bin).unwrap(), b"fresh-output");
     assert_eq!(s.buf.lock().file_len, "fresh-output".len() as u64);
+}
+
+// #1568: with no file open (full disk, no descriptor left) the rewrite replaced the one on disk with nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rewrite_without_an_open_file_writes_what_the_ring_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = quiet_session_with_scrollback(dir.path(), b"");
+    let bin = super::bin_path(dir.path(), &s.id);
+    let _ = s.output(b"kept;");
+    {
+        let mut b = s.buf.lock();
+        b.file = None;
+        b.file_len = super::stream::FILE_MAX;
+    }
+    let _ = s.output(b"fresh;");
+    for _ in 0..6000 {
+        if s.buf.lock().trim.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    s.signal("KILL").unwrap();
+    assert_eq!(std::fs::read(&bin).unwrap(), b"kept;fresh;");
 }
 
 /// Review of #413: `PtyKill` removes `<id>.bin` while a scrollback rewrite is in flight; the rewrite's rename

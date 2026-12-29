@@ -12,6 +12,8 @@ mod crew;
 mod crew_upgrade;
 mod devenv;
 mod idle;
+mod keeper;
+mod keeper_faults;
 mod lab;
 mod pty;
 #[cfg(target_os = "macos")]

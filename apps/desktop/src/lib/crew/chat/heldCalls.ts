@@ -10,7 +10,7 @@ import { dateTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { approvalHeadline } from "./approvalHeadline.ts";
 import { ruleText } from "./ruleText.ts";
-import { inputOmitted } from "./taskView.ts";
+import { inputOmitted, splitReadOnly, splitUi } from "./taskView.ts";
 
 /** The task a held call belongs to. */
 export const taskOf = (crewmate: string, pa: PendingApproval) =>
@@ -103,6 +103,8 @@ function questionCard(ask: NonNullable<CrewmateTask["ask"]>, known: Known): Wait
 			},
 		],
 		options_only: ask.allow_text === false,
+		// `/ui` and `/readonly` open a task of their own.
+		passes: (text) => splitUi(text).ui || splitReadOnly(text).readOnly,
 		...(known.noAct === null ? {} : { locked: known.noAct }),
 		...(known.failures[ask.id] ? { error: known.failures[ask.id] } : {}),
 	};

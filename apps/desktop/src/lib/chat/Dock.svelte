@@ -16,6 +16,8 @@
 		Held & {
 			/** A question that takes its options only: written words do not answer it. */
 			options_only?: boolean | undefined;
+			/** Words that are a message of their own to the place (a command of its box), not an answer. */
+			passes?: ((text: string) => boolean) | undefined;
 		};
 
 	/** What the place answers with. A rejection keeps what was written in the box. */
@@ -153,7 +155,7 @@
 	export function send(text: string, images: Attachment[]): Promise<unknown> | undefined {
 		if (!head || head.locked || draftBefore) return;
 		if (head.kind === "approval") return deny(text, images);
-		if (images.length || !at) return;
+		if (images.length || !at || head.passes?.(text)) return;
 		// The numbers of options, written: "2", or "1 3" where several may be chosen.
 		const keys = [...new Set(text.split(/[\s,]+/).filter(Boolean))].map((n) =>
 			/^\d+$/.test(n) ? at.options?.[Number(n) - 1]?.label : undefined,
@@ -172,7 +174,7 @@
 		// The card says what writing does; Enter on an empty box does nothing.
 		if (!text && !pictures) return m.chat_stop_hint({ key: m.common_keys_escape() });
 		const key = kbd("enter");
-		if (draftBefore || head.locked || (head.options_only && !/^[\d\s,]+$/.test(text)))
+		if (draftBefore || head.locked || head.passes?.(text) || (head.options_only && !/^[\d\s,]+$/.test(text)))
 			return m.chat_decision_says_queues({ key });
 		if (head.kind === "question") return pictures || !at ? undefined : m.chat_decision_says_answer({ key });
 		if (isPlan) return m.chat_decision_says_changes({ key });

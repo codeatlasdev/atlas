@@ -7,11 +7,13 @@ import { tauriMock } from "../../../../test/tauri.ts";
 
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let refuse: string | undefined;
+let whole: unknown;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd?: string; args?: Record<string, unknown> }) => {
 		if (_cmd !== "host_call") return undefined;
 		calls.push({ cmd: a.cmd, args: a.args });
 		if (refuse === a.cmd) throw new Error("server says no");
+		if (a.cmd === "agent_approval_input") return { tool_input: whole };
 		return { tasks: [] };
 	},
 }));
@@ -92,7 +94,7 @@ const ask = (extra = {}) => ({
 	...extra,
 });
 
-function show({ held = [], tasks = [task("t1")], device }: any = {}) {
+function show({ held = [], tasks = [task("t1")], device, approvalRecords }: any = {}) {
 	const mate = {
 		id: "c1",
 		name: "Ada",
@@ -106,7 +108,15 @@ function show({ held = [], tasks = [task("t1")], device }: any = {}) {
 		...(held.length > 1 ? { pending_approvals: held } : {}),
 	};
 	crew.servers = [
-		{ key: "", name: "Here", ok: true, crewmates: [mate], paused: false, ...(device ? { device } : {}) },
+		{
+			key: "",
+			name: "Here",
+			ok: true,
+			crewmates: [mate],
+			paused: false,
+			...(device ? { device } : {}),
+			...(approvalRecords ? { approvalRecordsCap: true } : {}),
+		},
 	];
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
 	crew.tasks = tasks;
@@ -244,6 +254,31 @@ describe("a crewmate's held push", () => {
 });
 
 describe("a crewmate's question", () => {
+	test("a refused answer keeps the card, the words and the reason why", async () => {
+		refuse = "crewmate_answer";
+		const { target } = show({ tasks: [task("t1", { ask: ask() })] });
+		await settle();
+		later();
+		type(target, "SQLite");
+		press(box(target), "Enter");
+		await settle();
+		expect(dock(target).querySelector("[role=alert]").textContent).toContain("server says no");
+		expect(box(target).value).toBe("SQLite");
+	});
+
+	test("a /readonly message is a task of its own, not the answer", async () => {
+		const { target } = show({ tasks: [task("t1", { ask: ask() })] });
+		await settle();
+		later();
+		type(target, "/readonly check the logs");
+		press(box(target), "Enter");
+		await settle();
+		expect(sent("crewmate_answer")).toEqual([]);
+		expect(sent("crewmate_task")).toEqual([
+			expect.objectContaining({ prompt: "check the logs", read_only: true }),
+		]);
+	});
+
 	test("is docked once, and answered by its number", async () => {
 		const { target } = show({ tasks: [task("t1", { ask: ask() })] });
 		await settle();
@@ -278,6 +313,7 @@ describe("a crewmate's question", () => {
 		press(box(target), "Enter");
 		await settle();
 		expect(sent("crewmate_answer")).toEqual([]);
+		expect(sent("crewmate_task")).toEqual([expect.objectContaining({ prompt: "SQLite" })]);
 	});
 });
 
@@ -324,6 +360,7 @@ describe("what only the crew knows of a held call", () => {
 		);
 		const pending = { ...fx.pending, pane_key: "crew:c1:t1" };
 		const { target } = show({
+			approvalRecords: true,
 			held: [pending],
 			tasks: [task("t1", { state: "waiting_action", action: fx.task.action })],
 		});
@@ -335,7 +372,9 @@ describe("what only the crew knows of a held call", () => {
 		later();
 		press(box(target), "1");
 		await settle();
-		expect(sent("agent_approve")).toEqual([expect.objectContaining({ req: pending.req, allow: true })]);
+		expect(sent("agent_approve")).toEqual([
+			expect.objectContaining({ req: pending.req, allow: true, action_hash: pending.action_hash }),
+		]);
 	});
 });
 
@@ -365,5 +404,41 @@ describe("a held call whose input was left out of the event", () => {
 		press(box(target), "3");
 		await settle();
 		expect(sent("agent_approve")).toEqual([expect.objectContaining({ allow: false })]);
+	});
+});
+
+describe("a large input that was read whole", () => {
+	test("is shown, and allowing it names its digest", async () => {
+		const sha = "ab".repeat(32);
+		whole = { command: "cargo test --all" };
+		const { target } = show({
+			held: [{ ...push("r9"), tool_input: null, tool_input_omitted: { bytes: 1234567, sha256: sha } }],
+		});
+		await settle();
+		expect(dock(target).querySelector("pre").textContent).toBe("cargo test --all");
+		later();
+		press(box(target), "1");
+		await settle();
+		expect(sent("agent_approve")).toEqual([expect.objectContaining({ allow: true, input_sha256: sha })]);
+	});
+});
+
+// Before the held call reaches this desktop, a suspended call's task says it waits and offers the way out.
+describe("a suspended task whose call has not arrived", () => {
+	test("names the call, says nothing runs, and offers the cancel", async () => {
+		const fx = JSON.parse(
+			readFileSync(
+				new URL("../../../../../../testdata/crew/crew_approval_suspended_codex.json", import.meta.url),
+				"utf8",
+			),
+		);
+		const { target } = show({ tasks: [task("t1", { state: "waiting_action", action: fx.task.action })] });
+		await settle();
+		expect(target.textContent).toContain("Waiting for your approval to run Bash");
+		expect(target.textContent).toContain("Nothing is running");
+		expect(dock(target)).toBeNull();
+		expect([...target.querySelectorAll("button")].some((b) => b.textContent.trim() === "Cancel task")).toBe(
+			true,
+		);
 	});
 });

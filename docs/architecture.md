@@ -69,7 +69,7 @@ Other top-level directories:
 
 | Endpoint | Served by | Used by |
 |---|---|---|
-| `<project>/.logs/atlas.sock` (0600) | the runner or TUI that owns the project | attached TUIs, Atlas Desktop, `atlas mcp`, `atlas down` |
+| `<project>/.logs/atlas.sock` (0600; in a folder too deep for a socket path, a link to one in `~/.atlas/run/`) | the runner or TUI that owns the project | attached TUIs, Atlas Desktop, `atlas mcp`, `atlas down` |
 | `~/.atlas/hostd.sock` + `hostd.token` | `atlas hostd` | Atlas Desktop, `atlas term` without the app |
 | `~/.atlas/keeper.sock` (0600, same user only) | the terminal keeper | `atlas hostd` |
 | `~/.atlas/desktop.sock` | Atlas Desktop | `atlas wt`, `atlas term`, `atlas browser`, `atlas file` |

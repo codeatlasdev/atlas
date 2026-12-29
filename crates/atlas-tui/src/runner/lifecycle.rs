@@ -244,7 +244,18 @@ pub async fn run(
     let guard = Guard::new(&cfg, root_dir);
     let (_control, control_rx) = match ControlServer::bind(root_dir, guard.clone()) {
         Ok((s, rx)) => (Some(s), Some(rx)),
-        Err(_) => (None, None),
+        Err(e) => {
+            // The services still run, and nothing can reach them: say it where the person looks (`runner.log`).
+            eprintln!(
+                "{}",
+                t!(
+                    "tui_runtime_control_failed",
+                    path = crate::control::socket_path(root_dir).display().to_string(),
+                    reason = e.to_string()
+                )
+            );
+            (None, None)
+        }
     };
     RunnerLoop::start(
         root_dir,

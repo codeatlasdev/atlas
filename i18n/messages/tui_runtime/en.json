@@ -9,6 +9,7 @@
 	"tui_runtime_config_parse_failed": "Couldn't parse {file}",
 	"tui_runtime_config_port_lease_failed": "Couldn't give {service} a port for `port: auto`",
 	"tui_runtime_config_read_failed": "Couldn't read {file}",
+	"tui_runtime_control_failed": "Cannot open the control socket {path}: {reason}. The services run, but `atlas down`, `atlas dev --status` and agents cannot reach them.",
 	"tui_runtime_deps_failed": "`pre_command` failed: {reason}. Atlas starts the services anyway.",
 	"tui_runtime_deps_installed": "dependencies installed",
 	"tui_runtime_down_busy_unknown_pid": "`atlas dev` is running but busy and its pid is unknown. Try again in a moment.",

@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "059082b5f4e8f58e007814238b40a628ab6a2d0c"
+source_sha: "f1769059c8e695da35fcd455fea0dcb80d9e13cf"
 translation: machine
 ---
 
@@ -71,7 +71,7 @@ O `atlas-cli` é o único crate que produz o binário `atlas`. Compilar só o `a
 
 | Endpoint | Servido por | Usado por |
 |---|---|---|
-| `<project>/.logs/atlas.sock` (0600) | o runner ou a TUI que controla o projeto | TUIs anexadas, Atlas Desktop, `atlas mcp`, `atlas down` |
+| `<project>/.logs/atlas.sock` (0600; numa pasta funda demais para o caminho de um socket, um link para um em `~/.atlas/run/`) | o runner ou a TUI que controla o projeto | TUIs anexadas, Atlas Desktop, `atlas mcp`, `atlas down` |
 | `~/.atlas/hostd.sock` + `hostd.token` | `atlas hostd` | Atlas Desktop, `atlas term` sem o app |
 | `~/.atlas/keeper.sock` (0600, só o mesmo usuário) | o guardião dos terminais | `atlas hostd` |
 | `~/.atlas/desktop.sock` | Atlas Desktop | `atlas wt`, `atlas term`, `atlas browser`, `atlas file` |

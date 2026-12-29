@@ -13,7 +13,19 @@ const said = console.error.bind(console);
 console.error = (...args: unknown[]) =>
 	said(args.map((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v))).join(" "));
 addEventListener("error", (e) => console.error(e.error ?? e.message));
-addEventListener("unhandledrejection", (e) => console.error("Unhandled Promise Rejection:", e.reason));
+addEventListener("unhandledrejection", (e) => {
+	console.error("Unhandled Promise Rejection:", e.reason);
+	// WebKit does not say which file of a failed import never came: it lists it as a request with no body.
+	if (/^Importing a module/.test(e.reason?.message))
+		console.error(
+			"requests with no body:",
+			performance
+				.getEntriesByType("resource")
+				.filter((r) => !(r as PerformanceResourceTiming).decodedBodySize)
+				.map((r) => `${r.name} after ${Math.round(r.duration)} ms`)
+				.join(", ") || "none",
+		);
+});
 
 const scenes = import.meta.glob<{ default: Scene }>("./scenes/*.ts");
 

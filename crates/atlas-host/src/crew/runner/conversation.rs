@@ -370,8 +370,8 @@ impl Turn<'_> {
         // its end: the limit holds what comes next (`runner::budget`).
         let now = crate::crew::budget::now();
         if let Some(stop) = crate::crew::budget::record_usage(hub, &crewmate.id, now, u) {
-            crate::crew::budget::audit_reached(hub, &crewmate.id, &task_id, &stop, false);
-            crate::crew::budget::announce(hub, crewmate, &task_id, &stop, now);
+            crate::crew::budget::audit_reached(hub, &crewmate.id, task_id, &stop, false);
+            crate::crew::budget::announce(hub, crewmate, task_id, &stop, now);
         }
         // A delegated task also spends from its carve and from the day of the crewmate that delegated it.
         crate::crew::delegation::carve::spent(hub, task, u);
@@ -379,7 +379,7 @@ impl Turn<'_> {
             &crewmate.id,
             &self.engine_cfg.kind,
             now,
-            &task_id,
+            task_id,
             u,
         ) {
             // i18n-ignore: log

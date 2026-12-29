@@ -267,5 +267,17 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.route_port_zero",
             "name: p\nservices:\n  api:\n    command: a\nroutes:\n  mailpit: 0\n".into(),
         ),
+        (
+            "config.affected_check_id",
+            format!("{AFFECTED_BASE}affected:\n  checks:\n    - {{ id: 'a b', run: x, match: ['ok/**'] }}\n"),
+        ),
+        (
+            "config.affected_check_no_run",
+            format!("{AFFECTED_BASE}affected:\n  checks:\n    - {{ id: a, run: ' ', match: ['ok/**'] }}\n"),
+        ),
+        (
+            "config.affected_check_no_match",
+            format!("{AFFECTED_BASE}affected:\n  checks:\n    - {{ id: a, run: x }}\n"),
+        ),
     ]
 }

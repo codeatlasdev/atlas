@@ -20,12 +20,65 @@ pub struct Rule {
     pub builds: Vec<String>,
 }
 
+/// One check of `affected.checks`: what runs it and what it runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CheckRule {
+    pub id: String,
+    pub run: String,
+    /// Globs relative to the project root.
+    pub matches: Vec<String>,
+}
+
+/// Which of the declared checks a change reaches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reach {
+    /// The first file no check claims and `ignore` does not name: every check is reached.
+    pub unknown: Option<String>,
+    /// Per check, in the declared order, the changed files its globs match.
+    pub hits: Vec<Vec<String>>,
+}
+
+impl Reach {
+    pub fn reaches(&self, check: usize) -> bool {
+        self.unknown.is_some() || !self.hits[check].is_empty()
+    }
+}
+
+/// The checks `files` reach. An unknown path reaches them all: a check is never skipped by omission.
+pub fn reach(checks: &[CheckRule], ignore: &[String], files: &[String]) -> Result<Reach, String> {
+    let globs = checks
+        .iter()
+        .map(|c| Globs::new(&c.matches))
+        .collect::<Result<Vec<_>, _>>()?;
+    let ignore = Globs::new(ignore)?;
+    let mut out = Reach {
+        unknown: None,
+        hits: vec![Vec::new(); checks.len()],
+    };
+    for f in files {
+        let mut claimed = false;
+        for (g, hits) in globs.iter().zip(&mut out.hits) {
+            if g.is_match(f) {
+                claimed = true;
+                hits.push(f.clone());
+            }
+        }
+        if !claimed && !ignore.is_match(f) && out.unknown.is_none() {
+            out.unknown = Some(f.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// What atlas.yaml's `affected:` declares.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Declared {
     /// A shell command: changed files on stdin (one per line), an [`Impact`] as JSON on stdout.
     pub command: Option<String>,
     pub rules: Vec<Rule>,
+    pub checks: Vec<CheckRule>,
+    /// Globs of the paths no check reads.
+    pub ignore: Vec<String>,
 }
 
 /// An atlas.yaml action with a `cache:` block: the globs its result depends on.
@@ -44,6 +97,8 @@ pub enum Source {
     Command,
     /// The `rules:` declared in atlas.yaml.
     Rules,
+    /// The `checks:` declared in atlas.yaml.
+    Checks,
     /// The fallback: actions whose `cache.inputs` match.
     CacheInputs,
 }
@@ -95,7 +150,7 @@ pub fn from_action_inputs(actions: &[ActionInputs], files: &[String]) -> Result<
 }
 
 /// Impact of `files`, from the first source that exists: the plugin command, then the declared
-/// rules, then the actions' cache inputs. A declared source that fails is an error, never a
+/// rules, then the declared checks (their ids as tasks, their commands as tests), then the actions' cache inputs. A declared source that fails is an error, never a
 /// silent fallback (an answer from a different graph than the project declared would mislead).
 pub fn resolve(
     declared: Option<&Declared>,
@@ -109,6 +164,17 @@ pub fn resolve(
         }
         if !d.rules.is_empty() {
             return from_rules(&d.rules, files).map(|i| (Source::Rules, i));
+        }
+        if !d.checks.is_empty() {
+            let reach = reach(&d.checks, &d.ignore, files)?;
+            let mut out = Impact::default();
+            for (i, c) in d.checks.iter().enumerate() {
+                if reach.reaches(i) {
+                    out.tasks.push(c.id.clone());
+                    out.tests.push(c.run.clone());
+                }
+            }
+            return Ok((Source::Checks, out));
         }
     }
     from_action_inputs(actions, files).map(|i| (Source::CacheInputs, i))

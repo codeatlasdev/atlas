@@ -1,4 +1,4 @@
-// bun run check:changed [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json] [--stdin] [--no-windows]
+// bun run check:changed [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json] [--stdin] [--all] [--no-windows]
 // The edit-loop gate: runs only the checks the changed files can affect, from the same map as `bun run check` and CI
 // (scripts/checks/map.ts), with the tests of what changed and of its callers in place of the whole suites. A pass is
 // the local proof pr:merge demands (scripts/checks/proof.ts); `bun run check` runs everything.
@@ -10,7 +10,9 @@
 //
 //   --dry-run   print the commands and why each runs; run nothing
 //   --json      print the plan as JSON (what would run and why); run nothing. Also the `affected:` plugin of atlas.yaml
-//               (MCP tool atlas_affected): `tasks`, `tests`, `routes`, `builds` are its contract.
+//               (MCP tool atlas_affected): `tasks`, `tests`, `routes`, `builds` are its contract, and `checks` is what
+//               `atlas check` runs.
+//   --all       every check, whatever changed
 //   --stdin     the changed files come from stdin, one per line, instead of git (what the plugin passes)
 import { dirname } from "node:path";
 import { type DiffBase, resolveBase } from "./lib/base.ts";
@@ -27,13 +29,16 @@ checkFlags(import.meta.path, args, {
 	"dry-run": { type: "boolean" },
 	json: { type: "boolean" },
 	stdin: { type: "boolean" },
+	all: { type: "boolean" },
 	"no-windows": { type: "boolean" },
 });
 const flag = (name: string) => args.includes(name);
 
 let files: string[] | undefined;
 let base: DiffBase | undefined;
-if (flag("--stdin")) {
+if (flag("--all")) {
+	// Unknown files: everything runs.
+} else if (flag("--stdin")) {
 	files = (await Bun.stdin.text()).split(/\r?\n/).filter(Boolean);
 } else {
 	try {
@@ -71,6 +76,8 @@ if (flag("--json")) {
 				proofs: readProofs(root),
 				// Who holds and who waits in the heavy queue now (null without atlas).
 				queue: heavyQueue(),
+				// `atlas check` runs these. A heavy check that writes into the source tree runs alone, after the rest.
+				checks: p.commands.map((x) => ({ id: x.id, run: x.cmd, why: x.why, heavy: x.heavy, volatile: x.volatile, writes: x.heavy && x.tree })),
 				// The atlas_affected contract.
 				tasks: [],
 				tests: p.commands.map((x) => x.cmd),

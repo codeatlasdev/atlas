@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "31f6ba1b1b71fa4af455f3b5b3f9a43e44f54479"
+source_sha: "d91366299aaad3376007cb320bdb760615a70722"
 translation: machine
 ---
 
@@ -424,7 +424,8 @@ Só leitura e não inicia nada: o que uma mudança afeta, para o agente rodar as
 
 1. `command`: o plugin que o projeto declara como [`affected: { command }`](configuration.md#affected) no `atlas.yaml`. Ele roda na raiz do projeto, recebe os arquivos alterados no stdin (um por linha) e imprime JSON `{tasks, tests, routes, builds}` (toda chave é opcional). Um projeto que já tem um grafo de testes ou um script de impacto em rotas o conecta aqui (`bun scripts/affected.ts --json`). Um plugin que falha é um erro com o stderr dele, nunca um retorno silencioso a outro grafo.
 2. `rules`: o grafo declarado inline como [`affected: { rules }`](configuration.md#affected): globs para tarefas, testes, rotas e builds.
-3. `cache_inputs` (alternativa, sem bloco `affected:`): as ações do `atlas.yaml` com um bloco `cache:` cujos globs de `inputs` casam com um arquivo alterado, em `tasks` pelo rótulo. `tests`, `routes` e `builds` ficam vazios porque nada os declara.
+3. `checks`: as [`affected.checks`](configuration.md#checks) do projeto, quando não há `command` nem `rules`: as verificações alcançadas, com os ids em `tasks` e os comandos em `tests`.
+4. `cache_inputs` (alternativa, sem nenhum dos anteriores): as ações do `atlas.yaml` com um bloco `cache:` cujos globs de `inputs` casam com um arquivo alterado, em `tasks` pelo rótulo. `tests`, `routes` e `builds` ficam vazios porque nada os declara.
 
 Listas vazias significam que nada do que foi declarado é afetado. Este repositório usa a forma de plugin: `affected: { command: bun scripts/check-changed.ts --json --stdin }` retorna os comandos de verificação em `tests` e os crates alterados mais os dependentes deles em `builds`.
 

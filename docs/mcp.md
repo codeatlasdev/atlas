@@ -422,7 +422,8 @@ Read-only and it starts nothing: what a change affects, so an agent runs the few
 
 1. `command`: the plugin the project declares as [`affected: { command }`](configuration.md#affected) in `atlas.yaml`. It runs in the project root, receives the changed files on stdin (one per line) and prints `{tasks, tests, routes, builds}` JSON (every key optional). A project that already has a test graph or a route-impact script plugs it in here (`bun scripts/affected.ts --json`). A failing plugin is an error carrying its stderr, never a silent fallback to another graph.
 2. `rules`: the graph declared inline as [`affected: { rules }`](configuration.md#affected): globs to tasks, tests, routes and builds.
-3. `cache_inputs` (fallback, no `affected:` block): the `atlas.yaml` actions with a `cache:` block whose `inputs` globs match a changed file, in `tasks` by label. `tests`, `routes` and `builds` are empty because nothing declares them.
+3. `checks`: the project's [`affected.checks`](configuration.md#checks), when there is no `command` or `rules`: the reached checks, ids in `tasks` and commands in `tests`.
+4. `cache_inputs` (fallback, none of the above): the `atlas.yaml` actions with a `cache:` block whose `inputs` globs match a changed file, in `tasks` by label. `tests`, `routes` and `builds` are empty because nothing declares them.
 
 Empty lists mean nothing declared is affected. This repository uses the plugin form: `affected: { command: bun scripts/check-changed.ts --json --stdin }` returns the check commands in `tests` and the changed crates plus their dependents in `builds`.
 

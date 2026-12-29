@@ -21,10 +21,11 @@ mod estimate_tests;
 #[cfg(test)]
 mod tests;
 
-pub use changed::{RunGit, changed_files, changed_files_with};
-pub use plugin::from_command;
+pub use changed::{RunGit, changed_files, changed_files_with, merge_base};
+pub use plugin::{command_output, from_command};
 pub use rules::{
-    ActionInputs, Declared, Rule, Source, check_globs, from_action_inputs, from_rules, resolve,
+    ActionInputs, CheckRule, Declared, Reach, Rule, Source, check_globs, from_action_inputs,
+    from_rules, reach, resolve,
 };
 
 use serde::{Deserialize, Serialize};

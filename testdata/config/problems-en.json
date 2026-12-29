@@ -333,5 +333,23 @@
       "routes.mailpit: needs the port the backend listens on (1-65535)"
     ],
     "errors": "1 config error:\n  atlas.yaml: routes.mailpit: needs the port the backend listens on (1-65535)"
+  },
+  "55 config.affected_check_id": {
+    "display": [
+      "affected.checks[0].id: 'a b' must be a unique name of letters, digits, '.', '_' or '-'"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: affected.checks[0].id: 'a b' must be a unique name of letters, digits, '.', '_' or '-'"
+  },
+  "56 config.affected_check_no_run": {
+    "display": [
+      "affected.checks[0].run: is blank: give the command of the check"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: affected.checks[0].run: is blank: give the command of the check"
+  },
+  "57 config.affected_check_no_match": {
+    "display": [
+      "affected.checks[0].match: needs at least one glob (e.g. 'src/**')"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: affected.checks[0].match: needs at least one glob (e.g. 'src/**')"
   }
 }

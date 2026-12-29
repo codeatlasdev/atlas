@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "485ac93961f9beb8e2be1123c623cfd93407383a"
+source_sha: "c7e0aa0e0d95441ba24f195603034d5011b3413a"
 translation: machine
 ---
 
@@ -594,7 +594,7 @@ Cada worktree criada pelo Atlas recebe um offset de porta (100, 200, …), guard
 
 ## affected
 
-A resposta do próprio projeto para "o que esta mudança afeta?", lida pela ferramenta MCP [`atlas_affected`](mcp.md#atlas_affected) para um agente rodar os testes, rotas e builds que uma mudança pode quebrar, em vez da suíte inteira. Duas formas, as duas opcionais; sem o bloco, o `atlas_affected` recorre às ações cujos [`cache.inputs`](#actions) casam com os arquivos alterados.
+A resposta do próprio projeto para "o que esta mudança afeta?", lida pela ferramenta MCP [`atlas_affected`](mcp.md#atlas_affected) para um agente rodar os testes, rotas e builds que uma mudança pode quebrar, em vez da suíte inteira. Três formas, todas opcionais ([`checks`](#checks) também é o que o [`atlas check`](cli.md#atlas-check) executa); sem o bloco, o `atlas_affected` recorre às ações cujos [`cache.inputs`](#actions) casam com os arquivos alterados.
 
 ```yaml
 affected:
@@ -611,6 +611,42 @@ affected:
 |---|---|---|
 | `command` | string | Executado com `sh -c` na raiz do projeto (`cmd /c` no Windows). Recebe os arquivos alterados no stdin, um por linha, relativos à raiz do projeto, e imprime no stdout o JSON `{"tasks": [], "tests": [], "routes": [], "builds": []}` (toda chave é opcional, cada uma uma lista de strings; outras chaves são ignoradas). Um código de saída diferente de zero ou uma saída que não seja esse JSON é um erro devolvido ao agente, nunca um fallback silencioso. Vence `rules`. |
 | `rules` | lista | `match` (globs relativos à raiz do projeto, `**` atravessa pastas; pelo menos um) e qualquer um entre `tasks` (precisa ser o `label` de uma ação, sem diferenciar maiúsculas), `tests`, `routes`, `builds`. Uma regra se aplica quando qualquer arquivo alterado casa com qualquer um dos globs dela; a resposta é a união das regras que casam, sem duplicatas, na ordem dos arquivos. |
+
+#### checks
+
+As verificações do projeto, declaradas uma vez só. O [`atlas check`](cli.md#atlas-check) executa as que a mudança alcança, e o `atlas_affected` responde a partir delas quando não há `command` nem `rules` (`tasks` são os ids e `tests` os comandos).
+
+```yaml
+affected:
+  checks:
+    - id: web
+      run: bun test apps/web
+      match: ['apps/web/**', 'package.json', 'bun.lock']
+      needs: [node_modules]
+      setup: bun install
+    - id: api
+      run: cargo nextest run -p api
+      match: ['crates/api/**', 'Cargo.toml', 'Cargo.lock']
+      heavy: true
+      budget: 120
+  ignore: ['**/*.md', 'LICENSE']
+```
+
+| Chave | Tipo | Descrição |
+|---|---|---|
+| `id` | string | Nome único: letras, números, `.`, `_`, `-`. |
+| `run` | string | Comando de shell, executado na raiz do projeto. Saída 0 é aprovação. |
+| `match` | lista | Globs relativos à raiz do projeto; um arquivo alterado que case com um deles alcança a verificação. Pelo menos um. |
+| `heavy` | bool | Espera a vez na fila da máquina do [`atlas run --heavy`](cli.md#atlas-run---heavy). |
+| `volatile` | bool | Lê a rede ou o relógio: nunca é pulada por já ter passado. |
+| `budget` | segundos | Acima dele (sem contar a espera na fila) a verificação continua aprovada, e a execução avisa com `check.over_budget` e o tempo; na saída do nextest e do bun, os cinco testes mais lentos são nomeados. |
+| `writes` | bool | Altera arquivos da árvore enquanto roda: começa quando todas as outras terminam, e nunca junto de outra. |
+| `needs` | lista | Caminhos que precisam existir. Se faltar um, o resultado é `check.cannot_run`, não uma falha. O mesmo vale para um comando não encontrado (saída 127). |
+| `setup` | string | O comando que deixa esta máquina pronta para a verificação, mostrado junto de `check.cannot_run`. |
+
+`affected.ignore` é uma lista de globs que nenhuma verificação lê. Um caminho alterado que nenhuma verificação casa e que o `ignore` não cita executa **todas**, assim como uma mudança fora da pasta do projeto. O `atlas check` lê este bloco só do `atlas.yaml`: o `atlas.local.yaml` não muda o que uma prova cobre.
+
+Um projeto cuja lista é calculada não declara `checks`: o `command` dele as imprime, como `"checks": [{"id", "run", "why", "heavy", "volatile", "writes", "needs", "setup", "budget"}]` (`id` e `run` obrigatórios) ao lado das outras chaves. O `atlas check` executa essa lista, já escolhida para os arquivos do stdin, e acrescenta o argumento `--all` ao comando quando tudo precisa rodar. O que ele imprime segue as mesmas regras acima (`check.bad_config`), e declarar os dois é recusado. Uma resposta sem `checks` não muda nada.
 
 Chaves desconhecidas são erros de config; também são uma regra sem `match`, um glob que não é interpretado, um `command` em branco e uma entrada de `tasks` que não nomeia nenhuma ação. O `atlas.local.yaml` pode sobrescrever `affected` como qualquer outra chave de nível superior. Este repositório declara `affected: { command: bun scripts/check-changed.ts --json --stdin }`: o plano que `bun run check:changed` executaria para os arquivos do stdin, como JSON, sem executá-lo.
 

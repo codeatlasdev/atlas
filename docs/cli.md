@@ -301,6 +301,32 @@ One reverse proxy per machine serves every running service at its [hostname](con
 - **Devices on the network** ([#882](https://github.com/codeatlasdev/atlas/issues/882)). `atlas proxy start --lan` restarts the proxy to listen for http on every interface and announces each served name over mDNS as one `.local` label, `web.shop.localhost` → `http://web-shop.local` (plus the port when it is not 80), so a phone on the same Wi-Fi opens it with no IP or port to type. The dev server still gets its `.localhost` name as `Host` (the `.local` one is in `X-Forwarded-Host`), so a host allowlist that admits `.localhost` (Vite's default) admits these requests too. Names are announced while a run serves them and withdrawn within a second when it stops; `atlas proxy stop` (or the proxy's idle exit) ends the LAN mode, and the next proxy `atlas dev` starts is loopback-only again. https stays on loopback (a phone does not trust the local CA), so `.local` names are never redirected to https. `status` lists each name's `lan_url` (`--json`: `lan` is the announced address, `routes[].lan_url`). The announcer is `dns-sd` on macOS and `avahi-publish` on Linux (`ATLAS_MDNS_BIN` replaces it); Windows announces nothing, so devices use the address. `ATLAS_PROXY_LAN_ADDRESS` picks the address on a machine with several networks. Two hostnames that differ only in punctuation (`web-shop.x`, `web.shop-x`) flatten to the same `.local` name: it is not announced, and a request for it gets `409 ambiguous_name` naming both. Anyone on the network can reach every served name while `--lan` is on: use it on networks you trust.
 - A dev server that proxies to another service by name sets `changeOrigin: true` (Vite, webpack-dev-server); otherwise the request comes back to itself and gets `508 loop_detected`.
 
+## `atlas check`
+
+```
+atlas check [--all] [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json]
+```
+
+Runs the [`affected.checks`](configuration.md#checks) reached by what changed since the merge base with `--base` (default `origin/main`, else `main`, else `master`), untracked files included. Light checks run at once, heavy ones one at a time through the [heavy queue](#atlas-run---heavy), and every one runs also after a failure. A passing check is one line; a failing one shows its last 40 lines, the command that runs only it and the path of its whole log.
+
+- `--all` runs every check. `--dry-run` says which would run and why.
+- `--resume` repeats only what did not pass on the same tree. `--only` runs the named checks and never proves the tree.
+- `--json` prints one document at the end; progress goes to stderr. A refusal has `ok: false`, a `code` and `next`, a command to paste (or null).
+
+**The proof.** When every check the change reaches passes, the tree (staged, unstaged and untracked files) is recorded as proven for 24 hours in `atlas-proofs/` of the git directory, which every worktree of the clone shares. A second run on a proven tree repeats nothing but the `volatile` checks. A failure removes the proof; a tree that changed while the checks ran gets none. With no `affected.checks` declared, `atlas check` runs nothing and prints an example made from the project's files.
+
+A check over its `budget` still passes; its outcome carries `check.over_budget`. The list can also come from [`affected.command`](configuration.md#checks).
+
+Exit code 0: passed. 1: a check failed (`check.failed`), cannot run here (`check.cannot_run`) or the run was refused. 2: wrong usage.
+
+## `atlas affected`
+
+```
+atlas affected [--base <ref>] [--json]
+```
+
+What the change affects: the same answer as the MCP tool [`atlas_affected`](mcp.md#atlas_affected).
+
 ## `atlas run --heavy`
 
 ```text

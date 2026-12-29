@@ -1,12 +1,12 @@
 //! The MCP tools `atlas_affected` and `atlas_estimate`: let an agent decide what to run without
 //! starting a process. Both answer from data (the project's declared graph, git, the task cache
 //! and the heavy queue's history); neither runs the project's tasks. The logic lives in
-//! `atlas_core::affected`, this module is argument parsing, the atlas.yaml lookup and the JSON
+//! `atlas_work::check` and `atlas_core::affected`, this module is argument parsing, the atlas.yaml lookup and the JSON
 //! shapes.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
-use atlas_core::affected::{self, ActionInputs};
+use atlas_core::affected;
 use atlas_core::heavy::{self, Dir};
 use atlas_core::taskcache::wrap::{self, Declared};
 use atlas_core::taskcache::{Cache, Spec};
@@ -43,64 +43,11 @@ fn json_out(v: &Value) -> ToolResult {
 
 // ---- atlas_affected ----
 
-/// A path the agent passed, as a project-relative `/` path: an absolute path inside `root` is
-/// made relative, one that leaves the project is an error.
-fn relative(root: &Path, f: &str) -> Result<String, String> {
-    let p = Path::new(f);
-    let rel: PathBuf = if p.is_absolute() {
-        p.strip_prefix(root)
-            .map_err(|_| format!("'{f}' is outside the project ({})", root.display()))?
-            .to_path_buf()
-    } else {
-        p.to_path_buf()
-    };
-    if rel.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(format!("'{f}' is outside the project ({})", root.display()));
-    }
-    Ok(rel
-        .components()
-        .filter(|c| !matches!(c, Component::CurDir))
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/"))
-}
-
-/// `atlas_affected` for the project at `root`.
+/// `atlas_affected` for the project at `root`: what `atlas affected --json` prints.
 pub(super) fn affected_in(root: &Path, args: &Value) -> ToolResult {
     let files = opt_str_list(args, "files")?;
     let base = opt_str(args, "base")?;
-    let (files, files_from) = match files {
-        Some(f) => (
-            f.iter()
-                .map(|f| relative(root, f))
-                .collect::<Result<Vec<_>, _>>()?,
-            "args",
-        ),
-        None => (affected::changed_files(root, base)?, "git"),
-    };
-    let cfg = load(root)?;
-    let actions: Vec<ActionInputs> = cfg
-        .actions
-        .iter()
-        .filter_map(|a| {
-            a.cache.as_ref().map(|c| ActionInputs {
-                label: a.label.clone(),
-                inputs: c.inputs.clone(),
-            })
-        })
-        .collect();
-    let declared = cfg.affected.as_ref().map(|a| a.declared());
-    let (source, impact) = affected::resolve(declared.as_ref(), &actions, root, &files)?;
-    json_out(&json!({
-        "source": source,
-        "base": base,
-        "files_from": files_from,
-        "files": files,
-        "tasks": impact.tasks,
-        "tests": impact.tests,
-        "routes": impact.routes,
-        "builds": impact.builds,
-    }))
+    json_out(&atlas_work::check::affected(root, files, base)?)
 }
 
 // ---- atlas_estimate ----

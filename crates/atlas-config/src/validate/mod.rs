@@ -19,7 +19,8 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 pub use schema::{Target, json_schema, unknown_keys};
-pub use semantic::{semantic, warnings};
+pub(crate) use semantic::check_problems;
+pub use semantic::{affected_check_problems, semantic, warnings};
 
 /// Keys bound by the dashboard (`tui/app/input.rs`); an action using one would
 /// never fire (built-ins win) or would shadow navigation.
@@ -59,6 +60,9 @@ pub mod code {
     pub const AFFECTED_RULE_NO_MATCH: &str = "config.affected_rule_no_match";
     pub const AFFECTED_BAD_GLOB: &str = "config.affected_bad_glob";
     pub const AFFECTED_TASK_UNKNOWN: &str = "config.affected_task_unknown";
+    pub const AFFECTED_CHECK_ID: &str = "config.affected_check_id";
+    pub const AFFECTED_CHECK_NO_RUN: &str = "config.affected_check_no_run";
+    pub const AFFECTED_CHECK_NO_MATCH: &str = "config.affected_check_no_match";
     pub const DEPLOY_APP_PATTERN: &str = "config.deploy_app_pattern";
     pub const DEPLOY_TARGETS_EMPTY: &str = "config.deploy_targets_empty";
     pub const DEPLOY_SERVICES_EMPTY: &str = "config.deploy_services_empty";
@@ -114,6 +118,9 @@ pub mod code {
         AFFECTED_RULE_NO_MATCH,
         AFFECTED_BAD_GLOB,
         AFFECTED_TASK_UNKNOWN,
+        AFFECTED_CHECK_ID,
+        AFFECTED_CHECK_NO_RUN,
+        AFFECTED_CHECK_NO_MATCH,
         DEPLOY_APP_PATTERN,
         DEPLOY_TARGETS_EMPTY,
         DEPLOY_SERVICES_EMPTY,

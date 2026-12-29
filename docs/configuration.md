@@ -592,7 +592,7 @@ Each worktree made by Atlas gets a port offset (100, 200, …), kept in `~/.atla
 
 ## affected
 
-The project's own answer to "what does this change affect?", read by the MCP tool [`atlas_affected`](mcp.md#atlas_affected) so an agent runs the tests, routes and builds a change can break instead of the whole suite. Two forms, both optional; without the block `atlas_affected` falls back to the actions whose [`cache.inputs`](#actions) match the changed files.
+The project's own answer to "what does this change affect?", read by the MCP tool [`atlas_affected`](mcp.md#atlas_affected) so an agent runs the tests, routes and builds a change can break instead of the whole suite. Three forms, all optional ([`checks`](#checks) is also what [`atlas check`](cli.md#atlas-check) runs); without the block `atlas_affected` falls back to the actions whose [`cache.inputs`](#actions) match the changed files.
 
 ```yaml
 affected:
@@ -609,6 +609,42 @@ affected:
 |---|---|---|
 | `command` | string | Run with `sh -c` in the project root (`cmd /c` on Windows). It receives the changed files on stdin, one per line, relative to the project root, and prints JSON `{"tasks": [], "tests": [], "routes": [], "builds": []}` to stdout (every key optional, each a list of strings; other keys are ignored). A non-zero exit or output that is not that JSON is an error returned to the agent, never a silent fallback. Wins over `rules`. |
 | `rules` | list | `match` (globs relative to the project root, `**` crosses folders; at least one), and any of `tasks` (must be an action `label`, case-insensitive), `tests`, `routes`, `builds`. A rule applies when any changed file matches any of its globs; the answer is the union of the matching rules, without duplicates, in file order. |
+
+#### checks
+
+The project's checks, said once. [`atlas check`](cli.md#atlas-check) runs the ones a change reaches, and `atlas_affected` answers from them when there is no `command` or `rules` (`tasks` are their ids, `tests` their commands).
+
+```yaml
+affected:
+  checks:
+    - id: web
+      run: bun test apps/web
+      match: ['apps/web/**', 'package.json', 'bun.lock']
+      needs: [node_modules]
+      setup: bun install
+    - id: api
+      run: cargo nextest run -p api
+      match: ['crates/api/**', 'Cargo.toml', 'Cargo.lock']
+      heavy: true
+      budget: 120
+  ignore: ['**/*.md', 'LICENSE']
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `id` | string | Unique name: letters, digits, `.`, `_`, `-`. |
+| `run` | string | Shell command, run in the project root. Exit 0 passes. |
+| `match` | list | Globs relative to the project root; a changed file matching one reaches the check. At least one. |
+| `heavy` | bool | Waits its turn in the machine-wide queue of [`atlas run --heavy`](cli.md#atlas-run---heavy). |
+| `volatile` | bool | Reads the network or the clock: it is never skipped for having passed before. |
+| `budget` | seconds | Over it (the wait for the queue aside) the check still passes, and the run says so with `check.over_budget` and the time; for nextest and bun output the five slowest tests are named. |
+| `writes` | bool | It changes files of the tree while it runs: it starts when every other check is done, and never beside another. |
+| `needs` | list | Paths that must exist. One missing gives `check.cannot_run`, not a failure. So does a command that is not found (exit 127). |
+| `setup` | string | The command that makes this machine able to run the check, shown with `check.cannot_run`. |
+
+`affected.ignore` is a list of globs no check reads. A changed path that no check matches and `ignore` does not name runs **every** check, as does a change outside the project's folder. `atlas check` reads this block from `atlas.yaml` only: `atlas.local.yaml` cannot change what a proof covers.
+
+A project whose list is computed declares no `checks`: its `command` prints them, as `"checks": [{"id", "run", "why", "heavy", "volatile", "writes", "needs", "setup", "budget"}]` (`id` and `run` required) beside the other keys. `atlas check` runs that list, already chosen for the files on stdin, and appends the argument `--all` to the command when everything must run. The same rules as above apply to what it prints (`check.bad_config`), and declaring both is refused. An answer without `checks` changes nothing.
 
 Unknown keys are config errors; so are a rule without `match`, a glob that does not parse, a blank `command` and a `tasks` entry that names no action. `atlas.local.yaml` can override `affected` like any other top-level key. This repository declares `affected: { command: bun scripts/check-changed.ts --json --stdin }`: the plan `bun run check:changed` would run for the files on stdin, as JSON, without running it.
 

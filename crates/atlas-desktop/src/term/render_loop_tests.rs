@@ -313,6 +313,54 @@ fn a_renderer_that_does_not_come_back_is_reported_on_the_next_key() {
     rig.stop();
 }
 
+// #1573: a view that froze left nothing to read afterwards, so nobody could tell what had happened.
+#[test]
+fn a_stuck_or_cut_view_leaves_its_line_in_the_app_log() {
+    let base = tempfile::tempdir().unwrap();
+    let log =
+        || std::fs::read_to_string(atlas_host::paths::app_log(base.path())).unwrap_or_default();
+    let told = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let t = told.clone();
+    let rig = Rig::start(Mode::Hang);
+    let _ = rig.sh.on_stuck.set(crate::term::shared::stuck_hook(
+        base.path().to_path_buf(),
+        "t7",
+        move |why| t.lock().push(why.to_string()),
+    ));
+    rig.put_on_screen();
+    rig.sh.redraw();
+    rig.until("inside render", |l| l.renders.load(Ordering::SeqCst) == 1);
+    rig.until("stuck", |_| {
+        rig.sh.input(b"a");
+        !told.lock().is_empty()
+    });
+    assert_eq!(log().lines().count(), 1, "{}", log());
+    assert!(
+        log().contains("terminal-stuck: tab t7: renderer"),
+        "{}",
+        log()
+    );
+
+    rig.log.release.store(true, Ordering::SeqCst);
+    rig.until("shown again", |_| {
+        told.lock().last() == Some(&String::new())
+    });
+    assert_eq!(log().lines().count(), 1, "shown again is not a fault");
+
+    rig.sh.tell("cut");
+    assert!(
+        log().contains("terminal-stream: tab t7: cut while the program ran, attached again"),
+        "{}",
+        log()
+    );
+    assert_eq!(
+        *told.lock(),
+        ["renderer", ""],
+        "a cut is not said on the page"
+    );
+    rig.stop();
+}
+
 // Regression #104/#108: `render` said Ok(false) after wake, nothing asked again, and the tab
 // stayed blank until the next byte. It must come back with no new output.
 #[test]

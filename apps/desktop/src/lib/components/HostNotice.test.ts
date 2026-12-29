@@ -86,8 +86,7 @@ test("the disk line keeps its place in the corner: the cards stand above it", as
 	const column = Object.assign(document.createElement("div"), { id: CORNER_ID });
 	document.body.append(column);
 	const real = Element.prototype.getBoundingClientRect;
-	Element.prototype.getBoundingClientRect = () =>
-		new DOMRect(innerWidth - 436, innerHeight - 60, 420, 44);
+	Element.prototype.getBoundingClientRect = () => new DOMRect(innerWidth - 436, innerHeight - 60, 420, 44);
 	try {
 		await show("disk", { unwritable: { at_ms: 1, error: "full" } });
 		expect(parseInt(column.style.getPropertyValue("--corner-lift"))).toBeGreaterThanOrEqual(60);

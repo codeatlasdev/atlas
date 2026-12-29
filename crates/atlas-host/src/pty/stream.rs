@@ -161,7 +161,11 @@ impl Session {
         }
         let mut b = self.buf.lock();
         b.file_len += bytes.len() as u64;
-        if let Some(f) = b.file.as_mut() {
+        // Not while a rewrite runs: writing every byte to the file that is about to be replaced, beside its fsync, cost
+        // a fifth of the throughput of a flood.
+        if b.trim.is_none()
+            && let Some(f) = b.file.as_mut()
+        {
             let _ = f.write_all(bytes);
         }
         if let Some(since) = b.trim.as_mut() {
@@ -255,11 +259,10 @@ impl Session {
                 // `clear` emptied the old file; the rename just brought its content back.
                 let _ = std::fs::write(&p, b"");
             }
-            // The old file has what arrived meanwhile; the new one needs it.
             b.file = open_append(&p);
-            if let Some(f) = b.file.as_mut() {
-                let _ = f.write_all(&since);
-            }
+        }
+        if let Some(f) = b.file.as_mut() {
+            let _ = f.write_all(&since);
         }
         let kept = if cleared { 0 } else { snapshot_len as u64 };
         b.file_len = match written {

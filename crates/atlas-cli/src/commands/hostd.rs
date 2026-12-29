@@ -363,6 +363,14 @@ impl HostdArgs {
         self.supervise || self.install_service || self.remove_service || self.json
     }
 
+    /// Some forty terminals pass the 256 open files a process gets outside a service.
+    fn make_room(&self) {
+        #[cfg(unix)]
+        if !(self.check || self.status || self.stop) {
+            atlas_core::sys::raise_file_limit();
+        }
+    }
+
     /// `--supervise`, `--install-service`, `--remove-service` and `--check --json`.
     async fn service_command(&self, dir: &std::path::Path) -> Result<()> {
         if self.supervise {
@@ -399,11 +407,7 @@ impl AtlasCommand for HostdArgs {
         if self.is_service_command() {
             return self.service_command(&dir).await;
         }
-        // Some forty terminals pass the 256 open files a process gets outside a service.
-        #[cfg(unix)]
-        if !(self.check || self.status || self.stop) {
-            atlas_core::sys::raise_file_limit();
-        }
+        self.make_room();
         // How this command line's daemon serves.
         let daemon = || atlas_host::server::ServeOpts {
             no_mobile_relay,

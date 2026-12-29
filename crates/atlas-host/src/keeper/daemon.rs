@@ -623,6 +623,16 @@ impl Keeper {
         OK
     }
 
+    /// A child not reaped yet still has its pid; a parked program only if it started when it was parked.
+    fn signal(&mut self, id: &str, sig: i32) {
+        if let Some(t) = self.term(id)
+            && t.exited.is_none()
+            && (t.child || t.same_process())
+        {
+            signal_pid(t.pid, sig);
+        }
+    }
+
     fn list(&self) -> Frame {
         let mut f = Frame::new(OK).u32(self.terms.len() as u32);
         for t in &self.terms {
@@ -675,19 +685,13 @@ impl Keeper {
                 }
                 None => refused(),
             },
-            op::SIGNAL => {
-                let target = p.id().zip(p.i32());
-                match target.and_then(|(id, sig)| Some((self.term(id)?, sig))) {
-                    Some((t, sig)) if sig > 0 => {
-                        // A child not reaped yet still has its pid; a parked one only if it started then.
-                        if t.exited.is_none() && (t.child || t.same_process()) {
-                            signal_pid(t.pid, sig);
-                        }
-                        done()
-                    }
-                    _ => refused(),
+            op::SIGNAL => match p.id().zip(p.i32()) {
+                Some((id, sig)) if sig > 0 && self.term(id).is_some() => {
+                    self.signal(id, sig);
+                    done()
                 }
-            }
+                _ => refused(),
+            },
             op::FORGET => match p.id().zip(p.u8()) {
                 Some((id, keep)) if self.term(id).is_some() => {
                     if keep != 0 {

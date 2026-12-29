@@ -1003,8 +1003,7 @@ mod isolated {
         s.kill().await;
     }
 
-    // #1568: another user's terminal is started by the helper, not by the keeper, and the keeper holds a copy: the
-    // hostd after a crash takes it back and still drives it through the helper.
+    // #1568: the helper starts another user's terminal; the keeper holds a copy and the next hostd drives it again.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_crewmates_terminal_of_another_user_comes_back_from_the_keeper() {
         use crate::keeper::{Keeper, serve_in_thread};
@@ -1013,12 +1012,10 @@ mod isolated {
             "claude",
             "trap 'exit 9' TERM; echo up; while :; do /bin/sleep 0.05; done",
         );
-        // Short: a unix socket path has about 100 bytes.
-        let scroll = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let scroll = tempfile::Builder::new().tempdir_in("/tmp").unwrap(); // a short socket path
         serve_in_thread(scroll.path());
         let s = Session::spawn_as(req(&r, ""), scroll.path(), Some((&r.client, USER))).unwrap();
         until_text(&s, "up").await;
-        // The crash: nothing reads the old session's terminal any more.
         s.freeze().await.unwrap();
         let k = Keeper::at(scroll.path());
         let held = k.list().unwrap();
@@ -1181,8 +1178,7 @@ async fn output_past_the_file_cap_trims_the_scrollback_to_the_ring() {
     assert_eq!(s.buf.lock().file_len, "fresh-output".len() as u64);
 }
 
-/// Review 10 of #1568: with no scrollback file open (a full disk, no descriptor left), the rewrite replaced the
-/// one on disk with what it read of it: nothing.
+// #1568: with no file open (full disk, no descriptor left) the rewrite replaced the one on disk with nothing.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rewrite_without_an_open_file_writes_what_the_ring_holds() {

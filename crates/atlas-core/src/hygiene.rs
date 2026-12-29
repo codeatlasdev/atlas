@@ -212,20 +212,6 @@ pub struct Registry {
     keep: HashSet<String>,
 }
 
-/// What no sweep may end, whatever the records say (a write that failed leaves them stale).
-struct Spared {
-    sessions: HashSet<String>,
-    /// Some other process may hold terminals this one cannot name.
-    terminals: bool,
-}
-
-impl Spared {
-    fn covers(&self, session: &str, kind: Option<Kind>) -> bool {
-        self.sessions.contains(session)
-            || (self.terminals && matches!(kind, Some(Kind::Terminal) | None))
-    }
-}
-
 impl Registry {
     /// The user's registry under `~/.atlas`. `ATLAS_HYGIENE_DIR` (absolute) moves it, and so does
     /// `ATLAS_HOSTD_DIR` (an agent instance's daemon dir): an instance and a test never write to
@@ -268,29 +254,6 @@ impl Registry {
     pub fn keeping(mut self, sessions: impl IntoIterator<Item = String>) -> Self {
         self.keep = sessions.into_iter().collect();
         self
-    }
-
-    /// The caller's live sessions and what the terminal keeper of this dir holds. While another hostd of this dir
-    /// runs, or a keeper that does not answer, terminals are theirs alone to judge.
-    fn spared(&self) -> Spared {
-        let mut out = Spared {
-            sessions: self.keep.clone(),
-            terminals: false,
-        };
-        let Some(base) = self.dir.parent() else {
-            return out;
-        };
-        #[cfg(unix)]
-        match crate::keeper_wire::held(base) {
-            crate::keeper_wire::Held::Nobody => {}
-            crate::keeper_wire::Held::Sessions(ids) => out.sessions.extend(ids),
-            crate::keeper_wire::Held::Silent => out.terminals = true,
-        }
-        out.terminals |= std::fs::read_to_string(base.join("hostd.pid"))
-            .ok()
-            .and_then(|t| t.trim().parse::<u32>().ok())
-            .is_some_and(|pid| pid != std::process::id() && crate::sys::pid_alive(pid));
-        out
     }
 
     /// A test's own lock budget: one that checks the lock holds (no lost update) must not also
@@ -1366,6 +1329,8 @@ pub fn fix(registry: &Registry, base: &Path) -> Fixed {
         marked,
     }
 }
+
+mod spared;
 
 #[cfg(test)]
 mod tests;

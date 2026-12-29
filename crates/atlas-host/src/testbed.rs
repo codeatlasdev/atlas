@@ -12,6 +12,7 @@ const RUN: &str = "ATLAS_TEST_RUN";
 /// tests skip, also where an agent is installed.
 const REAL_ENGINES: &str = "ATLAS_TEST_REAL_ENGINES";
 /// The pinned browser under the real HOME: a tool of the suite, and nothing of the person's.
+#[cfg(unix)]
 const BROWSER: &str = ".cache/atlas-browser";
 /// Never on the suite's PATH.
 fn engines() -> impl Iterator<Item = &'static str> {

@@ -1,0 +1,60 @@
+name: hostd faults
+
+# The long run of `bun run hostd:faults` (#1571): the fault tests of hostd three times over, the 300 MB session and the
+# other measurements, every night on macOS and Linux. The short run is in `bun run check:changed`, and CI's Rust gate
+# runs the same tests once. A pull request that edits this file or the runner runs it too, because
+# `workflow_dispatch` only works for a workflow file that is already on the default branch. Not part of `CI`.
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/hostd-faults]
+  schedule:
+    - cron: "41 4 * * *"
+  pull_request:
+    paths:
+      - ".github/workflows/hostd-faults.yml"
+      - "scripts/hostd-faults.ts"
+      - "scripts/hostd-budgets.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostd-faults-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  faults:
+    name: ${{ matrix.os }}
+    if: ${{ github.repository == 'codeatlasdev/atlas' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install nextest
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: nextest
+
+      - name: Run the long fault list
+        run: bun run hostd:faults --long

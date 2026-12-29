@@ -592,8 +592,10 @@ async fn a_pending_permission_is_the_same_card_after_a_restart() {
 
 // ─── omp: one process that is written to (RPC) ────────────────────────────────
 
-/// What a fake omp answers before the RPC: the probes and the sign-in.
+/// What a fake omp answers before the RPC: the probes and the sign-in. Whatever else hostd asks of it (`usage`, on its own
+/// time) is refused: only the RPC is an engine at work.
 const OMP_PROBES: &str = r#"case "$1" in --help) echo "  --only-mcp"; exit 0;; --version) echo 16.0.0; exit 0;; models) echo '{"models":[{"provider":"anthropic","id":"m"}]}'; exit 0;; esac
+case "$*" in *"--mode rpc"*) ;; *) exit 1;; esac
 for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
 echo $$ >> $R/pids
 line() { IFS= read -r l && printf '%s\n' "$l" >> $R/input; }

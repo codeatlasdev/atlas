@@ -408,6 +408,15 @@ wait"#
         let c = connect_when_up(&dir).await;
         let (id, task) = new_task(&c, Some(json!({"kind": "claude"}))).await;
         wait_for("the turn", || lines(&run.join("turns")).len() == 1).await;
+        // The engine may speak before hostd has noted its number: killed in between, the task is held back on purpose
+        // (`a_turn_killed_before_its_engine_was_noted_is_not_run_beside_it`).
+        let engine = lines(&run.join("pids"))[0].clone();
+        let turns = dir.join("crew").join(&id).join("turns");
+        wait_for("the engine's note", || {
+            turns.join(format!("{task}.{engine}")).exists()
+                && !turns.join(format!("{task}.starting")).exists()
+        })
+        .await;
         drop(old); // SIGKILL
         Self {
             _tmp: tmp,

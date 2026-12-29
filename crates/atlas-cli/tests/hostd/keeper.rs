@@ -579,17 +579,27 @@ async fn a_keeper_stays_small_with_50_terminals_and_uses_no_cpu_when_quiet() {
             .args(["-o", "time=", "-p", &keeper.to_string()])
             .output()
             .unwrap();
-        String::from_utf8_lossy(&o.stdout).trim().to_string()
+        // `[[h:]m:]s.cc`, in hundredths of a second.
+        let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let seconds = text
+            .split(':')
+            .fold(0.0, |all, part| all * 60.0 + part.parse::<f64>().unwrap());
+        (seconds * 100.0).round() as u64
     };
     tokio::time::sleep(Duration::from_millis(500)).await;
     let before = cpu();
     tokio::time::sleep(Duration::from_secs(3)).await;
     let footprint = own_memory(keeper);
     eprintln!(
-        "MEASURED keeper: {empty} bytes empty, {footprint} with 50 terminals, CPU time {before} -> {}",
+        "MEASURED keeper: {empty} bytes empty, {footprint} with 50 terminals, CPU time {before} -> {} hundredths of a second",
         cpu()
     );
-    assert_eq!(cpu(), before, "a quiet keeper used CPU");
+    // One hundredth is the smallest step the clock shows: what came before may cross into it.
+    let used = cpu() - before;
+    assert!(
+        used <= 1,
+        "a quiet keeper used {used} hundredths of a second in 3 s"
+    );
     // Two budgets, of the debug build the tests run: one number mixed what the image costs before it holds anything
     // with what a terminal costs. Measured empty / with 50: macOS 3.9 / 4.7 MB, Linux x86_64 5.0 / 5.3 MB.
     let most = if cfg!(target_os = "macos") { 5 } else { 6 } << 20;

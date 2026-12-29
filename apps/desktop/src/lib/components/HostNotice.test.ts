@@ -1,0 +1,70 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../test/setup.ts";
+import { afterEach, expect, test } from "bun:test";
+import { inLocale } from "../../../test/locale.ts";
+import { tauriMock } from "../../../test/tauri.ts";
+
+// What hostd's `info` says of a part that is off (`atlas_host::care`), read where the person would look for it.
+let info = {};
+const heard = {};
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => info }));
+tauriMock("@tauri-apps/api/event", () => ({
+	listen: async (name, cb) => {
+		(heard[name] ??= []).push(cb);
+		return () => {};
+	},
+}));
+
+const { flushSync, mount, tick, unmount } = await import("svelte");
+const { default: HostNotice } = await import("./HostNotice.svelte");
+
+let done;
+afterEach(() => {
+	done?.();
+	done = undefined;
+	document.body.innerHTML = "";
+});
+
+const settle = async () => {
+	for (let i = 0; i < 5; i++) await tick();
+	await new Promise((r) => setTimeout(r, 0));
+	flushSync();
+};
+async function show(part, reply) {
+	info = reply;
+	const app = flushSync(() => mount(HostNotice, { target: document.body, props: { part } }));
+	done = () => unmount(app);
+	await settle();
+	return document.body.textContent.replace(/\s+/g, " ").trim();
+}
+const off = (part, code) => ({ parts_off: [{ part, code, detail: "" }] });
+
+for (const [tag, gone, back] of [
+	["en", "Crew is off", "atlas hostd --upgrade"],
+	["pt-BR", "O Crew está desligado", "atlas hostd --upgrade"],
+]) {
+	test(`a part that is off is named with how to bring it back (${tag})`, async () => {
+		await inLocale(tag, async () => {
+			const text = await show("crew", off("crew", "panic"));
+			expect(text).toContain(gone);
+			expect(text).toContain(back);
+		});
+	});
+}
+
+test("another part being off says nothing here, and a crash loop brings it back by itself", async () => {
+	expect(await show("chat", off("crew", "panic"))).toBe("");
+	done();
+	done = undefined;
+	const text = await show("phone", off("phone", "crash_loop"));
+	expect(text).toContain("comes back by itself");
+	expect(text).not.toContain("--upgrade");
+});
+
+test("an unwritable disk is told, and goes away when hostd says it is over", async () => {
+	expect(await show("disk", { unwritable: { at_ms: 1, error: "full" } })).toContain("cannot write");
+	info = {};
+	for (const cb of heard["host://event"] ?? []) cb({ payload: { ev: "hostd_health" } });
+	await settle();
+	expect(document.body.textContent.trim()).toBe("");
+});

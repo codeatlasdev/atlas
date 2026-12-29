@@ -47,6 +47,15 @@ pub(crate) fn exec_args(
     v
 }
 
+/// The reply codex wrote to the file hostd named; a missing one is an empty reply.
+fn reply_file(path: &std::path::Path) -> Result<String, String> {
+    // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
+    match crate::care::limits::read_text(path, MAX_REPLY) {
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => Err(e.to_string()),
+        read => Ok(read.unwrap_or_default()),
+    }
+}
+
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
     std::fs::create_dir_all(ctx.crewmate_dir)
@@ -182,10 +191,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         text
     } else {
         // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
-        let text = std::fs::read_to_string(&result_file).unwrap_or_default();
+        let text = reply_file(&result_file);
         // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
         let _ = std::fs::remove_file(&result_file);
-        text
+        text?
     }
     .trim()
     .to_string();
@@ -518,5 +527,18 @@ mod tests {
         assert_eq!(unwrap_shell("sh -lc 'echo ' x"), "sh -lc 'echo ' x");
         assert_eq!(unwrap_shell("sh -lc 'unterminated"), "sh -lc 'unterminated");
         assert_eq!(unwrap_shell("python -lc 'x'"), "python -lc 'x'");
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    #[test]
+    fn a_result_file_over_its_limit_fails_the_turn_with_the_code() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("reply");
+        assert_eq!(super::reply_file(&p).unwrap(), "");
+        std::fs::write(&p, "a".repeat(5 << 20)).unwrap();
+        let e = super::reply_file(&p).expect_err("refused");
+        assert!(e.contains(crate::protocol::FILE_TOO_LARGE), "{e}");
     }
 }

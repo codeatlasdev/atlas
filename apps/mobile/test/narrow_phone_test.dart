@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/agents/now.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
@@ -24,7 +25,6 @@ import 'package:atlas_mobile/features/projects/detail/service_card.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 import 'package:atlas_mobile/features/settings/settings_screen.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
-import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/features/agents/chat/chat_app_bar.dart';
 import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
 import 'package:atlas_mobile/features/projects/detail/kpis.dart';
@@ -246,15 +246,7 @@ void main() {
             onTerminal: () {},
           ),
           body: const NowStrip(
-            node: AgentNode(
-              id: '',
-              status: 'completed',
-              durationMs: 3000,
-              tokens: 48200,
-              cost: .31,
-              toolCount: 2,
-            ),
-            since: 0,
+            act: NowAct('Precisa de você: aprovação', NowTone.needsYou),
           ),
         ),
       ),
@@ -262,7 +254,6 @@ void main() {
     for (final text in [
       find.text('Index orders.created_at'),
       find.textContaining('Precisa de'),
-      find.textContaining('48.2k'),
     ]) {
       expect(_cut(t, text), isFalse, reason: '$text');
     }

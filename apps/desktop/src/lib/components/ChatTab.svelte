@@ -8,6 +8,7 @@
 	import { SquareTerminal } from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import Chat from "#lib/chat/Chat.svelte";
+	import HostNotice from "#lib/components/HostNotice.svelte";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
 	import WallActions from "#lib/chat/WallActions.svelte";
@@ -370,6 +371,7 @@
 			</Button>
 		{/if}
 	</header>
+	<HostNotice part="chat" />
 	{#if leaving}
 		<div class="choice" role="alertdialog" aria-label={m.project_chat_working_choice()}>
 			<span>{leaving === "wait" ? m.project_chat_waiting_turn() : m.project_chat_working_choice()}</span>

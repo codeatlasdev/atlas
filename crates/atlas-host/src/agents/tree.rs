@@ -590,7 +590,11 @@ impl Listing {
             {
                 l.locks.insert(id.to_string());
             // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
-            } else if e.file_type().is_ok_and(|t| t.is_dir()) {
+            } else if e
+                .file_type()
+                // tree-access: a folder of those sessions, or the owner's own link to one
+                .is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir()))
+            {
                 l.dirs.insert(file);
             }
         }
@@ -601,14 +605,21 @@ impl Listing {
 // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
 fn stat_of(entry: &std::fs::DirEntry) -> Option<Stat> {
     // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
-    Some(Stat::of(&entry.metadata().ok()?))
+    let meta = if entry.file_type().ok()?.is_symlink() {
+        // tree-access: the target of such an entry: the owner's own link
+        std::fs::metadata(entry.path())
+    } else {
+        // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+        entry.metadata()
+    };
+    Some(Stat::of(&meta.ok()?))
 }
 
 /// The first `max` bytes of a small file beside a transcript.
 fn head_of(path: &Path, max: u64) -> Option<String> {
     let mut buf = Vec::new();
     // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-    std::fs::File::open(path)
+    crate::fs::open_regular(path)
         .ok()?
         .take(max)
         .read_to_end(&mut buf)

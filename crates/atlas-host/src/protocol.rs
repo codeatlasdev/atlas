@@ -6,7 +6,8 @@
 //!   `{"id":n,"ok":false,"error":".."}`. A failure a client tells apart carries two more keys (additive; `error`
 //!   stays the English every client has always shown): `{"id":n,"ok":false,"error":"..","code":"..","args":{..}}`,
 //!   see [`Failure`] and [`REPLY_CODES`].
-//! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"fs_event",..}`.
+//! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"pty_input"|"fs_event",..}`.
+//!   `pty_input {pty, waiting}`: what was typed waits on a program that does not read it, or no longer does.
 //!   `pty_activity {pty}` goes to every attached connection (listeners too) at most once a second while the
 //!   program prints; an older daemon simply never sends it.
 //! - Every connection's outgoing queue is capped at 8 MiB (`pty::OUT_CAP`). A client that stops reading
@@ -432,6 +433,20 @@ pub enum HostCmd {
         signal: String,
     },
     PtyKill {
+        pty: String,
+    },
+    /// What ending the terminal would end: `{loses, known, name, busy, helpers, commands, command_count}`
+    /// (`close::running`).
+    PtyRunning {
+        pty: String,
+    },
+    /// End the terminal in `hold_ms`, unless `pty_restore` comes first: `{until_ms}`.
+    PtyClose {
+        pty: String,
+        hold_ms: u64,
+    },
+    /// Withdraw a `pty_close`: `pty.not_held` when the time is up.
+    PtyRestore {
         pty: String,
     },
     /// A shell (the user's login shell, like a desktop tab) in a registered folder of THIS computer, for a phone
@@ -2323,6 +2338,10 @@ impl From<Failure> for String {
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
 pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 
+/// A file hostd reads whole is over its limit (`crate::care::limits`): `{file, max}`.
+pub const FILE_TOO_LARGE: &str = "hostd.file_too_large";
+/// A command of a part of hostd that is off (`crate::care`): `{part}`.
+pub const PART_OFF: &str = "hostd.part_off";
 /// The codes a request's failure can carry, with their `args` and `error` (English, as always):
 ///
 /// | code | args | `error` |
@@ -2409,6 +2428,8 @@ pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    FILE_TOO_LARGE,
+    PART_OFF,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
@@ -2513,6 +2534,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::agents::serve::SESSION_MISSING,
     crate::agents::serve::SESSION_UNREADABLE,
     crate::agents::serve::BUSY,
+    crate::pty::input::INPUT_FULL,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2699,7 +2721,7 @@ mod tests {
         assert_eq!(e.to_string(), "no way");
     }
 
-    /// Contract with the desktop: `apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json` is the REAL wire shape
+    /// Contract with the desktop: `testdata/hostd/hostd-reply-errors.json` is the REAL wire shape
     /// of every coded failure of a request: each sample is built by the function hostd uses, written as the reply
     /// line, read back by the client, and the `{code, args, message}` the desktop receives is what is stored, next to
     /// [`REPLY_CODES`], which `apps/desktop/src/lib/hostReplyText.test.ts` renders from the catalog. `UPDATE_FIXTURES=1`
@@ -2914,6 +2936,7 @@ mod tests {
                 "owner=session:01a2490f guard work",
             ),
             atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
+            crate::pty::input::full("p1"),
         ];
         let mut chats = crate::chat::error::samples();
         chats.push(Coded::new(
@@ -2922,6 +2945,7 @@ mod tests {
             "too large",
         ));
         chats.extend(crate::agents::serve::samples());
+        chats.extend(crate::care::samples());
         let errors: Vec<Value> = samples
             .iter()
             .chain(&chats)
@@ -2953,7 +2977,7 @@ mod tests {
         let value = serde_json::json!({"codes": REPLY_CODES, "errors": errors});
 
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json");
+            .join("../../testdata/hostd/hostd-reply-errors.json");
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
             &mut buf,

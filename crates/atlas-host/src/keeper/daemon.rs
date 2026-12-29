@@ -19,6 +19,10 @@ use super::{
 };
 use crate::handoff::{recv_with_fds, send_with_fds};
 
+/// The version of the state a keeper hands to the image that replaces it.
+const STATE: u16 = 1;
+/// Within what hostd waits for an answer.
+const SPAWN_DEADLINE: Duration = Duration::from_millis(1500);
 /// Connections at once: a waiter per terminal that just ended, plus requests.
 const MAX_CONNS: usize = MAX_TERMS + 16;
 /// With nothing to keep and nobody connected, the keeper ends after this.
@@ -31,14 +35,22 @@ const LOOK_EVERY: i32 = 5000;
 struct Term {
     id: String,
     pid: u32,
+    /// When `pid` started, so that a parked program's reused number is not taken for it.
+    start: u64,
     child: bool,
     exited: Option<i32>,
+    /// The signal that ended it (0: none, or unknown).
+    signal: i32,
     pipes: bool,
     /// The master of a pty alone, or the ends of stdin, stdout and stderr. Never read or written here.
     fds: [Option<OwnedFd>; 3],
 }
 
 impl Term {
+    fn same_process(&self) -> bool {
+        atlas_core::procs::start_time(self.pid).is_some_and(|s| s == self.start || self.start == 0)
+    }
+
     fn held(&self) -> bool {
         self.fds.iter().any(Option::is_some)
     }
@@ -59,7 +71,7 @@ impl Term {
         if self.exited.is_some() || self.child {
             return self.exited;
         }
-        (!atlas_core::sys::pid_alive(self.pid)).then_some(NO_CODE)
+        (!self.same_process()).then_some(NO_CODE)
     }
 }
 
@@ -212,10 +224,14 @@ struct Keeper {
     lock: std::fs::File,
     terms: Vec<Term>,
     conns: Vec<Conn>,
+    /// Children no longer held that are still to be reaped.
+    leftover: Vec<u32>,
 }
 
 fn serve(dir: &Path, resume: Option<String>) -> std::io::Result<()> {
+    atlas_core::sys::raise_file_limit();
     let mut k = match resume {
+        Some(_) if super::fault("RESUME_FAILS").is_some() => return Ok(()),
         Some(fds) => Keeper::resume(dir, &fds)?,
         None => match Keeper::new(dir)? {
             Some(k) => k,
@@ -245,7 +261,7 @@ impl Keeper {
         let dir = self.dir.clone();
         let k = self;
         k.reap();
-        let ours = std::fs::metadata(socket(&dir)).map(|m| identity(&m))?;
+        let mut ours = std::fs::metadata(socket(&dir)).map(|m| identity(&m))?;
         let mut idle_since: Option<Instant> = None;
         let (mut fds, mut ready) = (Vec::new(), Vec::new());
         loop {
@@ -253,7 +269,13 @@ impl Keeper {
             fds.extend([k.listener.as_raw_fd(), child.as_raw_fd()]);
             fds.extend(k.conns.iter().map(|c| c.s.as_raw_fd()));
             let timeout = if k.conns.is_empty() { LOOK_EVERY } else { -1 };
-            atlas_core::sys::wait_readable(&fds, timeout, &mut ready)?;
+            if let Err(e) = atlas_core::sys::wait_readable(&fds, timeout, &mut ready) {
+                // Out of memory for a moment is no reason to drop every terminal.
+                // i18n-ignore: log (hostd.log)
+                eprintln!("atlas keeper: poll: {e}");
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
             if ready[1] {
                 let mut buf = [0u8; 64];
                 while matches!(child.read(&mut buf), Ok(n) if n > 0) {}
@@ -270,13 +292,23 @@ impl Keeper {
                 idle_since = None;
                 continue;
             }
-            // Nobody connected: end once there is nothing left to keep, or nothing can reach us any more.
+            // Nobody connected: end once there is nothing left to keep.
+            let live = k.terms.iter().any(|t| t.end().is_none());
             if std::fs::metadata(socket(&k.dir)).map(|m| identity(&m)).ok() != Some(ours) {
-                return Ok(());
+                // A dir that is gone ends everything, as it ends hostd. A socket file that is merely gone, with a
+                // program running, is made again.
+                if !live || !k.dir.is_dir() {
+                    return Ok(());
+                }
+                match k.listen() {
+                    Ok(id) => ours = id,
+                    // i18n-ignore: log (hostd.log)
+                    Err(e) => eprintln!("atlas keeper: listen: {e}"),
+                }
             }
             let limit = if k.terms.is_empty() {
                 IDLE_EMPTY
-            } else if k.terms.iter().all(|t| t.end().is_some()) {
+            } else if !live {
                 IDLE_ENDED
             } else {
                 idle_since = None;
@@ -292,6 +324,15 @@ impl Keeper {
 fn identity(m: &std::fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     (m.dev(), m.ino())
+}
+
+fn bind(dir: &Path) -> std::io::Result<UnixListener> {
+    let sock = socket(dir);
+    let _ = std::fs::remove_file(&sock);
+    let listener = UnixListener::bind(&sock)?;
+    std::fs::set_permissions(&sock, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
 }
 
 /// # Safety
@@ -316,18 +357,21 @@ impl Keeper {
         lock.set_len(0)?;
         (&lock).write_all(std::process::id().to_string().as_bytes())?;
         // The lock is ours, so a socket file here is a dead keeper's.
-        let sock = socket(dir);
-        let _ = std::fs::remove_file(&sock);
-        let listener = UnixListener::bind(&sock)?;
-        std::fs::set_permissions(&sock, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
+        let listener = bind(dir)?;
         Ok(Some(Self {
             dir: dir.to_path_buf(),
             listener,
             lock,
             terms: Vec::new(),
             conns: Vec::new(),
+            leftover: Vec::new(),
         }))
+    }
+
+    /// A new socket file in place of one that was removed.
+    fn listen(&mut self) -> std::io::Result<(u64, u64)> {
+        self.listener = bind(&self.dir)?;
+        std::fs::metadata(socket(&self.dir)).map(|m| identity(&m))
     }
 
     /// The other side of [`Keeper::replace`]: everything it kept open arrives by number.
@@ -349,20 +393,27 @@ impl Keeper {
         state.read_to_end(&mut bytes)?;
         let mut c = Cursor(&bytes);
         let mut terms = Vec::new();
+        if c.u16().ok_or_else(bad)? > STATE {
+            return Err(bad());
+        }
         for _ in 0..c.u32().ok_or_else(bad)? {
             let t = (|| {
                 let id = c.id()?.to_string();
                 let pid = c.u32()?;
+                let start = u64::from(c.u32()?) | u64::from(c.u32()?) << 32;
                 let child = c.u8()? != 0;
                 let ended = c.u8()? != 0;
                 let code = c.i32()?;
+                let signal = c.i32()?;
                 let pipes = c.u8()? != 0;
                 let fds = [c.i32()?, c.i32()?, c.i32()?];
                 Some(Term {
                     id,
                     pid,
+                    start,
                     child,
                     exited: ended.then_some(code),
+                    signal,
                     pipes,
                     // SAFETY: descriptors the previous image left open for this one.
                     fds: fds.map(|fd| (fd >= 0).then(|| unsafe { owned(fd) })),
@@ -377,6 +428,7 @@ impl Keeper {
             lock,
             terms,
             conns: Vec::new(),
+            leftover: Vec::new(),
         })
     }
 
@@ -391,14 +443,17 @@ impl Keeper {
                 .truncate(true)
                 .open(&path)?;
             std::fs::remove_file(&path)?;
-            let mut out = Frame::new(0).u32(self.terms.len() as u32);
+            let mut out = Frame::new(0).u16(STATE).u32(self.terms.len() as u32);
             for t in &self.terms {
                 out = out
                     .str(&t.id)
                     .u32(t.pid)
+                    .u32(t.start as u32)
+                    .u32((t.start >> 32) as u32)
                     .u8(t.child.into())
                     .u8(t.exited.is_some().into())
                     .i32(t.exited.unwrap_or(NO_CODE))
+                    .i32(t.signal)
                     .u8(t.pipes.into());
                 for fd in &t.fds {
                     out = out.i32(fd.as_ref().map_or(-1, AsRawFd::as_raw_fd));
@@ -440,14 +495,22 @@ impl Keeper {
     }
 
     fn accept(&mut self) {
-        while let Ok((s, _)) = self.listener.accept() {
+        loop {
+            let s = match self.listener.accept() {
+                Ok((s, _)) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
+                Err(_) => {
+                    // No descriptor left: wait instead of spinning on the same connection.
+                    std::thread::sleep(Duration::from_millis(100));
+                    return;
+                }
+            };
             let same_user =
                 atlas_core::sys::peer_cred(&s).is_ok_and(|p| p.uid == atlas_core::sys::euid());
-            if !same_user
-                || self.conns.len() >= MAX_CONNS
-                || s.set_nonblocking(false).is_err()
-                || s.set_write_timeout(Some(super::ANSWER)).is_err()
-            {
+            // Non-blocking, with room for the longest reply: a client that does not read is dropped at once and
+            // never holds the others.
+            atlas_core::sys::set_send_buffer(s.as_raw_fd(), 256 * 1024);
+            if !same_user || self.conns.len() >= MAX_CONNS || s.set_nonblocking(true).is_err() {
                 continue;
             }
             self.conns.push(Conn {
@@ -478,6 +541,9 @@ impl Keeper {
         }
         loop {
             let c = &mut self.conns[i];
+            if c.dead {
+                return;
+            }
             let Some(head) = c.buf.first_chunk::<4>() else {
                 return;
             };
@@ -514,8 +580,11 @@ impl Keeper {
         let pid = term.pid;
         let reply = Frame::new(OK).u32(pid).u32(std::process::id()).u8(mask);
         self.conns[i].reply(reply, &fds);
+        // Nobody will ever know of it: hostd starts its own.
         if self.conns[i].dead {
+            self.terms.pop();
             signal_pid(pid, SIGKILL);
+            self.leftover.push(pid);
         }
     }
 
@@ -530,18 +599,38 @@ impl Keeper {
         }
         // A terminal it started itself stays its child: the parked copy changes nothing.
         if !self.terms.iter().any(|t| t.id == id && t.pid == pid) {
+            // The same id with another program is a spawn hostd gave up on and ran itself: that one goes.
+            if let Some(t) = self.terms.iter().find(|t| t.id == id)
+                && t.child
+                && t.exited.is_none()
+            {
+                signal_pid(t.pid, SIGKILL);
+                self.leftover.push(t.pid);
+            }
             self.terms.retain(|t| t.id != id);
             let mut fds = fds.into_iter();
             self.terms.push(Term {
                 id: id.to_string(),
                 pid,
+                start: atlas_core::procs::start_time(pid).unwrap_or(0),
                 child: false,
                 exited: None,
+                signal: 0,
                 pipes,
                 fds: [fds.next(), fds.next(), fds.next()],
             });
         }
         OK
+    }
+
+    /// A child not reaped yet still has its pid; a parked program only if it started when it was parked.
+    fn signal(&mut self, id: &str, sig: i32) {
+        if let Some(t) = self.term(id)
+            && t.exited.is_none()
+            && (t.child || t.same_process())
+        {
+            signal_pid(t.pid, sig);
+        }
     }
 
     fn list(&self) -> Frame {
@@ -568,11 +657,19 @@ impl Keeper {
         let reply = match code {
             op::HELLO => Frame::new(OK)
                 .u32(std::process::id())
-                .u16(REVISION)
+                .u16(super::fault("REVISION").map_or(REVISION, |r| r as u16))
                 .u32(self.terms.len() as u32),
             op::SPAWN => return self.start(i, &mut p),
             op::PARK => Frame::new(self.park(i, &mut p)),
             op::LIST => self.list(),
+            op::TAKE
+                if super::fault("TAKE_MS").is_some_and(|ms| {
+                    std::thread::sleep(Duration::from_millis(ms));
+                    false
+                }) =>
+            {
+                refused()
+            }
             op::TAKE => match p.id().and_then(|id| self.term(id)).filter(|t| t.held()) {
                 Some(t) => {
                     let (mask, ends) = t.ends();
@@ -588,19 +685,13 @@ impl Keeper {
                 }
                 None => refused(),
             },
-            op::SIGNAL => {
-                let target = p.id().zip(p.i32());
-                match target.and_then(|(id, sig)| Some((self.term(id)?, sig))) {
-                    Some((t, sig)) if t.child && sig > 0 => {
-                        // Not reaped yet, so the pid is still this program's.
-                        if t.exited.is_none() {
-                            signal_pid(t.pid, sig);
-                        }
-                        done()
-                    }
-                    _ => refused(),
+            op::SIGNAL => match p.id().zip(p.i32()) {
+                Some((id, sig)) if sig > 0 && self.term(id).is_some() => {
+                    self.signal(id, sig);
+                    done()
                 }
-            }
+                _ => refused(),
+            },
             op::FORGET => match p.id().zip(p.u8()) {
                 Some((id, keep)) if self.term(id).is_some() => {
                     if keep != 0 {
@@ -608,7 +699,11 @@ impl Keeper {
                             t.fds = [None, None, None];
                         }
                     } else {
+                        let unreaped = self.terms.iter().filter(|t| t.id == id);
+                        let unreaped = unreaped.filter(|t| t.child && t.exited.is_none());
+                        self.leftover.extend(unreaped.map(|t| t.pid));
                         self.terms.retain(|t| t.id != id);
+                        self.reap();
                     }
                     done()
                 }
@@ -616,7 +711,7 @@ impl Keeper {
             },
             op::WAIT => match p.id().and_then(|id| self.term(id)) {
                 Some(t) if t.child => match t.exited {
-                    Some(code) => Frame::new(OK).i32(code),
+                    Some(code) => Frame::new(OK).i32(code).i32(t.signal),
                     None => {
                         let id = t.id.clone();
                         self.conns[i].waiting = Some(id);
@@ -664,21 +759,43 @@ impl Keeper {
     /// Start a program exactly as hostd itself would (a pty: the same `portable_pty` path; pipes: a session of its
     /// own, as a pipe terminal), with the environment, size and umask hostd names. On success it is the last term.
     fn spawn(&mut self, p: &mut Cursor<'_>) -> Result<(), String> {
-        let want = Want::read(p).ok_or("bad spawn request")?;
+        let mut want = Want::read(p).ok_or("bad spawn request")?;
+        let id = std::mem::take(&mut want.id);
         if !self.room() {
             return Err("too many terminals".into());
         }
-        let (pid, fds) = if want.pipes {
-            want.in_pipes()?
-        } else {
-            want.in_pty()?
-        };
+        // In a thread of its own: looking up the folder or the program on a dead network mount blocks for ever,
+        // and every terminal must not wait with it.
+        let pipes = want.pipes;
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        std::thread::Builder::new()
+            .name("keeper-spawn".into())
+            .spawn(move || {
+                if let Some(ms) = super::fault("SPAWN_MS") {
+                    std::thread::sleep(Duration::from_millis(ms));
+                }
+                let started = if want.pipes {
+                    want.in_pipes()
+                } else {
+                    want.in_pty()
+                };
+                if let Err(std::sync::mpsc::SendError(Ok((pid, _)))) = tx.send(started) {
+                    // Too late to be told: hostd started its own.
+                    signal_pid(pid, SIGKILL);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        let (pid, fds) = rx
+            .recv_timeout(SPAWN_DEADLINE)
+            .map_err(|_| "the program did not start in time")??;
         self.terms.push(Term {
-            id: want.id,
+            id,
             pid,
+            start: atlas_core::procs::start_time(pid).unwrap_or(0),
             child: true,
             exited: None,
-            pipes: want.pipes,
+            signal: 0,
+            pipes,
             fds,
         });
         Ok(())
@@ -686,6 +803,7 @@ impl Keeper {
 
     /// Collect every child that ended and answer whoever waits for it.
     fn reap(&mut self) {
+        self.leftover.retain(|&pid| try_wait_pid(pid).is_none());
         for t in &mut self.terms {
             if !t.child || t.exited.is_some() {
                 continue;
@@ -693,14 +811,15 @@ impl Keeper {
             let Some(status) = try_wait_pid(t.pid) else {
                 continue;
             };
-            // Killed by a signal: a terminal reports 1, as `portable_pty` does; a program in pipes no code, as the
-            // standard library does.
+            // Killed by a signal: a terminal reports code 1, as `portable_pty` does; a program in pipes no code, as
+            // the standard library does. The signal goes with it.
             let code = status.unwrap_or(if t.pipes { NO_CODE } else { 1 });
+            t.signal = status.err().unwrap_or(0);
             t.exited = Some(code);
             for c in &mut self.conns {
                 if c.waiting.as_deref() == Some(&t.id) {
                     c.waiting = None;
-                    c.reply(Frame::new(OK).i32(code), &[]);
+                    c.reply(Frame::new(OK).i32(code).i32(t.signal), &[]);
                 }
             }
         }

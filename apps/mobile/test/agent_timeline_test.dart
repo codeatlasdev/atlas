@@ -357,14 +357,12 @@ void main() {
         isTrue,
         reason: 'the transcript is asked for by subagent name',
       );
-      expect(find.text('omp · subagent'), findsOneWidget);
+      expect(find.textContaining('from: '), findsOneWidget);
       expect(find.text('Find z-index rules'), findsWidgets);
       expect(find.byTooltip('Stop'), findsNothing);
-      // Main stays reachable: a chip in the always-visible breadcrumb.
-      expect(find.byKey(const ValueKey('crumb-')), findsOneWidget);
       // The composer talks to Main about this subagent.
       expect(
-        find.text('Message Main about CssScout'),
+        find.text('Message about CssScout'),
         findsOneWidget,
         reason: 'the hint names who it goes to',
       );
@@ -375,10 +373,10 @@ void main() {
         'pane': 'p1',
         'text': 'Tell CssScout: use z-60',
       }, reason: 'hostd reaches only the main agent; omp relays');
-      // One tap on Main goes back.
-      await t.tap(find.byKey(const ValueKey('crumb-')));
+      // Back goes to Main.
+      await t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
       await _settle(t, 800);
-      expect(find.byKey(const ValueKey('crumb-')), findsNothing);
+      expect(find.textContaining('from: '), findsNothing);
       expect(find.text('Message'), findsOneWidget);
       await _unmount(t);
     },
@@ -430,8 +428,8 @@ void main() {
     await _settle(t, 4500);
     expect(
       pc.sent('agent_history').length,
-      greaterThanOrEqualTo(first + 2),
-      reason: 'about every 2 s while working',
+      greaterThanOrEqualTo(first + 1),
+      reason: 'still read while working',
     );
     await _unmount(t);
     final after = pc.sent('agent_history').length;

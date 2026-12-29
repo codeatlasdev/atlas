@@ -281,6 +281,14 @@ async function endTerminal(tab: Tab) {
 
 /** The same tab, the same session, in the other place: the chat. */
 export async function toChat(tab: Tab): Promise<void> {
+	// The terminal ends for the chat to take the session: its helpers and commands end with it.
+	const { confirmLoss, lossesOf } = await import("#lib/shell/loses.ts");
+	const losses = (await lossesOf([tab])).filter((l) => !l.known || l.helpers || l.commandCount);
+	const ok = await confirmLoss(losses, {
+		confirmLabel: m.shell_commands_close_tab(),
+		after: m.shell_commands_loss_ends_now(),
+	});
+	if (!ok) return;
 	const agent = tab.agent!;
 	const status = agents.status[tab.id];
 	const session = status?.session_id ?? undefined;

@@ -16,6 +16,9 @@ use super::note::Note;
 /// this fast, and a daemon that hangs (Docker Desktop half started) never holds a start.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// How long a question after `up` may take before it counts as unanswered.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Clone)]
 pub struct DockerManager {
     compose_file: PathBuf,
@@ -53,14 +56,17 @@ impl DockerManager {
 
     /// `docker compose up -d` for `services` (all of the project when empty, or when one of them is not a
     /// compose service). A daemon that is only slow is not waited out when `ports` (theirs) all answer.
+    /// A `restart` of one compose service then runs `compose restart --no-deps` for its container, when that one
+    /// was already running and `up` kept it; `Ok(Some)` says what was done instead.
     /// `cancel` resolves when its senders are gone: the compose tree is then ended.
     /// Never prints: callers run inside the TUI's alternate screen.
     pub async fn up(
         &self,
         services: &[String],
         ports: &[u16],
+        restart: bool,
         cancel: &mut watch::Receiver<()>,
-    ) -> Result<(), UpError> {
+    ) -> Result<Option<Note>, UpError> {
         let _one = tokio::select! {
             guard = self.lock.lock() => guard,
             _ = cancel.changed() => return Err(UpError::Cancelled),
@@ -71,10 +77,52 @@ impl DockerManager {
             Err(Miss::Silent) if all_answer(ports).await => {}
             Err(Miss::Silent) => return Err(UpError::NoDaemon(daemon_down())),
         }
-        let services = self.compose_services(services).await;
+        let known = self.compose_services(services).await;
+        let one = restart && !known.is_empty();
+        let before = if one {
+            self.running(known, cancel).await?
+        } else {
+            Vec::new()
+        };
+        self.up_twice(known, cancel).await?;
+        // A new container has a new id: `up` already started that one afresh.
+        if !before.is_empty() && self.running(known, cancel).await? == before {
+            let mut cmd = self.compose();
+            cmd.args(["restart", "--no-deps"]).args(known);
+            done(run_tree(cmd, stopped(cancel)).await)?;
+        }
+        if let Some(reason) = self.unpublished(known).await {
+            return Err(UpError::Failed(reason));
+        }
+        Ok((restart && known.is_empty()).then(|| {
+            Note::new(
+                "docker.restart_whole",
+                json!({"service": services.join(", ")}),
+            )
+        }))
+    }
 
-        let mut last_err = Note::plain("");
-        let mut daemon_gone = false;
+    /// The ids of the containers of `services` that run now.
+    async fn running(
+        &self,
+        services: &[String],
+        cancel: &mut watch::Receiver<()>,
+    ) -> Result<Vec<String>, UpError> {
+        let mut cmd = self.compose();
+        cmd.args(["ps", "-q", "--status", "running"]).args(services);
+        let out = done(run_tree(cmd, stopped(cancel)).await)?;
+        let mut ids: Vec<String> = out.split_whitespace().map(String::from).collect();
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
+    /// `compose up -d`, a second time when the first fails.
+    async fn up_twice(
+        &self,
+        services: &[String],
+        cancel: &mut watch::Receiver<()>,
+    ) -> Result<(), UpError> {
+        let mut last = UpError::Cancelled;
         for attempt in 0..2 {
             if attempt > 0 {
                 tokio::select! {
@@ -84,28 +132,13 @@ impl DockerManager {
             }
             let mut cmd = self.compose();
             cmd.args(["up", "-d"]).args(services);
-            match run_cancellable(cmd, cancel).await {
-                Ok(None) => return Err(UpError::Cancelled),
-                Ok(Some((status, _))) if status.success() => {
-                    return match self.unpublished(services).await {
-                        Some(reason) => Err(UpError::Failed(reason)),
-                        None => Ok(()),
-                    };
-                }
-                Ok(Some((status, stderr))) => {
-                    daemon_gone = hint(&stderr) == Some("docker.daemon_down");
-                    last_err = diagnose_compose_failure(status.code(), &stderr);
-                }
-                Err(e) => {
-                    return Err(UpError::NoDaemon(diagnose_spawn_failure(&e, &login_path())));
-                }
+            match done(run_tree(cmd, stopped(cancel)).await) {
+                Ok(_) => return Ok(()),
+                Err(UpError::Cancelled) => return Err(UpError::Cancelled),
+                Err(e) => last = e,
             }
         }
-        Err(if daemon_gone {
-            UpError::NoDaemon(last_err)
-        } else {
-            UpError::Failed(last_err)
-        })
+        Err(last)
     }
 
     /// `names` when the compose file has every one of them as a service, else nothing (the whole project).
@@ -114,11 +147,11 @@ impl DockerManager {
             return names;
         }
         let mut cmd = self.compose();
-        cmd.args(["config", "--services"]).kill_on_drop(true);
-        let Ok(Ok(out)) = tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await else {
+        cmd.args(["config", "--services"]);
+        let ran = run_tree(cmd, tokio::time::sleep(PROBE_TIMEOUT)).await;
+        let Ok(Some((_, listed, _))) = ran else {
             return &[];
         };
-        let listed = String::from_utf8_lossy(&out.stdout);
         let all_known = names.iter().all(|n| listed.lines().any(|l| l.trim() == n));
         if all_known { names } else { &[] }
     }
@@ -129,14 +162,17 @@ impl DockerManager {
     async fn unpublished(&self, services: &[String]) -> Option<Note> {
         let mut ps = self.compose();
         ps.args(["ps", "-q"]).args(services);
-        let ids = String::from_utf8(ps.output().await.ok()?.stdout).ok()?;
+        let (_, ids, _) = run_tree(ps, tokio::time::sleep(ANSWER_TIMEOUT))
+            .await
+            .ok()??;
         let ids: Vec<&str> = ids.split_whitespace().collect();
         if ids.is_empty() {
             return None;
         }
         let mut inspect = docker_command();
         inspect.arg("inspect").args(ids);
-        unpublished_port(&inspect.output().await.ok()?.stdout)
+        let ran = run_tree(inspect, tokio::time::sleep(ANSWER_TIMEOUT)).await;
+        unpublished_port(ran.ok()??.1.as_bytes())
     }
 }
 
@@ -158,16 +194,12 @@ pub fn daemon_down() -> Note {
 /// Whether a daemon answers, within [`PROBE_TIMEOUT`]; else why not.
 pub async fn probe() -> Result<(), Miss> {
     let mut cmd = docker_command();
-    cmd.args(["version", "--format", "{{.Server.Version}}"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    match tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await {
-        Err(_) => Err(Miss::Silent),
-        Ok(Err(e)) => Err(Miss::Gone(diagnose_spawn_failure(&e, &login_path()))),
-        Ok(Ok(out)) if out.status.success() => Ok(()),
-        Ok(Ok(out)) => match hint(&String::from_utf8_lossy(&out.stderr)) {
+    cmd.args(["version", "--format", "{{.Server.Version}}"]);
+    match run_tree(cmd, tokio::time::sleep(PROBE_TIMEOUT)).await {
+        Ok(None) => Err(Miss::Silent),
+        Err(e) => Err(Miss::Gone(diagnose_spawn_failure(&e, &login_path()))),
+        Ok(Some((status, ..))) if status.success() => Ok(()),
+        Ok(Some((_, _, stderr))) => match hint(&stderr) {
             Some("docker.permission") => Err(Miss::Gone(Note::new("docker.permission", json!({})))),
             _ => Err(Miss::Gone(daemon_down())),
         },
@@ -184,42 +216,72 @@ async fn all_answer(ports: &[u16]) -> bool {
     !ports.is_empty()
 }
 
-/// Run `cmd` in a tree of its own, keeping its stderr. `None`: cancelled, and the whole tree ended (the
-/// `docker` CLI runs compose as a child, which outlives a kill of `docker` alone).
-async fn run_cancellable(
+/// Resolves once every sender of `cancel` is gone.
+async fn stopped(cancel: &mut watch::Receiver<()>) {
+    let _ = cancel.changed().await;
+}
+
+/// The stdout of a compose command that succeeded; why not otherwise.
+fn done(
+    ran: std::io::Result<Option<(std::process::ExitStatus, String, String)>>,
+) -> Result<String, UpError> {
+    match ran {
+        Ok(None) => Err(UpError::Cancelled),
+        Ok(Some((status, stdout, _))) if status.success() => Ok(stdout),
+        Ok(Some((status, _, stderr))) => {
+            let reason = diagnose_compose_failure(status.code(), &stderr);
+            Err(if hint(&stderr) == Some("docker.daemon_down") {
+                UpError::NoDaemon(reason)
+            } else {
+                UpError::Failed(reason)
+            })
+        }
+        Err(e) => Err(UpError::NoDaemon(diagnose_spawn_failure(&e, &login_path()))),
+    }
+}
+
+/// Run `cmd` in a tree of its own until it ends or `stop` resolves. `None`: stopped, and the whole tree
+/// ended. The `docker` CLI runs its plugins as children, which outlive a kill of `docker` alone and hold its
+/// pipes (on Windows that also blocks the runtime's shutdown).
+async fn run_tree(
     mut cmd: Command,
-    cancel: &mut watch::Receiver<()>,
-) -> std::io::Result<Option<(std::process::ExitStatus, String)>> {
+    stop: impl Future<Output = ()>,
+) -> std::io::Result<Option<(std::process::ExitStatus, String, String)>> {
     #[cfg(unix)]
     cmd.process_group(0);
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     let mut child = cmd.spawn()?;
-    let mut pipe = child.stderr.take();
-    let stderr = tokio::spawn(async move {
-        let mut out = Vec::new();
-        if let Some(pipe) = pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut out).await;
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    });
+    let stdout = tokio::spawn(read_all(child.stdout.take()));
+    let stderr = tokio::spawn(read_all(child.stderr.take()));
     let status = tokio::select! {
         status = child.wait() => status?,
-        _ = cancel.changed() => {
+        () = stop => {
             super::process::kill_gracefully(&mut child, Duration::from_secs(2)).await;
             let _ = child.wait().await;
+            stdout.abort();
             stderr.abort();
             return Ok(None);
         }
     };
-    let stderr = tokio::time::timeout(PROBE_TIMEOUT, stderr)
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default();
-    Ok(Some((status, stderr)))
+    let text = |task| async {
+        tokio::time::timeout(PROBE_TIMEOUT, task)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    };
+    Ok(Some((status, text(stdout).await, text(stderr).await)))
+}
+
+async fn read_all(pipe: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
+    let mut out = Vec::new();
+    if let Some(mut pipe) = pipe {
+        let _ = pipe.read_to_end(&mut out).await;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The docker socket URI to use. Priority: `DOCKER_HOST` (the login shell's, so rootless docker and

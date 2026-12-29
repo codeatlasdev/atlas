@@ -69,7 +69,13 @@ impl ServiceManager {
         // signal InfraReady. start_all returns immediately; the event loop keeps
         // drawing frames and handling input while docker pulls/starts.
         let names = infra_checks.into_iter().map(|(name, _)| name).collect();
-        self.compose_start(names, compose, Some(app_names));
+        self.compose_start(
+            names,
+            super::compose::Run::Stack {
+                up: compose,
+                apps: app_names,
+            },
+        );
     }
 
     /// Record why `names` are Failed, where every reader looks: the card note (`fail_reason`, first line
@@ -184,7 +190,20 @@ impl ServiceManager {
     }
 
     pub async fn restart_service(&mut self, name: &str) {
-        if !self.services.contains_key(name) {
+        let Some(svc) = self.services.get_mut(name) else {
+            return;
+        };
+        // A compose service has no process to stop first. One paused for an action was left running: resuming
+        // it only starts it.
+        if svc.command.is_none() && self.docker.is_some() {
+            let run = if svc.status.state == ServiceState::Suspended {
+                super::compose::Run::Start
+            } else {
+                super::compose::Run::Restart
+            };
+            svc.sched.reset_for_user_action();
+            svc.deselected = false;
+            self.compose_start(vec![name.to_string()], run);
             return;
         }
         if self.off_loop {

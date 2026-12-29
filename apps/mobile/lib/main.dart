@@ -17,6 +17,7 @@ import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/bar_cover_watch.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
+import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
 import 'package:atlas_mobile/core/protocol/invite_link.dart';
@@ -56,21 +57,28 @@ GoRouter buildRouter() {
             observers: [cover.observer()],
             routes: [GoRoute(path: '/', builder: (_, _) => const HomeScreen())],
           ),
-          // Branch 1 – Atlas Crew
+          // Branch 1 – Agents
+          StatefulShellBranch(
+            observers: [cover.observer()],
+            routes: [
+              GoRoute(path: '/agents', builder: (_, _) => const AgentsScreen()),
+            ],
+          ),
+          // Branch 2 – Atlas Crew
           StatefulShellBranch(
             observers: [cover.observer()],
             routes: [
               GoRoute(path: '/crew', builder: (_, _) => const CrewScreen()),
             ],
           ),
-          // Branch 2 – Inbox
+          // Branch 3 – Inbox
           StatefulShellBranch(
             observers: [cover.observer()],
             routes: [
               GoRoute(path: '/inbox', builder: (_, _) => const InboxScreen()),
             ],
           ),
-          // Branch 3 – Settings
+          // Branch 4 – Settings
           StatefulShellBranch(
             observers: [cover.observer()],
             routes: [

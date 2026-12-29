@@ -12,27 +12,27 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-fn keeper_pid(dir: &Path) -> Option<u32> {
+pub(crate) fn keeper_pid(dir: &Path) -> Option<u32> {
     atlas_host::keeper::pid(dir)
 }
 
-fn kill9(pid: u32) {
+pub(crate) fn kill9(pid: u32) {
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
 }
 
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     atlas_core::sys::pid_alive(pid)
 }
 
 /// A temp hostd dir whose keeper, hostds and programs are ended when the test is.
-struct Sandbox {
+pub(crate) struct Sandbox {
     tmp: tempfile::TempDir,
     /// Pids of hostds and programs to end.
     pids: std::cell::RefCell<Vec<u32>>,
 }
 
 impl Sandbox {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         // Short: a unix socket path has about 100 bytes.
         let tmp = tempfile::Builder::new()
             .prefix("kpr")
@@ -44,22 +44,31 @@ impl Sandbox {
         }
     }
 
-    fn dir(&self) -> &Path {
+    pub(crate) fn dir(&self) -> &Path {
         self.tmp.path()
     }
 
-    fn keep(&self, pid: u64) -> u32 {
+    pub(crate) fn keep(&self, pid: u64) -> u32 {
         self.pids.borrow_mut().push(pid as u32);
         pid as u32
     }
 
     /// A hostd of this dir with its own `HOME`, so that nothing of the person's is read or written.
-    fn spawn(&self) -> Daemon {
+    pub(crate) fn spawn(&self) -> Daemon {
+        self.run(&["hostd"], &[])
+    }
+
+    /// `atlas <args> --dir <dir>` of this sandbox, with `env`.
+    pub(crate) fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Daemon {
+        let home = self.dir().join("home");
+        std::fs::create_dir_all(&home).unwrap();
         let child = Command::new(BIN)
-            .args(["hostd", "--dir"])
+            .args(args)
+            .arg("--dir")
             .arg(self.dir())
             .envs(fake_home(self.dir()))
             .env(paths::DIR_ENV, self.dir())
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(paths::open_log(self.dir()).unwrap())
@@ -68,12 +77,25 @@ impl Sandbox {
         Daemon(child)
     }
 
-    async fn start(&self) -> (Daemon, HostClient) {
+    /// A keeper started by the test, with the faults `env` names. It is reaped when it ends, as by the hostd or the
+    /// supervisor that starts one; the sandbox ends it.
+    pub(crate) async fn keeper(&self, env: &[(&str, &str)]) {
+        let mut k = self.run(&["__keeper"], env);
+        std::thread::spawn(move || {
+            let _ = k.0.wait();
+        });
+        wait_for("the keeper", || {
+            atlas_host::keeper::Keeper::at(self.dir()).hello().is_ok()
+        })
+        .await;
+    }
+
+    pub(crate) async fn start(&self) -> (Daemon, HostClient) {
         let d = self.spawn();
         (d, connect_when_up(self.dir()).await)
     }
 
-    fn check(&self) -> Value {
+    pub(crate) fn check(&self) -> Value {
         let o = hostd_cmd(self.dir(), &["--check", "--json"]);
         serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"))
     }
@@ -98,7 +120,7 @@ impl Drop for Sandbox {
     }
 }
 
-async fn create(c: &HostClient, cwd: &Path, argv: &[&str]) -> String {
+pub(crate) async fn create(c: &HostClient, cwd: &Path, argv: &[&str]) -> String {
     c.call("pty_create", json!({"cwd": cwd, "argv": argv}))
         .await
         .unwrap()["pty"]
@@ -107,21 +129,21 @@ async fn create(c: &HostClient, cwd: &Path, argv: &[&str]) -> String {
         .to_string()
 }
 
-async fn list(c: &HostClient) -> Vec<Value> {
+pub(crate) async fn list(c: &HostClient) -> Vec<Value> {
     c.call("pty_list", json!({})).await.unwrap()["ptys"]
         .as_array()
         .cloned()
         .unwrap()
 }
 
-fn entry<'a>(list: &'a [Value], pty: &str) -> &'a Value {
+pub(crate) fn entry<'a>(list: &'a [Value], pty: &str) -> &'a Value {
     list.iter()
         .find(|p| p["pty"] == pty)
         .unwrap_or_else(|| panic!("{pty} is gone: {list:?}"))
 }
 
 /// `pty -> pid` of the live terminals.
-async fn pids(sb: &Sandbox, c: &HostClient, ptys: &[String]) -> Vec<u32> {
+pub(crate) async fn pids(sb: &Sandbox, c: &HostClient, ptys: &[String]) -> Vec<u32> {
     let l = list(c).await;
     ptys.iter()
         .map(|p| {
@@ -132,14 +154,14 @@ async fn pids(sb: &Sandbox, c: &HostClient, ptys: &[String]) -> Vec<u32> {
         .collect()
 }
 
-fn scrollback(dir: &Path, pty: &str) -> String {
+pub(crate) fn scrollback(dir: &Path, pty: &str) -> String {
     String::from_utf8_lossy(
         &std::fs::read(paths::scrollback_dir(dir).join(format!("{pty}.bin"))).unwrap_or_default(),
     )
     .into_owned()
 }
 
-async fn echoes(c: &HostClient, dir: &Path, pty: &str, word: &str) {
+pub(crate) async fn echoes(c: &HostClient, dir: &Path, pty: &str, word: &str) {
     c.call(
         "pty_write",
         json!({"pty": pty, "data": B64.encode(format!("{word}\n"))}),
@@ -245,7 +267,11 @@ async fn a_program_that_ends_while_hostd_is_away_reports_its_real_exit_code() {
     let (_d2, c2) = sb.start().await;
     wait_exited(&c2, &pty).await;
     let l = list(&c2).await;
-    assert_eq!(entry(&l, &pty)["exited"], json!({"code": 7}), "{l:?}");
+    assert_eq!(
+        entry(&l, &pty)["exited"],
+        json!({"code": 7, "by": "exit"}),
+        "{l:?}"
+    );
     assert!(
         scrollback(sb.dir(), &pty).contains("bye"),
         "output was lost"
@@ -622,7 +648,10 @@ async fn a_replaced_keeper_keeps_its_terminals_and_their_exit_codes() {
         .await
         .unwrap();
     wait_exited(&c, &pty).await;
-    assert_eq!(entry(&list(&c).await, &pty)["exited"], json!({"code": 5}));
+    assert_eq!(
+        entry(&list(&c).await, &pty)["exited"],
+        json!({"code": 5, "by": "exit"})
+    );
 }
 
 /// A copy of an alpha.32 `atlas` (`~/.atlas/bin/atlas` of an install of that release).
@@ -717,7 +746,10 @@ async fn an_older_hostd_and_back_keeps_the_terminals_and_their_exit_codes() {
         .await
         .unwrap();
     wait_exited(&c3, &pty).await;
-    assert_eq!(entry(&list(&c3).await, &pty)["exited"], json!({"code": 3}));
+    assert_eq!(
+        entry(&list(&c3).await, &pty)["exited"],
+        json!({"code": 3, "by": "exit"})
+    );
 }
 
 /// Echo latency and output throughput of the hostd of `ATLAS_BENCH_BIN` (this one by default): run it with the

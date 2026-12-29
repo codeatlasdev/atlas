@@ -81,3 +81,6 @@ pub async fn reattach_all() {}
 
 /// No native terminals to rebuild on wake.
 pub fn install_system_observers() {}
+
+/// No GPU terminal to tell that a program printed.
+pub fn activity(_pty: &str) {}

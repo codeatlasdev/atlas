@@ -229,6 +229,8 @@ pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
         Err(e) => {
             // Successor never confirmed: we stay authoritative.
             hub.chat.hold(false);
+            hub.handing
+                .store(false, std::sync::atomic::Ordering::SeqCst);
             for s in &frozen {
                 s.thaw();
             }

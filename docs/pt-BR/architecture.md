@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "bf8f3f140ad454356b8553e6a4e745d00da15f3f"
+source_sha: "76bbb30ccbaa603fbfdbf0e4fd64a3d00e4619bd"
 translation: machine
 ---
 
@@ -106,12 +106,31 @@ O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e 
 
 Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` e `restarts_a_killed…` é `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, ambos em `service.rs` (macOS). As coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido [à mão](desktop.md#conferir-um-forçar-encerrar). No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
 
+#### O hostd cuida de si mesmo
+
+O hostd informa o que há de errado com ele e mantém os terminais funcionando. Ele ainda não se reinicia sozinho.
+
+| Problema | O que acontece |
+|---|---|
+| O `hostd.log` cresce | Ele guarda 4 MB no máximo; a parte anterior fica em `hostd.log.1`. Uma linha que se repete é escrita uma vez e depois contada. Um log já acima do limite é cortado na partida. |
+| Um arquivo de estado está truncado ou com lixo | Ele é movido para `<arquivo>.corrupt-<ms>` e a última cópia boa (`<arquivo>.good`, com no máximo 5 minutos; a lista de celulares pareados é copiada a cada gravação) entra no lugar. Tokens e convites não ganham cópia; os arquivos de que o próprio leitor cuida (membros, segredos, Telegram, tokens de push) ficam com ele. A `key` do celular nunca é removida: sem uma cópia boa, a ligação com o celular fica desligada. |
+| Crew, chat, celular ou servidores de linguagem entram em pânico ou não carregam | Essa parte fica desligada e os comandos dela respondem `hostd.part_off`. Os terminais funcionam. |
+| 3 fins não limpos em 60 s | Só os terminais partem. As outras partes voltam uma de cada vez, com 30 s entre elas; aquela em que o hostd morrer fica desligada. |
+| O hostd não consegue gravar na pasta dele (disco cheio, permissões) | Terminais e chats continuam, nada novo é salvo. Fica registrado uma vez, o app mostra, e some sozinho quando a gravação volta a funcionar (tentada a cada 10 s). |
+| O runtime para de responder por 10 s | Uma amostra da pilha é salva em `hostd/stuck-<ms>.txt` (macOS e Linux). |
+| O footprint passa de 512 MB | Os caches são descartados e isso fica registrado, e de novo em 2 GB. |
+
+O app diz qual parte está desligada na tela dela (Crew, um chat, as configurações do celular). Depois de um ciclo de falhas ela volta sozinha; fora disso, `atlas hostd --upgrade` a traz de volta com os terminais abertos.
+
+Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `signal` (encerrado por fora: `kill -9`, forçar o encerramento), `out_of_memory` (com quem ocupava a maior parte da memória, quando o registrador da máquina ou o sistema viu) ou `reboot`. O `atlas hostd --check --json` mostra isso em `last_end`, ao lado de `crash_loop`, `parts_off`, `damaged`, `stuck` e `memory`; o `atlas doctor` e o cartão do app depois de uma falha dizem em palavras. Tudo fica em `hostd/care.json`, então continua disponível quando o hostd não está.
+
 #### O guardião
 
 Um só processo guardando todos os masters de PTY e todo o resto significava que um travamento do hostd encerrava todos os terminais. O **guardião** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) é o mesmo binário fazendo só isto: inicia os programas, fica com uma cópia de cada master e entrega outra ao hostd. A saída nunca passa por ele, então não há latência nem memória a mais por byte. É uma única thread dormindo em `poll`, sem runtime assíncrono, sem JSON e com limites fixos de quadro, e o protocolo é `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` e `quit`, versionado para hostds mais antigos e mais novos conversarem com ele. Ele é o pai dos programas, então conhece os códigos de saída, inclusive dos que acabam enquanto o hostd está fora. Há um por pasta do hostd; o supervisor o inicia antes do hostd e, sem serviço, o hostd o inicia destacado.
 
 - Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
-- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto usam isso (abaixo); os turnos headless do crew ainda não. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: quem chama grava cada leitura num diário antes de interpretá-la, o que deixa no máximo uma leitura; só um programa que escreve num arquivo em vez de um pipe não perde nada.
+- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto usam isso (abaixo); os turnos headless do crew ainda não. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: os chats de projeto leem direto para um diário mapeado, de modo que a leitura fica registrada ao retornar; só um programa que escreve num arquivo em vez de um pipe não perde nada.
+
 - Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
 - **Chats de projeto.** O hostd inicia o motor de um chat no guardião, em pipes, e lê a saída direto para um arquivo mapeado na pasta do chat, de modo que o que saiu do pipe fica registrado, seja o que for que mate o hostd, e anota no mesmo diário o que a pessoa fez (mensagem, resposta, parar) e cada quadro para a entrada do motor com quanto dele foi enviado. O hostd seguinte reconstrói o driver a partir do diário, aplica só o que não foi aplicado, termina um quadro escrito pela metade de onde parou e continua lendo o mesmo pipe. O diário recomeça no fim de cada turno. Um arquivo de saída no lugar do pipe não perderia nada nem no instante da morte, mas exigiria sondagem ou eventos de arquivo (custo em repouso), mais um caminho de escrita no motor e não poderia ser cortado enquanto o motor escreve nele; o diário custa uma escrita por leitura. O que resta é uma morte entre uma escrita para o motor e a linha que registra quanto foi, a microssegundos uma da outra: esse trecho seria enviado duas vezes.
 
@@ -125,7 +144,7 @@ Um só processo guardando todos os masters de PTY e todo o resto significava que
   | Fila, rascunho, registro de envios, mensagem em execução | `record.json`, como antes |
   | Passagem para um terminal que espera o turno; temporizadores de ociosidade | o cliente pede de novo; os temporizadores recomeçam |
 
-- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
+- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. Uma exceção: um histórico que passou de 4 MiB é reescrito com os últimos 2 MiB, e o que chega durante essa reescrita fica só na memória até ela terminar. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
 - A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.
 - Um hostd antigo sem guardião entrega os terminais como antes; o novo dá ao guardião uma cópia de cada master. Os códigos de saída deles ficam desconhecidos, pois não são filhos do guardião. Um guardião mais novo substitui o antigo no mesmo processo (`exec`), com filhos e códigos de saída.
 - O macOS dá o que você permitiu ao Atlas aos processos pelos quais o app é responsável. Um guardião que sobrou de antes de uma atualização do app responde a um processo que não existe mais, então o hostd passa a iniciar os terminais ele mesmo e dá ao guardião uma cópia, até o guardião não ter nada rodando e ser substituído.

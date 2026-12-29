@@ -63,7 +63,8 @@ class AgentStatusMapNotifier extends AsyncNotifier<Map<String, AgentStatus>> {
   @override
   Future<Map<String, AgentStatus>> build() async {
     final mux = await ref.watch(connectionNotifierProvider(device).future);
-    if (mux == null) return {};
+    // The link is down: what was last known stays, the screens say it is old.
+    if (mux == null) return state.value ?? {};
 
     final resp = await mux.call('agent_status_all');
     if (resp['ok'] != true) return {};
@@ -84,10 +85,13 @@ class AgentStatusMapNotifier extends AsyncNotifier<Map<String, AgentStatus>> {
       (_, next) {
         next.whenData((event) {
           final pane = event['pane_key'] as String?;
-          if (pane != null && event['ev'] == 'agent_approval') {
-            approvals[pane] = AgentApproval.fromJson(event);
-          } else if (pane != null && event['ev'] == 'agent_approval_done') {
-            approvals.remove(pane);
+          final asked = event['ev'] == 'agent_approval';
+          if (pane != null && (asked || event['ev'] == 'agent_approval_done')) {
+            asked
+                ? approvals[pane] = AgentApproval.fromJson(event)
+                : approvals.remove(pane);
+            // Whoever lists who waits for an answer reads [approvals] again.
+            state = AsyncData({...?state.value});
           }
           if (event['ev'] != 'agent_status') return;
           final paneKey = event['pane_key'] as String;

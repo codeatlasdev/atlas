@@ -34,7 +34,7 @@ pub(super) const COMPACTION_CHARS: usize = 400;
 pub fn read(path: &str, limit: usize) -> Result<Value, String> {
     let fail = |e: std::io::Error| format!("{path}: {e}");
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let mut lines = BufReader::new(std::fs::File::open(path).map_err(fail)?);
+    let mut lines = BufReader::new(crate::fs::open_regular(path.as_ref()).map_err(fail)?);
     let mut t = Timeline::at(0);
     let mut line = Vec::new();
     loop {
@@ -379,7 +379,10 @@ pub fn title(path: &str) -> Option<String> {
     use std::io::Read;
     let mut head = vec![0; 8192];
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let n = std::fs::File::open(path).ok()?.read(&mut head).ok()?;
+    let n = crate::fs::open_regular(path.as_ref())
+        .ok()?
+        .read(&mut head)
+        .ok()?;
     let head: Vec<Value> = String::from_utf8_lossy(&head[..n])
         .lines()
         .take(4)
@@ -402,7 +405,7 @@ pub(crate) fn first_prompt_title(path: &str) -> Option<String> {
     use std::io::Read;
     let mut buf = Vec::new();
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    std::fs::File::open(path)
+    crate::fs::open_regular(path.as_ref())
         .ok()?
         .take(256 * 1024)
         .read_to_end(&mut buf)

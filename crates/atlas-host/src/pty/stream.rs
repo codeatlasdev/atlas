@@ -161,7 +161,11 @@ impl Session {
         }
         let mut b = self.buf.lock();
         b.file_len += bytes.len() as u64;
-        if let Some(f) = b.file.as_mut() {
+        // Not while a rewrite runs: writing every byte to the file that is about to be replaced, beside its fsync, cost
+        // a fifth of the throughput of a flood.
+        if b.trim.is_none()
+            && let Some(f) = b.file.as_mut()
+        {
             let _ = f.write_all(bytes);
         }
         if let Some(since) = b.trim.as_mut() {
@@ -180,12 +184,17 @@ impl Session {
                 .file
                 .as_ref()
                 .and_then(|f| f.metadata().ok())
-                .map_or(0, |m| m.len());
+                .map(|m| m.len());
+            // No file to read back (it could not be opened): the ring is what there is.
+            let held = match end {
+                Some(_) => Vec::new(),
+                None => [b.ring_bytes(), bytes.to_vec()].concat(),
+            };
             let epoch = b.epoch;
             b.trim = Some(Vec::new());
             let s = self.clone();
             std::thread::spawn(move || {
-                let tail = tail(&bin_path(&s.dir, &s.id), end);
+                let tail = end.map_or(held, |end| tail(&bin_path(&s.dir, &s.id), end));
                 s.rewrite_scrollback(&tail, epoch);
             });
         }
@@ -250,11 +259,10 @@ impl Session {
                 // `clear` emptied the old file; the rename just brought its content back.
                 let _ = std::fs::write(&p, b"");
             }
-            // The old file has what arrived meanwhile; the new one needs it.
             b.file = open_append(&p);
-            if let Some(f) = b.file.as_mut() {
-                let _ = f.write_all(&since);
-            }
+        }
+        if let Some(f) = b.file.as_mut() {
+            let _ = f.write_all(&since);
         }
         let kept = if cleared { 0 } else { snapshot_len as u64 };
         b.file_len = match written {
@@ -308,18 +316,30 @@ impl Session {
         Box::new(move || crx.recv().ok().flatten())
     }
 
-    fn finish(&self, code: Option<i32>) {
+    fn finish(self: &Arc<Self>, code: Option<i32>) {
         self.io.lock().take();
+        self.input.close();
         // `exited` is set and announced under the buf lock, the lock `attach` registers under: a listener
         // either is in the map when the exit is sent, or sees `exited` and is told on the spot. Never neither.
+        let order = std::sync::atomic::Ordering::SeqCst;
+        let ended = if self.host_going.load(order) {
+            crate::close::Ended::HostGone
+        } else {
+            crate::close::Ended::of(self.closing.load(order), self.pid)
+        };
+        // i18n-ignore: log
+        eprintln!("hostd: pty {} ended: {}", self.id, ended.line(code));
         let mut b = self.buf.lock();
+        *self.ended.lock() = Some(ended);
         *self.exited.lock() = Some(code);
         // Raw streams end with the pty: dropping the senders closes those connections.
         b.raw.clear();
         b.notify_force(&self.exit_line(code));
         drop(b);
         // All output was read: the keeper's copy of the master goes, the exit code stays with it.
-        self.unhold(true);
+        // In a thread of its own: a hung keeper must not stall the runtime.
+        let me = self.clone();
+        std::thread::spawn(move || me.unhold(true));
         // The shell is gone: whatever it left behind under this terminal's tag (a backgrounded dev
         // server, a browser that daemonized) has no terminal to answer to.
         self.reap_leftovers();

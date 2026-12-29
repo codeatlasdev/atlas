@@ -104,6 +104,24 @@ The job's own process is `atlas hostd --supervise`, which starts hostd and start
 
 The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` and `restarts_a_killed…` is `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, both in `service.rs` (macOS). Coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked [by hand](desktop.md#checking-a-force-quit). On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
 
+#### hostd looks after itself
+
+hostd reports what is wrong with itself and keeps the terminals working. It does not restart itself yet.
+
+| Trouble | What happens |
+|---|---|
+| `hostd.log` grows | It holds 4 MB at most, the part before it is in `hostd.log.1`. A line that repeats is written once and then counted. A log already over the limit is cut at start. |
+| A state file is truncated or garbage | It is moved to `<file>.corrupt-<ms>` and the last good copy (`<file>.good`, at most 5 minutes old; the list of paired phones is copied at every save) takes its place. Tokens and invites get no copy; the files their own readers answer for (members, secrets, Telegram, push tokens) are left to them. The phone's `key` is never removed: without a good copy the phone link stays off. |
+| Crew, chat, phone or language servers panic or fail to load | That part is off and its commands answer `hostd.part_off`. Terminals work. |
+| 3 unclean ends in 60 s | Only terminals start. The other parts come back one at a time, 30 s apart; one hostd dies on stays off. |
+| hostd cannot write its folder (full disk, permissions) | Terminals and chats go on, nothing new is saved. It is logged once, the app shows it, and it clears by itself when writing works again (tried every 10 s). |
+| The runtime stops answering for 10 s | A stack sample is kept in `hostd/stuck-<ms>.txt` (macOS and Linux). |
+| The footprint passes 512 MB | Caches are dropped and it is recorded, again at 2 GB. |
+
+The app names a part that is off on its screen (Crew, a chat, the mobile settings). After a crash loop it comes back by itself; otherwise `atlas hostd --upgrade` brings it back with the terminals open.
+
+At the next start hostd tells how the last one ended: `clean`, `crash`, `signal` (ended from outside: `kill -9`, a force quit), `out_of_memory` (with who held most of the memory, when the machine recorder or the OS saw it) or `reboot`. `atlas hostd --check --json` shows it in `last_end`, next to `crash_loop`, `parts_off`, `damaged`, `stuck` and `memory`; `atlas doctor` and the app's card after a crash say it in words. All of it is in `hostd/care.json`, so it is there when hostd is not.
+
 #### The keeper
 
 One process holding every PTY master and everything else meant a crash of hostd ended every terminal. The **keeper** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) is the same binary doing only this: it starts the programs, keeps one copy of each master and gives hostd another. Output never passes through it, so it adds no latency and no memory per byte. It is one thread that sleeps in `poll`, with no async runtime, no JSON and fixed frame limits, and its protocol is `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` and `quit`, versioned so that older and newer hostds talk to it. It is the programs' parent, so it knows their exit codes, also those of programs that end while hostd is away. There is one per hostd dir; the supervisor starts it before hostd, and without a service hostd starts it detached.
@@ -123,7 +141,7 @@ One process holding every PTY master and everything else meant a crash of hostd 
   | Queue, draft, ledger of sends, running message | `record.json`, as before |
   | A move to a terminal that waits for the turn; idle timers | the client asks again; timers start again |
 
-- **What a crash loses** is only what hostd had read and not yet written to `<id>.bin`: the reader writes it as soon as the program pauses, or every 8 KiB while it keeps printing, so under 8 KiB and one read (1024 bytes on macOS, 16 KiB on Linux) per terminal. In the test with 20 terminals printing numbered lines, no line was lost on macOS.
+- **What a crash loses** is only what hostd had read and not yet written to `<id>.bin`: the reader writes it as soon as the program pauses, or every 8 KiB while it keeps printing, so under 8 KiB and one read (1024 bytes on macOS, 16 KiB on Linux) per terminal. One exception: a scrollback that passed 4 MiB is rewritten to its last 2 MiB, and what arrives during that rewrite is only in memory until it lands. In the test with 20 terminals printing numbered lines, no line was lost on macOS.
 - The hygiene sweep counts the keeper as the owner of the terminals it holds, so a new hostd does not take live programs for orphans.
 - An older hostd without a keeper hands its terminals over as before; the new one gives the keeper a copy of each master. Their exit codes stay unknown, as they are not the keeper's children. A newer keeper replaces an older one in place (`exec`), children and exit codes included.
 - macOS gives what you allowed Atlas to the processes its app is responsible for. A keeper left from before an app update answers to a process that is gone, so hostd then starts terminals itself and gives the keeper a copy, until the keeper has nothing running and is replaced.

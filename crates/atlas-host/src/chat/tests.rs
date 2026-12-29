@@ -20,6 +20,19 @@ pub(super) const APPROVAL: &str = include_str!("testdata/claude-approval.jsonl")
 pub(super) const QUESTION: &str = include_str!("testdata/claude-question.jsonl");
 pub(super) const STOP: &str = include_str!("testdata/claude-stop.jsonl");
 
+/// An engine that ignores a closed stdin (`!hang`) would outlive the suite (`crate::testbed` fails it).
+impl Drop for Rig {
+    fn drop(&mut self) {
+        for chat in std::fs::read_dir(record::root(&self.hub.dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            handoff::end_orphan(&chat.path());
+        }
+    }
+}
+
 impl Rig {
     /// A hub whose engines are fakes: every agent runs `replay.mjs` on the recording of its name.
     pub(super) fn new() -> Self {

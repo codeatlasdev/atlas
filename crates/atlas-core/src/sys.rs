@@ -6,11 +6,16 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod boot;
 pub mod dirsize;
 mod files;
 mod machine;
 #[cfg(unix)]
 mod mapped;
+pub mod output;
+#[cfg(unix)]
+pub mod suite;
+pub use boot::{boot_id, release_memory, same_boot};
 mod process;
 mod process_tree;
 mod replace;
@@ -25,6 +30,11 @@ pub use crate::port_owner::{PortOwner, port_owner};
 pub use files::{file_identity, is_sticky_dir, non_blocking, owner_only, set_file_mode, try_lock};
 #[cfg(unix)]
 pub use imp::account_home;
+/// Terminals are a tty only here; ConPTY takes Ctrl-C from its input pipe.
+#[cfg(unix)]
+pub use imp::interrupt_terminal;
+#[cfg(unix)]
+pub use imp::signal_name;
 #[cfg(target_os = "macos")]
 pub use imp::{boot_session_uuid, coalitions, responsible_pid};
 /// Only macOS groups processes into coalitions.
@@ -98,8 +108,8 @@ pub use crate::sys_install::{
 #[cfg(unix)]
 pub use crate::sys_unix::{
     PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, kill_group, kill_tree,
-    peer_closed, peer_cred, pty_size, set_cloexec, set_umask, signal_pid, try_wait_pid, uid,
-    wait_either, wait_readable,
+    peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec, set_send_buffer, set_umask,
+    signal_pid, try_wait_pid, uid, wait_either, wait_readable,
 };
 
 #[cfg(windows)]

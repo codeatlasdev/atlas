@@ -19,14 +19,12 @@ struct Rig {
     _hostd: Daemon,
 }
 
-// Stopped, not only killed: a hostd that is killed leaves its engines in the keeper for the next one.
+/// hostd first, then its keeper and what it holds: a terminal the test left open outlives its hostd (#1568).
 impl Drop for Rig {
     fn drop(&mut self) {
-        let hostd = self.path("hostd");
-        hostd_cmd(&hostd, &["--stop"]);
-        if let Some(keeper) = atlas_host::keeper::pid(&hostd) {
-            atlas_core::sys::signal_pid(keeper, atlas_core::sys::SIGKILL);
-        }
+        let _ = self._hostd.0.kill();
+        let _ = self._hostd.0.wait();
+        atlas_host::keeper::end(&self.path("hostd"));
     }
 }
 

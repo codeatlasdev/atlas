@@ -29,8 +29,22 @@ const { host } = await import("#lib/host.ts");
 let fg: Record<string, string> = {};
 let disk = "one\n";
 let mtime = 1;
+/** pty id → what hostd says ending it would end, when it is not what `fg` alone says. */
+let says: Record<string, unknown> = {};
+const held: string[] = [];
+const restored: string[] = [];
+const rest = { loses: false, known: true, name: null, busy: false, helpers: 0, commands: [] };
+/** hostd's verdict for a terminal with `name` in front (`close::running`; its own tests hold the rule). */
+const running = async (id) => {
+	const name = fg[id];
+	if (!name || name === "zsh" || name === "omp") return { ...rest, name: name === "omp" ? name : null };
+	return { ...rest, loses: true, name };
+};
 const fake = {
-	ptyInfo: async (id) => ({ argv: ["/bin/zsh"], fg: fg[id] ? { name: fg[id] } : null }),
+	ptyRunning: async (id) => says[id] ?? running(id),
+	ptyClose: async (id) => void held.push(id),
+	ptyRestore: async (id) => void restored.push(id),
+	ptyList: async () => Object.keys(fg).map((pty) => ({ pty, title: "", exited: null })),
 	ptyKill: async () => {},
 	fsStat: async () => ({ kind: "file", size: disk.length, mtime }),
 	fsRead: async () => ({ data: btoa(disk), truncated: false }),
@@ -95,6 +109,8 @@ const settle = async () => {
 
 beforeEach(() => {
 	fg = {};
+	says = {};
+	held.length = restored.length = 0;
 	disk = "one\n";
 	invoked.length = 0;
 	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
@@ -143,7 +159,7 @@ test("an idle shell and an agent that is done close without a question", async (
 
 test("a working agent counts even when its process is the tab's own command", async () => {
 	const t = terminal("p1", "omp", { agent: "omp", argv: ["omp"] });
-	agents.status[t.id] = { state: "working", agent: "omp" };
+	says.p1 = { ...rest, loses: true, name: "omp", busy: true };
 	await settle();
 	ws.activate(t.id);
 	void closeActive();
@@ -158,8 +174,8 @@ test("close all asks once, naming everything that runs", async () => {
 	await settle();
 	void closeAll();
 	await until(() => ask.current, "the question");
-	expect(ask.current.title).toContain("vim");
-	expect(ask.current.title).toContain("cargo");
+	expect(ask.current.description).toContain("vim");
+	expect(ask.current.description).toContain("cargo");
 	ask.current.resolve(true);
 	ask.current = null;
 	await until(() => ids().every((id) => ws.tab(id).kind === "services"), "all but the pinned Panel closed");
@@ -237,8 +253,8 @@ test("a held relaunch is acknowledged before the question, and Keep relaunches w
 test("a terminal the host will not describe is asked about, never killed in silence", async () => {
 	const t = terminal("mute", "vim");
 	await settle();
-	const described = host.ptyInfo;
-	host.ptyInfo = async () => {
+	const described = host.ptyRunning;
+	host.ptyRunning = async () => {
 		throw new Error("host busy");
 	};
 	try {
@@ -249,7 +265,7 @@ test("a terminal the host will not describe is asked about, never killed in sile
 		expect(ask.current.title).toBe(m.shell_commands_cannot_tell({ name: "mute" }));
 		ask.current.resolve(false);
 	} finally {
-		host.ptyInfo = described;
+		host.ptyRunning = described;
 	}
 });
 
@@ -258,10 +274,10 @@ test("a tab whose terminal is gone closes with no question", async () => {
 	const t = terminal("lost", "");
 	await settle();
 	const { ptys, ptysKnown } = ws;
-	const described = host.ptyInfo;
+	const described = host.ptyRunning;
 	ws.ptys = {};
 	ws.ptysKnown = true;
-	host.ptyInfo = async () => {
+	host.ptyRunning = async () => {
 		throw new Error("unknown pty lost");
 	};
 	try {
@@ -269,7 +285,7 @@ test("a tab whose terminal is gone closes with no question", async () => {
 		await until(() => !ids().includes(t.id), "the tab closed");
 		expect(ask.current).toBeNull();
 	} finally {
-		host.ptyInfo = described;
+		host.ptyRunning = described;
 		Object.assign(ws, { ptys, ptysKnown });
 	}
 });
@@ -278,10 +294,10 @@ test("a live terminal the host refuses to describe is asked about", async () => 
 	const t = terminal("live", "vim");
 	await settle();
 	const { ptys, ptysKnown } = ws;
-	const described = host.ptyInfo;
+	const described = host.ptyRunning;
 	ws.ptys = { live: {} };
 	ws.ptysKnown = true;
-	host.ptyInfo = async () => {
+	host.ptyRunning = async () => {
 		throw new Error("not allowed");
 	};
 	try {
@@ -290,7 +306,52 @@ test("a live terminal the host refuses to describe is asked about", async () => 
 		expect(ids()).toContain(t.id);
 		ask.current.resolve(false);
 	} finally {
-		host.ptyInfo = described;
+		host.ptyRunning = described;
 		Object.assign(ws, { ptys, ptysKnown });
 	}
+});
+
+// #1573: the reply was over, helpers were still working, and closing the tab asked nothing. The answer is hostd's own (`crates/atlas-host/src/close.rs` writes it).
+test("an agent whose reply is over and whose helpers still run is asked about, safest answer first", async () => {
+	const t = terminal("p1", "omp", { agent: "omp", argv: ["omp"] });
+	agents.status[t.id] = { state: "done", agent: "omp" };
+	says.p1 = (await import("../../../../../testdata/hostd/pty_running.json")).default;
+	await settle();
+	x(t);
+	await until(() => ask.current, "the question");
+	expect(ask.current.title).toBe("omp has 1 helper working and 1 command running");
+	expect(ask.current.description).toContain("sleep 30");
+	expect(ask.current.cancelLabel).toBe(m.shell_commands_loss_keep());
+	ask.current.resolve(false);
+	await settle();
+	expect(ids()).toContain(t.id);
+	expect(held).toEqual([]);
+});
+
+test("after a yes the tab leaves and Undo brings the same terminal back to its place", async () => {
+	const { toast } = await import("@codeatlasdev/ui");
+	const said = [];
+	const info = toast.info;
+	toast.info = (text, o) => said.push({ text, ...o });
+	terminal("p1", "zsh");
+	const t = terminal("p2", "vim");
+	terminal("p3", "zsh");
+	const order = ids();
+	await settle();
+	x(t);
+	await until(() => ask.current, "the question");
+	ask.current.resolve(true);
+	ask.current = null;
+	await until(() => !ids().includes(t.id), "the tab closed");
+	// Nothing was killed: hostd holds it.
+	expect(held).toEqual(["p2"]);
+	const [notice] = said;
+	expect(notice.duration).toBe(30_000);
+	expect(notice.action.label).toBe(m.common_action_undo());
+	await notice.action.onClick();
+	expect(restored).toEqual(["p2"]);
+	expect(ids()).toEqual(order);
+	expect(ws.tab(t.id).pty).toBe("p2");
+	expect(group().activeTab).toBe(t.id);
+	toast.info = info;
 });

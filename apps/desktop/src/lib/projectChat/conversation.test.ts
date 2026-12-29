@@ -69,3 +69,43 @@ test("two messages refused for trust show one card, on the newest", async () => 
 	await chat.send("two");
 	expect(chat.turns.map((t) => !!t.input.trust && !t.input.trustBelow)).toEqual([false, true]);
 });
+
+// #1573: hostd drops a push it cannot queue and sends it once. With nothing after it, the turn stayed "running".
+test("a running turn that goes quiet takes the lines that never arrived from the record", async () => {
+	const all = [
+		line(1, 7, "a", { type: "phase", phase: "running" }, ran("first")),
+		line(2, 7, "a", { type: "phase", phase: "done" }),
+	];
+	let has = 1;
+	const view = { conversation: "c", agent: "omp", cwd: "/w", running: true, released: false };
+	const call = async (cmd, args) =>
+		cmd === "chat_since"
+			? { gen: 7, events: all.slice(0, has).filter((e) => e.seq > args.seq) }
+			: {
+					...view,
+					capabilities: {},
+					options: {},
+					queue: { items: [], paused: false },
+					draft: null,
+					asks: [],
+				};
+	let due;
+	const later = (_ms, run) => ((due = run), () => (due = undefined));
+	const chat = new Conversation(
+		"c",
+		call,
+		words,
+		() => {},
+		store,
+		async () => {},
+		later,
+	);
+	await chat.open();
+	expect(chat.running).toBe("a");
+	has = 2;
+	due();
+	await Bun.sleep(0);
+	expect(chat.running).toBeUndefined();
+	// A chat at rest asks for nothing.
+	expect(due).toBeUndefined();
+});

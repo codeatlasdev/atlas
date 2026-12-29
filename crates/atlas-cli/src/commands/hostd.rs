@@ -16,6 +16,8 @@ use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
+use super::term_refusal::refuse_loss;
+use super::term_wait::wait;
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
@@ -315,9 +317,21 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
         .is_some_and(|s| atlas_host::upgrade::skew_reason(&s.info, bundled).is_none());
     let service =
         atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
+    // Read from hostd's own record, so it is said when hostd is stuck or gone too.
+    let care = atlas_host::care::read(dir).unwrap_or_default();
+    let mut keeper = atlas_host::service::keeper_report(dir, snap.is_some());
+    keeper.missing = snap
+        .as_ref()
+        .and_then(|s| s.info["keeper_missing"].as_u64());
     println!(
         "{}",
         json!({
+            "last_end": care.last_end,
+            "crash_loop": care.crash_loop,
+            "parts_off": care.parts_off,
+            "damaged": care.damaged,
+            "stuck": care.stuck,
+            "memory": care.memory,
             "running": snap.is_some(),
             "current": current,
             "version": snap.as_ref().map(|s| s.info["version"].clone()),
@@ -325,7 +339,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
             "pid": pid,
             "live_ptys": snap.as_ref().map(super::hostd_reconcile::Snapshot::live),
             "service": service,
-            "keeper": atlas_host::service::keeper_report(dir, snap.is_some()),
+            "keeper": keeper,
         })
     );
     match (snap.is_some(), current) {
@@ -357,6 +371,14 @@ fn lab_dir(main: &std::path::Path, explicit: Option<PathBuf>) -> PathBuf {
 impl HostdArgs {
     fn is_service_command(&self) -> bool {
         self.supervise || self.install_service || self.remove_service || self.json
+    }
+
+    /// Some forty terminals pass the 256 open files a process gets outside a service.
+    fn make_room(&self) {
+        #[cfg(unix)]
+        if !(self.check || self.status || self.stop) {
+            atlas_core::sys::raise_file_limit();
+        }
     }
 
     /// `--supervise`, `--install-service`, `--remove-service` and `--check --json`.
@@ -395,6 +417,7 @@ impl AtlasCommand for HostdArgs {
         if self.is_service_command() {
             return self.service_command(&dir).await;
         }
+        self.make_room();
         // How this command line's daemon serves.
         let daemon = || atlas_host::server::ServeOpts {
             no_mobile_relay,
@@ -429,6 +452,7 @@ impl AtlasCommand for HostdArgs {
             String::new()
         };
         if self.check {
+            super::hostd_care::print(&dir);
             return match snapshot(&dir).await {
                 None => {
                     println!(
@@ -753,7 +777,12 @@ pub enum TermCommands {
         enter: bool,
     },
     /// Stop a terminal (TERM, then KILL after 3 s) and drop its scrollback
-    Kill { pty: String },
+    Kill {
+        pty: String,
+        /// End it also when that loses work: a program, an agent's helpers or background commands
+        #[arg(long)]
+        force: bool,
+    },
     /// Block until a terminal exits or goes idle
     Wait {
         pty: String,
@@ -773,9 +802,6 @@ pub struct TermArgs {
     #[arg(long, global = true)]
     pub json: bool,
 }
-
-/// Quiet period after which a terminal counts as idle.
-const IDLE_QUIET: Duration = Duration::from_secs(2);
 
 impl AtlasCommand for TermArgs {
     async fn run(self) -> Result<()> {
@@ -832,7 +858,13 @@ impl AtlasCommand for TermArgs {
                     .await?;
                 out(&json!({}), &|_| {});
             }
-            TermCommands::Kill { pty } => {
+            TermCommands::Kill { pty, force } => {
+                if !*force {
+                    // An unknown terminal fails here, before anything is judged.
+                    c.call("pty_info", json!({"pty": pty})).await?;
+                    let running = c.call("pty_running", json!({"pty": pty})).await;
+                    refuse_loss(pty, running.ok().as_ref(), self.json);
+                }
                 c.call("pty_kill", json!({"pty": pty})).await?;
                 out(&json!({}), &|_| {});
             }
@@ -903,7 +935,11 @@ impl TermArgs {
                 )?;
                 print(&json!({}), &|_| {});
             }
-            TermCommands::Kill { pty } => {
+            TermCommands::Kill { pty, force } => {
+                if !*force {
+                    let running = call("terminal_running", json!({"pty": pty}), t)?;
+                    refuse_loss(pty, Some(&running), self.json);
+                }
                 call("terminal_kill", json!({"pty": pty}), t)?;
                 print(&json!({}), &|_| {});
             }
@@ -930,36 +966,5 @@ impl TermArgs {
             }
         }
         Ok(())
-    }
-}
-
-async fn wait(c: &HostClient, pty: &str, idle: bool) -> Result<Value> {
-    let mut ev = c.events();
-    let info = c
-        .call("pty_attach", json!({"pty": pty, "replay": false}))
-        .await?;
-    if let Some(code) = info["exited"].as_object() {
-        return Ok(json!({"state": "exit", "code": code.get("code")}));
-    }
-    loop {
-        let next = if idle {
-            match tokio::time::timeout(IDLE_QUIET, ev.recv()).await {
-                Ok(r) => r,
-                Err(_) => return Ok(json!({"state": "idle"})),
-            }
-        } else {
-            ev.recv().await
-        };
-        let Ok(e) = next else {
-            return Err(anyhow!(t!("cmd_hostd_disconnected")));
-        };
-        if e["pty"] != pty && e["ev"] != "disconnected" {
-            continue;
-        }
-        match e["ev"].as_str() {
-            Some("pty_exit") => return Ok(json!({"state": "exit", "code": e["code"]})),
-            Some("disconnected") => return Err(anyhow!(t!("cmd_hostd_disconnected"))),
-            _ => {}
-        }
     }
 }

@@ -1,7 +1,6 @@
 //! Driving and inspecting a live session: input, resize, signals, kill,
 //! scrollback maintenance, text/summary/cwd queries.
 
-use std::io::Write;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -11,15 +10,6 @@ use serde_json::{Value, json};
 use super::{Session, bin_path, meta_path, open_append};
 
 impl Session {
-    pub fn write(&self, data: &[u8]) -> Result<()> {
-        let mut io = self.io.lock();
-        // i18n-ignore: the text of a failed `pty_write` reply: clients ignore it or show it as the cause, nothing parses it
-        let io = io.as_mut().ok_or_else(|| anyhow!("exited"))?;
-        io.writer.write_all(data)?;
-        io.writer.flush()?;
-        Ok(())
-    }
-
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         *self.size.lock() = (cols, rows);
         if let Some(master) = self.io.lock().as_ref().and_then(|io| io.master.as_ref()) {
@@ -37,10 +27,10 @@ impl Session {
     #[cfg(unix)]
     pub fn signal(&self, sig: &str) -> Result<()> {
         let s = match sig {
-            "TERM" => libc::SIGTERM,
-            "KILL" => libc::SIGKILL,
+            "TERM" => atlas_core::sys::SIGTERM,
+            "KILL" => atlas_core::sys::SIGKILL,
             "INT" => libc::SIGINT,
-            "HUP" => libc::SIGHUP,
+            "HUP" => atlas_core::sys::SIGHUP,
             // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
             other => return Err(anyhow!("unknown signal {other}")),
         };
@@ -51,18 +41,13 @@ impl Session {
         if let Some(iso) = &self.iso {
             return Ok(iso.signal(s)?);
         }
-        // The keeper is the parent of what it started: it never signals a pid that was reused.
-        let base = crate::paths::hygiene_base(&self.dir);
-        if crate::keeper::socket(&base).exists()
-            && crate::keeper::Keeper::at(&base).signal(&self.id, s).is_ok()
-        {
-            return Ok(());
-        }
         // i18n-ignore: the text of a failed `pty_signal` reply: clients ignore it or show it as the cause, nothing parses it
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
-        // SAFETY: plain kill(2) on a positive pid we spawned.
-        if unsafe { libc::kill(pid as libc::pid_t, s) } != 0 {
-            return Err(std::io::Error::last_os_error().into());
+        // Only while the pid is still this terminal's program (the keeper reaps it the moment it ends, so the number
+        // may be another's). Asked of the system, not of the keeper: a hung one must not stall the connection.
+        let born = self.born.load(std::sync::atomic::Ordering::Relaxed);
+        if atlas_core::procs::start_time(pid).is_some_and(|s| s == born) {
+            atlas_core::sys::signal_pid(pid, s);
         }
         Ok(())
     }
@@ -110,6 +95,8 @@ impl Session {
             }
         }
         self.reap_tagged().await;
+        // A writer still waiting on the program lets go now that nothing holds the terminal open.
+        self.input.close();
     }
 
     /// [`reap_tagged`](Self::reap_tagged) from a synchronous, non-async context (the session
@@ -194,7 +181,7 @@ impl Session {
     /// The program in the foreground: the newest process under the shell, or the shell itself
     /// (Windows has no terminal process groups).
     #[cfg(windows)]
-    fn foreground(&self) -> Option<(i32, String)> {
+    pub(crate) fn foreground(&self) -> Option<(i32, String)> {
         let pid = self.pid?;
         if self.exited().is_some() {
             return None;
@@ -238,7 +225,7 @@ impl Session {
     }
 
     #[cfg(unix)]
-    fn foreground(&self) -> Option<(i32, String)> {
+    pub(crate) fn foreground(&self) -> Option<(i32, String)> {
         let io = self.io.lock();
         let pid = io.as_ref()?.master.as_ref()?.process_group_leader()?;
         drop(io);
@@ -264,7 +251,7 @@ impl Session {
             "scope": self.meta.scope,
             "title": *self.title.lock(),
             "created_at": self.meta.created_at,
-            "exited": self.exited().map(|c| json!({"code": c})),
+            "exited": self.exited().map(|c| self.ended().json(c)),
             "pid": self.pid,
         })
     }

@@ -5,12 +5,10 @@ import 'package:atlas_mobile/core/protocol/timeline_blocks.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/agents/timeline/timeline_block.dart';
 
-/// The thread as the list draws it: its blocks, whether the typing bubble is under them
-/// and whether older messages were cut.
+/// The thread as the list draws it: its blocks and whether older messages were cut.
 class ChatThread {
-  const ChatThread(this.blocks, this.typing, this.truncated);
+  const ChatThread(this.blocks, this.truncated);
   final List<TimelineBlock> blocks;
-  final bool typing;
   final bool truncated;
 }
 

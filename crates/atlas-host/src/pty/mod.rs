@@ -18,6 +18,7 @@
 
 mod attach;
 mod control;
+pub(crate) mod input;
 #[cfg(unix)]
 mod isolation;
 mod lifecycle;
@@ -28,6 +29,8 @@ mod stop;
 mod stream;
 mod title;
 
+#[cfg(all(test, unix))]
+mod input_tests;
 #[cfg(test)]
 mod tests;
 
@@ -104,6 +107,38 @@ pub(super) struct Saved {
     #[cfg(unix)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iso: Option<IsoRef>,
+}
+
+impl Saved {
+    /// A terminal whose file is missing or unreadable.
+    #[cfg(unix)]
+    fn unknown() -> Self {
+        Self {
+            meta: Meta {
+                cwd: String::new(),
+                argv: Vec::new(),
+                scope: Scope::default(),
+                created_at: 0,
+                created_ms: 0,
+            },
+            title: String::new(),
+            pid: None,
+            iso: None,
+        }
+    }
+}
+
+/// Every session id this daemon ever had: spawned, adopted or restored. The keeper's others predate it.
+static HAD: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn note(id: &str) {
+    HAD.lock().insert(id.to_string());
+}
+
+#[cfg(unix)]
+pub(crate) fn had(id: &str) -> bool {
+    HAD.lock().contains(id)
 }
 
 #[cfg(unix)]
@@ -196,11 +231,20 @@ pub struct Session {
     pub id: String,
     pub meta: Meta,
     pub pid: Option<u32>,
+    /// When `pid` started: a signal goes only to the process that started then. 0: none is sent.
+    #[cfg(unix)]
+    born: std::sync::atomic::AtomicU64,
     title: Mutex<String>,
     /// `None` while alive; `Some(code)` once exited (`Some(None)` = unknown/cold).
     exited: Mutex<Option<Option<i32>>>,
+    /// Set before hostd ends the program itself, and who ended it once it has (`close`).
+    closing: std::sync::atomic::AtomicBool,
+    host_going: std::sync::atomic::AtomicBool,
+    ended: Mutex<Option<crate::close::Ended>>,
     size: Mutex<(u16, u16)>,
     io: Mutex<Option<Io>>,
+    /// What was typed and the program has not been handed yet.
+    input: Arc<input::Input>,
     buf: Mutex<Buf>,
     dir: PathBuf,
     /// Set by `freeze`: the reader thread stops after its current read and the
@@ -228,14 +272,25 @@ struct Init {
 
 impl Session {
     fn new(init: Init, dir: &Path) -> Arc<Self> {
+        note(&init.id);
         Arc::new(Self {
             id: init.id,
             meta: init.meta,
             pid: init.pid,
+            #[cfg(unix)]
+            born: init
+                .pid
+                .and_then(atlas_core::procs::start_time)
+                .unwrap_or(0)
+                .into(),
             title: Mutex::new(init.title),
             exited: Mutex::new(init.exited),
+            closing: Default::default(),
+            host_going: Default::default(),
+            ended: Default::default(),
             size: Mutex::new(init.size),
             io: Mutex::new(init.io),
+            input: Default::default(),
             buf: Mutex::new(init.buf),
             dir: dir.to_path_buf(),
             stop: Arc::default(),
@@ -247,6 +302,26 @@ impl Session {
 
     pub fn exited(&self) -> Option<Option<i32>> {
         *self.exited.lock()
+    }
+
+    /// The end that follows is one that was asked for.
+    pub(crate) fn closing(&self) {
+        self.closing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The end that follows is this terminal host going away.
+    pub(crate) fn host_going(&self) {
+        self.host_going
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Who ended it. A session nobody here saw end was left by a hostd or a computer that went away.
+    pub(crate) fn ended(&self) -> crate::close::Ended {
+        self.ended
+            .lock()
+            .clone()
+            .unwrap_or(crate::close::Ended::HostGone)
     }
 
     /// The memory cap this session's agent was killed under by the kernel, when it was (#296): only

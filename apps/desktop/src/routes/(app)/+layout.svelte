@@ -127,6 +127,8 @@
 	{/if}
 </div>
 
+<Lazy load={() => import("#lib/components/HostNotice.svelte")} props={{ part: "disk" as const }} />
+
 <Palette
 	bind:open={palettes.jump}
 	placeholder={m.shell_layout_palette_jump()}

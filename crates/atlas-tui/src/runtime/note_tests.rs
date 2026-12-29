@@ -217,6 +217,11 @@ fn samples() -> Vec<(&'static str, Value, String)> {
         s("docker.unreachable", json!({}), "Docker daemon unreachable."),
         s("docker.recovered", json!({}), "Docker daemon recovered."),
         s(
+            "docker.restart_whole",
+            json!({"service": "db"}),
+            "db was not found among the compose file's services: compose up ran for the whole project and no container was restarted",
+        ),
+        s(
             "spawn.empty_command",
             json!({}),
             "could not start: the service command is empty",

@@ -4,6 +4,7 @@
 	 * stay unless Force is ticked; ones somebody else locked are never deleted.
 	 */
 	import { Button, Checkbox, Dialog, Spinner } from "@codeatlasdev/ui";
+	import { lossesOf, lossLine } from "#lib/shell/loses.ts";
 	import { api, type WorktreeRisk } from "#lib/api.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
@@ -28,6 +29,17 @@
 		return () => (stale = true);
 	});
 
+	/** What each worktree's terminals would lose, once asked. */
+	let running = $state<Record<string, string[]>>({});
+
+	$effect(() => {
+		const ids = sidebar.deleteIds;
+		let stale = false;
+		running = {};
+		for (const id of ids) void lossesOf(ws.tabsOf(id)).then((l) => !stale && (running[id] = l.map(lossLine)));
+		return () => (stale = true);
+	});
+
 	const rows = $derived(
 		sidebar.deleteIds.map((id) => {
 			const p = store.projects.find((x) => x.id === id);
@@ -35,7 +47,7 @@
 		}),
 	);
 	const hasWork = (f: Found | undefined) => !!f?.kept && f.kept !== "locked";
-	const checking = $derived(rows.some((r) => !found[r.id]));
+	const checking = $derived(rows.some((r) => !found[r.id] || !running[r.id]));
 	const doomed = $derived(
 		rows.filter((r) => found[r.id] && (!found[r.id].kept || (sidebar.deleteForce && hasWork(found[r.id])))),
 	);
@@ -76,6 +88,9 @@
 				{#if !f}<span data-checking><Spinner size={11} /></span>{:else if f.kept}
 					<span class="why">{why(f)}</span>
 				{/if}
+				{#each running[r.id] ?? [] as line (line)}
+					<span class="why ends">{line}</span>
+				{/each}
 			</li>
 		{/each}
 	</ul>
@@ -114,6 +129,9 @@
 	.branch {
 		font-family: ui-monospace, monospace;
 		color: var(--ca-text-secondary);
+	}
+	.ends {
+		flex-basis: 100%;
 	}
 	.why {
 		color: var(--ca-semantic-error);

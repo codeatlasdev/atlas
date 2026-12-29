@@ -122,13 +122,19 @@ pub fn set_cloexec(fd: std::os::fd::RawFd, on: bool) {
     unsafe { libc::fcntl(fd, libc::F_SETFD, if on { libc::FD_CLOEXEC } else { 0 }) };
 }
 
-/// How the child `pid` ended: `Some(None)` when a signal ended it. `None` while it runs or when it is not a child
-/// of this process.
-pub fn try_wait_pid(pid: u32) -> Option<Option<i32>> {
+/// How the child `pid` ended: its exit code, or the signal that ended it. `None` while it runs or when it is not a
+/// child of this process.
+pub fn try_wait_pid(pid: u32) -> Option<Result<i32, i32>> {
     let mut status = 0;
     // SAFETY: waitpid on one child, with a valid status pointer.
     let got = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-    (got == pid as libc::pid_t).then(|| libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status)))
+    (got == pid as libc::pid_t).then(|| {
+        if libc::WIFEXITED(status) {
+            Ok(libc::WEXITSTATUS(status))
+        } else {
+            Err(libc::WTERMSIG(status))
+        }
+    })
 }
 
 /// Sleep until one of `fds` can be read (or its peer closed), or for `timeout_ms` (-1: no limit); `ready[i]` says
@@ -163,6 +169,37 @@ pub fn wait_readable(
     }
     ready.extend(polled.iter().map(|p| n > 0 && p.revents != 0));
     Ok(())
+}
+
+/// Room for `bytes` that the peer of this socket has not read yet.
+pub fn set_send_buffer(fd: std::os::fd::RawFd, bytes: i32) {
+    // SAFETY: an int option with its own size.
+    unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_SNDBUF,
+            (&raw const bytes).cast(),
+            std::mem::size_of::<i32>() as libc::socklen_t,
+        );
+    }
+}
+
+/// The soft limit of open files up to 10240 (what hostd's service sets), within the hard one. A process started
+/// outside a service gets 256 on macOS, too few for some forty terminals.
+pub fn raise_file_limit() {
+    const WANT: libc::rlim_t = 10240;
+    let mut l = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit and setrlimit on a live struct.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 && l.rlim_cur < WANT {
+            l.rlim_cur = WANT.min(l.rlim_max);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &l);
+        }
+    }
 }
 
 /// [`wait_readable`] for two descriptors, without allocating: a terminal reader calls it before every read.

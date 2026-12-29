@@ -10,6 +10,8 @@
 	import { ArrowDown } from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
 	import { errText, api } from "#lib/api.ts";
+	import { hostTextLoaded } from "#lib/hostText.ts";
+	import type { Wire } from "#lib/hostText.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
@@ -46,6 +48,7 @@
 		onLink,
 		onFile,
 		isFile,
+		onStuck,
 	}: {
 		tab: string;
 		pty: string;
@@ -58,6 +61,8 @@
 		onFile?: (token: string) => boolean;
 		/** Does this path-shaped token name a file of the worktree? Only those light up on ⌘-hover. */
 		isFile?: (token: string) => boolean | Promise<boolean>;
+		/** The view shows nothing new although the program runs, or shows again. */
+		onStuck?: (stuck: boolean) => void;
 	} = $props();
 
 	let area: HTMLDivElement | undefined = $state();
@@ -98,6 +103,20 @@
 		onFile: (token) => onFile?.(token) ?? false,
 		isFile: (token) => isFile?.(token) ?? false,
 		onLinkMode: (on) => (overLink = on),
+	});
+
+	onMount(() => {
+		const off = listen<{ tab: string; reason: string }>("term://stuck", (e) => {
+			if (e.payload.tab !== tab) return;
+			// The page shows this pane and the native side had it parked: place it again.
+			if (e.payload.reason === "parked") void view.sync();
+			else onStuck?.(e.payload.reason !== "");
+		});
+		// Keys the host did not take are said, never just lost.
+		const refused = listen<{ pty: string; error: Wire }>("term://input-failed", async (e) => {
+			if (e.payload.pty === pty) toast.error(await hostTextLoaded(e.payload.error));
+		});
+		return () => [off, refused].forEach((l) => void l.then((u) => u()));
 	});
 
 	$effect(() => {

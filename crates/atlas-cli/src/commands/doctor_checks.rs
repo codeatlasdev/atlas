@@ -48,6 +48,8 @@ pub struct Facts {
     pub hostd: Result<(), Why>,
     /// Who runs the terminal host; `None` where it is not meant to be an OS service.
     pub service: Option<Service>,
+    /// What hostd recorded about its own health.
+    pub care: Option<atlas_host::care::Report>,
     /// The `keeper.problem` of `atlas hostd --check --json` while a hostd runs: its crash would end the terminals.
     pub keeper: Option<&'static str>,
     /// Whether the local proxy's URLs are https (#875).
@@ -278,6 +280,11 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
     });
 
     v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
+    v.extend(
+        f.care
+            .as_ref()
+            .and_then(|c| super::hostd_care::check(tag, c)),
+    );
     v.extend(f.keeper.map(|problem| keeper_check(tag, problem)));
 
     v.push(match f.https {
@@ -372,6 +379,7 @@ fn label(tag: &str, name: &str) -> String {
         "desktop app" => t_in!(tag, "cmd_misc_dc_name_desktop_app"),
         "terminal host" => t_in!(tag, "cmd_misc_dc_name_terminal_host"),
         "host service" => t_in!(tag, "cmd_misc_dc_name_host_service"),
+        "host health" => t_in!(tag, "cmd_misc_dc_name_host_health"),
         "terminal keeper" => t_in!(tag, "cmd_misc_dc_name_keeper"),
         "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
         "skills" => t_in!(tag, "cmd_misc_dc_name_skills"),
@@ -452,6 +460,7 @@ impl Facts {
             .flatten();
         Self {
             service,
+            care: atlas_host::care::read(&atlas_host::paths::base()),
             // Windows has no keeper by design, which is no fault to report.
             keeper: hostd_runs
                 .then(|| atlas_host::service::keeper_report(&atlas_host::paths::base(), true))
@@ -576,6 +585,7 @@ mod tests {
             gui: true,
             hostd: Ok(()),
             service: None,
+            care: None,
             keeper: None,
             login_error: None,
             https: Https::Trusted,

@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 /// A frame owed this long: draw again.
 pub(super) const REDRAW_EVERY: Duration = Duration::from_millis(250);
+/// Frames held as occluded this long: the swapchain's word is no longer taken for the window's.
+pub(super) const CONFIRM_AFTER: Duration = Duration::from_secs(3);
 /// A frame owed this long (the issue's "~2 s"): the surface is not coming back, rebuild it.
 pub(super) const REBUILD_AFTER: Duration = Duration::from_secs(2);
 
@@ -27,6 +29,8 @@ pub(super) enum Action {
     None,
     Redraw,
     Rebuild,
+    /// Frames have been held as occluded for [`CONFIRM_AFTER`]: ask the window itself.
+    Confirm,
 }
 
 /// Why the render thread should rebuild the surface; the incident detail in `diag`.
@@ -41,6 +45,8 @@ pub(super) enum Why {
     Wake,
     /// A display was added, removed or reconfigured.
     Screens,
+    /// The window said it could be seen while its frames were held as occluded.
+    Occluded,
 }
 
 impl Why {
@@ -50,6 +56,7 @@ impl Why {
             Why::Manual => "reload",
             Why::Wake => "wake",
             Why::Screens => "screens",
+            Why::Occluded => "held as occluded while the window is visible",
         }
     }
 }
@@ -60,6 +67,8 @@ pub(super) struct Watchdog {
     owed_since: Option<Instant>,
     last_redraw: Option<Instant>,
     last_rebuild: Option<Instant>,
+    /// Since when the swapchain says occluded; kept across retries so that it can be doubted.
+    occluded_since: Option<Instant>,
     /// The last frame that reached the layer.
     last_presented: Option<Instant>,
 }
@@ -76,6 +85,7 @@ impl Watchdog {
     pub(super) fn settle(&mut self) {
         self.owed_since = None;
         self.last_redraw = None;
+        self.occluded_since = None;
     }
 
     /// The frame is held back (the window is occluded, or the program is in the middle of an update): it stays owed
@@ -86,16 +96,24 @@ impl Watchdog {
         }
     }
 
+    /// [`held`](Self::held) because the swapchain says the window cannot be seen.
+    pub(super) fn occluded(&mut self, now: Instant) {
+        self.occluded_since.get_or_insert(now);
+        self.held(now);
+    }
+
     /// `render` presented a frame.
     pub(super) fn presented(&mut self, now: Instant) {
         self.owed_since = None;
         self.last_redraw = None;
+        self.occluded_since = None;
         self.last_presented = Some(now);
     }
 
     /// A new surface replaced the old one: its first frame is owed from now, with a fresh budget.
     pub(super) fn rebuilt(&mut self, now: Instant) {
         self.last_rebuild = Some(now);
+        self.occluded_since = None;
         self.owed_since = Some(now);
         self.last_redraw = Some(now);
     }
@@ -105,6 +123,13 @@ impl Watchdog {
         let Some(since) = self.owed_since else {
             return Action::None;
         };
+        if self
+            .occluded_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= CONFIRM_AFTER)
+        {
+            self.occluded_since = Some(now);
+            return Action::Confirm;
+        }
         let owed = now.saturating_duration_since(since);
         let rebuilt_recently = self
             .last_rebuild
@@ -238,17 +263,24 @@ mod tests {
         let t0 = Instant::now();
         let mut w = Watchdog::default();
         w.owe(t0);
-        let mut redraws = 0;
+        let (mut redraws, mut confirms) = (0, 0);
         for i in 0..100 {
             let now = ms(t0, i * 250);
             match w.poll(now) {
                 Action::Rebuild => panic!("rebuilt after {} ms occluded", i * 250),
                 Action::Redraw => redraws += 1,
+                Action::Confirm => confirms += 1,
                 Action::None => {}
             }
-            w.held(now);
+            w.occluded(now);
         }
-        assert_eq!(redraws, 100, "still drawn as soon as the window is back");
+        assert_eq!(
+            redraws + confirms,
+            100,
+            "still drawn as soon as the window is back"
+        );
+        // Regression #1573: the age of a held frame was reset on every try, so a wrong hold was never looked at.
+        assert_eq!(confirms, 8, "doubted every CONFIRM_AFTER");
     }
 
     #[test]

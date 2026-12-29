@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "75fd411e75323e36be1517b56253b17bc2908340"
+source_sha: "f64e9c6a4f0ea6be75379b355b2a2dc43199cdc8"
 translation: machine
 ---
 
@@ -513,10 +513,12 @@ Os outros comandos precisam do Atlas Desktop em execução (socket de controle `
 ## `atlas term`
 
 ```text
-atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty> | wait <pty> --for exit|idle [--timeout S]   [--json]
+atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty> [--force] | wait <pty> --for exit|idle [--timeout S]   [--json]
 ```
 
 Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado do agente: `wait --for idle` retorna quando o turno de um agente termina); caso contrário, fala com o `atlas hostd` local. `send --enter` para uma aba de agente envia o texto como um prompt. O `wait` sai com 2 no timeout.
+
+`kill` recusa, com saída 3, um terminal cujo fim perderia trabalho (um programa em primeiro plano, um agente trabalhando, os ajudantes ou comandos dele em segundo plano): com `--json` a resposta é `{"code": "term.would_lose", "args": {...}}`, ou `term.unknown_loss` quando o host não consegue saber. `--force` encerra mesmo assim.
 
 ## `atlas chat`
 

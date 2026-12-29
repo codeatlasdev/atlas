@@ -46,6 +46,15 @@ interface View {
 	asks: Ask[];
 }
 
+/** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
+export const QUIET_MS = 15_000;
+
+/** Run `f` once after `ms`; the result withdraws it. */
+const after = (ms: number, f: () => void) => {
+	const t = setTimeout(f, ms);
+	return () => clearTimeout(t);
+};
+
 export class Conversation extends ConversationThread {
 	sessionId: string | undefined;
 	capabilities: Capabilities = {};
@@ -69,6 +78,8 @@ export class Conversation extends ConversationThread {
 	#line: Promise<unknown> = Promise.resolve();
 	/** Moves with every draft and send: a slow draft never lands after a newer one. */
 	#draftTurn = 0;
+	/** Withdraws the pending look at the record. */
+	#unwatch: (() => void) | undefined;
 
 	constructor(
 		readonly id: string,
@@ -77,6 +88,7 @@ export class Conversation extends ConversationThread {
 		private onchange: () => void = () => {},
 		private store: Store = localStorage,
 		pause: (ms: number) => Promise<unknown> = (ms) => new Promise((done) => setTimeout(done, ms)),
+		private later = after,
 	) {
 		super(words);
 		this.#outbox = new Outbox(id, call, store, pause);
@@ -187,7 +199,31 @@ export class Conversation extends ConversationThread {
 		if (event?.type === "phase" && settled(event.phase)) this.#remember();
 	}
 
+	/** While a turn runs, every change puts off the look at the record; a chat at rest wakes nothing. */
+	#watch() {
+		this.#unwatch?.();
+		this.#unwatch = this.running === undefined ? undefined : this.later(QUIET_MS, () => void this.#catchUp());
+	}
+
+	/** The engine may be working with its lines not reaching this window: take what the record has. */
+	async #catchUp() {
+		if (this.#syncing) return;
+		this.#syncing = [];
+		try {
+			await this.#since();
+			this.offline = false;
+		} catch (e) {
+			this.#failed(e);
+		} finally {
+			const held = this.#syncing;
+			this.#syncing = undefined;
+			for (const raw of held) this.push(raw);
+			this.#publish();
+		}
+	}
+
 	#publish() {
+		this.#watch();
 		this.turns = this.rows();
 		const card = this.#trust?.card;
 		for (const [id, held] of this.#outbox.unsent)

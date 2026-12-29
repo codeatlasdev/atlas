@@ -164,7 +164,7 @@ fn io_failure(pane: &str, sub: Option<&str>, path: &Path, e: &std::io::Error) ->
 /// The last lines of a transcript, for the first reply while the whole of it is being read.
 fn tail(path: &Path, len: u64) -> std::io::Result<Timeline> {
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let mut file = std::fs::File::open(path)?;
+    let mut file = crate::fs::open_regular(path)?;
     let from = len.saturating_sub(TAIL_BYTES);
     file.seek(SeekFrom::Start(from))?;
     let mut lines = BufReader::new(file);
@@ -187,7 +187,7 @@ fn tail(path: &Path, len: u64) -> std::io::Result<Timeline> {
 /// The items `[want.., before)`, read again from the mark before them.
 fn older(path: &Path, mark: (usize, u64), before: usize) -> std::io::Result<Timeline> {
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let mut file = std::fs::File::open(path)?;
+    let mut file = crate::fs::open_regular(path)?;
     file.seek(SeekFrom::Start(mark.1))?;
     let mut lines = BufReader::new(file);
     let mut line = Vec::new();
@@ -535,6 +535,30 @@ fn tree_reply(
         v["reading"] = json!(true);
     }
     Ok(v)
+}
+
+impl AgentHub {
+    /// What the agent of `pane` last said, unless its session ended or its program exited.
+    pub(crate) fn live_status(&self, pane: &str) -> Option<AgentStatus> {
+        if self.ended.lock().contains(pane) {
+            return None;
+        }
+        self.status_of(pane)
+    }
+
+    /// The helpers of `st`'s session that still run. `None`: its files were not all read, so nothing can be said.
+    pub(crate) fn helpers_running(&self, st: &AgentStatus) -> Option<usize> {
+        let Some(file) = st.session_file.as_deref() else {
+            return Some(0);
+        };
+        let tree = Walk::new(&self.sessions.readers, Budget::default(), Depth::Listed).session(
+            Path::new(file),
+            &st.agent,
+            st.state,
+            None,
+        );
+        (!tree.reading).then(|| tree.counts()[0])
+    }
 }
 
 /// The repository (its main checkout's folder) and, in a linked worktree, the worktree's folder.

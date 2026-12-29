@@ -35,40 +35,30 @@ fn pane(dir: &Path, pane: &str, text: &str) -> PathBuf {
     file
 }
 
-/// From now on reading `file` blocks until somebody writes.
+/// From now on a read of `file` waits, until [`reached`]'s handle is dropped.
 fn stall(file: &Path) {
-    std::fs::remove_file(file).unwrap();
-    let made = std::process::Command::new("mkfifo")
-        .arg(file)
-        .status()
-        .unwrap();
-    assert!(made.success());
+    mkfifo(&file.with_extension("stall"));
 }
 
-/// The write end of a stalled file. Dropping it lets the read finish with one line, leaving `after` at the path: also
-/// when an assertion fails, so a red test ends instead of hanging on its own FIFO.
+/// Dropping it lets the read go on: also when an assertion fails, so a red test ends.
 struct Stalled {
-    writer: std::fs::File,
-    file: PathBuf,
-    after: Option<String>,
+    _writer: std::fs::File,
+    gate: PathBuf,
 }
 
 impl Drop for Stalled {
     fn drop(&mut self) {
-        let _ = self.writer.write_all(said("late").as_bytes());
-        let _ = std::fs::remove_file(&self.file);
-        if let Some(text) = &self.after {
-            let _ = std::fs::write(&self.file, text);
-        }
+        // Before the writer closes: later reads of the file do not wait.
+        let _ = std::fs::remove_file(&self.gate);
     }
 }
 
 /// Returns once hostd is inside the read.
 fn reached(file: &Path) -> Stalled {
+    let gate = file.with_extension("stall");
     Stalled {
-        writer: std::fs::File::options().write(true).open(file).unwrap(),
-        file: file.to_path_buf(),
-        after: Some(said("one")),
+        _writer: std::fs::File::options().write(true).open(&gate).unwrap(),
+        gate,
     }
 }
 
@@ -149,8 +139,7 @@ async fn a_file_that_goes_away_while_it_is_read_is_missing_not_empty() {
         let client = c.clone();
         let call = tokio::spawn(async move { ask(&client, cmd, json!({"pane": n})).await });
         let writer = reached(&file);
-        let mut writer = writer;
-        writer.after = None;
+        std::fs::remove_file(&file).unwrap();
         drop(writer);
         assert_eq!(
             call.await.unwrap(),
@@ -267,7 +256,7 @@ async fn a_client_that_leaves_gives_its_turn_back_and_its_waiting_call_is_not_wo
         "the call of a client that left was read"
     );
     // Lets that thread go.
-    drop(std::fs::File::open(&files[1]).unwrap());
+    drop(std::fs::File::open(files[1].with_extension("stall")).unwrap());
     c.call("shutdown", json!({})).await.ok();
 }
 
@@ -498,5 +487,92 @@ async fn after_the_program_ends_its_session_is_still_there_to_resume() {
     );
     let all = ask(&c, "agents_overview", json!({})).await.unwrap();
     assert_eq!(all["agents"][0]["pane"], "p1");
+    c.call("shutdown", json!({})).await.ok();
+}
+
+fn mkfifo(path: &Path) {
+    let made = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+}
+
+/// The reply, within a time limit: a read that never ends would hold one of the two turns for good.
+async fn prompt(c: &HostClient, cmd: &str, args: Value) -> Result<Value, String> {
+    tokio::time::timeout(Duration::from_secs(10), ask(c, cmd, args))
+        .await
+        .unwrap_or_else(|_| panic!("{cmd} holds its turn"))
+}
+
+/// A session path swapped for `what` answers that it cannot be read, and the turns stay free.
+async fn refused(what: fn(&Path)) {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = daemon(tmp.path()).await;
+    let file = pane(tmp.path(), "p1", &said("one"));
+    std::fs::remove_file(&file).unwrap();
+    what(&file);
+    // More calls than there are turns.
+    for cmd in ["agent_history", "agent_tree", "agent_history"] {
+        let got = prompt(&c, cmd, json!({"pane": "p1"})).await;
+        assert_eq!(got, Err("agent.session_unreadable".to_string()), "{cmd}");
+    }
+    c.call("shutdown", json!({})).await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pipe_in_place_of_a_session_is_unreadable_and_holds_no_turn() {
+    refused(mkfifo).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_a_link_is_unreadable_and_holds_no_turn() {
+    refused(|p| std::os::unix::fs::symlink("/dev/zero", p).unwrap()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pipes_beside_a_session_hold_nothing_and_links_are_still_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = daemon(tmp.path()).await;
+    pane(tmp.path(), "p1", &said("go"));
+    let dir = tmp.path().join("p1");
+    std::fs::create_dir(&dir).unwrap();
+    mkfifo(&dir.join("Pipe.jsonl"));
+    std::fs::write(dir.join("Report.jsonl"), said("x")).unwrap();
+    mkfifo(&dir.join("Report.md"));
+    let elsewhere = tmp.path().join("elsewhere.jsonl");
+    std::fs::write(&elsewhere, said("linked")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, dir.join("Linked.jsonl")).unwrap();
+    let tree = prompt(&c, "agent_tree", json!({"pane": "p1"}))
+        .await
+        .unwrap();
+    assert_eq!(tree["nodes"].as_array().unwrap().len(), 4, "{tree}");
+    let linked = prompt(&c, "agent_history", json!({"pane": "p1", "sub": "Linked"}))
+        .await
+        .unwrap();
+    assert_eq!(linked["items"][0]["text"], "linked");
+    let node = tree["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "Linked")
+        .unwrap();
+    assert!(node["requests"] == 1, "{node}");
+    // Claude's `.meta.json` too.
+    let claude = tmp.path().join("cl");
+    std::fs::create_dir_all(claude.join("subagents")).unwrap();
+    std::fs::write(claude.with_extension("jsonl"), said("go")).unwrap();
+    std::fs::write(claude.join("subagents/agent-1.jsonl"), said("x")).unwrap();
+    mkfifo(&claude.join("subagents/agent-1.meta.json"));
+    post_hook(
+        tmp.path(),
+        "/hook/claude",
+        json!({"pane_key": "p2", "payload": {"event": "user_prompt_submit",
+               "session_file": claude.with_extension("jsonl").to_string_lossy()}}),
+    );
+    let tree = prompt(&c, "agent_tree", json!({"pane": "p2"}))
+        .await
+        .unwrap();
+    assert_eq!(tree["nodes"].as_array().unwrap().len(), 2, "{tree}");
     c.call("shutdown", json!({})).await.ok();
 }

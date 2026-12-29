@@ -366,6 +366,32 @@ pub fn replace_file(from: &Path, to: &Path, _budget: super::RetryBudget) -> io::
     std::fs::rename(from, to)
 }
 
+/// What the system calls signal `signal` (`Hangup: 1`).
+pub fn signal_name(signal: i32) -> String {
+    // SAFETY: `strsignal` takes any number and returns a C string, or null.
+    let name = unsafe { libc::strsignal(signal) };
+    if name.is_null() {
+        return format!("signal {signal}");
+    }
+    // SAFETY: a non-null result of `strsignal` is NUL-terminated and copied at once.
+    unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Send `SIGINT` to the foreground group of the terminal whose master is `fd`, when that terminal turns its interrupt
+/// key into a signal. `false`: it takes the key as data, or nothing could be sent.
+pub fn interrupt_terminal(fd: std::os::fd::RawFd) -> bool {
+    // SAFETY: `termios` is a plain struct the call fills, and `TIOCSIG` takes the signal by value and sends it to the
+    // terminal's own foreground group; a bad `fd` makes either call fail.
+    unsafe {
+        let mut t: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(fd, &mut t) == 0
+            && t.c_lflag & libc::ISIG != 0
+            && libc::ioctl(fd, libc::TIOCSIG as _, libc::SIGINT) == 0
+    }
+}
+
 #[cfg(test)]
 mod unreadable {
     use super::*;

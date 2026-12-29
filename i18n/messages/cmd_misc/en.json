@@ -45,6 +45,7 @@
 	"cmd_misc_dc_keeper_missing": "not running: if the terminal host crashes, its terminals end",
 	"cmd_misc_dc_keeper_silent": "not answering: new terminals end if the terminal host crashes",
 	"cmd_misc_dc_name_desktop_app": "desktop app",
+	"cmd_misc_dc_name_host_health": "host health",
 	"cmd_misc_dc_name_host_service": "host service",
 	"cmd_misc_dc_name_keeper": "terminal keeper",
 	"cmd_misc_dc_name_local_https": "local https",

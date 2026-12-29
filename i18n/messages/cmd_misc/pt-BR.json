@@ -45,6 +45,7 @@
 	"cmd_misc_dc_keeper_missing": "parado: se o host de terminais travar, os terminais dele encerram",
 	"cmd_misc_dc_keeper_silent": "sem resposta: os terminais novos encerram se o host de terminais travar",
 	"cmd_misc_dc_name_desktop_app": "app desktop",
+	"cmd_misc_dc_name_host_health": "saúde do host",
 	"cmd_misc_dc_name_host_service": "serviço do host",
 	"cmd_misc_dc_name_keeper": "guardião dos terminais",
 	"cmd_misc_dc_name_local_https": "https local",

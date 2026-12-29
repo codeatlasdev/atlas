@@ -208,6 +208,8 @@ pub struct Registry {
     create_base: bool,
     /// How long a write waits for the lock before giving up; [`LOCK_WAIT`] outside tests.
     lock_wait: Duration,
+    /// Sessions the caller knows to be live ([`Registry::keeping`]).
+    keep: HashSet<String>,
 }
 
 impl Registry {
@@ -232,6 +234,7 @@ impl Registry {
             dir: base.join("hygiene"),
             create_base: true,
             lock_wait: LOCK_WAIT,
+            keep: HashSet::new(),
         }
     }
 
@@ -243,7 +246,14 @@ impl Registry {
             dir: base.join("hygiene"),
             create_base: false,
             lock_wait: LOCK_WAIT,
+            keep: HashSet::new(),
         }
+    }
+
+    /// The caller's own live sessions (hostd's terminals): none of its sweeps ends them.
+    pub fn keeping(mut self, sessions: impl IntoIterator<Item = String>) -> Self {
+        self.keep = sessions.into_iter().collect();
+        self
     }
 
     /// A test's own lock budget: one that checks the lock holds (no lost update) must not also
@@ -362,6 +372,18 @@ impl Registry {
         })
     }
 
+    /// [`add_root`](Self::add_root) for many, in one write.
+    pub fn add_roots(&self, roots: Vec<Root>) -> std::io::Result<()> {
+        if roots.is_empty() {
+            return Ok(());
+        }
+        self.update(|s| {
+            s.roots
+                .retain(|r| !roots.iter().any(|n| n.pid == r.pid && n.start == r.start));
+            s.roots.extend(roots);
+        })
+    }
+
     /// Forget a session's roots (it ended cleanly and its tree was reaped).
     pub fn remove_session(&self, session: &str) -> std::io::Result<()> {
         self.maintain(|s| {
@@ -410,11 +432,31 @@ impl Registry {
     pub fn has_orphaned_root(&self) -> bool {
         let store = self.load();
         let live = live_sessions(&store.roots);
-        store.roots.iter().any(|r| !r.owner.alive() && r.alive())
-            || store
-                .members
+        let kind = |session: &str| {
+            store
+                .roots
                 .iter()
-                .any(|m| !live.contains(&m.session) && m.alive())
+                .find(|r| r.session == session)
+                .map(|r| r.kind)
+        };
+        let mut orphans = store
+            .roots
+            .iter()
+            .filter(|r| !r.owner.alive() && r.alive())
+            .map(|r| r.session.as_str())
+            .chain(
+                store
+                    .members
+                    .iter()
+                    .filter(|m| !live.contains(&m.session) && m.alive())
+                    .map(|m| m.session.as_str()),
+            )
+            .peekable();
+        if orphans.peek().is_none() {
+            return false;
+        }
+        let spared = self.spared();
+        orphans.any(|s| !spared.covers(s, kind(s)))
     }
 
     /// Record the current descendants of every live root as members of its session, and forget
@@ -731,14 +773,19 @@ fn scan_at(registry: &Registry, now: u64) -> Scan {
         })
         .collect();
     let store = registry.load();
-    classify(
+    let mut found = classify(
         &registry.owner_id(),
         &tagged,
         &store.roots,
         &store.members,
         &table,
         now,
-    )
+    );
+    if !found.orphans.is_empty() {
+        let spared = registry.spared();
+        found.orphans.retain(|o| !spared.covers(&o.session, o.kind));
+    }
+    found
 }
 
 /// End `orphans`: SIGTERM all, wait up to `grace`, SIGKILL what remains. Each pid is re-checked
@@ -1282,6 +1329,8 @@ pub fn fix(registry: &Registry, base: &Path) -> Fixed {
         marked,
     }
 }
+
+mod spared;
 
 #[cfg(test)]
 mod tests;

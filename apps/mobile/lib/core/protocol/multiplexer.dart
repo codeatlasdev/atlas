@@ -36,6 +36,17 @@ class Multiplexer {
   int get droppedLines => _droppedLines;
   int _droppedLines = 0;
 
+  /// What the computer says it can do (`info.caps`), once a connect check read it.
+  Set<String> caps = const {};
+
+  /// Closed by either end: every call now fails at once.
+  bool get isClosed => _closed;
+
+  Completer<void>? _heard;
+
+  /// Completes with the next line the computer sends, whatever it is: proof that the link is alive.
+  Future<void> get heard => (_heard ??= Completer<void>()).future;
+
   /// Push events from the server (no `id` field, have `ev` field).
   Stream<Map<String, dynamic>> get pushEvents => _pushController.stream;
 
@@ -79,17 +90,27 @@ class Multiplexer {
   /// A line that cannot be used. If it answers a call, that call fails now with [why] instead of
   /// 20 s later with "did not answer"; a reply for a call that already ended is just late. Anything
   /// else is counted.
-  void _dropped(String line, String Function() why) {
+  void _dropped(String line, String Function() why, [String? code]) {
     final id = _replyId(line);
     if (id == null) {
       _droppedLines++;
       return;
     }
     _deadlines.remove(id)?.cancel();
-    _pending.remove(id)?.complete({'id': id, 'ok': false, 'error': why()});
+    _pending.remove(id)?.complete({
+      'id': id,
+      'ok': false,
+      'error': why(),
+      'code': ?code,
+    });
   }
 
+  /// The `code` of a reply dropped for being over [maxLineBytes]: the caller can ask for less.
+  static const replyTooLarge = 'reply_too_large';
+
   void _onLine(String line) {
+    _heard?.complete();
+    _heard = null;
     if (line.length > maxLineBytes) {
       _dropped(
         line,
@@ -98,6 +119,7 @@ class Multiplexer {
             'reply too large: ${(line.length / (1024 * 1024)).toStringAsFixed(1)} MB '
             // i18n-ignore: log text for a developer, never shown
             '(the limit is ${maxLineBytes ~/ (1024 * 1024)} MB)',
+        replyTooLarge,
       );
       return;
     }

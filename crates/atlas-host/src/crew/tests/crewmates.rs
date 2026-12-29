@@ -854,3 +854,47 @@ async fn crewmate_secret_set_creates_0600_file() {
 }
 
 // ── Test 19: crewmate_triggers_set validates bad triggers ─────────────────────
+
+// Several calls of one crewmate can be held at once: each client counts them and shows them one after the other, so the
+// row lists them all; with one there is nothing to list, and another crewmate's call is never among them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmates_row_lists_every_call_it_has_held_oldest_first() {
+    let rig = super::permissions::rig("claude", "ask").await;
+    let other = rig.another_crewmate("Bia", "claude", "ask").await;
+    let row = |id: String| {
+        let client = &rig.client;
+        async move {
+            let list = client.call("crewmate_list", json!({})).await.unwrap();
+            let all = list["crewmates"].as_array().unwrap();
+            all.iter().find(|c| c["id"] == id).unwrap().clone()
+        }
+    };
+    let (first, one) = rig
+        .held("t1", "Bash", json!({"command": "git push origin a"}))
+        .await;
+    let alone = row(rig.id.clone()).await;
+    assert_eq!(alone["pending_approval"]["req"], one["req"]);
+    assert!(alone["pending_approvals"].is_null(), "{alone}");
+
+    let (second, two) = rig
+        .held("t1", "Bash", json!({"command": "git push origin b"}))
+        .await;
+    let both = row(rig.id.clone()).await;
+    let reqs: Vec<_> = both["pending_approvals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["req"].clone())
+        .collect();
+    assert_eq!(reqs, [one["req"].clone(), two["req"].clone()]);
+    assert_eq!(both["pending_approval"]["req"], one["req"], "older clients");
+    assert!(row(other).await["pending_approval"].is_null());
+
+    rig.answer(&one, true, None, None).await;
+    first.await.unwrap();
+    let left = row(rig.id.clone()).await;
+    assert_eq!(left["pending_approval"]["req"], two["req"]);
+    assert!(left["pending_approvals"].is_null(), "{left}");
+    rig.answer(&two, false, None, None).await;
+    second.await.unwrap();
+}

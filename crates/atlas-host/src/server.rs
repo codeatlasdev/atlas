@@ -13,20 +13,21 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use atlas_core::ipc;
 use atlas_core::machine::recorder::Flight;
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
 use notify::{RecursiveMode, Watcher};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 
+use crate::care::{self, Care, daemon};
 pub(crate) use crate::lines::{LongLine, read_line};
 use crate::lines::{read_request, too_long};
 use crate::paths;
 use crate::protocol::{self, Hello, HostCmd, MAX_LINE_BYTES, Request};
 use crate::pty::{Out, Session};
 
+#[path = "server/agent_input.rs"]
+mod agent_input;
 /// How often hostd records the descendants of its terminals and checks whether an owner died
 /// (one process-table read, a registry read and exact-pid probes); with the 3 s SIGTERM grace an
 /// orphan is gone within 10 s. It is also the macOS window: a process that forks and daemonizes
@@ -34,6 +35,7 @@ use crate::pty::{Out, Session};
 #[cfg_attr(windows, path = "server/held_windows.rs")]
 #[cfg_attr(unix, path = "server/held.rs")]
 mod held;
+use agent_input::{agent_interrupt, agent_send};
 
 const OWNER_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// Every Nth check is a full sweep (process table and registered dir caps) even with no orphan
@@ -76,7 +78,9 @@ impl Pending {
 
 pub(crate) struct Hub {
     pub(crate) sessions: Mutex<HashMap<String, Arc<Session>>>,
-    scroll_dir: PathBuf,
+    /// Terminals that were closed and are still running until their time is up (`close`).
+    pub(crate) held: crate::close::Held,
+    pub(crate) scroll_dir: PathBuf,
     /// Read by the Unix live upgrade only.
     #[cfg_attr(windows, allow(dead_code))]
     pub(crate) dir: PathBuf,
@@ -93,6 +97,11 @@ pub(crate) struct Hub {
     /// Held (shared) by whoever spawns an agent across its spawn and `register_session`, so [`Hub::sessions_to_hand`] never
     /// sees the one in between. Never held across an await.
     pub(crate) spawning: parking_lot::RwLock<()>,
+    /// Terminals the keeper holds that are still to be taken back (`info.keeper_missing`).
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) keeper_missing: std::sync::atomic::AtomicU32,
+    /// Set once the terminals are being handed to a successor: no new one starts here.
+    pub(crate) handing: AtomicBool,
     /// Signalled once the successor has taken the ptys: `serve` returns without killing.
     handed_off: Arc<Notify>,
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
@@ -146,6 +155,8 @@ pub(crate) struct Hub {
     desktop: atlas_core::desktop_ctl::Endpoint,
     /// `atlas update` driven from a phone (`crate::update`).
     pub(crate) update: crate::update::Update,
+    /// What hostd knows about its own health (`crate::care`).
+    pub(crate) care: Arc<Care>,
 }
 
 impl Hub {
@@ -160,6 +171,7 @@ impl Hub {
         let (lsp_tx, _lsp_rx) = mpsc::channel(1);
         let hub = Arc::new(Hub {
             sessions: Mutex::new(HashMap::new()),
+            held: Default::default(),
             scroll_dir,
             dir: dir.to_path_buf(),
             started: Instant::now(),
@@ -170,6 +182,8 @@ impl Hub {
             stop: Notify::new(),
             closing: AtomicBool::new(false),
             spawning: parking_lot::RwLock::new(()),
+            keeper_missing: Default::default(),
+            handing: Default::default(),
             handed_off: Arc::new(Notify::new()),
             upgraded: tokio::sync::Mutex::new(false),
             upgrading: Default::default(),
@@ -190,6 +204,7 @@ impl Hub {
             update: crate::update::Update::new(None),
             crew_relay: Arc::new(crate::crew::relay::CrewRelay::new(dir, dir, None)),
             lab: None,
+            care: Default::default(),
         });
         hub.crew.attach(Arc::downgrade(&hub));
         Ok(hub)
@@ -234,6 +249,7 @@ impl Hub {
         let mut info = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "proto": protocol::PROTO,
+            "keeper_missing": self.keeper_missing.load(Ordering::Relaxed),
             "caps": protocol::caps(self.crew_host),
             "pid": std::process::id(),
             "uptime_s": self.started.elapsed().as_secs(),
@@ -252,6 +268,7 @@ impl Hub {
         if !unsealed.is_empty() {
             info["engine_unsealed"] = json!(unsealed);
         }
+        care::daemon::tell(&self.care, &mut info);
         if let Some(upgrading) = crate::upgrade::announced(self) {
             info["upgrading"] = upgrading;
         }
@@ -292,6 +309,7 @@ impl Hub {
     #[cfg(unix)]
     pub(crate) fn sessions_to_hand(&self) -> Vec<Arc<Session>> {
         let _no_spawn_between = self.spawning.write();
+        self.handing.store(true, Ordering::SeqCst);
         self.sessions_snapshot()
     }
 
@@ -504,6 +522,11 @@ impl Hub {
         true
     }
 
+    /// A live upgrade is under way, or done: the successor owns what this hostd held.
+    pub(crate) fn is_upgrading(&self) -> bool {
+        self.upgrading.lock().is_some()
+    }
+
     pub(crate) async fn kill_all(&self) {
         self.lsp.shutdown().await;
         // Their engines are no children of a terminal: nothing else ends them.
@@ -515,6 +538,7 @@ impl Hub {
             sessions.values().cloned().collect()
         };
         for s in all {
+            s.host_going();
             set.spawn(async move { s.kill().await });
         }
         set.join_all().await;
@@ -825,6 +849,13 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         f.rewind()?;
         f.write_all(std::process::id().to_string().as_bytes())?;
     }
+    let registry = opts
+        .registry
+        .clone()
+        .or_else(|| opts.lab.clone())
+        .unwrap_or_else(|| dir.to_path_buf());
+    let (care, log_capture, _crashed) =
+        daemon::begin(dir, &registry, lab.is_some(), takeover.is_some());
     // Read the login shell's environment now, off the runtime, while the first client connects: the
     // first terminal or `exec` otherwise pays for the shell's rc files (0.3 s for fish, 6 s+ when
     // one hangs). Later spawns read the cache.
@@ -920,23 +951,16 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     let (lsp_tx, lsp_rx) = mpsc::channel(512);
     let agents = Arc::new(crate::agents::AgentHub::with_clock(opts.clock.clone()));
-    let mobile = Arc::new(
-        crate::mobile::Mobile::load(dir, !opts.no_mobile_relay)?
-            .loopback_only(opts.mobile_loopback),
-    );
+    let (held_parts, mobile) = daemon::phone(&care, dir, &opts)?;
     let crew = crate::crew::CrewHub::new(dir, opts.isolation.clone(), opts.isolation_fault.clone());
     mobile.share_audit(crew.audit.clone());
     if opts.crew_host {
         // The audit signing key exists from the start: a read-only command never has to make one.
         let _ = crew.audit.signer();
     }
-    let registry = opts
-        .registry
-        .clone()
-        .or_else(|| opts.lab.clone())
-        .unwrap_or_else(|| dir.to_path_buf());
     let hub = Arc::new(Hub {
         sessions: Mutex::new(sessions),
+        held: Default::default(),
         scroll_dir,
         dir: dir.to_path_buf(),
         started: Instant::now(),
@@ -947,6 +971,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         stop: Notify::new(),
         closing: AtomicBool::new(false),
         spawning: parking_lot::RwLock::new(()),
+        keeper_missing: Default::default(),
+        handing: Default::default(),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
         upgrading: Default::default(),
@@ -971,6 +997,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             opts.crew_relay.clone(),
         )),
         lab: lab.as_ref().map(|(l, _)| l.clone()),
+        care: care.clone(),
     });
     hub.chat.keep_in(held.chats_in());
     // A lab is seeded from main before anything can ask it (the phone link below, the socket's accept loop), so its
@@ -986,12 +1013,9 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         },
         None => None,
     };
-    crate::mobile::start(&hub);
-    hub.crew_relay.start(&hub);
-    // A chat whose turn or engine the last hostd left behind is settled now, not when someone opens it.
-    // A successor settles them once the old hostd has ended its turns (below): until then it writes their records.
-    if hub.lab.is_none() && takeover.is_none() {
-        crate::chat::sweep(&hub);
+    daemon::start_links(&hub, takeover.is_some());
+    if hub.lab.is_none() {
+        crate::close::resume(&hub);
     }
     // Plain agents push to the phones' tokens (not on a lab: it mirrors the real hostd's agents,
     // which notifies for them). Subscribed here, before any hook can arrive.
@@ -1059,37 +1083,14 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     // once), and an agent reads the hook endpoint the moment it starts. Before the hook server above had
     // bound and rewritten it, a resumed agent posted its `done` to the previous daemon's dead port and the
     // task ended `failed: agent exited (code 0)`.
-    hub.crew.start(Arc::downgrade(&hub));
+    daemon::start_rest(&hub, dir, held_parts);
     if let Some((l, _)) = lab {
         tokio::spawn(l.follow(Arc::downgrade(&hub), lab_first));
     }
-    {
-        let mut rx = hub.agents.subscribe();
-        let weak = Arc::downgrade(&hub);
-        tokio::spawn(async move {
-            use tokio::sync::broadcast::error::RecvError;
-            loop {
-                let ev = match rx.recv().await {
-                    Ok(x) => x,
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => return,
-                };
-                let Some(hub) = weak.upgrade() else { return };
-                let mut ev = ev;
-                // A call a person answered says who, so a card that stays on another desktop or phone reads
-                // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
-                if ev["ev"] == "agent_approval_done"
-                    && ev["source"] == "person"
-                    && let Some(a) = ev["req"]
-                        .as_str()
-                        .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
-                {
-                    ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
-                }
-                hub.broadcast(ev.to_string());
-            }
-        });
-    }
+    tokio::spawn(relay_agent_events(
+        hub.agents.subscribe(),
+        Arc::downgrade(&hub),
+    ));
     tokio::spawn(crate::lsp::pump(Arc::downgrade(&hub), lsp_rx));
     // i18n-ignore: log
     eprintln!(
@@ -1131,6 +1132,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     let mut beat = tokio::time::interval(opts.probe.every);
     let mut sweeper = tokio::time::interval(OWNER_CHECK_EVERY);
     let mut sweeps = 0u32;
+    let broken = daemon::broken_main();
+    tokio::pin!(broken);
     let sweeping = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     /// Clears the "a sweep runs" flag however the sweep ends (a panic included).
@@ -1148,6 +1151,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                     tokio::spawn(async move { conn(hub, stream).await });
                 }
             }
+            () = &mut broken => {}
             _ = hub.stop.notified() => break,
             _ = term.recv() => break,
             _ = beat.tick(), if flight.is_some() && hub.lab.is_none() => {
@@ -1155,10 +1159,12 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
+                daemon::keep_copies(sweeps, dir, &registry);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;
-                let reg = reg.clone();
+                // What this daemon has live is never an orphan, whatever a record that could not be written says.
+                let live = hub.sessions_snapshot().into_iter().filter(|s| s.exited().is_none());
+                let reg = reg.clone().keeping(live.map(|s| s.id.clone()));
                 let busy = sweeping.clone();
-                held.before_sweep(&hub);
                 // Detached: a reap waits out its SIGTERM grace and must not stall the accept loop;
                 // one at a time, so a slow reap is never doubled up by the next tick.
                 tokio::task::spawn_blocking(move || {
@@ -1214,12 +1220,17 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 drop(listener);
                 hub.crew.agui.flush();
                 hub.stop_lsp().await;
+                // The record is the successor's now.
+                if let Some(c) = log_capture {
+                    c.finish();
+                }
                 std::process::exit(0);
             }
         }
     }
     hub.crew.agui.flush();
     hub.kill_all().await;
+    daemon::ended(&care, dir, &registry);
     held.quit();
     let _ = ipc::remove_stale(&sock);
     drop(listener);
@@ -1227,6 +1238,9 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     // delete an open file).
     let hub = Arc::try_unwrap(hub).ok();
     drop(hub);
+    if let Some(c) = log_capture {
+        c.finish();
+    }
     let _ = std::fs::remove_file(paths::pid(dir));
     Ok(())
 }
@@ -1341,6 +1355,10 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             }
         };
         let id = req.id;
+        if let Some(failure) = daemon::refused(&hub, &line) {
+            let _ = tx.force(protocol::reply_failure(id, Err(failure)));
+            continue;
+        }
         // The lab lane: forward to main, refuse, or relay a pty attach; `Route::Local` falls
         // through to this daemon's own code. Answered inline, so pty input keeps its order.
         if let Some(lab) = &hub.lab {
@@ -1395,10 +1413,16 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 shutdown = true;
                 break;
             }
-            // Input to a pty must reach it in request order: answered inline.
-            cmd @ (HostCmd::PtyWrite { .. }
-            | HostCmd::PtyResize { .. }
-            | HostCmd::PtySignal { .. }) => handle(&hub, cmd, conn_id).await,
+            // Input to a pty must reach it in request order: queued here, inline, and written off this loop
+            // (`pty::input`), so a program that does not read holds up nothing.
+            HostCmd::PtyWrite { pty, data } => {
+                let res = crate::pty::input::write_command(&hub, &pty, &data);
+                let _ = tx.force(protocol::reply_failure(id, res));
+                continue;
+            }
+            cmd @ (HostCmd::PtyResize { .. } | HostCmd::PtySignal { .. }) => {
+                handle(&hub, cmd, conn_id).await
+            }
             // A hostd that handed over to its successor answers nothing that could write: the client reconnects to the new one.
             cmd if hub.crew.handoff.is_over() && !matches!(cmd, HostCmd::Info {}) => {
                 Err("hostd is handing over to a new version: reconnect".into())
@@ -1409,13 +1433,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 let tx = tx.clone();
                 // Only a phone can be named, and only on a connection that names nobody (never a crewmate's).
                 let via = req.via.filter(|v| v.starts_with("phone:"));
-                tokio::spawn(async move {
-                    let work = answer_line(&hub, cmd, conn_id, id, &tx);
-                    match via {
-                        Some(via) => VIA.scope(via, work).await,
-                        None => work.await,
-                    }
-                });
+                tokio::spawn(daemon::answer_guarded(hub, cmd, conn_id, id, tx, via, line));
                 continue;
             }
         };
@@ -1432,6 +1450,33 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     let _ = writer.await;
     if shutdown {
         hub.stop.notify_one();
+    }
+}
+
+/// Every agent event goes to every client, until hostd ends.
+async fn relay_agent_events(
+    mut rx: tokio::sync::broadcast::Receiver<Value>,
+    hub: std::sync::Weak<Hub>,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let mut ev = match rx.recv().await {
+            Ok(x) => x,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let Some(hub) = hub.upgrade() else { return };
+        // A call a person answered says who, so a card that stays on another desktop or phone reads
+        // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
+        if ev["ev"] == "agent_approval_done"
+            && ev["source"] == "person"
+            && let Some(a) = ev["req"]
+                .as_str()
+                .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
+        {
+            ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
+        }
+        hub.broadcast(ev.to_string());
     }
 }
 
@@ -1489,6 +1534,33 @@ fn watch(
     Ok(json!({}))
 }
 
+/// Start a terminal and register it, as one thing: a live upgrade waits for it instead of leaving it to two readers,
+/// and a daemon that is stopping ends it instead of leaving it behind. Off the runtime: the first spawn of a daemon
+/// whose probe has not finished waits for the login shell's rc files, and forking a pty blocks too.
+pub(crate) async fn start_session(
+    hub: &Arc<Hub>,
+    req: crate::protocol::PtyCreate,
+) -> Result<Arc<Session>, String> {
+    let hub = hub.clone();
+    tokio::task::spawn_blocking(move || {
+        let _in_flight = hub.spawning.read();
+        if hub.handing.load(Ordering::SeqCst) {
+            // i18n-ignore: the text of a failed reply of a daemon that is being replaced; the client asks the new one
+            return Err("hostd is updating: ask again".to_string());
+        }
+        let s = Session::spawn(req, &hub.scroll_dir).map_err(|e| format!("{e:#}"))?;
+        idle_agent_on_exit(&hub, &s);
+        if !hub.register_session(s.id.clone(), s.clone()) {
+            let _ = s.signal("KILL");
+            // i18n-ignore: the text of a failed reply of a daemon that is stopping
+            return Err("hostd is stopping".to_string());
+        }
+        Ok(s)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// When the program in an agent's pane exits, the agent goes idle: hostd sees the exit
 /// itself, so this holds with the app closed (phones would otherwise show a dead agent
 /// as working). Listens like a client that wants no output; a program that already ended
@@ -1531,7 +1603,7 @@ pub(crate) fn hook_env(hub: &Hub, req: &mut crate::protocol::PtyCreate) {
 
 tokio::task_local! {
     /// The phone a command is forwarded for (`Request::via`), for the length of that command.
-    static VIA: String;
+    pub(crate) static VIA: String;
 }
 
 /// [`answer`] and queue its reply line on `tx`. The whole input of a held call (`agent_approval_input`) is serialized straight into
@@ -1619,6 +1691,7 @@ pub(crate) async fn answer(
             stdin,
             timeout_ms,
         } => crate::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
+        HostCmd::PtyRestore { pty } => crate::close::restore(hub, &pty),
         HostCmd::WorktreeRemove { id } => {
             crate::worktrees::local::remove(hub.data_dir(), &id).await
         }
@@ -1756,6 +1829,7 @@ pub(crate) async fn answer(
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
         cmd @ (HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewResourcesSet { .. }
         | HostCmd::CrewValue { .. }
@@ -1890,16 +1964,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                     .entry("ATLAS_HOOK_ENDPOINT".into())
                     .or_insert(endpoint);
             }
-            // Off the runtime: the first spawn of a daemon whose probe has not finished waits for the
-            // login shell's rc files, and forking a pty blocks too; neither may stall other requests.
-            let scroll = hub.scroll_dir.clone();
-            let s = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(e)?;
-            let id = s.id.clone();
-            idle_agent_on_exit(hub, &s);
-            hub.sessions.lock().insert(id.clone(), s);
+            let id = start_session(hub, req).await?.id.clone();
             Ok(json!({"pty": id}))
         }
         HostCmd::PtyDetach { pty } => {
@@ -1907,9 +1972,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PtyWrite { pty, data } => {
-            let bytes = B64.decode(data).map_err(|x| x.to_string())?;
-            hub.get(&pty)?.write(&bytes).map_err(e)?;
-            Ok(json!({}))
+            crate::pty::input::write_command(hub, &pty, &data).map_err(String::from)
         }
         HostCmd::PtyResize { pty, cols, rows } => {
             hub.get(&pty)?.resize(cols, rows).map_err(e)?;
@@ -1920,12 +1983,18 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PtyKill { pty } => {
-            let s = hub.get(&pty)?;
-            s.kill().await;
-            hub.sessions.lock().remove(&pty);
-            s.remove_files();
+            crate::close::kill(hub, &pty).await?;
             Ok(json!({}))
         }
+        HostCmd::PtyRunning { pty } => {
+            let s = hub.get(&pty)?;
+            let h = hub.clone();
+            // A `ps` and session files: not on a runtime worker.
+            tokio::task::spawn_blocking(move || crate::close::running(&h, &s))
+                .await
+                .map_err(|e| e.to_string())
+        }
+        HostCmd::PtyClose { pty, hold_ms } => crate::close::hold(hub, &pty, hold_ms),
         HostCmd::PtyList {} => {
             let mut all: Vec<_> = hub.sessions.lock().values().cloned().collect();
             all.sort_by_key(|s| s.meta.created_at);
@@ -1955,6 +2024,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::FsMkdir { .. }
         | HostCmd::FsRename { .. }
         | HostCmd::FsRemove { .. }
+        | HostCmd::PtyRestore { .. }
         | HostCmd::WorktreeRemove { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,
@@ -2154,7 +2224,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAttentionDismiss { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
-        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateAudit { .. }
         | HostCmd::CrewAudit { .. }
         | HostCmd::EngineLimits {}
@@ -2247,6 +2316,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewValue { .. }
         | HostCmd::CrewDigestGet {}
         | HostCmd::CrewDigestSet { .. }
@@ -2404,49 +2474,12 @@ async fn agent_panes(hub: &Hub) -> (Vec<(String, String)>, Value) {
     )
 }
 
-/// Type a prompt into an agent's terminal: text, then Enter as a separate write (TUI
-/// agents such as omp treat a pasted `\r` inside the text as part of it). Refused while
-/// the agent works, so a phone never interleaves keystrokes with a running turn, except as
-/// `steer` to omp, which queues it for the turn ([`crate::agents::send_allowed`]).
-async fn agent_send(hub: &Hub, pane: &str, text: &str, steer: bool) -> Result<Value, String> {
-    let st = hub.agents.status_of(pane).ok_or("unknown agent pane")?;
-    crate::agents::send_allowed(st.state, &st.agent, steer).map_err(str::to_string)?;
-    let s = agent_pty(hub, pane)?;
-    s.write(text.as_bytes()).map_err(|e| format!("{e:#}"))?;
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    s.write(b"\r").map_err(|e| format!("{e:#}"))?;
-    Ok(json!({}))
-}
-
-/// The live terminal of an agent pane.
-fn agent_pty(hub: &Hub, pane: &str) -> Result<Arc<Session>, String> {
-    hub.sessions_snapshot()
-        .into_iter()
-        .find(|s| s.meta.scope.pane_key.as_deref() == Some(pane) && s.exited().is_none())
-        .ok_or_else(|| "no terminal for pane".to_string())
-}
-
-/// Escape stops a running turn in omp, Claude Code and Codex alike. Refused unless the agent
-/// works, so a stale tap never clears a prompt the user is typing on the desktop.
-fn agent_interrupt(hub: &Hub, pane: &str) -> Result<Value, String> {
-    use crate::agents::State;
-    match hub.agents.state_of(pane) {
-        Some(State::Working | State::Blocked | State::Waiting) => {}
-        None => return Err("unknown agent pane".into()),
-        Some(_) => return Err("agent is not working".into()),
-    }
-    agent_pty(hub, pane)?
-        .write(b"\x1b")
-        .map_err(|e| format!("{e:#}"))?;
-    Ok(json!({}))
-}
-
 /// A new agent terminal in a project, or in one of its worktrees. With Atlas Desktop running it opens a real
 /// tab there (`terminal_create` on its control socket: the app owns tabs, so the user sees it); with the app
 /// closed hostd starts the terminal itself (see [`crate::agents::launch_plan`]) and the agent's hooks report
 /// under its pane. A desktop that answers with an error is not "closed": the error is returned, never retried here.
 async fn agent_launch(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     project: &str,
     agent: &str,
     prompt: Option<String>,
@@ -2503,14 +2536,7 @@ async fn agent_launch(
         prompt.as_deref(),
     )?;
     hook_env(hub, &mut req);
-    let scroll = hub.scroll_dir.clone();
-    let session = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))?;
-    let pty = session.id.clone();
-    idle_agent_on_exit(hub, &session);
-    hub.sessions.lock().insert(pty.clone(), session);
+    let pty = start_session(hub, req).await?.id.clone();
     Ok(json!({"pane": pane, "pty": pty}))
 }
 
@@ -2573,6 +2599,8 @@ mod lock_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
     use tokio::io::AsyncBufReadExt;
 
     /// Another open file description holding the `flock`, like a process that inherited the

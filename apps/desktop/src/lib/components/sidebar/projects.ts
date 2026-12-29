@@ -6,6 +6,7 @@ import { list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 import { discovery } from "#lib/stores/discovery.svelte.ts";
+import { ws } from "#lib/stores/workspace.svelte.ts";
 import { addedToast, addPlan, removeDescription } from "./addProject.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { announceTidy } from "#lib/stores/tidy.ts";
@@ -101,8 +102,16 @@ export async function removeProject(id: string) {
 	const p = store.projects.find((x) => x.id === id);
 	if (!p) return;
 	const linked = store.projects.filter((x) => x.parent === id).length;
+	// Its terminals, and its worktrees', end with it.
+	const ids = [id, ...store.projects.filter((x) => x.parent === id).map((x) => x.id)];
+	const { lossesOf, lossLine } = await import("#lib/shell/loses.ts");
+	const losses = await lossesOf(ids.flatMap((w) => ws.tabsOf(w)));
 	const ok = await confirmDialog(m.sidebar_projects_remove_title({ name: p.name }), {
-		description: removeDescription(p, linked),
+		description: [
+			...losses.map(lossLine),
+			...(losses.length ? [m.shell_commands_loss_ends_now()] : []),
+			removeDescription(p, linked),
+		].join("\n"),
 		confirmLabel: m.common_action_remove(),
 		destructive: true,
 	});

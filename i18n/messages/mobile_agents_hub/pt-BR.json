@@ -1,8 +1,6 @@
 {
 	"mobile_agents_hub_agent_detail_active": "{value} ativos",
 	"mobile_agents_hub_agent_detail_agent_gone": "Este agente não existe mais",
-	"mobile_agents_hub_agent_detail_back": "Voltar para {label}",
-	"mobile_agents_hub_agent_detail_back_main": "Voltar ao agente principal",
 	"mobile_agents_hub_agent_detail_children": [
 		{
 			"declarations": [
@@ -23,7 +21,7 @@
 	],
 	"mobile_agents_hub_agent_detail_current": "Atual",
 	"mobile_agents_hub_agent_detail_lineage": "Hierarquia",
-	"mobile_agents_hub_agent_detail_message_main_about": "Mensagem ao agente principal sobre {label}",
+	"mobile_agents_hub_agent_detail_message_main_about": "Mensagem sobre {label}",
 	"mobile_agents_hub_agent_detail_open_conversation": "Abrir conversa",
 	"mobile_agents_hub_agent_detail_recent_activity": "Atividade recente",
 	"mobile_agents_hub_agent_detail_report": "Relatório",

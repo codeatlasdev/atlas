@@ -29,6 +29,7 @@
     "cmd_misc_dc_keeper_missing": "c0d9c1469f45",
     "cmd_misc_dc_keeper_silent": "c0b18b8b4f40",
     "cmd_misc_dc_name_desktop_app": "d251bf58420e",
+    "cmd_misc_dc_name_host_health": "f13a1f3fa140",
     "cmd_misc_dc_name_host_service": "11cecd7f2b8b",
     "cmd_misc_dc_name_keeper": "42a255b5200c",
     "cmd_misc_dc_name_local_https": "0c5cb8d27e42",

@@ -883,6 +883,13 @@ async fn goes_on(engine: &str, script: &str, calls: usize, update: bool) {
             && (engine != "codex" || rig.path("allowed").exists())
     })
     .await;
+    // A line is marked applied before what it does, so that nothing is done twice: a kill in between would lose the call.
+    for _ in 0..600 {
+        if audit(&c, &id, "tool_call").await > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let pid = rig.engines()[0];
     if update {
         let old = c.call("info", json!({})).await.unwrap()["pid"]

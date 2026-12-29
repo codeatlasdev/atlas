@@ -85,6 +85,7 @@ async fn ptys_exec_fs_auth_and_cold_restore_over_the_named_pipe() {
             "lsp",
             "agents",
             "agent_sessions",
+            "term_return",
             "push",
             "update",
             "push_wants",

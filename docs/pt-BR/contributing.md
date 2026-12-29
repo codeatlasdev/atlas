@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "dd3bf7b4f24520bc61ae594807279f21b5e16367"
+source_sha: 44ca0de2dc99b76633a7dde0c22e1efdb240beed
 translation: machine
 ---
 
@@ -55,6 +55,8 @@ Os scripts `bun run` chamam os scripts de shell do repositório por `bun scripts
 Os terminais usam xterm.js no Windows; instâncias de agente, o Atlas Lab e o espelho não existem lá (veja abaixo). Testes de scripts só de macOS ou só de POSIX (`dev-signing-identity`, `install.sh`, o load gate do `heavy.ts`) são ignorados no Windows; o CI roda os scripts do repositório e os testes deles no Linux e no Windows (job "Repo scripts").
 
 ## O gate
+
+**O CI está desligado enquanto o Atlas está em alpha** (decisão do mantenedor, 2026-12-29). Em um pull request, a verificação obrigatória `CI` só diz que nada foi testado, então o gate local é o gate: rode `bun run check:changed` antes de cada push e `bun run check` antes de um lançamento. Para rodar o CI inteiro à mão, em todos os sistemas: `gh workflow run CI --ref <branch>`. Os workflows agendados e de teste estão desativados no GitHub (`gh workflow list --all`; `gh workflow enable <arquivo>` traz um de volta).
 
 ```bash
 bun run check

@@ -54,6 +54,8 @@ Terminals use xterm.js on Windows; agent instances, Atlas Lab and the mirror are
 
 ## The gate
 
+**CI is off while Atlas is in alpha** (maintainer decision, 2026-12-29). On a pull request the required check `CI` only says that nothing was tested, so the local gate is the gate: run `bun run check:changed` before every push and `bun run check` before a release. To run the whole CI by hand, on every system: `gh workflow run CI --ref <branch>`. The scheduled and test workflows are disabled in GitHub (`gh workflow list --all`; `gh workflow enable <file>` brings one back).
+
 ```bash
 bun run check
 ```

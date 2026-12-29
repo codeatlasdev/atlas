@@ -605,6 +605,18 @@ mod over_hostd {
         )
         .await;
         let mut events = c.events();
+        // Printed before the close: what is asked is whether the screen is kept.
+        tokio::time::timeout(atlas_core::scaling::HANG, async {
+            loop {
+                let screen = c.call("pty_read", json!({"pty": pty})).await.unwrap();
+                if screen["text"].as_str().unwrap().contains("screen-") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the program printed nothing");
         c.call("pty_attach", json!({"pty": pty, "output": false}))
             .await
             .unwrap();

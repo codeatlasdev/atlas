@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::native;
 use super::release;
 use super::render_loop::{Hooks, render_loop};
-use super::shared::{BELL, Placement, Shared, State};
+use super::shared::{BELL, Placement, Shared, State, stuck_hook};
 use super::stream::spawn_reader;
 use super::watchdog::Why;
 use super::{APP, TERMS, Term, TermPrefs, on_main, pty_writer, with_term, write_clipboard};
@@ -290,19 +290,13 @@ pub async fn term_open(
 
 /// Why nothing shows: for the incident record, and for the page to say so.
 fn record_stuck(app: &AppHandle, tab: &str, shared: &Shared) {
-    let (app, tab) = (app.clone(), tab.to_string());
-    let _ = shared.on_stuck.set(Box::new(move |reason| {
-        // The stream was cut and is open again: for the record, the person sees it go on.
-        if reason == "cut" {
-            let line = format!("tab {tab}: cut while the program ran, attached again");
-            crate::diag::incident("terminal-stream", &line);
-            return;
-        }
-        if !reason.is_empty() {
-            crate::diag::incident("terminal-stuck", &format!("tab {tab}: {reason}"));
-        }
-        let _ = app.emit("term://stuck", json!({"tab": tab, "reason": reason}));
-    }));
+    let (app, name) = (app.clone(), tab.to_string());
+    let page = move |reason: &str| {
+        let _ = app.emit("term://stuck", json!({"tab": name, "reason": reason}));
+    };
+    let _ = shared
+        .on_stuck
+        .set(stuck_hook(atlas_host::paths::base(), tab, page));
 }
 
 /// A parked native view and a `Renderer` drawing into it. Main thread only. `logical` is the

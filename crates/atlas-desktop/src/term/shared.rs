@@ -68,6 +68,27 @@ pub(super) const STUCK_AFTER: std::time::Duration = std::time::Duration::from_se
 /// Told why nothing shows (`Shared::tell`).
 pub(super) type StuckHook = Box<dyn Fn(&str) + Send + Sync>;
 
+/// Why nothing shows in `tab`: a line in the app log under `base`, and `page` to say so.
+pub(super) fn stuck_hook(
+    base: std::path::PathBuf,
+    tab: &str,
+    page: impl Fn(&str) + Send + Sync + 'static,
+) -> StuckHook {
+    let tab = tab.to_string();
+    Box::new(move |reason| {
+        // The stream was cut and is open again: for the record, the person sees it go on.
+        if reason == "cut" {
+            let line = format!("tab {tab}: cut while the program ran, attached again");
+            crate::diag::incident_in(&base, "terminal-stream", &line);
+            return;
+        }
+        if !reason.is_empty() {
+            crate::diag::incident_in(&base, "terminal-stuck", &format!("tab {tab}: {reason}"));
+        }
+        page(reason);
+    })
+}
+
 pub(super) struct Shared {
     /// Since when the render thread is inside one call, and whether the page was told (`check_stuck`).
     pub(super) busy: Mutex<Option<(Instant, bool)>>,

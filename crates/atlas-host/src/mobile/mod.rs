@@ -224,10 +224,39 @@ impl Mobile {
         })
     }
 
+    /// The phone link of a hostd that could not load it (`crate::care`): no paired phone, a key nobody knows, nothing
+    /// written. It is never started.
+    pub(crate) fn off(dir: &Path) -> std::io::Result<Self> {
+        let mut bytes = [0u8; 32];
+        atlas_core::sys::random_bytes(&mut bytes)?;
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            key: SecretKey::from_bytes(&bytes),
+            devices: Default::default(),
+            pair: Mutex::new(None),
+            live: Default::default(),
+            endpoint: Mutex::new(None),
+            binding: Default::default(),
+            relay: false,
+            loopback: true,
+            hub: Default::default(),
+            invites: Default::default(),
+            audit_log: Default::default(),
+        })
+    }
+
     /// Bind loopback only (see [`loopback_only`]).
     pub fn loopback_only(mut self, on: bool) -> Self {
         self.loopback = on;
         self
+    }
+
+    /// Not the stand-in of a phone link that could not load ([`Self::off`]).
+    pub(crate) fn usable(&self) -> bool {
+        mobile_dir(&self.dir)
+            .join("key")
+            .metadata()
+            .is_ok_and(|m| m.len() == 32)
     }
 
     pub fn node_id(&self) -> String {

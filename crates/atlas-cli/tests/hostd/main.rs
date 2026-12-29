@@ -4,6 +4,7 @@
 #![cfg(unix)]
 
 mod agents;
+mod care;
 mod chat;
 mod cli;
 mod common;

@@ -37,6 +37,11 @@
 //! | `toolchain` | the Rust toolchain a repository pins and the shared home that must hold it  |
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
+/// What the crew holds in memory and can read again from disk (`crate::care::health`).
+pub(crate) fn drop_caches() {
+    store::drop_task_indexes();
+}
+
 pub(crate) mod actor;
 pub(crate) mod agui;
 pub(crate) mod approval;

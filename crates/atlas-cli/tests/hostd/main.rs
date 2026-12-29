@@ -16,6 +16,7 @@ mod idle;
 mod keeper;
 mod keeper_faults;
 mod lab;
+mod phone_rig;
 mod pty;
 mod restart_keeps;
 #[cfg(target_os = "macos")]

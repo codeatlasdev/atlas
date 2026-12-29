@@ -249,6 +249,12 @@ pub async fn term_open(
     });
     let (stuck_app, stuck_tab) = (app.clone(), tab.clone());
     let _ = shared.on_stuck.set(Box::new(move |reason| {
+        // The stream was cut and is open again: for the record, the person sees it go on.
+        if reason == "cut" {
+            let line = format!("tab {stuck_tab}: cut while the program ran, attached again");
+            crate::diag::incident("terminal-stream", &line);
+            return;
+        }
         if !reason.is_empty() {
             crate::diag::incident("terminal-stuck", &format!("tab {stuck_tab}: {reason}"));
         }
@@ -736,7 +742,10 @@ pub(super) fn spawn_reader(
             };
             tokio::time::sleep(wait).await;
             match atlas_host::client::attach_raw(&dir, &pty, true).await {
-                Ok(next) => raw = next,
+                Ok(next) => {
+                    sh.tell("cut");
+                    raw = next;
+                }
                 // Closed by the person, or hostd is gone: the last screen stays.
                 Err(_) => break,
             }

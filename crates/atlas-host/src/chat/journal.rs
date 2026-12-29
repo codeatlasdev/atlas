@@ -132,6 +132,8 @@ pub(crate) struct Journal {
     log: std::fs::File,
     /// Output journaled and not yet given out as lines, and the byte of the file it starts at.
     pending: Vec<u8>,
+    /// How much of `pending` was given out already: taken off when more is read, not line by line.
+    taken: usize,
     at: u64,
     /// Inputs logged and not yet marked done.
     open: Vec<u64>,
@@ -260,6 +262,7 @@ impl Journal {
             out,
             log,
             pending,
+            taken: 0,
             at: 0,
             open: Vec::new(),
             did: 0,
@@ -356,6 +359,7 @@ impl Journal {
             out: output(&out_path, output_read.len()).ok()?,
             log: append(&log_path).ok()?,
             pending,
+            taken: 0,
             at,
             open: Vec::new(),
             did,
@@ -394,6 +398,7 @@ impl Journal {
         &mut self,
         read: impl FnOnce(&mut [u8]) -> std::io::Result<usize>,
     ) -> std::io::Result<usize> {
+        self.pending.drain(..std::mem::take(&mut self.taken));
         let spare = self.out.spare(CHUNK)?;
         let n = read(spare)?;
         self.pending.extend_from_slice(&spare[..n]);
@@ -403,9 +408,10 @@ impl Journal {
 
     /// The next whole line journaled, and the byte it ends at.
     pub(crate) fn next_line(&mut self) -> Option<(String, u64)> {
-        let n = self.pending.iter().position(|b| *b == b'\n')? + 1;
-        let line = String::from_utf8_lossy(&self.pending[..n]).into_owned();
-        self.pending.drain(..n);
+        let left = &self.pending[self.taken..];
+        let n = left.iter().position(|b| *b == b'\n')? + 1;
+        let line = String::from_utf8_lossy(&left[..n]).into_owned();
+        self.taken += n;
         self.at += n as u64;
         Some((line, self.at))
     }
@@ -501,7 +507,7 @@ impl Journal {
             driver,
         };
         let old = files(&self.dir, self.base.r#gen);
-        let pending = std::mem::take(&mut self.pending);
+        let pending = self.pending.split_off(std::mem::take(&mut self.taken));
         match Self::begin(&self.dir, base, pending.clone(), self.unsent.clone()) {
             Ok(mut next) => {
                 // A turn may end before the write of its message is on record: the new journal must not take it

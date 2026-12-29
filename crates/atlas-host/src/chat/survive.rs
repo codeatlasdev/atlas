@@ -58,14 +58,21 @@ impl Inner {
 
     /// Apply what the journal holds and nothing applied yet.
     pub(super) fn pump(&mut self, cx: &Cx<'_>) {
-        while let Some(journal) = self.journal() {
-            let Some((line, end)) = journal.lock().next_line() else {
-                return;
-            };
-            let key = journal.lock().key('o', end);
-            self.feed.source(Some(key));
-            self.apply_line(cx, &journal, &line, end);
-        }
+        while self.pump_line(cx) {}
+    }
+
+    /// Apply the next line of them. `false`: there is none.
+    pub(super) fn pump_line(&mut self, cx: &Cx<'_>) -> bool {
+        let Some(journal) = self.journal() else {
+            return false;
+        };
+        let Some((line, end)) = journal.lock().next_line() else {
+            return false;
+        };
+        let key = journal.lock().key('o', end);
+        self.feed.source(Some(key));
+        self.apply_line(cx, &journal, &line, end);
+        true
     }
 
     fn apply_line(&mut self, cx: &Cx<'_>, journal: &journal::Shared, line: &str, end: u64) {

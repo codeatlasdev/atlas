@@ -124,7 +124,10 @@ impl Rig {
     }
 
     fn spawn(&self) -> Daemon {
-        self.spawn_with_env(&[])
+        match std::env::var("ATLAS_TEST_CHAT_NO_KEEPER") {
+            Ok(v) => self.spawn_with_env(&[("ATLAS_TEST_CHAT_NO_KEEPER", &v)]),
+            Err(_) => self.spawn_with_env(&[]),
+        }
     }
 
     fn spawn_with_env(&self, more: &[(&str, &str)]) -> Daemon {
@@ -786,7 +789,11 @@ async fn a_new_keeper_takes_the_engine_and_a_later_kill_9_cuts_nothing() {
         let c = rig.start().await;
         let chat = open(&rig, &c, e).await;
         send(&c, &chat, "m1", "go").await;
-        wait_for("the message to arrive", || rig.prompts(e) == 1).await;
+        // The fake logs its arguments before its pid.
+        wait_for("the message to arrive", || {
+            rig.prompts(e) == 1 && !rig.engines().is_empty()
+        })
+        .await;
         let engine = rig.engines();
         let dir = rig.hostd();
         let old = atlas_host::keeper::pid(&dir).unwrap();
@@ -935,30 +942,41 @@ async fn an_engine_that_ignores_its_input_keeps_no_life_without_a_chat() {
     wait_for("the engine to end", || !alive(engine)).await;
 }
 
-/// Send to first pushed text, engine started by the message: the number to compare with a hostd without a keeper.
+/// Send to the first text a client is pushed, and to the end of the turn: the numbers to compare with a hostd
+/// without a keeper.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measure, not a check"]
 async fn measure_the_time_to_the_first_word() {
     let (script, _) = stream(Engine::Claude, 400, &[], &[]);
-    let mut took = Vec::new();
+    let (mut first, mut whole) = (Vec::new(), Vec::new());
     for _ in 0..15 {
         let mut rig = Rig::new();
         rig.script(&script);
         let c = rig.start().await;
+        c.want(&["chat_run"]).await.unwrap();
         let chat = open(&rig, &c, Engine::Claude).await;
+        let mut pushed = c.events();
         let sent = std::time::Instant::now();
         send(&c, &chat, "m1", "go").await;
-        while !thread(&c, &chat)
-            .await
-            .iter()
-            .any(|l| l["ev"] == "chat_text" || l["event"]["type"] == "message")
-        {
-            tokio::time::sleep(Duration::from_millis(1)).await;
+        let mut said = None;
+        while let Ok(e) = pushed.recv().await {
+            let e = format!("{e:?}");
+            if said.is_none() && e.contains("chat_text") {
+                said = Some(sent.elapsed().as_millis());
+            }
+            if e.contains(r#""done""#) {
+                break;
+            }
         }
-        took.push(sent.elapsed().as_millis());
+        first.push(said.expect("no text was pushed"));
+        whole.push(sent.elapsed().as_millis());
     }
-    took.sort_unstable();
-    println!("first-word median {} ms, worst {} ms", took[7], took[14]);
+    first.sort_unstable();
+    whole.sort_unstable();
+    println!(
+        "first-word median {} ms, worst {} ms; turn median {} ms",
+        first[7], first[14], whole[7]
+    );
 }
 
 /// What hostd takes with 20 chats whose engines wait for the next message.

@@ -156,13 +156,21 @@ impl Chat {
     }
 
     pub(super) fn news(self: &Arc<Self>, hub: &Arc<Hub>, epoch: u64, news: News) {
+        // The chat is free between two lines, as it is for an engine read line by line: whoever asks for the thread
+        // does not wait for all that one read brought.
+        if matches!(news, News::Journaled) {
+            while self.with(hub, |inner, cx, _| {
+                inner.engine.as_ref().is_some_and(|e| e.epoch == epoch) && inner.pump_line(cx)
+            }) {}
+            return;
+        }
         self.with(hub, |inner, cx, out| {
             if inner.engine.as_ref().is_none_or(|e| e.epoch != epoch) {
                 return;
             }
             match news {
                 News::Line(line) => inner.line(&line, out),
-                News::Journaled => inner.pump(cx),
+                News::Journaled => {}
                 News::Exit {
                     success,
                     code,

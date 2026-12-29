@@ -8,6 +8,11 @@ use std::path::{Path, PathBuf};
 
 /// Set by the sandbox: what runs under it (a test binary started again by a test) keeps it.
 const RUN: &str = "ATLAS_TEST_RUN";
+/// Leaves the coding agents on the PATH: set by `engines-real.yml`, whose tests are about the real ones. Without it those
+/// tests skip, also where an agent is installed.
+const REAL_ENGINES: &str = "ATLAS_TEST_REAL_ENGINES";
+/// The pinned browser under the real HOME: a tool of the suite, and nothing of the person's.
+const BROWSER: &str = ".cache/atlas-browser";
 /// Never on the suite's PATH.
 fn engines() -> impl Iterator<Item = &'static str> {
     atlas_core::agents::all().iter().map(|a| a.bin.as_str())
@@ -28,7 +33,16 @@ fn sandbox() {
         .map(PathBuf::from)
         .unwrap_or_default();
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let path = without_engines(&root, &path);
+    let path = if std::env::var_os(REAL_ENGINES).is_some() {
+        path
+    } else {
+        without_engines(&root, &path)
+    };
+    #[cfg(unix)]
+    {
+        let _ = std::fs::create_dir_all(home.join(".cache"));
+        let _ = std::os::unix::fs::symlink(real.join(BROWSER), home.join(BROWSER));
+    }
     // SAFETY: before `main`, this is the only thread.
     unsafe {
         for (var, dir) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
@@ -194,6 +208,53 @@ mod tests {
         assert!(
             text.contains("LEFT BEHIND") && text.contains("sleep 60"),
             "{text}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_suite_started_again_sees_the_pinned_browser_and_real_engines_only_when_asked() {
+        let real = tempfile::tempdir().unwrap();
+        let browser = real.path().join(BROWSER).join("1/browser");
+        std::fs::create_dir_all(&browser).unwrap();
+        let bin = real.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let codex = bin.join("codex");
+        std::fs::write(&codex, "#!/bin/sh\nexit 1\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let look = |engines: bool| {
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+            c.args([
+                "--exact",
+                "testbed::tests::say_what_is_here",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env_remove(RUN)
+            .env_remove(REAL_ENGINES)
+            .env("HOME", real.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+            if engines {
+                c.env(REAL_ENGINES, "1");
+            }
+            String::from_utf8(c.output().unwrap().stdout).unwrap()
+        };
+        let usual = look(false);
+        assert!(usual.contains("browser=true codex=false"), "{usual}");
+        let asked = look(true);
+        assert!(asked.contains("browser=true codex=true"), "{asked}");
+    }
+
+    #[test]
+    #[ignore = "started by a_suite_started_again_sees_the_pinned_browser_and_real_engines_only_when_asked"]
+    fn say_what_is_here() {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let path = std::env::var_os("PATH").unwrap();
+        println!(
+            "browser={} codex={}",
+            home.join(BROWSER).join("1/browser").is_dir(),
+            std::env::split_paths(&path).any(|d| d.join("codex").exists())
         );
     }
 

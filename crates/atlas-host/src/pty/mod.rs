@@ -36,6 +36,8 @@ mod input_tests;
 mod tests;
 #[cfg(all(test, unix))]
 mod tests_keeper;
+#[cfg(all(test, unix))]
+mod tests_seen;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};

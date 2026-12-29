@@ -64,6 +64,8 @@ export interface PtySummary {
 	created_at: number;
 	exited: { code: number | null; by?: string; signal?: string } | null;
 	pid: number | null;
+	/** The terminal host restarted with input for it still waiting: that may not have reached the program. */
+	input_lost?: boolean;
 	/** The host that runs it (`host_pty_list` adds it: "local", or a crew server's key). */
 	host?: string;
 }

@@ -135,6 +135,7 @@ impl Session {
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
         drop(b);
+        self.input.forget();
         self.unhold(false);
     }
 
@@ -242,7 +243,7 @@ impl Session {
     /// asked for on every connect, tab operation and sidebar refresh (#110); `pty_info` has it.
     pub fn summary(&self) -> Value {
         let (cols, rows) = *self.size.lock();
-        json!({
+        let mut v = json!({
             "cols": cols,
             "rows": rows,
             "pty": self.id,
@@ -253,7 +254,11 @@ impl Session {
             "created_at": self.meta.created_at,
             "exited": self.exited().map(|c| self.ended().json(c)),
             "pid": self.pid,
-        })
+        });
+        if self.input.lost() && self.exited().is_none() {
+            v["input_lost"] = json!(true);
+        }
+        v
     }
 
     /// [`summary`](Self::summary) plus the foreground program (`pty_info`, one terminal).

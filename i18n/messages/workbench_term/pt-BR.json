@@ -27,6 +27,7 @@
 	"workbench_term_pane_gone": "O terminal não existe mais",
 	"workbench_term_pane_host_gone": "O host de terminais parou, e o programa junto.",
 	"workbench_term_pane_host_unreachable": "Host de terminais inacessível",
+	"workbench_term_pane_input_lost": "O Atlas reiniciou com uma entrada ainda na fila. Ela pode não ter chegado ao programa.",
 	"workbench_term_pane_input_waiting": "O programa não está lendo o teclado. Suas teclas serão entregues quando ele voltar a ler.",
 	"workbench_term_pane_reload_view": "Recarregar a visão",
 	"workbench_term_pane_restart_host": "Reiniciar o host de terminais",

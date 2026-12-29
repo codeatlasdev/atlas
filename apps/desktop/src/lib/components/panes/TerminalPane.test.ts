@@ -65,3 +65,22 @@ test("a terminal whose program does not read what is typed says so, until it rea
 	unmount(pane);
 	box.remove();
 });
+
+// #1573: input waiting when hostd died is gone, and nothing said so.
+test("a terminal whose waiting input a restart lost says so, until something is typed", () => {
+	ws.ptysKnown = false;
+	ws.ptys["p-lost"] = { pty: "p-lost", input_lost: true };
+	const t = { id: "t3", kind: "terminal", worktreeId: "w", groupId: "g", pty: "p-lost" };
+	const box = document.createElement("div");
+	document.body.append(box);
+	const pane = flushSync(() =>
+		mount(TerminalPane, { target: box, props: { t, pty: t.pty, active: true, focused: false } }),
+	);
+	expect(box.textContent).toContain(m.workbench_term_pane_input_lost());
+	for (const f of heard) f({ payload: { ev: "pty_input", pty: "p-lost", lost: false } });
+	flushSync();
+	expect(box.textContent.trim()).toBe("");
+	unmount(pane);
+	box.remove();
+	delete ws.ptys["p-lost"];
+});

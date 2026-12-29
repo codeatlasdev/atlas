@@ -8,6 +8,8 @@
 //!   see [`Failure`] and [`REPLY_CODES`].
 //! - Push (no `id`): `{"ev":"pty_output"|"pty_replay"|"pty_title"|"pty_activity"|"pty_exit"|"pty_dropped"|"pty_input"|"fs_event",..}`.
 //!   `pty_input {pty, waiting}`: what was typed waits on a program that does not read it, or no longer does.
+//!   `pty_input {pty, lost:false}`: the person typed again after `input_lost` (in `pty_list`: a restart of hostd may
+//!   have lost input that was waiting).
 //!   `pty_activity {pty}` goes to every attached connection (listeners too) at most once a second while the
 //!   program prints; an older daemon simply never sends it.
 //! - Every connection's outgoing queue is capped at 8 MiB (`pty::OUT_CAP`). A client that stops reading

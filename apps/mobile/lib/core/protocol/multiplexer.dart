@@ -42,6 +42,10 @@ class Multiplexer {
   /// Closed by either end: every call now fails at once.
   bool get isClosed => _closed;
 
+  /// Lines received so far, whatever they are: two equal readings are a link that said nothing in between.
+  int get received => _received;
+  int _received = 0;
+
   Completer<void>? _heard;
 
   /// Completes with the next line the computer sends, whatever it is: proof that the link is alive.
@@ -109,6 +113,7 @@ class Multiplexer {
   static const replyTooLarge = 'reply_too_large';
 
   void _onLine(String line) {
+    _received++;
     _heard?.complete();
     _heard = null;
     if (line.length > maxLineBytes) {

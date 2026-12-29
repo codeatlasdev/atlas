@@ -1259,6 +1259,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 // keep a retired daemon alive, and nothing here may signal the children.
                 drop(listener);
                 hub.crew.agui.flush();
+                hub.mobile.close().await;
                 hub.stop_lsp().await;
                 // The record is the successor's now.
                 if let Some(c) = log_capture {
@@ -1269,7 +1270,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         }
     }
     hub.crew.agui.flush();
-    hub.kill_all().await;
+    // Side by side: telling the phones must not delay ending the terminals.
+    tokio::join!(hub.mobile.close(), hub.kill_all());
     daemon::ended(&care, dir, &registry);
     held.quit();
     let _ = ipc::remove_stale(&sock);

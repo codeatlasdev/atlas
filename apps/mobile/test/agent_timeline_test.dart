@@ -372,6 +372,7 @@ void main() {
       expect(pc.sent('agent_send').single, {
         'pane': 'p1',
         'text': 'Tell CssScout: use z-60',
+        'command_id': isA<String>(),
       }, reason: 'hostd reaches only the main agent; omp relays');
       // Back goes to Main.
       await t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
@@ -459,7 +460,11 @@ void main() {
     await _settle(t);
     await t.tap(find.text('/compact'));
     await _settle(t);
-    expect(pc.sent('agent_send').single, {'pane': 'p1', 'text': '/compact'});
+    expect(pc.sent('agent_send').single, {
+      'pane': 'p1',
+      'text': '/compact',
+      'command_id': isA<String>(),
+    });
 
     await t.tap(find.byTooltip('Commands'));
     await _settle(t);
@@ -468,7 +473,11 @@ void main() {
     await t.enterText(find.byType(TextField).last, 'ship it');
     await t.tap(find.text('Send'));
     await _settle(t);
-    expect(pc.sent('agent_send').last, {'pane': 'p1', 'text': '/goal ship it'});
+    expect(pc.sent('agent_send').last, {
+      'pane': 'p1',
+      'text': '/goal ship it',
+      'command_id': isA<String>(),
+    });
     await _unmount(t);
   });
 

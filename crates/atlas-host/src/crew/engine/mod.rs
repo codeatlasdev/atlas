@@ -19,6 +19,7 @@ pub mod opencode;
 pub(crate) mod opencode_home;
 pub(crate) mod sealed_home;
 pub(crate) mod settings;
+pub(crate) mod turn_record;
 
 pub(crate) use launch::McpServer;
 pub use launch::{Exec, TurnCtx};
@@ -248,6 +249,8 @@ impl TurnCancel {
 pub(super) struct TurnProc {
     child: tokio::process::Child,
     pid: Option<u32>,
+    /// The line of `turn_record` that names this process, removed when the turn is over.
+    note: Option<std::path::PathBuf>,
 }
 
 impl TurnProc {
@@ -257,7 +260,24 @@ impl TurnProc {
         cmd.process_group(0);
         let child = cmd.kill_on_drop(true).spawn()?;
         let pid = child.id();
-        Ok(Self { child, pid })
+        Ok(Self {
+            child,
+            pid,
+            note: None,
+        })
+    }
+
+    /// Write this process down in `dir`, under the task its environment names.
+    pub(super) fn noted(
+        mut self,
+        dir: Option<&std::path::Path>,
+        env: &std::collections::BTreeMap<String, String>,
+    ) -> Self {
+        self.note = dir
+            .zip(crate::crew::pane::task_of_env(env))
+            .zip(self.pid)
+            .and_then(|((dir, task), pid)| turn_record::write(dir, &task, pid));
+        self
     }
 
     pub(super) fn child(&mut self) -> &mut tokio::process::Child {
@@ -307,6 +327,10 @@ impl TurnProc {
 impl Drop for TurnProc {
     fn drop(&mut self) {
         self.kill_tree();
+        if let Some(note) = &self.note {
+            // tree-access: hostd's own record in its store, never in a crewmate's tree
+            let _ = std::fs::remove_file(note);
+        }
     }
 }
 

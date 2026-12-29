@@ -80,6 +80,8 @@ pub struct Exec {
     dry: Option<std::sync::Arc<super::dry::Replay>>,
     /// What this turn prints is kept as a replay file (`crew::record`): the crewmate's recording is on.
     rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
+    /// Where the processes of a turn are written down while they run (`engine::turn_record`).
+    turn: Option<std::sync::Arc<std::path::PathBuf>>,
 }
 
 impl Exec {
@@ -128,6 +130,13 @@ impl Exec {
         rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
     ) -> Self {
         self.rec = rec;
+        self
+    }
+
+    /// This executor, and every process it starts written down under `dir` while it runs, so that a hostd started after
+    /// this one was killed can end it.
+    pub(crate) fn with_turn_record(mut self, dir: std::path::PathBuf) -> Self {
+        self.turn = Some(std::sync::Arc::new(dir));
         self
     }
 
@@ -450,6 +459,7 @@ async fn output_lines_to(
     c.stderr(std::process::Stdio::piped());
     let out = TurnProc::spawn(&mut c)
         .map_err(|e| format!("{name}: spawn failed: {e}"))?
+        .noted(exec.turn.as_deref().map(|d| d.as_path()), &cmd.env)
         .output(cancel, name, on_line)
         .await?;
     Ok(Output {
@@ -486,33 +496,12 @@ pub struct Rpc {
 pub async fn rpc(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
     let mut rpc = rpc_inner(exec, cmd, name).await?;
     if let Some(rec) = exec.rec.clone() {
-        rpc.reader = Box::new(TeeRead {
+        rpc.reader = Box::new(crate::crew::record::TeeRead {
             inner: rpc.reader,
             rec,
         });
     }
     Ok(rpc)
-}
-
-/// A reader that tells a recorder what it reads (`crew::record`).
-struct TeeRead {
-    inner: Box<dyn AsyncRead + Unpin + Send>,
-    rec: std::sync::Arc<crate::crew::record::Recorder>,
-}
-
-impl AsyncRead for TeeRead {
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-        buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        let before = buf.filled().len();
-        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
-        if let std::task::Poll::Ready(Ok(())) = &r {
-            self.rec.push(&buf.filled()[before..]);
-        }
-        r
-    }
 }
 
 async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
@@ -533,7 +522,9 @@ async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
     c.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
-    let mut proc = TurnProc::spawn(&mut c).map_err(|e| format!("{name}: spawn failed: {e}"))?;
+    let mut proc = TurnProc::spawn(&mut c)
+        .map_err(|e| format!("{name}: spawn failed: {e}"))?
+        .noted(exec.turn.as_deref().map(|d| d.as_path()), &cmd.env);
     let stdin = proc
         .child()
         .stdin

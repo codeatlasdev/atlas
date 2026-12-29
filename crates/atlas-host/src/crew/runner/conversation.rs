@@ -13,6 +13,7 @@ use super::outcome::{
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::{recovered_wait, resume_prompt};
 use super::summary::maybe_summarize;
+use crate::crew::engine::turn_record;
 use crate::crew::full_bypass::{self, Card};
 use crate::crew::store::{Crewmate, EngineConfig, Task, TaskState};
 use crate::crew::{engine, now_s, pane, triggers};
@@ -786,7 +787,11 @@ impl Turn<'_> {
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
         let recorder = crate::crew::record::start(hub, &crewmate.id);
-        let exec = self.ctx.exec().with_recorder(recorder.clone());
+        let exec = self
+            .ctx
+            .exec()
+            .with_recorder(recorder.clone())
+            .with_turn_record(turn_record::dir(&hub.crew.store, &crewmate.id));
         // The external MCP servers the crewmate is granted (`crew::capability`): only an engine whose every call reaches
         // hostd's decision is given any; a granted one it cannot be given is said in the audit, once per task.
         // omp also reads a repository's own MCP servers unless it can be told to load only hostd's (`--only-mcp`): without

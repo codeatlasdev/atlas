@@ -96,7 +96,12 @@ pub(crate) fn recover(hub: &Hub) {
     // The endpoint files a crash left for tasks whose tokens died with hostd (`task_hooks`); the resumed ones write theirs again.
     hub.crew.task_hooks.sweep(store);
     let mut kept: std::collections::HashSet<String> = Default::default();
-    for crewmate in &store.list_crewmates() {
+    let crewmates = store.list_crewmates();
+    // Before anything is queued: a worker started for one task must not find another's old engine in the tree.
+    for crewmate in &crewmates {
+        end_old_turns(hub, crewmate);
+    }
+    for crewmate in &crewmates {
         let tasks = store.read_tasks(&crewmate.id, crate::crew::store::default_task_limit());
         // Oldest first, so queued tasks keep their order; interrupted ones go to the head, last
         // one first, so the oldest of them ends up first.
@@ -166,6 +171,65 @@ pub(crate) fn recover(hub: &Hub) {
     // The tokens handed over for an agent that is not kept (its task ended after they were sent, its pty was gone, or it is resumed):
     // none stays valid, whatever the task did meanwhile.
     hub.crew.task_hooks.settle_restored(store, &kept);
+}
+
+/// End what is left of the headless turns of a hostd that is gone (`kill -9`: an engine that prints nothing goes on until
+/// it next writes to its dead pipe). Run as the crew user, each process was written down (`engine::turn_record`). Run as
+/// the crewmate's own user, the helper ends it: by task when the task has a cgroup of its own, and else with everything of
+/// that user, which only happens while no terminal of the crewmate is alive.
+fn end_old_turns(hub: &Hub, crewmate: &Crewmate) {
+    crate::crew::engine::turn_record::end_all(&hub.crew.store, &crewmate.id);
+    #[cfg(unix)]
+    end_old_isolated_turns(hub, crewmate);
+}
+
+#[cfg(unix)]
+fn end_old_isolated_turns(hub: &Hub, crewmate: &Crewmate) {
+    use crate::crew::spawn::{client::Client, protocol::CAP_WRITE_SANDBOX};
+    let store = &hub.crew.store;
+    let Some((setup, iso)) = store.isolation().zip(store.isolated(&crewmate.id)) else {
+        return;
+    };
+    if crewmate.engine.is_none() {
+        return;
+    }
+    let running: Vec<Task> = store
+        .read_tasks(&crewmate.id, crate::crew::store::default_task_limit())
+        .into_iter()
+        .filter(|t| t.state == TaskState::Running)
+        .collect();
+    if running.is_empty() {
+        return;
+    }
+    let client = Client::at(&setup.socket);
+    let confines = client
+        .about()
+        .is_ok_and(|a| a.caps.iter().any(|c| c == CAP_WRITE_SANDBOX));
+    let mut ended = confines;
+    for t in &running {
+        ended &= confines
+            && !crate::crew::runner::tree::uses_main_tree(hub, crewmate, t)
+            && client.end_task(&iso.user, &t.id).is_ok();
+    }
+    let mine = crate::crew::pane::key(&crewmate.id, "");
+    let has_terminal = hub.sessions.lock().values().any(|s| {
+        s.exited().is_none()
+            && s.meta
+                .scope
+                .pane_key
+                .as_deref()
+                .is_some_and(|k| k.starts_with(&mine))
+    });
+    if !ended
+        && !has_terminal
+        && let Err(e) = client.reap(&iso.user)
+    {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: crewmate {}: the old turn was not ended: {e}",
+            crewmate.id
+        );
+    }
 }
 
 /// End the terminal agent a live upgrade handed over for `task` (the one session of its pane that is still alive), and say why in

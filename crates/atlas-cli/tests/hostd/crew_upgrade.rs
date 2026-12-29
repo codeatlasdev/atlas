@@ -348,3 +348,61 @@ async fn after_an_upgrade_the_successor_serves_the_fixed_hook_port_an_isolated_c
         "the fixed port is not served: {r}"
     );
 }
+
+/// Every process a test's fake engine noted in `file`, ended when the test is over, whatever it found.
+struct Noted(std::path::PathBuf);
+
+impl Drop for Noted {
+    fn drop(&mut self) {
+        for pid in lines(&self.0).iter().filter_map(|l| l.parse().ok()) {
+            atlas_core::sys::signal_pid(pid, atlas_core::sys::SIGKILL);
+        }
+    }
+}
+
+// #1574. `kill -9` of hostd in the middle of a headless turn that is printing nothing: the engine and what it started
+// would go on until its next write to the dead pipe, while the new hostd starts the task again in the same work tree.
+// The new hostd ends what is left of the old turn before it starts the next.
+#[tokio::test]
+async fn after_a_kill_the_old_turn_is_over_before_the_task_runs_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (dir, bin, run) = (root.join("hostd"), root.join("bin"), root.join("run"));
+    std::fs::create_dir_all(&run).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    let r = run.display();
+    // A turn notes what of the earlier ones still runs, then works 30 s without a word, a child of its own with it.
+    script(
+        &bin.join("claude"),
+        &format!(
+            r#"if [ "$1" = auth ]; then echo '{{"loggedIn": true}}'; exit 0; fi
+for p in $(cat {r}/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> {r}/overlap; done
+echo $$ >> {r}/pids
+sleep 30 & echo $! >> {r}/pids
+echo started >> {r}/turns
+wait"#
+        ),
+    );
+    let _noted = Noted(run.join("pids"));
+    let mut env = fake_home(root);
+    env.push(("ATLAS_CREW_HOST", "1".into()));
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+
+    let old = spawn_with(&dir, &env);
+    let c = connect_when_up(&dir).await;
+    let (id, task) = new_task(&c, Some(json!({"kind": "claude"}))).await;
+    wait_for("the turn", || lines(&run.join("turns")).len() == 1).await;
+    drop(old); // SIGKILL
+    let engine: u32 = lines(&run.join("pids"))[0].parse().unwrap();
+    assert!(alive(engine), "the engine goes on without a word to write");
+
+    let _new = spawn_with(&dir, &env);
+    let c = connect_when_up(&dir).await;
+    wait_for("the task again", || lines(&run.join("turns")).len() == 2).await;
+    assert_eq!(
+        lines(&run.join("overlap")),
+        Vec::<String>::new(),
+        "the old turn still ran when the task started again: {}",
+        task_of(&c, &id, &task).await
+    );
+}

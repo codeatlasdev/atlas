@@ -485,8 +485,9 @@ async fn a_tool_that_left_the_tree_ends_with_the_turn_hostd_watched() {
 }
 
 // The engine ended while no hostd was there: by now its number may be anyone's, so only what is proven to be of the turn
-// is signalled, and what is left alone is said. Linux proves it by the environment, which names the task's pane; macOS
-// has only the folder the process works in, which this one left.
+// is signalled, and what is left alone is said. The proof is the environment, which names the task's pane, where the system
+// shows it: Linux, and a macOS without SIP (GitHub's runners). A Mac with SIP leaves only the folder the process works in,
+// which this one left.
 #[tokio::test]
 async fn a_tool_that_left_the_tree_of_an_engine_that_ended_unwatched_is_left_and_said() {
     let (mut rig, c) = Rig::new(&leaves_a_tool_outside_the_tree()).await;
@@ -496,6 +497,10 @@ async fn a_tool_that_left_the_tree_of_an_engine_that_ended_unwatched_is_left_and
     let engine = rig.engines()[0];
     wait_for("the engine to end", || !alive(engine)).await;
     let tool: u32 = rig.lines("tool")[0].trim().parse().unwrap();
+    let pane = format!("crew:{id}:{task}");
+    let shown = atlas_core::procs::env_var(tool, "ATLAS_PANE_KEY");
+    let hidden = shown.is_none() && !atlas_core::procs::ENV_READABLE;
+    assert!(hidden || shown.as_ref() == Some(&pane), "{shown:?}");
     let log = rig.path("hostd.err");
     let out = std::fs::File::create(&log).unwrap();
     let hostd = rig.path("hostd");
@@ -514,13 +519,16 @@ async fn a_tool_that_left_the_tree_of_an_engine_that_ended_unwatched_is_left_and
     let c = connect_when_up(&hostd).await;
     let t = ended(&c, &id, &task).await;
     assert_eq!(t["state"], "done", "{t}");
-    if cfg!(target_os = "linux") {
+    if shown.is_some() {
         wait_for("the proven tool to be ended", || !alive(tool)).await;
         return;
     }
     let still = alive(tool);
     atlas_core::sys::signal_pid(tool, atlas_core::sys::SIGKILL);
-    assert!(still, "a process that was only guessed was signalled");
+    assert!(
+        still,
+        "a process that was only guessed was signalled (its environment is not shown here)"
+    );
     let said = std::fs::read_to_string(&log).unwrap();
     assert!(
         said.contains(&format!("process {tool} of the old turn's group {engine}")),

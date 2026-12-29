@@ -8,9 +8,9 @@
 	onMount(
 		() =>
 			void confirmLoss(losses, {
-			confirmLabel: m.shell_commands_close_tab(),
-			after: m.shell_commands_loss_can_undo({ seconds: 30 }),
-		}),
+				confirmLabel: m.shell_commands_close_tab(),
+				after: m.shell_commands_loss_can_undo({ seconds: 30 }),
+			}),
 	);
 </script>
 

@@ -81,10 +81,25 @@ test("a running turn that goes quiet takes the lines that never arrived from the
 	const call = async (cmd, args) =>
 		cmd === "chat_since"
 			? { gen: 7, events: all.slice(0, has).filter((e) => e.seq > args.seq) }
-			: { ...view, capabilities: {}, options: {}, queue: { items: [], paused: false }, draft: null, asks: [] };
+			: {
+					...view,
+					capabilities: {},
+					options: {},
+					queue: { items: [], paused: false },
+					draft: null,
+					asks: [],
+				};
 	let due;
 	const later = (_ms, run) => ((due = run), () => (due = undefined));
-	const chat = new Conversation("c", call, words, () => {}, store, async () => {}, later);
+	const chat = new Conversation(
+		"c",
+		call,
+		words,
+		() => {},
+		store,
+		async () => {},
+		later,
+	);
 	await chat.open();
 	expect(chat.running).toBe("a");
 	has = 2;

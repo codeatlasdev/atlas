@@ -89,7 +89,14 @@ class Workspace {
 	 * What the host reports about a pty (`host://event`). The events of a pty whose tab was closed are dropped: the host
 	 * sends its `pty_exit` (and may send a last title) after the kill, which would put back the entry `#forgetPty` removed.
 	 */
-	ptyEvent(e: { ev: string; pty?: string; title?: string; code?: number | null; by?: string; signal?: string }) {
+	ptyEvent(e: {
+		ev: string;
+		pty?: string;
+		title?: string;
+		code?: number | null;
+		by?: string;
+		signal?: string;
+	}) {
 		const pty = e.pty;
 		if (!pty) return;
 		if (this.#closing.has(pty)) {
@@ -448,10 +455,11 @@ class Workspace {
 		// A hostd that cannot hold a terminal (an older one) ends it now, as closing always did.
 		const held = host.ptyClose(pty, HOLD_MS).then(
 			() => true,
-			() => host.ptyKill(pty).then(
-				() => false,
-				() => false,
-			),
+			() =>
+				host.ptyKill(pty).then(
+					() => false,
+					() => false,
+				),
 		);
 		return async () => {
 			if (this.tab(tabId) || !(await held)) return false;

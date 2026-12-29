@@ -288,7 +288,9 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	async terminal_running(a) {
 		const t = terminalTab(str(a, "pty"));
 		const unknown = { loses: true, known: false, name: t.label, busy: false, helpers: 0, commands: [] };
-		return await live().host.ptyRunning(t.pty!).catch(() => unknown);
+		return await live()
+			.host.ptyRunning(t.pty!)
+			.catch(() => unknown);
 	},
 
 	async terminal_kill(a) {

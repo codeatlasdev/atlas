@@ -65,7 +65,9 @@ function closeHeld(tabs: Tab[]) {
 	for (const t of tabs) if (!live.includes(t)) ws.closeTab(t.id);
 	if (!live.length) return;
 	toast.info(
-		live.length === 1 ? m.shell_commands_loss_closed({ name: names[0] }) : m.shell_commands_loss_closed_many({ count: live.length }),
+		live.length === 1
+			? m.shell_commands_loss_closed({ name: names[0] })
+			: m.shell_commands_loss_closed_many({ count: live.length }),
 		{
 			duration: HOLD_MS,
 			action: undoAction(m.common_action_undo(), m.shell_toasts_undone(), async () => {

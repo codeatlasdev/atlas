@@ -36,8 +36,7 @@
 		const ids = sidebar.deleteIds;
 		let stale = false;
 		running = {};
-		for (const id of ids)
-			void lossesOf(ws.tabsOf(id)).then((l) => !stale && (running[id] = l.map(lossLine)));
+		for (const id of ids) void lossesOf(ws.tabsOf(id)).then((l) => !stale && (running[id] = l.map(lossLine)));
 		return () => (stale = true);
 	});
 

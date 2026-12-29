@@ -2,4 +2,8 @@
 import { scene } from "../scene.ts";
 import { backend } from "./common.ts";
 
-export default scene({ component: () => import("../StuckView.svelte"), props: { onReload: () => {} }, backend });
+export default scene({
+	component: () => import("../StuckView.svelte"),
+	props: { onReload: () => {} },
+	backend,
+});

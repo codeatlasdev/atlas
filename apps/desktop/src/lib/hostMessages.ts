@@ -34,6 +34,67 @@ function feature(cap: string): string {
 	}
 }
 
+/** A request hostd refused or could not do: a file, a program, an argument. */
+function renderRequest(code: string, s: (k: string) => string | undefined): string | undefined {
+	switch (code) {
+		case "fs.not_found": {
+			const path = s("path");
+			return path === undefined ? undefined : m.hostd_wire_fs_not_found({ path });
+		}
+		case "fs.io": {
+			const path = s("path");
+			if (path === undefined) return undefined;
+			switch (s("kind")) {
+				case "permission_denied":
+					return m.hostd_wire_fs_permission_denied({ path });
+				case "not_a_directory":
+					return m.hostd_wire_fs_not_a_directory({ path });
+				case "is_a_directory":
+					return m.hostd_wire_fs_is_a_directory({ path });
+				case "already_exists":
+					return m.hostd_wire_fs_already_exists({ path });
+				case "other":
+					return m.hostd_wire_fs_other({ path });
+				default:
+					return undefined;
+			}
+		}
+		case "exec.spawn_failed": {
+			const program = s("program");
+			if (program === undefined) return undefined;
+			switch (s("reason")) {
+				case "not_found":
+					return m.hostd_wire_spawn_not_found({ program });
+				case "permission_denied":
+					return m.hostd_wire_spawn_permission_denied({ program });
+				case "other":
+					return m.hostd_wire_spawn_other({ program });
+				default:
+					return undefined;
+			}
+		}
+		case "hostd.invalid_argument":
+			switch (s("reason")) {
+				case "bad_base64": {
+					const field = s("field");
+					return field === undefined ? undefined : m.hostd_wire_invalid_base64({ field });
+				}
+				case "empty":
+					return m.hostd_wire_invalid_empty();
+				case "no_parent":
+					return m.hostd_wire_invalid_no_parent();
+				case "invalid": {
+					const field = s("field");
+					return field === undefined ? undefined : m.hostd_wire_invalid_value({ field });
+				}
+				default:
+					return undefined;
+			}
+		default:
+			return undefined;
+	}
+}
+
 /** The catalog text of `code`, or `undefined` when the code is unknown or an argument it needs is missing. */
 export function render(code: string, args: Record<string, unknown> = {}): string | undefined {
 	const s = (k: string) => str(args[k]);
@@ -104,63 +165,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_busy();
 		case "hostd.too_many_clients":
 			return m.hostd_wire_too_many_clients();
-		case "fs.not_found": {
-			const path = s("path");
-			return path === undefined ? undefined : m.hostd_wire_fs_not_found({ path });
-		}
-		case "fs.io": {
-			const path = s("path");
-			if (path === undefined) return undefined;
-			switch (s("kind")) {
-				case "permission_denied":
-					return m.hostd_wire_fs_permission_denied({ path });
-				case "not_a_directory":
-					return m.hostd_wire_fs_not_a_directory({ path });
-				case "is_a_directory":
-					return m.hostd_wire_fs_is_a_directory({ path });
-				case "already_exists":
-					return m.hostd_wire_fs_already_exists({ path });
-				case "other":
-					return m.hostd_wire_fs_other({ path });
-				default:
-					return undefined;
-			}
-		}
 		case "hostd.part_off": {
 			const part = s("part");
 			return part === undefined ? undefined : m.hostd_wire_part_off({ part });
 		}
-		case "exec.spawn_failed": {
-			const program = s("program");
-			if (program === undefined) return undefined;
-			switch (s("reason")) {
-				case "not_found":
-					return m.hostd_wire_spawn_not_found({ program });
-				case "permission_denied":
-					return m.hostd_wire_spawn_permission_denied({ program });
-				case "other":
-					return m.hostd_wire_spawn_other({ program });
-				default:
-					return undefined;
-			}
-		}
-		case "hostd.invalid_argument":
-			switch (s("reason")) {
-				case "bad_base64": {
-					const field = s("field");
-					return field === undefined ? undefined : m.hostd_wire_invalid_base64({ field });
-				}
-				case "empty":
-					return m.hostd_wire_invalid_empty();
-				case "no_parent":
-					return m.hostd_wire_invalid_no_parent();
-				case "invalid": {
-					const field = s("field");
-					return field === undefined ? undefined : m.hostd_wire_invalid_value({ field });
-				}
-				default:
-					return undefined;
-			}
 		case "crew.github_app.exists":
 			return m.hostd_wire_github_app_exists();
 		case "crew.github_app.code_expired":
@@ -430,7 +438,7 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		default:
-			return renderChat(code, s);
+			return renderRequest(code, s) ?? renderChat(code, s);
 	}
 }
 

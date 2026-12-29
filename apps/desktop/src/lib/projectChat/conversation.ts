@@ -201,8 +201,7 @@ export class Conversation extends ConversationThread {
 	/** While a turn runs, every change puts off the look at the record; a chat at rest wakes nothing. */
 	#watch() {
 		this.#unwatch?.();
-		this.#unwatch =
-			this.running === undefined ? undefined : this.later(QUIET_MS, () => void this.#catchUp());
+		this.#unwatch = this.running === undefined ? undefined : this.later(QUIET_MS, () => void this.#catchUp());
 	}
 
 	/** The engine may be working with its lines not reaching this window: take what the record has. */

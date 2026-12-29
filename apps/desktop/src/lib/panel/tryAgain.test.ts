@@ -35,7 +35,13 @@ const row = (name: string, note_code: string, note_args = {}) => ({
 });
 
 test("Try again restarts the compose service that lacks Docker, and only it", async () => {
-	const project = { ...views.detected, id: "docker", name: "docker", root: "/projects/docker", running: true };
+	const project = {
+		...views.detected,
+		id: "docker",
+		name: "docker",
+		root: "/projects/docker",
+		running: true,
+	};
 	store.projects = [project];
 	store.configs.docker = { services: ["db", "api"].map((name) => ({ name, enabled: true, port: null })) };
 	store.live.docker = {

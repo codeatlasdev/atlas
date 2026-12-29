@@ -2337,6 +2337,8 @@ impl From<Failure> for String {
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
 pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 
+/// A command of a part of hostd that is off (`crate::care`): `{part}`.
+pub const PART_OFF: &str = "hostd.part_off";
 /// The codes a request's failure can carry, with their `args` and `error` (English, as always):
 ///
 /// | code | args | `error` |
@@ -2423,6 +2425,7 @@ pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    PART_OFF,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
@@ -2936,6 +2939,11 @@ mod tests {
             "too large",
         ));
         chats.extend(crate::agents::serve::samples());
+        chats.push(Coded::new(
+            PART_OFF,
+            serde_json::json!({ "part": "crew" }),
+            "crew is off: terminals work. See `atlas hostd --check`",
+        ));
         let errors: Vec<Value> = samples
             .iter()
             .chain(&chats)

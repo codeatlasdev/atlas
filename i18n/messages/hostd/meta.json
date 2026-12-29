@@ -94,6 +94,7 @@
 	"hostd_wire_org_policy_bound": "Reply when a phone tries to move a crewmate out of a team, or delete a team, that has policy rules or a budget (code crew.org.policy_bound)",
 	"hostd_wire_org_self": "Reply when a crewmate is chosen as its own manager (code crew.org.self)",
 	"hostd_wire_org_too_deep": "Reply when a change would make the chain of managers longer than hostd allows (code crew.org.too_deep)",
+	"hostd_wire_part_off": "Error when a command needs a part of the terminal host that is turned off",
 	"hostd_wire_project_folder_outside": "Shown for the coded failure crew.project.folder_outside of crewmate_create or crewmate_update: a folder project of a crewmate that runs as its own Linux user is outside the crewmate's directory, where the spawn helper starts it only. {path} is the folder.",
 	"hostd_wire_recruit_engine_failed": "Error (code crew.recruit.engine_failed): the engine of the crew server did not answer while a crewmate was being recruited (it did not start, took too long, failed or said nothing usable). {engine} is the engine's name, shown as is. The app falls back to its own questions. i18n-allow dnt:engine, dnt:crew server, dnt:crewmate",
 	"hostd_wire_recruit_unsupported_engine": "Error (code crew.recruit.unsupported_engine): the engine chosen for the crewmate being recruited cannot be asked a one-off question by the crew server. {engine} is the engine's name, shown as is. i18n-allow dnt:engine, dnt:crew server, dnt:crewmate",

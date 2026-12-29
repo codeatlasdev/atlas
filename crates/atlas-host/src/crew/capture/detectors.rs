@@ -56,7 +56,8 @@ pub const OLD_RUNNER_HINT: &str = "this server's capture runner predates the UI 
 /// naming it: a gate must not read garbage as "nothing wrong".
 pub fn read(path: &Path) -> Result<Vec<Finding>, String> {
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes = crate::care::limits::read(path, 16 << 20)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     serde_json::from_slice(&bytes)
         .map_err(|e| format!("{} is not a list of findings: {e}", path.display()))
 }
@@ -114,5 +115,17 @@ mod tests {
                 .unwrap_err()
                 .contains("cannot read")
         );
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    #[test]
+    fn a_findings_file_over_its_limit_is_refused_and_not_read_as_nothing_wrong() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.findings.json");
+        std::fs::write(&p, format!("[{}]", " ".repeat(17 << 20))).unwrap();
+        let e = super::read(&p).unwrap_err();
+        assert!(e.contains("over the limit"), "{e}");
     }
 }

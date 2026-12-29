@@ -6,6 +6,7 @@
 
 pub mod agents;
 pub mod bundle;
+pub mod care;
 pub mod chat;
 pub mod client;
 mod client_name;
@@ -29,6 +30,8 @@ mod protocol_golden;
 mod pty;
 pub mod server;
 pub mod service;
+#[cfg(test)]
+mod testbed;
 mod update;
 pub mod upgrade;
 pub mod worktrees;

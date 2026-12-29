@@ -35,6 +35,7 @@
 		"description": "Label of the third check of `atlas doctor`: Atlas Desktop installed and on the CLI's version.",
 		"distinct": "check label, lowercase"
 	},
+	"cmd_misc_dc_name_host_health": "atlas doctor: name of the check about the terminal host's own record",
 	"cmd_misc_dc_name_host_service": "Name of the atlas doctor check of who runs the terminal host.",
 	"cmd_misc_dc_name_local_https": "atlas doctor: label of the local HTTPS check",
 	"cmd_misc_dc_name_new_terminal": {

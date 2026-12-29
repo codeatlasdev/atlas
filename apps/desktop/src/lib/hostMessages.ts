@@ -124,6 +124,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		}
+		case "hostd.part_off": {
+			const part = s("part");
+			return part === undefined ? undefined : m.hostd_wire_part_off({ part });
+		}
 		case "exec.spawn_failed": {
 			const program = s("program");
 			if (program === undefined) return undefined;

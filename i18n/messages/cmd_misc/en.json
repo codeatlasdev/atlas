@@ -43,6 +43,7 @@
 	"cmd_misc_dc_https_ok": "The local proxy's CA is trusted: service URLs are https.",
 	"cmd_misc_dc_https_untrusted": "Service URLs are http: this system does not trust the local proxy's CA yet.",
 	"cmd_misc_dc_name_desktop_app": "desktop app",
+	"cmd_misc_dc_name_host_health": "host health",
 	"cmd_misc_dc_name_host_service": "host service",
 	"cmd_misc_dc_name_local_https": "local https",
 	"cmd_misc_dc_name_new_terminal": "new terminal",

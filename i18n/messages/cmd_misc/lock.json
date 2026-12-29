@@ -27,6 +27,7 @@
     "cmd_misc_dc_https_ok": "b6c72724755c",
     "cmd_misc_dc_https_untrusted": "9b2a6c0cee98",
     "cmd_misc_dc_name_desktop_app": "d251bf58420e",
+    "cmd_misc_dc_name_host_health": "f13a1f3fa140",
     "cmd_misc_dc_name_host_service": "11cecd7f2b8b",
     "cmd_misc_dc_name_local_https": "0c5cb8d27e42",
     "cmd_misc_dc_name_new_terminal": "c9c987240f1e",

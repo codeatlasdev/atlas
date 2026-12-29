@@ -316,9 +316,17 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
         .is_some_and(|s| atlas_host::upgrade::skew_reason(&s.info, bundled).is_none());
     let service =
         atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
+    // Read from hostd's own record, so it is said when hostd is stuck or gone too.
+    let care = atlas_host::care::read(dir).unwrap_or_default();
     println!(
         "{}",
         json!({
+            "last_end": care.last_end,
+            "crash_loop": care.crash_loop,
+            "parts_off": care.parts_off,
+            "damaged": care.damaged,
+            "stuck": care.stuck,
+            "memory": care.memory,
             "running": snap.is_some(),
             "current": current,
             "version": snap.as_ref().map(|s| s.info["version"].clone()),
@@ -425,6 +433,7 @@ impl AtlasCommand for HostdArgs {
             String::new()
         };
         if self.check {
+            super::hostd_care::print(&dir);
             return match snapshot(&dir).await {
                 None => {
                     println!(

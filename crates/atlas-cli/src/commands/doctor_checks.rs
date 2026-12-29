@@ -48,6 +48,8 @@ pub struct Facts {
     pub hostd: Result<(), Why>,
     /// Who runs the terminal host; `None` where it is not meant to be an OS service.
     pub service: Option<Service>,
+    /// What hostd recorded about its own health.
+    pub care: Option<atlas_host::care::Report>,
     /// Whether the local proxy's URLs are https (#875).
     pub https: Https,
     /// Installed skill copies that are outdated or no longer shipped; `Err` carries why they
@@ -276,6 +278,11 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
     });
 
     v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
+    v.extend(
+        f.care
+            .as_ref()
+            .and_then(|c| super::hostd_care::check(tag, c)),
+    );
 
     v.push(match f.https {
         Https::Trusted => Check {
@@ -357,6 +364,7 @@ fn label(tag: &str, name: &str) -> String {
         "desktop app" => t_in!(tag, "cmd_misc_dc_name_desktop_app"),
         "terminal host" => t_in!(tag, "cmd_misc_dc_name_terminal_host"),
         "host service" => t_in!(tag, "cmd_misc_dc_name_host_service"),
+        "host health" => t_in!(tag, "cmd_misc_dc_name_host_health"),
         "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
         "skills" => t_in!(tag, "cmd_misc_dc_name_skills"),
         other => other.to_string(),
@@ -435,6 +443,7 @@ impl Facts {
             .flatten();
         Self {
             service,
+            care: atlas_host::care::read(&atlas_host::paths::base()),
             install_dir,
             cli_version: env!("CARGO_PKG_VERSION").into(),
             login_error,
@@ -554,6 +563,7 @@ mod tests {
             gui: true,
             hostd: Ok(()),
             service: None,
+            care: None,
             login_error: None,
             https: Https::Trusted,
             stale_skills: Ok(Vec::new()),

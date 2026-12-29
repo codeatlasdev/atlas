@@ -28,6 +28,11 @@ pub use run::{Inherited, Level, Run, Taint, TaskAccount, WaitKind, WaitingOn};
 pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
+
+/// See [`tasklog::drop_indexes`].
+pub(crate) fn drop_task_indexes() {
+    tasklog::drop_indexes();
+}
 pub(crate) use status::Status;
 mod usage;
 mod waiting;
@@ -1472,8 +1477,11 @@ impl CrewStore {
             }
             self.load_crewmate(&id)
                 .inspect_err(|err| {
-                    // i18n-ignore: log
-                    eprintln!("atlas crew: crewmate {id} skipped, unreadable: {err}")
+                    // No definition at all: a folder of records only (audit, approvals), not a damaged crewmate.
+                    if err.kind() != io::ErrorKind::NotFound {
+                        // i18n-ignore: log
+                        eprintln!("atlas crew: crewmate {id} skipped, unreadable: {err}")
+                    }
                 })
                 .ok()
         })

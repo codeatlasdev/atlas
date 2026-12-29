@@ -25,7 +25,7 @@ pub struct Session {
 impl Session {
     pub fn current() -> Self {
         Self {
-            boot: boot_id(),
+            boot: atlas_core::sys::boot_id(),
             login: if cfg!(target_os = "linux") {
                 std::env::var("XDG_SESSION_ID").unwrap_or_default()
             } else {
@@ -35,32 +35,8 @@ impl Session {
     }
 
     fn same(&self, boot: &str, login: &str) -> bool {
-        // Windows derives the boot time from the uptime, which drifts by a little with the clock.
-        let same_boot = match (cfg!(windows), self.boot.parse::<u64>(), boot.parse::<u64>()) {
-            (true, Ok(a), Ok(b)) => a.abs_diff(b) <= 60,
-            _ => self.boot == boot,
-        };
-        same_boot && self.login == login
+        atlas_core::sys::same_boot(&self.boot, boot) && self.login == login
     }
-}
-
-#[cfg(target_os = "linux")]
-fn boot_id() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
-}
-
-#[cfg(target_os = "macos")]
-fn boot_id() -> String {
-    atlas_core::sys::boot_session_uuid()
-}
-
-#[cfg(windows)]
-fn boot_id() -> String {
-    // SAFETY: no arguments, no preconditions.
-    let up = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000;
-    (now_ms() / 1000).saturating_sub(up).to_string()
 }
 
 fn now_ms() -> u64 {

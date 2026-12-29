@@ -6,7 +6,7 @@
 //! one gzip), so a name is never overwritten. At most `keep` rotated files are kept; the oldest go.
 //! A reader sums the rotated files, oldest first, then the live one.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 
 use crate::paths;
@@ -66,6 +66,9 @@ pub(super) fn rotated_names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// The most one rotated file is unpacked to.
+const MAX_UNPACKED: u64 = 64 << 20;
+
 /// The lines of the rotated files, then of the live file. A rotated file that cannot be read costs its own
 /// records (up to where it breaks), not the others. A rotated file is named by the UTC day of its newest record, so one
 /// named for a day before the day of `since` (unix seconds) holds nothing from `since` on and is not opened; its lines
@@ -79,9 +82,21 @@ pub(super) fn read_lines(dir: &Path, since: u64) -> Vec<String> {
         };
         let mut bytes = Vec::new();
         // A damaged gzip keeps what was decoded before the damage.
-        if let Err(e) = flate2::read::MultiGzDecoder::new(f).read_to_end(&mut bytes) {
+        let read = flate2::read::MultiGzDecoder::new(f)
+            .take(MAX_UNPACKED + 1)
+            .read_to_end(&mut bytes);
+        if let Err(e) = read {
             // i18n-ignore: log
             eprintln!("atlas crew: {} is damaged: {e}", dir.join(&name).display());
+        }
+        if bytes.len() as u64 > MAX_UNPACKED {
+            bytes.truncate(MAX_UNPACKED as usize);
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: {}: {} is over the limit of {MAX_UNPACKED} bytes unpacked; the rest is not counted",
+                crate::care::limits::TOO_LARGE,
+                dir.join(&name).display()
+            );
         }
         out.extend(jsonl::lines(io::Cursor::new(bytes)).map(|l| l.text));
     }
@@ -93,11 +108,10 @@ pub(super) fn read_lines(dir: &Path, since: u64) -> Vec<String> {
 /// oldest rotated files past `keep`.
 pub(super) fn rotate(dir: &Path, ts: u64, keep: usize) -> io::Result<()> {
     let live = dir.join(LIVE);
-    let data = std::fs::read(&live)?;
     let target = dir.join(rotated_name(ts));
 
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&data)?;
+    io::copy(&mut std::fs::File::open(&live)?, &mut gz)?;
     let member = gz.finish()?;
     // Same day again: the new member follows the old ones, atomically (one write of the whole file).
     let mut all = std::fs::read(&target).unwrap_or_default();

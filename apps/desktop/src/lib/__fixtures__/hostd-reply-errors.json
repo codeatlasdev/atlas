@@ -1,5 +1,6 @@
 {
 	"codes": [
+		"hostd.part_off",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -1009,6 +1010,13 @@
 			},
 			"code": "agent.busy",
 			"message": "too many sessions are being read: ask again"
+		},
+		{
+			"args": {
+				"part": "crew"
+			},
+			"code": "hostd.part_off",
+			"message": "crew is off: terminals work. See `atlas hostd --check`"
 		}
 	]
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::checkouts::{foreign_checkout, of_git_directory};
 use super::files::{State, unresolved_verdict, write_block};
-use super::{Action, Ctx, Verdict, worktree};
+use super::{Action, Ctx, Refusal, Verdict, worktree};
 
 /// Git subcommands that change the files of the checkout they run in.
 const MUTATES_TREE: &[&str] = &[
@@ -237,14 +237,26 @@ fn config_verdict(ctx: &Ctx, rest: &[String], dir: &Path) -> Verdict {
     )
 }
 
-pub(super) fn verdict(
+/// Where a `git` command acts, read from its global options and environment.
+struct Target {
+    /// The checkout of the subcommand.
+    dir: PathBuf,
+    /// Every checkout whose files it may change.
+    touched: Vec<PathBuf>,
+    /// Set while the checkout the command acts on cannot be told.
+    lost: Option<String>,
+    /// Index of the subcommand in the arguments.
+    sub: usize,
+}
+
+/// The options before the subcommand; `Err` is a refusal one of them earns.
+fn target(
     ctx: &Ctx,
     args: &[String],
     state: &State,
     env: &dyn Fn(&str) -> Option<String>,
-) -> Verdict {
+) -> Result<Target, Refusal> {
     let mut dir = state.cwd.clone();
-    // Set while the checkout the command acts on cannot be told.
     let mut lost = state.lost.clone();
     let mut chooses = |v: &str| {
         if v.contains(['$', '`']) {
@@ -285,16 +297,8 @@ pub(super) fn verdict(
             }
         } else if a == "-c" {
             i += 1;
-            if args
-                .get(i)
-                .is_some_and(|v| v.to_lowercase().starts_with("core.hookspath="))
-                && ctx.strict(&dir)
-                && let v @ Some(_) = ctx.deny(
-                    Action::Push,
-                    "refused: git -c core.hooksPath=… switches off the repo's git hooks (the pre-push guard); remove it.".into(),
-                )
-            {
-                return v;
+            if let Some(refusal) = config_override(ctx, args.get(i), &dir) {
+                return Err(refusal);
             }
         } else if ["--namespace", "--super-prefix", "--exec-path"].contains(&a) {
             i += 1;
@@ -315,9 +319,39 @@ pub(super) fn verdict(
     if !touched.contains(&dir) {
         touched.push(dir.clone());
     }
-    let sub = args.get(i)?.as_str();
-    let rest = &args[i + 1..];
-    if let Some(lost) = &lost
+    Ok(Target {
+        dir,
+        touched,
+        lost,
+        sub: i,
+    })
+}
+
+/// `git -c <key=value>`.
+fn config_override(ctx: &Ctx, setting: Option<&String>, dir: &Path) -> Verdict {
+    let hooks = setting.is_some_and(|v| v.to_lowercase().starts_with("core.hookspath="));
+    if !hooks || !ctx.strict(dir) {
+        return None;
+    }
+    ctx.deny(
+        Action::Push,
+        "refused: git -c core.hooksPath=… switches off the repo's git hooks (the pre-push guard); remove it.".into(),
+    )
+}
+
+pub(super) fn verdict(
+    ctx: &Ctx,
+    args: &[String],
+    state: &State,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Verdict {
+    let target = match target(ctx, args, state, env) {
+        Ok(t) => t,
+        Err(refusal) => return Some(refusal),
+    };
+    let sub = args.get(target.sub)?.as_str();
+    let rest = &args[target.sub + 1..];
+    if let Some(lost) = &target.lost
         && discards(sub, rest)
         && let v @ Some(_) = unresolved_verdict(ctx, &format!("git {sub}"), lost)
     {
@@ -326,58 +360,55 @@ pub(super) fn verdict(
     let reads_stash =
         sub == "stash" && matches!(rest.first().map(String::as_str), Some("list" | "show"));
     if MUTATES_TREE.contains(&sub) && !reads_stash {
-        for d in &touched {
+        for d in &target.touched {
             if let v @ Some(_) = mutation_verdict(ctx, sub, rest, d) {
                 return v;
             }
         }
     }
-    let has = |test: &dyn Fn(&str) -> bool| rest.iter().any(|a| test(a));
+    let dir = &target.dir;
     match sub {
-        "worktree" => worktree::verdict(ctx, rest, &dir),
-        "stash" => {
-            let shared = ctx.strict(&dir) || ctx.tree_at(&dir).is_some_and(|t| t.all.len() > 1);
-            if reads_stash || !shared {
-                return None;
-            }
-            ctx.deny(
-                Action::Stash,
-                "refused: git stash is shared by every worktree of this repository (one refs/stash), so another agent's `git stash pop` applies your work. Keep it with `atlas wt save <name>`, commit a WIP commit on your branch, or save a patch: git diff > /tmp/x.patch, and apply it with git apply.".into(),
-            )
-        }
-        "push" => push_verdict(ctx, rest, &dir),
-        "branch" => {
-            if has(&|a| a == "--delete" || cluster(a, &['d', 'D'])) && ctx.strict(&dir) {
-                return ctx.deny(
-                    Action::Delete,
-                    "refused: deleting branches is a maintainer action; leave it, `atlas wt done` and the PR merge clean up.".into(),
-                );
-            }
-            None
-        }
-        "tag" => {
-            if has(&|a| a == "--delete" || a == "--force" || cluster(a, &['d', 'f', 'D']))
-                && ctx.strict(&dir)
-            {
-                return ctx.deny(
-                    Action::Delete,
-                    "refused: deleting or moving a tag is a maintainer action (v* tags are immutable); create a new tag instead.".into(),
-                );
-            }
-            None
-        }
-        "update-ref" => {
-            if has(&|a| a == "-d") && ctx.strict(&dir) {
-                return ctx.deny(
-                    Action::Delete,
-                    "refused: git update-ref -d deletes a ref; that is a maintainer action.".into(),
-                );
-            }
-            None
-        }
-        "config" => config_verdict(ctx, rest, &dir),
+        "worktree" => worktree::verdict(ctx, rest, dir),
+        "stash" if !reads_stash => stash_verdict(ctx, dir),
+        "push" => push_verdict(ctx, rest, dir),
+        "branch" | "tag" | "update-ref" => local_ref_verdict(ctx, sub, rest, dir),
+        "config" => config_verdict(ctx, rest, dir),
         _ => None,
     }
+}
+
+fn stash_verdict(ctx: &Ctx, dir: &Path) -> Verdict {
+    let shared = ctx.strict(dir) || ctx.tree_at(dir).is_some_and(|t| t.all.len() > 1);
+    if !shared {
+        return None;
+    }
+    ctx.deny(
+        Action::Stash,
+        "refused: git stash is shared by every worktree of this repository (one refs/stash), so another agent's `git stash pop` applies your work. Keep it with `atlas wt save <name>`, commit a WIP commit on your branch, or save a patch: git diff > /tmp/x.patch, and apply it with git apply.".into(),
+    )
+}
+
+/// Deleting or moving a local branch, tag or ref.
+fn local_ref_verdict(ctx: &Ctx, sub: &str, rest: &[String], dir: &Path) -> Verdict {
+    let has = |test: &dyn Fn(&str) -> bool| rest.iter().any(|a| test(a));
+    let (removes, message) = match sub {
+        "branch" => (
+            has(&|a| a == "--delete" || cluster(a, &['d', 'D'])),
+            "refused: deleting branches is a maintainer action; leave it, `atlas wt done` and the PR merge clean up.",
+        ),
+        "tag" => (
+            has(&|a| a == "--delete" || a == "--force" || cluster(a, &['d', 'f', 'D'])),
+            "refused: deleting or moving a tag is a maintainer action (v* tags are immutable); create a new tag instead.",
+        ),
+        _ => (
+            has(&|a| a == "-d"),
+            "refused: git update-ref -d deletes a ref; that is a maintainer action.",
+        ),
+    };
+    if !removes || !ctx.strict(dir) {
+        return None;
+    }
+    ctx.deny(Action::Delete, message.into())
 }
 
 pub(super) fn gh_verdict(ctx: &Ctx, args: &[String], cwd: &Path) -> Verdict {

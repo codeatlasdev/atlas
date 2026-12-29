@@ -265,41 +265,120 @@ async fn collect(
     json: bool,
 ) -> Result<(), Refusal> {
     let (ctx, repo, _) = context(arg).await?;
-    let rows = gc::gc(&ctx, &repo, apply, idle).await?;
+    let each = |row: &gc::Row| {
+        if !json {
+            println!("{}", done_line(row));
+        }
+    };
+    let rows = gc::gc(&ctx, &repo, apply, idle, &each).await?;
     if json {
         print(&json!({"ok": true, "applied": apply, "worktrees": rows}));
     } else {
-        for r in &rows {
-            let what = match r.action {
-                gc::Action::Remove => "-",
-                gc::Action::Trim => "~",
-                gc::Action::Keep => " ",
-            };
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            let used = r.last_used.map_or_else(
-                || "?".to_string(),
-                |at| format!("{}h", now.saturating_sub(at) / 3600),
-            );
-            println!(
-                // i18n-ignore: columns of a size, a path, the age and a code
-                "{what} {} MB\t{}\t{used}\t{}",
-                r.bytes >> 20,
-                r.path,
-                r.reason.unwrap_or_default()
-            );
-        }
-        let total: u64 = rows.iter().map(|r| r.bytes).sum();
-        let mb = total >> 20;
-        if apply {
-            println!("{}", t!("cmd_link_wt_gc_freed", mb = mb));
-        } else {
-            println!("{}", t!("cmd_link_wt_gc_dry", mb = mb));
-        }
+        print!("{}", gc_report(&rows, apply));
     }
     Ok(())
+}
+
+fn size(bytes: u64) -> String {
+    match bytes >> 20 {
+        mb if mb < 1024 => format!("{mb} MB"),
+        mb => format!(
+            "{} GB",
+            crate::numfmt::fixed(atlas_i18n::lang(), mb as f64 / 1024.0, 1)
+        ),
+    }
+}
+
+/// One line of `--apply`, as it happens.
+fn done_line(row: &gc::Row) -> String {
+    let (name, size) = (row.name.as_str(), size(row.bytes));
+    match row.action {
+        gc::Action::Remove => t!("cmd_link_wt_gc_removed", name = name, size = size),
+        gc::Action::Trim => t!("cmd_link_wt_gc_trimmed", name = name, size = size),
+        gc::Action::Keep => t!(
+            "cmd_link_wt_gc_kept_one",
+            name = name,
+            why = kept_why(row.reason)
+        ),
+    }
+}
+
+fn safe_why(proof: Option<done::Proof>) -> String {
+    match proof {
+        Some(done::Proof::MergedPr) => t!("cmd_link_wt_gc_why_merged"),
+        Some(done::Proof::Saved) => t!("cmd_link_wt_gc_why_saved"),
+        _ => t!("cmd_link_wt_gc_why_on_base"),
+    }
+}
+
+fn kept_why(reason: Option<&str>) -> String {
+    match reason {
+        None => t!("cmd_link_wt_gc_kept_not_landed"),
+        Some("wt.locked") => t!("cmd_link_wt_gc_kept_held"),
+        Some("wt.process") => t!("cmd_link_wt_gc_kept_process"),
+        Some("wt.pr_open") => t!("cmd_link_wt_gc_kept_pr"),
+        Some("wt.nested") => t!("cmd_link_wt_gc_kept_nested"),
+        Some(
+            "wt.dirty" | "wt.untracked" | "wt.unpushed" | "wt.env" | "wt.staged" | "wt.conflict"
+            | "wt.submodule",
+        ) => t!("cmd_link_wt_gc_kept_work"),
+        Some(_) => t!("cmd_link_wt_gc_kept_unknown"),
+    }
+}
+
+/// The groups a person reads: what can go and why, what gives bytes back, and why the rest stays.
+fn gc_report(rows: &[gc::Row], applied: bool) -> String {
+    let mut out = Vec::new();
+    let of = |action: gc::Action| rows.iter().filter(move |r| r.action == action);
+    // With `--apply` each was said as it happened.
+    if !applied {
+        let remove = of(gc::Action::Remove).count();
+        if remove > 0 {
+            out.push(t!("cmd_link_wt_gc_can_remove", n = remove));
+            for r in of(gc::Action::Remove) {
+                out.push(format!(
+                    "  {}  {}  {}",
+                    r.name,
+                    safe_why(r.proof),
+                    size(r.bytes)
+                ));
+            }
+        }
+        let trim = of(gc::Action::Trim).count();
+        if trim > 0 {
+            out.push(t!("cmd_link_wt_gc_gives_back", n = trim));
+            for r in of(gc::Action::Trim) {
+                let folders = match r.folders.len() {
+                    0..=3 => r.folders.join(", "),
+                    n => format!("{} +{}", r.folders[..3].join(", "), n - 3),
+                };
+                out.push(format!("  {}  {folders}  {}", r.name, size(r.bytes)));
+            }
+        }
+    }
+    let mut kept: Vec<(String, usize)> = Vec::new();
+    for r in of(gc::Action::Keep) {
+        let why = kept_why(r.reason);
+        match kept.iter_mut().find(|(w, _)| *w == why) {
+            Some((_, n)) => *n += 1,
+            None => kept.push((why, 1)),
+        }
+    }
+    if !kept.is_empty() {
+        kept.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let why: Vec<String> = kept.iter().map(|(w, n)| format!("{n} {w}")).collect();
+        out.push(t!("cmd_link_wt_gc_stay", why = why.join(", ")));
+    }
+    let total: u64 = rows.iter().map(|r| r.bytes).sum();
+    let total = size(total);
+    if applied {
+        out.push(t!("cmd_link_wt_gc_freed_total", size = total));
+    } else if rows.iter().any(|r| r.action != gc::Action::Keep) {
+        out.push(t!("cmd_link_wt_gc_to_do", size = total));
+    } else {
+        out.push(t!("cmd_link_wt_gc_nothing"));
+    }
+    out.join("\n") + "\n"
 }
 
 async fn move_in(

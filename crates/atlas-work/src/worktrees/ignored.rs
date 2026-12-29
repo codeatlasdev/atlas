@@ -90,6 +90,15 @@ pub(super) async fn ignored(root: Option<&Path>, wt: &Path) -> Result<Ignored, S
         ],
     )
     .await?;
+    // Off the runtime: walking the ignored folders is long, and `gc` judges many worktrees at once.
+    let (root, wt) = (root.map(Path::to_path_buf), wt.to_path_buf());
+    tokio::task::spawn_blocking(move || sort(root.as_deref(), &wt, &list))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Of what git lists as ignored, what a removal has to keep.
+fn sort(root: Option<&Path>, wt: &Path, list: &str) -> Result<Ignored, String> {
     let mut out = Ignored {
         keep: Vec::new(),
         envs: Vec::new(),

@@ -22,6 +22,7 @@ fn facts() -> Facts<'static> {
         pr: None,
         ci: None,
         blind: false,
+        proven: false,
     }
 }
 
@@ -268,23 +269,23 @@ fn every_row_of_the_table_has_one_next_command() {
             Some("atlas land 3 --dry-run"),
             true,
         ),
-        ("CI unread", facts(), Some("gh run list --branch b"), false),
+        ("pushed, no proof", facts(), Some("atlas check"), false),
         (
-            "green without a pull request",
+            "pushed, green CI but no proof",
             Facts {
                 ci: Some(&green),
                 ..facts()
             },
-            Some("gh pr create --draft --fill --head b"),
+            Some("atlas check"),
             false,
         ),
         (
-            "pushed, no CI",
+            "proved and pushed",
             Facts {
-                ci: Some(&none),
+                proven: true,
                 ..facts()
             },
-            Some("atlas check"),
+            Some("atlas land b"),
             false,
         ),
     ];

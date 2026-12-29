@@ -21,7 +21,7 @@ pub struct By {
 }
 
 impl By {
-    fn fresh(&self) -> bool {
+    pub(super) fn fresh(&self) -> bool {
         self.at.parse::<jiff::Timestamp>().is_ok_and(|at| {
             jiff::Timestamp::now().duration_since(at).as_secs() < TTL.as_secs() as i64
         })
@@ -70,6 +70,12 @@ impl Proofs {
 
     pub(super) fn check(&self, key: &str) -> Option<By> {
         self.read(key)
+    }
+
+    /// The whole run of `tree`, however old.
+    pub(super) fn gate(&self, tree: &str) -> Option<By> {
+        let text = std::fs::read(self.dir.join(format!("gate-{tree}.json"))).ok()?;
+        serde_json::from_slice(&text).ok()
     }
 
     pub(super) fn gate_is_fresh(&self, tree: &str) -> bool {

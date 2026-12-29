@@ -1,5 +1,6 @@
 //! `atlas land` on real repositories: a bare origin, the author's clone and a `gh` that is a script over that origin.
 
+use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,6 +11,8 @@ use atlas_core::heavy::{Dir, Gates};
 use tempfile::TempDir;
 
 use super::*;
+
+mod seams;
 
 /// `pr view`, `api` and `pr merge`, over the real origin. `$GH/pr/<n>` holds `branch state draft`.
 const GH: &str = r#"#!/bin/sh
@@ -31,6 +34,14 @@ case "$1 $2" in
       if [ "$3" = "$n" ] || [ "$3" = "$branch" ]; then view "$n"; exit 0; fi
     done
     echo "no pull requests found for branch \"$3\"" >&2; exit 1;;
+  "pr list")
+    echo x >> "$GH/listed"
+    printf '['; sep=
+    for f in "$GH"/pr/*; do
+      [ -e "$f" ] || break
+      printf '%s' "$sep"; view "${f##*/}"; sep=,
+    done
+    printf ']';;
   "pr merge")
     if [ -f "$GH/refuse" ]; then echo "Pull request is not mergeable: review required" >&2; exit 1; fi
     read -r branch state draft < "$GH/pr/$3"
@@ -142,7 +153,8 @@ impl World {
         sh(&self.tmp.path().join("origin.git"), args)
     }
 
-    fn land_with(&self, changes: &[&str], may_merge: bool, dry_run: bool) -> Report {
+    /// `caller` is the environment of whoever asks; this machine's git config grants nothing.
+    fn land_with(&self, changes: &[&str], caller: &[(&str, &str)], dry_run: bool) -> Report {
         let changes: Vec<String> = changes.iter().map(|c| (*c).to_string()).collect();
         let env = [
             (
@@ -159,12 +171,22 @@ impl World {
             ),
         ];
         let on_event = |e: Event| self.events.lock().unwrap().push(format!("{e:?}"));
+        let global = self.tmp.path().join("gitconfig");
+        let mut who = HashMap::from([(
+            "GIT_CONFIG_GLOBAL".to_string(),
+            global.display().to_string(),
+        )]);
+        who.extend(
+            caller
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
+        );
         land(&Request {
             cwd: &self.repo,
             changes: &changes,
             dry_run,
             parent: self.tmp.path().join("landings"),
-            may_merge,
+            caller: &who,
             env: &env,
             queue: Queue {
                 dir: Dir::new(self.tmp.path().join("heavy")),
@@ -182,7 +204,7 @@ impl World {
     }
 
     fn land(&self, changes: &[&str]) -> Report {
-        self.land_with(changes, true, false)
+        self.land_with(changes, &[], false)
     }
 
     fn on_main(&self, file: &str) -> bool {
@@ -385,7 +407,7 @@ fn a_refusal_of_the_merge_command_is_the_landings_with_its_words() {
 }
 
 #[test]
-fn ready_is_the_default_and_the_only_end_without_a_grant_and_the_branch_cannot_change_it() {
+fn ready_is_the_default_and_the_branch_cannot_change_how_it_lands() {
     let w = World::new(CHECKS.replace("sh check.sh", "true").as_str());
     w.pr(
         1,
@@ -408,9 +430,9 @@ fn ready_is_the_default_and_the_only_end_without_a_grant_and_the_branch_cannot_c
         Some(format!("gh pr merge 1 --squash --match-head-commit {head}"))
     );
 
-    let w = world("merge", "true\n");
+    let w = strict("merge", "true\n");
     w.pr(1, "a", &[("a.txt", "x")]);
-    let r = w.land_with(&["a"], false, false);
+    let r = w.land_with(&["a"], AGENT, false);
     assert_eq!(statuses(&r), [("a", Status::Ready)]);
     assert_eq!(r.changes[0].code, Some("land.no_grant"));
     assert!(w.read("gh/merged").is_empty());
@@ -420,7 +442,7 @@ fn ready_is_the_default_and_the_only_end_without_a_grant_and_the_branch_cannot_c
 fn push_fast_forwards_the_base_of_a_repository_without_pull_requests_once() {
     let w = world("push", "true\n");
     w.branch("a", &[("a.txt", "x")]);
-    let planned = w.land_with(&["a"], true, true);
+    let planned = w.land_with(&["a"], &[], true);
     assert_eq!(statuses(&planned), [("a", Status::Planned)]);
     assert!(!w.on_main("a.txt"));
     let r = w.land(&["a"]);
@@ -481,34 +503,14 @@ fn two_callers_take_turns_and_the_second_says_who_holds_it() {
     );
 }
 
-#[test]
-fn list_says_what_waits_and_why() {
-    let w = world("push", "true\n");
-    w.branch("ahead", &[("a.txt", "x")]);
-    w.branch("clash", &[("shared.txt", "b\n")]);
-    w.write("shared.txt", "main\n");
-    w.commit("main moves");
+const AGENT: &[(&str, &str)] = &[("CLAUDECODE", "1")];
+
+/// [`world`] at the strict level of the guard.
+fn strict(how: &str, script: &str) -> World {
+    let w = world(how, script);
+    let yaml = w.read("repo/atlas.yaml");
+    w.write("atlas.yaml", &format!("{yaml}agents:\n  guard: strict\n"));
+    w.commit("strict");
     sh(&w.repo, &["push", "-q", "origin", "main"]);
-    let env = [
-        (
-            "PATH".to_string(),
-            format!(
-                "{}:{}",
-                w.tmp.path().join("bin").display(),
-                std::env::var("PATH").unwrap()
-            ),
-        ),
-        (
-            "GH".to_string(),
-            w.tmp.path().join("gh").display().to_string(),
-        ),
-    ];
-    let q = list(&w.repo, &env);
-    assert!(q.ok, "{q:?}");
-    let why: Vec<(&str, &str, u64)> = q
-        .waiting
-        .iter()
-        .map(|x| (x.branch.as_str(), x.why, x.behind))
-        .collect();
-    assert_eq!(why, [("ahead", "behind", 1), ("clash", "conflict", 1)]);
+    w
 }

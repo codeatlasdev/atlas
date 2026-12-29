@@ -109,6 +109,20 @@ impl<'a> Gh<'a> {
         }
     }
 
+    /// Every pull request, open and not, in one call. Empty for a repository that is not on GitHub.
+    pub(crate) fn prs(&self) -> Step<Vec<Pr>> {
+        match self.run(&[
+            "pr", "list", "--state", "all", "--limit", "300", "--json", PR_FIELDS,
+        ]) {
+            Ok(out) => {
+                serde_json::from_str(&out).map_err(|e| unreadable(format!("gh pr list: {e}")))
+            }
+            Err(Failed::Elsewhere) => Ok(Vec::new()),
+            Err(Failed::Error(_)) if !self.on_github() => Ok(Vec::new()),
+            Err(Failed::Error(e)) => Err(unreadable(format!("gh pr list: {e}"))),
+        }
+    }
+
     /// Whether there is a GitHub to ask about checks.
     pub(crate) fn hosted(&self) -> bool {
         self.on_github()

@@ -348,7 +348,9 @@ Lands the named branches or pull requests in order (none: the current branch). O
 
 Before pushing to the base or merging, every GitHub check of that exact head must be complete and green (a required check that has not started counts as pending). A repository with no checks needs only the proof.
 
-A change that stops does not stop the others: it names its code, its files and the next command (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …) and the exit code is 1. Nothing about progress is stored: after a kill, the same command does only the rest. A check that fails and later passes on the same bytes is reported as `flaky` with both logs. `--list` shows the local branches that are not on the base and why.
+A change that stops does not stop the others: it names its code, its files and the next command (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …) and the exit code is 1. Nothing about progress is stored: after a kill, the same command does only the rest. A check that fails and later passes on the same bytes is reported as `flaky` with both logs. `--list` shows what is not on the base yet, and why: the branches of your worktrees and of open pull requests, asking GitHub once.
+
+At the guard's [strict level](configuration.md#agents), an agent without the person's grant does not merge (`merge`), nor push to a protected base (`push`): the change ends `ready` with `land.no_grant`. A change that edits how it is checked (the `affected:` block, or a file `affected.command` names) says so (`edits_checks`), and there a grant does not count: a person lands it (`land.edits_checks`).
 
 ## `atlas affected`
 

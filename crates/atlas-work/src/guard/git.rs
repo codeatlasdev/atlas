@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use super::checkouts::{foreign_checkout, of_git_directory};
 use super::files::{State, unresolved_verdict, write_block};
 use super::{Action, Ctx, Refusal, Verdict, worktree};
+use super::{Action, Ctx, Verdict, protected, worktree};
 
 /// Git subcommands that change the files of the checkout they run in.
 const MUTATES_TREE: &[&str] = &[
@@ -105,8 +106,7 @@ fn push_verdict(ctx: &Ctx, args: &[String], dir: &Path) -> Verdict {
         dests.push(dest.strip_prefix("refs/heads/").unwrap_or(dest).to_string());
     }
     for dest in &dests {
-        if dest == "main" || dest == "master" || dest.starts_with("release/") || dest.contains('*')
-        {
+        if protected(dest) || dest.contains('*') {
             let to = if dest.is_empty() {
                 "the current branch"
             } else {

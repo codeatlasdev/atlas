@@ -664,7 +664,7 @@ land:
 |---|---|---|
 | `how` | `ready` (default), `push`, `merge` | `ready` pushes the proven branch and leaves it for a person. `push` is for repositories without pull requests: it fast-forwards the base, never with force. `merge` runs `merge`. |
 | `merge` | string | Command of `how: merge`, with `{pr}`, `{branch}` and `{head}` (default shown above). Its refusal is the landing's, with its words. |
-| `generated` | map | Glob of generated files to the command that writes them. A merge conflict in such a file is not a person's to solve: the commands run again after the base is merged in. |
+| `generated` | map | Glob of generated files to the command that writes them. A merge conflict in such a file is not a person's to solve. The commands run after the base is merged in; for a conflicted file the command runs once per file, with its path in `ATLAS_LAND_FILE` and its conflict markers in place, so it can rewrite the whole file or only the conflicting lines. A marker left over is a conflict like any other. `ATLAS_LAND_FILE` is unset when there is no conflict in the command's files. |
 
 The landing worktree is prepared like a new one: the [`worktree`](#worktree) seed and `setup` run before the checks.
 

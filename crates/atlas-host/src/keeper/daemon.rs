@@ -508,8 +508,7 @@ impl Keeper {
             .arg(fds);
         let e = cmd.exec();
         // `exec` put SIGPIPE back to its default before it failed: a closed pipe under stderr would end the keeper.
-        // SAFETY: ignoring a signal has no preconditions.
-        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+        atlas_core::sys::ignore_sigpipe();
         for &fd in &kept {
             set_cloexec(fd, true);
         }

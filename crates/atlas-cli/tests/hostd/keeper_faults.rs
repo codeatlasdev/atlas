@@ -367,7 +367,7 @@ async fn the_keeper_says_which_signal_ended_a_program() {
 fn piped(sb: &Sandbox, args: &[&str]) -> Daemon {
     let home = sb.dir().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let mut child = Command::new(BIN)
+    let child = Command::new(BIN)
         .args(args)
         .arg("--dir")
         .arg(sb.dir())
@@ -571,7 +571,8 @@ async fn a_close_the_keeper_missed_is_told_again() {
         kill(1).await
     });
     send("-CONT");
-    (a.unwrap(), b.unwrap());
+    a.unwrap();
+    b.unwrap();
     wait_for("the keeper to let go of both", || held(sb.dir()) == 0).await;
 }
 

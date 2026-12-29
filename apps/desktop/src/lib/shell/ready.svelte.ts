@@ -8,6 +8,24 @@ import { ws } from "#lib/stores/workspace.svelte.ts";
 export const ALIVE_EVERY_MS = 5000;
 
 /**
+ * For the boot trace: the first painted frame of the real layout (frames only come once the window is shown), then the
+ * first task after it, when a key press would be handled. The start bench's view probe runs after that.
+ */
+function markInputReady() {
+	if (!window.__ATLAS_BOOT__) return;
+	requestAnimationFrame(() =>
+		requestAnimationFrame(() => {
+			bootMark("screen:useful");
+			setTimeout(() => {
+				bootMark("input:ready");
+				const dirs = window.__ATLAS_BENCH__;
+				if (dirs) void import("#lib/shell/startProbe.ts").then((p) => p.probeViews(dirs));
+			}, 0);
+		}),
+	);
+}
+
+/**
  * Tell Rust the window can be shown: the real theme is resolved and the registry and workspace
  * are in, so the first painted frame is the final layout (no skeleton, no default theme). Two
  * animation frames let Svelte flush and the compositor paint it. Rust shows the window anyway
@@ -29,7 +47,13 @@ export function startReadyGate(): () => void {
 			bootMark("ready:gate");
 			// Not after a frame: WebKit suspends rendering while the window is hidden, so a frame
 			// would only ever come after the show. Svelte has flushed the DOM by the next task.
-			setTimeout(() => void invoke("app_ready").catch(() => {}), 0);
+			setTimeout(
+				() =>
+					void invoke("app_ready")
+						.then(markInputReady)
+						.catch(() => {}),
+				0,
+			);
 		});
 	});
 	return () => {

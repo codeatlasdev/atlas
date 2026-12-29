@@ -6,9 +6,6 @@ import { openFile, openDiff } from "#lib/stores/files.svelte.ts";
 import { openPreview, toUrl } from "#lib/stores/browser.svelte.ts";
 import { nativeRect } from "#lib/zoom.ts";
 import { errText } from "#lib/api.ts";
-import { realEnv } from "#lib/capture/env.ts";
-import { runScript } from "#lib/capture/runner.ts";
-import { parseScript } from "#lib/capture/script.ts";
 import { dirOf, relativeTo, routeOpen } from "#lib/openPath.ts";
 import { requestCloseLoose } from "#lib/shell/closeTab.ts";
 import { loose } from "#lib/stores/loose.svelte.ts";
@@ -407,6 +404,12 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 
 	/** Scripted recording: `{script, out, shots_dir?}` -> `{ok, error?, timeline}` (see lib/capture). */
 	async capture_run(a) {
+		// Recording is a developer command: its parser and runner are not part of the first load.
+		const [{ parseScript }, { runScript }, { realEnv }] = await Promise.all([
+			import("#lib/capture/script.ts"),
+			import("#lib/capture/runner.ts"),
+			import("#lib/capture/env.ts"),
+		]);
 		const parsed = parseScript(a.script);
 		if (!parsed.ok)
 			throw new Error(

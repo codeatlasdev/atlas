@@ -26,7 +26,13 @@ await mockModule(
 	{ real: false },
 );
 // The standing Hero draws the globe with the theme store, which bun cannot load (Vite-only `import.meta.glob`).
-await mockModule(resolve(import.meta.dir, "./Hero.svelte"), () => ({ default: () => {} }), { real: false });
+await mockModule(
+	resolve(import.meta.dir, "./Hero.svelte"),
+	() => ({ default: (at) => at.before("standing hero") }),
+	{
+		real: false,
+	},
+);
 await (await import("../../../test/uiKit.ts")).useRealKit("EmptyState", "Button", "Alert");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
@@ -79,5 +85,23 @@ test("the pane offers Add project… and Find projects on this machine, and says
 		unmount(app);
 		target.remove();
 		delete window.__ATLAS_AGENT__;
+	}
+});
+
+// The globe's chunk is fetched only here: the pane must still end up with it.
+test("a finished welcome with no project draws the standing hero once its code arrives", async () => {
+	store.loaded = true;
+	store.projects = [];
+	onboarding.loaded = true;
+	onboarding.state = { ...onboarding.state, done: true };
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(NoProject, { target }));
+	try {
+		await until(() => target.textContent.includes("standing hero"), "the hero");
+	} finally {
+		unmount(app);
+		target.remove();
+		onboarding.state = { ...onboarding.state, done: false };
 	}
 });

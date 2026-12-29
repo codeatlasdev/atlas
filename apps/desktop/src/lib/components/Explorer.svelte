@@ -661,6 +661,8 @@
 	.ico {
 		display: inline-flex;
 		flex-shrink: 0;
+		width: 16px;
+		height: 16px;
 	}
 	.ico :global(svg) {
 		width: 16px;

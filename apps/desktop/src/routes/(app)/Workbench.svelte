@@ -4,7 +4,6 @@
 	import Explorer from "#lib/components/Explorer.svelte";
 	import PaneTree from "#lib/components/panes/PaneTree.svelte";
 	import TabGroupView from "#lib/components/panes/TabGroupView.svelte";
-	import SourceControl from "#lib/components/SourceControl.svelte";
 	import Welcome from "#lib/components/Welcome.svelte";
 	import SearchDock from "#lib/search/SearchDock.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
@@ -61,7 +60,10 @@
 					<b>{m.shell_workbench_not_a_git_repository()}</b>
 					<span>{m.shell_workbench_this_folder_has_no_version()}</span>
 				</div>
-			{:else}<SourceControl worktreeId={id} />{/if}
+			{:else}<!-- Not the panel the app opens on: its chunk loads the first time it is shown. --><Lazy
+					load={() => import("#lib/components/SourceControl.svelte")}
+					props={{ worktreeId: id }}
+				/>{/if}
 		</Contain>
 	</div>
 	{#if edge === "left"}<DockResizer side="left" {edge} />{/if}

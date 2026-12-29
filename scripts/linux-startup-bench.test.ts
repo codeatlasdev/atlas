@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUDGET, coldStart, collectEvidence, countProbes, evidenceLine, explainMissingReady, garbledLines, judge, parseTrace, pct, roleOf, settleWindow, summarize, type Idle, type Report, type Run } from "./linux-startup-bench.ts";
+import { BUDGET, coldStart, collectEvidence, countProbes, evidenceLine, explainMissingReady, garbledLines, judge, parseTrace, pct, roleOf, settleWindow, summarize, viewTimes, type Idle, type Report, type Run } from "./linux-startup-bench.ts";
 
 const root = join(import.meta.dir, "..");
 const script = join(import.meta.dir, "linux-startup-bench.ts");
@@ -115,6 +115,15 @@ describe("roleOf", () => {
 		expect(roleOf("WebKitNetworkPr", "")).toBe("network");
 		expect(roleOf("atlas-desktop", "")).toBe("app");
 	});
+});
+
+// The page's marks (apps/desktop `shell/startProbe.ts`, through boot.rs's `js:` prefix).
+test("view times are read from the trace, the first opening apart from the later ones", () => {
+	const marks = parseTrace("10.0 js:view:settings.0:120.0\n11.0 js:view:settings.1:30.0\n12.0 js:view:settings.2:50.0\n13.0 js:views:done\n");
+	const views = viewTimes([run({ marks })]);
+	expect(views.settings.first).toEqual({ p50: 120, p95: 120, max: 120 });
+	expect(views.settings.again?.max).toBe(50);
+	expect(Object.keys(views)).toEqual(["settings"]);
 });
 
 test("percentiles interpolate and never invent a value above the max", () => {

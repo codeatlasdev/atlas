@@ -6,7 +6,6 @@
 	import { kbd } from "#lib/keys.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { showFirstProject, showStanding } from "#lib/onboarding/flow.ts";
-	import Hero from "#lib/onboarding/Hero.svelte";
 	import { onboarding } from "#lib/onboarding/state.svelte.ts";
 	import { welcome } from "#lib/onboarding/welcome.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -33,7 +32,8 @@
 	{:else if store.projects.length === 0}
 		<!-- First run: the full-window overlay owns the screen; this pane waits for it to be over. -->
 		{#if showStanding(onboarding.state, onboarding.ready, store.projects.length)}
-			<Hero onfinish={() => welcome.reset()} />
+			<!-- Only a machine with no project draws the globe: it is not in the first load of everyone else. -->
+			<Lazy load={() => import("#lib/onboarding/Hero.svelte")} props={{ onfinish: () => welcome.reset() }} />
 		{:else if showFirstProject(onboarding.state, onboarding.ready, store.projects.length, onboarding.firstRun)}
 			<!-- No overlay and no Hero (agent instances, a dismissed welcome): never a blank pane for a new user. -->
 			<EmptyState

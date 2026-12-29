@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "d91366299aaad3376007cb320bdb760615a70722"
+source_sha: "4db58c6bebfc33e7f36a336cb016c5a5b074b131"
 translation: machine
 ---
 
@@ -109,6 +109,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_hygiene`](#atlas_hygiene) | nenhum | não |
 | [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | não |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | heartbeat ativo |
+| [`atlas_work_status`](#atlas_work_status) | nenhum | não |
 | [`atlas_machine_why`](#atlas_machine_why) | nenhum | não |
 | [`atlas_heavy_status`](#atlas_heavy_status) | nenhum | não |
 | [`atlas_heavy_submit`](#atlas_heavy_submit--atlas_heavy_wait) | `action`, `confirmed?` | não |
@@ -365,6 +366,10 @@ Resultados:
 - atlas não está rodando: erro `atlas dev is not running; start it with atlas_up`.
 
 > **Timeouts do cliente.** Clientes MCP cancelam uma chamada que demora demais. O padrão do OMP é 30 s por requisição, então um `timeout_s` acima de cerca de 25 é cortado pelo cliente. Mantenha `timeout_s` ≤ 25 e chame de novo, ou aumente o timeout do cliente (OMP: `"timeout": 120000` na entrada do servidor, até cobrir o máximo de 600 s, se você precisar). O próprio Atlas responde a toda requisição de controle em até 30 s.
+
+### `atlas_work_status`
+
+Só leitura; não inicia nada. O que está acontecendo no repositório: cada worktree e pull request aberto, quem mais altera os mesmos arquivos e um próximo comando para cada. É o documento de [`atlas status --json`](cli.md#atlas-status). Leia antes de começar ou remover um trabalho.
 
 ### `atlas_machine_why`
 

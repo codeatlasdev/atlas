@@ -49,6 +49,12 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_work_status",
+        description: "Read-only; starts nothing. What is going on in this repository, to read before you start or remove work: {ok, base, rows[], machine, missing[]}. One row per git worktree and per open pull request without one: {branch, head, worktree {path, main, holder {kind, id, reason}, mine, alive, processes, dirty, unpushed}, behind, conflicts, on_base, pr, ci, last_activity (unix s), group (here|working|needs_you|idle|can_go; rows come in that order), agents[], overlaps[] {branch, path, files, uncommitted, conflicts} (other worktrees changing the same files; `conflicts` is what a merge of the two heads would hit, uncommitted files are not tested), next (one command to run, or null), why, why_code, needs_person}. A source that could not be read (hostd, GitHub, a worktree) is in `missing`, never silently absent. The same document as `atlas status --json`.",
+        schema: schema_no_args,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_metrics",
         description: "Memory of one service over time, to measure before/after a change without ad-hoc `ps` sampling. Returns {service, running, state, interval_s, samples: [[unix_s, rss_bytes], ...] (oldest first, one every `interval_s`, up to the last hour), rss_bytes, min_bytes, max_bytes, trend (rising|flat|falling, null until ~30 s of data), trend_mb_per_min, budget_state (ok|warn|over: against the service's `memory_warn` / `max_memory`), cycles (reloads and restarts the leak watch has counted), leak (`leak suspected: +600 MB over 12 reloads` while RSS only grows from one reload/restart to the next, else null)}. RSS is the whole process tree (on macOS the physical footprint). Pass `last` to get only the newest N samples. `running: false` (state null) means no live `atlas dev` owns the project: the series is what the last run left. Works from files while `atlas dev` runs; errors when it never ran here.",
         schema: schema_metrics,
@@ -547,6 +553,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
     match name {
         "atlas_up" => up_tool(root, args, caller).await,
         "atlas_status" => status_tool(root),
+        "atlas_work_status" => super::work_status::status(root).await,
         "atlas_metrics" => metrics_tool(root, args),
         "atlas_logs" => logs_tool(root, args),
         "atlas_logs_search" => search_tool(root, args),
@@ -1365,6 +1372,7 @@ mod tests {
             names,
             [
                 "atlas_status",
+                "atlas_work_status",
                 "atlas_metrics",
                 "atlas_logs",
                 "atlas_logs_search",

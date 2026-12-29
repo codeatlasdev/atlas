@@ -47,6 +47,7 @@ pub mod setup;
 pub mod share;
 pub(crate) mod shellrc;
 pub mod skills;
+pub mod status;
 mod term_refusal;
 mod term_return;
 mod term_wait;

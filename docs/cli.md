@@ -36,6 +36,7 @@ Runs the command as an **ad-hoc service** of the stack of the current folder (it
 | Command | Purpose |
 |---|---|
 | [`dev`](#atlas-dev) | start the dev environment (TUI, background runner, headless, CI, or status) |
+| [`status`](#atlas-status) | every worktree and open pull request, who else edits the same files, and one next command each |
 | [`down`](#atlas-down) | stop the running atlas (background runner or TUI) and its services |
 | [`init`](#atlas-init) | scaffold `atlas.yaml` |
 | [`init`](#atlas-init) | scaffold `atlas.yaml` (also: save what `atlas dev` detected) |
@@ -179,6 +180,23 @@ Update now? [Y/n]
 - **Enter / `y`** runs the same logic as [`atlas update`](#atlas-update), then re-executes the new binary with the exact same arguments, so `atlas dev …` continues on the new version. If the update fails, the error is printed and Atlas asks `Continue with v<current>? [Y/n]`.
 - **`n`** continues with the current version and silences that version for **24 hours** (stored in the cache; older caches without the field still load).
 - Never asked for `--status`, `--ci`, `--headless`, `--detach` or the runner, when stdin/stdout is not a terminal, or when `ATLAS_NO_UPDATE_PROMPT=1`. On a linked or debug build (`atlas link`) Atlas only prints a one-line hint and never replaces the binary.
+
+## `atlas status`
+
+```text
+atlas status [--all] [--json]
+```
+
+What is going on in the repository of the current folder, one row per git worktree and per open pull request that has none. Each row says who holds the worktree (the lock's agent session, person or Atlas) and whether they are there, what the agents inside are doing, the uncommitted files and unpushed commits, how far behind the base branch, the pull request and its CI, **who else changes the same files**, and **one next command**. Rows marked `!` need a person: they are yours, or their holder is gone.
+
+The table fits a screen, in groups: **your worktree** in full; **working** (somebody is there), one line each, with a warning when somebody there would conflict or has the same file uncommitted; **needs you**, at most eight; then how many are **idle** (nobody to act on them, or untouched for 7 days with nothing only on this disk) and how many **can be removed**. A branch whose head a pull request merged into the base branch contains (a batch, a squash under another name) has landed. `--all` prints every row in full; `--json` always has every row, with its `group` and `last_activity`. (`atlas dev --status` is something else: the running stack.)
+
+- **Same files.** Only between worktrees that are alive or were worked in within 7 days, and not landed. Those whose changes (commits since the merge base, plus uncommitted files) share a file name each other. `git merge-tree` then tests whether the two heads would conflict, without touching any folder; uncommitted files are listed as not tested.
+- **Read live.** Only what two commits say of each other (never changes) is kept, by their ids, in `.git/atlas-status-cache.json`. The sources: git, the processes, hostd (when it is running; it is never started), GitHub through `gh`, the heavy queue, the disk and the failed services of `atlas dev`. A source that cannot be read is listed (`missing` in JSON) and the rest is still shown. Git is not fetched: "behind" is as of your last fetch.
+- **Exit code** `0`, unless the repository itself cannot be read (`1`, `{ok: false, code: "status.no_repository", ...}`).
+- **`--json`** prints one document with stable keys, `{ok, base, rows[], machine, missing[]}`; each row has `next`, `why`, `why_code` and `needs_person`. The MCP tool [`atlas_work_status`](mcp.md#atlas_work_status) returns the same document.
+
+An agent session that starts in a worktree with changes is told, in at most five lines, about up to three worktrees (alive, or worked in within a day) that change files under the same folders. It has 300 ms for this and says nothing when it cannot finish.
 
 ## `atlas down`
 

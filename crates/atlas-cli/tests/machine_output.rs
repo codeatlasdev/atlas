@@ -65,6 +65,14 @@ const MACHINE: &[Row] = &[
         live: &[],
         json_rpc: true,
     },
+    // Outside a repository: the refusal document.
+    Row {
+        name: "status --json",
+        args: &["status", "--json"],
+        stdin: "",
+        live: &[],
+        json_rpc: false,
+    },
     // `atlas install` runs the installed binary and reads the first line (`atlas <version>`).
     Row {
         name: "version",

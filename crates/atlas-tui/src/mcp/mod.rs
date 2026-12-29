@@ -12,6 +12,7 @@ pub mod prompts;
 mod replaced;
 pub mod resources;
 pub mod tools;
+mod work_status;
 
 use std::path::{Path, PathBuf};
 

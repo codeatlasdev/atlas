@@ -21,6 +21,7 @@ const good: Facts = {
   signoff: { name: "Matheus", email: "matheus@codeatlas.com.br" },
   login: "mvilacad",
   maintainer: true,
+  proof: "bun run check:changed (/wt, 2026-12-29T00:00:00Z)",
 };
 const run = (o: Partial<Facts["runs"][number]>) => ({ ...good.runs[0], ...o });
 const check = (o: Partial<Check> = {}): Check => ({
@@ -177,5 +178,22 @@ describe("decide: subject and body", () => {
   test("a refused decision never carries a placeholder sign-off", () => {
     const d = decide({ ...good, signoff: { name: "Your Name", email: "you@MacBook.local" } });
     expect(d.body).not.toContain("Signed-off-by");
+  });
+});
+
+// CI is off while Atlas is in alpha: its green runs tested nothing, so the gate is the proof on this machine.
+describe("the local proof", () => {
+  test("a green head without one is refused, naming the command; with one it merges", () => {
+    const off = [run({ title: "CI [off, nothing tested] 509/merge" })];
+    expect(decide({ ...good, runs: off, proof: null }).reasons.join()).toContain("`bun run check:changed`");
+    expect(decide({ ...good, runs: off }).decision).toBe("merge");
+  });
+
+  test("a newer run that was off does not hide a dispatched one that failed", () => {
+    const runs = [
+      run({ conclusion: "failure", createdAt: "2026-11-16T09:00:00Z" }),
+      run({ title: "CI [off, nothing tested] 509/merge", createdAt: "2026-11-16T10:00:00Z" }),
+    ];
+    expect(decide({ ...good, runs }).decision).toBe("refuse");
   });
 });

@@ -1,6 +1,7 @@
 // bun run check:changed [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json] [--stdin] [--no-windows]
 // The edit-loop gate: runs only the checks the changed files can affect, from the same map as `bun run check` and CI
-// (scripts/checks/map.ts). It is not the gate: `bun run check` is.
+// (scripts/checks/map.ts), with the tests of what changed and of its callers in place of the whole suites. A pass is
+// the local proof pr:merge demands (scripts/checks/proof.ts); `bun run check` runs everything.
 // Changed = committed since the merge base (scripts/lib/base.ts: --base, default origin/main), plus staged, unstaged and
 // untracked. No usable base, or a path no area claims, means everything runs (the reason is printed).
 //
@@ -90,12 +91,11 @@ if (process.platform !== "win32" && !windows && !flag("--no-windows")) {
 }
 console.log(files ? `${files.length} changed file(s) since ${base ? `${base.ref} (${base.mode})` : "stdin"}` : "changed files unknown");
 if (p.everything) console.log(`everything runs: ${p.everything}${files ? "" : " (pass --base <ref>, or git fetch origin main)"}`);
-if (p.commands.length === 0) {
-	console.log("nothing to check");
-	process.exit(0);
-}
+if (p.commands.length === 0) console.log("nothing to check");
 for (const x of p.commands) if (dry) console.log(`  ${x.id}: ${x.why.join("; ")}`);
 const baseArg = args.includes("--base") ? ` --base ${args[args.indexOf("--base") + 1]}` : "";
-const { code } = await run(p.commands, { cwd: root, gate: `bun run check:changed${baseArg}`, dry, resume: flag("--resume"), only: onlyOf(args) });
-if (code === 0 && !dry) console.log("✓ changed checks passed (bun run check is still the gate before a push)");
+// Without a base everything ran; a list from stdin, or no change at all, proves nothing.
+const proves = flag("--stdin") || files?.length === 0 ? undefined : { base: base?.mb ?? null };
+const { code } = await run(p.commands, { cwd: root, gate: `bun run check:changed${baseArg}`, proves, dry, resume: flag("--resume"), only: onlyOf(args) });
+if (code === 0 && !dry) console.log("✓ changed checks passed (the whole suites are in bun run check, for a release)");
 process.exit(code);

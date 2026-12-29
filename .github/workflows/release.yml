@@ -94,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           COMMIT: ${{ inputs.commit }}
-        run: bun scripts/ci-passed.ts "$REPO" "$(gh api "repos/$REPO/commits/${COMMIT:-$TAG}" --jq .sha)"
+        run: bun scripts/ci-passed.ts "$REPO" "$(gh api "repos/$REPO/commits/${COMMIT:-$TAG}" --jq .sha)" "$TAG"
 
       # The Crew's "What's new" page is built from the Crew headlines of this version's CHANGELOG.md section: each one a person
       # can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog. `bun run release` checks the

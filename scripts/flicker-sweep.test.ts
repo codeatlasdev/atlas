@@ -112,8 +112,9 @@ describe("the surface list", () => {
 });
 
 // The fixtures need a built atlas (`cargo build -p atlas-cli`). The "Repo scripts" job builds it on Linux and Windows (#260), so
-// in CI a missing binary fails; on a dev machine that has not built it the tests are skipped, not red.
-const noAtlas = !existsSync(ATLAS) && !process.env.CI;
+// there a missing binary fails; on a machine that has not built it the tests are skipped, not red. Not `CI`: the shells of
+// coding agents set it.
+const noAtlas = !existsSync(ATLAS) && !process.env.GITHUB_ACTIONS;
 describe.skipIf(noAtlas)("the fixture projects", () => {
 	// Incident (first full run): the fixture's action used key `m`, a built-in dashboard key, so atlas.yaml was invalid, the
 	// stack never started and the "Panel" surface was filmed with no services at all while reporting a clean pass.

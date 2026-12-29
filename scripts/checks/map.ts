@@ -159,6 +159,8 @@ export interface Check {
 	 * only ones with doctests: `cargo test -p <bin-only crate> --doc` is an error), and a command whose `{cargo-lib}`
 	 * is empty is skipped. `{changed}` is `--changed` in check:changed, nothing in the gate. No `cmd`: CI runs it, a dev machine cannot (`why` says why). */
 	cmd?: string;
+	/** check:changed, a change confined to some files: run this in place of `cmd`; `{files}` is the area's changed files. */
+	changed?: string;
 	/** check:changed only: run it just when one of these globs matches a changed file (`check` always runs it). */
 	only?: string[];
 	/** The ci.yml jobs that run it. */
@@ -193,6 +195,7 @@ export const CHECKS: Check[] = [
 		id: "nextest",
 		area: "rust",
 		cmd: "cargo nextest run {cargo} --locked --no-fail-fast",
+		changed: "bun scripts/changed-tests.ts rust {files}",
 		ci: ["rust-macos", "rust-linux", "rust-windows"],
 		heavy: true,
 	},
@@ -203,7 +206,8 @@ export const CHECKS: Check[] = [
 		id: "hostd-faults",
 		area: "rust",
 		cmd: "bun run hostd:faults --short",
-		only: ["crates/atlas-host/**", "crates/atlas-cli/tests/hostd/**", "crates/atlas-cli/src/commands/hostd*", "crates/atlas-core/src/sys/**"],
+		// Only what keeps terminals and turns alive through a crash or an update: any other hostd change runs its own tests.
+		only: ["crates/atlas-host/src/{keeper,server,service,care}/**", "crates/atlas-host/src/{keeper,server,service,upgrade}.rs", "crates/atlas-cli/tests/hostd/**", "crates/atlas-cli/src/commands/hostd*"],
 		ci: ["rust-macos", "rust-linux"],
 		ciRun: "cargo nextest run --workspace --locked",
 		heavy: true,
@@ -301,7 +305,7 @@ export const CHECKS: Check[] = [
 		ciRun: "bun test scripts/checks scripts/workflow-bun-pin.test.ts",
 		why: "the gate runs the map's and the workflows' tests on every change; a dev machine runs them inside release:test",
 	},
-	{ id: "desktop", tree: true, area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
+	{ id: "desktop", tree: true, area: "desktop", cmd: "bun run desktop:check", changed: "bun scripts/changed-tests.ts desktop {files}", ci: ["frontend"], heavy: true },
 	{
 		id: "ui-gallery",
 		area: "desktop",

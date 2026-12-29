@@ -209,9 +209,14 @@ echo "▶ release $current → $next ($tag, channel: $channel) on $target$([[ $d
 [[ -z "$notes" ]] || echo "  note for the release notes: ${notes//$'\n'/; }"
 
 if [[ $checks == 1 ]]; then
-  run bun scripts/ci-passed.ts codeatlasdev/atlas "$(git rev-parse HEAD)"
-  # Green is not enough: a push that was tested in its pull request, or that only touched docs, skips jobs.
-  run bun scripts/ci-full.ts codeatlasdev/atlas "$(git rev-parse HEAD)" "$branch"
+  run bun scripts/ci-passed.ts codeatlasdev/atlas "$(git rev-parse HEAD)" "$tag"
+  if [[ "$channel" == alpha ]]; then
+    # CI is off while Atlas is in alpha: the release relies on a local proof of these bytes, and says which.
+    run bun scripts/checks/proof.ts HEAD
+  else
+    # Green is not enough: a push that was tested in its pull request, or that only touched docs, skips jobs.
+    run bun scripts/ci-full.ts codeatlasdev/atlas "$(git rev-parse HEAD)" "$branch"
+  fi
 fi
 
 if [[ -n "$create_branch" ]]; then

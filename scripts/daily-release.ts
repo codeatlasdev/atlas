@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { joinNotes, parseNote, readNotes } from "./changes.ts";
 import { ghCommand } from "./gh.ts";
+import { CI_OFF, MACOS_LEFT_OUT } from "./pr-merge-decide.ts";
 import { stampManifest } from "./release-bump.ts";
 import { sectionOf } from "./release-notes.ts";
 import { channelOfTag, nextVersion, readState } from "./release-version.ts";
@@ -76,10 +77,11 @@ interface CiRun {
 	conclusion: string | null;
 	display_title: string;
 }
-/** The newest finished CI run that says something: not cancelled, and not a dispatch that left macOS out. */
+/** The newest finished CI run that says something: not cancelled, not one while CI was off, and not a dispatch that left
+ * macOS out. undefined: nothing tested it. */
 function ciVerdict(query: string): "success" | "failure" | undefined {
 	const { workflow_runs } = api<{ workflow_runs: CiRun[] }>(`actions/workflows/ci.yml/runs?${query}&per_page=30`);
-	const run = workflow_runs.find((r) => r.status === "completed" && ["success", "failure", "timed_out"].includes(r.conclusion ?? "") && !r.display_title.includes("[macOS left out]"));
+	const run = workflow_runs.find((r) => r.status === "completed" && ["success", "failure", "timed_out"].includes(r.conclusion ?? "") && !r.display_title.includes(MACOS_LEFT_OUT) && !r.display_title.includes(CI_OFF));
 	return run && (run.conclusion === "success" ? "success" : "failure");
 }
 
@@ -375,7 +377,10 @@ function checkDraft(release: Release, commit: string, tagged: boolean): { checks
 	);
 	const cargo = git("show", `${commit}:crates/atlas-cli/Cargo.toml`);
 	check("version", cargo.includes(`version = "${version}"`) ? undefined : `the commit is not ${version}`, version);
-	check("ci", ciVerdict(`head_sha=${commit}`) === "success" ? undefined : `no successful full CI run for ${commit}`, "CI passed on this commit");
+	const ci = ciVerdict(`head_sha=${commit}`);
+	// While CI is off an alpha goes on untested, and says so; a failed run still stops it.
+	const passes = ci === "success" || (ci === undefined && channelOfTag(tag) === "alpha");
+	check("ci", passes ? undefined : `no successful full CI run for ${commit}: gh workflow run CI --ref <branch of it>`, ci === "success" ? "CI passed on this commit" : "CI is off, nothing was tested on this commit");
 	// The deploy after publishing refuses a checkout without the site media: found out while nothing is public.
 	if (deploysSite()) {
 		const media = exec([process.execPath, "scripts/fetch-media.ts", "--check"]);

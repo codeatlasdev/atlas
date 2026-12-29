@@ -21,6 +21,8 @@ export type Run = {
 
 /** In the title of a ci.yml run that was dispatched without the macOS jobs: it tests a topic branch, it gates nothing. */
 export const MACOS_LEFT_OUT = "[macOS left out]";
+/** ci.yml `run-name` of a run on a push or pull request while CI is off: green, and nothing was tested. */
+export const CI_OFF = "[off, nothing tested]";
 
 /** One check of the head: a check run (with the workflow file that made it) or a commit status. */
 export type Check = {
@@ -54,6 +56,7 @@ export type Facts = {
   signoff: Signoff | null; // git config user.name / user.email
   login: string; // gh api user
   maintainer: boolean; // active member of atlas-maintainers
+  proof: string | null; // the local proof of the head tree (checks/proof.ts)
   subject?: string; // --subject
 };
 
@@ -63,7 +66,8 @@ export type Decision = { decision: "merge" | "refuse"; reasons: string[]; subjec
  * rollup, says nothing about it. */
 export function runFor(runs: Run[], sha: string): Run | null {
   const mine = runs.filter((r) => r.headSha === sha && !r.title?.includes(MACOS_LEFT_OUT)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return mine[0] ?? null;
+  // A run that tested something wins over a newer one that was off.
+  return mine.find((r) => !r.title?.includes(CI_OFF)) ?? mine[0] ?? null;
 }
 
 const PASSING = new Set(["success", "skipped", "neutral"]);
@@ -160,6 +164,10 @@ export function decide(f: Facts): Decision {
   }
 
   reasons.push(...checkReasons(f.checks, f.required, short));
+
+  if (!f.proof) {
+    reasons.push(`no passing local proof of the tree of ${short} on this machine: in a clean checkout of ${f.headBranch}, run \`bun run check:changed\``);
+  }
 
   if (!conventional(f.title)) {
     reasons.push(

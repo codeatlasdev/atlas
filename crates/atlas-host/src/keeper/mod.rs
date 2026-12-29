@@ -538,6 +538,9 @@ pub fn ensure(dir: &Path, program: &Path) -> io::Result<Hello> {
         .arg(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
+        // macOS's allocator keeps what a spawn freed as dirty pages of the keeper's: asked to be frugal, 50 terminals
+        // cost 0.5 MB instead of 1. Programs get the environment hostd names, not this one.
+        .env("MallocSpaceEfficient", "1")
         .stderr(crate::paths::open_log(dir)?);
     // A session of its own: nothing that ends hostd or its job's process group ends it.
     let mut child = atlas_core::sys::spawn_detached(&mut cmd)?;

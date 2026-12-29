@@ -47,6 +47,25 @@ pub(crate) fn exec_args(
     v
 }
 
+/// What names this turn's reply file and the item ids of its stream: the same for the hostd that takes the turn up
+/// (`engine::held`), which has the turn's secret.
+fn stamp(cancel: &super::TurnCancel) -> String {
+    crate::crew::audit::digest(&cancel.secret().map_or_else(paths::new_id, str::to_string))
+}
+
+/// `reply`, or for a held turn with none the last message of the stream: a hostd killed after it read and removed the
+/// reply file has the same words in the journal.
+fn journaled_reply(reply: String, exec: &launch::Exec, stdout: &str) -> String {
+    if !reply.is_empty() || !exec.is_held_turn() {
+        return reply;
+    }
+    stdout
+        .lines()
+        .rev()
+        .find_map(agent_message)
+        .map_or(reply, |m| m.trim().to_string())
+}
+
 /// The reply codex wrote to the file hostd named; a missing one is an empty reply.
 fn reply_file(path: &std::path::Path) -> Result<String, String> {
     // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
@@ -64,7 +83,8 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // codex writes the last agent message to this file. An isolated crewmate cannot write into `crew-runtime`
     // (the agent reads it, never changes it), so its file is a name directly in its work tree, which it owns and
     // hostd (the crew group) reads beneath the tree and removes. Otherwise the crewmate's dir, as before.
-    let name = format!("codex-out-{}.txt", paths::new_id());
+    let stamp = stamp(ctx.cancel);
+    let name = format!("codex-out-{}.txt", &stamp[..32]);
     let isolated = ctx.exec.is_isolated();
     let work = Path::new(ctx.work_dir);
     let result_file = if isolated {
@@ -103,8 +123,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     // Prefix every item id with a turn-unique token so ids like `item_0`, `item_1` do not collide
     // across turns. Codex starts a new process per turn, so the ids reset each time.
-    let turn_id = paths::new_id();
-    let turn_id = &turn_id[..8]; // 8 hex chars is plenty to distinguish turns
+    let turn_id = &stamp[32..40]; // 8 hex chars is plenty to distinguish turns
     // The thread, as soon as codex prints it (its first event): a turn hostd cuts at a held call never prints its end.
     let mut printed: Option<String> = None;
     let mut on_line = |line: &str| {
@@ -198,6 +217,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     }
     .trim()
     .to_string();
+    let reply = journaled_reply(reply, ctx.exec, stdout);
 
     let usage = (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage);
 

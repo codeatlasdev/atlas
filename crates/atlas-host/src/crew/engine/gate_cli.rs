@@ -9,11 +9,12 @@
 //! Nothing is read from the work tree.
 
 use std::io::{Read, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::crew::github::app::helper::Endpoint;
+use crate::crew::mcp::HOSTD_AWAY;
 
 /// What the command does: the exit code and what it prints.
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +45,30 @@ impl Outcome {
 /// One HTTP exchange with hostd's hook server: `(status, body)`.
 type Post<'a> = &'a dyn Fn(&Endpoint, &str, &str, Duration) -> Result<(u16, String), String>;
 
+/// [`Post`], asked again while hostd is away, when the turn has a file that says where hostd is now (it outlives a restart,
+/// `engine::held`): as `crew mcp` does for a permission request.
+fn post_while_away(
+    env: &dyn Fn(&str) -> Option<String>,
+    post: Post<'_>,
+    mut ep: Endpoint,
+    path: impl Fn(&Endpoint) -> String,
+    body: &str,
+    timeout: Duration,
+) -> Result<(u16, String), String> {
+    let held = env("ATLAS_HOOK_ENDPOINT").is_some_and(|f| !f.is_empty());
+    let mut until = None;
+    loop {
+        let sent = post(&ep, &path(&ep), body, timeout);
+        let until = *until.get_or_insert_with(|| Instant::now() + HOSTD_AWAY);
+        if sent.is_ok() || !held || Instant::now() >= until {
+            return sent;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        // The next hostd listens on another port.
+        ep = Endpoint::from_env(env).unwrap_or(ep);
+    }
+}
+
 /// The decision of one hook event, given a way to reach hostd (`post`) and the environment (`env`).
 pub fn decide(
     kind: &str,
@@ -62,9 +87,11 @@ pub fn decide(
             if let Some(ep) = Endpoint::from_env(&env) {
                 let body =
                     json!({"pane_key": ep.pane_key, "nonce": env("ATLAS_GATE_NONCE")}).to_string();
-                let _ = post(
-                    &ep,
-                    &format!("/crew/{}/gate_ready", ep.crewmate),
+                let _ = post_while_away(
+                    &env,
+                    post,
+                    ep,
+                    |ep| format!("/crew/{}/gate_ready", ep.crewmate),
                     &body,
                     Duration::from_secs(10),
                 );
@@ -97,7 +124,8 @@ fn pre_tool_use(
     .to_string();
     // hostd waits for a person up to its own limit; this read outlives it so hostd's answer, a timeout deny included, comes first.
     let wait = crate::agents::hook_server::CREWMATE_DECISION_WAIT + Duration::from_secs(60);
-    let (status, reply) = match post(&ep, &format!("/hook/{kind}/decision"), &body, wait) {
+    let path = |_: &Endpoint| format!("/hook/{kind}/decision");
+    let (status, reply) = match post_while_away(env, post, ep, path, &body, wait) {
         Ok(r) => r,
         Err(e) => return Outcome::block(format!("the approval request failed: {e}")),
     };
@@ -182,6 +210,46 @@ pub fn run(kind: &str) -> i32 {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    // #1574: a turn that outlives hostd has a file that says where hostd is now. A call made while hostd is away is made
+    // again, to the new port, and is not refused.
+    #[test]
+    fn a_held_turns_call_is_asked_again_until_hostd_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("endpoint");
+        let at = |port: u16| {
+            std::fs::write(
+                &file,
+                format!("ATLAS_HOOK_PORT={port}\nATLAS_HOOK_TOKEN=tok\n"),
+            )
+            .unwrap();
+        };
+        at(4000);
+        let ports = RefCell::new(vec![]);
+        let post = |ep: &Endpoint, _: &str, _: &str, _: Duration| {
+            ports.borrow_mut().push(ep.port);
+            if ep.port == 4000 {
+                at(4001);
+                return Err("hostd is not reachable".to_string());
+            }
+            Ok((200, r#"{"decision":"allow"}"#.to_string()))
+        };
+        let path = file.to_string_lossy().into_owned();
+        let out = decide(
+            "codex",
+            &pre("Bash", json!({"command": "ls"})),
+            |k| {
+                if k == "ATLAS_HOOK_ENDPOINT" {
+                    Some(path.clone())
+                } else {
+                    env(k)
+                }
+            },
+            &post,
+        );
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(*ports.borrow(), [4000, 4001]);
+    }
 
     type Reply = Result<(u16, String), String>;
 

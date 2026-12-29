@@ -478,8 +478,10 @@ pub struct Server {
 fn capabilities(memory: &Memory) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
-        use super::protocol::{CAP_NO_CGROUP, CAP_NO_LANDLOCK, CAP_PEER_TASK, CAP_WRITE_SANDBOX};
-        let mut caps = vec![CAP_PEER_TASK.to_string()];
+        use super::protocol::{
+            CAP_NO_CGROUP, CAP_NO_LANDLOCK, CAP_PEER_TASK, CAP_SESSION_PID, CAP_WRITE_SANDBOX,
+        };
+        let mut caps = vec![CAP_PEER_TASK.to_string(), CAP_SESSION_PID.to_string()];
         let landlock = super::sandbox::abi().is_some();
         if landlock && memory.confines() {
             caps.push(CAP_WRITE_SANDBOX.to_string());
@@ -496,7 +498,7 @@ fn capabilities(memory: &Memory) -> Vec<String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = memory;
-        vec![]
+        vec![super::protocol::CAP_SESSION_PID.to_string()]
     }
 }
 
@@ -1023,9 +1025,11 @@ impl Server {
         match self.sessions.lock().get(&session) {
             None => unknown(session),
             Some(Entry {
+                pid,
                 state: State::Running(_),
                 ..
             }) => Response::Exit {
+                pid: *pid,
                 exited: false,
                 code: None,
                 oom_cap: None,
@@ -1033,9 +1037,11 @@ impl Server {
                 oom_shared: false,
             },
             Some(Entry {
+                pid,
                 state: State::Exited { code, oom, .. },
                 ..
             }) => Response::Exit {
+                pid: *pid,
                 exited: true,
                 code: *code,
                 oom_cap: oom.map(|o| o.cap),

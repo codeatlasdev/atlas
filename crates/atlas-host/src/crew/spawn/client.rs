@@ -225,6 +225,7 @@ impl Client {
                 oom_cap,
                 oom_source,
                 oom_shared,
+                ..
             } => Ok((
                 exited,
                 code,
@@ -234,6 +235,16 @@ impl Client {
                     shared: oom_shared,
                 }),
             )),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// The process `session` was started as; 0 from a helper that does not say ([`CAP_SESSION_PID`]).
+    ///
+    /// [`CAP_SESSION_PID`]: super::protocol::CAP_SESSION_PID
+    pub fn session_pid(&self, session: u64) -> io::Result<u32> {
+        match self.call(&Request::Wait { session })?.0 {
+            Response::Exit { pid, .. } => Ok(pid),
             other => Err(unexpected(other)),
         }
     }
@@ -540,6 +551,55 @@ fn unexpected(r: Response) -> io::Error {
 mod tests {
     use super::*;
     use crate::crew::spawn::protocol::Mode;
+
+    // #1574: a hostd that starts after another takes an own-user turn's session up only when the helper still has that
+    // very process. And hostd's end of one engine's socket, which the keeper keeps a copy of, reaches no engine.
+    #[test]
+    fn a_later_client_learns_whose_a_session_is_and_no_engine_holds_hostds_end_of_another() {
+        let r = crate::crew::spawn::testing::rig();
+        r.engine("claude", "exec /bin/sleep 600");
+        let req = SpawnReq {
+            user: crate::crew::spawn::testing::USER.into(),
+            argv: vec!["claude".into()],
+            env: Default::default(),
+            cwd: r.work().to_string_lossy().into_owned(),
+            mode: Mode::Pipe,
+            cols: 80,
+            rows: 24,
+            task: None,
+        };
+        let (first, held) = r.client.spawn(&req).unwrap();
+        let later = Client::at(&r.setup().socket);
+        assert_eq!(later.session_pid(first.session).unwrap(), first.pid);
+        assert!(later.session_pid(first.session + 100).is_err());
+        #[cfg(target_os = "linux")]
+        {
+            use std::io::Read;
+            use std::os::fd::AsRawFd;
+            let kept = held.try_clone().unwrap();
+            let ends: Vec<String> = [&held, &kept]
+                .iter()
+                .map(|fd| {
+                    std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            r.engine("claude", "exec /bin/sh -c '/bin/ls -l /proc/$$/fd'");
+            let (_, out) = r.client.spawn(&req).unwrap();
+            let mut seen = String::new();
+            let _ = std::fs::File::from(out).read_to_string(&mut seen);
+            assert!(seen.contains("socket:["), "{seen}");
+            for end in &ends {
+                assert!(!seen.contains(end.as_str()), "{end}: {seen}");
+            }
+        }
+        drop(held);
+        later
+            .signal(first.session, atlas_core::sys::SIGKILL)
+            .unwrap();
+    }
 
     // The helper starts the process before it answers, so an answer the client cannot use (here: no fd) must not leave
     // that process running with nobody holding its session: the answer names the session, and the client ends it.

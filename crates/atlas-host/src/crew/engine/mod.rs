@@ -192,10 +192,11 @@ impl TurnCancel {
     }
 
     #[cfg(unix)]
-    /// The handle of a turn an earlier hostd began, with the secret its engine already holds.
-    pub(crate) fn taken_up(secret: &str) -> Self {
+    /// The handle of a turn an earlier hostd began at `started` (unix seconds), with the secret its engine already holds.
+    pub(crate) fn taken_up(secret: &str, started: u64) -> Self {
         Self {
             secret: Some(secret.into()),
+            started_ms: started.saturating_mul(1000),
             ..Self::new()
         }
     }

@@ -1454,6 +1454,17 @@ mod tests {
         assert_eq!(probe_fds(&seen), [0, 1, 2], "{seen}");
         assert!(seen.contains("NoNewPrivs:\t1"), "{seen}");
 
+        // #1574: while hostd's end of one engine is held, and a copy of it kept (the keeper's), another engine of the same
+        // user still gets its stdio and nothing else.
+        let kept = s.fd.try_clone().unwrap();
+        let next = spawn_in(&w, &r, ids, &format!("{dir}/home")).unwrap();
+        let mut seen = String::new();
+        std::fs::File::from(next.fd.try_clone().unwrap())
+            .read_to_string(&mut seen)
+            .ok();
+        assert_eq!(probe_fds(&seen), [0, 1, 2], "{seen}");
+        drop(kept);
+
         // N4: the link is the crewmate's own doing (it could not make it in root's directory, but `work/` is its).
         std::os::unix::fs::symlink(&secret, format!("{dir}/work/link")).unwrap();
         r.cwd = format!("{dir}/work/link");

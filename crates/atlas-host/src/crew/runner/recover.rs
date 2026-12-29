@@ -227,7 +227,7 @@ fn end_old_turns(
 ) -> Vec<Held> {
     let held = crate::crew::engine::turn_record::end_all(&hub.crew.store, &crewmate.id, taken);
     #[cfg(unix)]
-    end_old_isolated_turns(hub, crewmate);
+    end_old_isolated_turns(hub, crewmate, taken);
     held
 }
 
@@ -295,7 +295,11 @@ fn fail(hub: &Hub, crewmate: &Crewmate, t: &Task, error: String, words: Option<S
 }
 
 #[cfg(unix)]
-fn end_old_isolated_turns(hub: &Hub, crewmate: &Crewmate) {
+fn end_old_isolated_turns(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    taken: &std::collections::HashSet<String>,
+) {
     use crate::crew::spawn::{client::Client, protocol::CAP_WRITE_SANDBOX};
     let store = &hub.crew.store;
     let Some((setup, iso)) = store.isolation().zip(store.isolated(&crewmate.id)) else {
@@ -307,7 +311,8 @@ fn end_old_isolated_turns(hub: &Hub, crewmate: &Crewmate) {
     let running: Vec<Task> = store
         .read_tasks(&crewmate.id, crate::crew::store::default_task_limit())
         .into_iter()
-        .filter(|t| t.state == TaskState::Running)
+        // A turn taken up goes on (`takeup`: the crewmate's only running one).
+        .filter(|t| t.state == TaskState::Running && !taken.contains(&t.id))
         .collect();
     if running.is_empty() {
         return;

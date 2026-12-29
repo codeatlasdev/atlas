@@ -321,7 +321,12 @@ async fn prepare_work_dir(
             .as_ref()
             .and_then(triggers::github_events::pr_branch)
             .map(str::to_string);
-        super::say_stage(hub, &crewmate.id, &task.id, "getting_project");
+        super::say_stage(
+            hub,
+            &crewmate.id,
+            &task.id,
+            super::StageCode::GettingProject,
+        );
         let checkout = async {
             let p = project::prepare(proj, &crewmate.id, &hub.crew.dir, iso.clone(), &git).await?;
             crate::crew::github::app::use_project_origin(hub, &crewmate.id, &git, &p).await;

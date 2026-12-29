@@ -339,7 +339,7 @@ Defaults follow macOS, Zed and browser conventions. Every shortcut is a named co
 | ⌘/                        | shortcuts cheat sheet                                                                                                        |
 | ⌘N                        | new worktree                                                                                                                 |
 | ⌘T / ⌘⇧A / ⌃⇧\`           | new terminal / new agent session / new terminal (VS Code's key, with a terminal focused too)                                 |
-| ⌘W / ⌥⌘W / ⇧⌘W            | close tab (asks when a process is running) / close other tabs / close tab. "Close all tabs in the pane" has no key: palette, tab menu and menu bar |
+| ⌘W / ⌥⌘W / ⇧⌘W            | close tab (asks when work would end, [below](#closing-without-losing-work)) / close other tabs / close tab. "Close all tabs in the pane" has no key: palette, tab menu and menu bar |
 | ⌘⇧T                       | reopen the last closed tab (editors, diffs, browser, logs, config and PRs return in place; terminals restart)                |
 | ⌘1…⌘8 / ⌘9                | tab 1 to 8 by position in the focused pane / last tab                                                                        |
 | ⌘⇧] / ⌘⇧[                 | next / previous tab (Windows/Linux also Ctrl+PgDn / Ctrl+PgUp)                                                               |
@@ -378,6 +378,14 @@ Spaces and sidebars: every repo is a space with its own accent color (derived fr
 Settings has thirteen sections in three groups (twelve off macOS, where **Capture** is hidden). **Atlas**: **General** (updates, update channel, display language), **Appearance**, **Notifications & sounds**, **Capture**, **Keyboard shortcuts** and **Help & onboarding**. **Work**: **Workspaces**, **Editor**, **Terminal**, **Git** and **Agents**. **Connect**: **Integrations** (tabs **Shell & links**, **Agent hooks**, **SSH hosts** and **Mobile**) and **Atlas Crew**. The search box at the top finds any setting by what it does ("font", "clipboard", "branch") and jumps to it; the full map is in [Desktop settings](desktop-settings.md#where-things-are-in-settings). **Appearance** is one page: a picker of theme cards with Atlas Dark/Light (Tokyo Night based) as the default, next to Dracula/Alucard and One Dark/Light, a separate **Terminal theme**, import from Ghostty, iTerm, VS Code, Alacritty and Base16, from a zip or folder of themes (or drop Zed theme JSON into `~/.atlas/themes/`), export and **Accent color**; then zoom, interface font and size, the file panel (side, icons, indent) and the active-pane border and dimming. **Editor** has two tabs: **Editor** (code font, size, line spacing, editing and display options, with a live sample) and **Languages** (language servers). **Terminal** has **Fast terminal (GPU)** (macOS), the terminal host restart, font, size, ligatures, minimum contrast, cursor shape and blinking, padding, scrollback and whether programs may copy to your clipboard (_Ask each time_ / _Always allow_ / _Never_). Appearance changes apply immediately; terminal changes apply to terminals opened afterwards. The values are saved in `~/.atlas/desktop/settings.json` (`buffer_font_*`, `ui_font_*`, `terminal.*`, `project_panel.*`, `active_pane_modifiers`); the **Advanced: edit settings.json** link in Settings → Editor opens it in an editor tab.
 
 **Fields.** Every text field, search box and text area has the same edge on four sides, one focus and one error style. The edge keeps a contrast of at least 3:1 in every theme, imported ones included. Buttons share the fields' corner and height.
+
+## Closing without losing work
+
+Closing or restarting a terminal, closing a group of tabs, removing a worktree or a project, moving an agent to its chat and stopping a terminal from Memory pressure first say what would end: a program in front, an agent that is working or waiting, its helpers and the commands it left running, also when its reply is over. When Atlas cannot tell, it asks. Keeping everything is the first answer.
+
+A closed tab leaves at once and its program runs on for 30 seconds: **Undo** brings back the same program, screen and place. The terminal host keeps that time, so it holds also if the app quits meanwhile. Restart, removal and Memory pressure end the program as soon as you confirm. Quitting Atlas ends no terminal.
+
+A terminal that ended says who ended it: you, the program leaving, a signal, or the terminal host going away. A terminal whose picture stopped says that the program is still running and offers **Reload the view**, which touches only the picture. A view the terminal host cut off for not reading attaches again by itself.
 
 ## Automation
 

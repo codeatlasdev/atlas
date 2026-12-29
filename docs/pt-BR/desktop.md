@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "c3ddce4c96a5e4eede40c38978211bb7a853f98f"
+source_sha: "da8587b4c3a66079021d9839923b7be6dc75e0cb"
 translation: machine
 ---
 
@@ -341,7 +341,7 @@ Os padrões seguem as convenções do macOS, do Zed e dos navegadores. Todo atal
 | ⌘/                        | folha de atalhos |
 | ⌘N                        | nova worktree |
 | ⌘T / ⌘⇧A / ⌃⇧\`           | novo terminal / nova sessão de agente / novo terminal (a tecla do VS Code, também com um terminal em foco) |
-| ⌘W / ⌥⌘W / ⇧⌘W            | fechar aba (pergunta quando há um processo em execução) / fechar as outras abas / fechar aba. "Fechar todas as abas do painel" não tem tecla: paleta, menu da aba e barra de menus |
+| ⌘W / ⌥⌘W / ⇧⌘W            | fechar aba (pergunta quando há trabalho que seria encerrado, [abaixo](#fechar-sem-perder-trabalho)) / fechar as outras abas / fechar aba. "Fechar todas as abas do painel" não tem tecla: paleta, menu da aba e barra de menus |
 | ⌘⇧T                       | reabrir a última aba fechada (editores, diffs, navegador, logs, config e PRs voltam no lugar; terminais reiniciam) |
 | ⌘1…⌘8 / ⌘9                | aba 1 a 8 por posição no painel em foco / última aba |
 | ⌘⇧] / ⌘⇧[                 | próxima / anterior aba (Windows/Linux também Ctrl+PgDn / Ctrl+PgUp) |
@@ -380,6 +380,14 @@ Espaços e barras laterais: cada repositório é um espaço com a sua cor de des
 As configurações têm treze seções em três grupos (doze fora do macOS, onde **Captura** fica oculta). **Atlas**: **Geral** (atualizações, canal de atualização, idioma de exibição), **Aparência**, **Notificações e sons**, **Captura**, **Atalhos de teclado** e **Ajuda e primeiros passos**. **Trabalho**: **Workspaces**, **Editor**, **Terminal**, **Git** e **Agentes**. **Conectar**: **Integrações** (abas **Shell e links**, **Hooks de agentes**, **Hosts SSH** e **Mobile**) e **Atlas Crew**. A caixa de pesquisa no alto encontra qualquer configuração pelo que ela faz ("fonte", "área de transferência", "branch") e leva até ela; o mapa completo está em [Configurações do desktop](desktop-settings.md#onde-as-coisas-ficam-em-configurações). **Aparência** é uma página só: um seletor de cards de tema com Atlas Dark/Light, baseado no Tokyo Night, como padrão, ao lado de Dracula/Alucard e One Dark/Light, um **Tema do terminal** separado, importação do Ghostty, iTerm, VS Code, Alacritty e Base16, de um zip ou pasta de temas (ou solte um JSON de tema do Zed em `~/.atlas/themes/`), exportação e **Cor de destaque**; depois o zoom, a fonte e o tamanho da interface, o painel de arquivos (lado, ícones, recuo) e a borda e o esmaecimento do painel ativo. **Editor** tem duas abas: **Editor** (fonte de código, tamanho, espaçamento entre linhas, opções de edição e exibição, com um exemplo ao vivo) e **Linguagens** (language servers). **Terminal** tem **Terminal rápido (GPU)** (macOS), o reinício do host de terminais, fonte, tamanho, ligaduras, contraste mínimo, forma e piscar do cursor, margem interna, scrollback e se os programas podem copiar para a sua área de transferência (_Perguntar a cada vez_ / _Sempre permitir_ / _Nunca_). As mudanças de aparência valem na hora; as do terminal valem para os terminais abertos depois. Os valores ficam salvos em `~/.atlas/desktop/settings.json` (`buffer_font_*`, `ui_font_*`, `terminal.*`, `project_panel.*`, `active_pane_modifiers`); o link **Avançado: editar settings.json** em Configurações → Editor abre o arquivo numa aba de editor.
 
 **Campos.** Todo campo de texto, busca e área de texto tem a mesma borda nos quatro lados, um só estilo de foco e um só de erro. A borda mantém contraste de pelo menos 3:1 em qualquer tema, inclusive os importados. Os botões usam o mesmo canto e a mesma altura.
+
+## Fechar sem perder trabalho
+
+Fechar ou reiniciar um terminal, fechar um grupo de abas, remover um worktree ou um projeto, levar um agente para o chat e parar um terminal em Pressão de memória dizem antes o que seria encerrado: um programa em primeiro plano, um agente trabalhando ou esperando, os ajudantes dele e os comandos que ficaram rodando, mesmo com a resposta já terminada. Quando o Atlas não consegue saber, ele pergunta. Manter tudo é a primeira resposta.
+
+A aba fechada sai na hora e o programa continua por 30 segundos: **Desfazer** traz de volta o mesmo programa, a mesma tela e o mesmo lugar. Quem conta esse tempo é o host de terminais, então vale também se o app fechar no meio. Reiniciar, remover e Pressão de memória encerram o programa assim que você confirma. Sair do Atlas não encerra nenhum terminal.
+
+Um terminal encerrado diz quem o encerrou: você, o programa que saiu, um sinal ou o host de terminais que parou. Um terminal cuja imagem parou diz que o programa continua rodando e oferece **Recarregar a visão**, que mexe só na imagem. Uma visão que o host de terminais cortou por não estar lendo se conecta de novo sozinha.
 
 ## Automação
 

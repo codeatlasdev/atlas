@@ -511,10 +511,12 @@ The other commands need Atlas Desktop running (control socket `~/.atlas/desktop.
 ## `atlas term`
 
 ```text
-atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty> | wait <pty> --for exit|idle [--timeout S]   [--json]
+atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty> [--force] | wait <pty> --for exit|idle [--timeout S]   [--json]
 ```
 
 Terminals of Atlas Desktop. With the app open it routes through the app (SSH hosts, agent state: `wait --for idle` returns when an agent's turn ends); otherwise it talks to the local `atlas hostd`. `send --enter` to an agent tab submits the text as a prompt. `wait` exits 2 on timeout.
+
+`kill` refuses, with exit 3, a terminal whose end would lose work (a program in front, an agent at work, its helpers or background commands): `--json` answers `{"code": "term.would_lose", "args": {...}}`, or `term.unknown_loss` when the host cannot tell. `--force` ends it anyway.
 
 ## `atlas chat`
 

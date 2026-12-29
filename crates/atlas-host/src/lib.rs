@@ -13,6 +13,7 @@ macro_rules! log_line {
     }};
 }
 
+pub mod agent_input;
 pub mod agents;
 pub mod bundle;
 pub mod care;

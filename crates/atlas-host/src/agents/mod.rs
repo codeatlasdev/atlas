@@ -328,6 +328,15 @@ pub fn normalize(cur: Option<State>, p: &Value) -> Option<State> {
     match ev {
         "tool_approval_requested" | "permission_request" => Some(State::Blocked),
         "tool_call" if p["tool_name"] == "ask" => Some(State::Waiting),
+        // Claude Code's questions and plan approval reach its hooks as ordinary tool calls.
+        "pre_tool_use"
+            if matches!(
+                p["tool_name"].as_str(),
+                Some("AskUserQuestion" | "ExitPlanMode")
+            ) =>
+        {
+            Some(State::Waiting)
+        }
         "agent_end" | "stop" if p["will_continue"] != true => Some(State::Done),
         "session_shutdown" | "session_end" => Some(State::Idle),
         // An approval prompt holds Blocked until it resolves or a new turn starts.

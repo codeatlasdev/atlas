@@ -119,6 +119,7 @@
 	"hostd_wire_team_name_taken": "Reply when a team name is already used in the group (code crew.team.name_taken)",
 	"hostd_wire_team_not_empty": "Reply when deleting a team that has members (code crew.team.not_empty)",
 	"hostd_wire_team_not_found": "Reply to a command that named a team the crew server does not have (code crew.team.not_found)",
+	"hostd_wire_term_agent_refused": "Error (code term.agent_refused): the terminal host refused text written by an agent. Nothing was typed.",
 	"hostd_wire_too_many_clients": "Error (code hostd.too_many_clients): hostd refused the connection because it already serves as many clients as it takes.",
 	"hostd_wire_trigger_disabled": "Error (code crew.trigger.disabled): Run now on an automation that is switched off.",
 	"hostd_wire_trigger_held": "Error (code crew.trigger.held): Run now while the server, the group or the crewmate is paused. i18n-allow dnt:crew server, dnt:crewmate",

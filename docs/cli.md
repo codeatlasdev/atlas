@@ -520,6 +520,8 @@ Terminals of Atlas Desktop. With the app open it routes through the app (SSH hos
 
 `kill` refuses, with exit 3, a terminal whose end would lose work (a program in front, an agent at work, its helpers or background commands): `--json` answers `{"code": "term.would_lose", "args": {...}}`, or `term.unknown_loss` when the host cannot tell. `--force` ends it anyway.
 
+**From inside an agent**, `send` only types into another agent that is idle or working: it is how one agent gives another a prompt. It refuses, with exit 3 and `{"code": "term.agent_refused", "args": {"pty", "reason"}, "message", "next"}`, the caller's own terminal (`own`), a terminal with no agent in front, which is your shell (`no_agent`), an agent waiting for an approval or an answer (`needs_person`) and a terminal whose state cannot be told (`unknown`). What it types is text: printable characters, newlines, tabs and a final Enter; control keys are refused (`control_keys`). The terminal host checks at every write; there is no `--force`, and a person is not affected. An instance an agent started for its own tests (`atlas desktop --agent`) takes anything.
+
 ## `atlas chat`
 
 ```text
@@ -554,7 +556,6 @@ The chats of your projects' own coding agents, without the app, through `atlas h
 - A program of your own user can write to hostd's socket itself (it could edit hostd's files too).
 - `sudo`, `env -i` or a `tmux` server you started drop the markers, so an agent behind them counts as you; a `tmux` server an agent started makes you count as the agent.
 - Only Claude Code, Codex, omp, opencode, crewmates and engines started by a chat carry a marker. Another agent you start by hand counts as you.
-- [`atlas term send`](#atlas-term) has no agent check: an agent can type `atlas chat answer` into your own shell, where it runs as yours ([issue](https://github.com/codeatlasdev/atlas/issues/1558)).
 
 With `--json` a failure is `{"error": {"code", "message", "args", "next"}}` on stdout; `next` is the command to run.
 

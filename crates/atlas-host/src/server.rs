@@ -1459,9 +1459,12 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             }
             // Input to a pty must reach it in request order: queued here, inline, and written off this loop
             // (`pty::input`), so a program that does not read holds up nothing.
-            HostCmd::PtyWrite { pty, data } => {
-                let res = crate::pty::input::write_command(&hub, &pty, &data);
-                let _ = tx.force(protocol::reply_failure(id, res));
+            HostCmd::PtyWrite {
+                pty,
+                data,
+                from_agent,
+            } => {
+                crate::pty::input::answer_write(&hub, pty, data, from_agent, id, &tx);
                 continue;
             }
             cmd @ (HostCmd::PtyResize { .. } | HostCmd::PtySignal { .. }) => {
@@ -1947,9 +1950,12 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             hub.get(&pty)?.detach(conn_id);
             Ok(json!({}))
         }
-        HostCmd::PtyWrite { pty, data } => {
-            crate::pty::input::write_command(hub, &pty, &data).map_err(String::from)
-        }
+        HostCmd::PtyWrite {
+            pty,
+            data,
+            from_agent,
+        } => crate::pty::input::write_command(hub, &pty, &data, from_agent.as_deref())
+            .map_err(String::from),
         HostCmd::PtyResize { pty, cols, rows } => {
             hub.get(&pty)?.resize(cols, rows).map_err(e)?;
             Ok(json!({}))

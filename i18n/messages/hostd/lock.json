@@ -120,6 +120,7 @@
     "hostd_wire_team_name_taken": "a7c69cd7ec56",
     "hostd_wire_team_not_empty": "33c1e97fdc38",
     "hostd_wire_team_not_found": "fe2da7af7b2c",
+    "hostd_wire_term_agent_refused": "a8c94d590603",
     "hostd_wire_too_many_clients": "3d5253faccd0",
     "hostd_wire_trigger_disabled": "0a75af9beb38",
     "hostd_wire_trigger_held": "afed02663499",

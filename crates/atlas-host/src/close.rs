@@ -224,14 +224,14 @@ pub(crate) fn resume_one(hub: &Arc<Hub>, pty: &str) {
 }
 
 /// One process of the computer.
-struct Proc {
+pub(crate) struct Proc {
     pid: u32,
     ppid: u32,
     args: Vec<String>,
 }
 
 #[cfg(unix)]
-fn processes() -> Option<Vec<Proc>> {
+pub(crate) fn processes() -> Option<Vec<Proc>> {
     let out = std::process::Command::new("ps")
         .args(["-axww", "-o", "pid=,ppid=,stat=,args="])
         .output()
@@ -259,7 +259,7 @@ fn processes() -> Option<Vec<Proc>> {
 }
 
 #[cfg(windows)]
-fn processes() -> Option<Vec<Proc>> {
+pub(crate) fn processes() -> Option<Vec<Proc>> {
     let rows = atlas_core::sys::process_rows();
     (!rows.is_empty()).then(|| {
         rows.into_iter()
@@ -272,7 +272,7 @@ fn processes() -> Option<Vec<Proc>> {
     })
 }
 
-fn program_of(arg: &str) -> &str {
+pub(crate) fn program_of(arg: &str) -> &str {
     let name = arg.rsplit(['/', '\\']).next().unwrap_or(arg);
     let name = name.trim_start_matches('-');
     name.strip_suffix(".exe").unwrap_or(name)
@@ -347,6 +347,46 @@ fn commands(rows: &[Proc], root: u32, front: u32) -> Vec<String> {
     named.into_iter().map(|(_, n)| n).collect()
 }
 
+const SHELLS: [&str; 12] = [
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+];
+
+pub(crate) fn is_shell(program: &str) -> bool {
+    SHELLS.contains(&program)
+}
+
+/// The terminal sits at the prompt of the shell it was opened on. A program that is a shell script reads as `sh`
+/// with nothing in front: only a terminal opened on a shell has a prompt.
+pub(crate) fn at_shell_prompt(s: &Session) -> bool {
+    s.at_prompt() && s.meta.argv.first().is_none_or(|a| is_shell(program_of(a)))
+}
+
+/// Whether the program in front (`name`, `pid`) is `agent`. It may run as its interpreter
+/// (`node …/claude-code/cli.js`): its command line still names it.
+pub(crate) fn agent_in_front(
+    agent: &str,
+    name: &str,
+    pid: Option<u32>,
+    rows: Option<&[Proc]>,
+) -> bool {
+    name == agent
+        || rows
+            .into_iter()
+            .flatten()
+            .any(|p| Some(p.pid) == pid && p.args.iter().take(2).any(|a| a.contains(agent)))
+}
+
 /// `pty_running`: what ending `pty` would end. Blocking (a `ps`, the agent's session files).
 ///
 /// `loses` is the verdict: a program in front that is not an agent at rest, an agent working or waiting, helpers or
@@ -358,26 +398,7 @@ pub(crate) fn running(hub: &Hub, s: &Session) -> Value {
     let fg = s.foreground();
     let rows = processes();
     let mut known = fg.is_some() && rows.is_some();
-    // A program that is a shell script reads as `sh` with nothing in front: only a terminal opened on a shell has a
-    // prompt.
-    let at_prompt = s.at_prompt()
-        && s.meta.argv.first().is_none_or(|a| {
-            [
-                "sh",
-                "bash",
-                "zsh",
-                "fish",
-                "dash",
-                "ksh",
-                "tcsh",
-                "csh",
-                "nu",
-                "pwsh",
-                "powershell",
-                "cmd",
-            ]
-            .contains(&program_of(a))
-        });
+    let at_prompt = at_shell_prompt(s);
     // What the hooks of this terminal's agent said last, while that agent's session lives.
     let status = s
         .meta
@@ -410,15 +431,11 @@ pub(crate) fn running(hub: &Hub, s: &Session) -> Value {
     // An agent at rest is not lost work by itself (it continues its session); any other program in front is,
     // also one that runs where an agent's session was left.
     let own = s.meta.argv.first().map(|a| program_of(a));
-    // An agent may run as its interpreter (`node …/claude-code/cli.js`): its command line still names it.
     let is_agent = status.as_ref().is_some_and(|st| {
-        front
-            .as_deref()
-            .is_none_or(|f| f == st.agent || Some(f) == own)
-            || rows.iter().flatten().any(|p| {
-                fg.as_ref().is_some_and(|(pid, _)| p.pid == *pid as u32)
-                    && p.args.iter().take(2).any(|a| a.contains(&st.agent))
-            })
+        front.as_deref().is_none_or(|f| {
+            let pid = fg.as_ref().map(|(pid, _)| *pid as u32);
+            Some(f) == own || agent_in_front(&st.agent, f, pid, rows.as_deref())
+        })
     });
     let program = !is_agent && front.is_some();
     let name = match &status {

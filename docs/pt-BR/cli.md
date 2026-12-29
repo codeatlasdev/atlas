@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "b63ffc1ee7254a623d76cb67b532c0964dfa1c65"
+source_sha: "cb388689df4581c136e8b286722a7183eedc4096"
 translation: machine
 ---
 
@@ -522,6 +522,8 @@ Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado 
 
 `kill` recusa, com saída 3, um terminal cujo fim perderia trabalho (um programa em primeiro plano, um agente trabalhando, os ajudantes ou comandos dele em segundo plano): com `--json` a resposta é `{"code": "term.would_lose", "args": {...}}`, ou `term.unknown_loss` quando o host não consegue saber. `--force` encerra mesmo assim.
 
+**De dentro de um agente**, o `send` só digita em outro agente que esteja parado ou trabalhando: é assim que um agente passa um prompt a outro. Ele recusa, com saída 3 e `{"code": "term.agent_refused", "args": {"pty", "reason"}, "message", "next"}`, o terminal de quem chama (`own`), um terminal sem agente em primeiro plano, que é o seu shell (`no_agent`), um agente esperando uma aprovação ou uma resposta (`needs_person`) e um terminal cujo estado não dá para saber (`unknown`). O que ele digita é texto: caracteres imprimíveis, quebras de linha, tabs e um Enter no fim; teclas de controle são recusadas (`control_keys`). O host de terminais checa a cada escrita; não existe `--force`, e uma pessoa não é afetada. Uma instância que um agente abriu para os próprios testes (`atlas desktop --agent`) aceita qualquer coisa.
+
 ## `atlas chat`
 
 ```text
@@ -556,7 +558,6 @@ Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd`
 - Um programa do seu próprio usuário pode escrever direto no socket do hostd (e também poderia editar os arquivos dele).
 - `sudo`, `env -i` ou um servidor `tmux` que você iniciou perdem os marcadores, e um agente atrás deles conta como você; um servidor `tmux` iniciado por um agente faz você contar como o agente.
 - Só Claude Code, Codex, omp, opencode, crewmates e engines iniciados por um chat têm marcador. Outro agente que você iniciar à mão conta como você.
-- O [`atlas term send`](#atlas-term) não checa agentes: um agente pode digitar `atlas chat answer` no seu próprio shell, onde o comando roda como seu ([issue](https://github.com/codeatlasdev/atlas/issues/1558)).
 
 Com `--json` uma falha é `{"error": {"code", "message", "args", "next"}}` na saída padrão; `next` é o comando a executar.
 

@@ -43,6 +43,8 @@ atlas term ls --json
 
 # Send a prompt (agent) or raw text (plain terminal)
 atlas term send <pty> "explain this code" --enter
+# From an agent, only into ANOTHER agent that is idle or working. Refused (exit 3, term.agent_refused):
+# your own terminal, a plain shell, an agent waiting for approval or an answer, an unknown state, control keys (only text is typed).
 
 # Read last 200 lines (ANSI stripped)
 atlas term read <pty> --lines 50

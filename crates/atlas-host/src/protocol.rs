@@ -102,6 +102,8 @@ pub const PUSH_SYNC: &str = "crew_sync";
 /// Windows has no live `upgrade`: pty handles cannot move to a successor the way Unix passes
 /// master fds, so clients restart the daemon when it has no running terminal (see
 /// `upgrade::decide`).
+pub const TERM_AGENT_GUARD: &str = "term_agent_guard";
+
 pub fn caps(crew_host: bool) -> Vec<&'static str> {
     // `push_wants` (every hostd, #696): a client chooses the pushes it gets beyond what every client always got.
     let mut v: Vec<&'static str> = vec![
@@ -111,6 +113,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
         "agent_sessions",
         "term_return",
+        // `from_agent` on `pty_write` (#1558): what an agent types is checked where it is written. A client that
+        // writes for an agent sends nothing to a hostd without this.
+        TERM_AGENT_GUARD,
         "push",
         "update",
         "push_wants",
@@ -406,6 +411,10 @@ pub enum HostCmd {
     PtyWrite {
         pty: String,
         data: String,
+        /// An agent writes this (cap `term_agent_guard`): the value is its own terminal (`ATLAS_PTY_ID`, empty
+        /// outside one). Refused with `term.agent_refused` unless another agent is at work there (`agent_input`).
+        #[serde(default)]
+        from_agent: Option<String>,
     },
     PtyResize {
         pty: String,
@@ -2389,6 +2398,7 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `term.agent_refused` | `pty`, `reason` (`own`, `no_agent`, `needs_person`, `unknown`, `control_keys`) | `pty_write` with `from_agent` into the writer's own terminal, one with no agent in front, one whose agent waits for a person, or one whose state cannot be told, or of bytes that are not text: nothing was typed |
 /// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
@@ -2398,6 +2408,7 @@ pub const REPLY_CODES: &[&str] = &[
     FILE_TOO_LARGE,
     PART_OFF,
     UPDATING,
+    crate::agent_input::REFUSED,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
@@ -2892,6 +2903,7 @@ mod tests {
             "too large",
         ));
         chats.extend(crate::agents::serve::samples());
+        chats.push(crate::agent_input::refused("p1", "needs_person"));
         chats.extend(crate::care::samples());
         chats.push(Coded::new(
             UPDATING,

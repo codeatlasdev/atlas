@@ -510,19 +510,33 @@ async fn probe(sb: &Sandbox, with_keeper: bool) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_program_sees_the_same_world_with_and_without_the_keeper() {
     let sb = Sandbox::new();
-    let kept = probe(&sb, true).await;
-    let direct = probe(&sb, false).await;
+    // A BSD tty whose output queue fills up at the end of a line writes that line's `\r` again when it goes on.
+    let once = |out: String| out.replace("\r\r\n", "\r\n");
+    let kept = once(probe(&sb, true).await);
+    let direct = once(probe(&sb, false).await);
     // Shells print the umask with three or four digits, and Linux names a pty `/dev/pts`.
     assert!(
         kept.trim_start_matches('0')
             .starts_with("27\r\n45 123\r\n/dev/"),
-        "{kept}"
+        "{:?}",
+        kept.lines().take(5).collect::<Vec<_>>()
     );
     assert!(
         kept.contains("leader") && kept.contains("PROBE_VAR=a value  with spaces"),
-        "{kept}"
+        "no leader or no PROBE_VAR"
     );
-    assert_eq!(kept, direct);
+    // Names only: the values are the environment of whoever runs the test, and this may be printed by a public CI.
+    let only = |a: &str, b: &str| -> Vec<String> {
+        a.lines()
+            .filter(|l| !b.lines().any(|m| m == *l))
+            .map(|l| l.split('=').next().unwrap_or_default().to_string())
+            .collect()
+    };
+    let (with, without) = (only(&kept, &direct), only(&direct, &kept));
+    assert!(
+        kept == direct,
+        "only with the keeper: {with:?}; only without: {without:?}"
+    );
 }
 
 /// What is the keeper's own. On Linux the resident size counts the pages of the binary it shares with every other

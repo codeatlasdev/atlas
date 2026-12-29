@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "0f29f117e342d47df7e49f5531d5eef1151b364c"
+source_sha: "96b35092e132812b17ff5105d3bd4ac2d0b82b6f"
 translation: machine
 ---
 
@@ -151,7 +151,7 @@ Um só processo guardando todos os masters de PTY e todo o resto significava que
   | Fila, rascunho, registro de envios, mensagem em execução | `record.json`, como antes |
   | Passagem para um terminal que espera o turno; temporizadores de ociosidade | o cliente pede de novo; os temporizadores recomeçam |
 
-- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. Uma exceção: um histórico que passou de 4 MiB é reescrito com os últimos 2 MiB, e o que chega durante essa reescrita fica só na memória até ela terminar. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
+- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: o que chega depois de uma pausa de um milissegundo é escrito na hora, e de um programa que imprime sem parar a leitura escreve a cada 8 KiB ou quando ele faz uma pausa, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. Encerrado à força 1500 vezes enquanto 20 terminais imprimiam uma linha a cada 50 ms (Linux), o hostd perdeu uma linha uma vez. Uma exceção: um histórico que passou de 4 MiB é reescrito com os últimos 2 MiB, e o que chega durante essa reescrita fica só na memória até ela terminar. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
 - A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.
 - Um hostd antigo sem guardião entrega os terminais como antes; o novo dá ao guardião uma cópia de cada master. Os códigos de saída deles ficam desconhecidos, pois não são filhos do guardião. Um guardião mais novo substitui o antigo no mesmo processo (`exec`), com filhos e códigos de saída.
 - O macOS dá o que você permitiu ao Atlas aos processos pelos quais o app é responsável. Um guardião que sobrou de antes de uma atualização do app responde a um processo que não existe mais, então o hostd passa a iniciar os terminais ele mesmo e dá ao guardião uma cópia, até o guardião não ter nada rodando e ser substituído.

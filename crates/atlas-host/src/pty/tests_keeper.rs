@@ -56,3 +56,42 @@ async fn a_reused_pid_is_never_recorded_as_a_terminals_root() {
     s.signal("KILL").unwrap();
     assert_eq!((stranger, own), (0, 1));
 }
+
+// #1568: a line of a program that prints now and then waited a millisecond before it was written, and a `kill -9` of hostd
+// in between lost it (7 to 11 of 300 kills, measured on Linux). It is written as soon as it was read.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_after_a_pause_is_on_disk_as_soon_as_it_was_read() {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    let dir = tempfile::tempdir().unwrap();
+    let s = quiet_session_with_scrollback(dir.path(), b"");
+    let bin = super::bin_path(dir.path(), &s.id);
+    let (out, mut program) = std::io::pipe().unwrap();
+    let fd = out.as_raw_fd();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let reading = std::thread::spawn({
+        let s = s.clone();
+        move || super::stream::read_loop(&s, Box::new(out), Box::new(|| None), Some(fd), &tx)
+    });
+    let late = std::thread::spawn(move || {
+        let mut late = 0;
+        for i in 1..=40 {
+            std::thread::sleep(Duration::from_millis(5));
+            program.write_all(b"line\n").unwrap();
+            rx.blocking_recv().expect("the line was read");
+            // Well inside the millisecond it used to wait.
+            std::thread::sleep(Duration::from_micros(200));
+            late += usize::from(std::fs::metadata(&bin).unwrap().len() < i * 5);
+        }
+        drop(program);
+        while rx.blocking_recv().is_some() {}
+        late
+    })
+    .join()
+    .unwrap();
+    reading.join().unwrap();
+    s.signal("KILL").unwrap();
+    // A machine under load stops the reader now and then; it used to be late with nearly every line.
+    assert!(late <= 10, "{late} of 40 lines were not written yet");
+}

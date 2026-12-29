@@ -14,16 +14,22 @@ use crate::runtime::docker::{Miss, UpError};
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
-impl ServiceManager {
-    /// Start `names` off the loop: `compose up` (when `up`), then the wait for each port, each result coming
-    /// back as [`Finished::Composed`]. Stopping every one of them ends the `compose` run. `apps` is the start
-    /// of the whole stack: `compose up` of the whole project, then `InfraReady` however it went.
-    pub(super) fn compose_start(
-        &mut self,
-        names: Vec<String>,
+/// What a compose start is for.
+pub(super) enum Run {
+    /// The whole stack (`compose up` of the project, when `up`): `InfraReady` with `apps` however it went.
+    Stack {
         up: bool,
-        apps: Option<Vec<String>>,
-    ) {
+        apps: Vec<String>,
+    },
+    Start,
+    /// A running container is restarted as well.
+    Restart,
+}
+
+impl ServiceManager {
+    /// Start `names` off the loop: `compose up`, then the wait for each port, each result coming
+    /// back as [`Finished::Composed`]. Stopping every one of them ends the `compose` run.
+    pub(super) fn compose_start(&mut self, names: Vec<String>, run: Run) {
         let (alive, mut cancel) = watch::channel(());
         let alive = Arc::new(alive);
         let mut wanted = Vec::with_capacity(names.len());
@@ -44,7 +50,10 @@ impl ServiceManager {
             self.compose_whole = Some(alive);
         }
 
-        let docker = self.docker.clone().filter(|_| up);
+        let docker = self
+            .docker
+            .clone()
+            .filter(|_| !matches!(run, Run::Stack { up: false, .. }));
         let abandoned = Arc::clone(&self.abandoned);
         let tx = self.event_tx.clone();
         let task = tokio::spawn(async move {
@@ -57,17 +66,28 @@ impl ServiceManager {
             };
             let up = match &docker {
                 Some(docker) => {
-                    let services: Vec<String> = match apps {
-                        Some(_) => Vec::new(),
-                        None => wanted.iter().map(|(n, ..)| n.clone()).collect(),
+                    let services: Vec<String> = match run {
+                        Run::Stack { .. } => Vec::new(),
+                        Run::Start | Run::Restart => {
+                            wanted.iter().map(|(n, ..)| n.clone()).collect()
+                        }
                     };
+                    let restart = matches!(run, Run::Restart);
                     let ports: Vec<u16> = wanted.iter().filter_map(|w| w.2).collect();
-                    docker.up(&services, &ports, &mut cancel).await
+                    docker.up(&services, &ports, restart, &mut cancel).await
                 }
-                None => Ok(()),
+                None => Ok(None),
             };
             match up {
-                Ok(()) => {
+                Ok(said) => {
+                    if let Some(note) = said {
+                        for (name, ..) in &wanted {
+                            let _ = tx.send(ManagerEvent::Offloop(Finished::Said {
+                                name: name.clone(),
+                                note: note.clone(),
+                            }));
+                        }
+                    }
                     for (name, epoch, closed) in port_waits(&wanted, &cancel).await {
                         done(name, epoch, closed.map(|n| (n, false)));
                     }
@@ -89,7 +109,9 @@ impl ServiceManager {
                 }
             }
             // App services start whatever became of the infra, unless the stack is going down.
-            if let Some(app_names) = apps
+            if let Run::Stack {
+                apps: app_names, ..
+            } = run
                 && !abandoned.load(Ordering::SeqCst)
             {
                 let _ = tx.send(ManagerEvent::InfraReady { app_names });
@@ -226,7 +248,7 @@ impl ServiceManager {
             return;
         }
         let reason = match seen {
-            Ok(()) => return self.compose_start(names, true, None),
+            Ok(()) => return self.compose_start(names, Run::Start),
             Err(Miss::Gone(reason)) => reason,
             Err(Miss::Silent) => crate::runtime::docker::daemon_down(),
         };

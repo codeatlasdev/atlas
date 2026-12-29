@@ -178,9 +178,12 @@ impl ServiceManager {
 
     /// Whether there is something to start or restart: a process atlas runs, or a compose service.
     pub fn can_restart(&self, name: &str) -> bool {
-        self.services
-            .get(name)
-            .is_some_and(|s| s.command.is_some() || self.docker.is_some())
+        self.runs_process(name) || (self.docker.is_some() && self.services.contains_key(name))
+    }
+
+    /// Whether atlas runs a process for `name`.
+    pub fn runs_process(&self, name: &str) -> bool {
+        self.services.get(name).is_some_and(|s| s.command.is_some())
     }
 
     /// A session still waiting for what comes before its process.

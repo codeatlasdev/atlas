@@ -29,6 +29,8 @@
     "tui_config_problems_hostname_duplicate": "ea5f816c0d56",
     "tui_config_problems_idle_stop_needs_on_request": "b75bd8f2c9a1",
     "tui_config_problems_key_builtin": "8f817c9f7ca6",
+    "tui_config_problems_land_bad_glob": "a62bb84978fa",
+    "tui_config_problems_land_blank": "bb4f4594bb53",
     "tui_config_problems_memory_warn_above_max": "345851e3ce60",
     "tui_config_problems_not_saved": "16a120872175",
     "tui_config_problems_on_request_no_port": "58216985e87a",

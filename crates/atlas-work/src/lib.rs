@@ -3,6 +3,7 @@
 
 pub mod check;
 pub mod guard;
+pub mod land;
 pub mod merged;
 pub mod status;
 pub mod worktrees;

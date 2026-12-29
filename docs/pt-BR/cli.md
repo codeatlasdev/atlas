@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "d9164985c0d30d608c8b3f8f09f6f18294d12939"
+source_sha: "81683149dc73424cbbff6e863a203fe6ca0b5f0a"
 translation: machine
 ---
 
@@ -338,6 +338,19 @@ Executa as [`affected.checks`](configuration.md#checks) alcançadas pelo que mud
 Uma verificação acima do `budget` continua aprovada; o resultado dela traz `check.over_budget`. A lista também pode vir do [`affected.command`](configuration.md#checks).
 
 Código de saída 0: passou. 1: uma verificação falhou (`check.failed`), não pode rodar aqui (`check.cannot_run`) ou a execução foi recusada. 2: uso incorreto.
+
+## `atlas land`
+
+```
+atlas land [<branch|pr>…] [--dry-run] [--json]
+atlas land --list [--json]
+```
+
+Integra os branches ou pull requests citados, em ordem (nenhum: o branch atual). Roda uma integração por vez em cada repositório; um segundo chamador espera e diz quem está com a vez. Para cada mudança, numa worktree própria (nunca a do autor): fetch, merge da base, reescrita dos [arquivos gerados](configuration.md#land), [`atlas check`](#atlas-check) no resultado e o final que [`land.how`](configuration.md#land) pedir. Só a árvore comprovada depois do merge é integrada; se a base andar nesse meio tempo, a mudança recomeça, no máximo três vezes.
+
+Antes de enviar para a base ou fazer o merge, todos os checks do GitHub daquele head exato precisam estar concluídos e verdes (um check obrigatório que não começou conta como pendente). Um repositório sem checks precisa só da prova.
+
+Uma mudança que para não para as outras: ela traz o código, os arquivos e o próximo comando (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …), e o código de saída é 1. Nada sobre o andamento é guardado: depois de um kill, o mesmo comando faz só o que falta. Uma verificação que falha e depois passa nos mesmos bytes aparece como `flaky`, com os dois logs. `--list` mostra os branches locais que não estão na base e o motivo.
 
 ## `atlas affected`
 

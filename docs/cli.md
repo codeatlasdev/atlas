@@ -337,6 +337,19 @@ A check over its `budget` still passes; its outcome carries `check.over_budget`.
 
 Exit code 0: passed. 1: a check failed (`check.failed`), cannot run here (`check.cannot_run`) or the run was refused. 2: wrong usage.
 
+## `atlas land`
+
+```
+atlas land [<branch|pr>…] [--dry-run] [--json]
+atlas land --list [--json]
+```
+
+Lands the named branches or pull requests in order (none: the current branch). One landing runs at a time per repository; a second caller waits and says who holds the turn. For each change, in a worktree of its own (never the author's): fetch, merge the base, write the [generated files](configuration.md#land) again, run [`atlas check`](#atlas-check) on the result, and end as [`land.how`](configuration.md#land) says. Only the proven merged tree lands; a base that moves meanwhile starts the change again, three times at most.
+
+Before pushing to the base or merging, every GitHub check of that exact head must be complete and green (a required check that has not started counts as pending). A repository with no checks needs only the proof.
+
+A change that stops does not stop the others: it names its code, its files and the next command (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …) and the exit code is 1. Nothing about progress is stored: after a kill, the same command does only the rest. A check that fails and later passes on the same bytes is reported as `flaky` with both logs. `--list` shows the local branches that are not on the base and why.
+
 ## `atlas affected`
 
 ```

@@ -30,23 +30,6 @@ deploy:
 
 const AFFECTED_BASE: &str = "name: p\nservices:\n  api: { command: run }\nactions:\n  - { key: c, label: Run checks, command: x, cache: { inputs: ['crates/**'] } }\n";
 
-/// `affected.checks`.
-fn affected_checks() -> Vec<(&'static str, String)> {
-    let check =
-        |fields: &str| format!("{AFFECTED_BASE}affected:\n  checks:\n    - {{ {fields} }}\n");
-    vec![
-        (
-            "config.affected_check_id",
-            check("id: 'a b', run: x, match: ['ok/**']"),
-        ),
-        (
-            "config.affected_check_no_run",
-            check("id: a, run: ' ', match: ['ok/**']"),
-        ),
-        ("config.affected_check_no_match", check("id: a, run: x")),
-    ]
-}
-
 /// `(code, atlas.yaml)`: the YAML makes the real validators emit `code`. A code may have several samples.
 pub fn samples() -> Vec<(&'static str, String)> {
     let deploy = |from: &str, to: &str| DEPLOY_OK.replace(from, to);
@@ -285,6 +268,33 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "name: p\nservices:\n  api:\n    command: a\nroutes:\n  mailpit: 0\n".into(),
         ),
     ];
-    all.extend(affected_checks());
+    all.extend(work_samples());
     all
+}
+
+/// The blocks of the work commands (`affected.checks`, `land`).
+fn work_samples() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "config.affected_check_id",
+            format!(
+                "{AFFECTED_BASE}affected:\n  checks:\n    - {{ id: 'a b', run: x, match: ['ok/**'] }}\n"
+            ),
+        ),
+        (
+            "config.affected_check_no_run",
+            format!(
+                "{AFFECTED_BASE}affected:\n  checks:\n    - {{ id: a, run: ' ', match: ['ok/**'] }}\n"
+            ),
+        ),
+        (
+            "config.affected_check_no_match",
+            format!("{AFFECTED_BASE}affected:\n  checks:\n    - {{ id: a, run: x }}\n"),
+        ),
+        ("config.land_blank", format!("{BASE}land:\n  merge: ' '\n")),
+        (
+            "config.land_bad_glob",
+            format!("{BASE}land:\n  generated: {{ 'a/[**': x }}\n"),
+        ),
+    ]
 }

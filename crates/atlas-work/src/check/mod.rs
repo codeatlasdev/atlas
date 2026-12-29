@@ -3,7 +3,7 @@
 //! all of them.
 
 mod affected;
-mod git;
+pub(crate) mod git;
 mod output;
 mod proof;
 mod run;
@@ -23,6 +23,11 @@ use serde::Serialize;
 pub use affected::affected;
 pub use output::Slow;
 pub use run::Queue;
+
+/// Whether `tree` of the clone holding `root` has a whole proof that still counts.
+pub fn proven(root: &std::path::Path, tree: &str) -> bool {
+    git::Repo::open(root).is_ok_and(|repo| proof::Proofs::new(&repo).gate_is_fresh(tree))
+}
 
 /// What to run and where.
 pub struct Request<'a> {

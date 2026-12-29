@@ -648,6 +648,26 @@ A project whose list is computed declares no `checks`: its `command` prints them
 
 Unknown keys are config errors; so are a rule without `match`, a glob that does not parse, a blank `command` and a `tasks` entry that names no action. `atlas.local.yaml` can override `affected` like any other top-level key. This repository declares `affected: { command: bun scripts/check-changed.ts --json --stdin }`: the plan `bun run check:changed` would run for the files on stdin, as JSON, without running it.
 
+## land
+
+How [`atlas land`](cli.md#atlas-land) ends a proven change. It is read from the base branch's `atlas.yaml`, so a change cannot decide how it lands itself.
+
+```yaml
+land:
+  how: merge
+  merge: gh pr merge {pr} --squash --match-head-commit {head}
+  generated:
+    'i18n/**/lock.json': bun run i18n:fix
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `how` | `ready` (default), `push`, `merge` | `ready` pushes the proven branch and leaves it for a person. `push` is for repositories without pull requests: it fast-forwards the base, never with force. `merge` runs `merge`. |
+| `merge` | string | Command of `how: merge`, with `{pr}`, `{branch}` and `{head}` (default shown above). Its refusal is the landing's, with its words. |
+| `generated` | map | Glob of generated files to the command that writes them. A merge conflict in such a file is not a person's to solve: the commands run again after the base is merged in. |
+
+The landing worktree is prepared like a new one: the [`worktree`](#worktree) seed and `setup` run before the checks.
+
 ## agents
 
 What an AI agent may do through the [MCP control tools](mcp.md#agent-permissions-and-audit) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`, `atlas_share`). Without an `agents:` block nothing is restricted, except `atlas_share`. The one-line read-only switch:

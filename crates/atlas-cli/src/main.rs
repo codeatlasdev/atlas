@@ -129,6 +129,9 @@ enum Commands {
     /// Run what the change reaches and prove the exact tree (`affected.checks` of atlas.yaml)
     Check(commands::check::CheckArgs),
 
+    /// Land branches or pull requests on the base, one at a time, proven (`land:` of atlas.yaml)
+    Land(commands::land::LandArgs),
+
     /// What a change affects: the answer of the MCP tool `atlas_affected`
     Affected(commands::affected::AffectedArgs),
 
@@ -349,6 +352,7 @@ async fn run() -> Result<()> {
             | Commands::Wt { .. }
             | Commands::Check(_)
             | Commands::Affected(_)
+            | Commands::Land(_)
             | Commands::Browser(_)
             | Commands::File(_)
             | Commands::Run(_)
@@ -393,6 +397,7 @@ async fn run() -> Result<()> {
         Commands::Term(args) => args.run().await?,
         Commands::Chat(args) => args.run().await?,
         Commands::Check(args) => args.run().await?,
+        Commands::Land(args) => args.run().await?,
         Commands::Affected(args) => args.run().await?,
         Commands::Wt { command, json } => (commands::wt::WtArgs { command, json }).run().await?,
         Commands::Browser(args) => args.run().await?,

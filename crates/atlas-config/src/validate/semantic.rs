@@ -428,6 +428,9 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
         }
     }
 
+    if let Some(l) = &config.land {
+        errors.extend(land_problems(l));
+    }
     if let Some(d) = &config.deploy {
         deploy_rules(d, &mut errors);
     }
@@ -564,6 +567,39 @@ pub(crate) fn check_problems(checks: &[&crate::AffectedCheck], declared: bool) -
             );
         } else if let Some((code, args, message)) = bad_globs(&c.matches, i) {
             e(format!("{path}.match"), code, args, message);
+        }
+    }
+    errors
+}
+
+/// `land:` — commands that say something and globs that parse. Also read by `atlas land`, which loads it alone.
+pub fn land_problems(l: &crate::LandConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    let mut e = |path: String, code: &'static str, args: Value, message: String| {
+        errors.push(ConfigError::new(path, code, args, message));
+    };
+    let blank = "is blank: give a command or remove it";
+    if l.merge.as_deref().is_some_and(|c| c.trim().is_empty()) {
+        e(
+            "land.merge".into(),
+            code::LAND_BLANK,
+            json!({}),
+            blank.into(),
+        );
+    }
+    for (glob, command) in &l.generated {
+        let path = format!("land.generated.{glob}");
+        if command.trim().is_empty() {
+            e(path.clone(), code::LAND_BLANK, json!({}), blank.into());
+        }
+        if let Err(reason) = atlas_core::affected::check_globs(std::slice::from_ref(glob)) {
+            let message = format!("bad glob of generated files: {reason}");
+            e(
+                path,
+                code::LAND_BAD_GLOB,
+                json!({ "reason": reason }),
+                message,
+            );
         }
     }
     errors

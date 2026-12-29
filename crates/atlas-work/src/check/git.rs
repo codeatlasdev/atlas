@@ -7,7 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use atlas_core::sys::CommandExt;
 
-fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
+pub(crate) fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
     let mut c = Command::new("git");
     c.arg("-C").arg(dir).args(args).no_window();
     // Inside a git hook these point at the hook's repository and index.

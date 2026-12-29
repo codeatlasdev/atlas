@@ -351,5 +351,17 @@
       "affected.checks[0].match: needs at least one glob (e.g. 'src/**')"
     ],
     "errors": "1 config error:\n  atlas.yaml: affected.checks[0].match: needs at least one glob (e.g. 'src/**')"
+  },
+  "58 config.land_blank": {
+    "display": [
+      "land.merge: is blank: give a command or remove it"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: land.merge: is blank: give a command or remove it"
+  },
+  "59 config.land_bad_glob": {
+    "display": [
+      "land.generated.a/[**: bad glob of generated files: bad glob \"a/[**\": error parsing glob 'a/[**': unclosed character class; missing ']'"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: land.generated.a/[**: bad glob of generated files: bad glob \"a/[**\": error parsing glob 'a/[**': unclosed character class; missing ']'"
   }
 }

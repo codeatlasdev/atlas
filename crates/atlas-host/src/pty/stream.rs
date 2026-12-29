@@ -212,7 +212,7 @@ impl Session {
     }
 
     /// Both halves of a chunk of output, as the reader and the coalescer do them.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn output(self: &Arc<Self>, bytes: &[u8]) -> Vec<(u64, RawOut)> {
         self.persist(bytes);
         self.publish(bytes)
@@ -373,9 +373,10 @@ fn read_loop(
         #[cfg(unix)]
         if let Some(fd) = poll_fd {
             // No timeout: the pty's output or `Stop::set`'s byte ends the wait, so a quiet terminal's reader never
-            // wakes (it used to poll every 100 ms to look at the flag). With bytes to save, look first: while the
-            // program keeps printing they are written in larger pieces, and before sleeping they are all written.
-            let timeout = if unsaved > 0 { 0 } else { -1 };
+            // wakes (it used to poll every 100 ms to look at the flag). With bytes to save, wait a millisecond: a
+            // program that keeps printing has them written in larger pieces (a write per read cost a fifth of the
+            // throughput), and before sleeping they are all written.
+            let timeout = if unsaved > 0 { 1 } else { -1 };
             match atlas_core::sys::wait_either(fd, stop.wake_fd(), timeout) {
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Ok([false, false]) => {

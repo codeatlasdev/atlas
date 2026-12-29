@@ -106,6 +106,7 @@ pub(super) struct Saved {
     pub iso: Option<IsoRef>,
 }
 
+#[cfg(unix)]
 fn saved(dir: &Path, id: &str) -> Option<Saved> {
     serde_json::from_slice(&std::fs::read(meta_path(dir, id)).ok()?).ok()
 }

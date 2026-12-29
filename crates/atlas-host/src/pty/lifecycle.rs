@@ -231,10 +231,16 @@ impl Session {
             .unwrap_or((80, 24));
         // A program that ended while nobody watched, and whose pid may be another's by now.
         let pid = Some(e.pid);
+        // Ended and already read: shown as any terminal of an earlier daemon (no command), with its real code.
+        let argv = if fd.is_some() {
+            saved.meta.argv
+        } else {
+            Vec::new()
+        };
         let state = SessionState {
             id: e.id.clone(),
             cwd: saved.meta.cwd,
-            argv: saved.meta.argv,
+            argv,
             scope: saved.meta.scope,
             created_at: saved.meta.created_at,
             created_ms: saved.meta.created_ms,

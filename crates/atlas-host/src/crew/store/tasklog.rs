@@ -45,7 +45,10 @@ pub(super) static LOGS: parking_lot::Mutex<Option<HashMap<PathBuf, TaskLog>>> =
 
 /// Forget every task log's index; the next read builds it again from the file.
 pub(crate) fn drop_indexes() {
-    *LOGS.lock() = None;
+    // Only room to give back, and the health watch calls it: never a wait.
+    if let Some(mut logs) = LOGS.try_lock() {
+        *logs = None;
+    }
 }
 
 /// `tasks.idx` format; an index of another version is not read.

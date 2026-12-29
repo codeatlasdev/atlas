@@ -273,6 +273,17 @@ impl Chats {
             .filter(|c| c.inner.lock().record.running.is_some())
             .count()
     }
+
+    /// Whether a turn is running, without waiting on a stuck chat; `None`: it cannot be asked.
+    pub(crate) fn try_running(&self, wait: std::time::Duration) -> Option<bool> {
+        let chats: Vec<_> = self.open.try_lock_for(wait)?.values().cloned().collect();
+        for c in chats {
+            if c.inner.try_lock_for(wait)?.record.running.is_some() {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
 }
 
 /// An agent may read, send, queue and stop. What only a person decides: an answer to a permission, the trust of a

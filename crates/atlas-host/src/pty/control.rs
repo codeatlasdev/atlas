@@ -239,6 +239,11 @@ impl Session {
         Some((pid, name))
     }
 
+    /// Also `true` when it cannot be told in `wait`.
+    pub(crate) fn may_be_live(&self, wait: std::time::Duration) -> bool {
+        self.exited.try_lock_for(wait).is_none_or(|e| e.is_none())
+    }
+
     /// The `pty_list` entry. No foreground program: that costs a `ps` per session, and the list is
     /// asked for on every connect, tab operation and sidebar refresh (#110); `pty_info` has it.
     pub fn summary(&self) -> Value {

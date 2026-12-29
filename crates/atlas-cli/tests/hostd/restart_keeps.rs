@@ -178,3 +178,25 @@ async fn a_stuck_hostd_that_nothing_would_restart_is_left_running() {
     until("its verdict", async || log(&sb).contains("left running")).await;
     assert!(d.0.try_wait().unwrap().is_none());
 }
+
+// The successor of a live upgrade is not the supervisor's child; the supervisor still watches it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hostd_that_came_by_an_upgrade_still_restarts_itself() {
+    let sb = Sandbox::new();
+    let _supervisor = sb.run(&["hostd", "--supervise"], &STALL);
+    let c = connect_when_up(sb.dir()).await;
+    let pty = deaf(&sb, &c).await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await[0];
+    let first = atlas_host::client::live_hostd_pid(sb.dir()).unwrap();
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let another = |old: u32| atlas_host::client::live_hostd_pid(sb.dir()).filter(|p| *p != old);
+    until("the successor", async || another(first).is_some()).await;
+    let second = another(first).unwrap();
+    drop(connect_when_up(sb.dir()).await);
+    std::fs::write(sb.dir().join("stall-now"), "").unwrap();
+    until("the restart", async || another(second).is_some()).await;
+    let c = connect_when_up(sb.dir()).await;
+    until("the terminal", async || !gone(&c, &pty).await).await;
+    assert!(listed(&c, &pty).await["exited"].is_null());
+    assert!(alive(pid), "the program ended with a hostd");
+}

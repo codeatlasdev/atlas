@@ -22,6 +22,8 @@ pub mod state;
 /// Unclean ends this close together are a crash loop ([`LOOP_ENDS`] of them).
 const LOOP_MS: u64 = 60_000;
 const LOOP_ENDS: usize = 3;
+/// What the watchdog gives a lock before doing without.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// A part of hostd that can be off while terminals keep working.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -179,27 +181,41 @@ impl Care {
     pub fn update(&self, f: impl FnOnce(&mut Report)) {
         let mut report = self.report.lock();
         f(&mut report);
-        self.any_off
-            .store(!report.parts_off.is_empty(), Ordering::Release);
-        // A daemon whose folder was removed (it is leaving for that) must not make it again.
-        let dir = self.file.as_deref().and_then(|f| f.parent()?.parent());
-        let Some(file) = self.file.as_ref().filter(|_| dir.is_some_and(Path::is_dir)) else {
-            return;
-        };
-        let written = serde_json::to_vec(&*report)
-            .map_err(std::io::Error::other)
-            .and_then(|b| atlas_core::fs::write_atomic(file, &b, atlas_core::fs::Mode::OwnerOnly));
-        // A full disk: the terminals go on, and it is said once.
-        if let Err(e) = written
-            && !FULL.swap(true, Ordering::Relaxed)
-        {
-            // i18n-ignore: log
-            eprintln!("atlas hostd: cannot write {}: {e}", file.display());
+        self.keep(&report);
+    }
+
+    /// [`update`](Self::update) for the watchdog, which must not wait on a part that is stuck with the record.
+    fn try_update(&self, f: impl FnOnce(&mut Report)) {
+        if let Some(mut report) = self.report.try_lock_for(LOCK_WAIT) {
+            f(&mut report);
+            self.keep(&report);
         }
     }
 
+    fn keep(&self, report: &Report) {
+        self.any_off
+            .store(!report.parts_off.is_empty(), Ordering::Release);
+        // A full disk: the terminals go on, and it is said once.
+        if let Err(e) = self.save(report)
+            && !FULL.swap(true, Ordering::Relaxed)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas hostd: cannot write the health record: {e}");
+        }
+    }
+
+    fn save(&self, report: &Report) -> std::io::Result<()> {
+        // A daemon whose folder was removed (it is leaving for that) must not make it again.
+        let dir = self.file.as_deref().and_then(|f| f.parent()?.parent());
+        let Some(file) = self.file.as_ref().filter(|_| dir.is_some_and(Path::is_dir)) else {
+            return Ok(());
+        };
+        let bytes = serde_json::to_vec(report).map_err(std::io::Error::other)?;
+        atlas_core::fs::write_atomic(file, &bytes, atlas_core::fs::Mode::OwnerOnly)
+    }
+
     pub fn beat(&self, at_ms: u64) {
-        self.update(|r| r.run.beat_ms = at_ms);
+        self.try_update(|r| r.run.beat_ms = at_ms);
     }
 
     pub fn ending(&self, clean: bool) {
@@ -212,11 +228,11 @@ impl Care {
     }
 
     pub(crate) fn stuck(&self, at_ms: u64, sample: Option<PathBuf>) {
-        self.update(|r| r.stuck = Some(Stuck { at_ms, sample }));
+        self.try_update(|r| r.stuck = Some(Stuck { at_ms, sample }));
     }
 
     pub(crate) fn grew(&self, at_ms: u64, bytes: u64) {
-        self.update(|r| r.memory = Some(Large { at_ms, bytes }));
+        self.try_update(|r| r.memory = Some(Large { at_ms, bytes }));
     }
 
     /// Turn `part` off, and say why.

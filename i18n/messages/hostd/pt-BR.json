@@ -132,6 +132,7 @@
 	"hostd_wire_team_name_taken": "Já existe uma equipe chamada {name} neste grupo. Escolha outro nome.",
 	"hostd_wire_team_not_empty": "Esta equipe ainda tem crewmates. Mova-os para outra equipe e exclua esta em seguida.",
 	"hostd_wire_team_not_found": "Este crew server não tem uma equipe com esse id. Recarregue a lista.",
+	"hostd_wire_term_agent_refused": "Nada foi digitado: um agente só pode digitar em outro agente que esteja parado ou trabalhando.",
 	"hostd_wire_too_many_clients": "O host de terminais tem conexões demais abertas. Feche outras janelas ou clientes do Atlas e tente de novo.",
 	"hostd_wire_trigger_disabled": "Esta automação está desligada. Ligue-a para executá-la.",
 	"hostd_wire_trigger_held": "Nada começa enquanto o crew server, o grupo ou o crewmate está pausado. Retome-o primeiro.",

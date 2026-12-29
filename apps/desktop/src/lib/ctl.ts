@@ -282,6 +282,17 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		return {};
 	},
 
+	/** `terminal_send` of a command that runs inside an agent: hostd checks what it may type, at every write. */
+	async terminal_send_from_agent(a) {
+		const t = terminalTab(str(a, "pty"));
+		return await invoke("agent_type", {
+			pty: t.pty,
+			text: str(a, "text") ?? "",
+			enter: a.enter === true,
+			caller: str(a, "caller") ?? "",
+		});
+	},
+
 	async terminal_running(a) {
 		const t = terminalTab(str(a, "pty"));
 		const unknown = { loses: true, known: false, name: t.label, busy: false, helpers: 0, commands: [] };

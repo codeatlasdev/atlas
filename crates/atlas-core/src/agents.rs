@@ -126,6 +126,16 @@ pub fn inside_agent(env: impl Fn(&str) -> Option<String>) -> bool {
     agent_markers().any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
+/// Whether `home` is the `HOME` of an instance an agent started for its own tests (`atlas desktop --agent`):
+/// `/tmp/atlas-agent-<name>/home`. Nothing of the person's lives there.
+pub fn agent_instance_home(home: &std::path::Path) -> bool {
+    home.ends_with("home")
+        && home
+            .parent()
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| n.to_string_lossy().starts_with("atlas-agent-"))
+}
+
 impl AgentDef {
     /// Build argv for launching this agent: [bin, yolo_args?, prompt_args?]. `ask_args` are the crew launch's own
     /// (`atlas-host`'s `runner::launch_argv`); a phone's or the desktop's launch keeps the user's settings.

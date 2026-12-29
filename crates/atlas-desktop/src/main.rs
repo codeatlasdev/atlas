@@ -482,6 +482,7 @@ macro_rules! handlers {
             shots::editor::shots_editor_save,
             shots::editor::shots_editor_close,
             agent::send::agent_send,
+            agent::send::agent_type,
             shell_env::settings_patch,
             #[cfg(windows)]
             snap_win::snap_max_rect,

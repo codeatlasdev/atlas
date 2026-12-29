@@ -132,6 +132,7 @@
 	"hostd_wire_team_name_taken": "A team named {name} already exists in this group. Pick another name.",
 	"hostd_wire_team_not_empty": "This team still has crewmates. Move them to another team, then delete it.",
 	"hostd_wire_team_not_found": "This crew server has no team with that id. Reload the list.",
+	"hostd_wire_term_agent_refused": "Not typed: an agent may only type into another agent that is idle or working.",
 	"hostd_wire_too_many_clients": "The terminal host has too many connections open. Close other Atlas windows or clients and try again.",
 	"hostd_wire_trigger_disabled": "This automation is off. Turn it on to run it.",
 	"hostd_wire_trigger_held": "Nothing starts while the crew server, the group or the crewmate is paused. Resume it first.",

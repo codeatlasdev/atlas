@@ -7,8 +7,6 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use atlas_host::{HostClient, paths};
 use atlas_i18n::t;
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
@@ -16,7 +14,7 @@ use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
-use super::term_refusal::refuse_loss;
+use super::term_refusal::{refuse_loss, send_desktop, send_hostd};
 use super::term_wait::wait;
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
@@ -860,8 +858,7 @@ impl AtlasCommand for TermArgs {
                 if *enter {
                     s.push('\r');
                 }
-                c.call("pty_write", json!({"pty": pty, "data": B64.encode(s)}))
-                    .await?;
+                send_hostd(&c, pty, s, self.json).await?;
                 out(&json!({}), &|_| {});
             }
             TermCommands::Back(_) => unreachable!(),
@@ -935,11 +932,7 @@ impl TermArgs {
                 print(&v, &|v| println!("{}", v["text"].as_str().unwrap_or("")));
             }
             TermCommands::Send { pty, text, enter } => {
-                call(
-                    "terminal_send",
-                    json!({"pty": pty, "text": text, "enter": enter}),
-                    t,
-                )?;
+                send_desktop(pty, text, *enter, self.json)?;
                 print(&json!({}), &|_| {});
             }
             TermCommands::Back(_) => unreachable!(),

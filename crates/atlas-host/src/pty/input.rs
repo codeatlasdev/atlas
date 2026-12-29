@@ -26,9 +26,10 @@ use base64::engine::general_purpose::STANDARD as B64;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 
-use super::Session;
 #[cfg(unix)]
 use super::stop::Stop;
+use super::{Out, Session};
+use crate::protocol::reply_failure;
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -394,9 +395,17 @@ impl Session {
 }
 
 /// `pty_write`.
-pub(crate) fn write_command(hub: &Hub, pty: &str, data: &str) -> Result<Value, Failure> {
+pub(crate) fn write_command(
+    hub: &Hub,
+    pty: &str,
+    data: &str,
+    from_agent: Option<&str>,
+) -> Result<Value, Failure> {
     let bytes = B64.decode(data).map_err(|x| Failure::from(x.to_string()))?;
     let session = hub.get(pty).map_err(Failure::from)?;
+    if let Some(caller) = from_agent {
+        crate::agent_input::check(hub, &session, caller, &bytes)?;
+    }
     session
         .write(&bytes)
         .map_err(|e| match e.downcast::<Coded>() {
@@ -405,6 +414,34 @@ pub(crate) fn write_command(hub: &Hub, pty: &str, data: &str) -> Result<Value, F
         })?;
     session.watch_input();
     Ok(json!({}))
+}
+
+/// `pty_write` from the request loop. A person's is queued inline; an agent's is checked first (a `ps`), so off the
+/// loop, whose writer awaits each reply.
+pub(crate) fn answer_write(
+    hub: &Arc<Hub>,
+    pty: String,
+    data: String,
+    from_agent: Option<String>,
+    id: u64,
+    tx: &Out,
+) {
+    let Some(from) = from_agent else {
+        let res = write_command(hub, &pty, &data, None);
+        let _ = tx.force(reply_failure(id, res));
+        return;
+    };
+    // A hostd that handed over writes nothing for an agent: the client reconnects to the new one.
+    if hub.crew.handoff.is_over() {
+        let res = Err("hostd is handing over to a new version: reconnect".into());
+        let _ = tx.force(reply_failure(id, res));
+        return;
+    }
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::task::spawn_blocking(move || {
+        let res = write_command(&hub, &pty, &data, Some(&from));
+        let _ = tx.force(reply_failure(id, res));
+    });
 }
 
 #[cfg(all(test, unix))]

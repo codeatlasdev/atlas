@@ -786,14 +786,21 @@ impl Inner {
         stderr: &str,
         out: &mut Outs,
     ) {
-        // The keeper keeps the code of an engine that ended until this.
         if let Some(engine) = self.engine.take() {
+            // Its journal stays until its turn is recorded as over: a hostd killed before then applies this end again,
+            // and what it had made of it is not made twice.
+            if let Some(journal) = engine.journal() {
+                let key = format!("{}.exit", journal.lock().epoch());
+                self.feed.resume(key);
+            }
             engine.kill();
         }
         self.background.clear();
         if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation) {
             handoff::forget_process(&dir);
-            journal::remove(&dir);
+            if self.record.running.is_none() {
+                journal::remove(&dir);
+            }
         }
         // Written to an engine that is gone without saying it took it: nobody knows. Never written: not sent.
         if let Some(running) = self.record.running.clone()
@@ -891,6 +898,12 @@ impl Inner {
         if let Some(journal) = self.journal() {
             self.save(cx.hub);
             journal.lock().checkpoint(self.driver.snapshot());
+        } else if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation)
+            && self.engine.is_none()
+            && journal::exists(&dir)
+        {
+            self.save(cx.hub);
+            journal::remove(&dir);
         }
         cx.chat.ended.send_modify(|n| *n += 1);
         let waiting = !self.record.queue.is_empty();

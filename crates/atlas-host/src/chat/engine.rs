@@ -359,13 +359,18 @@ mod keep {
                         })
                     });
                     let _ = ended_tx.send(code);
-                    // Only now that the keeper has reaped it: forgotten while it runs, it would stay a zombie.
-                    if !kept.load(std::sync::atomic::Ordering::SeqCst) {
-                        let _ = Keeper::at(&dir).forget(&name, false);
-                    }
                 })?;
             let ended = async move { ended_rx.await.ok().flatten() };
-            let news = shared(news);
+            // The keeper keeps what it holds of an engine that ended until its end was applied: a hostd killed
+            // before that finds it all again. (Reaped by then: forgotten while it runs, it would stay a zombie.)
+            let (dir, name) = (keep.dir.to_path_buf(), id.clone());
+            let news = shared(move |n| {
+                let ended = matches!(n, News::Exit { .. });
+                news(n);
+                if ended && !kept.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = Keeper::at(&dir).forget(&name, false);
+                }
+            });
             let lines = tokio::spawn(read_journaled(stdout, keep.journal.clone(), news.clone()));
             tasks.extend(watch_end(lines, Some(stderr), ended, done, news));
             Ok(Self {

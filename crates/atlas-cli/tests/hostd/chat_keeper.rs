@@ -11,10 +11,26 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-const REPLAY: &str = include_str!("../../../atlas-host/src/chat/testdata/replay.mjs");
-const APPROVAL: &str = include_str!("../../../atlas-host/src/chat/testdata/claude-approval.jsonl");
-const QUESTION: &str = include_str!("../../../atlas-host/src/chat/testdata/claude-question.jsonl");
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Engine {
+    Claude,
+    Omp,
+    Codex,
+    Opencode,
+}
 
+impl Engine {
+    fn name(self) -> &'static str {
+        match self {
+            Engine::Claude => "claude",
+            Engine::Omp => "omp",
+            Engine::Codex => "codex",
+            Engine::Opencode => "opencode",
+        }
+    }
+}
+
+const REPLAY: &str = include_str!("../../../atlas-host/src/chat/testdata/replay.mjs");
 fn alive(pid: u32) -> bool {
     atlas_core::sys::pid_alive(pid)
 }
@@ -68,14 +84,25 @@ impl Rig {
             .unwrap()
             .stdout;
         let at = root.display();
-        let run = format!(
-            "#!/bin/sh\nexec {} {at}/replay.mjs {at}/claude.jsonl {at} \"$@\"\n",
-            String::from_utf8(node).unwrap().trim()
-        );
-        let claude = root.join("bin/claude");
-        std::fs::write(&claude, run).unwrap();
-        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-        for rc in [".profile", ".zshrc", ".zprofile"] {
+        let node = String::from_utf8(node).unwrap();
+        for agent in ["claude", "omp", "codex", "opencode"] {
+            let run = format!(
+                "#!/bin/sh\nexec {} {at}/replay.mjs {at}/{agent}.jsonl {at} \"$@\"\n",
+                node.trim()
+            );
+            let program = root.join("bin").join(agent);
+            std::fs::write(&program, run).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // hostd asks the account's login shell for the PATH, whichever it is: every one of them puts the fakes first,
+        // so that no engine of the machine's owner is ever started.
+        std::fs::create_dir_all(root.join("home/.config/fish")).unwrap();
+        std::fs::write(
+            root.join("home/.config/fish/config.fish"),
+            format!("set -gx PATH {at}/bin $PATH\n"),
+        )
+        .unwrap();
+        for rc in [".profile", ".zshrc", ".zprofile", ".bash_profile"] {
             std::fs::write(
                 root.join("home").join(rc),
                 format!("export PATH=\"{at}/bin:$PATH\"\n"),
@@ -94,7 +121,9 @@ impl Rig {
     }
 
     fn script(&self, recording: &str) {
-        std::fs::write(self.path("claude.jsonl"), recording).unwrap();
+        for agent in ["claude", "omp", "codex", "opencode"] {
+            std::fs::write(self.path(&format!("{agent}.jsonl")), recording).unwrap();
+        }
     }
 
     fn open_gate(&self, name: &str) {
@@ -113,6 +142,11 @@ impl Rig {
             &hostd,
             &[
                 ("HOME", home.to_str().unwrap()),
+                ("XDG_CONFIG_HOME", home.join(".config").to_str().unwrap()),
+                // Were a real engine found all the same, it has no account and no network.
+                ("CODEX_HOME", home.to_str().unwrap()),
+                ("https_proxy", "http://127.0.0.1:1"),
+                ("OPENAI_BASE_URL", "http://127.0.0.1:1"),
                 (paths::DIR_ENV, hostd.to_str().unwrap()),
                 ("PATH", &path),
                 ("SHELL", "/bin/sh"),
@@ -140,12 +174,48 @@ impl Rig {
             .collect()
     }
 
-    /// What the engines were sent, of `kind`.
-    fn sent(&self, kind: &str) -> usize {
+    /// The frames the engines were sent.
+    fn frames(&self) -> Vec<Value> {
         std::fs::read_to_string(self.path("in.log"))
             .unwrap_or_default()
             .lines()
-            .filter(|l| serde_json::from_str::<Value>(l).is_ok_and(|v| v["type"] == kind))
+            .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("a torn frame: {e}: {l}")))
+            .collect()
+    }
+
+    /// How often a person's message reached an engine.
+    fn prompts(&self, e: Engine) -> usize {
+        match e {
+            Engine::Claude => self.frames().iter().filter(|v| v["type"] == "user").count(),
+            Engine::Omp => self
+                .frames()
+                .iter()
+                .filter(|v| v["type"] == "prompt")
+                .count(),
+            Engine::Codex => self
+                .frames()
+                .iter()
+                .filter(|v| v["method"] == "turn/start")
+                .count(),
+            // The message is in the arguments of the turn's own process.
+            Engine::Opencode => std::fs::read_to_string(self.path("argv.log"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with(r#"["run""#))
+                .count(),
+        }
+    }
+
+    /// How often an answer to a card reached an engine.
+    fn answers(&self, e: Engine) -> usize {
+        self.frames()
+            .iter()
+            .filter(|v| match e {
+                Engine::Claude => v["type"] == "control_response",
+                Engine::Omp => v["type"] == "extension_ui_response",
+                Engine::Codex => v["id"] == 100 && v["result"].is_object(),
+                Engine::Opencode => false,
+            })
             .count()
     }
 }
@@ -156,11 +226,11 @@ async fn call(c: &HostClient, cmd: &str, args: Value) -> Value {
         .unwrap_or_else(|e| panic!("{cmd}: {e}"))
 }
 
-async fn open(rig: &Rig, c: &HostClient) -> String {
+async fn open(rig: &Rig, c: &HostClient, e: Engine) -> String {
     let v = call(
         c,
         "chat_open",
-        json!({"agent": "claude", "cwd": rig.path("work")}),
+        json!({"agent": e.name(), "cwd": rig.path("work")}),
     )
     .await;
     v["conversation"].as_str().unwrap().to_string()
@@ -215,50 +285,181 @@ fn streamed(t: &[Value], id: &str) -> String {
     text.into_iter().collect()
 }
 
-const HELLO: &str = concat!(
-    r#">{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}"#,
-    "\n",
-    r#">{"type":"user","uuid":"00000000-0000-4000-8000-000000000001"}"#,
-    "\n",
-    r#"{"type":"command_lifecycle","command_uuid":"00000000-0000-4000-8000-000000000001","state":"started"}"#,
-    "\n",
-);
-const RESULT: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
+/// What one engine prints, as its recorded frames shape it.
+impl Engine {
+    /// Greeted and given the message: it takes it.
+    fn hello(self) -> Vec<String> {
+        let lines: &[&str] = match self {
+            Engine::Claude => &[
+                r#">{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}"#,
+                r#">{"type":"user","uuid":"00000000-0000-4000-8000-000000000001"}"#,
+                r#"{"type":"command_lifecycle","command_uuid":"00000000-0000-4000-8000-000000000001","state":"started"}"#,
+                r#"{"type":"stream_event","event":{"type":"message_start"}}"#,
+            ],
+            Engine::Omp => &[
+                r#"{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1,2]}"#,
+                r#">{"id":"neg","type":"negotiate_protocol","protocolVersion":2}"#,
+                r#">{"id":"p1","type":"prompt","message":"go"}"#,
+                r#"{"id":"p1","type":"response","command":"prompt","success":true}"#,
+                r#"{"type":"agent_start"}"#,
+            ],
+            Engine::Codex => &[
+                r#">{"id":1,"method":"initialize"}"#,
+                r#"{"id":1,"result":{}}"#,
+                r#">{"method":"initialized"}"#,
+                r#">{"id":2,"method":"thread/start"}"#,
+                r#"{"id":2,"result":{"thread":{"id":"0199-thread"},"model":"gpt-5.5-codex"}}"#,
+                r#">{"id":3,"method":"model/list"}"#,
+                r#">{"id":4,"method":"turn/start"}"#,
+                r#"{"id":4,"result":{"turn":{"id":"turn-1"}}}"#,
+            ],
+            Engine::Opencode => &[r#"{"type":"step_start","sessionID":"ses_fake","part":{}}"#],
+        };
+        lines.iter().map(|l| l.to_string()).collect()
+    }
 
-fn delta(text: &str) -> String {
-    format!(
-        r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"{text}"}}}}}}"#
-    )
+    fn piece(self, i: usize, word: &str) -> String {
+        match self {
+            Engine::Claude => format!(
+                r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"{word}"}}}}}}"#
+            ),
+            Engine::Omp => format!(
+                r#"{{"type":"message_update","messageId":"msg-1","assistantMessageEvent":{{"type":"text_delta","delta":"{word}","contentIndex":0}}}}"#
+            ),
+            Engine::Codex => format!(
+                r#"{{"method":"item/agentMessage/delta","params":{{"itemId":"msg-1","delta":"{word}"}}}}"#
+            ),
+            // Each text of its run is a message of its own.
+            Engine::Opencode => format!(
+                r#"{{"type":"text","sessionID":"ses_fake","part":{{"id":"prt_{i}","type":"text","text":"{word}"}}}}"#
+            ),
+        }
+    }
+
+    /// The message is whole and the turn is over.
+    fn end(self, text: &str) -> Vec<String> {
+        match self {
+            Engine::Claude => vec![
+                r#"{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"}}}"#.into(),
+                r#"{"type":"stream_event","event":{"type":"message_stop"}}"#.into(),
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#.into(),
+            ],
+            Engine::Omp => vec![
+                format!(
+                    r#"{{"type":"message_end","messageId":"msg-1","message":{{"role":"assistant","content":[{{"type":"text","text":"{text}"}}],"stopReason":"stop"}}}}"#
+                ),
+                r#"{"type":"prompt_result","id":"p1","agentInvoked":true,"status":"completed","sessionSettled":true}"#.into(),
+            ],
+            Engine::Codex => vec![
+                format!(
+                    r#"{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","id":"msg-1","text":"{text}","phase":"final_answer"}}}}}}"#
+                ),
+                r#"{"method":"turn/completed","params":{"turn":{"id":"turn-1","status":"completed"}}}"#.into(),
+            ],
+            // Its process ends with its input, which is closed from the start.
+            Engine::Opencode => vec![],
+        }
+    }
+
+    /// A command, held at the gate `go` while it runs, with a helper working where the engine says of one.
+    fn command(self) -> Vec<String> {
+        let lines: &[&str] = match self {
+            Engine::Claude => &[
+                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{"description":"look","subagent_type":"explore"}},{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"make"}}]}}"#,
+                "!wait go",
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"made"},{"type":"tool_result","tool_use_id":"t1","content":"seen"}]}}"#,
+            ],
+            Engine::Omp => &[
+                r#"{"type":"tool_execution_start","toolCallId":"b1","toolName":"bash","args":{"command":"make"}}"#,
+                r#"{"type":"subagent_lifecycle","payload":{"id":"Helper","status":"started","agent":"task"}}"#,
+                "!wait go",
+                r#"{"type":"subagent_lifecycle","payload":{"id":"Helper","status":"completed","agent":"task"}}"#,
+                r#"{"type":"tool_execution_end","toolCallId":"b1","toolName":"bash","result":{"content":[{"type":"text","text":"made"}]},"isError":false}"#,
+            ],
+            Engine::Codex => &[
+                r#"{"method":"item/started","params":{"item":{"type":"commandExecution","id":"b1","command":"make"}}}"#,
+                "!wait go",
+                r#"{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"b1","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"made"}}}"#,
+            ],
+            // It reports a call once it is over.
+            Engine::Opencode => &[
+                "!wait go",
+                r#"{"type":"tool_use","sessionID":"ses_fake","part":{"type":"tool","id":"b1","tool":"shell","state":{"status":"completed","input":{"command":"make"},"output":"made"}}}"#,
+            ],
+        };
+        lines.iter().map(|l| l.to_string()).collect()
+    }
+
+    /// The card it waits on, the answer it expects, and what a person says to it.
+    fn card(self, question: bool) -> (Vec<String>, Value) {
+        let (lines, answer): (&[&str], Value) = match (self, question) {
+            (Engine::Claude, false) => (
+                &[
+                    r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"b1"}}"#,
+                    r#">{"type":"control_response"}"#,
+                ],
+                json!({"allow": true}),
+            ),
+            (Engine::Claude, true) => (
+                &[
+                    r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which?","options":[{"label":"a"}]}]},"tool_use_id":"q1"}}"#,
+                    r#">{"type":"control_response"}"#,
+                ],
+                json!({"answers": {"Which?": "a"}}),
+            ),
+            (Engine::Omp, false) => (
+                &[
+                    r#"{"type":"extension_ui_request","id":"r1","method":"select","title":"Allow tool: bash","options":["Approve","Deny"],"approval":true}"#,
+                    r#">{"type":"extension_ui_response","id":"r1"}"#,
+                ],
+                json!({"allow": true}),
+            ),
+            (Engine::Omp, true) => (
+                &[
+                    r#"{"type":"extension_ui_request","id":"r1","method":"select","title":"Which?","options":["a","b"]}"#,
+                    r#">{"type":"extension_ui_response","id":"r1"}"#,
+                ],
+                json!({"answers": {"value": "a"}}),
+            ),
+            (Engine::Codex, false) => (
+                &[
+                    r#"{"id":100,"method":"item/commandExecution/requestApproval","params":{"itemId":"b1","command":"make","cwd":"/w"}}"#,
+                    r#">{"id":100}"#,
+                ],
+                json!({"allow": true}),
+            ),
+            (Engine::Codex, true) => (
+                &[
+                    r#"{"id":100,"method":"item/tool/requestUserInput","params":{"questions":[{"id":"q1","question":"Which?","options":[{"label":"a"}]}]}}"#,
+                    r#">{"id":100}"#,
+                ],
+                json!({"answers": {"q1": "a"}}),
+            ),
+            // `opencode run` asks nothing.
+            (Engine::Opencode, _) => (&[], Value::Null),
+        };
+        (lines.iter().map(|l| l.to_string()).collect(), answer)
+    }
 }
 
-/// A turn that streams `words` pieces, with `middle` after the first half.
-fn stream(words: usize, lead: &str, middle: &str) -> (String, String) {
-    let mut script = format!("{HELLO}{lead}");
-    script.push_str(r#"{"type":"stream_event","event":{"type":"message_start"}}"#);
-    script.push('\n');
+/// A turn that streams `words` pieces, with `lead` before them and `middle` after the first half.
+fn stream(e: Engine, words: usize, lead: &[String], middle: &[&str]) -> (String, String) {
+    let mut script = e.hello();
+    script.extend_from_slice(lead);
     let mut text = String::new();
     for i in 0..words {
         if i == words / 2 {
-            script.push_str(middle);
+            script.extend(middle.iter().map(|l| l.to_string()));
         }
         let word = format!("word{i} ");
-        script.push_str(&delta(&word));
-        script.push('\n');
+        script.push(e.piece(i, &word));
         text.push_str(&word);
     }
-    for kind in [
-        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#,
-        r#"{"type":"message_stop"}"#,
-    ] {
-        script.push_str(&format!(r#"{{"type":"stream_event","event":{kind}}}"#));
-        script.push('\n');
-    }
-    script.push_str(RESULT);
-    script.push('\n');
-    (script, text)
+    script.extend(e.end(&text));
+    (script.join("\n") + "\n", text)
 }
 
-fn said(t: &[Value]) -> Vec<&str> {
+fn said(t: &[Value]) -> String {
     t.iter()
         .filter(|l| l["event"]["type"] == "message")
         .filter_map(|l| l["event"]["text"].as_str())
@@ -266,13 +467,9 @@ fn said(t: &[Value]) -> Vec<&str> {
 }
 
 fn assert_once(t: &[Value], text: &str) {
-    assert_eq!(said(t), [text]);
-    assert_eq!(
-        t.iter()
-            .filter(|l| l["prompt"]["client_id"] == "m1")
-            .count(),
-        1
-    );
+    assert_eq!(said(t), text);
+    let prompts = t.iter().filter(|l| l["prompt"]["client_id"] == "m1");
+    assert_eq!(prompts.count(), 1, "{t:#?}");
     let phases = t
         .iter()
         .filter(|l| l["event"]["phase"] == "done" || l["event"]["phase"] == "failed")
@@ -282,108 +479,220 @@ fn assert_once(t: &[Value], text: &str) {
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn kill_9_while_text_streams_keeps_the_engine_and_every_word_once() {
+const ALL: [Engine; 4] = [Engine::Omp, Engine::Codex, Engine::Opencode, Engine::Claude];
+
+async fn text_streams(e: Engine) {
     let mut rig = Rig::new();
-    let (script, text) = stream(400, "", "!wait half\n!wait rest\n");
+    let (script, text) = stream(e, 400, &[], &["!wait half", "!wait rest"]);
     rig.script(&script);
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, e).await;
     send(&c, &chat, "m1", "go").await;
-    until(&c, &chat, "text", |l| l["ev"] == "chat_text").await;
-    let engine = rig.engines()[0];
+    until(&c, &chat, "text", |l| {
+        l["ev"] == "chat_text" || l["event"]["type"] == "message"
+    })
+    .await;
+    let engine = rig.engines();
     rig.kill();
     // The engine writes on with nobody there.
     rig.open_gate("half");
     let c = rig.start().await;
-    // What it wrote with nobody there, pushed once: the pieces make the first half and no more.
-    let half: String = (0..200).map(|i| format!("word{i} ")).collect();
-    for _ in 0..200 {
-        if streamed(&thread(&c, &chat).await, "m1") == half {
-            break;
+    // What it wrote meanwhile is pushed once: the pieces make the first half and no more.
+    if matches!(e, Engine::Claude | Engine::Omp | Engine::Codex) {
+        let id = if e == Engine::Claude { "m1" } else { "msg-1" };
+        let half: String = (0..200).map(|i| format!("word{i} ")).collect();
+        for _ in 0..200 {
+            if streamed(&thread(&c, &chat).await, id) == half {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert_eq!(streamed(&thread(&c, &chat).await, id), half, "{e:?}");
     }
-    assert_eq!(streamed(&thread(&c, &chat).await, "m1"), half);
     rig.open_gate("rest");
     let t = done(&c, &chat).await;
     assert_once(&t, &text);
-    assert_eq!(rig.engines(), [engine], "the same process, and no other");
+    assert_eq!(
+        rig.engines(),
+        engine,
+        "{e:?}: the same process, and no other"
+    );
+    assert_eq!(rig.prompts(e), 1, "{e:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn kill_9_while_a_command_and_a_helper_work_loses_neither() {
+async fn kill_9_while_text_streams_keeps_every_engine_and_every_word_once() {
+    for e in ALL {
+        text_streams(e).await;
+    }
+}
+
+async fn command_runs(e: Engine) {
     let mut rig = Rig::new();
-    let calls = concat!(
-        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{"description":"look","subagent_type":"explore"}},{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"make"}}]}}"#,
-        "\n!wait go\n",
-        r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"made"},{"type":"tool_result","tool_use_id":"t1","content":"seen"}]}}"#,
-        "\n",
-    );
-    let (script, text) = stream(4, calls, "");
+    let (script, text) = stream(e, 4, &e.command(), &[]);
     rig.script(&script);
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, e).await;
     send(&c, &chat, "m1", "go").await;
-    until(&c, &chat, "call", |l| l["event"]["call_id"] == "b1").await;
+    if e == Engine::Opencode {
+        wait_for("the turn's process", || rig.prompts(e) == 1).await;
+    } else {
+        until(&c, &chat, "call", |l| l["event"]["call_id"] == "b1").await;
+    }
     rig.kill();
     rig.open_gate("go");
     let c = rig.start().await;
     let t = done(&c, &chat).await;
     assert_once(&t, &text);
-    assert_eq!(count(&t, "tool_started"), 2, "{t:#?}");
-    // The calls started by the dead hostd end with what they were.
-    assert_eq!(count(&t, "tool_ended"), 2, "{t:#?}");
+    let calls = if e == Engine::Claude { 2 } else { 1 };
+    assert_eq!(count(&t, "tool_started"), calls, "{e:?}: {t:#?}");
+    // A call started under the dead hostd ends with what it was.
+    assert_eq!(count(&t, "tool_ended"), calls, "{e:?}: {t:#?}");
     let helper: Vec<&str> = t
         .iter()
         .filter(|l| l["event"]["type"] == "child")
         .filter_map(|l| l["event"]["state"].as_str())
         .collect();
-    assert_eq!(helper, ["running", "done"]);
+    if matches!(e, Engine::Claude | Engine::Omp) {
+        assert_eq!(helper, ["running", "done"], "{e:?}");
+    }
 }
 
-async fn open_card_survives(recording: &str, tool: &str, answer: Value) {
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_9_while_a_command_and_a_helper_work_loses_neither() {
+    for e in ALL {
+        command_runs(e).await;
+    }
+}
+
+async fn card_stays_open(e: Engine, question: bool) {
     let mut rig = Rig::new();
-    rig.script(recording);
+    let (card, answer) = e.card(question);
+    let (script, text) = stream(e, 4, &card, &[]);
+    rig.script(&script);
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, e).await;
     send(&c, &chat, "m1", "go").await;
-    let is = |l: &Value| l["event"]["type"] == "approval_held" && l["event"]["tool"] == tool;
-    let t = until(&c, &chat, tool, is).await;
-    let card = t.iter().find(|l| is(l)).unwrap()["ask"]["id"].clone();
+    let is = |l: &Value| l["event"]["type"] == "approval_held";
+    let t = until(&c, &chat, "a card", is).await;
+    let id = t.iter().find(|l| is(l)).unwrap()["ask"]["id"].clone();
     rig.kill();
     let c = rig.start().await;
     let v = call(&c, "chat_open", json!({"conversation": chat})).await;
-    assert_eq!(v["asks"][0]["id"], card, "still open: {v:#}");
-    let args = json!({"conversation": chat, "ask": card, "answer": answer});
+    assert_eq!(v["asks"][0]["id"], id, "{e:?} still open: {v:#}");
+    let args = json!({"conversation": chat, "ask": id, "answer": answer});
     call(&c, "chat_answer", args.clone()).await;
     let t = done(&c, &chat).await;
-    assert_eq!(rig.sent("control_response"), 1);
-    assert_eq!(count(&t, "approval_held"), 1);
-    assert_eq!(count(&t, "approval_resolved"), 1);
-    assert_eq!(rig.engines().len(), 1);
+    assert_once(&t, &text);
+    assert_eq!(rig.answers(e), 1, "{e:?}");
+    assert_eq!(count(&t, "approval_held"), 1, "{e:?}");
+    assert_eq!(count(&t, "approval_resolved"), 1, "{e:?}");
+    assert_eq!(rig.engines().len(), 1, "{e:?}");
     assert!(c.call("chat_answer", args).await.is_err(), "answered once");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_open_at_kill_9_is_still_open_and_its_answer_arrives_once() {
-    open_card_survives(APPROVAL, "Bash", json!({"allow": true})).await;
+    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
+        card_stays_open(e, false).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_open_at_kill_9_is_still_open_and_its_answer_arrives_once() {
-    let answer = json!({"allow": true});
-    open_card_survives(QUESTION, "AskUserQuestion", answer).await;
+    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
+        card_stays_open(e, true).await;
+    }
+}
+
+async fn update_mid_turn(e: Engine) {
+    let mut rig = Rig::new();
+    let (script, text) = stream(e, 40, &[], &["!wait go"]);
+    rig.script(&script);
+    let c = rig.start().await;
+    let chat = open(&rig, &c, e).await;
+    send(&c, &chat, "m1", "go").await;
+    until(&c, &chat, "text", |l| {
+        l["ev"] == "chat_text" || l["event"]["type"] == "message"
+    })
+    .await;
+    let old = call(&c, "info", json!({})).await["pid"].as_u64().unwrap();
+    call(&c, "upgrade", json!({"exe": BIN})).await;
+    let c = connect_retry(&rig.hostd(), old).await;
+    let new = call(&c, "info", json!({})).await["pid"].as_u64().unwrap();
+    let _successor = Pid::of(new, &rig.hostd());
+    rig.open_gate("go");
+    let t = done(&c, &chat).await;
+    assert_once(&t, &text);
+    assert_eq!(rig.engines().len(), 1, "{e:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_of_hostd_in_the_middle_of_a_turn_cuts_nothing() {
+    for e in ALL {
+        update_mid_turn(e).await;
+    }
+}
+
+/// `kill -9` at whatever byte the engine is writing, over and over: a fixed seed, so a failure repeats.
+async fn random_kills(e: Engine) {
+    let (script, text) = stream(e, 60, &["!trickle".to_string()], &[]);
+    let mut seed: u64 = 0x1574;
+    let began = std::time::Instant::now();
+    let mut round = 0;
+    while round < 40 && (round < 8 || began.elapsed() < Duration::from_secs(45)) {
+        round += 1;
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let mut rig = Rig::new();
+        rig.script(&script);
+        let c = rig.start().await;
+        let chat = open(&rig, &c, e).await;
+        send(&c, &chat, "m1", "go").await;
+        tokio::time::sleep(Duration::from_millis(seed % 700)).await;
+        rig.kill();
+        let c = rig.start().await;
+        let t = done(&c, &chat).await;
+        assert_eq!(said(&t), text, "{e:?} round {round}");
+        assert_once(&t, &text);
+        assert_eq!(rig.engines().len(), 1, "{e:?} round {round}");
+        assert_eq!(rig.prompts(e), 1, "{e:?} round {round}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_9_at_random_bytes_of_omp_loses_and_doubles_nothing() {
+    random_kills(Engine::Omp).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_9_at_random_bytes_of_codex_loses_and_doubles_nothing() {
+    random_kills(Engine::Codex).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_9_at_random_bytes_of_opencode_loses_and_doubles_nothing() {
+    random_kills(Engine::Opencode).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kill_9_at_random_bytes_of_claude_loses_and_doubles_nothing() {
+    random_kills(Engine::Claude).await;
+}
+
+fn hello() -> String {
+    Engine::Claude.hello().join("\n")
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_half_written_when_hostd_dies_reaches_the_engine_whole_and_once() {
     let mut rig = Rig::new();
-    let (script, text) = stream(4, "", "");
+    let (script, text) = stream(Engine::Claude, 4, &[], &[]);
     // The engine reads nothing yet, so a long message fills its input and stops part of the way.
     rig.script(&format!("!wait read\n{script}"));
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, Engine::Claude).await;
     let long = "a long message. ".repeat(40_000);
     send(&c, &chat, "m1", &long).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -405,11 +714,11 @@ async fn a_message_half_written_when_hostd_dies_reaches_the_engine_whole_and_onc
 #[tokio::test(flavor = "multi_thread")]
 async fn an_engine_that_ends_while_hostd_is_away_is_told_with_its_code_and_last_words() {
     let mut rig = Rig::new();
-    rig.script(&format!("{HELLO}!wait go\n!exit 7\n"));
+    rig.script(&format!("{}\n!wait go\n!exit 7\n", hello()));
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, Engine::Claude).await;
     send(&c, &chat, "m1", "go").await;
-    wait_for("the message to arrive", || rig.sent("user") == 1).await;
+    wait_for("the message to arrive", || rig.prompts(Engine::Claude) == 1).await;
     let engine = rig.engines()[0];
     rig.kill();
     rig.open_gate("go");
@@ -427,8 +736,8 @@ async fn an_engine_that_ends_while_hostd_is_away_is_told_with_its_code_and_last_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_message_is_still_queued_and_runs_after_the_turn() {
     let mut rig = Rig::new();
-    let (mut script, _) = stream(4, "", "!wait go\n");
-    let (second, _) = stream(4, "", "");
+    let (mut script, _) = stream(Engine::Claude, 4, &[], &["!wait go"]);
+    let (second, _) = stream(Engine::Claude, 4, &[], &[]);
     // The same process takes the second message.
     let second = second
         .lines()
@@ -439,7 +748,7 @@ async fn a_queued_message_is_still_queued_and_runs_after_the_turn() {
     script.push_str(&second);
     rig.script(&script);
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, Engine::Claude).await;
     send(&c, &chat, "m1", "go").await;
     send(&c, &chat, "m2", "then").await;
     until(&c, &chat, "text", |l| l["ev"] == "chat_text").await;
@@ -450,38 +759,18 @@ async fn a_queued_message_is_still_queued_and_runs_after_the_turn() {
         l["event"]["phase"] == "done" && l["turn"] == "m2"
     })
     .await;
-    assert_eq!(rig.sent("user"), 2);
-    assert_eq!(rig.engines().len(), 1);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_update_of_hostd_in_the_middle_of_a_turn_cuts_nothing() {
-    let mut rig = Rig::new();
-    let (script, text) = stream(40, "", "!wait go\n");
-    rig.script(&script);
-    let c = rig.start().await;
-    let chat = open(&rig, &c).await;
-    send(&c, &chat, "m1", "go").await;
-    until(&c, &chat, "text", |l| l["ev"] == "chat_text").await;
-    let old = call(&c, "info", json!({})).await["pid"].as_u64().unwrap();
-    call(&c, "upgrade", json!({"exe": BIN})).await;
-    let c = connect_retry(&rig.hostd(), old).await;
-    let new = call(&c, "info", json!({})).await["pid"].as_u64().unwrap();
-    let _successor = Pid::of(new, &rig.hostd());
-    rig.open_gate("go");
-    let t = done(&c, &chat).await;
-    assert_once(&t, &text);
+    assert_eq!(rig.prompts(Engine::Claude), 2);
     assert_eq!(rig.engines().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_hostd_on_purpose_ends_the_engine_and_check_says_chats_survive() {
     let mut rig = Rig::new();
-    rig.script(&format!("{HELLO}!hang\n"));
+    rig.script(&format!("{}\n!hang\n", hello()));
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, Engine::Claude).await;
     send(&c, &chat, "m1", "go").await;
-    wait_for("the message to arrive", || rig.sent("user") == 1).await;
+    wait_for("the message to arrive", || rig.prompts(Engine::Claude) == 1).await;
     let engine = rig.engines()[0];
     let check = hostd_cmd(&rig.hostd(), &["--check", "--json"]).stdout;
     let check: Value = serde_json::from_slice(&check).unwrap();
@@ -493,11 +782,11 @@ async fn stopping_hostd_on_purpose_ends_the_engine_and_check_says_chats_survive(
 #[tokio::test(flavor = "multi_thread")]
 async fn an_engine_that_ignores_its_input_keeps_no_life_without_a_chat() {
     let mut rig = Rig::new();
-    rig.script(&format!("{HELLO}!hang\n"));
+    rig.script(&format!("{}\n!hang\n", hello()));
     let c = rig.start().await;
-    let chat = open(&rig, &c).await;
+    let chat = open(&rig, &c, Engine::Claude).await;
     send(&c, &chat, "m1", "go").await;
-    wait_for("the message to arrive", || rig.sent("user") == 1).await;
+    wait_for("the message to arrive", || rig.prompts(Engine::Claude) == 1).await;
     let engine = rig.engines()[0];
     rig.kill();
     assert!(alive(engine));
@@ -511,44 +800,17 @@ async fn an_engine_that_ignores_its_input_keeps_no_life_without_a_chat() {
     wait_for("the engine to end", || !alive(engine)).await;
 }
 
-/// `kill -9` at whatever byte the engine is writing, over and over: a fixed seed, so a failure repeats.
-#[tokio::test(flavor = "multi_thread")]
-async fn kill_9_at_random_bytes_of_the_stream_loses_and_doubles_nothing() {
-    let (script, text) = stream(60, "!trickle\n", "");
-    let mut seed: u64 = 0x1574;
-    let began = std::time::Instant::now();
-    let mut round = 0;
-    while round < 40 && (round < 8 || began.elapsed() < Duration::from_secs(45)) {
-        round += 1;
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        let mut rig = Rig::new();
-        rig.script(&script);
-        let c = rig.start().await;
-        let chat = open(&rig, &c).await;
-        send(&c, &chat, "m1", "go").await;
-        tokio::time::sleep(Duration::from_millis(seed % 700)).await;
-        rig.kill();
-        let c = rig.start().await;
-        let t = done(&c, &chat).await;
-        assert_eq!(said(&t), [text.as_str()], "round {round}");
-        assert_once(&t, &text);
-        assert_eq!(rig.engines().len(), 1, "round {round}");
-    }
-}
-
 /// Send to first pushed text, engine started by the message: the number to compare with a hostd without a keeper.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measure, not a check"]
 async fn measure_the_time_to_the_first_word() {
-    let (script, _) = stream(400, "", "");
+    let (script, _) = stream(Engine::Claude, 400, &[], &[]);
     let mut took = Vec::new();
     for _ in 0..15 {
         let mut rig = Rig::new();
         rig.script(&script);
         let c = rig.start().await;
-        let chat = open(&rig, &c).await;
+        let chat = open(&rig, &c, Engine::Claude).await;
         let sent = std::time::Instant::now();
         send(&c, &chat, "m1", "go").await;
         while !thread(&c, &chat)
@@ -568,12 +830,12 @@ async fn measure_the_time_to_the_first_word() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measure, not a check"]
 async fn measure_twenty_chats_at_rest_first_word() {
-    let (script, _) = stream(40, "", "");
+    let (script, _) = stream(Engine::Claude, 40, &[], &[]);
     let mut rig = Rig::new();
     rig.script(&script);
     let c = rig.start().await;
     for _ in 0..20 {
-        let chat = open(&rig, &c).await;
+        let chat = open(&rig, &c, Engine::Claude).await;
         send(&c, &chat, "m1", "go").await;
         done(&c, &chat).await;
     }

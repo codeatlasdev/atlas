@@ -267,17 +267,30 @@ impl TurnProc {
         })
     }
 
-    /// Write this process down in `dir`, under the task its environment names.
-    pub(super) fn noted(
-        mut self,
-        dir: Option<&std::path::Path>,
+    /// [`Self::spawn`], with the process written down under `record` while it runs (`turn_record`), under the task its
+    /// environment names, working in `tree`.
+    pub(super) fn spawn_noted(
+        cmd: &mut tokio::process::Command,
+        record: Option<&std::path::Path>,
         env: &std::collections::BTreeMap<String, String>,
-    ) -> Self {
-        self.note = dir
-            .zip(crate::crew::pane::task_of_env(env))
-            .zip(self.pid)
-            .and_then(|((dir, task), pid)| turn_record::write(dir, &task, pid));
-        self
+        tree: &str,
+    ) -> std::io::Result<Self> {
+        let tree = std::path::Path::new(tree);
+        let task = record.zip(crate::crew::pane::task_of_env(env));
+        let intent = task
+            .as_ref()
+            .and_then(|(dir, task)| turn_record::intent(dir, task, tree));
+        let spawned = Self::spawn(cmd).map(|mut proc| {
+            proc.note = task
+                .zip(proc.pid)
+                .and_then(|((dir, task), pid)| turn_record::write(dir, &task, pid, tree));
+            proc
+        });
+        if let Some(intent) = intent {
+            // tree-access: hostd's own record in its store, never in a crewmate's tree
+            let _ = std::fs::remove_file(intent);
+        }
+        spawned
     }
 
     pub(super) fn child(&mut self) -> &mut tokio::process::Child {

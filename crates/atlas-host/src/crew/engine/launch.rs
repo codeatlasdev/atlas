@@ -457,11 +457,15 @@ async fn output_lines_to(
     c.stdin(std::process::Stdio::null());
     c.stdout(std::process::Stdio::piped());
     c.stderr(std::process::Stdio::piped());
-    let out = TurnProc::spawn(&mut c)
-        .map_err(|e| format!("{name}: spawn failed: {e}"))?
-        .noted(exec.turn.as_deref().map(|d| d.as_path()), &cmd.env)
-        .output(cancel, name, on_line)
-        .await?;
+    let out = TurnProc::spawn_noted(
+        &mut c,
+        exec.turn.as_deref().map(|d| d.as_path()),
+        &cmd.env,
+        start_dir(&cmd.env, &cmd.cwd),
+    )
+    .map_err(|e| format!("{name}: spawn failed: {e}"))?
+    .output(cancel, name, on_line)
+    .await?;
     Ok(Output {
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -522,9 +526,13 @@ async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
     c.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
-    let mut proc = TurnProc::spawn(&mut c)
-        .map_err(|e| format!("{name}: spawn failed: {e}"))?
-        .noted(exec.turn.as_deref().map(|d| d.as_path()), &cmd.env);
+    let mut proc = TurnProc::spawn_noted(
+        &mut c,
+        exec.turn.as_deref().map(|d| d.as_path()),
+        &cmd.env,
+        start_dir(&cmd.env, &cmd.cwd),
+    )
+    .map_err(|e| format!("{name}: spawn failed: {e}"))?;
     let stdin = proc
         .child()
         .stdin

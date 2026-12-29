@@ -360,49 +360,109 @@ impl Drop for Noted {
     }
 }
 
-// #1574. `kill -9` of hostd in the middle of a headless turn that is printing nothing: the engine and what it started
-// would go on until its next write to the dead pipe, while the new hostd starts the task again in the same work tree.
-// The new hostd ends what is left of the old turn before it starts the next.
-#[tokio::test]
-async fn after_a_kill_the_old_turn_is_over_before_the_task_runs_again() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path();
-    let (dir, bin, run) = (root.join("hostd"), root.join("bin"), root.join("run"));
-    std::fs::create_dir_all(&run).unwrap();
-    std::fs::create_dir_all(&bin).unwrap();
-    let r = run.display();
-    // A turn notes what of the earlier ones still runs, then works 30 s without a word, a child of its own with it.
-    script(
-        &bin.join("claude"),
-        &format!(
-            r#"if [ "$1" = auth ]; then echo '{{"loggedIn": true}}'; exit 0; fi
+/// A crew hostd killed while a headless turn works without a word, a child of its own with it.
+struct Killed {
+    _tmp: tempfile::TempDir,
+    _noted: Noted,
+    dir: std::path::PathBuf,
+    run: std::path::PathBuf,
+    env: Vec<(&'static str, String)>,
+    id: String,
+    task: String,
+}
+
+impl Killed {
+    async fn mid_turn() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (dir, bin, run) = (root.join("hostd"), root.join("bin"), root.join("run"));
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let r = run.display();
+        // A turn notes what of the earlier ones still runs, then works 30 s without a word.
+        script(
+            &bin.join("claude"),
+            &format!(
+                r#"if [ "$1" = auth ]; then echo '{{"loggedIn": true}}'; exit 0; fi
 for p in $(cat {r}/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> {r}/overlap; done
 echo $$ >> {r}/pids
 sleep 30 & echo $! >> {r}/pids
 echo started >> {r}/turns
 wait"#
-        ),
+            ),
+        );
+        let noted = Noted(run.join("pids"));
+        let mut env = fake_home(root);
+        env.push(("ATLAS_CREW_HOST", "1".into()));
+
+        let old = spawn_with(&dir, &borrowed(&env));
+        let c = connect_when_up(&dir).await;
+        let (id, task) = new_task(&c, Some(json!({"kind": "claude"}))).await;
+        wait_for("the turn", || lines(&run.join("turns")).len() == 1).await;
+        drop(old); // SIGKILL
+        Self {
+            _tmp: tmp,
+            _noted: noted,
+            dir,
+            run,
+            env,
+            id,
+            task,
+        }
+    }
+
+    fn engine(&self) -> u32 {
+        lines(&self.run.join("pids"))[0].parse().unwrap()
+    }
+
+    async fn restart(&self) -> (Daemon, HostClient) {
+        let new = spawn_with(&self.dir, &borrowed(&self.env));
+        let c = connect_when_up(&self.dir).await;
+        (new, c)
+    }
+}
+
+fn borrowed<'a>(env: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
+    env.iter().map(|(k, v)| (*k, v.as_str())).collect()
+}
+
+// #1574. `kill -9` of hostd in the middle of a headless turn that is printing nothing: the engine and what it started
+// would go on until its next write to the dead pipe, while the new hostd starts the task again in the same work tree.
+// The new hostd ends what is left of the old turn before it starts the next.
+#[tokio::test]
+async fn after_a_kill_the_old_turn_is_over_before_the_task_runs_again() {
+    let k = Killed::mid_turn().await;
+    assert!(
+        alive(k.engine()),
+        "the engine goes on without a word to write"
     );
-    let _noted = Noted(run.join("pids"));
-    let mut env = fake_home(root);
-    env.push(("ATLAS_CREW_HOST", "1".into()));
-    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
-    let old = spawn_with(&dir, &env);
-    let c = connect_when_up(&dir).await;
-    let (id, task) = new_task(&c, Some(json!({"kind": "claude"}))).await;
-    wait_for("the turn", || lines(&run.join("turns")).len() == 1).await;
-    drop(old); // SIGKILL
-    let engine: u32 = lines(&run.join("pids"))[0].parse().unwrap();
-    assert!(alive(engine), "the engine goes on without a word to write");
-
-    let _new = spawn_with(&dir, &env);
-    let c = connect_when_up(&dir).await;
-    wait_for("the task again", || lines(&run.join("turns")).len() == 2).await;
+    let (_new, c) = k.restart().await;
+    wait_for("the task again", || lines(&k.run.join("turns")).len() == 2).await;
     assert_eq!(
-        lines(&run.join("overlap")),
+        lines(&k.run.join("overlap")),
         Vec::<String>::new(),
         "the old turn still ran when the task started again: {}",
-        task_of(&c, &id, &task).await
+        task_of(&c, &k.id, &k.task).await
+    );
+}
+
+// #1574. A hostd killed between starting an engine and writing its number down leaves only the intent: a process that
+// works in the turn's tree since then holds the task back, and no second engine is started beside it.
+#[tokio::test]
+async fn a_turn_killed_before_its_engine_was_noted_is_not_run_beside_it() {
+    let k = Killed::mid_turn().await;
+    let turns = k.dir.join("crew").join(&k.id).join("turns");
+    let note = turns.join(format!("{}.{}", k.task, k.engine()));
+    std::fs::rename(&note, turns.join(format!("{}.starting", k.task))).unwrap();
+
+    let (_new, c) = k.restart().await;
+    let t = wait_state(&c, &k.id, &k.task, "failed").await;
+    let error = t["error"].as_str().unwrap();
+    assert!(error.contains(&k.engine().to_string()), "{error}");
+    assert_eq!(lines(&k.run.join("turns")).len(), 1, "a second engine");
+    assert!(
+        alive(k.engine()),
+        "a process that was only guessed is left alone"
     );
 }

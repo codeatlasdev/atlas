@@ -121,6 +121,7 @@
     "cmd_hostd_term_unknown_loss": "c724834b6ba6",
     "cmd_hostd_term_would_lose": "0a5f384d2e0f",
     "cmd_hostd_terminal_untitled": "c34e20c40cc2",
+    "cmd_hostd_turn_may_still_run": "c32b3f17b887",
     "cmd_hostd_upgrade_failed": "7623dace2011",
     "cmd_hostd_upgrade_lost_terminals": "b977daff4238",
     "cmd_hostd_upgrade_no_start": "4d6b4e4a9853",

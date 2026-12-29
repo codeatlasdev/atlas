@@ -14,6 +14,7 @@
 //! - a paused crew starts nothing: `enqueue` holds the queue until `crew_resume`.
 
 use super::{enqueue, enqueue_front};
+use crate::crew::engine::turn_record::Held;
 use crate::crew::now_s;
 use crate::crew::store::{Crewmate, Step, Task, TaskState};
 use crate::server::Hub;
@@ -98,8 +99,11 @@ pub(crate) fn recover(hub: &Hub) {
     let mut kept: std::collections::HashSet<String> = Default::default();
     let crewmates = store.list_crewmates();
     // Before anything is queued: a worker started for one task must not find another's old engine in the tree.
+    let mut held = std::collections::HashMap::new();
     for crewmate in &crewmates {
-        end_old_turns(hub, crewmate);
+        for h in end_old_turns(hub, crewmate) {
+            held.insert(h.task_id, h.pids);
+        }
     }
     for crewmate in &crewmates {
         let tasks = store.read_tasks(&crewmate.id, crate::crew::store::default_task_limit());
@@ -133,6 +137,10 @@ pub(crate) fn recover(hub: &Hub) {
                     // Its token (handed over with the terminal) is not the resumed run's: that one gets a new token, and what the
                     // old agent left behind stays refused.
                     hub.crew.task_hooks.revoke(store, &crewmate.id, &t.id);
+                    if let Some(pids) = held.get(&t.id) {
+                        hold_back(hub, crewmate, &t, pids);
+                        continue;
+                    }
                     if let Some(t) = interrupted_and_stored(hub, crewmate, t) {
                         resumed.push(t);
                     }
@@ -177,10 +185,50 @@ pub(crate) fn recover(hub: &Hub) {
 /// it next writes to its dead pipe). Run as the crew user, each process was written down (`engine::turn_record`). Run as
 /// the crewmate's own user, the helper ends it: by task when the task has a cgroup of its own, and else with everything of
 /// that user, which only happens while no terminal of the crewmate is alive.
-fn end_old_turns(hub: &Hub, crewmate: &Crewmate) {
-    crate::crew::engine::turn_record::end_all(&hub.crew.store, &crewmate.id);
+fn end_old_turns(hub: &Hub, crewmate: &Crewmate) -> Vec<Held> {
+    let held = crate::crew::engine::turn_record::end_all(&hub.crew.store, &crewmate.id);
     #[cfg(unix)]
     end_old_isolated_turns(hub, crewmate);
+    held
+}
+
+/// A task whose old engine may still run is not started again beside it: it fails and says which processes to look at.
+fn hold_back(hub: &Hub, crewmate: &Crewmate, t: &Task, pids: &[u32]) {
+    let pids = pids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let error = atlas_i18n::t_in!(
+        hub.crew.telegram.lang(),
+        "cmd_hostd_turn_may_still_run",
+        pids = pids
+    );
+    let stored = hub.crew.store.update_task(&crewmate.id, &t.id, |stored| {
+        if stored.state != TaskState::Running {
+            return Err(NOT_RUNNING.to_string());
+        }
+        stored.state = TaskState::Failed;
+        stored.run.waiting_on = None;
+        stored.action = None;
+        stored.ask = None;
+        stored.error = Some(error.clone());
+        stored.ended_because = Some(crate::crew::ended::Ended::new(
+            crate::crew::ended::Cause::ServerRestart,
+            None,
+        ));
+        stored.finished_at = Some(now_s());
+        Ok(())
+    });
+    if let Err(e) = stored
+        && e != NOT_RUNNING
+    {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: task {}: cannot record that it is held back: {e}",
+            t.id
+        );
+    }
 }
 
 #[cfg(unix)]

@@ -10,6 +10,7 @@ const { toast } = await import("@codeatlasdev/ui");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: CornerStack } = await import("./CornerStack.svelte");
 const { marked, undoAction } = await import("./notice.svelte.ts");
+const { corner } = await import("./corner.svelte.ts");
 
 // Reduced motion: cards come and go at once, so none is mid-flight when the column is unmounted.
 const realMatchMedia = window.matchMedia;
@@ -65,4 +66,25 @@ test("an Undo that reported its own failure leaves without an answer", async () 
 	undo().click();
 	await until(() => !toast.items.length, "the card gone");
 	expect(document.body.textContent).not.toContain("Revisor is back");
+});
+
+test("the time of an Undo stops under the pointer, with focus and behind a dialog", () => {
+	show(() => {});
+	const inside = () => card().querySelector(".card");
+	const stopped = () => card().querySelector(".life").classList.contains("paused");
+	const at = (type, on = inside()) =>
+		flushSync(() => on.dispatchEvent(new FocusEvent(type, { bubbles: true })));
+	expect(stopped()).toBe(false);
+	at("mouseenter");
+	expect(stopped()).toBe(true);
+	at("mouseleave");
+	expect(stopped()).toBe(false);
+	at("focusin", undo());
+	expect(stopped()).toBe(true);
+	at("focusout", undo());
+	expect(stopped()).toBe(false);
+	flushSync(() => (corner.modal = document.createElement("dialog")));
+	expect(stopped()).toBe(true);
+	flushSync(() => (corner.modal = null));
+	expect(stopped()).toBe(false);
 });

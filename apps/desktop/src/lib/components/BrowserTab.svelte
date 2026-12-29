@@ -5,15 +5,7 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { DropdownMenu, DropdownMenuItem, toast, TextField } from "@codeatlasdev/ui";
-	import {
-		ArrowLeft,
-		ArrowRight,
-		RotateCw,
-		ExternalLink,
-		MousePointerClick,
-		Hourglass,
-		Square,
-	} from "@lucide/svelte";
+	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick, Square } from "@lucide/svelte";
 	import Art from "#lib/art/Art.svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
@@ -262,7 +254,7 @@
 			</div>
 		{:else if waiting}
 			<div class="state" role="status">
-				<Hourglass size={28} strokeWidth={1.5} />
+				<Art scene="page-waiting" size="lg" />
 				<p class="title">{m.workbench_browser_waiting_title()}</p>
 				<p class="dim url">{load.url || tab.url}</p>
 				<p class="dim">{m.workbench_browser_waiting_hint()}</p>

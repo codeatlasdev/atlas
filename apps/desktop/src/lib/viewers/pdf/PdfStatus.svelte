@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FileText } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import ViewerActions from "#lib/viewers/ViewerActions.svelte";
 	import type { PdfErrorKind } from "#lib/viewers/pdf/doc.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -25,7 +25,7 @@
 		<div class="spin"></div>
 		{m.viewers_files_pdf_status_opening_pdf()}
 	{:else}
-		<FileText size={28} />
+		<Art scene="no-preview" />
 		<h3>
 			{errorKind === "password"
 				? m.viewers_files_pdf_status_password()

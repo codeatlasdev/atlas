@@ -153,9 +153,12 @@ impl Session {
         }
     }
 
-    /// The scrollback file, written by the reader thread as soon as it read the bytes: a hostd killed right after
-    /// loses at most that one read (#1568).
+    /// The scrollback file, written by the reader thread itself, not by the coalescer: a hostd killed loses at most
+    /// [`PERSIST_BYTES`] and one read (#1568).
     pub(super) fn persist(self: &Arc<Self>, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
         let mut b = self.buf.lock();
         b.file_len += bytes.len() as u64;
         if let Some(f) = b.file.as_mut() {
@@ -323,6 +326,11 @@ impl Session {
     }
 }
 
+/// One read of the terminal, at most.
+const READ_BYTES: usize = 16 * 1024;
+/// Read bytes are written to the scrollback file once the program pauses, or past this many.
+const PERSIST_BYTES: usize = 8 * 1024;
+
 /// The last `RING_MAX` bytes of the first `end` of the file.
 fn tail(p: &std::path::Path, end: u64) -> Vec<u8> {
     use std::io::{Seek, SeekFrom};
@@ -351,59 +359,72 @@ fn read_loop(
     tx: &mpsc::Sender<Msg>,
 ) {
     let stop: &Stop = &s.stop;
-    let mut chunk = vec![0u8; 16 * 1024];
+    let mut chunk = vec![0u8; PERSIST_BYTES + READ_BYTES];
+    // Read and sent, not yet in the scrollback file: `chunk[..unsaved]`. It is what a crash of hostd loses (#1568).
+    let mut unsaved = 0;
     let mut startup_query =
         cfg!(windows) && s.io.lock().as_ref().is_some_and(|io| io.master.is_some());
     loop {
         if stop.is_set() {
+            s.persist(&chunk[..unsaved]);
             let _ = tx.blocking_send(Msg::Frozen);
             return;
         }
         #[cfg(unix)]
         if let Some(fd) = poll_fd {
-            let mut p = [
-                libc::pollfd {
-                    fd,
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-                libc::pollfd {
-                    fd: stop.wake_fd(),
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-            ];
-            // SAFETY: two valid pollfds. No timeout: the pty's output or `Stop::set`'s byte ends the wait, so a quiet
-            // terminal's reader never wakes (it used to poll every 100 ms to look at the flag).
-            let r = unsafe { libc::poll(p.as_mut_ptr(), 2, -1) };
-            if r < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            if r > 0 && p[0].revents == 0 {
-                // Only the wake socket: the loop top acts on a request, and a byte left by a withdrawn one goes.
-                if !stop.is_set() {
-                    stop.drain();
+            // No timeout: the pty's output or `Stop::set`'s byte ends the wait, so a quiet terminal's reader never
+            // wakes (it used to poll every 100 ms to look at the flag). With bytes to save, look first: while the
+            // program keeps printing they are written in larger pieces, and before sleeping they are all written.
+            let timeout = if unsaved > 0 { 0 } else { -1 };
+            match atlas_core::sys::wait_either(fd, stop.wake_fd(), timeout) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Ok([false, false]) => {
+                    s.persist(&chunk[..unsaved]);
+                    unsaved = 0;
+                    continue;
                 }
-                continue;
+                // Only the wake socket: the loop top acts on a request, and a byte left by a withdrawn one goes.
+                Ok([false, true]) => {
+                    if !stop.is_set() {
+                        stop.drain();
+                    }
+                    continue;
+                }
+                // Readable, or `poll` failed: the read says which.
+                _ => {}
             }
         }
         #[cfg(windows)]
         let _ = poll_fd;
-        match reader.read(&mut chunk) {
+        let n = match reader.read(&mut chunk[unsaved..unsaved + READ_BYTES]) {
             Ok(0) | Err(_) => break,
-            Ok(n) => {
-                let mut read = chunk[..n].to_vec();
-                if startup_query {
-                    startup_query = false;
-                    s.answer_startup_query(&mut read);
-                }
-                s.persist(&read);
-                if tx.blocking_send(Msg::Data(read)).is_err() {
+            Ok(n) => n,
+        };
+        let mut read = chunk[unsaved..unsaved + n].to_vec();
+        if startup_query {
+            startup_query = false;
+            s.answer_startup_query(&mut read);
+        }
+        unsaved += n;
+        // Windows has no poll to tell whether more follows.
+        if unsaved >= PERSIST_BYTES || poll_fd.is_none() {
+            s.persist(&chunk[..unsaved]);
+            unsaved = 0;
+        }
+        match tx.try_send(Msg::Data(read)) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(msg)) => {
+                // A slow reader holds the program back: nothing stays unsaved meanwhile.
+                s.persist(&chunk[..unsaved]);
+                unsaved = 0;
+                if tx.blocking_send(msg).is_err() {
                     break;
                 }
             }
+            Err(mpsc::error::TrySendError::Closed(_)) => break,
         }
     }
+    s.persist(&chunk[..unsaved]);
     let code = wait();
     let _ = tx.blocking_send(Msg::Exit(code));
 }

@@ -278,15 +278,7 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
     });
 
     v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
-    v.extend(f.keeper.map(|problem| Check {
-        name: "terminal keeper",
-        status: Status::Warn,
-        detail: match problem {
-            "not_answering" => t_in!(tag, "cmd_misc_dc_keeper_silent"),
-            _ => t_in!(tag, "cmd_misc_dc_keeper_missing"),
-        },
-        fix: Some("atlas hostd --upgrade".into()),
-    }));
+    v.extend(f.keeper.map(|problem| keeper_check(tag, problem)));
 
     v.push(match f.https {
         Https::Trusted => Check {
@@ -337,6 +329,18 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
         },
     });
     v
+}
+
+fn keeper_check(tag: &str, problem: &str) -> Check {
+    Check {
+        name: "terminal keeper",
+        status: Status::Warn,
+        detail: match problem {
+            "not_answering" => t_in!(tag, "cmd_misc_dc_keeper_silent"),
+            _ => t_in!(tag, "cmd_misc_dc_keeper_missing"),
+        },
+        fix: Some("atlas hostd --upgrade".into()),
+    }
 }
 
 fn service_check(tag: &str, svc: &Service) -> Check {

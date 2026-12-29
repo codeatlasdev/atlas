@@ -362,13 +362,69 @@ fn spawn_kept(
 pub(crate) fn umask() -> u32 {
     static MASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *MASK.get_or_init(|| {
-        // SAFETY: `umask` only swaps the mask; it is put back at once.
-        unsafe {
-            let m = libc::umask(0o022);
-            libc::umask(m);
-            u32::from(m)
-        }
+        let m = atlas_core::sys::set_umask(0o022);
+        atlas_core::sys::set_umask(m);
+        m
     })
+}
+
+/// A terminal of hostd's own user: in a pipe, started by the keeper (whose pid comes back), or here.
+fn spawn_own(
+    req: &PtyCreate,
+    argv: &[String],
+    env: Vec<(String, String)>,
+    scroll_dir: &Path,
+    id: &str,
+) -> Result<(Child, Option<u32>)> {
+    let cwd = start_dir(&req.env, &req.cwd);
+    if req.mode == Mode::Pipe {
+        return Ok((spawn_pipe(argv, cwd, env)?, None));
+    }
+    #[cfg(unix)]
+    if let Some((c, k)) = spawn_kept(scroll_dir, id, argv, cwd, (req.cols, req.rows), &env) {
+        return Ok((c, Some(k)));
+    }
+    #[cfg(windows)]
+    let run = batch_for_shell_form(argv, scroll_dir, id)?;
+    #[cfg(unix)]
+    let run = {
+        let _ = (scroll_dir, id);
+        argv.to_vec()
+    };
+    Ok((spawn_pty(&run, cwd, req.cols, req.rows, env)?, None))
+}
+
+/// Give the keeper a copy of the master of a program started without it.
+#[cfg(unix)]
+fn hold(scroll_dir: &Path, id: &str, child: &Child) {
+    let base = crate::paths::hygiene_base(scroll_dir);
+    if let (Some(pid), Some(fd)) = (child.pid, child.master.as_ref().and_then(Master::raw_fd))
+        && crate::keeper::socket(&base).exists()
+    {
+        let _ = crate::keeper::Keeper::at(&base).park(id, pid, fd);
+    }
+}
+
+/// The session's files, written before the program starts: a hostd killed in the middle of the spawn finds it in
+/// the keeper and knows what it is.
+fn announce(req: &PtyCreate, argv: &[String], scroll_dir: &Path, id: &str) -> Result<super::Saved> {
+    std::fs::create_dir_all(scroll_dir)?;
+    let _ = std::fs::remove_file(bin_path(scroll_dir, id));
+    let saved = super::Saved {
+        meta: Meta {
+            cwd: req.cwd.clone(),
+            argv: argv.to_vec(),
+            scope: req.scope.clone(),
+            created_at: now_s(),
+            created_ms: now_ms(),
+        },
+        title: req.title.clone().unwrap_or_default(),
+        pid: None,
+        #[cfg(unix)]
+        iso: None,
+    };
+    super::save(scroll_dir, id, &saved);
+    Ok(saved)
 }
 
 impl Session {
@@ -446,59 +502,24 @@ impl Session {
         let isolated = as_user.filter(|_| req.mode != Mode::Pipe);
         #[cfg(not(unix))]
         let isolated: Option<()> = None;
-        std::fs::create_dir_all(scroll_dir)?;
-        let file_path = bin_path(scroll_dir, &id);
-        let _ = std::fs::remove_file(&file_path);
-        let meta = Meta {
-            cwd: req.cwd.clone(),
-            argv: argv.clone(),
-            scope: req.scope.clone(),
-            created_at: now_s(),
-            created_ms: now_ms(),
-        };
-        let mut saved = super::Saved {
-            meta,
-            title: req.title.clone().unwrap_or_default(),
-            pid: None,
+        let mut saved = announce(&req, &argv, scroll_dir, &id)?;
+        let started = if let Some(target) = isolated {
             #[cfg(unix)]
-            iso: None,
-        };
-        // Written before the program starts: a hostd killed in the middle of the spawn finds it in the keeper and
-        // knows what it is.
-        super::save(scroll_dir, &id, &saved);
-        let mut keeper = None;
-        let started = (|| -> Result<Child> {
-            if let Some(target) = isolated {
-                #[cfg(unix)]
-                {
-                    let (c, i) = spawn_isolated(target.0, target.1, &argv, &req, env)?;
+            {
+                spawn_isolated(target.0, target.1, &argv, &req, env).map(|(c, i)| {
                     iso = Some(i);
-                    Ok(c)
-                }
-                #[cfg(not(unix))]
-                {
-                    let () = target;
-                    unreachable!("no helper off Unix")
-                }
-            } else if req.mode == Mode::Pipe {
-                spawn_pipe(&argv, start_dir(&req.env, &req.cwd), env)
-            } else {
-                let cwd = start_dir(&req.env, &req.cwd);
-                #[cfg(unix)]
-                if let Some((c, k)) =
-                    spawn_kept(scroll_dir, &id, &argv, cwd, (req.cols, req.rows), &env)
-                {
-                    keeper = Some(k);
-                    return Ok(c);
-                }
-                #[cfg(windows)]
-                let run = batch_for_shell_form(&argv, scroll_dir, &id)?;
-                #[cfg(unix)]
-                let run = argv.clone();
-                spawn_pty(&run, cwd, req.cols, req.rows, env)
+                    (c, None)
+                })
             }
-        })();
-        let child = match started {
+            #[cfg(not(unix))]
+            {
+                let () = target;
+                unreachable!("no helper off Unix")
+            }
+        } else {
+            spawn_own(&req, &argv, env, scroll_dir, &id)
+        };
+        let (child, keeper) = match started {
             Ok(c) => c,
             Err(e) => {
                 let _ = std::fs::remove_file(super::meta_path(scroll_dir, &id));
@@ -523,15 +544,11 @@ impl Session {
         // A terminal the keeper did not start (another user's, started by the helper; or a keeper that was not
         // asked) gets a copy held there too.
         #[cfg(unix)]
-        if let (None, Some(pid), Some(master)) = (keeper, child.pid, &child.master)
-            && let Some(fd) = master.raw_fd()
-        {
-            let base = crate::paths::hygiene_base(scroll_dir);
-            if crate::keeper::socket(&base).exists() {
-                let _ = crate::keeper::Keeper::at(&base).park(&id, pid, fd);
-            }
+        if keeper.is_none() {
+            hold(scroll_dir, &id, &child);
         }
         let meta = saved.meta;
+        let file = open_append(&bin_path(scroll_dir, &id));
         let s = Session::new(
             Init {
                 id,
@@ -544,7 +561,7 @@ impl Session {
                     master: child.master,
                     writer: child.writer,
                 }),
-                buf: Buf::new(Default::default(), open_append(&file_path), 0),
+                buf: Buf::new(Default::default(), file, 0),
                 #[cfg(unix)]
                 iso,
             },

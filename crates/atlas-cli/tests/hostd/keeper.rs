@@ -215,8 +215,13 @@ async fn kill_9_of_hostd_keeps_20_terminals_and_loses_no_line_it_had_not_read() 
         })
         .collect();
     eprintln!("MEASURED taken back in {took:?}; lines lost per terminal at kill -9: {lost:?}");
-    // What hostd had read and not written: at most one read, 1024 bytes on macOS and 16 KiB on Linux.
-    let most = if cfg!(target_os = "macos") { 200 } else { 2800 };
+    // What hostd had read and not written: under 8 KiB and one read (1024 bytes on macOS, 16 KiB on Linux), at
+    // seven bytes a line.
+    let most = if cfg!(target_os = "macos") {
+        1400
+    } else {
+        3600
+    };
     assert!(lost.iter().all(|&l| l <= most), "{lost:?}");
 }
 

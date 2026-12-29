@@ -3,13 +3,13 @@
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
+use atlas_core::sys::{SIGKILL, peer_closed, set_cloexec, signal_pid, try_wait_pid};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use super::{
@@ -41,10 +41,7 @@ impl Term {
         if self.exited.is_some() || self.child {
             return self.exited;
         }
-        // SAFETY: signal 0 only checks existence.
-        let gone = unsafe { libc::kill(self.pid as libc::pid_t, 0) } != 0
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-        gone.then_some(NO_CODE)
+        (!atlas_core::sys::pid_alive(self.pid)).then_some(NO_CODE)
     }
 }
 
@@ -94,36 +91,6 @@ pub fn run_if_asked() -> Option<i32> {
     })
 }
 
-static CHILD_PIPE: AtomicI32 = AtomicI32::new(-1);
-
-extern "C" fn on_child(_: libc::c_int) {
-    let fd = CHILD_PIPE.load(Ordering::Relaxed);
-    // SAFETY: write(2) is async-signal-safe; the fd stays open for the life of the process.
-    unsafe {
-        libc::write(fd, [1u8].as_ptr().cast(), 1);
-    }
-}
-
-fn signals() -> std::io::Result<UnixStream> {
-    let (read, write) = UnixStream::pair()?;
-    read.set_nonblocking(true)?;
-    write.set_nonblocking(true)?;
-    CHILD_PIPE.store(write.into_raw_fd(), Ordering::Relaxed);
-    // SAFETY: a zeroed sigaction with a plain handler; the other signals are only ignored.
-    unsafe {
-        let mut a: libc::sigaction = std::mem::zeroed();
-        a.sa_sigaction = on_child as *const () as usize;
-        a.sa_flags = libc::SA_RESTART | libc::SA_NOCLDSTOP;
-        if libc::sigaction(libc::SIGCHLD, &a, std::ptr::null_mut()) != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        for s in [libc::SIGHUP, libc::SIGINT, libc::SIGPIPE] {
-            libc::signal(s, libc::SIG_IGN);
-        }
-    }
-    Ok(read)
-}
-
 struct Keeper {
     dir: PathBuf,
     listener: UnixListener,
@@ -143,7 +110,7 @@ fn serve(dir: &Path, resume: Option<String>) -> std::io::Result<()> {
         },
     };
     let _ = std::env::set_current_dir("/");
-    let child = signals()?;
+    let child = atlas_core::sys::child_events()?;
     k.run(child)
 }
 
@@ -166,41 +133,22 @@ impl Keeper {
         k.reap();
         let ours = std::fs::metadata(socket(&dir)).map(|m| identity(&m))?;
         let mut idle_since: Option<Instant> = None;
-        let mut polled: Vec<libc::pollfd> = Vec::new();
+        let (mut fds, mut ready) = (Vec::new(), Vec::new());
         loop {
-            polled.clear();
-            let fds = [k.listener.as_raw_fd(), child.as_raw_fd()];
-            polled.extend(
-                fds.into_iter()
-                    .chain(k.conns.iter().map(|c| c.s.as_raw_fd()))
-                    .map(|fd| libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    }),
-            );
+            fds.clear();
+            fds.extend([k.listener.as_raw_fd(), child.as_raw_fd()]);
+            fds.extend(k.conns.iter().map(|c| c.s.as_raw_fd()));
             let timeout = if k.conns.is_empty() { LOOK_EVERY } else { -1 };
-            // SAFETY: `polled` holds `len` valid pollfds.
-            let n =
-                unsafe { libc::poll(polled.as_mut_ptr(), polled.len() as libc::nfds_t, timeout) };
-            if n < 0 {
-                let e = std::io::Error::last_os_error();
-                if e.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(e);
-                }
-                continue;
-            }
-            if polled[1].revents != 0 {
+            atlas_core::sys::wait_readable(&fds, timeout, &mut ready)?;
+            if ready[1] {
                 let mut buf = [0u8; 64];
                 while matches!(child.read(&mut buf), Ok(n) if n > 0) {}
                 k.reap();
             }
-            for i in 2..polled.len() {
-                if polled[i].revents != 0 {
-                    k.read(i - 2);
-                }
+            for (i, _) in ready.iter().skip(2).enumerate().filter(|(_, r)| **r) {
+                k.read(i);
             }
-            if polled[0].revents != 0 {
+            if ready[0] {
                 k.accept();
             }
             k.conns.retain(|c| !c.dead);
@@ -230,11 +178,6 @@ impl Keeper {
 fn identity(m: &std::fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     (m.dev(), m.ino())
-}
-
-fn set_cloexec(fd: RawFd, on: bool) {
-    // SAFETY: F_SETFD on a descriptor this process owns.
-    unsafe { libc::fcntl(fd, libc::F_SETFD, if on { libc::FD_CLOEXEC } else { 0 }) };
 }
 
 /// # Safety
@@ -366,6 +309,8 @@ impl Keeper {
             set_cloexec(fd, false);
         }
         let fds = format!("{},{},{}", kept[0], kept[1], kept[2]);
+        // Replaces this process (`exec`): no child, so no console of its own to hide.
+        // ast-grep-ignore: child-without-no-window
         let mut cmd = std::process::Command::new(program);
         cmd.arg(ARG)
             .arg("--dir")
@@ -437,6 +382,60 @@ impl Keeper {
         }
     }
 
+    /// `spawn`: its reply carries the master, and a program that cannot be told of is ended.
+    fn start(&mut self, i: usize, p: &mut Cursor<'_>) {
+        // A hostd that gave up and closed already would never learn of the program: do not start it.
+        if peer_closed(&self.conns[i].s) {
+            return;
+        }
+        match self.spawn(p) {
+            Ok((pid, fd)) => {
+                let reply = Frame::new(OK).u32(pid).u32(std::process::id());
+                self.conns[i].reply(reply, Some(fd));
+                if self.conns[i].dead {
+                    signal_pid(pid, SIGKILL);
+                }
+            }
+            Err(why) => self.conns[i].reply(Frame::new(OK).str(why), None),
+        }
+    }
+
+    fn park(&mut self, i: usize, p: &mut Cursor<'_>) -> u8 {
+        let fd = self.conns[i].fd.take();
+        match (p.id(), p.u32(), fd) {
+            (Some(id), Some(pid), Some(fd)) if pid > 1 && self.room() => {
+                // A terminal it started itself stays its child: the parked copy changes nothing.
+                if !self.terms.iter().any(|t| t.id == id && t.pid == pid) {
+                    self.terms.retain(|t| t.id != id);
+                    self.terms.push(Term {
+                        id: id.to_string(),
+                        pid,
+                        child: false,
+                        exited: None,
+                        master: Some(fd),
+                    });
+                }
+                OK
+            }
+            _ => REFUSED,
+        }
+    }
+
+    fn list(&self) -> Frame {
+        let mut f = Frame::new(OK).u32(self.terms.len() as u32);
+        for t in &self.terms {
+            let end = t.end();
+            f = f
+                .str(&t.id)
+                .u32(t.pid)
+                .u8(t.child.into())
+                .u8(end.is_some().into())
+                .i32(end.unwrap_or(NO_CODE))
+                .u8(t.master.is_some().into());
+        }
+        f
+    }
+
     fn handle(&mut self, i: usize, code: u8, payload: &[u8]) {
         let mut p = Cursor(payload);
         let refused = || (Frame::new(REFUSED), None);
@@ -449,58 +448,9 @@ impl Keeper {
                     .u32(self.terms.len() as u32),
                 None,
             ),
-            op::SPAWN => {
-                // A hostd that gave up and closed already would never learn of the program: do not start it.
-                if gone(&self.conns[i].s) {
-                    return;
-                }
-                match self.spawn(&mut p) {
-                    Ok((pid, fd)) => {
-                        let reply = Frame::new(OK).u32(pid).u32(std::process::id());
-                        self.conns[i].reply(reply, Some(fd));
-                        if self.conns[i].dead {
-                            // SAFETY: our own child, not reaped yet.
-                            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-                        }
-                        return;
-                    }
-                    Err(why) => (Frame::new(OK).str(why), None),
-                }
-            }
-            op::PARK => {
-                let fd = self.conns[i].fd.take();
-                match (p.id(), p.u32(), fd) {
-                    (Some(id), Some(pid), Some(fd)) if pid > 1 && self.room() => {
-                        // A terminal it started itself stays its child: the parked copy changes nothing.
-                        if !self.terms.iter().any(|t| t.id == id && t.pid == pid) {
-                            self.terms.retain(|t| t.id != id);
-                            self.terms.push(Term {
-                                id: id.to_string(),
-                                pid,
-                                child: false,
-                                exited: None,
-                                master: Some(fd),
-                            });
-                        }
-                        done()
-                    }
-                    _ => refused(),
-                }
-            }
-            op::LIST => {
-                let mut f = Frame::new(OK).u32(self.terms.len() as u32);
-                for t in &self.terms {
-                    let end = t.end();
-                    f = f
-                        .str(&t.id)
-                        .u32(t.pid)
-                        .u8(t.child.into())
-                        .u8(end.is_some().into())
-                        .i32(end.unwrap_or(NO_CODE))
-                        .u8(t.master.is_some().into());
-                }
-                (f, None)
-            }
+            op::SPAWN => return self.start(i, &mut p),
+            op::PARK => (Frame::new(self.park(i, &mut p)), None),
+            op::LIST => (self.list(), None),
             op::TAKE => match p.id().and_then(|id| self.term(id)?.master.as_ref()) {
                 Some(fd) => (Frame::new(OK), Some(fd.as_raw_fd())),
                 None => refused(),
@@ -510,9 +460,8 @@ impl Keeper {
                 match target.and_then(|(id, sig)| Some((self.term(id)?, sig))) {
                     Some((t, sig)) if t.child && sig > 0 => {
                         // Not reaped yet, so the pid is still this program's.
-                        // SAFETY: plain kill(2) on a positive pid.
                         if t.exited.is_none() {
-                            unsafe { libc::kill(t.pid as libc::pid_t, sig) };
+                            signal_pid(t.pid, sig);
                         }
                         done()
                     }
@@ -606,7 +555,7 @@ impl Keeper {
             return Err("too many terminals".into());
         }
         cmd.cwd(cwd);
-        cmd.umask(Some(umask as libc::mode_t));
+        cmd.umask(Some(umask as _));
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows: rows.max(1),
@@ -645,17 +594,8 @@ impl Keeper {
             if !t.child || t.exited.is_some() {
                 continue;
             }
-            let mut status = 0;
-            // SAFETY: waitpid on one child of ours, with a valid status pointer.
-            let pid = unsafe { libc::waitpid(t.pid as libc::pid_t, &mut status, libc::WNOHANG) };
-            if pid != t.pid as libc::pid_t {
+            let Some(code) = try_wait_pid(t.pid) else {
                 continue;
-            }
-            // What `portable_pty` reports for a child of hostd's own: a signal is code 1.
-            let code = if libc::WIFEXITED(status) {
-                libc::WEXITSTATUS(status)
-            } else {
-                1
             };
             t.exited = Some(code);
             for c in &mut self.conns {
@@ -679,19 +619,4 @@ impl Keeper {
         }
         self.terms.len() < MAX_TERMS
     }
-}
-
-/// The peer closed its side and nothing is left to read after this request.
-fn gone(s: &UnixStream) -> bool {
-    let mut b = 0u8;
-    // SAFETY: a one-byte peek into a live buffer.
-    let n = unsafe {
-        libc::recv(
-            s.as_raw_fd(),
-            (&raw mut b).cast(),
-            1,
-            libc::MSG_PEEK | libc::MSG_DONTWAIT,
-        )
-    };
-    n == 0
 }

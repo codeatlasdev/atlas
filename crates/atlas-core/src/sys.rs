@@ -93,8 +93,9 @@ pub use crate::sys_install::{
 /// here, its descendants there), the umask and Unix socket peers. For the unix-only crew modules. See `sys_unix`.
 #[cfg(unix)]
 pub use crate::sys_unix::{
-    PeerCred, SIGKILL, SIGSTOP, SIGTERM, egid, euid, kill_group, kill_tree, peer_cred, set_umask,
-    uid,
+    PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, kill_group, kill_tree,
+    peer_closed, peer_cred, pty_size, set_cloexec, set_umask, signal_pid, try_wait_pid, uid,
+    wait_either, wait_readable,
 };
 
 #[cfg(windows)]

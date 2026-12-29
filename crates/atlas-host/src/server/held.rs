@@ -1,12 +1,12 @@
 //! hostd and its keeper ([`crate::keeper`]): take back the terminals it holds when hostd starts, give it the ones it
-//! does not hold yet, and put a new one in its place when it ends.
+//! does not hold yet, and put a new one in its place when it ends. Windows has no keeper (see `held_windows.rs`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use super::{Hub, idle_agent_on_exit};
+use super::{Hub, ServeOpts, idle_agent_on_exit};
 use crate::keeper::{self, ANSWER, Entry, Keeper};
 use crate::pty::Session;
 
@@ -250,6 +250,69 @@ fn watch(start: &Start, hub: &Weak<Hub>, helper: Option<&crate::crew::spawn::cli
                 eprintln!("atlas hostd: could not start a keeper: {e}");
                 std::thread::sleep(Duration::from_secs(30));
             }
+        }
+    }
+}
+
+/// Who holds the terminals of this daemon, for `serve_with`.
+pub(super) struct Held {
+    dir: PathBuf,
+    start: Option<Start>,
+    helper: Option<crate::crew::spawn::client::Client>,
+    /// A keeper is used: a lab and a daemon not told of one have none.
+    keeps: bool,
+}
+
+impl Held {
+    /// Start the keeper, take back what it holds into `sessions` and record who owns each terminal.
+    pub(super) async fn begin(
+        dir: &Path,
+        scroll_dir: &Path,
+        program: Option<&PathBuf>,
+        opts: &ServeOpts,
+        sessions: &mut HashMap<String, Arc<Session>>,
+    ) -> Self {
+        let helper = opts
+            .isolation
+            .as_ref()
+            .map(|i| crate::crew::spawn::client::Client::at(&i.socket));
+        let start = match program {
+            Some(p) => Some(start(dir, p.clone()).await),
+            None => None,
+        };
+        if let Some(s) = &start {
+            s.adopt(scroll_dir, helper.as_ref(), sessions);
+        }
+        Self {
+            dir: dir.to_path_buf(),
+            keeps: start.is_some(),
+            start,
+            helper,
+        }
+    }
+
+    /// The scrollback `id` may belong to a program a silent keeper still runs: it is not shown as ended.
+    pub(super) fn may_run(&self, scroll_dir: &Path, id: &str) -> bool {
+        self.start.as_ref().is_some_and(Start::may_hold) && Session::saved_runs(id, scroll_dir)
+    }
+
+    pub(super) fn watch(&mut self, hub: &Arc<Hub>) {
+        if let Some(s) = self.start.take() {
+            s.watch(hub, self.helper.clone());
+        }
+    }
+
+    /// Before a sweep: the keeper died and its watcher has not said so yet, so its terminals are this daemon's.
+    pub(super) fn before_sweep(&self, hub: &Hub) {
+        if self.keeps && keeper::died(&self.dir) {
+            own(&self.dir, hub);
+        }
+    }
+
+    /// A daemon that ends on purpose takes its keeper with it (refused while a program still runs).
+    pub(super) fn quit(&self) {
+        if self.keeps {
+            let _ = Keeper::at(&self.dir).quit();
         }
     }
 }

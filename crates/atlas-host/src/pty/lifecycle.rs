@@ -72,19 +72,6 @@ pub(super) fn waiter(dir: &Path, id: &str, pid: Option<u32>) -> Waiter {
     })
 }
 
-#[cfg(unix)]
-fn size_of(fd: &std::os::fd::OwnedFd) -> Option<(u16, u16)> {
-    let mut ws = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: TIOCGWINSZ writes into a live winsize.
-    let ok = unsafe { libc::ioctl(fd.as_raw_fd(), libc::TIOCGWINSZ, &mut ws) } == 0;
-    (ok && ws.ws_col > 0).then_some((ws.ws_col, ws.ws_row))
-}
-
 impl Session {
     /// Restore an exited session from a scrollback file left by a previous daemon.
     pub fn cold(id: &str, scroll_dir: &Path) -> Option<Arc<Session>> {
@@ -225,7 +212,7 @@ impl Session {
         helper: Option<&crate::crew::spawn::client::Client>,
     ) -> Result<Option<Arc<Session>>> {
         let Some(saved) = saved(scroll_dir, &e.id) else {
-            let _ = k.signal(&e.id, libc::SIGKILL);
+            let _ = k.signal(&e.id, atlas_core::sys::SIGKILL);
             let _ = k.forget(&e.id, false);
             return Ok(None);
         };
@@ -234,7 +221,10 @@ impl Session {
         if fd.is_none() && e.exited.is_none() {
             return Ok(None);
         }
-        let (cols, rows) = fd.as_ref().and_then(size_of).unwrap_or((80, 24));
+        let (cols, rows) = fd
+            .as_ref()
+            .and_then(|fd| atlas_core::sys::pty_size(fd.as_raw_fd()))
+            .unwrap_or((80, 24));
         // A program that ended while nobody watched, and whose pid may be another's by now.
         let pid = Some(e.pid);
         let state = SessionState {

@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "2526cee281f0b00b3e1e3f8328998195c8d4132b"
+source_sha: "9d301ec1a6278ea3e1a0e7cd243c6a0d60b5a229"
 translation: machine
 ---
 
@@ -111,7 +111,7 @@ Um só processo guardando todos os masters de PTY e todo o resto significava que
 
 - Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
 - Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
-- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve logo depois de cada `read`, então no máximo um `read` (1024 bytes no macOS, 16 KiB no Linux). No teste com 20 terminais imprimindo linhas numeradas foram no máximo algumas dezenas de linhas no macOS, muitas vezes nenhuma.
+- **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
 - A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.
 - Um hostd antigo sem guardião entrega os terminais como antes; o novo dá ao guardião uma cópia de cada master. Os códigos de saída deles ficam desconhecidos, pois não são filhos do guardião. Um guardião mais novo substitui o antigo no mesmo processo (`exec`), com filhos e códigos de saída.
 - O macOS dá o que você permitiu ao Atlas aos processos pelos quais o app é responsável. Um guardião que sobrou de antes de uma atualização do app responde a um processo que não existe mais, então o hostd passa a iniciar os terminais ele mesmo e dá ao guardião uma cópia, até o guardião não ter nada rodando e ser substituído.

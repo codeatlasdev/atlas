@@ -453,7 +453,7 @@ pub fn end(dir: &Path) {
     let Ok(held) = k.list() else { return };
     for e in held {
         // A parked one is not its child: closing the master hangs it up.
-        let _ = k.signal(&e.id, libc::SIGHUP);
+        let _ = k.signal(&e.id, atlas_core::sys::SIGHUP);
         let _ = k.forget(&e.id, false);
     }
     let _ = k.quit();
